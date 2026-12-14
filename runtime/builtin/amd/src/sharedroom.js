@@ -48,6 +48,10 @@ export const PRESSURE_STALE = 30;
 export const METER_WINDOW = 10;
 /** @var {number} Most points of a meter's track kept (the oldest go; a session keeps only the last). */
 export const MAX_TRACK = 2000;
+/** @var {number} Seconds between asks for the server's replay of the room while it has not witnessed this page yet. */
+export const SEED_RETRY = 5;
+/** @var {number} Seconds after which a driver stops asking and keeps the room it started. */
+export const SEED_GIVEUP = 90;
 
 /**
  * Whether a meter is one for the whole room.
@@ -106,7 +110,11 @@ export const roomCollectsOf = (graph) => {
  * Options: graph; serverNow() → the server's clock in seconds (float); selfId() → this browser's peer id;
  * isAuthority() → whether this browser drives the room's world; isShared() → whether the room is shared with others
  * now; share(key, value) (worldsync share: the driver takes its own at once); ownPressure() → this student's time
- * pressure (0..1).
+ * pressure (0..1); fetchRoom() (optional) → a Promise of the server's replay of the room for this attempt
+ * (vrroomruntime_builtin_room_state: {ready, time, meters: [{id, value, rate}], counts: [{id, count}]}).
+ *
+ * A driver that starts the room afresh (no checkpoint from anyone: an empty room, or a reload) asks the server for its
+ * replay and carries on from it, so what everyone sees is what the server grades (DESIGN-shared-state, "Reload").
  *
  * @param {Object} o
  * @returns {Object}
@@ -127,6 +135,38 @@ export const createSharedRoom = (o) => {
     let last = null;
     let toldpressure = -Infinity;
     let changed = false;
+    // Asking the server for the room: null (not asked), {from, next, busy, done}.
+    let seeding = null;
+
+    /**
+     * Ask the server for its replay of the room, while this browser drives a room it started afresh.
+     *
+     * @param {number} t
+     */
+    const askServer = (t) => {
+        if (typeof o.fetchRoom !== 'function' || !run || !run.fresh) {
+            return;
+        }
+        if (!seeding) {
+            seeding = {from: t, next: t, busy: false, done: false};
+        }
+        if (seeding.done || seeding.busy || t < seeding.next || t - seeding.from > SEED_GIVEUP) {
+            return;
+        }
+        seeding.busy = true;
+        seeding.next = t + SEED_RETRY;
+        const asked = seeding;
+        Promise.resolve(o.fetchRoom()).then((answer) => {
+            asked.busy = false;
+            if (asked === seeding && answer && answer.ready) {
+                asked.done = true;
+                seed(answer);
+            }
+            return undefined;
+        }).catch(() => {
+            asked.busy = false;
+        });
+    };
 
     const roomPressure = (t) => {
         let p = Math.max(0, Math.min(1, Number(o.ownPressure()) || 0));
@@ -158,6 +198,60 @@ export const createSharedRoom = (o) => {
             run.set(id, {value, rate: from && Number.isFinite(last.base[id]) ? last.base[id] : meter.decay,
                 bucket: meter.maxRate === null ? 0 : meter.maxRate * METER_WINDOW, filled: t, t});
         });
+        // Started afresh: the server may know the room better (a reload into a session that went on).
+        run.fresh = !last;
+        changed = true;
+    };
+
+    /**
+     * Carry on from the server's replay of the room (a driver that started it afresh): the track starts again there.
+     *
+     * @param {Object} answer room_state {time, meters: [{id, value, rate}], counts: [{id, count}]}
+     */
+    const seed = (answer) => {
+        if (!run || !run.fresh || !o.isAuthority()) {
+            return;
+        }
+        const t = Number(answer.time);
+        if (!Number.isFinite(t)) {
+            return;
+        }
+        const cp = {t, values: {}, rates: {}, base: {}, counts: {}};
+        (Array.isArray(answer.meters) ? answer.meters : []).forEach((m) => {
+            const meter = meters.get(String(m.id));
+            if (meter && Number.isFinite(Number(m.value))) {
+                cp.values[m.id] = clamp(meter, Number(m.value));
+                cp.base[m.id] = Number.isFinite(Number(m.rate)) ? Math.max(0, Number(m.rate)) : meter.decay;
+                cp.rates[m.id] = cp.base[m.id];
+            }
+        });
+        (Array.isArray(answer.counts) ? answer.counts : []).forEach((c) => {
+            if (cids.includes(String(c.id)) && Number.isInteger(c.count) && c.count >= 0) {
+                cp.counts[c.id] = c.count;
+            }
+        });
+        // Meters the server did not name keep the room this browser started.
+        run.forEach((state, id) => {
+            if (!Number.isFinite(cp.values[id])) {
+                cp.values[id] = state.value;
+                cp.base[id] = state.rate;
+                cp.rates[id] = state.rate;
+            }
+        });
+        cids.forEach((id) => {
+            if (!Number.isInteger(cp.counts[id])) {
+                cp.counts[id] = run.counts.get(id) || 0;
+            }
+        });
+        last = null;
+        track.forEach((list) => {
+            list.length = 0;
+        });
+        counttrack.forEach((list) => {
+            list.length = 0;
+        });
+        keep(cp);
+        startRun(Math.max(t, Math.floor(o.serverNow())));
         changed = true;
     };
 
@@ -350,6 +444,7 @@ export const createSharedRoom = (o) => {
             if (!run) {
                 startRun(t);
             }
+            askServer(t);
             const p = roomPressure(t);
             if (changed || !last || Math.abs(roomPressure(last.t) - p) > 1e-9) {
                 advance(t);
@@ -399,7 +494,11 @@ export const createSharedRoom = (o) => {
             if (!o.isAuthority()) {
                 // Following: the driver's run is its, and a later driver here carries on from this.
                 run = null;
+            } else if (run && run.fresh) {
+                // Another driver's room came first: it is the room, not the one started here.
+                run.fresh = false;
             }
+            seeding = seeding || {from: 0, next: Infinity, busy: false, done: true};
             keep(cp);
         },
 
@@ -455,6 +554,7 @@ export const createSharedRoom = (o) => {
         reset() {
             run = null;
             last = null;
+            seeding = null;
             pressures.clear();
             track.forEach((list) => {
                 list.length = 0;

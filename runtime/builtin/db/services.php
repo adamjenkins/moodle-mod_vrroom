@@ -40,6 +40,14 @@ $functions = [
         'readonlysession' => true,
         'capabilities' => 'mod/vrroom:view',
     ],
+    'vrroomruntime_builtin_room_state' => [
+        'classname' => \vrroomruntime_builtin\external\room_state::class,
+        'description' => 'The server\'s replay of the live room the caller\'s own attempt is in, for a browser that drives it.',
+        'type' => 'read',
+        'ajax' => true,
+        'readonlysession' => true,
+        'capabilities' => 'mod/vrroom:view',
+    ],
     'vrroomruntime_builtin_live_rooms' => [
         'classname' => \vrroomruntime_builtin\external\live_rooms::class,
         'description' => 'List the live rooms of a VR room activity (or of one of the user\'s groups) with their occupancy.',

@@ -2953,6 +2953,8 @@ const run = (p) => { // eslint-disable-line complexity
             const tp = session.evaluatoroptions ? session.evaluatoroptions.timepressure : undefined;
             return Number.isFinite(tp) ? tp : 1;
         },
+        // A room started afresh here (empty, or a reload) carries on from the server's replay of it.
+        fetchRoom: () => session.fetchRoom(),
     });
     session.setSharedRoom(sharedroom);
     const worldsync = createWorldSync({

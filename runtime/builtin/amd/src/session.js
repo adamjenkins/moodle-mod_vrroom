@@ -955,6 +955,19 @@ class Session {
     }
 
     /**
+     * The server's replay of the live room this attempt is in (vrroomruntime_builtin_room_state), for a driver that
+     * started the room afresh; a preview has no attempt, so nothing.
+     *
+     * @returns {Promise<Object|null>}
+     */
+    fetchRoom() {
+        if (this.preview || this.closed || !this.config.attemptid) {
+            return Promise.resolve(null);
+        }
+        return call('vrroomruntime_builtin_room_state', {attemptid: this.config.attemptid});
+    }
+
+    /**
      * Fetch the server state and merge it.
      *
      * @returns {Promise}

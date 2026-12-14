@@ -365,6 +365,30 @@ final class evaluator {
     }
 
     /**
+     * The room as the last evaluate() left it (DESIGN-shared-state, "Reload"): the open session's room meters and room
+     * counts at the end of the run, or null when no session is open then (or the run had no shared option).
+     *
+     * @return array|null ['meters' => [id => ['value' => float, 'rate' => float (a second, before time pressure)]],
+     *     'counts' => [task id => int]]
+     */
+    public function room_state(): ?array {
+        if ($this->shared === null || $this->session === null) {
+            return null;
+        }
+        $meters = [];
+        foreach ($this->roomstate as $id => $state) {
+            $meters[(string)$id] = ['value' => self::round7($state['value']), 'rate' => self::round7($state['rate'])];
+        }
+        $counts = [];
+        foreach (array_keys($this->roomtasks) as $pos) {
+            if (isset($this->roomcount[$pos])) {
+                $counts[$this->objectives[$pos]['id']] = (int)$this->roomcount[$pos];
+            }
+        }
+        return ['meters' => $meters, 'counts' => $counts];
+    }
+
+    /**
      * Status the candidate event would get after $events (§4.4.1 Classify): the status evaluate() records for it.
      *
      * @param array[] $events §4.4.1 events already accepted, in order.
