@@ -239,11 +239,12 @@ const edge = (knots, right = null) => {
 
 /** Hairlines in units of pi: [|azimuth|, theta] (0 is the front, 1 the back). */
 const LINES = Object.freeze({
-    // Close crops: a little higher at the front, tight round the ears, the nape low.
-    close: [[0, 0.285], [0.12, 0.29], [0.2, 0.305], [0.27, 0.37], [0.34, 0.5], [0.41, 0.56], [0.5, 0.59], [0.7, 0.62],
+    // Close crops: a little higher at the front, a slight recess at the temples, tight round the ears, the nape low.
+    close: [[0, 0.285], [0.08, 0.28], [0.15, 0.262], [0.21, 0.295], [0.27, 0.37], [0.34, 0.5], [0.41, 0.56], [0.5, 0.59], [0.7, 0.62],
         [1, 0.63]],
-    // Short hair: the forehead, the temple corners, sideburns in front of the ears, the nape.
-    'short': [[0, 0.305], [0.12, 0.31], [0.2, 0.325], [0.27, 0.39], [0.34, 0.5], [0.41, 0.57], [0.5, 0.6], [0.65, 0.62],
+    // Short hair: the forehead, a slight recess at the temples (a level line across read as a helmet), sideburns in
+    // front of the ears, the nape.
+    'short': [[0, 0.305], [0.08, 0.3], [0.15, 0.282], [0.21, 0.315], [0.27, 0.39], [0.34, 0.5], [0.41, 0.57], [0.5, 0.6], [0.65, 0.62],
         [0.85, 0.64], [1, 0.65]],
     // Hanging hair: the forehead, then down to where the hair leaves the head at the sides and back.
     hanging: [[0, 0.29], [0.14, 0.3], [0.2, 0.33], [0.26, 0.45], [0.32, 0.5], [0.6, 0.52], [1, 0.54]],

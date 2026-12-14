@@ -617,8 +617,11 @@ const SCREEN_WIDTH = 0.15;
 const SCREEN_HEIGHT = 0.136;
 const SCREEN_Y = -0.028;
 
-/** Face screen: distance of its centre from the head centre, round and square head (m). */
-const SCREEN_ROUND = HEAD_RADIUS + 0.007;
+/**
+ * Face screen: distance of its centre from the head centre, round and square head (m). The round head's is 4 mm further
+ * out than it was before the face's form (HEAD.formFactor), so its cheekbones stay well under the screen.
+ */
+const SCREEN_ROUND = HEAD_RADIUS + 0.011;
 const SCREEN_SQUARE = HEAD_HALF + 0.008;
 
 /** Face canvas size (px). */
@@ -636,8 +639,11 @@ const FACE_HEIGHT = Math.round(FACE_WIDTH * SCREEN_HEIGHT / SCREEN_WIDTH);
 const EYE_X = 0.04;
 const EYE_Y = 0.014;
 
-/** How much bigger the drawn eyes, brows, nose and mouth are than first drawn, so a face reads across a room. */
-const FEATURE = Object.freeze({eye: 1.6, mouth: 1.4, nose: 1.5});
+/**
+ * How much bigger the drawn eyes, brows, nose and mouth are than first drawn, so a face reads across a room (the eyes
+ * 1.6 and the mouth 1.4 until 2026-12-15: big eyes over a small mouth read as a sticker).
+ */
+const FEATURE = Object.freeze({eye: 1.5, mouth: 1.5, nose: 1.5});
 
 /**
  * Draw something scaled about a point of the face canvas.
@@ -738,6 +744,9 @@ const OVAL = Object.freeze({x: 0.104, y: 0.136, z: 0.116});
 
 /** Gap between an oval or heart head and its face screen (m). */
 const SCREEN_GAP = 0.008;
+
+/** How far a drawn face lies over the skin (m): on it, following its form (screenGeometry()). */
+const SKIN_LIFT = 0.0025;
 
 /** Height of the nose and of the moustache in the head (m). */
 const NOSE_Y = -0.006;
@@ -1369,6 +1378,36 @@ const heartWidth = (y) => (y >= 0.15 ? 1.07 : 1.07 - 0.37 * Math.pow((0.15 - y) 
  * @returns {number[]} [x, y, z] (m).
  */
 const headPoint = (shape, x, y, z, scale = 1) => {
+    // The face's form (chin, jaw, cheekbones, brow, sockets, temples) on every shape; hair, hats and glasses follow it.
+    const k = HEAD.formFactor(...unitOf(x, y, z));
+    const point = shapedPoint(shape, x, y, z, scale);
+    return [point[0] * k, point[1] * k, point[2] * k];
+};
+
+/**
+ * A unit vector.
+ *
+ * @param {number} x X.
+ * @param {number} y Y.
+ * @param {number} z Z.
+ * @returns {number[]}
+ */
+const unitOf = (x, y, z) => {
+    const length = Math.hypot(x, y, z) || 1;
+    return [x / length, y / length, z / length];
+};
+
+/**
+ * The point of a head shape's surface before the face's form (headPoint()).
+ *
+ * @param {string} shape Head shape.
+ * @param {number} x Direction x.
+ * @param {number} y Direction y.
+ * @param {number} z Direction z.
+ * @param {number} scale Size relative to the head (1 = the head itself).
+ * @returns {number[]} [x, y, z] (m).
+ */
+const shapedPoint = (shape, x, y, z, scale = 1) => {
     if (shape !== 'round' && shape !== 'square' && shape !== 'oval' && shape !== 'heart') {
         const point = HEAD.shapePoint(shape, x, y, z, scale);
         if (point) {
@@ -3065,7 +3104,14 @@ export const createAvatar = (THREE, appearance, options) => {
         }
         const lit = drawn && !picture;
         if (lit) {
-            // The skin's glow (skinMaterial()): its tone mixed with SKIN_GLOW, stronger on lighter skin.
+            // The skin's glow (skinMaterial()): its tone mixed with SKIN_GLOW, stronger on lighter skin. The glow is
+            // multiplied by the face's own colours (emissiveMap), so it is tinted to give the head's glow where the
+            // face is skin-coloured: untinted, the skin round the features glowed less than the head round the face,
+            // patches round the eyes on dark skin (2026-12-15).
+            const glow = new THREE.Color(mixHex(faceskin, SKIN_GLOW, 0.4));
+            const base = new THREE.Color(faceskin);
+            facelit.emissive.setRGB(glow.r / Math.max(0.02, base.r), glow.g / Math.max(0.02, base.g),
+                glow.b / Math.max(0.02, base.b));
             facelit.emissiveIntensity = 0.04 + 0.18 * lightness(faceskin);
         }
         if (facescreen.material !== (lit ? facelit : facematerial)) {
@@ -3327,7 +3373,9 @@ export const createAvatar = (THREE, appearance, options) => {
      */
     const screenGeometry = (shape, lift, bend = true) => {
         const frame = screenFrame(shape);
-        const geometry = new THREE.PlaneGeometry(SCREEN_WIDTH, SCREEN_HEIGHT, frame.flat ? 1 : 8, 12);
+        // A drawn face lies on the skin: fine enough to follow the face's form.
+        const geometry = new THREE.PlaneGeometry(SCREEN_WIDTH, SCREEN_HEIGHT, frame.flat && !bend ? 1 : bend ? 30 : 8,
+            bend ? 28 : 12);
         const position = geometry.attributes.position;
         const radius = frame.c + lift;
         for (let i = 0; i < position.count; i++) {
@@ -3342,6 +3390,13 @@ export const createAvatar = (THREE, appearance, options) => {
             } else {
                 const [ex, ez] = ellipseArc(frame.a + lift, radius, x);
                 position.setXYZ(i, -ex * k, y, ez * k);
+            }
+            if (bend) {
+                // On the skin: out from the head's centre to its surface (its form too) and SKIN_LIFT over it.
+                const u = unitOf(position.getX(i), position.getY(i), position.getZ(i));
+                const surface = headPoint(shape, u[0], u[1], u[2]);
+                const r = Math.hypot(...surface) + SKIN_LIFT + lift;
+                position.setXYZ(i, u[0] * r, u[1] * r, u[2] * r);
             }
         }
         position.needsUpdate = true;
@@ -4294,7 +4349,8 @@ export const createAvatar = (THREE, appearance, options) => {
      */
     const buildDressed = (shape, skin, bodymaterial) => {
         const doubleside = THREE.DoubleSide;
-        const headgeometry = shapeToHead(new THREE.SphereGeometry(1, 20, 14), 1, shape);
+        // Fine enough for the face's form (the chin, the cheekbones: 20 by 14 until 2026-12-15).
+        const headgeometry = shapeToHead(new THREE.SphereGeometry(1, 48, 32), 1, shape);
         const skull = new THREE.Mesh(bg(headgeometry), skin);
         skull.name = 'skull';
         headparts.add(skull);

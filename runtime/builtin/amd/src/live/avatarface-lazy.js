@@ -297,16 +297,17 @@ const NOSE_BOTTOM = -0.0075;
  * 0.014, the nose at -0.006 and the mouth at -0.022, all near the middle of the head, which left a
  * chin as long as the rest of the face; balanced (the default, also for designs saved before) puts
  * the eyes a little under the middle of the head, the nose a short way below them and the mouth
- * about halfway from the nose to the chin, so the chin under the mouth is about a fifth of the face.
+ * a short upper lip under the nose (about a quarter of the way to the chin), so the chin shows under it.
  */
 const FACE_LAYOUTS = Object.freeze({
-    balanced: Object.freeze({eye: -0.008, nose: -0.029, mouth: -0.052}),
+    // The mouth 5 mm nearer the nose than until 2026-12-15 (-0.052: a long upper lip, the mouth low and small).
+    balanced: Object.freeze({eye: -0.008, nose: -0.029, mouth: -0.047}),
     // The eyes higher, a longer nose under them: an older, longer face.
-    higheyes: Object.freeze({eye: 0.007, nose: -0.025, mouth: -0.051}),
+    higheyes: Object.freeze({eye: 0.007, nose: -0.025, mouth: -0.046}),
     // The eyes lower under a high forehead: a younger, rounder face.
-    loweyes: Object.freeze({eye: -0.019, nose: -0.037, mouth: -0.056}),
+    loweyes: Object.freeze({eye: -0.019, nose: -0.037, mouth: -0.052}),
     // A long nose and the mouth lower.
-    longnose: Object.freeze({eye: -0.006, nose: -0.04, mouth: -0.06}),
+    longnose: Object.freeze({eye: -0.006, nose: -0.04, mouth: -0.057}),
     // Everything a little closer together, round the middle of the face.
     compact: Object.freeze({eye: -0.012, nose: -0.028, mouth: -0.045}),
 });
@@ -2113,9 +2114,11 @@ const blushSpot = (ctx, x, y, rx, ry, base, colour, strength) => {
  * @param {number} strength Share of the shade in the middle (0..1).
  */
 const softSpot = (ctx, x, y, rx, ry, base, colour, strength) => {
-    for (let i = 0; i < 8; i++) {
-        const size = 1 - i * 0.09;
-        ctx.fillStyle = mix(base, colour, strength * (i + 1) / 8);
+    // Sixteen fine steps, the first a sixteenth: with eight, the outer edge showed (a dark ring round the eyes on dark
+    // skin).
+    for (let i = 0; i < 16; i++) {
+        const size = 1 - i * 0.045;
+        ctx.fillStyle = mix(base, colour, strength * Math.pow((i + 1) / 16, 1.5));
         ctx.beginPath();
         ctx.ellipse(x, y, rx * size, ry * size, 0, 0, Math.PI * 2);
         ctx.fill();
@@ -2139,9 +2142,11 @@ const BEARD_UNDER_LIP = Object.freeze(['stubble', 'heavystubble', 'soulpatch', '
  * @param {Object} c palette().
  */
 const drawShading = (ctx, env, c) => {
-    const shade = mix(c.skin, '#2b1a12', 0.6);
+    // Half as deep on the darkest skin as on the lightest: on dark skin the same mix read as dark patches round the eyes.
+    const shade = mix(c.skin, '#2b1a12', 0.3 + 0.3 * lightness(c.skin));
     const s = env.feature.eye * unit(env);
-    eyeCentres(env).forEach(([x, y]) => softSpot(ctx, x, y - 2 * s, 21 * s, 14 * s, c.skin, shade, 0.12));
+    const socket = 0.12 * (0.45 + 0.55 * lightness(c.skin));
+    eyeCentres(env).forEach(([x, y]) => softSpot(ctx, x, y - 2 * s, 21 * s, 14 * s, c.skin, shade, socket));
     // The face is drawn in front of the facial hair and the spots are opaque: none where the hair grows.
     const beard = env.look && env.look.beard;
     if (pick(env, 'nose') !== 'none' && BEARD_OVER_LIP.indexOf(beard) < 0) {
@@ -2687,12 +2692,12 @@ export const buildFeatures3D = (kit, look, shape, options) => {
         // On the face screen where it is at the nose's height (it is bent back towards the chin).
         const bend = typeof kit.screenBend === 'function' ? kit.screenBend(shape, noseY) : 1;
         out += kit.screenFrame(shape).c * bend;
-        // The skin tone, lit softly (it glows a little in its own colour), so a nose reads as skin,
-        // not as a dark ball.
-        const glow = skin.emissive ? {emissive: skin.emissive.clone(), emissiveIntensity: (skin.emissiveIntensity || 0) + 0.08} :
-            {emissive: skin.color.clone(), emissiveIntensity: 0.12};
-        const material = kit.bm(new THREE.MeshStandardMaterial(Object.assign({color: skin.color.clone(), roughness: 0.8,
-            metalness: 0}, glow)));
+        // The skin itself, glowing as the head does, so the nose is the face's own tone, seen by its shading only: with
+        // 0.08 more glow it stood out as a lighter wedge on the face (until 2026-12-15).
+        const glow = skin.emissive ? {emissive: skin.emissive.clone(), emissiveIntensity: skin.emissiveIntensity || 0} :
+            {emissive: skin.color.clone(), emissiveIntensity: 0.04};
+        const material = kit.bm(new THREE.MeshStandardMaterial(Object.assign({color: skin.color.clone(),
+            roughness: skin.roughness === undefined ? 0.75 : skin.roughness, metalness: 0}, glow)));
         nose = new THREE.Mesh(kit.bg(geometry), material);
         nose.name = 'nose';
         nose.position.set(0, y, -out);
