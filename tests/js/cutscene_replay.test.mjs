@@ -128,12 +128,13 @@ test('a script that cannot be played is refused', () => {
     bad.moves[0].from = 100;
     assert.deepEqual(english(validateScript(bad)), [
         'moves[2].path[0] names no mark "nowhere"',
-        'the visitor need a move from 0',
-        'cues[0].act must be a pose of a figure',
-        'the script must end (one cue {end: true})',
-        'shots[0] needs a shot (grab, walk, outside or shove) in a script that needs doors',
+        'moves: the visitor needs a move from 0',
+        'cues[0] needs act (an avatar pose), who (a figure) and, if any, target (the visitor or a person)',
+        'cues: the script must have exactly one end cue ({end: true})',
+        'shots[0].shot must be grab, walk, outside or shove, with needs.doors at least 1 (room doors)',
     ]);
     assert.notDeepEqual(registerScene('broken', bad), []);
     assert.equal(sceneOf('broken'), null);
-    assert.deepEqual(english(registerScene('Not a word', THROWN_OUT)), ['the name must be a word']);
+    assert.deepEqual(english(registerScene('Not a word', THROWN_OUT)),
+        ['a cut scene\'s name is a-z, 0-9, _ and -, from a letter, at most 64 characters']);
 });

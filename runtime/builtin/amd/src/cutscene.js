@@ -150,6 +150,12 @@ export const DANCES = Object.freeze(['wave', 'hattip', 'dab', 'horseride', 'maca
 /** @var {string[]} The doorway shots a script can name (they need the room's doors). */
 const SHOTS = ['grab', 'walk', 'outside', 'shove'];
 
+/** @var {string[]} The ways through the room's doors (they need the room's doors; no named way may take these names). */
+const DOORWAY_DIRS = Object.freeze(['hall', 'out']);
+
+/** @var {string[]} The kinds of a cue: each cue has exactly one (in cutscene_script.php's CUE_KEYS order). */
+const CUE_KINDS = Object.freeze(['act', 'gesture', 'dance', 'say', 'door', 'end']);
+
 /** @var {string[]} The kinds of a room's place a mark may name ('<kind>:<name>'). */
 export const PLACE_KINDS = Object.freeze(['spawn', 'spot', 'anchor', 'roleplay', 'zone']);
 
@@ -169,19 +175,21 @@ const OBJECT_ID = /^[A-Za-z0-9_.#-]{1,64}$/;
 
 /**
  * @var {string[]} The mod_vrroom lang string ids validateScript() and registerScene() can return (the editor prefetches
- *     them). The same ids as cutscene_script.php where the message is the same; cutcheck_js_* where only this check has it.
+ *     them). The same ids as cutscene_script.php wherever the check is the same, so a teacher sees one wording and a
+ *     translator one string; an id of its own only where this check differs from the server's (or has no twin).
  */
 export const PROBLEM_KEYS = Object.freeze([
-    'cutcheck_end_true', 'cutcheck_face_way_turn_going', 'cutcheck_js_act', 'cutcheck_js_cue_at',
-    'cutcheck_js_cue_kind', 'cutcheck_js_cues_most', 'cutcheck_js_dance', 'cutcheck_js_dir_end', 'cutcheck_js_dir_name',
-    'cutcheck_js_door', 'cutcheck_js_end', 'cutcheck_js_face_towards', 'cutcheck_js_figures_most',
-    'cutcheck_js_gesture', 'cutcheck_js_mark_doorway', 'cutcheck_js_mark_name', 'cutcheck_js_mark_object',
-    'cutcheck_js_mark_place', 'cutcheck_js_mark_shape', 'cutcheck_js_move', 'cutcheck_js_move_from_0',
-    'cutcheck_js_moves_most', 'cutcheck_js_name_word', 'cutcheck_js_names_mark', 'cutcheck_js_needs',
-    'cutcheck_js_point_dir', 'cutcheck_js_point_shape', 'cutcheck_js_say', 'cutcheck_js_shot_camera',
-    'cutcheck_js_shot_doorway', 'cutcheck_js_shot_times', 'cutcheck_js_shot_view', 'cutcheck_js_shots_most',
-    'cutcheck_js_title_text', 'cutcheck_offset_x_z', 'cutcheck_path_one_two_points', 'cutcheck_script_object',
-    'cutcheck_side_1_1',
+    'cutcheck_act_cue', 'cutcheck_beside_mark_person', 'cutcheck_camera_names_camera_needs', 'cutcheck_cue_at_when',
+    'cutcheck_cue_kind', 'cutcheck_cues_list_most_cues', 'cutcheck_cues_script_exactly_one', 'cutcheck_dance_cue',
+    'cutcheck_door_cue', 'cutcheck_end_true', 'cutcheck_face_towards_names_mark', 'cutcheck_face_way_turn_going',
+    'cutcheck_gesture_cue', 'cutcheck_mark_name_pattern', 'cutcheck_mark_post_beside_dir', 'cutcheck_mark_shape',
+    'cutcheck_move_who_times', 'cutcheck_moves_list_most_moves', 'cutcheck_moves_moves_so_needs',
+    'cutcheck_moves_visitor_needs_move', 'cutcheck_names_mark', 'cutcheck_names_mark_person_scene',
+    'cutcheck_needs_cameras_doors', 'cutcheck_needs_times_0_ms', 'cutcheck_object_names_object_scene',
+    'cutcheck_offset_x_z', 'cutcheck_path_one_two_points', 'cutcheck_place_kind_name_kind', 'cutcheck_point_dir',
+    'cutcheck_say_cue', 'cutcheck_scene_name_word', 'cutcheck_script_figures_most', 'cutcheck_script_object',
+    'cutcheck_shot_doorway', 'cutcheck_shot_view', 'cutcheck_shots_list_most_shots', 'cutcheck_side_1_1',
+    'cutcheck_stumble_names_mark', 'cutcheck_title_text_most_characters', 'cutcheck_uses_doors', 'cutcheck_way_name',
 ]);
 
 /**
@@ -221,23 +229,23 @@ const marksOf = (script, doorway, errors) => {
     const marks = new Set(['start', 'post']);
     Object.entries(isObj(script.marks) ? script.marks : {}).forEach(([name, mark]) => {
         if (!NAME.test(name)) {
-            errors.push({key: 'cutcheck_js_mark_name', a: `marks.${name}`});
+            errors.push({key: 'cutcheck_mark_name_pattern', a: `marks.${name}`});
         }
         if (isObj(mark) && (typeof mark.along === 'number' || typeof mark.walk === 'number')) {
             if (!doorway) {
-                errors.push({key: 'cutcheck_js_mark_doorway', a: `marks.${name}`});
+                errors.push({key: 'cutcheck_uses_doors', a: `marks.${name}`});
             }
         } else if (isObj(mark) && (typeof mark.place === 'string' || typeof mark.object === 'string')) {
             if (typeof mark.place === 'string' ? !PLACE.test(mark.place) : !OBJECT_ID.test(mark.object)) {
                 errors.push(typeof mark.place === 'string'
-                    ? {key: 'cutcheck_js_mark_place', a: {where: `marks.${name}`, list: PLACE_KINDS.join(', ')}}
-                    : {key: 'cutcheck_js_mark_object', a: `marks.${name}`});
+                    ? {key: 'cutcheck_place_kind_name_kind', a: {where: `marks.${name}`, list: PLACE_KINDS.join(', ')}}
+                    : {key: 'cutcheck_object_names_object_scene', a: `marks.${name}`});
             }
             if (mark.offset !== undefined && !isPoint(mark.offset, 2)) {
                 errors.push({key: 'cutcheck_offset_x_z', a: `marks.${name}`});
             }
         } else if (!(isObj(mark) && isPoint(mark.at, 3))) {
-            errors.push({key: 'cutcheck_js_mark_shape', a: `marks.${name}`});
+            errors.push({key: 'cutcheck_mark_shape', a: `marks.${name}`});
         }
         marks.add(name);
     });
@@ -253,11 +261,11 @@ const marksOf = (script, doorway, errors) => {
  */
 const needsProblems = (script, errors) => {
     if (script.title !== undefined && (typeof script.title !== 'string' || script.title.length > LIMITS.title)) {
-        errors.push({key: 'cutcheck_js_title_text'});
+        errors.push({key: 'cutcheck_title_text_most_characters', a: LIMITS.title});
     }
     const needs = isObj(script.needs) ? script.needs : {};
     if (!Array.isArray(needs.cameras) || !Number.isInteger(needs.doors) || needs.doors < 0) {
-        errors.push({key: 'cutcheck_js_needs'});
+        errors.push({key: 'cutcheck_needs_cameras_doors'});
     }
     return needs;
 };
@@ -272,14 +280,14 @@ const needsProblems = (script, errors) => {
  */
 const motionProblem = (c, where, k) => {
     if (c.act !== undefined && (!ACTS.includes(c.act) || !k.figure(c.who) || (c.target !== undefined && !k.one(c.target)))) {
-        return {key: 'cutcheck_js_act', a: where};
+        return {key: 'cutcheck_act_cue', a: where};
     }
     if (c.gesture !== undefined && (!GESTURES.includes(c.gesture) || !k.figure(c.who)
         || (c.target !== undefined && !(k.marks.has(c.target) || k.one(c.target))))) {
-        return {key: 'cutcheck_js_gesture', a: where};
+        return {key: 'cutcheck_gesture_cue', a: where};
     }
     if (c.dance !== undefined && (!DANCES.includes(c.dance) || !k.figure(c.who))) {
-        return {key: 'cutcheck_js_dance', a: where};
+        return {key: 'cutcheck_dance_cue', a: where};
     }
     return null;
 };
@@ -294,17 +302,17 @@ const motionProblem = (c, where, k) => {
  */
 const cueProblem = (c, where, k) => {
     if (!isObj(c) || !isTime(c.at) || (c.when !== undefined && c.when !== 'before' && c.when !== 'after')) {
-        return {key: 'cutcheck_js_cue_at', a: where};
+        return {key: 'cutcheck_cue_at_when', a: where};
     }
-    if (['act', 'gesture', 'dance', 'door', 'say', 'end'].filter((kind) => c[kind] !== undefined).length !== 1) {
-        return {key: 'cutcheck_js_cue_kind', a: where};
+    if (CUE_KINDS.filter((kind) => c[kind] !== undefined).length !== 1) {
+        return {key: 'cutcheck_cue_kind', a: {where: where, list: CUE_KINDS.join(', ')}};
     }
     if (c.door !== undefined && (!['open', 'close', 'shut'].includes(c.door) || !k.doorway)) {
-        return {key: 'cutcheck_js_door', a: where};
+        return {key: 'cutcheck_door_cue', a: where};
     }
     if (c.say !== undefined && c.say !== 'line' && !(isObj(c.say) && typeof c.say.text === 'string'
         && c.say.text.length > 0 && c.say.text.length <= LIMITS.say && (c.who === undefined || k.one(c.who)))) {
-        return {key: 'cutcheck_js_say', a: where};
+        return {key: 'cutcheck_say_cue', a: where};
     }
     if (c.end !== undefined && c.end !== true) {
         return {key: 'cutcheck_end_true', a: where};
@@ -322,17 +330,17 @@ const cueProblem = (c, where, k) => {
  */
 const shotProblem = (sh, where, k) => {
     if (!isObj(sh) || !isTime(sh.from) || !isTime(sh.to) || sh.to <= sh.from) {
-        return {key: 'cutcheck_js_shot_times', a: where};
+        return {key: 'cutcheck_needs_times_0_ms', a: {where: where, max: LIMITS.time}};
     }
     if (sh.shot !== undefined) {
-        return SHOTS.includes(sh.shot) && k.doorway ? null : {key: 'cutcheck_js_shot_doorway', a: where};
+        return SHOTS.includes(sh.shot) && k.doorway ? null : {key: 'cutcheck_shot_doorway', a: where};
     }
     if (sh.camera !== undefined) {
-        return k.cameras.includes(sh.camera) ? null : {key: 'cutcheck_js_shot_camera', a: where};
+        return k.cameras.includes(sh.camera) ? null : {key: 'cutcheck_camera_names_camera_needs', a: where};
     }
     const view = sh.view;
     const looks = isObj(view) && (isPoint(view.look, 3) || (isObj(view.look) && k.one(view.look.who)));
-    return looks && isPoint(view.position, 3) ? null : {key: 'cutcheck_js_shot_view', a: where};
+    return looks && isPoint(view.position, 3) ? null : {key: 'cutcheck_shot_view', a: where};
 };
 
 /**
@@ -357,14 +365,14 @@ export const validateScript = (script) => {
     const figure = (who) => who === 'visitor' || who === 'guards' || (typeof who === 'string' && PERSON.test(who)
         && !marks.has(who));
     const one = (who) => figure(who) && who !== 'guards';
-    const dirs = new Set(doorway ? ['hall', 'out'] : []);
+    const dirs = new Set(doorway ? DOORWAY_DIRS : []);
     Object.entries(isObj(script.dirs) ? script.dirs : {}).forEach(([name, d]) => {
-        if (!NAME.test(name) || name === 'hall' || name === 'out') {
-            errors.push({key: 'cutcheck_js_dir_name', a: `dirs.${name}`});
+        if (!NAME.test(name) || DOORWAY_DIRS.includes(name)) {
+            errors.push({key: 'cutcheck_way_name', a: {where: `dirs.${name}`, list: DOORWAY_DIRS.join(' or ')}});
         }
         ['from', 'to'].forEach((end) => {
             if (!isObj(d) || !(marks.has(d[end]) || one(d[end]))) {
-                errors.push({key: 'cutcheck_js_dir_end', a: {where: `dirs.${name}`, end: end}});
+                errors.push({key: 'cutcheck_names_mark_person_scene', a: {where: `dirs.${name}`, end: end}});
             }
         });
         dirs.add(name);
@@ -372,27 +380,29 @@ export const validateScript = (script) => {
     const point = (p, where, who) => {
         if (typeof p === 'string') {
             if (!marks.has(p)) {
-                errors.push({key: 'cutcheck_js_names_mark', a: {where: where, mark: String(p)}});
+                errors.push({key: 'cutcheck_names_mark', a: {where: where, mark: String(p)}});
             }
         } else if (isObj(p) && (p.beside !== undefined || p.stumble !== undefined)) {
             const at = p.beside !== undefined ? p.beside : p.stumble;
             if (at !== 'visitor' && !marks.has(at) && !(p.beside !== undefined && one(at) && at !== who)) {
-                errors.push({key: 'cutcheck_js_names_mark', a: {where: where, mark: String(at)}});
+                errors.push(p.beside !== undefined
+                    ? {key: 'cutcheck_beside_mark_person', a: {where: where, mark: String(at)}}
+                    : {key: 'cutcheck_stumble_names_mark', a: where});
             }
             if (!dirs.has(p.dir)) {
-                errors.push({key: 'cutcheck_js_point_dir', a: where});
+                errors.push({key: 'cutcheck_point_dir', a: where});
             }
             if (p.side !== undefined && p.side !== 1 && p.side !== -1) {
                 errors.push({key: 'cutcheck_side_1_1', a: where});
             }
         } else {
-            errors.push({key: 'cutcheck_js_point_shape', a: where});
+            errors.push({key: 'cutcheck_mark_post_beside_dir', a: where});
         }
     };
     const facing = (f, where) => {
         if (isObj(f) && f.towards !== undefined) {
             if (!(marks.has(f.towards) || one(f.towards))) {
-                errors.push({key: 'cutcheck_js_face_towards', a: where});
+                errors.push({key: 'cutcheck_face_towards_names_mark', a: where});
             }
             return;
         }
@@ -403,14 +413,14 @@ export const validateScript = (script) => {
     };
     const moves = Array.isArray(script.moves) ? script.moves : [null];
     if (moves.length > LIMITS.moves) {
-        errors.push({key: 'cutcheck_js_moves_most', a: LIMITS.moves});
+        errors.push({key: 'cutcheck_moves_list_most_moves', a: LIMITS.moves});
     }
     const figures = new Set(['visitor']);
     moves.forEach((m, i) => {
         const where = `moves[${i}]`;
         if (!isObj(m) || !figure(m.who) || !isTime(m.from) || !isTime(m.to) || m.to <= m.from
             || (m.over !== undefined && !(isTime(m.over) && m.over > 0))) {
-            errors.push({key: 'cutcheck_js_move', a: where});
+            errors.push({key: 'cutcheck_move_who_times', a: where});
             return;
         }
         figures.add(m.who);
@@ -423,12 +433,13 @@ export const validateScript = (script) => {
     });
     figures.forEach((who) => {
         if (!(Array.isArray(script.moves) && script.moves.some((m) => isObj(m) && m.who === who && m.from === 0))) {
-            errors.push({key: 'cutcheck_js_move_from_0', a: who});
+            errors.push(who === 'visitor' ? {key: 'cutcheck_moves_visitor_needs_move'}
+                : {key: 'cutcheck_moves_moves_so_needs', a: who});
         }
     });
     const cues = Array.isArray(script.cues) ? script.cues : [];
     if (cues.length > LIMITS.cues) {
-        errors.push({key: 'cutcheck_js_cues_most', a: LIMITS.cues});
+        errors.push({key: 'cutcheck_cues_list_most_cues', a: LIMITS.cues});
     }
     cues.forEach((c, i) => {
         const problem = cueProblem(c, `cues[${i}]`, {marks: marks, figure: figure, one: one, doorway: doorway});
@@ -440,11 +451,11 @@ export const validateScript = (script) => {
         }
     });
     if (cues.filter((c) => isObj(c) && c.end === true).length !== 1) {
-        errors.push({key: 'cutcheck_js_end'});
+        errors.push({key: 'cutcheck_cues_script_exactly_one'});
     }
     const shots = Array.isArray(script.shots) ? script.shots : [null];
     if (shots.length > LIMITS.shots) {
-        errors.push({key: 'cutcheck_js_shots_most', a: LIMITS.shots});
+        errors.push({key: 'cutcheck_shots_list_most_shots', a: LIMITS.shots});
     }
     shots.forEach((sh, i) => {
         const problem = shotProblem(sh, `shots[${i}]`, {cameras: cameras, one: one, doorway: doorway});
@@ -453,7 +464,7 @@ export const validateScript = (script) => {
         }
     });
     if (figures.size > LIMITS.figures) {
-        errors.push({key: 'cutcheck_js_figures_most', a: LIMITS.figures});
+        errors.push({key: 'cutcheck_script_figures_most', a: {count: figures.size, max: LIMITS.figures}});
     }
     return errors;
 };
@@ -468,7 +479,7 @@ export const validateScript = (script) => {
  */
 export const registerScene = (name, script) => {
     const errors = /^[a-z][a-z0-9_-]{0,63}$/.test(String(name)) ? validateScript(script)
-        : [{key: 'cutcheck_js_name_word'}];
+        : [{key: 'cutcheck_scene_name_word'}];
     if (!errors.length) {
         SCENES.set(String(name), script);
     }

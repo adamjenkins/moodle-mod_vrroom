@@ -24,6 +24,9 @@ namespace mod_vrroom\local\scene;
  * Every name a script uses is checked against the scene (its characters and objects) and, when the room is an installed
  * pack room, against the room's places and cameras (as room_screens does for screens); otherwise only their shape.
  *
+ * Its messages are the cutcheck_* lang strings that validateScript() returns too wherever the two check the same thing,
+ * so a teacher sees one wording; tests/fixtures/cutscene/check-cases.json holds scripts both refuse alike.
+ *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -259,7 +262,11 @@ final class cutscene_script {
                     $at = "{$where}.path[{$j}]";
                     if (is_string($point)) {
                         if ($point !== 'post' && !$ismark($point)) {
-                            $errors[] = get_string('cutcheck_names_mark', 'mod_vrroom', $at);
+                            $errors[] = get_string(
+                                'cutcheck_names_mark',
+                                'mod_vrroom',
+                                (object)['where' => $at, 'mark' => $point]
+                            );
                         }
                     } else if (self::is_map($point) && array_key_exists('beside', $point)) {
                         if (array_diff(array_keys($point), ['beside', 'dir', 'side'])) {

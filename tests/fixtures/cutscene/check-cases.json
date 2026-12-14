@@ -1,0 +1,1831 @@
+{
+    "about": "Shared by tests/local/scene/cutscene_parity_test.php (cutscene_script::errors(), PHP) and tests/js/cutscene_parity.test.mjs (validateScript(), JS): for each script both checkers must give exactly these messages, in this order (the lang/en strings cutcheck_*). The PHP check runs with the context below: the scene's people and objects by id, the room not known (places and cameras by shape).",
+    "context": {
+        "characters": [
+            "c-officer",
+            "c-extra-1",
+            "c-extra-2",
+            "c-extra-3",
+            "c-extra-4",
+            "c-extra-5",
+            "c-extra-6",
+            "c-extra-7",
+            "c-extra-8",
+            "c-extra-9",
+            "c-extra-10",
+            "c-extra-11"
+        ],
+        "objects": [
+            "fs-helmet"
+        ],
+        "known": false
+    },
+    "cases": [
+        {
+            "name": "a valid script",
+            "script": {
+                "title": "Parity",
+                "needs": {
+                    "cameras": [
+                        "gate_view"
+                    ],
+                    "doors": 0
+                },
+                "marks": {
+                    "desk": {
+                        "at": [
+                            1,
+                            0,
+                            2
+                        ]
+                    }
+                },
+                "dirs": {
+                    "to_desk": {
+                        "from": "start",
+                        "to": "desk"
+                    }
+                },
+                "moves": [
+                    {
+                        "who": "visitor",
+                        "from": 0,
+                        "to": 2000,
+                        "path": [
+                            "start",
+                            "desk"
+                        ],
+                        "face": {
+                            "going": "to_desk"
+                        }
+                    }
+                ],
+                "cues": [
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    }
+                ],
+                "shots": [
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    }
+                ]
+            },
+            "errors": []
+        },
+        {
+            "name": "a script that is no object",
+            "script": "airport-thrown-out",
+            "errors": [
+                "the script must be an object"
+            ]
+        },
+        {
+            "name": "a title too long",
+            "script": {
+                "title": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "needs": {
+                    "cameras": [
+                        "gate_view"
+                    ],
+                    "doors": 0
+                },
+                "marks": {
+                    "desk": {
+                        "at": [
+                            1,
+                            0,
+                            2
+                        ]
+                    }
+                },
+                "dirs": {
+                    "to_desk": {
+                        "from": "start",
+                        "to": "desk"
+                    }
+                },
+                "moves": [
+                    {
+                        "who": "visitor",
+                        "from": 0,
+                        "to": 2000,
+                        "path": [
+                            "start",
+                            "desk"
+                        ],
+                        "face": {
+                            "going": "to_desk"
+                        }
+                    }
+                ],
+                "cues": [
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    }
+                ],
+                "shots": [
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    }
+                ]
+            },
+            "errors": [
+                "title must be text of at most 100 characters"
+            ]
+        },
+        {
+            "name": "a mark at an object the scene lacks",
+            "script": {
+                "title": "Parity",
+                "needs": {
+                    "cameras": [
+                        "gate_view"
+                    ],
+                    "doors": 0
+                },
+                "marks": {
+                    "desk": {
+                        "at": [
+                            1,
+                            0,
+                            2
+                        ]
+                    },
+                    "box": {
+                        "object": "a crate"
+                    }
+                },
+                "dirs": {
+                    "to_desk": {
+                        "from": "start",
+                        "to": "desk"
+                    }
+                },
+                "moves": [
+                    {
+                        "who": "visitor",
+                        "from": 0,
+                        "to": 2000,
+                        "path": [
+                            "start",
+                            "desk"
+                        ],
+                        "face": {
+                            "going": "to_desk"
+                        }
+                    }
+                ],
+                "cues": [
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    }
+                ],
+                "shots": [
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    }
+                ]
+            },
+            "errors": [
+                "marks.box.object names no object of the scene"
+            ]
+        },
+        {
+            "name": "a mark at a place of no kind",
+            "script": {
+                "title": "Parity",
+                "needs": {
+                    "cameras": [
+                        "gate_view"
+                    ],
+                    "doors": 0
+                },
+                "marks": {
+                    "desk": {
+                        "at": [
+                            1,
+                            0,
+                            2
+                        ]
+                    },
+                    "box": {
+                        "place": "object:crate"
+                    }
+                },
+                "dirs": {
+                    "to_desk": {
+                        "from": "start",
+                        "to": "desk"
+                    }
+                },
+                "moves": [
+                    {
+                        "who": "visitor",
+                        "from": 0,
+                        "to": 2000,
+                        "path": [
+                            "start",
+                            "desk"
+                        ],
+                        "face": {
+                            "going": "to_desk"
+                        }
+                    }
+                ],
+                "cues": [
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    }
+                ],
+                "shots": [
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    }
+                ]
+            },
+            "errors": [
+                "marks.box.place must be '<kind>:<name>', kind one of spawn, spot, anchor, roleplay, zone (roleplay:<name> may end in :a or :b)"
+            ]
+        },
+        {
+            "name": "a mark of no shape",
+            "script": {
+                "title": "Parity",
+                "needs": {
+                    "cameras": [
+                        "gate_view"
+                    ],
+                    "doors": 0
+                },
+                "marks": {
+                    "desk": {
+                        "at": [
+                            1,
+                            0,
+                            2
+                        ]
+                    },
+                    "box": {
+                        "near": "desk"
+                    }
+                },
+                "dirs": {
+                    "to_desk": {
+                        "from": "start",
+                        "to": "desk"
+                    }
+                },
+                "moves": [
+                    {
+                        "who": "visitor",
+                        "from": 0,
+                        "to": 2000,
+                        "path": [
+                            "start",
+                            "desk"
+                        ],
+                        "face": {
+                            "going": "to_desk"
+                        }
+                    }
+                ],
+                "cues": [
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    }
+                ],
+                "shots": [
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    }
+                ]
+            },
+            "errors": [
+                "marks.box must be {along}, {walk}, {place} or {object} (each may have an offset) or {at}"
+            ]
+        },
+        {
+            "name": "a doorway mark without doors",
+            "script": {
+                "title": "Parity",
+                "needs": {
+                    "cameras": [
+                        "gate_view"
+                    ],
+                    "doors": 0
+                },
+                "marks": {
+                    "desk": {
+                        "at": [
+                            1,
+                            0,
+                            2
+                        ]
+                    },
+                    "walkway": {
+                        "walk": 2
+                    }
+                },
+                "dirs": {
+                    "to_desk": {
+                        "from": "start",
+                        "to": "desk"
+                    }
+                },
+                "moves": [
+                    {
+                        "who": "visitor",
+                        "from": 0,
+                        "to": 2000,
+                        "path": [
+                            "start",
+                            "desk"
+                        ],
+                        "face": {
+                            "going": "to_desk"
+                        }
+                    }
+                ],
+                "cues": [
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    }
+                ],
+                "shots": [
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    }
+                ]
+            },
+            "errors": [
+                "marks.walkway uses the room's doors: needs.doors must be at least 1"
+            ]
+        },
+        {
+            "name": "a way named hall",
+            "script": {
+                "title": "Parity",
+                "needs": {
+                    "cameras": [
+                        "gate_view"
+                    ],
+                    "doors": 0
+                },
+                "marks": {
+                    "desk": {
+                        "at": [
+                            1,
+                            0,
+                            2
+                        ]
+                    }
+                },
+                "dirs": {
+                    "to_desk": {
+                        "from": "start",
+                        "to": "desk"
+                    },
+                    "hall": {
+                        "from": "desk",
+                        "to": "start"
+                    }
+                },
+                "moves": [
+                    {
+                        "who": "visitor",
+                        "from": 0,
+                        "to": 2000,
+                        "path": [
+                            "start",
+                            "desk"
+                        ],
+                        "face": {
+                            "going": "to_desk"
+                        }
+                    }
+                ],
+                "cues": [
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    }
+                ],
+                "shots": [
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    }
+                ]
+            },
+            "errors": [
+                "dirs.hall: a way's name is a-z, 0-9 and _, from a letter, at most 32 characters, and not hall or out"
+            ]
+        },
+        {
+            "name": "a way to the guards",
+            "script": {
+                "title": "Parity",
+                "needs": {
+                    "cameras": [
+                        "gate_view"
+                    ],
+                    "doors": 0
+                },
+                "marks": {
+                    "desk": {
+                        "at": [
+                            1,
+                            0,
+                            2
+                        ]
+                    }
+                },
+                "dirs": {
+                    "to_desk": {
+                        "from": "start",
+                        "to": "guards"
+                    }
+                },
+                "moves": [
+                    {
+                        "who": "visitor",
+                        "from": 0,
+                        "to": 2000,
+                        "path": [
+                            "start",
+                            "desk"
+                        ],
+                        "face": {
+                            "going": "to_desk"
+                        }
+                    }
+                ],
+                "cues": [
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    }
+                ],
+                "shots": [
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    }
+                ]
+            },
+            "errors": [
+                "dirs.to_desk.to names no mark or person of the scene (not the guards)"
+            ]
+        },
+        {
+            "name": "a path to no mark",
+            "script": {
+                "title": "Parity",
+                "needs": {
+                    "cameras": [
+                        "gate_view"
+                    ],
+                    "doors": 0
+                },
+                "marks": {
+                    "desk": {
+                        "at": [
+                            1,
+                            0,
+                            2
+                        ]
+                    }
+                },
+                "dirs": {
+                    "to_desk": {
+                        "from": "start",
+                        "to": "desk"
+                    }
+                },
+                "moves": [
+                    {
+                        "who": "visitor",
+                        "from": 0,
+                        "to": 2000,
+                        "path": [
+                            "start",
+                            "nowhere"
+                        ],
+                        "face": {
+                            "going": "to_desk"
+                        }
+                    }
+                ],
+                "cues": [
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    }
+                ],
+                "shots": [
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    }
+                ]
+            },
+            "errors": [
+                "moves[0].path[1] names no mark \"nowhere\""
+            ]
+        },
+        {
+            "name": "a path point of no shape",
+            "script": {
+                "title": "Parity",
+                "needs": {
+                    "cameras": [
+                        "gate_view"
+                    ],
+                    "doors": 0
+                },
+                "marks": {
+                    "desk": {
+                        "at": [
+                            1,
+                            0,
+                            2
+                        ]
+                    }
+                },
+                "dirs": {
+                    "to_desk": {
+                        "from": "start",
+                        "to": "desk"
+                    }
+                },
+                "moves": [
+                    {
+                        "who": "visitor",
+                        "from": 0,
+                        "to": 2000,
+                        "path": [
+                            "start",
+                            {
+                                "near": "desk"
+                            }
+                        ],
+                        "face": {
+                            "going": "to_desk"
+                        }
+                    }
+                ],
+                "cues": [
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    }
+                ],
+                "shots": [
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    }
+                ]
+            },
+            "errors": [
+                "moves[0].path[1] must be a mark, post, {beside, dir} or {stumble, dir}"
+            ]
+        },
+        {
+            "name": "a stumble from no mark",
+            "script": {
+                "title": "Parity",
+                "needs": {
+                    "cameras": [
+                        "gate_view"
+                    ],
+                    "doors": 0
+                },
+                "marks": {
+                    "desk": {
+                        "at": [
+                            1,
+                            0,
+                            2
+                        ]
+                    }
+                },
+                "dirs": {
+                    "to_desk": {
+                        "from": "start",
+                        "to": "desk"
+                    }
+                },
+                "moves": [
+                    {
+                        "who": "visitor",
+                        "from": 0,
+                        "to": 2000,
+                        "path": [
+                            {
+                                "stumble": "nowhere",
+                                "dir": "to_desk"
+                            }
+                        ],
+                        "face": {
+                            "going": "to_desk"
+                        }
+                    }
+                ],
+                "cues": [
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    }
+                ],
+                "shots": [
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    }
+                ]
+            },
+            "errors": [
+                "moves[0].path[0].stumble names no mark"
+            ]
+        },
+        {
+            "name": "facing towards the guards",
+            "script": {
+                "title": "Parity",
+                "needs": {
+                    "cameras": [
+                        "gate_view"
+                    ],
+                    "doors": 0
+                },
+                "marks": {
+                    "desk": {
+                        "at": [
+                            1,
+                            0,
+                            2
+                        ]
+                    }
+                },
+                "dirs": {
+                    "to_desk": {
+                        "from": "start",
+                        "to": "desk"
+                    }
+                },
+                "moves": [
+                    {
+                        "who": "visitor",
+                        "from": 0,
+                        "to": 2000,
+                        "path": [
+                            "start",
+                            "desk"
+                        ],
+                        "face": {
+                            "towards": "guards"
+                        }
+                    }
+                ],
+                "cues": [
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    }
+                ],
+                "shots": [
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    }
+                ]
+            },
+            "errors": [
+                "moves[0].face.towards names no mark or person of the scene (not the guards)"
+            ]
+        },
+        {
+            "name": "a person without a move from 0",
+            "script": {
+                "title": "Parity",
+                "needs": {
+                    "cameras": [
+                        "gate_view"
+                    ],
+                    "doors": 0
+                },
+                "marks": {
+                    "desk": {
+                        "at": [
+                            1,
+                            0,
+                            2
+                        ]
+                    }
+                },
+                "dirs": {
+                    "to_desk": {
+                        "from": "start",
+                        "to": "desk"
+                    }
+                },
+                "moves": [
+                    {
+                        "who": "visitor",
+                        "from": 0,
+                        "to": 2000,
+                        "path": [
+                            "start",
+                            "desk"
+                        ],
+                        "face": {
+                            "going": "to_desk"
+                        }
+                    },
+                    {
+                        "who": "c-officer",
+                        "from": 500,
+                        "to": 2000,
+                        "path": [
+                            "post"
+                        ],
+                        "face": {
+                            "towards": "visitor"
+                        }
+                    }
+                ],
+                "cues": [
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    }
+                ],
+                "shots": [
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    }
+                ]
+            },
+            "errors": [
+                "moves: c-officer moves, so needs a move from 0"
+            ]
+        },
+        {
+            "name": "a cue of two kinds",
+            "script": {
+                "title": "Parity",
+                "needs": {
+                    "cameras": [
+                        "gate_view"
+                    ],
+                    "doors": 0
+                },
+                "marks": {
+                    "desk": {
+                        "at": [
+                            1,
+                            0,
+                            2
+                        ]
+                    }
+                },
+                "dirs": {
+                    "to_desk": {
+                        "from": "start",
+                        "to": "desk"
+                    }
+                },
+                "moves": [
+                    {
+                        "who": "visitor",
+                        "from": 0,
+                        "to": 2000,
+                        "path": [
+                            "start",
+                            "desk"
+                        ],
+                        "face": {
+                            "going": "to_desk"
+                        }
+                    }
+                ],
+                "cues": [
+                    {
+                        "at": 1000,
+                        "say": "line",
+                        "dance": "wave"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    }
+                ],
+                "shots": [
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    }
+                ]
+            },
+            "errors": [
+                "cues[0] must have exactly one of act, gesture, dance, say, door, end"
+            ]
+        },
+        {
+            "name": "no end",
+            "script": {
+                "title": "Parity",
+                "needs": {
+                    "cameras": [
+                        "gate_view"
+                    ],
+                    "doors": 0
+                },
+                "marks": {
+                    "desk": {
+                        "at": [
+                            1,
+                            0,
+                            2
+                        ]
+                    }
+                },
+                "dirs": {
+                    "to_desk": {
+                        "from": "start",
+                        "to": "desk"
+                    }
+                },
+                "moves": [
+                    {
+                        "who": "visitor",
+                        "from": 0,
+                        "to": 2000,
+                        "path": [
+                            "start",
+                            "desk"
+                        ],
+                        "face": {
+                            "going": "to_desk"
+                        }
+                    }
+                ],
+                "cues": [],
+                "shots": [
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    }
+                ]
+            },
+            "errors": [
+                "cues: the script must have exactly one end cue ({end: true})"
+            ]
+        },
+        {
+            "name": "too many cues",
+            "script": {
+                "title": "Parity",
+                "needs": {
+                    "cameras": [
+                        "gate_view"
+                    ],
+                    "doors": 0
+                },
+                "marks": {
+                    "desk": {
+                        "at": [
+                            1,
+                            0,
+                            2
+                        ]
+                    }
+                },
+                "dirs": {
+                    "to_desk": {
+                        "from": "start",
+                        "to": "desk"
+                    }
+                },
+                "moves": [
+                    {
+                        "who": "visitor",
+                        "from": 0,
+                        "to": 2000,
+                        "path": [
+                            "start",
+                            "desk"
+                        ],
+                        "face": {
+                            "going": "to_desk"
+                        }
+                    }
+                ],
+                "cues": [
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    }
+                ],
+                "shots": [
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    }
+                ]
+            },
+            "errors": [
+                "cues must be a list of at most 80 cues",
+                "cues: the script must have exactly one end cue ({end: true})"
+            ]
+        },
+        {
+            "name": "too many figures",
+            "script": {
+                "title": "Parity",
+                "needs": {
+                    "cameras": [
+                        "gate_view"
+                    ],
+                    "doors": 0
+                },
+                "marks": {
+                    "desk": {
+                        "at": [
+                            1,
+                            0,
+                            2
+                        ]
+                    }
+                },
+                "dirs": {
+                    "to_desk": {
+                        "from": "start",
+                        "to": "desk"
+                    }
+                },
+                "moves": [
+                    {
+                        "who": "visitor",
+                        "from": 0,
+                        "to": 2000,
+                        "path": [
+                            "start",
+                            "desk"
+                        ],
+                        "face": {
+                            "going": "to_desk"
+                        }
+                    }
+                ],
+                "cues": [
+                    {
+                        "at": 100,
+                        "who": "c-officer",
+                        "dance": "wave"
+                    },
+                    {
+                        "at": 200,
+                        "who": "c-extra-1",
+                        "dance": "wave"
+                    },
+                    {
+                        "at": 300,
+                        "who": "c-extra-2",
+                        "dance": "wave"
+                    },
+                    {
+                        "at": 400,
+                        "who": "c-extra-3",
+                        "dance": "wave"
+                    },
+                    {
+                        "at": 500,
+                        "who": "c-extra-4",
+                        "dance": "wave"
+                    },
+                    {
+                        "at": 600,
+                        "who": "c-extra-5",
+                        "dance": "wave"
+                    },
+                    {
+                        "at": 700,
+                        "who": "c-extra-6",
+                        "dance": "wave"
+                    },
+                    {
+                        "at": 800,
+                        "who": "c-extra-7",
+                        "dance": "wave"
+                    },
+                    {
+                        "at": 900,
+                        "who": "c-extra-8",
+                        "dance": "wave"
+                    },
+                    {
+                        "at": 1000,
+                        "who": "c-extra-9",
+                        "dance": "wave"
+                    },
+                    {
+                        "at": 1100,
+                        "who": "c-extra-10",
+                        "dance": "wave"
+                    },
+                    {
+                        "at": 1200,
+                        "who": "c-extra-11",
+                        "dance": "wave"
+                    },
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    }
+                ],
+                "shots": [
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    }
+                ]
+            },
+            "errors": [
+                "the script has 13 figures; at most 12"
+            ]
+        },
+        {
+            "name": "a shot that ends before it starts",
+            "script": {
+                "title": "Parity",
+                "needs": {
+                    "cameras": [
+                        "gate_view"
+                    ],
+                    "doors": 0
+                },
+                "marks": {
+                    "desk": {
+                        "at": [
+                            1,
+                            0,
+                            2
+                        ]
+                    }
+                },
+                "dirs": {
+                    "to_desk": {
+                        "from": "start",
+                        "to": "desk"
+                    }
+                },
+                "moves": [
+                    {
+                        "who": "visitor",
+                        "from": 0,
+                        "to": 2000,
+                        "path": [
+                            "start",
+                            "desk"
+                        ],
+                        "face": {
+                            "going": "to_desk"
+                        }
+                    }
+                ],
+                "cues": [
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    }
+                ],
+                "shots": [
+                    {
+                        "from": 0,
+                        "to": 0,
+                        "camera": "gate_view"
+                    }
+                ]
+            },
+            "errors": [
+                "shots[0] needs from and to, times from 0 to 60000 ms, from before to"
+            ]
+        },
+        {
+            "name": "a camera not in needs",
+            "script": {
+                "title": "Parity",
+                "needs": {
+                    "cameras": [
+                        "gate_view"
+                    ],
+                    "doors": 0
+                },
+                "marks": {
+                    "desk": {
+                        "at": [
+                            1,
+                            0,
+                            2
+                        ]
+                    }
+                },
+                "dirs": {
+                    "to_desk": {
+                        "from": "start",
+                        "to": "desk"
+                    }
+                },
+                "moves": [
+                    {
+                        "who": "visitor",
+                        "from": 0,
+                        "to": 2000,
+                        "path": [
+                            "start",
+                            "desk"
+                        ],
+                        "face": {
+                            "going": "to_desk"
+                        }
+                    }
+                ],
+                "cues": [
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    }
+                ],
+                "shots": [
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "tower"
+                    }
+                ]
+            },
+            "errors": [
+                "shots[0].camera must be one of the cameras in needs.cameras"
+            ]
+        },
+        {
+            "name": "too many shots",
+            "script": {
+                "title": "Parity",
+                "needs": {
+                    "cameras": [
+                        "gate_view"
+                    ],
+                    "doors": 0
+                },
+                "marks": {
+                    "desk": {
+                        "at": [
+                            1,
+                            0,
+                            2
+                        ]
+                    }
+                },
+                "dirs": {
+                    "to_desk": {
+                        "from": "start",
+                        "to": "desk"
+                    }
+                },
+                "moves": [
+                    {
+                        "who": "visitor",
+                        "from": 0,
+                        "to": 2000,
+                        "path": [
+                            "start",
+                            "desk"
+                        ],
+                        "face": {
+                            "going": "to_desk"
+                        }
+                    }
+                ],
+                "cues": [
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    }
+                ],
+                "shots": [
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    },
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    }
+                ]
+            },
+            "errors": [
+                "shots must be a list of at most 30 shots"
+            ]
+        }
+    ]
+}
