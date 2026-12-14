@@ -1075,8 +1075,8 @@ final class environment_registry {
         // Times of day, parts a meter drives and props (room_looks, contract C4).
         room_looks::check($room, function (string $name) use ($id, $files): ?int {
             $path = $files->path("rooms/{$id}/{$name}");
-            return $path === null ? null : (int)filesize($path);
-        }, $errors);
+            return $path === null ? null : $files->size($path);
+        }, $errors, $package);
         if (array_key_exists('walkclear', $room)) {
             // How far the room's walk mesh is cut back from its own geometry: paths keep only the rest of their
             // clearance from it (nav.js). Only with a walk mesh.

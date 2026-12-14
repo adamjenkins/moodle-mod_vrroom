@@ -292,6 +292,48 @@ final class world_test extends \advanced_testcase {
         $this->assertCount(2, instance_manager::get_scenes((int)$second->id));
     }
 
+    /**
+     * A campground (a built-in room with times of day, a part and a log prop) exports as a world whose import keeps the
+     * room's props: the log's model goes into the room's package as models/log.glb and the imported room names it, so
+     * the activity restores with its log (and its moods and fire).
+     */
+    public function test_room_props_round_trip(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $module = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id, 'template' => 'blank',
+            'blank_environment' => 'vrroom/campsite']);
+        $first = $DB->get_record('vrroom', ['id' => $module->id], '*', MUST_EXIST);
+        $row = array_values($DB->get_records('vrroom_scenes', ['vrroomid' => $first->id], 'sortorder, id'))[0];
+        $scene = json_decode($row->scenejson, true);
+        $this->assertSame('campsite', $scene['environment']['room']);
+        $scene['interactables'][] = ['id' => 'logs', 'kind' => 'grabbable', 'name' => 'Log', 'prop' => 'log',
+            'shape' => 'box', 'size' => [0.45, 0.13, 0.13], 'position' => [-9, 1.2, 14.4]];
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+
+        $out = make_request_directory() . '/campground.vrpack';
+        $export = world_exporter::export((int)$first->id, $out);
+        $this->assertTrue($export['ok'], $export['message']);
+        [$second, $secondcontext] = $this->activity();
+        $result = world_importer::import($out, $second, $secondcontext, 2, true);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+
+        $rows = array_values($DB->get_records('vrroom_scenes', ['vrroomid' => $second->id], 'sortorder, id'));
+        $imported = json_decode($rows[0]->scenejson, true);
+        $environment = $imported['environment'];
+        $this->assertStringStartsWith(environment_registry::PACKAGE_PREFIX, $environment['pack']);
+        $def = environment_registry::get($environment['pack'] . '/' . $environment['room']);
+        $this->assertSame(['day', 'dusk', 'night'], array_column($def['moods'], 'name'));
+        $this->assertSame('fire', $def['parts'][0]['name']);
+        $this->assertSame(['log'], array_column($def['props'], 'name'));
+        $this->assertStringEndsWith('/models/log.glb', $def['props'][0]['url']);
+        $package = package_store::get((int)substr($environment['pack'], strlen(environment_registry::PACKAGE_PREFIX)));
+        $this->assertNotNull(package_store::file($package, 'models/log.glb'));
+        $grabbable = array_values(array_filter($imported['interactables'], fn($i) => ($i['id'] ?? '') === 'logs'))[0];
+        $this->assertSame('log', $grabbable['prop']);
+    }
+
     public function test_webp_model_in_a_world_reads(): void {
         // The same without the room pack: the café's model given a WebP picture that it requires (EXT_texture_webp).
         $this->resetAfterTest();

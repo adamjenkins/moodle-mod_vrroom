@@ -17,11 +17,13 @@
 namespace mod_vrroom\local\packages;
 
 use mod_vrroom\local\scene\environment_registry;
+use mod_vrroom\local\scene\room_looks;
 
 /**
  * Export an installed pack room (a built-in room, or a room pack's) as a room package (.vrpack): its model, walk
- * and creature floors, preview and environment picture, its texts from the pack's lang strings, a licence notice,
- * and package.json with the room's manifest keys. A room sound is left out (packages hold no audio).
+ * and creature floors, preview and environment picture, its props (in models/), its texts from the pack's lang
+ * strings, a licence notice, and package.json with the room's manifest keys. A room sound is left out (packages hold
+ * no audio).
  *
  * The package carries the room's own licence as it is, never another one: package.json names it and LICENSE states it
  * (with the address of a licence VR room knows, or "All rights reserved").
@@ -104,10 +106,7 @@ final class room_exporter {
             $room0['credit'],
             $room0['licence'],
             $room0['source'],
-            $room0['ambient'],
-            // A package has no place for a room's props yet (its root files are fixed): a scene then draws its
-            // grabbable's own shape.
-            $room0['props']
+            $room0['ambient']
         );
         // Text keys the room names: level and anchor names.
         $keyed = function (array &$list) use ($text, &$texts): void {
@@ -141,6 +140,22 @@ final class room_exporter {
         }
         if (isset($raw['env']) && is_string($raw['env']) && is_readable("{$dir}/{$raw['env']}")) {
             $zip->addFile("{$dir}/{$raw['env']}", $prefix . $raw['env']);
+        }
+        // The room's props (room_looks: the campsite's log) go in the package's models/ folder, its root files being
+        // fixed; a prop whose file is missing is left out.
+        if (isset($room0['props'])) {
+            $props = [];
+            foreach (is_array($room0['props']) ? $room0['props'] : [] as $prop) {
+                $file = is_array($prop) && is_string($prop['file'] ?? null) ? $prop['file'] : '';
+                if (preg_match(room_looks::PROP_FILE_PATTERN, $file) === 1 && is_readable("{$dir}/{$file}")) {
+                    $zip->addFile("{$dir}/{$file}", $prefix . 'models/' . $file);
+                    $props[] = array_merge($prop, ['file' => 'models/' . $file]);
+                }
+            }
+            $room0['props'] = $props;
+            if (!$props) {
+                unset($room0['props']);
+            }
         }
         $preview = $found['dir'] . '/' . ($raw['preview'] ?? '');
         foreach (['.jpg', '.png'] as $type) {

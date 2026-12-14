@@ -48,6 +48,8 @@ final class room_looks {
     public const WORD_PATTERN = '/^[a-z][a-z0-9_-]{0,39}$/';
     /** @var string Pattern of a prop's file name (a .glb in the room's own folder). */
     public const PROP_FILE_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,39}\.glb$/';
+    /** @var string Pattern of a prop's file in an uploaded room package (its models/ folder: the root files are fixed). */
+    public const PACKAGE_PROP_FILE_PATTERN = '/^models\/[a-z0-9][a-z0-9_-]{0,39}\.glb$/';
     /** @var int Largest prop file, in bytes. */
     public const MAX_PROP_BYTES = 200 * 1024;
     /** @var int Most parts, props, nodes of a part, tinted materials and glowing nodes of a mood. */
@@ -67,11 +69,12 @@ final class room_looks {
      * @param array $room manifest room
      * @param callable $fileok fn(string name): ?int the size in bytes of a file in the room's folder, or null when absent
      * @param string[] $errors errors, appended to
+     * @param bool $package an uploaded room package's room (its props in models/)
      */
-    public static function check(array $room, callable $fileok, array &$errors): void {
+    public static function check(array $room, callable $fileok, array &$errors, bool $package = false): void {
         self::check_moods($room, $errors);
         self::check_parts($room, $errors);
-        self::check_props($room, $fileok, $errors);
+        self::check_props($room, $fileok, $errors, $package);
     }
 
     /**
@@ -190,13 +193,15 @@ final class room_looks {
     }
 
     /**
-     * Check a room's props: each file a .glb in the room's folder, at most MAX_PROP_BYTES.
+     * Check a room's props: each file a .glb in the room's folder (in a package, its models/ folder), at most
+     * MAX_PROP_BYTES.
      *
      * @param array $room manifest room
      * @param callable $fileok fn(string name): ?int
      * @param string[] $errors errors, appended to
+     * @param bool $package an uploaded room package's room
      */
-    private static function check_props(array $room, callable $fileok, array &$errors): void {
+    private static function check_props(array $room, callable $fileok, array &$errors, bool $package): void {
         if (!array_key_exists('props', $room)) {
             return;
         }
@@ -219,8 +224,10 @@ final class room_looks {
                 $names[$name] = true;
             }
             $file = $prop['file'] ?? null;
-            if (!is_string($file) || preg_match(self::PROP_FILE_PATTERN, $file) !== 1) {
-                $errors[] = "{$where}.file must be the name of a .glb file in the room's folder";
+            $pattern = $package ? self::PACKAGE_PROP_FILE_PATTERN : self::PROP_FILE_PATTERN;
+            if (!is_string($file) || preg_match($pattern, $file) !== 1) {
+                $errors[] = $package ? "{$where}.file must be models/ and the name of a .glb file in the package"
+                    : "{$where}.file must be the name of a .glb file in the room's folder";
             } else {
                 $bytes = $fileok($file);
                 if ($bytes === null) {
