@@ -742,8 +742,17 @@ const OVAL = Object.freeze({x: 0.104, y: 0.136, z: 0.116});
 /** Gap between an oval or heart head and its face screen (m). */
 const SCREEN_GAP = 0.008;
 
-/** How far a drawn face lies over the skin (m): on it, following its form (screenGeometry()). */
-const SKIN_LIFT = 0.0025;
+/**
+ * How far a drawn face lies over the skin as drawn (m): on it, following its form (screenGeometry()). 3 mm or more, as the
+ * neck under a collar: the face is a plain depth-tested mesh, and 2.5 mm flickered (2026-12-15).
+ */
+const SKIN_LIFT = 0.0035;
+
+/**
+ * The skull's sphere under a drawn face (width and height segments): the face is measured against its facets, which
+ * stand out of the curved skin between their corners where the form hollows (the cheeks, 1 mm; the square head's chin, 2).
+ */
+const SKULL_GRID = Object.freeze([40, 30]);
 
 /** Height of the nose and of the moustache in the head (m). */
 const NOSE_Y = -0.006;
@@ -3400,6 +3409,34 @@ export const createAvatar = (THREE, appearance, options) => {
         // The grid repeats each x down its column and each y along its row: work each out once.
         const bends = new Map();
         const arcs = new Map();
+        // How far out the skull is drawn in a direction: its furthest corner of the facet there (SKULL_GRID), so the
+        // face clears the facet wherever it stands out of the curved skin (no point of a facet is further out than its
+        // furthest corner). Corners are shared: each worked out once.
+        const corners = new Map();
+        const corner = (column, row) => {
+            const key = column * 1000 + row;
+            if (!corners.has(key)) {
+                const phi = column / SKULL_GRID[0] * 2 * Math.PI;
+                const theta = row / SKULL_GRID[1] * Math.PI;
+                corners.set(key, Math.hypot(...headAt(shape, -Math.cos(phi) * Math.sin(theta), Math.cos(theta),
+                    Math.sin(phi) * Math.sin(theta))));
+            }
+            return corners.get(key);
+        };
+        const skinOut = (u) => {
+            // The sphere's direction drawn in direction u: some shapes are not drawn straight out (the lower head
+            // shorter, CHIN_SHORTER; the heart wider), so found by stepping towards it.
+            let d = u;
+            for (let step = 0; step < 3; step++) {
+                const at = unitOf(...headAt(shape, d[0], d[1], d[2]));
+                d = unitOf(d[0] + u[0] - at[0], d[1] + u[1] - at[1], d[2] + u[2] - at[2]);
+            }
+            const theta = Math.acos(Math.max(-1, Math.min(1, d[1])));
+            const phi = (Math.atan2(d[2], -d[0]) + 2 * Math.PI) % (2 * Math.PI);
+            const column = Math.floor(phi / (2 * Math.PI) * SKULL_GRID[0]);
+            const row = Math.min(SKULL_GRID[1] - 1, Math.floor(theta / Math.PI * SKULL_GRID[1]));
+            return Math.max(corner(column, row), corner(column + 1, row), corner(column, row + 1), corner(column + 1, row + 1));
+        };
         for (let i = 0; i < position.count; i++) {
             const x = position.getX(i);
             const y = position.getY(i) + SCREEN_Y;
@@ -3430,10 +3467,23 @@ export const createAvatar = (THREE, appearance, options) => {
                 let h = flat;
                 for (let step = 0; step < 2; step++) {
                     const u = unitOf(px / flat * h, py, pz / flat * h);
-                    const r = Math.hypot(...headAt(shape, u[0], u[1], u[2])) + SKIN_LIFT + lift;
+                    const r = skinOut(u) + SKIN_LIFT + lift;
                     h = Math.sqrt(Math.max(1e-6, r * r - py * py));
                 }
-                position.setXYZ(i, px / flat * h, py, pz / flat * h);
+                // Then further out where the steps left it short of a facet (by a fraction of a millimetre): straight out
+                // at its height, or along the radius where that cannot reach (the top and the bottom of the head).
+                let u = unitOf(px / flat * h, py, pz / flat * h);
+                let least = skinOut(u) + SKIN_LIFT + lift;
+                for (let step = 0; step < 4 && Math.hypot(h, py) < least && least > Math.abs(py); step++) {
+                    h = Math.sqrt(least * least - py * py) + 0.0001;
+                    u = unitOf(px / flat * h, py, pz / flat * h);
+                    least = skinOut(u) + SKIN_LIFT + lift;
+                }
+                if (Math.hypot(h, py) < least) {
+                    position.setXYZ(i, u[0] * least, u[1] * least, u[2] * least);
+                } else {
+                    position.setXYZ(i, px / flat * h, py, pz / flat * h);
+                }
             }
         }
         position.needsUpdate = true;
@@ -4388,7 +4438,7 @@ export const createAvatar = (THREE, appearance, options) => {
         const doubleside = THREE.DoubleSide;
         // Under a drawn face fine enough for the face's form (the chin, the cheekbones); the first version's 20 by 14 under
         // a plate face, which has no form.
-        const headgeometry = formed() ? shapeToHead(new THREE.SphereGeometry(1, 40, 30), 1, shape, {form: true}) :
+        const headgeometry = formed() ? shapeToHead(new THREE.SphereGeometry(1, ...SKULL_GRID), 1, shape, {form: true}) :
             shapeToHead(new THREE.SphereGeometry(1, 20, 14), 1, shape);
         const skull = new THREE.Mesh(bg(headgeometry), skin);
         skull.name = 'skull';

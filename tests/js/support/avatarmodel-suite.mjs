@@ -758,14 +758,49 @@ test('the face screen sits in front of every head shape and keeps its size', () 
         const {avatar} = build(design({head}));
         const skull = new THREE.Box3().setFromPoints(headVertices(avatar, avatar.group.getObjectByName('skull')));
         const screen = new THREE.Box3().setFromPoints(headVertices(avatar, avatar.group.getObjectByName('facescreen')));
-        // A drawn face lies on the skin, SKIN_LIFT (2.5 mm) over it, following its form (2026-12-15; a plate stood 4 mm
-        // or more in front of it, the plate face test).
-        assert.ok(screen.min.z < skull.min.z - 0.002, `${head}: screen in front of the face`);
+        // A drawn face lies on the skin, following its form, SKIN_LIFT (3.5 mm) over it as drawn: 3 mm or more, as the
+        // neck under a collar, for it is a plain depth-tested mesh (2026-12-15; a plate stood 4 mm or more in front of
+        // it, the plate face test). Everywhere, not only at the front: the test after this one.
+        assert.ok(screen.min.z < skull.min.z - 0.003, `${head}: screen in front of the face`);
         const size = screen.getSize(new THREE.Vector3());
-        assert.ok(size.x > 0.12 && size.x <= 0.15 + 1e-6, `${head}: screen width ${size.x}`);
+        // At most 15 cm, and the lift on either side (a drawn face lies out over the skin at its edges too: 1.2 mm each
+        // side on the square head).
+        assert.ok(size.x > 0.12 && size.x <= 0.15 + 0.004, `${head}: screen width ${size.x}`);
         // Tall enough for the lowest mouth of the face layouts (0.136 m since 2026-11-28; it was 0.11).
         // Within a millimetre: lying on the skin, out along the head's radius, stretches it by a fraction of one.
         assert.ok(Math.abs(size.y - 0.136) < 1e-3, `${head}: screen height ${size.y}`);
+        avatar.dispose();
+    });
+});
+
+test('a drawn face lies 3 mm or more over the skin everywhere, on every head shape, so it never flickers into it', () => {
+    // The face screen is an ordinary depth-tested mesh (no polygon offset): at 2.5 mm over the true skin it was 0.2-1.6 mm
+    // over the skull as drawn (its facets stand out where the form hollows), where the skin flickers through it at a
+    // distance, as the neck did through its collars (3 mm there too, avatarneck.test.mjs GAP).
+    // Measured out from the head's middle, in head space (the head group's own scale, DESIGNED_HEAD, adds to it).
+    const raycaster = new THREE.Raycaster();
+    CHOICES.head.forEach((head) => {
+        const {avatar} = build(design({head, face: 'drawn'}));
+        const skull = avatar.group.getObjectByName('skull');
+        const shell = new THREE.Mesh(new THREE.BufferGeometry().setFromPoints(headVertices(avatar, skull)),
+            new THREE.MeshBasicMaterial({side: THREE.DoubleSide}));
+        const index = skull.geometry.index;
+        if (index) {
+            shell.geometry.setIndex(index.clone());
+        }
+        let least = Infinity;
+        let where = null;
+        headVertices(avatar, avatar.group.getObjectByName('facescreen')).forEach((v) => {
+            raycaster.set(new THREE.Vector3(), v.clone().normalize());
+            const hit = raycaster.intersectObject(shell)[0];
+            if (hit && v.length() - hit.distance < least) {
+                least = v.length() - hit.distance;
+                where = v;
+            }
+        });
+        assert.ok(least >= 0.003, `${head}: the face ${(least * 1000).toFixed(2)} mm over the skin at ` +
+            `${where && where.toArray().map((x) => (x * 1000).toFixed(0)).join(',')} mm`);
+        shell.geometry.dispose();
         avatar.dispose();
     });
 });
