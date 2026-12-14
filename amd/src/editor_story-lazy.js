@@ -475,6 +475,18 @@ export const init = (root, model, context, deps) => {
             // A person in the background box is found by that box.
             const inBackground = (r) => (r.kind === 'person' ? shown({kind: 'person', id: BACKGROUND}) : null);
             const ref = (p.refs || []).map((r) => shown(r) || inBackground(r)).find((r) => r) || null;
+            // A room label is no item of the story: its Edit opens it on the Room tab.
+            const label = ref ? null : (p.refs || []).find((r) => r && r.kind === 'label') || null;
+            if (label) {
+                const a = make('a', '', t('storyedit'));
+                a.href = '#';
+                a.setAttribute('aria-label', t('storyedit') + ': ' + String(p.message).slice(0, 80));
+                a.addEventListener('click', (ev) => {
+                    ev.preventDefault();
+                    edit('label', label.id);
+                });
+                li.append(a);
+            }
             if (ref) {
                 const a = make('a', '', t('storyedit'));
                 a.href = '#' + domId(ref.kind, ref.id);

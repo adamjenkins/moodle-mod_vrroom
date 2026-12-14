@@ -77,7 +77,7 @@ import {init as initStory} from 'mod_vrroom/editor_story-lazy';
 import {init as initKeyboard} from 'mod_vrroom/editor_keyboard-lazy';
 import {applyLabels, getLabelHTML, labelOf, setLabels} from 'mod_vrroom/editor_labels-lazy';
 import {KIND as ROOMLABEL, MAX_LABELS, NEW_HEIGHT, addLabel, bind as bindRoomLabels, duplicateLabel, labelsOf,
-    removeLabel} from 'mod_vrroom/editor_roomlabels-lazy';
+    removeLabel, open as openRoomLabel} from 'mod_vrroom/editor_roomlabels-lazy';
 
 /** Kind => lang string naming it. */
 const KINDLABELS = {
@@ -2416,6 +2416,12 @@ const start = (root, api, response, strings) => {
                 if (kind === 'screen') {
                     showTab('room');
                     screens.open(String(id));
+                    return;
+                }
+                // A room label (VR Assign's editor_roomlabels): chosen, its text field focused.
+                if (kind === 'label') {
+                    showTab('room');
+                    openRoomLabel(String(id));
                     return;
                 }
                 const place = {person: 'vrroom-editor-characters', houserule: 'vrroom-editor-houserules',
