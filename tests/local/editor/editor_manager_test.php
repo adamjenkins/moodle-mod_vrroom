@@ -207,6 +207,17 @@ final class editor_manager_test extends \advanced_testcase {
         $presets = json_decode($loaded['presetsjson'], true);
         $this->assertArrayHasKey('gallery-hall', $presets);
         $this->assertSame(get_string('preset_galleryhall', 'mod_vrroom'), $presets['gallery-hall']['name']);
+        // A person's avatar part by part, when the avatar designer is installed (optional).
+        $info = json_decode($loaded['infojson'], true);
+        if (class_exists('\\local_vravatar\\local\\design')) {
+            $parts = array_column($info['avatar']['parts'], null, 'key');
+            $this->assertContains('short', array_column($parts['hair']['options'], 'value'));
+            $this->assertTrue($parts['glasses']['flag']);
+            $this->assertArrayNotHasKey('outfit', $parts, 'The outfit is the editor\'s Clothes.');
+            $this->assertSame('vrroom-avatar/1', $info['avatar']['defaults']['schema']);
+        } else {
+            $this->assertNull($info['avatar']);
+        }
         // The story editor's screens: the airport's names, and what each says when no scene changes it.
         $screens = array_column($presets['vrroom/airport']['screens'], 'today', 'name');
         $this->assertSame('sheet', $screens['gate7']['layout']);

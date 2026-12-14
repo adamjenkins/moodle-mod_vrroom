@@ -49,7 +49,7 @@ import {registerAtoms as registerItemAtoms, replyControls} from 'mod_vrroom/edit
 registerItemAtoms(registerAtom);
 
 /** @var {string[]} Lang strings (mod_vrroom). */
-const STRINGS = ['editorcharactercrowded', 'editorpositionx', 'editorpositiony', 'editorpositionz', 'editoryaw',
+const STRINGS = ['editorcharacterlook', 'editorcharacterlookdefault', 'editorcharactercrowded', 'editorpositionx', 'editorpositiony', 'editorpositionz', 'editoryaw',
     'editorcharacters', 'editorcharacters_help', 'editorcharacteradd', 'editorcharactername',
     'editorcharactercostume', 'editorcharacterplace', 'editorcharacterhere', 'editorcharacterline', 'editorcharacterremove',
     'editorcharacterdefaultline', 'editorcharacterstaff', 'editorcats', 'editorcats_help', 'editorcatcount',
@@ -77,6 +77,39 @@ const ADVISED_PEOPLE = 20;
 export const COSTUMES = ['groundstaff', 'security', 'cabincrew', 'pilot', 'police', 'firefighter', 'waiter', 'chef',
     'barista', 'receptionist', 'porter', 'postal', 'shop', 'market', 'guide', 'doctor', 'nurse', 'scrubs', 'labcoat',
     'teacher', 'librarian', 'builder', 'farmer', 'office', 'suit', 'summer', 'hoodie', 'cardigan', 'dress'];
+
+/**
+ * Change a person's clothes, keeping their avatar: a person with an avatar design wears the costume as its outfit; a
+ * person without one is a costume only (their face and hair follow from it, as before).
+ *
+ * @param {Object} c The person (changed).
+ * @param {string} costume The costume id.
+ */
+export const setClothes = (c, costume) => {
+    const look = c.look && typeof c.look === 'object' ? c.look : {};
+    if (look.avatar && typeof look.avatar === 'object') {
+        c.look = {avatar: Object.assign({}, look.avatar, {outfit: costume})};
+    } else {
+        c.look = {costume: costume};
+    }
+};
+
+/**
+ * Change one part of a person's avatar (hair, skin, eyes ...). A person who had only a costume gets an avatar design
+ * first: the designer's default, wearing that costume, so the clothes stay as they were.
+ *
+ * @param {Object} c The person (changed).
+ * @param {string} key The part (a "vrroom-avatar/1" key).
+ * @param {string|boolean} value Its value.
+ * @param {Object} defaults The designer's default design.
+ */
+export const setLookPart = (c, key, value, defaults) => {
+    const look = c.look && typeof c.look === 'object' ? c.look : {};
+    const avatar = look.avatar && typeof look.avatar === 'object' ? Object.assign({}, look.avatar)
+        : Object.assign({}, defaults || {}, look.costume ? {outfit: look.costume} : {});
+    avatar[key] = value;
+    c.look = {avatar: avatar};
+};
 
 /** @var {number} People closer than this (metres, across the floor) stand in each other. */
 export const CROWDED = 0.5;
@@ -334,7 +367,13 @@ export const init = (region, model, context, deps) => {
             } else if (['x', 'y', 'z', 'yaw'].includes(field)) {
                 return setPlaceNumber(c, field, value);
             } else if (field === 'costume') {
-                c.look = {costume: value};
+                setClothes(c, value);
+            } else if (field.startsWith('look:')) {
+                const avatar = context.info && context.info.avatar;
+                if (!avatar) {
+                    return false;
+                }
+                setLookPart(c, field.slice(5), value, avatar.defaults);
             } else if (field === 'line') {
                 c.dialogue = c.dialogue && c.dialogue.lines ? c.dialogue : {start: 'a', lines: {a: {text: ''}}};
                 // The line the conversation opens on (a start chosen by condition: its last entry's).
@@ -728,6 +767,50 @@ export const init = (region, model, context, deps) => {
      * @param {Object} c The person.
      * @returns {HTMLElement}
      */
+    // The avatar, part by part (when the avatar designer is installed): a closed "Look" under the person.
+    const lookOf = (c) => {
+        const avatar = context.info && context.info.avatar;
+        const box = document.createElement('details');
+        box.className = 'w-100 mb-1';
+        if (!avatar || !Array.isArray(avatar.parts)) {
+            return document.createDocumentFragment();
+        }
+        const summary = document.createElement('summary');
+        summary.className = 'small';
+        summary.textContent = str.editorcharacterlook;
+        summary.dataset.key = `${c.id}|look`;
+        box.append(summary);
+        const design = (c.look && c.look.avatar) || null;
+        if (!design) {
+            const hint = document.createElement('p');
+            hint.className = 'small text-body-secondary mb-1';
+            hint.textContent = str.editorcharacterlookdefault;
+            box.append(hint);
+        }
+        const now = design || Object.assign({}, avatar.defaults || {});
+        const row = document.createElement('div');
+        row.className = 'd-flex flex-wrap';
+        avatar.parts.forEach((part) => {
+            let input;
+            if (part.flag) {
+                input = document.createElement('input');
+                input.type = 'checkbox';
+                input.className = 'form-check-input';
+                input.checked = now[part.key] === true;
+                input.addEventListener('change', () => edit(c.id, 'look:' + part.key, input.checked));
+            } else {
+                input = document.createElement('select');
+                input.className = 'form-select form-select-sm';
+                (part.options || []).forEach((o) => input.add(new Option(o.label, o.value, false, String(now[part.key]) === o.value)));
+                input.addEventListener('change', () => edit(c.id, 'look:' + part.key, input.value));
+            }
+            input.dataset.key = `${c.id}|look|${part.key}`;
+            row.append(field(part.label, input));
+        });
+        box.append(row);
+        return box;
+    };
+
     const routineOf = (c) => {
         const wrap = document.createElement('div');
         wrap.className = 'd-flex flex-wrap align-items-end w-100';
@@ -880,6 +963,7 @@ export const init = (region, model, context, deps) => {
                 warn.textContent = str.editorcharactercrowded.replace('{$a}', near.map((o) => o.name || o.id).join(', '));
                 li.append(warn);
             }
+            li.append(lookOf(c));
             li.append(routineOf(c));
             li.append(...placeNotes(c, spots, seated));
             li.append(conversation(c));

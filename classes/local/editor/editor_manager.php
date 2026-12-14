@@ -194,6 +194,9 @@ final class editor_manager {
                 'packages' => has_capability('mod/vrroom:uploadpackage', $context)],
             // The course's activities with completion tracking, for a house rule's "Allowed in after" (activity_gates).
             'activities' => \mod_vrroom\local\scene\activity_gates::choices($cm),
+            // A person's avatar, part by part (the story editor, stage 6): the avatar designer's allowed values and
+            // its default design, when local_vravatar is installed; without it a person's look is a costume only.
+            'avatar' => self::avatar_parts(),
             // The exhibits this activity may place (its own, then the site library's), for Add > Exhibit.
             'exhibits' => array_merge(
                 array_map(fn($row) => self::client_exhibit($row), package_store::exhibits((int)$vrroom->id)),
@@ -1578,6 +1581,45 @@ final class editor_manager {
             // (DESIGN-weather-moods stage 4; clear is always possible and not listed).
             'weathers' => array_values(array_map(fn($weather) => (string)$weather['name'], $def['weathers'] ?? [])),
         ];
+    }
+
+    /**
+     * The avatar designer's parts for the editor's people: each part's allowed values and the default design, or null
+     * when local_vravatar is not installed (it is optional).
+     *
+     * @return array|null ['parts' => [['key', 'label', 'options' => [['value', 'label']]] or ['key', 'label', 'flag' => true]],
+     *     'defaults' => the default "vrroom-avatar/1" document]
+     */
+    public static function avatar_parts(): ?array {
+        $design = '\\local_vravatar\\local\\design';
+        if (!class_exists($design)) {
+            return null;
+        }
+        $strings = get_string_manager();
+        $word = function(array $keys, string $fallback) use ($strings): string {
+            foreach ($keys as $key) {
+                if ($strings->string_exists($key, 'local_vravatar')) {
+                    return get_string($key, 'local_vravatar');
+                }
+            }
+            return $fallback;
+        };
+        $parts = [];
+        // The outfit is the editor's Clothes; the picture is the user's own photo, not a scripted person's.
+        foreach ($design::choices() as $key => $values) {
+            if ($key === 'outfit') {
+                continue;
+            }
+            $parts[] = ['key' => $key, 'label' => $word(['part_' . $key, $key], $key),
+                'options' => array_map(fn($v) => ['value' => (string)$v,
+                    'label' => $word([$key . '_' . $v, 'colour_' . $v, $v], (string)$v)], array_values($values))];
+        }
+        foreach (['ears', 'glasses'] as $flag) {
+            $parts[] = ['key' => $flag, 'label' => $word(['part_' . $flag, $flag], $flag), 'flag' => true];
+        }
+        $defaults = $design::defaults();
+        unset($defaults['picture']);
+        return ['parts' => $parts, 'defaults' => $defaults];
     }
 
     /**

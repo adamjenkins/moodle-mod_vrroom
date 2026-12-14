@@ -396,3 +396,23 @@ test('stage 6: a person off a seat gets a typed place and facing; people within 
     people[1].place.position = [1.6, 0, 9.462];
     assert.deepEqual(crowdedWith(people, people[1]), [], '0.59 m apart is fine');
 });
+
+test('bug: choosing a person\'s clothes keeps their avatar; changing a part gives a costume-only person an avatar', async() => {
+    const {setClothes, setLookPart} = await import('mod_vrroom/editor_characters-lazy');
+    // The airport's gate agent: a whole avatar design, wearing ground staff clothes.
+    const avatar = {schema: 'vrroom-avatar/1', outfit: 'groundstaff', hair: 'short', haircolor: 'black', skin: 'brown'};
+    const gate = {id: 'g', look: {avatar: Object.assign({}, avatar)}};
+    setClothes(gate, 'pilot');
+    assert.deepEqual(gate.look, {avatar: Object.assign({}, avatar, {outfit: 'pilot'})});
+    // A costume-only person stays costume-only when only the clothes change.
+    const plain = {id: 'p', look: {costume: 'barista'}};
+    setClothes(plain, 'hoodie');
+    assert.deepEqual(plain.look, {costume: 'hoodie'});
+    // Pick the avatar, then the clothes: a part turns them into a design in the same clothes, then clothes keep it.
+    const defaults = {schema: 'vrroom-avatar/1', hair: 'none', skin: 'match', outfit: 'none'};
+    setLookPart(plain, 'hair', 'bun', defaults);
+    assert.deepEqual(plain.look, {avatar: {schema: 'vrroom-avatar/1', hair: 'bun', skin: 'match', outfit: 'hoodie'}});
+    setLookPart(plain, 'glasses', true, defaults);
+    setClothes(plain, 'suit');
+    assert.deepEqual(plain.look.avatar, {schema: 'vrroom-avatar/1', hair: 'bun', skin: 'match', outfit: 'suit', glasses: true});
+});
