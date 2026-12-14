@@ -590,9 +590,6 @@ final class editor_manager_test extends \advanced_testcase {
         $broken['graph'] = [1, 2];
         $cases['graph not an object'] = [$broken, 'graph must be an object'];
         $broken = $document;
-        $broken['graph']['objectives'][] = ['id' => 'x-1', 'type' => 'teleport_everyone'];
-        $cases['a graph the validator refuses'] = [$broken, 'type'];
-        $broken = $document;
         $broken['scenes'][0]['interactables'][0]['content']['textformat'] = '9';
         $cases['an unknown text format'] = [$broken, 'textformat'];
         foreach ($cases as $name => [$broken, $debug]) {
@@ -604,6 +601,52 @@ final class editor_manager_test extends \advanced_testcase {
                 $this->assertSame($plain, $e->a, "{$name}: the teacher sees the validator's text");
                 $this->assertStringContainsString($debug, (string)$e->debuginfo, $name);
             }
+        }
+    }
+
+    /**
+     * Bug: a room the validator refuses for one item told the teacher only "a form VR room cannot store". The message
+     * names the room, the item and the field (the airport proof: a removed person left as a house rule's enforcer).
+     */
+    public function test_invalid_item_is_named_for_teachers(): void {
+        $fx = $this->setup_activity();
+        $document = $this->load_document($fx);
+        $broken = $document;
+        $broken['scenes'][0]['zones'][] = ['id' => 'z-hall', 'name' => 'Hall', 'center' => [0, 1, 0], 'size' => [2, 2, 2]];
+        $broken['scenes'][0]['houserules'] = [['id' => 'hr-hall', 'name' => 'Keep out of the hall', 'zone' => 'z-hall',
+            'until' => [], 'enforcers' => ['c-gone'], 'roles' => [], 'strikes' => 3, 'warnings' => ['Stop.', 'Last warning.'],
+            'reset' => ['show' => 'fade', 'line' => 'Again.']]];
+        try {
+            $this->save_document($fx, $broken);
+            $this->fail('saving did not fail.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('erroreditorinvalid', $e->errorcode);
+            $this->assertStringContainsString('Keep out of the hall', $e->a, 'the item is named');
+            $this->assertStringContainsString(s(get_string('editorhouseruleenforcers', 'mod_vrroom')), $e->a, 'the field');
+            $this->assertStringContainsString('enforcers[0]', (string)$e->debuginfo);
+        }
+        // A task the graph validator refuses: named by its number when it has no title, with the field.
+        $broken = $document;
+        $broken['graph']['objectives'][] = ['id' => 'x-1', 'type' => 'teleport_everyone'];
+        $n = count($broken['graph']['objectives']);
+        try {
+            $this->save_document($fx, $broken);
+            $this->fail('saving did not fail.');
+        } catch (\moodle_exception $e) {
+            $this->assertStringContainsString(s(get_string('erroreditoritem_task', 'mod_vrroom')), $e->a);
+            $this->assertStringContainsString(get_string('erroreditoritemnumber', 'mod_vrroom', $n), $e->a);
+            $this->assertStringContainsString('type', (string)$e->debuginfo);
+        }
+        // A person: named, and the field (Clothes).
+        $broken = $document;
+        $broken['scenes'][0]['characters'] = [['id' => 'c-ann', 'name' => 'Ann', 'look' => ['costume' => 'NOT A COSTUME'],
+            'place' => ['position' => [0, 0, 0], 'yaw' => 0], 'routine' => ['kind' => 'stand']]];
+        try {
+            $this->save_document($fx, $broken);
+            $this->fail('saving did not fail.');
+        } catch (\moodle_exception $e) {
+            $this->assertStringContainsString('Ann', $e->a);
+            $this->assertStringContainsString(s(get_string('editorcharactercostume', 'mod_vrroom')), $e->a);
         }
     }
 

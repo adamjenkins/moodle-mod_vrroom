@@ -377,7 +377,7 @@ final class editor_manager {
     public static function check_rooms(array $scenes, \context_module $context, array $stored): void {
         $errors = scene_validator::validate_set($scenes);
         if ($errors) {
-            $teacher = self::scene_set_problem($scenes, $context);
+            $teacher = self::scene_set_problem($scenes, $context) ?? self::item_problem($scenes, [], $errors, $context);
             throw new \moodle_exception(
                 'erroreditorinvalid',
                 'mod_vrroom',
@@ -504,7 +504,12 @@ final class editor_manager {
         }
         $errors = graph_validator::validate($graph, $scenes);
         if ($errors) {
-            throw self::invalid(implode('; ', array_slice($errors, 0, 5)));
+            $teacher = self::item_problem($scenes, $graph, $errors, $context);
+            if ($teacher === null) {
+                throw self::invalid(implode('; ', array_slice($errors, 0, 5)));
+            }
+            throw new \moodle_exception('erroreditorinvalid', 'mod_vrroom', '', self::message($teacher),
+                implode('; ', array_slice($errors, 0, 5)));
         }
 
         // 5. Question bindings.
@@ -1586,6 +1591,57 @@ final class editor_manager {
             // (DESIGN-weather-moods stage 4; clear is always possible and not listed).
             'weathers' => array_values(array_map(fn($weather) => (string)$weather['name'], $def['weathers'] ?? [])),
         ];
+    }
+
+    /** @var array<string, array> A validator's list => [the item's lang string, its name key, field => label string]. */
+    private const ITEM_FIELDS = [
+        'characters' => ['erroreditoritem_person', 'name', ['name' => 'editorcharactername', 'look' => 'editorcharactercostume',
+            'place' => 'editorcharacterplace', 'routine' => 'editorroutine', 'dialogue' => 'editorcharacterline']],
+        'houserules' => ['erroreditoritem_houserule', 'name', ['name' => 'editorhouserulename', 'zone' => 'editorhouserulezone',
+            'from' => 'storyhouserulefrom', 'until' => 'editorhouseruleuntil', 'enforcers' => 'editorhouseruleenforcers',
+            'strikes' => 'editorhouserulestrikes', 'reset' => 'editorhouseruleshow']],
+        'interactables' => ['erroreditoritem_thing', 'name', ['name' => 'editorname']],
+        'zones' => ['erroreditoritem_zone', 'name', ['name' => 'editorname']],
+        'spawn' => ['erroreditoritem_spawn', 'name', ['name' => 'editorname']],
+        'objectives' => ['erroreditoritem_task', 'title', []],
+        'rules' => ['erroreditoritem_rule', '', []],
+    ];
+
+    /**
+     * The first validator error that names one item, in the teacher's words: the room, the item (a person, a house
+     * rule, a thing, a task ...) by its name, and the field to look at. Null when no error names an item.
+     *
+     * @param array $scenes The rooms.
+     * @param array $graph The logic graph ([] for a room check).
+     * @param string[] $errors The validators' errors ("scenes[0]: houserules[1].enforcers[0] must be ...",
+     *     "objectives[2].target ...").
+     * @param \context $context The activity's context (names are filtered as the editor shows them).
+     * @return string|null
+     */
+    public static function item_problem(array $scenes, array $graph, array $errors, \context $context): ?string {
+        foreach ($errors as $error) {
+            if (!preg_match('/^(?:scenes\[(\d+)\]:\s*)?([a-z]+)\[(\d+)\](?:\.([a-z_]+))?/', (string)$error, $m)
+                    || !isset(self::ITEM_FIELDS[$m[2]])) {
+                continue;
+            }
+            [$itemstring, $namekey, $fields] = self::ITEM_FIELDS[$m[2]];
+            $ingraph = $m[1] === '';
+            if ($ingraph !== in_array($m[2], ['objectives', 'rules'], true)) {
+                continue;
+            }
+            $scene = $ingraph ? null : ($scenes[(int)$m[1]] ?? null);
+            $list = $ingraph ? ($graph[$m[2]] ?? null) : (is_array($scene) ? ($scene[$m[2]] ?? null) : null);
+            $item = is_array($list) ? ($list[(int)$m[3]] ?? null) : null;
+            $name = is_array($item) && $namekey !== '' && is_string($item[$namekey] ?? null) && trim($item[$namekey]) !== ''
+                ? self::label($item[$namekey], $context) : get_string('erroreditoritemnumber', 'mod_vrroom', (int)$m[3] + 1);
+            $field = $m[4] ?? '';
+            $fieldlabel = isset($fields[$field]) ? get_string($fields[$field], 'mod_vrroom') : $field;
+            $a = (object)['item' => get_string($itemstring, 'mod_vrroom'), 'name' => $name, 'field' => $fieldlabel,
+                'room' => is_array($scene) ? self::label($scene['name'] ?? '', $context) : ''];
+            $key = 'erroreditorinvaliditem' . ($a->room !== '' ? 'room' : '') . ($fieldlabel !== '' ? 'field' : '');
+            return get_string($key, 'mod_vrroom', $a);
+        }
+        return null;
     }
 
     /**
