@@ -350,6 +350,28 @@ export const reachableOf = (doc) => {
 };
 
 /**
+ * The activity's cut scenes (editor_cutscenes): "from here" is the 3D view now; Preview opens the activity in the
+ * teacher's preview, which plays the draft once (only in the VR room's own editor).
+ *
+ * @param {HTMLElement|null} element The panel's region.
+ * @param {Object} model The editor model.
+ * @param {Object} context The editor context.
+ * @param {Object} api The backend, from makeBackend().
+ * @param {Function} announce Says a change to screen readers.
+ * @param {Function} viewOf The 3D view now, or null.
+ * @returns {*} what the panel's init() returns
+ */
+const cutscenesPanel = (element, model, context, api, announce, viewOf) => {
+    const ask = (method) => {
+        const view = viewOf();
+        return view && typeof view[method] === 'function' ? view[method]() : null;
+    };
+    return initCutscenes(element, model, context, {announce: announce, cmid: api.cmid,
+        previewUrl: api.own ? M.cfg.wwwroot + '/mod/vrroom/view.php?id=' + encodeURIComponent(api.cmid) : '',
+        viewPose: () => ask('getPose'), lastPoint: () => ask('getLastClick')});
+};
+
+/**
  * Start the editor.
  *
  * @param {Object} options {cmid, rootid, backend}
@@ -2199,12 +2221,8 @@ const start = (root, api, response, strings) => {
     initCharacters(region(root, 'vrroom-editor-characters'), model, context, {view: view, announce: announce});
     // The room's house rules (a zone not to walk into yet: warnings, then a reset).
     houserules = initHouseRules(region(root, 'vrroom-editor-houserules'), model, context, {announce: announce});
-    // The activity's cut scenes (editor_cutscenes): "from here" is the 3D view now, the preview a viewer tab.
-    // The cut-scene panel's Preview opens the activity in the teacher's preview, which plays the draft once.
-    initCutscenes(region(root, 'vrroom-editor-cutscenes'), model, context, {announce: announce, cmid: api.cmid,
-        previewUrl: api.own ? M.cfg.wwwroot + '/mod/vrroom/view.php?id=' + encodeURIComponent(api.cmid) : '',
-        viewPose: () => (view && typeof view.getPose === 'function' ? view.getPose() : null),
-        lastPoint: () => (view && typeof view.getLastClick === 'function' ? view.getLastClick() : null)});
+    // The activity's cut scenes (editor_cutscenes).
+    cutscenesPanel(region(root, 'vrroom-editor-cutscenes'), model, context, api, announce, () => view);
     let logic = Promise.resolve(null);
     if (features.logic) {
         // The Story tab: the whole story as a flow; Edit on an item opens it where it is edited today.
