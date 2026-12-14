@@ -290,7 +290,7 @@ export const createSlides = (THREE, env) => {
         const slide = entry.slide;
         const where = placeOf(slide);
         if (where === 'top') {
-            // goDown() refuses a foot in a closed zone.
+            // The call goDown() refuses a foot in a closed zone.
             goDown(slide);
         } else if (where === 'upstairs') {
             // No walk to a pole whose foot is closed to the visitor now.
