@@ -121,7 +121,8 @@ final class checker {
             $items = array_values(array_filter($problems, fn($p) => $p['severity'] === $severity));
             if ($items) {
                 $groups[] = ['heading' => get_string('story_' . $severity . 's', 'mod_vrroom', count($items)),
-                    'severity' => $severity, 'alert' => ['error' => 'danger', 'warning' => 'warning', 'notice' => 'info'][$severity],
+                    'severity' => $severity,
+                    'alert' => ['error' => 'danger', 'warning' => 'warning', 'notice' => 'info'][$severity],
                     'items' => array_map(fn($p) => ['message' => $p['message'], 'code' => $p['code']], $items)];
             }
         }
@@ -152,8 +153,10 @@ final class checker {
         $clock = null;
         foreach ($scenes as $index => $scene) {
             foreach (self::listof($scene['zones'] ?? []) as $zone) {
-                if (is_array($zone) && is_string($zone['id'] ?? null) && self::vector($zone['center'] ?? null)
-                        && self::vector($zone['size'] ?? null)) {
+                if (
+                    is_array($zone) && is_string($zone['id'] ?? null) && self::vector($zone['center'] ?? null)
+                        && self::vector($zone['size'] ?? null)
+                ) {
                     $this->zones[$zone['id']] = ['scene' => $index, 'center' => $zone['center'], 'size' => $zone['size'],
                         'name' => self::text($zone['name'] ?? $zone['id'])];
                 }
@@ -170,7 +173,8 @@ final class checker {
                 }
                 $lines = is_array($character['dialogue']['lines'] ?? null) ? $character['dialogue']['lines'] : [];
                 $this->characters[$character['id']] = ['scene' => $index,
-                    'position' => self::vector($character['place']['position'] ?? null) ? $character['place']['position'] : null,
+                    'position' => self::vector($character['place']['position'] ?? null)
+                        ? $character['place']['position'] : null,
                     'name' => self::text($character['name'] ?? $character['id']),
                     'start' => $character['dialogue']['start'] ?? null, 'lines' => $lines];
                 foreach ($lines as $lineid => $line) {
@@ -276,8 +280,10 @@ final class checker {
         }
         foreach ($this->rules as $rule) {
             foreach (self::listof($rule['actions'] ?? []) as $action) {
-                if (is_array($action) && in_array($action['do'] ?? '', ['hide', 'remove_object'], true)
-                        && is_string($action['object'] ?? null)) {
+                if (
+                    is_array($action) && in_array($action['do'] ?? '', ['hide', 'remove_object'], true)
+                        && is_string($action['object'] ?? null)
+                ) {
                     $this->risky['u:' . $action['object']] = true;
                 }
             }
@@ -354,13 +360,19 @@ final class checker {
             foreach ($this->houserules as $outerid => $outer) {
                 $a = $this->zones[$inner['zone'] ?? ''] ?? null;
                 $b = $this->zones[$outer['zone'] ?? ''] ?? null;
-                if ($innerid === $outerid || !$a || !$b || $a['scene'] !== $b['scene'] || $inner['zone'] === $outer['zone']
-                        || !self::box_within($a, $b)) {
+                if (
+                    $innerid === $outerid || !$a || !$b || $a['scene'] !== $b['scene'] || $inner['zone'] === $outer['zone']
+                        || !self::box_within($a, $b)
+                ) {
                     continue;
                 }
-                $this->problem('zone_nested', 'warning', ['inner' => $a['name'], 'innerrule' => $this->rule_name($innerid),
+                $this->problem(
+                    'zone_nested',
+                    'warning',
+                    ['inner' => $a['name'], 'innerrule' => $this->rule_name($innerid),
                     'outer' => $b['name'], 'outerrule' => $this->rule_name($outerid)],
-                    [['houserule', $innerid], ['houserule', $outerid], ['zone', $inner['zone']], ['zone', $outer['zone']]]);
+                    [['houserule', $innerid], ['houserule', $outerid], ['zone', $inner['zone']], ['zone', $outer['zone']]]
+                );
             }
         }
     }
@@ -591,8 +603,10 @@ final class checker {
             if ($trigger['on'] === 'objective_completed' && ($on['objective'] ?? null) !== $trigger['objective']) {
                 continue;
             }
-            if ($trigger['on'] === 'event' && (($on['verb'] ?? 'interacted') !== 'interacted'
-                    || ($on['id'] ?? null) !== $trigger['id'])) {
+            if (
+                $trigger['on'] === 'event' && (($on['verb'] ?? 'interacted') !== 'interacted'
+                    || ($on['id'] ?? null) !== $trigger['id'])
+            ) {
                 continue;
             }
             foreach (self::listof($rule['actions'] ?? []) as $action) {
@@ -674,8 +688,10 @@ final class checker {
                 $have = 0;
                 foreach (self::listof($objective['targets'] ?? []) as $target) {
                     $thing = is_string($target) ? ($this->things[$target] ?? null) : null;
-                    if ($thing && (empty($state['hidden'][$target]) || !empty($state['facts']['u:' . $target]))
-                            && $this->reachable($thing['scene'], $thing['position'], $closed)) {
+                    if (
+                        $thing && (empty($state['hidden'][$target]) || !empty($state['facts']['u:' . $target]))
+                            && $this->reachable($thing['scene'], $thing['position'], $closed)
+                    ) {
                         $have++;
                     }
                 }
@@ -827,8 +843,12 @@ final class checker {
             $spawn = reset($this->spawns);
             foreach ($closed as $id => $zone) {
                 if ($spawn && $spawn['scene'] === $zone['scene'] && self::depth($spawn['position'], $zone) > 0) {
-                    $this->boxed($seen, 'boxed_start', ['zone' => $zone['name'], 'rule' => $this->rule_name($id)],
-                        [['houserule', $id], ['spot', key($this->spawns)]]);
+                    $this->boxed(
+                        $seen,
+                        'boxed_start',
+                        ['zone' => $zone['name'], 'rule' => $this->rule_name($id)],
+                        [['houserule', $id], ['spot', key($this->spawns)]]
+                    );
                 }
             }
             $this->check_landings($state, $seen);
@@ -836,8 +856,10 @@ final class checker {
             $was = array_keys($this->closed_zones($this->facts($before)));
             $place = $this->place_of((string)$step);
             foreach ($closed as $id => $zone) {
-                if (!in_array($id, $was, true) && $place && $place[0] === $zone['scene']
-                        && self::depth($place[1], $zone) > self::REACH) {
+                if (
+                    !in_array($id, $was, true) && $place && $place[0] === $zone['scene']
+                        && self::depth($place[1], $zone) > self::REACH
+                ) {
                     $this->boxed($seen, 'boxed_closing', ['zone' => $zone['name'], 'rule' => $this->rule_name($id),
                         'step' => $this->step_words((string)$step)], [['houserule', $id]]);
                 }
@@ -845,11 +867,17 @@ final class checker {
         }
         foreach ($closed as $innerid => $inner) {
             foreach ($closed as $outerid => $outer) {
-                if ($innerid !== $outerid && $inner['scene'] === $outer['scene'] && $inner !== $outer
-                        && self::box_within($inner, $outer)) {
-                    $this->boxed($seen, 'boxed_nested', ['inner' => $inner['name'], 'innerrule' => $this->rule_name($innerid),
+                if (
+                    $innerid !== $outerid && $inner['scene'] === $outer['scene'] && $inner !== $outer
+                        && self::box_within($inner, $outer)
+                ) {
+                    $this->boxed(
+                        $seen,
+                        'boxed_nested',
+                        ['inner' => $inner['name'], 'innerrule' => $this->rule_name($innerid),
                         'outer' => $outer['name'], 'outerrule' => $this->rule_name($outerid)],
-                        [['houserule', $innerid], ['houserule', $outerid]]);
+                        [['houserule', $innerid], ['houserule', $outerid]]
+                    );
                 }
             }
         }
@@ -873,9 +901,13 @@ final class checker {
                     $key = 'landing' . $rule['reset']['landing'] . '/' . $id;
                     if (!isset($seen[$key])) {
                         $seen[$key] = true;
-                        $this->problem('boxed_landing', 'error', ['zone' => $zone['name'], 'rule' => $this->rule_name($id),
+                        $this->problem(
+                            'boxed_landing',
+                            'error',
+                            ['zone' => $zone['name'], 'rule' => $this->rule_name($id),
                             'landing' => $landing['name'], 'resetrule' => $this->rule_name($ruleid)],
-                            [['houserule', $ruleid], ['houserule', $id], ['spot', $rule['reset']['landing']]]);
+                            [['houserule', $ruleid], ['houserule', $id], ['spot', $rule['reset']['landing']]]
+                        );
                     }
                 }
             }
@@ -935,8 +967,12 @@ final class checker {
             foreach (array_values($character['start']) as $n => $entry) {
                 if (is_array($entry) && isset($entry['when']) && empty($starts[$id . '/' . $n])) {
                     $line = (string)($entry['line'] ?? '');
-                    $this->problem('start_never', 'warning', ['person' => $character['name'], 'n' => $n + 1],
-                        [['person', $id], ['line', $id . '/' . $line]]);
+                    $this->problem(
+                        'start_never',
+                        'warning',
+                        ['person' => $character['name'], 'n' => $n + 1],
+                        [['person', $id], ['line', $id . '/' . $line]]
+                    );
                 }
             }
         }
@@ -975,8 +1011,12 @@ final class checker {
                 $late = array_values(array_intersect($missing, $again->ever));
             }
             if ($late) {
-                $this->problem('deadline_first', 'error', ['tasks' => implode('; ', array_map([$this, 'task_name'], $late))],
-                    array_map(fn($id) => ['objective', $id], $late));
+                $this->problem(
+                    'deadline_first',
+                    'error',
+                    ['tasks' => implode('; ', array_map([$this, 'task_name'], $late))],
+                    array_map(fn($id) => ['objective', $id], $late)
+                );
             }
             foreach (array_diff($missing, $late) as $id) {
                 $this->problem('task_unreachable', 'error', ['task' => $this->task_name($id)], [['objective', $id]]);
@@ -1008,8 +1048,10 @@ final class checker {
             foreach ($states as $state) {
                 $deadline = $deadline || $state['end'] === 'failed';
             }
-            $this->problem($deadline && $this->times ? 'deadline_first' : 'no_finish', 'error', ['tasks' => implode('; ',
-                array_map([$this, 'task_name'], $this->required))], array_map(fn($id) => ['objective', $id], $this->required));
+            $this->problem($deadline && $this->times ? 'deadline_first' : 'no_finish', 'error', ['tasks' => implode(
+                '; ',
+                array_map([$this, 'task_name'], $this->required)
+            )], array_map(fn($id) => ['objective', $id], $this->required));
             return;
         }
         $reported = [];
@@ -1027,9 +1069,13 @@ final class checker {
             for ($k = $key; $parent[$k]; $k = $parent[$k][0]) {
                 array_unshift($path, $this->step_words($parent[$k][1]));
             }
-            $this->problem('dead_end', 'error', ['path' => implode('; ', $path),
+            $this->problem(
+                'dead_end',
+                'error',
+                ['path' => implode('; ', $path),
                 'tasks' => implode('; ', array_map([$this, 'task_name'], $lost))],
-                array_map(fn($id) => ['objective', $id], $lost));
+                array_map(fn($id) => ['objective', $id], $lost)
+            );
         }
     }
 

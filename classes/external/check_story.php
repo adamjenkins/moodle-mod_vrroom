@@ -64,8 +64,10 @@ class check_story extends external_api {
             return ['problems' => self::problems_of((int)$cm->instance)];
         }
         $document = json_decode($params['documentjson'], true, 64);
-        if (!is_array($document) || array_is_list($document) || !is_array($document['scenes'] ?? null)
-                || !is_array($document['graph'] ?? null)) {
+        if (
+            !is_array($document) || array_is_list($document) || !is_array($document['scenes'] ?? null)
+                || !is_array($document['graph'] ?? null)
+        ) {
             throw new \invalid_parameter_exception('documentjson: not a vrroom-editor document');
         }
         return ['problems' => checker::check($document['scenes'], $document['graph'])];

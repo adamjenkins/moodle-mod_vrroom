@@ -47,8 +47,10 @@ final class check_story_test extends \advanced_testcase {
             }
         }
         unset($rule);
-        $edited = external_api::clean_returnvalue(check_story::execute_returns(), check_story::execute((int)$module->cmid,
-            json_encode(['schema' => 'vrroom-editdoc/1', 'scenes' => $story['scenes'], 'graph' => $story['graph']])));
+        $edited = external_api::clean_returnvalue(check_story::execute_returns(), check_story::execute(
+            (int)$module->cmid,
+            json_encode(['schema' => 'vrroom-editdoc/1', 'scenes' => $story['scenes'], 'graph' => $story['graph']])
+        ));
         $this->assertContains('boxed_start', array_column($edited['problems'], 'code'));
     }
 

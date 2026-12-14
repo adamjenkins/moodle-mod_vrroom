@@ -151,8 +151,10 @@ final class checker_test extends \basic_testcase {
         $story = self::showcase(1146);
         self::person($story, 'c-airport-gate-agent')['dialogue']['start'][0]['when'] =
             ['all' => [['time' => 'boarding', 'is' => 'before'], ['time' => 'boarding', 'is' => 'after']]];
-        $this->assertContains('warning start_never person:c-airport-gate-agent,line:c-airport-gate-agent/all_set',
-            self::found($story));
+        $this->assertContains(
+            'warning start_never person:c-airport-gate-agent,line:c-airport-gate-agent/all_set',
+            self::found($story)
+        );
     }
 
     public function test_a_rule_closing_round_the_student(): void {
@@ -195,7 +197,10 @@ final class checker_test extends \basic_testcase {
         $this->assertSame('notice', $big[0]['severity']);
         $this->assertStringContainsString('300 story states were checked', $big[0]['message']);
         // Nothing is claimed about the orders not walked.
-        $this->assertSame([], array_filter($problems, fn($p) => in_array($p['code'],
-            ['task_unreachable', 'dead_end', 'deadline_first', 'no_finish', 'start_never'], true)));
+        $this->assertSame([], array_filter($problems, fn($p) => in_array(
+            $p['code'],
+            ['task_unreachable', 'dead_end', 'deadline_first', 'no_finish', 'start_never'],
+            true
+        )));
     }
 }
