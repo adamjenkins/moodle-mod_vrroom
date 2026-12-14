@@ -59,6 +59,7 @@ import {createHands} from 'vrroomruntime_builtin/raisehand';
 import {createDance} from 'vrroomruntime_builtin/dance';
 import {createPoke} from 'vrroomruntime_builtin/poke';
 import {createScreens} from 'vrroomruntime_builtin/screens';
+import {createFadeVeil} from 'vrroomruntime_builtin/fadeveil';
 import {createExhibits, insideSceneId, insideEventId} from 'vrroomruntime_builtin/exhibit';
 import {createInside} from 'vrroomruntime_builtin/exhibitinside';
 import {createCharacters, attentionOf} from 'vrroomruntime_builtin/characters';
@@ -1542,17 +1543,9 @@ const run = (p) => { // eslint-disable-line complexity
         return env && !env.panorama && env.walk && !(xrmode === 'ar' || xrmode === 'mr') ? env.walk : null;
     };
 
-    // A short fade to black and back around a jump. The veil hangs just in front of the camera.
-    const veil = new THREE.Mesh(
-        new THREE.PlaneGeometry(4, 4),
-        new THREE.MeshBasicMaterial({color: 0x000000, transparent: true, opacity: 0, depthTest: false, depthWrite: false})
-    );
-    veil.name = 'vrroom-fade';
-    veil.position.set(0, 0, -0.15);
-    veil.renderOrder = 1000;
-    veil.frustumCulled = false;
-    veil.visible = false;
-    camera.add(veil);
+    // A short fade to black and back around a jump. The veil hangs just in front of the camera the room is drawn from
+    // (fadeveil.js: a cut scene's too).
+    const veil = createFadeVeil(THREE, camera);
     let fade = null;
     /**
      * Fade out, run move, fade in.
@@ -1565,7 +1558,6 @@ const run = (p) => { // eslint-disable-line complexity
             return;
         }
         fade = {time: 0, move: move, moved: false, length: length};
-        veil.visible = true;
     };
     /**
      * Advance the fade.
@@ -1586,11 +1578,10 @@ const run = (p) => { // eslint-disable-line complexity
             }
         }
         const t = fade.time / fade.length;
-        veil.material.opacity = t <= 1 ? t : Math.max(0, 2 - t);
+        veil.opacity(t <= 1 ? t : Math.max(0, 2 - t));
         if (t >= 2) {
             fade = null;
-            veil.visible = false;
-            veil.material.opacity = 0;
+            veil.opacity(0);
         }
     };
     // How a programmatic move on the screen decides between a glide and a fade (arrival.js travel).
@@ -3967,6 +3958,7 @@ const run = (p) => { // eslint-disable-line complexity
             if (cutscene.playing()) {
                 drawfrom = cutscene.camera();
             }
+            veil.drawFrom(drawfrom);
             look3d.render(scene3, drawfrom);
         } finally {
             director.afterRender();
