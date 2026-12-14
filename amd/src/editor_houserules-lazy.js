@@ -93,6 +93,30 @@ export const forgetZone = (scene, zoneid) => {
 };
 
 /**
+ * When a person is taken out of a room, the house rules forget them: they no longer say the warnings (the server
+ * refuses an enforcer who is not in the room), and their conversation endings are no longer waited for (an ending of
+ * someone gone can never be reached). Endings are <person id>-<name>, so another person whose id merely begins the
+ * same way keeps theirs.
+ *
+ * @param {Object} scene The scene (changed).
+ * @param {string} personid The person's id.
+ * @param {string[]} others The ids of the people still in the room.
+ */
+export const forgetPerson = (scene, personid, others) => {
+    const longer = others.filter((id) => id !== personid && id.startsWith(personid + '-'));
+    const theirs = (ending) => typeof ending === 'string' && ending.startsWith(personid + '-')
+        && !longer.some((id) => ending.startsWith(id + '-'));
+    (Array.isArray(scene.houserules) ? scene.houserules : []).forEach((r) => {
+        if (Array.isArray(r.enforcers)) {
+            r.enforcers = r.enforcers.filter((id) => id !== personid);
+        }
+        if (Array.isArray(r.until)) {
+            r.until = r.until.filter((c) => !(c && theirs(c.ending)));
+        }
+    });
+};
+
+/**
  * Whether a conversation ending's name says it went wrong ("Refused", "No_passport", "Not_flying", "Turned_away",
  * "Failed_check"). Endings carry no mark of their own, so the name is all there is; the teacher can still tick one.
  *

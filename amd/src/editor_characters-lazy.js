@@ -42,6 +42,7 @@ import {findScene} from 'mod_vrroom/editor_model-lazy';
 import {normalise, order, lineTitle, endingId, endingName, addLine, removeLine, unreachable, problems, GESTURES, MAX_REPLIES,
     MAX_LINES, saved, openingsOf, setOpenings, MAX_OPENINGS, OPENING_ATOMS} from 'mod_vrroom/editor_dialogue-lazy';
 import {conditionPicker, registerAtom} from 'mod_vrroom/editor_conditions-lazy';
+import {forgetPerson} from 'mod_vrroom/editor_houserules-lazy';
 import {registerAtoms as registerItemAtoms, replyControls} from 'mod_vrroom/editor_items-lazy';
 
 // The condition "Has an item" (VR Assign's carry and show) for the pickers of openings and replies.
@@ -75,6 +76,24 @@ const ADVISED_PEOPLE = 20;
 export const COSTUMES = ['groundstaff', 'security', 'cabincrew', 'pilot', 'police', 'firefighter', 'waiter', 'chef',
     'barista', 'receptionist', 'porter', 'postal', 'shop', 'market', 'guide', 'doctor', 'nurse', 'scrubs', 'labcoat',
     'teacher', 'librarian', 'builder', 'farmer', 'office', 'suit', 'summer', 'hoodie', 'cardigan', 'dress'];
+
+/**
+ * Take a person out of a scene, and out of its house rules (forgetPerson()).
+ *
+ * @param {Object} scene The scene (changed).
+ * @param {string} id The person's id.
+ * @returns {boolean} Whether they were there.
+ */
+export const removePerson = (scene, id) => {
+    const people = Array.isArray(scene.characters) ? scene.characters : [];
+    const i = people.findIndex((x) => x.id === id);
+    if (i < 0) {
+        return false;
+    }
+    people.splice(i, 1);
+    forgetPerson(scene, id, people.map((x) => x.id));
+    return true;
+};
 
 /**
  * A new character's document.
@@ -295,13 +314,13 @@ export const init = (region, model, context, deps) => {
     };
 
     const remove = (id) => {
-        change(str.editorcharacterremove, (characters) => {
-            const i = characters.findIndex((x) => x.id === id);
-            if (i < 0) {
-                return false;
-            }
-            characters.splice(i, 1);
-            return true;
+        const scene = sceneNow();
+        if (!scene) {
+            return;
+        }
+        model.transact(str.editorcharacterremove, (draft) => {
+            const target = findScene(draft, scene.id);
+            return target ? removePerson(target, id) : false;
         });
     };
 
