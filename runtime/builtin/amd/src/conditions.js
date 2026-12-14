@@ -112,6 +112,10 @@ const atomHolds = (c, facts) => {
     if (typeof c.rule === 'string') {
         return hasFact(facts.rules, c.rule);
     }
+    if (typeof c.has === 'string') {
+        // An item the student holds now (DESIGN-carry-and-show §2).
+        return hasFact(facts.items, c.has);
+    }
     if (typeof c.cleared === 'string') {
         // Only a house rule's until has it; houserules.js reads it from the rule's own events (facts.cleared optional).
         return hasFact(facts.cleared, c.cleared);
@@ -139,7 +143,8 @@ const timeHolds = (c, facts) => {
  * condition never holds; a logic or atom object has exactly one key (a time: time and is).
  *
  * @param {Object} c The condition.
- * @param {Object} facts {used, objectives, activities, rules, cleared, times, now} (Sets or arrays; any may be left out).
+ * @param {Object} facts {used, objectives, activities, rules, cleared, items, times, now} (Sets or arrays; any may be left
+ *     out).
  * @returns {boolean}
  */
 export const holds = (c, facts) => {

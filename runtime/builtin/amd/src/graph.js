@@ -68,7 +68,9 @@ const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked',
 /** @var {RegExp} The name of a time on a scene's room clock (time_reached; scene_validator WORD). */
 const TIME_NAME_PATTERN = /^[a-z][a-z0-9_]{0,23}$/;
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
-    'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt'];
+    'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give', 'take'];
+/** @var {RegExp} An item's id (conditions.php ITEM_PATTERN): a scene's items, give, take and the has condition. */
+const ITEM_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
 const METER_SHOWN = ['none', 'bar', 'number'];
 const METER_SCOPES = ['personal', 'room', 'shared'];
 /** Whose a collect or meter_reached task is in a live room (graph_validator OBJECTIVE_SCOPES). */
@@ -103,8 +105,8 @@ const PIECE_PATTERN = /^[A-Za-z0-9_-]{1,64}(#[1-9][0-9]{0,4})?$/;
 /** @var {number} Longest min_interval of a delivery, in seconds. */
 export const MAX_MIN_INTERVAL = 3600;
 const VERBS = ['launched', 'initialized', 'terminated', 'entered', 'exited', 'interacted', 'answered',
-    'completed', 'passed', 'failed', 'requested', 'reset', 'took', 'carried'];
-const OBJECT_TYPES = ['activity', 'scene', 'zone', 'object', 'question', 'objective', 'hint', 'rule'];
+    'completed', 'passed', 'failed', 'requested', 'reset', 'took', 'carried', 'showed'];
+const OBJECT_TYPES = ['activity', 'scene', 'zone', 'object', 'question', 'objective', 'hint', 'rule', 'item'];
 const DIGITS_PATTERN = /^[0-9]+$/;
 
 /** Longest time limit in seconds (seven days). */
@@ -448,6 +450,8 @@ class Run {
         this.hidden = new Set(compiled.hidden);
         this.finished = false;
         this.ended = false;
+        // Items the student holds (given and not taken back since the last reset; DESIGN-carry-and-show §1).
+        this.items = new Set();
         this.effects = [];
         this.allReqFired = false;
         this.fired = this.rules.map(() => false);
@@ -489,6 +493,11 @@ class Run {
         if (event.verb === PREVIEW_VERB) {
             this.eventStatus.push(STATUS.APPLIED);
             this.previewed(i, event);
+            return;
+        }
+        if (event.verb === 'showed' && event.type === 'item' && !this.items.has(event.id)) {
+            // An item shown that the student does not hold (DESIGN-carry-and-show §3): counted for nothing.
+            this.eventStatus.push(STATUS.REFUSED);
             return;
         }
         const matches = this.matching(event);
@@ -692,6 +701,8 @@ class Run {
             this.pointer[pos] = 0;
         });
         this.hidden = new Set(this.initialHidden);
+        // The room starts again as just entered: no items, and a start rule gives its items again.
+        this.items = new Set();
         this.allReqFired = false;
         this.fired = this.rules.map(() => false);
         this.houseRules.forEach((rule) => {
@@ -954,6 +965,14 @@ class Run {
                 break;
             case 'fail_attempt':
                 this.failed = str(action.reason);
+                break;
+            case 'give':
+                // An item the student now holds (held already: still once).
+                this.items.add(str(action.item));
+                break;
+            case 'take':
+                // Taken back or used up (not held: nothing happens).
+                this.items.delete(str(action.item));
                 break;
             case 'remove_object':
                 this.removeObject(i, ruleId, str(action.object));
@@ -1421,6 +1440,7 @@ class Run {
             meters: Object.fromEntries(Array.from(this.meterState, ([id, state]) => [id, round7(state.value)])),
             failed: this.failed,
             ended: this.ended,
+            items: Array.from(this.items).sort((a, b) => (a === b ? 0 : (a < b ? -1 : 1))),
             ...(this.shared ? {shared: this.sharedResult()} : {}),
         };
     }
@@ -1923,6 +1943,13 @@ const validateAction = (action, where, types, slots, meters, errors) => {
             break;
         case 'unlock':
             validateObjectiveRef(action.objective, where, types, errors);
+            break;
+        case 'give':
+        case 'take':
+            // An item the student holds (DESIGN-carry-and-show §2); the room's items are checked with its scenes.
+            if (typeof action.item !== 'string' || !ITEM_PATTERN.test(action.item)) {
+                errors.push(`${where}.item must be an item's id`);
+            }
             break;
         case 'open_question': {
             const slot = action.slot;

@@ -49,9 +49,9 @@ final class iri {
     public const VOCAB = 'vrroom-vocab/1';
 
     /**
-     * @var string[] Short verb => verb IRI, all fifteen verbs of vrroom-vocab/1 (reset: a house rule's; took and carried: a
+     * @var string[] Short verb => verb IRI, all sixteen verbs of vrroom-vocab/1 (reset: a house rule's; took and carried: a
      *     carryable piece's, 2026-12-13; present: a live room's presence, witnessed and written by the server only,
-     *     \mod_vrroom\local\live\presence, 2026-12-14).
+     *     \mod_vrroom\local\live\presence, 2026-12-14; showed: an item's, DESIGN-carry-and-show).
      */
     public const VERBS = [
         'launched' => 'http://adlnet.gov/expapi/verbs/launched',
@@ -69,12 +69,14 @@ final class iri {
         'took' => 'https://wisecat.net/xapi/vrroom/verbs/took',
         'carried' => 'https://wisecat.net/xapi/vrroom/verbs/carried',
         'present' => 'https://wisecat.net/xapi/vrroom/verbs/present',
+        'showed' => 'https://wisecat.net/xapi/vrroom/verbs/showed',
     ];
 
     /**
      * @var array Verbs a client may send => object types allowed for that verb (hints are server-asserted). On a house
      *     rule (type rule): entered = a strike, interacted = cleared by someone in an enforcer's role, reset = the reset.
      *     A carryable piece (its id in EXT_PIECE): took = picked up (on its object), carried = put down in a zone (on it).
+     *     An item the student holds (type item, DESIGN-carry-and-show): showed = shown to someone in a conversation.
      */
     public const CLIENT_VERBS = [
         'initialized' => ['activity'],
@@ -85,10 +87,11 @@ final class iri {
         'reset' => ['rule'],
         'took' => ['object'],
         'carried' => ['zone'],
+        'showed' => ['item'],
     ];
 
     /** @var string[] All object types of vrroom-vocab/1. */
-    public const OBJECT_TYPES = ['activity', 'scene', 'zone', 'object', 'question', 'objective', 'hint', 'rule'];
+    public const OBJECT_TYPES = ['activity', 'scene', 'zone', 'object', 'question', 'objective', 'hint', 'rule', 'item'];
 
     /** @var string Pattern every scene, zone, object, objective and hint id must match. */
     public const ID_PATTERN = '/^[A-Za-z0-9_-]{1,64}$/';
@@ -128,6 +131,7 @@ final class iri {
             case 'zone':
             case 'object':
             case 'rule':
+            case 'item':
                 self::require_id($sceneid);
                 self::require_id($id);
                 return $act . '/scene/' . $sceneid . '/' . $type . '/' . $id;
@@ -168,6 +172,7 @@ final class iri {
             'zone' => '~^(\d+)/scene/' . $idp . '/zone/' . $idp . '$~',
             'object' => '~^(\d+)/scene/' . $idp . '/object/' . $idp . '$~',
             'rule' => '~^(\d+)/scene/' . $idp . '/rule/' . $idp . '$~',
+            'item' => '~^(\d+)/scene/' . $idp . '/item/' . $idp . '$~',
             'question' => '~^(\d+)/question/(\d+)$~',
             'objective' => '~^(\d+)/objective/' . $idp . '$~',
             'hint' => '~^(\d+)/hint/' . $idp . '$~',
@@ -188,6 +193,7 @@ final class iri {
                 case 'zone':
                 case 'object':
                 case 'rule':
+                case 'item':
                     return ['cmid' => $cmid, 'type' => $type, 'sceneid' => $m[2], 'id' => $m[3]];
                 default:
                     return ['cmid' => $cmid, 'type' => $type, 'sceneid' => null, 'id' => $m[2]];

@@ -1,0 +1,85 @@
+{
+  "name": "items_reset_clears",
+  "intent": "A house rule's reset starts the room again as just entered (owner, 2026-12-14: it clears what was done), so it empties the inventory; an item a start rule gives is given again.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [
+      {
+        "id": "checkin",
+        "type": "interact",
+        "title": "Check in",
+        "target": "c-agent-Checked_in",
+        "points": 1,
+        "required": true
+      }
+    ],
+    "rules": [
+      {
+        "id": "r-start",
+        "on": {
+          "on": "start"
+        },
+        "actions": [
+          {
+            "do": "give",
+            "item": "passport"
+          }
+        ]
+      },
+      {
+        "id": "r-checkin",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "c-agent-Checked_in"
+        },
+        "actions": [
+          {
+            "do": "give",
+            "item": "boarding_pass"
+          }
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "c-agent-Checked_in",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "entered",
+      "type": "rule",
+      "id": "hr1",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "reset",
+      "type": "rule",
+      "id": "hr1",
+      "scene": null,
+      "fraction": null
+    }
+  ],
+  "expect": {
+    "eventstatus": [
+      "applied",
+      "ignored",
+      "ignored"
+    ],
+    "objectives": {
+      "checkin": {
+        "status": "available",
+        "earned": 0
+      }
+    },
+    "items": [
+      "passport"
+    ]
+  }
+}

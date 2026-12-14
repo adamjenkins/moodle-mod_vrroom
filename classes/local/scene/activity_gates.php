@@ -89,6 +89,11 @@ final class activity_gates {
             }
             foreach (is_array($scene['characters'] ?? null) ? $scene['characters'] : [] as $character) {
                 $choices(is_array($character) ? ($character['dialogue']['start'] ?? null) : null);
+                // A reply offered by condition (DESIGN-carry-and-show §2).
+                $lines = is_array($character) ? ($character['dialogue']['lines'] ?? null) : null;
+                foreach (is_array($lines) ? $lines : [] as $line) {
+                    $choices(is_array($line) ? ($line['replies'] ?? null) : null);
+                }
             }
             foreach (is_array($scene['screens'] ?? null) ? $scene['screens'] : [] as $list) {
                 $choices($list);

@@ -97,7 +97,8 @@ final class real_attempts_replay_test extends \basic_testcase {
         $this->assertSame([], $result['meters'], $attempt['name']);
         $this->assertNull($result['failed'], $attempt['name']);
         $this->assertFalse($result['ended'], $attempt['name']);
-        unset($result['meters'], $result['failed'], $result['ended']);
+        $this->assertSame([], $result['items'], $attempt['name']);
+        unset($result['meters'], $result['failed'], $result['ended'], $result['items']);
         $this->assertEqualsWithDelta($attempt['expect'], $result, 1e-6, $attempt['name']);
     }
 

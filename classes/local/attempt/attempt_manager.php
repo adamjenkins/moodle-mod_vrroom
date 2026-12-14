@@ -558,6 +558,8 @@ final class attempt_manager {
             'allrequiredcompleted' => (bool)$result->allrequiredcompleted,
             'objectives' => $objectives,
             'hidden' => array_values(array_map('strval', $result->hidden)),
+            // Held by the server's own replay only (DESIGN-carry-and-show §1): the browser shows these, never grants.
+            'items' => array_values(array_map('strval', $result->items)),
             'timedue' => max(0, $timedue),
             'servertime' => time(),
         ];

@@ -1,5 +1,5 @@
 {
-  "about": "Shared fixture for conditions (DESIGN-airport-round \u00a71): PHP classes/local/scene/conditions.php and JS runtime/builtin/amd/src/conditions.js must give the same results. holds: each case's condition held against its facts (a case without facts uses base_facts; a case with facts uses those alone, a missing list being empty). check: whether a condition is valid in a context (depth: logic objects not/all/any from the outside down to an atom, at most 4; at most 16 atoms; all/any 1 to 8 entries; atoms: extra atoms allowed; rules: house rule id => whether it has a from; times: clock names; a missing key is not checked). Times are seconds into the attempt; null = never comes.",
+  "about": "Shared fixture for conditions (DESIGN-airport-round §1): PHP classes/local/scene/conditions.php and JS runtime/builtin/amd/src/conditions.js must give the same results. holds: each case's condition held against its facts (a case without facts uses base_facts; a case with facts uses those alone, a missing list being empty). check: whether a condition is valid in a context (depth: logic objects not/all/any from the outside down to an atom, at most 4; at most 16 atoms; all/any 1 to 8 entries; atoms: extra atoms allowed; rules: house rule id => whether it has a from; times: clock names; items: the room's item ids; a missing key is not checked). Times are seconds into the attempt; null = never comes.",
   "base_facts": {
     "used": [
       "c-airport-security-Through_security",
@@ -22,7 +22,10 @@
       "departure": 720,
       "gate_closes": null
     },
-    "now": 600
+    "now": 600,
+    "items": [
+      "boarding_pass"
+    ]
   },
   "holds": [
     {
@@ -505,6 +508,55 @@
       },
       "holds": true,
       "facts": {}
+    },
+    {
+      "name": "has an item held",
+      "condition": {
+        "has": "boarding_pass"
+      },
+      "holds": true
+    },
+    {
+      "name": "has an item not held",
+      "condition": {
+        "has": "room_key"
+      },
+      "holds": false
+    },
+    {
+      "name": "not has, the item not held",
+      "condition": {
+        "not": {
+          "has": "room_key"
+        }
+      },
+      "holds": true
+    },
+    {
+      "name": "has with an ending, both hold",
+      "condition": {
+        "all": [
+          {
+            "has": "boarding_pass"
+          },
+          {
+            "ending": "c-airport-security-Through_security"
+          }
+        ]
+      },
+      "holds": true
+    },
+    {
+      "name": "has with no items in the facts",
+      "condition": {
+        "has": "boarding_pass"
+      },
+      "facts": {
+        "used": [
+          "cup"
+        ]
+      },
+      "holds": false
     }
   ],
   "check": [
@@ -972,6 +1024,51 @@
       "name": "ending with a space",
       "condition": {
         "ending": "c-airport Through"
+      },
+      "valid": false
+    },
+    {
+      "name": "has an item",
+      "condition": {
+        "has": "boarding_pass"
+      },
+      "valid": true
+    },
+    {
+      "name": "has an item of the room",
+      "condition": {
+        "has": "boarding_pass"
+      },
+      "valid": true,
+      "context": {
+        "items": {
+          "boarding_pass": true
+        }
+      }
+    },
+    {
+      "name": "has an item the room lacks",
+      "condition": {
+        "has": "room_key"
+      },
+      "valid": false,
+      "context": {
+        "items": {
+          "boarding_pass": true
+        }
+      }
+    },
+    {
+      "name": "has an id that is not an item's",
+      "condition": {
+        "has": "Boarding-Pass"
+      },
+      "valid": false
+    },
+    {
+      "name": "has a number",
+      "condition": {
+        "has": 7
       },
       "valid": false
     }

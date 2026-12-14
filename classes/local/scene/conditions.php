@@ -27,6 +27,7 @@ namespace mod_vrroom\local\scene;
  * - {"activity": cmid}: that course activity was complete when the room loaded;
  * - {"cleared": "roleplay:<spot>:<b>"}: only in a house rule's until (someone at that role-play place let them through);
  * - {"rule": "<house rule id>"}: that house rule is cleared now; only in a house rule's from;
+ * - {"has": "<item id>"}: the student holds that item now (DESIGN-carry-and-show §2: given and taken by rules);
  * - {"time": name, "is": "before"|"after"}: the room clock's time has not come yet / has come (a time that never comes
  *   is always "before");
  * - {"not": C}, {"all": [C...]}, {"any": [C...]}: logic, all and any with 1 to MAX_LIST entries.
@@ -37,7 +38,7 @@ namespace mod_vrroom\local\scene;
  *
  * The facts a condition is held against: used (ids the student interacted with: endings and things), objectives
  * (completed ids), activities (course module ids), rules (cleared house-rule ids), cleared (role-play places that let
- * the student through; optional), times (name => seconds into the attempt when it comes, or null = never) and now
+ * the student through; optional), items (ids of the items the student holds; optional), times (name => seconds into the attempt when it comes, or null = never) and now
  * (seconds into the attempt). The browser's runtime/builtin/amd/src/conditions.js holds them the same way; both are
  * run against tests/fixtures/conditions/cases.json.
  *
@@ -63,7 +64,10 @@ final class conditions {
     /** @var float Latest time on a room clock, in minutes after the start. */
     public const MAX_MINUTES = 600.0;
     /** @var string[] The atoms every place a condition may stand allows. */
-    public const ATOMS = ['ending', 'object', 'objective', 'activity', 'time'];
+    public const ATOMS = ['ending', 'object', 'objective', 'activity', 'time', 'has'];
+
+    /** @var string Pattern of an item's id (a scene's items, the has condition, give and take). */
+    public const ITEM_PATTERN = '/^[a-z][a-z0-9_]{0,31}$/';
     /** @var string[] The logic keys. */
     public const LOGIC = ['not', 'all', 'any'];
     /** @var int Most entries of a list chosen by condition (a dialogue's starts, a screen's entries). */
@@ -163,6 +167,14 @@ final class conditions {
                     $errors[] = "{$where}.cleared must be a role-play place (roleplay:<spot>:<a|b>)";
                 }
                 return;
+            case 'has':
+                $items = $context['items'] ?? null;
+                if (!is_string($value) || preg_match(self::ITEM_PATTERN, $value) !== 1) {
+                    $errors[] = "{$where}.has must be an item's id";
+                } else if (is_array($items) && !array_key_exists($value, $items)) {
+                    $errors[] = "{$where}.has \"{$value}\" is not an item of the room";
+                }
+                return;
             case 'rule':
                 $rules = $context['rules'] ?? null;
                 if (!self::is_id($value)) {
@@ -238,6 +250,8 @@ final class conditions {
                 return is_string($value) && $in('rules');
             case 'cleared':
                 return is_string($value) && $in('cleared');
+            case 'has':
+                return is_string($value) && $in('items');
         }
         return false;
     }

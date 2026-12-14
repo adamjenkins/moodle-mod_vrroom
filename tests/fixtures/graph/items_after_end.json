@@ -1,0 +1,76 @@
+{
+  "name": "items_after_end",
+  "intent": "Once an end_attempt has ended the attempt, nothing after it counts: a later ending that would give an item gives nothing.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [
+      {
+        "id": "board",
+        "type": "interact",
+        "title": "Board",
+        "target": "c-gate-Boarded",
+        "points": 1,
+        "required": true
+      }
+    ],
+    "rules": [
+      {
+        "id": "r-board",
+        "on": {
+          "on": "objective_completed",
+          "objective": "board"
+        },
+        "actions": [
+          {
+            "do": "end_attempt"
+          }
+        ]
+      },
+      {
+        "id": "r-late",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "c-cafe-Coffee"
+        },
+        "actions": [
+          {
+            "do": "give",
+            "item": "coffee_cup"
+          }
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "c-gate-Boarded",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "c-cafe-Coffee",
+      "scene": null,
+      "fraction": null
+    }
+  ],
+  "expect": {
+    "eventstatus": [
+      "applied",
+      "ignored"
+    ],
+    "objectives": {
+      "board": {
+        "status": "completed",
+        "earned": 1
+      }
+    },
+    "ended": true,
+    "items": []
+  }
+}

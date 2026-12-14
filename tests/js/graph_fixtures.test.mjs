@@ -242,7 +242,8 @@ test('synthetic complete attempts in every real room give what they gave before 
     const attempts = JSON.parse(fs.readFileSync(file, 'utf8'));
     assert.equal(attempts.length, 44);
     attempts.forEach((a) => {
-        const {meters, failed, ended, ...rest} = evaluate(a.graph, a.events, {...a.options, now: a.end});
+        const {meters, failed, ended, items, ...rest} = evaluate(a.graph, a.events, {...a.options, now: a.end});
+        assert.deepEqual(items, [], a.name);
         assert.deepEqual(meters, {}, a.name);
         assert.equal(failed, null, a.name);
         assert.equal(ended, false, a.name);

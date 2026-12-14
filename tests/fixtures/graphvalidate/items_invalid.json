@@ -1,0 +1,54 @@
+{
+  "name": "items_invalid",
+  "intent": "Give and take name an item by its id (a-z, 0-9 and _, from a letter, at most 32): a missing, capitalised or too long id is refused, in the order the validator reports; showed on an item is a valid event trigger.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [],
+    "rules": [
+      {
+        "id": "r1",
+        "on": {
+          "on": "event",
+          "verb": "showed",
+          "type": "item",
+          "id": "boarding_pass"
+        },
+        "actions": [
+          {
+            "do": "give"
+          },
+          {
+            "do": "take",
+            "item": "Boarding_pass"
+          }
+        ]
+      },
+      {
+        "id": "r2",
+        "on": {
+          "on": "start"
+        },
+        "actions": [
+          {
+            "do": "give",
+            "item": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          {
+            "do": "take",
+            "item": "boarding_pass"
+          },
+          {
+            "do": "give",
+            "item": 7
+          }
+        ]
+      }
+    ]
+  },
+  "errors": [
+    "rules[0].actions[0].item must be an item's id",
+    "rules[0].actions[1].item must be an item's id",
+    "rules[1].actions[0].item must be an item's id",
+    "rules[1].actions[2].item must be an item's id"
+  ]
+}

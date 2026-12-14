@@ -400,7 +400,11 @@ class handler extends \core_xapi\handler {
                     if ($sceneid === '') {
                         continue;
                     }
-                    $entry = ['zones' => [], 'objects' => [], 'rules' => [], 'pieces' => []];
+                    $entry = ['zones' => [], 'objects' => [], 'rules' => [], 'pieces' => [], 'items' => []];
+                    // The items a student may hold in this room (DESIGN-carry-and-show): "showed" on their ids.
+                    foreach (\mod_vrroom\local\scene\room_items::of($scene) as $item) {
+                        $entry['items'][(string)$item['id']] = true;
+                    }
                     foreach (\mod_vrroom\local\scene\room_houserules::of($scene) as $rule) {
                         $entry['rules'][(string)$rule['id']] = true;
                     }
@@ -543,6 +547,8 @@ class handler extends \core_xapi\handler {
                 return isset($index[$object['sceneid']]['objects'][$object['id']]);
             case 'rule':
                 return isset($index[$object['sceneid']]['rules'][$object['id']]);
+            case 'item':
+                return isset($index[$object['sceneid']]['items'][$object['id']]);
         }
         return false;
     }

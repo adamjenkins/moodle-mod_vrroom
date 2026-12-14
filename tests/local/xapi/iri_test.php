@@ -86,6 +86,9 @@ final class iri_test extends \advanced_testcase {
         $this->assertSame($act . '/scene/s/rule/hr-1', iri::for_object(7, 'rule', 's', 'hr-1'));
         $parsed = iri::parse($act . '/scene/s/rule/hr-1');
         $this->assertSame(['cmid' => 7, 'type' => 'rule', 'sceneid' => 's', 'id' => 'hr-1'], $parsed);
+        $this->assertSame($act . '/scene/s/item/boarding_pass', iri::for_object(7, 'item', 's', 'boarding_pass'));
+        $this->assertSame(['cmid' => 7, 'type' => 'item', 'sceneid' => 's', 'id' => 'boarding_pass'],
+            iri::parse($act . '/scene/s/item/boarding_pass'));
     }
 
     /**
@@ -145,7 +148,9 @@ final class iri_test extends \advanced_testcase {
      * @return void
      */
     public function test_verbs(): void {
-        $this->assertCount(15, iri::VERBS);
+        $this->assertCount(16, iri::VERBS);
+        // An item the student holds (DESIGN-carry-and-show): shown in a conversation.
+        $this->assertSame(['item'], iri::CLIENT_VERBS['showed']);
         // A carryable piece: taken on its object, put down on a zone.
         $this->assertSame(['object'], iri::CLIENT_VERBS['took']);
         $this->assertSame(['zone'], iri::CLIENT_VERBS['carried']);

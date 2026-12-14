@@ -306,6 +306,57 @@ final class handler_test extends \advanced_testcase {
     }
 
     /**
+     * Things a student carries and shows (DESIGN-carry-and-show): "showed" on an item of the room is stored, and counts
+     * only while the server's own replay says the student holds it; an item the room lacks, or another object type, is
+     * refused. The state the browser gets lists the items held, which only the room's rules give.
+     *
+     * @return void
+     */
+    public function test_showed_items(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $fx->vrroom->id], '*', IGNORE_MULTIPLE);
+        $scene = json_decode($row->scenejson, true);
+        $scene['items'] = [['id' => 'boarding_pass', 'name' => 'Boarding pass']];
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+        $graph = ['schema' => 'vrroom-graph/1', 'objectives' => [], 'rules' => [
+            ['id' => 'pass', 'on' => ['on' => 'event', 'verb' => 'entered', 'type' => 'zone', 'id' => $fx->zones['Vase']],
+                'actions' => [['do' => 'give', 'item' => 'boarding_pass']]],
+        ]];
+        $DB->set_field('vrroom_graphs', 'graphjson', json_encode($graph), ['vrroomid' => $fx->vrroom->id,
+            'version' => $fx->vrroom->graphversion]);
+        [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id);
+        $id = (int)$attempt->id;
+        $this->setUser($fx->student);
+        $pass = iri::for_object((int)$fx->cm->id, 'item', $fx->sceneid, 'boarding_pass');
+        $key = iri::for_object((int)$fx->cm->id, 'item', $fx->sceneid, 'room_key');
+
+        $result = handler::create('mod_vrroom')->process_statements([
+            $this->statement($fx->student, 'showed', $pass, $id),
+            $this->statement($fx->student, 'showed', $key, $id),
+            $this->statement($fx->student, 'interacted', $pass, $id),
+        ]);
+        $this->assertSame([true, false, false], $result);
+        $state = attempt_manager::get_state(attempt_manager::get_attempt($id));
+        $this->assertSame([], $state['items']);
+        $evaluation = attempt_manager::evaluate(attempt_manager::get_attempt($id));
+        $this->assertSame([\mod_vrroom\local\graph\evaluator::STATUS_REFUSED], array_values(array_slice(
+            $evaluation->eventstatus,
+            -1
+        )));
+
+        $result = handler::create('mod_vrroom')->process_statements([
+            $this->statement($fx->student, 'entered', $this->zone_iri($fx, 'Vase'), $id),
+            $this->statement($fx->student, 'showed', $pass, $id),
+        ]);
+        $this->assertSame([true, true], $result);
+        $state = attempt_manager::get_state(attempt_manager::get_attempt($id));
+        $this->assertSame(['boarding_pass'], $state['items']);
+        $this->assertSame(2, $DB->count_records('vrroom_events', ['attemptid' => $id, 'verb' => 'showed',
+            'objecttype' => 'item', 'objectid' => 'boarding_pass']));
+    }
+
+    /**
      * Core refuses a statement whose actor is not the current user.
      *
      * @return void

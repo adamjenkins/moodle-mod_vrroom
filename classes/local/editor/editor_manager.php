@@ -761,6 +761,23 @@ final class editor_manager {
             }
         }
 
+        // Items given and taken back (DESIGN-carry-and-show §2): items a room declares.
+        $items = \mod_vrroom\local\scene\room_items::of_scenes($scenes);
+        foreach ($rules as $k => $rule) {
+            foreach ($rule['actions'] ?? [] as $a => $action) {
+                $do = $action['do'] ?? null;
+                $item = (string)($action['item'] ?? '');
+                if (($do === 'give' || $do === 'take') && !isset($items[$item])) {
+                    $add(
+                        "rules[{$k}].actions[{$a}].item \"{$item}\" is not an item of any room",
+                        'erroreditorruleitem',
+                        $k + 1,
+                        $item
+                    );
+                }
+            }
+        }
+
         // Media to play.
         foreach ($rules as $k => $rule) {
             foreach ($rule['actions'] ?? [] as $a => $action) {

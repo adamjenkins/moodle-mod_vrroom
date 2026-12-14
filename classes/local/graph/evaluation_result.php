@@ -60,6 +60,7 @@ final class evaluation_result {
      * @param array|null $shared with room meters in a live room (the evaluator's shared option): ['contributed' =>
      *     ids of the room meters this attempt contributed to while present, 'room' => room meter id => the room's value
      *     while a session is open]; null without the option
+     * @param string[] $items ids of the items the student holds, sorted ascending (byte order; DESIGN-carry-and-show)
      */
     public function __construct(
         /** @var string[] status of each input event, in input order */
@@ -94,6 +95,8 @@ final class evaluation_result {
         public readonly bool $ended = false,
         /** @var array|null contributed room meters and the room's values; null without the shared option */
         public readonly ?array $shared = null,
+        /** @var string[] ids of the items the student holds, sorted ascending */
+        public readonly array $items = [],
     ) {
     }
 
@@ -119,6 +122,7 @@ final class evaluation_result {
             'meters' => $this->meters,
             'failed' => $this->failed,
             'ended' => $this->ended,
+            'items' => array_values($this->items),
         ];
         // Only with the shared option, so a result without it keeps today's shape exactly.
         if ($this->shared !== null) {

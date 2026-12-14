@@ -1,0 +1,109 @@
+{
+  "name": "items_showed",
+  "intent": "Showing an item (DESIGN-carry-and-show \u00a73): shown while not held, the event is refused and no rule runs on it; shown while held, a rule on it runs (here it says thanks and takes the pass back); shown again once taken back, refused again.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [
+      {
+        "id": "checkin",
+        "type": "interact",
+        "title": "Check in",
+        "target": "c-agent-Checked_in",
+        "points": 1,
+        "required": true
+      }
+    ],
+    "rules": [
+      {
+        "id": "r-checkin",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "c-agent-Checked_in"
+        },
+        "actions": [
+          {
+            "do": "give",
+            "item": "boarding_pass"
+          }
+        ]
+      },
+      {
+        "id": "r-shown",
+        "on": {
+          "on": "event",
+          "verb": "showed",
+          "type": "item",
+          "id": "boarding_pass"
+        },
+        "once": false,
+        "actions": [
+          {
+            "do": "say",
+            "text": "Thank you. Enjoy your flight."
+          },
+          {
+            "do": "take",
+            "item": "boarding_pass"
+          }
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "verb": "showed",
+      "type": "item",
+      "id": "boarding_pass",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "c-agent-Checked_in",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "showed",
+      "type": "item",
+      "id": "boarding_pass",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "showed",
+      "type": "item",
+      "id": "boarding_pass",
+      "scene": null,
+      "fraction": null
+    }
+  ],
+  "expect": {
+    "eventstatus": [
+      "refused",
+      "applied",
+      "ignored",
+      "refused"
+    ],
+    "objectives": {
+      "checkin": {
+        "status": "completed",
+        "earned": 1
+      }
+    },
+    "effects": [
+      {
+        "event": 2,
+        "rule": "r-shown",
+        "do": "say",
+        "target": "",
+        "text": "Thank you. Enjoy your flight.",
+        "from": ""
+      }
+    ],
+    "items": []
+  }
+}

@@ -551,7 +551,13 @@ final class scene_validator {
             $clock = conditions::clean_clock($scene['clock']);
             $times = $clock === null ? null : array_fill_keys(array_keys($clock['times']), true);
         }
-        self::validate_characters($scene['characters'] ?? [], $checkid, $errors, ['times' => $times]);
+        // Things a student carries and shows (DESIGN-carry-and-show §2): the items its conditions and replies may name.
+        $items = [];
+        if (array_key_exists('items', $scene)) {
+            room_items::check($scene['items'], $errors);
+            $items = array_fill_keys(array_column(room_items::of($scene), 'id'), true);
+        }
+        self::validate_characters($scene['characters'] ?? [], $checkid, $errors, ['times' => $times, 'items' => $items]);
         if (array_key_exists('houserules', $scene)) {
             $spawnids = [];
             foreach ($spawns as $spawn) {
@@ -559,7 +565,7 @@ final class scene_validator {
                     $spawnids[$spawn['id']] = true;
                 }
             }
-            self::validate_houserules($scene['houserules'], $scene, $zoneids, $spawnids, $checkid, $errors, $times);
+            self::validate_houserules($scene['houserules'], $scene, $zoneids, $spawnids, $checkid, $errors, $times, $items);
         }
         // Live text screens the room changes by condition (room_screens, §7): the room's own screen names when the room
         // is an installed pack room.
@@ -567,7 +573,7 @@ final class scene_validator {
             room_screens::check_scene(
                 $scene['screens'],
                 room_screens::names_of($scene['environment'] ?? null),
-                ['times' => $times],
+                ['times' => $times, 'items' => $items],
                 $errors
             );
         }
@@ -860,6 +866,7 @@ final class scene_validator {
      * @param callable $checkid id checker (unique in the scene)
      * @param string[] $errors collected errors
      * @param array|null $times the room clock's time names => true (null: not checked)
+     * @param array $items the room's item ids => true
      */
     private static function validate_houserules(
         $rules,
@@ -868,7 +875,8 @@ final class scene_validator {
         array $spawnids,
         callable $checkid,
         array &$errors,
-        ?array $times = []
+        ?array $times = [],
+        array $items = []
     ): void {
         if (!is_array($rules) || !array_is_list($rules) || count($rules) > self::MAX_HOUSERULES) {
             $errors[] = 'houserules must be a list of at most ' . self::MAX_HOUSERULES . ' rules';
@@ -889,7 +897,7 @@ final class scene_validator {
                 $ruleids[$rule['id']] = is_array($rule['from'] ?? null) && $rule['from'] !== [];
             }
         }
-        $fromcontext = ['atoms' => ['rule'], 'rules' => $ruleids, 'times' => $times];
+        $fromcontext = ['atoms' => ['rule'], 'rules' => $ruleids, 'times' => $times, 'items' => $items];
         foreach ($rules as $i => $rule) {
             $where = "houserules[{$i}]";
             if (!is_array($rule) || array_is_list($rule)) {
@@ -906,7 +914,7 @@ final class scene_validator {
             if (!self::is_id($rule['zone'] ?? null) || !isset($zoneids[$rule['zone']])) {
                 $errors[] = "{$where}.zone must be a zone of the room";
             }
-            self::check_houserule_lists($rule, $where, $characterids, $errors);
+            self::check_houserule_lists($rule, $where, $characterids, $errors, $items);
             // When the rule is in force: once any of its from conditions holds (none or an empty list: always).
             if (array_key_exists('from', $rule)) {
                 if (!is_array($rule['from']) || !array_is_list($rule['from'])) {
@@ -977,8 +985,15 @@ final class scene_validator {
      * @param string $where path for messages
      * @param array $characterids the scene's character ids => true
      * @param string[] $errors collected errors
+     * @param array $items the room's item ids => true (an until may be holding one)
      */
-    private static function check_houserule_lists(array $rule, string $where, array $characterids, array &$errors): void {
+    private static function check_houserule_lists(
+        array $rule,
+        string $where,
+        array $characterids,
+        array &$errors,
+        array $items = []
+    ): void {
         $until = $rule['until'] ?? [];
         if (!is_array($until) || !array_is_list($until)) {
             $errors[] = "{$where}.until must be a list";
@@ -992,9 +1007,12 @@ final class scene_validator {
                 // A course activity the student has completed (its course module id; bound to this course at launch).
                 || (isset($condition['activity']) && is_int($condition['activity']) && $condition['activity'] > 0)
                 || (isset($condition['cleared']) && is_string($condition['cleared'])
-                    && preg_match(self::ROLE_SPOT_PATTERN, $condition['cleared'])));
+                    && preg_match(self::ROLE_SPOT_PATTERN, $condition['cleared']))
+                // An item the student holds (DESIGN-carry-and-show §2), one of the room's.
+                || (isset($condition['has']) && is_string($condition['has']) && isset($items[$condition['has']])));
             if (!$ok) {
-                $errors[] = "{$where}.until[{$j}] must be {ending}, {object}, {objective}, {activity} or {cleared}";
+                $errors[] = "{$where}.until[{$j}] must be {ending}, {object}, {objective}, {activity}, {cleared} or {has} "
+                    . 'an item of the room';
             }
         }
         $enforcers = $rule['enforcers'] ?? [];
@@ -1028,7 +1046,8 @@ final class scene_validator {
      * @param mixed $characters the scene's characters
      * @param callable $checkid checks an id is valid and unique in the scene
      * @param string[] $errors errors, appended to
-     * @param array $context the conditions' context for a dialogue's starts (conditions::check(): the clock's times)
+     * @param array $context the conditions' context for a dialogue's starts and replies (conditions::check(): the clock's
+     *     times, the room's items)
      */
     private static function validate_characters($characters, callable $checkid, array &$errors, array $context = []): void {
         // Any number: more than MAX_CHARACTERS is a warning in the room editor, not a refusal (owner's rule on limits).
@@ -1135,8 +1154,25 @@ final class scene_validator {
                     $leads = ((is_string($next) && isset($lines[$next])) xor (is_string($end) && self::is_id($end)));
                     if (!is_array($reply) || !$text($reply['text'] ?? null) || !$leads) {
                         $errors[] = "{$at}.replies[{$r}] must have text and lead to a line or an ending";
+                        continue;
+                    }
+                    // Offered only while a condition holds, or while an item to show is held (DESIGN-carry-and-show §2).
+                    if (array_key_exists('when', $reply)) {
+                        conditions::check($reply['when'], "{$at}.replies[{$r}].when", $errors, $context);
+                    }
+                    if (array_key_exists('show', $reply)) {
+                        $roomitems = $context['items'] ?? [];
+                        if (!is_string($reply['show']) || !isset($roomitems[$reply['show']])) {
+                            $errors[] = "{$at}.replies[{$r}].show must name an item of the room";
+                        }
                     }
                 }
+            }
+            // An ending the server checks the ways to (DESIGN-carry-and-show §3): not too many ways to keep apart.
+            $paths = \mod_vrroom\local\graph\evaluator::dialogue_paths($dialogue);
+            if ($paths !== null && $paths['overflow']) {
+                $errors[] = "{$where}.dialogue has more than " . \mod_vrroom\local\graph\evaluator::MAX_PATHS
+                    . ' different ways (by their conditions) to one line or ending';
             }
         }
     }

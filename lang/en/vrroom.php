@@ -684,6 +684,7 @@ $string['erroreditorobjectivezone'] = 'The objective "{$a}" uses a station that 
 $string['erroreditorpanorama'] = 'The 360° photo of the room "{$a->room}" cannot be used. {$a->problem}';
 $string['erroreditorportaltarget'] = 'The portal "{$a->name}" in the room "{$a->room}" leads to a room or start point that no longer exists. Choose where it leads.';
 $string['erroreditorroompackmissing'] = 'The room "{$a}" uses a room file this activity cannot use (it belongs to another activity). Choose another room for it.';
+$string['erroreditorruleitem'] = 'Rule {$a} gives or takes back an item that no room has. Add the item to a room, or change or delete the rule.';
 $string['erroreditorrulemedia'] = 'Rule {$a} plays something that is not an audio or video object. Change or delete the rule.';
 $string['erroreditorruleobject'] = 'Rule {$a} shows or hides something that no longer exists. Change or delete the rule.';
 $string['erroreditorruleteleport'] = 'Rule {$a} moves students to a start point that no longer exists. Change or delete the rule.';

@@ -189,6 +189,10 @@ final class evaluator {
     /** @var array Run state: id => true for every object interacted with (endings and things) since the last reset. */
     private array $used = [];
 
+    /** @var array Run state: item id => true for every item the student holds (given and not taken back since the last
+     *     reset; DESIGN-carry-and-show §1). */
+    private array $items = [];
+
     /**
      * @var array|null Option (shared, DESIGN-shared-state §5 "The rules engine's contract"), normalised: meters (ids of
      *     the graph's room meters), objectives, present [[from, to]], sessions [['from', 'to', 'starts']], others (events
@@ -398,8 +402,9 @@ final class evaluator {
      * dialogue starts by condition or a house rule's from (an old room: evaluated exactly as before).
      *
      * - clock: the rooms' clocks together (a time two rooms name: the first room's), as conditions::clean_clock();
-     * - starts: "<charid>-<Ending>" => the when of every start entry whose line leads to that ending (null for the last
-     *   entry, which always holds), for each character whose start is a list; an ending no entry reaches has none;
+     * - starts: "<charid>-<Ending>" => the conditions of every way to that ending (dialogue_paths(): the start entry's when
+     *   and the when or show of each reply on the way; null for a way with none, which always holds), for each character
+     *   whose start is a list or one of whose replies has a when or a show; an ending no way reaches has none;
      * - houserules: id => ['from' => conditions, 'until' => conditions] of every house rule.
      *
      * Pure: the caller adds 'activities' (activity_gates::completed()) when it knows the student.
@@ -431,24 +436,17 @@ final class evaluator {
                 }
             }
             foreach (room_characters::of($scene) as $character) {
-                $start = $character['dialogue']['start'] ?? null;
-                if (!is_array($start) || !$start || !isset($character['id'])) {
+                if (!isset($character['id']) || !is_array($character['dialogue'] ?? null)) {
+                    continue;
+                }
+                $paths = self::dialogue_paths($character['dialogue']);
+                if ($paths === null) {
                     continue;
                 }
                 $used = true;
-                $lines = is_array($character['dialogue']['lines'] ?? null) ? $character['dialogue']['lines'] : [];
                 $prefix = self::str($character['id']) . '-';
-                foreach (self::endings_from($lines, array_keys($lines)) as $end) {
-                    $starts[$prefix . $end] = $starts[$prefix . $end] ?? [];
-                }
-                $start = array_values($start);
-                $last = count($start) - 1;
-                foreach ($start as $k => $entry) {
-                    $line = is_array($entry) ? self::str($entry['line'] ?? '') : '';
-                    $when = $k === $last ? null : (is_array($entry) ? ($entry['when'] ?? []) : []);
-                    foreach (self::endings_from($lines, [$line]) as $end) {
-                        $starts[$prefix . $end][] = $when;
-                    }
+                foreach ($paths['endings'] as $end => $conditions) {
+                    $starts[$prefix . $end] = $conditions;
                 }
             }
             foreach (room_houserules::of($scene) as $rule) {
@@ -461,6 +459,120 @@ final class evaluator {
             }
         }
         return $used ? ['clock' => $clock, 'starts' => $starts, 'houserules' => $rules] : [];
+    }
+
+    /** @var int Most distinct ways (sets of conditions) to one line or ending of a dialogue (scene_validator refuses more). */
+    public const MAX_PATHS = 32;
+
+    /**
+     * The ways a dialogue that uses conditions reaches each of its endings (DESIGN-carry-and-show §3).
+     *
+     * A way is the set of conditions met on it: its start entry's when (none for a start line, or for the last entry of a
+     * start list) and each reply's when and show ({"has": item}) on the way. An ending is reached when the conditions of
+     * one of its ways all hold. A way whose conditions include those of another way to the same line is left out (it can
+     * only hold when the other does). At most MAX_PATHS ways to a line or an ending are kept; overflow says whether any
+     * were dropped.
+     *
+     * @param array $dialogue the character's dialogue {start, lines}
+     * @return array|null ['endings' => ending => list of conditions or null (a way with none), 'overflow' => bool], or
+     *     null for a dialogue that uses no conditions (a start line, and no reply with a when or a show)
+     */
+    public static function dialogue_paths(array $dialogue): ?array {
+        $lines = is_array($dialogue['lines'] ?? null) ? $dialogue['lines'] : [];
+        $start = $dialogue['start'] ?? null;
+        $conditional = is_array($start) && $start !== [];
+        foreach ($lines as $line) {
+            foreach (is_array($line) ? self::as_list($line['replies'] ?? []) : [] as $reply) {
+                if (is_array($reply) && (array_key_exists('when', $reply) || array_key_exists('show', $reply))) {
+                    $conditional = true;
+                }
+            }
+        }
+        if (!$conditional) {
+            return null;
+        }
+        $endings = [];
+        foreach (self::endings_from($lines, array_keys($lines)) as $end) {
+            $endings[$end] = [];
+        }
+        // Each way: condition key (its JSON) => condition.
+        $todo = [];
+        if (is_string($start)) {
+            $todo[] = [$start, []];
+        } else if (is_array($start)) {
+            $start = array_values($start);
+            $last = count($start) - 1;
+            foreach ($start as $k => $entry) {
+                $way = [];
+                if ($k !== $last && is_array($entry) && is_array($entry['when'] ?? null)) {
+                    $way[json_encode($entry['when'])] = $entry['when'];
+                }
+                $todo[] = [is_array($entry) ? self::str($entry['line'] ?? '') : '', $way];
+            }
+        }
+        $overflow = false;
+        $reach = [];
+        $ends = [];
+        $add = function (array &$sets, array $way) use (&$overflow): bool {
+            foreach ($sets as $other) {
+                if (!array_diff_key($other, $way)) {
+                    // A way with fewer or the same conditions is there already.
+                    return false;
+                }
+            }
+            foreach ($sets as $k => $other) {
+                if (!array_diff_key($way, $other)) {
+                    unset($sets[$k]);
+                }
+            }
+            if (count($sets) >= self::MAX_PATHS) {
+                $overflow = true;
+                return false;
+            }
+            $sets[] = $way;
+            return true;
+        };
+        while ($todo) {
+            [$id, $way] = array_shift($todo);
+            if (!is_array($lines[$id] ?? null)) {
+                continue;
+            }
+            $reach[$id] = $reach[$id] ?? [];
+            if (!$add($reach[$id], $way)) {
+                continue;
+            }
+            foreach (self::as_list($lines[$id]['replies'] ?? []) as $reply) {
+                if (!is_array($reply)) {
+                    continue;
+                }
+                $next = $way;
+                if (is_array($reply['when'] ?? null)) {
+                    $next[json_encode($reply['when'])] = $reply['when'];
+                }
+                if (is_string($reply['show'] ?? null)) {
+                    $has = ['has' => $reply['show']];
+                    $next[json_encode($has)] = $has;
+                }
+                if (is_string($reply['end'] ?? null) && $reply['end'] !== '') {
+                    $ends[$reply['end']] = $ends[$reply['end']] ?? [];
+                    $add($ends[$reply['end']], $next);
+                } else if (is_string($reply['next'] ?? null)) {
+                    $todo[] = [$reply['next'], $next];
+                }
+            }
+        }
+        foreach ($ends as $end => $ways) {
+            $endings[(string)$end] = array_values(array_map(function (array $way) {
+                ksort($way, SORT_STRING);
+                $list = array_values($way);
+                return match (count($list)) {
+                    0 => null,
+                    1 => $list[0],
+                    default => ['all' => $list],
+                };
+            }, $ways));
+        }
+        return ['endings' => $endings, 'overflow' => $overflow];
     }
 
     /**
@@ -621,6 +733,7 @@ final class evaluator {
         $this->tookat = [];
         $this->delivered = [];
         $this->used = [];
+        $this->items = [];
         $this->timesfired = [];
         if ($this->shared !== null) {
             $this->reset_shared();
@@ -670,6 +783,11 @@ final class evaluator {
         }
         if ($this->refused_ending($event)) {
             // A conversation ending no start that held then could lead to: stored, counted for nothing.
+            $this->eventstatus[] = self::STATUS_REFUSED;
+            return;
+        }
+        if ($event['verb'] === 'showed' && $event['type'] === 'item' && !isset($this->items[$event['id']])) {
+            // An item shown that the student does not hold (DESIGN-carry-and-show §3): stored, counted for nothing.
             $this->eventstatus[] = self::STATUS_REFUSED;
             return;
         }
@@ -899,6 +1017,7 @@ final class evaluator {
             'times' => $this->times,
             'now' => $now,
             'rules' => [],
+            'items' => array_map('strval', array_keys($this->items)),
         ];
         foreach ($this->roomrules as $id => $rule) {
             $id = (string)$id;
@@ -941,6 +1060,8 @@ final class evaluator {
         }
         // Endings and things used count again only once reached again (the room clock's times are not undone).
         $this->used = [];
+        // Items too: the room starts again as just entered, and a start rule gives its items again.
+        $this->items = [];
         $this->reset_meters();
         $this->queue = [];
         $this->unlock_pass(false);
@@ -1274,6 +1395,14 @@ final class evaluator {
                 break;
             case 'fail_attempt':
                 $this->failed = self::str($action['reason'] ?? '');
+                break;
+            case 'give':
+                // An item the student now holds (held already: still once).
+                $this->items[self::str($action['item'] ?? '')] = true;
+                break;
+            case 'take':
+                // Taken back or used up (not held: nothing happens).
+                unset($this->items[self::str($action['item'] ?? '')]);
                 break;
             case 'remove_object':
                 $object = self::str($action['object'] ?? '');
@@ -2125,6 +2254,8 @@ final class evaluator {
         }
         $hidden = array_map('strval', array_keys($this->hidden));
         sort($hidden, SORT_STRING);
+        $items = array_map('strval', array_keys($this->items));
+        sort($items, SORT_STRING);
         $meters = [];
         foreach ($this->meterstate as $id => $state) {
             $meters[(string)$id] = self::round7($this->shared !== null && $this->active && isset($this->roomids[$id])
@@ -2162,6 +2293,7 @@ final class evaluator {
             failed: $this->failed,
             ended: $this->ended,
             shared: $shared,
+            items: $items,
         );
     }
 

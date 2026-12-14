@@ -68,6 +68,12 @@ final class helper {
                 new external_value(PARAM_ALPHANUMEXT, 'Hidden scene item id'),
                 'Hidden scene item ids'
             ),
+            'items' => new external_multiple_structure(
+                new external_value(PARAM_ALPHANUMEXT, 'Item id'),
+                'Ids of the items the student holds (given by the room rules and not taken back), sorted',
+                VALUE_DEFAULT,
+                []
+            ),
             'timedue' => new external_value(PARAM_INT, 'When the time of the attempt runs out; 0 = no limit'),
             'servertime' => new external_value(PARAM_INT, 'Server time when the state was built'),
         ], 'Attempt state', $required);

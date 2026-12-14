@@ -61,7 +61,8 @@ final class graph_validator {
 
     /** @var string[] Rule action kinds. */
     public const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add',
-        'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt'];
+        'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give',
+        'take'];
 
     /** @var int Most meters in a graph. */
     public const MAX_METERS = 8;
@@ -101,10 +102,10 @@ final class graph_validator {
 
     /** @var string[] Short verbs of the vrroom-vocab/1 statement vocabulary (contract §4.3, Phase 2 §3.3). */
     public const VERBS = ['launched', 'initialized', 'terminated', 'entered', 'exited', 'interacted', 'answered',
-        'completed', 'passed', 'failed', 'requested', 'reset', 'took', 'carried'];
+        'completed', 'passed', 'failed', 'requested', 'reset', 'took', 'carried', 'showed'];
 
     /** @var string[] Object types of the vrroom-vocab/1 statement vocabulary (contract §4.3, Phase 2 §3.3). */
-    public const OBJECT_TYPES = ['activity', 'scene', 'zone', 'object', 'question', 'objective', 'hint', 'rule'];
+    public const OBJECT_TYPES = ['activity', 'scene', 'zone', 'object', 'question', 'objective', 'hint', 'rule', 'item'];
 
     /** @var int Longest time limit in seconds (seven days). */
     public const MAX_TIMELIMIT = 604800;
@@ -787,6 +788,15 @@ final class graph_validator {
                     $errors[] = "{$where}.{$field} must be a number" . ($do === 'meter_decay' ? ' >= 0' : '');
                 } else if ($do === 'meter_decay' && $action[$field] < 0) {
                     $errors[] = "{$where}.{$field} must be a number >= 0";
+                }
+                break;
+            case 'give':
+            case 'take':
+                // An item the student holds (DESIGN-carry-and-show §2); which items a room has is checked with its scenes
+                // (editor_manager::cross_check()).
+                $item = $action['item'] ?? null;
+                if (!is_string($item) || preg_match(\mod_vrroom\local\scene\conditions::ITEM_PATTERN, $item) !== 1) {
+                    $errors[] = "{$where}.item must be an item's id";
                 }
                 break;
             case 'fail_attempt':
