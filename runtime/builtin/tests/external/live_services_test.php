@@ -57,7 +57,7 @@ final class live_services_test extends \advanced_testcase {
         $this->assertTrue(room_manager::is_peerid($joina['peerid']));
         $this->assertSame(0, $joina['groupid']);
         $this->assertSame(1, $joina['room']);
-        $this->assertSame(get_string('liveroomname', 'vrroomruntime_builtin', 1), $joina['roomname']);
+        $this->assertSame($vrroom->name . ': live room 1', $joina['roomname']);
         $this->assertSame(6, $joina['maxpeers']);
         $this->assertSame(room_manager::INTERVAL_ACTIVE, $joina['interval']);
         $this->assertSame([], $joina['peers']);
@@ -363,7 +363,7 @@ final class live_services_test extends \advanced_testcase {
         $this->assertSame([1, 2, 3], array_column($list['rooms'], 'number'));
         $this->assertSame([2, 0, 0], array_column($list['rooms'], 'count'));
         $this->assertSame([false, true, true], array_column($list['rooms'], 'joinable'));
-        $this->assertSame(get_string('liveroomname', 'vrroomruntime_builtin', 2), $list['rooms'][1]['name']);
+        $this->assertSame($vrroom->name . ': live room 2', $list['rooms'][1]['name']);
         // Counts only: no names or peer ids of the people in the rooms.
         $this->assertStringNotContainsString(fullname($a), json_encode($list));
         $this->assertStringNotContainsString($joinb['peerid'], json_encode($list));
@@ -388,7 +388,7 @@ final class live_services_test extends \advanced_testcase {
 
         $joina = $this->join($cmid, (int)$attempta->id, 0);
         $this->assertSame(1, $joina['room']);
-        $this->assertSame(get_string('liveroomname', 'vrroomruntime_builtin', 1), $joina['roomname']);
+        $this->assertSame($vrroom->name . ': live room 1', $joina['roomname']);
         $this->setUser($b);
         $this->assertSame(2, $this->join($cmid, (int)$attemptb->id, 0)['room']);
 
@@ -430,7 +430,7 @@ final class live_services_test extends \advanced_testcase {
         $this->assertSame((int)$groupa->id, $list['groupid']);
         $joina = $this->join($cmid, (int)$attempta->id, 2, (int)$groupa->id);
         $this->assertSame(
-            get_string('liveroomnamegroup', 'vrroomruntime_builtin', ['group' => 'Group A', 'number' => 2]),
+            $vrroom->name . ', Group A: live room 2',
             $joina['roomname']
         );
         try {

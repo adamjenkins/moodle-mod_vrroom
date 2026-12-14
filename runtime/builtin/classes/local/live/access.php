@@ -112,7 +112,8 @@ final class access {
     }
 
     /**
-     * The plain label of a room: "Room 2", or "Group A: Room 2" in group mode.
+     * The plain label of a room, named after its activity: "Airport: live room 2", or "Airport, Group A: live room 2"
+     * in group mode.
      *
      * @param \cm_info $cm Course module.
      * @param \context_module $context Module context.
@@ -121,16 +122,32 @@ final class access {
      * @return string
      */
     public static function room_label(\cm_info $cm, \context_module $context, int $groupid, int $room): string {
+        $group = '';
         if ($groupid > 0) {
-            $group = groups_get_group($groupid, 'id, name, courseid');
-            if ($group && (int)$group->courseid === (int)$cm->course) {
-                return get_string('liveroomnamegroup', 'vrroomruntime_builtin', [
-                    'group' => self::plain((string)$group->name, $context),
-                    'number' => $room,
-                ]);
+            $record = groups_get_group($groupid, 'id, name, courseid');
+            if ($record && (int)$record->courseid === (int)$cm->course) {
+                $group = (string)$record->name;
             }
         }
-        return get_string('liveroomname', 'vrroomruntime_builtin', $room);
+        return self::live_room_name((string)$cm->name, $context, $room, $group);
+    }
+
+    /**
+     * A room's name from its activity's name, as plain text: "Airport: live room 2", or with a group's name.
+     *
+     * @param string $activity The activity's name, as stored.
+     * @param \context_module $context Module context (for the filters of the names).
+     * @param int $room Room number.
+     * @param string $group The group's name as stored, or '' without groups.
+     * @return string
+     */
+    public static function live_room_name(string $activity, \context_module $context, int $room, string $group = ''): string {
+        $a = ['activity' => self::plain($activity, $context), 'number' => $room];
+        if ($group !== '') {
+            $a['group'] = self::plain($group, $context);
+            return get_string('liveroomactivitygroup', 'vrroomruntime_builtin', $a);
+        }
+        return get_string('liveroomactivity', 'vrroomruntime_builtin', $a);
     }
 
     /**

@@ -83,18 +83,36 @@ final class access_test extends \advanced_testcase {
     }
 
     /**
-     * Room labels: "Room 2", or with the group's plain name in group mode.
+     * A live room is named after its activity, as the panel lists it and as it is joined: "Airport: live room 1",
+     * with the group in group mode, and the activity's name as plain text.
+     */
+    public function test_room_names_the_activity(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$cm, $context, $vrroom, $course] = $this->create_activity(null, SEPARATEGROUPS);
+        $DB->set_field('vrroom', 'name', 'Airport <b>&amp;</b> gate', ['id' => $vrroom->id]);
+        $vrroom = $DB->get_record('vrroom', ['id' => $vrroom->id], '*', MUST_EXIST);
+        rebuild_course_cache((int)$course->id, true);
+        $cm = get_fast_modinfo($course->id)->get_cm($cm->id);
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id, 'name' => 'Blue team']);
+        $user = $this->getDataGenerator()->create_and_enrol($course, 'student');
+
+        $this->assertSame('Airport & gate: live room 1', access::room_label($cm, $context, 0, 1));
+        $this->assertSame('Airport & gate, Blue team: live room 3', access::room_label($cm, $context, (int)$group->id, 3));
+        $list = room_manager::list_rooms($vrroom, 0, (int)$user->id);
+        $this->assertSame('Airport & gate: live room 1', $list['rooms'][0]['name']);
+    }
+
+    /**
+     * Room labels: the activity's live room 2, or with the group's plain name in group mode.
      */
     public function test_room_label(): void {
         $this->resetAfterTest();
         [$cm, $context, , $course] = $this->create_activity(null, SEPARATEGROUPS);
         $group = $this->getDataGenerator()->create_group(['courseid' => $course->id, 'name' => 'Blue <b>team</b>']);
 
-        $this->assertSame(get_string('liveroomname', 'vrroomruntime_builtin', 2), access::room_label($cm, $context, 0, 2));
-        $this->assertSame(
-            get_string('liveroomnamegroup', 'vrroomruntime_builtin', ['group' => 'Blue team', 'number' => 3]),
-            access::room_label($cm, $context, (int)$group->id, 3)
-        );
+        $this->assertSame($cm->name . ': live room 2', access::room_label($cm, $context, 0, 2));
+        $this->assertSame($cm->name . ', Blue team: live room 3', access::room_label($cm, $context, (int)$group->id, 3));
     }
 
     /**

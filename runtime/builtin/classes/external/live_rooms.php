@@ -78,7 +78,7 @@ class live_rooms extends external_api {
 
         $userid = (int)$USER->id;
         $resolved = access::resolve_group($cm, $context, $userid, (int)$params['groupid']);
-        $list = room_manager::list_rooms($vrroom, $resolved, $userid);
+        $list = room_manager::list_rooms($vrroom, $resolved, $userid, null, $context);
         $list['interval'] = room_manager::ROOMS_INTERVAL;
         return $list;
     }

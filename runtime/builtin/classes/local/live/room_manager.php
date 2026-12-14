@@ -183,11 +183,22 @@ final class room_manager {
      * @param int $groupid The group whose rooms to list (already resolved), 0 without groups.
      * @param int $userid The user asking (never from the client).
      * @param int|null $now Current time.
+     * @param \context_module|null $context The activity's context (looked up when not given), for the rooms' names.
      * @return array{groupid: int, roommode: string, maxrooms: int, capacity: int, rooms: array, canstart: bool,
      *     startreason: string}
      */
-    public static function list_rooms(\stdClass $vrroom, int $groupid, int $userid, ?int $now = null): array {
+    public static function list_rooms(
+        \stdClass $vrroom,
+        int $groupid,
+        int $userid,
+        ?int $now = null,
+        ?\context_module $context = null
+    ): array {
         $now = $now ?? time();
+        if ($context === null) {
+            $cm = get_coursemodule_from_instance('vrroom', (int)$vrroom->id, (int)$vrroom->course, false, MUST_EXIST);
+            $context = \context_module::instance((int)$cm->id);
+        }
         $vrroomid = (int)$vrroom->id;
         $mode = access::room_mode($vrroom);
         $maxrooms = access::max_rooms($vrroom);
@@ -213,7 +224,7 @@ final class room_manager {
             $count = (int)($others[$number] ?? 0);
             $rooms[] = [
                 'number' => $number,
-                'name' => get_string('liveroomname', 'vrroomruntime_builtin', $number),
+                'name' => access::live_room_name((string)$vrroom->name, $context, $number),
                 'count' => $count,
                 'capacity' => $capacity,
                 'joinable' => $count < $capacity,

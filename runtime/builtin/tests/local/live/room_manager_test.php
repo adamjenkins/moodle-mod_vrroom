@@ -492,9 +492,9 @@ final class room_manager_test extends \advanced_testcase {
         $this->assertFalse($list['canstart']);
         $this->assertSame('fixed', $list['startreason']);
         $this->assertSame([
-            ['number' => 1, 'name' => get_string('liveroomname', 'vrroomruntime_builtin', 1), 'count' => 2, 'capacity' => 2,
+            ['number' => 1, 'name' => $activity['cm']->name . ': live room 1', 'count' => 2, 'capacity' => 2,
                 'joinable' => false, 'overcapacity' => false],
-            ['number' => 2, 'name' => get_string('liveroomname', 'vrroomruntime_builtin', 2), 'count' => 0, 'capacity' => 2,
+            ['number' => 2, 'name' => $activity['cm']->name . ': live room 2', 'count' => 0, 'capacity' => 2,
                 'joinable' => true, 'overcapacity' => false],
         ], $list['rooms']);
 
