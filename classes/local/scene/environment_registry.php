@@ -734,10 +734,21 @@ final class environment_registry {
         foreach ($data['rooms'] as $id => $room) {
             $roomerrors = self::check_room((string)$id, $room, $files);
             if ($roomerrors && is_array($room) && !array_is_list($room)) {
-                // A bad optional key never costs the room: drop each key whose removal clears errors, then re-check.
-                $kept = $room;
+                // A bad optional key never costs the room: first each named place that is not valid (only that place),
+                // then each key whose removal clears errors, then re-check.
                 $dropped = [];
+                $kept = self::without_bad_places($room, $dropped);
+                $left = $dropped ? self::check_room((string)$id, $kept, $files) : $roomerrors;
+                if (count($left) < count($roomerrors)) {
+                    $roomerrors = $left;
+                } else {
+                    $kept = $room;
+                    $dropped = [];
+                }
                 foreach (self::OPTIONAL_KEYS as $key) {
+                    if (!$roomerrors) {
+                        break;
+                    }
                     if (!array_key_exists($key, $kept)) {
                         continue;
                     }
@@ -1722,10 +1733,6 @@ final class environment_registry {
                 }
             }
         }
-        $bounds = $room['bounds'] ?? null;
-        $okbounds = self::is_box($bounds);
-        $inside = fn($point) => self::is_vector($point) && (!$okbounds || self::in_bounds($point, $bounds));
-        $number = fn($v) => (is_int($v) || is_float($v)) && is_finite((float)$v);
         foreach (self::PLACE_KEYS as $key) {
             if (!array_key_exists($key, $room)) {
                 continue;
@@ -1737,30 +1744,76 @@ final class environment_registry {
             }
             $names = [];
             foreach ($list as $i => $entry) {
-                $where = "{$key}[{$i}]";
-                $name = is_array($entry) ? ($entry['name'] ?? null) : null;
-                if (!is_string($name) || preg_match(self::SLOT_NAME_PATTERN, $name) !== 1 || isset($names[$name])) {
-                    $errors[] = "{$where}.name must be a unique name matching " . self::SLOT_NAME_PATTERN;
-                    continue;
-                }
-                $names[$name] = true;
-                $ok = match ($key) {
-                    'spawns', 'spots' => $inside($entry['position'] ?? null)
-                        && (!array_key_exists('yaw', $entry) || $number($entry['yaw'])),
-                    'zones' => self::is_box(['min' => $entry['min'] ?? null, 'max' => $entry['max'] ?? null]),
-                    'cameras' => self::is_vector($entry['position'] ?? null) && self::is_vector($entry['look'] ?? null),
-                    'doors' => is_string($entry['clip'] ?? null) && preg_match(self::SLIDE_NAME_PATTERN, $entry['clip'])
-                        && is_array($entry['nodes'] ?? null) && array_is_list($entry['nodes'])
-                        && count(array_filter($entry['nodes'], fn($n) => is_string($n)
-                            && preg_match(self::SLIDE_NAME_PATTERN, $n))) === count($entry['nodes'])
-                        && $number($entry['duration'] ?? null) && $entry['duration'] > 0
-                        && $entry['duration'] <= self::MAX_DOOR_SECONDS,
-                };
-                if (!$ok) {
-                    $errors[] = "{$where} is not a valid entry of {$key}";
+                $error = self::place_error($key, $i, $entry, $room, $names);
+                if ($error !== null) {
+                    $errors[] = $error;
                 }
             }
         }
+    }
+
+    /**
+     * What is wrong with one entry of a room's named places (check_places()), or null when it is valid.
+     *
+     * @param string $key one of PLACE_KEYS
+     * @param int $i its index in the list
+     * @param mixed $entry the entry
+     * @param array $room manifest room (its bounds)
+     * @param array $names names taken so far in the list => true (a valid entry's name is added)
+     * @return string|null
+     */
+    private static function place_error(string $key, int $i, $entry, array $room, array &$names): ?string {
+        $where = "{$key}[{$i}]";
+        $name = is_array($entry) ? ($entry['name'] ?? null) : null;
+        if (!is_string($name) || preg_match(self::SLOT_NAME_PATTERN, $name) !== 1 || isset($names[$name])) {
+            return "{$where}.name must be a unique name matching " . self::SLOT_NAME_PATTERN;
+        }
+        $names[$name] = true;
+        $bounds = $room['bounds'] ?? null;
+        $okbounds = self::is_box($bounds);
+        $inside = fn($point) => self::is_vector($point) && (!$okbounds || self::in_bounds($point, $bounds));
+        $number = fn($v) => (is_int($v) || is_float($v)) && is_finite((float)$v);
+        $ok = match ($key) {
+            'spawns', 'spots' => $inside($entry['position'] ?? null)
+                && (!array_key_exists('yaw', $entry) || $number($entry['yaw'])),
+            'zones' => self::is_box(['min' => $entry['min'] ?? null, 'max' => $entry['max'] ?? null]),
+            'cameras' => self::is_vector($entry['position'] ?? null) && self::is_vector($entry['look'] ?? null),
+            'doors' => is_string($entry['clip'] ?? null) && preg_match(self::SLIDE_NAME_PATTERN, $entry['clip'])
+                && is_array($entry['nodes'] ?? null) && array_is_list($entry['nodes'])
+                && count(array_filter($entry['nodes'], fn($n) => is_string($n)
+                    && preg_match(self::SLIDE_NAME_PATTERN, $n))) === count($entry['nodes'])
+                && $number($entry['duration'] ?? null) && $entry['duration'] > 0
+                && $entry['duration'] <= self::MAX_DOOR_SECONDS,
+        };
+        return $ok ? null : "{$where} is not a valid entry of {$key}";
+    }
+
+    /**
+     * A room without the entries of its named places that are not valid (a spot outside its bounds, a second place of
+     * the same name): one bad place costs only itself, not every place of its kind (parse_manifest()).
+     *
+     * @param array $room manifest room
+     * @param string[] $dropped the entries left out ("spots[1]"), appended to
+     * @return array the room
+     */
+    private static function without_bad_places(array $room, array &$dropped): array {
+        foreach (self::PLACE_KEYS as $key) {
+            $list = $room[$key] ?? null;
+            if (!is_array($list) || !array_is_list($list)) {
+                continue;
+            }
+            $names = [];
+            $kept = [];
+            foreach ($list as $i => $entry) {
+                if (self::place_error($key, $i, $entry, $room, $names) === null) {
+                    $kept[] = $entry;
+                } else {
+                    $dropped[] = "{$key}[{$i}]";
+                }
+            }
+            $room[$key] = $kept;
+        }
+        return $room;
     }
 
     /**

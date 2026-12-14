@@ -232,6 +232,30 @@ final class environment_registry_polish_test extends \advanced_testcase {
         $this->assertSame([30, 12], $parsed['rooms']['a']['slots'][1]['size']);
     }
 
+    /**
+     * A named place outside the room costs only itself, not the room's other places of that kind (the airport's PA spot,
+     * 2026-12-14: one spot out of bounds had dropped every spot, and the café queue and the suitcase with them).
+     */
+    public function test_bad_place_drops_only_itself(): void {
+        $room = self::polished_room();
+        $room['spots'] = [
+            ['name' => 'cafe_queue_1', 'position' => [1, 0, 1], 'yaw' => 90],
+            ['name' => 'pa', 'position' => [500, 0, 1]],
+            ['name' => 'cafe_suitcase', 'position' => [-1, 0, 2]],
+            ['name' => 'cafe_queue_1', 'position' => [2, 0, 2]],
+        ];
+        $room['zones'] = [['name' => 'landside', 'min' => [-2, 0, -2], 'max' => [2, 3, 2]]];
+        $dir = self::make_pack($room);
+        $parsed = environment_registry::parse_manifest(file_get_contents("{$dir}/environments.json"), 'testpack', $dir);
+        $this->assertArrayHasKey('a', $parsed['rooms']);
+        $this->assertSame(['cafe_queue_1', 'cafe_suitcase'], array_column($parsed['rooms']['a']['spots'], 'name'));
+        $this->assertSame([1, 0, 1], $parsed['rooms']['a']['spots'][0]['position']);
+        $this->assertCount(1, $parsed['rooms']['a']['zones']);
+        $errors = implode("\n", $parsed['errors']);
+        $this->assertStringContainsString('spots[1] is not a valid entry of spots', $errors);
+        $this->assertStringContainsString('spots[3].name must be a unique name', $errors);
+    }
+
     #[\PHPUnit\Framework\Attributes\DataProvider('bad_provider')]
     public function test_bad_key_dropped(string $key, $value, string $expected): void {
         $room = self::polished_room();
