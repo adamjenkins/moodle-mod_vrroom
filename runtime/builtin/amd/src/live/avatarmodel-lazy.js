@@ -1912,13 +1912,58 @@ export const holdWrist = (shoulder, point, reach) => {
  * Held things (avatars-lazy setHeld(), setHeldObjects()): at most this many per person (two hands), and a thing
  * wider than wide (m, across) is held in both hands, each on one side of it, at most most (m) from its middle.
  */
-export const HELD = Object.freeze({max: 2, wide: 0.4, most: 0.35, thin: 0.02});
+export const HELD = Object.freeze({max: 2, wide: 0.4, most: 0.35, thin: 0.02, grip: 0.2, across: 0.07, front: 0.3});
+
+/**
+ * A grip on a piece several people carry (VRRoom's shared carrying), checked: {at: [x, y, z], along: [x, y, z] (unit)}
+ * in the piece's own frame (m from its origin, its scale already in), or null when it is not one.
+ *
+ * @param {*} grip The grip as given.
+ * @returns {Object|null}
+ */
+const cleanGrip = (grip) => {
+    const three = (v) => Array.isArray(v) && v.length === 3 && v.every((x) => Number.isFinite(Number(x)));
+    if (!grip || !three(grip.at) || !three(grip.along)) {
+        return null;
+    }
+    const along = grip.along.map(Number);
+    const length = Math.hypot(...along);
+    return length > 1e-6 ? {at: grip.at.map(Number), along: along.map((x) => x / length)} : null;
+};
+
+/**
+ * Where a held item's grip is now in a room (holdPoints() items' grip): its point and the line along it, turned and
+ * moved with the piece (its world turn and place: the grip has its scale in already), then into the room's frame.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} item A heldItems() item.
+ * @param {Object} room The room (THREE.Object3D) the avatar stands in.
+ * @returns {Object|null} {at: [x, y, z], along: [x, y, z]} (room), or null without a grip.
+ */
+export const gripInRoom = (THREE, item, room) => {
+    if (!item || !item.grip || !room) {
+        return null;
+    }
+    const turn = item.object.getWorldQuaternion(new THREE.Quaternion());
+    const at = new THREE.Vector3(...item.grip.at).applyQuaternion(turn).add(item.object.getWorldPosition(new THREE.Vector3()));
+    const on = new THREE.Vector3(...item.grip.along).applyQuaternion(turn).add(at);
+    room.worldToLocal(at);
+    room.worldToLocal(on);
+    const along = [on.x - at.x, on.y - at.y, on.z - at.z];
+    const length = Math.hypot(...along) || 1;
+    return {at: [at.x, at.y, at.z], along: along.map((x) => x / length)};
+};
 
 /**
  * Which hand holds what, and where: one thing in the hand on its side (the right when it is in the middle), a wide one
  * in both hands on its two sides, two things one in each hand (the one further left in the left hand).
  *
- * @param {Object[]} items [{at: [x, y, z] (room), half (m: half its width when held in both hands, else 0)}].
+ * A piece several carry, with a grip (gripInRoom()): both hands on it, HELD.grip either side of the grip along it, each
+ * hand on the side nearer it (so someone facing the other end does not cross their arms); a log pointing ahead is held
+ * with a hand either side of it, and no hand nearer than HELD.front ahead of the head.
+ *
+ * @param {Object[]} items [{at: [x, y, z] (room), half (m: half its width when held in both hands, else 0), grip?
+ *     ({at, along}, room)}].
  * @param {number[]} head [x, y, z] the holder's head (room).
  * @param {number} yaw The holder's yaw (radians, as Object3D.rotation.y; they look along -Z).
  * @returns {Array} [left, right]: each [x, y, z] (room) or null.
@@ -1926,6 +1971,22 @@ export const HELD = Object.freeze({max: 2, wide: 0.4, most: 0.35, thin: 0.02});
 export const holdPoints = (items, head, yaw) => {
     const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
     const side = (p) => (p[0] - head[0]) * right[0] + (p[2] - head[2]) * right[2];
+    const gripped = (Array.isArray(items) ? items : []).find((item) => item && item.grip && Array.isArray(item.grip.at));
+    if (gripped) {
+        const {at, along} = gripped.grip;
+        // How far the log points ahead (0 across the body, 1 straight ahead): across, the hands are HELD.grip either side
+        // of the grip along it; pointing ahead (its end carried), a hand on either side of it instead (HELD.across),
+        // for a hand 0.4 m on along it would be out of reach. The nearer hand is kept HELD.front ahead of the head.
+        const front = [-Math.sin(yaw), 0, -Math.cos(yaw)];
+        const ahead = (p) => (p[0] - head[0]) * front[0] + (p[2] - head[2]) * front[2];
+        const lean = Math.abs(along[0] * front[0] + along[2] * front[2]);
+        const apart = HELD.grip * (1 - lean);
+        const aside = HELD.across * lean;
+        const pair = [1, -1].map((k) => at.map((v, i) => v + along[i] * apart * k + right[i] * aside * k));
+        const short = Math.max(0, HELD.front - Math.min(...pair.map(ahead)));
+        const [a, b] = pair.map((p) => p.map((v, i) => v + front[i] * short));
+        return side(a) <= side(b) ? [a, b] : [b, a];
+    }
     const list = (Array.isArray(items) ? items : []).filter((item) => item && Array.isArray(item.at)).slice(0, HELD.max);
     if (list.length === 2) {
         const [a, b] = side(list[0].at) <= side(list[1].at) ? list : [list[1], list[0]];
@@ -1948,8 +2009,8 @@ export const holdPoints = (items, head, yaw) => {
  * (thinner than HELD.thin every way but one, as a rod: held in a pinch, not a fist that would hide it).
  *
  * @param {Object} THREE three.js namespace.
- * @param {Object[]} list [{object: THREE.Object3D, key?}]
- * @returns {Object[]} [{key, object, half, thin}]
+ * @param {Object[]} list [{object: THREE.Object3D, key?, grip? (cleanGrip())}]
+ * @returns {Object[]} [{key, object, half, thin, grip (or null)}]
  */
 export const heldItems = (THREE, list) => (Array.isArray(list) ? list : []).filter((item) => item && item.object &&
     typeof item.object.getWorldPosition === 'function').slice(0, HELD.max).map((item) => {
@@ -1957,7 +2018,7 @@ export const heldItems = (THREE, list) => (Array.isArray(list) ? list : []).filt
     const across = Math.max(Number.isFinite(size.x) ? size.x : 0, Number.isFinite(size.z) ? size.z : 0);
     const sides = [size.x, size.y, size.z].map((v) => (Number.isFinite(v) ? v : 0)).sort((a, b) => a - b);
     return {key: String(item.key || ''), object: item.object, half: across > HELD.wide ? Math.min(HELD.most, across / 2) : 0,
-        thin: sides[1] > 0 && sides[1] < HELD.thin};
+        thin: sides[1] > 0 && sides[1] < HELD.thin, grip: cleanGrip(item.grip)};
 });
 
 /** How long a gesture takes to blend in (s, time constant). */
@@ -5622,11 +5683,11 @@ export const createAvatar = (THREE, appearance, options) => {
         heldobjects = heldobjects.filter((item) => item.object.parent);
         const room = group.parent;
         // Rods are held in a pinch.
-        holdthin = heldobjects.every((item) => item.thin);
+        holdthin = heldobjects.every((item) => item.thin && !item.grip);
         const items = room ? heldobjects.map((item) => {
             item.object.getWorldPosition(heldat);
             room.worldToLocal(heldat);
-            return {at: [heldat.x, heldat.y, heldat.z], half: item.half};
+            return {at: [heldat.x, heldat.y, heldat.z], half: item.half, grip: gripInRoom(THREE, item, room)};
         }) : [];
         setHoldPoints(holdPoints(items, h, bodyyaw));
     }
@@ -7437,7 +7498,8 @@ export const createAvatar = (THREE, appearance, options) => {
          * as for anyone (holdPoints()), both on a thing wider than HELD.wide. Call again when an object is replaced;
          * one taken out of the room is dropped; [] lets go. Not kept after dispose().
          *
-         * @param {Object[]} list Up to HELD.max {object: THREE.Object3D (in the room), key?}.
+         * @param {Object[]} list Up to HELD.max {object: THREE.Object3D (in the room), key?, grip? ({at, along}, the
+         *     piece's own frame: a piece several carry, held at its grip, holdPoints())}.
          */
         setHeldObjects(list) {
             heldobjects = heldItems(THREE, list);

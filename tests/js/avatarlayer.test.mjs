@@ -371,6 +371,61 @@ test('flying peers: aloft over a walk floor, over none, in a flat room; taking o
     assert.equal(stepFlight(state, false, 3000 + FLIGHT.dwell), false);
 });
 
+test('carrying a log with another: the hands close on the person\'s own grip, either side of it along the log, and the name floats over it', () => {
+    // A 2 m log, turned a quarter (its own x runs along the room's -Z), its near end in front of p1, who faces it
+    // (owner's picture, 2026-12-15: the helper reached at air 2 m away, at the log's middle). The grip is the near end
+    // (85 % of the half length from the middle), in the log's own frame.
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const live = fakeLive([{peerid: 'p1', name: 'Aiko', appearance: '', picture: '', assets: ''}]);
+    const root = new THREE.Group();
+    const layer = createAvatarLayer(THREE, {live: live, camera: new THREE.PerspectiveCamera(), getRoomRoot: () => root,
+        getSceneId: () => 'room1'});
+    try {
+        let q = 0;
+        const step = (ms) => {
+            for (let t = 0; t < ms; t += 33) {
+                at += 33;
+                live.handlers.pose({peerid: 'p1', pose: {q: ++q, ts: at, h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: null,
+                    sc: 'room1', m: '3d'}});
+                layer.update(0.033, at);
+            }
+        };
+        step(1000);
+        const avatar = root.children.find((o) => o.visible);
+        const log = new THREE.Mesh(new THREE.BoxGeometry(2, 0.16, 0.16));
+        log.position.set(0, 1.0, -1.3);
+        log.rotation.y = Math.PI / 2;
+        root.add(log);
+        const grip = {at: [-0.85, 0, 0], along: [1, 0, 0]};
+        layer.setHeld('p1', [{key: 'log', object: log, hand: null, grip: grip}]);
+        step(800);
+        const hands = () => ['lefthand', 'righthand'].map((n) => avatar.getObjectByName(n).parent.getWorldPosition(new THREE.Vector3()));
+        const on = (want, what) => hands().forEach((h, i) => assert.ok(h.distanceTo(want[i]) < 0.12, `${what}: the ` +
+            `${i ? 'right' : 'left'} hand ${h.distanceTo(want[i]).toFixed(3)} m off (at ${h.toArray().map((v) => v.toFixed(2))})`));
+        // In the room the grip is at (0, 1, -0.45) and the log points straight ahead: its end carried, a hand either side
+        // of it (HELD.across, 7 cm), not 0.4 m on along it, out of reach.
+        on([new THREE.Vector3(-0.07, 1, -0.45), new THREE.Vector3(0.07, 1, -0.45)], 'the log ahead');
+        // Turned across the body (the log's middle to the right), the hands HELD.grip (0.2 m) either side along it.
+        log.rotation.y = 0;
+        log.position.set(0.85, 1.0, -0.45);
+        step(800);
+        on([new THREE.Vector3(-0.2, 1, -0.45), new THREE.Vector3(0.2, 1, -0.45)], 'the log across');
+        // Its name over the grip, not over the log's middle 0.85 m further on.
+        const tag = root.children.find((o) => o !== avatar && o !== log && o.visible !== false && o.position.y > 1.05);
+        assert.ok(tag, 'a name tag');
+        assert.ok(Math.hypot(tag.position.x, tag.position.z + 0.45) < 0.01, `the name over the grip, not the log's middle: ` +
+            `${tag.position.toArray()}`);
+        // A bad grip is no grip: the log is held as any wide thing (both hands, across it).
+        layer.setHeld('p1', [{key: 'log', object: log, hand: null, grip: {at: [0, 0], along: [0, 0, 0]}}]);
+        step(100);
+    } finally {
+        globalThis.performance.now = real;
+        layer.dispose();
+    }
+});
+
 test('holding: which hand takes what, a wide thing in both, setHeld reaches the hand and lets go; dropped when taken out of the room', () => {
     // Facing -Z (yaw 0): +X is the right.
     assert.deepEqual(holdPoints([{at: [0.3, 1, -0.5], half: 0}], [0, 1.6, 0], 0), [null, [0.3, 1, -0.5]]);

@@ -47,7 +47,7 @@
 import Log from 'core/log';
 import {createInterpolator} from 'vrroomruntime_builtin/live/interpolation';
 import {createPoseSource} from 'vrroomruntime_builtin/live/posesource';
-import {HELD, holdPoints, heldItems, createAvatar, parseAppearance, parseAssets, cleanPictureUrl, hasLiveVideo, FADE_MS,
+import {HELD, holdPoints, heldItems, gripInRoom, createAvatar, parseAppearance, parseAssets, cleanPictureUrl, hasLiveVideo, FADE_MS,
     COLOURS, hueOf, STANDING_HEAD_HEIGHT} from 'vrroomruntime_builtin/live/avatarmodel-lazy';
 import {createSpawnFlash, prefersReducedMotion, timeline as flashTimeline} from 'vrroomruntime_builtin/live/spawnflash';
 import {ringPose} from 'vrroomruntime_builtin/live/ring';
@@ -701,11 +701,19 @@ export const createAvatarLayer = (THREE, options) => {
                 return;
             }
             tagbox.setFromObject(item.object);
+            const grip = gripInRoom(THREE, item, roomroot);
             if (tagbox.isEmpty()) {
                 item.object.getWorldPosition(heldat);
             } else {
                 tagbox.getCenter(heldat);
                 heldat.y = tagbox.max.y;
+            }
+            if (grip) {
+                // A piece several carry: each name over that person's own grip, so each reads at its own end.
+                const top = heldat.y;
+                heldat.set(...grip.at);
+                roomroot.localToWorld(heldat);
+                heldat.y = top;
             }
             heldat.y += TAG.above + TAG.height / 2;
             roomroot.worldToLocal(heldat);
@@ -786,7 +794,7 @@ export const createAvatarLayer = (THREE, options) => {
         const items = list.map((item) => {
             item.object.getWorldPosition(heldat);
             parent.worldToLocal(heldat);
-            return {at: [heldat.x, heldat.y, heldat.z], half: item.half};
+            return {at: [heldat.x, heldat.y, heldat.z], half: item.half, grip: gripInRoom(THREE, item, parent)};
         });
         const h = pose.h;
         heldturn.set(Number(h[3]) || 0, Number(h[4]) || 0, Number(h[5]) || 0, Number(h[6]) || 1).normalize();
@@ -1721,7 +1729,9 @@ export const createAvatarLayer = (THREE, options) => {
          *
          * @param {string} peerid
          * @param {Object[]} list Up to HELD.max {key: string, object: THREE.Object3D (in the room), hand: 'left' |
-         *     'right' | null (not used yet: the side is chosen from where it is)}; [] for none.
+         *     'right' | null (not used yet: the side is chosen from where it is), grip? ({at, along}: a piece several
+         *     carry, in its own frame, metres from its origin with its scale in; both hands close on it either side of
+         *     the grip, and the name tag floats over the grip)}; [] for none.
          */
         setHeld(peerid, list) {
             if (disposed || typeof peerid !== 'string' || !peerid) {
