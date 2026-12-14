@@ -38,9 +38,10 @@ namespace mod_vrroom\local\scene;
  *
  * The facts a condition is held against: used (ids the student interacted with: endings and things), objectives
  * (completed ids), activities (course module ids), rules (cleared house-rule ids), cleared (role-play places that let
- * the student through; optional), items (ids of the items the student holds; optional), times (name => seconds into the attempt when it comes, or null = never) and now
- * (seconds into the attempt). The browser's runtime/builtin/amd/src/conditions.js holds them the same way; both are
- * run against tests/fixtures/conditions/cases.json.
+ * the student through; optional), items (ids of the items the student holds; optional), shown (ids of the items shown
+ * since the last reset; server only, for a show reply's ending), times (name => seconds into the attempt when it comes,
+ * or null = never) and now (seconds into the attempt). The browser's runtime/builtin/amd/src/conditions.js holds them
+ * the same way; both are run against tests/fixtures/conditions/cases.json.
  *
  * The room clock (scene key clock): {"times": {name: minutes after the start}, "deadlines": [names]}. Its times are
  * scaled by the student's time pressure: 100 as written, 50 each doubled, 0 (off) as written except the deadlines,

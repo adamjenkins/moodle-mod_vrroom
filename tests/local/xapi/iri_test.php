@@ -87,8 +87,8 @@ final class iri_test extends \advanced_testcase {
         $parsed = iri::parse($act . '/scene/s/rule/hr-1');
         $this->assertSame(['cmid' => 7, 'type' => 'rule', 'sceneid' => 's', 'id' => 'hr-1'], $parsed);
         $this->assertSame($act . '/scene/s/item/boarding_pass', iri::for_object(7, 'item', 's', 'boarding_pass'));
-        $this->assertSame(['cmid' => 7, 'type' => 'item', 'sceneid' => 's', 'id' => 'boarding_pass'],
-            iri::parse($act . '/scene/s/item/boarding_pass'));
+        $item = iri::parse($act . '/scene/s/item/boarding_pass');
+        $this->assertSame(['cmid' => 7, 'type' => 'item', 'sceneid' => 's', 'id' => 'boarding_pass'], $item);
     }
 
     /**
