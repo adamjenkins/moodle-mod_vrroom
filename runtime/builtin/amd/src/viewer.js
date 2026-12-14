@@ -40,7 +40,7 @@ import {getString, getStrings} from 'core/str';
 import {setUserPreference} from 'core_user/repository';
 import {buildScene, DEG, orbColourOf} from 'vrroomruntime_builtin/scenebuilder';
 import {VIEW_FAR_LEAST, viewDistance} from 'vrroomruntime_builtin/environment';
-import {attach, movementAllowed} from 'vrroomruntime_builtin/controls';
+import {attach, createPeerLead, movementAllowed} from 'vrroomruntime_builtin/controls';
 import {createGuide, placeOf as placeOfObjective, stationView, viewNear} from 'vrroomruntime_builtin/guide3d';
 import {createPanels, nextObjective, createInventory} from 'vrroomruntime_builtin/panels';
 import {detect, createXr, createWristPanel} from 'vrroomruntime_builtin/xr';
@@ -2068,6 +2068,8 @@ const run = (p) => { // eslint-disable-line complexity
      *
      * @returns {number[][]} [[x, y, z, r?], ...]
      */
+    // The others a little ahead along their way (controls createPeerLead): they are drawn behind where they are.
+    const peerLead = createPeerLead();
     const peerFeet = () => {
         if (!avatars || typeof avatars.getPeerPositions3D !== 'function') {
             return [];
@@ -2092,7 +2094,7 @@ const run = (p) => { // eslint-disable-line complexity
         onDragTurn: (dx, dy) => carry.dragTurn(dx, dy),
         onWheel: (e) => carry.wheel(e),
         // Scripted characters are posts (stationPosts); live peers are people the walker keeps clear of (peerFeet()).
-        people: () => peerFeet(),
+        people: () => peerLead(peerFeet(), performance.now() / 1000),
         posts: stationPosts,
         // A pack room's walk mesh already cut back from the room's own geometry ('walkclear').
         walkclear: () => Number((current.doc.environment || {}).walkclear) || 0,

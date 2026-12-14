@@ -37,7 +37,7 @@ globalThis.document = globalThis.document || {addEventListener: noop, removeEven
 
 const THREE = await import('../../runtime/builtin/amd/src/three.js');
 const {createWalk} = await import('../../runtime/builtin/amd/src/environment.js');
-const {attach} = await import('../../runtime/builtin/amd/src/controls.js');
+const {attach, createPeerLead} = await import('../../runtime/builtin/amd/src/controls.js');
 
 /** @var {number} The least centre-to-centre distance (m) two standing people's bodies may come to without overlapping. */
 const APART = 0.5;
@@ -190,4 +190,56 @@ test('someone sitting is a smaller space round their seat: a walker stops nearer
     }
     assert.ok(closest >= 0.34, `walked to ${closest.toFixed(3)} m from the seat, into them`);
     assert.ok(closest < APART - 0.05, `stopped ${closest.toFixed(3)} m away: as far as from someone standing`);
+});
+
+test('two live people walking at each other, each seeing the other 0.12 s late, still stop about a body apart', () => {
+    // Live peers are drawn an interpolation delay (and the network) behind where they are: each walker here sees the
+    // other where they were 0.12 s ago, through the viewer's lead (createPeerLead), as viewer.js gives people().
+    const DELAY = 0.12;
+    const STEP = 1 / 60;
+    let t = 0;
+    const history = {a: [], b: []};
+    const seen = (who) => {
+        const list = history[who];
+        const back = list.filter((h) => h.t <= t - DELAY);
+        return (back.length ? back[back.length - 1] : list[0]).p;
+    };
+    const leadA = createPeerLead();
+    const leadB = createPeerLead();
+    let a = null;
+    let b = null;
+    a = visitor(-1.5, 0, -90, () => leadA([seen('b')], t));
+    b = visitor(1.5, 0, 90, () => leadB([seen('a')], t));
+    history.a.push({t: 0, p: feet(a)});
+    history.b.push({t: 0, p: feet(b)});
+    a.down('KeyW');
+    b.down('KeyW');
+    let closest = Infinity;
+    for (let i = 0; i < 4 * 60; i++) {
+        t += STEP;
+        a.walker.update(STEP);
+        b.walker.update(STEP);
+        history.a.push({t: t, p: feet(a)});
+        history.b.push({t: t, p: feet(b)});
+        closest = Math.min(closest, apart(feet(a), feet(b)));
+    }
+    assert.ok(closest >= 0.45, `they came to ${closest.toFixed(3)} m apart: each stopped at where the other was drawn`);
+    assert.ok(apart(feet(a), feet(b)) < 0.7, `they stopped ${apart(feet(a), feet(b)).toFixed(3)} m apart, far short`);
+});
+
+test('the lead follows someone walking and lets go of someone who stopped or jumped', () => {
+    const lead = createPeerLead(0.15);
+    let out = null;
+    for (let i = 0; i <= 30; i++) {
+        out = lead([[i * 0.02, 0, 0]], i / 60);
+    }
+    assert.ok(Math.abs(out[0][0] - (0.6 + 1.2 * 0.15)) < 0.02, `walking 1.2 m/s: predicted at ${out[0][0].toFixed(3)}`);
+    for (let i = 31; i <= 60; i++) {
+        out = lead([[0.6, 0, 0]], i / 60);
+    }
+    assert.ok(Math.abs(out[0][0] - 0.6) < 0.01, `stopped: still predicted at ${out[0][0].toFixed(3)}`);
+    out = lead([[5, 0, 0]], 61 / 60);
+    assert.deepEqual(out[0], [5, 0, 0], 'a jump is someone new, not a speed');
+    out = lead([[5, 1.2, 0, 0.35]], 62 / 60);
+    assert.equal(out[0][3], 0.35, 'the space of someone seated is kept');
 });

@@ -114,6 +114,78 @@ const RADIUS = 0.3;
  */
 export const PERSON_APART = 0.5;
 
+/**
+ * @var {number} How far ahead (s) a live peer is predicted from their velocity: the others are drawn about an
+ *     interpolation delay (live/avatars-lazy.js DELAY, 120 ms) and the network's transit behind where they really are,
+ *     so a walker kept apart from where they are drawn stops short when both walk at each other.
+ */
+export const PEER_LEAD = 0.15;
+
+/** @var {number} A person this near (m) to one of the last positions is taken to be the same person moved. */
+const LEAD_MATCH = 0.6;
+
+/** @var {number} No one is predicted faster than this (m/s): a jump (a teleport, a seat) is not a speed. */
+const LEAD_TOP = 3;
+
+/** @var {number} The velocity follows a change over about this long (s). */
+const LEAD_SMOOTH = 0.1;
+
+/**
+ * Where the other people will be: each person of a list ([x, y, z, ...rest]) is matched to the nearest of the last
+ * call's (none near: someone new, standing still), their level velocity is smoothed over LEAD_SMOOTH and capped at
+ * LEAD_TOP, and they are given back moved lead seconds along it. The list gives no ids; people are apart, so the
+ * nearest is the same person.
+ *
+ * @param {number} [lead] Seconds ahead (PEER_LEAD).
+ * @returns {Function} (points, t: seconds) → predicted points (new arrays; the rest of each kept)
+ */
+export const createPeerLead = (lead = PEER_LEAD) => {
+    let tracks = [];
+    return (points, t) => {
+        const used = new Set();
+        const next = (points || []).map((p) => {
+            let best = null;
+            let near = LEAD_MATCH;
+            tracks.forEach((track, i) => {
+                const d = Math.hypot(track.p[0] - p[0], track.p[2] - p[2]);
+                if (!used.has(i) && d < near) {
+                    near = d;
+                    best = i;
+                }
+            });
+            let v = [0, 0];
+            let since = t;
+            if (best !== null) {
+                used.add(best);
+                const track = tracks[best];
+                v = track.v;
+                since = track.t;
+                const dt = t - track.t;
+                if (dt > 0) {
+                    const k = Math.min(1, dt / LEAD_SMOOTH);
+                    v = [v[0] + ((p[0] - track.p[0]) / dt - v[0]) * k, v[1] + ((p[2] - track.p[2]) / dt - v[1]) * k];
+                    const speed = Math.hypot(v[0], v[1]);
+                    if (speed > LEAD_TOP) {
+                        v = [v[0] / speed * LEAD_TOP, v[1] / speed * LEAD_TOP];
+                    }
+                    since = t;
+                } else {
+                    // Asked again in the same moment: the same answer.
+                    return {p: p.slice(), v: v, t: since, keep: track};
+                }
+            }
+            return {p: p.slice(), v: v, t: since};
+        });
+        tracks = next.map((one) => (one.keep ? one.keep : {p: one.p, v: one.v, t: one.t}));
+        return next.map((one) => {
+            const out = one.p.slice();
+            out[0] += one.v[0] * lead;
+            out[2] += one.v[1] * lead;
+            return out;
+        });
+    };
+};
+
 /** @var {number} Free space a known position (saved or last walked to) needs around it (m). */
 const STANDCLEARANCE = 0.1;
 /** @var {number[]} Heights (metres above the floor) of the rays that look for obstacles: knee and chest. */
