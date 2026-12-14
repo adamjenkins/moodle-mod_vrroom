@@ -28,7 +28,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {
     applyEdit, changeText, defaultName, fill, nameTaken, removeRow, rowLabel, rows, wallShape,
-} from '../../amd/src/composer_listview.js';
+} from '../../amd/src/composer_listview-lazy.js';
 
 const CATALOGUE = JSON.parse(readFileSync(new URL('../../environments/composer/catalogue.json', import.meta.url), 'utf8'));
 

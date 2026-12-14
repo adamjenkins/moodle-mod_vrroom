@@ -15,7 +15,7 @@
 
 /**
  * The room composer's parts as meshes: a composition (composer.json) and the parts catalogue in, plain
- * mesh records out, for the GLB writer (composer_glb.js) and the three.js view. No imports, so
+ * mesh records out, for the GLB writer (composer_glb-lazy.js) and the three.js view. No imports, so
  * tests/js/composer_parts.test.mjs runs it in Node.
  *
  * - Coordinates are metres, y up. A part's yaw (rot, 0/90/180/270) turns it about y; yaw 0 faces +z and the
@@ -25,7 +25,7 @@
  * - A sign is a board plus a face just in front of it, material 'decal-sign-<index>' (decal: true, with the
  *   sign's text), whose UVs run u left to right as seen from the front and v bottom to top: text drawn on
  *   it is never mirrored.
- * - Mesh UVs use v upwards (the way three.js draws a canvas texture); composer_glb.js turns them into
+ * - Mesh UVs use v upwards (the way three.js draws a canvas texture); composer_glb-lazy.js turns them into
  *   glTF's v downwards when it writes the file.
  *
  * @module     mod_vrroom/composer_parts
@@ -52,7 +52,7 @@ const POT_COLOUR = '#7a4e32';
 const GLASS_OPACITY = 0.35;
 
 /** Exact cosine and sine of the four yaws a part may have, so boxes stay exactly axis-aligned. */
-const QUARTERS = {0: [1, 0], 90: [0, 1], 180: [-1, 0], 270: [0, -1]};
+const QUARTERS = {"0": [1, 0], "90": [0, 1], "180": [-1, 0], "270": [0, -1]};
 
 /**
  * A finite number, or a default.
@@ -276,7 +276,7 @@ const wallPieces = (part, catalogue, y) => {
  * @param {number} y the level's y
  * @returns {object[]} pieces {what, material, boxes, quads}
  */
-const partPieces = (part, index, catalogue, y) => {
+const partPieces = (part, index, catalogue, y) => { // eslint-disable-line complexity
     const entry = entryOf(part, catalogue);
     if (!entry) {
         return [];

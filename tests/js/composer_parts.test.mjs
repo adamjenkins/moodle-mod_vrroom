@@ -24,7 +24,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {buildMeshes, partBox, colourOf} from '../../amd/src/composer_parts.js';
+import {buildMeshes, partBox, colourOf} from '../../amd/src/composer_parts-lazy.js';
 
 const catalogue = JSON.parse(readFileSync(new URL('../../environments/composer/catalogue.json', import.meta.url), 'utf8'));
 

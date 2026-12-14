@@ -28,7 +28,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {floors, obstacles, computeWalk, walkMesh, placeProblems, CELL} from '../../amd/src/composer_walk.js';
+import {floors, obstacles, computeWalk, walkMesh, placeProblems, CELL} from '../../amd/src/composer_walk-lazy.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixturedir = path.join(here, '..', 'fixtures', 'composer');

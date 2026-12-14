@@ -76,7 +76,7 @@ const levelY = (doc, part) => {
 
 /**
  * A part's plan size [w, d] after its rotation, and its height: the catalogue's size, with w and d from the part
- * where the catalogue lets that dimension be resized, each at least 0.01 m (as composer_parts.js sizeOf()).
+ * where the catalogue lets that dimension be resized, each at least 0.01 m (as composer_parts-lazy.js sizeOf()).
  *
  * @param {Object} part
  * @param {Object} spec The part type's catalogue entry.
@@ -88,7 +88,7 @@ const planSize = (part, spec) => {
     let w = Math.max(0.01, resizable.includes('w') ? num(part.w, num(size[0], 0)) : num(size[0], 0));
     let d = Math.max(0.01, resizable.includes('d') ? num(part.d, num(size[2], 0)) : num(size[2], 0));
     const h = Math.max(0.01, num(size[1], 0));
-    // Snapped to a quarter turn as the geometry builder (composer_parts.js yawOf()) does.
+    // Snapped to a quarter turn as the geometry builder (composer_parts-lazy.js yawOf()) does.
     const rot = (((Math.floor(num(part.rot, 0) / 90 + 0.5) * 90) % 360) + 360) % 360;
     if (rot === 90 || rot === 270) {
         [w, d] = [d, w];
@@ -123,7 +123,7 @@ export const floors = (doc, catalogue) => {
 };
 
 /**
- * The boxes of one wall, split around its openings. As in the geometry builder (composer_parts.js wallPieces()), the
+ * The boxes of one wall, split around its openings. As in the geometry builder (composer_parts-lazy.js wallPieces()), the
  * wall's ends reach half its thickness past its grid points, and an opening with no 'at' is in the middle.
  *
  * @param {Object} part The wall part.
@@ -153,7 +153,8 @@ const wallBoxes = (part, index, y, wallspec) => {
     if (length <= 0 || h <= 0) {
         return out;
     }
-    const sign = alongx ? (x2 >= x1 ? 1 : -1) : (z2 >= z1 ? 1 : -1);
+    const ahead = alongx ? x2 >= x1 : z2 >= z1;
+    const sign = ahead ? 1 : -1;
     /**
      * A box from a to b along the wall (distances from its first end), y from lo to hi above the level.
      *

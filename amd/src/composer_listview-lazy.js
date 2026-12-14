@@ -186,7 +186,7 @@ export const wallShape = (wall) => {
  * @param {number} rot 0, 90, 180 or 270.
  * @returns {number[]} [dx, dz]
  */
-export const wallDirection = (rot) => ({0: [1, 0], 90: [0, -1], 180: [-1, 0], 270: [0, 1]})[rot] || [1, 0];
+export const wallDirection = (rot) => ({"0": [1, 0], "90": [0, -1], "180": [-1, 0], "270": [0, 1]})[rot] || [1, 0];
 
 /**
  * The forward direction of a yaw: (sin yaw, cos yaw) in plan.
@@ -352,7 +352,7 @@ const findRow = (doc, key) => {
  *     composererrorfield, composererrornumber, composererrorrange, composererrorrot, composererrorsize,
  *     composererrorname, composererrornametaken.
  */
-export const applyEdit = (doc, key, field, value, catalogue = null) => {
+export const applyEdit = (doc, key, field, value, catalogue = null) => { // eslint-disable-line complexity
     const found = findRow(doc, key);
     if (!found) {
         return 'composererrorrow';
@@ -434,7 +434,7 @@ const editPart = (next, part, row, field, n, catalogue) => {
         }
         return next;
     }
-    // x or z.
+    // X or z.
     if (part.type === 'wall') {
         // A wall moves by whole grid steps, so its ends stay on grid points.
         const delta = snap(n - row.values[field], GRID);
@@ -685,7 +685,7 @@ export const render = (container, doc, catalogue, str, handlers, selectedkey = n
                 input.value = row.values.name;
             } else {
                 input.type = 'number';
-                input.step = field === 'rot' ? '90' : (field === 'yaw' ? '1' : String(STEP));
+                input.step = {rot: '90', yaw: '1'}[field] || String(STEP);
                 input.value = shown(row.values[field]);
             }
             input.addEventListener('change', () => handlers.edit(row.key, field, input.value, input));

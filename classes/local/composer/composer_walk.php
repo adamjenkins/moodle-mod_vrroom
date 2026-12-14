@@ -19,7 +19,7 @@ namespace mod_vrroom\local\composer;
 /**
  * The room composer's walk floor and safety pass, the server's authoritative copy: the room kit's rules
  * (room-kit/tools/safety.py) ported to a composition of kit parts. The browser's preview works out the same result in
- * mod_vrroom/composer_walk (amd/src/composer_walk.js); the two must agree exactly, and the shared fixtures in
+ * mod_vrroom/composer_walk (amd/src/composer_walk-lazy.js); the two must agree exactly, and the shared fixtures in
  * tests/fixtures/composer hold them to it. Change one, change both.
  *
  * Every grid cell is addressed by integer indices (i along x, k along z) and its centre is
@@ -82,7 +82,7 @@ final class composer_walk {
 
     /**
      * A part's plan size after its rotation, and its height: the catalogue's size, with w and d from the part where the
-     * catalogue lets that dimension be resized, each at least 0.01 m (as composer_parts.js sizeOf()).
+     * catalogue lets that dimension be resized, each at least 0.01 m (as composer_parts-lazy.js sizeOf()).
      *
      * @param array $part
      * @param array $spec The part type's catalogue entry.
@@ -102,7 +102,7 @@ final class composer_walk {
         $w = max(0.01, $w);
         $d = max(0.01, $d);
         $h = max(0.01, self::num($size[1] ?? 0, 0.0));
-        // Snapped to a quarter turn as the geometry builder (composer_parts.js yawOf()) does.
+        // Snapped to a quarter turn as the geometry builder (composer_parts-lazy.js yawOf()) does.
         $rot = ((((int) floor(self::num($part['rot'] ?? 0, 0.0) / 90 + 0.5) * 90) % 360) + 360) % 360;
         if ($rot === 90 || $rot === 270) {
             [$w, $d] = [$d, $w];
@@ -147,7 +147,7 @@ final class composer_walk {
     }
 
     /**
-     * The boxes of one wall, split around its openings. As in the geometry builder (composer_parts.js wallPieces()), the
+     * The boxes of one wall, split around its openings. As in the geometry builder (composer_parts-lazy.js wallPieces()), the
      * wall's ends reach half its thickness past its grid points, and an opening with no 'at' is in the middle.
      *
      * @param array $part The wall part.

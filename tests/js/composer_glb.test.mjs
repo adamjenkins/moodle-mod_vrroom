@@ -24,8 +24,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {buildMeshes} from '../../amd/src/composer_parts.js';
-import {writeGlb, triangleCount, linearColour} from '../../amd/src/composer_glb.js';
+import {buildMeshes} from '../../amd/src/composer_parts-lazy.js';
+import {writeGlb, triangleCount, linearColour} from '../../amd/src/composer_glb-lazy.js';
 
 const catalogue = JSON.parse(readFileSync(new URL('../../environments/composer/catalogue.json', import.meta.url), 'utf8'));
 

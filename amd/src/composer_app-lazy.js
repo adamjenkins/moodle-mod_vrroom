@@ -39,13 +39,13 @@ import Log from 'core/log';
 import Notification from 'core/notification';
 import Pending from 'core/pending';
 import {getStrings} from 'core/str';
-import {buildMeshes, partBox, colourOf} from 'mod_vrroom/composer_parts';
-import {floors, obstacles, computeWalk, walkMesh, placeProblems} from 'mod_vrroom/composer_walk';
-import {writeGlb, triangleCount} from 'mod_vrroom/composer_glb';
+import {buildMeshes, partBox, colourOf} from 'mod_vrroom/composer_parts-lazy';
+import {floors, obstacles, computeWalk, walkMesh, placeProblems} from 'mod_vrroom/composer_walk-lazy';
+import {writeGlb, triangleCount} from 'mod_vrroom/composer_glb-lazy';
 import {createView, drawSign, faceSize} from 'mod_vrroom/composer_view-lazy';
 import {APPROACH, GRID, MOSTSCREEN, PLACEKINDS, STEP, ZONEHEIGHT, applyEdit, changeText, copyDoc, defaultName, fill,
     forward, removeRow, render as renderList, round3, rowLabel, rows, shown, sizeOf, snap, wallShape,
-} from 'mod_vrroom/composer_listview';
+} from 'mod_vrroom/composer_listview-lazy';
 
 /** The composition's schema. */
 const SCHEMA = 'vrroom-composer/1';
@@ -250,7 +250,7 @@ export const init = (config) => {
  * @param {Object} config The page's config.
  * @param {Object} str Strings by key.
  */
-const start = (viewregion, config, str) => { // eslint-disable-line complexity
+const start = (viewregion, config, str) => {
     const root = viewregion.closest('.vrroom-composer') || document.body;
     /**
      * A region of the page, or a detached element when the page lacks it.
@@ -267,7 +267,7 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
     const titleinput = root.querySelector('[data-region="composer-title"]');
     const savebutton = root.querySelector('[data-action="composer-save"]');
     const backbutton = root.querySelector('[data-action="composer-back"]');
-    // compose.php gives the catalogue and the composition as data attributes of the root (too large for js_call_amd).
+    // Compose.php gives the catalogue and the composition as data attributes of the root (too large for js_call_amd).
     const catalogue = parseCatalogue(config.catalogue || root.dataset.catalogue || null);
     const grid = Number(catalogue.grid) > 0 ? Number(catalogue.grid) : GRID;
     const maxbytes = Number(config.maxbytes) || 0;
@@ -432,7 +432,7 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
             const half = Math.max(size[0], 0.1) / 2;
             return {min: [p[0] - half, p[1] - size[1] / 2, p[2] - half], max: [p[0] + half, p[1] + size[1] / 2, p[2] + half]};
         }
-        const top = place.kind === 'start' ? 1.7 : (place.kind === 'pa' ? 2.4 : 0.3);
+        const top = {start: 1.7, pa: 2.4}[place.kind] || 0.3;
         return {min: [p[0] - 0.3, p[1], p[2] - 0.3], max: [p[0] + 0.3, p[1] + top, p[2] + 0.3]};
     };
 
@@ -540,7 +540,11 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
             announce(str[next] || next);
             if (input) {
                 const row = rows(doc, catalogue).find((r) => r.key === key);
-                input.value = row ? (field === 'name' ? row.values.name : shown(row.values[field])) : '';
+                if (!row) {
+                    input.value = '';
+                } else {
+                    input.value = field === 'name' ? row.values.name : shown(row.values[field]);
+                }
             }
             return;
         }
@@ -1071,7 +1075,7 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
     /**
      * Draw the props panel of the selection: its numbers, and a part's style, words, height and openings.
      */
-    const drawProps = () => { // eslint-disable-line complexity
+    const drawProps = () => {
         const active = document.activeElement && props.contains(document.activeElement) ? document.activeElement.id : '';
         props.textContent = '';
         const row = selectedRow();
@@ -1097,7 +1101,7 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
                 input.value = row.values.name;
             } else {
                 input.type = 'number';
-                input.step = field === 'rot' ? '90' : (field === 'yaw' ? '1' : String(STEP));
+                input.step = {rot: '90', yaw: '1'}[field] || String(STEP);
                 input.value = shown(row.values[field]);
             }
             input.addEventListener('change', () => edit(row.key, field, input.value, input));
@@ -1424,10 +1428,10 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
                 }
                 return null;
             });
-        })).then(() => {
-            const glb = writeGlb(out);
-            return view.capturePreview(bounds()).then(blobBytes).then((jpeg) => ({glb: glb, jpeg: jpeg}));
-        }).then(({glb, jpeg}) => Ajax.call([{methodname: 'mod_vrroom_composer_save', args: {
+        })).then(() => view.capturePreview(bounds()))
+        .then(blobBytes)
+        .then((jpeg) => ({glb: writeGlb(out), jpeg: jpeg}))
+        .then(({glb, jpeg}) => Ajax.call([{methodname: 'mod_vrroom_composer_save', args: {
             cmid: Number(config.cmid), packageid: packageid, composition: composition, roomglb: base64(glb),
             preview: jpeg ? base64(jpeg) : '',
         }}])[0]).then((result) => {

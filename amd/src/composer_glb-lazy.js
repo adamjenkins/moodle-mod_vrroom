@@ -22,7 +22,7 @@
  * - One node per mesh, named as the mesh; one material per distinct material name (the first mesh that names
  *   it decides its colour): metallic 0, roughness 0.85, the colour turned from sRGB to linear. A material with
  *   an image {mime, bytes} gets it embedded, with a white base colour.
- * - Mesh UVs come with v upwards (composer_parts.js, the way three.js draws a canvas); glTF puts v = 0 at the
+ * - Mesh UVs come with v upwards (composer_parts-lazy.js, the way three.js draws a canvas); glTF puts v = 0 at the
  *   top of an image, so TEXCOORD_0 is written as (u, 1 - v) and an upright picture stays upright.
  *
  * @module     mod_vrroom/composer_glb
@@ -35,7 +35,7 @@ const FLOAT = 5126;
 const UNSIGNED_SHORT = 5123;
 const UNSIGNED_INT = 5125;
 
-/** glTF bufferView targets. */
+/** GlTF bufferView targets. */
 const ARRAY_BUFFER = 34962;
 const ELEMENT_ARRAY_BUFFER = 34963;
 
