@@ -40,7 +40,12 @@ import Notification from 'core/notification';
 import {getString, getStrings} from 'core/str';
 import {findScene} from 'mod_vrroom/editor_model-lazy';
 import {normalise, order, lineTitle, endingId, endingName, addLine, removeLine, unreachable, problems, GESTURES, MAX_REPLIES,
-    MAX_LINES, saved} from 'mod_vrroom/editor_dialogue-lazy';
+    MAX_LINES, saved, openingsOf, setOpenings, MAX_OPENINGS, OPENING_ATOMS} from 'mod_vrroom/editor_dialogue-lazy';
+import {conditionPicker, registerAtom} from 'mod_vrroom/editor_conditions-lazy';
+import {registerAtoms as registerItemAtoms, replyControls} from 'mod_vrroom/editor_items-lazy';
+
+// The condition "Has an item" (VR Assign's carry and show) for the pickers of openings and replies.
+registerItemAtoms(registerAtom);
 
 /** @var {string[]} Lang strings (mod_vrroom). */
 const STRINGS = ['editorcharacters', 'editorcharacters_help', 'editorcharacteradd', 'editorcharactername',
@@ -53,7 +58,8 @@ const STRINGS = ['editorcharacters', 'editorcharacters_help', 'editorcharacterad
     'editorpreviewended', 'editorreplydefault', 'editorendingdefault', 'editorcharacterexamples', 'editorcharacterroleplay',
     'editorcharacterseattaken', 'editorcharactersmany',
     'editorroutine', 'editorroutine_stand', 'editorroutine_patrol', 'editorpatrolpoint', 'editorpatroladd', 'editorpatrolremove',
-    'editorpatrolpause', 'editorpatroltwo']
+    'editorpatrolpause', 'editorpatroltwo', 'storyopeningadd', 'storyopeningfirst', 'storyopeningif', 'storyopeningotherwise',
+    'storyopeningremove', 'storyopenings', 'storyopeningshelp', 'storyopeningsays']
     .concat(GESTURES.map((g) => `editorgesture_${g}`));
 
 /** @var {string[]} Cat coats (VR Avatar's live/creature-lazy.js). */
@@ -326,6 +332,104 @@ export const init = (region, model, context, deps) => {
      * @param {Object} c The person.
      * @returns {HTMLElement}
      */
+    /** @var {Map} Openings being added, per person: [{line}] until a condition is picked (then they are stored). */
+    const pendingOpenings = new Map();
+    const storyNow = () => ({doc: model.getDocument(), scene: sceneNow(),
+        activities: (context.info && context.info.activities) || [], spots: []});
+    const pick = conditionPicker(storyNow, {allowed: OPENING_ATOMS, idprefix: 'vrroom-opening'});
+    const replyPick = conditionPicker(storyNow, {allowed: OPENING_ATOMS, idprefix: 'vrroom-replywhen'});
+
+    /**
+     * How one person's conversation opens: lines chosen by condition, in order, and the line otherwise.
+     *
+     * @param {Object} c The person.
+     * @param {Object} d The conversation, normalise()d.
+     * @returns {HTMLElement}
+     */
+    const openings = (c, d) => {
+        const {rules, otherwise} = openingsOf(d);
+        const extra = pendingOpenings.get(c.id) || [];
+        const fieldset = document.createElement('fieldset');
+        fieldset.className = 'border rounded p-2 mb-2 vrroom-editor-openings';
+        const legend = document.createElement('legend');
+        legend.className = 'small fw-bold float-none w-auto px-1 mb-0';
+        legend.textContent = str.storyopenings;
+        const help = document.createElement('p');
+        help.className = 'small text-muted mb-1';
+        help.textContent = str.storyopeningshelp;
+        fieldset.append(legend, help);
+        const store = (list, other) => talk(c.id, (x) => setOpenings(x, list, other));
+        const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+        const lineSelect = (current, key, onchange) => {
+            const select = document.createElement('select');
+            select.className = 'form-select form-select-sm w-auto';
+            select.dataset.key = key;
+            order(d).forEach((id) => select.add(new Option(lineTitle(d, id), id, false, id === current)));
+            select.addEventListener('change', () => onchange(select.value));
+            return select;
+        };
+        const removeButton = (key, onclick) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'btn btn-sm btn-outline-secondary';
+            b.textContent = str.storyopeningremove;
+            b.dataset.key = key;
+            b.addEventListener('click', onclick);
+            return b;
+        };
+        const row = (n, when, line, onwhen, online, onremove) => {
+            const div = document.createElement('div');
+            div.className = 'd-flex flex-wrap align-items-start gap-2 mb-2 border-bottom pb-2';
+            const label = document.createElement('span');
+            label.className = 'small fw-bold pt-1';
+            label.textContent = str.storyopeningif;
+            const says = document.createElement('span');
+            says.className = 'small pt-1';
+            says.textContent = str.storyopeningsays;
+            div.append(label, pick(when, onwhen), says, lineSelect(line, `${c.id}|opening|${n}|line`, online),
+                removeButton(`${c.id}|opening|${n}|remove`, onremove));
+            return div;
+        };
+        rules.forEach((r, i) => fieldset.append(row(i, r.when, r.line, (when) => {
+            if (when && !same(when, r.when)) {
+                store(rules.map((x, j) => (j === i ? {when: when, line: x.line} : x)), otherwise);
+            }
+        }, (line) => store(rules.map((x, j) => (j === i ? {when: x.when, line: line} : x)), otherwise),
+        () => store(rules.filter((x, j) => j !== i), otherwise))));
+        extra.forEach((r, k) => fieldset.append(row(rules.length + k, null, r.line, (when) => {
+            if (when) {
+                extra.splice(k, 1);
+                store(rules.concat([{when: when, line: r.line}]), otherwise);
+            }
+        }, (line) => {
+            r.line = line;
+        }, () => {
+            extra.splice(k, 1);
+            refresh();
+        })));
+        const last = document.createElement('div');
+        last.className = 'd-flex flex-wrap align-items-center gap-2';
+        const lastlabel = document.createElement('span');
+        lastlabel.className = 'small fw-bold';
+        lastlabel.textContent = rules.length || extra.length ? str.storyopeningotherwise : str.storyopeningfirst;
+        last.append(lastlabel, lineSelect(otherwise, `${c.id}|opening|otherwise`, (line) => store(rules, line)));
+        if (rules.length + extra.length < MAX_OPENINGS - 1 && Object.keys(d.lines).length > 1) {
+            const add = document.createElement('button');
+            add.type = 'button';
+            add.className = 'btn btn-sm btn-outline-primary';
+            add.textContent = str.storyopeningadd;
+            add.dataset.key = `${c.id}|opening|add`;
+            add.addEventListener('click', () => {
+                extra.push({line: order(d).find((id) => id !== otherwise) || otherwise});
+                pendingOpenings.set(c.id, extra);
+                refresh();
+            });
+            last.append(add);
+        }
+        fieldset.append(last);
+        return fieldset;
+    };
+
     const conversation = (c) => {
         const d = normalise(c.dialogue, '');
         const box = document.createElement('details');
@@ -337,7 +441,7 @@ export const init = (region, model, context, deps) => {
         summary.dataset.key = `${c.id}|summary`;
         summary.textContent = `${str.editorconversation} (${str.editorconversationlines.replace('{$a}',
             String(Object.keys(d.lines).length))})`;
-        box.append(summary, preview(c, d));
+        box.append(summary, preview(c, d), openings(c, d));
         const issues = problems(d);
         const lost = unreachable(d);
         const say = (where, problem) => {
@@ -433,6 +537,13 @@ export const init = (region, model, context, deps) => {
                     }
                 }));
                 li.append(del);
+                // Carry and show: the reply shows an item, and is offered only if a condition holds (VR Assign).
+                const more = document.createElement('div');
+                more.className = 'w-100';
+                more.append(replyControls(r, (reply) => talk(c.id, (x) => {
+                    x.lines[lineid].replies[i] = reply;
+                }), {story: sceneNow(), conditionPicker: replyPick}));
+                li.append(more);
                 issues.filter((p) => p.line === lineid && p.reply === i).forEach((p) => say(li, p.problem));
                 replies.append(li);
             });

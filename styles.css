@@ -604,6 +604,45 @@
     fill: #868e96;
 }
 
+.vrroom-story-boxsub {
+    font-size: 11px;
+    fill: #495057;
+}
+
+.vrroom-story-tag {
+    font-size: 9px;
+    font-weight: 600;
+    text-transform: uppercase;
+    fill: #6c757d;
+}
+
+.vrroom-story-notice {
+    fill: #f0a202;
+}
+
+.vrroom-story-legend svg {
+    vertical-align: middle;
+}
+
+.vrroom-story-legend .vrroom-story-box rect {
+    fill: #fff;
+}
+
+/* Pointing at a box (or moving through the list) fades everything but that item's arrows and their ends. */
+.vrroom-story-focused .vrroom-story-edge,
+.vrroom-story-focused .vrroom-story-box {
+    opacity: 0.15;
+}
+
+.vrroom-story-focused .vrroom-story-edge.vrroom-story-on,
+.vrroom-story-focused .vrroom-story-box.vrroom-story-on {
+    opacity: 1;
+}
+
+.vrroom-story-focused .vrroom-story-edge.vrroom-story-on {
+    stroke-width: 2.2;
+}
+
 .vrroom-story-list {
     padding-left: 1.25rem;
 }

@@ -33,6 +33,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import Log from 'core/log';
+import {getStrings} from 'core/str';
 import {endingOf} from 'mod_vrroom/editor_storyflow-lazy';
 
 /** @var {Map} key → atom definition. */
@@ -46,7 +48,8 @@ const ATOMS = new Map();
  */
 export const registerAtom = (atom) => {
     if (atom && typeof atom.key === 'string' && typeof atom.options === 'function') {
-        ATOMS.set(atom.key, Object.assign({hasIs: false}, atom));
+        // The atom itself, not a copy: a label may be a getter that has its words only once they are loaded.
+        ATOMS.set(atom.key, atom);
     }
 };
 
@@ -252,7 +255,9 @@ export const picker = (container, options) => {
         return el;
     };
     const emit = () => {
-        if (typeof options.onChange === 'function') {
+        // A row still being filled in (no value yet) holds the change back, so the caller's redraw never takes it away.
+        const incomplete = picked && picked.rows.some((row) => row.value === undefined || row.value === '');
+        if (typeof options.onChange === 'function' && !incomplete) {
             options.onChange(options.list ? toList(picked) : toCondition(picked));
         }
     };
@@ -351,4 +356,54 @@ export const picker = (container, options) => {
             draw();
         },
     };
+};
+
+/**
+ * The words every picker uses (mod_vrroom strings). An atom another module registers brings its label as text (it may be
+ * a getter that has the words once that module has loaded them); a label that is none of these words is shown as it is.
+ */
+const PICKER_WORDS = ['storyatomactivity', 'storyatomcleared', 'storyatomending', 'storyatomobject', 'storyatomobjective',
+    'storyatomrule', 'storyatomtime', 'storycondactivity', 'storycondafter', 'storycondand', 'storycondbefore',
+    'storycondcleared', 'storycondending', 'storycondnot', 'storycondobject', 'storycondobjective', 'storycondor',
+    'storycondrule', 'storypickadd', 'storypickafter', 'storypickall', 'storypickany', 'storypickbefore',
+    'storypickchoose', 'storypickis', 'storypickkind', 'storypickmode', 'storypicknegate', 'storypicknot',
+    'storypickremove', 'storypickreplace', 'storypicktimeis', 'storypickvalue'];
+
+/** @var {Object} The words loaded so far, by key. */
+const loadedWords = {};
+
+/**
+ * The picker's words (PICKER_WORDS), loaded once.
+ *
+ * @returns {Promise<Object>} words by key
+ */
+export const loadWords = () => {
+    const keys = PICKER_WORDS.filter((k) => loadedWords[k] === undefined);
+    if (!keys.length) {
+        return Promise.resolve(loadedWords);
+    }
+    return getStrings(keys.map((key) => ({key: key, component: 'mod_vrroom'}))).then((list) => {
+        keys.forEach((key, i) => {
+            loadedWords[key] = list[i];
+        });
+        return loadedWords;
+    });
+};
+
+/**
+ * A picker ready to put anywhere: an element now, drawn once the words are loaded.
+ *
+ * @param {Function} storyOf () → {doc, scene, activities, spots}: read when the picker draws its choices
+ * @param {Object} options {allowed: atom keys or null, list, idprefix}
+ * @returns {Function} (value, onChange) → HTMLElement
+ */
+export const conditionPicker = (storyOf, options = {}) => (value, onChange) => {
+    const box = document.createElement('div');
+    box.className = 'vrroom-condition-picker';
+    loadWords().then((words) => {
+        picker(box, {story: storyOf(), allowed: options.allowed || null, list: !!options.list, value: value,
+            words: words, onChange: onChange, idprefix: options.idprefix});
+        return null;
+    }).catch(Log.debug);
+    return box;
 };

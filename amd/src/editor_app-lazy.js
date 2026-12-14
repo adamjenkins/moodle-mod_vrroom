@@ -2204,12 +2204,19 @@ const start = (root, api, response, strings) => {
         story = initStory(region(root, 'vrroom-editor-story'), model, {cmid: api.own ? api.cmid : 0, info: context.info,
             presets: context.presets}, {
             announce: announce,
-            goTo: (kind) => {
+            goTo: (kind, id) => {
                 const place = {person: 'vrroom-editor-characters', houserule: 'vrroom-editor-houserules',
                     objective: 'vrroom-editor-logic', rule: 'vrroom-editor-logic'}[kind];
                 showTab(kind === 'objective' || kind === 'rule' ? 'tasks' : 'room');
                 const target = place ? region(root, place) : null;
-                if (target) {
+                // A person: open their conversation in the people list and go to it.
+                const summary = kind === 'person' && target
+                    ? target.querySelector(`summary[data-key="${CSS.escape(String(id))}|summary"]`) : null;
+                if (summary) {
+                    summary.closest('details').open = true;
+                    summary.scrollIntoView({block: 'start'});
+                    summary.focus();
+                } else if (target) {
                     target.scrollIntoView({block: 'start'});
                     const first = target.querySelector('input, select, button, textarea');
                     if (first) {

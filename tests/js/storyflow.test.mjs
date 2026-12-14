@@ -28,7 +28,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
 
-const {storyFlow, linksOf, describeCondition, namesOf, endingOf, layoutFlow} =
+const {storyFlow, linksOf, describeCondition, namesOf, endingOf, layoutFlow, nodeWords, wrapLabel, BACKGROUND} =
     await import('mod_vrroom/editor_storyflow-lazy');
 const {fromCondition, toCondition, fromList, toList, endingsOf, atoms, registerAtom} =
     await import('mod_vrroom/editor_conditions-lazy');
@@ -66,6 +66,47 @@ test('the airport as a flow: its clock, people, tasks, house rules, rules and sc
     const layout = layoutFlow(flow);
     assert.equal(layout.boxes.size, flow.nodes.length);
     assert.ok(layout.boxes.get('time:boarding').x < layout.boxes.get('person:c-airport-checkin-agent').x);
+});
+
+test('the boxes say what a teacher needs: readable rules, an optional tag, the background in one box', () => {
+    const doc = airport();
+    const flow = storyFlow(doc);
+    const names = namesOf(doc, flow.scene);
+    const node = (kind, id) => flow.nodes.find((n) => n.kind === kind && n.id === id);
+    // A rule is named by when it starts and what it does, not by its id.
+    const call = nodeWords(node('rule', 'boardingcall'), names, t);
+    assert.equal(call.label, 'storyruleat{"time":"boarding"}');
+    assert.equal(call.sub, 'storydo_say');
+    assert.match(nodeWords(node('rule', 'boarded'), names, t).label, /^storyruledone/);
+    // An optional task carries a tag and loses "Optional:" from its name.
+    const optional = flow.nodes.filter((n) => n.tag === 'optional');
+    assert.ok(optional.length >= 4);
+    optional.forEach((n) => assert.doesNotMatch(n.label, /^optional/i, n.label));
+    assert.equal(node('objective', 'board').tag, undefined, 'boarding is required');
+    // The people with one line and no links share one box; those left with the same name are told apart.
+    const background = node('person', BACKGROUND);
+    assert.ok(background, 'a background box');
+    const members = background.members.map((m) => m.id);
+    ['c-airport-traveller-1', 'c-airport-cleaner', 'c-airport-pilot', 'c-airport-security-officer-2']
+        .forEach((id) => assert.ok(members.includes(id), id));
+    assert.ok(!members.includes('c-airport-security-officer'), 'the officer who talks keeps a box');
+    assert.equal(node('person', 'c-airport-traveller-1'), undefined);
+    const travellers = flow.nodes.filter((n) => n.kind === 'person' && n.label === 'Traveller');
+    assert.ok(travellers.length >= 2);
+    travellers.forEach((n) => assert.ok(n.detail && n.detail.startsWith('“'), n.id));
+    assert.equal(new Set(travellers.map((n) => n.detail)).size, travellers.length, 'each told apart');
+    assert.match(nodeWords(background, names, t).label, /storybackground/);
+    // Every arrow still has both its ends drawn.
+    const layout = layoutFlow(flow);
+    flow.edges.forEach((e) => assert.ok(layout.boxes.has(e.from.kind + ':' + e.from.id) &&
+        layout.boxes.has(e.to.kind + ':' + e.to.id)));
+    // The whole airport fits in about 1300 pixels.
+    assert.ok(layout.width <= 1300, `${layout.width} wide`);
+    // Labels wrap to two lines at most.
+    assert.deepEqual(wrapLabel('Tell the check-in agent you are meeting someone', 24),
+        ['Tell the check-in agent', 'you are meeting someone']);
+    assert.equal(wrapLabel('Ask the security officer what is allowed through and why', 24).length, 2);
+    assert.ok(wrapLabel('Ask the security officer what is allowed through and why', 24)[1].endsWith('…'));
 });
 
 test('conditions in words, from the story\'s own names', () => {
@@ -167,4 +208,40 @@ test('reading a story changes nothing in it: every room, graph and story fixture
         count++;
     }));
     assert.ok(count > 60, `${count} fixtures`);
+});
+
+test('a conversation\'s openings: read from the stored start, set back, and a plain start when none is left', async() => {
+    const {normalise, saved, openingsOf, setOpenings, MAX_OPENINGS} = await import('mod_vrroom/editor_dialogue-lazy');
+    const scene = airport().scenes[0];
+    const officer = scene.characters.find((c) => c.id === 'c-airport-security-officer');
+    const d = normalise(officer.dialogue, '');
+    const {rules, otherwise} = openingsOf(d);
+    assert.ok(rules.length >= 1, 'the officer opens by condition');
+    rules.forEach((r) => assert.ok(r.when && d.lines[r.line]));
+    // Set back as read: stored exactly as it was.
+    assert.equal(setOpenings(d, rules, otherwise), true);
+    assert.deepEqual(saved(d), officer.dialogue);
+    // A rule needs a condition and a line of the conversation.
+    assert.equal(setOpenings(d, [{when: null, line: otherwise}], otherwise), false);
+    assert.equal(setOpenings(d, [{when: {objective: 'board'}, line: 'nosuchline'}], otherwise), false);
+    assert.equal(setOpenings(d, Array(MAX_OPENINGS).fill({when: {objective: 'board'}, line: otherwise}), otherwise), false);
+    // No rule left: the start is a line again.
+    assert.equal(setOpenings(d, [], otherwise), true);
+    assert.equal(saved(d).start, otherwise);
+    // A person with a plain start gets openings.
+    const agent = scene.characters.find((c) => c.id === 'c-airport-checkin-agent');
+    const a = normalise(agent.dialogue, '');
+    const first = openingsOf(a).otherwise;
+    const other = Object.keys(a.lines).find((id) => id !== first);
+    assert.equal(setOpenings(a, [{when: {time: 'boarding', is: 'after'}, line: other}], first), true);
+    assert.deepEqual(saved(a).start, [{when: {time: 'boarding', is: 'after'}, line: other}, {line: first}]);
+});
+
+test('an atom registered with a label getter keeps it live (VR Assign\'s "Has an item" loads its words later)', () => {
+    const words = {now: 'has'};
+    registerAtom({key: 'livelabel', get label() {
+        return words.now;
+    }, options: () => []});
+    words.now = 'Has an item';
+    assert.equal(atoms(['livelabel'])[0].label, 'Has an item');
 });

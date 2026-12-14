@@ -29,24 +29,31 @@
 import Ajax from 'core/ajax';
 import Log from 'core/log';
 import {getStrings} from 'core/str';
-import {COLUMNS, describeCondition, layoutFlow, linksOf, namesOf, storyFlow} from 'mod_vrroom/editor_storyflow-lazy';
+import {BACKGROUND, COLUMNS, describeCondition, layoutFlow, linksOf, namesOf, nodeWords, storyFlow, wrapLabel}
+    from 'mod_vrroom/editor_storyflow-lazy';
 import {draw as drawClock} from 'mod_vrroom/editor_clock-lazy';
 
 /** The words the tab uses (mod_vrroom strings). */
-const KEYS = ['storyactions', 'storyafterall', 'storyatomactivity', 'storyatomcleared', 'storyatomending',
-    'storyatomobject', 'storyatomobjective', 'storyatomrule', 'storyatomtime', 'storyclock', 'storyclockadd',
+const KEYS = [
+    'storyactions', 'storyafterall', 'storyatomactivity', 'storyatomcleared', 'storyatomending', 'storyatomobject',
+    'storyatomobjective', 'storyatomrule', 'storyatomtime', 'storybackground', 'storyclock', 'storyclockadd',
     'storyclockbadname', 'storyclockdeadline', 'storyclockintro', 'storyclockminutes', 'storyclockname',
-    'storyclocknewname', 'storyclockremove', 'storyclockrename', 'storyclockset', 'storyclockused', 'storycolhouserule',
-    'storycolobjective', 'storycolperson', 'storycolrule', 'storycolscreen', 'storycoltime', 'storycondactivity',
-    'storycondafter', 'storycondand', 'storycondbefore', 'storycondcleared', 'storycondending', 'storycondnot',
-    'storycondobject', 'storycondobjective', 'storycondor', 'storycondrule', 'storydiagram', 'storydiagramhelp',
-    'storyedit', 'storyempty', 'storyfrom', 'storyintro', 'storylist', 'storyleadsto', 'storyneeds', 'storyopens',
-    'storyotherwise', 'storypreview', 'storyproblems', 'storyproblemsnone', 'storyremove', 'storyuntil',
-    'storywhycompletes', 'storywhyafter', 'storywhyopens', 'storywhyfrom', 'storywhyuntil', 'storywhywhen',
-    'storywhydoes', 'storywhyshows'];
+    'storyclocknewname', 'storyclockremove', 'storyclockrename', 'storyclockset', 'storyclockused',
+    'storycolhouserule', 'storycolobjective', 'storycolperson', 'storycolrule', 'storycolscreen', 'storycoltime',
+    'storycondactivity', 'storycondafter', 'storycondand', 'storycondbefore', 'storycondcleared', 'storycondending',
+    'storycondnot', 'storycondobject', 'storycondobjective', 'storycondor', 'storycondrule', 'storydiagram',
+    'storydiagramhelp', 'storydo_end_attempt', 'storydo_fail_attempt', 'storydo_finish', 'storydo_hide',
+    'storydo_light', 'storydo_meter_add', 'storydo_meter_decay', 'storydo_meter_set', 'storydo_open_question',
+    'storydo_play_media', 'storydo_remove_object', 'storydo_say', 'storydo_scale', 'storydo_show', 'storydo_sound',
+    'storydo_teleport', 'storydo_unlock', 'storyedit', 'storyempty', 'storyfrom', 'storyintro', 'storyleadsto',
+    'storylegendblue', 'storylegendgrey', 'storylegendnotice', 'storylegendred', 'storylegendwarning', 'storylist',
+    'storyneeds', 'storyopens', 'storyoptional', 'storyotherwise', 'storypreview', 'storyproblems',
+    'storyproblemsnone', 'storyremove', 'storyruleallrequired', 'storyruleat', 'storyruledone', 'storyruleother',
+    'storyrulestart', 'storyruleunlocked', 'storyuntil', 'storywhyafter', 'storywhycompletes', 'storywhydoes',
+    'storywhyfrom', 'storywhyopens', 'storywhyshows', 'storywhyuntil', 'storywhywhen'];
 
 /** Box size and gaps in the diagram (SVG units). */
-const BOX = {width: 190, height: 40, gapx: 70, gapy: 12};
+const BOX = {width: 170, height: 46, gapx: 40, gapy: 12};
 
 /**
  * The path of an arrow from one box to another: side to side across columns, round the right side within one.
@@ -64,6 +71,14 @@ const edgePath = (a, b) => {
     const bend = same ? 40 : (x2 - x1) / 2;
     return `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${same ? x2 + 40 : x2 - bend} ${y2}, ${x2} ${y2}`;
 };
+
+/**
+ * The mark before a problem: an error, a warning, or a notice (worth a look, often fine).
+ *
+ * @param {Object} problem {severity}
+ * @returns {string}
+ */
+const iconOf = (problem) => ({error: '⛔ ', warning: '⚠ '}[problem.severity] || 'ℹ ');
 
 /** @var {Object[]} Registered previews (the teacher preview). */
 const previews = [];
@@ -136,6 +151,15 @@ export const init = (root, model, context, deps) => {
         return el;
     };
     const itemKey = (kind, id) => `${kind}:${id}`;
+    /**
+     * The problems of a box: its own, and for the background box those of the people in it.
+     *
+     * @param {Object} node {kind, id, members}
+     * @returns {Object[]}
+     */
+    const problemsOfNode = (node) => (node.id === BACKGROUND
+        ? (node.members || []).flatMap((m) => problemsFor(problems, 'person', m.id))
+        : problemsFor(problems, node.kind, node.id));
     const domId = (kind, id) => 'vrroom-story-' + itemKey(kind, id).replace(/[^A-Za-z0-9_-]/g, '_');
 
     const problemMark = (kind, id, into) => {
@@ -146,8 +170,8 @@ export const init = (root, model, context, deps) => {
         const ul = make('ul', 'vrroom-story-itemproblems list-unstyled small mb-0');
         ul.id = domId(kind, id) + '-problems';
         list.forEach((p) => {
-            const li = make('li', p.severity === 'error' ? 'text-danger' : 'text-warning-emphasis');
-            li.append(make('span', 'vrroom-story-problemicon', p.severity === 'error' ? '⛔ ' : '⚠ '), p.message);
+            const li = make('li', {error: 'text-danger', warning: 'text-warning-emphasis'}[p.severity] || 'text-body-secondary');
+            li.append(make('span', 'vrroom-story-problemicon', iconOf(p)), p.message);
             ul.append(li);
         });
         into.append(ul);
@@ -199,12 +223,64 @@ export const init = (root, model, context, deps) => {
         }
     };
 
+    /**
+     * Fade every arrow and box but those of one item (the box under the pointer, the list item with focus).
+     *
+     * @param {Element} diagram The SVG.
+     * @param {Object|null} node {kind, id}, or null to show all again
+     */
+    const highlight = (diagram, node) => {
+        if (!diagram) {
+            return;
+        }
+        const key = node ? itemKey(node.kind, node.id) : null;
+        diagram.classList.toggle('vrroom-story-focused', !!key);
+        const near = new Set(key ? [key] : []);
+        diagram.querySelectorAll('.vrroom-story-edge').forEach((edge) => {
+            const on = !!key && (edge.dataset.from === key || edge.dataset.to === key);
+            edge.classList.toggle('vrroom-story-on', on);
+            if (on) {
+                near.add(edge.dataset.from);
+                near.add(edge.dataset.to);
+            }
+        });
+        diagram.querySelectorAll('[data-story-box]').forEach((box) => {
+            box.classList.toggle('vrroom-story-on', near.has(box.dataset.storyBox));
+        });
+    };
+
+    /**
+     * What the diagram's colours and marks mean.
+     *
+     * @returns {HTMLElement}
+     */
+    const drawLegend = () => {
+        const list = make('ul', 'vrroom-story-legend list-inline small text-muted mb-2');
+        const item = (swatch, text) => {
+            const li = make('li', 'list-inline-item me-3');
+            const pic = svg('svg', {width: 28, height: 14, viewBox: '0 0 28 14', 'aria-hidden': 'true', focusable: 'false'});
+            pic.append(swatch);
+            li.append(pic, ' ' + text);
+            list.append(li);
+        };
+        const line = (why) => svg('path', {d: 'M 1 7 L 27 7', 'class': 'vrroom-story-edge vrroom-story-edge-' + why});
+        item(line('completes'), t('storylegendblue'));
+        item(line('from'), t('storylegendred'));
+        item(line('after'), t('storylegendgrey'));
+        const dashed = svg('g', {'class': 'vrroom-story-box vrroom-story-box-problem'});
+        dashed.append(svg('rect', {x: 1, y: 1, width: 26, height: 12, rx: 3}));
+        item(dashed, t('storylegendwarning'));
+        item(svg('circle', {cx: 14, cy: 7, r: 4, 'class': 'vrroom-story-notice'}), t('storylegendnotice'));
+        return list;
+    };
+
     const drawDiagram = (flow, into) => {
         into.replaceChildren();
         if (!flow.nodes.length) {
             return;
         }
         const layout = layoutFlow(flow, BOX);
+        const names = namesOf(model.getDocument(), flow.scene);
         const root2 = svg('svg', {viewBox: `-10 0 ${layout.width + 20} ${layout.height}`, width: layout.width + 20,
             height: layout.height, 'class': 'vrroom-story-diagram', 'aria-hidden': 'true', focusable: 'false'});
         const defs = svg('defs');
@@ -226,20 +302,43 @@ export const init = (root, model, context, deps) => {
                 return;
             }
             root2.append(svg('path', {d: edgePath(a, b), 'class': 'vrroom-story-edge vrroom-story-edge-' + e.why,
-                'marker-end': 'url(#vrroom-story-arrow)'}));
+                'marker-end': 'url(#vrroom-story-arrow)', 'data-from': itemKey(e.from.kind, e.from.id),
+                'data-to': itemKey(e.to.kind, e.to.id)}));
         });
         layout.boxes.forEach((box) => {
-            const g = svg('g', {'class': 'vrroom-story-box vrroom-story-box-' + box.node.kind
-                + (problemsFor(problems, box.node.kind, box.node.id).length ? ' vrroom-story-box-problem' : '')});
+            const node = box.node;
+            const found = problemsOfNode(node);
+            const loud = found.some((p) => p.severity === 'error' || p.severity === 'warning');
+            const g = svg('g', {'class': 'vrroom-story-box vrroom-story-box-' + node.kind
+                + (loud ? ' vrroom-story-box-problem' : ''), 'data-story-box': itemKey(node.kind, node.id)});
             g.append(svg('rect', {x: box.x, y: box.y, width: BOX.width, height: BOX.height, rx: 6}));
-            const label = svg('text', {x: box.x + 8, y: box.y + BOX.height / 2 + 4});
-            const text = String(box.node.label);
-            label.textContent = text.length > 26 ? text.slice(0, 25) + '…' : text;
+            const words = nodeWords(node, names, t);
+            const lines = words.sub ? [wrapLabel(words.label, 24)[0], words.sub] : wrapLabel(words.label, 24);
+            const label = svg('text', {x: box.x + 8, y: box.y + (lines.length > 1 ? 19 : 28)});
+            lines.forEach((line, i) => {
+                const span = svg('tspan', {x: box.x + 8, dy: i ? 16 : 0,
+                    'class': i && words.sub ? 'vrroom-story-boxsub' : ''});
+                span.textContent = i && words.sub ? wrapLabel(line, 27)[0] : line;
+                label.append(span);
+            });
             const title = svg('title');
-            title.textContent = text;
+            title.textContent = words.title + (node.tag === 'optional' ? ' (' + t('storyoptional') + ')' : '')
+                + found.map((p) => '\n' + p.message).join('');
             g.append(title, label);
+            if (node.tag === 'optional') {
+                const tag = svg('text', {x: box.x + BOX.width - 6, y: box.y + 11, 'text-anchor': 'end',
+                    'class': 'vrroom-story-tag'});
+                tag.textContent = t('storyoptional');
+                g.append(tag);
+            }
+            if (found.length && !loud) {
+                g.append(svg('circle', {cx: box.x + BOX.width - 8, cy: box.y + BOX.height - 8, r: 4,
+                    'class': 'vrroom-story-notice'}));
+            }
             // A click opens the item (the keyboard way is the list below, which has the same items and links).
-            g.addEventListener('click', () => edit(box.node.kind, box.node.id));
+            g.addEventListener('click', () => edit(node.kind, node.id));
+            g.addEventListener('mouseenter', () => highlight(root2, node));
+            g.addEventListener('mouseleave', () => highlight(root2, null));
             root2.append(g);
         });
         into.append(root2);
@@ -283,8 +382,9 @@ export const init = (root, model, context, deps) => {
         const names = namesOf(model.getDocument(), flow.scene);
         const labelOf = (ref) => {
             const n = flow.nodes.find((x) => x.kind === ref.kind && x.id === ref.id);
-            return n ? n.label : ref.id;
+            return n ? nodeWords(n, names, t).label : ref.id;
         };
+        const diagram = root.querySelector('.vrroom-story-diagram');
         COLUMNS.forEach((kind) => {
             const nodes = flow.nodes.filter((n) => n.kind === kind);
             if (!nodes.length) {
@@ -297,12 +397,16 @@ export const init = (root, model, context, deps) => {
                 const li = make('li', 'mb-1');
                 li.dataset.storyItem = itemKey(node.kind, node.id);
                 li.id = domId(node.kind, node.id);
+                const words = nodeWords(node, names, t);
                 const head = make('div', 'd-flex flex-wrap align-items-center gap-2');
-                head.append(make('strong', '', node.label));
+                head.append(make('strong', '', words.label));
+                if (node.tag === 'optional') {
+                    head.append(make('span', 'badge bg-secondary-subtle text-secondary-emphasis', t('storyoptional')));
+                }
                 const editb = make('button', 'btn btn-link btn-sm p-0', t('storyedit'));
                 editb.type = 'button';
                 editb.dataset.storyEdit = '1';
-                editb.setAttribute('aria-label', t('storyedit') + ': ' + node.label);
+                editb.setAttribute('aria-label', t('storyedit') + ': ' + words.label);
                 editb.addEventListener('click', () => edit(node.kind, node.id));
                 head.append(editb);
                 previews.filter((p) => !p.kinds || p.kinds.includes(node.kind)).forEach((p) => {
@@ -312,6 +416,11 @@ export const init = (root, model, context, deps) => {
                     head.append(b);
                 });
                 li.append(head);
+                if (words.sub) {
+                    li.append(make('div', 'small text-muted', words.sub));
+                }
+                li.addEventListener('focusin', () => highlight(diagram, node));
+                li.addEventListener('focusout', () => highlight(diagram, null));
                 subLines(flow, node, names).forEach((line) => li.append(make('div', 'small text-muted', line)));
                 const {needs, leadsto} = linksOf(flow, node);
                 const linkline = (label, edges, end) => {
@@ -337,7 +446,11 @@ export const init = (root, model, context, deps) => {
                 };
                 linkline(t('storyneeds'), needs, 'from');
                 linkline(t('storyleadsto'), leadsto, 'to');
-                problemMark(node.kind, node.id, li);
+                if (node.id === BACKGROUND) {
+                    (node.members || []).forEach((m) => problemMark('person', m.id, li));
+                } else {
+                    problemMark(node.kind, node.id, li);
+                }
                 ul.append(li);
             });
             section.append(ul);
@@ -355,8 +468,11 @@ export const init = (root, model, context, deps) => {
         const ul = make('ul', 'small');
         problems.forEach((p) => {
             const li = make('li', p.severity === 'error' ? 'text-danger' : '');
-            li.append((p.severity === 'error' ? '⛔ ' : '⚠ ') + p.message + ' ');
-            const ref = (p.refs || []).find((r) => root.querySelector(`[data-story-item="${CSS.escape(itemKey(r.kind, r.id))}"]`));
+            li.append(iconOf(p) + p.message + ' ');
+            const shown = (r) => (root.querySelector(`[data-story-item="${CSS.escape(itemKey(r.kind, r.id))}"]`) ? r : null);
+            // A person in the background box is found by that box.
+            const inBackground = (r) => (r.kind === 'person' ? shown({kind: 'person', id: BACKGROUND}) : null);
+            const ref = (p.refs || []).map((r) => shown(r) || inBackground(r)).find((r) => r) || null;
             if (ref) {
                 const a = make('a', '', t('storyedit'));
                 a.href = '#' + domId(ref.kind, ref.id);
@@ -438,13 +554,14 @@ export const init = (root, model, context, deps) => {
         const diagramhelp = make('p', 'small text-muted', t('storydiagramhelp'));
         const diagram = make('div', 'vrroom-story-diagramwrap mb-3');
         diagram.dataset.region = 'vrroom-story-diagram';
+        const legend = drawLegend();
         const listhead = make('h3', 'h5', t('storylist'));
         const list = make('div', 'mb-3');
         list.dataset.region = 'vrroom-story-list';
         const clockhead = make('h3', 'h5', t('storyclock'));
         const clock = make('section', 'mb-3');
         clock.dataset.region = 'vrroom-story-clock';
-        root.append(problemsbox, empty, diagramhead, diagramhelp, diagram, listhead, list, clockhead, clock);
+        root.append(problemsbox, empty, diagramhead, diagramhelp, legend, diagram, listhead, list, clockhead, clock);
         render();
         model.on('change', () => {
             render();

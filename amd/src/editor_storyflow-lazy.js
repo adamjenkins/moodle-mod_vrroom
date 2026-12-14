@@ -33,6 +33,9 @@
 /** The columns of the flow, left to right. */
 export const COLUMNS = Object.freeze(['time', 'person', 'objective', 'houserule', 'rule', 'screen']);
 
+/** The id of the box that stands for the people with no conversation to speak of. */
+export const BACKGROUND = '*background';
+
 /** The logic keys of a condition (conditions.php LOGIC). */
 const LOGIC = ['not', 'all', 'any'];
 
@@ -215,6 +218,10 @@ const nodeOfAtom = (atom, characters) => {
  *
  * @param {Object} doc The editor document.
  * @param {string|null} sceneid The room being edited (else the room with the story).
+ * Nodes may also carry: tag 'optional' (a task not required; "Optional:" is taken off its label), detail (a second
+ * line telling apart people of the same name: how their conversation opens), on and actions (a rule's trigger and
+ * what it does, for words), members (the background box: people with at most one line, no replies and no links).
+ *
  * @returns {Object} {scene, nodes: [{kind, id, label, column}], edges: [{from: {kind, id}, to: {kind, id}, why}]}
  *     why: completes (an ending completes a task), after (a task after another), opens (a person's opening needs
  *     it), from / until (a house rule), when (a rule's trigger), does (a rule's action on a task), shows (a screen
@@ -242,9 +249,21 @@ export const storyFlow = (doc, sceneid = null) => {
 
     Object.keys(clock).sort((a, b) => Number(clock[a]) - Number(clock[b])).forEach((name) => add('time', name, name));
     characters.forEach((c) => add('person', c.id, c.name || c.id));
-    objectives.forEach((o) => add('objective', o.id, o.title || o.id));
+    objectives.forEach((o) => {
+        add('objective', o.id, o.title || o.id);
+        if (o.required === false) {
+            const node = nodes[nodes.length - 1];
+            node.tag = 'optional';
+            node.label = node.label.replace(/^\s*optional\s*[:\-–—]\s*/i, '') || node.label;
+        }
+    });
     houserules.forEach((r) => add('houserule', r.id, r.name || r.id));
-    rules.forEach((r) => add('rule', r.id, r.id));
+    rules.forEach((r) => {
+        add('rule', r.id, r.id);
+        const node = nodes[nodes.length - 1];
+        node.on = r.on && typeof r.on === 'object' ? r.on : {};
+        node.actions = (Array.isArray(r.actions) ? r.actions : []).map((a) => (a && a.do) || '').filter(Boolean);
+    });
     Object.keys(screens).forEach((name) => add('screen', name, name));
 
     objectives.forEach((o) => {
@@ -286,7 +305,51 @@ export const storyFlow = (doc, sceneid = null) => {
         (Array.isArray(screens[name]) ? screens[name] : []).forEach((row) => atomsOf(row && row.when).forEach((atom) =>
             link(nodeOfAtom(atom, characters), {kind: 'screen', id: name}, 'shows')));
     });
+    groupBackground(characters, nodes, edges);
     return {scene: scene, nodes: nodes, edges: edges};
+};
+
+/**
+ * Put the people with no conversation to speak of (at most one line, no replies, no link to anything) in one box, and
+ * tell apart people left with the same name by how their conversation opens.
+ *
+ * @param {Object[]} characters The scene's characters.
+ * @param {Object[]} nodes The flow's nodes (changed).
+ * @param {Object[]} edges The flow's edges.
+ */
+const groupBackground = (characters, nodes, edges) => {
+    const linked = (id) => edges.some((e) => (e.from.kind === 'person' && e.from.id === id)
+        || (e.to.kind === 'person' && e.to.id === id));
+    const linesOf = (c) => Object.values((c.dialogue && c.dialogue.lines) || {});
+    const quiet = characters.filter((c) => {
+        const lines = linesOf(c);
+        return lines.length <= 1 && !lines.some((l) => l && Array.isArray(l.replies) && l.replies.length)
+            && !linked(c.id);
+    });
+    if (quiet.length > 1) {
+        const ids = new Set(quiet.map((c) => c.id));
+        const first = nodes.findIndex((n) => n.kind === 'person' && ids.has(n.id));
+        const box = {kind: 'person', id: BACKGROUND, label: '', column: COLUMNS.indexOf('person'),
+            members: quiet.map((c) => ({id: c.id, name: c.name || c.id}))};
+        const kept = nodes.filter((n) => !(n.kind === 'person' && ids.has(n.id)));
+        kept.splice(Math.min(first, kept.length), 0, box);
+        nodes.splice(0, nodes.length, ...kept);
+    }
+    const people = nodes.filter((n) => n.kind === 'person' && n.id !== BACKGROUND);
+    people.forEach((node) => {
+        if (people.filter((n) => n.label === node.label).length < 2) {
+            return;
+        }
+        const c = characters.find((x) => x.id === node.id) || {};
+        const lines = (c.dialogue && c.dialogue.lines) || {};
+        let start = c.dialogue ? c.dialogue.start : null;
+        if (Array.isArray(start)) {
+            const last = start[start.length - 1];
+            start = last ? last.line : null;
+        }
+        const text = (lines[start] || linesOf(c)[0] || {}).text;
+        node.detail = typeof text === 'string' && text ? '“' + text + '”' : node.id;
+    });
 };
 
 /**
@@ -309,7 +372,7 @@ export const linksOf = (flow, node) => ({
  * @param {Object} size {width, height, gapx, gapy} of a box and the gaps between boxes
  * @returns {Object} {boxes: Map key 'kind:id' → {x, y, node}, width, height, columns: [{kind, x}]}
  */
-export const layoutFlow = (flow, size = {width: 180, height: 44, gapx: 60, gapy: 14}) => {
+export const layoutFlow = (flow, size = {width: 170, height: 46, gapx: 40, gapy: 12}) => {
     const used = COLUMNS.filter((kind) => flow.nodes.some((n) => n.kind === kind));
     const boxes = new Map();
     let height = 0;
@@ -324,4 +387,72 @@ export const layoutFlow = (flow, size = {width: 180, height: 44, gapx: 60, gapy:
     });
     return {boxes: boxes, width: Math.max(0, used.length * (size.width + size.gapx) - size.gapx), height: height + 10,
         columns: columns};
+};
+
+/** The rule actions that have words of their own (graph_validator ACTIONS); others are said by their name. */
+const ACTION_WORDS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add',
+    'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt'];
+
+/**
+ * What a box says: its name, and a second line where one helps (how a rule starts and what it does, the people in the
+ * background box, how one of two people of the same name opens).
+ *
+ * @param {Object} node A node of storyFlow().
+ * @param {Object} names namesOf()
+ * @param {Function} t (key, params) → string (lang strings storyrule*, storydo_*, storybackground*)
+ * @returns {Object} {label, sub: string ('' when none), title: the whole of it in one line}
+ */
+export const nodeWords = (node, names, t) => {
+    let label = String(node.label);
+    let sub = node.detail || '';
+    if (node.kind === 'rule') {
+        const on = node.on || {};
+        const taskname = (id) => (names.objective.get(id) || id);
+        switch (on.on) {
+            case 'time_reached':
+                label = t('storyruleat', {time: on.time});
+                break;
+            case 'objective_completed':
+                label = t('storyruledone', {task: taskname(on.objective)});
+                break;
+            case 'objective_unlocked':
+                label = t('storyruleunlocked', {task: taskname(on.objective)});
+                break;
+            case 'start':
+                label = t('storyrulestart');
+                break;
+            case 'all_required_completed':
+                label = t('storyruleallrequired');
+                break;
+            default:
+                label = t('storyruleother', {on: String(on.on || '').replace(/_/g, ' '), id: node.id});
+        }
+        sub = (node.actions || []).map((a) => (ACTION_WORDS.includes(a) ? t('storydo_' + a) : a.replace(/_/g, ' ')))
+            .join(', ');
+    } else if (node.id === BACKGROUND && node.kind === 'person') {
+        label = t('storybackground', {count: (node.members || []).length});
+        sub = (node.members || []).map((m) => m.name).filter((n, i, all) => all.indexOf(n) === i).join(', ');
+    }
+    return {label: label, sub: sub, title: sub ? label + ' — ' + sub : label};
+};
+
+/**
+ * A label in at most two lines of about max characters, broken at a space, the second ending in … when cut.
+ *
+ * @param {string} text
+ * @param {number} max Characters a line.
+ * @returns {string[]} one or two lines
+ */
+export const wrapLabel = (text, max = 24) => {
+    const words = String(text).split(/\s+/).filter(Boolean);
+    const lines = [''];
+    words.forEach((word) => {
+        const line = lines[lines.length - 1];
+        if (!line || (line + ' ' + word).length <= max || lines.length === 2) {
+            lines[lines.length - 1] = line ? line + ' ' + word : word;
+        } else {
+            lines.push(word);
+        }
+    });
+    return lines.map((line) => (line.length > max ? line.slice(0, max - 1) + '…' : line));
 };

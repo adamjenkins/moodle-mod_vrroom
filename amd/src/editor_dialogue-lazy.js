@@ -275,3 +275,45 @@ export const targets = (characters) => {
     });
     return found;
 };
+
+// Openings chosen by condition (the story editor, DESIGN-story-editor.md stage 2) -------------------------------------
+
+/** Most openings a start may list, the last one included (conditions.php MAX_CHOICES). */
+export const MAX_OPENINGS = 8;
+
+/** The condition kinds a start may test (conditions.php: rule and cleared belong to house rules). */
+export const OPENING_ATOMS = Object.freeze(['ending', 'objective', 'time', 'activity', 'object', 'has']);
+
+/**
+ * How a conversation opens: the openings chosen by condition, in order, and the line it opens on otherwise.
+ *
+ * @param {Object} dialogue normalise()d.
+ * @returns {Object} {rules: [{when, line}], otherwise: line id}
+ */
+export const openingsOf = (dialogue) => ({
+    rules: (dialogue.starts || []).slice(0, -1).map((s) => ({when: (s || {}).when, line: String((s || {}).line || '')})),
+    otherwise: dialogue.start,
+});
+
+/**
+ * Set how a conversation opens (to be called inside a change): with no opening by condition the start is a line again.
+ *
+ * @param {Object} dialogue normalise()d (changed).
+ * @param {Object[]} rules [{when, line}]: each needs a condition and a line of the conversation.
+ * @param {string} otherwise The line it opens on when no rule holds.
+ * @returns {boolean} whether it was set (false: a rule without a condition or line, too many, a missing line)
+ */
+export const setOpenings = (dialogue, rules, otherwise) => {
+    if (!dialogue.lines[otherwise] || rules.length > MAX_OPENINGS - 1
+            || rules.some((r) => !r || !r.when || typeof r.when !== 'object' || !dialogue.lines[r.line])) {
+        return false;
+    }
+    dialogue.start = otherwise;
+    if (rules.length) {
+        dialogue.starts = rules.map((r) => ({when: JSON.parse(JSON.stringify(r.when)), line: r.line}))
+            .concat([{line: otherwise}]);
+    } else {
+        delete dialogue.starts;
+    }
+    return true;
+};
