@@ -91,7 +91,7 @@ final class evaluator_together_test extends \basic_testcase {
      * @param array $options extra options
      * @return evaluation_result
      */
-    private static function run(array $events, ?array $others, array $rules = [], array $options = []): evaluation_result {
+    private static function room(array $events, ?array $others, array $rules = [], array $options = []): evaluation_result {
         if ($others !== null) {
             $options['shared'] = self::LIVE + ['meters' => [], 'objectives' => [], 'others' => $others];
         }
@@ -122,11 +122,11 @@ final class evaluator_together_test extends \basic_testcase {
      * completed it (each replays the group as its own).
      */
     public function test_the_other_completes_the_group(): void {
-        $result = self::run([self::rod(10)], [self::rod(11, 'a2')]);
+        $result = self::room([self::rod(10)], [self::rod(11, 'a2')]);
         $this->assertSame(evaluator::OBJECTIVE_COMPLETED, $result->objectives['both']['status']);
         $this->assertSame(2.0, $result->objectives['both']['earned']);
         // The other first, this attempt within the window: the same.
-        $after = self::run([self::rod(12)], [self::rod(10, 'a2')]);
+        $after = self::room([self::rod(12)], [self::rod(10, 'a2')]);
         $this->assertSame(evaluator::OBJECTIVE_COMPLETED, $after->objectives['both']['status']);
     }
 
@@ -134,11 +134,11 @@ final class evaluator_together_test extends \basic_testcase {
      * Too far apart (4 s, within 3), or the same person twice, or someone else's group without this attempt: no.
      */
     public function test_not_together(): void {
-        $apart = self::run([self::rod(10)], [self::rod(14, 'a2')]);
+        $apart = self::room([self::rod(10)], [self::rod(14, 'a2')]);
         $this->assertSame(evaluator::OBJECTIVE_AVAILABLE, $apart->objectives['both']['status']);
-        $twice = self::run([self::rod(10), self::rod(11)], []);
+        $twice = self::room([self::rod(10), self::rod(11)], []);
         $this->assertSame(evaluator::OBJECTIVE_AVAILABLE, $twice->objectives['both']['status']);
-        $theirs = self::run([], [self::rod(10, 'a2'), self::rod(11, 'a3')]);
+        $theirs = self::room([], [self::rod(10, 'a2'), self::rod(11, 'a3')]);
         $this->assertSame(evaluator::OBJECTIVE_AVAILABLE, $theirs->objectives['both']['status']);
     }
 
@@ -147,9 +147,9 @@ final class evaluator_together_test extends \basic_testcase {
      * enough.
      */
     public function test_alone_and_the_override(): void {
-        $alone = self::run([self::rod(10)], null);
+        $alone = self::room([self::rod(10)], null);
         $this->assertSame(evaluator::OBJECTIVE_AVAILABLE, $alone->objectives['both']['status']);
-        $allowed = self::run([self::rod(10)], null, [], ['groupalone' => true]);
+        $allowed = self::room([self::rod(10)], null, [], ['groupalone' => true]);
         $this->assertSame(evaluator::OBJECTIVE_COMPLETED, $allowed->objectives['both']['status']);
     }
 
@@ -162,9 +162,9 @@ final class evaluator_together_test extends \basic_testcase {
             ['id' => 'levers', 'on' => ['on' => 'together', 'objects' => ['lever1', 'lever2']], 'once' => false,
                 'actions' => [['do' => 'meter_add', 'meter' => 'cheer', 'amount' => 10]]],
         ];
-        $pair = self::run([self::use('lever1', 5)], [self::use('lever2', 6, 'a2')], $rules);
+        $pair = self::room([self::use('lever1', 5)], [self::use('lever2', 6, 'a2')], $rules);
         $this->assertSame(10.0, $pair->meters['cheer']);
-        $three = self::run([self::use('lever1', 5)], [self::use('lever2', 5.5, 'a2'), self::use('lever2', 6, 'a3')], $rules);
+        $three = self::room([self::use('lever1', 5)], [self::use('lever2', 5.5, 'a2'), self::use('lever2', 6, 'a3')], $rules);
         $this->assertSame(10.0, $three->meters['cheer'], 'once for the group');
     }
 
