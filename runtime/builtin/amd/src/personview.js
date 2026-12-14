@@ -108,15 +108,31 @@ const BRING_RINGS = [[BRING_NEAR, 8], [BRING_NEAR + 0.8, 12], [BRING_NEAR + 1.6,
  * them on a ring (BRING_RINGS, nearest first, from a random angle), the first spot a person can stand on that is
  * BRING_APART from everyone already there, so people brought together spread round instead of landing on one another.
  * With no such spot, the first one a person can stand on; with none at all, where they are.
+ * With a slot (bringSlot(): everyone brought at once, each browser acting without seeing the others' new places), the
+ * slot-th spot a person can stand on, in ring order: every browser lists the same spots from the same start, so two
+ * slots are two spots, BRING_APART or more apart. A slot past the last spot falls back to the search above.
  *
  * @param {number[]} at [x, y, z] the person they are brought to
  * @param {Function} canStand (spot) → whether a person can stand there
- * @param {Function} [random] () → [0, 1)
+ * @param {Function} [random] () → [0, 1): where on the rings to start
  * @param {number[][]} [others] [[x, y, z], ...] the feet of the people already in the room
+ * @param {number} [slot] This person's place among everyone brought (bringSlot()); none: the search above
  * @returns {number[]} [x, y, z]
  */
-export const bringSpot = (at, canStand, random = Math.random, others = []) => {
+export const bringSpot = (at, canStand, random = Math.random, others = [], slot = -1) => {
     const start = random() * Math.PI * 2;
+    if (Number.isInteger(slot) && slot >= 0) {
+        let left = slot;
+        for (const [radius, count] of BRING_RINGS) {
+            for (let i = 0; i < count; i++) {
+                const angle = start + i * Math.PI * 2 / count;
+                const candidate = [at[0] + Math.cos(angle) * radius, at[1], at[2] + Math.sin(angle) * radius];
+                if (canStand(candidate) && left-- === 0) {
+                    return candidate;
+                }
+            }
+        }
+    }
     const clear = (spot) => others.every((q) => !Array.isArray(q)
         || Math.hypot(Number(q[0]) - spot[0], Number(q[2]) - spot[2]) >= BRING_APART);
     let fallback = null;
@@ -134,6 +150,37 @@ export const bringSpot = (at, canStand, random = Math.random, others = []) => {
         }
     }
     return fallback || at.slice();
+};
+
+/**
+ * This browser's place among everyone a teacher's "Bring everyone here" brings: the peer ids of the room's people who
+ * are not teachers (a teacher is not brought), this one's own among them, sorted. Every browser that sees the same
+ * people works out the same order, so each takes its own ring slot (bringSpot()) without telling the others.
+ *
+ * @param {string} self This browser's own peer id.
+ * @param {Object[]} peers The others in the room: [{peerid, moderate}]
+ * @returns {number} 0.. (-1 without an id of its own)
+ */
+export const bringSlot = (self, peers) => {
+    if (!self) {
+        return -1;
+    }
+    const ids = (peers || []).filter((peer) => peer && peer.peerid && !peer.moderate && peer.peerid !== self)
+        .map((peer) => String(peer.peerid));
+    ids.push(String(self));
+    return Array.from(new Set(ids)).sort().indexOf(String(self));
+};
+
+/**
+ * Where on the rings everyone brought to the same place starts (bringSpot()'s random): taken from the place itself, so
+ * every browser starts at the same angle and the slots line up.
+ *
+ * @param {number[]} at [x, y, z]
+ * @returns {Function} () → [0, 1)
+ */
+const sharedStart = (at) => () => {
+    const value = Math.abs(Math.sin(Number(at[0]) * 12.9898 + Number(at[2]) * 78.233) * 43758.5453);
+    return value - Math.floor(value);
 };
 
 /**
@@ -304,15 +351,17 @@ export const createPersonView = (THREE, options) => {
      * @param {number[]} at [x, y, z]
      * @param {boolean} [own] The visitor's own move (following someone they chose), not the teacher's: options.ownMoved()
      *     is told, so a house rule's zone it lands in counts as walked into (houserules.js moved()).
+     * @param {number} [slot] Everyone brought at once: this person's ring slot (bringSlot()), from a start every
+     *     browser shares.
      */
-    const arriveNear = (at, own = false) => {
+    const arriveNear = (at, own = false, slot = -1) => {
         const controls = options.controls;
         // The others already here, by their feet (a peer's pose gives the head, about an eye's height above them).
         const avatars = layer();
         const others = avatars && typeof avatars.getPeerPositions3D === 'function'
             ? avatars.getPeerPositions3D().map((h) => [h[0], h[1] - 1.6, h[2]]) : [];
         const spot = bringSpot(at, (candidate) => typeof controls.canStand !== 'function' || controls.canStand(candidate),
-            Math.random, others);
+            slot >= 0 ? sharedStart(at) : Math.random, others, slot);
         const yaw = Math.atan2(-(at[0] - spot[0]), -(at[2] - spot[2])) * 180 / Math.PI;
         options.travel(() => {
             controls.teleport(spot, yaw);
@@ -326,10 +375,13 @@ export const createPersonView = (THREE, options) => {
         const from = name(action.from);
         if (action.do === 'bring' && Array.isArray(action.at)) {
             persons.follow(null);
+            // Everyone acts on it at once: each takes its own ring slot, the same order in every browser.
+            const slot = bringSlot(live.selfId(), live.getPeers().map((peer) => ({peerid: peer.peerid,
+                moderate: !!(people.peer(peer.peerid) || {}).moderate})));
             if (action.sc && action.sc !== options.sceneid()) {
-                options.goTo(action.sc, null, () => arriveNear(action.at));
+                options.goTo(action.sc, null, () => arriveNear(action.at, false, slot));
             } else {
-                arriveNear(action.at);
+                arriveNear(action.at, false, slot);
             }
             menu.toast(str('personbrought', from));
         } else if (action.do === 'follow') {

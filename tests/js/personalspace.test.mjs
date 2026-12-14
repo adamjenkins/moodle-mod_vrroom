@@ -243,3 +243,21 @@ test('the lead follows someone walking and lets go of someone who stopped or jum
     out = lead([[5, 1.2, 0, 0.35]], 62 / 60);
     assert.equal(out[0][3], 0.35, 'the space of someone seated is kept');
 });
+
+test('"Bring everyone here" at the same moment: two browsers that see the room the same way take two fixed ring slots 0.7 m apart', async() => {
+    const {bringSpot, bringSlot} = await import('../../runtime/builtin/amd/src/personview.js');
+    const teacher = [2, 0, -1];
+    // The room: a teacher (moderator) and two students. Each browser lists the others, not itself.
+    const room = [{peerid: 'p-teacher', moderate: true}, {peerid: 'p-bob'}, {peerid: 'p-amy'}];
+    const seenBy = (self) => room.filter((peer) => peer.peerid !== self);
+    const slots = ['p-amy', 'p-bob'].map((self) => bringSlot(self, seenBy(self)));
+    assert.deepEqual(slots, [0, 1], 'the two students are slots 0 and 1, teachers left out');
+    // Both act on the bring at once: neither sees the other's new place, and both draw the same random number.
+    const spots = slots.map((slot) => bringSpot(teacher, () => true, () => 0.3, [teacher], slot));
+    const d = apart(spots[0], spots[1]);
+    assert.ok(d >= 0.7, `the two students were brought ${d.toFixed(2)} m apart`);
+    spots.forEach((spot) => assert.ok(Math.abs(apart(spot, teacher) - 1.6) < 1e-6, 'each on the first ring'));
+    // A slot whose spot nobody can stand on moves along to the next standable one, the same in every browser.
+    const blocked = (spot) => !(Math.abs(spot[0] - spots[0][0]) < 1e-6 && Math.abs(spot[2] - spots[0][2]) < 1e-6);
+    assert.ok(apart(bringSpot(teacher, blocked, () => 0.3, [teacher], 0), spots[0]) >= 0.7, 'slot 0 moved off the blocked spot');
+});
