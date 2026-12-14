@@ -668,6 +668,8 @@ export class Controller {
         if (viewport) {
             viewport.classList.remove('vrroom-pseudo-fullscreen');
         }
+        // The room's notices (a house rule's warning, a meter's) end with it: only why the attempt ended stays.
+        clearMessage(this.root);
         let card = region(this.root, 'vrroom-ended');
         if (!card) {
             card = document.createElement('section');
