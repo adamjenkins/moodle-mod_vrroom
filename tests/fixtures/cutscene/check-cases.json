@@ -78,6 +78,64 @@
             "errors": []
         },
         {
+            "name": "the visitor without a move from 0 (reported once)",
+            "script": {
+                "title": "Parity",
+                "needs": {
+                    "cameras": [
+                        "gate_view"
+                    ],
+                    "doors": 0
+                },
+                "marks": {
+                    "desk": {
+                        "at": [
+                            1,
+                            0,
+                            2
+                        ]
+                    }
+                },
+                "dirs": {
+                    "to_desk": {
+                        "from": "start",
+                        "to": "desk"
+                    }
+                },
+                "moves": [
+                    {
+                        "who": "visitor",
+                        "from": 100,
+                        "to": 2000,
+                        "path": [
+                            "start",
+                            "desk"
+                        ],
+                        "face": {
+                            "going": "to_desk"
+                        }
+                    }
+                ],
+                "cues": [
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    }
+                ],
+                "shots": [
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    }
+                ]
+            },
+            "errors": [
+                "moves: the visitor needs a move from 0"
+            ]
+        },
+        {
             "name": "a script that is no object",
             "script": "airport-thrown-out",
             "errors": [

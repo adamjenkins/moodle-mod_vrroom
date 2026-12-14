@@ -315,7 +315,8 @@ final class cutscene_script {
             $errors[] = get_string('cutcheck_moves_visitor_needs_move', 'mod_vrroom');
         }
         foreach (array_keys($figures) as $who) {
-            if (!isset($fromzero[$who])) {
+            // The visitor has its own message, just above.
+            if ($who !== 'visitor' && !isset($fromzero[$who])) {
                 $errors[] = get_string('cutcheck_moves_moves_so_needs', 'mod_vrroom', $who);
             }
         }

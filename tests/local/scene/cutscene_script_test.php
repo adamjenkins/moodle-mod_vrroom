@@ -366,6 +366,16 @@ final class cutscene_script_test extends \advanced_testcase {
     }
 
     /**
+     * The visitor without a move from 0 is reported once, and that is the only problem (it was reported twice: once as the
+     * visitor, once as one of the figures).
+     */
+    public function test_visitor_without_a_move_from_zero_reported_once(): void {
+        $script = self::good_script();
+        $script['moves'][0]['from'] = 100;
+        $this->assertSame(['moves: the visitor needs a move from 0'], cutscene_script::errors($script, self::context()));
+    }
+
+    /**
      * At most MAX_FIGURES figures: the visitor, the officer and eleven more people of the scene are one too many.
      */
     public function test_too_many_figures(): void {
