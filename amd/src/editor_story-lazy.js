@@ -401,6 +401,8 @@ export const init = (root, model, context, deps) => {
                 li.dataset.storyItem = itemKey(node.kind, node.id);
                 li.id = domId(node.kind, node.id);
                 const words = nodeWords(node, names, t);
+                // Read by its name in the single-stop list (editor_keyboard), not by its Edit button.
+                li.dataset.rovingName = words.label;
                 const head = make('div', 'd-flex flex-wrap align-items-center gap-2');
                 head.append(make('strong', '', words.label));
                 if (node.tag === 'optional') {
@@ -469,8 +471,11 @@ export const init = (root, model, context, deps) => {
             return;
         }
         const ul = make('ul', 'small');
+        // One tab stop for the problems (editor_keyboard): arrows between them, Enter to reach a problem's Edit.
+        ul.dataset.roving = 'story-problems';
         problems.forEach((p) => {
             const li = make('li', p.severity === 'error' ? 'text-danger' : '');
+            li.dataset.rovingName = String(p.message);
             li.append(iconOf(p) + p.message + ' ');
             const shown = (r) => (root.querySelector(`[data-story-item="${CSS.escape(itemKey(r.kind, r.id))}"]`) ? r : null);
             // A person in the background box is found by that box.
