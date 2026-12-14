@@ -252,6 +252,9 @@ final class conditions {
                 return is_string($value) && $in('cleared');
             case 'has':
                 return is_string($value) && $in('items');
+            case 'shown':
+                // Server only, never authored (not in ATOMS): the way through a show reply (evaluator::dialogue_paths()).
+                return is_string($value) && $in('shown');
         }
         return false;
     }

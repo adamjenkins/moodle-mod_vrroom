@@ -193,6 +193,9 @@ final class evaluator {
      *     reset; DESIGN-carry-and-show §1). */
     private array $items = [];
 
+    /** @var array<string, true> Items shown (an accepted showed) since the last reset: a show reply's way needs one. */
+    private array $shown = [];
+
     /**
      * @var array|null Option (shared, DESIGN-shared-state §5 "The rules engine's contract"), normalised: meters (ids of
      *     the graph's room meters), objectives, present [[from, to]], sessions [['from', 'to', 'starts']], others (events
@@ -468,7 +471,8 @@ final class evaluator {
      * The ways a dialogue that uses conditions reaches each of its endings (DESIGN-carry-and-show §3).
      *
      * A way is the set of conditions met on it: its start entry's when (none for a start line, or for the last entry of a
-     * start list) and each reply's when and show ({"has": item}) on the way. An ending is reached when the conditions of
+     * start list) and each reply's when and show ({"shown": item}: shown since the last reset, a server-only fact, as a
+     * rule on the showed may take the item back first) on the way. An ending is reached when the conditions of
      * one of its ways all hold. A way whose conditions include those of another way to the same line is left out (it can
      * only hold when the other does). At most MAX_PATHS ways to a line or an ending are kept; overflow says whether any
      * were dropped.
@@ -550,8 +554,10 @@ final class evaluator {
                     $next[json_encode($reply['when'])] = $reply['when'];
                 }
                 if (is_string($reply['show'] ?? null)) {
-                    $has = ['has' => $reply['show']];
-                    $next[json_encode($has)] = $has;
+                    // Shown, not held: a rule on "showed" may take the item back before the ending is recorded, and
+                    // a showed is only accepted while the item is held (process()), so having shown it is the test.
+                    $shown = ['shown' => $reply['show']];
+                    $next[json_encode($shown)] = $shown;
                 }
                 if (is_string($reply['end'] ?? null) && $reply['end'] !== '') {
                     $ends[$reply['end']] = $ends[$reply['end']] ?? [];
@@ -734,6 +740,7 @@ final class evaluator {
         $this->delivered = [];
         $this->used = [];
         $this->items = [];
+        $this->shown = [];
         $this->timesfired = [];
         if ($this->shared !== null) {
             $this->reset_shared();
@@ -790,6 +797,9 @@ final class evaluator {
             // An item shown that the student does not hold (DESIGN-carry-and-show §3): stored, counted for nothing.
             $this->eventstatus[] = self::STATUS_REFUSED;
             return;
+        }
+        if ($event['verb'] === 'showed' && $event['type'] === 'item') {
+            $this->shown[(string)$event['id']] = true;
         }
         if ($event['verb'] === 'interacted' && $event['type'] === 'object') {
             $this->used[$event['id']] = true;
@@ -1018,6 +1028,7 @@ final class evaluator {
             'now' => $now,
             'rules' => [],
             'items' => array_map('strval', array_keys($this->items)),
+            'shown' => array_map('strval', array_keys($this->shown)),
         ];
         foreach ($this->roomrules as $id => $rule) {
             $id = (string)$id;
@@ -1062,6 +1073,7 @@ final class evaluator {
         $this->used = [];
         // Items too: the room starts again as just entered, and a start rule gives its items again.
         $this->items = [];
+        $this->shown = [];
         $this->reset_meters();
         $this->queue = [];
         $this->unlock_pass(false);

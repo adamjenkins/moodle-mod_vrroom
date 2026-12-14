@@ -182,15 +182,54 @@ final class evaluator_items_test extends \basic_testcase {
     }
 
     /**
-     * A show reply on the only way to an ending makes the ending need the item (an implied has).
+     * A show reply on the only way to an ending makes the ending need the item shown (server-only "shown": an accepted
+     * showed since the last reset), not held, since a rule on the showed may take it back first.
      */
-    public function test_show_implies_has(): void {
+    public function test_show_needs_shown(): void {
         $dialogue = ['start' => 'a', 'lines' => [
             'a' => ['text' => 'Ticket?', 'replies' => [['text' => 'Here.', 'show' => 'ticket', 'end' => 'In']]],
         ]];
         $this->assertSame(
-            ['endings' => ['In' => [['has' => 'ticket']]], 'overflow' => false],
+            ['endings' => ['In' => [['shown' => 'ticket']]], 'overflow' => false],
             evaluator::dialogue_paths($dialogue)
+        );
+    }
+
+    /**
+     * Showing an item that a rule then takes back still lets the conversation end (bug found by the stage 2 build,
+     * 2026-12-14: a show reply's way needed the item held at the ending, after the rule on showed had taken it, so the
+     * ending was refused). Without a show the ending is refused; a showed refused (not held) does not count; a reset
+     * forgets what was shown.
+     */
+    public function test_shown_then_taken_back(): void {
+        $scenes = [[
+            'id' => 'airport',
+            'items' => [['id' => 'boarding_pass', 'name' => 'Boarding pass']],
+            'characters' => [['id' => 'c-gate', 'dialogue' => ['start' => 'hello', 'lines' => [
+                'hello' => ['text' => 'Boarding pass, please.', 'replies' => [
+                    ['text' => 'Here it is.', 'show' => 'boarding_pass', 'end' => 'Boarded'],
+                ]],
+            ]]]],
+        ]];
+        $graph = ['schema' => 'vrroom-graph/1', 'objectives' => [], 'rules' => [
+            ['id' => 'r-give', 'on' => ['on' => 'start'], 'actions' => [['do' => 'give', 'item' => 'boarding_pass']]],
+            ['id' => 'r-keep', 'on' => ['on' => 'event', 'verb' => 'showed', 'type' => 'item', 'id' => 'boarding_pass'],
+                'actions' => [['do' => 'take', 'item' => 'boarding_pass']]],
+        ]];
+        $run = fn(array $events) => (new evaluator($graph, ['room' => evaluator::room_options($scenes)
+            + ['activities' => []]]))->evaluate($events);
+        $shown = self::event('showed', 'item', 'boarding_pass', 5);
+        $boarded = self::event('interacted', 'object', 'c-gate-Boarded', 6);
+
+        $result = $run([$shown, $boarded]);
+        $this->assertSame([evaluator::STATUS_APPLIED, evaluator::STATUS_APPLIED], $result->eventstatus);
+        $this->assertSame([], $result->items);
+
+        $this->assertSame([evaluator::STATUS_REFUSED], $run([$boarded])->eventstatus);
+        // Shown twice: the second is refused (taken back), and the ending still counts by the first.
+        $this->assertSame(
+            [evaluator::STATUS_APPLIED, evaluator::STATUS_REFUSED, evaluator::STATUS_APPLIED],
+            $run([$shown, self::event('showed', 'item', 'boarding_pass', 5.5), $boarded])->eventstatus
         );
     }
 
