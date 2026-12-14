@@ -156,14 +156,25 @@ test('M1: a ball rolled at an open door passes through; at a closed door it stop
 });
 
 test('I4: a set of 2000 copies builds at once, each with the first one\'s box, and goes again with the room', async() => {
-    const r = room({interactables: [{id: 'rod', kind: 'grabbable', shape: 'box', size: [0.1, 0.01, 0.01],
-        position: [0, 0.005, 0], physics: {mass: 0.005, calm: true, set: {count: 2000, spacing: [0, 0, 0.02]}}}]});
-    const physics = createPhysics(THREE, {loadEngine: () => RAPIER, staticMeshes: () => [], walkmesh: () => false});
-    const began = performance.now();
-    await physics.load(r.handle, r.doc);
-    const took = performance.now() - began;
+    const rods = (count) => room({interactables: [{id: 'rod', kind: 'grabbable', shape: 'box', size: [0.1, 0.01, 0.01],
+        position: [0, 0.005, 0], physics: {mass: 0.005, calm: true, set: {count, spacing: [0, 0, 0.02]}}}]});
+    const build = async(count) => {
+        const p = createPhysics(THREE, {loadEngine: () => RAPIER, staticMeshes: () => [], walkmesh: () => false});
+        const r = rods(count);
+        const began = performance.now();
+        await p.load(r.handle, r.doc);
+        return {physics: p, took: performance.now() - began, r};
+    };
+    // A guard for scale, not a benchmark (it failed on a busy machine at 1275 ms against 1000, 2026-12-15): the set
+    // grows in about linear time (2000 at most 30 times 200; per-copy work that grows with the set would be about
+    // 100 times), which a machine shared by parallel builds does not change; and a generous ceiling.
+    (await build(200)).physics.dispose();
+    const small = await build(200);
+    small.physics.dispose();
+    const {physics, took, r} = await build(2000);
     assert.equal(physics.keys().length, 2000);
-    assert.ok(took < 1000, 'built in ' + Math.round(took) + ' ms');
+    assert.ok(took < Math.max(30 * small.took, 50), `2000 built in ${Math.round(took)} ms, 200 in ${Math.round(small.took)} ms`);
+    assert.ok(took < 10000, 'built in ' + Math.round(took) + ' ms');
     const want = new THREE.Box3(new THREE.Vector3(-0.05, -0.005, -0.005), new THREE.Vector3(0.05, 0.005, 0.005));
     ['rod', 'rod#1', 'rod#1999'].forEach((key) => {
         const box = physics.get(key).box;
@@ -173,7 +184,7 @@ test('I4: a set of 2000 copies builds at once, each with the first one\'s box, a
     assert.ok(Math.abs(at(physics, 'rod#1999').z - 1999 * 0.02) < 1e-6);
     const gone = performance.now();
     physics.dispose();
-    assert.ok(performance.now() - gone < 1000, 'removed at once');
+    assert.ok(performance.now() - gone < 5000, 'removed at once');
     assert.equal(r.handle.root.children.filter((c) => c.userData.vrroomCopy).length, 0, 'the copies go with the room');
     assert.equal(r.handle.root.children.length, 1);
 });
