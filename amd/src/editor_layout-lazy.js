@@ -259,22 +259,103 @@ const mapPoint = (point, from, to) => {
 };
 
 /**
+ * The key of some surroundings: 'preset:<id>', 'preset:<pack>/<room>', 'file:<contextid>/<itemid>/<path>' or ''.
+ *
+ * @param {Object|null} env The environment.
+ * @returns {string}
+ */
+export const envKey = (env) => {
+    const e = env && typeof env === 'object' ? env : {};
+    if (e.type === 'pack') {
+        return `preset:${e.pack}/${e.room}`;
+    }
+    if (e.type === 'preset') {
+        return `preset:${e.preset}`;
+    }
+    if (e.type === 'model' && e.file && typeof e.file === 'object') {
+        return 'file:' + JSON.stringify(e.file);
+    }
+    return '';
+};
+
+/**
+ * Every placed thing of a scene with its kind: start points, zones, blocks and objects.
+ *
+ * @param {Object} scene Scene.
+ * @returns {Array<{kind: string, object: Object}>}
+ */
+const placedThings = (scene) => [].concat(
+    list(scene.spawn).map((o) => ({kind: 'spawn', object: o})),
+    list(scene.zones).map((o) => ({kind: 'zone', object: o})),
+    list(scene.props).map((o) => ({kind: 'prop', object: o})),
+    list(scene.interactables).map((o) => ({kind: 'interactable', object: o})),
+).filter((t) => t.object && typeof t.object === 'object' && t.object.id && isVector(t.object[positionKey(t.kind)]));
+
+/**
+ * Where each placed thing is: {'<kind>:<id>': {position, yaw}}.
+ *
+ * @param {Object} scene Scene.
+ * @returns {Object}
+ */
+export const placementsOf = (scene) => {
+    const out = {};
+    placedThings(scene).forEach(({kind, object}) => {
+        out[`${kind}:${object.id}`] = {position: object[positionKey(kind)].map(Number), yaw: object.yaw};
+    });
+    return out;
+};
+
+/**
+ * Whether two positions are the same to the millimetre.
+ *
+ * @param {number[]} a
+ * @param {number[]} b
+ * @returns {boolean}
+ */
+const samePlace = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length
+    && a.every((v, i) => Math.abs(Number(v) - Number(b[i])) < 0.0005);
+
+/**
  * Fit a room's contents to new surroundings (changes the scene; its environment is already the new one).
  *
  * The first start point goes to the new surroundings' own start (when they have one). Every other
  * start point, zone, block and object that lies outside the new bounds is moved to the same place
  * relative to the old bounds, then kept inside; a zone takes its station along.
  *
+ * With options.memory (a Map kept by the editor) and the keys of the old and new surroundings (envKey()), a switch
+ * back to surroundings the room was in before puts back every thing the earlier switch moved and the teacher has not
+ * moved since, the first start point included (2026-12-14: switching rooms and back lost the stations' places).
+ *
  * @param {Object} scene Draft scene with its new environment.
  * @param {Object|null} oldbounds The bounds of the old surroundings.
  * @param {Object|null} start {position, yaw} of the new surroundings, or null.
- * @returns {Object} {start: boolean (the first start point was set), moved: [{kind, object}]}
+ * @param {Object} [options] {memory: Map, from: old key, to: new key}.
+ * @returns {Object} {start: boolean (the first start point was set), moved: [{kind, object}], restored: [objects]}
  */
-export const fitToEnvironment = (scene, oldbounds, start) => {
+export const fitToEnvironment = (scene, oldbounds, start, options = {}) => {
     const bounds = boundsOf(scene);
-    const result = {start: false, moved: []};
+    const result = {start: false, moved: [], restored: []};
+    const memory = options && options.memory instanceof Map ? options.memory : null;
+    const before = memory ? placementsOf(scene) : null;
+    const back = memory && options.to ? memory.get(options.to) : null;
+    const kept = new Set();
+    if (back) {
+        placedThings(scene).forEach(({kind, object}) => {
+            const key = `${kind}:${object.id}`;
+            const then = back.placements[key];
+            const left = back.left[key];
+            if (then && left && samePlace(object[positionKey(kind)], left.position)) {
+                object[positionKey(kind)] = then.position.slice();
+                if (then.yaw !== undefined) {
+                    object.yaw = then.yaw;
+                }
+                kept.add(object);
+                result.restored.push(object);
+            }
+        });
+    }
     const spawns = list(scene.spawn);
-    if (start && isVector(start.position) && spawns.length && spawns[0]) {
+    if (start && isVector(start.position) && spawns.length && spawns[0] && !kept.has(spawns[0])) {
         const yaw = Number(start.yaw);
         spawns[0].position = start.position.map((v) => r3(Number(v)));
         spawns[0].yaw = Number.isFinite(yaw) ? yaw : 0;
@@ -285,7 +366,7 @@ export const fitToEnvironment = (scene, oldbounds, start) => {
     }
     const fit = (kind, object) => {
         const key = positionKey(kind);
-        if (!object || !isVector(object[key]) || isInside(kind, object, bounds)) {
+        if (!object || kept.has(object) || !isVector(object[key]) || isInside(kind, object, bounds)) {
             return false;
         }
         object[key] = mapPoint(object[key], oldbounds, bounds);
@@ -322,6 +403,9 @@ export const fitToEnvironment = (scene, oldbounds, start) => {
             fit('interactable', item);
         }
     });
+    if (memory && options.from) {
+        memory.set(options.from, {placements: before, left: placementsOf(scene)});
+    }
     return result;
 };
 

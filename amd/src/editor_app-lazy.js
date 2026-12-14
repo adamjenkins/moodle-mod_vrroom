@@ -1581,8 +1581,10 @@ const start = (root, api, response, strings) => {
                 return index < 0 ? name : spawnLabel({name: '', number: index + 1});
             })).then((labels) => noteString('editorkeptinside', nameList(labels))).catch(Notification.exception);
         },
-        environmentFitted: ({start, moved}) => {
-            if (moved.length) {
+        environmentFitted: ({start, moved, restored = []}) => {
+            if (restored.length && !moved.length) {
+                noteString('editorenvrestored', nameList(restored));
+            } else if (moved.length) {
                 noteString(start ? 'editorenvstartmoved' : 'editorenvmoved', nameList(moved));
             } else if (start) {
                 noteString('editorenvstart', null);

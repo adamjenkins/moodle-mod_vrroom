@@ -37,7 +37,7 @@ import {getStrings, getString} from 'core/str';
 import {keyOf, labelOf} from 'mod_vrroom/editor_labels-lazy';
 import {findRef, findScene} from 'mod_vrroom/editor_model-lazy';
 import {assetsOfKind, findAsset, parseKey, refKey, toRef} from 'mod_vrroom/editor_assets-lazy';
-import {boundsOf, fitToEnvironment, keepInside, moveStation} from 'mod_vrroom/editor_layout-lazy';
+import {boundsOf, envKey, fitToEnvironment, keepInside, moveStation} from 'mod_vrroom/editor_layout-lazy';
 import {LIMITS, dropPlacements, isPhotoScene, makePhotoScene, placementOf, setPlacement} from 'mod_vrroom/editor_photo-lazy';
 
 /** Lang strings the inspector uses, by key (component mod_vrroom unless given). */
@@ -424,6 +424,8 @@ const start = (container, model, context, str) => {
     let renderid = 0;
     // What the last apply() had to do on its own (set while a change is applied, read right after).
     let report = {clamped: false, fitted: null};
+    // Where things were in each of the surroundings this editor has left (fitToEnvironment()'s memory), per room.
+    const placememory = new Map();
     // Id of the field to focus once the next drawing is done (focusField()).
     let pendingfocus = null;
 
@@ -1159,6 +1161,7 @@ const start = (container, model, context, str) => {
         }
         const wasphoto = isPhotoScene(scene);
         const before = boundsOf(scene);
+        const fromkey = envKey(scene.environment);
         const changed = changeEnvironment(scene, value);
         if (changed) {
             // New surroundings bring their own role-play places (none for a photo or a plain hall).
@@ -1176,7 +1179,11 @@ const start = (container, model, context, str) => {
                 // Positions stand; directions only mean something in a photo room.
                 dropPlacements(scene);
             }
-            report.fitted = fitToEnvironment(scene, before, changed.start);
+            if (!placememory.has(scene.id)) {
+                placememory.set(scene.id, new Map());
+            }
+            report.fitted = fitToEnvironment(scene, before, changed.start,
+                {memory: placememory.get(scene.id), from: fromkey, to: envKey(scene.environment)});
         }
         return !!changed;
     };
@@ -1256,7 +1263,8 @@ const start = (container, model, context, str) => {
         }
         if (changed && report.fitted && context.actions.environmentFitted) {
             context.actions.environmentFitted({start: report.fitted.start,
-                moved: report.fitted.moved.map((m) => displayName(m.object))});
+                moved: report.fitted.moved.map((m) => displayName(m.object)),
+                restored: report.fitted.restored.map((o) => displayName(o))});
         }
         report = {clamped: false, fitted: null};
         return changed;

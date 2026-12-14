@@ -26,7 +26,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    INSET, WALLSLACK, boundsOf, clampPoint, keepInside, isInside, stationMembers, moveStation, fitToEnvironment,
+    INSET, WALLSLACK, boundsOf, clampPoint, keepInside, isInside, stationMembers, moveStation, fitToEnvironment, envKey,
     graphReferences, forgetIds, idsOfScene, portalsInto, retargetPortals, usedAssetItemids, isNetworkError, tooLarge,
 } from '../../amd/src/editor_layout-lazy.js';
 
@@ -141,6 +141,33 @@ test('new surroundings: the start point goes to their start and outside things c
     assert.ok(names.includes('h-a1'));
     // The block in the middle of the hall was inside the kitchen already.
     assert.ok(!names.includes('p-free'));
+});
+
+test('switching to other surroundings and back puts back what the switch moved, not what the teacher moved', () => {
+    const scene = galleryRoom();
+    const before = JSON.parse(JSON.stringify(scene));
+    const memory = new Map();
+    const gallery = envKey(scene.environment);
+    // To the kitchen: things outside it come inside.
+    let old = boundsOf(scene);
+    scene.environment = {type: 'pack', pack: 'rooms', room: 'kitchen', bounds: JSON.parse(JSON.stringify(KITCHEN))};
+    const there = fitToEnvironment(scene, old, {position: [-1, 0, 1.4], yaw: 90},
+        {memory: memory, from: gallery, to: envKey(scene.environment)});
+    assert.ok(there.moved.length > 0);
+    // The teacher moves one moved thing (the second start point) in the kitchen.
+    scene.spawn[1].position = [0.5, 0, 0.5];
+    // Back to the gallery: everything the switch moved is where it was, the start point included; the
+    // teacher's own move stands.
+    old = boundsOf(scene);
+    scene.environment = JSON.parse(JSON.stringify(before.environment));
+    const back = fitToEnvironment(scene, old, null, {memory: memory, from: envKey(
+        {type: 'pack', pack: 'rooms', room: 'kitchen'}), to: gallery});
+    assert.deepEqual(scene.spawn[0], before.spawn[0]);
+    assert.deepEqual(scene.zones, before.zones);
+    assert.deepEqual(scene.interactables, before.interactables);
+    assert.deepEqual(scene.props, before.props);
+    assert.deepEqual(scene.spawn[1].position, [0.5, 0, 0.5]);
+    assert.ok(back.restored.includes(scene.zones[0]));
 });
 
 test('new surroundings without a start of their own keep the start point inside', () => {
