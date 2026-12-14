@@ -33,6 +33,12 @@ import Log from 'core/log';
 import {getStrings} from 'core/str';
 import {createPreviewControls, snapshot, fmt, minutesText} from 'vrroomruntime_builtin/previewstate';
 
+/** @var {string} The class stagebar.js gives the room's viewport in pseudo fullscreen. */
+const PSEUDO_FULLSCREEN = 'vrroom-pseudo-fullscreen';
+
+/** @var {string[]} The events after which the room may have gone into or out of fullscreen. */
+const FULLSCREEN_EVENTS = ['fullscreenchange', 'webkitfullscreenchange', 'vrroom-pseudofullscreenchange'];
+
 /** @var {number} How often (ms) the open panel looks again (the clock, a rule whose from asks for a time). */
 const REFRESH_MS = 1000;
 
@@ -46,8 +52,8 @@ const WORDS = {
     meternow: {value: '{value}', min: '{min}', max: '{max}'}, meters: null, meterset: null, metervalue: '{a}',
     nometers: null, nonext: null, norules: null, notasks: null, panel: null, panelhide: null, panelnote: null,
     panelshow: null, reload: null, restart: null, rulecleared: null, ruleinforce: null, rules: null, rulewaiting: null,
-    strikes: {strikes: '{strikes}', max: '{max}'}, taskrequired: null, tasks: null, taskstatus_available: null,
-    taskstatus_completed: null, taskstatus_locked: null,
+    strikes: {strikes: '{strikes}', max: '{max}'}, taskrequired: null, tasks: null, taskstatusavailable: null,
+    taskstatuscompleted: null, taskstatuslocked: null,
     timeahead: {name: '{name}', left: '{left}', minutes: '{minutes}'}, timecame: {name: '{name}', minutes: '{minutes}'},
     timenever: '{a}', whyalways: null, whycleared: '{a}', whyfrom: '{a}', whyletthrough: null, whynountil: null,
     whyuntil: '{a}', whywaiting: '{a}',
@@ -114,7 +120,7 @@ const sync = (list, rows, make, fill) => {
  *
  * @param {HTMLElement} root The viewer's root.
  * @param {Object} session The preview session.
- * @param {Object} hooks {home(), reload()}
+ * @param {Object} hooks {home(), reload(), places() (role-play place id → name)}
  * @param {Object} words The panel's words.
  * @returns {Object} {destroy()}
  */
@@ -194,12 +200,28 @@ const build = (root, session, hooks, words) => {
     body.append(head, status, content);
     panel.append(body);
     const shell = root.querySelector('[data-region="vrroom-shell"]') || root;
-    const list = shell.querySelector('[data-region="vrroom-list"]');
-    if (list) {
-        list.after(panel);
-    } else {
-        shell.append(panel);
-    }
+    // Below the room or the list view; while the room is fullscreen (the Fullscreen API or stagebar.js's pseudo
+    // fullscreen), docked inside it, where the teacher can see it (Hide folds it out of the way).
+    const dock = () => {
+        const viewport = root.querySelector('[data-region="vrroom-viewport"]');
+        const full = !!viewport && (document.fullscreenElement === viewport || document.webkitFullscreenElement === viewport
+            || viewport.classList.contains(PSEUDO_FULLSCREEN));
+        if (full) {
+            if (panel.parentNode !== viewport) {
+                viewport.append(panel);
+            }
+        } else {
+            const list = shell.querySelector('[data-region="vrroom-list"]');
+            if (list && panel.previousElementSibling !== list) {
+                list.after(panel);
+            } else if (!list && panel.parentNode !== shell) {
+                shell.append(panel);
+            }
+        }
+        panel.classList.toggle('vrroom-preview-docked', full);
+    };
+    dock();
+    FULLSCREEN_EVENTS.forEach((name) => document.addEventListener(name, dock));
 
     const say = (text) => {
         status.textContent = text;
@@ -209,7 +231,7 @@ const build = (root, session, hooks, words) => {
     const refresh = () => {
         let now;
         try {
-            now = snapshot(session, words);
+            now = snapshot(session, words, typeof hooks.places === 'function' ? hooks.places() : null);
         } catch (e) {
             Log.debug(e);
             return;
@@ -291,7 +313,7 @@ const build = (root, session, hooks, words) => {
             return item;
         }, (item, row) => {
             const [text, mark] = item.children;
-            text.textContent = row.title + ': ' + (words['taskstatus_' + row.status] || row.status)
+            text.textContent = row.title + ': ' + (words['taskstatus' + row.status] || row.status)
                 + (row.required ? ' (' + words.taskrequired + ')' : '') + ' ';
             mark.disabled = row.done || now.closed;
         });
@@ -357,6 +379,7 @@ const build = (root, session, hooks, words) => {
          * Take the panel away.
          */
         destroy() {
+            FULLSCREEN_EVENTS.forEach((name) => document.removeEventListener(name, dock));
             off();
             window.clearInterval(timer);
             panel.remove();

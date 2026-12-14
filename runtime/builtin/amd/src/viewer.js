@@ -50,7 +50,7 @@ import {briefOf as liveFallbackBrief} from 'vrroomruntime_builtin/live/fallback'
 import {createStagebar, isStageFullscreen} from 'vrroomruntime_builtin/stagebar';
 import {createKeyCapture} from 'vrroomruntime_builtin/keycapture';
 import {createCoach} from 'vrroomruntime_builtin/coach';
-import {createRolePlay} from 'vrroomruntime_builtin/rolecard';
+import {createRolePlay, spotsOf} from 'vrroomruntime_builtin/rolecard';
 import {createSlides} from 'vrroomruntime_builtin/slides';
 import {applySlotPictures} from 'vrroomruntime_builtin/slotpictures';
 import {createSeats, takenSeats, occupantOf} from 'vrroomruntime_builtin/seats';
@@ -735,7 +735,10 @@ const run = (p) => { // eslint-disable-line complexity
         daylight = createDaylight(THREE, {
             environment: doc ? doc.environment : null, group: env.group, model: model, background: env.background,
             scene: scene3, daylight: config.daylight,
-            now: () => (Date.now() + (Number(session.clockoffset) || 0)) / 1000, since: daySince,
+            // A preview reads the preview's own clock, so the light follows the panel's jumps and holds.
+            now: () => (config.preview && !(sharedday !== null && p.live && p.live.isJoined())
+                ? daySince() + session.attemptSeconds() : (Date.now() + (Number(session.clockoffset) || 0)) / 1000),
+            since: daySince,
             reduced: () => reducedMotion(), setEnv: (e) => look3d.setMoodEnvironment(e),
         });
         if (daylight) {
@@ -4303,7 +4306,29 @@ const run = (p) => { // eslint-disable-line complexity
 
     return {
         // Teacher preview (previewpanel.js): "Start the preview again" puts the visitor back at the room's start.
-        previewHome: () => (stopped || !config.preview ? null : goHome()),
+        /**
+         * Teacher preview: the current room's role-play places by name ("security: Officer"), for the panel.
+         *
+         * @returns {Map<string, string>} place id ("roleplay:<pair>:<side>") → name
+         */
+        previewPlaces: () => {
+            const envs = [current.doc && current.doc.environment, current.handle && current.handle.environment];
+            const env = envs.find((e) => e && Array.isArray(e.roleplay));
+            return new Map(spotsOf(env ? env.roleplay : null).map((spot) => {
+                const pair = spot.spot.split(':').slice(1, -1).join(':');
+                return [spot.spot, spot.role ? pair + ': ' + spot.role.name : pair];
+            }));
+        },
+        // Physical things go back too, unless others share this live room (their things are not the preview's).
+        previewHome: () => {
+            if (stopped || !config.preview) {
+                return null;
+            }
+            if (physics.active() && !(p.live && p.live.isJoined()) && worldsync.canReset()) {
+                worldsync.reset();
+            }
+            return goHome();
+        },
 
         /**
          * The way out of an escape room: the door opens (fades), the light comes up, a door sound.

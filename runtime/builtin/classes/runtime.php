@@ -187,6 +187,13 @@ class runtime extends base {
             \mod_vrroom\local\scene\activity_gates::scenes((int)$vrroom->id),
             (int)$user->id
         );
+        if ($attempt === null) {
+            // A preview's panel names the activities its house rules wait on (keyed by id: a JSON object).
+            $config['activitynames'] = (object)\mod_vrroom\local\scene\activity_gates::names(
+                $cm,
+                \mod_vrroom\local\scene\activity_gates::scenes((int)$vrroom->id)
+            );
+        }
         // The name on the own avatar's plate in that view, as others see it.
         $config['selflook']['name'] = fullname($user, has_capability('moodle/site:viewfullnames', $context));
         return new launch_descriptor(launch_descriptor::TYPE_INLINE, $config);

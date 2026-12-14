@@ -141,10 +141,12 @@ export const createPreviewClock = () => {
  * things and course activities; an id the activity has not is shown as it is.
  *
  * @param {Object[]} scenes The activity's scenes.
+ * @param {Object} [extra] {places: Map of role-play place id → its name, activities: {cmid: name}} (the view's and the
+ *     server's; an id not among them is shown as it is).
  * @param {Object[]} objectives The tasks [{id, title}] (session view).
- * @returns {Object} {ending(id), objective(id), rule(id), object(id), activity(id), time(name)}
+ * @returns {Object} {ending(id), objective(id), rule(id), object(id), activity(id), cleared(id), time(name)}
  */
-export const namesOf = (scenes, objectives) => {
+export const namesOf = (scenes, objectives, extra = {}) => {
     const list = Array.isArray(scenes) ? scenes.filter(isObject) : [];
     const people = [];
     const rules = new Map();
@@ -164,6 +166,8 @@ export const namesOf = (scenes, objectives) => {
     });
     // Longest id first: "guard-2" before "guard" for "guard-2-Through".
     people.sort((a, b) => b.id.length - a.id.length);
+    const places = isObject(extra) ? extra.places : null;
+    const activities = isObject(extra) ? extra.activities : null;
     const tasks = new Map((Array.isArray(objectives) ? objectives : []).filter(isObject)
         .map((o) => [String(o.id), String(o.title || o.id)]));
     return {
@@ -174,7 +178,8 @@ export const namesOf = (scenes, objectives) => {
         objective: (id) => tasks.get(id) || id,
         rule: (id) => rules.get(id) || id,
         object: (id) => things.get(id) || id,
-        activity: (id) => String(id),
+        activity: (id) => (isObject(activities) && typeof activities[id] === 'string' ? activities[id] : String(id)),
+        cleared: (id) => (places instanceof Map && places.has(id) ? places.get(id) : String(id)),
         time: (name) => String(name),
     };
 };
@@ -208,7 +213,7 @@ export const describe = (c, names, words) => {
         ['rule', 'condrule'], ['cleared', 'condcleared'], ['activity', 'condactivity']];
     for (const [key, word] of atoms) {
         if (Object.prototype.hasOwnProperty.call(c, key)) {
-            const name = key === 'cleared' ? String(c.cleared) : names[key](typeof c[key] === 'number' ? c[key] : String(c[key]));
+            const name = names[key](typeof c[key] === 'number' ? c[key] : String(c[key]));
             return fmt(words[word], {a: name});
         }
     }
@@ -304,8 +309,11 @@ export const clockRows = (clock, times, now) => {
         return {name: name, minutes: clockOf(clock).times[name], at: at, came: came,
             left: at === null || came ? 0 : at - now, deadline: deadlines.includes(name)};
     }).sort((a, b) => {
+        if (a.at === null && b.at === null) {
+            return 0;
+        }
         if (a.at === null || b.at === null) {
-            return a.at === null ? (b.at === null ? 0 : 1) : -1;
+            return a.at === null ? 1 : -1;
         }
         return a.at - b.at || (a.name < b.name ? -1 : 1);
     });
@@ -357,14 +365,16 @@ export const meterRows = (meters) => (Array.isArray(meters) ? meters : []).filte
  *
  * @param {Object} session The preview session (session.js).
  * @param {Object} words The panel's words.
+ * @param {Map|null} [places] The room's role-play places, id → name (the view's previewPlaces()).
  * @returns {Object} {rules, tasks, meters, clock: {rows, now, held, has}, closed}
  */
-export const snapshot = (session, words) => {
+export const snapshot = (session, words, places = null) => {
     const view = session.getState() || {};
     const objectives = view.objectives || [];
     const facts = session.conditionFacts();
     const scene = session.getScene(session.sceneid);
-    const names = namesOf(session.scenes, objectives);
+    const names = namesOf(session.scenes, objectives, {places: places,
+        activities: session.config ? session.config.activitynames : null});
     const completed = new Set(objectives.filter((o) => o.status === 'completed').map((o) => o.id));
     const events = session.allEvents();
     const rules = ruleRows(scene, {events: events, completed: completed, activities: facts.activities, facts: facts,

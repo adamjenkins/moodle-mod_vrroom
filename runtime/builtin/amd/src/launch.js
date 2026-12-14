@@ -398,6 +398,8 @@ export class Controller {
                 // Back to the room's start (3D); the list view has no place to go back to.
                 home: () => (this.view && typeof this.view.previewHome === 'function' ? this.view.previewHome() : null),
                 reload: () => window.location.reload(),
+                // The room's role-play places by name, for house rules that clear at one (3D only).
+                places: () => (this.view && typeof this.view.previewPlaces === 'function' ? this.view.previewPlaces() : null),
             }).then((panel) => {
                 this.previewpanel = panel;
                 return panel;

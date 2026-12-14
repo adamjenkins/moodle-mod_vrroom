@@ -81,6 +81,22 @@ final class activity_gates_test extends \advanced_testcase {
         $this->assertSame([], activity_gates::completed($room, $this->scenes_waiting_on([999999]), (int)$student->id));
     }
 
+    /**
+     * The teacher preview's panel names the activities a rule waits on: this course's own, never another course's.
+     *
+     * @covers \mod_vrroom\local\scene\activity_gates::names
+     */
+    public function test_the_preview_names_this_courses_activities_only(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [, $room, $tracked] = $this->course_with_room();
+        [, , $elsewhere] = $this->course_with_room();
+        $names = activity_gates::names($room, $this->scenes_waiting_on([$tracked->id, $elsewhere->id, 999999]));
+        $this->assertSame([(int)$tracked->id => $tracked->get_formatted_name()], $names,
+            'another course\'s activity and an id that is none are left out');
+        $this->assertSame([], activity_gates::names($room, $this->scenes_waiting_on([])));
+    }
+
     public function test_the_editor_lists_this_courses_tracked_activities(): void {
         global $CFG;
         $this->resetAfterTest();

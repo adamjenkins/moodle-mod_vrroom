@@ -103,6 +103,30 @@ final class activity_gates {
     }
 
     /**
+     * The names of the activities the room's rules wait on, for the teacher preview's panel: only this course's own
+     * activities the viewer can see; any other id is left out (the panel then shows the id).
+     *
+     * @param \cm_info $cm The room.
+     * @param array $scenes Its scene documents.
+     * @return array course module id => formatted name
+     */
+    public static function names(\cm_info $cm, array $scenes): array {
+        $named = self::named($scenes);
+        if (!$named) {
+            return [];
+        }
+        $cms = get_fast_modinfo($cm->get_course())->get_cms();
+        $names = [];
+        foreach ($named as $id) {
+            $other = $cms[$id] ?? null;
+            if ($other && (int)$other->course === (int)$cm->course && $other->uservisible) {
+                $names[(int)$id] = $other->get_formatted_name();
+            }
+        }
+        return $names;
+    }
+
+    /**
      * Which of the activities the room's rules wait on this student has completed (complete, or complete and passed).
      *
      * @param \cm_info $cm The room.

@@ -2753,6 +2753,19 @@ html.vrroom-noscroll body {
 }
 
 /* Teacher preview controls (previewpanel.js): below the room or the list view, in a preview only. */
+
+/* While the room is fullscreen the panel is docked inside it, top right, over the room; it scrolls on its own. */
+.vrroom-preview.vrroom-preview-docked {
+    position: fixed;
+    top: .5rem;
+    right: .5rem;
+    z-index: 1040;
+    width: min(26rem, 45vw);
+    max-height: calc(100vh - 5rem);
+    overflow-y: auto;
+    margin: 0;
+    box-shadow: 0 .25rem 1rem rgba(0, 0, 0, .35);
+}
 .vrroom-preview .vrroom-preview-head {
     display: flex;
     align-items: center;

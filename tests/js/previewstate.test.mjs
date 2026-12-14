@@ -167,6 +167,29 @@ test('conditions in words: logic forms, time, task, activity', () => {
     assert.equal(fmt('{a} and {b} and {c}', {a: 1, b: 'two'}), '1 and two and {c}');
 });
 
+test('a role-play place and a course activity by name, when the view and the server know them', () => {
+    const names = namesOf(AIRPORT.scenes, AIRPORT.graph.objectives, {
+        places: new Map([['roleplay:security:b', 'security: Officer']]), activities: {42: 'Safety quiz'}});
+    assert.equal(describe({any: [{cleared: 'roleplay:security:b'}, {activity: 42}]}, names, WORDS),
+        'any of (let through at security: Officer; activity Safety quiz done)');
+    // An id neither knows is shown as it is.
+    assert.equal(describe({any: [{cleared: 'roleplay:gate:a'}, {activity: 7}]}, names, WORDS),
+        'any of (let through at roleplay:gate:a; activity 7 done)');
+});
+
+test('the snapshot passes the places and the activity names of the launch config on', () => {
+    const session = {
+        getState: () => ({objectives: []}), conditionFacts: () => ({activities: new Set(), times: {}, now: 0}),
+        getScene: () => ({houserules: [{id: 'hr1', name: 'Wait', zone: 'z',
+            until: [{cleared: 'roleplay:desk:a'}, {activity: 5}]}]}),
+        scenes: [], allEvents: () => [], clockScene: () => null, getMeters: () => [],
+        config: {activitynames: {5: 'Reading'}},
+    };
+    const now = snapshot(session, WORDS, new Map([['roleplay:desk:a', 'desk: Clerk']]));
+    assert.match(now.rules[0].why, /desk: Clerk/);
+    assert.match(now.rules[0].why, /Reading/);
+});
+
 test('clock rows in the order they come, deadlines marked; the next jump', () => {
     const rows = clockRows(SCENE.clock, {boarding: 480, departure: 720}, 500);
     assert.deepEqual(rows.map((r) => [r.name, r.came, r.deadline, r.left]),
