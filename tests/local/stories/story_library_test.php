@@ -274,6 +274,65 @@ final class story_library_test extends \advanced_testcase {
         $this->assertSame('counter', $objectives['visit-counter']['zone']);
     }
 
+    public function test_the_stories_that_come_with_the_plugin_make_working_rooms(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$course, $teacher] = $this->course();
+        $this->setUser($teacher);
+        $stories = story_library::list();
+        $this->assertSame(['plugin:airport', 'plugin:campground'], array_keys($stories));
+
+        foreach ($stories as $id => $story) {
+            // What the file says, read straight from it.
+            $zip = new \ZipArchive();
+            $this->assertTrue($zip->open(story_library::file($id)) === true);
+            $world = json_decode($zip->getFromName('world.json'), true);
+            $graph = json_decode($zip->getFromName('graph.json'), true);
+            $settings = json_decode($zip->getFromName('settings.json'), true);
+            $sourcescenes = [];
+            foreach ($world['rooms'] as $room) {
+                $sourcescenes[$room['id']] = json_decode($zip->getFromName('scenes/' . $room['id'] . '.json'), true);
+                // A built-in room by reference: no room files in the story.
+                $this->assertFalse($zip->locateName('rooms/' . $room['id'] . '/package.json'));
+            }
+            $zip->close();
+            // Nothing from the showcase it was made from.
+            $this->assertDoesNotMatchRegularExpression('/^\d/', $story['title'], $id);
+            $this->assertStringNotContainsString('Finish attempt', $settings['intro'], $id);
+            $this->assertStringNotContainsString('Room 1', implode(' ', $story['rooms']), $id);
+
+            $result = story_library::use_in_course($id, $course, self::section_id($course, 1), (int)$teacher->id);
+            $this->assertTrue($result['ok'], $id . ': ' . json_encode($result['errors']));
+            $cm = get_fast_modinfo($course)->get_cm($result['cmid']);
+            $this->assertSame($story['title'], $cm->name);
+            $vrroom = $DB->get_record('vrroom', ['id' => $cm->instance], '*', MUST_EXIST);
+            // The settings came with it.
+            foreach ($settings as $key => $value) {
+                $this->assertEquals($value, $vrroom->$key, "$id: setting $key");
+            }
+            // Each room's scene: the same room, start, people, props, house rules, clock and screens.
+            $scenes = array_column(instance_manager::get_scenes((int)$vrroom->id), null, 'name');
+            $this->assertCount(count($sourcescenes), $scenes, $id);
+            foreach ($sourcescenes as $source) {
+                $scene = $scenes[$source['name']];
+                $this->assertSame($source['environment']['room'], $scene['environment']['room'], $id);
+                foreach (['spawn', 'zones', 'props', 'interactables', 'characters', 'houserules', 'clock', 'screens'] as $key) {
+                    $this->assertEquals($source[$key] ?? null, $scene[$key] ?? null, "$id: scene $key");
+                }
+            }
+            // The tasks and rules.
+            $imported = instance_manager::get_graph((int)$vrroom->id);
+            $this->assertEquals($graph['objectives'], $imported['objectives'], $id);
+            $this->assertEquals($graph['rules'] ?? [], $imported['rules'] ?? [], $id);
+        }
+        // The airport's clock and its gate screens, which the room's story depends on.
+        $where = ['course' => $course->id, 'name' => $stories['plugin:airport']['title']];
+        $airportid = (int)$DB->get_field('vrroom', 'id', $where);
+        $airport = array_values(instance_manager::get_scenes($airportid))[0];
+        $this->assertSame(['boarding' => 8, 'departure' => 12], $airport['clock']['times']);
+        $this->assertArrayHasKey('gate7', $airport['screens']);
+    }
+
     public function test_use_in_course_refuses_what_was_not_offered(): void {
         global $DB;
         $this->resetAfterTest();
