@@ -1,0 +1,172 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_vrroom\local\scene;
+
+/**
+ * The registry of places where ids live (id_paths) and the condition walker (scene_conditions), run over every scene and
+ * graph fixture of the plugin: unchanged by an identity mapping, and with every id renamed, no old id left at a place
+ * the registry covers.
+ *
+ * tests/fixtures/stories/every-id-scene.json and every-id-graph.json hold an id at every registered place (the test
+ * checks that each place finds one): a feature that registers a new place adds it there too.
+ *
+ * @package    mod_vrroom
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+#[\PHPUnit\Framework\Attributes\CoversClass(id_paths::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(scene_conditions::class)]
+final class id_paths_test extends \basic_testcase {
+    /**
+     * Every fixture document: the hand-made ones with an id at every place, the showcase rooms' scenes and graphs
+     * (rooms-2026-12-13), and the graph fixtures of the evaluator and the validator.
+     *
+     * @return array name => [type, document]
+     */
+    public static function documents(): array {
+        $fixtures = __DIR__ . '/../../fixtures';
+        $read = fn(string $file) => json_decode(file_get_contents($file), true, 512, JSON_THROW_ON_ERROR);
+        $docs = [
+            'every-id-scene' => [id_paths::SCENE, $read("{$fixtures}/stories/every-id-scene.json")],
+            'every-id-graph' => [id_paths::GRAPH, $read("{$fixtures}/stories/every-id-graph.json")],
+        ];
+        foreach (glob("{$fixtures}/rooms-2026-12-13/*.json") as $file) {
+            $room = $read($file);
+            $name = basename($file, '.json');
+            $docs["{$name} graph"] = [id_paths::GRAPH, $room['graph']];
+            foreach ($room['scenes'] as $i => $scene) {
+                $docs["{$name} scene {$i}"] = [id_paths::SCENE, $scene['scene']];
+            }
+        }
+        foreach (array_merge(glob("{$fixtures}/graph/*.json"), glob("{$fixtures}/graphvalidate/*.json")) as $file) {
+            $case = $read($file);
+            if (is_array($case['graph'] ?? null)) {
+                $docs[basename(dirname($file)) . '/' . basename($file, '.json')] = [id_paths::GRAPH, $case['graph']];
+            }
+        }
+        return $docs;
+    }
+
+    /**
+     * Every kind a mapping can be asked for: the places' and the condition atoms'.
+     *
+     * @param string $type id_paths::SCENE or id_paths::GRAPH
+     * @return string[]
+     */
+    private static function all_kinds(string $type): array {
+        return array_values(array_unique(array_merge(id_paths::kinds($type), array_values(id_paths::ATOM_KINDS))));
+    }
+
+    /**
+     * A renamed id: a string gets a prefix, an activity's number a large offset.
+     *
+     * @param mixed $id
+     * @return mixed
+     */
+    private static function renamed($id) {
+        return is_int($id) ? $id + 1000000 : 'renamed-' . $id;
+    }
+
+    /**
+     * Whether an id is one renamed().
+     *
+     * @param mixed $id
+     * @return bool
+     */
+    private static function is_renamed($id): bool {
+        return is_int($id) ? $id >= 1000000 : str_starts_with((string)$id, 'renamed-');
+    }
+
+    /**
+     * With every kind mapped to itself, a document is unchanged, byte for byte once encoded; so is a scene whose
+     * condition atoms are each returned as they are.
+     *
+     * @param string $type id_paths::SCENE or id_paths::GRAPH
+     * @param array $doc the document
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('documents')]
+    public function test_identity_leaves_document_unchanged(string $type, array $doc): void {
+        $same = array_fill_keys(self::all_kinds($type), fn($id) => $id);
+        $mapped = id_paths::map($doc, $type, $same);
+        $this->assertSame($doc, $mapped);
+        $this->assertSame(json_encode($doc), json_encode($mapped));
+        if ($type === id_paths::SCENE) {
+            $this->assertSame($doc, scene_conditions::map($doc, fn(array $atom): array => $atom));
+        }
+    }
+
+    /**
+     * With every kind renamed, every id the registry finds is a renamed one, as many as before; nothing outside its
+     * places changes.
+     *
+     * @param string $type id_paths::SCENE or id_paths::GRAPH
+     * @param array $doc the document
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('documents')]
+    public function test_rename_leaves_no_old_id(string $type, array $doc): void {
+        $before = id_paths::collect($doc, $type);
+        $rename = array_fill_keys(self::all_kinds($type), fn($id) => self::renamed($id));
+        $mapped = id_paths::map($doc, $type, $rename);
+        $after = id_paths::collect($mapped, $type);
+        foreach ($before as $kind => $ids) {
+            $this->assertSame(array_map(fn($id) => self::renamed($id), $ids), $after[$kind] ?? [], "kind {$kind}");
+        }
+        foreach ($after as $kind => $ids) {
+            foreach ($ids as $id) {
+                $this->assertTrue(self::is_renamed($id), "an old {$kind} id \"{$id}\" is left");
+            }
+        }
+        // Mapped back, the document is as it was: only the registry's places were touched.
+        $back = array_fill_keys(self::all_kinds($type), fn($id) => is_int($id) ? $id - 1000000 : substr($id, strlen('renamed-')));
+        $this->assertSame($doc, id_paths::map($mapped, $type, $back));
+    }
+
+    /**
+     * The hand-made fixtures hold an id at every registered place and every kind of condition atom, so the two tests
+     * above cover each of them; and they find what they should.
+     */
+    public function test_every_place_has_a_case(): void {
+        foreach ([id_paths::SCENE => 'every-id-scene', id_paths::GRAPH => 'every-id-graph'] as $type => $name) {
+            [, $doc] = self::documents()[$name];
+            $places = $type === id_paths::SCENE ? id_paths::scene() : id_paths::graph();
+            foreach ($places as $place) {
+                $found = [];
+                id_paths::walk($doc, explode('.', $place[0]), function ($value) use (&$found) {
+                    $found[] = $value;
+                    return $value;
+                }, $place[2] ?? null);
+                $found = array_filter($found, fn($v) => $v !== null);
+                $this->assertNotEmpty($found, "{$name}: no case for {$place[0]} ({$place[1]})");
+            }
+        }
+        [, $scene] = self::documents()['every-id-scene'];
+        $atoms = array_map(fn(array $atom) => array_key_first($atom), scene_conditions::atoms($scene));
+        foreach (array_keys(id_paths::ATOM_KINDS) as $key) {
+            $this->assertContains($key, $atoms, "every-id-scene: no condition atom {$key}");
+        }
+        $found = id_paths::collect($scene, id_paths::SCENE);
+        // Activities at any depth and in every place: until, from (under not/all), dialogue starts (under any), screens.
+        $this->assertSame([42, 43, 41, 44], $found['activity']);
+        $this->assertEqualsCanonicalizing(['guard', 'guard-2', 'guard'], $found['character']);
+        [, $graph] = self::documents()['every-id-graph'];
+        $found = id_paths::collect($graph, id_paths::GRAPH);
+        // The word "carried" is not an object's id; a set's copy keeps its number.
+        $this->assertSame(['box#2', 'gate', 'box', 'gate'], $found['piece']);
+        $this->assertSame(['hall-scene', 'hall-scene'], $found['scene']);
+        $this->assertSame(['r-zone'], $found['rule']);
+    }
+}

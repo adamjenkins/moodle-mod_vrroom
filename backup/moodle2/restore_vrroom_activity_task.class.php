@@ -48,38 +48,36 @@ class restore_vrroom_activity_task extends restore_activity_task {
     }
 
     /**
-     * Once the whole course is restored: a house rule that waits on a course activity ({activity: cmid}) waits on the
-     * restored copy of it. An activity the backup did not hold keeps its id (the same course when duplicating; elsewhere
-     * it is never met, and the editor shows it as no longer in the course).
+     * Once the whole course is restored: a condition that waits on a course activity ({activity: cmid}) waits on the
+     * restored copy of it, wherever it stands (a house rule's until and from, a person's dialogue starts, a screen's
+     * entries, at any depth of not, all and any: id_paths). An activity the backup did not hold keeps its id (the same
+     * course when duplicating; elsewhere it is never met, and the editor shows it as no longer in the course). A scene
+     * with no such condition is not written again.
      *
      * @return void
      */
     public function after_restore() {
         global $DB;
         $vrroomid = (int)$this->get_activityid();
+        $restoreid = $this->get_restoreid();
+        $cmid = function ($old) use ($restoreid) {
+            if (!is_int($old)) {
+                return $old;
+            }
+            $map = restore_dbops::get_backup_ids_record($restoreid, 'course_module', $old);
+            return $map && (int)$map->newitemid > 0 ? (int)$map->newitemid : $old;
+        };
         foreach ($DB->get_records('vrroom_scenes', ['vrroomid' => $vrroomid], '', 'id, scenejson') as $row) {
             $scene = json_decode((string)$row->scenejson, true);
-            if (!is_array($scene) || !is_array($scene['houserules'] ?? null)) {
+            if (!is_array($scene)) {
                 continue;
             }
-            $changed = false;
-            foreach ($scene['houserules'] as $r => $rule) {
-                foreach (is_array($rule['until'] ?? null) ? $rule['until'] : [] as $c => $condition) {
-                    if (!is_array($condition) || !is_int($condition['activity'] ?? null)) {
-                        continue;
-                    }
-                    $map = restore_dbops::get_backup_ids_record($this->get_restoreid(), 'course_module', $condition['activity']);
-                    if ($map && (int)$map->newitemid > 0 && (int)$map->newitemid !== $condition['activity']) {
-                        $scene['houserules'][$r]['until'][$c]['activity'] = (int)$map->newitemid;
-                        $changed = true;
-                    }
-                }
-            }
-            if ($changed) {
+            $mapped = \mod_vrroom\local\scene\id_paths::map($scene, \mod_vrroom\local\scene\id_paths::SCENE, ['activity' => $cmid]);
+            if ($mapped !== $scene) {
                 $DB->set_field(
                     'vrroom_scenes',
                     'scenejson',
-                    json_encode($scene, \mod_vrroom\local\instance_manager::JSON_FLAGS),
+                    json_encode($mapped, \mod_vrroom\local\instance_manager::JSON_FLAGS),
                     ['id' => $row->id]
                 );
             }

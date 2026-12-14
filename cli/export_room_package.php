@@ -20,6 +20,7 @@
  *
  * Usage: php mod/vrroom/cli/export_room_package.php --room=vrroom/cafe-bar --out=/tmp/cafe-bar.vrpack [--version=1.0.0]
  *        php mod/vrroom/cli/export_room_package.php --world --cmid=12 --out=/tmp/world.vrpack [--version=1.0.0]
+ *            [--builtinref]
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -32,7 +33,7 @@ require(__DIR__ . '/../../../config.php');
 require_once($CFG->libdir . '/clilib.php');
 
 [$options, $unrecognised] = cli_get_params(
-    ['room' => '', 'world' => false, 'cmid' => 0, 'out' => '', 'version' => '1.0.0', 'help' => false],
+    ['room' => '', 'world' => false, 'cmid' => 0, 'out' => '', 'version' => '1.0.0', 'builtinref' => false, 'help' => false],
     ['h' => 'help']
 );
 $world = !empty($options['world']);
@@ -42,12 +43,19 @@ if ($options['help'] || !$usable || $options['out'] === '') {
         . "  --room=PACK/ROOM   the room, such as vrroom/cafe-bar\n"
         . "  --world            export an activity's rooms, scenes, tasks and portals as one world file\n"
         . "  --cmid=N           with --world: the activity's course module id\n"
+        . "  --builtinref       with --world: name the plugin's built-in rooms only, without their files (the\n"
+        . "                     importing site uses its own copy)\n"
         . "  --out=FILE         the .vrpack file to write\n"
         . "  --version=X.Y.Z    the package's version (default 1.0.0)\n";
     exit($options['help'] ? 0 : 1);
 }
 if ($world) {
-    $result = \mod_vrroom\local\packages\world_cli::export((int)$options['cmid'], $options['out'], $options['version']);
+    $result = \mod_vrroom\local\packages\world_cli::export(
+        (int)$options['cmid'],
+        $options['out'],
+        $options['version'],
+        !empty($options['builtinref'])
+    );
     foreach ($result['lines'] as $line) {
         cli_writeln($line);
     }

@@ -16,9 +16,14 @@
 
 namespace mod_vrroom\local\packages;
 
+use mod_vrroom\local\attempt\mechanics;
+use mod_vrroom\local\daylight;
 use mod_vrroom\local\editor\editor_manager;
 use mod_vrroom\local\graph\graph_validator;
+use mod_vrroom\local\live_settings;
+use mod_vrroom\local\runtime\registry as runtime_registry;
 use mod_vrroom\local\scene\environment_registry;
+use mod_vrroom\local\scene\room_looks;
 use mod_vrroom\local\scene\scene_validator;
 
 /**
@@ -29,11 +34,15 @@ use mod_vrroom\local\scene\scene_validator;
  * The format (vrroom-package/1, kind 'world'):
  * - package.json: {schema: vrroom-package/1, kind: 'world', id, version, title?, summary?, licence?, source?};
  * - world.json: {start: room id, rooms: [{id, title}], links: [{from: room id, at: [x, y, z], to: room id,
- *   arrive: start point id, "start" or [x, y, z], label?, id?, yaw?}], notes?: [text]}. A link with an id that names a
- *   portal of its room's scene document is that portal (not added twice);
+ *   arrive: start point id, "start" or [x, y, z], label?, id?, yaw?}], notes?: [text], summary?: plain text of at most
+ *   MAX_SUMMARY characters (what the story is, for a library's card), preview?: the path in the world of a JPEG or PNG
+ *   of at most MAX_PREVIEW bytes (its picture: a room's rooms/<room id>/preview.jpg, or preview.jpg at the root)}. A
+ *   link with an id that names a portal of its room's scene document is that portal (not added twice);
+ * - settings.json (optional): the activity's settings ({key: value}, SETTINGS' keys; checked as the activity form
+ *   allows them; a key it does not know is left out with a notice). Never grades, course or module ids, nor people;
  * - rooms/<room id>/...: each room laid out exactly as a room package (package.json, room.glb, lang/, models/, ...).
- *   A room may leave it out only when its scene document stands it in a built-in hall, an installed room, or a model
- *   or 360° photo carried under files/;
+ *   A room may leave it out only when its scene document stands it in a built-in hall, an installed room (a built-in
+ *   room by reference: the importing site's own copy is used), or a model or 360° photo carried under files/;
  * - scenes/<room id>.json (optional): that room's whole scene document (vrroom-scene/1: props, physical things,
  *   plates, doors, characters, zones, portals);
  * - files/<area>/<item id><file path><file name> (as the scene documents' file references {area, itemid, filepath,
@@ -68,8 +77,18 @@ final class world_reader {
     public const KIND = 'world';
 
     /** @var string[] Files at the root a world may have. */
-    public const ROOT_FILES = ['package.json', 'world.json', 'graph.json', 'LICENSE', 'CREDITS.md', 'FACTS.md', 'preview.jpg',
-        'preview.png'];
+    public const ROOT_FILES = ['package.json', 'world.json', 'graph.json', 'settings.json', 'LICENSE', 'CREDITS.md', 'FACTS.md',
+        'preview.jpg', 'preview.png'];
+
+    /** @var int Longest summary in world.json, in characters. */
+    public const MAX_SUMMARY = 1000;
+
+    /** @var int Largest preview picture, in bytes. */
+    public const MAX_PREVIEW = 1048576;
+
+    /** @var string[] The settings settings.json may hold (columns of the activity). */
+    public const SETTINGS = ['intro', 'introformat', 'livemode', 'liverooms', 'livemaxusers', 'livevideo', 'livedance',
+        'stagevoice', 'startmood', 'daycycle', 'timepressure', 'failgrade', 'failretry', 'completionobjectives'];
 
     /** @var string[] Keys an answer-question objective may carry that name a question: never carried. */
     public const QUESTION_KEYS = ['question', 'questionid', 'questionbankentryid', 'qbeid', 'questionversion'];
@@ -111,7 +130,7 @@ final class world_reader {
      *     packed on its own} or null for a room carried only by its scene document], scenes: [room id => scene document],
      *     graph: array|null, cleared: string[] (titles of the objectives whose question link was cleared),
      *     files: [files/... path => extracted file] (those the scenes use), exhibits: [pkg<n> => {read, zip}] (those the
-     *     scenes place)}
+     *     scenes place), settings: [key => value] (settings.json, checked; [] when the world has none)}
      */
     public static function read(string $zip, string $workdir): array {
         $reader = new self();
@@ -127,7 +146,7 @@ final class world_reader {
      */
     private function run(string $zip, string $workdir): array {
         $result = ['ok' => false, 'errors' => [], 'warnings' => [], 'package' => [], 'world' => [], 'rooms' => [],
-            'scenes' => [], 'graph' => null, 'cleared' => [], 'files' => [], 'exhibits' => []];
+            'scenes' => [], 'graph' => null, 'cleared' => [], 'files' => [], 'exhibits' => [], 'settings' => []];
         // No limit on a world's size, so a large one must not run out of time or memory part-way.
         \core_php_time_limit::raise();
         raise_memory_limit(MEMORY_HUGE);
@@ -203,9 +222,10 @@ final class world_reader {
             [$graph, $cleared] = $this->graph($files['graph.json']);
         }
         $this->links($world, $scenes);
+        $settings = isset($files['settings.json']) ? $this->settings($files['settings.json']) : [];
         return ['ok' => !$this->errors, 'errors' => $this->errors, 'warnings' => $this->warnings, 'package' => $package,
             'world' => $world, 'rooms' => $rooms, 'scenes' => $scenes, 'graph' => $graph, 'cleared' => $cleared,
-            'files' => $used, 'exhibits' => $exhibits];
+            'files' => $used, 'exhibits' => $exhibits, 'settings' => $settings];
     }
 
     /**
@@ -487,7 +507,7 @@ final class world_reader {
      * arrive, once the scene documents are read: links()).
      *
      * @param array $files [path => extracted file]
-     * @return array world.json, checked: {start, rooms: [{id, title}], links: [...], notes: [text]}
+     * @return array world.json, checked: {start, rooms: [{id, title}], links: [...], notes: [text], summary?, preview?}
      */
     private function world(array $files): array {
         $world = ['start' => '', 'rooms' => [], 'links' => [], 'notes' => []];
@@ -593,7 +613,113 @@ final class world_reader {
         } else {
             $world['notes'] = $notes;
         }
+        if (array_key_exists('summary', $data)) {
+            $summary = $data['summary'];
+            if (!self::plain($summary) || \core_text::strlen($summary) > self::MAX_SUMMARY) {
+                $this->fail('world.json', 'summary', 'must be plain text of at most ' . self::MAX_SUMMARY
+                    . ' characters (or left out)');
+            } else {
+                $world['summary'] = trim($summary);
+            }
+        }
+        if (array_key_exists('preview', $data)) {
+            $problem = self::preview_problem($data['preview'], $files);
+            if ($problem !== null) {
+                $this->fail('world.json', 'preview', $problem);
+            } else {
+                $world['preview'] = $data['preview'];
+            }
+        }
         return $world;
+    }
+
+    /**
+     * What is wrong with world.json's preview, or null: it must name a JPEG or PNG the world holds, of at most
+     * MAX_PREVIEW bytes.
+     *
+     * @param mixed $path The preview's path in the world.
+     * @param array $files [path => extracted file]
+     * @return string|null
+     */
+    private static function preview_problem($path, array $files): ?string {
+        $wanted = 'must be the path in the world of a JPEG or PNG picture (.jpg or .png) of at most '
+            . display_size(self::MAX_PREVIEW) . ', such as rooms/<room id>/preview.jpg (or left out)';
+        if (!is_string($path) || preg_match('~\.(jpe?g|png)\z~i', $path) !== 1 || !isset($files[$path])) {
+            return $wanted;
+        }
+        $size = (int)filesize($files[$path]);
+        if ($size === 0 || $size > self::MAX_PREVIEW) {
+            return $wanted;
+        }
+        $handle = fopen($files[$path], 'rb');
+        $head = $handle ? (string)fread($handle, 65536) : '';
+        if ($handle) {
+            fclose($handle);
+        }
+        $image = image_header::size($head);
+        if ($image === null || !in_array($image['mime'], ['image/jpeg', 'image/png'], true)) {
+            return $wanted;
+        }
+        return null;
+    }
+
+    /**
+     * settings.json: the activity's settings a world carries, each checked as the activity form allows it (its choices
+     * and ranges); a key that is not one of SETTINGS is left out with a notice (a newer plugin's setting), a value the
+     * form would not take refuses the world.
+     *
+     * @param string $file The extracted settings.json.
+     * @return array [key => value], checked
+     */
+    private function settings(string $file): array {
+        $data = $this->json('settings.json', $file);
+        if ($data === null) {
+            return [];
+        }
+        $flag = fn($v) => $v === 0 || $v === 1;
+        $livemax = 2;
+        foreach (runtime_registry::get_all() as $runtime) {
+            $livemax = max($livemax, (int)$runtime->capabilities()->maxusers);
+        }
+        $checks = [
+            'intro' => fn($v) => is_string($v) && mb_check_encoding($v, 'UTF-8'),
+            // FORMAT_* are strings.
+            'introformat' => fn($v) => is_int($v)
+                && in_array((string)$v, [FORMAT_MOODLE, FORMAT_HTML, FORMAT_PLAIN, FORMAT_MARKDOWN], true),
+            'livemode' => fn($v) => in_array($v, [live_settings::MODE_OFF, live_settings::MODE_FIXED,
+                live_settings::MODE_DYNAMIC], true),
+            'liverooms' => fn($v) => is_int($v) && $v >= 0 && $v <= live_settings::MAX_ROOMS,
+            'livemaxusers' => fn($v) => is_int($v) && $v >= 2 && $v <= $livemax,
+            'livevideo' => $flag,
+            'livedance' => $flag,
+            'stagevoice' => $flag,
+            'startmood' => fn($v) => $v === '' || in_array($v, room_looks::MOODS, true),
+            'daycycle' => fn($v) => in_array($v, daylight::CYCLES, true),
+            'timepressure' => fn($v) => in_array($v, mechanics::TIMEPRESSURES, true),
+            'failgrade' => fn($v) => in_array($v, [mechanics::FAILGRADE_ZERO, mechanics::FAILGRADE_EARNED], true),
+            'failretry' => fn($v) => in_array($v, [mechanics::FAILRETRY_NOW, mechanics::FAILRETRY_TEACHER], true),
+            'completionobjectives' => $flag,
+        ];
+        $settings = [];
+        foreach ($data as $key => $value) {
+            $key = (string)$key;
+            if (!isset($checks[$key])) {
+                $this->warnings[] = ['file' => 'settings.json', 'key' => $key, 'message' => 'is not a setting this site '
+                    . 'knows: left out'];
+                continue;
+            }
+            if (!$checks[$key]($value)) {
+                $this->fail('settings.json', $key, 'is not a value the activity\'s settings allow');
+                continue;
+            }
+            $settings[$key] = $value;
+        }
+        if (isset($settings['intro'])) {
+            // The description is shown as the activity's own: cleaned here as any text from outside the site is.
+            $format = (string)($settings['introformat'] ?? FORMAT_HTML);
+            $settings['intro'] = $format === FORMAT_PLAIN ? $settings['intro'] : clean_text($settings['intro'], $format);
+        }
+        return $settings;
     }
 
     /**
@@ -618,9 +744,9 @@ final class world_reader {
     }
 
     /**
-     * Refuse two scene documents with the same scene id, or an id (start point, zone, prop or object) used in two rooms:
-     * what the tasks, portals and plates name would go to one of them without a word. An activity's rooms never share
-     * them (scene_validator::validate_set()), so a world made from one never does.
+     * Refuse two scene documents with the same scene id, or an id (start point, zone, prop, object or person) used in two
+     * rooms: what the tasks, portals, plates and house rules name would go to one of them without a word. An activity's
+     * rooms never share them (scene_validator::validate_set()), so a world made from one never does.
      *
      * @param array $scenes [room id => scene document]
      */
@@ -638,7 +764,7 @@ final class world_reader {
                     $sceneof[$sceneid] = $roomid;
                 }
             }
-            foreach (['spawn', 'zones', 'props', 'interactables'] as $list) {
+            foreach (['spawn', 'zones', 'props', 'interactables', 'characters'] as $list) {
                 $seen = [];
                 foreach (is_array($scene[$list] ?? null) ? $scene[$list] : [] as $object) {
                     $id = is_array($object) ? ($object['id'] ?? null) : null;

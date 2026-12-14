@@ -1015,7 +1015,7 @@ final class world_test extends \advanced_testcase {
         for ($i = 0; $i < $archive->numFiles; $i++) {
             $name = (string)$archive->getNameIndex($i);
             $this->assertMatchesRegularExpression(
-                '~^(rooms/|scenes/|files/|exhibits/|package\.json$|world\.json$|graph\.json$)~',
+                '~^(rooms/|scenes/|files/|exhibits/|package\.json$|world\.json$|graph\.json$|settings\.json$|preview\.(jpg|png)$)~',
                 $name
             );
             $bytes = (string)$archive->getFromIndex($i);

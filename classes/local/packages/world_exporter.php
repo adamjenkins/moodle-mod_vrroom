@@ -32,7 +32,16 @@ use mod_vrroom\local\scene\environment_registry;
  * packages. A room, file or exhibit the activity no longer has is named in the notes (the CLI prints them): a room is
  * then written in a built-in hall, an exhibit is left out.
  *
- * Nothing about people is written: no attempts, statements, grades or answers, nor who uploaded anything.
+ * With built-in rooms by reference ($builtinref), a scene in one of mod_vrroom's own rooms (environments/builtin) carries
+ * no folder: its scene document names the room as it does in the activity, and the importing site uses its own copy, so
+ * the world stays small.
+ *
+ * The activity's settings go in settings.json (world_reader::SETTINGS: its description, live rooms, clock and time
+ * pressure, failing, completion by tasks), its description as plain text in world.json's summary, and a picture of its
+ * first room (that room's preview) as world.json's preview.
+ *
+ * Nothing about people is written: no attempts, statements, grades or answers, nor who uploaded anything; no grade
+ * settings and no course or module ids.
  *
  * Questions are never carried: graph.json keeps each answer-question objective with its question link cleared, and
  * world.json's notes say which objectives need a question chosen again.
@@ -51,9 +60,10 @@ final class world_exporter {
      * @param int $vrroomid The activity.
      * @param string $out The .vrpack file to write.
      * @param string $version The world's version.
+     * @param bool $builtinref Whether a scene in a built-in room names it only (no rooms/<room id>/ folder).
      * @return array {ok: bool, message: string, notes: string[]}
      */
-    public static function export(int $vrroomid, string $out, string $version = '1.0.0'): array {
+    public static function export(int $vrroomid, string $out, string $version = '1.0.0', bool $builtinref = false): array {
         global $DB;
         $vrroom = $DB->get_record('vrroom', ['id' => $vrroomid]);
         if (!$vrroom) {
@@ -71,6 +81,7 @@ final class world_exporter {
             return ['ok' => false, 'message' => "cannot write {$out}", 'notes' => []];
         }
         $notes = [];
+        $preview = null;
         $exhibits = [];
         $roomof = [];
         $rooms = [];
@@ -81,7 +92,11 @@ final class world_exporter {
             $used[$roomid] = true;
             $roomof[(string)$scene['id']] = $roomid;
             $rooms[] = ['id' => $roomid, 'title' => (string)$scene['name']];
-            $note = self::add_surroundings($zip, "rooms/{$roomid}/", $scene, $work, $version, $vrroomid);
+            $byref = $builtinref && self::builtin_room($scene) !== null;
+            $note = $byref ? null : self::add_surroundings($zip, "rooms/{$roomid}/", $scene, $work, $version, $vrroomid);
+            if ($n === 0) {
+                $preview = self::add_preview($zip, "rooms/{$roomid}/", $scene, $byref);
+            }
             if ($note !== null) {
                 $notes[] = $note;
                 $scene = self::in_hall($scene);
@@ -138,6 +153,15 @@ final class world_exporter {
         }
         $notes = array_map([self::class, 'plain_text'], $notes);
         $world = ['start' => $rooms[0]['id'], 'rooms' => $rooms, 'links' => $links, 'notes' => $notes];
+        $summary = self::summary((string)$vrroom->intro, (int)$vrroom->introformat);
+        if ($summary !== '') {
+            $world['summary'] = $summary;
+        }
+        if ($preview !== null) {
+            $world['preview'] = $preview;
+        }
+        $zip->addFromString('settings.json', json_encode(self::settings($vrroom), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES
+            | JSON_UNESCAPED_UNICODE));
         $zip->addFromString('world.json', json_encode($world, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
         // Plain text, as world_reader wants it: no markup, no control characters.
         $title = format_string($vrroom->name, true, ['context' => $context, 'escape' => false]);
@@ -151,6 +175,112 @@ final class world_exporter {
             return ['ok' => false, 'message' => "cannot write {$out}", 'notes' => $notes];
         }
         return ['ok' => true, 'message' => "wrote {$out}", 'notes' => $notes];
+    }
+
+    /**
+     * The activity's settings a world carries (world_reader::SETTINGS), as numbers and text the reader checks.
+     *
+     * @param \stdClass $vrroom The activity's row.
+     * @return array
+     */
+    private static function settings(\stdClass $vrroom): array {
+        $settings = [];
+        foreach (world_reader::SETTINGS as $key) {
+            if (!property_exists($vrroom, $key)) {
+                continue;
+            }
+            $value = $vrroom->$key;
+            $settings[$key] = in_array($key, ['intro', 'startmood'], true) ? (string)$value : (int)$value;
+        }
+        return $settings;
+    }
+
+    /**
+     * An activity's description as world.json's summary: plain text, on one line, at most world_reader::MAX_SUMMARY
+     * characters ('' when it has none).
+     *
+     * @param string $intro The description.
+     * @param int $format Its format.
+     * @return string
+     */
+    private static function summary(string $intro, int $format): string {
+        $text = self::plain_text((string)preg_replace('/\s+/u', ' ', content_to_text($intro, $format)));
+        if (\core_text::strlen($text) > world_reader::MAX_SUMMARY) {
+            $text = rtrim(\core_text::substr($text, 0, world_reader::MAX_SUMMARY - 1)) . '…';
+        }
+        return $text;
+    }
+
+    /**
+     * The built-in room (mod_vrroom's environments/builtin) a scene stands in, or null when it is in another room.
+     *
+     * @param array $scene The scene.
+     * @return array|null environment_registry::raw_pack_room()'s result
+     */
+    private static function builtin_room(array $scene): ?array {
+        $environment = is_array($scene['environment'] ?? null) ? $scene['environment'] : [];
+        if (($environment['type'] ?? null) !== 'pack' || ($environment['pack'] ?? null) !== environment_registry::BUILTIN_PACK) {
+            return null;
+        }
+        return environment_registry::raw_pack_room(environment_registry::BUILTIN_PACK, (string)($environment['room'] ?? ''));
+    }
+
+    /**
+     * The world's picture: the first room's preview, as its folder carries it, or (a built-in room by reference, which
+     * has no folder) the installed room's preview written at the world's root. At most world_reader::MAX_PREVIEW bytes.
+     *
+     * @param \ZipArchive $zip The world being written (the first room's folder already added).
+     * @param string $prefix The first room's folder, rooms/<room id>/.
+     * @param array $scene The first room's scene.
+     * @param bool $byref Whether its room is a built-in room by reference.
+     * @return string|null The picture's path in the world, or null when there is none.
+     */
+    private static function add_preview(\ZipArchive $zip, string $prefix, array $scene, bool $byref): ?string {
+        if ($byref) {
+            $found = self::builtin_room($scene);
+            $file = $found ? $found['dir'] . '/' . ($found['raw']['preview'] ?? '') : '';
+            foreach (['.jpg', '.png'] as $type) {
+                if (str_ends_with($file, $type) && is_readable($file) && filesize($file) <= world_reader::MAX_PREVIEW) {
+                    $zip->addFile($file, 'preview' . $type);
+                    return 'preview' . $type;
+                }
+            }
+            return null;
+        }
+        $environment = is_array($scene['environment'] ?? null) ? $scene['environment'] : [];
+        if (($environment['type'] ?? null) !== 'pack') {
+            return null;
+        }
+        $pack = (string)($environment['pack'] ?? '');
+        // The size of each picture the room's folder may carry, read from where it was copied from.
+        $sizes = [];
+        if (str_starts_with($pack, environment_registry::PACKAGE_PREFIX)) {
+            $row = package_store::get((int)substr($pack, strlen(environment_registry::PACKAGE_PREFIX)));
+            if ($row) {
+                [$place, $area] = package_store::place((int)$row->vrroomid);
+                foreach (['preview.jpg', 'preview.png'] as $name) {
+                    $file = get_file_storage()->get_file($place->id, 'mod_vrroom', $area, (int)$row->id, '/', $name);
+                    if ($file) {
+                        $sizes[$name] = (int)$file->get_filesize();
+                    }
+                }
+            }
+        } else {
+            $found = environment_registry::raw_pack_room($pack, (string)($environment['room'] ?? ''));
+            $file = $found ? $found['dir'] . '/' . ($found['raw']['preview'] ?? '') : '';
+            foreach (['.jpg', '.png'] as $type) {
+                if (str_ends_with($file, $type) && is_readable($file)) {
+                    $sizes['preview' . $type] = (int)filesize($file);
+                }
+            }
+        }
+        foreach ($sizes as $name => $size) {
+            // Only a picture the folder really holds (a room that could not be carried has none).
+            if ($size > 0 && $size <= world_reader::MAX_PREVIEW && $zip->locateName($prefix . $name) !== false) {
+                return $prefix . $name;
+            }
+        }
+        return null;
     }
 
     /**

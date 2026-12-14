@@ -19,9 +19,11 @@ namespace mod_vrroom\local\packages;
 use mod_vrroom\local\editor\editor_manager;
 use mod_vrroom\local\graph\graph_validator;
 use mod_vrroom\local\instance_manager;
+use mod_vrroom\local\live_settings;
 use mod_vrroom\local\panorama;
 use mod_vrroom\local\questions\slots;
 use mod_vrroom\local\scene\environment_registry;
+use mod_vrroom\local\scene\id_paths;
 use mod_vrroom\local\scene\scene_validator;
 use mod_vrroom\local\template\compiled_activity;
 
@@ -37,13 +39,21 @@ use mod_vrroom\local\template\compiled_activity;
  * they place (exhibits/) become the activity's own exhibit packages.
  *
  * Ids are made to fit the activity: a scene id or an id of a start point, zone, prop, object, character or role-play
- * place already used (by the activity, or by an earlier room of the world) is renamed, and everything that names it
- * (portals, plates, doors, the task graph) follows. Questions are never carried: an answer-question objective keeps its
- * slot with no question chosen (one notice lists those tasks), and nothing is ever created in a question bank. A file
- * a scene names that neither the world nor the activity holds refuses the import; an exhibit the world does not carry
- * is the activity's own, or a site library exhibit copied into the activity (as the room editor does), or else it is
- * left out with a notice, and refuses the import only when a task depends on it; a task naming anything else that is missing
- * refuses the import, naming the task and the thing (check()).
+ * place already used (by the activity, or by an earlier room of the world) is renamed, and so is an objective, rule or
+ * meter id of the task graph the activity's graph already has; everything that names it follows, at every place
+ * id_paths lists (portals, plates, doors, house rules, the conditions of house rules, dialogue starts and screens, the
+ * task graph). A condition that waits on a course activity ({activity: cmid}) names an activity of the course the world
+ * came from: it is kept, and one notice lists them to be chosen again.
+ *
+ * Questions are never carried: an answer-question objective keeps its slot with no question chosen (one notice lists
+ * those tasks), and nothing is ever created in a question bank. A file a scene names that neither the world nor the
+ * activity holds refuses the import; an exhibit the world does not carry is the activity's own, or a site library
+ * exhibit copied into the activity (as the room editor does), or else it is left out with a notice, and refuses the
+ * import only when a task depends on it; a task naming anything else that is missing refuses the import, naming the task
+ * and the thing (check()).
+ *
+ * With its settings asked for (replace only), the world's settings.json becomes the activity's settings
+ * (apply_settings()).
  *
  * Two ways in: replace (the activity's rooms and tasks become the world's: a new activity, refused once students have
  * attempts) or add (the world's rooms are added after the activity's, its tasks after the activity's tasks, the
@@ -111,6 +121,27 @@ final class world_importer {
     /** @var array Exhibits left out (placed in a room, not in the world): [item id => its name]. */
     private array $leftout = [];
 
+    /** @var array Per room, every id of its objects and what it is now: [room id => [old => new]]. */
+    private array $roomids = [];
+
+    /** @var array Per room, its characters' ids and what each is now: [room id => [old => new]]. */
+    private array $characterids = [];
+
+    /** @var array The world's objective ids and what each is now: [old => new]. */
+    private array $objectiveids = [];
+
+    /** @var array The world's task graph rule ids and what each is now: [old => new]. */
+    private array $ruleids = [];
+
+    /** @var array The world's meter ids and what each is now: [old => new]. */
+    private array $meterids = [];
+
+    /** @var string[] The hint ids of the activity's graph (add mode). */
+    private array $existinghints = [];
+
+    /** @var int[] Course module ids the world's conditions wait on (another course's): [cmid => cmid]. */
+    private array $activities = [];
+
     /**
      * Read a world package and make it part of an activity.
      *
@@ -120,6 +151,8 @@ final class world_importer {
      * @param int $userid Who uploads it.
      * @param bool $replace True: the activity's rooms and tasks become the world's; false: the world's are added.
      * @param string $licence The site licence chosen for its rooms (licences::FROM_PACKAGE: as each room states).
+     * @param bool $applysettings With $replace: the world's settings (settings.json: description, live rooms, clock and
+     *     time pressure, failing, completion by tasks) become the activity's. Never in add mode.
      * @return array {ok: bool, errors: [{file, key, message}], warnings: [{file, key, message}],
      *     scenes: [room id => scene id], packages: [room id => package row id]}
      */
@@ -129,7 +162,8 @@ final class world_importer {
         \context_module $context,
         int $userid,
         bool $replace,
-        string $licence = licences::FROM_PACKAGE
+        string $licence = licences::FROM_PACKAGE,
+        bool $applysettings = false
     ): array {
         $read = world_reader::read($zip, make_request_directory());
         if (!$read['ok']) {
@@ -137,7 +171,7 @@ final class world_importer {
                 'packages' => []];
         }
         $importer = new self();
-        return $importer->run($read, $vrroom, $context, $userid, $replace, $licence);
+        return $importer->run($read, $vrroom, $context, $userid, $replace, $licence, $replace && $applysettings);
     }
 
     /**
@@ -177,6 +211,7 @@ final class world_importer {
      * @param int $userid Who uploads it.
      * @param bool $replace See import().
      * @param string $licence See import().
+     * @param bool $applysettings Whether the world's settings become the activity's (replace only).
      * @return array See import().
      */
     private function run(
@@ -185,7 +220,8 @@ final class world_importer {
         \context_module $context,
         int $userid,
         bool $replace,
-        string $licence
+        string $licence,
+        bool $applysettings = false
     ): array {
         global $DB;
         $lock = \core\lock\lock_config::get_lock_factory('mod_vrroom')->get_lock('editor_' . (int)$vrroom->id, self::LOCK_TIMEOUT);
@@ -193,6 +229,7 @@ final class world_importer {
             throw new \moodle_exception('erroreditorconflict', 'mod_vrroom');
         }
         $stored = [];
+        $settingsapplied = false;
         try {
             $fresh = $DB->get_record('vrroom', ['id' => $vrroom->id], '*', MUST_EXIST);
             if ($replace && instance_manager::has_attempts((int)$fresh->id)) {
@@ -240,11 +277,18 @@ final class world_importer {
                 }
                 // The editor files the rooms use, each checked as the room editor's own upload checks it.
                 $this->store_files($read, $context, $userid);
-                // 2. A scene per room, the portals, the tasks.
+                // 2. A scene per room, the portals, the tasks (the task graph's new ids first: the rooms' conditions name
+                // its objectives).
+                $this->graph_ids($read['graph'], $graph);
                 $scenes = $this->scenes($read, $stored, $context, (int)$fresh->id);
                 $slotoffset = self::max_slot($graph, $bindings);
                 if ($read['graph'] !== null) {
-                    $graph = $this->merge_graph($graph, $this->world_graph($read['graph'], $graph, $slotoffset));
+                    $graph = $this->merge_graph($graph, $this->world_graph($read['graph'], $slotoffset));
+                }
+                if ($this->activities) {
+                    $this->advise('', '', 'waits on course activities of the course it came from (their ids: '
+                        . implode(', ', $this->activities) . '): choose the activity again in each house rule, person '
+                        . 'and screen that waits on one (the room editor shows it as no longer in the course)');
                 }
                 foreach ($scenes as $i => $scene) {
                     $scenes[$i] = $this->offset_questions($scene, $slotoffset);
@@ -269,6 +313,7 @@ final class world_importer {
                     $customised = (int)($fresh->customised ?? 0) > 0 ? (int)$fresh->customised : $now;
                     $DB->set_field('vrroom', 'customised', $customised, ['id' => $fresh->id]);
                     $DB->set_field('vrroom', 'timemodified', $now, ['id' => $fresh->id]);
+                    $settingsapplied = $applysettings && $this->apply_settings($fresh, $read['settings'] ?? []);
                     $transaction->allow_commit();
                 } catch (\Throwable $e) {
                     $transaction->rollback($e);
@@ -287,6 +332,10 @@ final class world_importer {
             }
         } finally {
             $lock->release();
+        }
+        if (!empty($settingsapplied)) {
+            // The course page and completion read the description and the completion rule from the course cache.
+            rebuild_course_cache((int)$fresh->course, true);
         }
         \mod_vrroom\event\scene_updated::create([
             'objectid' => $fresh->id,
@@ -462,6 +511,8 @@ final class world_importer {
             $this->usedscenes[$sceneid] = true;
             $this->sceneof[$roomid] = $sceneid;
             $this->renamed[$roomid] = [];
+            $this->roomids[$roomid] = [];
+            $this->characterids[$roomid] = [];
             foreach (self::ID_LISTS as $list) {
                 if (!is_array($scene[$list] ?? null)) {
                     continue;
@@ -481,6 +532,10 @@ final class world_importer {
                         }
                     } else {
                         $this->keptworld[$old] = true;
+                    }
+                    $this->roomids[$roomid][$old] = $new;
+                    if ($list === 'characters') {
+                        $this->characterids[$roomid][$old] = $new;
                     }
                     $this->usedids[$new] = true;
                 }
@@ -767,16 +822,36 @@ final class world_importer {
     }
 
     /**
-     * Point what a room names at the ids it now has: an object's zone and the object it opens, a plate's doors, a
-     * portal's room and start point. A portal to a room the world does not hold is left out.
+     * Point what a room names at the ids it now has, at every place id_paths lists: an object's zone and the object it
+     * opens, a plate's doors, a house rule's zone, enforcers and landing, and the conditions of house rules, dialogue
+     * starts and screens (a renamed thing, person or objective; an ending of a renamed person). A portal leads to the
+     * room and start point it named (portal_target()); a portal to a room the world does not hold is left out, as is a
+     * door that names nothing the room has.
      *
      * @param string $roomid The room.
      * @param array $scene The scene.
      * @return array The scene.
      */
     private function references(string $roomid, array $scene): array {
-        $map = $this->renamed[$roomid];
-        $rename = fn($id) => is_string($id) ? ($map[$id] ?? $id) : $id;
+        $exact = fn($id) => is_string($id) ? ($this->renamed[$roomid][$id] ?? $id) : $id;
+        $scene = id_paths::map($scene, id_paths::SCENE, [
+            'zone' => $exact,
+            'spawn' => $exact,
+            'character' => $exact,
+            // A thing, or a part of an exhibit ('<id>-<part>').
+            'object' => fn($id) => is_string($id) ? self::prefixed($id, $this->roomids[$roomid]) : $id,
+            'piece' => fn($id) => is_string($id) ? self::piece($id, fn($base) => self::prefixed($base, $this->roomids[$roomid]))
+                : $id,
+            // An ending ('<person>-<ending>'): the person's new id.
+            'ending' => fn($id) => is_string($id) ? self::prefixed($id, $this->characterids[$roomid], false) : $id,
+            'objective' => fn($id) => is_string($id) ? ($this->objectiveids[$id] ?? $id) : $id,
+            'activity' => function ($id) {
+                if (is_int($id)) {
+                    $this->activities[$id] = $id;
+                }
+                return $id;
+            },
+        ]);
         $ids = [];
         foreach (['interactables', 'props'] as $list) {
             foreach (is_array($scene[$list] ?? null) ? $scene[$list] : [] as $object) {
@@ -785,10 +860,10 @@ final class world_importer {
                 }
             }
         }
-        $plate = function (array $object) use ($rename, $ids): array {
+        $plate = function (array $object) use ($ids): array {
             if (isset($object['physics']['plate']['opens']) && is_array($object['physics']['plate']['opens'])) {
                 $object['physics']['plate']['opens'] = array_values(array_filter(
-                    array_map($rename, $object['physics']['plate']['opens']),
+                    $object['physics']['plate']['opens'],
                     fn($id) => is_string($id) && isset($ids[$id])
                 ));
             }
@@ -801,14 +876,8 @@ final class world_importer {
         }
         $kept = [];
         foreach (is_array($scene['interactables'] ?? null) ? $scene['interactables'] : [] as $item) {
-            if (isset($item['zone']) && is_string($item['zone'])) {
-                $item['zone'] = $rename($item['zone']);
-            }
-            if (isset($item['opens']) && is_string($item['opens'])) {
-                $item['opens'] = $rename($item['opens']);
-                if (!isset($ids[$item['opens']])) {
-                    unset($item['opens']);
-                }
+            if (isset($item['opens']) && is_string($item['opens']) && !isset($ids[$item['opens']])) {
+                unset($item['opens']);
             }
             $item = $plate($item);
             if (($item['kind'] ?? null) === 'portal') {
@@ -826,6 +895,42 @@ final class world_importer {
             $scene['interactables'] = $kept;
         }
         return $scene;
+    }
+
+    /**
+     * An id in the new ids when it is one of a room's own ids, or when it starts with one and a dash (an exhibit's
+     * part '<id>-<part>', a person's ending '<id>-<ending>'): the longest such id decides, so a kept "lamp-shade" beside
+     * a renamed "lamp" stays "lamp-shade".
+     *
+     * @param string $id The id.
+     * @param array $ids The room's ids: [old => new].
+     * @param bool $exact Whether the id itself may be one of them (false: only '<id>-<rest>').
+     * @return string
+     */
+    private static function prefixed(string $id, array $ids, bool $exact = true): string {
+        if ($exact && isset($ids[$id])) {
+            return (string)$ids[$id];
+        }
+        $best = null;
+        foreach (array_keys($ids) as $old) {
+            $old = (string)$old;
+            if (str_starts_with($id, $old . '-') && ($best === null || strlen($old) > strlen($best))) {
+                $best = $old;
+            }
+        }
+        return $best === null ? $id : $ids[$best] . substr($id, strlen($best));
+    }
+
+    /**
+     * A piece ('<id>', or '<id>#<n>': one copy of a set) with its id in the new ids.
+     *
+     * @param string $piece The piece.
+     * @param callable $id Gives an id in the new ids.
+     * @return string
+     */
+    private static function piece(string $piece, callable $id): string {
+        $hash = strpos($piece, '#');
+        return $hash === false ? (string)$id($piece) : $id(substr($piece, 0, $hash)) . substr($piece, $hash);
     }
 
     /**
@@ -985,94 +1090,102 @@ final class world_importer {
     }
 
     /**
-     * The world's task graph in the activity's ids: what it names follows the renamed rooms and objects, its objective,
-     * rule and hint ids are made unique beside the activity's, its question slots are numbered after the activity's.
+     * The new ids of the world's objectives, rules and meters: each kept, or renamed when the activity's graph has it
+     * already (add mode). Worked out before the rooms, whose conditions name the objectives.
+     *
+     * @param array|null $world The world's graph (checked), or null when it has none.
+     * @param array $graph The activity's graph (in add mode; empty in replace mode).
+     */
+    private function graph_ids(?array $world, array $graph): void {
+        if ($world === null) {
+            return;
+        }
+        $used = [];
+        foreach (['objectives' => 'objective', 'rules' => 'rule', 'meters' => 'meter'] as $list => $kind) {
+            $used[$kind] = [];
+            foreach (is_array($graph[$list] ?? null) ? $graph[$list] : [] as $entry) {
+                if (is_array($entry) && isset($entry['id'])) {
+                    $used[$kind][(string)$entry['id']] = true;
+                }
+            }
+        }
+        foreach (is_array($graph['objectives'] ?? null) ? $graph['objectives'] : [] as $objective) {
+            foreach (is_array($objective['hints'] ?? null) ? $objective['hints'] : [] as $hint) {
+                $this->existinghints[] = (string)($hint['id'] ?? '');
+            }
+        }
+        $maps = ['objective' => [], 'rule' => [], 'meter' => []];
+        foreach (['objectives' => 'objective', 'rules' => 'rule', 'meters' => 'meter'] as $list => $kind) {
+            foreach (is_array($world[$list] ?? null) ? $world[$list] : [] as $entry) {
+                $old = (string)$entry['id'];
+                // An all-digit id is refused by graph_validator; free_id() keeps letters, so a renamed one stays valid.
+                $new = self::free_id($old, $used[$kind]);
+                $used[$kind][$new] = true;
+                $maps[$kind][$old] = $new;
+            }
+        }
+        $this->objectiveids = $maps['objective'];
+        $this->ruleids = $maps['rule'];
+        $this->meterids = $maps['meter'];
+    }
+
+    /**
+     * The world's task graph in the activity's ids: its objective, rule, hint and meter ids made unique beside the
+     * activity's (graph_ids()), what it names followed at every place id_paths lists (the renamed rooms, things, people,
+     * objectives, rules and meters), its question slots numbered after the activity's.
      *
      * @param array $world The world's graph (checked; question links cleared).
-     * @param array $graph The activity's graph (in add mode; empty in replace mode).
      * @param int $offset The activity's highest question slot.
      * @return array The world's graph.
      */
-    private function world_graph(array $world, array $graph, int $offset): array {
-        $used = ['objective' => [], 'rule' => [], 'hint' => []];
-        foreach (is_array($graph['objectives'] ?? null) ? $graph['objectives'] : [] as $objective) {
-            $used['objective'][(string)($objective['id'] ?? '')] = true;
-            foreach (is_array($objective['hints'] ?? null) ? $objective['hints'] : [] as $hint) {
-                $used['hint'][(string)($hint['id'] ?? '')] = true;
-            }
+    private function world_graph(array $world, int $offset): array {
+        $usedhints = [];
+        foreach ($this->existinghints as $hintid) {
+            $usedhints[$hintid] = true;
         }
-        foreach (is_array($graph['rules'] ?? null) ? $graph['rules'] : [] as $rule) {
-            $used['rule'][(string)($rule['id'] ?? '')] = true;
-        }
-        $objectives = [];
         foreach ($world['objectives'] as $k => $objective) {
-            $new = self::free_id((string)$objective['id'], $used['objective']);
-            // An all-digit id is refused by graph_validator; free_id() keeps letters, so a renamed one stays valid.
-            $used['objective'][$new] = true;
-            $objectives[(string)$objective['id']] = $new;
-            $world['objectives'][$k]['id'] = $new;
+            $world['objectives'][$k]['id'] = $this->objectiveids[(string)$objective['id']] ?? $objective['id'];
             foreach (is_array($objective['hints'] ?? null) ? $objective['hints'] : [] as $h => $hint) {
-                $hintid = self::free_id((string)$hint['id'], $used['hint']);
-                $used['hint'][$hintid] = true;
+                $hintid = self::free_id((string)$hint['id'], $usedhints);
+                $usedhints[$hintid] = true;
                 $world['objectives'][$k]['hints'][$h]['id'] = $hintid;
             }
-        }
-        $objectiveid = fn($id) => is_string($id) ? ($objectives[$id] ?? $id) : $id;
-        foreach ($world['objectives'] as $k => $o) {
-            switch ($o['type']) {
-                case 'visit_zone':
-                    $world['objectives'][$k]['zone'] = $this->graph_id($o['zone']);
-                    if (isset($o['scene'])) {
-                        $world['objectives'][$k]['scene'] = $this->graph_scene($o['scene']);
-                    }
-                    break;
-                case 'interact':
-                    $world['objectives'][$k]['target'] = $this->graph_id($o['target']);
-                    break;
-                case 'collect':
-                    $world['objectives'][$k]['targets'] = array_map(fn($id) => $this->graph_id($id), $o['targets']);
-                    break;
-                case 'sequence':
-                    $world['objectives'][$k]['steps'] = array_map($objectiveid, $o['steps']);
-                    break;
-                case 'answer_question':
-                    $world['objectives'][$k]['slot'] = (int)$o['slot'] + $offset;
-                    break;
-            }
-            if (isset($o['unlock']['after']) && is_array($o['unlock']['after'])) {
-                $world['objectives'][$k]['unlock']['after'] = array_map($objectiveid, $o['unlock']['after']);
+            if ($objective['type'] === 'answer_question') {
+                $world['objectives'][$k]['slot'] = (int)$objective['slot'] + $offset;
             }
         }
-        $world['hidden'] = array_map(fn($id) => $this->graph_id($id), is_array($world['hidden'] ?? null) ? $world['hidden'] : []);
         foreach (is_array($world['rules'] ?? null) ? $world['rules'] : [] as $k => $rule) {
-            $ruleid = self::free_id((string)$rule['id'], $used['rule']);
-            $used['rule'][$ruleid] = true;
-            $world['rules'][$k]['id'] = $ruleid;
-            $on = $rule['on'];
-            if (isset($on['objective'])) {
-                $world['rules'][$k]['on']['objective'] = $objectiveid($on['objective']);
-            }
-            if (($on['on'] ?? null) === 'event' && isset($on['id'])) {
-                $world['rules'][$k]['on']['id'] = ($on['type'] ?? null) === 'scene' ? $this->graph_scene($on['id'])
-                    : $this->graph_id($on['id']);
-            }
-            foreach ($rule['actions'] as $a => $action) {
-                if (isset($action['target'])) {
-                    $world['rules'][$k]['actions'][$a]['target'] = $this->graph_id($action['target']);
-                }
-                if (isset($action['objective'])) {
-                    $world['rules'][$k]['actions'][$a]['objective'] = $objectiveid($action['objective']);
-                }
+            $world['rules'][$k]['id'] = $this->ruleids[(string)$rule['id']] ?? $rule['id'];
+            foreach (is_array($rule['actions'] ?? null) ? $rule['actions'] : [] as $a => $action) {
                 if (($action['do'] ?? null) === 'open_question' && is_int($action['slot'] ?? null)) {
                     $world['rules'][$k]['actions'][$a]['slot'] = $action['slot'] + $offset;
                 }
             }
         }
+        foreach (is_array($world['meters'] ?? null) ? $world['meters'] : [] as $k => $meter) {
+            if (is_array($meter) && isset($meter['id'])) {
+                $world['meters'][$k]['id'] = $this->meterids[(string)$meter['id']] ?? $meter['id'];
+            }
+        }
+        $thing = fn($id) => $this->graph_id($id);
+        $world = id_paths::map($world, id_paths::GRAPH, [
+            'zone' => $thing,
+            'spawn' => $thing,
+            'object' => $thing,
+            'character' => $thing,
+            'piece' => fn($id) => is_string($id) ? self::piece($id, $thing) : $id,
+            'scene' => fn($id) => $this->graph_scene($id),
+            'objective' => fn($id) => is_string($id) ? ($this->objectiveids[$id] ?? $id) : $id,
+            'rule' => fn($id) => is_string($id) ? ($this->ruleids[$id] ?? $id) : $id,
+            'meter' => fn($id) => is_string($id) ? ($this->meterids[$id] ?? $id) : $id,
+        ]);
+        $world['hidden'] = is_array($world['hidden'] ?? null) ? $world['hidden'] : [];
         return $world;
     }
 
     /**
-     * The activity's tasks with the world's after them (replace mode: the activity's graph is empty).
+     * The activity's tasks with the world's after them (replace mode: the activity's graph is empty), its meters with
+     * the world's after them.
      *
      * @param array $graph The activity's graph.
      * @param array $world The world's graph, in the activity's ids.
@@ -1093,10 +1206,45 @@ final class world_importer {
             is_array($graph['hidden'] ?? null) ? $graph['hidden'] : [],
             $world['hidden']
         )));
+        $meters = array_merge(
+            is_array($graph['meters'] ?? null) ? $graph['meters'] : [],
+            is_array($world['meters'] ?? null) ? $world['meters'] : []
+        );
+        if ($meters || array_key_exists('meters', $graph)) {
+            $merged['meters'] = $meters;
+        }
         if (!array_key_exists('timelimit', $graph) && array_key_exists('timelimit', $world)) {
             $merged['timelimit'] = $world['timelimit'];
         }
         return $merged;
+    }
+
+    /**
+     * Make a world's settings (world_reader: checked, known keys only) the activity's, one column at a time (never the
+     * whole row: what the world does not set is left as it is). The live mode and rooms are cleaned for the activity's
+     * run mode, as the activity form cleans them.
+     *
+     * @param \stdClass $vrroom The activity's row.
+     * @param array $settings The world's settings.
+     * @return bool Whether any column was set.
+     */
+    private function apply_settings(\stdClass $vrroom, array $settings): bool {
+        global $DB;
+        $values = array_intersect_key($settings, array_flip(world_reader::SETTINGS));
+        if (array_key_exists('livemode', $values)) {
+            $values['livemode'] = live_settings::clean_mode(
+                $values['livemode'],
+                live_settings::runtime_has_multirooms((string)$vrroom->runtime)
+            );
+        }
+        if (array_key_exists('liverooms', $values)) {
+            $mode = (int)($values['livemode'] ?? $vrroom->livemode);
+            $values['liverooms'] = live_settings::clean_rooms($values['liverooms'], $mode);
+        }
+        foreach ($values as $column => $value) {
+            $DB->set_field('vrroom', $column, $value, ['id' => $vrroom->id]);
+        }
+        return (bool)$values;
     }
 
     /**

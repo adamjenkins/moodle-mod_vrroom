@@ -1,0 +1,300 @@
+{
+  "schema": "vrroom-scene/1",
+  "id": "hall-scene",
+  "name": "Every place an id lives",
+  "environment": {
+    "type": "preset",
+    "preset": "gallery-hall"
+  },
+  "spawn": [
+    {
+      "id": "door",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "yaw": 0
+    },
+    {
+      "id": "yard",
+      "position": [
+        1,
+        0,
+        1
+      ],
+      "yaw": 0
+    }
+  ],
+  "zones": [
+    {
+      "id": "airside",
+      "center": [
+        0,
+        1,
+        0
+      ],
+      "size": [
+        2,
+        2,
+        2
+      ]
+    }
+  ],
+  "props": [
+    {
+      "id": "plate",
+      "shape": "box",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "size": [
+        1,
+        0.05,
+        1
+      ],
+      "physics": {
+        "body": "fixed",
+        "plate": {
+          "weight": 2,
+          "opens": [
+            "gate"
+          ]
+        }
+      }
+    }
+  ],
+  "interactables": [
+    {
+      "id": "gate",
+      "kind": "model",
+      "name": "Gate",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "zone": "airside",
+      "opens": "box",
+      "physics": {
+        "body": "fixed",
+        "plate": {
+          "weight": 1,
+          "opens": [
+            "gate-2"
+          ]
+        }
+      }
+    },
+    {
+      "id": "box",
+      "kind": "hotspot",
+      "name": "Box",
+      "position": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "gate-2",
+      "kind": "hotspot",
+      "name": "Second gate",
+      "position": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "way",
+      "kind": "portal",
+      "name": "Out",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "target": {
+        "scene": "yard-scene",
+        "spawn": "gatehouse"
+      }
+    }
+  ],
+  "characters": [
+    {
+      "id": "guard",
+      "name": "Guard",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dialogue": {
+        "start": [
+          {
+            "when": {
+              "all": [
+                {
+                  "ending": "guard-Through"
+                },
+                {
+                  "not": {
+                    "object": "box"
+                  }
+                }
+              ]
+            },
+            "line": "again"
+          },
+          {
+            "when": {
+              "any": [
+                {
+                  "objective": "find-box"
+                },
+                {
+                  "activity": 41
+                },
+                {
+                  "time": "noon",
+                  "is": "after"
+                }
+              ]
+            },
+            "line": "hello"
+          },
+          {
+            "line": "hello"
+          }
+        ],
+        "lines": {
+          "hello": {
+            "text": "Hello"
+          },
+          "again": {
+            "text": "Again"
+          }
+        }
+      }
+    },
+    {
+      "id": "guard-2",
+      "name": "Second guard",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  ],
+  "clock": {
+    "times": {
+      "noon": 10
+    }
+  },
+  "houserules": [
+    {
+      "id": "hr-first",
+      "name": "First",
+      "zone": "airside",
+      "until": [
+        {
+          "ending": "guard-Through"
+        },
+        {
+          "object": "gate"
+        },
+        {
+          "objective": "find-box"
+        },
+        {
+          "activity": 42
+        },
+        {
+          "cleared": "roleplay:security:b"
+        }
+      ],
+      "enforcers": [
+        "guard",
+        "guard-2"
+      ],
+      "roles": [
+        "roleplay:security:b"
+      ],
+      "reset": {
+        "show": "fade",
+        "landing": "yard"
+      }
+    },
+    {
+      "id": "hr-second",
+      "name": "Second",
+      "zone": "airside",
+      "until": [],
+      "from": [
+        {
+          "rule": "hr-first"
+        },
+        {
+          "not": {
+            "all": [
+              {
+                "activity": 43
+              },
+              {
+                "any": [
+                  {
+                    "objective": "find-box"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "enforcers": [
+        "guard"
+      ],
+      "reset": {
+        "landing": "door"
+      }
+    }
+  ],
+  "screens": {
+    "gate7": [
+      {
+        "when": {
+          "activity": 44
+        },
+        "lines": [
+          "Done"
+        ]
+      },
+      {
+        "when": {
+          "object": "box"
+        },
+        "lines": [
+          "Box"
+        ]
+      },
+      {
+        "lines": [
+          "Waiting"
+        ]
+      }
+    ],
+    "remarks": [
+      {
+        "text": "Nothing"
+      }
+    ]
+  }
+}

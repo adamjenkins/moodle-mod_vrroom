@@ -1,0 +1,181 @@
+{
+  "schema": "vrroom-graph/1",
+  "hidden": [
+    "box"
+  ],
+  "meters": [
+    {
+      "id": "fire",
+      "name": "Fire",
+      "start": 50,
+      "thresholds": [
+        {
+          "id": "low",
+          "at": 20,
+          "direction": "down"
+        }
+      ]
+    }
+  ],
+  "objectives": [
+    {
+      "id": "reach",
+      "type": "visit_zone",
+      "title": "Reach",
+      "zone": "airside",
+      "scene": "hall-scene"
+    },
+    {
+      "id": "find-box",
+      "type": "interact",
+      "title": "Find",
+      "target": "box",
+      "unlock": {
+        "after": [
+          "reach"
+        ]
+      }
+    },
+    {
+      "id": "gather",
+      "type": "collect",
+      "title": "Gather",
+      "targets": [
+        "box",
+        "gate"
+      ],
+      "count": 1,
+      "into": "airside"
+    },
+    {
+      "id": "order",
+      "type": "sequence",
+      "title": "Order",
+      "steps": [
+        "reach",
+        "find-box"
+      ]
+    },
+    {
+      "id": "warm",
+      "type": "meter_reached",
+      "title": "Warm",
+      "meter": "fire",
+      "threshold": "low"
+    }
+  ],
+  "rules": [
+    {
+      "id": "r-objective",
+      "on": {
+        "on": "objective_completed",
+        "objective": "reach"
+      },
+      "actions": [
+        {
+          "do": "show",
+          "target": "gate"
+        },
+        {
+          "do": "unlock",
+          "objective": "order"
+        }
+      ]
+    },
+    {
+      "id": "r-scene",
+      "on": {
+        "on": "event",
+        "verb": "entered",
+        "type": "scene",
+        "id": "hall-scene"
+      },
+      "actions": [
+        {
+          "do": "meter_add",
+          "meter": "fire",
+          "amount": 5
+        }
+      ]
+    },
+    {
+      "id": "r-zone",
+      "on": {
+        "on": "event",
+        "verb": "entered",
+        "type": "zone",
+        "id": "airside"
+      },
+      "actions": [
+        {
+          "do": "say",
+          "character": "guard",
+          "text": "Stop",
+          "from": "pa"
+        }
+      ]
+    },
+    {
+      "id": "r-objective-event",
+      "on": {
+        "on": "event",
+        "type": "objective",
+        "id": "find-box"
+      },
+      "actions": [
+        {
+          "do": "sound",
+          "media": "box"
+        }
+      ]
+    },
+    {
+      "id": "r-rule-event",
+      "on": {
+        "on": "event",
+        "type": "rule",
+        "id": "r-zone"
+      },
+      "actions": [
+        {
+          "do": "scale",
+          "object": "gate",
+          "meter": "fire"
+        }
+      ]
+    },
+    {
+      "id": "r-meter",
+      "on": {
+        "on": "meter",
+        "meter": "fire",
+        "threshold": "low"
+      },
+      "actions": [
+        {
+          "do": "light",
+          "object": "box",
+          "meter": "fire"
+        }
+      ]
+    },
+    {
+      "id": "r-carry",
+      "on": {
+        "on": "carried_into",
+        "object": "box#2",
+        "zone": "airside"
+      },
+      "actions": [
+        {
+          "do": "remove_object",
+          "object": "carried"
+        },
+        {
+          "do": "remove_object",
+          "object": "gate"
+        }
+      ]
+    }
+  ]
+}

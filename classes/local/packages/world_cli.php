@@ -70,11 +70,12 @@ final class world_cli {
      * @param int $cmid The activity's course module id.
      * @param string $out The .vrpack file to write.
      * @param string $version The world's version.
+     * @param bool $builtinref Whether scenes in built-in rooms name them only, with no room folder (--builtinref).
      * @return array {code: int, lines: string[]}
      */
-    public static function export(int $cmid, string $out, string $version = '1.0.0'): array {
+    public static function export(int $cmid, string $out, string $version = '1.0.0', bool $builtinref = false): array {
         $cm = get_coursemodule_from_id('vrroom', $cmid, 0, false, MUST_EXIST);
-        $result = world_exporter::export((int)$cm->instance, $out, $version);
+        $result = world_exporter::export((int)$cm->instance, $out, $version, $builtinref);
         $lines = [$result['message']];
         foreach ($result['notes'] as $note) {
             $lines[] = 'Note: ' . $note;
