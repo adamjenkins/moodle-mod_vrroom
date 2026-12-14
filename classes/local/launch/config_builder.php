@@ -53,6 +53,7 @@ final class config_builder {
      * @param \stdClass $vrroom vrroom row
      * @param \stdClass|null $attempt attempt row, or null for a teacher preview
      * @param \stdClass $user the user launching
+     * @param array|null $draft a teacher preview of unsaved edits: [scenes, graph] (editor_manager::draft()), else null
      * @return array
      */
     public static function build(
@@ -60,17 +61,20 @@ final class config_builder {
         \context_module $context,
         \stdClass $vrroom,
         ?\stdClass $attempt,
-        \stdClass $user
+        \stdClass $user,
+        ?array $draft = null
     ): array {
         global $CFG;
 
         $preview = $attempt === null;
         $graphversion = $preview ? (int)$vrroom->graphversion : (int)$attempt->graphversion;
-        $graph = instance_manager::get_graph((int)$vrroom->id, $graphversion);
+        // A draft is only ever previewed: an attempt runs on what is stored.
+        $draft = $preview ? $draft : null;
+        $graph = $draft !== null ? $draft[1] : instance_manager::get_graph((int)$vrroom->id, $graphversion);
         $evaluatoroptions = mode::evaluator_options($vrroom);
 
         $scenes = [];
-        foreach (instance_manager::get_scenes((int)$vrroom->id) as $scene) {
+        foreach ($draft !== null ? $draft[0] : instance_manager::get_scenes((int)$vrroom->id) as $scene) {
             $scenes[] = scene_formatter::prepare_scene($scene, $context);
         }
 

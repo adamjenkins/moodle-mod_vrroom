@@ -118,6 +118,28 @@ abstract class base {
     }
 
     /**
+     * Whether this run mode can preview unsaved edits (preview_draft()). A run mode that cannot previews what is stored.
+     *
+     * @return bool
+     */
+    public function supports_draft_preview(): bool {
+        return false;
+    }
+
+    /**
+     * Launch for a teacher preview of unsaved edits (the room editor's Story tab, "Preview from here"), without an
+     * attempt: the draft instead of what is stored, never stored itself.
+     *
+     * @param \cm_info $cm The course module.
+     * @param \stdClass $user The teacher.
+     * @param array $draft [scenes, graph] (editor_manager::draft()).
+     * @return launch_descriptor
+     */
+    public function preview_draft(\cm_info $cm, \stdClass $user, array $draft): launch_descriptor {
+        throw new \coding_exception('The run mode ' . $this->get_name() . ' does not support a draft preview.');
+    }
+
+    /**
      * The Moodle user behind a live room's peer id in an activity (a report names the person by the peer id the room shows),
      * or null when this run mode does not know it. Only people who may view the activity count.
      *

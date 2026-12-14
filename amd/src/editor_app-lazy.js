@@ -73,7 +73,8 @@ import {init as initHouseRules, forgetZone} from 'mod_vrroom/editor_houserules-l
 import {init as initScreens} from 'mod_vrroom/editor_screens-lazy';
 import {init as initCutscenes} from 'mod_vrroom/editor_cutscenes-lazy';
 import {init as initMechanics} from 'mod_vrroom/editor_mechanics-lazy';
-import {init as initStory} from 'mod_vrroom/editor_story-lazy';
+import {init as initStory, registerPreview as registerStoryPreview} from 'mod_vrroom/editor_story-lazy';
+import {init as initStoryPreview} from 'mod_vrroom/editor_storypreview-lazy';
 import {init as initKeyboard} from 'mod_vrroom/editor_keyboard-lazy';
 import {applyLabels, getLabelHTML, labelOf, setLabels} from 'mod_vrroom/editor_labels-lazy';
 import {KIND as ROOMLABEL, MAX_LABELS, NEW_HEIGHT, addLabel, bind as bindRoomLabels, duplicateLabel, labelsOf,
@@ -2408,6 +2409,8 @@ const start = (root, api, response, strings) => {
     cutscenesPanel(region(root, 'vrroom-editor-cutscenes'), model, context, api, announce, () => view);
     let logic = Promise.resolve(null);
     if (features.logic) {
+        // "Preview from here" on its items (editor_storypreview), registered before the tab draws them.
+        initStoryPreview({registerPreview: registerStoryPreview}, api, context.info);
         // The Story tab: the whole story as a flow; Edit on an item opens it where it is edited today.
         story = initStory(region(root, 'vrroom-editor-story'), model, {cmid: api.own ? api.cmid : 0, info: context.info,
             presets: context.presets}, {

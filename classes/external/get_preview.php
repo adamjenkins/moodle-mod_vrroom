@@ -20,6 +20,7 @@ use core_external\external_api;
 use core_external\external_function_parameters;
 use core_external\external_single_structure;
 use core_external\external_value;
+use mod_vrroom\local\editor\editor_manager;
 use mod_vrroom\local\runtime\registry;
 
 /**
@@ -38,6 +39,12 @@ class get_preview extends external_api {
     public static function execute_parameters(): external_function_parameters {
         return new external_function_parameters([
             'cmid' => new external_value(PARAM_INT, 'Course module id'),
+            'documentjson' => new external_value(
+                PARAM_RAW,
+                'Unsaved room editor document (vrroom-editdoc/1) to preview instead of what is stored; never stored',
+                VALUE_DEFAULT,
+                ''
+            ),
         ]);
     }
 
@@ -45,11 +52,15 @@ class get_preview extends external_api {
      * Build the preview launch.
      *
      * @param int $cmid course module id
+     * @param string $documentjson unsaved edits to preview (the room editor's draft), or '' for what is stored
      * @return array
      */
-    public static function execute(int $cmid): array {
+    public static function execute(int $cmid, string $documentjson = ''): array {
         global $DB, $USER;
-        ['cmid' => $cmid] = self::validate_parameters(self::execute_parameters(), ['cmid' => $cmid]);
+        ['cmid' => $cmid, 'documentjson' => $documentjson] = self::validate_parameters(
+            self::execute_parameters(),
+            ['cmid' => $cmid, 'documentjson' => $documentjson]
+        );
 
         [, $cm] = get_course_and_cm_from_cmid($cmid, 'vrroom');
         $context = \context_module::instance($cm->id);
@@ -57,13 +68,18 @@ class get_preview extends external_api {
         require_capability('mod/vrroom:manage', $context);
 
         $vrroom = $DB->get_record('vrroom', ['id' => $cm->instance], '*', MUST_EXIST);
+        // A draft is checked as the editor's save checks it (mod/vrroom:manage, checked above as editor_save checks it)
+        // and only previewed: nothing of it is stored.
+        $draft = $documentjson !== '' ? editor_manager::draft($cm, $context, $vrroom, $documentjson) : null;
         $runtime = registry::get((string)$vrroom->runtime);
         $readiness = $runtime->readiness();
         if (!$readiness->ready) {
             throw new \moodle_exception('runtimenotready', 'mod_vrroom', '', s($readiness->message));
         }
         try {
-            $descriptor = $runtime->preview($cm, $USER);
+            // A run mode that cannot preview a draft previews what is stored (its launch says previewdraft: false).
+            $descriptor = $draft !== null && $runtime->supports_draft_preview()
+                ? $runtime->preview_draft($cm, $USER, $draft) : $runtime->preview($cm, $USER);
         } catch (\coding_exception $e) {
             throw new \moodle_exception('errornopreview', 'mod_vrroom');
         }

@@ -81,6 +81,31 @@ const cutScenePreviewWaiting = (boot) => {
     }
 };
 
+/** @var {string} sessionStorage key (+ cmid) of the Story tab's "Preview from here" (mod_vrroom editor_storypreview). */
+const STORY_PREVIEW_KEY = 'mod_vrroom_story_preview_';
+
+/**
+ * The Story tab's "Preview from here", when this tab was opened by it (?storypreview=1) for a user who may preview:
+ * the draft document and where to start, taken from this tab's sessionStorage (and removed, so a reload is a plain
+ * preview of what is saved).
+ *
+ * @param {Object} boot Boot data from view.php.
+ * @returns {Object|null} {document, plan}
+ */
+const takeStoryPreview = (boot) => {
+    try {
+        if (!boot.canpreview || new URLSearchParams(window.location.search).get('storypreview') !== '1') {
+            return null;
+        }
+        const raw = window.sessionStorage.getItem(STORY_PREVIEW_KEY + boot.cmid);
+        window.sessionStorage.removeItem(STORY_PREVIEW_KEY + boot.cmid);
+        const data = raw ? JSON.parse(raw) : null;
+        return data && typeof data === 'object' ? data : null;
+    } catch (e) {
+        return null;
+    }
+};
+
 /**
  * Whether this page can open an immersive VR session (a headset is there): a secure page and
  * WebXR reporting immersive-vr.
@@ -203,6 +228,12 @@ export class Controller {
         // Opened by the cut-scene editor's Preview: straight into the room, where the draft plays.
         if (cutScenePreviewWaiting(boot)) {
             this.launch('3d', true);
+        } else {
+            // Opened by the Story tab's "Preview from here": straight into a preview of the draft, from that item.
+            this.storystart = takeStoryPreview(boot);
+            if (this.storystart) {
+                this.launch('3d', true);
+            }
         }
     }
 
@@ -369,8 +400,9 @@ export class Controller {
         this.busy = true;
         this.setLaunchDisabled(true);
         const pending = new Pending('vrroomruntime_builtin/launch:launch');
+        const draft = preview && this.storystart && this.storystart.document ? JSON.stringify(this.storystart.document) : '';
         const request = preview
-            ? call('mod_vrroom_get_preview', {cmid: this.boot.cmid})
+            ? call('mod_vrroom_get_preview', draft ? {cmid: this.boot.cmid, documentjson: draft} : {cmid: this.boot.cmid})
             : call('mod_vrroom_start_attempt', {cmid: this.boot.cmid});
         return request.then((result) => {
             const descriptor = JSON.parse(result.launchjson);
@@ -392,7 +424,7 @@ export class Controller {
                 clearMessage(this.root);
             }
             return this.showLiveAndView(mode);
-        }).catch((error) => {
+        }).then(() => this.startStoryPreview()).catch((error) => {
             this.setLaunchDisabled(false);
             this.wantheadset = false;
             leaveStageFullscreen(this.root);
@@ -425,6 +457,39 @@ export class Controller {
                 return panel;
             }).catch((error) => Log.debug(error));
         }, (error) => Log.debug(error));
+    }
+
+    /**
+     * The Story tab's "Preview from here": once the preview runs, the steps before the item done and the clock at its
+     * time (previewstate applyStart(), in this page's preview session only), the visitor at its place, and a note of it.
+     *
+     * @returns {Promise}
+     */
+    startStoryPreview() {
+        const start = this.storystart;
+        this.storystart = null;
+        const ready = !!this.config && this.config.preview && !!this.session && typeof window.require === 'function';
+        if (!start || !start.plan || !ready) {
+            return Promise.resolve();
+        }
+        const loading = new Promise((resolve, reject) => window.require(['vrroomruntime_builtin/previewstate'], resolve, reject));
+        return loading.then((module) => {
+            const result = module.applyStart(this.session, start.plan);
+            const unmet = Array.isArray(start.plan.unmet) ? start.plan.unmet.length : 0;
+            const left = result.refused.length + unmet;
+            const placing = this.view && typeof this.view.previewStartAt === 'function'
+                ? this.view.previewStartAt(start.plan.place) : Promise.resolve(false);
+            // Whether the draft is what is shown (a run mode that cannot preview one shows what is saved).
+            const drafted = this.config.previewdraft === true;
+            const words = getStrings([
+                {key: drafted ? 'previewfromhere' : 'previewfromheresaved', component: 'vrroomruntime_builtin',
+                    param: result.done.length},
+                {key: 'previewfromhereleft', component: 'vrroomruntime_builtin', param: left}]);
+            return Promise.all([placing, words, left]);
+        }).then(([, texts, left]) => {
+            showMessage(this.root, left ? texts[0] + ' ' + texts[1] : texts[0], 'info');
+            return undefined;
+        }).catch((error) => Log.debug(error));
     }
 
     /**

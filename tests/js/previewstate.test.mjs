@@ -60,7 +60,7 @@ const {createSession} = await import('../../runtime/builtin/amd/src/session.js')
 const {holds} = await import('../../runtime/builtin/amd/src/conditions.js');
 const {PREVIEW_VERB} = await import('../../runtime/builtin/amd/src/graph.js');
 const {ruleRows, clockRows, nextJump, meterRows, durationText, namesOf, describe, snapshot, createPreviewControls,
-    createPreviewClock, fmt, JUMP_PAST} = await import('../../runtime/builtin/amd/src/previewstate.js');
+    createPreviewClock, fmt, JUMP_PAST, applyStart} = await import('../../runtime/builtin/amd/src/previewstate.js');
 
 const AIRPORT = JSON.parse(readFileSync(new URL('../fixtures/story/showcase-cm1146.json', import.meta.url), 'utf8'));
 const SCENE = AIRPORT.scenes[0];
@@ -377,5 +377,41 @@ test('in an attempt the preview controls do nothing: no clock offset, no preview
     assert.equal(controls.jumpBy(10), 0);
     assert.equal(controls.markDone('o1'), false);
     assert.ok(!session.allEvents().some((e) => e.verb === PREVIEW_VERB));
+    session.destroy();
+});
+
+test('a start from the Story tab ("Preview from here"): the clock at its time, the steps before it done here only', () => {
+    const {session, at} = preview();
+    // Board (the airport, editor_storypreview startPlan): ready done as the gate agent's conversation ends, at boarding.
+    const plan = {from: {kind: 'objective', id: 'board'}, steps: [{ending: 'c-airport-gate-agent-Ready_to_board'}],
+        time: 'boarding', place: {kind: 'objective', id: 'board'}, unmet: []};
+    const result = at(5, () => applyStart(session, plan));
+    assert.deepEqual(result, {time: 'boarding', done: ['c-airport-gate-agent-Ready_to_board'], refused: []});
+    const facts = at(5, () => session.conditionFacts());
+    assert.equal(holds({time: 'boarding', is: 'after'}, facts), true);
+    assert.equal(holds({time: 'departure', is: 'before'}, facts), true);
+    assert.equal(holds({ending: 'c-airport-gate-agent-Ready_to_board'}, facts), true);
+    const status = (id) => session.getState().objectives.find((o) => o.id === id).status;
+    assert.equal(status('ready'), 'completed');
+    assert.notEqual(status('board'), 'completed', 'the item itself is left to do');
+    assert.notEqual(status('talk-checkin-agent-checked-in'), 'completed', 'nothing else');
+    // A plain task is a preview task; one the room refuses (locked, or not there) is said, not forced.
+    const more = at(6, () => applyStart(session, {steps: [{objective: 'board'}, {objective: 'nope'}], time: null}));
+    assert.deepEqual(more, {time: null, done: ['board'], refused: ['nope']});
+    assert.ok(session.allEvents().some((e) => e.verb === PREVIEW_VERB && e.id === 'board'));
+    session.destroy();
+});
+
+test('a start is refused outside a live preview, and a time already past is not jumped back to', () => {
+    const {session, at} = preview();
+    const at0 = at(700, () => session.attemptSeconds());
+    const plan = {steps: [], time: 'boarding'};
+    assert.deepEqual(at(700, () => applyStart(session, plan)), {time: null, done: [], refused: []});
+    assert.equal(at(700, () => session.attemptSeconds()), at0);
+    // The preview over (the room finished or failed: session.js closes it).
+    session.closed = true;
+    assert.deepEqual(applyStart(session, {steps: [{objective: 'board'}], time: 'departure'}),
+        {time: null, done: [], refused: ['board']});
+    assert.deepEqual(applyStart(null, null), {time: null, done: [], refused: []});
     session.destroy();
 });

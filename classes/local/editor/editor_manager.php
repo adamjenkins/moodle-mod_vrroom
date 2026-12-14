@@ -293,16 +293,8 @@ final class editor_manager {
     public static function save(\cm_info $cm, \context_module $context, \stdClass $vrroom, string $documentjson): array {
         global $DB;
 
-        // 1. Shape. No size limit of its own: the request's size is the site's (PHP's post_max_size), and the rooms and
-        // the graph are stored in TEXT columns (LONGTEXT on MySQL and MariaDB, unbounded TEXT on PostgreSQL).
-        try {
-            $document = json_decode($documentjson, true, 64, JSON_THROW_ON_ERROR);
-        } catch (\JsonException $e) {
-            throw self::invalid('document: not a vrroom-editor document');
-        }
-        if (!is_array($document) || array_is_list($document) || ($document['schema'] ?? null) !== self::DOC_SCHEMA) {
-            throw self::invalid('document: not a vrroom-editor document');
-        }
+        // 1. Shape.
+        $document = self::parse_document($documentjson);
 
         // Saves of one activity run one at a time: another save holding the lock for longer than the
         // timeout means the room is being changed somewhere else.
@@ -459,24 +451,45 @@ final class editor_manager {
     }
 
     /**
-     * The part of save() that runs under the activity's lock: the revision check, validation and the write.
+     * A room editor document decoded, its schema checked.
+     *
+     * @param string $documentjson The JSON vrroom-editdoc/1 document.
+     * @return array The decoded document.
+     * @throws \moodle_exception erroreditorinvalid
+     */
+    private static function parse_document(string $documentjson): array {
+        // No size limit of its own: the request's size is the site's (PHP's post_max_size), and the rooms and
+        // the graph are stored in TEXT columns (LONGTEXT on MySQL and MariaDB, unbounded TEXT on PostgreSQL).
+        try {
+            $document = json_decode($documentjson, true, 64, JSON_THROW_ON_ERROR);
+        } catch (\JsonException $e) {
+            throw self::invalid('document: not a vrroom-editor document');
+        }
+        if (!is_array($document) || array_is_list($document) || ($document['schema'] ?? null) !== self::DOC_SCHEMA) {
+            throw self::invalid('document: not a vrroom-editor document');
+        }
+        return $document;
+    }
+
+    /**
+     * Steps 3 to 6 of a save, which a draft preview runs too: the rooms, the tasks, the question bindings, and that
+     * they agree. Nothing is written.
      *
      * @param \cm_info $cm The course module.
      * @param \context_module $context The module context.
-     * @param \stdClass $vrroom The vrroom row, freshly read.
-     * @param array $document The decoded document (schema already checked).
-     * @return array [graph version after, graph version before, whether the rooms changed, saved scenes, customised time]
+     * @param \stdClass $vrroom The vrroom row.
+     * @param array $document The decoded document.
+     * @param array $stored The rooms stored now (instance_manager::get_scenes()).
+     * @return array [scenes, graph, bindings], as they would be stored
      * @throws \moodle_exception As save().
      */
-    private static function validate_and_store(\cm_info $cm, \context_module $context, \stdClass $vrroom, array $document): array {
-        global $DB;
-
-        // 2. Nobody saved since this document was loaded.
-        $revisionbefore = self::revision($vrroom, $context);
-        if (!is_string($document['revision'] ?? null) || !hash_equals($revisionbefore, $document['revision'])) {
-            throw new \moodle_exception('erroreditorconflict', 'mod_vrroom');
-        }
-
+    private static function check_document(
+        \cm_info $cm,
+        \context_module $context,
+        \stdClass $vrroom,
+        array $document,
+        array $stored
+    ): array {
         // 3. Rooms.
         $scenes = $document['scenes'] ?? null;
         if (!is_array($scenes) || !array_is_list($scenes)) {
@@ -487,7 +500,6 @@ final class editor_manager {
                 $scenes[$i] = self::store_roleplaces(self::strip_runtime_keys($scene));
             }
         }
-        $stored = instance_manager::get_scenes((int)$vrroom->id);
         self::check_rooms($scenes, $context, $stored);
 
         // 4. Tasks.
@@ -552,6 +564,68 @@ final class editor_manager {
                 $problem['debug']
             );
         }
+        return [$scenes, $graph, $bindings];
+    }
+
+    /**
+     * A draft of the room editor's document, checked as a save checks it (check_document()), for a teacher preview of
+     * unsaved edits (the Story tab's "Preview from here"). Nothing is stored, pinned or pruned; whether someone saved
+     * since the draft was loaded does not matter (no revision check), nor do attempts in progress (nobody's attempt
+     * changes). The caller checks the capability to edit the room.
+     *
+     * @param \cm_info $cm The course module.
+     * @param \context_module $context The module context.
+     * @param \stdClass $vrroom The vrroom row.
+     * @param string $documentjson The JSON vrroom-editdoc/1 document.
+     * @return array [scenes as get_scenes() returns them, graph]
+     * @throws \moodle_exception erroreditorinvalid and the other refusals of save()
+     */
+    public static function draft(\cm_info $cm, \context_module $context, \stdClass $vrroom, string $documentjson): array {
+        $document = self::parse_document($documentjson);
+        if (is_array($document['scenes'] ?? null)) {
+            foreach ($document['scenes'] as $i => $scene) {
+                if (is_array($scene) && is_array($scene['environment'] ?? null)) {
+                    $document['scenes'][$i]['environment'] = environment_registry::with_current_bounds($scene['environment']);
+                }
+            }
+        }
+        [$scenes, $graph] = self::check_document(
+            $cm,
+            $context,
+            $vrroom,
+            $document,
+            instance_manager::get_scenes((int)$vrroom->id)
+        );
+        $stored = [];
+        foreach ($scenes as $scene) {
+            // As a stored room reads back (instance_manager apply_compiled(), get_scenes()).
+            $stored[] = json_decode(json_encode(instance_manager::physics_objects($scene)), true);
+        }
+        return [$stored, $graph];
+    }
+
+    /**
+     * The part of save() that runs under the activity's lock: the revision check, validation and the write.
+     *
+     * @param \cm_info $cm The course module.
+     * @param \context_module $context The module context.
+     * @param \stdClass $vrroom The vrroom row, freshly read.
+     * @param array $document The decoded document (schema already checked).
+     * @return array [graph version after, graph version before, whether the rooms changed, saved scenes, customised time]
+     * @throws \moodle_exception As save().
+     */
+    private static function validate_and_store(\cm_info $cm, \context_module $context, \stdClass $vrroom, array $document): array {
+        global $DB;
+
+        // 2. Nobody saved since this document was loaded.
+        $revisionbefore = self::revision($vrroom, $context);
+        if (!is_string($document['revision'] ?? null) || !hash_equals($revisionbefore, $document['revision'])) {
+            throw new \moodle_exception('erroreditorconflict', 'mod_vrroom');
+        }
+
+        // 3. to 6. Rooms, tasks, question bindings, and that they agree.
+        $stored = instance_manager::get_scenes((int)$vrroom->id);
+        [$scenes, $graph, $bindings] = self::check_document($cm, $context, $vrroom, $document, $stored);
         self::check_open_attempts($vrroom, $scenes, $stored, $context);
 
         // 7. Store.

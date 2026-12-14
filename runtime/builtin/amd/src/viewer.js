@@ -4970,6 +4970,32 @@ const run = (p) => { // eslint-disable-line complexity
         showMissingRoom(root, current.doc, strings);
     }
 
+    /**
+     * Teacher preview, "Preview from here": where to put the visitor for a task (its place, as "Take me there" finds
+     * it) or a person (about 1.4 m from them on the side the visitor stands), and what to face.
+     *
+     * @param {Object} place {kind: 'objective'|'person', id}
+     * @returns {Object} {target: [x, y, z]|null, look: [x, y, z]|null}
+     */
+    const previewTarget = (place) => {
+        if (place.kind === 'objective') {
+            const task = (session.getState().objectives || []).find((o) => o.id === place.id);
+            const spot = task && !session.getState().hidden.has(task.id)
+                ? placeOfObjective(THREE, current.doc, current.handle, task, controls.getPosition()) : null;
+            return {target: spot ? spot.position : null, look: spot && spot.face ? spot.face : null};
+        }
+        const at = place.kind === 'person' ? characters.placeOf(place.id) : null;
+        if (!at) {
+            return {target: null, look: null};
+        }
+        const here = controls.getPosition();
+        const dx = here[0] - at[0];
+        const dz = here[2] - at[2];
+        const far = Math.hypot(dx, dz);
+        const way = far > 0.01 ? [dx / far, dz / far] : [0, 1];
+        return {target: [at[0] + way[0] * 1.4, at[1], at[2] + way[1] * 1.4], look: at};
+    };
+
     return {
         // Teacher preview (previewpanel.js): "Start the preview again" puts the visitor back at the room's start.
         /**
@@ -4996,6 +5022,39 @@ const run = (p) => { // eslint-disable-line complexity
             }
             return goHome();
         },
+
+        /**
+         * Teacher preview, "Preview from here" (the Story tab): once the room has loaded, put the visitor at a task's
+         * place (where "Take me there" walks to, at once) or before a person (about 1.4 m from them on the side the
+         * visitor stands, facing them). Nothing happens for another room's task, a hidden one or in a headset.
+         *
+         * @param {Object|null} place {kind: 'objective'|'person', id}
+         * @returns {Promise<boolean>} whether the visitor was put there
+         */
+        previewStartAt: (place) => new Promise((resolve) => {
+            const settle = (left) => {
+                if (roomloaded || stopped || left <= 0) {
+                    resolve();
+                } else {
+                    setTimeout(() => settle(left - 1), 100);
+                }
+            };
+            settle(150);
+        }).then(() => {
+            if (stopped || !config.preview || xrmode || isPanorama() || !place || typeof place.id !== 'string') {
+                return false;
+            }
+            const {target, look} = previewTarget(place);
+            if (!target) {
+                return false;
+            }
+            const yaw = look ? Math.atan2(-(look[0] - target[0]), -(look[2] - target[2])) / DEG : userYaw() / DEG;
+            const spot = controls.findStart(target, yaw, {maxradius: 1.5});
+            const position = spot && spot.free && spot.position ? spot.position : target;
+            const facing = look ? Math.atan2(-(look[0] - position[0]), -(look[2] - position[2])) / DEG : yaw;
+            controls.teleport(position, facing);
+            return true;
+        }),
 
         /**
          * The way out of an escape room: the door opens (fades), the light comes up, a door sound.

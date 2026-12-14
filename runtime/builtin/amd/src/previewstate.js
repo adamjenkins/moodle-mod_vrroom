@@ -496,3 +496,43 @@ export const createPreviewControls = (session, hooks = {}) => {
         },
     };
 };
+
+/**
+ * Start a teacher preview from an item of the story (the Story tab's "Preview from here", mod_vrroom
+ * editor_storypreview startPlan()): the room clock moved on to the plan's time, then the steps before the item done in
+ * order, each as it happens in the room: a conversation's ending as its 'interacted' event (the task it completes and
+ * the ending a later opening asks for), another task as a preview task (PREVIEW_VERB). All of it stays in this page's
+ * preview session, which sends nothing. A step the room refuses (a locked task, one not in this room) is left undone
+ * and listed. A time that has already come is not jumped back to.
+ *
+ * @param {Object} session The preview session (session.js).
+ * @param {Object} plan {steps: [{ending}|{objective}], time: name|null}
+ * @returns {Object} {time: the time jumped to or null, done: [the ending or task ids done], refused: [ids]}
+ */
+export const applyStart = (session, plan) => {
+    const out = {time: null, done: [], refused: []};
+    const steps = plan && Array.isArray(plan.steps) ? plan.steps.filter(isObject) : [];
+    const live = !!session && session.preview === true && !session.closed;
+    if (!live) {
+        steps.forEach((s) => out.refused.push(String(s.ending !== undefined ? s.ending : s.objective)));
+        return out;
+    }
+    if (plan && typeof plan.time === 'string') {
+        const facts = session.conditionFacts();
+        const at = facts.times ? facts.times[plan.time] : null;
+        if (typeof at === 'number' && Number.isFinite(at) && at > facts.now) {
+            session.previewJump(at - facts.now + JUMP_PAST);
+            out.time = plan.time;
+        }
+    }
+    const controls = createPreviewControls(session);
+    steps.forEach((s) => {
+        if (typeof s.ending === 'string') {
+            const status = session.record('interacted', 'object', s.ending, session.sceneid);
+            (status === 'locked' || status === 'closed' ? out.refused : out.done).push(s.ending);
+        } else if (typeof s.objective === 'string') {
+            (controls.markDone(s.objective) ? out.done : out.refused).push(s.objective);
+        }
+    });
+    return out;
+};

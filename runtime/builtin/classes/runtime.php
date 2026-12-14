@@ -105,6 +105,27 @@ class runtime extends base {
     }
 
     /**
+     * The built-in viewer previews unsaved edits.
+     *
+     * @return bool
+     */
+    public function supports_draft_preview(): bool {
+        return true;
+    }
+
+    /**
+     * Inline launch for a teacher preview of unsaved edits (no attempt, nothing recorded, the draft never stored).
+     *
+     * @param \cm_info $cm The course module.
+     * @param \stdClass $user The user who previews.
+     * @param array $draft [scenes, graph] (editor_manager::draft()).
+     * @return launch_descriptor
+     */
+    public function preview_draft(\cm_info $cm, \stdClass $user, array $draft): launch_descriptor {
+        return $this->build_descriptor($cm, null, $user, $draft);
+    }
+
+    /**
      * Statements reach Moodle from the browser through core_xapi_statement_post.
      *
      * @return string
@@ -167,13 +188,21 @@ class runtime extends base {
      * @param \cm_info $cm The course module.
      * @param \stdClass|null $attempt The attempt, or null for a preview.
      * @param \stdClass $user The user.
+     * @param array|null $draft A preview's unsaved edits ([scenes, graph]), or null for what is stored.
      * @return launch_descriptor
      */
-    protected function build_descriptor(\cm_info $cm, ?\stdClass $attempt, \stdClass $user): launch_descriptor {
+    protected function build_descriptor(
+        \cm_info $cm,
+        ?\stdClass $attempt,
+        \stdClass $user,
+        ?array $draft = null
+    ): launch_descriptor {
         global $DB;
         $vrroom = $DB->get_record('vrroom', ['id' => $cm->instance], '*', MUST_EXIST);
         $context = \context_module::instance($cm->id);
-        $config = config_builder::build($cm, $context, $vrroom, $attempt, $user);
+        $config = config_builder::build($cm, $context, $vrroom, $attempt, $user, $draft);
+        // A preview of unsaved edits says so (the Story tab's "Preview from here").
+        $config['previewdraft'] = $attempt === null && $draft !== null;
         $config['live'] = access::launch_block($cm, $context, $vrroom, $attempt, $user);
         // The visitor's own avatar look, for "See yourself" while seated (the avatar appearance listeners).
         $self = \vrroomruntime_builtin\local\live\room_manager::appearances(
