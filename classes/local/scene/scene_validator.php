@@ -700,7 +700,11 @@ final class scene_validator {
             if (!self::carryable($physics)) {
                 $errors[] = get_string('scenecheck_needs_carryable', 'mod_vrroom', $where);
             } else if (!is_int($physics['needs']) || $physics['needs'] < 2 || $physics['needs'] > self::MAX_NEEDS) {
-                $errors[] = get_string('scenecheck_needs_people', 'mod_vrroom', (object)['where' => $where, 'max' => self::MAX_NEEDS]);
+                $errors[] = get_string(
+                    'scenecheck_needs_people',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'max' => self::MAX_NEEDS]
+                );
             }
         }
         // A carryable thing a room uses up (remove_object) comes back where it started, every seconds later.

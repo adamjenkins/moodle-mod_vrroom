@@ -1320,8 +1320,10 @@ final class evaluator {
      * @return array ['objects' => ids, 'zones' => ids, 'within' => seconds, 'people' => n (default: the objects, 2 to 8)]
      */
     private static function together_def(array $raw): array {
-        $ids = fn($list) => array_values(array_filter(array_map([self::class, 'str'], self::as_list($list ?? [])),
-            fn($id) => $id !== ''));
+        $ids = function ($list): array {
+            $all = array_map([self::class, 'str'], self::as_list($list ?? []));
+            return array_values(array_filter($all, fn($id) => $id !== ''));
+        };
         $within = $raw['within'] ?? null;
         $people = $raw['people'] ?? null;
         $objects = $ids($raw['objects'] ?? []);
