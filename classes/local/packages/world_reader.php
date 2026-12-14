@@ -90,6 +90,10 @@ final class world_reader {
     public const SETTINGS = ['intro', 'introformat', 'livemode', 'liverooms', 'livemaxusers', 'livevideo', 'livedance',
         'stagevoice', 'startmood', 'daycycle', 'weather', 'timepressure', 'failgrade', 'failretry', 'completionobjectives'];
 
+    /** @var string[] Settings whose value is a name from a list that grows (room_looks' moods and weathers): a name this
+     * site does not have is left out with a notice, not a refused world. */
+    public const LISTS = ['startmood', 'weather'];
+
     /** @var string[] Keys an answer-question objective may carry that name a question: never carried. */
     public const QUESTION_KEYS = ['question', 'questionid', 'questionbankentryid', 'qbeid', 'questionversion'];
 
@@ -666,7 +670,8 @@ final class world_reader {
     /**
      * settings.json: the activity's settings a world carries, each checked as the activity form allows it (its choices
      * and ranges); a key that is not one of SETTINGS is left out with a notice (a newer plugin's setting), a value the
-     * form would not take refuses the world.
+     * form would not take refuses the world, except a mood or weather this site does not have (LISTS: lists that grow,
+     * so a newer site's "fog" is not a broken world): left out with a notice, since the room is whole without it.
      *
      * @param string $file The extracted settings.json.
      * @return array [key => value], checked
@@ -707,6 +712,11 @@ final class world_reader {
             if (!isset($checks[$key])) {
                 $this->warnings[] = ['file' => 'settings.json', 'key' => $key, 'message' => 'is not a setting this site '
                     . 'knows: left out'];
+                continue;
+            }
+            if (in_array($key, self::LISTS, true) && is_string($value) && !$checks[$key]($value)) {
+                $this->warnings[] = ['file' => 'settings.json', 'key' => $key, 'message' => 'is not one this site has: '
+                    . 'left out'];
                 continue;
             }
             if (!$checks[$key]($value)) {

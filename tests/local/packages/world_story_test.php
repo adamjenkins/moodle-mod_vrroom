@@ -315,7 +315,8 @@ final class world_story_test extends \advanced_testcase {
         $this->assertTrue(world_importer::import($this->world(), $first, $firstcontext, 2, true)['ok']);
         $DB->update_record('vrroom', (object)['id' => $first->id, 'intro' => '<p>Carry the crate &amp; build the fire.</p>',
             'introformat' => FORMAT_HTML, 'livemode' => 1, 'liverooms' => 3, 'livedance' => 0, 'startmood' => 'dusk',
-            'daycycle' => 10, 'timepressure' => 50, 'failgrade' => 1, 'failretry' => 0, 'completionobjectives' => 1,
+            'daycycle' => 10, 'weather' => 'rain', 'timepressure' => 50, 'failgrade' => 1, 'failretry' => 0,
+            'completionobjectives' => 1,
             'grade' => 42]);
         $out = make_request_directory() . '/story.vrpack';
         $export = world_exporter::export((int)$first->id, $out);
@@ -333,6 +334,7 @@ final class world_story_test extends \advanced_testcase {
         $this->assertArrayNotHasKey('grade', $settings);
         $this->assertSame(3, $settings['liverooms']);
         $this->assertSame('dusk', $settings['startmood']);
+        $this->assertSame('rain', $settings['weather']);
 
         $read = world_reader::read($out, make_request_directory());
         $this->assertTrue($read['ok'], json_encode($read['errors']));
@@ -350,6 +352,7 @@ final class world_story_test extends \advanced_testcase {
         $this->assertSame(3, (int)$row->liverooms);
         $this->assertSame(0, (int)$row->livedance);
         $this->assertSame('dusk', $row->startmood);
+        $this->assertSame('rain', $row->weather);
         $this->assertSame(10, (int)$row->daycycle);
         $this->assertSame(1, (int)$row->completionobjectives);
         $this->assertSame('<p>Carry the crate &amp; build the fire.</p>', $row->intro);
@@ -361,7 +364,8 @@ final class world_story_test extends \advanced_testcase {
     }
 
     /**
-     * settings.json is checked as the activity form allows its settings; an unknown key is left out with a notice.
+     * settings.json is checked as the activity form allows its settings; an unknown key, mood or weather is left out
+     * with a notice.
      * world.json's summary and preview are checked too.
      */
     public function test_settings_summary_preview_checked(): void {
@@ -374,6 +378,23 @@ final class world_story_test extends \advanced_testcase {
             'message' => 'is not a value the activity\'s settings allow']], $read['errors']);
         $this->assertContains(['file' => 'settings.json', 'key' => 'futurething', 'message' => 'is not a setting this site '
             . 'knows: left out'], $read['warnings']);
+
+        // A mood or weather from a newer site is left out with a notice, and the rest of the world comes in; a value
+        // of the wrong type still refuses it.
+        $read = world_reader::read($this->world(null, function (\ZipArchive $zip): void {
+            $zip->addFromString('settings.json', json_encode(['startmood' => 'fog', 'weather' => 'hail', 'daycycle' => 10]));
+        }), make_request_directory());
+        $this->assertTrue($read['ok'], json_encode($read['errors']));
+        $this->assertSame(['daycycle' => 10], $read['settings']);
+        foreach (['startmood', 'weather'] as $key) {
+            $this->assertContains(['file' => 'settings.json', 'key' => $key, 'message' => 'is not one this site has: '
+                . 'left out'], $read['warnings']);
+        }
+        $read = world_reader::read($this->world(null, function (\ZipArchive $zip): void {
+            $zip->addFromString('settings.json', json_encode(['weather' => 5]));
+        }), make_request_directory());
+        $this->assertFalse($read['ok']);
+        $this->assertSame(['weather'], array_column($read['errors'], 'key'));
 
         $world = function (array $extra): string {
             return $this->world(null, function (\ZipArchive $zip) use ($extra): void {

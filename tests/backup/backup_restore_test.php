@@ -558,6 +558,24 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
+     * The weather and the starting mood survive a backup and restore.
+     */
+    public function test_backup_restore_weather_and_mood(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$course, $vrroom, $cm] = $this->create_setup();
+
+        $DB->update_record('vrroom', (object)['id' => $vrroom->id, 'weather' => 'snow', 'startmood' => 'night',
+            'daycycle' => 10]);
+        $newcourseid = $this->backup_and_restore($course, $cm, false);
+        [$new] = $this->get_restored($newcourseid);
+        $this->assertSame('snow', $new->weather);
+        $this->assertSame('night', $new->startmood);
+        $this->assertEquals(10, $new->daycycle);
+    }
+
+    /**
      * "Students open rooms", the number of rooms and "Webcams in live rooms" survive a backup and restore;
      * a restore into a site whose run mode runs one room only turns mode 2 into 1.
      */
