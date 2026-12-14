@@ -1862,7 +1862,7 @@ export const holdWrist = (shoulder, point, reach) => {
  * Held things (avatars-lazy setHeld(), setHeldObjects()): at most this many per person (two hands), and a thing
  * wider than wide (m, across) is held in both hands, each on one side of it, at most most (m) from its middle.
  */
-export const HELD = Object.freeze({max: 2, wide: 0.4, most: 0.35});
+export const HELD = Object.freeze({max: 2, wide: 0.4, most: 0.35, thin: 0.02});
 
 /**
  * Which hand holds what, and where: one thing in the hand on its side (the right when it is in the middle), a wide one
@@ -1894,17 +1894,20 @@ export const holdPoints = (items, head, yaw) => {
 
 /**
  * Held objects as the reach needs them: at most HELD.max with a world position, each with half its width when it is
- * held in both hands (wider than HELD.wide across, read once from its bounding box), else 0.
+ * held in both hands (wider than HELD.wide across, read once from its bounding box), else 0; and whether it is thin
+ * (thinner than HELD.thin every way but one, as a rod: held in a pinch, not a fist that would hide it).
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object[]} list [{object: THREE.Object3D, key?}]
- * @returns {Object[]} [{key, object, half}]
+ * @returns {Object[]} [{key, object, half, thin}]
  */
 export const heldItems = (THREE, list) => (Array.isArray(list) ? list : []).filter((item) => item && item.object &&
     typeof item.object.getWorldPosition === 'function').slice(0, HELD.max).map((item) => {
     const size = new THREE.Box3().setFromObject(item.object).getSize(new THREE.Vector3());
     const across = Math.max(Number.isFinite(size.x) ? size.x : 0, Number.isFinite(size.z) ? size.z : 0);
-    return {key: String(item.key || ''), object: item.object, half: across > HELD.wide ? Math.min(HELD.most, across / 2) : 0};
+    const sides = [size.x, size.y, size.z].map((v) => (Number.isFinite(v) ? v : 0)).sort((a, b) => a - b);
+    return {key: String(item.key || ''), object: item.object, half: across > HELD.wide ? Math.min(HELD.most, across / 2) : 0,
+        thin: sides[1] > 0 && sides[1] < HELD.thin};
 });
 
 /** How long a gesture takes to blend in (s, time constant). */
@@ -2779,6 +2782,8 @@ export const createAvatar = (THREE, appearance, options) => {
     // Held objects read each frame (setHeldObjects(): See yourself), [{key, object, half}]; empty when the hands are
     // given points instead (setHolding(): the live layer).
     let heldobjects = [];
+    // Whether every thing held is thin (heldItems()): the hands pinch it, not close round it.
+    let holdthin = false;
     const heldat = new THREE.Vector3();
     // A raised hand (raiseHand()): held up or not, which hand, when that last changed and how far up it was then.
     let raise = {on: false, side: 1, changed: -Infinity, from: 0};
@@ -5448,6 +5453,9 @@ export const createAvatar = (THREE, appearance, options) => {
             result.amount = target.grip * weight;
         } else if (target.cup) {
             result.rest = {curl: Math.max(target.cup * weight, (result.rest && result.rest.curl) || 0), spread: 0};
+        } else if (target.pinch) {
+            result.code = GESTURE_CODES.pinch;
+            result.amount = target.pinch * weight;
         }
     }
 
@@ -5459,10 +5467,13 @@ export const createAvatar = (THREE, appearance, options) => {
      */
     function holdObjects(h) {
         if (!heldobjects.length) {
+            holdthin = false;
             return;
         }
         heldobjects = heldobjects.filter((item) => item.object.parent);
         const room = group.parent;
+        // Rods are held in a pinch.
+        holdthin = heldobjects.every((item) => item.thin);
         const items = room ? heldobjects.map((item) => {
             item.object.getWorldPosition(heldat);
             room.worldToLocal(heldat);
@@ -5519,7 +5530,8 @@ export const createAvatar = (THREE, appearance, options) => {
         if (far > most) {
             wrist = shoulder.map((v, i) => v + d[i] / far * most);
         }
-        return {wrist: wrist, facing: facing, grip: HOLD.grip, pole: [(side === 1 ? 1 : -1) * 0.5, -1, 0.3]};
+        return {wrist: wrist, facing: facing, grip: holdthin ? 0 : HOLD.grip, pinch: holdthin ? 1 : 0,
+            pole: [(side === 1 ? 1 : -1) * 0.5, -1, 0.3]};
     }
 
     /**

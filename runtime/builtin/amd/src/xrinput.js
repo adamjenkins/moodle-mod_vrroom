@@ -93,6 +93,13 @@ const FLY_BOOST = 1.5;
 /** Thumbstick deflection under which a stick does not fly. */
 const STICK_DEAD = 0.15;
 
+/** @var {number} Index-thumb distance (m) that is a pinch, and the distance that ends it (mod_vrmakerspace's studio). */
+export const PINCH_ON = 0.015;
+export const PINCH_OFF = 0.025;
+
+/** @var {number} After a pinch lets go of a thing, ms in which the hand's select (the same pinch) is not a click. */
+const PINCH_SELECT_GAP = 400;
+
 /** How far no-clip flight may leave the bounds on x and z (m), and its y range, as controls.js. */
 const NOCLIP_GROW = 50;
 const NOCLIP_Y = [-5, 100];
@@ -125,8 +132,10 @@ const isShown = (object) => {
  * turn unless snapAllowed is given); snapAllowed() → bool (snap turn; a 360° photo room allows
  * turning but no teleport); reach() → metres a ray selects (default 30); onGrabStart(itemid,
  * controller) → bool; onGrabEnd(itemid); onCarry(object, controller) → true when a physical thing took the squeeze
- * (carry.js); onLetGo(controller) (that squeeze ended); bounds ({min, max} or a function returning them); camera
- * (the camera inside the rig); onConnect(handedness, grip, inputsource); onDisconnect(handedness);
+ * (carry.js); onLetGo(controller) (that squeeze, or a carrying pinch, ended); onPinch(point, anchor) → true when a
+ * tracked hand's index-thumb pinch at point (world) took a physical thing, which then follows anchor; bounds
+ * ({min, max} or a function returning them); camera (the camera inside the rig); onConnect(handedness, grip,
+ * inputsource); onDisconnect(handedness);
  * walk() → the room's walk API or null (environment.createWalk); getBlockers() → Object3D[] that stop
  * a select ray and give headroom (the room model), tested on select only; movement() → 'walk', 'fly'
  * or 'noclip'; onFlyToggle() (the B or Y button was pressed). While flying, the left stick flies along
@@ -563,6 +572,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             }
             followFloor(dt);
             entries.forEach((entry) => {
+                readPinch(entry);
                 if (!entry.source || !entry.pointer) {
                     entry.reticle.visible = false;
                     drawArc(entry, null);
@@ -585,6 +595,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             entries.forEach((entry) => {
                 rig.remove(entry.arc);
                 rig.remove(entry.arcring);
+                rig.remove(entry.pinch.anchor);
                 entry.arc.geometry.dispose();
                 entry.arc.material.dispose();
                 entry.arcring.material.dispose();
@@ -629,8 +640,52 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         }
     };
 
+    /**
+     * A tracked hand's pinch (index and thumb tips closer than PINCH_ON, open again past PINCH_OFF, as mod_vrmakerspace's
+     * studio reads it): closing on a physical thing takes it (options.onPinch), opening lets go (options.onLetGo). The
+     * anchor follows the middle of the pinch, turned as the wrist.
+     *
+     * @param {Object} entry
+     */
+    const readPinch = (entry) => {
+        const pinch = entry.pinch;
+        const joints = entry.source && entry.source.hand ? entry.hand.joints : null;
+        const index = joints ? joints['index-finger-tip'] : null;
+        const thumb = joints ? joints['thumb-tip'] : null;
+        const tracked = !!(index && thumb && index.visible && thumb.visible);
+        let closed = false;
+        if (tracked) {
+            const a = index.getWorldPosition(new THREE.Vector3());
+            const b = thumb.getWorldPosition(new THREE.Vector3());
+            const distance = a.distanceTo(b);
+            closed = pinch.closed ? distance < PINCH_OFF : distance < PINCH_ON;
+            const middle = a.add(b).multiplyScalar(0.5);
+            const wrist = joints.wrist && joints.wrist.visible ? joints.wrist : index;
+            rig.updateMatrixWorld(true);
+            pinch.anchor.position.copy(rig.worldToLocal(middle.clone()));
+            pinch.anchor.quaternion.copy(rig.getWorldQuaternion(new THREE.Quaternion()).invert()
+                .multiply(wrist.getWorldQuaternion(new THREE.Quaternion())));
+            pinch.anchor.updateMatrixWorld(true);
+            if (closed && !pinch.closed && !entry.carrying && options.onPinch) {
+                pinch.carrying = !!options.onPinch(middle, pinch.anchor);
+            }
+        }
+        if (!closed && pinch.closed && pinch.carrying) {
+            pinch.carrying = false;
+            pinch.ended = Date.now();
+            if (options.onLetGo) {
+                options.onLetGo(pinch.anchor);
+            }
+        }
+        pinch.closed = closed;
+    };
+
     const onSelect = (entry) => {
         if (disposed || !entry.source) {
+            return;
+        }
+        // A pinch that took or put down a thing is not also a click (a hand's pinch is its select too).
+        if (entry.pinch.carrying || Date.now() - entry.pinch.ended < PINCH_SELECT_GAP) {
             return;
         }
         // The room model stops the select ray here (an item behind a wall is not selected).
@@ -730,8 +785,13 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         rig.add(arcring);
         const arcpoints = Array.from({length: ARC_SEGMENTS + 1}, () => new THREE.Vector3());
 
+        // A tracked hand's pinch: where it is (anchor, a child of the rig), whether it is closed, whether it took a thing.
+        const anchor = new THREE.Object3D();
+        anchor.name = 'vrroom-xr-pinch';
+        rig.add(anchor);
         const entry = {controller, grip, hand, line, reticle, gripmesh, handmodel, source: null, grabbed: null, turnready: true,
-            pointer: false, arc, arcring, arcpoints, headroom: null, flypressed: false};
+            pointer: false, arc, arcring, arcpoints, headroom: null, flypressed: false,
+            pinch: {anchor: anchor, closed: false, carrying: false, ended: 0}};
         entries.push(entry);
 
         listen(controller, 'connected', (e) => {

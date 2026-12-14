@@ -3573,6 +3573,7 @@ const run = (p) => { // eslint-disable-line complexity
             // A physical thing is carried by the room's physics (carry.js), thrown with the hand's speed.
             onCarry: (object, controller) => carry.grab(object, controller),
             onLetGo: (controller) => carry.letGo(controller),
+            onPinch: (point, anchor) => carry.pinch(point, anchor),
             onConnect: (handedness, grip) => {
                 if (handedness === 'left' && wrist && (xrmode === 'vr' || xrmode === 'mr')) {
                     grip.add(wrist.object);

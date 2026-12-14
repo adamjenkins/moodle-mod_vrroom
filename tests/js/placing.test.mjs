@@ -277,3 +277,170 @@ test('a headset hand that flings a rod still throws it', () => {
     carry.letGo(hand);
     assert.ok(Array.isArray(released[0].velocity), 'thrown: ' + JSON.stringify(released[0]));
 });
+
+test('a tracked hand that pinches a rod takes it, letting go puts it down, and the pinch is not also a click', async() => {
+    const {createXrInput, PINCH_ON} = await import('../../runtime/builtin/amd/src/xrinput.js');
+    const controllers = [new THREE.Group(), new THREE.Group()];
+    const hands = [new THREE.Group(), new THREE.Group()];
+    const renderer = {xr: {getController: (i) => controllers[i], getControllerGrip: () => new THREE.Group(),
+        getHand: (i) => hands[i], getCamera: () => new THREE.PerspectiveCamera()}};
+    const rig = new THREE.Group();
+    const camera = new THREE.PerspectiveCamera();
+    rig.add(camera);
+    const pinches = [];
+    const letgo = [];
+    const selects = [];
+    const xr = createXrInput(THREE, renderer, rig, {camera: camera, getTargets: () => [], getBlockers: () => [],
+        onPinch: (point, anchor) => {
+            pinches.push(point.toArray());
+            return true;
+        },
+        onLetGo: (anchor) => letgo.push(anchor.name),
+        onSelect: () => {
+            selects.push(1);
+            return true;
+        }});
+    // The right hand, tracked: a wrist, an index tip and a thumb tip.
+    const joint = (at) => {
+        const j = new THREE.Object3D();
+        j.position.set(...at);
+        hands[0].add(j);
+        return j;
+    };
+    hands[0].joints = {'wrist': joint([0, 0.9, 0.1]), 'index-finger-tip': joint([0, 0.8, 0]),
+        'thumb-tip': joint([0.04, 0.8, 0])};
+    controllers[0].dispatchEvent({type: 'connected', data: {hand: {}, handedness: 'right', targetRayMode: 'tracked-pointer'}});
+    xr.update(1 / 60);
+    assert.deepEqual(pinches, [], 'open: nothing taken');
+    hands[0].joints['thumb-tip'].position.set(PINCH_ON / 2, 0.8, 0);
+    xr.update(1 / 60);
+    assert.equal(pinches.length, 1, 'closed: the pinch takes');
+    assert.ok(Math.abs(pinches[0][0] - PINCH_ON / 4) < 1e-6 && Math.abs(pinches[0][1] - 0.8) < 1e-6, 'at the middle of the pinch');
+    // The hand's select (the same pinch) does not also click.
+    controllers[0].dispatchEvent({type: 'select'});
+    assert.deepEqual(selects, []);
+    hands[0].joints['thumb-tip'].position.set(0.04, 0.8, 0);
+    xr.update(1 / 60);
+    assert.deepEqual(letgo, ['vrroom-xr-pinch'], 'open again: lets go');
+    controllers[0].dispatchEvent({type: 'select'});
+    assert.deepEqual(selects, [], 'the select that ends the pinch is not a click either');
+    xr.dispose();
+});
+
+test('a pinch takes the rod whose box is nearest the fingers, within 2 cm, and not one someone else holds', () => {
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(0, 1.2, 0.5);
+    camera.updateMatrixWorld(true);
+    const mk = (x) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.01, 0.01));
+        m.position.set(x, 0.755, 0);
+        m.updateMatrixWorld(true);
+        return m;
+    };
+    const a = mk(0);
+    const b = mk(0.2);
+    const bodies = {a: {key: 'a', object: a, holder: 'peer-2', carry: true, calm: true}, b: {key: 'b', object: b, holder: '',
+        carry: true, calm: true}};
+    const physics = {active: () => true, carryables: () => [a, b], keyOf: (o) => (o === a ? 'a' : 'b'), get: (k) => bodies[k],
+        hold: () => null};
+    const taken = [];
+    const sync = {take: (k) => {
+        taken.push(k);
+        bodies[k].holder = 'me';
+        return true;
+    }, release: () => null};
+    const carry = createCarry(THREE, {camera: camera, physics: physics, sync: sync, say: () => null, surfaces: () => []});
+    const anchor = new THREE.Object3D();
+    assert.equal(carry.pinch(new THREE.Vector3(0.1, 0.77, 0), anchor), false, 'a is held by someone else; b is 5 cm off');
+    assert.equal(carry.pinch(new THREE.Vector3(0.16, 0.77, 0), anchor), true, 'the end of b, 1 cm above it');
+    assert.deepEqual(taken, ['b']);
+});
+
+/**
+ * A carry over stand-in physics with the given rods (meshes at x), taking and releasing recorded.
+ *
+ * @param {number[]} xs
+ * @param {number[]} [look] Where the view looks.
+ * @returns {Object} {carry, bodies, taken, released, held}
+ */
+const twoCarry = (xs, look = [0, 0.75, 0]) => {
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(look[0], 1.2, 0.5);
+    camera.lookAt(...look);
+    camera.updateMatrixWorld(true);
+    const bodies = {};
+    xs.forEach((x, i) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.01, 0.01));
+        m.position.set(x, 0.755, 0);
+        m.updateMatrixWorld(true);
+        bodies['r' + i] = {key: 'r' + i, object: m, holder: '', carry: true, calm: true};
+    });
+    const held = {};
+    const physics = {active: () => true, carryables: () => Object.values(bodies).map((b) => b.object),
+        keyOf: (o) => Object.keys(bodies).find((k) => bodies[k].object === o) || null, get: (k) => bodies[k],
+        hold: (k, p) => {
+            held[k] = p;
+        }};
+    const taken = [];
+    const released = [];
+    const sync = {take: (k) => {
+        taken.push(k);
+        bodies[k].holder = 'me';
+        return true;
+    }, release: (k, how) => {
+        released.push([k, how]);
+        bodies[k].holder = '';
+    }};
+    const carry = createCarry(THREE, {camera: camera, physics: physics, sync: sync, say: () => null, surfaces: () => []});
+    return {carry, bodies, taken, released, held};
+};
+
+test('two headset hands hold a rod each; each hand lets go of its own', () => {
+    const {carry, bodies, released, held} = twoCarry([0, 0.2]);
+    const left = new THREE.Object3D();
+    left.position.set(-0.2, 1, 0);
+    const right = new THREE.Object3D();
+    right.position.set(0.2, 1, 0);
+    assert.equal(carry.grab(bodies.r0.object, left), true);
+    assert.equal(carry.grab(bodies.r1.object, right), true);
+    assert.deepEqual(released, [], 'taking with the other hand keeps the first');
+    carry.update();
+    assert.deepEqual(Object.keys(held).sort(), ['r0', 'r1'], 'both follow their hands');
+    assert.ok(Math.abs(held.r0[0] + 0.2) < 1e-6 && Math.abs(held.r1[0] - 0.2) < 1e-6);
+    carry.letGo(left);
+    assert.deepEqual(released.map((r) => r[0]), ['r0'], 'the left hand lets go of its own');
+    assert.equal(carry.holding(), 'r1', 'the right hand still holds');
+    carry.letGo(right);
+    assert.deepEqual(released.map((r) => r[0]), ['r0', 'r1']);
+    assert.equal(carry.holding(), null);
+});
+
+test('Shift and a click on another rod holds that one too, beside the first; putting down goes one at a time', () => {
+    // The view looks at r1, in the middle of the view.
+    const {carry, released, held} = twoCarry([0, 0.3], [0.3, 0.755, 0]);
+    assert.equal(carry.take('r0'), true);
+    assert.equal(carry.click({x: 0, y: 0, shift: true}), true, 'a click with Shift on r1');
+    assert.deepEqual(released, [], 'the first is kept');
+    carry.update();
+    assert.deepEqual(Object.keys(held).sort(), ['r0', 'r1'], 'both held');
+    assert.ok(Math.abs(new THREE.Vector3(...held.r0).distanceTo(new THREE.Vector3(...held.r1)) - 0.2) < 1e-6,
+        'the second rides 20 cm aside');
+    carry.drop();
+    carry.drop();
+    assert.deepEqual(released.map((r) => r[0]).sort(), ['r0', 'r1']);
+    assert.equal(carry.holding(), null);
+});
+
+test('a rod held by an avatar is held in a pinch (thin every way but one); a crate in a fist', async() => {
+    const {heldItems, HELD, gestureWeights} = await import('../../runtime/builtin/amd/src/live/avatarmodel-lazy.js');
+    const mesh = (size) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(...size));
+        m.updateMatrixWorld(true);
+        return m;
+    };
+    const [rodheld, crate] = heldItems(THREE, [{object: mesh([0.1, 0.01, 0.01]), key: 'r'}, {object: mesh([0.3, 0.3, 0.3])}]);
+    assert.equal(rodheld.thin, true, 'a 1 cm rod');
+    assert.equal(crate.thin, false);
+    assert.ok(HELD.thin > 0.01 && HELD.thin <= 0.03);
+    assert.deepEqual(gestureWeights(3, 1), [0, 0, 1], 'the pinch gesture (code 3) is the pinch shape');
+});

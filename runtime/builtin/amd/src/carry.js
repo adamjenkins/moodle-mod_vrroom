@@ -53,6 +53,10 @@ const PUT_AHEAD = 0.9;
 export const PLACE_NEAR = 0.05;
 /** @var {number} Slower than this (m/s), a headset hand letting go near a surface places; faster, it throws. */
 export const PLACE_SPEED = 2.5;
+/** @var {number} A tracked hand's pinch takes a carryable thing whose box is within this far (m) of the pinch. */
+export const PINCH_REACH = 0.02;
+/** @var {number} How far (m) to the left of the first the second thing held in front of the view rides. */
+const ASIDE = 0.2;
 /** @var {number} Degrees a turn key turns a held thing (Shift: 90). */
 export const TURN_STEP = 15;
 /** @var {number} Nearest (m) a held thing is held in front of the view. */
@@ -137,8 +141,22 @@ export const createCarry = (THREE, o) => {
     // What this visitor holds: {key, hand: null (the view) or a controller, rel (its orientation in the frame of the
     // view or the hand), ahead and lift (m, in front of the view), last ([p, t] for its speed), velocity}.
     let held = null;
+    // A second thing held (at most worldsync MAX_HELD = 2): in the other headset hand, or beside the first in front of
+    // the view (Shift and a click on it). The keys, the bar, put and drop act on `held`; when it goes, this one is next.
+    let other = null;
     // The bar of buttons shown while something is held in front of the view.
     let bar = null;
+
+    /**
+     * After the first thing held is let go of, the second (if any) is the one held.
+     *
+     * @returns {Object|null}
+     */
+    const nextHeld = () => {
+        const next = other;
+        other = null;
+        return next;
+    };
 
     /**
      * Show the bar while something is held in front of the view.
@@ -282,16 +300,16 @@ export const createCarry = (THREE, o) => {
     };
 
     /**
-     * The first surface the raycaster meets that is not the held thing, as a point.
+     * The first surface the raycaster meets that is not a held thing, as a point.
      *
      * @returns {number[]|null}
      */
     const firstSurface = () => {
-        const heldobject = held ? (o.physics.get(held.key) || {}).object : null;
+        const heldobjects = [held, other].filter(Boolean).map((h) => (o.physics.get(h.key) || {}).object).filter(Boolean);
         const hits = raycaster.intersectObjects(o.surfaces(), true).filter((h) => {
             let x = h.object;
             while (x) {
-                if (x === heldobject || x.userData.vrroomWater) {
+                if (heldobjects.includes(x) || x.userData.vrroomWater) {
                     return false;
                 }
                 x = x.parent;
@@ -333,6 +351,52 @@ export const createCarry = (THREE, o) => {
     };
 
     /**
+     * Move a held thing with the view or the hand (update()).
+     *
+     * @param {Object} h held or other
+     * @param {boolean} aside The second thing: in front of the view it rides to the left of the first, and never pours.
+     * @returns {boolean} false when it is no longer this visitor's
+     */
+    const follow = (h, aside) => {
+        const body = o.physics.get(h.key);
+        if (!body || body.holder !== 'me') {
+            return false;
+        }
+        const p = new THREE.Vector3();
+        if (h.hand) {
+            h.hand.updateMatrixWorld(true);
+            h.hand.getWorldPosition(p);
+        } else {
+            const eye = o.camera.getWorldPosition(new THREE.Vector3());
+            const ahead = o.camera.getWorldDirection(new THREE.Vector3());
+            p.copy(eye).addScaledVector(ahead, h.ahead).y += h.lift - HOLD_BELOW;
+            if (aside) {
+                const level = ahead.clone().setY(0).normalize();
+                p.add(new THREE.Vector3(level.z, 0, -level.x).multiplyScalar(ASIDE));
+            }
+        }
+        // Turned as the person chose, in the frame of the view or the hand (a hand turns it one to one).
+        const q = frameOf(h.hand).multiply(h.rel).normalize();
+        // Its speed (world, m/s), for a throw or a flick.
+        const t = performance.now();
+        if (h.last && t > h.last[1]) {
+            const s = Math.max(0.008, (t - h.last[1]) / 1000);
+            h.velocity = [(p.x - h.last[0].x) / s, (p.y - h.last[0].y) / s, (p.z - h.last[0].z) / s]
+                .map((v) => Math.max(-MOST_SPEED, Math.min(MOST_SPEED, v)));
+        }
+        h.last = [p.clone(), t];
+        local(p);
+        if (typeof o.root === 'function' && o.root()) {
+            q.premultiply(o.root().getWorldQuaternion(new THREE.Quaternion()).invert());
+        }
+        if (!aside) {
+            tiltPour(q);
+        }
+        o.physics.hold(h.key, [p.x, p.y, p.z], [q.x, q.y, q.z, q.w]);
+        return true;
+    };
+
+    /**
      * A thing let go of (put down, dropped, thrown, pushed): told to options.onRelease(key), if given.
      *
      * @param {string} key
@@ -347,14 +411,32 @@ export const createCarry = (THREE, o) => {
      * Pick a thing up.
      *
      * @param {string} key
-     * @param {Object|null} hand A controller (headset), or null (the view).
+     * @param {Object|null} hand A controller or a pinch (headset), or null (the view).
+     * @param {boolean} [another] Keep what is held in front of the view and take this one too (Shift).
      * @returns {boolean}
      */
-    const take = (key, hand = null) => {
-        if (!key || (held && held.key === key)) {
+    const take = (key, hand = null, another = false) => {
+        if (!key || (held && held.key === key) || (other && other.key === key)) {
             return !!key;
         }
-        if (held) {
+        // A hand already holding the second thing lets it fall first.
+        if (other && hand && other.hand === hand) {
+            const key2 = other.key;
+            other = null;
+            o.sync.release(key2, {velocity: [0, 0, 0]});
+            letGoOf(key2);
+        }
+        if (held && (another || (hand && held.hand && held.hand !== hand))) {
+            // Two at once: what was held becomes the second (its hand keeps it; in front of the view it moves aside).
+            if (other) {
+                const key2 = other.key;
+                other = null;
+                o.sync.release(key2, {velocity: [0, 0, 0]});
+                letGoOf(key2);
+            }
+            other = held;
+            held = null;
+        } else if (held) {
             api.drop();
         }
         if (typeof o.onTake === 'function' && o.onTake(key) === false) {
@@ -448,12 +530,20 @@ export const createCarry = (THREE, o) => {
         /**
          * A click or tap (the view's point): pick up, put down or drop.
          *
-         * @param {Object} ndc {x, y, alt: true to put a thing down exactly there (not against a calm thing near it)}
+         * @param {Object} ndc {x, y, alt: true to put a thing down exactly there (not against a calm thing near it), shift:
+         *     true to take a thing clicked as a second one}
          * @returns {boolean} whether carrying used it
          */
         click(ndc) {
             if (!physical()) {
                 return false;
+            }
+            if (held && !held.hand && ndc.shift) {
+                // Shift and a click on another thing: hold that one too.
+                const key = carryableAt(ndc);
+                if (key) {
+                    return take(key, null, true);
+                }
             }
             if (held && !held.hand) {
                 const point = surfaceAt(ndc);
@@ -548,7 +638,7 @@ export const createCarry = (THREE, o) => {
             const ahead = o.camera.getWorldDirection(new THREE.Vector3());
             const speed = PUSH_SPEEDS[hard ? 1 : 0];
             const key = held.key;
-            held = null;
+            held = nextHeld();
             showBar();
             o.sync.release(key, {velocity: localDirection(ahead).multiplyScalar(speed).toArray()});
             letGoOf(key);
@@ -575,6 +665,7 @@ export const createCarry = (THREE, o) => {
          */
         dispose() {
             held = null;
+            other = null;
             showBar();
             unbindBar();
         },
@@ -658,12 +749,44 @@ export const createCarry = (THREE, o) => {
         },
 
         /**
+         * A tracked hand pinches (index and thumb together) at a point: it takes the carryable thing whose box is
+         * nearest the point, within PINCH_REACH (a 1 cm rod is pinched, not pointed at).
+         *
+         * @param {Object} point THREE.Vector3, the pinch in the world.
+         * @param {Object} anchor The Object3D that follows the pinch (held things go with it; letGo(anchor) ends it).
+         * @returns {boolean} whether it took something
+         */
+        pinch(point, anchor) {
+            if (!physical() || typeof o.physics.carryables !== 'function') {
+                return false;
+            }
+            let best = null;
+            let bestd = PINCH_REACH;
+            o.physics.carryables().forEach((object) => {
+                const key = o.physics.keyOf(object);
+                const body = key ? o.physics.get(key) : null;
+                if (!body || (body.holder && body.holder !== 'me')) {
+                    return;
+                }
+                const d = new THREE.Box3().setFromObject(object).distanceToPoint(point);
+                if (d <= bestd) {
+                    best = key;
+                    bestd = d;
+                }
+            });
+            return best ? take(best, anchor) : false;
+        },
+
+        /**
          * A headset hand lets go: what it held falls with the hand's speed; a calm thing let go gently just above a
          * surface is put down on it (a hand never quite still would otherwise throw it).
          *
          * @param {Object} controller
          */
         letGo(controller) {
+            if (other && other.hand === controller && !(held && held.hand === controller)) {
+                [held, other] = [other, held];
+            }
             if (held && held.hand === controller) {
                 const key = held.key;
                 const below = placeBelow();
@@ -672,7 +795,7 @@ export const createCarry = (THREE, o) => {
                     return;
                 }
                 const v = localDirection(new THREE.Vector3(...held.velocity), false).toArray();
-                held = null;
+                held = nextHeld();
                 showBar();
                 o.sync.release(key, {velocity: v});
                 letGoOf(key);
@@ -690,7 +813,7 @@ export const createCarry = (THREE, o) => {
                 return;
             }
             const key = held.key;
-            held = null;
+            held = nextHeld();
             showBar();
             o.sync.release(key, free ? {put: point, free: true} : {put: point});
             letGoOf(key);
@@ -707,7 +830,7 @@ export const createCarry = (THREE, o) => {
             const key = held.key;
             // With the speed the view gave it: a quick flick throws.
             const v = localDirection(new THREE.Vector3(...held.velocity), false).toArray();
-            held = null;
+            held = nextHeld();
             showBar();
             o.sync.release(key, {velocity: v});
             letGoOf(key);
@@ -737,8 +860,11 @@ export const createCarry = (THREE, o) => {
          * @param {string} name Their name ('' nobody, or not known).
          */
         lost(key, name) {
+            if (other && other.key === key) {
+                other = null;
+            }
             if (held && held.key === key) {
-                held = null;
+                held = nextHeld();
                 showBar();
             }
             if (name) {
@@ -752,40 +878,16 @@ export const createCarry = (THREE, o) => {
          * Move what is held with the view or the hand (every frame).
          */
         update() {
-            if (!held || !physical()) {
+            if (!physical()) {
                 return;
             }
-            const body = o.physics.get(held.key);
-            if (!body || body.holder !== 'me') {
-                held = null;
+            if (other && !follow(other, true)) {
+                other = null;
+            }
+            if (held && !follow(held, false)) {
+                held = nextHeld();
                 showBar();
-                return;
             }
-            const p = new THREE.Vector3();
-            if (held.hand) {
-                held.hand.updateMatrixWorld(true);
-                held.hand.getWorldPosition(p);
-            } else {
-                const eye = o.camera.getWorldPosition(new THREE.Vector3());
-                const ahead = o.camera.getWorldDirection(new THREE.Vector3());
-                p.copy(eye).addScaledVector(ahead, held.ahead).y += held.lift - HOLD_BELOW;
-            }
-            // Turned as the person chose, in the frame of the view or the hand (a hand turns it one to one).
-            const q = frameOf(held.hand).multiply(held.rel).normalize();
-            // Its speed (world, m/s), for a throw or a flick.
-            const t = performance.now();
-            if (held.last && t > held.last[1]) {
-                const s = Math.max(0.008, (t - held.last[1]) / 1000);
-                held.velocity = [(p.x - held.last[0].x) / s, (p.y - held.last[0].y) / s, (p.z - held.last[0].z) / s]
-                    .map((v) => Math.max(-MOST_SPEED, Math.min(MOST_SPEED, v)));
-            }
-            held.last = [p.clone(), t];
-            local(p);
-            if (typeof o.root === 'function' && o.root()) {
-                q.premultiply(o.root().getWorldQuaternion(new THREE.Quaternion()).invert());
-            }
-            tiltPour(q);
-            o.physics.hold(held.key, [p.x, p.y, p.z], [q.x, q.y, q.z, q.w]);
         },
 
         /**
@@ -793,6 +895,7 @@ export const createCarry = (THREE, o) => {
          */
         reset() {
             held = null;
+            other = null;
             showBar();
         },
     };
