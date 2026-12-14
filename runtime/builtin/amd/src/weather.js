@@ -64,13 +64,12 @@ export const countFor = (kind, headset, reduced) => {
  * @returns {function(): number} 0..1
  */
 const seeded = (seed) => {
-    let a = seed >>> 0;
+    let n = 0;
     return () => {
-        a = (a + 0x6D2B79F5) >>> 0;
-        let t = a;
-        t = Math.imul(t ^ (t >>> 15), t | 1);
-        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        n += 1;
+        // A sine hash: the same numbers for the same seed, spread evenly enough for falling weather.
+        const x = Math.sin(n * 12.9898 + seed * 78.233) * 43758.5453;
+        return x - Math.floor(x);
     };
 };
 
