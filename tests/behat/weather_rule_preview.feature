@@ -2,7 +2,7 @@
 Feature: A room's rules change the weather, and the teacher sees it in the preview
   In order to tell a story in which the weather turns
   As a teacher
-  I need the preview to show the weather now
+  I need the preview to show the weather now, and the list view to say when it changes
 
   # The list view only: no WebGL needed (DESIGN-weather-moods stage 4). The campsite declares rain (contract C5).
   Background:
@@ -25,5 +25,7 @@ Feature: A room's rules change the weather, and the teacher sees it in the previ
     When I press "Preview the list view"
     And the VR room room is ready
     Then I should see "Weather now: Clear" in the ".vrroom-preview" "css_element"
+    And I should not see "It starts to rain."
     And I press "Jump to rainfall (2 min)"
     And I should see "Weather now: Rain" in the ".vrroom-preview" "css_element"
+    And I should see "It starts to rain." in the ".vrroom-list-weather" "css_element"

@@ -284,26 +284,60 @@ const playMedia = (media) => {
 };
 
 /**
- * The activity's weather in words at the top of the list view ("It is raining."), when the first room declares it
- * (DESIGN-weather-moods.md): the same as screen readers are told on entering the 3D room.
+ * The weather in effect for the list view (DESIGN-weather-moods stages 1 and 4): the one the room's rules set last (the
+ * session view's weather, the server's once it says), else the activity's own; '' when clear, null when the first room
+ * does not declare it (nothing is said then, as the 3D room shows nothing).
  *
+ * @param {Object[]} scenes The activity's scenes.
+ * @param {string} own config.weather ('' = clear)
+ * @param {string|null|undefined} set the session view's weather (null while no rule has set one)
+ * @returns {string|null}
+ */
+export const listWeather = (scenes, own, set) => {
+    const env = Array.isArray(scenes) && scenes[0] ? scenes[0].environment : null;
+    const declared = env && Array.isArray(env.weathers) ? env.weathers.map((w) => w && w.name) : [];
+    let name = typeof set === 'string' ? set : (own || '');
+    if (name === 'clear') {
+        name = '';
+    }
+    return name === '' || declared.includes(name) ? name : null;
+};
+
+/**
+ * The weather in words at the top of the list view: on entering, the weather in effect ("It is raining."); when a rule
+ * changes it, the same line as screen readers are told in the 3D room ("It starts to rain."), said to them here too.
+ *
+ * @param {HTMLElement} root The runtime root (its live region).
  * @param {HTMLElement} listview The list view.
  * @param {Object[]} scenes The activity's scenes.
- * @param {string} weather config.weather
+ * @param {string} own config.weather
+ * @param {Object} session The session (getState().weather).
+ * @returns {Function} call on each change: says a new weather
  */
-const showWeather = (listview, scenes, weather) => {
-    const env = scenes[0] && scenes[0].environment;
-    const declared = env && Array.isArray(env.weathers) ? env.weathers.map((w) => w && w.name) : [];
-    if (!listview || !weather || !declared.includes(weather)) {
-        return;
-    }
-    getString('weathernow_' + weather, 'vrroomruntime_builtin').then((text) => {
-        const line = document.createElement('p');
-        line.className = 'vrroom-list-weather text-muted';
+const buildWeather = (root, listview, scenes, own, session) => {
+    const line = document.createElement('p');
+    line.className = 'vrroom-list-weather text-muted d-none';
+    listview.prepend(line);
+    const say = (key, live) => getString(key, 'vrroomruntime_builtin').then((text) => {
         line.textContent = text;
-        listview.prepend(line);
+        line.classList.remove('d-none');
+        if (live) {
+            announce(root, text);
+        }
         return undefined;
     }).catch((e) => Log.debug(e));
+    let shown = listWeather(scenes, own, (session.getState() || {}).weather);
+    if (shown) {
+        say('weathernow_' + shown, false);
+    }
+    return () => {
+        const now = listWeather(scenes, own, (session.getState() || {}).weather);
+        if (now === null || now === shown) {
+            return;
+        }
+        shown = now;
+        say('weatherstarts_' + (now || 'clear'), true);
+    };
 };
 
 /**
@@ -1059,7 +1093,8 @@ export const start = (root, session, config) => {
             buildCarry(root, listview, session, Array.isArray(config.scenes) ? config.scenes : []);
             // Carry and show (DESIGN-carry-and-show §4): the things carried, under the carry buttons.
             const itemschanged = buildItems(root, listview, session);
-            showWeather(listview, Array.isArray(config.scenes) ? config.scenes : [], config.weather);
+            const weatherchanged = buildWeather(root, listview, Array.isArray(config.scenes) ? config.scenes : [],
+                config.weather, session);
             stopclock = buildClock(root, listview, session, scenes);
             // The rooms' labels (DESIGN-room-labels §4): the names the 3D room shows, as a list.
             buildLabels(listview, scenes, multiroom);
@@ -1070,6 +1105,7 @@ export const start = (root, session, config) => {
                 if (message.type === 'change' && !stopped) {
                     update(message);
                     showRoles();
+                    weatherchanged();
                     if (itemschanged) {
                         itemschanged(message);
                     }

@@ -269,3 +269,14 @@ test('the preview says the weather now only where an activity has one or a rule 
     assert.deepEqual(weatherRow({weather: '', graph: graph}, {weather: 'rain'}), {has: true, name: 'rain'});
     assert.deepEqual(weatherRow({weather: 'rain', graph: graph}, {weather: 'clear'}), {has: true, name: ''});
 });
+
+test('the list view says the weather in effect: a rule\'s over the activity\'s own, only one the first room declares', async() => {
+    const {listWeather} = await import('../../runtime/builtin/amd/src/listview.js');
+    const scenes = [{environment: {weathers: [{name: 'rain'}, {name: 'snow'}]}}];
+    assert.equal(listWeather(scenes, '', null), '', 'clear on entering a room with no weather set');
+    assert.equal(listWeather(scenes, 'snow', null), 'snow', 'the activity\'s own until a rule sets one');
+    assert.equal(listWeather(scenes, '', 'rain'), 'rain', 'the rule\'s');
+    assert.equal(listWeather(scenes, 'snow', 'clear'), '', 'a rule clearing it');
+    assert.equal(listWeather(scenes, '', 'autumn'), null, 'a weather the room does not have: nothing said');
+    assert.equal(listWeather([{environment: {}}], 'rain', null), null, 'a room with no weathers says nothing');
+});
