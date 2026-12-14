@@ -1929,6 +1929,42 @@ html.vrroom-noscroll body {
     pointer-events: auto;
     flex-wrap: wrap;
     justify-content: center;
+    /* Placed with left: 50% and a translate, the bar would shrink to fit half the room and stack its buttons (four rows
+       on a phone, two at 768 px): its own width, up to the room's. */
+    width: max-content;
+    max-width: calc(100% - 1rem);
+}
+
+/* A narrow room (a phone): the seated bar is one row of compact buttons, each still a 44 px touch target, and the
+   keyboard chip one line, so the two keep to the bottom sixth of the view rather than the bottom 40 % (2026-12-15). */
+@media (max-width: 575.98px) {
+    .vrroom-standup {
+        flex-wrap: nowrap;
+        width: calc(100% - 1rem);
+    }
+    .vrroom-standup .btn {
+        flex: 1 1 0;
+        min-width: 44px;
+        min-height: 44px;
+        padding: 0.25rem 0.375rem;
+        font-size: 0.8125rem;
+        line-height: 1.15;
+        white-space: normal;
+    }
+    .vrroom-keycapture {
+        max-width: calc(100% - 1.5rem);
+        font-size: 0.75rem;
+    }
+    .vrroom-keycapture > span {
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+    .vrroom-keycapture > .btn {
+        flex: none;
+        white-space: nowrap;
+    }
 }
 
 /* An announcement from a place in the room (announcer.js): a banner under the room's top bar that stays until the next
