@@ -99,6 +99,9 @@ final class instance_manager {
         $vrroom->timepressure = mechanics::clean_timepressure($data->timepressure ?? null);
         $vrroom->failgrade = mechanics::clean_failgrade($data->failgrade ?? null);
         $vrroom->failretry = mechanics::clean_failretry($data->failretry ?? null);
+        // The time of day (daylight): the room's own start, the light staying still.
+        $vrroom->startmood = daylight::clean_startmood($data->startmood ?? null);
+        $vrroom->daycycle = daylight::clean_daycycle($data->daycycle ?? null);
         $vrroom->customised = 0;
         $vrroom->timecreated = $now;
         $vrroom->timemodified = $now;
@@ -277,6 +280,11 @@ final class instance_manager {
             $vrroom->$setting = mechanics::$clean(property_exists($data, $setting) ? $data->$setting
                 : ($vrroom->$setting ?? null));
         }
+        foreach (['startmood', 'daycycle'] as $setting) {
+            $clean = 'clean_' . $setting;
+            $vrroom->$setting = daylight::$clean(property_exists($data, $setting) ? $data->$setting
+                : ($vrroom->$setting ?? null));
+        }
         $vrroom->timemodified = time();
 
         $cmid = $data->coursemodule
@@ -315,6 +323,8 @@ final class instance_manager {
                     'timepressure' => $vrroom->timepressure,
                     'failgrade' => $vrroom->failgrade,
                     'failretry' => $vrroom->failretry,
+                    'startmood' => $vrroom->startmood,
+                    'daycycle' => $vrroom->daycycle,
                     'timemodified' => $vrroom->timemodified,
                 ]);
             } else {

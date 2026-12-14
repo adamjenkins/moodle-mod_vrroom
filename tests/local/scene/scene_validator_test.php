@@ -156,6 +156,10 @@ JSON
                 $s['interactables'][3] = ['id' => 'g-1', 'kind' => 'grabbable', 'position' => [0, 0, 0], 'shape' => 'box',
                     'color' => 'gold'];
             }],
+            'grabbable prop not a word' => [function (array &$s) {
+                $s['interactables'][3] = ['id' => 'g-1', 'kind' => 'grabbable', 'position' => [0, 0, 0], 'shape' => 'cylinder',
+                    'prop' => '../log'];
+            }],
             'grabbable file in media area' => [function (array &$s) {
                 $s['interactables'][3] = ['id' => 'g-1', 'kind' => 'grabbable', 'position' => [0, 0, 0],
                     'file' => ['area' => 'media', 'itemid' => 1, 'filepath' => '/', 'filename' => 'a.glb']];

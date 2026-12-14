@@ -305,6 +305,7 @@ $string['lecternbigger'] = 'Bigger view';
 $string['lecternbiggernote'] = 'Slide {$a->page} of {$a->pages}: only you see this bigger view';
 $string['lecternnext'] = 'Next';
 $string['lecternprev'] = 'Previous';
+$string['lightstill'] = 'Keep the light still (the time of day stops for you)';
 $string['linkpad'] = 'Teleport pad';
 $string['linkto'] = 'To {$a}';
 $string['listcarrydone'] = '{$a->thing} carried to {$a->zone}.';

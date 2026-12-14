@@ -285,5 +285,21 @@ function xmldb_vrroom_upgrade(int $oldversion): bool {
         upgrade_mod_savepoint(true, 2026121302, 'vrroom');
     }
 
+    if ($oldversion < 2026121400) {
+        // The time of day a room with times of day starts at, and whether its days cycle (daylight).
+        $table = new xmldb_table('vrroom');
+        foreach (
+            [
+            new xmldb_field('startmood', XMLDB_TYPE_CHAR, '10', null, XMLDB_NOTNULL, null, '', 'failretry'),
+            new xmldb_field('daycycle', XMLDB_TYPE_INTEGER, '4', null, XMLDB_NOTNULL, null, '0', 'startmood'),
+            ] as $field
+        ) {
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+        upgrade_mod_savepoint(true, 2026121400, 'vrroom');
+    }
+
     return true;
 }

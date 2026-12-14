@@ -114,7 +114,7 @@ final class environment_registry {
     /** @var string[] Every optional key a room keeps working without: a bad one is dropped, never the room. */
     public const OPTIONAL_KEYS = ['walk', 'levels', 'links', 'view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats',
         'lecterns', 'walkclear', 'stages', 'creatures', 'floor', 'stairs', 'audience', 'movement', 'keepout', 'spawns',
-        'zones', 'spots', 'cameras', 'doors', 'exhibits'];
+        'zones', 'spots', 'cameras', 'doors', 'exhibits', 'moods', 'parts', 'props'];
     /** @var string[] A room's movement: "fly" makes flying the only pace (no walking, no landing, no floor). */
     public const MOVEMENTS = ['fly'];
     /** @var string[] The room keys of named places for house rules and cut scenes (VRRoom, 2026-12-13). */
@@ -557,7 +557,7 @@ final class environment_registry {
     /**
      * A file of an installed pack room, by the name the manifest gives it.
      *
-     * Only the model ('room.glb'), the walk mesh, ambient sound and environment map the manifest names
+     * Only the model ('room.glb'), the walk mesh, the props, ambient sound and environment map the manifest names
      * and the manifest's preview image are served; no path is ever built from the request.
      *
      * @param string $pack pack name
@@ -576,7 +576,10 @@ final class environment_registry {
             $path = self::inside($dir, $raw['file']);
             return $path === null ? null : ['path' => $path, 'mimetype' => 'model/gltf-binary'];
         }
-        if ((isset($raw['walk']) && $filename === $raw['walk']) || (isset($raw['floor']) && $filename === $raw['floor'])) {
+        if (
+            (isset($raw['walk']) && $filename === $raw['walk']) || (isset($raw['floor']) && $filename === $raw['floor'])
+                || room_looks::names_prop($raw, $filename)
+        ) {
             $path = self::inside($dir, dirname($raw['file']) . '/' . $filename);
             return $path === null ? null : ['path' => $path, 'mimetype' => 'model/gltf-binary'];
         }
@@ -606,7 +609,7 @@ final class environment_registry {
      *
      * @param string $pack pack name
      * @param string $room room id
-     * @param string $filename 'room.glb', the walk mesh's or the preview's file name
+     * @param string $filename 'room.glb', the walk mesh's, a prop's or the preview's file name
      * @return \moodle_url
      */
     public static function file_url(string $pack, string $room, string $filename): \moodle_url {
@@ -1069,6 +1072,11 @@ final class environment_registry {
         self::check_places($room, $errors);
         self::check_stairs($room, $errors);
         self::check_exhibits($room, $errors);
+        // Times of day, parts a meter drives and props (room_looks, contract C4).
+        room_looks::check($room, function (string $name) use ($id, $files): ?int {
+            $path = $files->path("rooms/{$id}/{$name}");
+            return $path === null ? null : (int)filesize($path);
+        }, $errors);
         if (array_key_exists('walkclear', $room)) {
             // How far the room's walk mesh is cut back from its own geometry: paths keep only the rest of their
             // clearance from it (nav.js). Only with a walk mesh.
@@ -2440,6 +2448,10 @@ final class environment_registry {
                 'position' => array_map('floatval', $e['position']), 'yaw' => (float)($e['yaw'] ?? 0)], $raw['exhibits'] ?? []),
             'stages' => array_map(fn($st) => ['name' => $st['name'], 'min' => array_map('floatval', $st['min']),
                 'max' => array_map('floatval', $st['max'])], $raw['stages'] ?? []),
+            // Times of day, parts a meter drives and props the room ships (room_looks, contract C4).
+            'moods' => room_looks::def_moods($raw),
+            'parts' => room_looks::def_parts($raw),
+            'props' => room_looks::def_props($raw, fn(string $file) => self::file_url($pack, $room, $file)->out(false)),
             'pack' => $pack,
             'room' => $room,
             'credit' => (string)($raw['credit'] ?? ''),

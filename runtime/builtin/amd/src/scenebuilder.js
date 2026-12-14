@@ -803,9 +803,9 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         model.position.y -= centred ? centre.y : box.min.y;
     };
 
-    // Load a GLB into a group (placeholder in the editor until it arrives).
-    const loadModel = (record, fileref, fit, centred) => {
-        const url = resolveUrl(fileref);
+    // Load a GLB into a group (placeholder in the editor until it arrives); a room's prop gives its own URL.
+    const loadModel = (record, fileref, fit, centred, direct = null) => {
+        const url = direct || resolveUrl(fileref);
         const placeholder = editor ? makePlaceholder(Number.isFinite(fit) && fit > 0 ? fit : 0.5) : null;
         if (placeholder) {
             if (centred) {
@@ -1354,6 +1354,14 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         const item = record.item;
         if (item.file && typeof item.file === 'object') {
             loadModel(record, item.file, Number(item.fit), true);
+            return;
+        }
+        // A room's prop (room_looks props: the campsite's log), drawn at the grabbable's size; else its shape.
+        const props = doc.environment && Array.isArray(doc.environment.props) ? doc.environment.props : [];
+        const prop = typeof item.prop === 'string' ? props.find((pr) => pr && pr.name === item.prop && pr.url) : null;
+        if (prop) {
+            const own = vec3(item.size, prop.size || [0.2, 0.2, 0.2]);
+            loadModel(record, null, Math.max(...own), true, prop.url);
             return;
         }
         const size = vec3(item.size, [0.2, 0.2, 0.2]).map((v) => (v > 0 ? v : 0.2));

@@ -82,6 +82,7 @@ import {configureRenderer, createRenderPipeline} from 'vrroomruntime_builtin/ren
 import {createDirector, startAtView, reducedMotion} from 'vrroomruntime_builtin/arrival';
 import {createPersonView} from 'vrroomruntime_builtin/personview';
 import {createMeterHud, createMeterLooks, meterLine, shownMeters} from 'vrroomruntime_builtin/meterview';
+import {createDaylight} from 'vrroomruntime_builtin/daylight';
 import {prime as primeSound, setMuted, isMuted, followMedia, bindSoundButton, playChime, playDoor}
     from 'vrroomruntime_builtin/sound';
 
@@ -674,6 +675,82 @@ const run = (p) => { // eslint-disable-line complexity
     // and the camera's arrival: fade in, eased moves, the opening view's sweep (render.js, arrival.js).
     const look3d = createRenderPipeline(THREE, renderer, scene3, {root: root, stage: stage, isPanorama: () => isPanorama()});
     look3d.setRoom(current.handle, current.doc);
+
+    // The room's time of day (daylight.js): null in a room without times of day, which is never touched. The light can
+    // be kept still by each person (the settings panel; remembered in this browser).
+    let daylight = null;
+    // The room's parts a meter drives (the campsite's fire), by name, found in the room's model once per room.
+    let roomparts = new Map();
+    const STILL_KEY = 'vrroom-lightstill';
+    const lightStill = () => {
+        try {
+            return window.localStorage.getItem(STILL_KEY) === '1';
+        } catch (e) {
+            return false;
+        }
+    };
+    /**
+     * Move the time of day on, in a room that has times of day.
+     */
+    const updateDaylight = () => {
+        if (daylight) {
+            daylight.update();
+        }
+    };
+
+    const startDaylight = (handle, doc) => {
+        const env = handle.environment || {};
+        if (scene3.fog && scene3.userData.vrroomMoodFog) {
+            scene3.fog = null;
+        }
+        roomparts = new Map();
+        const model = env.model || null;
+        const parts = doc && doc.environment && Array.isArray(doc.environment.parts) ? doc.environment.parts : [];
+        if (model) {
+            parts.forEach((part) => {
+                const nodes = part.nodes.map((name) => model.getObjectByName(name)).filter(Boolean);
+                if (nodes.length) {
+                    roomparts.set(part.name, {nodes: nodes, glow: part.glow ? model.getObjectByName(part.glow) : null,
+                        light: part.light || null, full: Number(part.full) || 1, holder: env.group || handle.root});
+                }
+            });
+        }
+        daylight = createDaylight(THREE, {
+            environment: doc ? doc.environment : null, group: env.group, model: model, background: env.background,
+            scene: scene3, daylight: config.daylight,
+            now: () => (Date.now() + (Number(session.clockoffset) || 0)) / 1000,
+            reduced: () => reducedMotion(), setEnv: (e) => look3d.setMoodEnvironment(e),
+        });
+        if (daylight) {
+            scene3.userData.vrroomMoodFog = true;
+            if (lightStill()) {
+                daylight.holdStill(true);
+            }
+            daylight.update();
+        }
+        const row = root.querySelector('[data-region="vrroom-lightstill"]');
+        if (row) {
+            row.classList.toggle('d-none', !daylight || !daylight.cycles());
+            const box = row.querySelector('[data-action="vrroom-lightstill"]');
+            if (box) {
+                box.checked = !!daylight && daylight.still();
+            }
+        }
+    };
+    startDaylight(current.handle, current.doc);
+    const stillbox = root.querySelector('[data-action="vrroom-lightstill"]');
+    if (stillbox) {
+        stillbox.addEventListener('change', () => {
+            try {
+                window.localStorage.setItem(STILL_KEY, stillbox.checked ? '1' : '0');
+            } catch (e) {
+                // Kept for this page only.
+            }
+            if (daylight) {
+                daylight.holdStill(stillbox.checked);
+            }
+        });
+    }
     const director = createDirector(THREE, {camera: camera, rig: rig, stage: stage, isXr: () => !!xrmode});
 
     // The other people in a live room, as avatars in the current room.
@@ -1256,6 +1333,7 @@ const run = (p) => { // eslint-disable-line complexity
             grabbed.clear();
             scene3.add(handle.root);
             look3d.setRoom(handle, doc);
+            startDaylight(handle, doc);
             director.arrive();
             if (!doc.inside) {
                 // An exhibit's inside is not one of the activity's rooms: the attempt stays in the room it is in.
@@ -3476,7 +3554,8 @@ const run = (p) => { // eslint-disable-line complexity
     const meterhud = createMeterHud(root.querySelector('[data-region="vrroom-hud-pills"]'),
         (meter, threshold) => getString('meterat', 'vrroomruntime_builtin',
             {name: meter.name, value: Math.round(meter.value), max: meter.max, threshold: threshold.id}));
-    const looks = createMeterLooks(THREE);
+    const looks = createMeterLooks(THREE, {partOf: (name) => roomparts.get(name) || null,
+        partLight: () => (daylight ? daylight.partLight() : 1)});
     const objectOf = (id) => (current.handle && typeof current.handle.objectOf === 'function' ? current.handle.objectOf(id)
         : null);
     // Sizes and lights set before this view (a rule at the start) hold from the start.
@@ -3772,6 +3851,7 @@ const run = (p) => { // eslint-disable-line complexity
         updateFade(dt);
         director.update(dt);
         look3d.update(dt);
+        updateDaylight();
         duckAmbient();
         updateCelebration(dt);
         followHead();
@@ -4053,6 +4133,7 @@ const run = (p) => { // eslint-disable-line complexity
         movement: () => controls.getMovement(),
         setMovement: (state) => controls.setMovement(state),
         home: () => goHome(),
+        daylight: () => (daylight ? {mood: daylight.mood(), still: daylight.still(), cycles: daylight.cycles()} : null),
     });
     if (config.testhooks === true) {
         root.vrroomTest = testHooks();

@@ -37,6 +37,12 @@ const MIN_SCALE = 0.001;
 const LIGHT_INTENSITY = 25;
 const LIGHT_DISTANCE = 8;
 
+/** @var {number} A room part's glow at full: its opacity, drawn additively (white at its centre, black at its rim). */
+const GLOW_OPACITY = 0.55;
+
+/** @var {number} three.js's AdditiveBlending. */
+const ADDITIVE = 2;
+
 /**
  * A meter's value as a share of its range, 0..1.
  *
@@ -231,13 +237,93 @@ const sizeFromBase = (THREE, object, factor) => {
 };
 
 /**
+ * Size each node of a room part by a factor of its own size, on its own pivot (the room's maker put the pivot where
+ * the part stands: the flames' base).
+ *
+ * @param {Object} node The node.
+ * @param {number} factor Times its own size.
+ */
+const sizeOnPivot = (node, factor) => {
+    const data = node.userData;
+    if (!data.vrroomBaseScale) {
+        data.vrroomBaseScale = node.scale.clone();
+    }
+    node.scale.copy(data.vrroomBaseScale).multiplyScalar(factor);
+};
+
+/**
+ * A room part's glow (a disc under the fire, drawn additively so its black rim adds nothing): its opacity follows the
+ * meter, up to GLOW_OPACITY. Its material is its own.
+ *
+ * @param {Object} mesh The glow node.
+ * @param {number} share 0..1.
+ */
+const glowTo = (mesh, share) => {
+    mesh.traverse((o) => {
+        if (!o.material || Array.isArray(o.material)) {
+            return;
+        }
+        if (!o.userData.vrroomOwnGlow) {
+            o.material = o.material.clone();
+            o.material.transparent = true;
+            o.material.blending = ADDITIVE;
+            o.material.depthWrite = false;
+            o.userData.vrroomOwnGlow = true;
+        }
+        o.material.opacity = GLOW_OPACITY * share;
+        o.visible = share > 0.001;
+    });
+};
+
+/**
  * Objects whose size and light follow a meter (or a fixed size), from the room's scale and light effects. A sized
  * object keeps its base where it stands (a fire burns down into its pit, it does not shrink into the air).
  *
+ * An effect may name a room part instead of an object of the scene (room_looks parts, the campsite's fire): its nodes
+ * size on their own pivots up to the part's full size at the meter's top, its glow follows the meter, and its light is
+ * a real light only as far as the time of day lets it (partLight).
+ *
  * @param {Object} THREE three.js.
+ * @param {Object} [options] {partOf(name) → {nodes, glow, light, full, holder}|null, partLight() → 0..1}
  * @returns {Object} {apply(effect), frame(meters, objectOf), dispose()}
  */
-export const createMeterLooks = (THREE) => {
+export const createMeterLooks = (THREE, options = {}) => {
+    const partOf = typeof options.partOf === 'function' ? options.partOf : () => null;
+    const partLight = typeof options.partLight === 'function' ? options.partLight : () => 1;
+    /**
+     * Size and light a room part.
+     *
+     * @param {Object} look The look.
+     * @param {Object} part {nodes, glow, light, full, holder}
+     * @param {Map} byid Meters by id.
+     */
+    const framePart = (look, part, byid) => {
+        if (look.scale) {
+            const meter = look.scale.meter ? byid.get(look.scale.meter) : null;
+            const share = meter ? fraction(meter) : null;
+            const rest = look.scale.value === null ? 1 : look.scale.value;
+            const factor = share === null ? rest : Math.max(MIN_SCALE, share * (part.full || 1));
+            part.nodes.forEach((node) => sizeOnPivot(node, factor));
+            if (part.glow) {
+                glowTo(part.glow, share === null ? 1 : share);
+            }
+        }
+        if (look.light && part.light && part.holder) {
+            if (!look.light.lamp || look.light.lamp.parent !== part.holder) {
+                if (look.light.lamp) {
+                    look.light.lamp.removeFromParent();
+                }
+                look.light.lamp = new THREE.PointLight(new THREE.Color(look.light.color), 0, part.light.distance, 2);
+                look.light.lamp.name = 'vrroom-meter-light';
+                look.light.lamp.position.set(...part.light.position);
+                part.holder.add(look.light.lamp);
+            }
+            const meter = byid.get(look.light.meter);
+            const strength = (meter ? fraction(meter) : 0) * partLight();
+            look.light.lamp.intensity = LIGHT_INTENSITY * strength;
+            look.light.lamp.visible = strength > 0.001;
+        }
+    };
     // Object id => {scale: {meter, value}|null, light: {meter, color, lamp}|null}.
     const looks = new Map();
     const lookOf = (id) => {
@@ -279,6 +365,10 @@ export const createMeterLooks = (THREE) => {
             looks.forEach((look, id) => {
                 const object = objectOf(id);
                 if (!object) {
+                    const part = partOf(id);
+                    if (part) {
+                        framePart(look, part, byid);
+                    }
                     return;
                 }
                 if (look.scale) {

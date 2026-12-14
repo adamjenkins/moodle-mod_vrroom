@@ -27,6 +27,7 @@ defined('MOODLE_INTERNAL') || die();
 require_once($CFG->dirroot . '/course/moodleform_mod.php');
 
 use mod_vrroom\local\attempt\mechanics;
+use mod_vrroom\local\daylight;
 use mod_vrroom\local\grading\grader;
 use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\live_settings;
@@ -239,6 +240,14 @@ class mod_vrroom_mod_form extends moodleform_mod {
         ]);
         $mform->setDefault('failretry', mechanics::FAILRETRY_NOW);
         $mform->addHelpButton('failretry', 'failretry', 'vrroom');
+
+        // The time of day, in rooms that have times of day (the campsite): when it starts, and whether days cycle.
+        $mform->addElement('select', 'startmood', get_string('startmood', 'vrroom'), daylight::startmood_options());
+        $mform->setDefault('startmood', '');
+        $mform->addHelpButton('startmood', 'startmood', 'vrroom');
+        $mform->addElement('select', 'daycycle', get_string('daycycle', 'vrroom'), daylight::daycycle_options());
+        $mform->setDefault('daycycle', 0);
+        $mform->addHelpButton('daycycle', 'daycycle', 'vrroom');
 
         $this->standard_grading_coursemodule_elements();
 

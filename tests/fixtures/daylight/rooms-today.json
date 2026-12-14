@@ -1,0 +1,329 @@
+{
+ "twostorey-gallery": {
+  "sky": "#b7d3ea",
+  "fog": null,
+  "envs": [],
+  "lights": [
+   {
+    "type": "HemisphereLight",
+    "intensity": 3,
+    "color": "#eef2fb",
+    "ground": "#c8b08c",
+    "position": null
+   },
+   {
+    "type": "DirectionalLight",
+    "intensity": 1.61,
+    "color": "#ffffff",
+    "ground": null,
+    "position": [
+     -6,
+     14,
+     10
+    ]
+   }
+  ],
+  "moods": false
+ },
+ "raked-lecture-hall": {
+  "sky": "#b7d3ea",
+  "fog": null,
+  "envs": [],
+  "lights": [
+   {
+    "type": "HemisphereLight",
+    "intensity": 4.4,
+    "color": "#eef2fb",
+    "ground": "#c8b08c",
+    "position": null
+   },
+   {
+    "type": "DirectionalLight",
+    "intensity": 1.4,
+    "color": "#ffffff",
+    "ground": null,
+    "position": [
+     -8,
+     14,
+     6
+    ]
+   }
+  ],
+  "moods": false
+ },
+ "terrace-garden": {
+  "sky": "#a9cde8",
+  "fog": null,
+  "envs": [],
+  "lights": [
+   {
+    "type": "HemisphereLight",
+    "intensity": 1.6,
+    "color": "#eef2fb",
+    "ground": "#c8b08c",
+    "position": null
+   },
+   {
+    "type": "DirectionalLight",
+    "intensity": 1.6,
+    "color": "#ffffff",
+    "ground": null,
+    "position": [
+     30,
+     40,
+     20
+    ]
+   }
+  ],
+  "moods": false
+ },
+ "escape-lab": {
+  "sky": "#b7d3ea",
+  "fog": null,
+  "envs": [],
+  "lights": [
+   {
+    "type": "HemisphereLight",
+    "intensity": 3,
+    "color": "#eef2fb",
+    "ground": "#c8b08c",
+    "position": null
+   },
+   {
+    "type": "DirectionalLight",
+    "intensity": 1.4,
+    "color": "#ffffff",
+    "ground": null,
+    "position": [
+     4,
+     10,
+     8
+    ]
+   }
+  ],
+  "moods": false
+ },
+ "cafe-bar": {
+  "sky": "#b7d3ea",
+  "fog": null,
+  "envs": [],
+  "lights": [
+   {
+    "type": "HemisphereLight",
+    "intensity": 3.4,
+    "color": "#eef2fb",
+    "ground": "#c8b08c",
+    "position": null
+   },
+   {
+    "type": "DirectionalLight",
+    "intensity": 1.6,
+    "color": "#ffffff",
+    "ground": null,
+    "position": [
+     -6,
+     12,
+     14
+    ]
+   }
+  ],
+  "moods": false
+ },
+ "fire-station": {
+  "sky": "#b7d3ea",
+  "fog": null,
+  "envs": [],
+  "lights": [
+   {
+    "type": "HemisphereLight",
+    "intensity": 3.1,
+    "color": "#eef2fb",
+    "ground": "#c8b08c",
+    "position": null
+   },
+   {
+    "type": "DirectionalLight",
+    "intensity": 1.5,
+    "color": "#ffffff",
+    "ground": null,
+    "position": [
+     4,
+     10,
+     8
+    ]
+   }
+  ],
+  "moods": false
+ },
+ "airport": {
+  "sky": "#b7d3ea",
+  "fog": null,
+  "envs": [],
+  "lights": [
+   {
+    "type": "HemisphereLight",
+    "intensity": 1.7,
+    "color": "#ffffff",
+    "ground": "#d0ccc4",
+    "position": null
+   },
+   {
+    "type": "DirectionalLight",
+    "intensity": 1.1,
+    "color": "#ffffff",
+    "ground": null,
+    "position": [
+     6,
+     12,
+     -6
+    ]
+   }
+  ],
+  "moods": false
+ },
+ "home-kitchen": {
+  "sky": "#b7d3ea",
+  "fog": null,
+  "envs": [],
+  "lights": [
+   {
+    "type": "HemisphereLight",
+    "intensity": 2.4,
+    "color": "#eef2fb",
+    "ground": "#c8b08c",
+    "position": null
+   },
+   {
+    "type": "DirectionalLight",
+    "intensity": 1.5,
+    "color": "#ffffff",
+    "ground": null,
+    "position": [
+     6,
+     10,
+     8
+    ]
+   }
+  ],
+  "moods": false
+ },
+ "restaurant": {
+  "sky": "#b7d3ea",
+  "fog": null,
+  "envs": [],
+  "lights": [
+   {
+    "type": "HemisphereLight",
+    "intensity": 3.2,
+    "color": "#eef2fb",
+    "ground": "#c8b08c",
+    "position": null
+   },
+   {
+    "type": "DirectionalLight",
+    "intensity": 1.5,
+    "color": "#ffffff",
+    "ground": null,
+    "position": [
+     -6,
+     12,
+     14
+    ]
+   }
+  ],
+  "moods": false
+ },
+ "hotel": {
+  "sky": "#b7d3ea",
+  "fog": null,
+  "envs": [],
+  "lights": [
+   {
+    "type": "HemisphereLight",
+    "intensity": 3,
+    "color": "#eef2fb",
+    "ground": "#c8b08c",
+    "position": null
+   },
+   {
+    "type": "DirectionalLight",
+    "intensity": 1.5,
+    "color": "#ffffff",
+    "ground": null,
+    "position": [
+     -6,
+     12,
+     14
+    ]
+   }
+  ],
+  "moods": false
+ },
+ "post-office": {
+  "sky": "#b7d3ea",
+  "fog": null,
+  "envs": [],
+  "lights": [
+   {
+    "type": "HemisphereLight",
+    "intensity": 3.1,
+    "color": "#eef2fb",
+    "ground": "#c8b08c",
+    "position": null
+   },
+   {
+    "type": "DirectionalLight",
+    "intensity": 1.5,
+    "color": "#ffffff",
+    "ground": null,
+    "position": [
+     -6,
+     12,
+     14
+    ]
+   }
+  ],
+  "moods": false
+ },
+ "campsite": {
+  "sky": "#8ec5f0",
+  "fog": null,
+  "envs": [],
+  "lights": [
+   {
+    "type": "HemisphereLight",
+    "intensity": 1.9,
+    "color": "#eef2fb",
+    "ground": "#b8c890",
+    "position": null
+   },
+   {
+    "type": "DirectionalLight",
+    "intensity": 1.5,
+    "color": "#ffffff",
+    "ground": null,
+    "position": [
+     30,
+     45,
+     25
+    ]
+   }
+  ],
+  "moods": false
+ },
+ "space": {
+  "sky": "#03040a",
+  "fog": null,
+  "envs": [],
+  "lights": [
+   {
+    "type": "HemisphereLight",
+    "intensity": 0.35,
+    "color": "#8090b0",
+    "ground": "#101018",
+    "position": null
+   }
+  ],
+  "moods": false
+ }
+}

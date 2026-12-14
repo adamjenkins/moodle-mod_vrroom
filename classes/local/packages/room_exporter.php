@@ -104,7 +104,10 @@ final class room_exporter {
             $room0['credit'],
             $room0['licence'],
             $room0['source'],
-            $room0['ambient']
+            $room0['ambient'],
+            // A package has no place for a room's props yet (its root files are fixed): a scene then draws its
+            // grabbable's own shape.
+            $room0['props']
         );
         // Text keys the room names: level and anchor names.
         $keyed = function (array &$list) use ($text, &$texts): void {

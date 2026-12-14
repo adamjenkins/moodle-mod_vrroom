@@ -371,7 +371,8 @@ const createBloom = (THREE, renderer) => {
  * @param {Object} scene The room's THREE.Scene.
  * @param {Object} [options] Options.
  * @returns {Object} {setRoom(handle, doc), update(dt), render(scene, camera), getQuality(), setQuality(q),
- *     isLow(), bindQualityControl(select), door(clip, how ('close', 'open', 'shut' or 'rest'), seconds), dispose()}
+ *     isLow(), bindQualityControl(select), door(clip, how ('close', 'open', 'shut' or 'rest'), seconds),
+ *     setMoodEnvironment(env), dispose()}
  */
 export const createRenderPipeline = (THREE, renderer, scene, options = {}) => {
     const isPanorama = typeof options.isPanorama === 'function' ? options.isPanorama : () => false;
@@ -379,6 +380,9 @@ export const createRenderPipeline = (THREE, renderer, scene, options = {}) => {
     const textureloader = new THREE.TextureLoader();
     let envtarget = null;
     let roomtoken = 0;
+    // The room's environment, and the time of day's own environment colours drawn in its place (daylight.js), if any.
+    let roomenv = null;
+    let moodenv = null;
     let life = null;
     let ambient = null;
     let bloom = null;
@@ -569,6 +573,27 @@ export const createRenderPipeline = (THREE, renderer, scene, options = {}) => {
 
     return {
         /**
+         * Draw the environment map of a time of day (its env colours), or the room's own again (null).
+         *
+         * @param {Object|null} env A mood's env {sky, ground, horizon?, sun?}, or null.
+         */
+        setMoodEnvironment(env) {
+            if (env === moodenv) {
+                return;
+            }
+            moodenv = env;
+            if (env) {
+                try {
+                    useEnvironment(gradientEnvironment({env: env}), roomtoken);
+                } catch (error) {
+                    Log.debug(error);
+                }
+            } else {
+                buildEnvironmentMap(roomenv, roomtoken);
+            }
+        },
+
+        /**
          * Start drawing a room: its environment map, tamed metal, loop animations, clocks and sound.
          *
          * @param {Object} handle The room handle (buildScene).
@@ -587,6 +612,8 @@ export const createRenderPipeline = (THREE, renderer, scene, options = {}) => {
                 ambient = null;
             }
             settle = MEASURE_SETTLE;
+            roomenv = env;
+            moodenv = null;
             buildEnvironmentMap(env, token);
             tameMaterials(handle.root);
             Promise.resolve(handle.ready).then(() => {

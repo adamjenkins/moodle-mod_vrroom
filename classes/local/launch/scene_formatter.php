@@ -490,6 +490,7 @@ final class scene_formatter {
         unset($environment['slides'], $environment['slots'], $environment['seats'], $environment['lecterns']);
         unset($environment['walkclear'], $environment['stages'], $environment['creatures'], $environment['floor']);
         unset($environment['stairs'], $environment['movement'], $environment['keepout'], $environment['places']);
+        unset($environment['moods'], $environment['parts'], $environment['props']);
         $def = null;
         if (is_string($environment['pack'] ?? null) && is_string($environment['room'] ?? null)) {
             $def = environment_registry::get_pack_room($environment['pack'], $environment['room'], $vrroomid);
@@ -525,10 +526,11 @@ final class scene_formatter {
         }
         // Optional keys: opening view, room sound, environment map (URL or colours), role-play spots, slides,
         // picture slots, seats, lecterns, the walk mesh's cut-back; a fly-only room, its keep-out spheres and the named
-        // places of house rules and cut scenes (cameras, doors, spots).
+        // places of house rules and cut scenes (cameras, doors, spots); its times of day, the parts a meter drives and
+        // its props (room_looks).
         foreach (
             ['view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats', 'lecterns', 'walkclear', 'stages',
-                'stairs', 'movement', 'keepout', 'places'] as $key
+                'stairs', 'movement', 'keepout', 'places', 'moods', 'parts', 'props'] as $key
         ) {
             if (!empty($def[$key])) {
                 $environment[$key] = $def[$key];

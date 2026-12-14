@@ -470,6 +470,13 @@ final class scene_validator {
                     }
                     break;
                 case 'grabbable':
+                    // A room's prop (the campsite's log): drawn from the room's own file, else as its shape.
+                    if (
+                        array_key_exists('prop', $item) && (!is_string($item['prop'])
+                            || preg_match(room_looks::WORD_PATTERN, $item['prop']) !== 1)
+                    ) {
+                        $errors[] = "{$where}.prop must be the name of one of the room's props";
+                    }
                     if (array_key_exists('file', $item) && $item['file'] !== null) {
                         self::check_file($item['file'], ['models', 'assets'], "{$where}.file", $errors);
                     } else if (!in_array($item['shape'] ?? null, self::GRAB_SHAPES, true)) {
