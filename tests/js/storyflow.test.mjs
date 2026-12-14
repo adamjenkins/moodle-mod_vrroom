@@ -436,3 +436,13 @@ test('stage 6: a walker\'s patrol points are typed', async() => {
     assert.equal(setPatrolPoint(cleaner, 5, 'x', '2'), false);
     assert.equal(setPatrolPoint(cleaner, 0, 'x', ''), false);
 });
+
+test('weather action: clear always, then the weathers the document\'s rooms have', async() => {
+    const {weathersOf, MAX_WEATHER_FADE} = await import('mod_vrroom/editor_logic-lazy');
+    const presets = {'vrroom/campsite': {weathers: ['rain', 'snow', 'autumn']}, 'vrroom/airport': {weathers: []}};
+    const room = (r) => ({environment: {type: 'pack', pack: 'vrroom', room: r}});
+    assert.deepEqual(weathersOf({scenes: [room('airport')]}, presets), ['clear']);
+    assert.deepEqual(weathersOf({scenes: [room('campsite'), room('airport')]}, presets), ['clear', 'rain', 'snow', 'autumn']);
+    assert.deepEqual(weathersOf({scenes: [{environment: {type: 'preset'}}]}, presets), ['clear']);
+    assert.equal(MAX_WEATHER_FADE, 120);
+});

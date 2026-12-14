@@ -47,14 +47,37 @@ const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked',
 
 /** Rule actions, in menu order. */
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
-    'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give', 'take'];
+    'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give', 'take', 'weather'];
 
 /** The actions of a room's mechanics, edited with fields (mechanicsFields()) rather than one target. */
 const FIELD_ACTIONS = ['meter_add', 'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say',
-    'sound', 'give', 'take'];
+    'sound', 'give', 'take', 'weather'];
 
 /** Strings of the mechanics' fields. */
-const FIELD_STRINGS = ['logicmeter', 'logicthreshold', 'logicthing', 'logicinto', 'logicmininterval', 'logicbuttonlabel',
+/** @var {string[]} The weathers a room can change to: clear always, the others when the room has them (pack weathers). */
+export const WEATHERS = ['clear', 'rain', 'snow', 'autumn'];
+
+/** @var {number} The longest fade into a new weather, in seconds (graph.js weather). */
+export const MAX_WEATHER_FADE = 120;
+
+/**
+ * The weathers a rule can change to in a document's rooms: clear, then each weather one of its pack rooms has.
+ *
+ * @param {Object} doc The document.
+ * @param {Object} presets The room presets by "pack/room" (each with weathers).
+ * @returns {string[]}
+ */
+export const weathersOf = (doc, presets) => {
+    const found = new Set(['clear']);
+    (Array.isArray(doc && doc.scenes) ? doc.scenes : []).forEach((scene) => {
+        const env = scene && scene.environment;
+        const def = env && env.type === 'pack' ? (presets || {})[`${env.pack}/${env.room}`] : null;
+        (def && Array.isArray(def.weathers) ? def.weathers : []).forEach((w) => found.add(String(w)));
+    });
+    return WEATHERS.filter((w) => found.has(w));
+};
+
+const FIELD_STRINGS = ['logicweather', 'logicfade', ...WEATHERS.map((w) => `weather_${w}`), 'logicmeter', 'logicthreshold', 'logicthing', 'logicinto', 'logicmininterval', 'logicbuttonlabel',
     'logicamount', 'logicvalue', 'logicrate', 'logicreason', 'logiccarried', 'logicobject', 'logicfixedsize', 'logicsize',
     'logiccolor', 'logicperson', 'logicnotice', 'logictext', 'logicmedia', 'logicloop', 'logicanywhere',
     'mechanicscollectroom', 'logicitem', 'logictime', 'logicfrom', 'logicfromnone', 'logicfrompa', 'logicfor',
@@ -337,15 +360,16 @@ const dependentsOf = (objectives, id) => {
  * @param {HTMLElement} container The data-region="vrroom-editor-logic" element.
  * @param {Object} model The editor model (mod_vrroom/editor_model).
  * @param {Object} str Strings by key.
- * @param {Object} options {questions, maxhints, uid, pending, exhibits}
+ * @param {Object} options {questions, maxhints, uid, pending, exhibits, presets}
  * @param {Object[]} options.questions [{id, label, available}]
  * @param {number} options.maxhints Most hints per objective.
  * @param {string} options.uid Prefix for element ids.
  * @param {Object} options.pending The init Pending, resolved once the panel is drawn.
  * @param {Function} options.exhibits () → the exhibits the activity may place (their parts and moments are targets).
+ * @param {Function} options.presets () → the room presets by "pack/room" (their weathers).
  * @returns {Promise<Object>} {refresh(), destroy()}
  */
-const build = (container, model, str, {questions, maxhints, uid, pending, exhibits}) => {
+const build = (container, model, str, {questions, maxhints, uid, pending, exhibits, presets}) => {
     let destroyed = false;
     let sequence = 0;
 
@@ -550,6 +574,15 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                     selected: !v('character')}]}].concat(groups(doc, peopleOptionsOf, v('character') || null, false))}),
                     f('from', str.logicfrom, {select: [{label: '', options: fromoptions}]}),
                     f('text', str.logictext, {text: v('text'), maxlength: 500, col: 'col-12 col-md-8'})];
+            }
+            case 'weather': {
+                // The room's weathers (clear always); a weather the rooms no longer have stays listed, to be changed.
+                const weathers = weathersOf(doc, presets());
+                const to = v('to') || 'clear';
+                const options = weathers.concat(weathers.includes(to) ? [] : [to])
+                    .map((w) => ({value: w, label: str[`weather_${w}`] || w, selected: w === to}));
+                return [f('to', str.logicweather, {select: [{label: '', options: options}]}),
+                    f('fade', str.logicfade, {number: v('fade'), min: 0, col: 'col-6 col-md-3'})];
             }
             case 'sound':
                 return [f('media', str.logicmedia, {select: groups(doc, mediaOf, v('media') || null, false)}),
@@ -1344,6 +1377,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 return {object: firstOf(doc, lookablesOf), meter: meterid, color: '#ffa040'};
             case 'say':
                 return {text: ''};
+            case 'weather':
+                return {to: 'clear'};
             case 'sound':
                 return {media: firstOf(doc, mediaOf), loop: false};
             case 'give':
@@ -1648,7 +1683,7 @@ const setup = (container, model, context) => {
             str[key] = values[i];
         });
         return build(container, model, str, {questions: questions, maxhints: maxhints, uid: uid, pending: pending,
-            exhibits: () => info.exhibits});
+            exhibits: () => info.exhibits, presets: () => (context && context.presets) || {}});
     }).catch((error) => {
         pending.resolve();
         Notification.exception(error);
