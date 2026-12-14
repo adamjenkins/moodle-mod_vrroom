@@ -207,6 +207,30 @@ final class evaluator_roles_test extends \basic_testcase {
     }
 
     /**
+     * Another's claim carries the server's verdict on it (stored on the event when it was made): a refused one leaves
+     * them their role, whatever the reason, even one their events cannot show (a part already made in a role task).
+     */
+    public function test_others_stored_verdict_is_read(): void {
+        // Attempt a2 takes waiter at 6, then asks for cook at 8 and was refused (a part made in waiter's task): cook is free,
+        // so the rules alone would take the claim as accepted. The stored verdict says a2 still holds waiter.
+        $refused = self::claim('cook', 8, 'a2') + ['verdict' => 'refused'];
+        $result = self::run_kitchen(
+            [self::claim('waiter', 10)],
+            self::LIVE + ['others' => [self::claim('waiter', 6, 'a2'), $refused]]
+        );
+        $this->assertSame(['refused'], $result->eventstatus);
+
+        // An applied verdict is taken as it is, even where the rules would refuse it (a full role then).
+        $applied = self::claim('waiter', 7, 'a3') + ['verdict' => 'applied'];
+        $both = self::run_kitchen(
+            [self::claim('cook', 10)],
+            self::LIVE + ['others' => [self::claim('cook', 6, 'a2'), self::claim('waiter', 6, 'a3'),
+                self::claim('cook', 8, 'a3') + ['verdict' => 'refused'], $applied]]
+        );
+        $this->assertSame(['refused'], $both->eventstatus, 'a2 holds cook');
+    }
+
+    /**
      * Full: max 1 and another attempt present holds the role (its last claim at or before then), so the claim is
      * refused. Accepted when the other only claims it later, when the other gave it up for another role, when this
      * attempt is not present at that moment, or when max is 0 (cook: max defaults to 1; here waiter's max is 1).

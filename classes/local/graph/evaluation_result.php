@@ -105,6 +105,8 @@ final class evaluation_result {
         public readonly ?array $roles = null,
         /** @var string|null the weather the rules set last, null while none has */
         public readonly ?string $weather = null,
+        /** @var array event index => ['verdict', 'reason'] of each role claim, for the server to store (not in to_array) */
+        public readonly array $claims = [],
     ) {
     }
 

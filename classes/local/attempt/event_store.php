@@ -152,14 +152,48 @@ final class event_store {
         $timestart = $DB->get_field('vrroom_attempts', 'timestart', ['id' => $attemptid]);
         $timestart = $timestart === false ? null : (int)$timestart;
         $events = [];
-        foreach (self::get_rows($attemptid) as $row) {
-            // Derived verbs, and the server's presence rows (they are read by room_timeline, never replayed).
-            if (in_array($row->verb, self::DERIVED_VERBS, true) || $row->verb === \mod_vrroom\local\live\presence::VERB) {
-                continue;
-            }
+        foreach (self::replayed_rows($attemptid) as $row) {
             $events[] = evaluator::event_from_record($row, $timestart);
         }
         return $events;
+    }
+
+    /**
+     * The rows get_events() replays, in its order: without derived verbs and the server's presence rows (those are read
+     * by room_timeline, never replayed).
+     *
+     * @param int $attemptid
+     * @return \stdClass[]
+     */
+    private static function replayed_rows(int $attemptid): array {
+        return array_values(array_filter(
+            self::get_rows($attemptid),
+            fn($row) => !in_array($row->verb, self::DERIVED_VERBS, true) && $row->verb !== \mod_vrroom\local\live\presence::VERB
+        ));
+    }
+
+    /**
+     * Store the server's verdict on each role claim not yet given one (shared state stage 3): the others' replays read
+     * it (evaluator others_roles()) instead of judging the claim again from events that cannot show all its reasons.
+     * The first verdict stands: a later replay (a regrade) does not rewrite it.
+     *
+     * @param int $attemptid
+     * @param array $claims evaluation_result claims: index into get_events() => ['verdict', 'reason']
+     */
+    public static function store_claim_verdicts(int $attemptid, array $claims): void {
+        global $DB;
+        if (!$claims) {
+            return;
+        }
+        $rows = self::replayed_rows($attemptid);
+        foreach ($claims as $index => $claim) {
+            $row = $rows[$index] ?? null;
+            if ($row === null || $row->verb !== 'took_role' || ($row->resultjson ?? '') !== '') {
+                continue;
+            }
+            $verdict = json_encode(['verdict' => (string)$claim['verdict'], 'reason' => (string)$claim['reason']]);
+            $DB->set_field('vrroom_events', 'resultjson', $verdict, ['id' => $row->id]);
+        }
     }
 
     /**

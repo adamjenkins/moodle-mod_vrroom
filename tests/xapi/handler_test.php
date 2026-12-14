@@ -22,6 +22,7 @@ use core_xapi\local\statement\item_activity;
 use core_xapi\local\statement\item_agent;
 use core_xapi\xapi_exception;
 use mod_vrroom\local\attempt\attempt_manager;
+use mod_vrroom\local\graph\evaluator;
 use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\launch\config_builder;
 use mod_vrroom\local\xapi\iri;
@@ -275,6 +276,17 @@ final class handler_test extends \advanced_testcase {
         $state = attempt_manager::get_state(attempt_manager::get_attempt((int)$attempt->id));
         $this->assertSame(['cook'], $state['roles']['held']);
         $this->assertSame([], $state['roles']['notyours']);
+
+        // The server's verdict on the claim is stored with it, for the others' replays (evaluator others_roles()).
+        $this->assertSame(['verdict' => 'applied', 'reason' => ''], json_decode($row->resultjson ?? 'null', true) ?? []);
+        $again = handler::create('mod_vrroom')->process_statements([
+            // A claim of the role held: ignored.
+            $this->statement($fx->student, 'took_role', $role($fx, 'cook'), (int)$attempt->id),
+        ]);
+        $this->assertSame([true], $again);
+        $rows = array_values($DB->get_records('vrroom_events', ['attemptid' => $attempt->id, 'verb' => 'took_role'], 'id'));
+        $this->assertSame(['verdict' => 'ignored', 'reason' => 'held'], json_decode($rows[1]->resultjson ?? 'null', true) ?? []);
+        $this->assertSame('ignored', evaluator::event_from_record($rows[1])['verdict'] ?? null);
     }
 
     /**

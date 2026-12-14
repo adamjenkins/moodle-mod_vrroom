@@ -261,6 +261,12 @@ final class evaluator {
     /** @var array This attempt's applied claims, [t, role id] in order (stage 3): its role when others claimed. */
     private array $claimhistory = [];
 
+    /** @var array Event index => ['verdict' => status, 'reason' => ''|unknown|held|contributed|full] of each role claim. */
+    private array $claims = [];
+
+    /** @var string Why the last claim_role() decided as it did ('' when applied). */
+    private string $claimreason = '';
+
     /** @var bool Run state (roles): whether the student contributed to a task with roles (then the role is fixed). */
     private bool $rolecontributed = false;
 
@@ -468,7 +474,15 @@ final class evaluator {
             }
         }
         $scene = $record->sceneid ?? null;
-        return [
+        $verdict = [];
+        if (($record->verb ?? '') === 'took_role' && isset($record->resultjson) && $record->resultjson !== '') {
+            // The server's verdict on a role claim, stored when it was made (event_store::store_claim_verdicts()).
+            $result = json_decode((string)$record->resultjson, true);
+            if (is_array($result) && is_string($result['verdict'] ?? null)) {
+                $verdict = ['verdict' => $result['verdict']];
+            }
+        }
+        return $verdict + [
             'verb' => (string) ($record->verb ?? ''),
             'type' => (string) ($record->objecttype ?? ''),
             'id' => (string) ($record->objectid ?? ''),
@@ -882,6 +896,7 @@ final class evaluator {
         if ($this->roles !== null && $event['verb'] === 'took_role' && $event['type'] === 'role') {
             // A role claim (stage 3): applied, ignored (the role already claimed) or refused; then the usual queue.
             $this->eventstatus[] = $this->claim_role((string)$event['id'], $event['t'] ?? $this->clock);
+            $this->claims[count($this->eventstatus) - 1] = ['verdict' => end($this->eventstatus), 'reason' => $this->claimreason];
             $this->queue = [];
             $this->queue[] = ['on' => 'event', 'event' => $event];
             $this->unlock_pass(true);
@@ -1307,11 +1322,12 @@ final class evaluator {
     }
 
     /**
-     * The role each other attempt holds at a moment: its last claim at or before it that the claim rules accept, replayed
-     * in order (stage 3). A claim of a role the graph lacks, or of one full then (max above 0, and at least max others,
-     * counting this attempt by its own applied claims while present, hold it), leaves the other its role. The rule a
-     * claim after a part in a role task is refused is the other's own replay's, which the others' events cannot show:
-     * such a claim is taken here as accepted (DESIGN-shared-state, "Roles re-walk").
+     * The role each other attempt holds at a moment: its last claim at or before it that was accepted, in order (stage 3).
+     * A claim carries the server's verdict on it when one was stored (handler, when the claim was made), and that stands.
+     * A claim without one (stored before verdicts were) is judged by the rules: a claim of a role the graph lacks, or of
+     * one full then (max above 0, and at least max others, counting this attempt by its own applied claims while
+     * present, hold it), leaves the other its role; a claim refused only after a part in a role task cannot be told
+     * from the events and is taken as accepted.
      *
      * @param float $t seconds into this attempt
      * @return array other ('by') => role id
@@ -1327,6 +1343,13 @@ final class evaluator {
             }
             $by = $other['by'];
             $id = (string)$other['id'];
+            if (isset($other['verdict'])) {
+                // The server's own verdict on the claim, stored when it was made (handler): it stands.
+                if ($other['verdict'] === self::STATUS_APPLIED) {
+                    $last[$by] = $id;
+                }
+                continue;
+            }
             if (!array_key_exists($id, $this->roles) || ($last[$by] ?? null) === $id) {
                 continue;
             }
@@ -1375,18 +1398,23 @@ final class evaluator {
      * @return string applied, ignored or refused
      */
     private function claim_role(string $id, float $t): string {
+        $this->claimreason = '';
         if (!array_key_exists($id, $this->roles)) {
+            $this->claimreason = 'unknown';
             return self::STATUS_REFUSED;
         }
         if ($this->claimed === $id) {
+            $this->claimreason = 'held';
             return self::STATUS_IGNORED;
         }
         if ($this->rolecontributed) {
+            $this->claimreason = 'contributed';
             return self::STATUS_REFUSED;
         }
         $max = $this->roles[$id];
         if ($this->shared !== null && !$this->alone && $max > 0 && $this->present_at($t)) {
             if (count(array_keys($this->others_roles($t), $id, true)) >= $max) {
+                $this->claimreason = 'full';
                 return self::STATUS_REFUSED;
             }
         }
@@ -1991,7 +2019,9 @@ final class evaluator {
             if ($normal['t'] === null || $normal['verb'] === 'present') {
                 continue;
             }
-            $others[] = $normal + ['by' => self::str($event['by'] ?? ''), 'k' => $k];
+            $verdict = $event['verdict'] ?? null;
+            $known = in_array($verdict, [self::STATUS_APPLIED, self::STATUS_IGNORED, self::STATUS_REFUSED], true);
+            $others[] = $normal + ['by' => self::str($event['by'] ?? ''), 'k' => $k] + ($known ? ['verdict' => $verdict] : []);
         }
         usort($others, fn($a, $b) => [$a['t'], $a['k']] <=> [$b['t'], $b['k']]);
         $breaks = [];
@@ -2732,6 +2762,7 @@ final class evaluator {
             items: $items,
             roles: $roles,
             weather: $this->weather,
+            claims: $this->claims,
         );
     }
 

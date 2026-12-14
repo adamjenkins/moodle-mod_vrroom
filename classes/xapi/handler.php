@@ -119,7 +119,9 @@ class handler extends \core_xapi\handler {
         }
 
         foreach ($touched as $attempt) {
-            attempt_manager::recompute($attempt);
+            $result = attempt_manager::recompute($attempt);
+            // The verdict on each new role claim, for the others' replays (stage 3).
+            event_store::store_claim_verdicts((int)$attempt->id, $result->claims);
         }
         $this->reset_caches();
         return $results;
