@@ -77,7 +77,8 @@ export const weathersOf = (doc, presets) => {
     return WEATHERS.filter((w) => found.has(w));
 };
 
-const FIELD_STRINGS = ['logicweather', 'logicfade', ...WEATHERS.map((w) => `weather_${w}`), 'logicmeter', 'logicthreshold', 'logicthing', 'logicinto', 'logicmininterval', 'logicbuttonlabel',
+const FIELD_STRINGS = ['logicweather', 'logicfade', ...WEATHERS.map((w) => `weather_${w}`),
+    'logicmeter', 'logicthreshold', 'logicthing', 'logicinto', 'logicmininterval', 'logicbuttonlabel',
     'logicamount', 'logicvalue', 'logicrate', 'logicreason', 'logiccarried', 'logicobject', 'logicfixedsize', 'logicsize',
     'logiccolor', 'logicperson', 'logicnotice', 'logictext', 'logicmedia', 'logicloop', 'logicanywhere',
     'mechanicscollectroom', 'logicitem', 'logictime', 'logicfrom', 'logicfromnone', 'logicfrompa', 'logicfor',
