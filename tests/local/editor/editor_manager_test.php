@@ -207,8 +207,14 @@ final class editor_manager_test extends \advanced_testcase {
         $presets = json_decode($loaded['presetsjson'], true);
         $this->assertArrayHasKey('gallery-hall', $presets);
         $this->assertSame(get_string('preset_galleryhall', 'mod_vrroom'), $presets['gallery-hall']['name']);
-        // The room's own props, which a thing can be: the airport's suitcase.
         $airport = json_decode($loaded['presetsjson'], true)['vrroom/airport'];
+        // The airport's cut-scene camera sets, for a house rule's reset (the examples use checkin and noreturn).
+        $this->assertContains('checkin', $airport['camerasets']);
+        $this->assertContains('noreturn', $airport['camerasets']);
+        $this->assertSame(['a', 'b'], editor_manager::camera_sets([['name' => 'cutscene_b_grab'],
+            ['name' => 'cutscene_a_walk_1_end'], ['name' => 'cutscene_grab'], ['name' => 'gate'],
+            ['name' => 'cutscene_b_walk_2']]));
+        // The room's own props, which a thing can be: the airport's suitcase.
         $this->assertContains('suitcase', array_column($airport['props'], 'name'));
         // A person's avatar part by part, when the avatar designer is installed (optional).
         $info = json_decode($loaded['infojson'], true);

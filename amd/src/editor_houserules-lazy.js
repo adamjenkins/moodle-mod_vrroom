@@ -43,7 +43,8 @@ export const FROM_ATOMS = Object.freeze(['ending', 'objective', 'time', 'activit
 const STRINGS = ['storyhouserulefrom', 'editorhouserules', 'editorhouserules_help', 'editorhouseruleexamples', 'editorhouseruleadd',
     'editorhouserulename', 'editorhouserulezone', 'editorhouseruleuntil', 'editorhouseruleenforcers',
     'editorhouserulestrikes', 'editorhouserulewarning', 'editorhouseruleshow', 'editorhouseruleshow_fade',
-    'editorhouseruleshow_cutscene', 'editorhouserulelanding', 'editorhouserulelandingstart', 'editorhouseruleline',
+    'editorhouseruleshow_cutscene', 'editorhouserulecameras', 'editorhouserulecamerasusual', 'editorhouserulelanding',
+    'editorhouserulelandingstart', 'editorhouseruleline',
     'editorhouseruleremove', 'editorhouserulenozone', 'editorhouserulenew', 'editorhouseruletape',
     'editorhouserulenountil', 'editorhouseruleactivity', 'editorhouseruleactivitymissing', 'editorbarriername',
     'editorbarrierwarning', 'editoraddbarrier', 'logicobjective', 'editorhouseruleending', 'editorhouserulegroup_activity',
@@ -527,6 +528,24 @@ export const init = (region, model, context, deps) => {
                         delete r.reset.cutscene;
                     }
                 })}).element);
+            // Which of the room's camera sets films the cut scene (cutscene_<set>_<beat>); none: the room's usual shots.
+            const def = defOf(scene);
+            const sets = def && Array.isArray(def.camerasets) ? def.camerasets.slice() : [];
+            if (reset.cameras && !sets.includes(reset.cameras)) {
+                sets.push(reset.cameras);
+            }
+            if (reset.cutscene && sets.length) {
+                li.append(field(str.editorhouserulecameras, select(k('cameras'),
+                    [['', str.editorhouserulecamerasusual]].concat(sets.map((n) => [n, n])), reset.cameras || '',
+                    (v) => edit(rule.id, (r) => {
+                        r.reset = Object.assign({}, r.reset);
+                        if (v) {
+                            r.reset.cameras = v;
+                        } else {
+                            delete r.reset.cameras;
+                        }
+                    }))));
+            }
             const landings = [['', str.editorhouserulelandingstart]]
                 .concat((Array.isArray(scene.spawn) ? scene.spawn : []).map((s, i) => [s.id, s.name
                     ? str.editorhouserulelandingnamed.replace('{$a}', s.name)

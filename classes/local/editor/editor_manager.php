@@ -1571,6 +1571,8 @@ final class editor_manager {
             ),
             // The room's own exhibits (contract C1), as the items the editor adds when the room is chosen.
             'exhibits' => self::room_exhibit_items($def),
+            // The room's cut-scene camera sets (cameras named cutscene_<set>_<beat>), for a house rule's reset.cameras.
+            'camerasets' => self::camera_sets($def['places']['cameras'] ?? []),
             // The room's own props (room_looks), which a thing can be (a model with "prop": the airport's suitcase).
             'props' => array_values(array_map(fn($prop) => ['name' => (string)$prop['name']],
                 array_filter($def['props'] ?? [], 'is_array'))),
@@ -1584,6 +1586,26 @@ final class editor_manager {
             // (DESIGN-weather-moods stage 4; clear is always possible and not listed).
             'weathers' => array_values(array_map(fn($weather) => (string)$weather['name'], $def['weathers'] ?? [])),
         ];
+    }
+
+    /**
+     * The camera sets of a room's cut scenes: the <set> of each camera named cutscene_<set>_<beat> (grab, shove,
+     * walk_1 ... walk_3, walk_1_end; cutscene.js cameraSet()), sorted.
+     *
+     * @param array $cameras The room's cameras (places.cameras).
+     * @return string[]
+     */
+    public static function camera_sets(array $cameras): array {
+        $sets = [];
+        foreach ($cameras as $camera) {
+            $name = is_array($camera) ? (string)($camera['name'] ?? '') : '';
+            if (preg_match('/^cutscene_([a-z][a-z0-9]{0,31})_(grab|shove|walk_[123](_end)?)$/', $name, $m)) {
+                $sets[$m[1]] = true;
+            }
+        }
+        $sets = array_keys($sets);
+        sort($sets);
+        return $sets;
     }
 
     /**
