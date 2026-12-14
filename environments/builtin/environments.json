@@ -6135,7 +6135,7 @@
       "category": "work",
       "file": "rooms/airport/room.glb",
       "preview": "rooms/airport/preview.jpg",
-      "bytes": 2685592,
+      "bytes": 2711316,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -6196,6 +6196,32 @@
             2.5,
             5.4
           ]
+        },
+        {
+          "name": "landside",
+          "min": [
+            -15.0,
+            -0.2,
+            4.3
+          ],
+          "max": [
+            15.0,
+            2.5,
+            18.2
+          ]
+        },
+        {
+          "name": "boarding",
+          "min": [
+            -12.75,
+            -0.2,
+            -10.0
+          ],
+          "max": [
+            -11.05,
+            2.5,
+            -8.75
+          ]
         }
       ],
       "spots": [
@@ -6207,6 +6233,42 @@
             2.9
           ],
           "yaw": 180
+        },
+        {
+          "name": "cafe_queue_1",
+          "position": [
+            11.35,
+            3.8,
+            -8.45
+          ],
+          "yaw": -90
+        },
+        {
+          "name": "cafe_queue_2",
+          "position": [
+            10.5,
+            3.8,
+            -8.45
+          ],
+          "yaw": -90
+        },
+        {
+          "name": "cafe_suitcase",
+          "position": [
+            10.9,
+            3.8,
+            -4.6
+          ],
+          "yaw": 70
+        },
+        {
+          "name": "pa",
+          "position": [
+            0.5,
+            6.3,
+            -5.5
+          ],
+          "yaw": 0
         }
       ],
       "cameras": [
@@ -6303,6 +6365,32 @@
         },
         {
           "name": "cutscene_checkin_walk_1",
+          "position": [
+            0.8,
+            1.8,
+            10.4
+          ],
+          "look": [
+            2.8,
+            1.0,
+            7.0
+          ]
+        },
+        {
+          "name": "cutscene_noreturn_grab",
+          "position": [
+            2.3,
+            1.8,
+            8.0
+          ],
+          "look": [
+            3.75,
+            1.1,
+            4.85
+          ]
+        },
+        {
+          "name": "cutscene_noreturn_walk_1",
           "position": [
             0.8,
             1.8,
@@ -6635,8 +6723,8 @@
         }
       },
       "stats": {
-        "triangles": 32594,
-        "vertices": 44537,
+        "triangles": 32814,
+        "vertices": 45085,
         "textures": 11
       },
       "walkclear": 0.3,
@@ -8135,6 +8223,17 @@
           ],
           "width": 1.4,
           "nodes": []
+        }
+      ],
+      "props": [
+        {
+          "name": "suitcase",
+          "file": "suitcase.glb",
+          "size": [
+            0.46,
+            0.95,
+            0.26
+          ]
         }
       ]
     },
