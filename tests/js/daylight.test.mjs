@@ -20,7 +20,9 @@
  * drawn at its start and compared with how it was drawn before any room had times of day
  * (tests/fixtures/daylight/rooms-today.json, recorded from the manifest of a1e9a92): its lights, sky, fog and
  * environment map. The campsite, which now has moods, must start exactly as it was (its first mood, day, is today's
- * look). Run with `node --import ./tests/js/support/amd-names.mjs --test tests/js/daylight.test.mjs`.
+ * look). A room added later is recorded as it is when it lands (the rods table, 2026-12-15): add its look to the
+ * fixture, leaving the others as recorded.
+ * Run with `node --import ./tests/js/support/amd-names.mjs --test tests/js/daylight.test.mjs`.
  *
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later

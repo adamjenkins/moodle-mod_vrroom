@@ -233,6 +233,39 @@
   ],
   "moods": false
  },
+ "rods-table": {
+  "sky": "#cfe0ec",
+  "fog": null,
+  "envs": [],
+  "lights": [
+   {
+    "type": "AmbientLight",
+    "intensity": 0.45,
+    "color": "#ffffff",
+    "ground": null,
+    "position": null
+   },
+   {
+    "type": "HemisphereLight",
+    "intensity": 3.4,
+    "color": "#fff6e8",
+    "ground": "#e2cdb0",
+    "position": null
+   },
+   {
+    "type": "DirectionalLight",
+    "intensity": 1.6,
+    "color": "#ffffff",
+    "ground": null,
+    "position": [
+     -4,
+     8,
+     5
+    ]
+   }
+  ],
+  "moods": false
+ },
  "hotel": {
   "sky": "#b7d3ea",
   "fog": null,

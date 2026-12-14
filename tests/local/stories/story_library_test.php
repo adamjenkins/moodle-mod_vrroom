@@ -308,7 +308,7 @@ final class story_library_test extends \advanced_testcase {
         [$course, $teacher] = $this->course();
         $this->setUser($teacher);
         $stories = story_library::list();
-        $this->assertSame(['plugin:airport', 'plugin:campground'], array_keys($stories));
+        $this->assertSame(['plugin:airport', 'plugin:campground', 'plugin:rods-table'], array_keys($stories));
         // Their cards: the opening paragraph, then "what to try" as a list.
         $this->assertStringStartsWith('You are on firewood duty.', $stories['plugin:campground']['summary']);
         $this->assertStringNotContainsString('*', $stories['plugin:campground']['summary']);
