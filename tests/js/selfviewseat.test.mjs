@@ -198,6 +198,31 @@ test('a table in front of a seat is found: its top and its near edge along the f
     assert.equal(seats.seatOf(7).table, undefined, 'hidden');
 });
 
+test('a sprite over a seat or its table (a label, a sign) is not a surface and never stops seatOf (5.3 site, 2026-12-15: '
+    + 'in the airport, seated See yourself froze; three.js Sprite.raycast threw on the seat rays, which have no camera)', () => {
+    const room = withBox([1.2, 0.04, 0.8], [0, 0.73, 0.75]);
+    /**
+     * A sprite (0.6 m) at a point in the room.
+     *
+     * @param {number[]} at [x, y, z]
+     */
+    const sprite = (at) => {
+        const s = new THREE.Sprite(new THREE.SpriteMaterial());
+        s.position.set(at[0], at[1], at[2]);
+        s.scale.set(0.6, 0.6, 1);
+        room.add(s);
+    };
+    // Over the table's top and over the seat, where the downward and the backward rays look.
+    sprite([0, 1.0, 0.6]);
+    sprite([0, 0.9, -0.2]);
+    const seats = seatsIn(room, [{name: 'a', position: [0, 0.45, 0], yaw: 0, approach: [0, 0, -0.5]}]);
+    let seat = null;
+    assert.doesNotThrow(() => {
+        seat = seats.seatOf(1);
+    });
+    assert.ok(seat.table && Math.abs(seat.table.top - 0.75) < 1e-6, 'the table under the sprite: ' + JSON.stringify(seat.table));
+});
+
 test('See yourself sits the own avatar at its table, gives it idle life and lets the layer watch it', async() => {
     const watched = [];
     const idle = [];

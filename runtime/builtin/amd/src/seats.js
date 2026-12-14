@@ -282,6 +282,8 @@ export const occupantOf = (number, characters, numberOf) => {
 export const createSeats = (THREE, env) => {
     const {controls, camera} = env;
     const raycaster = new THREE.Raycaster();
+    // The camera the seat rays give sprites to face (they are skipped as surfaces all the same).
+    const facing = new THREE.PerspectiveCamera();
     let seats = [];
     let nodes = [];
     let roomroot = null;
@@ -505,6 +507,9 @@ export const createSeats = (THREE, env) => {
         raycaster.set(new THREE.Vector3(origin[0], origin[1], origin[2]),
             new THREE.Vector3(direction[0], direction[1], direction[2]));
         raycaster.far = far;
+        // A sprite (a label, a sign) is no surface; three.js Sprite.raycast() needs a camera to face or it throws, which
+        // stopped seatOf() and with it the seated See yourself (the airport, 2026-12-15).
+        raycaster.camera = facing;
         const shown = (o) => {
             for (let p = o; p; p = p.parent) {
                 if (p.visible === false) {
@@ -513,7 +518,7 @@ export const createSeats = (THREE, env) => {
             }
             return true;
         };
-        const hit = raycaster.intersectObject(roomroot, true).find((h) => shown(h.object));
+        const hit = raycaster.intersectObject(roomroot, true).find((h) => !h.object.isSprite && shown(h.object));
         raycaster.far = Infinity;
         return hit ? [hit.point.x, hit.point.y, hit.point.z] : null;
     };
