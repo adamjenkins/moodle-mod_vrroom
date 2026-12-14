@@ -73,14 +73,38 @@ const DANCER_DISTANCE = 3;
  * @var {Object} The follow view, m and s: the camera back from the head along the look (one step: MAVR round 2, 2.2 m
  * made the avatar small and hid the middle of the view behind its head), side of it over a shoulder (so the avatar is
  * off to one side and the middle of the view, where clicks most often go, is clear), rise above it, looking at a
- * point ahead of the head as far out and lift higher; least: nearest it comes in for a wall (nearer than hide it hides
- * the own avatar, whose head would fill the view); ease: how quickly it catches up (time constant, s; none with
+ * point ahead of the head as far out and lift higher; least: nearest it comes in for a wall (nearer than hide the own
+ * avatar fades see-through, SELF_FADE); ease: how quickly it catches up (time constant, s; none with
  * reduced motion); fade: how solid a wall in the way is, flying through walls; pitch: most the look's tilt swings it
  * up or down (radians); clear: the share of the full step a side must leave free before the camera goes over the
  * other shoulder or straight behind instead.
  */
 const FOLLOW = Object.freeze({back: 1.3, side: 0.42, rise: 0.18, ahead: 6, lift: 0.25, least: 0.45, hide: 0.6, ease: 0.12,
     fade: 0.35, pitch: 0.9, clear: 0.85});
+/**
+ * @var {Object} The own avatar with the follow camera close (a wall close behind): solid from FOLLOW.hide out, see-through
+ * nearer, down to least (its opacity) at gone (m), hidden nearer than that, where its head would fill the view. Not in
+ * ghost flight, which has its own see-through look (the site's ghost opacity).
+ */
+const SELF_FADE = Object.freeze({gone: 0.3, least: 0.35});
+
+/**
+ * The own avatar's opacity in the follow view, against the camera's distance from the head: 1 from FOLLOW.hide out,
+ * straight down to SELF_FADE.least at SELF_FADE.gone, 0 nearer.
+ *
+ * @param {number} distance Metres.
+ * @returns {number} 0..1
+ */
+export const followOpacity = (distance) => {
+    const d = Number(distance);
+    if (!Number.isFinite(d) || d >= FOLLOW.hide) {
+        return 1;
+    }
+    if (d < SELF_FADE.gone) {
+        return 0;
+    }
+    return SELF_FADE.least + (1 - SELF_FADE.least) * (d - SELF_FADE.gone) / (FOLLOW.hide - SELF_FADE.gone);
+};
 /** @var {number[]} The preference's values: off, over the right shoulder (the avatar left of the middle), the left. */
 const FOLLOW_CHOICES = Object.freeze([0, 1, 2]);
 /**
@@ -142,6 +166,10 @@ export const createSelfView = (THREE, env) => {
     // Walls faded in the way of the follow camera, flying through walls: mesh → {material (its own), faded (the
     // see-through copies), seen (in the way this frame)}.
     const faded = new Map();
+    // The own avatar's meshes made see-through (fadeSelf()): mesh → {material (its own), shown (the copy or copies)};
+    // selfopacity: how solid it is drawn now (eased towards followOpacity()).
+    const selffaded = new Map();
+    let selfopacity = 1;
 
     const setButton = () => {
         // The outside view hides the reticle (it would sit on the back of one's own head).
@@ -393,9 +421,73 @@ export const createSelfView = (THREE, env) => {
         });
     };
 
+    /**
+     * Draw the own avatar this solid (1: its own materials back). Each mesh gets a see-through copy of its material,
+     * made again when the avatar gives it a new one (a costume, a face), and following its own opacity (fading in).
+     *
+     * @param {number} opacity 0..1
+     */
+    const fadeSelf = (opacity) => {
+        const solid = !avatar || opacity >= 0.999;
+        selffaded.forEach((entry, mesh) => {
+            if (solid || mesh.material !== entry.shown) {
+                if (mesh.material === entry.shown) {
+                    mesh.material = entry.material;
+                }
+                [entry.shown].flat().forEach((c) => c.dispose());
+                selffaded.delete(mesh);
+            }
+        });
+        if (solid) {
+            return;
+        }
+        avatar.group.traverse((o) => {
+            if (!o.isMesh || !o.material) {
+                return;
+            }
+            let entry = selffaded.get(o);
+            if (!entry) {
+                const own = o.material;
+                const see = (m) => Object.assign(m.clone(), {transparent: true});
+                entry = {material: own, shown: Array.isArray(own) ? own.map(see) : see(own)};
+                o.material = entry.shown;
+                selffaded.set(o, entry);
+            }
+            const owns = [entry.material].flat();
+            [entry.shown].flat().forEach((c, i) => {
+                c.opacity = (Number.isFinite(owns[i].opacity) ? owns[i].opacity : 1) * opacity;
+            });
+        });
+    };
+
+    /**
+     * How solid the own avatar is drawn with the camera this far from the head: eased (FOLLOW.ease) towards
+     * followOpacity(), at once with reduced motion; hidden at once nearer than SELF_FADE.gone; ghost flight left to the
+     * avatar's own ghost.
+     *
+     * @param {number} distance Metres from the head to the camera.
+     * @param {boolean} ghost Flying through walls.
+     * @param {number} dt Seconds since the last frame (0: at once).
+     */
+    const showSelf = (distance, ghost, dt) => {
+        const target = followOpacity(distance);
+        avatar.group.visible = target > 0;
+        const reduced = typeof env.reduced === 'function' && !!env.reduced();
+        if (ghost || target === 0) {
+            selfopacity = ghost ? 1 : target;
+        } else if (reduced || !dt) {
+            selfopacity = target;
+        } else {
+            selfopacity += (target - selfopacity) * (1 - Math.exp(-dt / FOLLOW.ease));
+        }
+        fadeSelf(ghost ? 1 : selfopacity);
+    };
+
     /** The follow view stops drawing the room (sat down, a headset, a cut scene, turned off): the own view again. */
     const leaveFollow = () => {
         fadeWalls([]);
+        fadeSelf(1);
+        selfopacity = 1;
         followat = null;
         if (!following) {
             return;
@@ -503,8 +595,9 @@ export const createSelfView = (THREE, env) => {
         const best = followPlace(head, ahead, yaw, ghost);
         const {aside, way, length, reach} = best;
         fadeWalls(ghost ? best.hits.filter((h) => h.distance <= length) : []);
+        const before = followms;
         easeFollow(head, head.clone().addScaledVector(way, reach), reach < length ? reach : Infinity, nowms);
-        avatar.group.visible = followat.distanceTo(head) >= FOLLOW.hide;
+        showSelf(followat.distanceTo(head), ghost, before ? Math.max(0, (nowms - before) / 1000) : 0);
         view.position.copy(followat);
         view.aspect = env.camera.aspect;
         view.fov = env.camera.fov;

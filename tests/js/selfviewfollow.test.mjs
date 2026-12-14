@@ -37,7 +37,7 @@ window.removeEventListener = window.removeEventListener || noop;
 globalThis.document = globalThis.document || {addEventListener: noop, removeEventListener: noop, hidden: false};
 
 const THREE = await import('../../runtime/builtin/amd/src/three.js');
-const {createSelfView} = await import('../../runtime/builtin/amd/src/selfview.js');
+const {createSelfView, followOpacity} = await import('../../runtime/builtin/amd/src/selfview.js');
 
 const wait = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -373,4 +373,88 @@ test('a click on a thing in the follow view makes the own avatar point at it; a 
     f.env.canvas.listeners.pointerup({clientX: 190, clientY: 100});
     assert.equal(gestures.length, 1, 'a drag does not point');
     f.view.dispose();
+});
+
+/**
+ * A follow view with a wall behind at z, settled; the stand-in avatar has one mesh to fade.
+ *
+ * @param {number} z Where the wall is (m behind the visitor).
+ * @param {Object} state Overrides of the state (reduced, movement).
+ * @returns {Promise<Object>} make()'s, with mesh, material and the camera's distance from the head
+ */
+const wallBehind = async(z, state = {}) => {
+    const f = make({follow: true});
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.6, 0.3), new THREE.MeshStandardMaterial({color: 0x3366aa}));
+    f.avatar.group.add(mesh);
+    const material = mesh.material;
+    f.state.obstacles = [wall(z)];
+    Object.assign(f.state, {reduced: true}, state);
+    f.view.update(1000);
+    await wait();
+    f.view.update(1016);
+    const distance = () => f.view.camera().position.distanceTo(new THREE.Vector3(0, 1.6, 0));
+    return Object.assign(f, {mesh, material, distance});
+};
+
+/**
+ * The own avatar's opacity in the follow view against the camera's distance from the head (m): solid from 0.6 m out,
+ * 35% at 0.3 m, straight between; hidden nearer.
+ *
+ * @param {number} d
+ * @returns {number}
+ */
+const expectedOpacity = (d) => (d >= 0.6 ? 1 : d < 0.3 ? 0 : 0.35 + 0.65 * (d - 0.3) / 0.3);
+
+test('the own avatar\'s opacity against the follow camera\'s distance (followOpacity)', () => {
+    assert.equal(followOpacity(1.4), 1, 'a full step out: solid');
+    assert.equal(followOpacity(0.6), 1, 'at 0.6 m: solid');
+    assert.ok(Math.abs(followOpacity(0.45) - (0.35 + 0.65 * 0.5)) < 1e-9, 'half way in: ' + followOpacity(0.45));
+    assert.ok(Math.abs(followOpacity(0.3) - 0.35) < 1e-9, 'at 0.3 m: 35% solid');
+    assert.equal(followOpacity(0.29), 0, 'nearer: hidden');
+    assert.equal(followOpacity(NaN), 1);
+});
+
+test('a wall close behind: the own avatar fades see-through as the camera comes in, hidden only nearer than 0.3 m',
+        async() => {
+    // In the view: a wall 0.6 m behind brings the camera in under 0.6 m; the avatar is still there, see-through.
+    const f = await wallBehind(0.6);
+    const d = f.distance();
+    assert.ok(d < 0.6 && d > 0.3, 'the camera came in: ' + d);
+    assert.equal(f.avatar.group.visible, true, 'the own avatar still shown at ' + d.toFixed(2) + ' m');
+    assert.notEqual(f.mesh.material, f.material, 'a see-through copy');
+    assert.ok(f.mesh.material.transparent, 'see-through');
+    assert.ok(Math.abs(f.mesh.material.opacity - expectedOpacity(d)) < 1e-6,
+        'reduced motion: at once, ' + f.mesh.material.opacity + ' for ' + expectedOpacity(d));
+    assert.equal(f.material.opacity, 1, 'its own material untouched');
+    // The wall gone: solid again, its own material back.
+    f.state.obstacles = [];
+    f.view.update(1032);
+    assert.equal(f.mesh.material, f.material, 'solid again: its own material');
+    // Turned off while faded: its own material back.
+    f.state.obstacles = [wall(0.6)];
+    f.view.update(1048);
+    assert.notEqual(f.mesh.material, f.material);
+    f.view.toggleFollow();
+    f.view.update(1064);
+    assert.equal(f.mesh.material, f.material, 'turned off: its own material');
+    f.view.dispose();
+});
+
+test('the fade eases in without reduced motion; flying through walls keeps the ghost look, not this fade', async() => {
+    const f = await wallBehind(0.6, {reduced: false});
+    // Let the camera settle in front of the wall, then read the fade one frame after a step.
+    for (let t = 1032; t < 3000; t += 16) {
+        f.view.update(t);
+    }
+    const settled = expectedOpacity(f.distance());
+    assert.ok(Math.abs(f.mesh.material.opacity - settled) < 0.01, 'eased to ' + settled + ': ' + f.mesh.material.opacity);
+    f.state.obstacles = [];
+    f.view.update(3016);
+    const easing = f.mesh.material === f.material ? 1 : f.mesh.material.opacity;
+    assert.ok(easing < 0.99, 'one frame later still easing back: ' + easing);
+    f.view.dispose();
+    const g = await wallBehind(0.6, {movement: 'noclip'});
+    assert.equal(g.mesh.material, g.material, 'ghost flight: no fade copy (the avatar draws its own ghost)');
+    assert.equal(g.avatar.group.visible, true);
+    g.view.dispose();
 });
