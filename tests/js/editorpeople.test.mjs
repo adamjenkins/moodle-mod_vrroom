@@ -114,3 +114,22 @@ test('the layer lists the people it drew, for browser tests', async() => {
     await layer.sync({characters: [{id: 'a', place: {spot: 'seat:s1'}}]}, [{spot: 'seat:s1', position: [1, 0.45, 2], yaw: 0}]);
     assert.deepEqual(layer.list().map((p) => [p.id, p.seated]), [['a', true]]);
 });
+
+test('bug: a seated person is posed too, the head at seated eye height (as characters.js pose()), not left unposed', async() => {
+    const {eyeOf} = await import('vrroomruntime_builtin/characters');
+    const made = [];
+    const model = {createAvatar: () => {
+        const a = {group: new THREE.Group(), posed: null, sat: null, setPose(pose) {
+            this.posed = pose;
+        }, sit(place) {
+            this.sat = place;
+        }, update: () => null, dispose: () => null};
+        made.push(a);
+        return a;
+    }};
+    const layer = createPeopleLayer(THREE, {loadModel: () => Promise.resolve(model)});
+    await layer.sync({characters: [{id: 'a', place: {spot: 'seat:s1'}}]}, [{spot: 'seat:s1', position: [1, 0.45, 2], yaw: 0}]);
+    assert.ok(made[0].sat, 'sat down');
+    assert.ok(made[0].posed, 'posed');
+    assert.equal(made[0].posed.h[1], eyeOf([1, 0.45, 2], true));
+});

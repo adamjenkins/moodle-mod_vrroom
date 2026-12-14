@@ -157,12 +157,12 @@ export const createPeopleLayer = (THREE, options) => {
         }
         if (person.seated && avatar.sit) {
             avatar.sit({position: person.at, yaw: person.yaw * Math.PI / 180 + Math.PI});
-        } else {
-            // As characters.js pose(): the head at eye height over the place, facing its yaw.
-            const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, person.yaw * Math.PI / 180 + Math.PI, 0, 'YXZ'));
-            avatar.setPose({h: [person.at[0], eyeOf(person.at, false), person.at[2], q.x, q.y, q.z, q.w], l: null, r: null},
-                '3d');
         }
+        // As characters.js pose(), seated or not: the head at eye height over the place (a seated one's lower), facing
+        // its yaw. Without it a seated avatar has no head pose and lies wherever its body falls.
+        const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, person.yaw * Math.PI / 180 + Math.PI, 0, 'YXZ'));
+        avatar.setPose({h: [person.at[0], eyeOf(person.at, person.seated), person.at[2], q.x, q.y, q.z, q.w], l: null, r: null},
+            '3d');
         avatar.group.userData.vrroomCharacter = person.id;
         return avatar;
     };
