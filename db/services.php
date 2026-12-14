@@ -42,6 +42,13 @@ $functions = [
         'ajax' => true,
         'capabilities' => 'mod/vrroom:manage',
     ],
+    'mod_vrroom_get_attempts_summary' => [
+        'classname' => \mod_vrroom\external\get_attempts_summary::class,
+        'description' => 'Return the current user\'s own attempts and final grade, as the activity page shows them.',
+        'type' => 'read',
+        'ajax' => true,
+        'capabilities' => 'mod/vrroom:view',
+    ],
     'mod_vrroom_get_attempt_state' => [
         'classname' => \mod_vrroom\external\get_attempt_state::class,
         'description' => 'Return the server evaluation of the current user\'s attempt.',

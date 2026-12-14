@@ -1,0 +1,66 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template mod_vrroom/attempts_summary
+
+    The learner's attempts at the activity and their final grade: on the activity page (view_page), and drawn again by
+    the room when an attempt ends in place (launch.js, mod_vrroom_get_attempts_summary).
+
+    Context variables required for this template:
+    * hasattempts - whether there are attempts to list
+    * attempts - list of attempts: attempt, state, score, grade, timefinish
+    * finalgrade - the final grade line, or empty
+
+    Example context (json):
+    {
+        "hasattempts": true,
+        "attempts": [
+            {"attempt": 1, "state": "Finished", "score": "80.00%", "grade": "8.00", "timefinish": "1 January 2026"}
+        ],
+        "finalgrade": "Your final grade: 8.00 / 10.00"
+    }
+}}
+{{#hasattempts}}
+<h3 class="h5">{{#str}}yourattempts, mod_vrroom{{/str}}</h3>
+<div class="table-responsive">
+    <table class="table table-sm vrroom-attempts">
+        <thead>
+            <tr>
+                <th scope="col">{{#str}}attemptnumber, mod_vrroom{{/str}}</th>
+                <th scope="col">{{#str}}attemptstate, mod_vrroom{{/str}}</th>
+                <th scope="col">{{#str}}attemptscore, mod_vrroom{{/str}}</th>
+                <th scope="col">{{#str}}attemptgrade, mod_vrroom{{/str}}</th>
+                <th scope="col">{{#str}}attemptfinished, mod_vrroom{{/str}}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{#attempts}}
+            <tr>
+                <td>{{attempt}}</td>
+                <td>{{state}}</td>
+                <td>{{score}}</td>
+                <td>{{grade}}</td>
+                <td>{{timefinish}}</td>
+            </tr>
+            {{/attempts}}
+        </tbody>
+    </table>
+</div>
+{{/hasattempts}}
+{{#finalgrade}}
+<p class="fw-bold vrroom-finalgrade">{{finalgrade}}</p>
+{{/finalgrade}}

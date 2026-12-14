@@ -122,7 +122,31 @@ const clockText = (seconds) => {
 export const attemptEndsNow = (template, mode, message) => (!!message.state.ended && !message.previous.ended) ||
     (template === 'escape' && mode === '3d' && !!message.state.finished && !message.previous.finished);
 
-class Controller {
+/**
+ * Draw the attempts table and the final grade above the room again (the activity page's region, from
+ * mod_vrroom_get_attempts_summary): an attempt that ended in place is listed without reloading the page.
+ *
+ * @param {Document} doc The page.
+ * @param {number} cmid The activity.
+ * @param {Function} callws (methodname, args) → Promise of the summary
+ * @param {Function} draw (region, summary) → Promise: renders mod_vrroom/attempts_summary into the region
+ * @returns {Promise<boolean>} whether it was drawn (false: no region on the page, or the call failed)
+ */
+export const refreshAttemptsSummary = (doc, cmid, callws, draw) => {
+    const target = doc.querySelector('[data-region="vrroom-attempts-summary"]');
+    if (!target || !cmid) {
+        return Promise.resolve(false);
+    }
+    return callws('mod_vrroom_get_attempts_summary', {cmid: cmid})
+        .then((summary) => draw(target, summary))
+        .then(() => true)
+        .catch((error) => {
+            Log.debug(error);
+            return false;
+        });
+};
+
+export class Controller {
     /**
      * Constructor.
      *
@@ -589,8 +613,20 @@ class Controller {
             return;
         }
         // The room ended the attempt (a meter ran out): its reason, not "finished or deleted", in the room's place, in
-        // the same moment the room stops (no blank page meanwhile).
+        // the same moment the room stops (no blank page meanwhile). The attempts table above lists it now.
         this.showEnded(this.strings.attemptfailedroom.replace('{reason}', failed));
+        this.refreshSummary();
+    }
+
+    /**
+     * Draw the attempts table and final grade above the room again (refreshAttemptsSummary).
+     *
+     * @returns {Promise<boolean>}
+     */
+    refreshSummary() {
+        return refreshAttemptsSummary(document, this.boot.cmid, call, (target, summary) =>
+            Templates.renderForPromise('mod_vrroom/attempts_summary', summary)
+                .then(({html, js}) => Templates.replaceNodeContents(target, html, js)));
     }
 
     /**
@@ -860,6 +896,7 @@ class Controller {
             return this.session.finish();
         }).then((result) => {
             this.showFinishCard(result || {});
+            this.refreshSummary();
             return undefined;
         }).catch((error) => {
             if (this.session.closed) {

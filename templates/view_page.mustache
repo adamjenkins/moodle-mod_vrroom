@@ -88,36 +88,9 @@
     }
 }}
 <div class="mod-vrroom-view">
-    {{#hasattempts}}
-    <h3 class="h5">{{#str}}yourattempts, mod_vrroom{{/str}}</h3>
-    <div class="table-responsive">
-        <table class="table table-sm vrroom-attempts">
-            <thead>
-                <tr>
-                    <th scope="col">{{#str}}attemptnumber, mod_vrroom{{/str}}</th>
-                    <th scope="col">{{#str}}attemptstate, mod_vrroom{{/str}}</th>
-                    <th scope="col">{{#str}}attemptscore, mod_vrroom{{/str}}</th>
-                    <th scope="col">{{#str}}attemptgrade, mod_vrroom{{/str}}</th>
-                    <th scope="col">{{#str}}attemptfinished, mod_vrroom{{/str}}</th>
-                </tr>
-            </thead>
-            <tbody>
-                {{#attempts}}
-                <tr>
-                    <td>{{attempt}}</td>
-                    <td>{{state}}</td>
-                    <td>{{score}}</td>
-                    <td>{{grade}}</td>
-                    <td>{{timefinish}}</td>
-                </tr>
-                {{/attempts}}
-            </tbody>
-        </table>
+    <div data-region="vrroom-attempts-summary">
+        {{> mod_vrroom/attempts_summary}}
     </div>
-    {{/hasattempts}}
-    {{#finalgrade}}
-    <p class="fw-bold vrroom-finalgrade">{{finalgrade}}</p>
-    {{/finalgrade}}
     {{#message}}
     <div class="alert alert-info" role="status">{{message}}</div>
     {{/message}}

@@ -66,45 +66,17 @@ $canattempt = has_capability('mod/vrroom:attempt', $context);
 $canpreview = has_capability('mod/vrroom:manage', $context);
 $attempts = $DB->get_records('vrroom_attempts', ['vrroomid' => $vrroom->id, 'userid' => $USER->id], 'attempt ASC');
 $hasinprogress = false;
-$attemptrows = [];
 foreach ($attempts as $attempt) {
     if ($attempt->state === 'inprogress') {
         $hasinprogress = true;
     }
-    $hasscore = $attempt->score !== null && in_array($attempt->state, ['finished', 'failed'], true);
-    $state = get_string('state_' . $attempt->state, 'vrroom');
-    if ($attempt->state === 'failed' && trim((string)$attempt->failreason) !== '') {
-        $state = get_string('state_failedreason', 'vrroom', format_string(
-            $attempt->failreason,
-            true,
-            ['context' => $context]
-        ));
-    }
-    $attemptscore = $hasscore ? grader::attempt_score($vrroom, $attempt) : 0.0;
-    $attemptrows[] = [
-        'attempt' => (int)$attempt->attempt,
-        'state' => $state,
-        'score' => $hasscore ? get_string('percents', 'moodle', format_float((float)$attempt->score * 100, 2)) : '-',
-        'grade' => ($hasscore && (int)$vrroom->grade > 0) ? grader::format_grade($vrroom, $attemptscore) : '-',
-        'timefinish' => $attempt->timefinish ? userdate($attempt->timefinish) : '-',
-    ];
 }
+// The table and the final grade (the room draws them again when an attempt ends in place).
+$summary = \mod_vrroom\output\attempts_summary::for_user($vrroom, $context, (int)$USER->id);
 $attemptcount = count($attempts);
 $maxattempts = (int)$vrroom->maxattempts;
 $canstart = $canattempt && ($hasinprogress || $maxattempts === 0 || $attemptcount < $maxattempts);
 $attemptsleft = $maxattempts === 0 ? -1 : max(0, $maxattempts - $attemptcount);
-
-$finalgrade = '';
-if ((int)$vrroom->grade > 0 && $attempts) {
-    $score = grader::calculate_user_score($vrroom, (int)$USER->id);
-    if ($score !== null) {
-        $finalgrade = get_string(
-            'yourfinalgrade',
-            'vrroom',
-            grader::format_grade($vrroom, $score) . ' / ' . format_float((float)$vrroom->grade, 2)
-        );
-    }
-}
 
 $message = '';
 if ($canattempt) {
@@ -253,9 +225,9 @@ $rootid = 'vrroom-root-' . $cm->id;
 $templatecontext = [
     'rootid' => $rootid,
     'cmid' => (int)$cm->id,
-    'hasattempts' => !empty($attemptrows),
-    'attempts' => $attemptrows,
-    'finalgrade' => $finalgrade,
+    'hasattempts' => $summary['hasattempts'],
+    'attempts' => $summary['attempts'],
+    'finalgrade' => $summary['finalgrade'],
     'message' => $message,
     'hasexpect' => $expectenter !== '',
     'expect' => $expect,
