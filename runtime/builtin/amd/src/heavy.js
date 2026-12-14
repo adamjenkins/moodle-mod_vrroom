@@ -215,3 +215,15 @@ export const helperMove = (off, xr) => {
     }
     return off > HELPER_SLACK.screen ? 'walk' : 'stay';
 };
+
+/**
+ * What a take that lost to someone else's comes to (two grabbed the same piece at once; the live room's holder rule
+ * chose the other): for a piece several carry, while still within reach in a live room, a helping hand at the other grip;
+ * else it is simply theirs ("someone has it").
+ *
+ * @param {Object} o {needs: needsOf(), live: in a live room, holder: the peer id that has it ('' nobody), distance: from
+ *     this visitor to it, in metres, on the floor}
+ * @returns {string} 'help' or 'lost'
+ */
+export const afterLostTake = (o) => (o.needs > 1 && o.live && !!o.holder && o.holder !== 'me'
+    && o.distance <= HELP_REACH ? 'help' : 'lost');

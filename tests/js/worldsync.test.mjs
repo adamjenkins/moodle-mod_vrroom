@@ -30,6 +30,7 @@ import {createWorldSync, stateKeys, stateFromKeys, dayFromKeys, DAY_EPOCH, chunk
     MESSAGES_PER_TURN, MAX_HELD, MOVE_REACH, LOST_GRACE, LINK_WAIT, TALK_LEAVE}
     from '../../runtime/builtin/amd/src/live/worldsync.js';
 import {chooseDriver, STALE} from '../../runtime/builtin/amd/src/live/driver.js';
+import {afterLostTake, HELP_REACH} from '../../runtime/builtin/amd/src/heavy.js';
 import {encode, decode, LIMITS} from '../../runtime/builtin/amd/src/live/codec.js';
 
 /**
@@ -746,4 +747,51 @@ test('I5: the mesh takes world messages and ordinary states in their own shares,
     assert.equal(accept(2100, true), true, 'a second later the share is back');
     // A driver stays under both the mesh's share and a companion's sustained 30 a second.
     assert.ok(MESSAGES_PER_TURN * 1000 / SEND_MS < Math.min(MAX_WORLD_PER_SECOND, 30));
+});
+
+test('two learners grab the same heavy log 0.5 s apart: one holds it, the other helps at the other grip', () => {
+    const clock = {t: 1e6};
+    // a drives the room (in it longer); b came later. Both pages hold the log for two (physics.needs 2).
+    const pa = fakePhysics(['log']);
+    const pb = fakePhysics(['log']);
+    const oa = {self: 'a', others: ['b'], actorsat: {b: clock.t}, clock: clock, joinedat: clock.t - 120000};
+    const ob = {self: 'b', others: ['a'], actorsat: {a: clock.t}, clock: clock, joinedat: clock.t - 60000};
+    const la = fakeLive(oa);
+    const lb = fakeLive(ob);
+    const lostb = [];
+    const losta = [];
+    const wa = sync(pa, la, clock, {onLost: (k, h) => losta.push([k, h])});
+    const wb = sync(pb, lb, clock, {onLost: (k, h) => lostb.push([k, h])});
+    // Each frame: both run, and what each sent reaches the other.
+    const frames = (ms) => {
+        for (let end = clock.t + ms; clock.t < end; clock.t += 20) {
+            // Both are active in the room (their states keep coming).
+            oa.actorsat.b = clock.t;
+            ob.actorsat.a = clock.t;
+            wa.update();
+            wb.update();
+            la.sent.splice(0).forEach((m) => wb.receive('a', m));
+            lb.sent.splice(0).forEach((m) => wa.receive('b', m));
+        }
+    };
+    frames(JOIN_WAIT + STALE + 200);
+    assert.equal(wa.isAuthority(), true);
+    // a grabs it; 0.5 s later b grabs it too, before a's word has reached b's page.
+    assert.equal(wa.take('log'), true);
+    clock.t += 500;
+    pb.get('log').holder = '';
+    assert.equal(wb.take('log'), true, 'b\'s page has not heard yet: its take goes ahead');
+    frames(HOLD_TIMEOUT + 1000);
+    // One holder: a's.
+    assert.equal(pa.get('log').holder, 'me');
+    assert.deepEqual(losta, []);
+    assert.equal(pb.get('log').holder, 'a');
+    assert.deepEqual(lostb, [['log', 'a']], 'b is told a has it');
+    // b, still beside it, becomes the helper (the viewer's onLost: afterLostTake), not "Leo has it".
+    assert.equal(afterLostTake({needs: 2, live: true, holder: 'a', distance: 1}), 'help');
+    // Out of reach, or a piece for one, or alone: simply lost.
+    assert.equal(afterLostTake({needs: 2, live: true, holder: 'a', distance: HELP_REACH + 1}), 'lost');
+    assert.equal(afterLostTake({needs: 1, live: true, holder: 'a', distance: 1}), 'lost');
+    assert.equal(afterLostTake({needs: 2, live: false, holder: 'a', distance: 1}), 'lost');
+    assert.equal(afterLostTake({needs: 2, live: true, holder: '', distance: 1}), 'lost', 'nobody has it: not a helper');
 });

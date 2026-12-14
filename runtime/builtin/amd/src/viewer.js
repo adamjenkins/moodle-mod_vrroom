@@ -91,7 +91,7 @@ import {createDaylight, weatherOf} from 'vrroomruntime_builtin/daylight';
 import {createWeather} from 'vrroomruntime_builtin/weather';
 import {createSharedRoom} from 'vrroomruntime_builtin/sharedroom';
 import {needsOf, pickUp, helpersNear, heavyHold, stillHelping, helpDistance, gripsOf, assignGrips, helperSpot, helperMove,
-    HOLD_HANDS}
+    afterLostTake, HOLD_HANDS}
     from 'vrroomruntime_builtin/heavy';
 import {prime as primeSound, setMuted, isMuted, followMedia, bindSoundButton, playChime, playDoor, playAnnouncement}
     from 'vrroomruntime_builtin/sound';
@@ -3198,6 +3198,16 @@ const run = (p) => { // eslint-disable-line complexity
             avatars.setHeld(peerid, list);
         }
     };
+    // This visitor's hands on a piece someone else holds: kept on (live state hc) until the holder lets go or they walk
+    // off; walked to their end (keepToEnd()).
+    const startHelping = (key) => {
+        myhelp = key;
+        helpsaid = false;
+        if (p.live && typeof p.live.setHelping === 'function') {
+            p.live.setHelping(key);
+        }
+        sayCarry('carryhelping');
+    };
     // This visitor's hands off the piece they helped with.
     const stopHelping = (say) => {
         myhelp = null;
@@ -3406,7 +3416,19 @@ const run = (p) => { // eslint-disable-line complexity
         onDayStart: (second) => {
             sharedday = second;
         },
-        onLost: (key, holder) => carry.lost(key, holder ? peerName(holder) : ''),
+        // A take lost to someone else's: of a piece several carry, still within reach, this visitor helps at the other
+        // grip instead (two learners grabbing the same log at once); the took was recorded when they took it.
+        onLost: (key, holder) => {
+            const at = worldAt(key);
+            const me = camera.getWorldPosition(new THREE.Vector3()).toArray();
+            const how = afterLostTake({needs: thingNeeds(key), live: !!(p.live && p.live.isJoined()), holder: holder,
+                distance: at ? helpDistance(me, at) : Infinity});
+            heavyholds.delete(key);
+            carry.lost(key, holder ? peerName(holder) : '', how === 'help');
+            if (how === 'help') {
+                startHelping(key);
+            }
+        },
         // A piece someone else's rules used up: this browser drives, so it uses it up for everyone (DESIGN-shared-state §3).
         onUseUp: (piece, seconds) => deliveries.useUpFor(piece, seconds),
         // What another visitor holds, for their avatar's arms (VR Avatar's half, when the layer has it).
@@ -3456,12 +3478,7 @@ const run = (p) => { // eslint-disable-line complexity
                 }
                 if (how === 'help') {
                     deliveries.taken(key);
-                    // The hands stay on it (live state hc) until the holder lets go or this visitor walks off.
-                    myhelp = key;
-                    if (typeof p.live.setHelping === 'function') {
-                        p.live.setHelping(key);
-                    }
-                    sayCarry('carryhelping');
+                    startHelping(key);
                     return false;
                 }
                 heavyholds.delete(key);

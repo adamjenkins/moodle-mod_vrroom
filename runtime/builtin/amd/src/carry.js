@@ -897,14 +897,18 @@ export const createCarry = (THREE, o) => {
          *
          * @param {string} key
          * @param {string} name Their name ('' nobody, or not known).
+         * @param {boolean} [quiet] Say nothing (the visitor helps to carry it instead, heavy.js).
          */
-        lost(key, name) {
+        lost(key, name, quiet = false) {
             if (other && other.key === key) {
                 other = null;
             }
             if (held && held.key === key) {
                 held = nextHeld();
                 showBar();
+            }
+            if (quiet) {
+                return;
             }
             if (name) {
                 o.say('carrysomeonehas', name);
