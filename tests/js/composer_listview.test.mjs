@@ -27,7 +27,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {
-    applyEdit, changeText, defaultName, fill, nameTaken, removeRow, rowLabel, rows, wallShape, facing} from '../../amd/src/composer_listview-lazy.js';
+    applyEdit, changeText, defaultName, fill, nameTaken, removeRow, rowLabel, rows, wallShape, facing, placeFloor} from '../../amd/src/composer_listview-lazy.js';
 
 const CATALOGUE = JSON.parse(readFileSync(new URL('../../environments/composer/catalogue.json', import.meta.url), 'utf8'));
 
@@ -173,4 +173,29 @@ test('a start, a spot and the PA face the way the visitor looks (-sin, -cos); a 
     // A seat's sitter and a screen's face look along (sin yaw, cos yaw) (seats.js, the screens contract).
     assert.ok(near(facing('seat', 0), [0, 1]), 'seat, yaw 0');
     assert.ok(near(facing('screen', 90), [1, 0]), 'screen, yaw 90');
+});
+
+test('floor clicked next to a floor grows that floor; on a floor adds nothing; far away starts a new one', () => {
+    const cat = {grid: 0.5, parts: {floor: {size: [4, 0.1, 4], resizable: ['w', 'd']}}};
+    const doc = {parts: [{type: 'floor', level: 0, x: 0, z: 0, w: 8, d: 6, rot: 0}], places: []};
+    // 1 m past the floor's +x edge (x 4): the floor grows to take in a 2 m square round the click (x 4 to 6).
+    const grown = placeFloor(doc, cat, 5, 0);
+    assert.equal(grown.action, 'grown');
+    assert.equal(grown.doc.parts.length, 1);
+    assert.deepEqual([grown.doc.parts[0].x, grown.doc.parts[0].z, grown.doc.parts[0].w, grown.doc.parts[0].d], [1, 0, 10, 6]);
+    // On the floor already: nothing changes.
+    const inside = placeFloor(doc, cat, 1, 1);
+    assert.equal(inside.action, 'inside');
+    assert.deepEqual(inside.doc, doc);
+    // A floor turned a quarter (8 along z, 6 along x) grows in plan the same way, and is then unturned.
+    const turned = placeFloor({parts: [{type: 'floor', level: 0, x: 0, z: 0, w: 8, d: 6, rot: 90}], places: []}, cat, 0, 5);
+    assert.deepEqual([turned.doc.parts[0].x, turned.doc.parts[0].z, turned.doc.parts[0].w, turned.doc.parts[0].d,
+        turned.doc.parts[0].rot], [0, 1, 6, 10, 0]);
+    // Far from any floor (more than a floor's own size away): a new floor of the catalogue's size.
+    const added = placeFloor(doc, cat, 20, 0);
+    assert.equal(added.action, 'added');
+    assert.equal(added.doc.parts.length, 2);
+    assert.deepEqual([added.doc.parts[1].x, added.doc.parts[1].w, added.doc.parts[1].d], [20, 4, 4]);
+    // Another level's floor is not grown.
+    assert.equal(placeFloor(doc, cat, 5, 0, 1).action, 'added');
 });

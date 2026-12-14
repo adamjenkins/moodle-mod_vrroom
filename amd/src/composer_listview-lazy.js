@@ -60,6 +60,9 @@ export const MOSTSIZE = 50;
 /** How far in front of a seat (metres, from the front edge of its part) someone stands to sit down. */
 export const APPROACH = 0.5;
 
+/** @var {number} The square (m) a floor grows to take in round a click next to it (placeFloor()). */
+export const GROW = 2;
+
 /** A zone's height (metres above its level). */
 export const ZONEHEIGHT = 2.5;
 
@@ -229,6 +232,63 @@ const fitOpenings = (wall, catalogue) => {
             return num(o.at, -1) - half >= -1e-6 && num(o.at, -1) + half <= length + 1e-6;
         });
     }
+};
+
+/**
+ * Floor where the teacher clicked with the floor tool. On a floor already: nothing changes. Near a floor of the same
+ * level (within a new floor's own size of its edge): that floor grows to take in a GROW-square round the click, so
+ * clicking along an edge makes one bigger floor, not overlapping ones. Anywhere else: a new floor of the catalogue's
+ * size, centred there.
+ *
+ * @param {Object} doc The composition.
+ * @param {Object} catalogue The parts catalogue.
+ * @param {number} x Plan x of the click, on the grid.
+ * @param {number} z Plan z of the click, on the grid.
+ * @param {number} level The level.
+ * @returns {Object} {doc: the new composition, index: the floor's part index (-1 when none), action: 'inside',
+ *     'grown' or 'added'}
+ */
+export const placeFloor = (doc, catalogue, x, z, level = 0) => {
+    const parts = Array.isArray(doc.parts) ? doc.parts : [];
+    const reach = Math.max(sizeOf(catalogue, {type: 'floor'}, 'w'), sizeOf(catalogue, {type: 'floor'}, 'd'));
+    let best = -1;
+    let bestgap = Infinity;
+    let bestrect = null;
+    for (let i = 0; i < parts.length; i++) {
+        const p = parts[i];
+        if (!p || p.type !== 'floor' || (Number(p.level) || 0) !== level) {
+            continue;
+        }
+        const turned = (Number(p.rot) || 0) % 180 !== 0;
+        const w = sizeOf(catalogue, p, turned ? 'd' : 'w');
+        const d = sizeOf(catalogue, p, turned ? 'w' : 'd');
+        const rect = [Number(p.x) - w / 2, Number(p.z) - d / 2, Number(p.x) + w / 2, Number(p.z) + d / 2];
+        const gap = Math.hypot(Math.max(rect[0] - x, 0, x - rect[2]), Math.max(rect[1] - z, 0, z - rect[3]));
+        if (gap === 0) {
+            return {doc: doc, index: i, action: 'inside'};
+        }
+        if (gap <= reach && gap < bestgap) {
+            best = i;
+            bestgap = gap;
+            bestrect = rect;
+        }
+    }
+    if (best >= 0) {
+        const next = copyDoc(doc);
+        const half = GROW / 2;
+        const r = [Math.min(bestrect[0], x - half), Math.min(bestrect[1], z - half), Math.max(bestrect[2], x + half),
+            Math.max(bestrect[3], z + half)];
+        const w = Math.min(MOSTSIZE, round3(r[2] - r[0]));
+        const d = Math.min(MOSTSIZE, round3(r[3] - r[1]));
+        Object.assign(next.parts[best], {x: round3((r[0] + r[2]) / 2), z: round3((r[1] + r[3]) / 2), w: w, d: d, rot: 0});
+        return {doc: next, index: best, action: 'grown'};
+    }
+    const next = copyDoc(doc);
+    const part = {type: 'floor', level: level, x: round3(x), z: round3(z), rot: 0};
+    part.w = sizeOf(catalogue, part, 'w');
+    part.d = sizeOf(catalogue, part, 'd');
+    next.parts.push(part);
+    return {doc: next, index: next.parts.length - 1, action: 'added'};
 };
 
 /**

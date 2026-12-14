@@ -44,7 +44,7 @@ import {floors, obstacles, computeWalk, walkMesh, placeProblems} from 'mod_vrroo
 import {writeGlb, triangleCount} from 'mod_vrroom/composer_glb-lazy';
 import {createView, drawSign, faceSize} from 'mod_vrroom/composer_view-lazy';
 import {APPROACH, GRID, MOSTSCREEN, PLACEKINDS, STEP, ZONEHEIGHT, applyEdit, changeText, copyDoc, defaultName, fill,
-    forward, removeRow, render as renderList, round3, rowLabel, rows, shown, sizeOf, snap, wallShape,
+    forward, placeFloor, removeRow, render as renderList, round3, rowLabel, rows, shown, sizeOf, snap, wallShape,
 } from 'mod_vrroom/composer_listview-lazy';
 
 /** The composition's schema. */
@@ -88,7 +88,7 @@ const STRINGS = [
     'composerfieldheight', 'composerstyledefault', 'composeropenings', 'composeropeningremove', 'composeropeningat',
     'composeradddoor', 'composeraddwindow', 'composertextprompt',
     'composerlistcaption', 'composerlistempty', 'composerdelete', 'composerdeletenamed', 'composerpropsnone',
-    'composermoved', 'composerturned', 'composerwidth', 'composerdepth', 'composerrenamed', 'composerfaces',
+    'composerfloorgrown', 'composerfloorinside', 'composermoved', 'composerturned', 'composerwidth', 'composerdepth', 'composerrenamed', 'composerfaces',
     'composeradded', 'composerremoved', 'composerchanged',
     'composererrorrow', 'composererrorfield', 'composererrornumber', 'composererrorrange', 'composererrorrot',
     'composererrorsize', 'composererrorname', 'composererrornametaken', 'composererroropeningfit',
@@ -874,6 +874,23 @@ const start = (viewregion, config, str) => {
             next.places.push({kind: kind, name: defaultName(doc, kind), position: [x, 0, z],
                 yaw: kind === 'pa' ? 0 : facingCamera(x, z)});
             add(next, 'place');
+            return;
+        }
+        if (kind === 'floor') {
+            // Next to a floor: that floor grows (placeFloor()); on one: nothing; elsewhere: a new floor.
+            const placed = placeFloor(doc, catalogue, snap(ground[0], grid), snap(ground[2], grid));
+            if (placed.action === 'added') {
+                add(placed.doc, 'part');
+            } else if (placed.action === 'grown') {
+                selected = {group: 'part', index: placed.index};
+                commit(placed.doc, (after) => {
+                    const row = rows(after, catalogue).find((r) => r.key === `part:${placed.index}`);
+                    return row ? fill(str.composerfloorgrown, {name: rowLabel(row, str), w: shown(row.values.w),
+                        d: shown(row.values.d)}) : '';
+                });
+            } else {
+                announce(str.composerfloorinside);
+            }
             return;
         }
         // Any other part: its centre on the grid.
