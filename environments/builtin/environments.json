@@ -11204,7 +11204,7 @@
       "category": "outdoors",
       "file": "rooms/campsite/room.glb",
       "preview": "rooms/campsite/preview.jpg",
-      "bytes": 2049248,
+      "bytes": 2081548,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -11551,8 +11551,8 @@
         }
       },
       "stats": {
-        "triangles": 23736,
-        "vertices": 24081,
+        "triangles": 24127,
+        "vertices": 24865,
         "textures": 13
       },
       "walkclear": 0.3,
@@ -12231,6 +12231,244 @@
             1
           ],
           "node": "board-lookout-face"
+        }
+      ],
+      "moods": [
+        {
+          "name": "day"
+        },
+        {
+          "name": "dusk",
+          "sky": "#d89a80",
+          "lights": [
+            {
+              "type": "hemisphere",
+              "intensity": 1.7,
+              "skycolor": "#ffd2b0",
+              "groundcolor": "#8c8262"
+            },
+            {
+              "type": "directional",
+              "intensity": 1.35,
+              "color": "#ffa66a",
+              "position": [
+                -45,
+                10,
+                28
+              ]
+            }
+          ],
+          "env": {
+            "sky": "#d89a80",
+            "ground": "#6e6a52",
+            "horizon": "#f4b088",
+            "sun": {
+              "color": "#ff9a50",
+              "direction": [
+                -0.834,
+                0.185,
+                0.519
+              ]
+            }
+          },
+          "fog": {
+            "color": "#d8a08a",
+            "near": 90,
+            "far": 600
+          },
+          "tint": {
+            "sky": "#ffb898",
+            "clouds": "#ffc29a",
+            "smoke": "#d8b0a0"
+          },
+          "glow": [
+            {
+              "node": "lantern-1",
+              "color": "#ffb45a",
+              "intensity": 2.0
+            },
+            {
+              "node": "lantern-2",
+              "color": "#ffb45a",
+              "intensity": 2.0
+            },
+            {
+              "node": "lantern-3",
+              "color": "#ffb45a",
+              "intensity": 2.0
+            },
+            {
+              "node": "lantern-4",
+              "color": "#ffb45a",
+              "intensity": 2.0
+            },
+            {
+              "node": "lantern-5",
+              "color": "#ffb45a",
+              "intensity": 2.0
+            },
+            {
+              "node": "lantern-6",
+              "color": "#ffb45a",
+              "intensity": 2.0
+            },
+            {
+              "node": "lantern-7",
+              "color": "#ffb45a",
+              "intensity": 2.0
+            },
+            {
+              "node": "lantern-8",
+              "color": "#ffb45a",
+              "intensity": 2.0
+            }
+          ],
+          "partlights": true
+        },
+        {
+          "name": "night",
+          "sky": "#1e2846",
+          "lights": [
+            {
+              "type": "hemisphere",
+              "intensity": 1.35,
+              "skycolor": "#a4b8f0",
+              "groundcolor": "#3c4a3a"
+            },
+            {
+              "type": "directional",
+              "intensity": 0.75,
+              "color": "#b8c8ff",
+              "position": [
+                -20,
+                50,
+                -30
+              ]
+            }
+          ],
+          "env": {
+            "sky": "#26304e",
+            "ground": "#262c24",
+            "horizon": "#3c4a76",
+            "sun": {
+              "color": "#c8d6ff",
+              "direction": [
+                -0.324,
+                0.811,
+                -0.487
+              ]
+            }
+          },
+          "fog": {
+            "color": "#222c4a",
+            "near": 70,
+            "far": 480
+          },
+          "tint": {
+            "sky": "#4c5c9a",
+            "clouds": "#6c78a4",
+            "smoke": "#5c6680"
+          },
+          "glow": [
+            {
+              "node": "lantern-1",
+              "color": "#ffb45a",
+              "intensity": 3.0
+            },
+            {
+              "node": "lantern-2",
+              "color": "#ffb45a",
+              "intensity": 3.0
+            },
+            {
+              "node": "lantern-3",
+              "color": "#ffb45a",
+              "intensity": 3.0
+            },
+            {
+              "node": "lantern-4",
+              "color": "#ffb45a",
+              "intensity": 3.0
+            },
+            {
+              "node": "lantern-5",
+              "color": "#ffb45a",
+              "intensity": 3.0
+            },
+            {
+              "node": "lantern-6",
+              "color": "#ffb45a",
+              "intensity": 3.0
+            },
+            {
+              "node": "lantern-7",
+              "color": "#ffb45a",
+              "intensity": 3.0
+            },
+            {
+              "node": "lantern-8",
+              "color": "#ffb45a",
+              "intensity": 3.0
+            }
+          ],
+          "partlights": true
+        }
+      ],
+      "parts": [
+        {
+          "name": "fire",
+          "nodes": [
+            "campfire-flames",
+            "campfire-smoke"
+          ],
+          "glow": "campfire-glow",
+          "light": {
+            "position": [
+              0.0,
+              0.7,
+              6.0
+            ],
+            "color": "#ffa040",
+            "distance": 8
+          },
+          "full": 1.6
+        }
+      ],
+      "zones": [
+        {
+          "name": "fire_ring",
+          "min": [
+            -1.2,
+            -0.1,
+            4.8
+          ],
+          "max": [
+            1.2,
+            1.0,
+            7.2
+          ]
+        }
+      ],
+      "spots": [
+        {
+          "name": "woodpile_take",
+          "position": [
+            -9.0,
+            1.1,
+            15.0
+          ],
+          "yaw": 90
+        }
+      ],
+      "props": [
+        {
+          "name": "log",
+          "file": "log.glb",
+          "size": [
+            0.45,
+            0.13,
+            0.13
+          ]
         }
       ]
     },
