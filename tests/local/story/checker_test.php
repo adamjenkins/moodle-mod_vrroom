@@ -281,4 +281,34 @@ final class checker_test extends \basic_testcase {
             true
         )));
     }
+
+    /**
+     * Bug: a collect task counts the pieces of a set of carried things (the campground's six logs), not one per set.
+     * Before, "Stack two logs on the fire" (two of the set "logs") was reported as impossible.
+     */
+    public function test_a_set_counts_each_piece(): void {
+        $this->assertSame([], self::found(self::showcase(1321)));
+        // A piece named on its own (logs#3) is one of them.
+        $story = self::showcase(1321);
+        foreach ($story['graph']['objectives'] as &$objective) {
+            if ($objective['id'] === 'stack') {
+                $objective['targets'] = ['logs#1', 'logs#2'];
+            }
+        }
+        unset($objective);
+        $this->assertSame([], self::found($story));
+    }
+
+    /**
+     * Group tasks (DESIGN-shared-state stage 4): a together task and a carry of a thing too heavy for one are named,
+     * with the people they need, as notices (a live room, or a student who can do group tasks alone).
+     */
+    public function test_group_tasks_are_named(): void {
+        $found = self::found(self::showcase(1321), true);
+        $this->assertContains('notice group_together objective:together', $found);
+        $this->assertContains('notice group_heavy objective:stack', $found);
+        $messages = array_column(checker::check(self::showcase(1321)['scenes'], self::showcase(1321)['graph']), 'message', 'code');
+        $this->assertStringContainsString('2 people', $messages['group_together']);
+        $this->assertStringContainsString('2 people', $messages['group_heavy']);
+    }
 }

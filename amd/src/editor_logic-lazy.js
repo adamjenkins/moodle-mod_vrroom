@@ -39,11 +39,11 @@ import {validate, PROBLEM_KEYS} from 'vrroomruntime_builtin/graph';
 import {text} from 'vrroomruntime_builtin/problems';
 
 /** Objective types, in menu order. */
-const TYPES = ['visit_zone', 'interact', 'answer_question', 'collect', 'sequence', 'meter_reached'];
+const TYPES = ['visit_zone', 'interact', 'answer_question', 'collect', 'sequence', 'meter_reached', 'together'];
 
 /** Rule triggers, in menu order. */
 const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked', 'all_required_completed', 'meter',
-    'carried_into', 'showed_item', 'time_reached'];
+    'carried_into', 'showed_item', 'time_reached', 'together'];
 
 /** Rule actions, in menu order. */
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
@@ -52,6 +52,10 @@ const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', '
 /** The actions of a room's mechanics, edited with fields (mechanicsFields()) rather than one target. */
 const FIELD_ACTIONS = ['meter_add', 'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say',
     'sound', 'give', 'take', 'weather'];
+
+/** @var {string[]} The task types and rule triggers the editor offers, for the tests. */
+export const TASK_TYPES = TYPES;
+export const TRIGGER_TYPES = TRIGGERS;
 
 /** Strings of the mechanics' fields. */
 /** @var {string[]} The weathers a room can change to: clear always, the others when the room has them (pack weathers). */
@@ -79,6 +83,7 @@ export const weathersOf = (doc, presets) => {
 
 const FIELD_STRINGS = ['logicweather', 'logicfade', ...WEATHERS.map((w) => `weather_${w}`),
     'logicmeter', 'logicthreshold', 'logicthing', 'logicinto', 'logicmininterval', 'logicbuttonlabel',
+    'logicobjects', 'logiczones', 'logicwithin', 'logicpeople', 'logicpeopledefault',
     'logicamount', 'logicvalue', 'logicrate', 'logicreason', 'logiccarried', 'logicobject', 'logicfixedsize', 'logicsize',
     'logiccolor', 'logicperson', 'logicnotice', 'logictext', 'logicmedia', 'logicloop', 'logicanywhere',
     'mechanicscollectroom', 'logicitem', 'logictime', 'logicfrom', 'logicfromnone', 'logicfrompa', 'logicfor',
@@ -481,6 +486,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         isnumber: spec.number !== undefined, value: spec.number ?? spec.text ?? spec.color ?? '', step: 'any',
         min: spec.min ?? '', placeholder: spec.placeholder ?? '',
         istext: spec.text !== undefined, maxlength: spec.maxlength || 255,
+        // Several values (a together task's things and zones): stored as a list.
+        multiple: !!spec.multiple,
         iscolor: spec.color !== undefined,
         ischeckbox: spec.checkbox !== undefined, checked: !!spec.checkbox,
     });
@@ -524,6 +531,19 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                     f('min_interval', str.logicmininterval, {number: num('min_interval'), min: 0, placeholder: 5,
                         col: 'col-6 col-md-4'}),
                     f('label', str.logicbuttonlabel, {text: v('label'), maxlength: 100, col: 'col-12 col-md-8'})];
+            case 'together': {
+                // Several people at once (DESIGN-shared-state stage 4): using these things or carrying them into these
+                // zones, within so many seconds of each other.
+                const objects = new Set(list(node.objects).map(String));
+                const zones = new Set(list(node.zones).map(String));
+                return [f('objects', str.logicobjects, {select: groups(doc, interactablesOf, objects, false), multiple: true,
+                        col: 'col-12 col-md-6'}),
+                    f('zones', str.logiczones, {select: groups(doc, zonesOf, zones, false), multiple: true,
+                        col: 'col-12 col-md-6'}),
+                    f('within', str.logicwithin, {number: num('within'), min: 1, placeholder: 2, col: 'col-6 col-md-3'}),
+                    f('people', str.logicpeople, {number: num('people'), min: 2, placeholder: str.logicpeopledefault,
+                        col: 'col-6 col-md-5'})];
+            }
             case 'collect':
                 // A delivery task may count everyone's deliveries in a live room (DESIGN-shared-state §3).
                 return [f('into', str.logicinto, {select: [{label: '', options: [{value: '', label: str.logicanywhere,
@@ -764,7 +784,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             ctx.count = Number.isInteger(o.count) ? o.count : 1;
             ctx.countmax = Math.max(1, piecesIn(doc, targets));
         }
-        ctx.objectivefields = (type === 'collect' || type === 'meter_reached'
+        ctx.objectivefields = (type === 'collect' || type === 'meter_reached' || type === 'together'
             ? mechanicsFields(doc, 'objective', `vrroom-logic-${uid}-o${index}`, type, o) : [])
             .concat(roleFields(doc, `vrroom-logic-${uid}-o${index}`, o));
         if (ctx.isquestion) {
@@ -860,7 +880,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             triggeroptions: TRIGGERS.map((t) => ({value: t, label: str[`logictrigger_${t}`], selected: t === kind})),
             isevent: kind === 'event',
             isobjectivetrigger: kind === 'objective_completed' || kind === 'objective_unlocked',
-            triggerfields: kind === 'meter' || kind === 'carried_into' || kind === 'showed_item' || kind === 'time_reached'
+            triggerfields: ['meter', 'carried_into', 'showed_item', 'time_reached', 'together'].includes(kind)
                 ? mechanicsFields(doc, 'trigger', `vrroom-logic-${uid}-r${index}`, kind, on) : [],
             actions: list(rule.actions).map((a, i) => actionContext(doc, a, i, index)),
         };
@@ -994,7 +1014,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             removeSlot(draft, o.slot);
         }
         ['zone', 'scene', 'target', 'targets', 'count', 'steps', 'slot', 'pass_fraction', 'into', 'min_interval', 'meter',
-            'threshold', 'scope', 'credit'].forEach((key) => {
+            'threshold', 'scope', 'credit', 'objects', 'zones', 'within', 'people'].forEach((key) => {
             delete o[key];
         });
         o.type = type;
@@ -1013,6 +1033,12 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 o.steps = [];
                 delete o.hints;
                 break;
+            case 'together': {
+                // The first thing of the rooms; the teacher adds the others (at least one thing or zone).
+                const first = firstOf(doc, interactablesOf);
+                o.objects = first ? [first] : [];
+                break;
+            }
             case 'meter_reached': {
                 const meter = list(doc.graph && doc.graph.meters).find((m) => isObject(m) && list(m.thresholds).length);
                 o.meter = meter ? String(meter.id) : '';
@@ -1213,6 +1239,15 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             }
             return;
         }
+        if (kind === 'multiselect') {
+            const values = selectedValues(target);
+            if (values.length) {
+                node[key] = values;
+            } else {
+                delete node[key];
+            }
+            return;
+        }
         if (kind === 'checkbox') {
             node[key] = target.checked;
         } else if (raw === '') {
@@ -1265,6 +1300,10 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                         const meter = list(graph.meters).find((m) => isObject(m) && list(m.thresholds).length);
                         rule.on.meter = meter ? String(meter.id) : '';
                         rule.on.threshold = meter ? String(list(meter.thresholds)[0].id) : '';
+                        rule.once = false;
+                    } else if (value === 'together') {
+                        const first = firstOf(draft, interactablesOf);
+                        rule.on.objects = first ? [first] : [];
                         rule.once = false;
                     } else if (value === 'carried_into') {
                         rule.on.object = firstOf(draft, thingsOf);

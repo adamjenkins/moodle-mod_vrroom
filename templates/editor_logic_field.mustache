@@ -22,7 +22,7 @@
 
     Context variables required for this template:
     * id - the control's id; field - trigger, action or objective; key - the property it edits; label
-    * one of isselect (+ groups of {label, options}), isnumber (+ value, min, step, placeholder), istext (+ value,
+    * one of isselect (+ groups of {label, options}, multiple for a list), isnumber (+ value, min, step, placeholder), istext (+ value,
       maxlength), iscolor (+ value), ischeckbox (+ checked)
     * col - the column classes
 
@@ -45,7 +45,7 @@
 <div class="{{col}}">
     <label class="form-label" for="{{id}}">{{label}}</label>
     {{#isselect}}
-    <select class="form-select" id="{{id}}" data-field="{{field}}field" data-key="{{key}}" data-kind="select">
+    <select class="form-select" id="{{id}}" data-field="{{field}}field" data-key="{{key}}"{{#multiple}} data-kind="multiselect" multiple size="4"{{/multiple}}{{^multiple}} data-kind="select"{{/multiple}}>
         {{#groups}}
         {{#label}}<optgroup label="{{label}}">{{/label}}
         {{#options}}<option value="{{value}}"{{#selected}} selected{{/selected}}>{{label}}</option>{{/options}}

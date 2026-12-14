@@ -214,13 +214,37 @@ const nodeOfAtom = (atom, characters) => {
 };
 
 /**
+ * A group task's people (DESIGN-shared-state stage 4): a together task's (its people, else as many as its things, at
+ * least 2), or the most a carry task's things take to lift.
+ *
+ * @param {Object} o The task.
+ * @param {Map} needs thing id → people it takes to carry (more than 1)
+ * @returns {Object|null} {together: n} or {heavy: n}, or null for an everyday task
+ */
+export const groupOf = (o, needs) => {
+    if (!o || typeof o !== 'object') {
+        return null;
+    }
+    if (o.type === 'together') {
+        const objects = Array.isArray(o.objects) ? o.objects.length : 0;
+        return {together: Number.isInteger(o.people) ? o.people : Math.max(2, objects)};
+    }
+    if (o.type === 'collect' && Array.isArray(o.targets)) {
+        const most = Math.max(0, ...o.targets.map((t) => needs.get(String(t).split('#')[0]) || 0));
+        return most > 1 ? {heavy: most} : null;
+    }
+    return null;
+};
+
+/**
  * The story's flow.
  *
  * @param {Object} doc The editor document.
  * @param {string|null} sceneid The room being edited (else the room with the story).
  * Nodes may also carry: tag 'optional' (a task not required; "Optional:" is taken off its label), detail (a second
  * line telling apart people of the same name: how their conversation opens), on and actions (a rule's trigger and
- * what it does, for words), members (the background box: people with at most one line, no replies and no links).
+ * what it does, for words), members (the background box: people with at most one line, no replies and no links),
+ * group (a group task: {together: people} or {heavy: people}, DESIGN-shared-state stage 4).
  *
  * @returns {Object} {scene, nodes: [{kind, id, label, column}], edges: [{from: {kind, id}, to: {kind, id}, why}]}
  *     why: completes (an ending completes a task), after (a task after another), opens (a person's opening needs
@@ -249,8 +273,20 @@ export const storyFlow = (doc, sceneid = null) => {
 
     Object.keys(clock).sort((a, b) => Number(clock[a]) - Number(clock[b])).forEach((name) => add('time', name, name));
     characters.forEach((c) => add('person', c.id, c.name || c.id));
+    // The people each thing takes to carry (physics.needs), for the group tasks' words.
+    const needs = new Map();
+    (Array.isArray(doc.scenes) ? doc.scenes : []).forEach((s) => (s && Array.isArray(s.interactables) ? s.interactables : [])
+        .forEach((t) => {
+            if (t && t.physics && Number.isInteger(t.physics.needs) && t.physics.needs > 1) {
+                needs.set(String(t.id), t.physics.needs);
+            }
+        }));
     objectives.forEach((o) => {
         add('objective', o.id, o.title || o.id);
+        const group = groupOf(o, needs);
+        if (group) {
+            nodes[nodes.length - 1].group = group;
+        }
         if (o.required === false) {
             const node = nodes[nodes.length - 1];
             node.tag = 'optional';
@@ -442,11 +478,17 @@ export const nodeWords = (node, names, t) => {
             case 'all_required_completed':
                 label = t('storyruleallrequired');
                 break;
+            case 'together':
+                label = t('storyruletogether', {people: groupOf(Object.assign({type: 'together'}, on), new Map()).together});
+                break;
             default:
                 label = t('storyruleother', {on: String(on.on || '').replace(/_/g, ' '), id: node.id});
         }
         sub = (node.actions || []).map((a) => (ACTION_WORDS.includes(a) ? t('storydo_' + a) : a.replace(/_/g, ' ')))
             .join(', ');
+    } else if (node.kind === 'objective' && node.group) {
+        sub = node.group.together ? t('storytasktogether', {people: node.group.together})
+            : t('storytaskheavy', {people: node.group.heavy});
     } else if (node.kind === 'screen') {
         label = screenName(node.id);
     } else if (node.id === BACKGROUND && node.kind === 'person') {

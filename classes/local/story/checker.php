@@ -111,6 +111,7 @@ final class checker {
         $checker->check_labels();
         $checker->check_endings();
         $checker->check_weathers($scenes);
+        $checker->check_groups();
         $checker->walk();
         $order = ['error' => 0, 'warning' => 1, 'notice' => 2];
         $problems = $checker->problems;
@@ -206,7 +207,10 @@ final class checker {
                     $this->things[$thing['id']] = ['scene' => $index,
                         'position' => self::vector($thing['position'] ?? null) ? $thing['position'] : null,
                         'name' => self::text($thing['name'] ?? $thing['label'] ?? $thing['id']),
-                        'kind' => (string)($thing['kind'] ?? ''), 'target' => $thing['target'] ?? null];
+                        'kind' => (string)($thing['kind'] ?? ''), 'target' => $thing['target'] ?? null,
+                        // A set of carried things counts each piece; a thing too heavy for one takes needs people.
+                        'pieces' => max(1, (int)($thing['physics']['set']['count'] ?? 1)),
+                        'needs' => is_int($thing['physics']['needs'] ?? null) ? $thing['physics']['needs'] : 1];
                 }
             }
             foreach (room_houserules::of($scene) as $rule) {
@@ -434,6 +438,53 @@ final class checker {
         foreach ($this->emptylabels as $id) {
             $this->problem('label_empty', 'warning', ['id' => $id], [['label', $id]]);
         }
+    }
+
+    /**
+     * Group tasks (DESIGN-shared-state stage 4), named with the people they need: a together task or rule (N people at
+     * once), and a carry task whose things are too heavy for one (physics.needs). Only a live room with them, or a
+     * student a teacher lets do group tasks alone, completes them; the walk takes them to be possible.
+     */
+    private function check_groups(): void {
+        foreach ($this->objectives as $id => $objective) {
+            if (($objective['type'] ?? '') === 'together') {
+                $this->problem('group_together', 'notice', ['task' => $this->task_name((string)$id),
+                    'people' => self::together_people($objective)], [['objective', $id]]);
+            } else if (($objective['type'] ?? '') === 'collect') {
+                $heaviest = null;
+                foreach (self::listof($objective['targets'] ?? []) as $target) {
+                    $thing = $this->things[is_string($target) ? explode('#', $target)[0] : ''] ?? null;
+                    if ($thing && $thing['needs'] > 1 && (!$heaviest || $thing['needs'] > $heaviest['needs'])) {
+                        $heaviest = $thing;
+                    }
+                }
+                if ($heaviest) {
+                    $this->problem('group_heavy', 'notice', ['task' => $this->task_name((string)$id),
+                        'thing' => $heaviest['name'], 'people' => $heaviest['needs']], [['objective', $id]]);
+                }
+            }
+        }
+        foreach ($this->rules as $rule) {
+            $on = is_array($rule['on'] ?? null) ? $rule['on'] : [];
+            if (($on['on'] ?? '') === 'together' && is_string($rule['id'] ?? null)) {
+                $this->problem('group_together_rule', 'notice', ['rule' => self::text($rule['id']),
+                    'people' => self::together_people($on)], [['rule', $rule['id']]]);
+            }
+        }
+    }
+
+    /**
+     * How many people a together task or trigger needs: its people, else as many as its objects, at least 2
+     * (DESIGN-shared-state, stage 4 contract).
+     *
+     * @param array $node
+     * @return int
+     */
+    private static function together_people(array $node): int {
+        if (is_int($node['people'] ?? null)) {
+            return $node['people'];
+        }
+        return max(2, count(self::listof($node['objects'] ?? [])));
     }
 
     /**
@@ -789,12 +840,14 @@ final class checker {
             case 'collect':
                 $have = 0;
                 foreach (self::listof($objective['targets'] ?? []) as $target) {
-                    $thing = is_string($target) ? ($this->things[$target] ?? null) : null;
+                    // A set by its id counts each of its pieces; one piece (logs#3) counts one.
+                    $base = is_string($target) ? explode('#', $target)[0] : '';
+                    $thing = $this->things[$base] ?? null;
                     if (
-                        $thing && (empty($state['hidden'][$target]) || !empty($state['facts']['u:' . $target]))
+                        $thing && (empty($state['hidden'][$base]) || !empty($state['facts']['u:' . $base]))
                             && $this->reachable($thing['scene'], $thing['position'], $closed)
                     ) {
-                        $have++;
+                        $have += $base === $target ? $thing['pieces'] : 1;
                     }
                 }
                 $into = $this->zones[$objective['into'] ?? ''] ?? null;

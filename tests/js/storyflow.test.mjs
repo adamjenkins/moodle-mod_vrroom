@@ -470,3 +470,45 @@ test('keyboard: a list item is read by its name field, else its heading or summa
         'Gate 7 board');
     assert.equal(nameOf(item({dataset: {rovingName: 'Named'}})), 'Named');
 });
+
+test('bug: the logic editor offers the together task and trigger (DESIGN-shared-state stage 4)', async() => {
+    const {TASK_TYPES, TRIGGER_TYPES} = await import('mod_vrroom/editor_logic-lazy');
+    assert.ok(TASK_TYPES.includes('together'), TASK_TYPES.join(' '));
+    assert.ok(TRIGGER_TYPES.includes('together'), TRIGGER_TYPES.join(' '));
+});
+
+test('bug: a thing too heavy for one can be given the people it takes to carry (physics.needs 2-4)', async() => {
+    const {applyPhysics} = await import('mod_vrroom/editor_inspector-lazy');
+    const scene = {};
+    const log = {id: 'logs', physics: {mass: 2}};
+    assert.equal(applyPhysics(scene, log, 'needs', '2'), true);
+    assert.equal(log.physics.needs, 2);
+    assert.equal(applyPhysics(scene, log, 'needs', '5'), false);
+    assert.equal(log.physics.needs, 2);
+    // One person is the default: nothing stored.
+    assert.equal(applyPhysics(scene, log, 'needs', '1'), true);
+    assert.equal('needs' in log.physics, false);
+    // Only a thing that can be carried needs hands: carry off or fixed drops it.
+    applyPhysics(scene, log, 'needs', '3');
+    applyPhysics(scene, log, 'carry', false);
+    assert.equal('needs' in log.physics, false);
+    applyPhysics(scene, log, 'carry', true);
+    applyPhysics(scene, log, 'needs', '3');
+    applyPhysics(scene, log, 'body', 'fixed');
+    assert.equal('needs' in log.physics, false);
+});
+
+test('stage 4 group tasks: a together task and a heavy carry say the people they need', async() => {
+    const {groupOf, nodeWords} = await import('mod_vrroom/editor_storyflow-lazy');
+    const needs = new Map([['logs', 2]]);
+    assert.deepEqual(groupOf({type: 'together', objects: ['logs'], zones: ['fire_ring'], people: 2}, needs), {together: 2});
+    // Without people: as many as its things, at least 2.
+    assert.deepEqual(groupOf({type: 'together', objects: ['a', 'b', 'c']}, needs), {together: 3});
+    assert.deepEqual(groupOf({type: 'together', zones: ['z']}, needs), {together: 2});
+    assert.deepEqual(groupOf({type: 'collect', targets: ['logs#2']}, needs), {heavy: 2});
+    assert.equal(groupOf({type: 'collect', targets: ['cup']}, needs), null);
+    const t = (key, a) => `${key}:${a && a.people}`;
+    assert.equal(nodeWords({kind: 'objective', id: 'x', label: 'Lift', group: {together: 2}}, {}, t).sub, 'storytasktogether:2');
+    assert.equal(nodeWords({kind: 'rule', id: 'r', label: 'r', on: {on: 'together', objects: ['a', 'b', 'c']}, actions: []},
+        {objective: new Map()}, t).label, 'storyruletogether:3');
+});

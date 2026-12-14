@@ -72,12 +72,15 @@ const STRINGKEYS = [
     'editorexhibitopenxray', 'editorexhibitplinth', 'editorexhibitopenparts', 'editorexhibittool_inside',
     'editorphysical', 'editorphysicalon', 'editorphysicsbody', 'editorphysicsbody_dynamic', 'editorphysicsbody_fixed',
     'editorphysicsmass', 'editorphysicsshape', 'editorphysicsshape_item', 'editorphysicscalm', 'editorphysicssnap',
-    'editorphysicscarry',
+    'editorphysicscarry', 'editorphysicsneeds',
     'editorphysicscount', 'editorphysicsgap', 'editorphysicscontainer', 'editorphysicscapacity', 'editorphysicsfillmass',
     'editorphysicssource', 'editorphysicssource_none', 'editorphysicssource_water', 'editorphysicsplate',
     'editorphysicsplateweight', 'editorphysicsplateopens', 'editorphysicsscenecalm', 'editorphysicscountlarge',
     'editorphysicsgapzero',
 ];
+
+/** @var {number} Most people a thing too heavy for one may need (scene_validator::MAX_NEEDS). */
+export const MAX_NEEDS = 4;
 
 /** Shapes a physical thing's body may take (runtime physics.js settingsOf()). */
 const PHYSICSSHAPES = ['box', 'sphere', 'cylinder'];
@@ -133,8 +136,8 @@ const isObject = (value) => value !== null && typeof value === 'object' && !Arra
  *
  * @param {Object} scene Draft scene (its physics.calm is the default of calm).
  * @param {Object} target Draft item or prop.
- * @param {string} key The setting: '' (physical or not), body, mass, shape, calm, snap, carry, set.count, set.gap, container,
- *     container.capacity, container.fillmass, source, plate, plate.weight or plate.opens:<id>.
+ * @param {string} key The setting: '' (physical or not), body, mass, shape, calm, snap, carry, needs, set.count, set.gap,
+ *     container, container.capacity, container.fillmass, source, plate, plate.weight or plate.opens:<id>.
  * @param {*} raw Field value (string, or boolean for a checkbox).
  * @returns {boolean} False when the value is not usable.
  */
@@ -184,8 +187,9 @@ export const applyPhysics = (scene, target, key, raw) => { // eslint-disable-lin
         case 'body':
             if (text === 'fixed') {
                 p.body = 'fixed';
-                // Only a moving thing is picked up.
+                // Only a moving thing is picked up, so it needs no hands either.
                 delete p.carry;
+                delete p.needs;
             } else {
                 delete p.body;
             }
@@ -209,6 +213,20 @@ export const applyPhysics = (scene, target, key, raw) => { // eslint-disable-lin
             return true;
         case 'carry':
             put(p, 'carry', !!raw, true);
+            if (!raw) {
+                delete p.needs;
+            }
+            return true;
+        case 'needs':
+            // Too heavy for one (DESIGN-shared-state §7.1): 2 to 4 people carry it; one is the default, stored as nothing.
+            if (blank || n === 1) {
+                delete p.needs;
+                return true;
+            }
+            if (!finite || !Number.isInteger(n) || n < 1 || n > MAX_NEEDS || p.body === 'fixed' || p.carry === false) {
+                return false;
+            }
+            p.needs = n;
             return true;
         case 'snap':
             // Off unless asked (physics.js settingsOf()); the Rods preset asks.
@@ -634,6 +652,11 @@ const start = (container, model, context, str) => {
         }
         if (!fixed) {
             list.push(check('physics-carry', str.editorphysicscarry, 'physics.carry', p.carry !== false));
+            if (p.carry !== false) {
+                // Too heavy for one: how many people carry it (1 to 4; one is everyday).
+                list.push(number('physics-needs', str.editorphysicsneeds, 'physics.needs',
+                    String(Number.isInteger(p.needs) ? p.needs : 1), '1', '1', String(MAX_NEEDS)));
+            }
         }
         const set = isObject(p.set) ? p.set : null;
         const count = set ? Math.max(1, Math.floor(Number(set.count)) || 1) : 1;

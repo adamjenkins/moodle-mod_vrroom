@@ -1,0 +1,402 @@
+{
+ "scenes": [
+  {
+   "schema": "vrroom-scene/1",
+   "id": "947e79f4-2a3e-4030-99cb-aca2d5714702",
+   "name": "Room 1",
+   "environment": {
+    "type": "pack",
+    "pack": "vrroom",
+    "room": "campsite",
+    "sky": "#8ec5f0",
+    "lights": [
+     {
+      "type": "hemisphere",
+      "intensity": 1.9,
+      "skycolor": "#eef2fb",
+      "groundcolor": "#b8c890"
+     },
+     {
+      "type": "directional",
+      "intensity": 1.5,
+      "color": "#ffe2b4",
+      "position": [
+       30,
+       45,
+       25
+      ]
+     }
+    ],
+    "bounds": {
+     "min": [
+      -42,
+      -0.6,
+      -63.1
+     ],
+     "max": [
+      42,
+      17.82342610355422,
+      36.5
+     ]
+    }
+   },
+   "spawn": [
+    {
+     "id": "s-start",
+     "position": [
+      0,
+      0,
+      23
+     ],
+     "yaw": 0
+    }
+   ],
+   "zones": [
+    {
+     "id": "fire_ring",
+     "name": "The fire",
+     "center": [
+      0,
+      0.45,
+      6
+     ],
+     "size": [
+      2.4,
+      1.1,
+      2.4
+     ]
+    }
+   ],
+   "props": [],
+   "interactables": [
+    {
+     "id": "logs",
+     "kind": "grabbable",
+     "name": "Log",
+     "prop": "log",
+     "shape": "box",
+     "size": [
+      0.45,
+      0.13,
+      0.13
+     ],
+     "color": "#7a4a24",
+     "position": [
+      -9,
+      1.2,
+      14.4
+     ],
+     "physics": {
+      "mass": 2,
+      "set": {
+       "count": 6,
+       "spacing": [
+        0,
+        0,
+        0.22
+       ]
+      },
+      "respawn": {
+       "every": 8
+      },
+      "needs": 2
+     }
+    }
+   ],
+   "characters": [],
+   "creatures": [],
+   "houserules": [],
+   "roleplaces": [
+    {
+     "id": "rp-camp-briefing-a",
+     "pair": "camp_briefing",
+     "side": "a",
+     "position": [
+      0,
+      0,
+      9.3
+     ],
+     "yaw": 0,
+     "staff": false,
+     "name": "Camper",
+     "prompt": "Listen to the leader. Ask about the plan for the day, meal times and where you must not go."
+    },
+    {
+     "id": "rp-camp-briefing-b",
+     "pair": "camp_briefing",
+     "side": "b",
+     "position": [
+      0,
+      0,
+      2.7
+     ],
+     "yaw": 180,
+     "staff": false,
+     "name": "Group leader",
+     "prompt": "Welcome everyone to the camp. Explain the plan for the day, the campfire rules and the meeting times."
+    },
+    {
+     "id": "rp-ranger-a",
+     "pair": "ranger",
+     "side": "a",
+     "position": [
+      -6.4,
+      0,
+      26
+     ],
+     "yaw": 90,
+     "staff": false,
+     "name": "Camper",
+     "prompt": "You have just arrived. Ask the ranger where to pitch your tent, where the water is and how far it is to the lookout."
+    },
+    {
+     "id": "rp-ranger-b",
+     "pair": "ranger",
+     "side": "b",
+     "position": [
+      -8.3,
+      0.12,
+      26
+     ],
+     "yaw": -90,
+     "staff": true,
+     "name": "Ranger",
+     "prompt": "Welcome the camper. Explain the rules, show them the map and give them a pitch number."
+    },
+    {
+     "id": "rp-first-aid-a",
+     "pair": "first_aid",
+     "side": "a",
+     "position": [
+      8,
+      0,
+      26.15
+     ],
+     "yaw": 0,
+     "staff": false,
+     "name": "Camper",
+     "prompt": "You cut your hand while chopping wood. Explain what happened and how it feels."
+    },
+    {
+     "id": "rp-first-aid-b",
+     "pair": "first_aid",
+     "side": "b",
+     "position": [
+      8,
+      0,
+      23.85
+     ],
+     "yaw": 180,
+     "staff": false,
+     "name": "First-aider",
+     "prompt": "Ask what happened, look at the cut, clean it and put on a plaster. Give some advice."
+    },
+    {
+     "id": "rp-cooking-a",
+     "pair": "cooking",
+     "side": "a",
+     "position": [
+      20.6,
+      0,
+      22.4
+     ],
+     "yaw": 180,
+     "staff": false,
+     "name": "Hungry camper",
+     "prompt": "Ask what is for dinner and offer to help. Say what you can and cannot eat."
+    },
+    {
+     "id": "rp-cooking-b",
+     "pair": "cooking",
+     "side": "b",
+     "position": [
+      20.6,
+      0,
+      24.5
+     ],
+     "yaw": 0,
+     "staff": false,
+     "name": "Camp cook",
+     "prompt": "You are making dinner. Say what you are cooking and give the camper a job to do."
+    }
+   ]
+  }
+ ],
+ "graph": {
+  "schema": "vrroom-graph/1",
+  "hidden": [],
+  "objectives": [
+   {
+    "id": "build",
+    "title": "Build the fire up fully",
+    "required": true,
+    "points": 1,
+    "type": "meter_reached",
+    "meter": "fire",
+    "threshold": "full"
+   },
+   {
+    "id": "keep",
+    "title": "Keep the fire burning",
+    "type": "meter_reached",
+    "meter": "fire",
+    "threshold": "full",
+    "scope": "room",
+    "credit": "present",
+    "points": 1,
+    "required": true,
+    "roles": [
+     "fire_keeper"
+    ]
+   },
+   {
+    "id": "stack",
+    "title": "Stack two logs on the fire",
+    "type": "collect",
+    "targets": [
+     "logs"
+    ],
+    "into": "fire_ring",
+    "count": 2,
+    "points": 1,
+    "required": true,
+    "roles": [
+     "wood_carrier"
+    ]
+   },
+   {
+    "id": "together",
+    "type": "together",
+    "title": "Lift a log onto the fire together",
+    "points": 1,
+    "objects": [
+     "logs"
+    ],
+    "zones": [
+     "fire_ring"
+    ],
+    "within": 5,
+    "people": 2
+   }
+  ],
+  "rules": [
+   {
+    "id": "feed",
+    "once": false,
+    "on": {
+     "on": "carried_into",
+     "object": "logs",
+     "zone": "fire_ring",
+     "label": "Put the log on the fire"
+    },
+    "actions": [
+     {
+      "do": "meter_add",
+      "meter": "fire",
+      "amount": 15
+     },
+     {
+      "do": "remove_object",
+      "object": "carried"
+     }
+    ]
+   },
+   {
+    "id": "look",
+    "on": {
+     "on": "start"
+    },
+    "actions": [
+     {
+      "do": "scale",
+      "object": "fire",
+      "meter": "fire"
+     },
+     {
+      "do": "light",
+      "object": "fire",
+      "meter": "fire",
+      "color": "#ffa040"
+     }
+    ]
+   },
+   {
+    "id": "warnlow",
+    "once": false,
+    "on": {
+     "on": "meter",
+     "meter": "fire",
+     "threshold": "low"
+    },
+    "actions": [
+     {
+      "do": "say",
+      "text": "The fire is getting low. Fetch more wood from the woodpile."
+     }
+    ]
+   },
+   {
+    "id": "dark",
+    "on": {
+     "on": "meter",
+     "meter": "fire",
+     "threshold": "out"
+    },
+    "actions": [
+     {
+      "do": "say",
+      "text": "The fire has gone out."
+     },
+     {
+      "do": "fail_attempt",
+      "reason": "The fire went out"
+     }
+    ]
+   }
+  ],
+  "meters": [
+   {
+    "id": "fire",
+    "name": "The fire",
+    "start": 60,
+    "min": 0,
+    "max": 100,
+    "decay": 0.1,
+    "shown": "bar",
+    "thresholds": [
+     {
+      "id": "low",
+      "at": 20,
+      "direction": "down"
+     },
+     {
+      "id": "out",
+      "at": 0,
+      "direction": "down"
+     },
+     {
+      "id": "full",
+      "at": 95,
+      "direction": "up"
+     }
+    ],
+    "scope": "room"
+   }
+  ],
+  "roles": [
+   {
+    "id": "fire_keeper",
+    "name": "Fire-keeper",
+    "max": 1,
+    "prompt": "Keep the fire burning: it is yours when the fire is full while you are here."
+   },
+   {
+    "id": "wood_carrier",
+    "name": "Wood-carrier",
+    "max": 1,
+    "spot": "camp_briefing#a",
+    "prompt": "Fetch logs from the woodpile and stack two on the fire."
+   }
+  ]
+ }
+}
