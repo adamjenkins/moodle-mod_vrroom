@@ -26,7 +26,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {normalise, order, lineTitle, endingId, endingName, addLine, removeLine, endings, unreachable, problems, targets,
+import {normalise, order, lineTitle, endingId, endingName, addLine, removeLine, endings, unreachable, problems, targets, saved,
     MAX_LINES} from '../../amd/src/editor_dialogue-lazy.js';
 
 const checkin = () => normalise({start: 'a', lines: {
@@ -87,4 +87,21 @@ test('task targets: each person, and each of their endings by name', () => {
     assert.deepEqual(targets(people).map((t) => [t.value, t.label]), [
         ['c-1', 'Check-in agent'], ['c-1-Not_flying', 'Check-in agent: Not flying'],
         ['c-1-Checked_in', 'Check-in agent: Checked in'], ['c-2', 'Porter']]);
+});
+
+test('a start chosen by condition survives the form: kept, shown from its last entry, its lines kept', () => {
+    // The airport's security officer (2026-12-14): asks for a boarding pass until the student has checked in.
+    const starts = [{when: {ending: 'checkin-Checked_in'}, line: 'hello'}, {line: 'no_pass'}];
+    const d = normalise({start: starts, lines: {
+        hello: {text: 'Any liquids?', replies: [{text: 'No', end: 'Through_security'}]},
+        no_pass: {text: 'Boarding pass, please.', replies: [{text: 'I have none', end: 'Check_in_first'}]},
+    }});
+    assert.deepEqual(d.starts, starts, 'the list is kept');
+    assert.equal(d.start, 'no_pass', 'the form opens on the line that holds when nothing else does');
+    assert.equal(removeLine(d, 'hello'), false, 'a line a start names is not removed');
+    assert.deepEqual(unreachable(d), [], 'every start\'s line is reached');
+    const kept = saved(d);
+    assert.deepEqual(kept.start, starts, 'saved with its starts');
+    assert.equal('starts' in kept, false);
+    assert.deepEqual(saved(normalise({start: 'a', lines: {a: {text: 'Hi'}}})), {start: 'a', lines: {a: {text: 'Hi'}}});
 });

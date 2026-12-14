@@ -40,7 +40,7 @@ import Notification from 'core/notification';
 import {getString, getStrings} from 'core/str';
 import {findScene} from 'mod_vrroom/editor_model-lazy';
 import {normalise, order, lineTitle, endingId, endingName, addLine, removeLine, unreachable, problems, GESTURES, MAX_REPLIES,
-    MAX_LINES} from 'mod_vrroom/editor_dialogue-lazy';
+    MAX_LINES, saved} from 'mod_vrroom/editor_dialogue-lazy';
 
 /** @var {string[]} Lang strings (mod_vrroom). */
 const STRINGS = ['editorcharacters', 'editorcharacters_help', 'editorcharacteradd', 'editorcharactername',
@@ -256,7 +256,8 @@ export const init = (region, model, context, deps) => {
                 c.look = {costume: value};
             } else if (field === 'line') {
                 c.dialogue = c.dialogue && c.dialogue.lines ? c.dialogue : {start: 'a', lines: {a: {text: ''}}};
-                c.dialogue.lines[c.dialogue.start].text = value;
+                // The line the conversation opens on (a start chosen by condition: its last entry's).
+                c.dialogue.lines[normalise(c.dialogue).start].text = value;
             } else if (['routine', 'addpoint', 'removepoint', 'pause'].includes(field)) {
                 editRoutine(c, field, value);
             } else if (field === 'place') {
@@ -314,7 +315,7 @@ export const init = (region, model, context, deps) => {
             if (mutate(d) === false) {
                 return false;
             }
-            c.dialogue = d;
+            c.dialogue = saved(d);
             return true;
         });
     };
@@ -654,7 +655,7 @@ export const init = (region, model, context, deps) => {
             const line = document.createElement('input');
             line.className = 'form-control form-control-sm';
             const lines = (c.dialogue && c.dialogue.lines) || {};
-            line.value = ((lines[c.dialogue ? c.dialogue.start : ''] || {}).text) || '';
+            line.value = ((lines[c.dialogue ? normalise(c.dialogue).start : ''] || {}).text) || '';
             line.addEventListener('change', () => edit(c.id, 'line', line.value));
             const del = document.createElement('button');
             del.type = 'button';

@@ -41,6 +41,9 @@ const ID = /^[A-Za-z0-9_-]{1,64}$/;
 /**
  * A copy of a dialogue, made whole: a start line that exists, replies as lists.
  *
+ * A start chosen by condition (a list [{when, line}, ..., {line}], DESIGN-airport-round §5) is kept as starts, and the
+ * form opens on its last entry's line (the one that holds when nothing else does); saved() puts it back.
+ *
  * @param {Object|null} dialogue The dialogue.
  * @param {string} [first] The text of a new first line.
  * @returns {Object}
@@ -59,13 +62,40 @@ export const normalise = (dialogue, first = '') => {
                 : {text: String(r.text || ''), next: String(r.next || '')}));
         }
     });
-    let start = dialogue && lines[dialogue.start] ? String(dialogue.start) : Object.keys(lines)[0];
+    const list = dialogue && Array.isArray(dialogue.start) && dialogue.start.length ? dialogue.start : null;
+    let named = dialogue ? dialogue.start : '';
+    if (list) {
+        named = String((list[list.length - 1] || {}).line || '');
+    }
+    let start = lines[named] ? String(named) : Object.keys(lines)[0];
     if (!start) {
         start = 'a';
         lines.a = {text: first};
     }
-    return {start: start, lines: lines};
+    const d = {start: start, lines: lines};
+    if (list) {
+        d.starts = JSON.parse(JSON.stringify(list));
+    }
+    return d;
 };
+
+/**
+ * A normalise()d dialogue as it is stored: a start chosen by condition back as the start.
+ *
+ * @param {Object} dialogue normalise()d.
+ * @returns {Object}
+ */
+export const saved = (dialogue) => (dialogue.starts ? {start: dialogue.starts, lines: dialogue.lines}
+    : {start: dialogue.start, lines: dialogue.lines});
+
+/**
+ * The lines the conversation may open on: the start, and every line a start chosen by condition names.
+ *
+ * @param {Object} dialogue normalise()d.
+ * @returns {string[]}
+ */
+const openers = (dialogue) => [dialogue.start].concat((dialogue.starts || []).map((s) => String((s || {}).line || ''))
+    .filter((id) => id !== dialogue.start && dialogue.lines[id]));
 
 /**
  * The lines in the order the form shows them: the first line, then the others as they were added.
@@ -133,7 +163,7 @@ export const addLine = (dialogue, text) => {
  * @returns {boolean}
  */
 export const removeLine = (dialogue, id) => {
-    if (id === dialogue.start || !dialogue.lines[id]) {
+    if (openers(dialogue).includes(id) || !dialogue.lines[id]) {
         return false;
     }
     delete dialogue.lines[id];
@@ -171,8 +201,8 @@ export const endings = (dialogue) => {
  */
 export const unreachable = (dialogue) => {
     // Walk the replies from the first line (each line once).
-    const reached = new Set([dialogue.start]);
-    const queue = [dialogue.start];
+    const reached = new Set(openers(dialogue));
+    const queue = [...reached];
     while (queue.length) {
         const line = dialogue.lines[queue.shift()];
         for (const r of (line && line.replies) || []) {
