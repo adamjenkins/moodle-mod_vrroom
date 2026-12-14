@@ -1568,6 +1568,12 @@ final class editor_manager {
             ),
             // The room's own exhibits (contract C1), as the items the editor adds when the room is chosen.
             'exhibits' => self::room_exhibit_items($def),
+            // The room's live text screens (room_screens): their names and what each says when no scene changes it,
+            // for the story editor's screens (DESIGN-story-editor.md stage 4).
+            'screens' => array_map(
+                fn($screen) => ['name' => (string)$screen['name'], 'today' => $screen['today'] ?? null],
+                $def['screens'] ?? []
+            ),
         ];
     }
 

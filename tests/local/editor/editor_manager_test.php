@@ -207,6 +207,10 @@ final class editor_manager_test extends \advanced_testcase {
         $presets = json_decode($loaded['presetsjson'], true);
         $this->assertArrayHasKey('gallery-hall', $presets);
         $this->assertSame(get_string('preset_galleryhall', 'mod_vrroom'), $presets['gallery-hall']['name']);
+        // The story editor's screens: the airport's names, and what each says when no scene changes it.
+        $screens = array_column($presets['vrroom/airport']['screens'], 'today', 'name');
+        $this->assertSame('sheet', $screens['gate7']['layout']);
+        $this->assertSame('cell', $screens['board_vr214_remarks']['layout']);
         // Presets carry the URL of their preview picture (pix/environments/<id>.jpg).
         $this->assertStringContainsString('environments/gallery-hall', $presets['gallery-hall']['previewurl']);
         $this->assertStringContainsString('environments/courtyard', $presets['courtyard']['previewurl']);

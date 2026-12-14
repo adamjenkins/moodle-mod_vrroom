@@ -70,6 +70,7 @@ import {init as initLogic} from 'mod_vrroom/editor_logic-lazy';
 import {init as initSlots} from 'mod_vrroom/editor_slots-lazy';
 import {init as initCharacters} from 'mod_vrroom/editor_characters-lazy';
 import {init as initHouseRules, forgetZone} from 'mod_vrroom/editor_houserules-lazy';
+import {init as initScreens} from 'mod_vrroom/editor_screens-lazy';
 import {init as initCutscenes} from 'mod_vrroom/editor_cutscenes-lazy';
 import {init as initMechanics} from 'mod_vrroom/editor_mechanics-lazy';
 import {init as initStory} from 'mod_vrroom/editor_story-lazy';
@@ -2223,6 +2224,8 @@ const start = (root, api, response, strings) => {
     initCharacters(region(root, 'vrroom-editor-characters'), model, context, {view: view, announce: announce});
     // The room's house rules (a zone not to walk into yet: warnings, then a reset).
     houserules = initHouseRules(region(root, 'vrroom-editor-houserules'), model, context, {announce: announce});
+    // The room's live text screens: what each says, changed by condition (the story editor, stage 4).
+    const screens = initScreens(region(root, 'vrroom-editor-screens'), model, context);
     // The activity's cut scenes (editor_cutscenes).
     cutscenesPanel(region(root, 'vrroom-editor-cutscenes'), model, context, api, announce, () => view);
     let logic = Promise.resolve(null);
@@ -2232,6 +2235,11 @@ const start = (root, api, response, strings) => {
             presets: context.presets}, {
             announce: announce,
             goTo: (kind, id) => {
+                if (kind === 'screen') {
+                    showTab('room');
+                    screens.open(String(id));
+                    return;
+                }
                 const place = {person: 'vrroom-editor-characters', houserule: 'vrroom-editor-houserules',
                     objective: 'vrroom-editor-logic', rule: 'vrroom-editor-logic'}[kind];
                 showTab(kind === 'objective' || kind === 'rule' ? 'tasks' : 'room');

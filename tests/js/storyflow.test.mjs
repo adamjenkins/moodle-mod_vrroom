@@ -289,3 +289,31 @@ test('stage 3: the rules editor offers the clock\'s times; a house rule\'s from 
     });
     assert.ok(scene.houserules.some((r) => (r.from || []).length), 'the airport has a rule with from');
 });
+
+test('stage 4: the airport\'s screens read into rows and store back unchanged; empty fields fall back to the room', async() => {
+    const {entriesOf, setEntries, setField, editableFields, MAX_LINES} = await import('mod_vrroom/editor_screens-lazy');
+    const doc = airport();
+    const scene = doc.scenes[0];
+    const before = JSON.parse(JSON.stringify(scene.screens));
+    const copy = {screens: {}};
+    Object.keys(before).forEach((name) => {
+        const {rules, otherwise} = entriesOf(before[name]);
+        setEntries(copy, name, rules, otherwise);
+    });
+    assert.deepEqual(copy.screens, before);
+    assert.equal(entriesOf(before.gate7).rules.length, 2);
+    // Stopping the last changed screen drops the key.
+    const one = {screens: {gate7: before.gate7}};
+    setEntries(one, 'gate7', [], null);
+    assert.equal(one.screens, undefined);
+    // Fields: an empty box is the room's own; lines are cut at six, trailing blanks dropped.
+    const fields = {text: 'On time'};
+    setField(fields, 'text', '  ');
+    assert.deepEqual(fields, {});
+    setField(fields, 'lines', 'a\nb\nc\nd\ne\nf\ng\n\n');
+    assert.equal(fields.lines.length, MAX_LINES);
+    setField(fields, 'lines', '\n');
+    assert.equal(fields.lines, undefined);
+    assert.deepEqual(editableFields({layout: 'sheet'}), ['title', 'lines']);
+    assert.deepEqual(editableFields({layout: 'cell'}), ['text', 'color']);
+});
