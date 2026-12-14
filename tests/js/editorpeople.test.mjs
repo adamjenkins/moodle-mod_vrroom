@@ -106,3 +106,11 @@ test('the layer: an avatar each, posed; patrol dots and a loop; a change rebuild
     layer.dispose();
     assert.equal(made[2].disposed, true);
 });
+
+test('the layer lists the people it drew, for browser tests', async() => {
+    const model = {createAvatar: () => ({group: new THREE.Group(), setPose: () => null, sit: () => null,
+        update: () => null, dispose: () => null})};
+    const layer = createPeopleLayer(THREE, {loadModel: () => Promise.resolve(model)});
+    await layer.sync({characters: [{id: 'a', place: {spot: 'seat:s1'}}]}, [{spot: 'seat:s1', position: [1, 0.45, 2], yaw: 0}]);
+    assert.deepEqual(layer.list().map((p) => [p.id, p.seated]), [['a', true]]);
+});

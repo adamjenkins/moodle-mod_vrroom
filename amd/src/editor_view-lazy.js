@@ -1875,6 +1875,7 @@ export const init = (stage, model, context) => {
         clickStairs: (point) => mover.controls.walkToStairsAt(point),
         isWalking: () => mover.controls.isWalking(),
         look: (yaw, pitch) => mover.controls.setLook(yaw, pitch),
+        people: () => people.list(),
     };
 
     return {

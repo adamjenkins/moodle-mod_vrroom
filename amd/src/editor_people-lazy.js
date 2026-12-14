@@ -99,7 +99,7 @@ export const peopleOf = (scene, spots = []) => {
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} options {loadModel: () → Promise of live/avatarmodel-lazy}
- * @returns {Object} {group, sync(scene, spots) → Promise, update(nowms), dispose()}
+ * @returns {Object} {group, sync(scene, spots) → Promise, update(nowms), list(), dispose()}
  */
 export const createPeopleLayer = (THREE, options) => {
     const group = new THREE.Group();
@@ -229,6 +229,21 @@ export const createPeopleLayer = (THREE, options) => {
                     entry.avatar.update(nowms);
                 }
             });
+        },
+
+        /**
+         * The people drawn, for browser tests: where each avatar's group is and whether it sits.
+         *
+         * @returns {Object[]} [{id, seated, at: [x, y, z]}]
+         */
+        list() {
+            const out = [];
+            drawn.forEach((entry, id) => {
+                const at = new THREE.Vector3();
+                entry.avatar.group.getWorldPosition(at);
+                out.push({id: id, seated: JSON.parse(entry.key).seated, at: [at.x, at.y, at.z]});
+            });
+            return out;
         },
 
         /**
