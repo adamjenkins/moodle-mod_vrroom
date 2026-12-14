@@ -95,7 +95,7 @@ class behat_mod_vrroom extends behat_base {
     /**
      * Resolve VR room page types for "I am on the ... page".
      *
-     * Recognised page types: "Report" and "Room editor" (identifier: the activity name).
+     * Recognised page types: "Report", "Room editor" and "Room composer" (a new room; identifier: the activity name).
      *
      * @param string $type page type
      * @param string $identifier activity name
@@ -109,6 +109,9 @@ class behat_mod_vrroom extends behat_base {
             case 'room editor':
                 $cm = $this->get_cm_by_activity_name('vrroom', $identifier);
                 return new moodle_url('/mod/vrroom/edit.php', ['id' => $cm->id]);
+            case 'room composer':
+                $cm = $this->get_cm_by_activity_name('vrroom', $identifier);
+                return new moodle_url('/mod/vrroom/compose.php', ['id' => $cm->id, 'new' => 1]);
             default:
                 throw new Exception('Unrecognised mod_vrroom page type "' . $type . '."');
         }
