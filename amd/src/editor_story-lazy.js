@@ -29,7 +29,7 @@
 import Ajax from 'core/ajax';
 import Log from 'core/log';
 import {getStrings} from 'core/str';
-import {BACKGROUND, COLUMNS, describeCondition, layoutFlow, linksOf, namesOf, nodeWords, storyFlow, wrapLabel}
+import {BACKGROUND, COLUMNS, clip, describeCondition, layoutFlow, linksOf, namesOf, nodeWords, storyFlow, wrapLabel}
     from 'mod_vrroom/editor_storyflow-lazy';
 import {draw as drawClock} from 'mod_vrroom/editor_clock-lazy';
 
@@ -313,12 +313,12 @@ export const init = (root, model, context, deps) => {
                 + (loud ? ' vrroom-story-box-problem' : ''), 'data-story-box': itemKey(node.kind, node.id)});
             g.append(svg('rect', {x: box.x, y: box.y, width: BOX.width, height: BOX.height, rx: 6}));
             const words = nodeWords(node, names, t);
-            const lines = words.sub ? [wrapLabel(words.label, 24)[0], words.sub] : wrapLabel(words.label, 24);
+            const lines = words.sub ? [clip(words.label, 25), clip(words.sub, 30)] : wrapLabel(words.label, 24);
             const label = svg('text', {x: box.x + 8, y: box.y + (lines.length > 1 ? 19 : 28)});
             lines.forEach((line, i) => {
                 const span = svg('tspan', {x: box.x + 8, dy: i ? 16 : 0,
                     'class': i && words.sub ? 'vrroom-story-boxsub' : ''});
-                span.textContent = i && words.sub ? wrapLabel(line, 27)[0] : line;
+                span.textContent = line;
                 label.append(span);
             });
             const title = svg('title');
@@ -326,7 +326,8 @@ export const init = (root, model, context, deps) => {
                 + found.map((p) => '\n' + p.message).join('');
             g.append(title, label);
             if (node.tag === 'optional') {
-                const tag = svg('text', {x: box.x + BOX.width - 6, y: box.y + 11, 'text-anchor': 'end',
+                // In the gap above the box, so it never covers the name.
+                const tag = svg('text', {x: box.x + BOX.width - 4, y: box.y - 2, 'text-anchor': 'end',
                     'class': 'vrroom-story-tag'});
                 tag.textContent = t('storyoptional');
                 g.append(tag);

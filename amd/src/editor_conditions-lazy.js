@@ -379,15 +379,22 @@ const loadedWords = {};
  */
 export const loadWords = () => {
     const keys = PICKER_WORDS.filter((k) => loadedWords[k] === undefined);
-    if (!keys.length) {
-        return Promise.resolve(loadedWords);
-    }
-    return getStrings(keys.map((key) => ({key: key, component: 'mod_vrroom'}))).then((list) => {
+    // An atom's label that looks like a lang key of mod_vrroom ('itemsconditionhas') is loaded too, each on its own, so a
+    // label that is no key (text, or a getter's word before its strings load) leaves the others as they are.
+    const labels = Array.from(ATOMS.values()).map((a) => a.label)
+        .filter((k, i, all) => typeof k === 'string' && /^[a-z][a-z0-9_]{3,}$/.test(k) && all.indexOf(k) === i
+            && loadedWords[k] === undefined && !keys.includes(k));
+    const own = keys.length ? getStrings(keys.map((key) => ({key: key, component: 'mod_vrroom'}))).then((list) => {
         keys.forEach((key, i) => {
             loadedWords[key] = list[i];
         });
-        return loadedWords;
-    });
+        return null;
+    }) : Promise.resolve(null);
+    const theirs = labels.map((key) => getStrings([{key: key, component: 'mod_vrroom'}]).then(([text]) => {
+        loadedWords[key] = text;
+        return null;
+    }).catch(() => null));
+    return Promise.all([own].concat(theirs)).then(() => loadedWords);
 };
 
 /**

@@ -245,3 +245,30 @@ test('an atom registered with a label getter keeps it live (VR Assign\'s "Has an
     words.now = 'Has an item';
     assert.equal(atoms(['livelabel'])[0].label, 'Has an item');
 });
+
+test('an atom whose label is a lang key has it loaded with the picker\'s words (not shown as "itemsconditionhas")', async() => {
+    const {loadWords} = await import('mod_vrroom/editor_conditions-lazy');
+    registerAtom({key: 'haskey', label: 'itemsconditionhas', options: () => []});
+    const words = await loadWords();
+    assert.ok(Object.prototype.hasOwnProperty.call(words, 'itemsconditionhas'), 'the label was asked for');
+    assert.ok(Object.prototype.hasOwnProperty.call(words, 'storypickadd'), 'and the picker\'s own words');
+});
+
+test('a box\'s second line is cut with …, never mid-word without a mark', async() => {
+    const {clip} = await import('mod_vrroom/editor_storyflow-lazy');
+    assert.equal(clip('short', 10), 'short');
+    assert.equal(clip('“Excuse me. Is that your suitcase?”', 20), '“Excuse me. Is that…');
+    assert.ok(clip('x'.repeat(40), 30).length <= 30);
+});
+
+test('screens are named in words, not by their ids', async() => {
+    const {screenName} = await import('mod_vrroom/editor_storyflow-lazy');
+    assert.equal(screenName('gate7'), 'Gate 7');
+    assert.equal(screenName('board_vr214_time'), 'Board VR214 time');
+    assert.equal(screenName('gate_board_vr214_remarks'), 'Gate board VR214 remarks');
+    const doc = airport();
+    const flow = storyFlow(doc);
+    const names = namesOf(doc, flow.scene);
+    flow.nodes.filter((n) => n.kind === 'screen').forEach((n) =>
+        assert.notEqual(nodeWords(n, names, t).label, n.id, n.id));
+});

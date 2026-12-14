@@ -389,6 +389,24 @@ export const layoutFlow = (flow, size = {width: 170, height: 46, gapx: 40, gapy:
         columns: columns};
 };
 
+/**
+ * A screen's name in words, from its id: underscores as spaces, digits apart from a word ('gate7' → 'Gate 7'), a short
+ * code with digits in capitals ('vr214' → 'VR214'), the first letter capital.
+ *
+ * @param {string} id The screen's name in the scene ('board_vr214_time').
+ * @returns {string} 'Board VR214 time'
+ */
+export const screenName = (id) => {
+    const words = String(id).split(/[_\s-]+/).filter(Boolean).flatMap((w) => {
+        if (/^[a-z]{1,3}\d+$/i.test(w)) {
+            return [w.toUpperCase()];
+        }
+        return w.replace(/([a-z])(\d)/gi, '$1 $2').split(' ');
+    });
+    const text = words.join(' ');
+    return text ? text.charAt(0).toUpperCase() + text.slice(1) : String(id);
+};
+
 /** The rule actions that have words of their own (graph_validator ACTIONS); others are said by their name. */
 const ACTION_WORDS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add',
     'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt'];
@@ -429,11 +447,25 @@ export const nodeWords = (node, names, t) => {
         }
         sub = (node.actions || []).map((a) => (ACTION_WORDS.includes(a) ? t('storydo_' + a) : a.replace(/_/g, ' ')))
             .join(', ');
+    } else if (node.kind === 'screen') {
+        label = screenName(node.id);
     } else if (node.id === BACKGROUND && node.kind === 'person') {
         label = t('storybackground', {count: (node.members || []).length});
         sub = (node.members || []).map((m) => m.name).filter((n, i, all) => all.indexOf(n) === i).join(', ');
     }
     return {label: label, sub: sub, title: sub ? label + ' — ' + sub : label};
+};
+
+/**
+ * A text cut to a number of characters, ending in … when cut.
+ *
+ * @param {string} text
+ * @param {number} max
+ * @returns {string}
+ */
+export const clip = (text, max) => {
+    const s = String(text);
+    return s.length > max ? s.slice(0, max - 1).trimEnd() + '…' : s;
 };
 
 /**
