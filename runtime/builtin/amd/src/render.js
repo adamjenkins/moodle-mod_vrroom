@@ -118,7 +118,8 @@ const storedQuality = () => {
  * @returns {boolean}
  */
 export const hasCalmThings = (doc) => {
-    const items = doc && Array.isArray(doc.items) ? doc.items : [];
+    // A scene's physical things are its interactables and props (physics.js hasPhysics()).
+    const items = doc ? [doc.interactables, doc.props].filter(Array.isArray).flat() : [];
     const scenecalm = !!(doc && doc.physics && typeof doc.physics === 'object' && doc.physics.calm);
     return items.some((item) => {
         const p = item && item.physics && typeof item.physics === 'object' ? item.physics : null;

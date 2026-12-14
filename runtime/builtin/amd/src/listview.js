@@ -346,14 +346,14 @@ const buildWeather = (root, listview, scenes, own, session) => {
  * number for a set (the rods): named by the thing's name in the room's scenes, else its id.
  *
  * @param {Array[]} holds [[key, peerid]].
- * @param {Object[]} scenes The activity's scenes ({items: [{id, name}]}).
+ * @param {Object[]} scenes The activity's scenes ({interactables, props: [{id, name}]}).
  * @param {Function} nameOf peer id → the person's name ('' unknown).
  * @returns {Object[]} [{key, name (the person), thing}], in the order of the holds, unknown people left out
  */
 export const holdLines = (holds, scenes, nameOf) => {
     const things = new Map();
-    (Array.isArray(scenes) ? scenes : []).forEach((scene) => (scene && Array.isArray(scene.items) ? scene.items : [])
-        .forEach((item) => {
+    (Array.isArray(scenes) ? scenes : []).forEach((scene) => (scene ? [scene.interactables, scene.props] : [])
+        .filter(Array.isArray).flat().forEach((item) => {
             if (item && item.id !== undefined && !things.has(String(item.id))) {
                 things.set(String(item.id), plainText(String(item.name || item.id)));
             }

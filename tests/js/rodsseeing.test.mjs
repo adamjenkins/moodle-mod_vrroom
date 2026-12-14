@@ -139,7 +139,7 @@ test('P turns the pointer on and off in a live room on a screen, said aloud; it 
 });
 
 test('the list view names who holds which thing, a rod of a set by its set\'s name', () => {
-    const scenes = [{id: 's1', items: [{id: 'rods', name: 'Red rods'}, {id: 'bowl', name: '<b>Bowl</b>'}]}];
+    const scenes = [{id: 's1', interactables: [{id: 'rods', name: 'Red rods'}], props: [{id: 'bowl', name: '<b>Bowl</b>'}]}];
     const names = {p1: 'Aroha', p2: 'Tama'};
     const lines = holdLines([['rods#3', 'p1'], ['bowl', 'p2'], ['jar', 'p1'], ['rods#4', 'gone']], scenes,
         (id) => names[id] || '');
@@ -149,11 +149,11 @@ test('the list view names who holds which thing, a rod of a set by its set\'s na
 });
 
 test('a room keeps a phone sharp when it has calm things that move', () => {
-    assert.equal(hasCalmThings({items: [{id: 'rods', physics: {calm: true}}]}), true);
-    assert.equal(hasCalmThings({physics: {calm: true}, items: [{id: 'ball', physics: {}}]}), true);
-    assert.equal(hasCalmThings({physics: {calm: true}, items: [{id: 'ball', physics: {calm: false}}]}), false);
-    assert.equal(hasCalmThings({items: [{id: 'shelf', physics: {calm: true, body: 'fixed'}}]}), false);
-    assert.equal(hasCalmThings({items: [{id: 'sign'}]}), false);
+    assert.equal(hasCalmThings({interactables: [{id: 'rods', physics: {calm: true}}]}), true);
+    assert.equal(hasCalmThings({physics: {calm: true}, props: [{id: 'ball', physics: {}}]}), true);
+    assert.equal(hasCalmThings({physics: {calm: true}, props: [{id: 'ball', physics: {calm: false}}]}), false);
+    assert.equal(hasCalmThings({interactables: [{id: 'shelf', physics: {calm: true, body: 'fixed'}}]}), false);
+    assert.equal(hasCalmThings({interactables: [{id: 'sign'}]}), false);
     assert.equal(hasCalmThings(null), false);
 });
 

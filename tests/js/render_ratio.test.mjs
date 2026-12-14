@@ -71,7 +71,7 @@ const room = (rods) => {
     const items = rods
         ? [{id: 'rods', kind: 'object', shape: 'box', physics: {calm: true, set: {count: 10}}}]
         : [{id: 'ball', kind: 'object', shape: 'sphere', physics: {}}, {id: 'sign', kind: 'object'}];
-    return [{root: new THREE.Group(), ready: Promise.resolve(), environment: null}, {id: 's1', environment: {}, items}];
+    return [{root: new THREE.Group(), ready: Promise.resolve(), environment: null}, {id: 's1', environment: {}, interactables: items}];
 };
 
 /**
