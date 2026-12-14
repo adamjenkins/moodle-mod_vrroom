@@ -129,16 +129,17 @@ export const PROBLEM_KEYS = Object.freeze([
     'graphcheck_cycle', 'graphcheck_distinctids', 'graphcheck_duphint', 'graphcheck_dupmeter',
     'graphcheck_dupobjective', 'graphcheck_duprule', 'graphcheck_dupslot', 'graphcheck_dupthreshold',
     'graphcheck_frommintomax', 'graphcheck_hidden', 'graphcheck_hints', 'graphcheck_hintssequence',
-    'graphcheck_idarray', 'graphcheck_integerpositive', 'graphcheck_itemid', 'graphcheck_meterorvalue',
-    'graphcheck_meterroom', 'graphcheck_meters', 'graphcheck_minmax', 'graphcheck_nonemptyarray', 'graphcheck_notbool',
-    'graphcheck_notid', 'graphcheck_notnegative', 'graphcheck_notobject', 'graphcheck_notspot', 'graphcheck_notstring',
-    'graphcheck_number', 'graphcheck_numberfromzero', 'graphcheck_numberornull', 'graphcheck_numberpositive',
-    'graphcheck_objectives', 'graphcheck_passfraction', 'graphcheck_passfractiononly', 'graphcheck_roomneedsinto',
-    'graphcheck_rules', 'graphcheck_scalevalue', 'graphcheck_schema', 'graphcheck_slotnoquestion',
-    'graphcheck_stepsself', 'graphcheck_stepssequence', 'graphcheck_textlength', 'graphcheck_thresholds',
-    'graphcheck_timelimit', 'graphcheck_timename', 'graphcheck_unknown', 'graphcheck_unknownaction',
-    'graphcheck_unknownmeter', 'graphcheck_unknownobjective', 'graphcheck_unknownthreshold',
-    'graphcheck_unknowntrigger', 'graphcheck_updown',
+    'graphcheck_idarray', 'graphcheck_integernonneg', 'graphcheck_integerpositive', 'graphcheck_itemid',
+    'graphcheck_meterorvalue', 'graphcheck_meterroom', 'graphcheck_meters', 'graphcheck_minmax',
+    'graphcheck_nonemptyarray', 'graphcheck_notbool', 'graphcheck_notid', 'graphcheck_notnegative',
+    'graphcheck_notobject', 'graphcheck_notspot', 'graphcheck_notstring', 'graphcheck_notunique', 'graphcheck_number',
+    'graphcheck_numberfromzero', 'graphcheck_numberornull', 'graphcheck_numberpositive', 'graphcheck_objectives',
+    'graphcheck_passfraction', 'graphcheck_passfractiononly', 'graphcheck_roles', 'graphcheck_rolesalone',
+    'graphcheck_rolespot', 'graphcheck_roomneedsinto', 'graphcheck_rules', 'graphcheck_scalevalue', 'graphcheck_schema',
+    'graphcheck_slotnoquestion', 'graphcheck_stepsself', 'graphcheck_stepssequence', 'graphcheck_taskroles',
+    'graphcheck_text', 'graphcheck_textlength', 'graphcheck_thresholds', 'graphcheck_timelimit', 'graphcheck_timename',
+    'graphcheck_unknown', 'graphcheck_unknownaction', 'graphcheck_unknownmeter', 'graphcheck_unknownobjective',
+    'graphcheck_unknownthreshold', 'graphcheck_unknowntrigger', 'graphcheck_updown',
 ]);
 
 /**
@@ -2110,39 +2111,39 @@ const validateThresholds = (list, where, range, min, max, errors) => {
  * Validate the roles list (stage 3); returns the role ids.
  *
  * @param {*} list
- * @param {string[]} errors
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
  * @returns {Set<string>}
  */
 const validateRoles = (list, errors) => {
     const ids = new Set();
     if (!Array.isArray(list)) {
-        errors.push('roles must be an array');
+        errors.push({key: 'graphcheck_roles'});
         return ids;
     }
     list.forEach((role, k) => {
         const where = `roles[${k}]`;
         if (!isObject(role)) {
-            errors.push(`${where} must be an object`);
+            errors.push({key: 'graphcheck_notobject', a: where});
             return;
         }
         if (!isId(role.id)) {
-            errors.push(`${where}.id is not a valid id`);
+            errors.push({key: 'graphcheck_notid', a: `${where}.id`});
         } else if (ids.has(role.id)) {
-            errors.push(`${where}.id is not unique`);
+            errors.push({key: 'graphcheck_notunique', a: `${where}.id`});
         } else {
             ids.add(role.id);
         }
         if (typeof role.name !== 'string' || role.name.trim() === '') {
-            errors.push(`${where}.name must be text`);
+            errors.push({key: 'graphcheck_text', a: `${where}.name`});
         }
         if (has(role, 'prompt') && typeof role.prompt !== 'string') {
-            errors.push(`${where}.prompt must be text`);
+            errors.push({key: 'graphcheck_text', a: `${where}.prompt`});
         }
         if (has(role, 'max') && (!Number.isInteger(role.max) || role.max < 0)) {
-            errors.push(`${where}.max must be an integer >= 0`);
+            errors.push({key: 'graphcheck_integernonneg', a: `${where}.max`});
         }
         if (has(role, 'spot') && (typeof role.spot !== 'string' || !/^.+#[ab]$/.test(role.spot))) {
-            errors.push(`${where}.spot must be a role-play place and side (name#a or name#b)`);
+            errors.push({key: 'graphcheck_rolespot', a: `${where}.spot`});
         }
     });
     return ids;
@@ -2648,14 +2649,14 @@ export const validate = (graph) => {
     // Roles (DESIGN-shared-state, "Stage 3 contract"): who a task is for.
     const roleIds = has(graph, 'roles') ? validateRoles(graph.roles, errors) : new Set();
     if (has(graph, 'roles_alone') && graph.roles_alone !== 'all' && graph.roles_alone !== 'one') {
-        errors.push('roles_alone must be all or one');
+        errors.push({key: 'graphcheck_rolesalone'});
     }
     objectives.forEach((objective, k) => {
         if (isObject(objective) && has(objective, 'roles')) {
             const list = objective.roles;
             if (!Array.isArray(list) || !list.length || new Set(list).size !== list.length
                     || list.some((id) => !roleIds.has(id))) {
-                errors.push(`objectives[${k}].roles must name roles of the graph`);
+                errors.push({key: 'graphcheck_taskroles', a: `objectives[${k}].roles`});
             }
         }
     });

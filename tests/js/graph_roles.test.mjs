@@ -25,6 +25,7 @@ import assert from 'node:assert/strict';
 import {evaluate, validate} from '../../runtime/builtin/amd/src/graph.js';
 import {rolesOf, spotKey} from '../../runtime/builtin/amd/src/session.js';
 import {roleRows} from '../../runtime/builtin/amd/src/rolechoice.js';
+import {english} from './support/lang-en.mjs';
 
 const rods = (extra = {}) => ({
     schema: 'vrroom-graph/1',
@@ -47,8 +48,8 @@ const live = (others = []) => ({meters: [], present: [[0, Infinity]], track: {},
 
 test('roles validate; bad roles, roles_alone and task roles are named', () => {
     assert.deepEqual(validate(rods()), []);
-    const bad = validate(rods({roles: [{id: 'a', name: ''}, {id: 'a', name: 'A', max: -1, spot: 'x'}],
-        roles_alone: 'some'}));
+    const bad = english(validate(rods({roles: [{id: 'a', name: ''}, {id: 'a', name: 'A', max: -1, spot: 'x'}],
+        roles_alone: 'some'})));
     assert.ok(bad.includes('roles[0].name must be text'));
     assert.ok(bad.includes('roles[1].id is not unique'));
     assert.ok(bad.includes('roles[1].max must be an integer >= 0'));
