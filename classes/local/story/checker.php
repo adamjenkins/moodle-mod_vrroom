@@ -42,7 +42,7 @@ use mod_vrroom\local\scene\room_labels;
  */
 final class checker {
     /** @var string The checker's version: a change of what it reports changes this (cached results are keyed by it). */
-    const VERSION = '2026121402';
+    const VERSION = '2026121501';
 
     /** @var int Most story states walked before the checker stops and says so. */
     const MAX_STATES = 20000;
@@ -92,6 +92,8 @@ final class checker {
 
     /** @var string[] The ids of the rooms' labels that have no text (DESIGN-room-labels). */
     private array $emptylabels = [];
+    /** @var array[] Where the room itself sets a student down (pads, poles, seats): kind, scene, name, position. */
+    private array $arrivals = [];
 
     /**
      * Check an activity's story.
@@ -159,6 +161,7 @@ final class checker {
         $this->hidden = array_values(array_filter(self::listof($graph['hidden'] ?? []), 'is_string'));
         $clock = null;
         foreach ($scenes as $index => $scene) {
+            $this->read_arrivals($index, $scene['environment'] ?? null);
             foreach (room_labels::of($scene) as $label) {
                 if (trim($label['text']) === '') {
                     $this->emptylabels[] = $label['id'];
@@ -221,6 +224,40 @@ final class checker {
             $this->deadlines = $clock['deadlines'];
         }
         $this->find_risky();
+    }
+
+    /**
+     * Note where a scene's room sets a student down by itself: the far end of each teleport pad ('links'), the foot of
+     * each pole ('slides') and each seat a visitor can take (a seat's standing point is where they get up). Rooms
+     * that are not installed pack rooms (presets, a missing pack) have none.
+     *
+     * @param int $index the scene
+     * @param mixed $environment the scene's environment block
+     */
+    private function read_arrivals(int $index, $environment): void {
+        if (
+            !is_array($environment) || ($environment['type'] ?? null) !== 'pack' || !is_string($environment['pack'] ?? null)
+                || !is_string($environment['room'] ?? null)
+        ) {
+            return;
+        }
+        $def = environment_registry::get_pack_room($environment['pack'], $environment['room']);
+        if ($def === null) {
+            return;
+        }
+        foreach ($def['links'] ?? [] as $link) {
+            $this->arrivals[] = ['kind' => 'pad', 'scene' => $index, 'name' => '', 'position' => $link['to']];
+        }
+        foreach ($def['slides'] ?? [] as $slide) {
+            $this->arrivals[] = ['kind' => 'pole', 'scene' => $index, 'name' => str_replace('_', ' ', $slide['name']),
+                'position' => $slide['bottom']];
+        }
+        foreach ($def['seats'] ?? [] as $seat) {
+            if (empty($seat['staff'])) {
+                $this->arrivals[] = ['kind' => 'seat', 'scene' => $index, 'name' => str_replace('_', ' ', $seat['name']),
+                    'position' => $seat['position']];
+            }
+        }
     }
 
     /**
@@ -917,7 +954,9 @@ final class checker {
                 }
             }
             $this->check_landings($state, $seen);
-        } else {
+        }
+        $this->check_arrivals($closed, $seen);
+        if ($before !== null) {
             $was = array_keys($this->closed_zones($this->facts($before)));
             $place = $this->place_of((string)$step);
             foreach ($closed as $id => $zone) {
@@ -975,6 +1014,45 @@ final class checker {
                         );
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * The room sets a student down inside a closed zone: a teleport pad, a pole or a seat lands in a zone closed by a
+     * house rule in force (a warning: the student chose the pad, pole or seat, and may never use it while the rule is
+     * in force). One warning per kind of place and house rule; a seat's warning names up to three of its seats.
+     *
+     * @param array $closed rule id => zone, the zones closed now
+     * @param array $seen problems already reported (out)
+     */
+    private function check_arrivals(array $closed, array &$seen): void {
+        foreach ($closed as $id => $zone) {
+            $inside = ['pad' => [], 'pole' => [], 'seat' => []];
+            foreach ($this->arrivals as $arrival) {
+                if ($arrival['scene'] === $zone['scene'] && self::depth($arrival['position'], $zone) > 0) {
+                    $inside[$arrival['kind']][] = $arrival['name'];
+                }
+            }
+            foreach ($inside as $kind => $names) {
+                $key = 'arrival/' . $kind . '/' . $id;
+                if (!$names || isset($seen[$key])) {
+                    continue;
+                }
+                $seen[$key] = true;
+                $count = count($names);
+                if ($kind === 'seat') {
+                    $list = implode(', ', array_slice($names, 0, 3)) . ($count > 3 ? ', …' : '');
+                    $what = $count === 1 ? get_string('story_arrival_seat', 'mod_vrroom', $names[0])
+                        : get_string('story_arrival_seats', 'mod_vrroom', (object)['count' => $count, 'names' => $list]);
+                } else if ($kind === 'pole') {
+                    $what = get_string('story_arrival_pole', 'mod_vrroom', implode(', ', $names));
+                } else {
+                    $what = $count === 1 ? get_string('story_arrival_pad', 'mod_vrroom')
+                        : get_string('story_arrival_pads', 'mod_vrroom', $count);
+                }
+                $this->problem('arrival_closed', 'warning', ['what' => $what, 'zone' => $zone['name'],
+                    'rule' => $this->rule_name($id)], [['houserule', $id], ['zone', $this->houserules[$id]['zone']]]);
             }
         }
     }

@@ -123,6 +123,48 @@ final class checker_test extends \basic_testcase {
         $this->assertContains('error task_unreachable objective:talk-checkin-agent-checked-in', $found);
     }
 
+    public function test_a_pole_landing_in_a_closed_zone(): void {
+        // The fire station with its helmet rule's zone moved over the foot of the fire pole (vrroom/fire-station
+        // slides: fire_pole, bottom [1.6, 0, -0.5]): the pole sets the student down in a zone closed until they have
+        // a helmet. The working fire station's zone lies away from the pole (test_working_showcase_rooms).
+        $story = self::showcase(1147);
+        $story['scenes'][0]['zones'][0]['center'] = [1.6, 1.15, -0.5];
+        $story['scenes'][0]['zones'][0]['size'] = [3, 2.7, 3];
+        $this->assertContains('warning arrival_closed houserule:hr-helmet,zone:engine_bay', self::found($story));
+        $problem = self::problem($story, 'arrival_closed');
+        $this->assertStringContainsString('the pole "fire pole" comes down inside Helmet in the engine bay',
+            $problem['message']);
+    }
+
+    public function test_seats_in_a_closed_zone(): void {
+        // The helmet rule's zone moved over the three benches by the door (bench_1 to bench_3 at z 6.9): sitting on
+        // one sets the student down inside it. One warning for the three, naming them.
+        $story = self::showcase(1147);
+        $story['scenes'][0]['zones'][0]['center'] = [6.2, 1.15, 6.9];
+        $story['scenes'][0]['zones'][0]['size'] = [3, 2.7, 1.5];
+        $found = self::found($story);
+        $this->assertContains('warning arrival_closed houserule:hr-helmet,zone:engine_bay', $found);
+        $this->assertCount(1, array_filter($found, fn($line) => str_contains($line, 'arrival_closed')));
+        $this->assertStringContainsString('3 seats (bench 1, bench 2, bench 3) stand inside Helmet in the engine bay',
+            self::problem($story, 'arrival_closed')['message']);
+    }
+
+    /**
+     * The first problem of a story with a code.
+     *
+     * @param array $story
+     * @param string $code
+     * @return array
+     */
+    private static function problem(array $story, string $code): array {
+        foreach (checker::check($story['scenes'], $story['graph']) as $problem) {
+            if ($problem['code'] === $code) {
+                return $problem;
+            }
+        }
+        throw new \coding_exception('no problem ' . $code);
+    }
+
     public function test_security_without_check_in_is_a_dead_end(): void {
         // The cm 1146 shape of d3f9a3f: let through security before checking in, the student is closed out of the
         // landside hall where the check-in desk is, and both the lane and the hall can be closed together.
