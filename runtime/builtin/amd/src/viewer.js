@@ -1696,15 +1696,21 @@ const run = (p) => { // eslint-disable-line complexity
      *
      * @param {number[]} position [x, y, z]
      * @param {number|null} yaw Degrees, or null to keep the facing.
+     * @param {boolean} [own] The visitor chose the place (a clicked floor): ownMoved() after it.
      */
-    const jumpTo = (position, yaw) => {
+    const jumpTo = (position, yaw, own = false) => {
         if (switching || (xrmode && xrmode !== 'vr')) {
             return;
         }
         if (!xrmode) {
             // On the screen the camera glides there when the way is clear on one floor, else it fades
             // out and in (arrival.js travel); in a headset it fades.
-            director.travel(() => controls.teleport(position, yaw), travelOptions);
+            director.travel(() => {
+                controls.teleport(position, yaw);
+                if (own) {
+                    ownMoved();
+                }
+            }, travelOptions);
             return;
         }
         fadeAround(() => {
@@ -1713,6 +1719,9 @@ const run = (p) => { // eslint-disable-line complexity
                 markPlaced(position);
             } else if (!xrmode) {
                 controls.teleport(position, yaw);
+            }
+            if (own) {
+                ownMoved();
             }
         });
     };
@@ -2002,8 +2011,9 @@ const run = (p) => { // eslint-disable-line complexity
     // Where the room itself last put the visitor (Home, a level jump, a teleport action or pad, a test visit, the
     // arrival): houserules.js takes no strike for a zone they are found in there, as a student is never punished for
     // what the room did (IDEAS 2026-12-15). Every move the room makes goes through controls.teleport (wrapped below),
-    // in a headset through xrinput.moveHeadTo (marked at each such call); the visitor's own walking and their own
-    // pointer teleport in a headset (onTeleport) are not marked. A new array for each move.
+    // in a headset through xrinput.moveHeadTo (marked at each such call). A move whose place the visitor chose (a
+    // clicked floor out of walking reach, the pointer teleport in a headset, a jump while following someone) is their
+    // own: ownMoved() ends the excuse and counts a closed zone they stand in as walked into. A new array for each move.
     let roomplaced = null;
     const markPlaced = (position) => {
         roomplaced = Array.isArray(position) && position.length >= 3
@@ -2027,7 +2037,7 @@ const run = (p) => { // eslint-disable-line complexity
         stick: region(root, 'vrroom-stick'),
         // The walk mesh of a pack room that has one (floors, stairs, upper levels); none elsewhere.
         walkmesh: () => currentWalk(),
-        onJump: (position, yaw) => jumpTo(position, Number.isFinite(yaw) ? yaw : null),
+        onJump: (position, yaw) => jumpTo(position, Number.isFinite(yaw) ? yaw : null, true),
         retarget: (point) => retargetClick(point),
         // Staircases: the room's declared flights (else controls finds them in the walk mesh), the pointer's hint
         // over one, and the announcement of a walk up or down.
@@ -2965,6 +2975,7 @@ const run = (p) => { // eslint-disable-line complexity
         peerFeet: (peerid) => (peerfeet.has(peerid) ? peerfeet.get(peerid).feet : null),
         goTo: (scene, spawn, after) => goTo(scene, spawn, after),
         travel: (fn) => director.travel(fn, travelOptions),
+        ownMoved: () => ownMoved(),
         // The group talk orbs of the room I am in, and an orb's colour (its members' ring).
         orbs: () => (Array.isArray(current.doc.interactables) ? current.doc.interactables : [])
             .filter((item) => item && item.kind === 'orb'),
@@ -3365,6 +3376,23 @@ const run = (p) => { // eslint-disable-line complexity
             p[1] >= c[1] - s[1] / 2 && p[1] <= c[1] + s[1] / 2;
     };
 
+    // The visitor moved themselves (see markPlaced): the room's placement no longer excuses them, and a closed
+    // zone they still stand in counts as walked into now (a zone newly entered is found by testZones as usual).
+    const ownMoved = () => {
+        roomplaced = null;
+        houserules.moved();
+        const p = zonePoint();
+        if (!p) {
+            return;
+        }
+        Array.from(inside).forEach((id) => {
+            const zone = zonesOf(current.doc).find((z) => z.id === id);
+            if (zone && zoneContains(zone, p)) {
+                houserules.entered(id);
+            }
+        });
+    };
+
     // Zones, each frame.
     const testZones = () => {
         const p = zonePoint();
@@ -3499,7 +3527,10 @@ const run = (p) => { // eslint-disable-line complexity
             onFlyToggle: () => vrFlyToggle(),
             onSelect: (object) => onXrSelect(object),
             // The landing point of the teleport arc: on the walk mesh (any level) or the floor at y = 0.
-            onTeleport: (point) => xrinput.moveHeadTo([point.x, point.y, point.z], null),
+            onTeleport: (point) => {
+                xrinput.moveHeadTo([point.x, point.y, point.z], null);
+                ownMoved();
+            },
             // Pointing at a staircase offers the landing at its far end.
             retargetLanding: (point) => {
                 const stair = stairAt(controls.stairs(), point, []);

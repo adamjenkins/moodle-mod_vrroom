@@ -978,3 +978,44 @@ test('a zone the room put the visitor in (Home, a jump, a teleport) is no strike
     assert.deepEqual(events.map((e) => e.verb), ['entered'], 'walking back in is a strike');
     assert.deepEqual(said, ['Stop!']);
 });
+
+test("after Home into a closed zone, the visitor's own move (a pointer teleport, a clicked floor) is a strike even a step away", () => {
+    // Own moves always count (overseer, 2026-12-15): the room's placement excuses only the place the room chose.
+    // moved() is how the viewer says the visitor moved themselves; on the code before it the call does nothing and
+    // the room's placement still excused them (the guard lets this test show that failure, not a missing method).
+    const events = [];
+    const said = [];
+    let feet = [0, 0, 5];
+    let placed = null;
+    const rules = createHouseRules({
+        rules: () => rulesOf({houserules: [RULE]}),
+        events: () => events,
+        completed: () => new Set(),
+        zone: () => ({id: 'z1', center: [0, 1, 0], size: [2, 2, 2]}),
+        inside: (zone, p) => Math.abs(p[0]) < 1 && Math.abs(p[2]) < 1,
+        feet: () => feet,
+        record: (verb, id) => events.push(ev(verb, 'rule', id)),
+        placeOf: () => null,
+        warn: (rule, text) => said.push(text),
+        back: () => undefined,
+        reset: () => undefined,
+        now: () => 100000,
+        busy: () => false,
+        placed: () => placed,
+    });
+    rules.update();
+    placed = [0, 0, 0];
+    feet = [0, 0, 0];
+    rules.update();
+    assert.equal(rules.entered('z1'), true);
+    assert.deepEqual(events, [], 'Home itself is no strike');
+    // A pointer teleport 0.3 m further in: the viewer says it was the visitor's own move.
+    feet = [0.3, 0, 0];
+    if (typeof rules.moved === 'function') {
+        rules.moved();
+    }
+    rules.update();
+    assert.equal(rules.entered('z1'), true);
+    assert.deepEqual(events.map((e) => e.verb), ['entered'], 'their own move is a strike');
+    assert.deepEqual(said, ['Stop!']);
+});

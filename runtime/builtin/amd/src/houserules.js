@@ -30,7 +30,9 @@
  * env.placed(), where the room last put them) is no strike, no warning and no step back while they still stand within
  * PLACED_RADIUS of that place: a student is never punished for what the room did (IDEAS 2026-12-15: Home to a start
  * point inside airside was a strike, and three ended the attempt). Once they have stood farther than that from it, the
- * place no longer counts, so walking out and in again is a strike as for anyone.
+ * place no longer counts, so walking out and in again is a strike as for anyone. A move the visitor makes themselves
+ * (a pointer teleport, a clicked floor, following someone) ends it at once (moved()), however short: own moves always
+ * count.
  *
  * Strikes, clearances and resets are events on the rule (xAPI object type rule: entered = a strike, interacted =
  * cleared by someone playing an enforcer's role, reset), so the server counts the same and a reload keeps them. A rule
@@ -298,8 +300,8 @@ export const nearestEnforcer = (rule, placeOf, p) => {
  *     of conditions.js now: used, objectives, activities, items, times, now; only a rule with from, or an until that
  *     asks for a time or an item, needs them); optional placed() ([x, y, z] where the room itself last put the visitor,
  *     a new array for each move, or null).
- * @returns {Object} {update(), entered(zoneid) → boolean (a strike happened: the visit does not count), status(ruleid),
- *     inForce(ruleid)}
+ * @returns {Object} {update(), entered(zoneid) → boolean (a strike happened: the visit does not count), moved() (the
+ *     visitor moved themselves: the room's placement no longer excuses them), status(ruleid), inForce(ruleid)}
  */
 export const createHouseRules = (env) => {
     const last = new Map();
@@ -424,6 +426,17 @@ export const createHouseRules = (env) => {
                 stepOut(rule, zone);
             }
             return true;
+        },
+
+        /**
+         * The visitor moved themselves (a pointer teleport, a clicked floor, following someone): where the room last
+         * put them no longer excuses a zone, however near they still are to it.
+         */
+        moved() {
+            const at = typeof env.placed === 'function' ? env.placed() : null;
+            if (Array.isArray(at)) {
+                walkedfrom = at;
+            }
         },
 
         /**

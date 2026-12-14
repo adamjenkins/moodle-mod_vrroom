@@ -259,11 +259,14 @@ export const createPersonView = (THREE, options) => {
     });
 
     /**
-     * Arrive near a point (a teacher's Bring everyone here): a free spot about BRING_NEAR m from it.
+     * Arrive near a point (a teacher's Bring everyone here, or a jump while following someone): a free spot about
+     * BRING_NEAR m from it.
      *
      * @param {number[]} at [x, y, z]
+     * @param {boolean} [own] The visitor's own move (following someone they chose), not the teacher's: options.ownMoved()
+     *     is told, so a house rule's zone it lands in counts as walked into (houserules.js moved()).
      */
-    const arriveNear = (at) => {
+    const arriveNear = (at, own = false) => {
         const controls = options.controls;
         const start = Math.random() * Math.PI * 2;
         let spot = null;
@@ -276,7 +279,12 @@ export const createPersonView = (THREE, options) => {
         }
         spot = spot || at.slice();
         const yaw = Math.atan2(-(at[0] - spot[0]), -(at[2] - spot[2])) * 180 / Math.PI;
-        options.travel(() => controls.teleport(spot, yaw));
+        options.travel(() => {
+            controls.teleport(spot, yaw);
+            if (own && typeof options.ownMoved === 'function') {
+                options.ownMoved();
+            }
+        });
     };
 
     const onModerate = (action) => {
@@ -752,7 +760,7 @@ export const createPersonView = (THREE, options) => {
                 const here = controls.getPosition();
                 controls.setLook(Math.atan2(-(step.at[0] - here[0]), -(step.at[2] - here[2])) * 180 / Math.PI);
             } else if (step.do === 'jump') {
-                arriveNear(step.near);
+                arriveNear(step.near, true);
             }
         },
 
