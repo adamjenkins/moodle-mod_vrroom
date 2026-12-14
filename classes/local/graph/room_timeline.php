@@ -26,6 +26,7 @@ namespace mod_vrroom\local\graph;
 
 use mod_vrroom\local\attempt\event_store;
 use mod_vrroom\local\attempt\overrides;
+use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\live\presence;
 
 /**
@@ -52,7 +53,7 @@ final class room_timeline {
 
     /**
      * The evaluator's shared option for an attempt, or null when its graph has no room meter, no room task, no roles and
-     * no together
+     * no together, and its rooms no thing too heavy for one
      * (the caller then passes no option: today's behaviour exactly).
      *
      * @param \stdClass $attempt vrroom_attempts row (id, vrroomid, userid, timestart)
@@ -65,7 +66,10 @@ final class room_timeline {
         $objectives = graph_validator::room_objectives($graph);
         // A graph with roles needs the timeline too: presence decides alone or not, and who holds a role (stage 3); one
         // with together tasks or triggers too: they are made of everyone's parts (stage 4).
-        if (!$meters && !$objectives && empty($graph['roles']) && !graph_validator::has_together($graph)) {
+        if (
+            !$meters && !$objectives && empty($graph['roles']) && !graph_validator::has_together($graph)
+                && empty(evaluator::room_options(instance_manager::get_scenes((int)$attempt->vrroomid))['heavy'])
+        ) {
             return null;
         }
         $option = ['meters' => $meters, 'objectives' => $objectives, 'present' => [], 'sessions' => [], 'others' => [],

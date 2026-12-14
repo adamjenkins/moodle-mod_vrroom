@@ -407,7 +407,7 @@ final class evaluator {
             $options['shared'] ?? null,
             $this->meters,
             $this->objectives,
-            $this->roles !== null || $this->together !== []
+            $this->roles !== null || $this->together !== [] || $this->heavy !== []
         );
         // Alone or not is decided once for the run: no shared option, or never present in a live room.
         $this->alone = $this->shared === null || $this->shared['present'] === [];
