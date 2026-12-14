@@ -2760,7 +2760,8 @@ html.vrroom-noscroll body {
     top: .5rem;
     right: .5rem;
     z-index: 1040;
-    width: min(26rem, 45vw);
+    width: 26rem;
+    max-width: 45vw;
     max-height: calc(100vh - 5rem);
     overflow-y: auto;
     margin: 0;

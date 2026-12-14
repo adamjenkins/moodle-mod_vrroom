@@ -141,9 +141,9 @@ export const createPreviewClock = () => {
  * things and course activities; an id the activity has not is shown as it is.
  *
  * @param {Object[]} scenes The activity's scenes.
+ * @param {Object[]} objectives The tasks [{id, title}] (session view).
  * @param {Object} [extra] {places: Map of role-play place id → its name, activities: {cmid: name}} (the view's and the
  *     server's; an id not among them is shown as it is).
- * @param {Object[]} objectives The tasks [{id, title}] (session view).
  * @returns {Object} {ending(id), objective(id), rule(id), object(id), activity(id), cleared(id), time(name)}
  */
 export const namesOf = (scenes, objectives, extra = {}) => {

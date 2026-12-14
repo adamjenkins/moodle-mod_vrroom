@@ -92,8 +92,11 @@ final class activity_gates_test extends \advanced_testcase {
         [, $room, $tracked] = $this->course_with_room();
         [, , $elsewhere] = $this->course_with_room();
         $names = activity_gates::names($room, $this->scenes_waiting_on([$tracked->id, $elsewhere->id, 999999]));
-        $this->assertSame([(int)$tracked->id => $tracked->get_formatted_name()], $names,
-            'another course\'s activity and an id that is none are left out');
+        $this->assertSame(
+            [(int)$tracked->id => $tracked->get_formatted_name()],
+            $names,
+            'another course\'s activity and an id that is none are left out'
+        );
         $this->assertSame([], activity_gates::names($room, $this->scenes_waiting_on([])));
     }
 
