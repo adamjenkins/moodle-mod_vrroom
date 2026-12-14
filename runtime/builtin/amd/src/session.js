@@ -186,17 +186,25 @@ export const rolesOf = (graph) => (graph && Array.isArray(graph.roles) ? graph.r
  * @param {Object|null} server the server's state
  * @param {boolean} fresh whether no local event is newer than the server's state
  * @param {boolean} inroom whether this page is in the live room now
+ * @param {boolean} claimpending whether this page asked for a role since the server's state (null: as fresh says)
  * @returns {Object} {held: Set, notyours: Set, claimed: string|null}
  */
-export const heldRoles = (local, server, fresh, inroom = false) => {
+export const heldRoles = (local, server, fresh, inroom = false, claimpending = null) => {
     const own = (local && local.roles) || null;
     // The server's "alone" for a page in the live room only means it has not yet witnessed the page there (its first
     // presence row comes up to 30 s after joining): the page's own roles stand until it has.
-    const theirs = server && fresh && server.roles && !(inroom && server.roles.alone === true) ? server.roles : null;
+    const usable = server && server.roles && !(inroom && server.roles.alone === true);
+    // The page has no word of the others' claims, so a claim the server refused (full) stands in its own evaluation:
+    // the server's held and claimed stand until the page asks for a role again, whatever else it did since (the
+    // stage-4 lift walk: a refused role came back on the badge at each later event). Its own newer claim shows at once.
+    const pending = claimpending === null ? !fresh : claimpending;
+    const theirs = usable && (fresh || !pending) ? server.roles : null;
     const roles = theirs || own;
-    const ids = (key) => new Set(roles && Array.isArray(roles[key]) ? roles[key].map(String) : []);
+    const ids = (from, key) => (from && Array.isArray(from[key]) ? from[key].map(String) : []);
     const claimed = roles && typeof roles.claimed === 'string' && roles.claimed !== '' ? roles.claimed : null;
-    return {held: ids('held'), notyours: ids('notyours'), claimed};
+    // Not yours: what either says (a task of another role worked on here, before the server has it, counts at once).
+    const notyours = new Set(ids(roles, 'notyours').concat(theirs && !fresh ? ids(own, 'notyours') : []));
+    return {held: new Set(ids(roles, 'held')), notyours, claimed};
 };
 
 /**
@@ -317,6 +325,9 @@ class Session {
     setServerState(state, fresh) {
         this.serverstate = state;
         this.serverfresh = fresh;
+        if (fresh) {
+            this.claimpending = false;
+        }
         if (state && Number(state.servertime) > 0) {
             this.clockoffset = Number(state.servertime) * 1000 - Date.now();
         }
@@ -390,7 +401,7 @@ class Session {
         let requiredtotal = 0;
         let requireddone = 0;
         const inroom = !!this.sharedpresent && this.sharedpresent.some(([, to]) => to === null);
-        const {held, notyours, claimed} = heldRoles(local, server, this.serverfresh, inroom);
+        const {held, notyours, claimed} = heldRoles(local, server, this.serverfresh, inroom, !!this.claimpending);
         this.objectivedefs.forEach((def) => {
             if (notyours.has(String(def.id))) {
                 return;
@@ -1019,6 +1030,9 @@ class Session {
         }
         this.pendingevents.push({event: event, statementid: statementid});
         this.serverfresh = false;
+        if (verb === 'took_role') {
+            this.claimpending = true;
+        }
         this.update(true);
         this.askAfterTogether(event);
         return status;
