@@ -1628,6 +1628,22 @@ class LiveController extends Emitter {
     }
 
     /**
+     * What the own state says of this person's part in the room's tasks: the role they hold by the server's word (rl,
+     * the others' roles panels ask the server again on a change), and the piece their hands are on helping someone
+     * carry it (hc, heavy.js: the holder's piece moves only while enough hands are on it).
+     *
+     * @param {Object} state the own state message, added to in place
+     */
+    addTaskState(state) {
+        if (this.role) {
+            state.rl = this.role;
+        }
+        if (this.helping) {
+            state.hc = this.helping;
+        }
+    }
+
+    /**
      * The role this person holds by the server's word ('' for none), sent with the own state when it changes.
      *
      * @param {string} roleid
@@ -1638,6 +1654,20 @@ class LiveController extends Emitter {
             return;
         }
         this.role = role;
+        this.sendState();
+    }
+
+    /**
+     * The piece this person's hands are on, helping someone else carry it ('' for none), sent with the own state.
+     *
+     * @param {string} key a body key
+     */
+    setHelping(key) {
+        const piece = typeof key === 'string' ? key : '';
+        if (piece === (this.helping || '')) {
+            return;
+        }
+        this.helping = piece;
         this.sendState();
     }
 
@@ -1716,10 +1746,7 @@ class LiveController extends Emitter {
         if (this.selfKind() === 'preview' && !this.notready && !this.tabhidden) {
             state.rd = true;
         }
-        // The role this person holds by the server's word: the others' roles panels ask the server again on a change.
-        if (this.role) {
-            state.rl = this.role;
-        }
+        this.addTaskState(state);
         this.addMotion(state);
         this.transport.broadcast('state', state);
     }

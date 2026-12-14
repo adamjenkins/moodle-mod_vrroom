@@ -90,7 +90,7 @@ import {createMeterHud, createMeterLooks, meterLine, shownMeters} from 'vrroomru
 import {createDaylight, weatherOf} from 'vrroomruntime_builtin/daylight';
 import {createWeather} from 'vrroomruntime_builtin/weather';
 import {createSharedRoom} from 'vrroomruntime_builtin/sharedroom';
-import {needsOf, pickUp} from 'vrroomruntime_builtin/heavy';
+import {needsOf, pickUp, helpersNear, heavyHold, stillHelping, helpDistance} from 'vrroomruntime_builtin/heavy';
 import {prime as primeSound, setMuted, isMuted, followMedia, bindSoundButton, playChime, playDoor, playAnnouncement}
     from 'vrroomruntime_builtin/sound';
 import {createAnnouncer, spotOf, chimeFrom, itemChangeTexts} from 'vrroomruntime_builtin/announcer';
@@ -111,7 +111,8 @@ const SEATED_SPACE = 0.35;
 const MESSAGE_TIME = 4000;
 
 /** The carrying notices shown as well as said (carry.js say()): what a sighted visitor would otherwise not know. */
-const SHOWN_CARRY = ['carryheld', 'carrysomeonehas', 'carrynothing', 'carryempty', 'carryspilt', 'carryheavy', 'carryhelping'];
+const SHOWN_CARRY = ['carryheld', 'carrysomeonehas', 'carrynothing', 'carryempty', 'carryspilt', 'carryheavy', 'carryhelping',
+    'carryhelpoff', 'carryputheavy', 'carrywaiting'];
 
 /** How often the wrist panel is refreshed (s). */
 const WRIST_INTERVAL = 0.5;
@@ -3064,6 +3065,85 @@ const run = (p) => { // eslint-disable-line complexity
     // Physical things (0.2.6, physics.js): the engine loads only for a room that has some. In a live room that
     // shares a world, one browser simulates and the others follow (live/worldsync); carry.js picks things up.
     const peerfeet = new Map();
+    // Multi-holder carry (heavy.js): the piece each other person's hands are on, the piece this visitor's hands are on
+    // (helping), and each heavy piece this visitor holds: its last heavyHold().
+    const helping = new Map();
+    let myhelp = null;
+    const heavyholds = new Map();
+    const helperFeet = (peerid) => (peerfeet.has(peerid) && !peerfeet.get(peerid).seated ? peerfeet.get(peerid).feet : null);
+    const worldAt = (key) => {
+        const body = physics.get(key);
+        return body && body.object ? body.object.getWorldPosition(new THREE.Vector3()).toArray() : null;
+    };
+    const thingNeeds = (key) => {
+        const id = String(key).split('#')[0];
+        const things = (Array.isArray(current.doc.props) ? current.doc.props : [])
+            .concat(Array.isArray(current.doc.interactables) ? current.doc.interactables : []);
+        return needsOf(things.find((x) => x && x.id === id));
+    };
+    // What another person holds, and the piece their hands are on helping, for their avatar's arms.
+    const heldlists = new Map();
+    const tellHeld = (peerid) => {
+        const list = (heldlists.get(peerid) || []).slice();
+        const piece = helping.get(peerid);
+        const object = piece && !list.some((h) => h.key === piece) ? (physics.get(piece) || {}).object : null;
+        if (object && list.length < 2) {
+            list.push({key: piece, object: object, hand: null});
+        }
+        if (avatars && typeof avatars.setHeld === 'function') {
+            avatars.setHeld(peerid, list);
+        }
+    };
+    // This visitor's hands off the piece they helped with.
+    const stopHelping = (say) => {
+        myhelp = null;
+        if (p.live && typeof p.live.setHelping === 'function') {
+            p.live.setHelping('');
+        }
+        if (say) {
+            sayCarry('carryhelpoff');
+        }
+    };
+    // Every frame: a helper's hands come off when the holder lets go or the helper walks beyond reach.
+    const helpStep = () => {
+        if (!myhelp) {
+            return;
+        }
+        const body = physics.get(myhelp);
+        const at = worldAt(myhelp);
+        const me = camera.getWorldPosition(new THREE.Vector3()).toArray();
+        if (!stillHelping({holder: body && body.holder ? body.holder : '', distance: at ? helpDistance(me, at) : Infinity})) {
+            stopHelping(true);
+        }
+    };
+    // Every frame, for a heavy piece this visitor holds in a live room: it moves only while enough hands are on it; a
+    // helper too few once it has moved puts it down.
+    const heavyMayMove = (key) => {
+        const needs = thingNeeds(key);
+        const at = worldAt(key);
+        if (needs <= 1 || !at || !(p.live && p.live.isJoined())
+                || (session.evaluatoroptions && session.evaluatoroptions.groupalone)) {
+            heavyholds.delete(key);
+            return true;
+        }
+        const was = heavyholds.get(key);
+        const now = heavyHold(was, needs, helpersNear(helping, key, at, helperFeet));
+        heavyholds.set(key, now);
+        if (!was && now.more) {
+            sayCarry('carrywaiting', now.more);
+        }
+        if (now.drop) {
+            heavyholds.delete(key);
+            // After this frame's carry step: put down where it is.
+            window.setTimeout(() => {
+                if (carry.holding() === key) {
+                    carry.key({code: 'KeyX', repeat: false, preventDefault: () => null});
+                    sayCarry('carryputheavy', needs);
+                }
+            }, 0);
+        }
+        return now.move;
+    };
     // Whether the room shown has loaded: its models and its physics (or it has none). Until then this browser does not
     // drive the room's world nor take what its authority sends (live/worldsync loaded()).
     let roomloaded = false;
@@ -3075,7 +3155,20 @@ const run = (p) => { // eslint-disable-line complexity
                 peerfeet.delete(peerid);
             }
         }),
-        p.live.on('peerleft', ({peerid}) => peerfeet.delete(peerid)),
+        p.live.on('peerleft', ({peerid}) => {
+            peerfeet.delete(peerid);
+            if (helping.delete(peerid)) {
+                tellHeld(peerid);
+            }
+        }),
+        // The piece another person's hands are on (their live state's hc, heavy.js): their avatar's hands go on it.
+        p.live.on('peerstate', ({peerid, state}) => {
+            const piece = state && typeof state.hc === 'string' ? state.hc : '';
+            if ((helping.get(peerid) || '') !== piece) {
+                helping.set(peerid, piece);
+                tellHeld(peerid);
+            }
+        }),
         p.live.on('world', ({peerid, message}) => worldsync.receive(peerid, message)),
     ] : [];
     // The person menu (personview.js): right click or long press on an avatar, the live panel's Actions.
@@ -3204,9 +3297,8 @@ const run = (p) => { // eslint-disable-line complexity
         // What another visitor holds, for their avatar's arms (VR Avatar's half, when the layer has it).
         onHeld: (peerid, list) => {
             heldtold.set(peerid, list.map((h) => h.key));
-            if (avatars && typeof avatars.setHeld === 'function') {
-                avatars.setHeld(peerid, list);
-            }
+            heldlists.set(peerid, list);
+            tellHeld(peerid);
         },
         // Reset: everything back where it stood when the room was built, for everyone here (each is told).
         onReset: () => {
@@ -3235,9 +3327,7 @@ const run = (p) => { // eslint-disable-line complexity
         onTake: (key) => {
             const id = key.split('#')[0];
             // Too heavy for one (physics.needs, stage 4): alone it stays put; in a live room a second pair of hands helps.
-            const things = (Array.isArray(current.doc.props) ? current.doc.props : [])
-                .concat(Array.isArray(current.doc.interactables) ? current.doc.interactables : []);
-            const needs = needsOf(things.find((x) => x && x.id === id));
+            const needs = thingNeeds(key);
             if (needs > 1) {
                 const body = physics.get(key);
                 const at = body && body.object ? body.object.getWorldPosition(new THREE.Vector3()) : null;
@@ -3251,9 +3341,15 @@ const run = (p) => { // eslint-disable-line complexity
                 }
                 if (how === 'help') {
                     deliveries.taken(key);
+                    // The hands stay on it (live state hc) until the holder lets go or this visitor walks off.
+                    myhelp = key;
+                    if (typeof p.live.setHelping === 'function') {
+                        p.live.setHelping(key);
+                    }
                     sayCarry('carryhelping');
                     return false;
                 }
+                heavyholds.delete(key);
             }
             if (!grabbed.has(id)) {
                 const status = session.record('interacted', 'object', id, sceneid());
@@ -3267,7 +3363,11 @@ const run = (p) => { // eslint-disable-line complexity
             return true;
         },
         // Each pick-up is a "took" of the piece, each let-go may become a delivery into a zone (deliveries.js).
-        onRelease: (key) => deliveries.released(key),
+        onRelease: (key) => {
+            heavyholds.delete(key);
+            deliveries.released(key);
+        },
+        mayMove: (key) => heavyMayMove(key),
     });
     // Carried pieces: took and carried, and the pieces the room's rules use up (remove_object) and bring back.
     const deliveries = createDeliveries({
@@ -3318,6 +3418,10 @@ const run = (p) => { // eslint-disable-line complexity
     const leaveWorld = () => {
         worldsync.leaveRoom();
         carry.reset();
+        if (myhelp) {
+            stopHelping(false);
+        }
+        heavyholds.clear();
         physics.dispose();
         roomloaded = false;
         showResetRoom();
@@ -3369,6 +3473,7 @@ const run = (p) => { // eslint-disable-line complexity
             getString('worldnotshared', 'vrroomruntime_builtin').then((text) => notify(text, 'info')).catch((e) => Log.debug(e));
         }
         carry.update();
+        helpStep();
         deliveries.step();
         worldsync.update();
         physics.step(dt);

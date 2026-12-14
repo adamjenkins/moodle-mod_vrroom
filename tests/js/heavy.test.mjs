@@ -23,7 +23,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {needsOf, pickUp} from '../../runtime/builtin/amd/src/heavy.js';
+import {needsOf, pickUp, helpersNear, heavyHold, stillHelping, helpDistance, HELP_REACH} from '../../runtime/builtin/amd/src/heavy.js';
 
 test('needsOf reads physics.needs 2 to 4, else 1', () => {
     assert.equal(needsOf({physics: {needs: 2}}), 2);
@@ -43,4 +43,45 @@ test('a pick-up of a heavy thing: alone no, unless allowed; in a live room the f
     assert.equal(pickUp({...heavy, live: true, holder: 'me'}), 'take');
     assert.equal(pickUp({...heavy, live: true, holder: 'p2'}), 'help');
     assert.equal(pickUp({...heavy, live: true, holder: 'p2', distance: 6}), 'far');
+});
+
+test('the hands on a piece: helping with that piece, in this room, within reach on the floor', () => {
+    const helping = new Map([['leo', 'logs#0'], ['aiko', 'logs#0'], ['kai', 'logs#1'], ['mia', '']]);
+    const feet = {leo: [1, 0, 0], aiko: [0, 0, HELP_REACH + 0.5], kai: [0, 0, 0], mia: [0, 0, 0]};
+    const feetOf = (peer) => feet[peer] || null;
+    // Aiko is 4.5 m off; Kai helps with another piece; Mia with none.
+    assert.equal(helpersNear(helping, 'logs#0', [0, 1, 0], feetOf), 1);
+    // Height does not count (a log on the ground, feet on the floor).
+    assert.equal(helpDistance([0, 0, 3], [0, 2, 0]), 3);
+    // Not in this room (no feet): not a pair of hands.
+    assert.equal(helpersNear(new Map([['leo', 'logs#0']]), 'logs#0', [0, 0, 0], () => null), 0);
+});
+
+test('a piece for two moves only while the second pair of hands is on it; a helper walking off puts it down', () => {
+    // Taken alone: it waits where it is, one more pair of hands short; no put-down (it never moved).
+    let now = heavyHold(undefined, 2, 0);
+    assert.deepEqual(now, {move: false, drop: false, moving: false, more: 1});
+    now = heavyHold(now, 2, 0);
+    assert.equal(now.move, false);
+    assert.equal(now.drop, false, 'waiting is not a put-down');
+    // The helper takes hold: it moves.
+    now = heavyHold(now, 2, 1);
+    assert.deepEqual(now, {move: true, drop: false, moving: true, more: 0});
+    now = heavyHold(now, 2, 1);
+    assert.equal(now.move, true);
+    // The helper walks off beyond reach: put down.
+    now = heavyHold(now, 2, 0);
+    assert.equal(now.move, false);
+    assert.equal(now.drop, true);
+    // A piece for three with one helper: short one, waits.
+    assert.deepEqual(heavyHold(undefined, 3, 1), {move: false, drop: false, moving: false, more: 1});
+    // More hands than needed: moves.
+    assert.equal(heavyHold(undefined, 2, 3).move, true);
+});
+
+test('a helper\'s hands stay on while someone else holds it and they are within reach', () => {
+    assert.equal(stillHelping({holder: 'leo', distance: 1}), true);
+    assert.equal(stillHelping({holder: 'leo', distance: HELP_REACH + 0.1}), false, 'walked off');
+    assert.equal(stillHelping({holder: '', distance: 1}), false, 'the holder put it down');
+    assert.equal(stillHelping({holder: 'me', distance: 1}), false, 'it is this visitor\'s own now');
 });

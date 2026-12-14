@@ -408,3 +408,12 @@ test('the role a person holds (rl) goes through a state message; a bad id is lef
     assert.equal(decode('state', encode('state', Object.assign({}, base, {rl: 'a b<'}))).rl, undefined);
     assert.equal(decode('state', encode('state', Object.assign({}, base, {rl: ''}))).rl, undefined);
 });
+
+test('the piece a helper\'s hands are on (hc) goes through a state message; a bad key is left out', () => {
+    const base = {t: 's', m: '3d', sc: 'room1', mic: 'off'};
+    assert.equal(decode('state', encode('state', Object.assign({}, base, {hc: 'logs#0'}))).hc, 'logs#0');
+    assert.equal(decode('state', encode('state', Object.assign({}, base, {hc: 'logs'}))).hc, 'logs');
+    ['logs#x', 'a b', '', 5, null].forEach((hc) => {
+        assert.equal(decode('state', encode('state', Object.assign({}, base, {hc}))).hc, undefined, String(hc));
+    });
+});

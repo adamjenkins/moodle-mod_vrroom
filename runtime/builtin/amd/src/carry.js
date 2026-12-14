@@ -130,7 +130,8 @@ export const tiltOf = (THREE, q) => {
  * Options: camera; physics (physics.js API); sync (worldsync API); seated() → bool; surfaces() → Object3D[] a put-down
  * point may be on (the room and the bodies); say(key, a) (a notice, a vrroomruntime_builtin string); onTake(key) (the
  * first pick-up of a thing records 'interacted'; false keeps it where it is); onRelease(key) (it was let go of: a delivery
- * may follow, deliveries.js); root() → the room's root (positions given to physics are in its frame).
+ * may follow, deliveries.js); root() → the room's root (positions given to physics are in its frame); mayMove(key) →
+ * false while a held thing waits where it is (a heavy one without enough hands on it, heavy.js).
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} o Options.
@@ -909,10 +910,12 @@ export const createCarry = (THREE, o) => {
             if (!physical()) {
                 return;
             }
-            if (other && !follow(other, true)) {
+            // A heavy thing waits where it is, held, until enough hands are on it (o.mayMove, heavy.js heavyHold()).
+            const waits = (h) => typeof o.mayMove === 'function' && !o.mayMove(h.key);
+            if (other && !waits(other) && !follow(other, true)) {
                 other = null;
             }
-            if (held && !follow(held, false)) {
+            if (held && !waits(held) && !follow(held, false)) {
                 held = nextHeld();
                 showBar();
             }
