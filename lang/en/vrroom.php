@@ -867,6 +867,7 @@ $string['editorroutine'] = 'What they do';
 $string['editorroutine_patrol'] = 'Walk between points';
 $string['editorroutine_stand'] = 'Stand at their place';
 $string['editorrovinghint'] = 'Up and down arrows move through the list; Enter edits the item; Escape goes back to the list.';
+$string['editorrovingposition'] = '{$a->name}, {$a->at} of {$a->count}';
 $string['editorsave'] = 'Save';
 $string['editorsaveandleave'] = 'Save and leave';
 $string['editorsaved'] = 'All changes saved';

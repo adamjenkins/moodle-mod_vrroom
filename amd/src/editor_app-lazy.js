@@ -2394,7 +2394,7 @@ const start = (root, api, response, strings) => {
     // The room's live text screens: what each says, changed by condition (the story editor, stage 4).
     const screens = initScreens(region(root, 'vrroom-editor-screens'), model, context);
     // Keyboard ways through: skip links at the top of each tab, long lists as one tab stop each (editor_keyboard).
-    const keyboardkeys = ['editorrovinghint', 'editorskiplinks', 'editorskipto'];
+    const keyboardkeys = ['editorrovinghint', 'editorrovingposition', 'editorskiplinks', 'editorskipto'];
     getStrings(keyboardkeys.map((key) => ({key: key, component: 'mod_vrroom'}))).then((values) => {
         const words = {};
         keyboardkeys.forEach((key, i) => {

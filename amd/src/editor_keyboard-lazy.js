@@ -99,8 +99,9 @@ const setInside = (item, inside) => {
  *
  * @param {HTMLElement} list The list (data-roving="<name>").
  * @param {string} hintid The id of the text telling how the keys work.
+ * @param {Function} position (name, at, count) → "<name>, <at> of <count>".
  */
-const rove = (list, hintid) => {
+const rove = (list, hintid, position) => {
     const items = itemsOf(list);
     if (!items.length) {
         return;
@@ -109,7 +110,15 @@ const rove = (list, hintid) => {
     const at = Math.min(current.get(name) || 0, items.length - 1);
     items.forEach((item, i) => {
         item.tabIndex = i === at ? 0 : -1;
-        item.setAttribute('aria-label', nameOf(item));
+        // Announced as "<name>, 3 of 16": the position on a list item, or in the label of an item that is no list
+        // item (a screen's <details>, where aria-posinset is not allowed).
+        if (item.tagName === 'LI' || item.getAttribute('role') === 'listitem') {
+            item.setAttribute('aria-label', nameOf(item));
+            item.setAttribute('aria-setsize', String(items.length));
+            item.setAttribute('aria-posinset', String(i + 1));
+        } else {
+            item.setAttribute('aria-label', position(nameOf(item), i + 1, items.length));
+        }
         if (hintid) {
             item.setAttribute('aria-describedby', hintid);
         }
@@ -243,7 +252,7 @@ const skipLinks = (panel, label) => {
  * Keep the editor's skip links and single-stop lists in place as the page changes.
  *
  * @param {HTMLElement} root The editor.
- * @param {Object} str {editorskipto: 'Skip to {$a}', editorskiplinks, editorrovinghint}
+ * @param {Object} str {editorskipto: 'Skip to {$a}', editorskiplinks, editorrovinghint, editorrovingposition}
  * @returns {{apply: Function}}
  */
 export const init = (root, str) => {
@@ -253,11 +262,13 @@ export const init = (root, str) => {
     hint.textContent = str.editorrovinghint;
     root.append(hint);
     const label = (name) => (name ? str.editorskipto.replace('{$a}', name) : str.editorskiplinks);
+    const position = (name, at, count) => str.editorrovingposition.replace('{$a->name}', name)
+        .replace('{$a->at}', String(at)).replace('{$a->count}', String(count));
     let pending = false;
     const apply = () => {
         pending = false;
         root.querySelectorAll('[role="tabpanel"]').forEach((panel) => skipLinks(panel, label));
-        root.querySelectorAll('[data-roving]').forEach((list) => rove(list, hint.id));
+        root.querySelectorAll('[data-roving]').forEach((list) => rove(list, hint.id, position));
     };
     // Lists and panels are redrawn by every part of the editor: apply again once each change has settled.
     new MutationObserver(() => {
