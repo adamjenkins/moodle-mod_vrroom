@@ -122,8 +122,9 @@ export const chooseDriver = (o) => {
     const slow = Number(o.slowsince) > 0;
     // A teacher previewing before the students, then by peer id: the same order in every browser.
     const rank = (c) => (c.kind === 'preview' ? 0 : 1);
-    const candidates = [{peerid: o.self, kind: o.selfkind, me: true}].concat((o.peers || []).map((p) => ({peerid: p.peerid,
-        kind: p.kind, actorsat: Number(p.actorsat) || 0, ready: p.kind === 'preview' && p.ready === true}))).sort((a, b) => rank(a) - rank(b)
+    const others = (o.peers || []).map((p) => ({peerid: p.peerid, kind: p.kind, actorsat: Number(p.actorsat) || 0,
+        ready: p.kind === 'preview' && p.ready === true}));
+    const candidates = [{peerid: o.self, kind: o.selfkind, me: true}].concat(others).sort((a, b) => rank(a) - rank(b)
         || (a.peerid > b.peerid) - (a.peerid < b.peerid));
     let fallback = '';
     for (const c of candidates) {
