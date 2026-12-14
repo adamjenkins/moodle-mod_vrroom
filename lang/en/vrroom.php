@@ -1506,6 +1506,7 @@ $string['mechanicsnothing'] = 'The rooms have nothing to carry yet: give a prop 
 $string['mechanicsnozone'] = 'The rooms have no zone yet: add one in the room first.';
 $string['mechanicsouttext'] = 'Said when it runs out';
 $string['mechanicsouttext_default'] = 'The fire has gone out.';
+$string['mechanicsgroup'] = 'Group tasks need about {$a->people} people in the live room at once: {$a->tasks}. A student who works alone can be given "Can do group tasks alone" on the user overrides page.';
 $string['mechanicspeople'] = 'One person can add about {$a->add} a second; it loses {$a->lose} a second: about {$a->people} people needed.';
 $string['mechanicspeople_personal'] = '(each their own: one person alone cannot keep it up)';
 $string['mechanicspresets'] = 'Presets';

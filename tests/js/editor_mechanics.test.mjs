@@ -24,7 +24,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {carryablesOf, collectInto, keepGoing, peopleNeeded, scopeOf, setMeterField, uniqueId, zoneOfThing}
+import {carryablesOf, collectInto, groupTasksOf, keepGoing, peopleNeeded, scopeOf, setMeterField, uniqueId, zoneOfThing}
     from '../../amd/src/editor_mechanics-lazy.js';
 import {evaluate, validate} from '../../runtime/builtin/amd/src/graph.js';
 
@@ -180,4 +180,14 @@ test('people needed: nothing to say for a meter that does not run down or that n
     const graph = {rules: [{id: 'a', once: false, on: {on: 'carried_into', object: 'x', zone: 'z', min_interval: 0},
         actions: [{'do': 'meter_add', meter: 'fire', amount: 1}]}]};
     assert.deepEqual(peopleNeeded(graph, {id: 'fire', decay: 2}, []), {perSecond: Infinity, decay: 2, people: 1});
+});
+
+test('group tasks and the people each takes: together (people, or its objects), heavy things (physics.needs)', () => {
+    const graph = {objectives: [{id: 'both', title: 'Both rods on the mat', type: 'together', zones: ['mat'], people: 3},
+        {id: 'greet', type: 'interact', target: 'door'}],
+    rules: [{id: 'levers', on: {on: 'together', objects: ['l1', 'l2']}, actions: []}]};
+    const scenes = [{props: [{id: 'log', name: 'Log', physics: {needs: 2}}, {id: 'cup', physics: {}}]}];
+    assert.deepEqual(groupTasksOf(graph, scenes), [{name: 'Both rods on the mat', people: 3}, {name: 'levers', people: 2},
+        {name: 'Log', people: 2}]);
+    assert.deepEqual(groupTasksOf({objectives: [{id: 'greet', type: 'interact'}]}, []), []);
 });

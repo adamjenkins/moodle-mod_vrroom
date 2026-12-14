@@ -133,6 +133,28 @@ export const peopleNeeded = (graph, meter, scenes = []) => {
 };
 
 /**
+ * The group tasks of an activity (DESIGN-shared-state §7, stage 4) and the people each takes: together tasks and
+ * triggers (people, or as many as their objects, at least 2) and things too heavy for one (physics.needs).
+ *
+ * @param {Object} graph the task graph
+ * @param {Object[]} scenes the rooms' scenes
+ * @returns {Object[]} [{name, people}] in graph then scene order
+ */
+export const groupTasksOf = (graph, scenes = []) => {
+    const size = (node) => (Number.isInteger(node.people) ? node.people
+        : Math.max(2, Math.min(8, list(node.objects).length)));
+    const out = [];
+    list(graph && graph.objectives).filter((o) => isObject(o) && o.type === 'together')
+        .forEach((o) => out.push({name: String(o.title || o.id), people: size(o)}));
+    list(graph && graph.rules).filter((r) => isObject(r) && isObject(r.on) && r.on.on === 'together')
+        .forEach((r) => out.push({name: String(r.id), people: size(r.on)}));
+    list(scenes).filter(isObject).flatMap((scene) => list(scene.props).concat(list(scene.interactables)))
+        .filter((t) => isObject(t) && isObject(t.physics) && Number.isInteger(t.physics.needs) && t.physics.needs > 1)
+        .forEach((t) => out.push({name: String(t.name || t.id), people: t.physics.needs}));
+    return out;
+};
+
+/**
  * An id not yet taken, from a base: "fire", then "fire2", "fire3"...
  *
  * @param {string} base Letters, digits, - and _.
@@ -543,7 +565,7 @@ export const init = (container, model, hooks = {}) => {
         'mechanicscount', 'mechanicstitle', 'mechanicsadd', 'mechanicsnothing', 'mechanicsnozone', 'mechanicsguarded',
         'mechanicsguarded_help', 'mechanicsbarrier', 'mechanicsbarrier_help', 'mechanicsadded', 'mechanicskeepname',
         'mechanicsnone', 'mechanicsthresholds', 'mechanicsscope', 'mechanicsscope_personal', 'mechanicsscope_room',
-        'mechanicsscope_help', 'mechanicscollectroom', 'mechanicspeople', 'mechanicspeople_personal', 'editorchange_add',
+        'mechanicsscope_help', 'mechanicscollectroom', 'mechanicspeople', 'mechanicspeople_personal', 'mechanicsgroup', 'editorchange_add',
         'editorchange_edit', 'editorchange_delete', 'mechanicsroles', 'mechanicsroles_help', 'mechanicsnoroles',
         'mechanicsaddrole', 'mechanicsnewrole', 'mechanicsremoverole', 'mechanicsrolename', 'mechanicsroleprompt',
         'mechanicsrolemax', 'mechanicsrolemax_help', 'mechanicsrolespot', 'mechanicsrolespot_help', 'mechanicsrolespot_none',
@@ -1034,6 +1056,15 @@ export const init = (container, model, hooks = {}) => {
         heading.id = `${uid}-heading`;
         container.setAttribute('aria-labelledby', heading.id);
         container.append(heading, el('p', 'small text-body-secondary', str.mechanics_help));
+        // Group tasks (stage 4): about how many people the room needs at once, and the override for those alone.
+        const groups = groupTasksOf(graph, scenes());
+        if (groups.length) {
+            const most = Math.max(...groups.map((g) => g.people));
+            const note = el('p', 'small', fillAll(str.mechanicsgroup, {people: most,
+                tasks: groups.map((g) => `${g.name} (${g.people})`).join(', ')}));
+            note.dataset.region = 'vrroom-mechanics-group';
+            container.append(note);
+        }
 
         const presets = el('div', 'mb-3');
         presets.append(el('h4', 'h6 visually-hidden', str.mechanicspresets), keepForm(), collectForm());
