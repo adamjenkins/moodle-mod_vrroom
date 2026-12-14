@@ -24,7 +24,9 @@
     Context variables required for this template:
     * uid - a unique prefix for the card's element ids
     * id - the story's id (sent with the form)
-    * title, source, summary - plain text
+    * title, source, summary - plain text (the summary is the description's opening paragraph)
+    * hasmore, more - the rest of the description, in a "More" disclosure: [{text, hasitems, items}], a paragraph's
+      text or a list's items, plain text
     * haspreview, previewurl, previewalt - the picture, its address and its alternative text
     * rooms - the rooms' titles
     * hasuses, uses - what the story uses, one line each
@@ -39,6 +41,9 @@
         "title": "The campground",
         "source": "Shared on this site",
         "summary": "Build a fire and keep it going until night.",
+        "hasmore": true,
+        "more": [{"text": "What to try", "hasitems": false, "items": []},
+            {"text": "", "hasitems": true, "items": ["Fetch logs from the woodpile.", "Put them on the fire."]}],
         "haspreview": true,
         "previewurl": "https://example.com/mod/vrroom/storyfile.php?course=2&what=preview",
         "previewalt": "Picture of the story The campground",
@@ -64,6 +69,21 @@
         {{#summary}}
         <p class="vrroom-story-summary">{{summary}}</p>
         {{/summary}}
+        {{#hasmore}}
+        <details class="vrroom-story-more mb-3">
+            <summary>{{#str}}storymore, mod_vrroom{{/str}}<span class="visually-hidden">: {{title}}</span></summary>
+            {{#more}}
+            {{#text}}<p>{{text}}</p>{{/text}}
+            {{#hasitems}}
+            <ul>
+                {{#items}}
+                <li>{{.}}</li>
+                {{/items}}
+            </ul>
+            {{/hasitems}}
+            {{/more}}
+        </details>
+        {{/hasmore}}
         <h4 class="h6">{{#str}}storyrooms, mod_vrroom{{/str}}</h4>
         <ul class="vrroom-story-rooms">
             {{#rooms}}

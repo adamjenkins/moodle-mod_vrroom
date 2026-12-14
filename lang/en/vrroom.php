@@ -1597,6 +1597,7 @@ $string['storylibrary_admin'] = 'Stories are whole VR room activities (world pac
 $string['storylibrary_desc'] = 'Start a VR room from a whole activity someone has already built: its rooms, people, rules and tasks. "Use in this course" makes a new VR room from the story in the section you choose and opens it in the room editor, where you can change anything. "Download" gives the story\'s file, to keep or to share.';
 $string['storylibraryempty'] = 'No stories have been added to this site\'s library yet. The stories that come with VR room are always offered.';
 $string['storylist'] = 'The story as a list';
+$string['storymore'] = 'More';
 $string['storyneeds'] = 'Needs';
 $string['storynone'] = 'There are no stories yet.';
 $string['storynosection'] = 'That section is not one of this course\'s sections.';

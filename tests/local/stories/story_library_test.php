@@ -250,6 +250,34 @@ final class story_library_test extends \advanced_testcase {
         $this->assertNull(story_library::describe(make_request_directory() . '/missing.vrpack'));
     }
 
+    public function test_the_card_shows_the_opening_paragraph_and_keeps_the_rest_with_its_lists(): void {
+        $this->resetAfterTest();
+        $file = self::world(make_request_directory() . '/i.vrpack');
+        // No description: the world's summary, and nothing more.
+        $story = story_library::describe($file);
+        $this->assertSame('Walk to the counter.', $story['summary']);
+        $this->assertSame([], $story['more']);
+
+        $zip = new \ZipArchive();
+        $zip->open($file);
+        $zip->addFromString('settings.json', json_encode(['intro' => '<p>You are on  firewood duty.</p>'
+            . '<p><strong>What to try</strong></p><ul><li>Fetch a log.</li><li>Put it on the <em>fire</em> &amp; '
+            . 'watch.</li><li> </li></ul><script>alert(1)</script><p>Stay a while.</p>', 'introformat' => 1]));
+        $zip->close();
+        $story = story_library::describe($file);
+        $this->assertSame('You are on firewood duty.', $story['summary']);
+        $this->assertSame([
+            ['text' => 'What to try'],
+            ['items' => ['Fetch a log.', 'Put it on the fire & watch.']],
+            ['text' => 'Stay a while.'],
+        ], $story['more']);
+        // A description that opens with a list: the world's summary, and the whole description as more.
+        $blocks = story_library::intro_blocks('<ul><li>One</li></ul><p>Two</p>');
+        $this->assertSame([['items' => ['One']], ['text' => 'Two']], $blocks);
+        $this->assertSame([], story_library::intro_blocks(''));
+        $this->assertSame([['text' => 'Plain words.']], story_library::intro_blocks('Plain words.'));
+    }
+
     public function test_use_in_course_makes_a_vr_room_in_the_chosen_section(): void {
         global $DB;
         $this->resetAfterTest();
@@ -281,6 +309,13 @@ final class story_library_test extends \advanced_testcase {
         $this->setUser($teacher);
         $stories = story_library::list();
         $this->assertSame(['plugin:airport', 'plugin:campground'], array_keys($stories));
+        // Their cards: the opening paragraph, then "what to try" as a list.
+        $this->assertStringStartsWith('You are on firewood duty.', $stories['plugin:campground']['summary']);
+        $this->assertStringNotContainsString('*', $stories['plugin:campground']['summary']);
+        $this->assertSame(['text' => 'What to try'], $stories['plugin:campground']['more'][0]);
+        $this->assertCount(4, $stories['plugin:campground']['more'][1]['items']);
+        $this->assertSame(['text' => 'What to try in this room'], $stories['plugin:airport']['more'][1]);
+        $this->assertCount(6, $stories['plugin:airport']['more'][2]['items']);
 
         foreach ($stories as $id => $story) {
             // What the file says, read straight from it.
@@ -403,6 +438,7 @@ final class story_library_test extends \advanced_testcase {
         $PAGE->set_context(\context_course::instance($course->id));
         $story = ['id' => 'plugin:fish', 'source' => 'plugin', 'rowid' => 0, 'timecreated' => 0, 'title' => 'Fish & <chips>',
             'summary' => 'A <script>alert(1)</script> summary', 'rooms' => ['Shop <i>front</i>'],
+            'more' => [['text' => 'What <b>to</b> try'], ['items' => ['Buy <u>fish</u>', 'Pay']]],
             'uses' => ['people' => ['Ana'], 'houserules' => 0, 'clock' => false, 'meters' => [], 'cutscenes' => 0],
             'preview' => 'preview.png', 'packageid' => 'fish', 'version' => '1.0.0'];
         $context = gallery::context(
@@ -419,6 +455,11 @@ final class story_library_test extends \advanced_testcase {
         $this->assertStringNotContainsString('<script>', $html);
         $this->assertStringContainsString('&lt;i&gt;front&lt;/i&gt;', $html);
         $this->assertStringContainsString('People: Ana', $html);
+        // The rest of the description in a disclosure, its list kept as a list, every text escaped.
+        $this->assertMatchesRegularExpression('~<details class="vrroom-story-more mb-3">\s*<summary>More<span '
+            . 'class="visually-hidden">: Fish &amp; &lt;chips&gt;</span></summary>~', $html);
+        $this->assertStringContainsString('<p>What &lt;b&gt;to&lt;/b&gt; try</p>', $html);
+        $this->assertMatchesRegularExpression('~<ul>\s*<li>Buy &lt;u&gt;fish&lt;/u&gt;</li>\s*<li>Pay</li>\s*</ul>~', $html);
         $this->assertStringContainsString('name="sesskey" value="' . sesskey() . '"', $html);
         $this->assertStringContainsString('<label class="form-label" for="vrroom-story-0-section">', $html);
         $this->assertMatchesRegularExpression('~<option value="' . self::section_id($course, 2) . '" selected>~', $html);

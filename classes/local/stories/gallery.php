@@ -68,6 +68,10 @@ final class gallery {
             'title' => $title,
             'source' => get_string($story['source'] === 'plugin' ? 'storysourceplugin' : 'storysourcelibrary', 'mod_vrroom'),
             'summary' => $story['summary'],
+            'hasmore' => $story['more'] !== [],
+            'more' => array_map(fn(array $block) => isset($block['items'])
+                ? ['text' => '', 'hasitems' => true, 'items' => $block['items']]
+                : ['text' => $block['text'], 'hasitems' => false, 'items' => []], $story['more']),
             'haspreview' => $story['preview'] !== null,
             'previewurl' => $story['preview'] !== null ? $fileurl('preview') : '',
             'previewalt' => get_string('storypicture', 'mod_vrroom', $title),

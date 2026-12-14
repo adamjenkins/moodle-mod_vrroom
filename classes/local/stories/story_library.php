@@ -51,6 +51,15 @@ final class story_library {
     /** @var int Largest JSON document read from a story to describe it, in bytes. */
     public const MAX_JSON = 16 * 1024 * 1024;
 
+    /** @var int Largest description read for a story's card, in bytes. */
+    public const MAX_INTRO = 256 * 1024;
+
+    /** @var int Most blocks of a description on a card, and most items in one of its lists. */
+    public const MAX_BLOCKS = 30;
+
+    /** @var int Longest text of one block or item on a card, in characters. */
+    public const MAX_BLOCK_TEXT = 2000;
+
     /** @var int Largest preview picture served, in bytes. */
     public const MAX_PREVIEW = 8 * 1024 * 1024;
 
@@ -122,8 +131,9 @@ final class story_library {
     /**
      * Every story: the plugin's own (by file name), then the site library's (newest first).
      *
-     * @return array [id => {id, source: 'plugin'|'library', title, summary, rooms: string[], uses: {people: string[],
-     *     houserules: int, clock: bool, meters: string[], cutscenes: int}, preview: string|null (its path in the zip),
+     * @return array [id => {id, source: 'plugin'|'library', title, summary, more: [{text}|{items: string[]}],
+     *     rooms: string[], uses: {people: string[], houserules: int, clock: bool, meters: string[], cutscenes: int},
+     *     preview: string|null (its path in the zip),
      *     packageid, version, rowid: int (library) or 0, timecreated: int}]
      */
     public static function list(): array {
@@ -215,6 +225,7 @@ final class story_library {
         return [
             'title' => $title,
             'summary' => $text($story['summary'] ?? null),
+            'more' => self::clean_blocks($story['more'] ?? null),
             'rooms' => $texts($story['rooms'] ?? null),
             'uses' => [
                 'people' => $texts($uses['people'] ?? null),
@@ -234,9 +245,14 @@ final class story_library {
      * Describe a world package from the documents in its zip: its title, summary, rooms, what it uses and its picture.
      * Nothing is extracted to disk; the world's own checks are world_reader's, when it is added or used.
      *
+     * The card's text comes from the activity's description (settings.json's intro) when the story carries one: its
+     * opening paragraph is the summary and the rest (paragraphs, and lists with their items) is "more"; otherwise the
+     * summary is world.json's summary and there is no more.
+     *
      * @param string $file The .vrpack.
-     * @return array|null {title, summary, rooms: string[], uses: {people: string[], houserules: int, clock: bool,
-     *     meters: string[], cutscenes: int}, preview: string|null, packageid, version}, or null when it is not a world
+     * @return array|null {title, summary, more: [{text}|{items: string[]}], rooms: string[], uses: {people: string[],
+     *     houserules: int, clock: bool, meters: string[], cutscenes: int}, preview: string|null, packageid, version},
+     *     or null when it is not a world
      */
     public static function describe(string $file): ?array {
         if (!is_file($file) || !world_reader::is_world($file)) {
@@ -305,9 +321,15 @@ final class story_library {
             if ($summary === '') {
                 $summary = $plain($package['summary'] ?? '');
             }
+            $settings = self::json($zip, 'settings.json');
+            $more = is_string($settings['intro'] ?? null) ? self::intro_blocks($settings['intro']) : [];
+            if (isset($more[0]['text'])) {
+                $summary = array_shift($more)['text'];
+            }
             return [
                 'title' => \core_text::substr($title !== '' ? $title : ($id !== '' ? $id : ($rooms[0] ?? '?')), 0, 255),
                 'summary' => $summary,
+                'more' => $more,
                 'rooms' => $rooms,
                 'uses' => [
                     'people' => array_keys($people),
@@ -324,6 +346,95 @@ final class story_library {
         } finally {
             $zip->close();
         }
+    }
+
+    /**
+     * A description's blocks as plain text, in order: each paragraph (or heading, or other block) as {text}, each list
+     * as {items}. Only text is kept, never markup; capped at MAX_BLOCKS blocks, MAX_BLOCKS items a list and
+     * MAX_BLOCK_TEXT characters a text.
+     *
+     * @param string $html The description (HTML, as an activity's intro).
+     * @return array [{text: string}|{items: string[]}]
+     */
+    public static function intro_blocks(string $html): array {
+        if (trim($html) === '' || strlen($html) > self::MAX_INTRO) {
+            return [];
+        }
+        $text = fn(string $value) => \core_text::substr(
+            trim((string)preg_replace('/\s+/u', ' ', $value)),
+            0,
+            self::MAX_BLOCK_TEXT
+        );
+        $doc = new \DOMDocument();
+        $previous = libxml_use_internal_errors(true);
+        $loaded = $doc->loadHTML('<?xml encoding="utf-8"?><body>' . $html . '</body>', LIBXML_NONET | LIBXML_NOBLANKS);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+        $body = $loaded ? $doc->getElementsByTagName('body')->item(0) : null;
+        if ($body === null) {
+            return [];
+        }
+        $blocks = [];
+        $loose = '';
+        $flush = function () use (&$blocks, &$loose, $text): void {
+            if ($text($loose) !== '') {
+                $blocks[] = ['text' => $text($loose)];
+            }
+            $loose = '';
+        };
+        foreach ($body->childNodes as $node) {
+            if (count($blocks) >= self::MAX_BLOCKS) {
+                break;
+            }
+            $name = $node instanceof \DOMElement ? strtolower($node->nodeName) : '';
+            if ($name === 'ul' || $name === 'ol') {
+                $flush();
+                $items = [];
+                foreach ($node->childNodes as $item) {
+                    if (
+                        $item instanceof \DOMElement && strtolower($item->nodeName) === 'li'
+                        && $text($item->textContent) !== '' && count($items) < self::MAX_BLOCKS
+                    ) {
+                        $items[] = $text($item->textContent);
+                    }
+                }
+                if ($items !== []) {
+                    $blocks[] = ['items' => $items];
+                }
+            } else if (in_array($name, ['p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote'], true)) {
+                $flush();
+                $loose = $node->textContent;
+                $flush();
+            } else if (!in_array($name, ['script', 'style'], true)) {
+                $loose .= $node->textContent;
+            }
+        }
+        $flush();
+        return array_slice($blocks, 0, self::MAX_BLOCKS);
+    }
+
+    /**
+     * Stored blocks (intro_blocks()' shape), their types checked.
+     *
+     * @param mixed $blocks The stored value.
+     * @return array [{text: string}|{items: string[]}]
+     */
+    private static function clean_blocks($blocks): array {
+        $clean = [];
+        foreach (is_array($blocks) ? array_slice($blocks, 0, self::MAX_BLOCKS) : [] as $block) {
+            if (is_array($block) && is_string($block['text'] ?? null) && $block['text'] !== '') {
+                $clean[] = ['text' => $block['text']];
+            } else if (is_array($block) && is_array($block['items'] ?? null)) {
+                $items = array_values(array_filter(
+                    array_slice($block['items'], 0, self::MAX_BLOCKS),
+                    fn($item) => is_string($item) && $item !== ''
+                ));
+                if ($items !== []) {
+                    $clean[] = ['items' => $items];
+                }
+            }
+        }
+        return $clean;
     }
 
     /**

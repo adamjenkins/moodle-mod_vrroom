@@ -650,3 +650,7 @@
 .vrroom-story-table input[type="number"] {
     width: 7rem;
 }
+
+.vrroom-stories .vrroom-story-more summary {
+    color: var(--bs-link-color, #0f6cbf);
+}
