@@ -143,3 +143,22 @@ test('a mark at a scene object is {object: id}, its id alone (for the id registr
     const words = beatsInWords(s, {places: {'object:crate-1': 'the crate'}});
     assert.ok(words.some((w) => w.text.includes('the crate')), 'the list view names the object');
 });
+
+test('the list view reads as sentences: the student in lower case, "the Fire helmet", no "stays at beside", one full stop', () => {
+    let s = blankScene('x', 'X');
+    s = addMark(s, 'fs_helmet', {object: 'fs-helmet'});
+    s = addMove(s, {who: 'visitor', from: 0, to: 2500, path: ['start'], face: {towards: 'c-officer'}});
+    s = addMove(s, {who: 'c-officer', from: 0, to: 1000, path: ['post'], face: {towards: 'visitor'}});
+    s = addMove(s, {who: 'c-officer', from: 4500, to: 5500, path: [{beside: 'visitor', side: 1}], face: {towards: 'visitor'}});
+    s = addCue(s, {at: 2600, who: 'c-officer', say: {text: 'Helmet first. They hang on the pegs.'}});
+    s = addMove(s, {who: 'visitor', from: 4000, to: 7000, path: ['start', 'fs_helmet'], face: {towards: 'fs_helmet'}});
+    const names = {who: {visitor: 'The student', 'c-officer': 'Station officer'},
+        places: {'object:fs-helmet': 'By the object: Fire helmet'}, placewords: {'object:fs-helmet': 'the Fire helmet'}};
+    const text = beatsInWords(s, names).map((l) => l.text);
+    assert.ok(text.includes('0 to 2.5 s: the student stays where the student stands, facing towards Station officer.'), text[0]);
+    assert.ok(text.includes('0 to 1 s: Station officer stays at their own place, facing towards the student.'));
+    assert.ok(text.includes('4.5 to 5.5 s: Station officer stays beside the student, facing towards the student.'));
+    assert.ok(text.includes('2.6 s: Station officer says "Helmet first. They hang on the pegs."'));
+    assert.ok(text.includes('4 to 7 s: the student walks from where the student stands to the Fire helmet, facing towards '
+        + 'the Fire helmet.'));
+});

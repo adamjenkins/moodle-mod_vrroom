@@ -427,11 +427,11 @@ export const toEntry = (scene) => ({id: scene.id, title: String(scene.title || '
 
 /** @var {Object} The words of the list view, in English (the panel passes the lang strings: editorcutsceneword_*). */
 export const DEFAULT_WORDS = Object.freeze({
-    stay: '{$a->from} to {$a->to} s: {$a->who} stays at {$a->at}, facing {$a->face}.',
+    stay: '{$a->from} to {$a->to} s: {$a->who} stays {$a->at}, facing {$a->face}.',
     walk: '{$a->from} to {$a->to} s: {$a->who} walks from {$a->a} to {$a->b}, facing {$a->face}.',
     act: '{$a->at} s: {$a->who}: {$a->what}.',
     acttarget: '{$a->at} s: {$a->who}: {$a->what}, at {$a->target}.',
-    say: '{$a->at} s: {$a->who} says "{$a->text}".',
+    say: '{$a->at} s: {$a->who} says "{$a->text}"',
     line: '{$a->at} s: {$a->who} says the rule\'s line.',
     door: '{$a->at} s: the doors {$a->what}.',
     end: '{$a->at} s: the end.',
@@ -441,6 +441,8 @@ export const DEFAULT_WORDS = Object.freeze({
     start: 'where the student stands',
     post: 'their own place',
     beside: 'beside {$a}',
+    stayat: 'at {$a}',
+    object: 'the {$a}',
     stumble: 'a stumble on from {$a}',
     markat: 'a point in the room',
     markin: 'inside the doors',
@@ -506,7 +508,8 @@ const secs = (ms) => String(Math.round(Number(ms) / 100) / 10);
  */
 export const wordsOf = (scene, names = {}) => {
     const w = Object.assign({}, DEFAULT_WORDS, names.words || {});
-    const who = (f) => (names.who && names.who[f]) || ({visitor: w.student, guards: w.guards})[f] || readable(f);
+    // The student and the guards as a sentence names them (lower case), not as the figure list labels them.
+    const who = (f) => ({visitor: w.student, guards: w.guards})[f] || (names.who && names.who[f]) || readable(f);
     const marks = isObj(scene.marks) ? scene.marks : {};
     const mark = (name) => {
         if (name === 'start') {
@@ -518,7 +521,8 @@ export const wordsOf = (scene, names = {}) => {
         const m = marks[name];
         const at = refOfMark(m);
         if (at) {
-            return (names.places && names.places[at]) || readable(at.split(':')[1] || at);
+            return (names.placewords && names.placewords[at]) || (names.places && names.places[at])
+                || readable(at.split(':')[1] || at);
         }
         if (isObj(m) && m.at !== undefined) {
             return w.markat;
@@ -593,7 +597,8 @@ export const beatsInWords = (scene, names = {}) => {
         const values = {from: secs(m.from), to: secs(m.to), who: who(m.who), face: face(m.face)};
         const text = path.length > 1
             ? fill(w.walk, Object.assign(values, {a: point(path[0]), b: point(path[1])}))
-            : fill(w.stay, Object.assign(values, {at: point(path[0])}));
+            : fill(w.stay, Object.assign(values, {at: path[0] === 'start' || (isObj(path[0]) && path[0].beside !== undefined)
+                ? point(path[0]) : fill(w.stayat, point(path[0]))}));
         lines.push({at: m.from, kind: 'move', order: 0, index: i, who: m.who, text: text});
     });
     list(scene.cues).forEach((c, i) => {
@@ -991,8 +996,11 @@ export const init = (region, model, context, deps) => {
             }
         });
         const places = {};
+        // In a sentence a scene object is "the Fire helmet", not the place list's "By the object: Fire helmet".
+        const placewords = {};
         room.places.forEach((p) => {
             places[p.ref] = placeLabel(p);
+            placewords[p.ref] = p.kind === 'object' ? fill(str.editorcutsceneword_object, p.label || p.name) : places[p.ref];
         });
         const w = {};
         WORD_KEYS.forEach((k) => {
@@ -1002,7 +1010,7 @@ export const init = (region, model, context, deps) => {
         ACTS.concat(GESTURES, DANCES).forEach((n) => {
             poses[n] = poseWords(n);
         });
-        return {who: who, places: places, words: w, poses: poses};
+        return {who: who, places: places, placewords: placewords, words: w, poses: poses};
     };
     const poseWords = (n, kind = '') => {
         const k = kind || ['act', 'gesture'].find((c) => str[`editorcutscene${c}_${n}`]) || 'dance';

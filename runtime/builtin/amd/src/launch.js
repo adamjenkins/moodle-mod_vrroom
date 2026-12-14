@@ -66,6 +66,22 @@ const call = (methodname, args) => Promise.resolve(Ajax.call([{methodname: metho
 const VR_BUTTON_WAIT = 10000;
 
 /**
+ * Whether this tab was opened by the cut-scene editor's Preview (?cutscenepreview=1) for a user who may preview, with
+ * the draft waiting in its sessionStorage (editor_cutscenes PREVIEW_KEY; the viewer plays it and removes it).
+ *
+ * @param {Object} boot Boot data from view.php.
+ * @returns {boolean}
+ */
+const cutScenePreviewWaiting = (boot) => {
+    try {
+        return !!boot.canpreview && new URLSearchParams(window.location.search).get('cutscenepreview') === '1'
+            && window.sessionStorage.getItem('mod_vrroom_cutscene_preview_' + boot.cmid) !== null;
+    } catch (e) {
+        return false;
+    }
+};
+
+/**
  * Whether this page can open an immersive VR session (a headset is there): a secure page and
  * WebXR reporting immersive-vr.
  *
@@ -184,6 +200,10 @@ export class Controller {
         root.addEventListener('click', (e) => this.onClick(e));
         root.addEventListener('keydown', (e) => this.onKeydown(e));
         this.offerHeadset();
+        // Opened by the cut-scene editor's Preview: straight into the room, where the draft plays.
+        if (cutScenePreviewWaiting(boot)) {
+            this.launch('3d', true);
+        }
     }
 
     /**
