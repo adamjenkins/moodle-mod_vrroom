@@ -6135,7 +6135,7 @@
       "category": "work",
       "file": "rooms/airport/room.glb",
       "preview": "rooms/airport/preview.jpg",
-      "bytes": 2711316,
+      "bytes": 2691116,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -8234,6 +8234,126 @@
             0.95,
             0.26
           ]
+        }
+      ],
+      "screens": [
+        {
+          "name": "board_vr214_time",
+          "position": [
+            -1.302,
+            2.181,
+            4.287
+          ],
+          "yaw": 0,
+          "size": [
+            0.369,
+            0.118
+          ],
+          "bg": "#0d1824",
+          "today": {
+            "layout": "cell",
+            "text": "13:45",
+            "color": "#ffd75e",
+            "font": "mono",
+            "align": "left",
+            "textheight": 0.62,
+            "top": 0.16
+          }
+        },
+        {
+          "name": "board_vr214_remarks",
+          "position": [
+            1.156,
+            2.181,
+            4.287
+          ],
+          "yaw": 0,
+          "size": [
+            0.86,
+            0.118
+          ],
+          "bg": "#0d1824",
+          "today": {
+            "layout": "cell",
+            "text": "Boarding",
+            "color": "#7cf29a",
+            "font": "bold",
+            "align": "left",
+            "textheight": 0.62,
+            "top": 0.16
+          }
+        },
+        {
+          "name": "gate7",
+          "position": [
+            -9.6,
+            2.3,
+            -8.418
+          ],
+          "yaw": 0,
+          "size": [
+            1.2,
+            0.68
+          ],
+          "bg": "#0d1824",
+          "today": {
+            "layout": "sheet",
+            "title": "VR 214  Edinburgh",
+            "lines": [
+              "Departs 13:45    Boarding 13:15",
+              "Now boarding",
+              "Boarding by group number",
+              "Groups 1 and 2 please"
+            ],
+            "title_color": "#ffd75e",
+            "color": "#ffffff"
+          }
+        },
+        {
+          "name": "gate_board_vr214_time",
+          "position": [
+            -14.963,
+            2.96,
+            -1.564
+          ],
+          "yaw": 90,
+          "size": [
+            0.392,
+            0.168
+          ],
+          "bg": "#17222e",
+          "today": {
+            "layout": "cell",
+            "text": "13:45",
+            "color": "#ffd75e",
+            "font": "mono",
+            "align": "left",
+            "textheight": 0.62,
+            "top": 0.16
+          }
+        },
+        {
+          "name": "gate_board_vr214_remarks",
+          "position": [
+            -14.963,
+            2.96,
+            -4.175
+          ],
+          "yaw": 90,
+          "size": [
+            0.914,
+            0.168
+          ],
+          "bg": "#17222e",
+          "today": {
+            "layout": "cell",
+            "text": "Boarding",
+            "color": "#7cf29a",
+            "font": "bold",
+            "align": "left",
+            "textheight": 0.62,
+            "top": 0.16
+          }
         }
       ]
     },
