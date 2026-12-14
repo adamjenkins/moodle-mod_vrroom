@@ -457,9 +457,14 @@ class Session {
         if (server && this.serverfresh && Array.isArray(server.hidden)) {
             hidden = server.hidden;
         }
+        // The roles full for this student in the live room, with who holds them (the server's word, whenever it has
+        // one: the page has no word of the others' claims).
+        const full = new Map((server && server.roles && Array.isArray(server.roles.full) ? server.roles.full : [])
+            .map((f) => [String(f.role), Array.isArray(f.names) ? f.names.map(String) : []]));
         return {
             roles: rolesOf(this.graph).map((role) => ({...role, name: plainText(this.fill(role.name)),
-                prompt: plainText(this.fill(role.prompt)), held: held.has(role.id), claimed: claimed === role.id})),
+                prompt: plainText(this.fill(role.prompt)), held: held.has(role.id), claimed: claimed === role.id,
+                takenby: claimed !== role.id && full.has(role.id) ? full.get(role.id) : null})),
             hiddentasks: notyours.size,
             objectives: objectives,
             byid: byid,

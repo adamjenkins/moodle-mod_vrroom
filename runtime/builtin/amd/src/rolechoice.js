@@ -28,23 +28,38 @@
  * What the panel shows for the roles: one row each, the held ones marked, and whether any is held.
  *
  * Alone every role is held, yet none is taken: each can still be taken (its button, its spot), so the student's role is
- * set for when others join; only the role taken has no button.
+ * set for when others join; the role taken has no button, and nor has a role full in the live room (others hold it to
+ * its max: it says who, "Taken by <name>", or "Full" for more than one).
  *
- * @param {Object[]} roles session getRoles(): [{id, name, prompt, held, claimed}]
- * @returns {Object} {rows: [{id, name, prompt, held, claimed, take}], anyheld}
+ * @param {Object[]} roles session getRoles(): [{id, name, prompt, held, claimed, takenby (names, or null)}]
+ * @returns {Object} {rows: [{id, name, prompt, held, claimed, takenby, take}], anyheld}
  */
 export const roleRows = (roles) => {
-    const rows = (Array.isArray(roles) ? roles : []).map((r) => ({id: String(r.id), name: String(r.name || r.id),
-        prompt: String(r.prompt || ''), held: !!r.held, claimed: !!r.claimed, take: !r.claimed}));
+    const rows = (Array.isArray(roles) ? roles : []).map((r) => {
+        const takenby = !r.claimed && Array.isArray(r.takenby) && r.takenby.length ? r.takenby.map(String) : null;
+        return {id: String(r.id), name: String(r.name || r.id), prompt: String(r.prompt || ''), held: !!r.held,
+            claimed: !!r.claimed, takenby, take: !r.claimed && !takenby};
+    });
     return {rows, anyheld: rows.some((r) => r.held)};
 };
+
+/**
+ * What a full role says: who holds it, or "Full" when more than one does.
+ *
+ * @param {string[]} names
+ * @param {Object} labels {takenby ("... {$a}"), full}
+ * @returns {string}
+ */
+export const takenText = (names, labels) => (names.length === 1
+    ? String(labels.takenby || '').replace('{$a}', names[0]) : String(labels.full || ''));
 
 /**
  * Create the roles panel in a container. Nothing is shown for a room without roles.
  *
  * @param {HTMLElement} container
  * @param {Function} take fn(roleid) → the record status
- * @param {Object} labels {heading, take, yours, alone, hidden, refused} (the caller may fill them in later)
+ * @param {Object} labels {heading, take, yours, alone, hidden, refused, takenby, full} (the caller may fill them in
+ *     later)
  * @returns {Object} {element (the panel), update(roles, hiddentasks), destroy()}
  */
 export const createRoleChoice = (container, take, labels) => {
@@ -73,7 +88,7 @@ export const createRoleChoice = (container, take, labels) => {
             box.hidden = rows.length === 0;
             heading.textContent = labels.heading;
             note.textContent = hiddentasks > 0 ? labels.hidden : '';
-            const key = JSON.stringify([rows, labels.take, labels.yours]);
+            const key = JSON.stringify([rows, labels.take, labels.yours, labels.takenby, labels.full]);
             if (key === shown) {
                 return;
             }
@@ -96,6 +111,12 @@ export const createRoleChoice = (container, take, labels) => {
                     yours.className = row.claimed ? 'badge bg-success' : 'badge bg-secondary';
                     yours.textContent = row.claimed ? labels.yours : labels.alone;
                     item.append(' ', yours);
+                }
+                if (row.takenby) {
+                    const taken = document.createElement('span');
+                    taken.className = 'vrroom-role-taken badge bg-light text-dark';
+                    taken.textContent = takenText(row.takenby, labels);
+                    item.append(' ', taken);
                 }
                 if (row.take) {
                     const button = document.createElement('button');

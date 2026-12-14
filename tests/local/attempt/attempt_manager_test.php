@@ -512,4 +512,19 @@ final class attempt_manager_test extends \advanced_testcase {
         event_store::delete_for_attempts([(int)$attempt->id]);
         $this->assertSame(0, event_store::count((int)$attempt->id));
     }
+
+    /**
+     * The roles panel's "Taken by": the evaluator's holders (other attempts in the live room, "a<attemptid>") come back
+     * as the students' full names; an unknown holder is left out.
+     */
+    public function test_full_roles_named(): void {
+        $fx = $this->setup_activity();
+        $other = $this->getDataGenerator()->create_and_enrol($fx->course, 'student', ['firstname' => 'Leo',
+            'lastname' => 'Fischer']);
+        [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$other->id);
+        $method = new \ReflectionMethod(attempt_manager::class, 'full_roles_named');
+        $this->assertSame([['role' => 'keeper', 'names' => ['Leo Fischer']]],
+            $method->invoke(null, ['keeper' => ['a' . $attempt->id, 'a999999']]));
+        $this->assertSame([], $method->invoke(null, []));
+    }
 }

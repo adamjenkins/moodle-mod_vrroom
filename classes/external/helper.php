@@ -85,6 +85,18 @@ final class helper {
                 ),
                 'claimed' => new external_value(PARAM_ALPHANUMEXT, 'The role taken; empty before a claim', VALUE_OPTIONAL),
                 'alone' => new external_value(PARAM_BOOL, 'Whether never in a live room (alone)', VALUE_OPTIONAL),
+                'full' => new external_multiple_structure(
+                    new external_single_structure([
+                        'role' => new external_value(PARAM_ALPHANUMEXT, 'Role id'),
+                        'names' => new external_multiple_structure(
+                            new external_value(PARAM_TEXT, 'Full name of one who holds it'),
+                            'Who holds it in the live room'
+                        ),
+                    ]),
+                    'The roles full for the student in the live room now, with who holds them',
+                    VALUE_DEFAULT,
+                    []
+                ),
             ], 'Roles (empty lists when the graph has none)', VALUE_OPTIONAL),
             'weather' => new external_value(
                 PARAM_ALPHA,

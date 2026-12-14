@@ -376,4 +376,27 @@ final class evaluator_roles_test extends \basic_testcase {
     private static function heldandnotyours(?array $roles): array {
         return $roles === null ? [] : ['held' => $roles['held'], 'notyours' => $roles['notyours']];
     }
+
+    /**
+     * The roles panel's "Taken by" (walk 2026-12-15): a role this attempt does not hold that others fill to its max is
+     * reported full with who holds it; one with room left, or held here, or after leaving the room, is not.
+     */
+    public function test_full_roles_named_for_the_panel(): void {
+        $here = ['present' => [[0, 300]], 'sessions' => [[0, 300]], 'pressure' => [[0, 1.0]]];
+        $one = self::run_kitchen([], $here + ['others' => [self::claim('waiter', 5, 'a2')]]);
+        $this->assertSame(['waiter' => ['a2']], $one->roles['full']);
+        // Two others on the cook and waiter roles; this attempt holds the cook: only the waiter is full for it.
+        $mine = self::run_kitchen([self::claim('cook', 4)],
+            $here + ['others' => [self::claim('waiter', 5, 'a2'), self::claim('cook', 6, 'a3')]]);
+        $this->assertSame(['waiter' => ['a2']], $mine->roles['full']);
+        // A role with room left (max 2) is not full.
+        $graph = self::kitchen();
+        $graph['roles'][1]['max'] = 2;
+        $roomy = (new evaluator($graph, ['now' => 200.0, 'shared' => $here + ['meters' => [], 'objectives' => [],
+            'others' => [self::claim('waiter', 5, 'a2')]]]))->evaluate([]);
+        $this->assertSame([], $roomy->roles['full']);
+        // Not in the room now (present until 100, now 200): none.
+        $left = self::run_kitchen([], self::LIVE + ['others' => [self::claim('waiter', 5, 'a2')]]);
+        $this->assertSame([], $left->roles['full']);
+    }
 }

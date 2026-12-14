@@ -567,6 +567,7 @@ final class attempt_manager {
                 'notyours' => array_values(array_map('strval', $result->roles['notyours'] ?? [])),
                 'claimed' => (string)($result->roles['claimed'] ?? ''),
                 'alone' => (bool)($result->roles['alone'] ?? true),
+                'full' => self::full_roles_named($result->roles['full'] ?? []),
             ],
             'timedue' => max(0, $timedue),
             'servertime' => time(),
@@ -669,6 +670,44 @@ final class attempt_manager {
         // The 3D position belongs to this attempt only; the next attempt starts at the start point.
         self::delete_resume_states($context, (int)$attempt->userid, (int)$attempt->id);
         return $attempt;
+    }
+
+    /**
+     * The roles full for the student, with the names of who holds them (the roles panel: "Taken by <name>", or "Full"):
+     * the evaluator's holders are other attempts ("a<attemptid>") in the same live room, so the student sees their names
+     * there already.
+     *
+     * @param array $full role id => holders' by ids (evaluator full_roles())
+     * @return array [['role' => id, 'names' => [full name, ...]], ...]
+     */
+    private static function full_roles_named(array $full): array {
+        global $DB;
+        $attemptids = [];
+        foreach ($full as $holders) {
+            foreach ($holders as $by) {
+                if (preg_match('/^a(\d+)$/', (string)$by, $m)) {
+                    $attemptids[(int)$m[1]] = true;
+                }
+            }
+        }
+        $names = [];
+        if ($attemptids) {
+            [$insql, $params] = $DB->get_in_or_equal(array_keys($attemptids), SQL_PARAMS_NAMED);
+            $fields = \core_user\fields::for_name()->get_sql('u', false, '', '', false)->selects;
+            $rows = $DB->get_records_sql("SELECT a.id AS attemptid, u.id, $fields
+                                            FROM {vrroom_attempts} a
+                                            JOIN {user} u ON u.id = a.userid
+                                           WHERE a.id $insql", $params);
+            foreach ($rows as $row) {
+                $names['a' . $row->attemptid] = fullname($row);
+            }
+        }
+        $out = [];
+        foreach ($full as $role => $holders) {
+            $out[] = ['role' => (string)$role, 'names' => array_values(array_filter(array_map(
+                fn($by) => $names[(string)$by] ?? '', $holders), fn($name) => $name !== ''))];
+        }
+        return $out;
     }
 
     /**

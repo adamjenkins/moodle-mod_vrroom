@@ -1594,6 +1594,33 @@ final class evaluator {
     }
 
     /**
+     * The roles full for this attempt now (the roles panel shows who has them, with no "Take this role"): in a live
+     * room, present, a role it does not hold that at least max others hold (others_roles(), as a claim would be
+     * refused for "full").
+     *
+     * @return array role id => the holders' by ids (sorted)
+     */
+    private function full_roles(): array {
+        if ($this->shared === null || $this->alone || !$this->present_at($this->clock)) {
+            return [];
+        }
+        $others = $this->others_roles($this->clock);
+        $full = [];
+        foreach ($this->roles as $id => $max) {
+            $id = (string)$id;
+            if ($max <= 0 || $this->claimed === $id) {
+                continue;
+            }
+            $by = array_map('strval', array_keys($others, $id, true));
+            if ($by !== [] && count($by) >= $max) {
+                sort($by, SORT_STRING);
+                $full[$id] = $by;
+            }
+        }
+        return $full;
+    }
+
+    /**
      * A role claim (stage 3, the contract's three refusals), and on acceptance the tasks of the role given up locked again.
      *
      * Refused: (1) not a role of the graph; (2) after a contribution to a role task; (3) present in a live room, max above
@@ -2969,7 +2996,8 @@ final class evaluator {
             sort($notyours, SORT_STRING);
             // The role taken (null before a claim) and whether the run is alone (never in a live room): the browser
             // offers every role not taken, and knows the server's 'alone' may only be that it has not yet seen the page.
-            $roles = ['held' => $held, 'notyours' => $notyours, 'claimed' => $this->claimed, 'alone' => $this->alone];
+            $roles = ['held' => $held, 'notyours' => $notyours, 'claimed' => $this->claimed, 'alone' => $this->alone,
+                'full' => $this->full_roles()];
         }
 
         return new evaluation_result(
