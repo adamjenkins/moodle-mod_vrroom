@@ -31,6 +31,7 @@ import {createCutScene, registerScene, validateScript, THROWN_OUT} from '../../r
 import {addCue, addDir, addMark, addMove, addShot, beatsInWords, blankScene, fromBuiltin, needsOf, setGuardsOut, setNeeds,
     toEntry, toScript} from '../../amd/src/editor_cutscenes-lazy.js';
 import {GOLDEN, SCENARIOS, trace} from './support/cutscene-trace.mjs';
+import {english} from './support/lang-en.mjs';
 
 const golden = JSON.parse(readFileSync(GOLDEN)).scenarios;
 
@@ -134,9 +135,9 @@ test('a mark at a scene object is {object: id}, its id alone (for the id registr
     const script = toScript(s);
     assert.deepEqual(script.marks.box, {object: 'crate-1', offset: [0.5, 0]});
     assert.deepEqual(validateScript(script), []);
-    assert.deepEqual(validateScript(Object.assign({}, script, {marks: {box: {place: 'object:crate-1'}}})),
+    assert.deepEqual(english(validateScript(Object.assign({}, script, {marks: {box: {place: 'object:crate-1'}}}))),
         ['marks.box.place must be <kind>:<name> (spawn, spot, anchor, roleplay, zone)']);
-    assert.deepEqual(validateScript(Object.assign({}, script, {marks: {box: {object: 'a crate'}}})),
+    assert.deepEqual(english(validateScript(Object.assign({}, script, {marks: {box: {object: 'a crate'}}}))),
         ['marks.box.object is not an object\'s id']);
     const words = beatsInWords(s, {places: {'object:crate-1': 'the crate'}});
     assert.ok(words.some((w) => w.text.includes('the crate')), 'the list view names the object');

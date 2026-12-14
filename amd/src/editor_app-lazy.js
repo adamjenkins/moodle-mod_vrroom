@@ -1794,7 +1794,9 @@ const start = (root, api, response, strings) => {
         }
         const errors = validate(doc.graph || {});
         if (errors.length) {
-            return getString('logicinvalid', 'mod_vrroom', errors[0]);
+            // A problem {key, a}: a lang string of mod_vrroom (the PHP graph_validator's), in words before it is shown.
+            return getString(errors[0].key, 'mod_vrroom', errors[0].a)
+                .then((text) => getString('logicinvalid', 'mod_vrroom', text));
         }
         const objectives = (doc.graph && Array.isArray(doc.graph.objectives)) ? doc.graph.objectives : [];
         const missing = (doc.bindings || []).find((b) => !(Number(b.questionbankentryid) > 0));

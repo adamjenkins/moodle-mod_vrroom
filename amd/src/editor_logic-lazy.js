@@ -35,7 +35,8 @@ import Templates from 'core/templates';
 import {getStrings} from 'core/str';
 import {carryablesOf, lookablesOf} from 'mod_vrroom/editor_mechanics-lazy';
 import {itemOptions} from 'mod_vrroom/editor_items-lazy';
-import {validate} from 'vrroomruntime_builtin/graph';
+import {validate, PROBLEM_KEYS} from 'vrroomruntime_builtin/graph';
+import {text} from 'vrroomruntime_builtin/problems';
 
 /** Objective types, in menu order. */
 const TYPES = ['visit_zone', 'interact', 'answer_question', 'collect', 'sequence', 'meter_reached'];
@@ -843,8 +844,9 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
     const problemsOf = (doc) => {
         const problems = [];
         const graph = isObject(doc.graph) ? doc.graph : {};
+        // Each a problem {key, a}: its string was prefetched with PROBLEM_KEYS (setup()), so it shows in words.
         validate(graph).slice(0, MAX_PROBLEMS).forEach((error) => {
-            problems.push({text: fill(str.logicinvalid, error)});
+            problems.push({text: fill(str.logicinvalid, text(error, str))});
         });
         objectivesOf(doc).forEach((o, i) => {
             if (o.type !== 'answer_question') {
@@ -1562,6 +1564,8 @@ const setup = (container, model, context) => {
         'logicanything', 'logicnone', 'logicobjective', 'logicrule', 'logichint', 'logicsettings',
         'logicinvalid', 'logicnoquestion', 'editorchange_add', 'editorchange_delete', 'editorchange_edit',
         'logicroom', 'logicslotoption',
+        // The task graph check's problems (graph.js validate()), shown in words by problemsOf().
+        ...PROBLEM_KEYS,
     ];
     const pending = new Pending('mod_vrroom/editor_logic:init');
 

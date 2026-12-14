@@ -25,6 +25,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createAnnouncer, spotOf, chimeFrom, MAX_PAN, MIN_LEVEL} from 'vrroomruntime_builtin/announcer';
 import {evaluate, validate} from 'vrroomruntime_builtin/graph';
+import {english} from './support/lang-en.mjs';
 
 /**
  * A minimal element: what announcer.js and util.announce use.
@@ -87,7 +88,7 @@ test('a say from a spot is valid and carried to the room; a from that is not a n
     assert.equal(say.from, 'pa');
     assert.equal(say.text, 'Flight VR 214 is now boarding.');
     graph.rules[0].actions[0].from = 'the PA!';
-    assert.deepEqual(validate(graph), ['rules[0].actions[0].from is not the name of a spot']);
+    assert.deepEqual(english(validate(graph)), ['rules[0].actions[0].from is not the name of a spot']);
 });
 
 test('the banner stays until the next announcement or until closed, and each is read once', () => {

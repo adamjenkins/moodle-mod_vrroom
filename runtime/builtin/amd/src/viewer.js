@@ -2696,7 +2696,9 @@ const run = (p) => { // eslint-disable-line complexity
         if (c && typeof c.id === 'string') {
             const problems = registerScene(c.id, c.script);
             if (problems.length) {
-                Log.warn('cutscene: ' + c.id + ' not used: ' + problems.join('; '));
+                // Developer-only: the problems' lang ids and values (vrroomruntime_builtin/problems puts them in words).
+                Log.warn('cutscene: ' + c.id + ' not used: '
+                    + problems.map((p) => p.key + (p.a === undefined ? '' : ' ' + JSON.stringify(p.a))).join('; '));
             }
         }
     });

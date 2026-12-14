@@ -17,7 +17,9 @@
  * Client evaluator and validator for vrroom-graph/1 task graphs.
  *
  * Twin of \mod_vrroom\local\graph\evaluator and \mod_vrroom\local\graph\graph_validator (PHP):
- * same semantics (contract §4.4.1, normative), same validation messages in the same order.
+ * same semantics (contract §4.4.1, normative), same validation messages in the same order. validate() returns
+ * problems {key, a}: key is a lang string id of mod_vrroom, the one the PHP twin passes to get_string() for the same
+ * message, and a its value; vrroomruntime_builtin/problems renders them (text(), fill()) in the same words.
  * The golden fixtures in mod/vrroom/tests/fixtures/graph are run against both; any change here
  * must be made there too.
  *
@@ -117,6 +119,27 @@ export const MAX_HINTS = 5;
 
 /** Longest hint text, in Unicode code points. */
 export const MAX_HINT_TEXT = 1000;
+
+/**
+ * @var {string[]} Every problem key validate() can return: mod_vrroom lang string ids, the PHP graph_validator's,
+ * sorted. The editor prefetches them, so a problem is never shown as its id while strings load.
+ */
+export const PROBLEM_KEYS = Object.freeze([
+    'graphcheck_alldigits', 'graphcheck_carriedtrigger', 'graphcheck_colour', 'graphcheck_counttargets',
+    'graphcheck_cycle', 'graphcheck_distinctids', 'graphcheck_duphint', 'graphcheck_dupmeter',
+    'graphcheck_dupobjective', 'graphcheck_duprule', 'graphcheck_dupslot', 'graphcheck_dupthreshold',
+    'graphcheck_frommintomax', 'graphcheck_hidden', 'graphcheck_hints', 'graphcheck_hintssequence',
+    'graphcheck_idarray', 'graphcheck_integerpositive', 'graphcheck_itemid', 'graphcheck_meterorvalue',
+    'graphcheck_meterroom', 'graphcheck_meters', 'graphcheck_minmax', 'graphcheck_nonemptyarray', 'graphcheck_notbool',
+    'graphcheck_notid', 'graphcheck_notnegative', 'graphcheck_notobject', 'graphcheck_notspot', 'graphcheck_notstring',
+    'graphcheck_number', 'graphcheck_numberfromzero', 'graphcheck_numberornull', 'graphcheck_numberpositive',
+    'graphcheck_objectives', 'graphcheck_passfraction', 'graphcheck_passfractiononly', 'graphcheck_roomneedsinto',
+    'graphcheck_rules', 'graphcheck_scalevalue', 'graphcheck_schema', 'graphcheck_slotnoquestion',
+    'graphcheck_stepsself', 'graphcheck_stepssequence', 'graphcheck_textlength', 'graphcheck_thresholds',
+    'graphcheck_timelimit', 'graphcheck_timename', 'graphcheck_unknown', 'graphcheck_unknownaction',
+    'graphcheck_unknownmeter', 'graphcheck_unknownobjective', 'graphcheck_unknownthreshold',
+    'graphcheck_unknowntrigger', 'graphcheck_updown',
+]);
 
 /**
  * Round half-up to 7 decimal places (PHP: round($x, 7)).
@@ -1696,36 +1719,36 @@ const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
  * @param {*} type the objective's type value
  * @param {string} where path for messages
  * @param {Set} hintIds hint ids over all objectives seen so far, added to
- * @param {string[]} errors errors, appended to
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
  */
 const validateHints = (hints, type, where, hintIds, errors) => {
     if (!Array.isArray(hints) || hints.length > MAX_HINTS) {
-        errors.push(`${where}.hints must be an array of at most ${MAX_HINTS} hints`);
+        errors.push({key: 'graphcheck_hints', a: {where: `${where}.hints`, max: MAX_HINTS}});
         return;
     }
     if (type === 'sequence' && hints.length > 0) {
-        errors.push(`${where}.hints are not allowed on a sequence`);
+        errors.push({key: 'graphcheck_hintssequence', a: `${where}.hints`});
         return;
     }
     hints.forEach((hint, j) => {
         if (!isObject(hint)) {
-            errors.push(`${where}.hints[${j}] must be an object`);
+            errors.push({key: 'graphcheck_notobject', a: `${where}.hints[${j}]`});
             return;
         }
         const hintId = hint.id;
         if (!isId(hintId)) {
-            errors.push(`${where}.hints[${j}].id is not a valid id`);
+            errors.push({key: 'graphcheck_notid', a: `${where}.hints[${j}].id`});
         } else if (hintIds.has(hintId)) {
-            errors.push(`duplicate hint id "${hintId}"`);
+            errors.push({key: 'graphcheck_duphint', a: hintId});
         } else {
             hintIds.add(hintId);
         }
         const text = hint.text;
         if (typeof text !== 'string' || text === '' || [...text].length > MAX_HINT_TEXT) {
-            errors.push(`${where}.hints[${j}].text must be a non-empty string of at most ${MAX_HINT_TEXT} characters`);
+            errors.push({key: 'graphcheck_textlength', a: {where: `${where}.hints[${j}].text`, max: MAX_HINT_TEXT}});
         }
         if (has(hint, 'penalty') && (!isFiniteNumber(hint.penalty) || hint.penalty < 0)) {
-            errors.push(`${where}.hints[${j}].penalty must be a number >= 0`);
+            errors.push({key: 'graphcheck_notnegative', a: `${where}.hints[${j}].penalty`});
         }
     });
 };
@@ -1737,16 +1760,16 @@ const validateHints = (hints, type, where, hintIds, errors) => {
  * @param {string} where path for messages
  * @param {Map} types objective id => type
  * @param {Map} meters meter id => Set of threshold ids
- * @param {string[]} errors errors, appended to
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
  */
 const validateTrigger = (on, where, types, meters, errors) => {
     if (!isObject(on)) {
-        errors.push(`${where} must be an object`);
+        errors.push({key: 'graphcheck_notobject', a: where});
         return;
     }
     const kind = on.on;
     if (typeof kind !== 'string' || !TRIGGERS.includes(kind)) {
-        errors.push(`${where}.on is an unknown trigger`);
+        errors.push({key: 'graphcheck_unknowntrigger', a: `${where}.on`});
         return;
     }
     switch (kind) {
@@ -1766,7 +1789,7 @@ const validateTrigger = (on, where, types, meters, errors) => {
             break;
         case 'time_reached':
             if (typeof on.time !== 'string' || !TIME_NAME_PATTERN.test(on.time)) {
-                errors.push(`${where}.time must be the name of a time of the room clock`);
+                errors.push({key: 'graphcheck_timename', a: `${where}.time`});
             }
             break;
     }
@@ -1777,17 +1800,17 @@ const validateTrigger = (on, where, types, meters, errors) => {
  *
  * @param {Object} on the trigger
  * @param {string} where path for messages
- * @param {string[]} errors errors, appended to
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
  */
 const validateEventTrigger = (on, where, errors) => {
     if (has(on, 'verb') && on.verb !== null && (typeof on.verb !== 'string' || !VERBS.includes(on.verb))) {
-        errors.push(`${where}.verb is unknown`);
+        errors.push({key: 'graphcheck_unknown', a: `${where}.verb`});
     }
     if (has(on, 'type') && on.type !== null && (typeof on.type !== 'string' || !OBJECT_TYPES.includes(on.type))) {
-        errors.push(`${where}.type is unknown`);
+        errors.push({key: 'graphcheck_unknown', a: `${where}.type`});
     }
     if (has(on, 'id') && on.id !== null && !isId(on.id)) {
-        errors.push(`${where}.id is not a valid id`);
+        errors.push({key: 'graphcheck_notid', a: `${where}.id`});
     }
 };
 
@@ -1796,20 +1819,20 @@ const validateEventTrigger = (on, where, errors) => {
  *
  * @param {Object} on the trigger
  * @param {string} where path for messages
- * @param {string[]} errors errors, appended to
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
  */
 const validateCarriedInto = (on, where, errors) => {
     if (typeof on.object !== 'string' || !PIECE_PATTERN.test(on.object)) {
-        errors.push(`${where}.object is not a valid id`);
+        errors.push({key: 'graphcheck_notid', a: `${where}.object`});
     }
     if (!isId(on.zone)) {
-        errors.push(`${where}.zone is not a valid id`);
+        errors.push({key: 'graphcheck_notid', a: `${where}.zone`});
     }
     validateMinInterval(on, where, errors);
     // What the list view's button says (else "Carry <thing> to <zone>").
     if (Object.hasOwn(on, 'label') && (typeof on.label !== 'string' || on.label.trim() === ''
             || Array.from(on.label).length > MAX_CARRY_LABEL)) {
-        errors.push(`${where}.label must be a non-empty string of at most ${MAX_CARRY_LABEL} characters`);
+        errors.push({key: 'graphcheck_textlength', a: {where: `${where}.label`, max: MAX_CARRY_LABEL}});
     }
 };
 
@@ -1818,23 +1841,22 @@ const validateCarriedInto = (on, where, errors) => {
  *
  * @param {Object} objective the objective
  * @param {string} where error prefix
- * @param {string[]} errors collected errors
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
  */
 const validateCollect = (objective, where, errors) => {
     const targets = objective.targets;
     if (!isIdList(targets, false)) {
-        errors.push(`${where}.targets must be a non-empty array of distinct ids`);
+        errors.push({key: 'graphcheck_distinctids', a: `${where}.targets`});
         return;
     }
     // Delivered into a zone (into), each delivery counts: the count may exceed the targets.
     const into = objective.into !== undefined && objective.into !== null;
     const count = objective.count;
     if (!Number.isInteger(count) || count < 1 || (!into && count > targets.length)) {
-        errors.push(into ? `${where}.count must be an integer >= 1`
-            : `${where}.count must be an integer from 1 to the number of targets`);
+        errors.push({key: into ? 'graphcheck_integerpositive' : 'graphcheck_counttargets', a: `${where}.count`});
     }
     if (into && !isId(objective.into)) {
-        errors.push(`${where}.into is not a valid id`);
+        errors.push({key: 'graphcheck_notid', a: `${where}.into`});
     }
     validateMinInterval(objective, where, errors);
 };
@@ -1844,7 +1866,7 @@ const validateCollect = (objective, where, errors) => {
  *
  * @param {Object} node the trigger or objective
  * @param {string} where path for messages
- * @param {string[]} errors errors, appended to
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
  */
 const validateMinInterval = (node, where, errors) => {
     const value = node.min_interval;
@@ -1852,7 +1874,7 @@ const validateMinInterval = (node, where, errors) => {
         return;
     }
     if (!isFiniteNumber(value) || value < 0 || value > MAX_MIN_INTERVAL) {
-        errors.push(`${where}.min_interval must be a number from 0 to ${MAX_MIN_INTERVAL}`);
+        errors.push({key: 'graphcheck_numberfromzero', a: {where: `${where}.min_interval`, max: MAX_MIN_INTERVAL}});
     }
 };
 
@@ -1863,16 +1885,16 @@ const validateMinInterval = (node, where, errors) => {
  * @param {string} where path for messages
  * @param {Map} meters meter id => Set of threshold ids
  * @param {boolean} threshold whether a threshold is named too
- * @param {string[]} errors errors, appended to
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
  */
 const validateMeterRef = (node, where, meters, threshold, errors) => {
     const ref = node.meter;
     if (!isId(ref)) {
-        errors.push(`${where}.meter is not a valid id`);
+        errors.push({key: 'graphcheck_notid', a: `${where}.meter`});
         return;
     }
     if (!meters.has(ref)) {
-        errors.push(`${where}.meter refers to unknown meter "${ref}"`);
+        errors.push({key: 'graphcheck_unknownmeter', a: {where: `${where}.meter`, ref}});
         return;
     }
     if (!threshold) {
@@ -1880,9 +1902,9 @@ const validateMeterRef = (node, where, meters, threshold, errors) => {
     }
     const tid = node.threshold;
     if (!isId(tid)) {
-        errors.push(`${where}.threshold is not a valid id`);
+        errors.push({key: 'graphcheck_notid', a: `${where}.threshold`});
     } else if (!meters.get(ref).has(tid)) {
-        errors.push(`${where}.threshold refers to unknown threshold "${tid}" of meter "${ref}"`);
+        errors.push({key: 'graphcheck_unknownthreshold', a: {where: `${where}.threshold`, threshold: tid, meter: ref}});
     }
 };
 
@@ -1894,33 +1916,33 @@ const validateMeterRef = (node, where, meters, threshold, errors) => {
  * @param {boolean} range whether min and max are good (each at is checked against them)
  * @param {number} min
  * @param {number} max
- * @param {string[]} errors errors, appended to
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
  * @returns {Set} the threshold ids, the first of a repeated one kept
  */
 const validateThresholds = (list, where, range, min, max, errors) => {
     const ids = new Set();
     if (!Array.isArray(list) || list.length > MAX_THRESHOLDS) {
-        errors.push(`${where}.thresholds must be an array of at most ${MAX_THRESHOLDS} thresholds`);
+        errors.push({key: 'graphcheck_thresholds', a: {where: `${where}.thresholds`, max: MAX_THRESHOLDS}});
         return ids;
     }
     list.forEach((threshold, j) => {
         const at = `${where}.thresholds[${j}]`;
         if (!isObject(threshold)) {
-            errors.push(`${at} must be an object`);
+            errors.push({key: 'graphcheck_notobject', a: at});
             return;
         }
         if (!isId(threshold.id)) {
-            errors.push(`${at}.id is not a valid id`);
+            errors.push({key: 'graphcheck_notid', a: `${at}.id`});
         } else if (ids.has(threshold.id)) {
-            errors.push(`duplicate threshold id "${threshold.id}" in ${where}`);
+            errors.push({key: 'graphcheck_dupthreshold', a: {id: threshold.id, where}});
         } else {
             ids.add(threshold.id);
         }
         if (!isFiniteNumber(threshold.at) || (range && (threshold.at < min || threshold.at > max))) {
-            errors.push(`${at}.at must be from min to max`);
+            errors.push({key: 'graphcheck_frommintomax', a: `${at}.at`});
         }
         if (threshold.direction !== 'up' && threshold.direction !== 'down') {
-            errors.push(`${at}.direction must be up or down`);
+            errors.push({key: 'graphcheck_updown', a: `${at}.direction`});
         }
     });
     return ids;
@@ -1930,26 +1952,26 @@ const validateThresholds = (list, where, range, min, max, errors) => {
  * Validate the graph's meters.
  *
  * @param {*} list the meters value
- * @param {string[]} errors errors, appended to
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
  * @returns {Map} meter id => Set of threshold ids, the first of a repeated meter id kept
  */
 const validateMeters = (list, errors) => {
     const meters = new Map();
     if (!Array.isArray(list) || list.length > MAX_METERS) {
-        errors.push(`meters must be an array of at most ${MAX_METERS} meters`);
+        errors.push({key: 'graphcheck_meters', a: MAX_METERS});
         return meters;
     }
     list.forEach((meter, k) => {
         const where = `meters[${k}]`;
         if (!isObject(meter)) {
-            errors.push(`${where} must be an object`);
+            errors.push({key: 'graphcheck_notobject', a: where});
             return;
         }
         let first = false;
         if (!isId(meter.id)) {
-            errors.push(`${where}.id is not a valid id`);
+            errors.push({key: 'graphcheck_notid', a: `${where}.id`});
         } else if (meters.has(meter.id)) {
-            errors.push(`duplicate meter id "${meter.id}"`);
+            errors.push({key: 'graphcheck_dupmeter', a: meter.id});
         } else {
             first = true;
         }
@@ -1966,32 +1988,32 @@ const validateMeters = (list, errors) => {
  *
  * @param {Object} meter the meter
  * @param {string} where its path
- * @param {string[]} errors errors, appended to
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
  * @returns {Set} its threshold ids
  */
 const validateMeter = (meter, where, errors) => {
     if (typeof meter.name !== 'string') {
-        errors.push(`${where}.name must be a string`);
+        errors.push({key: 'graphcheck_notstring', a: `${where}.name`});
     }
     const min = orDefault(meter.min, 0);
     const max = orDefault(meter.max, 100);
     const range = isFiniteNumber(min) && isFiniteNumber(max) && min < max;
     if (!range) {
-        errors.push(`${where}.min must be less than max`);
+        errors.push({key: 'graphcheck_minmax', a: `${where}.min`});
     } else if (!isFiniteNumber(meter.start) || meter.start < min || meter.start > max) {
-        errors.push(`${where}.start must be from min to max`);
+        errors.push({key: 'graphcheck_frommintomax', a: `${where}.start`});
     }
     if (has(meter, 'decay') && (!isFiniteNumber(meter.decay) || meter.decay < 0)) {
-        errors.push(`${where}.decay must be a number >= 0`);
+        errors.push({key: 'graphcheck_notnegative', a: `${where}.decay`});
     }
     if (has(meter, 'max_rate') && meter.max_rate !== null && (!isFiniteNumber(meter.max_rate) || meter.max_rate <= 0)) {
-        errors.push(`${where}.max_rate must be a number > 0`);
+        errors.push({key: 'graphcheck_numberpositive', a: `${where}.max_rate`});
     }
     if (has(meter, 'shown') && !METER_SHOWN.includes(meter.shown)) {
-        errors.push(`${where}.shown is unknown`);
+        errors.push({key: 'graphcheck_unknown', a: `${where}.shown`});
     }
     if (has(meter, 'scope') && !METER_SCOPES.includes(meter.scope)) {
-        errors.push(`${where}.scope is unknown`);
+        errors.push({key: 'graphcheck_unknown', a: `${where}.scope`});
     }
     return validateThresholds(orDefault(meter.thresholds, []), where, range, min, max, errors);
 };
@@ -2013,16 +2035,16 @@ const orDefault = (value, fallback) => (value === undefined || value === null ? 
  * @param {Map} types objective id => type
  * @param {Set} slots question slots in use
  * @param {Map} meters meter id => Set of threshold ids
- * @param {string[]} errors errors, appended to
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
  */
 const validateAction = (action, where, types, slots, meters, errors) => {
     if (!isObject(action)) {
-        errors.push(`${where} must be an object`);
+        errors.push({key: 'graphcheck_notobject', a: where});
         return;
     }
     const what = action.do;
     if (typeof what !== 'string' || !ACTIONS.includes(what)) {
-        errors.push(`${where}.do is an unknown action`);
+        errors.push({key: 'graphcheck_unknownaction', a: `${where}.do`});
         return;
     }
     switch (what) {
@@ -2031,7 +2053,7 @@ const validateAction = (action, where, types, slots, meters, errors) => {
         case 'teleport':
         case 'play_media':
             if (!isId(action.target)) {
-                errors.push(`${where}.target is not a valid id`);
+                errors.push({key: 'graphcheck_notid', a: `${where}.target`});
             }
             break;
         case 'unlock':
@@ -2041,15 +2063,15 @@ const validateAction = (action, where, types, slots, meters, errors) => {
         case 'take':
             // An item the student holds (DESIGN-carry-and-show §2); the room's items are checked with its scenes.
             if (typeof action.item !== 'string' || !ITEM_PATTERN.test(action.item)) {
-                errors.push(`${where}.item must be an item's id`);
+                errors.push({key: 'graphcheck_itemid', a: `${where}.item`});
             }
             break;
         case 'open_question': {
             const slot = action.slot;
             if (!Number.isInteger(slot) || slot < 1) {
-                errors.push(`${where}.slot must be an integer >= 1`);
+                errors.push({key: 'graphcheck_integerpositive', a: `${where}.slot`});
             } else if (!slots.has(slot)) {
-                errors.push(`${where}.slot ${slot} has no answer_question objective`);
+                errors.push({key: 'graphcheck_slotnoquestion', a: {where: `${where}.slot`, slot}});
             }
             break;
         }
@@ -2065,25 +2087,25 @@ const validateAction = (action, where, types, slots, meters, errors) => {
  * @param {string} what scale or light
  * @param {string} where path for messages
  * @param {Map} meters meter id => Set of threshold ids
- * @param {string[]} errors errors, appended to
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
  */
 const validateLook = (action, what, where, meters, errors) => {
     const has = (key) => Object.hasOwn(action, key);
     if (!isId(action.object)) {
-        errors.push(`${where}.object is not a valid id`);
+        errors.push({key: 'graphcheck_notid', a: `${where}.object`});
         return;
     }
     if (what === 'scale' && has('meter') === has('value')) {
-        errors.push(`${where} needs exactly one of meter and value`);
+        errors.push({key: 'graphcheck_meterorvalue', a: where});
     } else if (what === 'scale' && has('value')) {
         if (!isFiniteNumber(action.value) || action.value <= 0 || action.value > MAX_SCALE) {
-            errors.push(`${where}.value must be a number above 0 and at most ${MAX_SCALE}`);
+            errors.push({key: 'graphcheck_scalevalue', a: {where: `${where}.value`, max: MAX_SCALE}});
         }
     } else {
         validateMeterRef(action, where, meters, false, errors);
     }
     if (what === 'light' && has('color') && (typeof action.color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(action.color))) {
-        errors.push(`${where}.color must be a colour #rrggbb`);
+        errors.push({key: 'graphcheck_colour', a: `${where}.color`});
     }
 };
 
@@ -2095,7 +2117,7 @@ const validateLook = (action, what, where, meters, errors) => {
  * @param {string} what its do
  * @param {string} where path for messages
  * @param {Map} meters meter id => Set of threshold ids
- * @param {string[]} errors errors, appended to
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
  */
 const validatePresentationAction = (action, what, where, meters, errors) => {
     const has = (key) => Object.hasOwn(action, key);
@@ -2103,21 +2125,21 @@ const validatePresentationAction = (action, what, where, meters, errors) => {
         validateLook(action, what, where, meters, errors);
     } else if (what === 'say') {
         if (has('character') && !isId(action.character)) {
-            errors.push(`${where}.character is not a valid id`);
+            errors.push({key: 'graphcheck_notid', a: `${where}.character`});
         }
         if (has('from') && !isId(action.from)) {
-            errors.push(`${where}.from is not the name of a spot`);
+            errors.push({key: 'graphcheck_notspot', a: `${where}.from`});
         }
         const text = action.text;
         if (typeof text !== 'string' || text.trim() === '' || Array.from(text).length > MAX_SAY) {
-            errors.push(`${where}.text must be a non-empty string of at most ${MAX_SAY} characters`);
+            errors.push({key: 'graphcheck_textlength', a: {where: `${where}.text`, max: MAX_SAY}});
         }
     } else if (what === 'sound') {
         if (!isId(action.media)) {
-            errors.push(`${where}.media is not a valid id`);
+            errors.push({key: 'graphcheck_notid', a: `${where}.media`});
         }
         if (has('loop') && typeof action.loop !== 'boolean') {
-            errors.push(`${where}.loop must be true or false`);
+            errors.push({key: 'graphcheck_notbool', a: `${where}.loop`});
         }
     }
 };
@@ -2129,13 +2151,13 @@ const validatePresentationAction = (action, what, where, meters, errors) => {
  * @param {string} what its do
  * @param {string} where path for messages
  * @param {Map} meters meter id => Set of threshold ids
- * @param {string[]} errors errors, appended to
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
  */
 const validateMechanicsAction = (action, what, where, meters, errors) => {
     if (what === 'fail_attempt') {
         const reason = action.reason;
         if (typeof reason !== 'string' || reason.trim() === '' || Array.from(reason).length > MAX_FAIL_REASON) {
-            errors.push(`${where}.reason must be a non-empty string of at most ${MAX_FAIL_REASON} characters`);
+            errors.push({key: 'graphcheck_textlength', a: {where: `${where}.reason`, max: MAX_FAIL_REASON}});
         }
         return;
     }
@@ -2146,7 +2168,7 @@ const validateMechanicsAction = (action, what, where, meters, errors) => {
     }
     validateMeterRef(action, where, meters, false, errors);
     if (!isFiniteNumber(action[field]) || (what === 'meter_decay' && action[field] < 0)) {
-        errors.push(`${where}.${field} must be a number${what === 'meter_decay' ? ' >= 0' : ''}`);
+        errors.push({key: what === 'meter_decay' ? 'graphcheck_notnegative' : 'graphcheck_number', a: `${where}.${field}`});
     }
 };
 
@@ -2156,13 +2178,13 @@ const validateMechanicsAction = (action, what, where, meters, errors) => {
  * @param {*} object the object given
  * @param {string} where path of the action
  * @param {boolean} carried whether the rule's trigger is carried_into
- * @param {string[]} errors errors, appended to
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
  */
 const validateRemoveObject = (object, where, carried, errors) => {
     if (object === 'carried' && !carried) {
-        errors.push(`${where}.object "carried" needs a carried_into trigger`);
+        errors.push({key: 'graphcheck_carriedtrigger', a: `${where}.object`});
     } else if (object !== 'carried' && (typeof object !== 'string' || !PIECE_PATTERN.test(object))) {
-        errors.push(`${where}.object is not a valid id`);
+        errors.push({key: 'graphcheck_notid', a: `${where}.object`});
     }
 };
 
@@ -2172,13 +2194,13 @@ const validateRemoveObject = (object, where, carried, errors) => {
  * @param {*} ref the objective id given
  * @param {string} where path of the node holding it
  * @param {Map} types objective id => type
- * @param {string[]} errors errors, appended to
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
  */
 const validateObjectiveRef = (ref, where, types, errors) => {
     if (!isId(ref)) {
-        errors.push(`${where}.objective is not a valid id`);
+        errors.push({key: 'graphcheck_notid', a: `${where}.objective`});
     } else if (!types.has(ref)) {
-        errors.push(`${where}.objective refers to unknown objective "${ref}"`);
+        errors.push({key: 'graphcheck_unknownobjective', a: {where: `${where}.objective`, ref}});
     }
 };
 
@@ -2188,7 +2210,7 @@ const validateObjectiveRef = (ref, where, types, errors) => {
  * @param {string} node objective id
  * @param {Map} after objective id => ids it waits for
  * @param {Map} state objective id => 1 (on the stack) or 2 (done)
- * @param {string[]} errors errors, appended to
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
  */
 const findCycles = (node, after, state, errors) => {
     if (state.has(node)) {
@@ -2198,7 +2220,7 @@ const findCycles = (node, after, state, errors) => {
     (after.get(node) || []).forEach((next) => {
         const seen = state.get(next) || 0;
         if (seen === 1) {
-            errors.push(`unlock.after cycle: "${node}" waits for "${next}"`);
+            errors.push({key: 'graphcheck_cycle', a: {node, next}});
         } else if (seen === 0) {
             findCycles(next, after, state, errors);
         }
@@ -2212,32 +2234,32 @@ const findCycles = (node, after, state, errors) => {
  * @param {Object} objective the objective
  * @param {string} where error prefix, e.g. "objectives[0]"
  * @param {Map} types objective id => type, filled here
- * @param {string[]} errors collected errors
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
  */
 const validateObjectiveFields = (objective, where, types, errors) => {
     const id = objective.id;
     if (!isId(id)) {
-        errors.push(`${where}.id is not a valid id`);
+        errors.push({key: 'graphcheck_notid', a: `${where}.id`});
     } else if (DIGITS_PATTERN.test(id)) {
         // An all-digit id would turn the objectives map into a JSON list in PHP.
-        errors.push(`${where}.id must not be all digits`);
+        errors.push({key: 'graphcheck_alldigits', a: `${where}.id`});
     } else if (types.has(id)) {
-        errors.push(`duplicate objective id "${id}"`);
+        errors.push({key: 'graphcheck_dupobjective', a: id});
     } else {
         types.set(id, typeof objective.type === 'string' ? objective.type : '');
     }
     const type = objective.type;
     if (typeof type !== 'string' || !OBJECTIVE_TYPES.includes(type)) {
-        errors.push(`${where}.type is unknown`);
+        errors.push({key: 'graphcheck_unknown', a: `${where}.type`});
     }
     if (typeof objective.title !== 'string') {
-        errors.push(`${where}.title must be a string`);
+        errors.push({key: 'graphcheck_notstring', a: `${where}.title`});
     }
     if (has(objective, 'points') && (!isFiniteNumber(objective.points) || objective.points < 0)) {
-        errors.push(`${where}.points must be a number >= 0`);
+        errors.push({key: 'graphcheck_notnegative', a: `${where}.points`});
     }
     if (has(objective, 'required') && typeof objective.required !== 'boolean') {
-        errors.push(`${where}.required must be true or false`);
+        errors.push({key: 'graphcheck_notbool', a: `${where}.required`});
     }
     if (has(objective, 'unlock')) {
         validateUnlock(objective.unlock, where, errors);
@@ -2249,19 +2271,19 @@ const validateObjectiveFields = (objective, where, types, errors) => {
  *
  * @param {*} unlock the unlock value
  * @param {string} where error prefix
- * @param {string[]} errors collected errors
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
  */
 const validateUnlock = (unlock, where, errors) => {
     if (!isObject(unlock)) {
-        errors.push(`${where}.unlock must be an object`);
+        errors.push({key: 'graphcheck_notobject', a: `${where}.unlock`});
         return;
     }
     if (has(unlock, 'after') && !isIdList(unlock.after, true)) {
-        errors.push(`${where}.unlock.after must be an array of ids`);
+        errors.push({key: 'graphcheck_idarray', a: `${where}.unlock.after`});
     }
     if (has(unlock, 'score_at_least') && unlock.score_at_least !== null
             && !isFiniteNumber(unlock.score_at_least)) {
-        errors.push(`${where}.unlock.score_at_least must be a number or null`);
+        errors.push({key: 'graphcheck_numberornull', a: `${where}.unlock.score_at_least`});
     }
 };
 
@@ -2270,7 +2292,7 @@ const validateUnlock = (unlock, where, errors) => {
  *
  * @param {Object} objective the objective
  * @param {string} where error prefix
- * @param {string[]} errors collected errors
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
  */
 const validatePassFraction = (objective, where, errors) => {
     if (!has(objective, 'pass_fraction') || objective.pass_fraction === null) {
@@ -2278,9 +2300,9 @@ const validatePassFraction = (objective, where, errors) => {
     }
     const passFraction = objective.pass_fraction;
     if (objective.type !== 'answer_question') {
-        errors.push(`${where}.pass_fraction is only allowed on answer_question`);
+        errors.push({key: 'graphcheck_passfractiononly', a: `${where}.pass_fraction`});
     } else if (!isFiniteNumber(passFraction) || passFraction <= 0 || passFraction > 1) {
-        errors.push(`${where}.pass_fraction must be a number greater than 0 and at most 1`);
+        errors.push({key: 'graphcheck_passfraction', a: `${where}.pass_fraction`});
     }
 };
 
@@ -2291,30 +2313,30 @@ const validatePassFraction = (objective, where, errors) => {
  * @param {string} where error prefix
  * @param {Set} slots question slots seen so far, filled here
  * @param {Map} meters meter id => Set of threshold ids
- * @param {string[]} errors collected errors
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
  * @param {Set} roomMeters ids of the room-scoped meters
  */
 const validateObjectiveTarget = (objective, where, slots, meters, errors, roomMeters = new Set()) => {
     switch (objective.type) {
         case 'visit_zone':
             if (!isId(objective.zone)) {
-                errors.push(`${where}.zone is not a valid id`);
+                errors.push({key: 'graphcheck_notid', a: `${where}.zone`});
             }
             if (has(objective, 'scene') && objective.scene !== null && !isId(objective.scene)) {
-                errors.push(`${where}.scene is not a valid id`);
+                errors.push({key: 'graphcheck_notid', a: `${where}.scene`});
             }
             break;
         case 'interact':
             if (!isId(objective.target)) {
-                errors.push(`${where}.target is not a valid id`);
+                errors.push({key: 'graphcheck_notid', a: `${where}.target`});
             }
             break;
         case 'answer_question': {
             const slot = objective.slot;
             if (!Number.isInteger(slot) || slot < 1) {
-                errors.push(`${where}.slot must be an integer >= 1`);
+                errors.push({key: 'graphcheck_integerpositive', a: `${where}.slot`});
             } else if (slots.has(slot)) {
-                errors.push(`duplicate question slot ${slot}`);
+                errors.push({key: 'graphcheck_dupslot', a: slot});
             } else {
                 slots.add(slot);
             }
@@ -2325,7 +2347,7 @@ const validateObjectiveTarget = (objective, where, slots, meters, errors, roomMe
             break;
         case 'sequence':
             if (!isIdList(objective.steps, false)) {
-                errors.push(`${where}.steps must be a non-empty array of distinct ids`);
+                errors.push({key: 'graphcheck_distinctids', a: `${where}.steps`});
             }
             break;
         case 'meter_reached':
@@ -2342,7 +2364,7 @@ const validateObjectiveTarget = (objective, where, slots, meters, errors, roomMe
  * @param {Object} objective the objective
  * @param {string} where error prefix
  * @param {Map} meters meter id => Set of threshold ids
- * @param {string[]} errors collected errors
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
  * @param {Set} roomMeters ids of the room-scoped meters
  */
 const validateRoomTask = (objective, where, meters, errors, roomMeters) => {
@@ -2351,17 +2373,17 @@ const validateRoomTask = (objective, where, meters, errors, roomMeters) => {
     }
     if (objective.type === 'collect' && objective.scope === 'room' && !(typeof objective.into === 'string'
             && objective.into !== '')) {
-        errors.push(`${where}.scope room needs into: a room counts deliveries into a zone`);
+        errors.push({key: 'graphcheck_roomneedsinto', a: `${where}.scope`});
     }
     if (objective.type === 'meter_reached' && objective.scope === 'room' && isId(objective.meter)
             && meters.has(objective.meter) && !roomMeters.has(objective.meter)) {
-        errors.push(`${where}.meter must be a meter whose scope is room when the task's scope is room`);
+        errors.push({key: 'graphcheck_meterroom', a: `${where}.meter`});
     }
     if (has(objective, 'scope') && !OBJECTIVE_SCOPES.includes(objective.scope)) {
-        errors.push(`${where}.scope is unknown`);
+        errors.push({key: 'graphcheck_unknown', a: `${where}.scope`});
     }
     if (has(objective, 'credit') && !OBJECTIVE_CREDITS.includes(objective.credit)) {
-        errors.push(`${where}.credit is unknown`);
+        errors.push({key: 'graphcheck_unknown', a: `${where}.credit`});
     }
 };
 
@@ -2369,25 +2391,26 @@ const validateRoomTask = (objective, where, meters, errors, roomMeters) => {
  * Validate a decoded graph (same checks, order and messages as the PHP graph_validator).
  *
  * @param {Object} graph decoded vrroom-graph/1 document
- * @returns {string[]} developer-facing English errors; [] = valid
+ * @returns {Array<{key: string, a: *}>} problems {key, a}: key a lang string id of mod_vrroom (the PHP twin's, one of
+ *     PROBLEM_KEYS), a its value; rendered by vrroomruntime_builtin/problems. [] = valid
  */
 export const validate = (graph) => {
     const errors = [];
     if (!isObject(graph)) {
-        return [`schema must be "${SCHEMA}"`, 'objectives must be an array'];
+        return [{key: 'graphcheck_schema', a: SCHEMA}, {key: 'graphcheck_objectives'}];
     }
 
     if (graph.schema !== SCHEMA) {
-        errors.push(`schema must be "${SCHEMA}"`);
+        errors.push({key: 'graphcheck_schema', a: SCHEMA});
     }
 
     if (has(graph, 'hidden')) {
         if (!Array.isArray(graph.hidden)) {
-            errors.push('hidden must be an array');
+            errors.push({key: 'graphcheck_hidden'});
         } else {
             graph.hidden.forEach((id, k) => {
                 if (!isId(id)) {
-                    errors.push(`hidden[${k}] is not a valid id`);
+                    errors.push({key: 'graphcheck_notid', a: `hidden[${k}]`});
                 }
             });
         }
@@ -2396,13 +2419,13 @@ export const validate = (graph) => {
     if (has(graph, 'timelimit')) {
         const timelimit = graph.timelimit;
         if (!Number.isInteger(timelimit) || timelimit < 0 || timelimit > MAX_TIMELIMIT) {
-            errors.push(`timelimit must be an integer from 0 to ${MAX_TIMELIMIT}`);
+            errors.push({key: 'graphcheck_timelimit', a: MAX_TIMELIMIT});
         }
     }
 
     let objectives = [];
     if (!Array.isArray(graph.objectives)) {
-        errors.push('objectives must be an array');
+        errors.push({key: 'graphcheck_objectives'});
     } else {
         objectives = graph.objectives;
     }
@@ -2410,7 +2433,7 @@ export const validate = (graph) => {
     let rules = [];
     if (has(graph, 'rules')) {
         if (!Array.isArray(graph.rules)) {
-            errors.push('rules must be an array');
+            errors.push({key: 'graphcheck_rules'});
         } else {
             rules = graph.rules;
         }
@@ -2429,7 +2452,7 @@ export const validate = (graph) => {
     objectives.forEach((objective, k) => {
         const where = `objectives[${k}]`;
         if (!isObject(objective)) {
-            errors.push(`${where} must be an object`);
+            errors.push({key: 'graphcheck_notobject', a: where});
             return;
         }
         validateObjectiveFields(objective, where, types, errors);
@@ -2453,7 +2476,7 @@ export const validate = (graph) => {
         if (isObject(unlock) && isIdList(unlock.after === undefined ? [] : unlock.after, true)) {
             asList(unlock.after).forEach((ref) => {
                 if (!types.has(ref)) {
-                    errors.push(`${where}.unlock.after refers to unknown objective "${ref}"`);
+                    errors.push({key: 'graphcheck_unknownobjective', a: {where: `${where}.unlock.after`, ref}});
                 } else {
                     edges.push(ref);
                 }
@@ -2465,11 +2488,11 @@ export const validate = (graph) => {
         if (objective.type === 'sequence' && isIdList(objective.steps, false)) {
             objective.steps.forEach((ref) => {
                 if (ref === id) {
-                    errors.push(`${where}.steps cannot contain the sequence itself`);
+                    errors.push({key: 'graphcheck_stepsself', a: `${where}.steps`});
                 } else if (!types.has(ref)) {
-                    errors.push(`${where}.steps refers to unknown objective "${ref}"`);
+                    errors.push({key: 'graphcheck_unknownobjective', a: {where: `${where}.steps`, ref}});
                 } else if (types.get(ref) === 'sequence') {
-                    errors.push(`${where}.steps cannot contain another sequence "${ref}"`);
+                    errors.push({key: 'graphcheck_stepssequence', a: {where: `${where}.steps`, ref}});
                 }
             });
         }
@@ -2484,24 +2507,24 @@ export const validate = (graph) => {
     rules.forEach((rule, k) => {
         const where = `rules[${k}]`;
         if (!isObject(rule)) {
-            errors.push(`${where} must be an object`);
+            errors.push({key: 'graphcheck_notobject', a: where});
             return;
         }
         const id = rule.id;
         if (!isId(id)) {
-            errors.push(`${where}.id is not a valid id`);
+            errors.push({key: 'graphcheck_notid', a: `${where}.id`});
         } else if (ruleIds.has(id)) {
-            errors.push(`duplicate rule id "${id}"`);
+            errors.push({key: 'graphcheck_duprule', a: id});
         } else {
             ruleIds.add(id);
         }
         if (has(rule, 'once') && typeof rule.once !== 'boolean') {
-            errors.push(`${where}.once must be true or false`);
+            errors.push({key: 'graphcheck_notbool', a: `${where}.once`});
         }
         validateTrigger(rule.on, `${where}.on`, types, meters, errors);
         const actions = rule.actions;
         if (!Array.isArray(actions) || actions.length === 0) {
-            errors.push(`${where}.actions must be a non-empty array`);
+            errors.push({key: 'graphcheck_nonemptyarray', a: `${where}.actions`});
             return;
         }
         const carried = isObject(rule.on) && rule.on.on === 'carried_into';

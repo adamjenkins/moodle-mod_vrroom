@@ -31,6 +31,7 @@ import {readFileSync} from 'node:fs';
 import {createCutScene, registerScene, validateScript, THROWN_OUT, doorwayPlan, yawTowards, angleTo, figuresOf}
     from '../../runtime/builtin/amd/src/cutscene.js';
 import {SCENARIOS, STEP, trace} from './support/cutscene-trace.mjs';
+import {english} from './support/lang-en.mjs';
 
 /** @var {number} How far off a figure may face from what its move asks (degrees). */
 const TOLERANCE = 10;
@@ -236,7 +237,7 @@ test('a scene with no doors: the v2 beats validate, and the person is found as a
     bad.shots.push({from: 9000, to: 9500, shot: 'outside'});
     bad.cues.push({at: 100, door: 'open'});
     bad.marks.out = {along: 1};
-    const problems = validateScript(bad);
+    const problems = english(validateScript(bad));
     assert.ok(problems.some((p) => p.includes('shots[2]')), 'a doorway shot needs doors');
     assert.ok(problems.some((p) => p.includes('door must be')), 'a door cue needs doors');
     assert.ok(problems.some((p) => p.includes('marks.out')), 'a doorway mark needs doors');

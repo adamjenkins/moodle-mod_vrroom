@@ -29,6 +29,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {evaluate, classify, validate, STATUS, OBJECTIVE} from '../../runtime/builtin/amd/src/graph.js';
+import {english} from './support/lang-en.mjs';
 
 const DELTA = 1e-6;
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -115,7 +116,7 @@ for (const file of validatefiles) {
 
     test(`validator fixture ${fixture.name}`, () => {
         assert.equal(fixture.name, file.replace(/\.json$/, ''));
-        assert.deepEqual(validate(fixture.graph), fixture.errors);
+        assert.deepEqual(english(validate(fixture.graph)), fixture.errors);
     });
 }
 
@@ -174,7 +175,7 @@ test('validator messages match the PHP validator', () => {
         ],
         rules: [],
     };
-    assert.deepEqual(validate(cycle), ['unlock.after cycle: "b" waits for "a"']);
+    assert.deepEqual(english(validate(cycle)), ['unlock.after cycle: "b" waits for "a"']);
 
     const bad = {
         schema: 'vrroom-graph/2',
@@ -192,7 +193,7 @@ test('validator messages match the PHP validator', () => {
                 actions: [{do: 'explode'}, {do: 'open_question', slot: 7}, {do: 'unlock', objective: 'nope'}]},
         ],
     };
-    assert.deepEqual(validate(bad), [
+    assert.deepEqual(english(validate(bad)), [
         'schema must be "vrroom-graph/1"',
         'hidden[0] is not a valid id',
         'duplicate objective id "v-1"',

@@ -168,6 +168,23 @@ const PLACE = /^(spawn|spot|anchor|zone):[A-Za-z0-9_-]{1,64}$|^roleplay:[A-Za-z0
 const OBJECT_ID = /^[A-Za-z0-9_.#-]{1,64}$/;
 
 /**
+ * @var {string[]} The mod_vrroom lang string ids validateScript() and registerScene() can return (the editor prefetches
+ *     them). The same ids as cutscene_script.php where the message is the same; cutcheck_js_* where only this check has it.
+ */
+export const PROBLEM_KEYS = Object.freeze([
+    'cutcheck_end_true', 'cutcheck_face_way_turn_going', 'cutcheck_js_act', 'cutcheck_js_cue_at',
+    'cutcheck_js_cue_kind', 'cutcheck_js_cues_most', 'cutcheck_js_dance', 'cutcheck_js_dir_end', 'cutcheck_js_dir_name',
+    'cutcheck_js_door', 'cutcheck_js_end', 'cutcheck_js_face_towards', 'cutcheck_js_figures_most',
+    'cutcheck_js_gesture', 'cutcheck_js_mark_doorway', 'cutcheck_js_mark_name', 'cutcheck_js_mark_object',
+    'cutcheck_js_mark_place', 'cutcheck_js_mark_shape', 'cutcheck_js_move', 'cutcheck_js_move_from_0',
+    'cutcheck_js_moves_most', 'cutcheck_js_name_word', 'cutcheck_js_names_mark', 'cutcheck_js_needs',
+    'cutcheck_js_point_dir', 'cutcheck_js_point_shape', 'cutcheck_js_say', 'cutcheck_js_shot_camera',
+    'cutcheck_js_shot_doorway', 'cutcheck_js_shot_times', 'cutcheck_js_shot_view', 'cutcheck_js_shots_most',
+    'cutcheck_js_title_text', 'cutcheck_offset_x_z', 'cutcheck_path_one_two_points', 'cutcheck_script_object',
+    'cutcheck_side_1_1',
+]);
+
+/**
  * Whether a value is a plain object.
  *
  * @param {*} v
@@ -197,30 +214,30 @@ const isPoint = (v, n) => Array.isArray(v) && v.length === n && v.every((x) => t
  *
  * @param {Object} script
  * @param {boolean} doorway Whether the script needs the room's doors.
- * @param {string[]} errors
+ * @param {Array<{key: string, a: *}>} errors Problems (mod_vrroom lang ids and values).
  * @returns {Set} the names
  */
 const marksOf = (script, doorway, errors) => {
     const marks = new Set(['start', 'post']);
     Object.entries(isObj(script.marks) ? script.marks : {}).forEach(([name, mark]) => {
         if (!NAME.test(name)) {
-            errors.push(`marks.${name} is not a name`);
+            errors.push({key: 'cutcheck_js_mark_name', a: `marks.${name}`});
         }
         if (isObj(mark) && (typeof mark.along === 'number' || typeof mark.walk === 'number')) {
             if (!doorway) {
-                errors.push(`marks.${name} is on the way through the doors: the script needs doors`);
+                errors.push({key: 'cutcheck_js_mark_doorway', a: `marks.${name}`});
             }
         } else if (isObj(mark) && (typeof mark.place === 'string' || typeof mark.object === 'string')) {
             if (typeof mark.place === 'string' ? !PLACE.test(mark.place) : !OBJECT_ID.test(mark.object)) {
                 errors.push(typeof mark.place === 'string'
-                    ? `marks.${name}.place must be <kind>:<name> (${PLACE_KINDS.join(', ')})`
-                    : `marks.${name}.object is not an object's id`);
+                    ? {key: 'cutcheck_js_mark_place', a: {where: `marks.${name}`, list: PLACE_KINDS.join(', ')}}
+                    : {key: 'cutcheck_js_mark_object', a: `marks.${name}`});
             }
             if (mark.offset !== undefined && !isPoint(mark.offset, 2)) {
-                errors.push(`marks.${name}.offset must be [x, z]`);
+                errors.push({key: 'cutcheck_offset_x_z', a: `marks.${name}`});
             }
         } else if (!(isObj(mark) && isPoint(mark.at, 3))) {
-            errors.push(`marks.${name} must be {along}, {walk}, {place}, {object} or {at}`);
+            errors.push({key: 'cutcheck_js_mark_shape', a: `marks.${name}`});
         }
         marks.add(name);
     });
@@ -231,16 +248,16 @@ const marksOf = (script, doorway, errors) => {
  * A script's needs ({} when it names none), the problems of its title and needs added to errors.
  *
  * @param {Object} script
- * @param {string[]} errors
+ * @param {Array<{key: string, a: *}>} errors Problems (mod_vrroom lang ids and values).
  * @returns {Object}
  */
 const needsProblems = (script, errors) => {
     if (script.title !== undefined && (typeof script.title !== 'string' || script.title.length > LIMITS.title)) {
-        errors.push('title must be text');
+        errors.push({key: 'cutcheck_js_title_text'});
     }
     const needs = isObj(script.needs) ? script.needs : {};
     if (!Array.isArray(needs.cameras) || !Number.isInteger(needs.doors) || needs.doors < 0) {
-        errors.push('needs must name its cameras and doors');
+        errors.push({key: 'cutcheck_js_needs'});
     }
     return needs;
 };
@@ -251,18 +268,18 @@ const needsProblems = (script, errors) => {
  * @param {Object} c The cue.
  * @param {string} where
  * @param {Object} k {marks, figure, one}
- * @returns {string|null}
+ * @returns {{key: string, a: *}|null} a problem (a mod_vrroom lang id and its value)
  */
 const motionProblem = (c, where, k) => {
     if (c.act !== undefined && (!ACTS.includes(c.act) || !k.figure(c.who) || (c.target !== undefined && !k.one(c.target)))) {
-        return `${where}.act must be a pose of a figure`;
+        return {key: 'cutcheck_js_act', a: where};
     }
     if (c.gesture !== undefined && (!GESTURES.includes(c.gesture) || !k.figure(c.who)
         || (c.target !== undefined && !(k.marks.has(c.target) || k.one(c.target))))) {
-        return `${where}.gesture must be a gesture of a figure`;
+        return {key: 'cutcheck_js_gesture', a: where};
     }
     if (c.dance !== undefined && (!DANCES.includes(c.dance) || !k.figure(c.who))) {
-        return `${where}.dance must be a dance of a figure`;
+        return {key: 'cutcheck_js_dance', a: where};
     }
     return null;
 };
@@ -273,24 +290,24 @@ const motionProblem = (c, where, k) => {
  * @param {*} c The cue.
  * @param {string} where
  * @param {Object} k {marks, figure, one, doorway}
- * @returns {string|null}
+ * @returns {{key: string, a: *}|null} a problem (a mod_vrroom lang id and its value)
  */
 const cueProblem = (c, where, k) => {
     if (!isObj(c) || !isTime(c.at) || (c.when !== undefined && c.when !== 'before' && c.when !== 'after')) {
-        return `${where} needs at`;
+        return {key: 'cutcheck_js_cue_at', a: where};
     }
     if (['act', 'gesture', 'dance', 'door', 'say', 'end'].filter((kind) => c[kind] !== undefined).length !== 1) {
-        return `${where} must be one of act, gesture, dance, door, say and end`;
+        return {key: 'cutcheck_js_cue_kind', a: where};
     }
     if (c.door !== undefined && (!['open', 'close', 'shut'].includes(c.door) || !k.doorway)) {
-        return `${where}.door must be open, close or shut, in a script that needs doors`;
+        return {key: 'cutcheck_js_door', a: where};
     }
     if (c.say !== undefined && c.say !== 'line' && !(isObj(c.say) && typeof c.say.text === 'string'
         && c.say.text.length > 0 && c.say.text.length <= LIMITS.say && (c.who === undefined || k.one(c.who)))) {
-        return `${where}.say must be the line or {text} said by one figure`;
+        return {key: 'cutcheck_js_say', a: where};
     }
     if (c.end !== undefined && c.end !== true) {
-        return `${where}.end must be true`;
+        return {key: 'cutcheck_end_true', a: where};
     }
     return motionProblem(c, where, k);
 };
@@ -301,22 +318,21 @@ const cueProblem = (c, where, k) => {
  * @param {*} sh The shot.
  * @param {string} where
  * @param {Object} k {cameras, one, doorway}
- * @returns {string|null}
+ * @returns {{key: string, a: *}|null} a problem (a mod_vrroom lang id and its value)
  */
 const shotProblem = (sh, where, k) => {
     if (!isObj(sh) || !isTime(sh.from) || !isTime(sh.to) || sh.to <= sh.from) {
-        return `${where} needs from < to`;
+        return {key: 'cutcheck_js_shot_times', a: where};
     }
     if (sh.shot !== undefined) {
-        return SHOTS.includes(sh.shot) && k.doorway ? null
-            : `${where} needs a shot (grab, walk, outside or shove) in a script that needs doors`;
+        return SHOTS.includes(sh.shot) && k.doorway ? null : {key: 'cutcheck_js_shot_doorway', a: where};
     }
     if (sh.camera !== undefined) {
-        return k.cameras.includes(sh.camera) ? null : `${where}.camera must be one of the cameras the script needs`;
+        return k.cameras.includes(sh.camera) ? null : {key: 'cutcheck_js_shot_camera', a: where};
     }
     const view = sh.view;
     const looks = isObj(view) && (isPoint(view.look, 3) || (isObj(view.look) && k.one(view.look.who)));
-    return looks && isPoint(view.position, 3) ? null : `${where} needs a shot, a camera or a view {position, look}`;
+    return looks && isPoint(view.position, 3) ? null : {key: 'cutcheck_js_shot_view', a: where};
 };
 
 /**
@@ -326,12 +342,13 @@ const shotProblem = (sh, where, k) => {
  * still).
  *
  * @param {*} script
- * @returns {string[]}
+ * @returns {Array<{key: string, a: *}>} the problems as {key, a}: a mod_vrroom lang string id (PROBLEM_KEYS) and its
+ *     value, rendered by vrroomruntime_builtin/problems; [] when it can be played
  */
 export const validateScript = (script) => {
     const errors = [];
     if (!isObj(script)) {
-        return ['the script must be an object'];
+        return [{key: 'cutcheck_script_object'}];
     }
     const needs = needsProblems(script, errors);
     const doorway = Number.isInteger(needs.doors) && needs.doors > 0;
@@ -343,11 +360,11 @@ export const validateScript = (script) => {
     const dirs = new Set(doorway ? ['hall', 'out'] : []);
     Object.entries(isObj(script.dirs) ? script.dirs : {}).forEach(([name, d]) => {
         if (!NAME.test(name) || name === 'hall' || name === 'out') {
-            errors.push(`dirs.${name} is not a name of a way`);
+            errors.push({key: 'cutcheck_js_dir_name', a: `dirs.${name}`});
         }
         ['from', 'to'].forEach((end) => {
             if (!isObj(d) || !(marks.has(d[end]) || one(d[end]))) {
-                errors.push(`dirs.${name}.${end} must be a mark or a person`);
+                errors.push({key: 'cutcheck_js_dir_end', a: {where: `dirs.${name}`, end: end}});
             }
         });
         dirs.add(name);
@@ -355,50 +372,50 @@ export const validateScript = (script) => {
     const point = (p, where, who) => {
         if (typeof p === 'string') {
             if (!marks.has(p)) {
-                errors.push(`${where} names no mark "${p}"`);
+                errors.push({key: 'cutcheck_js_names_mark', a: {where: where, mark: String(p)}});
             }
         } else if (isObj(p) && (p.beside !== undefined || p.stumble !== undefined)) {
             const at = p.beside !== undefined ? p.beside : p.stumble;
             if (at !== 'visitor' && !marks.has(at) && !(p.beside !== undefined && one(at) && at !== who)) {
-                errors.push(`${where} names no mark "${at}"`);
+                errors.push({key: 'cutcheck_js_names_mark', a: {where: where, mark: String(at)}});
             }
             if (!dirs.has(p.dir)) {
-                errors.push(`${where}.dir must be a way of the script`);
+                errors.push({key: 'cutcheck_js_point_dir', a: where});
             }
             if (p.side !== undefined && p.side !== 1 && p.side !== -1) {
-                errors.push(`${where}.side must be 1 or -1`);
+                errors.push({key: 'cutcheck_side_1_1', a: where});
             }
         } else {
-            errors.push(`${where} must be a mark, {beside, dir} or {stumble, dir}`);
+            errors.push({key: 'cutcheck_js_point_shape', a: where});
         }
     };
     const facing = (f, where) => {
         if (isObj(f) && f.towards !== undefined) {
             if (!(marks.has(f.towards) || one(f.towards))) {
-                errors.push(`${where}.face.towards must be a mark or a person`);
+                errors.push({key: 'cutcheck_js_face_towards', a: where});
             }
             return;
         }
         const dir = isObj(f) ? f.turn || f.going || f.back : f;
         if (!dirs.has(dir)) {
-            errors.push(`${where}.face must be a way, {turn}, {going}, {back} or {towards}`);
+            errors.push({key: 'cutcheck_face_way_turn_going', a: where});
         }
     };
     const moves = Array.isArray(script.moves) ? script.moves : [null];
     if (moves.length > LIMITS.moves) {
-        errors.push(`at most ${LIMITS.moves} moves`);
+        errors.push({key: 'cutcheck_js_moves_most', a: LIMITS.moves});
     }
     const figures = new Set(['visitor']);
     moves.forEach((m, i) => {
         const where = `moves[${i}]`;
         if (!isObj(m) || !figure(m.who) || !isTime(m.from) || !isTime(m.to) || m.to <= m.from
             || (m.over !== undefined && !(isTime(m.over) && m.over > 0))) {
-            errors.push(`${where} needs who (the visitor, the guards or a person) and from < to`);
+            errors.push({key: 'cutcheck_js_move', a: where});
             return;
         }
         figures.add(m.who);
         if (!Array.isArray(m.path) || m.path.length < 1 || m.path.length > 2) {
-            errors.push(`${where}.path must have one or two points`);
+            errors.push({key: 'cutcheck_path_one_two_points', a: where});
         } else {
             m.path.forEach((p, j) => point(p, `${where}.path[${j}]`, m.who));
         }
@@ -406,12 +423,12 @@ export const validateScript = (script) => {
     });
     figures.forEach((who) => {
         if (!(Array.isArray(script.moves) && script.moves.some((m) => isObj(m) && m.who === who && m.from === 0))) {
-            errors.push(`the ${who} need a move from 0`);
+            errors.push({key: 'cutcheck_js_move_from_0', a: who});
         }
     });
     const cues = Array.isArray(script.cues) ? script.cues : [];
     if (cues.length > LIMITS.cues) {
-        errors.push(`at most ${LIMITS.cues} cues`);
+        errors.push({key: 'cutcheck_js_cues_most', a: LIMITS.cues});
     }
     cues.forEach((c, i) => {
         const problem = cueProblem(c, `cues[${i}]`, {marks: marks, figure: figure, one: one, doorway: doorway});
@@ -423,11 +440,11 @@ export const validateScript = (script) => {
         }
     });
     if (cues.filter((c) => isObj(c) && c.end === true).length !== 1) {
-        errors.push('the script must end (one cue {end: true})');
+        errors.push({key: 'cutcheck_js_end'});
     }
     const shots = Array.isArray(script.shots) ? script.shots : [null];
     if (shots.length > LIMITS.shots) {
-        errors.push(`at most ${LIMITS.shots} shots`);
+        errors.push({key: 'cutcheck_js_shots_most', a: LIMITS.shots});
     }
     shots.forEach((sh, i) => {
         const problem = shotProblem(sh, `shots[${i}]`, {cameras: cameras, one: one, doorway: doorway});
@@ -436,7 +453,7 @@ export const validateScript = (script) => {
         }
     });
     if (figures.size > LIMITS.figures) {
-        errors.push(`at most ${LIMITS.figures} figures`);
+        errors.push({key: 'cutcheck_js_figures_most', a: LIMITS.figures});
     }
     return errors;
 };
@@ -446,10 +463,12 @@ export const validateScript = (script) => {
  *
  * @param {string} name A word, as a rule's reset.cutscene names it.
  * @param {Object} script
- * @returns {string[]} the script's problems; [] when registered
+ * @returns {Array<{key: string, a: *}>} the script's problems as {key, a}: a mod_vrroom lang string id (PROBLEM_KEYS)
+ *     and its value, rendered by vrroomruntime_builtin/problems; [] when registered
  */
 export const registerScene = (name, script) => {
-    const errors = /^[a-z][a-z0-9_-]{0,63}$/.test(String(name)) ? validateScript(script) : ['the name must be a word'];
+    const errors = /^[a-z][a-z0-9_-]{0,63}$/.test(String(name)) ? validateScript(script)
+        : [{key: 'cutcheck_js_name_word'}];
     if (!errors.length) {
         SCENES.set(String(name), script);
     }

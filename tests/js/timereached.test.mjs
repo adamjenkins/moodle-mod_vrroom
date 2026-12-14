@@ -28,6 +28,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {evaluate, validate} from '../../runtime/builtin/amd/src/graph.js';
+import {english} from './support/lang-en.mjs';
 
 // The statement queue's timers and page-leave listeners, which these tests never fire.
 globalThis.window = Object.assign(globalThis.window || {}, {setInterval: () => 0, clearInterval: () => null,
@@ -53,7 +54,7 @@ test('a graph with time_reached is valid; a time that is not a name is not', () 
     assert.deepEqual(validate(GRAPH), []);
     const bad = JSON.parse(JSON.stringify(GRAPH));
     bad.rules[0].on.time = 'Departure!';
-    assert.deepEqual(validate(bad), ['rules[0].on.time must be the name of a time of the room clock']);
+    assert.deepEqual(english(validate(bad)), ['rules[0].on.time must be the name of a time of the room clock']);
 });
 
 test('time_reached fires once at the scaled second', () => {

@@ -32,7 +32,8 @@
 
 import {getStrings} from 'core/str';
 import {findScene} from 'mod_vrroom/editor_model-lazy';
-import {ACTS, DANCES, GESTURES, sceneOf, validateScript} from 'vrroomruntime_builtin/cutscene';
+import {ACTS, DANCES, GESTURES, PROBLEM_KEYS, sceneOf, validateScript} from 'vrroomruntime_builtin/cutscene';
+import {text as problemText} from 'vrroomruntime_builtin/problems';
 
 /** @var {string[]} The built-in cut scenes, by name (cutscene.js registry). */
 export const BUILTINS = Object.freeze(['airport-thrown-out']);
@@ -782,7 +783,7 @@ const DANCE_WORDS = ['wave', 'hattip', 'dab', 'horseride', 'macarena', 'letters'
 /** @var {string[]} The words of the list view (editorcutsceneword_<key>). */
 const WORD_KEYS = Object.keys(DEFAULT_WORDS);
 
-/** @var {string[]} Lang strings (mod_vrroom). */
+/** @var {string[]} Lang strings (mod_vrroom), with the script check's problems (PROBLEM_KEYS), so none shows as an id. */
 const STRINGS = ['editorcutscenes', 'editorcutscenes_help', 'editorcutscenechoose', 'editorcutscenenone',
     'editorcutscenenew', 'editorcutscenenewtitle', 'editorcutscenefromairport', 'editorcutscenebuiltinairport',
     'editorcutscenedelete', 'editorcutscenedeleted', 'editorcutscenetitle', 'editorcutsceneempty', 'editorcutscenemax',
@@ -804,7 +805,8 @@ const STRINGS = ['editorcutscenes', 'editorcutscenes_help', 'editorcutscenechoos
     .concat(WORD_KEYS.map((k) => `editorcutsceneword_${k}`))
     .concat(ACT_WORDS.map((k) => `editorcutsceneact_${k}`))
     .concat(GESTURE_WORDS.map((k) => `editorcutscenegesture_${k}`))
-    .concat(DANCE_WORDS.map((k) => `editorcutscenedance_${k}`));
+    .concat(DANCE_WORDS.map((k) => `editorcutscenedance_${k}`))
+    .concat(PROBLEM_KEYS);
 
 /** @var {Object} The built-ins' lang strings. */
 const BUILTIN_TITLES = {'airport-thrown-out': 'editorcutscenebuiltinairport'};
@@ -1608,7 +1610,7 @@ export const init = (region, model, context, deps) => {
         out.push(ph);
         if (problems.length) {
             const ul = el('ul', 'small text-warning-emphasis mb-2 vrroom-cutscene-problems');
-            problems.forEach((p) => ul.append(el('li', '', p)));
+            problems.forEach((p) => ul.append(el('li', '', problemText(p, str))));
             out.push(ul);
         }
 

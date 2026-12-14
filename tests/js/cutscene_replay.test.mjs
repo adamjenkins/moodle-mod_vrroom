@@ -31,6 +31,7 @@ import {readFileSync} from 'node:fs';
 import {createCutScene, registerScene, sceneOf, validateScript, THROWN_OUT, placesFit}
     from '../../runtime/builtin/amd/src/cutscene.js';
 import {GOLDEN, SCENARIOS, trace} from './support/cutscene-trace.mjs';
+import {english} from './support/lang-en.mjs';
 
 const golden = JSON.parse(readFileSync(GOLDEN)).scenarios;
 
@@ -125,7 +126,7 @@ test('a script that cannot be played is refused', () => {
     bad.cues = bad.cues.filter((c) => !c.end);
     bad.shots[0].shot = 'drone';
     bad.moves[0].from = 100;
-    assert.deepEqual(validateScript(bad), [
+    assert.deepEqual(english(validateScript(bad)), [
         'moves[2].path[0] names no mark "nowhere"',
         'the visitor need a move from 0',
         'cues[0].act must be a pose of a figure',
@@ -134,5 +135,5 @@ test('a script that cannot be played is refused', () => {
     ]);
     assert.notDeepEqual(registerScene('broken', bad), []);
     assert.equal(sceneOf('broken'), null);
-    assert.deepEqual(registerScene('Not a word', THROWN_OUT), ['the name must be a word']);
+    assert.deepEqual(english(registerScene('Not a word', THROWN_OUT)), ['the name must be a word']);
 });

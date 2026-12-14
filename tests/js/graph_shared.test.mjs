@@ -26,6 +26,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {evaluate, validate} from '../../runtime/builtin/amd/src/graph.js';
+import {english} from './support/lang-en.mjs';
 
 /**
  * The campground's fire as a graph: a log into the pit adds 15; the fire full (90, up) is a task; out (0) fails.
@@ -130,7 +131,7 @@ test('a room collect needs a zone: the same message as the server', () => {
     const nozone = woodpile('room');
     delete nozone.objectives[0].into;
     nozone.objectives[0].targets = ['log', 'log2', 'log3'];
-    assert.ok(validate(nozone).includes('objectives[0].scope room needs into: a room counts deliveries into a zone'));
+    assert.ok(english(validate(nozone)).includes('objectives[0].scope room needs into: a room counts deliveries into a zone'));
 });
 
 test('inert unless used: a room collect without the option counts this student\'s own deliveries, as before', () => {
