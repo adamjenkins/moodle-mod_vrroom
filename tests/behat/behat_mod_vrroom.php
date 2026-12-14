@@ -86,6 +86,29 @@ class behat_mod_vrroom extends behat_base {
         \mod_vrroom\local\editor\editor_manager::save($cm, $context, $vrroom, json_encode($document));
     }
 
+    /**
+     * Give a VR room activity's first room a thing that can be carried, and no tasks or rules (so a task the teacher
+     * adds is the first), saved through the room editor's own save as the admin, as a teacher's edit is.
+     *
+     * @Given /^the VR room "([^"]*)" has only a thing "([^"]*)" that can be carried$/
+     * @param string $name activity name
+     * @param string $thing the thing's name
+     */
+    public function the_vrroom_has_only_a_carryable(string $name, string $thing): void {
+        global $DB;
+        $cm = $this->get_cm_by_activity_name('vrroom', $name);
+        $context = \context_module::instance($cm->id);
+        \core\session\manager::set_user(get_admin());
+        $vrroom = $DB->get_record('vrroom', ['id' => $cm->instance], '*', MUST_EXIST);
+        $loaded = \mod_vrroom\local\editor\editor_manager::load($cm, $context, $vrroom);
+        $document = json_decode($loaded['documentjson'], true, 512, JSON_THROW_ON_ERROR);
+        $document['scenes'][0]['interactables'] = [['id' => 'thing1', 'kind' => 'grabbable', 'name' => $thing,
+            'position' => [0, 1.2, 2], 'shape' => 'box', 'size' => [0.45, 0.13, 0.13], 'physics' => ['mass' => 2]]];
+        $document['graph']['objectives'] = [];
+        $document['graph']['rules'] = [];
+        \mod_vrroom\local\editor\editor_manager::save($cm, $context, $vrroom, json_encode($document));
+    }
+
     /** @var string CSS selector of a started room. */
     private const READY_SELECTOR = '[data-region="vrroom-root"][data-vrroom-ready]';
 

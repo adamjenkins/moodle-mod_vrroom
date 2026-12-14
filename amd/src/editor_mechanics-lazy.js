@@ -138,21 +138,34 @@ export const peopleNeeded = (graph, meter, scenes = []) => {
  *
  * @param {Object} graph the task graph
  * @param {Object[]} scenes the rooms' scenes
- * @returns {Object[]} [{name, people}] in graph then scene order
+ * @returns {Object[]} [{name, people, kind: together|heavy}] in graph then scene order
  */
 export const groupTasksOf = (graph, scenes = []) => {
     const size = (node) => (Number.isInteger(node.people) ? node.people
         : Math.max(2, Math.min(8, list(node.objects).length)));
     const out = [];
     list(graph && graph.objectives).filter((o) => isObject(o) && o.type === 'together')
-        .forEach((o) => out.push({name: String(o.title || o.id), people: size(o)}));
+        .forEach((o) => out.push({name: String(o.title || o.id), people: size(o), kind: 'together'}));
     list(graph && graph.rules).filter((r) => isObject(r) && isObject(r.on) && r.on.on === 'together')
-        .forEach((r) => out.push({name: String(r.id), people: size(r.on)}));
+        .forEach((r) => out.push({name: String(r.id), people: size(r.on), kind: 'together'}));
     list(scenes).filter(isObject).flatMap((scene) => list(scene.props).concat(list(scene.interactables)))
         .filter((t) => isObject(t) && isObject(t.physics) && Number.isInteger(t.physics.needs) && t.physics.needs > 1)
-        .forEach((t) => out.push({name: String(t.name || t.id), people: t.physics.needs}));
+        .forEach((t) => out.push({name: String(t.name || t.id), people: t.physics.needs, kind: 'heavy'}));
     return out;
 };
+
+/**
+ * The group tasks named for the Tasks tab's notice, each with what its number is: "Lift a log: 2 people at once; Log:
+ * 2 people to carry" (the Story tab's words, storytasktogether and storytaskheavy).
+ *
+ * @param {Object[]} groups from groupTasksOf()
+ * @param {Object} str the editor's strings
+ * @returns {string}
+ */
+export const groupTasksLine = (groups, str) => groups.map((g) => {
+    const words = String(g.kind === 'heavy' ? str.storytaskheavy : str.storytasktogether);
+    return `${g.name}: ${words.split('{$a->people}').join(String(g.people))}`;
+}).join('; ');
 
 /**
  * An id not yet taken, from a base: "fire", then "fire2", "fire3"...
@@ -566,6 +579,7 @@ export const init = (container, model, hooks = {}) => {
         'mechanicsguarded_help', 'mechanicsbarrier', 'mechanicsbarrier_help', 'mechanicsadded', 'mechanicskeepname',
         'mechanicsnone', 'mechanicsthresholds', 'mechanicsscope', 'mechanicsscope_personal', 'mechanicsscope_room',
         'mechanicsscope_help', 'mechanicscollectroom', 'mechanicspeople', 'mechanicspeople_personal', 'mechanicsgroup',
+        'storytaskheavy', 'storytasktogether',
         'editorchange_add',
         'editorchange_edit', 'editorchange_delete', 'mechanicsroles', 'mechanicsroles_help', 'mechanicsnoroles',
         'mechanicsaddrole', 'mechanicsnewrole', 'mechanicsremoverole', 'mechanicsrolename', 'mechanicsroleprompt',
@@ -1062,7 +1076,7 @@ export const init = (container, model, hooks = {}) => {
         if (groups.length) {
             const most = Math.max(...groups.map((g) => g.people));
             const note = el('p', 'small', fillAll(str.mechanicsgroup, {people: most,
-                tasks: groups.map((g) => `${g.name} (${g.people})`).join(', ')}));
+                tasks: groupTasksLine(groups, str)}));
             note.dataset.region = 'vrroom-mechanics-group';
             container.append(note);
         }

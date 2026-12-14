@@ -187,7 +187,17 @@ test('group tasks and the people each takes: together (people, or its objects), 
         {id: 'greet', type: 'interact', target: 'door'}],
     rules: [{id: 'levers', on: {on: 'together', objects: ['l1', 'l2']}, actions: []}]};
     const scenes = [{props: [{id: 'log', name: 'Log', physics: {needs: 2}}, {id: 'cup', physics: {}}]}];
-    assert.deepEqual(groupTasksOf(graph, scenes), [{name: 'Both rods on the mat', people: 3}, {name: 'levers', people: 2},
-        {name: 'Log', people: 2}]);
+    assert.deepEqual(groupTasksOf(graph, scenes), [{name: 'Both rods on the mat', people: 3, kind: 'together'},
+        {name: 'levers', people: 2, kind: 'together'}, {name: 'Log', people: 2, kind: 'heavy'}]);
     assert.deepEqual(groupTasksOf({objectives: [{id: 'greet', type: 'interact'}]}, []), []);
+});
+
+test('bug: the group tasks notice names what each number is (2 people at once, 2 people to carry), not "(2)"', async() => {
+    const {groupTasksLine} = await import('mod_vrroom/editor_mechanics-lazy');
+    const graph = {objectives: [{id: 'together', type: 'together', title: 'Lift a log onto the fire together',
+        objects: ['logs'], zones: ['fire_ring'], people: 2}], rules: [{id: 'chorus', on: {on: 'together', objects: ['a', 'b', 'c']}}]};
+    const scenes = [{interactables: [{id: 'logs', name: 'Log', physics: {needs: 2, set: {count: 6}}}]}];
+    const str = {storytasktogether: '{$a->people} people at once', storytaskheavy: '{$a->people} people to carry'};
+    assert.equal(groupTasksLine(groupTasksOf(graph, scenes), str),
+        'Lift a log onto the fire together: 2 people at once; chorus: 3 people at once; Log: 2 people to carry');
 });
