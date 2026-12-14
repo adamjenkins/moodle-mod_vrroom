@@ -290,7 +290,8 @@ function xmldb_vrroom_upgrade(int $oldversion): bool {
         $table = new xmldb_table('vrroom');
         foreach (
             [
-            new xmldb_field('startmood', XMLDB_TYPE_CHAR, '10', null, XMLDB_NOTNULL, null, '', 'failretry'),
+            // Nullable (the step after it): a CHAR NOT NULL with an empty default is one XMLDB warns of.
+            new xmldb_field('startmood', XMLDB_TYPE_CHAR, '10', null, null, null, null, 'failretry'),
             new xmldb_field('daycycle', XMLDB_TYPE_INTEGER, '4', null, XMLDB_NOTNULL, null, '0', 'startmood'),
             ] as $field
         ) {
@@ -299,6 +300,18 @@ function xmldb_vrroom_upgrade(int $oldversion): bool {
             }
         }
         upgrade_mod_savepoint(true, 2026121400, 'vrroom');
+    }
+
+    if ($oldversion < 2026121401) {
+        // The room's start time of day: nullable with no default (null and '' both mean the room's own first mood), not a
+        // CHAR NOT NULL with an empty default, which XMLDB warns of on every install.
+        $table = new xmldb_table('vrroom');
+        $field = new xmldb_field('startmood', XMLDB_TYPE_CHAR, '10', null, null, null, null, 'failretry');
+        if ($dbman->field_exists($table, $field)) {
+            $dbman->change_field_default($table, $field);
+            $dbman->change_field_notnull($table, $field);
+        }
+        upgrade_mod_savepoint(true, 2026121401, 'vrroom');
     }
 
     return true;

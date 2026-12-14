@@ -149,4 +149,26 @@ final class upgrade_test extends \advanced_testcase {
         $DB->insert_record('vrroom_overrides', (object)['vrroomid' => $module->id, 'userid' => $student->id,
             'timepressure' => 0]);
     }
+
+    /**
+     * No column of the schema is CHAR NOT NULL with an empty default: XMLDB warns of it on every install (the daylight
+     * startmood column did, 2026-12-14: 'XMLDB has detected one CHAR NOT NULL column (startmood) with '' ...'), and the
+     * column a room starts at is a nullable one whose null means the room's own first mood.
+     */
+    public function test_no_char_not_null_with_empty_default(): void {
+        global $CFG, $DB;
+        // The file as written (xmldb_file mends the default while it loads, and says so only in a debugging message).
+        $xml = simplexml_load_file($CFG->dirroot . '/mod/vrroom/db/install.xml');
+        $bad = [];
+        foreach ($xml->xpath('//TABLE/FIELDS/FIELD') as $field) {
+            $char = (string)$field['TYPE'] === 'char' && (string)$field['NOTNULL'] === 'true';
+            if ($char && isset($field['DEFAULT']) && (string)$field['DEFAULT'] === '') {
+                $bad[] = (string)$field['NAME'];
+            }
+        }
+        $this->assertSame([], $bad);
+        $column = $DB->get_columns('vrroom')['startmood'];
+        $this->assertFalse((bool)$column->not_null);
+        $this->assertSame('', \mod_vrroom\local\daylight::clean_startmood(null));
+    }
 }
