@@ -478,3 +478,24 @@ test('a rod clicked near its end is held by that point in front of the view, not
     assert.ok(Math.abs(holdpoint.x - rod.x - 0.04) < 0.003, 'the centre 4 cm from the hold point, along the rod: '
         + rod.toArray() + ' against ' + holdpoint.toArray());
 });
+
+test('taking a rod out of the tray to a hand below and aside does not knock the rods round it away', async() => {
+    // A tray's two layers of pairs: 10 cm long (x), 1 cm wide, pairs 11 mm apart (z), the upper layer on the lower.
+    // The rods table's case: a click takes an upper rod and holds it in front of the view, 30 cm aside and below the
+    // tray's top, so a sweep from the tray to there cuts through the rods under and beside it.
+    const {physics} = await world([
+        rod('l0', [0, 0.005, 0], 0, {calm: true}), rod('l1', [0, 0.005, 0.011], 0, {calm: true}),
+        rod('u0', [0, 0.0152, 0], 0, {calm: true}), rod('u1', [0, 0.0152, 0.011], 0, {calm: true})]);
+    run(physics, 1);
+    const before = new Map(['l0', 'l1', 'u1'].map((k) => [k, pos(physics, k)]));
+    assert.equal(physics.take('u0', 'me'), true);
+    for (let t = 0; t < 1; t += 1 / 60) {
+        physics.hold('u0', [-0.2, 0.006, -0.2], [0, 0, 0, 1]);
+        physics.step(1 / 60);
+    }
+    run(physics, 1);
+    before.forEach((at, k) => {
+        const moved = pos(physics, k).distanceTo(at);
+        assert.ok(moved < 2 * MM, `${k} stays where it lay; it moved ${(moved * 1000).toFixed(1)} mm`);
+    });
+});

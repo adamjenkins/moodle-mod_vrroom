@@ -208,6 +208,13 @@ export const SNAP_NEAR = 0.006;
  */
 export const CONTACT_GAP = 2 * TUNING.skin;
 
+/**
+ * @var {number} The most (m) a held body is swept in one step; a longer move (the first frame of a take, from where it
+ * lay to the hand, or a hand that jumped) puts it there at once. A kinematic body swept far in one step moves at tens of
+ * metres a second, and its contacts drag and throw what lies beside it (a tray's rod next to the one taken).
+ */
+export const HOLD_JUMP = 0.05;
+
 /** @var {number} How far (m) above the top of a thing a put-down point may be and still count as on it. */
 const ON_TOP = 0.004;
 
@@ -486,7 +493,7 @@ export const createPhysics = (THREE, options = {}) => {
         }
         const collider = world.createCollider(cdesc, body);
         const entry = {key: key, id: id, object: object, settings: s, body: body, collider: collider, box: box,
-            home: home, target: null, sent: null, holder: '', fills: 0, water: null};
+            home: home, target: null, sent: null, holder: '', taken: false, fills: 0, water: null};
         object.userData.vrroomBody = key;
         bodies.set(key, entry);
         byCollider.set(collider.handle, entry);
@@ -1171,6 +1178,8 @@ export const createPhysics = (THREE, options = {}) => {
             }
             e.holder = String(who);
             e.body.setBodyType(R.RigidBodyType.KinematicPositionBased, true);
+            // The first hold() moves it to the hand at once, not by sweeping it there (HOLD_JUMP).
+            e.taken = true;
             return true;
         },
 
@@ -1189,9 +1198,18 @@ export const createPhysics = (THREE, options = {}) => {
             e.object.position.set(p[0], p[1], p[2]);
             e.object.quaternion.set(q[0], q[1], q[2], q[3]).normalize();
             e.object.updateMatrixWorld(true);
-            e.body.setNextKinematicTranslation({x: p[0], y: p[1], z: p[2]});
-            e.body.setNextKinematicRotation({x: e.object.quaternion.x, y: e.object.quaternion.y,
-                z: e.object.quaternion.z, w: e.object.quaternion.w});
+            const to = {x: p[0], y: p[1], z: p[2]};
+            const turn = {x: e.object.quaternion.x, y: e.object.quaternion.y, z: e.object.quaternion.z,
+                w: e.object.quaternion.w};
+            const at = e.body.translation();
+            if (e.taken || Math.hypot(to.x - at.x, to.y - at.y, to.z - at.z) > HOLD_JUMP) {
+                // Put there, not swept there: no speed, so nothing beside where it was is dragged or thrown.
+                e.body.setTranslation(to, true);
+                e.body.setRotation(turn, true);
+                e.taken = false;
+            }
+            e.body.setNextKinematicTranslation(to);
+            e.body.setNextKinematicRotation(turn);
         },
 
         /**
