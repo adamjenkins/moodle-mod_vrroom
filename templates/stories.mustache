@@ -1,0 +1,66 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template mod_vrroom/stories
+
+    The story library of a course (stories.php): a list of stories, one card each (mod_vrroom/stories_card).
+
+    Context variables required for this template:
+    * hasstories - whether there is any story
+    * stories - the cards (see mod_vrroom/stories_card)
+
+    Example context (json):
+    {
+        "hasstories": true,
+        "stories": [
+            {
+                "uid": "vrroom-story-0",
+                "id": "plugin:airport",
+                "title": "The airport",
+                "source": "Comes with VR room",
+                "summary": "Check in, pass security and board your flight.",
+                "haspreview": false,
+                "previewurl": "",
+                "previewalt": "Picture of the story The airport",
+                "rooms": ["Forecourt", "Check-in hall"],
+                "hasuses": true,
+                "uses": ["People: Ana, Ben", "House rules: 3"],
+                "actionurl": "https://example.com/mod/vrroom/stories.php?course=2",
+                "courseid": 2,
+                "sesskey": "abc123",
+                "sections": [{"id": 10, "name": "General", "selected": true}],
+                "uselabel": "Use The airport in this course",
+                "downloadurl": "https://example.com/mod/vrroom/storyfile.php?course=2",
+                "downloadlabel": "Download The airport"
+            }
+        ]
+    }
+}}
+<div class="vrroom-stories">
+    {{#hasstories}}
+    <ul class="vrroom-stories-list list-unstyled">
+        {{#stories}}
+        <li class="vrroom-stories-item">
+            {{> mod_vrroom/stories_card }}
+        </li>
+        {{/stories}}
+    </ul>
+    {{/hasstories}}
+    {{^hasstories}}
+    <p>{{#str}}storynone, mod_vrroom{{/str}}</p>
+    {{/hasstories}}
+</div>

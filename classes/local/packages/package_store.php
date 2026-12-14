@@ -39,7 +39,8 @@ final class package_store {
     public const ACTIVITY_AREA = 'packages';
 
     /**
-     * Read, check and keep an uploaded package.
+     * Read, check and keep an uploaded package. A world package (world.json at its root) is kept only in the site
+     * library, as a story (kind 'world', keep_world()); uploaded to an activity it is refused here as before.
      *
      * @param string $zip The uploaded file.
      * @param int $vrroomid The activity, or 0 for the site library.
@@ -56,6 +57,14 @@ final class package_store {
         string $licence = licences::FROM_PACKAGE
     ): array {
         $work = make_request_directory();
+        if ($vrroomid === 0 && world_reader::is_world($zip)) {
+            // A story (a whole activity as a world package) for the site library's story library.
+            $world = world_reader::read($zip, $work);
+            if (!$world['ok']) {
+                return ['ok' => false, 'errors' => $world['errors'], 'id' => 0];
+            }
+            return ['ok' => true, 'errors' => [], 'id' => self::keep_world($world, $zip, $userid, $licence)];
+        }
         $read = package_reader::read($zip, $work);
         if (!$read['ok']) {
             return ['ok' => false, 'errors' => $read['errors'], 'id' => 0];
@@ -87,6 +96,46 @@ final class package_store {
             throw new \coding_exception('Only a package that passed its checks can be kept');
         }
         return self::keep($read, $zip, $vrroomid, $userid, $context, $licence);
+    }
+
+    /**
+     * Keep a checked world package in the site library as a story (kind 'world'): its row, with what the story library
+     * shows of it in the manifest (story_library::describe()), and the package itself under /_package/. None of its
+     * files is kept on its own (packagefile.php serves nothing of it); it is read again when it is used.
+     *
+     * @param array $world world_reader::read()'s result, ok.
+     * @param string $zip The uploaded file.
+     * @param int $userid Who uploads it.
+     * @param string $licence The site licence chosen (licences::FROM_PACKAGE: as the package states).
+     * @return int The row's id.
+     */
+    private static function keep_world(array $world, string $zip, int $userid, string $licence): int {
+        global $DB;
+        $package = $world['package'];
+        $held = licences::resolve($licence, is_string($package['licence'] ?? null) ? $package['licence'] : '');
+        $story = \mod_vrroom\local\stories\story_library::describe($zip);
+        $title = is_string($package['title'] ?? null) && trim($package['title']) !== '' ? trim($package['title'])
+            : (string)$package['id'];
+        $row = (object)[
+            'vrroomid' => 0,
+            'packageid' => $package['id'],
+            'version' => $package['version'],
+            'kind' => world_reader::KIND,
+            'title' => \core_text::substr($title, 0, 255),
+            'sha256' => hash_file('sha256', $zip),
+            'manifest' => json_encode(
+                ['package' => $package, 'world' => $world['world'], 'story' => $story, 'moodlelicence' => $held],
+                JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+            ),
+            'userid' => $userid,
+            'timecreated' => time(),
+        ];
+        $row->id = $DB->insert_record('vrroom_packages', $row);
+        [$place, $area] = self::place(0);
+        get_file_storage()->create_file_from_pathname(['contextid' => $place->id, 'component' => 'mod_vrroom',
+            'filearea' => $area, 'itemid' => $row->id, 'filepath' => '/_package/',
+            'filename' => "{$package['id']}-{$package['version']}.vrpack", 'userid' => $userid, 'license' => $held], $zip);
+        return (int)$row->id;
     }
 
     /**
@@ -215,7 +264,8 @@ final class package_store {
     }
 
     /**
-     * The packages of the library (vrroomid 0) or of an activity, newest first.
+     * The packages of the library (vrroomid 0) or of an activity, newest first: rooms, exhibits and, in the library,
+     * stories (kind 'world').
      *
      * @param int $vrroomid The activity, or 0.
      * @return \stdClass[]

@@ -72,6 +72,13 @@ class mod_vrroom_mod_form extends moodleform_mod {
         // Run mode and template.
         $mform->addElement('header', 'vrroomsettings', get_string('vrroomsettings', 'vrroom'));
         $mform->setExpanded('vrroomsettings');
+        // A new activity may instead start from a story of the story library (stories.php).
+        if (empty($this->_instance) && \mod_vrroom\local\stories\story_library::can_use(\context_course::instance($courseid))) {
+            $mform->addElement('static', 'vrroom_storylink', '', html_writer::link(
+                \mod_vrroom\local\stories\story_library::url($courseid),
+                get_string('storystartfrom', 'mod_vrroom')
+            ));
+        }
 
         // Only run modes that can launch now are offered, plus the activity's own one (marked when it
         // is not ready), so a teacher cannot pick a run mode that would lock students out (view.php).

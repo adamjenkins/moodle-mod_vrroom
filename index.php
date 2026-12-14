@@ -43,6 +43,14 @@ $PAGE->set_pagelayout('incourse');
 
 echo $OUTPUT->header();
 echo $OUTPUT->heading($strplural);
+// Those who may add a VR room here may start one from a story of the story library.
+if (\mod_vrroom\local\stories\story_library::can_use($coursecontext)) {
+    echo html_writer::div(html_writer::link(
+        \mod_vrroom\local\stories\story_library::url((int)$course->id),
+        get_string('storystartfrom', 'mod_vrroom'),
+        ['class' => 'btn btn-secondary']
+    ), 'mb-3');
+}
 
 $instances = get_all_instances_in_course('vrroom', $course);
 if (!$instances) {

@@ -442,6 +442,12 @@ final class package_reader {
             return [[], [], $texts];
         }
         $kind = $package['kind'] ?? null;
+        if ($kind === world_reader::KIND) {
+            // A world (a whole activity, a story) is read by world_reader, from the world.json at its root.
+            $this->fail('package.json', 'kind', 'is "world": a world package (several rooms, with world.json at its '
+                . 'root) is added to the site\'s story library, an empty room or the room editor, not as one room');
+            return [[], [], $texts];
+        }
         if ($kind !== 'room' && $kind !== 'exhibit') {
             $this->fail('package.json', 'kind', 'must be "room" or "exhibit"');
             return [[], [], $texts];

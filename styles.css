@@ -501,3 +501,16 @@
 .vrroom-composer .vrroom-composer-savestatus {
     min-height: 1.5em;
 }
+
+/* The story library (stories.php): the stories as cards in a grid, one column on a phone. */
+.vrroom-stories .vrroom-stories-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr)); /* stylelint-disable-line csstree/validator */
+    gap: 1rem;
+    padding: 0;
+}
+
+.vrroom-stories .vrroom-story-preview {
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+}

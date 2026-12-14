@@ -44,7 +44,7 @@ if ($delete && confirm_sesskey()) {
         package_store::delete($delete);
         redirect(
             $url,
-            get_string('libraryremoved', 'mod_vrroom', format_string($row->title)),
+            get_string($row->kind === 'world' ? 'storyremoved' : 'libraryremoved', 'mod_vrroom', format_string($row->title)),
             null,
             \core\output\notification::NOTIFY_SUCCESS
         );
@@ -69,9 +69,10 @@ if ($data = $form->get_data()) {
         $file->copy_content_to($zip);
         $result = package_store::upload($zip, 0, (int)$USER->id, null, (string)($data->licence ?? ''));
         if ($result['ok']) {
+            $added = package_store::get($result['id']);
             redirect(
                 $url,
-                get_string('libraryadded', 'mod_vrroom', format_string(package_store::get($result['id'])->title)),
+                get_string($added->kind === 'world' ? 'storyadded' : 'libraryadded', 'mod_vrroom', format_string($added->title)),
                 null,
                 \core\output\notification::NOTIFY_SUCCESS
             );
@@ -95,6 +96,9 @@ if ($refused) {
 $form->display();
 
 $rows = package_store::list(0);
+// Stories (whole activities, kind 'world') have their own table below.
+$stories = array_values(array_filter($rows, fn($row) => $row->kind === 'world'));
+$rows = array_values(array_filter($rows, fn($row) => $row->kind !== 'world'));
 if (!$rows) {
     echo html_writer::tag('p', get_string('libraryempty', 'mod_vrroom'));
 } else {
@@ -143,6 +147,59 @@ if (!$rows) {
             package_store::licence_html($row) . $changelicence,
             userdate($row->timecreated, get_string('strftimedatetimeshort', 'langconfig')),
             $download . $button]);
+    }
+    $table->finish_output();
+}
+
+// The story library: whole activities (world packages) teachers start from in a course (stories.php).
+echo $OUTPUT->heading(get_string('storylibrary', 'mod_vrroom'), 3);
+echo html_writer::tag('p', get_string('storylibrary_admin', 'mod_vrroom'), ['class' => 'text-body-secondary']);
+if (!$stories) {
+    echo html_writer::tag('p', get_string('storylibraryempty', 'mod_vrroom'));
+} else {
+    require_once($CFG->libdir . '/tablelib.php');
+    $table = new flexible_table('mod-vrroom-library-stories');
+    // Its own request parameters, so sorting one table leaves the other as it was.
+    $table->set_control_variables([TABLE_VAR_SORT => 'ssort', TABLE_VAR_HIDE => 'shide', TABLE_VAR_SHOW => 'sshow',
+        TABLE_VAR_IFIRST => 'sifirst', TABLE_VAR_ILAST => 'silast', TABLE_VAR_PAGE => 'spage', TABLE_VAR_RESET => 'sreset',
+        TABLE_VAR_DIR => 'sdir']);
+    $table->define_columns(['storytitle', 'storyrooms', 'storyversion', 'storyadded', 'storyactions']);
+    $table->define_headers([get_string('storytitle', 'mod_vrroom'), get_string('storyrooms', 'mod_vrroom'),
+        get_string('libraryversion', 'mod_vrroom'), get_string('libraryadded_when', 'mod_vrroom'), '']);
+    $table->define_baseurl($url);
+    $table->sortable(true, 'storytitle', SORT_ASC);
+    $table->no_sorting('storyactions');
+    $table->set_attribute('class', 'generaltable');
+    $table->set_attribute('id', 'mod-vrroom-library-stories');
+    $table->setup();
+    // The rooms' titles, as the story library describes the story (its manifest).
+    foreach ($stories as $row) {
+        $data = json_decode((string)$DB->get_field('vrroom_packages', 'manifest', ['id' => $row->id]), true);
+        $rooms = is_array($data['story']['rooms'] ?? null) ? array_filter($data['story']['rooms'], 'is_string') : [];
+        $row->roomtitles = implode(', ', $rooms);
+    }
+    $stories = table_sort::rows($stories, $table->get_sort_columns(), [
+        'storytitle' => fn($row) => format_string($row->title),
+        'storyrooms' => fn($row) => $row->roomtitles,
+        'storyversion' => fn($row) => $row->version,
+        'storyadded' => fn($row) => (int)$row->timecreated,
+    ]);
+    foreach ($stories as $row) {
+        $name = format_string($row->title);
+        $remove = $OUTPUT->action_link(
+            new moodle_url($url, ['delete' => $row->id, 'sesskey' => sesskey()]),
+            get_string('libraryremove', 'mod_vrroom'),
+            new confirm_action(get_string('storyremoveconfirm', 'mod_vrroom', $name)),
+            ['class' => 'btn btn-sm btn-outline-danger', 'aria-label' => get_string('libraryremove', 'mod_vrroom') . ': ' . $name]
+        );
+        $download = html_writer::link(
+            package_store::download_url($row),
+            get_string('packagedownload', 'mod_vrroom'),
+            ['class' => 'btn btn-sm btn-outline-secondary me-2', 'aria-label' => get_string('packagedownload', 'mod_vrroom')
+            . ': ' . $name]
+        );
+        $table->add_data([$name, s($row->roomtitles), s($row->version),
+            userdate($row->timecreated, get_string('strftimedatetimeshort', 'langconfig')), $download . $remove]);
     }
     $table->finish_output();
 }

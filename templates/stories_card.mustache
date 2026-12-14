@@ -1,0 +1,97 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template mod_vrroom/stories_card
+
+    One story of a course's story library (mod_vrroom/stories): its picture, title, summary, rooms and what it uses,
+    a form that makes a VR room from it in the chosen section ("Use in this course"), and its download. Every text is
+    plain text, escaped here.
+
+    Context variables required for this template:
+    * uid - a unique prefix for the card's element ids
+    * id - the story's id (sent with the form)
+    * title, source, summary - plain text
+    * haspreview, previewurl, previewalt - the picture, its address and its alternative text
+    * rooms - the rooms' titles
+    * hasuses, uses - what the story uses, one line each
+    * actionurl, courseid, sesskey - where the form is sent
+    * sections - the course's sections [{id, name, selected}]
+    * uselabel, downloadurl, downloadlabel - the buttons' accessible names and the download's address
+
+    Example context (json):
+    {
+        "uid": "vrroom-story-0",
+        "id": "library:12",
+        "title": "The campground",
+        "source": "Shared on this site",
+        "summary": "Build a fire and keep it going until night.",
+        "haspreview": true,
+        "previewurl": "https://example.com/mod/vrroom/storyfile.php?course=2&what=preview",
+        "previewalt": "Picture of the story The campground",
+        "rooms": ["Campsite"],
+        "hasuses": true,
+        "uses": ["Meters: Fire", "A room clock"],
+        "actionurl": "https://example.com/mod/vrroom/stories.php?course=2",
+        "courseid": 2,
+        "sesskey": "abc123",
+        "sections": [{"id": 10, "name": "General", "selected": false}, {"id": 11, "name": "Week 1", "selected": true}],
+        "uselabel": "Use The campground in this course",
+        "downloadurl": "https://example.com/mod/vrroom/storyfile.php?course=2&what=package",
+        "downloadlabel": "Download The campground"
+    }
+}}
+<article class="vrroom-story card h-100" aria-labelledby="{{uid}}-title">
+    {{#haspreview}}
+    <img class="vrroom-story-preview card-img-top" src="{{previewurl}}" alt="{{previewalt}}" loading="lazy">
+    {{/haspreview}}
+    <div class="card-body">
+        <h3 class="h4 card-title" id="{{uid}}-title">{{title}}</h3>
+        <p class="small text-body-secondary">{{source}}</p>
+        {{#summary}}
+        <p class="vrroom-story-summary">{{summary}}</p>
+        {{/summary}}
+        <h4 class="h6">{{#str}}storyrooms, mod_vrroom{{/str}}</h4>
+        <ul class="vrroom-story-rooms">
+            {{#rooms}}
+            <li>{{.}}</li>
+            {{/rooms}}
+        </ul>
+        {{#hasuses}}
+        <h4 class="h6">{{#str}}storyuses, mod_vrroom{{/str}}</h4>
+        <ul class="vrroom-story-uses">
+            {{#uses}}
+            <li>{{.}}</li>
+            {{/uses}}
+        </ul>
+        {{/hasuses}}
+        <form class="vrroom-story-use" method="post" action="{{actionurl}}">
+            <input type="hidden" name="sesskey" value="{{sesskey}}">
+            <input type="hidden" name="course" value="{{courseid}}">
+            <input type="hidden" name="story" value="{{id}}">
+            <div class="mb-2">
+                <label class="form-label" for="{{uid}}-section">{{#str}}storysection, mod_vrroom{{/str}}</label>
+                <select class="form-select" id="{{uid}}-section" name="section">
+                    {{#sections}}
+                    <option value="{{id}}" {{#selected}}selected{{/selected}}>{{name}}</option>
+                    {{/sections}}
+                </select>
+            </div>
+            <button type="submit" class="btn btn-primary mb-1" aria-label="{{uselabel}}">{{#str}}storyuse, mod_vrroom{{/str}}</button>
+            <a class="btn btn-outline-secondary mb-1" href="{{downloadurl}}" aria-label="{{downloadlabel}}">{{#str}}storydownload, mod_vrroom{{/str}}</a>
+        </form>
+    </div>
+</article>

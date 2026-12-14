@@ -1,0 +1,381 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_vrroom\local\stories;
+
+use mod_vrroom\local\instance_manager;
+use mod_vrroom\local\packages\package_reader;
+use mod_vrroom\local\packages\package_store;
+use mod_vrroom\local\scene\environment_registry;
+
+/**
+ * The story library (DESIGN-story-library stage 3): stories from the plugin's stories/ folder and from the site
+ * library (rows of kind 'world'), described from their zip; a story used in a course becomes a new VR room in the
+ * chosen section; the pages' capability; the gallery's templates.
+ *
+ * The test world is one room (the built-in café, carried only by its scene document, as world_test's annex) with a task
+ * graph and a picture.
+ *
+ * @package    mod_vrroom
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+#[\PHPUnit\Framework\Attributes\CoversClass(story_library::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(gallery::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(package_store::class)]
+final class story_library_test extends \advanced_testcase {
+    protected function tearDown(): void {
+        story_library::set_plugin_dir_for_testing(null);
+        parent::tearDown();
+    }
+
+    /**
+     * The room's scene document: the built-in café with a start point, a zone and a few props (as world_test's annex).
+     *
+     * @return array
+     */
+    private static function scene(): array {
+        $def = environment_registry::get('vrroom/cafe-bar');
+        $at = array_map('floatval', array_values($def['spawn']['position']));
+        return [
+            'schema' => 'vrroom-scene/1',
+            'id' => 'hall-scene',
+            'name' => 'Hall',
+            'environment' => $def['environment'],
+            'physics' => ['calm' => true],
+            'spawn' => [['id' => 'hall-door', 'position' => $at, 'yaw' => 0]],
+            'zones' => [['id' => 'counter', 'center' => $at, 'size' => [2, 2, 2]]],
+            'props' => [
+                ['id' => 'crate', 'shape' => 'box', 'position' => $at, 'size' => [0.4, 0.4, 0.4],
+                    'physics' => ['body' => 'dynamic', 'mass' => 2.5, 'friction' => 0.6, 'bounce' => 0.1]],
+            ],
+            'interactables' => [],
+        ];
+    }
+
+    /**
+     * A world package: one room, its scene document, a task graph and a picture.
+     *
+     * @param string $file Where to write it.
+     * @param array $package Changes to package.json.
+     * @param array $world Changes to world.json.
+     * @param array|null $scene The scene document (null: scene()); false leaves it out.
+     * @return string The file.
+     */
+    private static function world(string $file, array $package = [], array $world = [], $scene = null): string {
+        global $CFG;
+        $zip = new \ZipArchive();
+        if ($zip->open($file, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
+            throw new \coding_exception('cannot write ' . $file);
+        }
+        $zip->addFromString('package.json', json_encode($package + ['schema' => package_reader::SCHEMA, 'kind' => 'world',
+            'id' => 'hall-story', 'version' => '1.0.0', 'title' => 'The hall']));
+        $zip->addFromString('world.json', json_encode($world + ['start' => 'hall',
+            'rooms' => [['id' => 'hall', 'title' => 'Hall']], 'summary' => 'Walk to the counter.', 'preview' => 'preview.png']));
+        if ($scene !== false) {
+            $zip->addFromString('scenes/hall.json', json_encode($scene ?? self::scene()));
+        }
+        $zip->addFromString('graph.json', json_encode(['schema' => 'vrroom-graph/1', 'hidden' => [], 'rules' => [],
+            'objectives' => [['id' => 'visit-counter', 'type' => 'visit_zone', 'title' => 'Visit the counter',
+                'zone' => 'counter', 'required' => true]]]));
+        $zip->addFile($CFG->dirroot . '/mod/vrroom/tests/fixtures/slide-1.png', 'preview.png');
+        $zip->close();
+        return $file;
+    }
+
+    /**
+     * A folder of plugin stories: hall.vrpack (a story), notes.vrpack (a zip that is not a world) and Bad Name.vrpack.
+     *
+     * @return string The folder.
+     */
+    private static function plugin_folder(): string {
+        $dir = make_request_directory();
+        self::world($dir . '/hall.vrpack');
+        self::world($dir . '/Bad Name.vrpack');
+        $zip = new \ZipArchive();
+        $zip->open($dir . '/notes.vrpack', \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
+        $zip->addFromString('package.json', '{"kind": "room"}');
+        $zip->close();
+        story_library::set_plugin_dir_for_testing($dir);
+        return $dir;
+    }
+
+    /**
+     * A course with sections 0-3 and a user enrolled in it.
+     *
+     * @param string $role The user's role.
+     * @return array [course, user]
+     */
+    private function course(string $role = 'editingteacher'): array {
+        $course = $this->getDataGenerator()->create_course(['summary' => '', 'numsections' => 3]);
+        $user = $this->getDataGenerator()->create_and_enrol($course, $role);
+        return [$course, $user];
+    }
+
+    /**
+     * The id of a course's section by its number.
+     *
+     * @param \stdClass $course The course.
+     * @param int $number The section's number.
+     * @return int
+     */
+    private static function section_id(\stdClass $course, int $number): int {
+        return (int)get_fast_modinfo($course)->get_section_info($number)->id;
+    }
+
+    public function test_list_finds_plugin_and_library_stories(): void {
+        $this->resetAfterTest();
+        self::plugin_folder();
+        $upload = package_store::upload(self::world(make_request_directory() . '/shared.vrpack', ['id' => 'shared',
+            'title' => 'Shared hall']), 0, 2);
+        $this->assertTrue($upload['ok'], json_encode($upload['errors']));
+
+        $stories = story_library::list();
+        // Only the plugin's world with a good name, then the library's.
+        $this->assertSame(['plugin:hall', 'library:' . $upload['id']], array_keys($stories));
+        $hall = $stories['plugin:hall'];
+        $this->assertSame('plugin', $hall['source']);
+        $this->assertSame('The hall', $hall['title']);
+        $this->assertSame('Walk to the counter.', $hall['summary']);
+        $this->assertSame(['Hall'], $hall['rooms']);
+        $this->assertSame('preview.png', $hall['preview']);
+        $this->assertSame('hall-story-1.0.0.vrpack', story_library::download_name($hall));
+        $shared = $stories['library:' . $upload['id']];
+        $this->assertSame('library', $shared['source']);
+        $this->assertSame('Shared hall', $shared['title']);
+        $this->assertSame(['Hall'], $shared['rooms']);
+
+        // Each one's file and picture.
+        $this->assertFileExists(story_library::file('plugin:hall'));
+        $this->assertNotNull(story_library::stored_file('library:' . $upload['id']));
+        $this->assertNull(story_library::stored_file('plugin:hall'));
+        foreach (['plugin:hall', 'library:' . $upload['id']] as $id) {
+            [$bytes, $mimetype, $filename] = story_library::preview($id);
+            $this->assertSame('image/png', $mimetype);
+            $this->assertSame('preview.png', $filename);
+            $this->assertStringStartsWith("\x89PNG", $bytes);
+        }
+        // Ids not in the list are nothing.
+        $this->assertNull(story_library::get('plugin:notes'));
+        $this->assertNull(story_library::get('plugin:../hall'));
+        $this->assertNull(story_library::file('library:999999'));
+    }
+
+    public function test_library_world_is_kept_as_a_story_and_not_a_room(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $result = package_store::upload(self::world(make_request_directory() . '/w.vrpack'), 0, 2);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+        $row = package_store::get($result['id']);
+        $this->assertSame('world', $row->kind);
+        $this->assertSame(0, (int)$row->vrroomid);
+        $this->assertSame('hall-story', $row->packageid);
+        $this->assertSame('The hall', $row->title);
+        $this->assertSame(['Hall'], $row->data['story']['rooms']);
+        $this->assertNotNull(package_store::original($row));
+        // Only the package itself is kept: none of its files can be served on its own.
+        $this->assertNull(package_store::file($row, 'scenes/hall.json'));
+        $this->assertNull(package_store::file($row, 'preview.png'));
+        // Never a room for the room lists.
+        $this->assertNotContains((int)$row->id, array_map(fn($r) => (int)$r->id, package_store::all_rooms()));
+        $this->assertSame(0, environment_registry::library_package(environment_registry::PACKAGE_PREFIX . $row->id
+            . '/hall-story'));
+
+        // An activity's own upload of a world is refused, as before.
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $module = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id, 'template' => 'blank']);
+        $before = $DB->count_records('vrroom_packages');
+        $own = package_store::upload(
+            self::world(make_request_directory() . '/w.vrpack'),
+            (int)$module->id,
+            2,
+            \context_module::instance($module->cmid)
+        );
+        $this->assertFalse($own['ok']);
+        $this->assertSame($before, $DB->count_records('vrroom_packages'));
+    }
+
+    public function test_describe_reads_what_a_story_uses(): void {
+        $this->resetAfterTest();
+        $scene = [
+            'schema' => 'vrroom-scene/1',
+            'id' => 'x',
+            'characters' => [['id' => 'ana', 'name' => 'Ana'], ['id' => 'ben', 'name' => '<b>Ben</b>'],
+                ['id' => 'ana2', 'name' => 'Ana']],
+            'houserules' => [
+                ['id' => 'r1', 'reset' => ['show' => 'cutscene', 'cutscene' => 'thrown-out']],
+                ['id' => 'r2', 'reset' => ['show' => 'cutscene', 'cutscene' => 'thrown-out']],
+                ['id' => 'r3', 'reset' => ['show' => 'fade']],
+            ],
+            'clock' => ['start' => '08:00', 'times' => ['open' => '09:00']],
+        ];
+        $file = self::world(make_request_directory() . '/d.vrpack', [], ['preview' => '../preview.png'], $scene);
+        $zip = new \ZipArchive();
+        $zip->open($file);
+        $zip->addFromString('graph.json', json_encode(['meters' => [['id' => 'fire', 'name' => 'Fire']]]));
+        $zip->close();
+
+        $story = story_library::describe($file);
+        $this->assertSame(['Ana', 'Ben'], $story['uses']['people']);
+        $this->assertSame(3, $story['uses']['houserules']);
+        $this->assertSame(1, $story['uses']['cutscenes']);
+        $this->assertTrue($story['uses']['clock']);
+        $this->assertSame(['Fire'], $story['uses']['meters']);
+        // A picture named outside the zip's own paths is not taken; preview.png at the root is.
+        $this->assertSame('preview.png', $story['preview']);
+        $this->assertSame(
+            ['People: Ana, Ben', 'House rules: 3', 'A room clock', 'Meters: Fire', 'Cut scenes: 1'],
+            gallery::uses($story['uses'])
+        );
+
+        // The named picture refused and none at the root: no picture.
+        $zip->open($file);
+        $zip->deleteName('preview.png');
+        $zip->close();
+        $this->assertNull(story_library::describe($file)['preview']);
+        // Not a world: nothing.
+        $this->assertNull(story_library::describe(make_request_directory() . '/missing.vrpack'));
+    }
+
+    public function test_use_in_course_makes_a_vr_room_in_the_chosen_section(): void {
+        global $DB;
+        $this->resetAfterTest();
+        self::plugin_folder();
+        [$course, $teacher] = $this->course();
+        $this->setUser($teacher);
+        $this->assertTrue(story_library::can_use(\context_course::instance($course->id)));
+
+        $result = story_library::use_in_course('plugin:hall', $course, self::section_id($course, 2), (int)$teacher->id);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+        $cm = get_fast_modinfo($course)->get_cm($result['cmid']);
+        $this->assertSame('vrroom', $cm->modname);
+        $this->assertSame(2, (int)$cm->sectionnum);
+        $this->assertSame('The hall', $cm->name);
+        $vrroom = $DB->get_record('vrroom', ['id' => $cm->instance], '*', MUST_EXIST);
+        $this->assertSame(story_library::TEMPLATE, $vrroom->template);
+        // The story's room and tasks are the activity's.
+        $scenes = instance_manager::get_scenes((int)$vrroom->id);
+        $this->assertCount(1, $scenes);
+        $this->assertSame('Hall', $scenes[0]['name']);
+        $objectives = array_column(instance_manager::get_graph((int)$vrroom->id)['objectives'], null, 'id');
+        $this->assertSame('counter', $objectives['visit-counter']['zone']);
+    }
+
+    public function test_use_in_course_refuses_what_was_not_offered(): void {
+        global $DB;
+        $this->resetAfterTest();
+        self::plugin_folder();
+        [$course, $teacher] = $this->course();
+        $other = $this->getDataGenerator()->create_course(['summary' => '', 'numsections' => 3]);
+        $this->setUser($teacher);
+        $modules = $DB->count_records('course_modules');
+
+        $tries = [
+            // A section of another course.
+            ['plugin:hall', self::section_id($other, 1), 'storynosection'],
+            // A section that does not exist.
+            ['plugin:hall', 999999, 'storynosection'],
+            // Stories not in the list.
+            ['plugin:notes', self::section_id($course, 1), 'storynotfound'],
+            ['plugin:../hall', self::section_id($course, 1), 'storynotfound'],
+            ['library:999999', self::section_id($course, 1), 'storynotfound'],
+        ];
+        foreach ($tries as [$story, $section, $error]) {
+            try {
+                story_library::use_in_course($story, $course, $section, (int)$teacher->id);
+                $this->fail("{$story} in section {$section} was not refused");
+            } catch (\moodle_exception $e) {
+                $this->assertSame($error, $e->errorcode);
+            }
+        }
+        $this->assertSame($modules, $DB->count_records('course_modules'));
+    }
+
+    public function test_a_failed_import_leaves_no_activity(): void {
+        global $DB;
+        $this->resetAfterTest();
+        // A story whose room has neither a folder nor a scene document: listed, but refused when it is read.
+        $dir = make_request_directory();
+        self::world($dir . '/broken.vrpack', [], [], false);
+        story_library::set_plugin_dir_for_testing($dir);
+        [$course, $teacher] = $this->course();
+        $this->setUser($teacher);
+        $this->assertNotNull(story_library::get('plugin:broken'));
+
+        $result = story_library::use_in_course('plugin:broken', $course, self::section_id($course, 1), (int)$teacher->id);
+        $this->assertFalse($result['ok']);
+        $this->assertNotEmpty($result['errors']);
+        $this->assertSame(0, $result['cmid']);
+        get_fast_modinfo($course, 0, true);
+        $this->assertSame([], get_fast_modinfo($course)->get_instances_of('vrroom'));
+        $this->assertSame(0, $DB->count_records('vrroom', ['course' => $course->id]));
+    }
+
+    public function test_students_may_not_use_the_story_library(): void {
+        $this->resetAfterTest();
+        [$course, $student] = $this->course('student');
+        $this->setUser($student);
+        $context = \context_course::instance($course->id);
+        $this->assertFalse(story_library::can_use($context));
+        // Both stories.php and storyfile.php check this.
+        $this->expectException(\required_capability_exception::class);
+        story_library::require_access($context);
+    }
+
+    public function test_gallery_templates_render(): void {
+        global $PAGE;
+        $this->resetAfterTest();
+        [$course, $teacher] = $this->course();
+        $this->setUser($teacher);
+        $PAGE->set_url(story_library::url((int)$course->id));
+        $PAGE->set_context(\context_course::instance($course->id));
+        $story = ['id' => 'plugin:fish', 'source' => 'plugin', 'rowid' => 0, 'timecreated' => 0, 'title' => 'Fish & <chips>',
+            'summary' => 'A <script>alert(1)</script> summary', 'rooms' => ['Shop <i>front</i>'],
+            'uses' => ['people' => ['Ana'], 'houserules' => 0, 'clock' => false, 'meters' => [], 'cutscenes' => 0],
+            'preview' => 'preview.png', 'packageid' => 'fish', 'version' => '1.0.0'];
+        $context = gallery::context(
+            $course,
+            [$story['id'] => $story],
+            story_library::sections($course),
+            self::section_id($course, 2)
+        );
+        $renderer = $PAGE->get_renderer('core');
+
+        $html = $renderer->render_from_template('mod_vrroom/stories', $context);
+        $this->assertStringNotContainsString('[[', $html);
+        $this->assertStringContainsString('Fish &amp; &lt;chips&gt;', $html);
+        $this->assertStringNotContainsString('<script>', $html);
+        $this->assertStringContainsString('&lt;i&gt;front&lt;/i&gt;', $html);
+        $this->assertStringContainsString('People: Ana', $html);
+        $this->assertStringContainsString('name="sesskey" value="' . sesskey() . '"', $html);
+        $this->assertStringContainsString('<label class="form-label" for="vrroom-story-0-section">', $html);
+        $this->assertMatchesRegularExpression('~<option value="' . self::section_id($course, 2) . '" selected>~', $html);
+        $this->assertStringContainsString('aria-label="Use in this course: Fish &amp; &lt;chips&gt;"', $html);
+        $this->assertStringContainsString('alt="Picture of the story Fish &amp; &lt;chips&gt;"', $html);
+        $this->assertStringContainsString('what=preview', $html);
+
+        $card = $renderer->render_from_template('mod_vrroom/stories_card', $context['stories'][0]);
+        $this->assertStringNotContainsString('[[', $card);
+        $this->assertStringContainsString(
+            '<h3 class="h4 card-title" id="vrroom-story-0-title">Fish &amp; &lt;chips&gt;</h3>',
+            $card
+        );
+
+        $empty = $renderer->render_from_template('mod_vrroom/stories', gallery::context($course, [], []));
+        $this->assertStringNotContainsString('[[', $empty);
+        $this->assertStringContainsString(get_string('storynone', 'mod_vrroom'), $empty);
+    }
+}
