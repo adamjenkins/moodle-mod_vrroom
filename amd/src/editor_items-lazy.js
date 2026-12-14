@@ -520,8 +520,8 @@ let counter = 0;
  * @returns {HTMLElement}
  */
 export const replyControls = (reply, onChange, options = {}) => {
-    const story = options.story !== undefined ? options.story
-        : (mountedModel && mountedModel.getActiveScene ? mountedModel.getActiveScene() : null);
+    const mounted = mountedModel && mountedModel.getActiveScene ? mountedModel.getActiveScene() : null;
+    const story = options.story !== undefined ? options.story : mounted;
     const items = itemOptions(story);
     const uid = `vrroom-items-reply-${++counter}`;
     const wrap = document.createElement('div');

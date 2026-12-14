@@ -221,14 +221,15 @@ final class evaluator_items_test extends \basic_testcase {
         $shown = self::event('showed', 'item', 'boarding_pass', 5);
         $boarded = self::event('interacted', 'object', 'c-gate-Boarded', 6);
 
+        // Neither counts toward a task here (ignored), but the ending is not refused.
         $result = $run([$shown, $boarded]);
-        $this->assertSame([evaluator::STATUS_APPLIED, evaluator::STATUS_APPLIED], $result->eventstatus);
+        $this->assertSame([evaluator::STATUS_IGNORED, evaluator::STATUS_IGNORED], $result->eventstatus);
         $this->assertSame([], $result->items);
 
         $this->assertSame([evaluator::STATUS_REFUSED], $run([$boarded])->eventstatus);
         // Shown twice: the second is refused (taken back), and the ending still counts by the first.
         $this->assertSame(
-            [evaluator::STATUS_APPLIED, evaluator::STATUS_REFUSED, evaluator::STATUS_APPLIED],
+            [evaluator::STATUS_IGNORED, evaluator::STATUS_REFUSED, evaluator::STATUS_IGNORED],
             $run([$shown, self::event('showed', 'item', 'boarding_pass', 5.5), $boarded])->eventstatus
         );
     }

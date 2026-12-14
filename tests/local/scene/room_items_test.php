@@ -18,6 +18,10 @@ namespace mod_vrroom\local\scene;
 
 use mod_vrroom\local\editor\editor_manager;
 
+defined('MOODLE_INTERNAL') || die();
+
+require_once(__DIR__ . '/scene_validator_test.php');
+
 /**
  * Tests of a scene's items and the keys that name them (DESIGN-carry-and-show §2): the items list, has in a start, a
  * house rule's from and until, and a reply's when and show; give and take cross-checked against the rooms.
@@ -163,11 +167,13 @@ final class room_items_test extends \advanced_testcase {
             ['id' => 'r1', 'on' => ['on' => 'start'], 'actions' => [['do' => 'give', 'item' => 'boarding_pass'],
                 ['do' => 'take', 'item' => 'passport']]],
         ]];
-        $this->assertSame([], editor_manager::cross_check([self::scene()], $graph, []));
+        // Only the item messages: the sample room's hotspot also names a question slot this graph does not answer.
+        $items = fn(array $problems) => array_values(array_filter($problems, fn($p) => str_contains($p, '.item ')));
+        $this->assertSame([], $items(editor_manager::cross_check([self::scene()], $graph, [])));
         $graph['rules'][0]['actions'][] = ['do' => 'give', 'item' => 'room_key'];
         $this->assertSame(
             ['rules[0].actions[2].item "room_key" is not an item of any room'],
-            editor_manager::cross_check([self::scene()], $graph, [])
+            $items(editor_manager::cross_check([self::scene()], $graph, []))
         );
     }
 }

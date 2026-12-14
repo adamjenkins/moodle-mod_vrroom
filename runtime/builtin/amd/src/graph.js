@@ -475,6 +475,16 @@ class Run {
     }
 
     /**
+     * Whether an event shows an item the student does not hold (DESIGN-carry-and-show §3).
+     *
+     * @param {Object} event The event.
+     * @returns {boolean}
+     */
+    showsUnheld(event) {
+        return event.verb === 'showed' && event.type === 'item' && !this.items.has(event.id);
+    }
+
+    /**
      * Process one event (§4.4.1 Process, steps 1-6).
      *
      * @param {number} i event index
@@ -495,7 +505,7 @@ class Run {
             this.previewed(i, event);
             return;
         }
-        if (event.verb === 'showed' && event.type === 'item' && !this.items.has(event.id)) {
+        if (this.showsUnheld(event)) {
             // An item shown that the student does not hold (DESIGN-carry-and-show §3): counted for nothing.
             this.eventStatus.push(STATUS.REFUSED);
             return;
@@ -1440,7 +1450,7 @@ class Run {
             meters: Object.fromEntries(Array.from(this.meterState, ([id, state]) => [id, round7(state.value)])),
             failed: this.failed,
             ended: this.ended,
-            items: Array.from(this.items).sort((a, b) => (a === b ? 0 : (a < b ? -1 : 1))),
+            items: Array.from(this.items).sort(), // Ids are a-z, 0-9 and _: byte order, as the server's.
             ...(this.shared ? {shared: this.sharedResult()} : {}),
         };
     }

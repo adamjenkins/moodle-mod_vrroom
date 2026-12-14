@@ -484,6 +484,19 @@ const buildClock = (root, listview, session, scenes) => {
 };
 
 /**
+ * Says "You show: <item>" once (DESIGN-carry-and-show §4).
+ *
+ * @param {HTMLElement} root The list view's root, holding its live region.
+ * @param {string} name The item's name.
+ */
+const sayShowing = (root, name) => {
+    getString('itemshowing', 'vrroomruntime_builtin', name).then((text) => {
+        announce(root, text);
+        return undefined;
+    }).catch(() => undefined);
+};
+
+/**
  * Start the list view.
  *
  * @param {HTMLElement} root The VR room root element (holding the shell).
@@ -702,10 +715,7 @@ export const start = (root, session, config) => {
                     cardlist.className = 'list-unstyled vrroom-item-list mb-0';
                     fillItemList(cardlist, [shown]);
                     card.append(cardlist);
-                    getString('itemshowing', 'vrroomruntime_builtin', shown.name).then((text) => {
-                        announce(root, text);
-                        return undefined;
-                    }).catch(() => undefined);
+                    sayShowing(root, shown.name);
                 }
                 if (turn.ending) {
                     session.record('interacted', 'object', `${id}-${turn.ending}`, sceneid);

@@ -121,7 +121,7 @@ export const itemsOf = (scenes) => {
  * @returns {string[]}
  */
 const sortedIds = (list) => Array.from(new Set((Array.isArray(list) ? list : []).filter((id) => typeof id === 'string')))
-    .sort((a, b) => (a === b ? 0 : (a < b ? -1 : 1)));
+    .sort(); // Ids are a-z, 0-9 and _: the default order is byte order, as the server's sort().
 
 /**
  * The items the student holds now: the server's list while no local event is newer than it, else the browser's own
