@@ -4148,8 +4148,8 @@ const run = (p) => { // eslint-disable-line complexity
         movement: () => controls.getMovement(),
         setMovement: (state) => controls.setMovement(state),
         home: () => goHome(),
-        daylight: () => (daylight ? Object.assign({mood: daylight.mood(), still: daylight.still(), cycles: daylight.cycles()},
-            daylight.testState()) : null),
+        daylight: () => (daylight ? Object.assign({mood: daylight.mood(), still: daylight.still(), cycles: daylight.cycles(),
+            ownstart: Number(config.timestart) || 0, shared: sharedday}, daylight.testState()) : null),
         materials: (name) => {
             const found = [];
             scene3.traverse((o) => [].concat(o.material || []).forEach((m) => {

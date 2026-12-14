@@ -427,6 +427,43 @@ test('a live room shares one day: the driver sends where its day counts from, th
     assert.deepEqual(taken, [start]);
 });
 
+test("a newcomer who drives takes the room's day from those already there, so nobody's sky jumps back", () => {
+    // Seen with two browsers on the campground (2026-12-14): the later one (lower peer id) drove at once and sent its own
+    // attempt's day, and the sky of the one already there jumped back from night to dusk.
+    const start = DAY_EPOCH + 30000000;
+    const clock = {t: 1e6};
+    // a came in a second ago and drives (a < z); its own attempt's day counts from 500 s later than the room's.
+    const o = {self: 'a', others: ['z'], clock: clock, joinedat: clock.t - 1000};
+    const live = fakeLive(o);
+    let mine = start + 500;
+    const w = sync(fakePhysics(['log']), live, clock, {dayStart: () => mine, onDayStart: (d) => {
+        mine = d;
+    }});
+    settle(w, clock);
+    assert.equal(w.isAuthority(), true);
+    // z has been in the live room for ten minutes, on the room's day.
+    const zo = {self: 'z', others: ['a'], actorsat: {a: clock.t}, clock: clock, joinedat: clock.t - 600000};
+    const zlive = fakeLive(zo);
+    const taken = [];
+    let zday = start;
+    const f = sync(fakePhysics(['log']), zlive, clock, {dayStart: () => zday, onDayStart: (d) => {
+        taken.push(d);
+        zday = d;
+    }});
+    f.receive('a', live.sent.filter((m) => m.s && m.s['room:day'] !== undefined).pop());
+    assert.deepEqual(taken, [], "the one already there keeps the room's day");
+    const claim = zlive.sent.filter((m) => Array.isArray(m.i)).pop();
+    assert.ok(claim, 'and tells the driver its day');
+    w.receive('z', claim);
+    assert.equal(mine, start, "the driver takes the room's day");
+    run(w, clock, 3000);
+    const next = live.sent.filter((m) => m.s && m.s['room:day'] !== undefined).pop();
+    assert.equal(dayFromKeys(next.s), start, 'and sends it');
+    f.receive('a', next);
+    assert.equal(zday, start, 'which the one already there keeps');
+    // A newcomer who does not drive takes the room's day as before (the test above).
+});
+
 test('the built-in mesh carries world messages, so a live room on it shares one world', async() => {
     const {createMeshTransport} = await import('../../runtime/builtin/amd/src/live/mesh.js');
     const mesh = createMeshTransport({}, {});

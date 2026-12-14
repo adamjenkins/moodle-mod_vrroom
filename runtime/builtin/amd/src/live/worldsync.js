@@ -226,20 +226,31 @@ export const pack = (fits, list) => {
 export const DAY_EPOCH = 1767225600;
 
 /**
+ * @var {number} Seconds by which someone's hold on a day must be older than the driver's before the driver takes it from
+ * them (room:dayclaim): the two are counted on different machines a message apart.
+ */
+export const DAY_CLAIM_MARGIN = 2;
+
+/**
  * The shared state of a room as world message keys: plates down, fills, a version that is always there (so an
  * empty state is still a state) and, in a room whose day cycles, the server second its day counts from (room:day, after
- * DAY_EPOCH), so everyone in a live room sees the same time of day.
+ * DAY_EPOCH), so everyone in a live room sees the same time of day, with how long that day has been held in the live
+ * room (room:dayage, seconds: someone there longer keeps theirs, and the driver takes it).
  *
  * @param {Object} state physics state() {plates, fills}
  * @param {number} version
  * @param {number|null} [day] The server second the room's day counts from, or null.
+ * @param {number|null} [age] Seconds the day has been held in the live room, or null.
  * @returns {Object}
  */
-export const stateKeys = (state, version, day = null) => {
+export const stateKeys = (state, version, day = null, age = null) => {
     const out = {'room:v': version};
     const since = Number.isFinite(day) ? Math.round(day) - DAY_EPOCH : -1;
     if (since >= 0 && since <= 1e9) {
         out['room:day'] = since;
+        if (Number.isFinite(age) && age >= 0 && age <= 1e9) {
+            out['room:dayage'] = Math.round(age);
+        }
     }
     Object.keys(state.plates || {}).forEach((id) => {
         out['plate:' + id] = true;
@@ -259,6 +270,17 @@ export const stateKeys = (state, version, day = null) => {
 export const dayFromKeys = (s) => {
     const v = s ? s['room:day'] : null;
     return Number.isInteger(v) && v >= 0 ? DAY_EPOCH + v : null;
+};
+
+/**
+ * How long the room's day has been held in the live room (seconds), from world message keys, or null.
+ *
+ * @param {Object} s
+ * @returns {number|null}
+ */
+export const dayAgeFromKeys = (s) => {
+    const v = s ? s['room:dayage'] : null;
+    return Number.isInteger(v) && v >= 0 ? v : null;
 };
 
 /**
@@ -294,7 +316,8 @@ export const stateFromKeys = (s) => {
  * thing this visitor took is someone else's, holder '' nobody's); onHeld(peerid, [{key, object, hand}]) (what another
  * visitor holds changed, [] for nothing: heldChanges); onReset() (the room was reset: reload its things);
  * dayStart() → the server second this browser counts the room's day from, or null (no day cycle), sent when it drives;
- * onDayStart(second) (the driver's day start: the room's, taken by everyone);
+ * onDayStart(second) (the room's day start, taken by everyone: the driver's, or an older one someone there held first,
+ * which the driver takes from them);
  * loaded() → whether the room this browser is in has loaded (its models and, with physical things, its physics; absent:
  * always).
  *
@@ -326,6 +349,11 @@ export const createWorldSync = (o) => {
     // Whether this browser has driven the room it is in, and the live room's join time (joinedAt) when it did.
     let drove = false;
     let drovejoin = 0;
+    // When this browser began to hold the day it shows (ms, now() clock), and in which join of the live room; and when
+    // it last told the driver it holds an older one.
+    let heldfrom = 0;
+    let heldjoin = -1;
+    let claimedat = -Infinity;
     let away = false;
     let wasauthority = true;
     // Whether this browser has seen its room loaded since it came into it (the wait starts again when it has).
@@ -547,7 +575,7 @@ export const createWorldSync = (o) => {
      * full (f), so a newcomer counts the room as had only once all of it has arrived.
      */
     const queueFull = () => {
-        const st = stateKeys(o.physics ? o.physics.state() : {}, version, dayOut());
+        const st = stateKeys(o.physics ? o.physics.state() : {}, version, dayOut(), dayAge());
         queueList('s', Object.entries(st));
         queueList('h', holdsOut());
         const c = charactersOut(true);
@@ -577,10 +605,10 @@ export const createWorldSync = (o) => {
             lastholds = h;
         }
         if (o.physics) {
-            const st = stateKeys(o.physics.state(), version, dayOut());
-            const s = JSON.stringify(st);
+            // A change of the state, not the day's age (which grows every second), sends it; the age goes with it.
+            const s = JSON.stringify(stateKeys(o.physics.state(), version, dayOut()));
             if (s !== laststate) {
-                queueList('s', Object.entries(st));
+                queueList('s', Object.entries(stateKeys(o.physics.state(), version, dayOut(), dayAge())));
                 laststate = s;
             }
         }
@@ -877,6 +905,10 @@ export const createWorldSync = (o) => {
             }
             return;
         }
+        if (verb === 'set' && intent[1] === 'room:dayclaim') {
+            takeDayClaim(intent[2]);
+            return;
+        }
         if (verb === 'set' || verb === 'talk') {
             applyCharacterIntent(peerid, intent);
             return;
@@ -980,6 +1012,60 @@ export const createWorldSync = (o) => {
     };
 
     /**
+     * How long this browser has held the day it shows in the live room (seconds): since it took it, or since it joined.
+     *
+     * @returns {number}
+     */
+    const dayAge = () => {
+        const joined = joinedAt();
+        const from = heldjoin === joined && heldfrom ? heldfrom : joined;
+        return from ? Math.max(0, Math.round((now() - from) / 1000)) : 0;
+    };
+
+    /**
+     * Show the room's day, held in the live room for age seconds already.
+     *
+     * @param {number} day
+     * @param {number} age
+     */
+    const holdDay = (day, age) => {
+        o.onDayStart(day);
+        heldfrom = now() - age * 1000;
+        heldjoin = joinedAt();
+    };
+
+    /**
+     * A follower holding a day longer than the driver's tells it (at most every FULL_MS): the driver takes the older.
+     *
+     * @param {number} day
+     */
+    const claimDay = (day) => {
+        const t = now();
+        if (t - claimedat >= FULL_MS) {
+            claimedat = t;
+            send({i: [['set', 'room:dayclaim', `${Math.round(day) - DAY_EPOCH}:${dayAge()}`]]});
+        }
+    };
+
+    /**
+     * The driver, told of a day held longer than its own: it takes it, and sends it at once.
+     *
+     * @param {*} value 'since:age' (room:dayclaim)
+     */
+    const takeDayClaim = (value) => {
+        const m = typeof value === 'string' ? /^([0-9]{1,9}):([0-9]{1,9})$/.exec(value) : null;
+        if (!m || typeof o.onDayStart !== 'function' || dayOut() === null) {
+            return;
+        }
+        const day = DAY_EPOCH + Number(m[1]);
+        const age = Number(m[2]);
+        if (day !== dayOut() && age > dayAge()) {
+            holdDay(day, age);
+            lastfull = 0;
+        }
+    };
+
+    /**
      * The room's shared state from the authority (a new version, after the first, is a reset).
      *
      * @param {Object} s
@@ -1011,7 +1097,14 @@ export const createWorldSync = (o) => {
             stateseen = true;
             const day = dayFromKeys(s);
             if (day !== null && typeof o.onDayStart === 'function') {
-                o.onDayStart(day);
+                // The driver's day, unless this browser has held another longer (it came first): then the driver is told.
+                const mine = dayOut();
+                const age = dayAgeFromKeys(s);
+                if (age !== null && mine !== null && mine !== day && dayAge() > age + DAY_CLAIM_MARGIN) {
+                    claimDay(mine);
+                } else {
+                    holdDay(day, age || 0);
+                }
             }
         }
         if (o.physics && isloaded) {

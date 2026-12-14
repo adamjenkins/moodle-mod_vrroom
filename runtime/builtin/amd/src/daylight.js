@@ -330,11 +330,11 @@ export const createDaylight = (THREE, options) => {
         /**
          * For tests: where the day stands and the colours of the materials it tints.
          *
-         * @returns {Object} {at: {from, to, k}, tints: [{name, uuid, color}]}
+         * @returns {Object} {at: {from, to, k}, since (the server second the day counts from), tints: [{name, uuid, color}]}
          */
         testState() {
-            return {at: position(), tints: Array.from(tinted.keys()).map((m) => ({name: m.name, uuid: m.uuid,
-                color: m.color.getHexString(SRGB)}))};
+            return {at: position(), since: settings().since, tints: Array.from(tinted.keys()).map((m) => ({name: m.name,
+                uuid: m.uuid, color: m.color.getHexString(SRGB)}))};
         },
 
         /**
