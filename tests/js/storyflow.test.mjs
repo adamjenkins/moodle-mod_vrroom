@@ -422,3 +422,17 @@ test('stage 6: a room prop is named as a person reads it', async() => {
     assert.equal(propLabel('suitcase'), 'Suitcase');
     assert.equal(propLabel('coffee_cup'), 'Coffee cup');
 });
+
+test('stage 6: a walker\'s patrol points are typed', async() => {
+    const {setPatrolPoint} = await import('mod_vrroom/editor_characters-lazy');
+    // The airport's cleaner, from a point aimed with the view to the original's points.
+    const cleaner = {id: 'c', routine: {kind: 'patrol', points: [[1.01, 0, 9.46], [1.01, 0, 9.46]], pause: 8}};
+    const first = cleaner.routine.points[0];
+    assert.equal(setPatrolPoint(cleaner, 0, 'x', '-3.5'), true);
+    assert.equal(setPatrolPoint(cleaner, 1, 'z', '4,25'), true);
+    assert.deepEqual(cleaner.routine.points, [[-3.5, 0, 9.46], [1.01, 0, 4.25]]);
+    assert.deepEqual(first, [1.01, 0, 9.46], 'the old point is not changed in place');
+    assert.equal(setPatrolPoint(cleaner, 0, 'y', '2'), false, 'height follows the floor');
+    assert.equal(setPatrolPoint(cleaner, 5, 'x', '2'), false);
+    assert.equal(setPatrolPoint(cleaner, 0, 'x', ''), false);
+});

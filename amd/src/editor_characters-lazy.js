@@ -111,6 +111,27 @@ export const setLookPart = (c, key, value, defaults) => {
     c.look = {avatar: avatar};
 };
 
+/**
+ * Type one coordinate of a walker's patrol point: x or z (metres, across the floor). Not a number: nothing changes.
+ *
+ * @param {Object} c The person (changed).
+ * @param {number} i The point's index.
+ * @param {string} axis x or z.
+ * @param {string|number} value What was typed.
+ * @returns {boolean} Whether it changed.
+ */
+export const setPatrolPoint = (c, i, axis, value) => {
+    const points = c.routine && Array.isArray(c.routine.points) ? c.routine.points : [];
+    const k = {x: 0, z: 2}[axis];
+    const n = Number(String(value).trim().replace(',', '.'));
+    if (!points[i] || k === undefined || String(value).trim() === '' || !Number.isFinite(n)) {
+        return false;
+    }
+    points[i] = points[i].slice();
+    points[i][k] = Math.round(n * 100) / 100;
+    return true;
+};
+
 /** @var {number} People closer than this (metres, across the floor) stand in each other. */
 export const CROWDED = 0.5;
 
@@ -349,6 +370,8 @@ export const init = (region, model, context, deps) => {
             const p = deps.view && deps.view.getPlacement ? deps.view.getPlacement() : [0, 0, 0];
             const point = [0, 1, 2].map((k) => Math.round((Number(p[k]) || 0) * 100) / 100);
             c.routine.points = (c.routine.points || []).concat([point]).slice(0, 6);
+        } else if (field === 'pointcoord') {
+            return setPatrolPoint(c, value.i, value.axis, value.value);
         } else if (field === 'removepoint') {
             c.routine.points.splice(value, 1);
         } else if (field === 'pause') {
@@ -378,8 +401,8 @@ export const init = (region, model, context, deps) => {
                 c.dialogue = c.dialogue && c.dialogue.lines ? c.dialogue : {start: 'a', lines: {a: {text: ''}}};
                 // The line the conversation opens on (a start chosen by condition: its last entry's).
                 c.dialogue.lines[normalise(c.dialogue).start].text = value;
-            } else if (['routine', 'addpoint', 'removepoint', 'pause'].includes(field)) {
-                editRoutine(c, field, value);
+            } else if (['routine', 'addpoint', 'pointcoord', 'removepoint', 'pause'].includes(field)) {
+                return editRoutine(c, field, value);
             } else if (field === 'place') {
                 const spot = spotsOf(sceneNow()).find((s) => s.spot === value);
                 if (spot) {
@@ -830,7 +853,21 @@ export const init = (region, model, context, deps) => {
         list.className = 'small mb-1 ps-3 w-100';
         points.forEach((q, i) => {
             const li = document.createElement('li');
-            li.textContent = `${str.editorpatrolpoint} (${q[0]}, ${q[2]}) `;
+            li.className = 'mb-1';
+            li.append(str.editorpatrolpoint, ' ');
+            // Where the point is, typed (X and Z across the floor); "Add a point" fills them from the 3D view.
+            [['x', 0, str.editorpositionx], ['z', 2, str.editorpositionz]].forEach(([axis, k, label]) => {
+                const n = document.createElement('input');
+                n.type = 'number';
+                n.step = '0.1';
+                n.className = 'form-control form-control-sm d-inline-block me-1';
+                n.style.width = '5.5rem';
+                n.value = String(Number(q[k]) || 0);
+                n.setAttribute('aria-label', `${str.editorpatrolpoint} ${i + 1}: ${label}`);
+                n.dataset.key = `${c.id}|point|${i}|${axis}`;
+                n.addEventListener('change', () => edit(c.id, 'pointcoord', {i: i, axis: axis, value: n.value}));
+                li.append(n);
+            });
             const del = document.createElement('button');
             del.type = 'button';
             del.className = 'btn btn-link btn-sm p-0';
