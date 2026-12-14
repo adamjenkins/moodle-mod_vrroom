@@ -508,6 +508,79 @@ const buildClock = (root, listview, session, scenes) => {
 };
 
 /**
+ * The labels of the rooms (scene.labels, DESIGN-room-labels §4), room by room: the ones the 3D room draws (with an id
+ * and some text). The text is plain text from the server and is kept as it is, never read as HTML.
+ *
+ * @param {Object[]} scenes The rooms, in the list's order.
+ * @returns {Object[]} [{scene: the room, labels: [{id, text}]}], only rooms that have labels
+ */
+export const roomLabelLists = (scenes) => (Array.isArray(scenes) ? scenes : []).map((scene) => ({
+    scene: scene,
+    labels: (scene && Array.isArray(scene.labels) ? scene.labels : [])
+        .filter((label) => label && typeof label.id === 'string' && typeof label.text === 'string' && label.text.trim() !== '')
+        .map((label) => ({id: label.id, text: label.text})),
+})).filter((entry) => entry.labels.length > 0);
+
+/**
+ * The rooms' labels in the list view (DESIGN-room-labels §4): under their own heading, "Labels in this room", each
+ * label's text set as text. In an activity of several rooms, each room's labels under its name. Nothing at all for
+ * rooms without labels.
+ *
+ * @param {HTMLElement} listview The list view.
+ * @param {Object[]} scenes The rooms, in the list's order.
+ * @param {boolean} multiroom Whether the activity has several rooms.
+ * @returns {HTMLElement|null} The section, or null when no room has labels.
+ */
+export const buildLabels = (listview, scenes, multiroom) => {
+    const lists = roomLabelLists(scenes);
+    if (!listview || !lists.length) {
+        return null;
+    }
+    const box = document.createElement('section');
+    box.className = 'vrroom-list-labels mb-3';
+    box.dataset.region = 'vrroom-list-labels';
+    const heading = document.createElement('h3');
+    heading.className = 'h5';
+    box.append(heading);
+    const requests = [{key: multiroom ? 'listlabelsrooms' : 'listlabels', component: 'vrroomruntime_builtin'}];
+    const roomheadings = [];
+    lists.forEach((entry) => {
+        if (multiroom) {
+            const roomheading = document.createElement('h4');
+            roomheading.className = 'h6';
+            box.append(roomheading);
+            roomheadings.push(roomheading);
+            requests.push({key: 'roomlabel', component: 'vrroomruntime_builtin', param: plainText(entry.scene.name || '')});
+        }
+        const list = document.createElement('ul');
+        list.dataset.region = 'vrroom-list-labels-room';
+        list.dataset.scene = String(entry.scene.id);
+        entry.labels.forEach((label) => {
+            const li = document.createElement('li');
+            li.dataset.label = label.id;
+            li.textContent = label.text;
+            list.append(li);
+        });
+        box.append(list);
+    });
+    // Before the progress panel, after the stations and the other things of the rooms.
+    const progress = listview.querySelector('[data-region="vrroom-list-progress"]');
+    if (progress) {
+        progress.before(box);
+    } else {
+        listview.append(box);
+    }
+    getStrings(requests).then(([title, ...rooms]) => {
+        heading.textContent = title;
+        roomheadings.forEach((roomheading, i) => {
+            roomheading.textContent = rooms[i];
+        });
+        return undefined;
+    }).catch(() => undefined);
+    return box;
+};
+
+/**
  * Says "You show: <item>" once (DESIGN-carry-and-show §4).
  *
  * @param {HTMLElement} root The list view's root, holding its live region.
@@ -959,6 +1032,8 @@ export const start = (root, session, config) => {
             const itemschanged = buildItems(root, listview, session);
             showWeather(listview, Array.isArray(config.scenes) ? config.scenes : [], config.weather);
             stopclock = buildClock(root, listview, session, scenes);
+            // The rooms' labels (DESIGN-room-labels §4): the names the 3D room shows, as a list.
+            buildLabels(listview, scenes, multiroom);
             unsubscribe = session.on((message) => {
                 if (message.type === 'meters' && !stopped && meterhud) {
                     meterhud.update(message.meters);

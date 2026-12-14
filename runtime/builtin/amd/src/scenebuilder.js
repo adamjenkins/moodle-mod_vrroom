@@ -142,6 +142,47 @@ const LABEL_HUD_PX = 56;
 /** How often each label checks whether its station is in sight (s). */
 const LABEL_SIGHT_TIME = 0.3;
 
+/** A room label's height in the room (m): by default, and the least and most (room_labels on the server). */
+export const ROOM_LABEL_SIZE = 0.3;
+const ROOM_LABEL_MIN = 0.05;
+const ROOM_LABEL_MAX = 3;
+
+/** A room label's picture: its height, the text's size, the margin either side and the widest it gets (px). */
+const ROOM_LABEL_PX = 128;
+const ROOM_LABEL_FONT = 72;
+const ROOM_LABEL_PAD = 40;
+const ROOM_LABEL_WIDEST = 2048;
+
+/**
+ * The labels a room draws (scene.labels, DESIGN-room-labels §2): each with an id, some text, a position of three
+ * numbers and a height in metres (the default when none is given, kept within the least and most). A label with no
+ * text (one being written in the editor) or no position is not drawn; a room without the key draws none.
+ *
+ * @param {Object} doc The scene document.
+ * @returns {Object[]} [{id, text, position: number[3], size}]
+ */
+export const roomLabelsOf = (doc) => {
+    const list = doc && Array.isArray(doc.labels) ? doc.labels : [];
+    const seen = new Set();
+    return list.filter((label) => {
+        if (!label || typeof label.id !== 'string' || seen.has(label.id) || typeof label.text !== 'string'
+                || label.text.trim() === '' || !Array.isArray(label.position) || label.position.length !== 3
+                || !label.position.every((v) => v !== null && v !== '' && Number.isFinite(Number(v)))) {
+            return false;
+        }
+        seen.add(label.id);
+        return true;
+    }).map((label) => {
+        const size = Number(label.size);
+        return {
+            id: label.id,
+            text: label.text,
+            position: label.position.map(Number),
+            size: Number.isFinite(size) && size > 0 ? Math.min(ROOM_LABEL_MAX, Math.max(ROOM_LABEL_MIN, size)) : ROOM_LABEL_SIZE,
+        };
+    });
+};
+
 /**
  * Station labels and markers make way for faces: they fade to YIELD_OPACITY over YIELD_TIME (s) while
  * a head is within YIELD_ANGLE of them as seen from the camera, and nearer (HEAD_RADIUS m: a head's
@@ -670,6 +711,8 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
     // The editor's role-play places (scene.roleplaces): id → {place, helper}; and a line joining each pair's two.
     const roleplaces = new Map();
     const pairlines = new Map();
+    // The room's labels (scene.labels): id → {label, sprite}.
+    const labels = new Map();
     let hidden = new Set(options.hidden instanceof Set ? options.hidden : []);
     let lockfn = null;
     // Whether the stations' states were shown once: only a later change to "done" pops the marker.
@@ -740,6 +783,50 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         sprite.scale.set(height * width / px, height, 1);
         sprite.renderOrder = 2;
         sprite.userData.vrroomLabel = true;
+        return sprite;
+    };
+
+    // A room label (scene.labels, DESIGN-room-labels §3): the same rounded dark tag with white text, but sized in the
+    // room (label.size metres high, as wide as its text) and depth-tested, so a wall hides it like any object. A sprite,
+    // so it always faces the viewer and reads from every side. The text is drawn on the canvas, never as HTML.
+    const makeRoomLabel = (label) => {
+        const text = String(label.text);
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        const px = ROOM_LABEL_PX;
+        const fontOf = (size) => `bold ${size}px sans-serif`;
+        // A long text gets a smaller font rather than a picture wider than a texture may be.
+        ctx.font = fontOf(ROOM_LABEL_FONT);
+        const measured = Math.max(1, Math.ceil(ctx.measureText(text).width));
+        const room = ROOM_LABEL_WIDEST - 2 * ROOM_LABEL_PAD;
+        const fontsize = measured > room ? Math.max(12, Math.floor(ROOM_LABEL_FONT * room / measured)) : ROOM_LABEL_FONT;
+        ctx.font = fontOf(fontsize);
+        const width = Math.min(ROOM_LABEL_WIDEST, Math.ceil(ctx.measureText(text).width) + 2 * ROOM_LABEL_PAD);
+        // Sizing the canvas clears its drawing state: the font is set again after.
+        canvas.width = width;
+        canvas.height = px;
+        ctx.font = fontOf(fontsize);
+        ctx.fillStyle = 'rgba(20, 24, 30, 0.82)';
+        const r = 32;
+        ctx.beginPath();
+        ctx.moveTo(r, 0);
+        ctx.arcTo(width, 0, width, px, r);
+        ctx.arcTo(width, px, 0, px, r);
+        ctx.arcTo(0, px, 0, 0, r);
+        ctx.arcTo(0, 0, width, 0, r);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'center';
+        ctx.fillText(text, width / 2, px / 2 + 3);
+        const material = new THREE.SpriteMaterial({map: canvasTexture(canvas), transparent: true, depthWrite: false,
+            depthTest: true, sizeAttenuation: true});
+        const sprite = new THREE.Sprite(material);
+        sprite.scale.set(label.size * width / px, label.size, 1);
+        sprite.position.set(label.position[0], label.position[1], label.position[2]);
+        sprite.name = 'vrroom-room-label';
+        sprite.userData.vrroomRoomLabel = {id: label.id};
         return sprite;
     };
 
@@ -1739,7 +1826,24 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
                 roleplaces.delete(id);
                 drawPairLine(record.place.pair);
             }
+        } else if (kind === 'label') {
+            const record = labels.get(id);
+            if (record) {
+                removeObject(record.sprite);
+                labels.delete(id);
+            }
         }
+    };
+
+    // One room label in the room; one with no text or no position draws nothing (roomLabelsOf()).
+    const buildRoomLabel = (data) => {
+        const label = roomLabelsOf({labels: [data]})[0];
+        if (!label || labels.has(label.id)) {
+            return;
+        }
+        const sprite = makeRoomLabel(label);
+        root.add(sprite);
+        labels.set(label.id, {label: label, sprite: sprite});
     };
 
     // The environment, with a plain hall when an uploaded environment fails to load or a room from a
@@ -1821,6 +1925,7 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         zones: zones,
         spawns: spawns,
         roleplaces: roleplaces,
+        labels: labels,
         ready: null,
 
         /**
@@ -2277,7 +2382,7 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         /**
          * (Re)build one object.
          *
-         * @param {string} kind interactable, prop, zone, spawn or roleplace.
+         * @param {string} kind interactable, prop, zone, spawn, roleplace or label.
          * @param {Object} data The scene object.
          * @returns {Promise} settles when its files have loaded (or failed)
          */
@@ -2297,6 +2402,8 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
                 buildSpawn(data);
             } else if (kind === 'roleplace') {
                 buildRoleplace(data);
+            } else if (kind === 'label') {
+                buildRoomLabel(data);
             }
             return Promise.resolve();
         },
@@ -2304,7 +2411,7 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         /**
          * Remove one object.
          *
-         * @param {string} kind interactable, prop, zone or spawn.
+         * @param {string} kind interactable, prop, zone, spawn, roleplace or label.
          * @param {string} id Its id.
          */
         remove(kind, id) {
@@ -2353,6 +2460,7 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
             spawns.clear();
             roleplaces.clear();
             pairlines.clear();
+            labels.clear();
         },
     };
 
@@ -2383,6 +2491,8 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
                 buildInteractable(item);
             }
         });
+        // The room's labels (DESIGN-room-labels §3), in the viewer and the editor alike; none without the key.
+        roomLabelsOf(doc).forEach(buildRoomLabel);
         handle.ready = allSettledToUndefined(loads);
         return handle;
     });
