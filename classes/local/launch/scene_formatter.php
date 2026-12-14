@@ -413,7 +413,8 @@ final class scene_formatter {
 
     /**
      * The user's look preferences (mouse inversion, vertical lock), whether they dismissed the
-     * controls guide and the pace they chose (walk, run or fly), as the launch config carries them.
+     * controls guide, the pace they chose (walk, run or fly) and whether they chose the follow view (a step
+     * behind their own avatar), as the launch config carries them.
      *
      * @param \stdClass $user
      * @return array
@@ -424,6 +425,7 @@ final class scene_formatter {
             'invertx' => (bool)get_user_preferences('mod_vrroom_invertx', 0, $user),
             'inverty' => (bool)get_user_preferences('mod_vrroom_inverty', 0, $user),
             'locky' => (bool)get_user_preferences('mod_vrroom_locky', 0, $user),
+            'followview' => (bool)get_user_preferences('mod_vrroom_followview', 0, $user),
             'movement' => self::pace((string)get_user_preferences('mod_vrroom_movement', 'walk', $user)),
         ];
     }

@@ -38,8 +38,8 @@ require_once($CFG->libdir . '/questionlib.php');
 
 /**
  * The user preferences of VR room: reversed drag-to-look directions and the up/down lock in the 3D view,
- * whether the user has dismissed the controls guide shown on first entry, and the pace they chose (walk, run or
- * fly), kept for every VR room.
+ * whether the user has dismissed the controls guide shown on first entry, the pace they chose (walk, run or
+ * fly) and whether they see themselves from a step behind (the follow view), kept for every VR room.
  *
  * Declaring them lets the viewer save them with core_user's preference web service; only the
  * user may change their own.
@@ -58,6 +58,7 @@ function vrroom_user_preferences(): array {
         'mod_vrroom_invertx' => $definition,
         'mod_vrroom_inverty' => $definition,
         'mod_vrroom_locky' => $definition,
+        'mod_vrroom_followview' => $definition,
         'mod_vrroom_movement' => [
             'type' => PARAM_ALPHA,
             'null' => NULL_NOT_ALLOWED,
