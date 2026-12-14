@@ -43,6 +43,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {isDecal} from 'vrroomruntime_builtin/util';
+
 /** @var {number} Fixed simulation step (s). */
 const STEP = 1 / 60;
 /**
@@ -746,7 +748,7 @@ export const createPhysics = (THREE, options = {}) => {
      */
     const roomMeshes = () => (typeof options.staticMeshes === 'function' ? options.staticMeshes() || [] : [])
         .filter((mesh) => mesh && mesh.isMesh && mesh.geometry && mesh.geometry.attributes
-            && mesh.geometry.attributes.position && !inside(mesh, frame.skip));
+            && mesh.geometry.attributes.position && !inside(mesh, frame.skip) && !isDecal(mesh));
 
     /**
      * The room's lowest point (its frame), for the safety net.

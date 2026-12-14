@@ -37,6 +37,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {isDecal} from 'vrroomruntime_builtin/util';
+
 /** @var {number} How far (m) from the head a standing visitor reaches. */
 export const REACH = 3;
 /** @var {number} How far (m) from the head a seated visitor reaches (across a table). */
@@ -318,7 +320,8 @@ export const createCarry = (THREE, o) => {
                 }
                 x = x.parent;
             }
-            return h.object.visible !== false && !h.object.isSprite && !h.object.isLine;
+            // A decal (a pool of light, a shadow strip) is a picture on the surface, not the surface.
+            return h.object.visible !== false && !h.object.isSprite && !h.object.isLine && !isDecal(h.object);
         });
         const hit = hits[0];
         if (!hit) {

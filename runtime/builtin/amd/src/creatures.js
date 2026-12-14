@@ -36,6 +36,7 @@
  */
 
 import Log from 'core/log';
+import {isDecal} from 'vrroomruntime_builtin/util';
 import {createNav} from 'vrroomruntime_builtin/nav';
 import {createWalk} from 'vrroomruntime_builtin/environment';
 import {createChaseWatch, chooseRefuge, creatureInstances, createStallWatch, dropReached, passStep, pathLeft, PASS}
@@ -98,16 +99,8 @@ const random = (seed) => {
     };
 };
 
-/**
- * Whether a mesh is a decal: every material of it named "decal-…" (the room kit's convention).
- *
- * @param {Object} mesh THREE.Mesh.
- * @returns {boolean}
- */
-export const isDecal = (mesh) => {
-    const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    return list.length > 0 && list.every((m) => !!m && typeof m.name === 'string' && m.name.startsWith('decal-'));
-};
+// Whether a mesh is a decal (util isDecal()), kept here for those that took it from here.
+export {isDecal};
 
 /**
  * Shuffle a list in place (Fisher-Yates).

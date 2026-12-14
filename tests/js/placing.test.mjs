@@ -581,3 +581,57 @@ test('a rod put down near the edge of a felt mat 4 mm thick on the table is left
     assert.ok(Math.abs(pos(physics, 'c').x - 0.285) < 3 * MM && Math.abs(pos(physics, 'c').z) < 3 * MM,
         'not moved to the mat\'s edge: ' + pos(physics, 'c').toArray().map((v) => v.toFixed(4)));
 });
+
+/**
+ * A decal over the table, as the rods room has: a 1.6 m square of translucent light 1.2 cm over a 1 m round top (the
+ * room kit's "decal-" material, a picture, not a thing).
+ *
+ * @returns {Object} THREE.Mesh
+ */
+const lightPool = () => {
+    const material = new THREE.MeshBasicMaterial({transparent: true, opacity: 0.28});
+    material.name = 'decal-pool-0';
+    const pool = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.6), material);
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.set(0, 0.762, 0);
+    return pool;
+};
+
+test('a decal over the table (a pool of light) is not a surface: a rod put on it rests on the table under it', async() => {
+    // Put down at the decal's height, past the table's rim (where an old click on the decal put it).
+    const {physics} = await world([rod('b', [0, 0.005, 2]), rod('c', [0.2, 0.005, 2])], [roundTable(), lightPool()]);
+    run(physics, 0.3);
+    putAt(physics, 'b', [0.1, 0.762, 0.1], 0);
+    putAt(physics, 'c', [0.65, 0.762, 0], 90);
+    run(physics, 2);
+    assert.ok(Math.abs(pos(physics, 'b').y - 0.755) < 2 * MM, 'on the table top, not on the decal: ' + pos(physics, 'b').y.toFixed(4));
+    assert.ok(pos(physics, 'c').y < 0.5, 'past the rim it falls, not lying on light in mid-air: ' + pos(physics, 'c').y.toFixed(4));
+});
+
+test('a click puts a rod down on the table under a decal, not on the decal', () => {
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(0, 1.2, 0.5);
+    camera.lookAt(0, 0.75, 0);
+    camera.updateMatrixWorld(true);
+    const table = roundTable();
+    table.updateMatrixWorld(true);
+    const pool = lightPool();
+    pool.updateMatrixWorld(true);
+    const object = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.01, 0.01));
+    object.position.set(0, 0.9, 0);
+    object.updateMatrixWorld(true);
+    const body = {key: 'r', object: object, holder: '', carry: true, calm: true, snap: true,
+        box: new THREE.Box3(new THREE.Vector3(-0.05, -0.005, -0.005), new THREE.Vector3(0.05, 0.005, 0.005))};
+    const physics = {active: () => true, get: () => body, keyOf: () => 'r', hold: (k, p) => object.position.set(...p)};
+    const released = [];
+    const sync = {take: () => {
+        body.holder = 'me';
+        return true;
+    }, release: (k, how) => released.push(how)};
+    const carry = createCarry(THREE, {camera: camera, physics: physics, sync: sync, say: () => null,
+        surfaces: () => [pool, table]});
+    assert.equal(carry.grab(object), true);
+    carry.click({x: 0, y: 0});
+    assert.equal(released.length, 1, 'put down');
+    assert.ok(Math.abs(released[0].put[1] - 0.75) < 1 * MM, 'on the table top, under the decal: ' + released[0].put);
+});

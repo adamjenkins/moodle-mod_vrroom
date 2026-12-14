@@ -293,3 +293,15 @@ export const closeStageNotice = (root, key) => {
         }
     });
 };
+
+/**
+ * Whether a mesh is a decal: every material of it named "decal-…" (the room kit's convention: shadow strips, pools of
+ * light, marks). A decal is a picture, not a thing: nothing stands, lies or bumps on it.
+ *
+ * @param {Object} mesh THREE.Mesh.
+ * @returns {boolean}
+ */
+export const isDecal = (mesh) => {
+    const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    return list.length > 0 && list.every((m) => !!m && typeof m.name === 'string' && m.name.startsWith('decal-'));
+};
