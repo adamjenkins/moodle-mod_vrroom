@@ -4409,8 +4409,9 @@ const run = (p) => { // eslint-disable-line complexity
         spreadIfJoined(dt);
         current.handle.update(dt, timer.getElapsed());
         updatePhysics(dt);
-        if (!xrmode && typeof current.handle.declutter === 'function') {
-            current.handle.declutter(camera, dt, canvas.clientHeight);
+        if (typeof current.handle.declutter === 'function') {
+            // In a headset no decluttering (each eye sees the labels apart): the room's labels are drawn as built.
+            current.handle.declutter(xrmode ? null : camera, dt, canvas.clientHeight);
         }
         if (typeof current.handle.makeWay === 'function') {
             // Station labels and markers fade for a face in front of them, and labels for an open role card.

@@ -355,3 +355,85 @@ test('a long text with a smaller font grows more, so its smaller letters still r
     assert.ok(big > 0.5 && small < 1.5);
     assert.ok(Math.abs(small - 2 * big) < 1e-9);
 });
+
+/**
+ * A second of the room's frames (dt 0.1): each label sized for this view as the renderer does, then declutter().
+ *
+ * @param {Object} handle The scene handle.
+ * @param {Object} camera THREE.PerspectiveCamera.
+ * @param {number} seconds How long.
+ */
+const frames = (handle, camera, seconds) => {
+    for (let t = 0; t < seconds; t += 0.1) {
+        handle.labels.forEach((record) => record.sprite.onBeforeRender(null, null, camera));
+        handle.declutter(camera, 0.1, 720);
+    }
+};
+
+/**
+ * A camera at the student's eye in the airport's hall, looking down the room (1280×720, 70°).
+ *
+ * @returns {Object} THREE.PerspectiveCamera
+ */
+const hallCamera = () => {
+    const camera = new THREE.PerspectiveCamera(70, 1280 / 720, 0.05, 500);
+    camera.position.set(0, 1.6, 10);
+    camera.lookAt(0, 1.6, 0);
+    camera.updateMatrixWorld(true);
+    return camera;
+};
+
+test('bug: two labels on one line of sight overlap on screen: the nearer is drawn, the farther fades out', async() => {
+    // The airport frame (2026-12-15): "Metal detector" 6 m off covered "Gate 7" 18 m off, on one line of sight.
+    const near = {id: 'detector', text: 'Metal detector', position: [0, 2.2, 4], size: 0.25};
+    const far = {id: 'gate7', text: 'Gate 7', position: [0.3, 3.4, -8], size: 0.5};
+    const handle = await buildScene(THREE, room({labels: [near, far]}), {editor: false});
+    frames(handle, hallCamera(), 2);
+    const opacity = (id) => (handle.labels.get(id).sprite.visible ? handle.labels.get(id).sprite.material.opacity : 0);
+    assert.equal(opacity('detector'), 1, 'the nearer label is drawn');
+    assert.ok(opacity('gate7') < 0.2, `the farther label fades out (opacity ${opacity('gate7').toFixed(2)})`);
+    handle.dispose();
+});
+
+test('a faded label comes back only when it is clearly clear: no flicker at the edge, none in a headset', async() => {
+    const near = {id: 'detector', text: 'Metal detector', position: [0, 2.2, 4], size: 0.25};
+    const far = {id: 'gate7', text: 'Gate 7', position: [0.3, 3.4, -8], size: 0.5};
+    const handle = await buildScene(THREE, room({labels: [near, far]}), {editor: false});
+    const camera = hallCamera();
+    const gate = handle.labels.get('gate7').sprite;
+    const shown = () => (gate.visible ? gate.material.opacity : 0);
+    frames(handle, camera, 2);
+    // Edge: step the near label aside until their boxes only just stop meeting; the far one stays faded.
+    const detector = handle.labels.get('detector').sprite;
+    const box = (sprite) => {
+        const p = sprite.getWorldPosition(new THREE.Vector3()).project(camera);
+        const depth = -sprite.getWorldPosition(new THREE.Vector3()).applyMatrix4(camera.matrixWorldInverse).z;
+        const e = camera.projectionMatrix.elements;
+        return {x: p.x, w: sprite.scale.x * e[0] / depth};
+    };
+    const g = box(gate);
+    let x = 0;
+    while (Math.abs(box(detector).x - g.x) < (box(detector).w + g.w) / 2) {
+        x -= 0.01;
+        detector.position.x = x;
+        detector.updateMatrixWorld(true);
+    }
+    const values = [];
+    for (let i = 0; i < 20; i++) {
+        frames(handle, camera, 0.1);
+        values.push(shown());
+    }
+    assert.ok(values.every((v) => v < 0.2), 'just clear of the near one: still faded, no flicker');
+    // Clearly clear: it comes back.
+    detector.position.x = x - 2;
+    detector.updateMatrixWorld(true);
+    frames(handle, camera, 2);
+    assert.ok(shown() > 0.95, `clearly clear: drawn again (${shown().toFixed(2)})`);
+    // Faded again, then a headset: every room label is drawn as it is, with no work per frame (declutter(null)).
+    detector.position.x = 0;
+    detector.updateMatrixWorld(true);
+    frames(handle, camera, 2);
+    handle.declutter(null, 0.1);
+    assert.ok(shown() === 1 && gate.visible, 'in a headset, the label is drawn');
+    handle.dispose();
+});

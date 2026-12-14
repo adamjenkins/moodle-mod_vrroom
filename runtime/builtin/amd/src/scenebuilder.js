@@ -142,6 +142,12 @@ const LABEL_HUD_PX = 56;
 /** How often each label checks whether its station is in sight (s). */
 const LABEL_SIGHT_TIME = 0.3;
 
+/** @var {number} Seconds between two decisions of which labels cover which (declutter()); the fade runs every frame. */
+const DECLUTTER_TIME = 0.2;
+
+/** @var {number} How much clear room (a share of the two labels' sizes) a covered label needs before it shows again. */
+const DECLUTTER_MARGIN = 0.15;
+
 /** A room label's height in the room (m): by default, and the least and most (room_labels on the server). */
 export const ROOM_LABEL_SIZE = 0.3;
 const ROOM_LABEL_MIN = 0.05;
@@ -1949,6 +1955,8 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
     // goes; not on a 360° photo, whose markers sit far out on the sphere), or its station out of
     // sight behind the room or a prop (checked a few times a second).
     const sightray = new THREE.Raycaster();
+    // Seconds to the next decision of which labels cover which (declutter()).
+    let clutterclock = 0;
     const labelHidden = (record, where, campos, distance, dt) => {
         if (distance > LABEL_FAR && !panoramic) {
             return true;
@@ -2243,10 +2251,13 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
 
         /**
          * Keep labels from covering each other on screen: the nearer label of two that overlap stays,
-         * the farther one fades. A few labels per room, so a plain pairwise check per frame. A label
-         * fades out whole beyond LABEL_FAR, when its station is out of sight, and under the HUD's top row.
+         * the farther one fades (a station's to LABEL_BEHIND, a room label such as Gate 7 out). A few labels per room,
+         * so a plain pairwise check, decided every DECLUTTER_TIME; a covered label needs DECLUTTER_MARGIN of clear room
+         * to come back, so none flickers at the edge. A station's label fades out whole beyond LABEL_FAR, when its
+         * station is out of sight, and under the HUD's top row. With no camera (a headset), every room label is drawn
+         * as built.
          *
-         * @param {Object} camera THREE.PerspectiveCamera.
+         * @param {Object|null} camera THREE.PerspectiveCamera, or null in a headset.
          * @param {number} dt Seconds since the last frame.
          * @param {number} [viewheight] Height of the view (px): labels fade under the HUD's top row.
          */
@@ -2254,11 +2265,31 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
             if (editor) {
                 return;
             }
-            const labels = [];
+            if (!camera) {
+                // In a headset: every room label drawn as it is built, and no work per frame (the station labels keep
+                // what they had).
+                labels.forEach((record) => {
+                    if (record.shown !== undefined) {
+                        record.sprite.material.opacity = 1;
+                        record.sprite.visible = true;
+                        record.shown = undefined;
+                        record.covered = false;
+                    }
+                });
+                return;
+            }
+            const list = [];
             const projected = new THREE.Vector3();
             const scale = new THREE.Vector3();
             const campos = camera.getWorldPosition(new THREE.Vector3());
             const step = Number(dt) || 0;
+            const e = camera.projectionMatrix.elements;
+            // Which labels cover which is decided a few times a second; the fade between follows every frame.
+            clutterclock -= step;
+            const decide = clutterclock <= 0;
+            if (decide) {
+                clutterclock = DECLUTTER_TIME;
+            }
             // The HUD's row of buttons along the top of the stage: no label is drawn there.
             const hudtop = viewheight > 0 ? 1 - 2 * LABEL_HUD_PX / viewheight : 2;
             items.forEach((record) => {
@@ -2270,22 +2301,52 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
                 const hidden = labelHidden(record, projected, campos, distance, step);
                 projected.project(camera);
                 record.label.getWorldScale(scale);
-                const w = scale.x * camera.projectionMatrix.elements[0];
-                const h = scale.y * camera.projectionMatrix.elements[5];
-                labels.push({record: record, distance: distance, x: projected.x, y: projected.y, w: w, h: h,
+                // A station's label keeps its size on screen (no size attenuation).
+                const w = scale.x * e[0];
+                const h = scale.y * e[5];
+                list.push({record: record, distance: distance, x: projected.x, y: projected.y, w: w, h: h,
                     front: projected.z < 1, hidden: hidden || projected.y + h / 2 > hudtop});
             });
-            labels.sort((a, b) => a.distance - b.distance);
+            // The room's own labels (Check-in, Gate 7): sized in the room, so measured on screen by their depth.
+            const view = new THREE.Vector3();
+            labels.forEach((record) => {
+                const sprite = record.sprite;
+                sprite.getWorldPosition(projected);
+                const distance = projected.distanceTo(campos);
+                const depth = -view.copy(projected).applyMatrix4(camera.matrixWorldInverse).z;
+                projected.project(camera);
+                sprite.getWorldScale(scale);
+                list.push({room: record, distance: distance, x: projected.x, y: projected.y,
+                    w: depth > 1e-3 ? scale.x * e[0] / depth : 0, h: depth > 1e-3 ? scale.y * e[5] / depth : 0,
+                    front: depth > 1e-3 && projected.z < 1, hidden: false});
+            });
+            list.sort((a, b) => a.distance - b.distance);
             const kept = [];
             const rate = Math.min(1, step * 8);
-            labels.forEach((label) => {
-                const covered = !label.front || kept.some((k) => Math.abs(k.x - label.x) < (k.w + label.w) / 2 &&
-                    Math.abs(k.y - label.y) < (k.h + label.h) / 2);
-                if (!covered && !label.hidden) {
+            list.forEach((label) => {
+                const record = label.record || label.room;
+                if (decide || record.covered === undefined) {
+                    // A label already covered needs some clear room to show again, so it does not flicker at the edge.
+                    const margin = record.covered ? 1 + DECLUTTER_MARGIN : 1;
+                    record.covered = !label.front || kept.some((k) => Math.abs(k.x - label.x) < margin * (k.w + label.w) / 2 &&
+                        Math.abs(k.y - label.y) < margin * (k.h + label.h) / 2);
+                }
+                if (!record.covered && !label.hidden) {
                     kept.push(label);
                 }
-                const record = label.record;
-                let goal = covered ? LABEL_BEHIND : 1;
+                if (label.room) {
+                    // A room label behind a nearer one fades out whole.
+                    const goal = record.covered ? 0 : 1;
+                    const shown = record.shown === undefined ? 1 : record.shown;
+                    record.shown = shown + (goal - shown) * rate;
+                    if (Math.abs(record.shown - goal) < 0.01) {
+                        record.shown = goal;
+                    }
+                    record.sprite.material.opacity = record.shown;
+                    record.sprite.visible = record.shown > 0.02;
+                    return;
+                }
+                let goal = record.covered ? LABEL_BEHIND : 1;
                 if (label.hidden) {
                     goal = 0;
                 }
