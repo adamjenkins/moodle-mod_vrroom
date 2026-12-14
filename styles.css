@@ -514,3 +514,100 @@
     aspect-ratio: 16 / 9;
     object-fit: cover;
 }
+
+/* The room editor's Story tab (editor_story): the flow diagram, its list and the room clock's table. */
+.vrroom-story-diagramwrap {
+    overflow-x: auto;
+    border: 1px solid #dee2e6;
+    border-radius: 0.5rem;
+    padding: 0.5rem;
+    background: #fff;
+}
+
+.vrroom-story-diagram {
+    display: block;
+    max-width: none;
+    font-size: 13px;
+}
+
+.vrroom-story-colhead {
+    font-weight: 600;
+    fill: #495057;
+}
+
+.vrroom-story-box {
+    cursor: pointer;
+}
+
+.vrroom-story-box rect {
+    fill: #f8f9fa;
+    stroke: #6c757d;
+    stroke-width: 1.2;
+}
+
+.vrroom-story-box:hover rect {
+    stroke: #0f6cbf;
+    stroke-width: 2;
+}
+
+.vrroom-story-box text {
+    fill: #212529;
+}
+
+.vrroom-story-box-time rect {
+    fill: #fff4d6;
+}
+
+.vrroom-story-box-person rect {
+    fill: #e7f1ff;
+}
+
+.vrroom-story-box-objective rect {
+    fill: #e6f4ea;
+}
+
+.vrroom-story-box-houserule rect {
+    fill: #fde8e8;
+}
+
+.vrroom-story-box-rule rect {
+    fill: #efe7fb;
+}
+
+.vrroom-story-box-screen rect {
+    fill: #e9ecef;
+}
+
+.vrroom-story-box-problem rect {
+    stroke: #ca3120;
+    stroke-width: 2.5;
+    stroke-dasharray: 5 3;
+}
+
+.vrroom-story-edge {
+    fill: none;
+    stroke: #868e96;
+    stroke-width: 1.4;
+}
+
+.vrroom-story-edge-completes,
+.vrroom-story-edge-when {
+    stroke: #0f6cbf;
+}
+
+.vrroom-story-edge-until,
+.vrroom-story-edge-from {
+    stroke: #ca3120;
+}
+
+.vrroom-story-arrowhead {
+    fill: #868e96;
+}
+
+.vrroom-story-list {
+    padding-left: 1.25rem;
+}
+
+.vrroom-story-table input[type="number"] {
+    width: 7rem;
+}

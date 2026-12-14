@@ -44,7 +44,7 @@
       "vrroom-editor-emptyadd", "vrroom-editor-emptylink"
     * data-region="vrroom-editor-status", "vrroom-editor-attempts", "vrroom-editor-room", "vrroom-editor-outline",
       "vrroom-editor-stage", "vrroom-editor-canvas", "vrroom-editor-message", "vrroom-editor-inspector",
-      "vrroom-editor-tasks", "vrroom-editor-mechanics" (presets and meters, mod_vrroom/editor_mechanics), "vrroom-editor-logic", "vrroom-editor-live", "vrroom-editor-note", "vrroom-editor-notetext",
+      "vrroom-editor-tasks", "vrroom-editor-story" (the Story tab, mod_vrroom/editor_story), "vrroom-editor-mechanics" (presets and meters, mod_vrroom/editor_mechanics), "vrroom-editor-logic", "vrroom-editor-live", "vrroom-editor-note", "vrroom-editor-notetext",
       "vrroom-editor-slots" (the picture slot list, mod_vrroom/editor_slots), "vrroom-editor-characters" (the people,
       mod_vrroom/editor_characters), "vrroom-editor-houserules" (the house rules, mod_vrroom/editor_houserules)
 
@@ -170,6 +170,10 @@
             <button type="button" class="nav-link" id="vrroom-editor-tab-tasks-{{cmid}}" role="tab" aria-selected="false" tabindex="-1"
                     aria-controls="vrroom-editor-tasks-{{cmid}}" data-action="vrroom-editor-tab" data-tab="tasks">{{#str}}editortabtasks, mod_vrroom{{/str}}</button>
         </li>
+        <li class="nav-item" role="presentation">
+            <button type="button" class="nav-link" id="vrroom-editor-tab-story-{{cmid}}" role="tab" aria-selected="false" tabindex="-1"
+                    aria-controls="vrroom-editor-story-{{cmid}}" data-action="vrroom-editor-tab" data-tab="story">{{#str}}editortabstory, mod_vrroom{{/str}}</button>
+        </li>
     </ul>
     <div class="vrroom-editor-room d-flex flex-wrap gap-3" id="vrroom-editor-room-{{cmid}}" role="tabpanel"
          aria-labelledby="vrroom-editor-tab-room-{{cmid}}" data-region="vrroom-editor-room">
@@ -237,5 +241,8 @@
     </div>
     <div class="d-none" id="vrroom-editor-tasks-{{cmid}}" role="tabpanel" aria-labelledby="vrroom-editor-tab-tasks-{{cmid}}"
          data-region="vrroom-editor-tasks"><section class="vrroom-editor-mechanics mb-4" data-region="vrroom-editor-mechanics"></section><div data-region="vrroom-editor-logic"></div></div>
+    {{! The Story tab: the whole story as a flow, its problems and the section editors (mod_vrroom/editor_story). }}
+    <div class="d-none vrroom-editor-story" id="vrroom-editor-story-{{cmid}}" role="tabpanel" aria-labelledby="vrroom-editor-tab-story-{{cmid}}"
+         data-region="vrroom-editor-story"></div>
     <div class="visually-hidden" aria-live="polite" data-region="vrroom-editor-live"></div>
 </div>

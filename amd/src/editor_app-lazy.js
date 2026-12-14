@@ -71,6 +71,7 @@ import {init as initSlots} from 'mod_vrroom/editor_slots-lazy';
 import {init as initCharacters} from 'mod_vrroom/editor_characters-lazy';
 import {init as initHouseRules, forgetZone} from 'mod_vrroom/editor_houserules-lazy';
 import {init as initMechanics} from 'mod_vrroom/editor_mechanics-lazy';
+import {init as initStory} from 'mod_vrroom/editor_story-lazy';
 import {applyLabels, getLabelHTML, labelOf, setLabels} from 'mod_vrroom/editor_labels-lazy';
 
 /** Kind => lang string naming it. */
@@ -607,6 +608,8 @@ const start = (root, api, response, strings) => {
     let view = null;
     // The house rules panel (editor_houserules): it also adds "No entry until..." blocks.
     let houserules = null;
+    // The Story tab (editor_story), when the editor has tasks.
+    let story = null;
     let saving = false;
     let eversaved = false;
     // The toolbar's Add menu stays disabled until everything has loaded.
@@ -1590,14 +1593,18 @@ const start = (root, api, response, strings) => {
     };
 
     /**
-     * Switch between the Room and Tasks tabs.
+     * Switch between the Room, Tasks and Story tabs.
      *
-     * @param {string} tab room or tasks.
+     * @param {string} tab room, tasks or story.
      */
     const showTab = (tab) => {
-        const roomtab = tab !== 'tasks';
+        const roomtab = tab !== 'tasks' && tab !== 'story';
         region(root, 'vrroom-editor-room').classList.toggle('d-none', !roomtab);
-        region(root, 'vrroom-editor-tasks').classList.toggle('d-none', roomtab);
+        region(root, 'vrroom-editor-tasks').classList.toggle('d-none', tab !== 'tasks');
+        const storypanel = region(root, 'vrroom-editor-story');
+        if (storypanel) {
+            storypanel.classList.toggle('d-none', tab !== 'story');
+        }
         root.querySelectorAll('[data-action="vrroom-editor-tab"]').forEach((button) => {
             const on = button.dataset.tab === tab;
             button.classList.toggle('active', on);
@@ -1783,6 +1790,10 @@ const start = (root, api, response, strings) => {
             }
             // Only what was sent is stored; edits made while saving stay unsaved.
             model.markSaved(result.revision, savedoc);
+            // The story checker's problems with what was stored (editor_save's problems), shown on the Story tab.
+            if (story && Array.isArray(result.problems)) {
+                story.setProblems(result.problems);
+            }
             // The server deleted the activity's files the saved rooms no longer use. Undo and redo
             // steps that would bring such a file back are dropped (the other steps are whole
             // documents and still work); the teacher uploads the file again if it is wanted.
@@ -2084,8 +2095,9 @@ const start = (root, api, response, strings) => {
     }
 
     if (!features.logic) {
-        // No tasks in this editor: the Tasks tab goes, the Room tab is all there is.
-        root.querySelectorAll('[data-action="vrroom-editor-tab"][data-tab="tasks"]').forEach((button) => {
+        // No tasks in this editor: the Tasks and Story tabs go, the Room tab is all there is.
+        const hidden = '[data-action="vrroom-editor-tab"][data-tab="tasks"], [data-action="vrroom-editor-tab"][data-tab="story"]';
+        root.querySelectorAll(hidden).forEach((button) => {
             (button.closest('li') || button).classList.add('d-none');
         });
         const tabs = region(root, 'vrroom-editor-tabs');
@@ -2188,6 +2200,24 @@ const start = (root, api, response, strings) => {
     houserules = initHouseRules(region(root, 'vrroom-editor-houserules'), model, context, {announce: announce});
     let logic = Promise.resolve(null);
     if (features.logic) {
+        // The Story tab: the whole story as a flow; Edit on an item opens it where it is edited today.
+        story = initStory(region(root, 'vrroom-editor-story'), model, {cmid: api.own ? api.cmid : 0, info: context.info,
+            presets: context.presets}, {
+            announce: announce,
+            goTo: (kind) => {
+                const place = {person: 'vrroom-editor-characters', houserule: 'vrroom-editor-houserules',
+                    objective: 'vrroom-editor-logic', rule: 'vrroom-editor-logic'}[kind];
+                showTab(kind === 'objective' || kind === 'rule' ? 'tasks' : 'room');
+                const target = place ? region(root, place) : null;
+                if (target) {
+                    target.scrollIntoView({block: 'start'});
+                    const first = target.querySelector('input, select, button, textarea');
+                    if (first) {
+                        first.focus();
+                    }
+                }
+            },
+        });
         // The Mechanics panel above the tasks: presets and meters. Its house-rule presets go to the room's house rules.
         initMechanics(region(root, 'vrroom-editor-mechanics'), model, {
             announce: announce,

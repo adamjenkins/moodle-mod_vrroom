@@ -1,0 +1,170 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * The Story tab's pure parts (DESIGN-story-editor.md stage 1): the airport's story as a flow (editor_storyflow), the
+ * condition picker's rows (editor_conditions) and the room clock (editor_clock), and that reading a story changes
+ * nothing in it, for every room and graph fixture of the repository.
+ *
+ * Run from the repository root: node --import ./tests/js/support/amd-names.mjs --test tests/js/storyflow.test.mjs
+ *
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync, readdirSync} from 'node:fs';
+
+const {storyFlow, linksOf, describeCondition, namesOf, endingOf, layoutFlow} =
+    await import('mod_vrroom/editor_storyflow-lazy');
+const {fromCondition, toCondition, fromList, toList, endingsOf, atoms, registerAtom} =
+    await import('mod_vrroom/editor_conditions-lazy');
+const {timeNameOf, renameTime, setTime, setDeadline, removeTime, usesOfTime, sortTimes} =
+    await import('mod_vrroom/editor_clock-lazy');
+
+const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
+const airport = () => read('../fixtures/story/airport-cm1146.json');
+const t = (key, params) => key + (params ? JSON.stringify(params) : '');
+const has = (flow, from, to, why) => flow.edges.some((e) => e.from.kind === from[0] && e.from.id === from[1] &&
+    e.to.kind === to[0] && e.to.id === to[1] && e.why === why);
+
+test('the airport as a flow: its clock, people, tasks, house rules, rules and screens, and how they lead on', () => {
+    const flow = storyFlow(airport());
+    const ids = (kind) => flow.nodes.filter((n) => n.kind === kind).map((n) => n.id);
+    assert.deepEqual(ids('time'), ['boarding', 'departure'], 'the clock by time');
+    assert.ok(ids('person').includes('c-airport-checkin-agent'));
+    assert.deepEqual(ids('houserule'), ['hr-security', 'hr-checkin-first', 'hr-no-return']);
+    assert.deepEqual(ids('rule'), ['boardingcall', 'missed', 'boarded']);
+    assert.ok(ids('screen').includes('gate7'));
+    // Check-in's ending completes the check-in task and clears "check in first".
+    assert.ok(has(flow, ['person', 'c-airport-checkin-agent'], ['objective', 'talk-checkin-agent-checked-in'], 'completes'));
+    assert.ok(has(flow, ['person', 'c-airport-checkin-agent'], ['houserule', 'hr-checkin-first'], 'until'));
+    // The officer opens by whether the student checked in; no return is in force once security is cleared.
+    assert.ok(has(flow, ['person', 'c-airport-checkin-agent'], ['person', 'c-airport-security-officer'], 'opens'));
+    assert.ok(has(flow, ['houserule', 'hr-security'], ['houserule', 'hr-no-return'], 'from'));
+    // The boarding call comes at boarding; boarding comes after showing the pass; boarding ends the attempt.
+    assert.ok(has(flow, ['time', 'boarding'], ['rule', 'boardingcall'], 'when'));
+    assert.ok(has(flow, ['objective', 'ready'], ['objective', 'board'], 'after'));
+    assert.ok(has(flow, ['objective', 'board'], ['rule', 'boarded'], 'when'));
+    assert.ok(has(flow, ['time', 'departure'], ['screen', 'gate7'], 'shows'));
+    const {needs} = linksOf(flow, {kind: 'objective', id: 'board'});
+    assert.deepEqual(needs.map((e) => e.from.id), ['ready']);
+    // Every box has a place, columns left to right.
+    const layout = layoutFlow(flow);
+    assert.equal(layout.boxes.size, flow.nodes.length);
+    assert.ok(layout.boxes.get('time:boarding').x < layout.boxes.get('person:c-airport-checkin-agent').x);
+});
+
+test('conditions in words, from the story\'s own names', () => {
+    const doc = airport();
+    const scene = doc.scenes[0];
+    const names = namesOf(doc, scene);
+    const chars = scene.characters;
+    assert.equal(endingOf(chars, 'c-airport-checkin-agent-Checked_in').name, 'Checked in');
+    assert.equal(describeCondition({time: 'boarding', is: 'before'}, names, chars, t), 'storycondbefore{"time":"boarding"}');
+    assert.match(describeCondition({ending: 'c-airport-checkin-agent-Checked_in'}, names, chars, t), /Checked in/);
+    assert.match(describeCondition({not: {objective: 'board'}}, names, chars, t), /storycondnot/);
+});
+
+test('the picker\'s rows: an atom, a not, all/any of atoms; anything deeper is left as it is', () => {
+    const cases = [
+        {ending: 'c-x-Done'},
+        {not: {objective: 'a'}},
+        {time: 'boarding', is: 'before'},
+        {all: [{ending: 'c-x-Done'}, {not: {time: 'departure', is: 'after'}}]},
+        {any: [{objective: 'a'}, {objective: 'b'}]},
+    ];
+    cases.forEach((c) => assert.deepEqual(toCondition(fromCondition(c)), c, JSON.stringify(c)));
+    assert.equal(fromCondition({all: [{any: [{objective: 'a'}]}]}), null);
+    assert.equal(fromCondition({not: {not: {objective: 'a'}}}), null);
+    assert.deepEqual(fromCondition(null), {mode: 'all', rows: []});
+    assert.equal(toCondition({mode: 'all', rows: [{key: 'ending', value: ''}]}), null, 'a row not chosen yet is no condition');
+    // A house rule's list: one entry a row.
+    const until = [{ending: 'c-x-Through'}, {cleared: 'roleplay:security:b'}];
+    assert.deepEqual(toList(fromList(until)), until);
+    // The endings the people have, and an atom another feature adds.
+    assert.ok(endingsOf(airport().scenes[0]).some((e) => e.value === 'c-airport-checkin-agent-Checked_in'));
+    registerAtom({key: 'has', label: 'Has an item', options: () => [{value: 'pass', label: 'Boarding pass'}]});
+    assert.ok(atoms().some((a) => a.key === 'has'));
+    assert.deepEqual(toCondition(fromCondition({has: 'pass'})), {has: 'pass'});
+});
+
+test('the room clock: names from words, a rename reaches every use, a used time cannot go', () => {
+    assert.equal(timeNameOf('Boarding call'), 'boarding_call');
+    assert.equal(timeNameOf('9 lives'), 'lives');
+    assert.equal(timeNameOf('!!'), '');
+    const doc = airport();
+    const scene = doc.scenes[0];
+    const before = usesOfTime(doc, 'boarding');
+    assert.ok(before >= 3, `boarding is used ${before} times`);
+    assert.equal(renameTime(doc, scene, 'boarding', 'departure'), false, 'taken');
+    assert.equal(renameTime(doc, scene, 'boarding', 'boarding_call'), true);
+    assert.equal(usesOfTime(doc, 'boarding'), 0);
+    assert.equal(usesOfTime(doc, 'boarding_call'), before);
+    assert.equal(doc.graph.rules.find((r) => r.id === 'boardingcall').on.time, 'boarding_call');
+    assert.ok(JSON.stringify(scene).includes('{time:boarding_call}'));
+    assert.deepEqual(Object.keys(scene.clock.times), ['boarding_call', 'departure'], 'in its place');
+    // And back: the document is as it was.
+    renameTime(doc, scene, 'boarding_call', 'boarding');
+    assert.deepEqual(doc, airport());
+    assert.equal(removeTime(doc, scene, 'boarding'), false, 'used');
+    assert.equal(setTime(scene, 'late', 30), true);
+    setDeadline(scene, 'late', true);
+    assert.deepEqual(scene.clock.deadlines, ['departure', 'late']);
+    assert.equal(removeTime(doc, scene, 'late'), true);
+    assert.deepEqual(scene.clock.deadlines, ['departure']);
+    // A clock left with no time goes, so a room without one stays without one.
+    const bare = {scenes: [{id: 's'}], graph: {}};
+    setTime(bare.scenes[0], 'one', 5);
+    removeTime(bare, bare.scenes[0], 'one');
+    assert.deepEqual(bare.scenes[0], {id: 's'});
+    assert.deepEqual(sortTimes([{name: 'b', minutes: 1}, {name: 'a', minutes: 2}], {key: 'name', dir: -1}).map((r) => r.name),
+        ['b', 'a']);
+});
+
+/**
+ * Freeze a value and everything in it.
+ *
+ * @param {*} value
+ * @returns {*}
+ */
+const deepFreeze = (value) => {
+    if (value && typeof value === 'object') {
+        Object.values(value).forEach(deepFreeze);
+        Object.freeze(value);
+    }
+    return value;
+};
+
+test('reading a story changes nothing in it: every room, graph and story fixture, frozen, through the flow', () => {
+    const dirs = ['../fixtures/rooms-2026-12-13/', '../fixtures/graph/', '../fixtures/graphvalidate/', '../fixtures/story/'];
+    let count = 0;
+    dirs.forEach((dir) => readdirSync(new URL(dir, import.meta.url)).filter((f) => f.endsWith('.json')).forEach((f) => {
+        const raw = read(dir + f);
+        const doc = {
+            scenes: (raw.scenes || []).map((s) => (s && s.scene ? s.scene : s)),
+            graph: raw.graph || {},
+        };
+        const copy = JSON.parse(JSON.stringify(doc));
+        deepFreeze(doc);
+        const flow = storyFlow(doc);
+        layoutFlow(flow);
+        flow.nodes.forEach((n) => linksOf(flow, n));
+        assert.deepEqual(doc, copy, f);
+        count++;
+    }));
+    assert.ok(count > 60, `${count} fixtures`);
+});
