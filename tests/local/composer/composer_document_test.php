@@ -311,6 +311,39 @@ final class composer_document_test extends \advanced_testcase {
     }
 
     /**
+     * A level's ceiling (the top level's roof) is kept when 'flat', left out when 'none' or not given, so a room that
+     * chose none is stored exactly as before; anything else is refused. It never changes the walk floor or the room.
+     */
+    public function test_level_ceiling_kept_and_inert(): void {
+        $this->resetAfterTest();
+        $catalogue = composer_document::catalogue();
+        [$plain, $errors] = composer_document::check(json_encode(self::two_levels()));
+        $this->assertSame([], $errors);
+
+        $none = self::two_levels();
+        $none['levels'][0]['ceiling'] = 'none';
+        [$doc, $errors] = composer_document::check(json_encode($none));
+        $this->assertSame([], $errors);
+        $this->assertSame($plain, $doc, 'none is stored as no ceiling at all');
+
+        $covered = self::two_levels();
+        $covered['levels'][0]['ceiling'] = 'flat';
+        $covered['levels'][1]['ceiling'] = 'flat';
+        [$doc, $errors] = composer_document::check(json_encode($covered));
+        $this->assertSame([], $errors);
+        $this->assertSame(['flat', 'flat'], array_column($doc['levels'], 'ceiling'));
+        $this->assertSame(composer_walk::walk($plain, $catalogue)['glb'], composer_walk::walk($doc, $catalogue)['glb'],
+            'a ceiling or a roof is never walked on');
+        $this->assertSame(composer_document::room($plain, $catalogue), composer_document::room($doc, $catalogue));
+
+        $bad = self::two_levels();
+        $bad['levels'][1]['ceiling'] = 'vaulted';
+        [, $errors] = composer_document::check(json_encode($bad));
+        $this->assertCount(1, $errors);
+        $this->assertStringContainsString('levels[1].ceiling', $errors[0]);
+    }
+
+    /**
      * A composition with a ground floor and an upper floor 3 m up, a flight between them, and a seat upstairs.
      *
      * @return array The composition.

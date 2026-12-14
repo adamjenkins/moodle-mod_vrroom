@@ -311,3 +311,43 @@ test('a flight\'s pick box is its whole footprint, from its level to the top of 
     const turned = partBox(Object.assign({}, upstairs.parts[2], {rot: 90}), catalogue, 0, upstairs);
     near(turned.min, [-2.55, 0, -0.6], 'turned stairs min');
 });
+
+test('ceilings and the roof are drawn only when a level asks for them, and nothing else changes', () => {
+    const none = JSON.parse(JSON.stringify(upstairs));
+    none.levels[0].ceiling = 'none';
+    const plain = buildMeshes(upstairs, catalogue);
+    assert.deepEqual(buildMeshes(none, catalogue), plain, 'a level with no ceiling draws exactly as before');
+    assert.ok(!plain.some((m) => m.ceiling), 'no ceiling unless chosen');
+
+    const covered = JSON.parse(JSON.stringify(upstairs));
+    covered.levels[0].ceiling = 'flat';
+    covered.levels[1].ceiling = 'flat';
+    const meshes = buildMeshes(covered, catalogue);
+    assert.deepEqual(meshes.filter((m) => !m.ceiling), plain, 'the rest of the room is unchanged');
+
+    const ceiling = meshes.find((m) => m.name === 'ceiling-0');
+    assert.ok(ceiling && ceiling.ceiling, 'the ground level gets a ceiling');
+    assert.equal(ceiling.level, 0);
+    assert.equal(ceiling.part, -1);
+    assert.equal(ceiling.material.color, catalogue.ceiling.colour);
+    for (const tri of triangles(ceiling)) {
+        tri.forEach((p) => assert.ok(p[1] < 2.9 && p[1] > 2.8, 'just under the upper floor slab'));
+        const xs = tri.map((p) => p[0]);
+        const zs = tri.map((p) => p[2]);
+        const inside = Math.min(...xs) > -0.6 + 1e-6 && Math.max(...xs) < 0.6 - 1e-6
+            && Math.min(...zs) > -2.55 + 1e-6 && Math.max(...zs) < 2.55 - 1e-6;
+        assert.ok(!inside, 'the ceiling is cut round the flight that climbs through it');
+    }
+
+    const roof = meshes.find((m) => m.name === 'roof');
+    assert.ok(roof && roof.ceiling, 'the top level\'s choice is the roof');
+    assert.equal(roof.level, 1);
+    let low = Infinity;
+    let wide = 0;
+    for (let i = 0; i < roof.positions.length; i += 3) {
+        low = Math.min(low, roof.positions[i + 1]);
+        wide = Math.max(wide, Math.abs(roof.positions[i]), Math.abs(roof.positions[i + 2]));
+    }
+    near([low], [3 + catalogue.wall.height], 'the roof sits on the top of the top level\'s walls');
+    near([wide], [4], 'the roof covers the floors');
+});

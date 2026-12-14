@@ -54,6 +54,12 @@ const FALLBACK_COLOUR = '#808080';
 /** The colour of railings when the catalogue gives none. */
 const RAIL_COLOUR = '#a3aab1';
 
+/** The colour of ceilings and roofs when the catalogue gives none. */
+const CEILING_COLOUR = '#f3f1ec';
+
+/** The thickness of a ceiling or roof slab (metres) when the catalogue gives none. */
+const CEILING_THICKNESS = 0.05;
+
 /** The rise of a new level above the one below it (metres) when the catalogue gives none. */
 const LEVEL_STEP = 3;
 
@@ -619,7 +625,8 @@ const meshOf = (name, part, piece) => {
 /**
  * The meshes of a composition: for each part, one mesh per material it uses (a wall's segments in one mesh and
  * its glass in another, a sign's board and its face, a flight's steps and its railings 'p<i>-rail'), then the
- * railings of each upper level's open edges as one mesh, 'rails' for level 1 and 'rails-<L>' above (part -1). A floor
+ * railings of each upper level's open edges as one mesh, 'rails' for level 1 and 'rails-<L>' above (part -1), then
+ * the ceilings and roof the levels ask for (coverMeshes()). A floor
  * on a level that a flight rises to is cut around the flight's footprint. Every mesh carries its level: a part's
  * 'level' (a flight's is the level at its foot), a railing mesh the level it guards; the view hides and fades by it.
  *
@@ -684,5 +691,56 @@ export const buildMeshes = (doc, catalogue) => {
             meshes.push(mesh);
         }
     });
+    meshes.push(...coverMeshes(composition, catalogue, flights));
     return meshes;
+};
+
+/**
+ * The ceilings and the roof a composition's levels ask for (level.ceiling 'flat'; nothing when absent, so a room
+ * that chose none is drawn as before). A level below the top gets a ceiling over its own floors, just under the
+ * floor slab of the level above and cut round every flight that passes through it: 'ceiling-<L>'. The top level's
+ * choice is the roof: over the floors of every level, on the top of the top level's walls (the catalogue's wall
+ * height, or a taller wall there): 'roof'. Neither is ever part of the walk floor (the server works that out from the
+ * floors alone); each carries ceiling: true, so the composer's view can leave it out.
+ *
+ * @param {object} doc the composition
+ * @param {object} catalogue the parts catalogue (ceiling.colour, ceiling.thickness, wall.height)
+ * @param {object[]} flights its flights from composer_walk's stairsOf()
+ * @returns {object[]} mesh records as buildMeshes()'s, with ceiling: true
+ */
+const coverMeshes = (doc, catalogue, flights) => {
+    const levels = Array.isArray(doc.levels) ? doc.levels : [];
+    const spec = (catalogue && catalogue.ceiling) || {};
+    const material = {name: 'ceiling', color: spec.colour || CEILING_COLOUR};
+    const thick = num(spec.thickness, CEILING_THICKNESS);
+    const all = floors(doc, catalogue);
+    const top = levels.length - 1;
+    const out = [];
+    levels.forEach((level, index) => {
+        if (!level || level.ceiling !== 'flat') {
+            return;
+        }
+        let under;
+        let rects;
+        if (index < top) {
+            under = num(levels[index + 1].y, 0) - FLOOR_THICKNESS - 0.002;
+            const holes = flights.filter((f) => f.y0 < under && f.y1 > under - thick).map((f) => f.rect);
+            rects = cutRects(all.filter((f) => f.level === index).map((f) => ({min: f.min, max: f.max})), holes);
+        } else {
+            const walls = (Array.isArray(doc.parts) ? doc.parts : [])
+                .filter((p) => p && p.type === 'wall' && Math.trunc(num(p.level, 0)) === index)
+                .map((p) => num(p.h, 0));
+            const wallh = num(catalogue && catalogue.wall && catalogue.wall.height, 2.6);
+            under = num(level.y, 0) + Math.max(wallh, ...walls);
+            rects = all.map((f) => ({min: f.min, max: f.max}));
+        }
+        const boxes = rects.map((r) => worldBox({min: [r.min[0], under, r.min[1]], max: [r.max[0], under + thick, r.max[1]]}));
+        const mesh = meshOf(index < top ? 'ceiling-' + index : 'roof', -1, {material, boxes, quads: []});
+        if (mesh) {
+            mesh.level = index;
+            mesh.ceiling = true;
+            out.push(mesh);
+        }
+    });
+    return out;
 };

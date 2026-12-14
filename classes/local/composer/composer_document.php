@@ -228,12 +228,14 @@ final class composer_document {
     }
 
     /**
-     * The levels: at most MAX_LEVELS, each {name (plain text, at most MAX_LEVEL_NAME characters), y}; level 0 is the
-     * ground at y 0, and each level above is LEVEL_GAP (2.4 to 6 m) above the one below it.
+     * The levels: at most MAX_LEVELS, each {name (plain text, at most MAX_LEVEL_NAME characters), y, and optionally
+     * ceiling}; level 0 is the ground at y 0, and each level above is LEVEL_GAP (2.4 to 6 m) above the one below it.
+     * ceiling is 'flat' (a ceiling, or on the top level the roof, drawn in room.glb and never walked on) or 'none';
+     * only 'flat' is kept, so a level without one is stored as before.
      *
      * @param mixed $levels The composition's levels.
      * @param string[] $errors Errors, appended to.
-     * @return array [{name, y}]
+     * @return array [{name, y, ceiling?}]
      */
     private static function check_levels($levels, array &$errors): array {
         if (!is_array($levels) || !array_is_list($levels) || !$levels || count($levels) > self::MAX_LEVELS) {
@@ -251,7 +253,14 @@ final class composer_document {
                 $bad = true;
                 continue;
             }
-            $clean[] = ['name' => $name, 'y' => (float)$y];
+            $entry = ['name' => $name, 'y' => (float)$y];
+            $ceiling = $level['ceiling'] ?? 'none';
+            if ($ceiling === 'flat') {
+                $entry['ceiling'] = 'flat';
+            } else if ($ceiling !== 'none') {
+                $errors[] = get_string('composerbadvalue', 'mod_vrroom', "levels[{$i}].ceiling");
+            }
+            $clean[] = $entry;
         }
         if (!$bad) {
             $rising = abs($clean[0]['y']) < 1e-9;

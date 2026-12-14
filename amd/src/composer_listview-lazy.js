@@ -489,6 +489,30 @@ export const removeLevel = (doc) => {
 };
 
 /**
+ * Give a level a flat ceiling (or, on the top level, a flat roof), or take it away. 'none' leaves no key, so a level
+ * without one is stored as before.
+ *
+ * @param {Object} doc The composition (not changed).
+ * @param {number} index The level's index.
+ * @param {string} value 'flat' or 'none'.
+ * @returns {Object|string} The new composition, or 'composererrorlevelname' for a level that is not there.
+ */
+export const setCeiling = (doc, index, value) => {
+    const levels = levelsOf(doc);
+    if (!levels[index]) {
+        return 'composererrorlevelname';
+    }
+    const next = copyDoc(doc);
+    next.levels = copyDoc(levels);
+    if (value === 'flat') {
+        next.levels[index].ceiling = 'flat';
+    } else {
+        delete next.levels[index].ceiling;
+    }
+    return next;
+};
+
+/**
  * Rename a level: plain text (no tags), trimmed, at most LEVELNAMEMOST characters.
  *
  * @param {Object} doc The composition (not changed).

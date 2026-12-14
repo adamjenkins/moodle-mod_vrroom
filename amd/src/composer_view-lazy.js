@@ -256,7 +256,8 @@ export const createView = (region, handlers) => {
      */
     const setMeshes = (meshes) => {
         clear(roomgroup);
-        meshes.forEach((m) => {
+        // Ceilings and the roof would hide the room from the composer's camera above it: the visitor sees them.
+        meshes.filter((m) => !m.ceiling).forEach((m) => {
             const material = new THREE.MeshStandardMaterial({color: new THREE.Color(m.material.color || '#808080'),
                 metalness: 0, roughness: 0.85});
             if (typeof m.material.opacity === 'number' && m.material.opacity < 1) {

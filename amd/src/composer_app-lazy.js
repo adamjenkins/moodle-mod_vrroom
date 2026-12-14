@@ -49,7 +49,7 @@ import {writeGlb, triangleCount} from 'mod_vrroom/composer_glb-lazy';
 import {createPlainView, createView, drawSign, faceSize} from 'mod_vrroom/composer_view-lazy';
 import {APPROACH, GRID, LEVELNAMEMOST, MOSTSCREEN, PLACEKINDS, STEP, ZONEHEIGHT, addLevel, applyEdit, changeText,
     chairTurn, copyDoc, defaultName, fieldInput, fieldLabels, fill, flightOf, forward, levelEmpty, levelLabel, levelRules, levelsOf,
-    levelY as levelYOf, placeFloor, placeLevel, placeStairs, removeLevel, removeRow, renameLevel, render as renderList,
+    levelY as levelYOf, placeFloor, placeLevel, placeStairs, removeLevel, removeRow, renameLevel, render as renderList, setCeiling,
     round3, rowLabel, rows, shown, sizeOf, snap, wallShape,
 } from 'mod_vrroom/composer_listview-lazy';
 
@@ -104,6 +104,7 @@ const STRINGS = [
     'composererrornoscreen', 'composererrorzonesmall', 'composererrorwallshort', 'composererrornolevelabove',
     'composererrorlevelmost', 'composererrorlevelnotempty', 'composererrorlevelname', 'composererrorto',
     'composererrorstairwidth',
+    'composerceiling', 'composerceilingflat', 'composerceilingnone', 'composerceilingset', 'composerroof',
     'composerlevels', 'composerleveladd', 'composerlevelremove', 'composerlevelname', 'composerlevelground',
     'composerleveln', 'composerlevelactive', 'composerleveladded', 'composerlevelremoved', 'composerstairsto',
     'composerstairfoot', 'composerstairhead',
@@ -1245,6 +1246,35 @@ const start = (viewregion, config, str) => {
         });
         namewrap.append(namelabel, nameinput);
         group.appendChild(namewrap);
+        // The level's ceiling, or on the top level the roof: none or flat. The visitor sees it; this view does not.
+        const coverwrap = document.createElement('span');
+        coverwrap.className = 'vrroom-composer-levelname';
+        const coverlabel = document.createElement('label');
+        coverlabel.className = 'small mb-0 me-1';
+        const cover = document.createElement('select');
+        cover.className = 'form-select form-select-sm d-inline-block w-auto';
+        cover.id = `${prefix}-ceiling`;
+        const what = active === top ? str.composerroof : str.composerceiling;
+        [['none', str.composerceilingnone], ['flat', str.composerceilingflat]].forEach(([value, text]) => {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = text;
+            cover.appendChild(option);
+        });
+        cover.value = levels[active] && levels[active].ceiling === 'flat' ? 'flat' : 'none';
+        coverlabel.htmlFor = cover.id;
+        coverlabel.textContent = what;
+        cover.addEventListener('change', () => {
+            const next = setCeiling(doc, active, cover.value);
+            if (typeof next === 'string') {
+                announce(str[next] || next);
+                return;
+            }
+            commit(next, fill(str.composerceilingset, {what: what, level: levelLabel(next, active, str),
+                choice: cover.options[cover.selectedIndex].textContent}));
+        });
+        coverwrap.append(coverlabel, cover);
+        group.appendChild(coverwrap);
         levelsregion.appendChild(group);
         if (focused) {
             const again = document.getElementById(focused);

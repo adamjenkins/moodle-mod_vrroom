@@ -29,6 +29,7 @@ import {readFileSync} from 'node:fs';
 import {
     applyEdit, changeText, defaultName, fill, nameTaken, removeRow, rowLabel, rows, wallShape, facing, placeFloor,
     addLevel, removeLevel, renameLevel, levelLabel, levelEmpty, placeLevel, placeStairs, flightOf, toChoices, chairTurn,
+    setCeiling,
 } from '../../amd/src/composer_listview-lazy.js';
 
 const CATALOGUE = JSON.parse(readFileSync(new URL('../../environments/composer/catalogue.json', import.meta.url), 'utf8'));
@@ -324,4 +325,15 @@ test('a new chair turns to face the nearest table on its level', () => {
     assert.equal(chairTurn(doc, cat, 8, 8, 0), 0);
     // The table upstairs does not count downstairs, and turns a chair upstairs.
     assert.equal(chairTurn(doc, cat, -1, 0, 1), 90);
+});
+
+test('setCeiling gives a level a flat ceiling, and none takes the key away again', () => {
+    const doc = {levels: [{name: 'ground', y: 0}, {name: 'Level 2', y: 3}], parts: [], places: []};
+    const flat = setCeiling(doc, 1, 'flat');
+    assert.equal(flat.levels[1].ceiling, 'flat');
+    assert.ok(!('ceiling' in doc.levels[1]), 'the composition given is not changed');
+    const back = setCeiling(flat, 1, 'none');
+    assert.deepEqual(back.levels, doc.levels, 'none leaves no key behind');
+    assert.equal(setCeiling(doc, 5, 'flat'), 'composererrorlevelname');
+    assert.equal(addLevel(flat, CATALOGUE, STR).levels[1].ceiling, 'flat', 'a level added above keeps the one below\'s');
 });
