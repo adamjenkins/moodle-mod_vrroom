@@ -59,8 +59,8 @@ try {
 const {createSession} = await import('../../runtime/builtin/amd/src/session.js');
 const {holds} = await import('../../runtime/builtin/amd/src/conditions.js');
 const {PREVIEW_VERB} = await import('../../runtime/builtin/amd/src/graph.js');
-const {ruleRows, clockRows, nextJump, meterRows, durationText, namesOf, describe, snapshot, createPreviewControls, createPreviewClock, fmt,
-    JUMP_PAST} = await import('../../runtime/builtin/amd/src/previewstate.js');
+const {ruleRows, clockRows, nextJump, meterRows, durationText, namesOf, describe, snapshot, createPreviewControls,
+    createPreviewClock, fmt, JUMP_PAST} = await import('../../runtime/builtin/amd/src/previewstate.js');
 
 const AIRPORT = JSON.parse(readFileSync(new URL('../fixtures/story/showcase-cm1146.json', import.meta.url), 'utf8'));
 const SCENE = AIRPORT.scenes[0];
