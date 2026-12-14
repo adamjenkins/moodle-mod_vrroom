@@ -89,7 +89,8 @@ final class room_weathers_test extends \advanced_testcase {
         $this->assertSame(['area' => ['center' => [0.0, 8.0, 0.0], 'size' => [40.0, 16.0, 40.0]], 'follow' => true,
             'keepout' => [['min' => [-2.0, 0.0, -2.0], 'max' => [2.0, 3.0, 2.0]]]], $def['weathers'][0]['particles']);
         // A wash keeps its mix as a number; a colour stays a colour (a multiply).
-        $this->assertSame(['name' => 'snow', 'sky' => '#a9b4c0', 'light' => '#e8f0ff', 'tint' => ['land' => ['color' => '#eef2f5', 'mix' => 1.0],
+        $this->assertSame(['name' => 'snow', 'sky' => '#a9b4c0', 'light' => '#e8f0ff',
+            'tint' => ['land' => ['color' => '#eef2f5', 'mix' => 1.0],
             'pine-green' => '#5e7a6a']], $def['weathers'][1]);
         $this->assertFalse($def['weathers'][2]['particles']['follow']);
     }
