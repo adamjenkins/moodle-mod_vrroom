@@ -51,6 +51,7 @@ import {createStagebar, isStageFullscreen} from 'vrroomruntime_builtin/stagebar'
 import {createKeyCapture} from 'vrroomruntime_builtin/keycapture';
 import {createCoach} from 'vrroomruntime_builtin/coach';
 import {createRolePlay, spotsOf} from 'vrroomruntime_builtin/rolecard';
+import {createRoleChoice} from 'vrroomruntime_builtin/rolechoice';
 import {createSlides} from 'vrroomruntime_builtin/slides';
 import {applySlotPictures} from 'vrroomruntime_builtin/slotpictures';
 import {createSeats, takenSeats, occupantOf} from 'vrroomruntime_builtin/seats';
@@ -2727,11 +2728,21 @@ const run = (p) => { // eslint-disable-line complexity
         }
     }
     // The role card for where the student stands; while a cut scene plays their own feet stay where they were, so none.
+    let rolespot = '';
     const roleHere = (standing) => {
         if (cutscene.playing()) {
             roleplay.hide();
         } else {
             roleplay.update(standing);
+            // A role's spot (stage 3): standing on it takes the role, once each time it is stepped on.
+            const spot = roleplay.spotHere();
+            if (spot !== rolespot) {
+                rolespot = spot;
+                const roleid = spot ? session.roleAtSpot(spot) : '';
+                if (roleid && !session.getRoles().some((r) => r.id === roleid && r.held)) {
+                    session.takeRole(roleid);
+                }
+            }
         }
     };
     const landOn = (rule) => {
@@ -3701,6 +3712,17 @@ const run = (p) => { // eslint-disable-line complexity
         .filter((effect) => effect.do === 'scale' || effect.do === 'light').forEach((effect) => looks.apply(effect));
     meterhud.update(session.getMeters());
     looks.frame(session.getMeters(), objectOf);
+    // The room's roles (shared state stage 3): chosen here, or taken by standing on a role's spot.
+    const rolelabels = {heading: 'Roles', take: 'Take this role', yours: 'Yours', hidden: '', refused: ''};
+    getStrings(['roleschoose', 'roletake', 'roleyours', 'roleshidden', 'rolerefused']
+        .map((key) => ({key, component: 'vrroomruntime_builtin'}))).then(([heading, take, yours, hidden, refused]) => {
+        Object.assign(rolelabels, {heading, take, yours, hidden, refused});
+        return undefined;
+    }).catch(() => undefined);
+    const rolechoice = createRoleChoice(root.querySelector('[data-region="vrroom-hud-pills"]'),
+        (id) => session.takeRole(id), rolelabels);
+    const showRoles = () => rolechoice.update(session.getRoles(), (session.getState() || {}).hiddentasks || 0);
+    showRoles();
 
     /**
      * A say effect: one of the room's people says it in their bubble, or a notice says it (no one, or no such person).
@@ -3793,6 +3815,7 @@ const run = (p) => { // eslint-disable-line complexity
         }
         applyState();
         panels.refresh();
+        showRoles();
         sayItemChanges(message);
         updateWrist();
         if (message.completed.length) {

@@ -148,7 +148,7 @@ final class iri_test extends \advanced_testcase {
      * @return void
      */
     public function test_verbs(): void {
-        $this->assertCount(16, iri::VERBS);
+        $this->assertCount(17, iri::VERBS);
         // An item the student holds (DESIGN-carry-and-show): shown in a conversation.
         $this->assertSame(['item'], iri::CLIENT_VERBS['showed']);
         // A carryable piece: taken on its object, put down on a zone.

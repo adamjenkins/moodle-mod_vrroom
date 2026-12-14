@@ -312,6 +312,8 @@ const normaliseObjective = (raw) => {
         credit: raw.credit === 'present' ? 'present' : 'contributed',
         into: str(raw.into),
         minInterval: interval(raw.min_interval),
+        // The roles whose holders the task is for (DESIGN-shared-state, "Stage 3 contract"); empty: everyone's.
+        roles: Array.from(new Set(asList(raw.roles).map(str))),
     };
 };
 
@@ -387,7 +389,14 @@ const compile = (graph) => {
             thresholds: asList(raw.thresholds).filter((t) => isObject(t) && t.id !== undefined && t.id !== null)
                 .map((t) => ({id: str(t.id), at: num(t.at, 0), up: t.direction === 'up'}))});
     });
-    return {objectives, index, rules, hidden, meters};
+    // Roles (stage 3): id => {max (0: any number)}, in graph order; roles_alone 'one' or 'all'.
+    const roles = new Map();
+    asList(g.roles).forEach((raw) => {
+        if (isObject(raw) && raw.id !== undefined && raw.id !== null && !roles.has(str(raw.id))) {
+            roles.set(str(raw.id), {max: Number.isInteger(raw.max) && raw.max >= 0 ? raw.max : 1});
+        }
+    });
+    return {objectives, index, rules, hidden, meters, roles, rolesAlone: g.roles_alone === 'one' ? 'one' : 'all'};
 };
 
 /**
@@ -402,9 +411,10 @@ const compile = (graph) => {
  * @param {*} raw options.shared
  * @param {Map} meters the compiled meters
  * @param {Object[]} objectives the compiled objectives
+ * @param {boolean} hasRoles whether the graph has roles (the option is kept for its presence)
  * @returns {Object|null} {ids: Set, cids: Set, present: number[][], track: Map}
  */
-const normaliseShared = (raw, meters, objectives) => {
+const normaliseShared = (raw, meters, objectives, hasRoles = false) => {
     if (!isObject(raw)) {
         return null;
     }
@@ -412,7 +422,8 @@ const normaliseShared = (raw, meters, objectives) => {
     const named = new Set(asList(raw.objectives).map(str));
     const cids = new Set(objectives.filter((o) => o.type === 'collect' && o.scope === 'room' && o.into !== ''
         && named.has(o.id)).map((o) => o.id));
-    if (!ids.size && !cids.size) {
+    // A graph with roles keeps the option for its presence alone (alone or in a live room decides the roles held).
+    if (!ids.size && !cids.size && !hasRoles) {
         return null;
     }
     const present = asList(raw.present).filter((p) => Array.isArray(p) && isNum(p[0]))
@@ -430,7 +441,10 @@ const normaliseShared = (raw, meters, objectives) => {
     });
     // Waiting for the room's values (a driver asking the server, a follower before the driver's first checkpoint): the
     // room meters and counts are held, so nothing fires on a value about to be replaced.
-    return {ids, cids, present, track, hold: raw.hold === true};
+    // Others' role claims (stage 3), when given ({verb, type, id, by, t}): the browser has none, the server's rebuild does.
+    const others = Array.isArray(raw.others) ? raw.others.filter((e) => isObject(e) && e.verb === 'took_role'
+        && isNum(e.t)).map((e) => ({verb: 'took_role', type: str(e.type), id: str(e.id), by: e.by, t: e.t})) : [];
+    return {ids, cids, present, track, others, hold: raw.hold === true};
 };
 
 /**
@@ -455,7 +469,15 @@ class Run {
         this.clock = 0;
         this.failed = null;
         // A live room's meters for the whole room (normaliseShared), or null: then nothing below changes the run.
-        this.shared = normaliseShared(options ? options.shared : null, this.meters, compiled.objectives);
+        this.shared = normaliseShared(options ? options.shared : null, this.meters, compiled.objectives,
+            compiled.roles.size > 0);
+        // Roles (DESIGN-shared-state, "Stage 3 contract"): alone (never in a live room) or not is decided once for the
+        // run; the claimed role changes only with an accepted claim, never after a part in a role task.
+        this.roles = compiled.roles;
+        this.rolesAlone = compiled.rolesAlone;
+        this.alone = !this.shared || this.shared.present.length === 0;
+        this.claimed = null;
+        this.roleContributed = false;
         // Room collect tasks: position => own count carried from the room's when this visitor left.
         this.collectBase = new Map();
         this.wasPresent = false;
@@ -536,15 +558,7 @@ class Run {
             this.eventStatus.push(STATUS.IGNORED);
             return;
         }
-        // Teacher preview (previewstate.js): a meter set or a task marked done by the teacher, in the page only.
-        if (event.verb === PREVIEW_VERB) {
-            this.eventStatus.push(STATUS.APPLIED);
-            this.previewed(i, event);
-            return;
-        }
-        if (this.showsUnheld(event)) {
-            // An item shown that the student does not hold (DESIGN-carry-and-show §3): counted for nothing.
-            this.eventStatus.push(STATUS.REFUSED);
+        if (this.handledApart(i, event)) {
             return;
         }
         const matches = this.matching(event);
@@ -677,12 +691,18 @@ class Run {
                 this.actionCount.set(i, n);
                 this.sharedActions.push({i, n, cause: 'event', 'do': 'collect', objective: objective.id, t: this.clock});
                 this.contributed.add(objective.id);
+                if (objective.roles.length) {
+                    this.roleContributed = true;
+                }
                 this.checkRoomCollect(pos, false);
                 return;
             }
             this.collected[pos].add(`#${i}`);
         } else {
             this.collected[pos].add(event.id);
+        }
+        if (objective.roles.length) {
+            this.roleContributed = true;
         }
         if (this.collected[pos].size + (this.collectBase.get(pos) || 0) >= objective.count) {
             this.complete(pos, objective.points);
@@ -821,6 +841,10 @@ class Run {
     matching(event) {
         const matches = [];
         this.objectives.forEach((objective, pos) => {
+            if (!this.mine(pos)) {
+                // A task of another role: nothing advances it.
+                return;
+            }
             let match = false;
             switch (objective.type) {
                 case 'visit_zone':
@@ -877,6 +901,9 @@ class Run {
      */
     complete(pos, base) {
         this.status[pos] = OBJECTIVE.COMPLETED;
+        if (this.objectives[pos].roles.length) {
+            this.roleContributed = true;
+        }
         this.earned[pos] = Math.max(0, round7(base - this.penalty[pos]));
         const id = this.objectives[pos].id;
         this.queue.push({on: 'objective_completed', objective: id});
@@ -903,7 +930,7 @@ class Run {
     earnedPoints() {
         let sum = 0;
         this.objectives.forEach((objective, pos) => {
-            if (this.status[pos] === OBJECTIVE.COMPLETED) {
+            if (this.status[pos] === OBJECTIVE.COMPLETED && this.mine(pos)) {
                 sum += this.earned[pos];
             }
         });
@@ -938,7 +965,7 @@ class Run {
             const earnedPoints = this.earnedPoints();
             for (let pos = 0; pos < this.objectives.length; pos++) {
                 const objective = this.objectives[pos];
-                if (this.status[pos] !== OBJECTIVE.LOCKED || !this.conditionsMet(objective, earnedPoints)) {
+                if (this.status[pos] !== OBJECTIVE.LOCKED || !this.mine(pos) || !this.conditionsMet(objective, earnedPoints)) {
                     continue;
                 }
                 this.status[pos] = OBJECTIVE.AVAILABLE;
@@ -959,7 +986,7 @@ class Run {
         let done = 0;
         let total = 0;
         this.objectives.forEach((objective, pos) => {
-            if (objective.required) {
+            if (objective.required && this.mine(pos)) {
                 total++;
                 if (this.status[pos] === OBJECTIVE.COMPLETED) {
                     done++;
@@ -1034,7 +1061,8 @@ class Run {
                 break;
             case 'unlock': {
                 const id = str(action.objective);
-                if (this.index.has(id) && this.status[this.index.get(id)] === OBJECTIVE.LOCKED) {
+                if (this.index.has(id) && this.status[this.index.get(id)] === OBJECTIVE.LOCKED
+                        && this.mine(this.index.get(id))) {
                     this.status[this.index.get(id)] = OBJECTIVE.AVAILABLE;
                     this.queue.push({on: 'objective_unlocked', objective: id});
                 }
@@ -1273,7 +1301,7 @@ class Run {
         let done = false;
         this.objectives.forEach((objective, pos) => {
             if (objective.type === 'meter_reached' && objective.meter === meter && objective.threshold === threshold
-                    && this.status[pos] === OBJECTIVE.AVAILABLE) {
+                    && this.status[pos] === OBJECTIVE.AVAILABLE && this.mine(pos)) {
                 if (objective.scope === 'room' && objective.credit !== 'present' && this.roomMode(meter)
                         && !this.contributed.has(meter)) {
                     // The room reached it: this visitor earns it at their first part in it while still past it.
@@ -1502,6 +1530,126 @@ class Run {
     }
 
     /**
+     * Events handled apart from tasks and rules: a teacher preview's (previewstate.js: a meter set or a task marked
+     * done, in the page only), an item shown that the student does not hold (DESIGN-carry-and-show §3: counted for
+     * nothing) and a claim of a role (stage 3).
+     *
+     * @param {number} i event index
+     * @param {Object} event normalised event
+     * @returns {boolean} whether the event was handled here
+     */
+    handledApart(i, event) {
+        if (event.verb === PREVIEW_VERB) {
+            this.eventStatus.push(STATUS.APPLIED);
+            this.previewed(i, event);
+            return true;
+        }
+        if (this.showsUnheld(event)) {
+            this.eventStatus.push(STATUS.REFUSED);
+            return true;
+        }
+        if (this.roles.size > 0 && event.verb === 'took_role' && event.type === 'role') {
+            this.claim(i, event);
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * The roles held now: alone (never in a live room) every role unless roles_alone is one; else the claimed one.
+     *
+     * @returns {Set<string>}
+     */
+    heldRoles() {
+        if (this.alone && this.rolesAlone === 'all') {
+            return new Set(this.roles.keys());
+        }
+        return new Set(this.claimed === null ? [] : [this.claimed]);
+    }
+
+    /**
+     * Whether a task is this student's now: it has no roles, or one of them is held.
+     *
+     * @param {number} pos
+     * @returns {boolean}
+     */
+    mine(pos) {
+        const roles = this.objectives[pos].roles;
+        if (!roles.length || this.roles.size === 0) {
+            return true;
+        }
+        const held = this.heldRoles();
+        return roles.some((role) => held.has(role));
+    }
+
+    /**
+     * Others present in the live room at a moment who hold a role (their last took_role at or before it, in the
+     * option's others; the browser has none, so only the server counts them).
+     *
+     * @param {string} role
+     * @param {number} t
+     * @returns {number}
+     */
+    othersHolding(role, t) {
+        const others = this.shared && Array.isArray(this.shared.others) ? this.shared.others : [];
+        const last = new Map();
+        others.forEach((event) => {
+            if (event.verb === 'took_role' && event.type === 'role' && event.t !== null && event.t <= t) {
+                last.set(event.by, event.id);
+            }
+        });
+        let n = 0;
+        last.forEach((id) => {
+            if (id === role) {
+                n++;
+            }
+        });
+        return n;
+    }
+
+    /**
+     * A claim of a role (took_role): applied (the role is held from now), ignored (already held) or refused (no such
+     * role; a part in a role task already made; full in the live room). Its triggers and the unlock pass follow.
+     *
+     * @param {number} i event index
+     * @param {Object} event the normalised took_role event
+     */
+    claim(i, event) {
+        const role = event.id;
+        let status = STATUS.APPLIED;
+        if (!this.roles.has(role)) {
+            status = STATUS.REFUSED;
+        } else if (this.claimed === role) {
+            status = STATUS.IGNORED;
+        } else if (this.roleContributed) {
+            status = STATUS.REFUSED;
+        } else if (!this.alone && this.roles.get(role).max > 0 && this.isPresent(this.clock)
+                && this.othersHolding(role, this.clock) >= this.roles.get(role).max) {
+            status = STATUS.REFUSED;
+        }
+        this.eventStatus.push(status);
+        if (status === STATUS.APPLIED) {
+            this.claimed = role;
+            // Tasks of the role given up go back to locked (no progress: no part was made in a role task).
+            this.objectives.forEach((objective, pos) => {
+                if (objective.roles.length && this.status[pos] === OBJECTIVE.AVAILABLE && !this.mine(pos)) {
+                    this.status[pos] = OBJECTIVE.LOCKED;
+                }
+            });
+        }
+        // Applied, ignored or refused, the claim's own triggers and the unlock pass run (evaluator.php claim_role()).
+        this.queue = [{on: 'event', event}];
+        this.unlockPass(true);
+        if (!this.allReqFired && this.allRequiredCompleted()) {
+            this.allReqFired = true;
+            this.queue.push({on: 'all_required_completed'});
+        }
+        this.causeEvent = true;
+        this.processQueue(i);
+        this.causeEvent = false;
+    }
+
+    /**
      * Build the result from the current run state (§4.4.1 Outputs).
      *
      * @returns {Object} the shape of evaluation_result::to_array()
@@ -1509,10 +1657,16 @@ class Run {
     result() {
         const objectives = {};
         let maxPoints = 0;
+        const notyours = [];
         this.objectives.forEach((objective, pos) => {
-            maxPoints += objective.points;
+            const yours = this.mine(pos);
+            if (!yours) {
+                notyours.push(objective.id);
+            } else {
+                maxPoints += objective.points;
+            }
             objectives[objective.id] = {
-                status: this.status[pos],
+                status: yours ? this.status[pos] : OBJECTIVE.LOCKED,
                 earned: this.status[pos] === OBJECTIVE.COMPLETED ? this.earned[pos] : 0,
                 points: objective.points,
                 required: objective.required,
@@ -1553,6 +1707,7 @@ class Run {
             ended: this.ended,
             items: Array.from(this.items).sort(), // Ids are a-z, 0-9 and _: byte order, as the server's.
             ...(this.shared ? {shared: this.sharedResult()} : {}),
+            ...(this.roles.size > 0 ? {roles: {held: Array.from(this.heldRoles()).sort(), notyours: notyours.sort()}} : {}),
         };
     }
 
@@ -1946,6 +2101,48 @@ const validateThresholds = (list, where, range, min, max, errors) => {
         }
         if (threshold.direction !== 'up' && threshold.direction !== 'down') {
             errors.push({key: 'graphcheck_updown', a: `${at}.direction`});
+        }
+    });
+    return ids;
+};
+
+/**
+ * Validate the roles list (stage 3); returns the role ids.
+ *
+ * @param {*} list
+ * @param {string[]} errors
+ * @returns {Set<string>}
+ */
+const validateRoles = (list, errors) => {
+    const ids = new Set();
+    if (!Array.isArray(list)) {
+        errors.push('roles must be an array');
+        return ids;
+    }
+    list.forEach((role, k) => {
+        const where = `roles[${k}]`;
+        if (!isObject(role)) {
+            errors.push(`${where} must be an object`);
+            return;
+        }
+        if (!isId(role.id)) {
+            errors.push(`${where}.id is not a valid id`);
+        } else if (ids.has(role.id)) {
+            errors.push(`${where}.id is not unique`);
+        } else {
+            ids.add(role.id);
+        }
+        if (typeof role.name !== 'string' || role.name.trim() === '') {
+            errors.push(`${where}.name must be text`);
+        }
+        if (has(role, 'prompt') && typeof role.prompt !== 'string') {
+            errors.push(`${where}.prompt must be text`);
+        }
+        if (has(role, 'max') && (!Number.isInteger(role.max) || role.max < 0)) {
+            errors.push(`${where}.max must be an integer >= 0`);
+        }
+        if (has(role, 'spot') && (typeof role.spot !== 'string' || !/^.+#[ab]$/.test(role.spot))) {
+            errors.push(`${where}.spot must be a role-play place and side (name#a or name#b)`);
         }
     });
     return ids;
@@ -2447,6 +2644,21 @@ export const validate = (graph) => {
     // Room-scoped meters (scope room or its synonym shared), for a room task's meter (graph_validator room_meters()).
     const roomMeters = new Set((Array.isArray(graph.meters) ? graph.meters : [])
         .filter((m) => isObject(m) && isId(m.id) && (m.scope === 'room' || m.scope === 'shared')).map((m) => m.id));
+
+    // Roles (DESIGN-shared-state, "Stage 3 contract"): who a task is for.
+    const roleIds = has(graph, 'roles') ? validateRoles(graph.roles, errors) : new Set();
+    if (has(graph, 'roles_alone') && graph.roles_alone !== 'all' && graph.roles_alone !== 'one') {
+        errors.push('roles_alone must be all or one');
+    }
+    objectives.forEach((objective, k) => {
+        if (isObject(objective) && has(objective, 'roles')) {
+            const list = objective.roles;
+            if (!Array.isArray(list) || !list.length || new Set(list).size !== list.length
+                    || list.some((id) => !roleIds.has(id))) {
+                errors.push(`objectives[${k}].roles must name roles of the graph`);
+            }
+        }
+    });
 
     // Pass 1: objective ids, types and fields.
     const types = new Map();

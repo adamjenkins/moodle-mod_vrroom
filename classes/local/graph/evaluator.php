@@ -243,6 +243,21 @@ final class evaluator {
     /** @var array Run state (shared): "by|rule position" => true once that rule fired for that other attempt. */
     private array $otherfired = [];
 
+    /** @var array|null The graph's roles, role id => max (0: any number); null when the graph has none (stage 3). */
+    private ?array $roles = null;
+
+    /** @var string Who holds the roles when never in a live room: 'all' (every role) or 'one' (the one taken). */
+    private string $rolesalone = 'all';
+
+    /** @var bool Whether the run is alone: no shared option, or never witnessed in a live room (decided once). */
+    private bool $alone = true;
+
+    /** @var string|null Run state (roles): the role the student took last (an accepted claim), or null. */
+    private ?string $claimed = null;
+
+    /** @var bool Run state (roles): whether the student contributed to a task with roles (then the role is fixed). */
+    private bool $rolecontributed = false;
+
     /** @var array Option (shared): objective position => true for each room collect task (collect into a zone). */
     private array $roomtasks = [];
 
@@ -329,7 +344,25 @@ final class evaluator {
         foreach (self::as_list($graph['hidden'] ?? []) as $id) {
             $this->initialhidden[] = self::str($id);
         }
-        $this->shared = self::normalise_shared($options['shared'] ?? null, $this->meters, $this->objectives);
+        $roles = [];
+        foreach (self::as_list($graph['roles'] ?? []) as $role) {
+            $rid = is_array($role) ? self::str($role['id'] ?? '') : '';
+            if ($rid !== '' && !array_key_exists($rid, $roles)) {
+                // Max defaults to 1; 0 means any number.
+                $max = $role['max'] ?? 1;
+                $roles[$rid] = is_int($max) && $max >= 0 ? $max : 1;
+            }
+        }
+        $this->roles = $roles ? $roles : null;
+        $this->rolesalone = ($graph['roles_alone'] ?? 'all') === 'one' ? 'one' : 'all';
+        $this->shared = self::normalise_shared(
+            $options['shared'] ?? null,
+            $this->meters,
+            $this->objectives,
+            $this->roles !== null
+        );
+        // Alone or not is decided once for the run: no shared option, or never present in a live room.
+        $this->alone = $this->shared === null || $this->shared['present'] === [];
         foreach ($this->shared['meters'] ?? [] as $id) {
             $this->roomids[$id] = true;
         }
@@ -739,6 +772,10 @@ final class evaluator {
             'min_interval' => self::interval($raw['min_interval'] ?? null),
             'scope' => ($raw['scope'] ?? null) === 'room' ? 'room' : 'personal',
             'credit' => ($raw['credit'] ?? null) === 'present' ? 'present' : 'contributed',
+            'roles' => array_values(array_filter(
+                array_map([self::class, 'str'], self::as_list($raw['roles'] ?? [])),
+                fn($id) => $id !== ''
+            )),
         ];
     }
 
@@ -781,6 +818,8 @@ final class evaluator {
         $this->items = [];
         $this->shown = [];
         $this->timesfired = [];
+        $this->claimed = null;
+        $this->rolecontributed = false;
         if ($this->shared !== null) {
             $this->owncount = array_fill_keys(array_keys($this->roomtasks), 0);
             $this->reset_shared();
@@ -831,6 +870,19 @@ final class evaluator {
         if ($this->refused_ending($event)) {
             // A conversation ending no start that held then could lead to: stored, counted for nothing.
             $this->eventstatus[] = self::STATUS_REFUSED;
+            return;
+        }
+        if ($this->roles !== null && $event['verb'] === 'took_role' && $event['type'] === 'role') {
+            // A role claim (stage 3): applied, ignored (the role already claimed) or refused; then the usual queue.
+            $this->eventstatus[] = $this->claim_role((string)$event['id'], $event['t'] ?? $this->clock);
+            $this->queue = [];
+            $this->queue[] = ['on' => 'event', 'event' => $event];
+            $this->unlock_pass(true);
+            if (!$this->allreqfired && $this->all_required_completed()) {
+                $this->allreqfired = true;
+                $this->queue[] = ['on' => 'all_required_completed'];
+            }
+            $this->process_queue($i);
             return;
         }
         if ($event['verb'] === 'showed' && $event['type'] === 'item' && !isset($this->items[$event['id']])) {
@@ -912,6 +964,7 @@ final class evaluator {
                                 break;
                             }
                             $this->collected[$pos]['#' . $i] = true;
+                            $this->role_contribution($pos);
                             if ($this->shared !== null && isset($this->roomtasks[$pos])) {
                                 // A room collect: the delivery counts for the room while present, else for the own count.
                                 $this->own_room_delivery($pos);
@@ -919,6 +972,7 @@ final class evaluator {
                             }
                         } else {
                             $this->collected[$pos][$event['id']] = true;
+                            $this->role_contribution($pos);
                         }
                         if (count($this->collected[$pos]) >= $objective['count']) {
                             $this->complete($pos, $objective['points']);
@@ -1138,6 +1192,10 @@ final class evaluator {
     private function matching(array $event): array {
         $matches = [];
         foreach ($this->objectives as $pos => $objective) {
+            if (!$this->mine($pos)) {
+                // A task of another role: nothing matches it, hints included.
+                continue;
+            }
             $match = false;
             switch ($objective['type']) {
                 case 'visit_zone':
@@ -1200,6 +1258,93 @@ final class evaluator {
     }
 
     /**
+     * The roles the student holds now (stage 3): alone with roles_alone all, every role; otherwise the role claimed, if
+     * any. Empty when the graph has no roles.
+     *
+     * @return string[] role ids
+     */
+    private function held_now(): array {
+        if ($this->roles === null) {
+            return [];
+        }
+        if ($this->alone && $this->rolesalone === 'all') {
+            return array_map('strval', array_keys($this->roles));
+        }
+        return $this->claimed === null ? [] : [$this->claimed];
+    }
+
+    /**
+     * Whether a task is the student's now: it names no roles, or one of them is held (stage 3). Always true without roles.
+     *
+     * @param int $pos objective position
+     * @return bool
+     */
+    private function mine(int $pos): bool {
+        if ($this->roles === null || !$this->objectives[$pos]['roles']) {
+            return true;
+        }
+        return (bool)array_intersect($this->objectives[$pos]['roles'], $this->held_now());
+    }
+
+    /**
+     * Note a counted pick or delivery for a task: with roles named, the student's role is fixed from now (stage 3).
+     *
+     * @param int $pos objective position
+     */
+    private function role_contribution(int $pos): void {
+        if ($this->roles !== null && $this->objectives[$pos]['roles']) {
+            $this->rolecontributed = true;
+        }
+    }
+
+    /**
+     * A role claim (stage 3, the contract's three refusals), and on acceptance the tasks of the role given up locked again.
+     *
+     * Refused: (1) not a role of the graph; (2) after a contribution to a role task; (3) present in a live room, max above
+     * 0, and at least max others already hold it then: each other ('by' in shared.others) whose last took_role at or
+     * before t names this role, taken as accepted. shared.others carries the others' events made while they were present,
+     * not their presence itself, so an other counts from their claim on (see "Server notes (stage 3)").
+     *
+     * @param string $id role id claimed
+     * @param float $t seconds into the attempt
+     * @return string applied, ignored or refused
+     */
+    private function claim_role(string $id, float $t): string {
+        if (!array_key_exists($id, $this->roles)) {
+            return self::STATUS_REFUSED;
+        }
+        if ($this->claimed === $id) {
+            return self::STATUS_IGNORED;
+        }
+        if ($this->rolecontributed) {
+            return self::STATUS_REFUSED;
+        }
+        $max = $this->roles[$id];
+        if ($this->shared !== null && !$this->alone && $max > 0 && $this->present_at($t)) {
+            $last = [];
+            foreach ($this->shared['others'] as $other) {
+                if ($other['t'] > $t) {
+                    break;
+                }
+                if ($other['verb'] === 'took_role' && $other['type'] === 'role' && $other['by'] !== '') {
+                    $last[$other['by']] = (string)$other['id'];
+                }
+            }
+            if (count(array_keys($last, $id, true)) >= $max) {
+                return self::STATUS_REFUSED;
+            }
+        }
+        $this->claimed = $id;
+        foreach ($this->objectives as $pos => $objective) {
+            // A task no longer the student's goes back to locked, no trigger: it has no progress (the role was not fixed).
+            if ($this->status[$pos] === self::OBJECTIVE_AVAILABLE && !$this->mine($pos)) {
+                $this->status[$pos] = self::OBJECTIVE_LOCKED;
+            }
+        }
+        return self::STATUS_APPLIED;
+    }
+
+    /**
      * Complete an objective, then advance sequences that wait for it (depth-first).
      *
      * The points earned are the base points less the hint penalty, never below zero.
@@ -1208,6 +1353,10 @@ final class evaluator {
      * @param float $base points earned before hint penalties
      */
     private function complete(int $pos, float $base): void {
+        if ($this->roles !== null && $this->objectives[$pos]['roles']) {
+            // A contribution to a role task: the student's role is fixed from now (stage 3).
+            $this->rolecontributed = true;
+        }
         $this->status[$pos] = self::OBJECTIVE_COMPLETED;
         $this->earned[$pos] = max(0.0, self::round7($base - $this->penalty[$pos]));
         $id = $this->objectives[$pos]['id'];
@@ -1235,7 +1384,7 @@ final class evaluator {
     private function earned_points(): float {
         $sum = 0.0;
         foreach ($this->objectives as $pos => $objective) {
-            if ($this->status[$pos] === self::OBJECTIVE_COMPLETED) {
+            if ($this->status[$pos] === self::OBJECTIVE_COMPLETED && $this->mine($pos)) {
                 $sum += $this->earned[$pos];
             }
         }
@@ -1268,7 +1417,10 @@ final class evaluator {
             $changed = false;
             $earnedpoints = $this->earned_points();
             foreach ($this->objectives as $pos => $objective) {
-                if ($this->status[$pos] !== self::OBJECTIVE_LOCKED || !$this->conditions_met($objective, $earnedpoints)) {
+                if (
+                    $this->status[$pos] !== self::OBJECTIVE_LOCKED || !$this->mine($pos)
+                        || !$this->conditions_met($objective, $earnedpoints)
+                ) {
                     continue;
                 }
                 $this->status[$pos] = self::OBJECTIVE_AVAILABLE;
@@ -1289,7 +1441,7 @@ final class evaluator {
         $done = 0;
         $total = 0;
         foreach ($this->objectives as $pos => $objective) {
-            if ($objective['required']) {
+            if ($objective['required'] && $this->mine($pos)) {
                 $total++;
                 if ($this->status[$pos] === self::OBJECTIVE_COMPLETED) {
                     $done++;
@@ -1406,7 +1558,10 @@ final class evaluator {
                 break;
             case 'unlock':
                 $id = self::str($action['objective'] ?? '');
-                if (array_key_exists($id, $this->index) && $this->status[$this->index[$id]] === self::OBJECTIVE_LOCKED) {
+                if (
+                    array_key_exists($id, $this->index) && $this->status[$this->index[$id]] === self::OBJECTIVE_LOCKED
+                        && $this->mine($this->index[$id])
+                ) {
                     $this->status[$this->index[$id]] = self::OBJECTIVE_AVAILABLE;
                     $this->queue[] = ['on' => 'objective_unlocked', 'objective' => $id];
                 }
@@ -1645,6 +1800,7 @@ final class evaluator {
             if (
                 $objective['type'] === 'meter_reached' && $objective['meter'] === $meter
                     && $objective['threshold'] === $threshold && $this->status[$pos] === self::OBJECTIVE_AVAILABLE
+                    && $this->mine($pos)
             ) {
                 if (
                     $this->shared !== null && $this->active && $objective['scope'] === 'room'
@@ -1684,7 +1840,7 @@ final class evaluator {
      * @param array $objectives the graph's normalised objectives (room collect tasks are those with into)
      * @return array|null
      */
-    private static function normalise_shared(mixed $raw, array $meters, array $objectives): ?array {
+    private static function normalise_shared(mixed $raw, array $meters, array $objectives, bool $roles = false): ?array {
         if (!is_array($raw) || !$raw) {
             return null;
         }
@@ -1708,7 +1864,8 @@ final class evaluator {
                 }
             }
         }
-        if (!$ids && !$tasks) {
+        // A graph with roles keeps the option even without room meters or counts: presence decides who holds which role.
+        if (!$ids && !$tasks && !$roles) {
             return null;
         }
         $present = [];
@@ -2344,7 +2501,7 @@ final class evaluator {
      */
     private function room_task_check(int $pos): bool {
         $objective = $this->objectives[$pos];
-        if ($this->status[$pos] !== self::OBJECTIVE_AVAILABLE) {
+        if ($this->status[$pos] !== self::OBJECTIVE_AVAILABLE || !$this->mine($pos)) {
             return false;
         }
         if ($this->active) {
@@ -2415,7 +2572,20 @@ final class evaluator {
     private function build_result(): evaluation_result {
         $objectives = [];
         $maxpoints = 0.0;
+        $notyours = [];
         foreach ($this->objectives as $pos => $objective) {
+            if (!$this->mine($pos)) {
+                // Another role's task: reported locked, out of the points and the required counts (stage 3).
+                $notyours[] = (string)$objective['id'];
+                $objectives[$objective['id']] = [
+                    'status' => self::OBJECTIVE_LOCKED,
+                    'earned' => 0.0,
+                    'points' => $objective['points'],
+                    'required' => $objective['required'],
+                    'hintsused' => count($this->hintsused[$pos]),
+                ];
+                continue;
+            }
             $maxpoints += $objective['points'];
             $objectives[$objective['id']] = [
                 'status' => $this->status[$pos],
@@ -2467,6 +2637,13 @@ final class evaluator {
             }
             $shared = ['contributed' => $contributed, 'room' => $room, 'collect' => $collect];
         }
+        $roles = null;
+        if ($this->roles !== null) {
+            $held = $this->held_now();
+            sort($held, SORT_STRING);
+            sort($notyours, SORT_STRING);
+            $roles = ['held' => $held, 'notyours' => $notyours];
+        }
 
         return new evaluation_result(
             eventstatus: $this->eventstatus,
@@ -2486,6 +2663,7 @@ final class evaluator {
             ended: $this->ended,
             shared: $shared,
             items: $items,
+            roles: $roles,
         );
     }
 

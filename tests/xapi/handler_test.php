@@ -218,6 +218,66 @@ final class handler_test extends \advanced_testcase {
     }
 
     /**
+     * Give an activity's current graph roles (DESIGN-shared-state §6), roles_alone one.
+     *
+     * @param \stdClass $fx the activity fixture
+     */
+    private function give_roles(\stdClass $fx): void {
+        global $DB;
+        $graph = instance_manager::get_graph((int)$fx->vrroom->id, (int)$fx->vrroom->graphversion);
+        $graph['roles'] = [['id' => 'cook', 'name' => 'Cook'], ['id' => 'waiter', 'name' => 'Waiter']];
+        $graph['roles_alone'] = 'one';
+        $DB->set_field(
+            'vrroom_graphs',
+            'graphjson',
+            json_encode($graph),
+            ['vrroomid' => $fx->vrroom->id, 'version' => $fx->vrroom->graphversion]
+        );
+    }
+
+    /**
+     * A role claim (took_role on a role of the graph) is stored and held; a role the graph does not have is not stored;
+     * a claim for another activity's attempt, or on another activity's role, is refused (cross-course).
+     *
+     * @return void
+     */
+    public function test_took_role_is_bound_to_its_attempt(): void {
+        global $DB;
+        $other = $this->setup_activity();
+        $this->give_roles($other);
+        [$otherattempt] = attempt_manager::start_or_resume($other->cm, $other->vrroom, (int)$other->student->id);
+        $fx = $this->setup_activity();
+        $this->give_roles($fx);
+        [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id);
+        $this->setUser($fx->student);
+
+        $role = fn(\stdClass $f, string $id) => iri::for_object((int)$f->cm->id, 'role', $f->sceneid, $id);
+        $result = handler::create('mod_vrroom')->process_statements([
+            // Another course's role, for this student's own attempt.
+            $this->statement($fx->student, 'took_role', $role($other, 'cook'), (int)$attempt->id),
+            // This activity's role, for the other course's attempt (not this student's).
+            $this->statement($fx->student, 'took_role', $role($fx, 'cook'), (int)$otherattempt->id),
+            // A role the graph does not have.
+            $this->statement($fx->student, 'took_role', $role($fx, 'chef'), (int)$attempt->id),
+            // A took_role on a zone: the wrong object type.
+            $this->statement($fx->student, 'took_role', $this->zone_iri($fx, 'Vase'), (int)$attempt->id),
+            // The real claim.
+            $this->statement($fx->student, 'took_role', $role($fx, 'cook'), (int)$attempt->id),
+        ]);
+
+        $this->assertSame([0 => false, 1 => false, 2 => false, 3 => false, 4 => true], $result);
+        $this->assertSame(0, $DB->count_records('vrroom_events', ['attemptid' => $otherattempt->id, 'verb' => 'took_role']));
+        $rows = $DB->get_records('vrroom_events', ['attemptid' => $attempt->id, 'verb' => 'took_role']);
+        $this->assertCount(1, $rows);
+        $row = reset($rows);
+        $this->assertSame(['role', 'cook'], [$row->objecttype, $row->objectid]);
+
+        $state = attempt_manager::get_state(attempt_manager::get_attempt((int)$attempt->id));
+        $this->assertSame(['cook'], $state['roles']['held']);
+        $this->assertSame([], $state['roles']['notyours']);
+    }
+
+    /**
      * A plate (a physical prop, 0.2.6) pressed down is a known object: its "interacted" is stored; a prop that is not
      * a plate is not.
      *

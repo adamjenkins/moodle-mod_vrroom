@@ -88,6 +88,62 @@ final class graph_validator_test extends \advanced_testcase {
     }
 
     /**
+     * Stage 3: roles (id, unique, name, max, spot), roles_alone and objectives[].roles, with the contract's words.
+     */
+    public function test_roles(): void {
+        $this->resetAfterTest();
+        $graph = fn(array $roles, array $extra = [], array $task = []) => $extra + [
+            'schema' => 'vrroom-graph/1',
+            'roles' => $roles,
+            'objectives' => [$task + ['id' => 'serve', 'type' => 'visit_zone', 'title' => 'Serve', 'zone' => 'table']],
+        ];
+        $good = [['id' => 'cook', 'name' => 'Cook', 'prompt' => 'You cook.', 'max' => 2, 'spot' => 'kitchen#a'],
+            ['id' => 'waiter', 'name' => 'Waiter', 'max' => 0, 'spot' => 'Front of house#b']];
+        $this->assertSame([], graph_validator::validate($graph($good)));
+        $this->assertSame([], graph_validator::validate($graph($good, ['roles_alone' => 'one'], ['roles' => ['waiter']])));
+        $this->assertSame([], graph_validator::validate($graph($good, ['roles_alone' => 'all'], ['roles' => ['cook', 'waiter']])));
+
+        $errors = graph_validator::validate($graph([
+            ['id' => 'bad id', 'name' => 'A'],
+            ['id' => 'cook', 'name' => 'Cook'],
+            ['id' => 'cook', 'name' => 'Cook again'],
+            ['id' => 'nameless', 'name' => ''],
+            ['id' => 'neg', 'name' => 'N', 'max' => -1],
+            ['id' => 'frac', 'name' => 'F', 'max' => 1.5],
+            ['id' => 'nospot', 'name' => 'S', 'spot' => 'kitchen'],
+            ['id' => 'badside', 'name' => 'S', 'spot' => 'kitchen#c'],
+        ], ['roles_alone' => 'some']));
+        foreach (
+            [
+            'roles[0].id is not a valid id',
+            'roles[2].id is not unique',
+            'roles[3].name must be text',
+            'roles[4].max must be an integer >= 0',
+            'roles[5].max must be an integer >= 0',
+            'roles[6].spot must be a role-play place and side (name#a or name#b)',
+            'roles[7].spot must be a role-play place and side (name#a or name#b)',
+            'roles_alone must be all or one',
+            ] as $message
+        ) {
+            $this->assertContains($message, $errors);
+        }
+
+        foreach ([['chef'], [], ['cook', 'cook'], 'cook'] as $roles) {
+            $this->assertContains(
+                'objectives[0].roles must name roles of the graph',
+                graph_validator::validate($graph($good, [], ['roles' => $roles])),
+                json_encode($roles)
+            );
+        }
+        // Roles on a task of a graph without roles.
+        $this->assertContains(
+            'objectives[0].roles must name roles of the graph',
+            graph_validator::validate(['schema' => 'vrroom-graph/1', 'objectives' => [['id' => 'serve', 'type' => 'visit_zone',
+                'title' => 'Serve', 'zone' => 'table', 'roles' => ['cook']]]])
+        );
+    }
+
+    /**
      * The example graph from contract §4.4.
      *
      * @return array

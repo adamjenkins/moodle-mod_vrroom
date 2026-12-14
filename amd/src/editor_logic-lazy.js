@@ -33,7 +33,7 @@ import Pending from 'core/pending';
 import {eventId} from 'vrroomruntime_builtin/exhibit';
 import Templates from 'core/templates';
 import {getStrings} from 'core/str';
-import {carryablesOf, lookablesOf} from 'mod_vrroom/editor_mechanics-lazy';
+import {carryablesOf, lookablesOf, rolesOf, setTaskRoles} from 'mod_vrroom/editor_mechanics-lazy';
 import {itemOptions} from 'mod_vrroom/editor_items-lazy';
 import {validate, PROBLEM_KEYS} from 'vrroomruntime_builtin/graph';
 import {text} from 'vrroomruntime_builtin/problems';
@@ -57,7 +57,8 @@ const FIELD_ACTIONS = ['meter_add', 'meter_set', 'meter_decay', 'fail_attempt', 
 const FIELD_STRINGS = ['logicmeter', 'logicthreshold', 'logicthing', 'logicinto', 'logicmininterval', 'logicbuttonlabel',
     'logicamount', 'logicvalue', 'logicrate', 'logicreason', 'logiccarried', 'logicobject', 'logicfixedsize', 'logicsize',
     'logiccolor', 'logicperson', 'logicnotice', 'logictext', 'logicmedia', 'logicloop', 'logicanywhere',
-    'mechanicscollectroom', 'logicitem', 'logictime', 'logicfrom', 'logicfromnone', 'logicfrompa'];
+    'mechanicscollectroom', 'logicitem', 'logictime', 'logicfrom', 'logicfromnone', 'logicfrompa', 'logicfor',
+    'logicfor_everyone', 'logicfor_roles', 'logicforrole'];
 
 // The story editor (DESIGN-story-editor.md stage 3) ---------------------------------------------------------------
 // A rule may start when a time of the room clock comes (time_reached {time}), and an announcement may come from a
@@ -78,6 +79,9 @@ export const clockTimesOf = (doc) => {
     });
     return all.sort((a, b) => a[1] - b[1]).map(([name]) => name).filter((n, i, names) => names.indexOf(n) === i);
 };
+
+/** The key prefix of a task's checkbox for one role ("forrole-<role id>"). */
+const FORROLE = 'forrole-';
 
 // Things students carry and show (DESIGN-carry-and-show §5) -------------------------------------------------------
 // "Give an item" and "Take an item back" are actions with one field, the item (give/take {item}); "an item is shown"
@@ -561,6 +565,34 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         return [];
     };
 
+    /**
+     * A task's "For: everyone / these roles" (DESIGN-shared-state "Stage 3 contract: roles"), when the graph has roles
+     * or the task names some: a choice, then, for "these roles", a checkbox per role (a role the graph no longer has
+     * stays listed, so it can be taken off).
+     *
+     * @param {Object} doc The document.
+     * @param {string} id the id prefix of the controls
+     * @param {Object} o the task
+     * @returns {Object[]}
+     */
+    const roleFields = (doc, id, o) => {
+        const roles = rolesOf(doc.graph).map((r) => ({id: String(r.id), name: String(r.name || r.id)}));
+        const mine = list(o.roles).map(String);
+        if (!roles.length && !mine.length) {
+            return [];
+        }
+        const f = (key, label, spec) => fieldOf('objective', id, key, label, spec);
+        const fields = [f('forroles', str.logicfor, {select: [{label: '', options: [
+            {value: 'everyone', label: str.logicfor_everyone, selected: mine.length === 0},
+            {value: 'roles', label: str.logicfor_roles, selected: mine.length > 0}]}]})];
+        if (mine.length) {
+            roles.concat(mine.filter((r) => !roles.some((known) => known.id === r)).map((r) => ({id: r, name: r})))
+                .forEach((r) => fields.push(f(`${FORROLE}${r.id}`, fill(str.logicforrole, r.name),
+                    {checkbox: mine.includes(r.id), col: 'col-6 col-md-4'})));
+        }
+        return fields;
+    };
+
     const scenesAsOptions = (doc) => scenesOf(doc).map((s, i) => ({value: String(s.id), label: String(s.name || i + 1)}));
 
     const firstOf = (doc, pick) => {
@@ -698,8 +730,9 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             ctx.count = Number.isInteger(o.count) ? o.count : 1;
             ctx.countmax = Math.max(1, piecesIn(doc, targets));
         }
-        ctx.objectivefields = type === 'collect' || type === 'meter_reached'
-            ? mechanicsFields(doc, 'objective', `vrroom-logic-${uid}-o${index}`, type, o) : [];
+        ctx.objectivefields = (type === 'collect' || type === 'meter_reached'
+            ? mechanicsFields(doc, 'objective', `vrroom-logic-${uid}-o${index}`, type, o) : [])
+            .concat(roleFields(doc, `vrroom-logic-${uid}-o${index}`, o));
         if (ctx.isquestion) {
             const binding = Number.isInteger(o.slot) ? bindingFor(doc, o.slot) : null;
             const qbeid = binding ? Number(binding.questionbankentryid) || 0 : 0;
@@ -1085,6 +1118,43 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
     };
 
     /**
+     * A field's value as text, trimmed ('' for a checkbox, which is read by its checked state).
+     *
+     * @param {HTMLElement} target The field.
+     * @returns {string}
+     */
+    const fieldValue = (target) => (target.dataset.kind === 'checkbox' ? '' : String(target.value).trim());
+
+    /**
+     * A task's "For" fields (shared state stage 3): everyone (no roles key) or these roles.
+     *
+     * @param {Object} draft The document being edited.
+     * @param {Object} node The task.
+     * @param {string} key The field's key.
+     * @param {string} raw The field's value, trimmed.
+     * @param {HTMLElement} target The field.
+     * @returns {boolean} whether the field was a "For" field
+     */
+    const setRoleField = (draft, node, key, raw, target) => {
+        if (key === 'forroles') {
+            // For everyone: no roles key. For these roles: the first role ticked to begin with (an empty list is
+            // everyone again).
+            const kept = list(node.roles);
+            const first = rolesOf(draft.graph).map((r) => String(r.id)).slice(0, 1);
+            const chosen = kept.length ? kept : first;
+            setTaskRoles(node, raw === 'roles' ? chosen : [], draft.graph);
+            return true;
+        }
+        if (!key.startsWith(FORROLE)) {
+            return false;
+        }
+        const role = key.slice(FORROLE.length);
+        const others = list(node.roles).map(String).filter((r) => r !== role);
+        setTaskRoles(node, target.checked ? others.concat([role]) : others, draft.graph);
+        return true;
+    };
+
+    /**
      * Set one property of a trigger, action or task from its field: an empty field removes it (an optional setting
      * left out; a required one the problems list names). A meter changed resets its threshold, and a scale's size
      * comes and goes with "a fixed size".
@@ -1096,7 +1166,10 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
     const setField = (draft, node, target) => {
         const key = target.dataset.key;
         const kind = target.dataset.kind;
-        const raw = kind === 'checkbox' ? '' : String(target.value).trim();
+        const raw = fieldValue(target);
+        if (setRoleField(draft, node, key, raw, target)) {
+            return;
+        }
         if (key === 'roomscope') {
             // Stored as scope: room, absent for each their own (so an untouched task stays as it was).
             if (target.checked) {

@@ -423,7 +423,7 @@ final class attempt_manager {
     /**
      * The evaluator's options for an attempt: the activity's question mode, and for its meters the time pressure and the
      * time the attempt is evaluated up to (its finish, else now); and its rooms' clock, dialogue starts and house rules'
-     * from (room_option()); and with room meters, the live rooms it was in (shared_option()).
+     * from (room_option()); and with room meters, room tasks or roles, the live rooms it was in (shared_option()).
      *
      * @param \stdClass $attempt vrroom_attempts row
      * @param array|null $graph the attempt's graph when the caller has it; null: read here when needed
@@ -438,7 +438,8 @@ final class attempt_manager {
 
     /**
      * The evaluator's shared option for an attempt (DESIGN-shared-state §5): ['shared' => room_timeline::shared_option()]
-     * when its graph has a room meter or a room task, else [] (every meter the student's own, evaluated as before).
+     * when its graph has a room meter, a room task or roles (presence decides who holds which role), else [] (every
+     * meter the student's own, evaluated as before).
      *
      * @param \stdClass $attempt vrroom_attempts row (id, vrroomid, userid, graphversion, timestart)
      * @param array|null $graph the attempt's graph when the caller has it; null: read here
@@ -560,6 +561,11 @@ final class attempt_manager {
             'hidden' => array_values(array_map('strval', $result->hidden)),
             // Held by the server's own replay only (DESIGN-carry-and-show §1): the browser shows these, never grants.
             'items' => array_values(array_map('strval', $result->items)),
+            // The roles held and the tasks of other roles (DESIGN-shared-state §6); empty lists when the graph has none.
+            'roles' => [
+                'held' => array_values(array_map('strval', $result->roles['held'] ?? [])),
+                'notyours' => array_values(array_map('strval', $result->roles['notyours'] ?? [])),
+            ],
             'timedue' => max(0, $timedue),
             'servertime' => time(),
         ];

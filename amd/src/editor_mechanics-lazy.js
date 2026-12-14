@@ -27,6 +27,10 @@
  * task can count everyone's deliveries (DESIGN-shared-state.md section 3). Under a meter the panel says when one person
  * cannot keep it up: "about N people needed" (section 7, "Too fast for one"; peopleNeeded()).
  *
+ * The Roles card (section 6, "Stage 3 contract: roles"): the room's roles (name, prompt, how many can hold one, the
+ * role-play side that takes it) and what a student working alone holds. Each task's "For: everyone / these roles" is
+ * on the task, in the logic editor (editor_logic), with setTaskRoles().
+ *
  * Edits go through model.transact(), so undo covers them; the server validates the graph again on save.
  *
  * @module     mod_vrroom/editor_mechanics-lazy
@@ -344,6 +348,183 @@ export const setMeterField = (meter, field, value) => {
     }
 };
 
+// Roles (DESIGN-shared-state.md section 6 and "Stage 3 contract: roles") ------------------------------------------
+// graph.roles [{id, name, prompt?, max?, spot?}], graph.roles_alone 'one' (absent: all), objectives[].roles [ids].
+// A graph without roles is never given any of these keys; removing the last role takes them away again.
+
+/** @var {RegExp} A role's spot: a role-play place's name and side, "pair1#a" (graph.js). */
+const SPOT_PATTERN = /^[^#\s]+#[ab]$/;
+
+/** @var {string[]} What a student working alone holds, in menu order: every role (no key stored) or one they choose. */
+const ALONE = ['all', 'one'];
+
+/**
+ * Fill {$a->key} placeholders.
+ *
+ * @param {string} text
+ * @param {Object} a
+ * @returns {string}
+ */
+const fillWords = (text, a) => Object.keys(a).reduce((t, key) => t.split(`{$a->${key}}`).join(String(a[key])), String(text));
+
+/**
+ * The graph's roles (entries that are objects).
+ *
+ * @param {Object} graph
+ * @returns {Object[]}
+ */
+export const rolesOf = (graph) => list(graph && graph.roles).filter(isObject);
+
+/**
+ * What a student working alone holds: 'one' when the room says so, else 'all'.
+ *
+ * @param {Object} graph
+ * @returns {string} 'all' or 'one'
+ */
+export const rolesAloneOf = (graph) => (isObject(graph) && graph.roles_alone === 'one' ? 'one' : 'all');
+
+/**
+ * Add a role to a graph, its id made from its name: new among the graph's roles and a valid id.
+ *
+ * @param {Object} graph The task graph (changed in place).
+ * @param {string} name The role's name.
+ * @returns {string} the new role's id
+ */
+export const addRole = (graph, name) => {
+    const label = String(name || '').trim() || 'role';
+    const taken = new Set(rolesOf(graph).map((r) => String(r.id)));
+    // A name that does not start with a Latin letter (a number, another script) gets "role" in front, not "m_".
+    const id = uniqueId(/^[A-Za-z]/.test(label) ? label : `role_${label}`, taken);
+    graph.roles = list(graph.roles).concat([{id, name: label}]);
+    return id;
+};
+
+/**
+ * Change one field of a role, keeping it valid: a name is never emptied; an empty prompt, max or spot is left out
+ * (max then counts as 1); max is a whole number of 0 or more (0: any number); a spot is "place#a" or "place#b".
+ * The id never changes, so the tasks that name it keep it.
+ *
+ * @param {Object} role (changed in place)
+ * @param {string} field name, prompt, max or spot
+ * @param {string} value the form value
+ */
+export const setRoleField = (role, field, value) => {
+    const text = String(value ?? '').trim();
+    switch (field) {
+        case 'name':
+            if (text !== '') {
+                role.name = text;
+            }
+            break;
+        case 'prompt':
+        case 'spot':
+            if (text === '') {
+                delete role[field];
+            } else if (field === 'prompt' || SPOT_PATTERN.test(text)) {
+                role[field] = text;
+            }
+            break;
+        case 'max': {
+            const n = Number(text);
+            if (text === '') {
+                delete role.max;
+            } else if (Number.isFinite(n)) {
+                role.max = Math.max(0, Math.round(n));
+            }
+            break;
+        }
+    }
+};
+
+/**
+ * Set which roles a task is for, in the order the graph declares them; only roles of the graph are kept, and a task
+ * for no role (for everyone) has no roles key.
+ *
+ * @param {Object} objective (changed in place)
+ * @param {string[]} ids
+ * @param {Object} graph
+ */
+export const setTaskRoles = (objective, ids, graph) => {
+    const wanted = new Set(list(ids).map(String));
+    const kept = rolesOf(graph).map((r) => String(r.id)).filter((id, i, all) => wanted.has(id) && all.indexOf(id) === i);
+    if (kept.length) {
+        objective.roles = kept;
+    } else {
+        delete objective.roles;
+    }
+};
+
+/**
+ * Remove a role: from the graph's roles and from every task's roles (a task left with none is for everyone again,
+ * its key gone). With the last role gone, the graph loses roles and roles_alone, as if it never had them.
+ *
+ * @param {Object} graph The task graph (changed in place).
+ * @param {number} index The role's place in graph.roles.
+ * @returns {string|null} the removed role's id
+ */
+export const removeRole = (graph, index) => {
+    const roles = list(graph.roles);
+    if (index < 0 || index >= roles.length) {
+        return null;
+    }
+    const removed = isObject(roles[index]) ? String(roles[index].id) : null;
+    graph.roles = roles.filter((r, i) => i !== index);
+    list(graph.objectives).filter((o) => isObject(o) && Object.hasOwn(o, 'roles')).forEach((o) => {
+        const left = list(o.roles).filter((id) => String(id) !== removed);
+        if (left.length) {
+            o.roles = left;
+        } else {
+            delete o.roles;
+        }
+    });
+    if (graph.roles.length === 0) {
+        delete graph.roles;
+        delete graph.roles_alone;
+    }
+    return removed;
+};
+
+/**
+ * Set what a student working alone holds: 'one' is stored, 'all' (the default) is left out.
+ *
+ * @param {Object} graph (changed in place)
+ * @param {string} value all or one
+ */
+export const setRolesAlone = (graph, value) => {
+    if (value === 'one') {
+        graph.roles_alone = 'one'; // eslint-disable-line camelcase
+    } else if (value === 'all') {
+        delete graph.roles_alone;
+    }
+};
+
+/**
+ * The role-play places' sides a role's spot can name, from the rooms the editor holds: each scene's roleplaces (the
+ * editor's document lists a pack room's own places there when the activity has none of its own; editor_manager
+ * with_roleplaces()). One per place and side, "pair1#a", the first room's label where two rooms share a name.
+ *
+ * @param {Object[]} scenes
+ * @param {Object} words {role: '{$a->place} ({$a->side}): {$a->role}', side: '{$a->place} ({$a->side})'}
+ * @returns {Object[]} [{value, label}]
+ */
+export const roleSpotsOf = (scenes, words = {}) => {
+    const found = [];
+    const seen = new Set();
+    list(scenes).filter(isObject).forEach((scene) => list(scene.roleplaces).filter((p) => isObject(p)
+        && typeof p.pair === 'string' && p.pair !== '' && !/[#\s]/.test(p.pair) && (p.side === 'a' || p.side === 'b'))
+        .forEach((p) => {
+            const value = `${p.pair}#${p.side}`;
+            if (seen.has(value)) {
+                return;
+            }
+            seen.add(value);
+            const a = {place: p.pair, side: p.side.toUpperCase(), role: String(p.name || '').trim()};
+            found.push({value, label: a.role ? fillWords(words.role || '{$a->place} ({$a->side}): {$a->role}', a)
+                : fillWords(words.side || '{$a->place} ({$a->side})', a)});
+        }));
+    return found;
+};
+
 /**
  * Create the Mechanics panel in a container.
  *
@@ -363,7 +544,11 @@ export const init = (container, model, hooks = {}) => {
         'mechanicsguarded_help', 'mechanicsbarrier', 'mechanicsbarrier_help', 'mechanicsadded', 'mechanicskeepname',
         'mechanicsnone', 'mechanicsthresholds', 'mechanicsscope', 'mechanicsscope_personal', 'mechanicsscope_room',
         'mechanicsscope_help', 'mechanicscollectroom', 'mechanicspeople', 'mechanicspeople_personal', 'editorchange_add',
-        'editorchange_edit', 'editorchange_delete'];
+        'editorchange_edit', 'editorchange_delete', 'mechanicsroles', 'mechanicsroles_help', 'mechanicsnoroles',
+        'mechanicsaddrole', 'mechanicsnewrole', 'mechanicsremoverole', 'mechanicsrolename', 'mechanicsroleprompt',
+        'mechanicsrolemax', 'mechanicsrolemax_help', 'mechanicsrolespot', 'mechanicsrolespot_help', 'mechanicsrolespot_none',
+        'mechanicsrolespot_role', 'mechanicsrolespot_side', 'mechanicsrolespot_text', 'mechanicsrolesalone',
+        'mechanicsrolesalone_all', 'mechanicsrolesalone_one', 'mechanicsrolesalone_help'];
     const str = {};
     let ready = false;
     let destroyed = false;
@@ -529,6 +714,160 @@ export const init = (container, model, hooks = {}) => {
     };
 
     /**
+     * A field with a line of help read with its control.
+     *
+     * @param {string} label
+     * @param {HTMLElement} control
+     * @param {string} text the help
+     * @param {string} col
+     * @returns {HTMLElement}
+     */
+    const helped = (label, control, text, col) => {
+        const help = el('p', 'small text-body-secondary mb-0', text);
+        help.id = `${uid}-${n++}`;
+        control.setAttribute('aria-describedby', help.id);
+        const wrap = field(label, control, col);
+        wrap.append(help);
+        return wrap;
+    };
+
+    /**
+     * Focus a control of the panel after it was drawn again, or its roles heading.
+     *
+     * @param {string} selector
+     */
+    const focusAfter = (selector) => {
+        const target = container.querySelector(selector) || document.getElementById(`${uid}-roles`);
+        if (target) {
+            if (target.id === `${uid}-roles`) {
+                target.tabIndex = -1;
+            }
+            target.focus();
+        }
+    };
+
+    /**
+     * One role: its name, prompt, how many can hold it, its spot, and its removal (which takes it off every task).
+     *
+     * @param {Object} role
+     * @param {number} index its place in graph.roles
+     * @param {Object[]} spots the rooms' role-play sides [{value, label}]
+     * @returns {HTMLElement}
+     */
+    const roleCard = (role, index, spots) => {
+        const card = el('li', 'card mb-2');
+        card.dataset.roleIndex = String(index);
+        const body = el('fieldset', 'card-body row g-2');
+        body.append(el('legend', 'h6 col-12 mb-0', role.name || role.id));
+        const change = (key) => (e) => transact('editorchange_edit', role.name || role.id, (g) => {
+            const r = list(g.roles)[index];
+            if (isObject(r)) {
+                setRoleField(r, key, e.target.value);
+            }
+        });
+        const name = input('text', role.name, {maxLength: 100});
+        name.dataset.key = 'name';
+        name.addEventListener('change', change('name'));
+        const max = input('number', Number.isFinite(role.max) ? role.max : 1, {min: 0, step: 1});
+        max.dataset.key = 'max';
+        max.addEventListener('change', change('max'));
+        const prompt = input('text', role.prompt, {maxLength: 500});
+        prompt.dataset.key = 'prompt';
+        prompt.addEventListener('change', change('prompt'));
+        body.append(field(str.mechanicsrolename, name, 'col-12 col-md-8'),
+            helped(str.mechanicsrolemax, max, str.mechanicsrolemax_help, 'col-12 col-md-4'),
+            field(str.mechanicsroleprompt, prompt, 'col-12'));
+        // The spot: the rooms' role-play sides when the editor knows them (a spot not among them stays listed), else
+        // typed as name#a or name#b.
+        const current = typeof role.spot === 'string' ? role.spot : '';
+        let spot;
+        if (spots.length) {
+            const options = [{value: '', label: str.mechanicsrolespot_none}].concat(spots);
+            if (current && !spots.some((s) => s.value === current)) {
+                options.push({value: current, label: current});
+            }
+            spot = select(options, current);
+            body.append(helped(str.mechanicsrolespot, spot, str.mechanicsrolespot_help, 'col-12'));
+        } else {
+            spot = input('text', current, {maxLength: 100, placeholder: 'pair1#a'});
+            body.append(helped(str.mechanicsrolespot, spot, `${str.mechanicsrolespot_help} ${str.mechanicsrolespot_text}`,
+                'col-12'));
+        }
+        spot.dataset.key = 'spot';
+        spot.addEventListener('change', change('spot'));
+        const foot = el('div', 'col-12 d-flex justify-content-end');
+        const remove = el('button', 'btn btn-outline-danger btn-sm', str.mechanicsremoverole);
+        remove.type = 'button';
+        remove.dataset.action = 'vrroom-mechanics-remove-role';
+        remove.addEventListener('click', () => {
+            transact('editorchange_delete', role.name || role.id, (g) => {
+                removeRole(g, index);
+            });
+            refresh(true);
+            focusAfter(`#${uid}-roles`);
+        });
+        foot.append(remove);
+        body.append(foot);
+        card.append(body);
+        return card;
+    };
+
+    /**
+     * The Roles card: the roles, "Add a role", and what a student working alone holds.
+     *
+     * @param {Object} graph
+     * @returns {HTMLElement}
+     */
+    const rolesCard = (graph) => {
+        const section = el('section', 'mb-3');
+        section.dataset.region = 'vrroom-mechanics-roles';
+        const heading = el('h4', 'h6', str.mechanicsroles);
+        heading.id = `${uid}-roles`;
+        section.setAttribute('aria-labelledby', heading.id);
+        section.append(heading, el('p', 'small text-body-secondary', str.mechanicsroles_help));
+        const roles = list(graph.roles);
+        const spots = roleSpotsOf(scenes(), {role: str.mechanicsrolespot_role, side: str.mechanicsrolespot_side});
+        if (roles.length) {
+            const rolelist = el('ul', 'list-unstyled');
+            rolelist.setAttribute('aria-labelledby', heading.id);
+            roles.forEach((r, i) => {
+                if (isObject(r)) {
+                    rolelist.append(roleCard(r, i, spots));
+                }
+            });
+            section.append(rolelist);
+            const alone = select(ALONE.map((a) => ({value: a, label: str[`mechanicsrolesalone_${a}`]})), rolesAloneOf(graph));
+            alone.dataset.key = 'roles_alone';
+            alone.addEventListener('change', (e) => transact('editorchange_edit', str.mechanicsrolesalone, (g) => {
+                setRolesAlone(g, e.target.value);
+            }));
+            const row = el('div', 'row g-2 mb-2');
+            row.append(helped(str.mechanicsrolesalone, alone, str.mechanicsrolesalone_help, 'col-12 col-md-6'));
+            section.append(row);
+        } else {
+            section.append(el('p', 'text-body-secondary', str.mechanicsnoroles));
+        }
+        const add = el('button', 'btn btn-secondary btn-sm', str.mechanicsaddrole);
+        add.type = 'button';
+        add.dataset.action = 'vrroom-mechanics-add-role';
+        add.addEventListener('click', () => {
+            let index = 0;
+            transact('editorchange_add', str.mechanicsnewrole, (g) => {
+                addRole(g, str.mechanicsnewrole);
+                index = g.roles.length - 1;
+            });
+            refresh(true);
+            // The new role's name is next to fill in.
+            focusAfter(`[data-role-index="${index}"] input[data-key="name"]`);
+            if (hooks.announce) {
+                hooks.announce(fill(str.mechanicsadded, str.mechanicsnewrole));
+            }
+        });
+        section.append(add);
+        return section;
+    };
+
+    /**
      * A preset's zone starts as the one the room already carries the chosen thing into, if any.
      *
      * @param {HTMLSelectElement} thing
@@ -684,6 +1023,10 @@ export const init = (container, model, hooks = {}) => {
                 && (active.closest('[data-preset]') || itemsbox.contains(active))) {
             return;
         }
+        // A role's field just changed keeps the focus when the panel is drawn again.
+        const rolecard = active && container.contains(active) && active.dataset && active.dataset.key
+            ? active.closest('[data-role-index]') : null;
+        const keep = rolecard ? `[data-role-index="${rolecard.dataset.roleIndex}"] [data-key="${active.dataset.key}"]` : '';
         const d = doc();
         const graph = graphOf(d);
         container.replaceChildren();
@@ -709,7 +1052,11 @@ export const init = (container, model, hooks = {}) => {
         meterlist.setAttribute('aria-labelledby', meterheading.id);
         meters.forEach((m, i) => meterlist.append(meterCard(m, i, graph)));
         container.append(meterheading, meters.length ? meterlist : el('p', 'text-body-secondary', str.mechanicsnometers),
-            presets, itemsbox);
+            rolesCard(graph), presets, itemsbox);
+        const again = keep ? container.querySelector(keep) : null;
+        if (again) {
+            again.focus();
+        }
     };
 
     const unsubscribe = model.on('change', () => refresh());

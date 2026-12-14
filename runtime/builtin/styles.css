@@ -2956,3 +2956,27 @@ html.vrroom-noscroll body {
 .vrroom-stage.vrroom-cutscene .vrroom-npc-itemcard {
     visibility: hidden;
 }
+
+/* The room's roles (shared state stage 3): a small panel by the meters in the room, above the tasks in the list. */
+.vrroom-roles {
+    max-width: 22rem;
+    padding: .5rem .75rem;
+    margin-bottom: .5rem;
+    background: rgba(255, 255, 255, .92);
+    border-radius: .5rem;
+    color: #212529;
+    pointer-events: auto;
+}
+
+.vrroom-roles-heading {
+    font-size: 1rem;
+    margin-bottom: .25rem;
+}
+
+.vrroom-role {
+    margin-bottom: .25rem;
+}
+
+.vrroom-role-held {
+    font-weight: 600;
+}

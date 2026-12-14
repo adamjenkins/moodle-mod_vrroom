@@ -97,6 +97,8 @@ final class evaluation_result {
         public readonly ?array $shared = null,
         /** @var string[] ids of the items the student holds, sorted ascending */
         public readonly array $items = [],
+        /** @var array|null roles held at the end and the tasks not the student's (held, notyours, sorted); null without roles */
+        public readonly ?array $roles = null,
     ) {
     }
 
@@ -127,6 +129,10 @@ final class evaluation_result {
         // Only with the shared option, so a result without it keeps today's shape exactly.
         if ($this->shared !== null) {
             $array['shared'] = $this->shared;
+        }
+        // Only when the graph has roles, likewise.
+        if ($this->roles !== null) {
+            $array['roles'] = $this->roles;
         }
         return $array;
     }

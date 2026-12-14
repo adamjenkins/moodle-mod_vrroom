@@ -130,6 +130,52 @@ final class room_timeline_test extends \advanced_testcase {
     }
 
     /**
+     * Stage 3: a graph with only roles (the fire each their own, no room task) still gets the option, since presence
+     * decides who holds which role. A, present with B who took the waiter's role there, holds only the role A claims, and
+     * the waiter's is full; C, never present, holds every role.
+     */
+    public function test_role_only_graph_gets_the_option(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $activity = $this->activity('personal');
+        $graph = self::campfire('personal');
+        $graph['roles'] = [['id' => 'cook', 'name' => 'Cook'], ['id' => 'waiter', 'name' => 'Waiter']];
+        $graph['objectives'][0]['roles'] = ['waiter'];
+        $DB->set_field('vrroom_graphs', 'graphjson', json_encode($graph), ['vrroomid' => $activity->vrroom->id,
+            'version' => $activity->vrroom->graphversion]);
+        $t0 = time() - 2000;
+        $a = $this->attempt($activity, $t0);
+        $b = $this->attempt($activity, $t0);
+        $c = $this->attempt($activity, $t0);
+        self::present($a, 'g0r1', [$t0, $t0 + 30, $t0 + 60]);
+        self::present($b, 'g0r1', [$t0, $t0 + 30, $t0 + 60]);
+        $id = event_store::insert((int)$b->id, \core\uuid::generate(), ['verb' => 'took_role', 'type' => 'role',
+            'id' => 'waiter', 'scene' => null], true, null, $t0 + 10);
+        $DB->set_field('vrroom_events', 'timecreated', $t0 + 10, ['id' => $id]);
+
+        $option = room_timeline::shared_option($a, $graph);
+        $this->assertNotNull($option);
+        $this->assertSame([], $option['meters']);
+        $this->assertSame([[0.0, 105.0]], $option['present']);
+        $this->assertCount(1, $option['others']);
+        $this->assertSame(['took_role', 'role', 'waiter', 10.0], [$option['others'][0]['verb'], $option['others'][0]['type'],
+            $option['others'][0]['id'], $option['others'][0]['t']]);
+
+        $claims = [['verb' => 'took_role', 'type' => 'role', 'id' => 'waiter', 't' => 20],
+            ['verb' => 'took_role', 'type' => 'role', 'id' => 'cook', 't' => 21]];
+        $result = (new evaluator($graph, ['now' => 40.0, 'shared' => $option]))->evaluate($claims);
+        $this->assertSame(['refused', 'applied'], $result->eventstatus);
+        $this->assertSame(['held' => ['cook'], 'notyours' => ['touch']], $result->roles);
+
+        // C was never present: alone, every role held.
+        $never = room_timeline::shared_option($c, $graph);
+        $this->assertNotNull($never);
+        $this->assertSame([], $never['present']);
+        $alone = (new evaluator($graph, ['now' => 40.0, 'shared' => $never]))->evaluate([]);
+        $this->assertSame(['held' => ['cook', 'waiter'], 'notyours' => []], $alone->roles);
+    }
+
+    /**
      * Two students present together: A gets B's wood (made while both were present, in A's seconds, by B's key), the
      * session they shared and the room's pressure; B's wood after B's presence ended is left out; the evaluator raises
      * A's fire with it.

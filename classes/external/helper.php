@@ -74,6 +74,16 @@ final class helper {
                 VALUE_DEFAULT,
                 []
             ),
+            'roles' => new external_single_structure([
+                'held' => new external_multiple_structure(
+                    new external_value(PARAM_ALPHANUMEXT, 'Role id'),
+                    'Ids of the roles the student holds, sorted'
+                ),
+                'notyours' => new external_multiple_structure(
+                    new external_value(PARAM_ALPHANUMEXT, 'Objective id'),
+                    'Ids of the tasks of roles the student does not hold, sorted'
+                ),
+            ], 'Roles (empty lists when the graph has none)', VALUE_OPTIONAL),
             'timedue' => new external_value(PARAM_INT, 'When the time of the attempt runs out; 0 = no limit'),
             'servertime' => new external_value(PARAM_INT, 'Server time when the state was built'),
         ], 'Attempt state', $required);

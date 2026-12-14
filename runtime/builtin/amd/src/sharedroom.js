@@ -413,11 +413,13 @@ export const createSharedRoom = (o) => {
 
     const api = {
         /**
-         * Whether the room has meters for the whole room.
+         * Whether the room has meters or counts for the whole room, or roles (stage 3: being in the live room decides
+         * which roles are held, so its presence is kept).
          *
          * @returns {boolean}
          */
-        active: () => ids.length > 0 || cids.length > 0,
+        active: () => ids.length > 0 || cids.length > 0
+            || (!!o.graph && Array.isArray(o.graph.roles) && o.graph.roles.length > 0),
 
         /**
          * Whether this browser drives the room's meters now.

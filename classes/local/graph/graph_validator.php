@@ -102,10 +102,17 @@ final class graph_validator {
 
     /** @var string[] Short verbs of the vrroom-vocab/1 statement vocabulary (contract §4.3, Phase 2 §3.3). */
     public const VERBS = ['launched', 'initialized', 'terminated', 'entered', 'exited', 'interacted', 'answered',
-        'completed', 'passed', 'failed', 'requested', 'reset', 'took', 'carried', 'showed'];
+        'completed', 'passed', 'failed', 'requested', 'reset', 'took', 'carried', 'showed', 'took_role'];
 
     /** @var string[] Object types of the vrroom-vocab/1 statement vocabulary (contract §4.3, Phase 2 §3.3). */
-    public const OBJECT_TYPES = ['activity', 'scene', 'zone', 'object', 'question', 'objective', 'hint', 'rule', 'item'];
+    public const OBJECT_TYPES = ['activity', 'scene', 'zone', 'object', 'question', 'objective', 'hint', 'rule', 'item',
+        'role'];
+
+    /** @var string[] Who holds the roles when the student is never in a live room: every role, or the one they took. */
+    public const ROLES_ALONE = ['all', 'one'];
+
+    /** @var string Pattern of a role's spot: a role-play place's name and its side, a or b. */
+    public const ROLE_SPOT_PATTERN = '/^[^#]+#[ab]$/D';
 
     /** @var int Longest time limit in seconds (seven days). */
     public const MAX_TIMELIMIT = 604800;
@@ -157,6 +164,9 @@ final class graph_validator {
                 $errors[] = get_string('graphcheck_timelimit', 'mod_vrroom', self::MAX_TIMELIMIT);
             }
         }
+
+        // Roles (DESIGN-shared-state, stage 3): role id => true, the first of a repeated id kept.
+        $roleids = self::validate_roles($graph, $errors);
 
         $objectives = [];
         if (!array_key_exists('objectives', $graph) || !self::is_list($graph['objectives'])) {
@@ -319,6 +329,16 @@ final class graph_validator {
                         && !in_array($objective['credit'], self::OBJECTIVE_CREDITS, true)
                 ) {
                     $errors[] = get_string('graphcheck_unknown', 'mod_vrroom', "{$where}.credit");
+                }
+            }
+            if (array_key_exists('roles', $objective)) {
+                $list = $objective['roles'];
+                $known = self::is_id_list($list, false);
+                foreach ($known ? $list : [] as $roleid) {
+                    $known = $known && array_key_exists($roleid, $roleids);
+                }
+                if (!$known) {
+                    $errors[] = get_string('graphcheck_taskroles', 'mod_vrroom', "{$where}.roles");
                 }
             }
         }
@@ -686,6 +706,58 @@ final class graph_validator {
             }
         }
         return $meters;
+    }
+
+    /**
+     * Validate a graph's roles and roles_alone (DESIGN-shared-state, stage 3).
+     *
+     * @param array $graph decoded graph
+     * @param string[] $errors errors, appended to
+     * @return array role id => true, the first of a repeated id kept
+     */
+    private static function validate_roles(array $graph, array &$errors): array {
+        $roleids = [];
+        if (array_key_exists('roles_alone', $graph) && !in_array($graph['roles_alone'], self::ROLES_ALONE, true)) {
+            $errors[] = get_string('graphcheck_rolesalone', 'mod_vrroom');
+        }
+        if (!array_key_exists('roles', $graph)) {
+            return $roleids;
+        }
+        if (!self::is_list($graph['roles'])) {
+            $errors[] = get_string('graphcheck_roles', 'mod_vrroom');
+            return $roleids;
+        }
+        foreach ($graph['roles'] as $k => $role) {
+            $where = "roles[{$k}]";
+            if (!self::is_object($role)) {
+                $errors[] = get_string('graphcheck_notobject', 'mod_vrroom', $where);
+                continue;
+            }
+            $id = $role['id'] ?? null;
+            if (!self::is_id($id)) {
+                $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.id");
+            } else if (array_key_exists($id, $roleids)) {
+                $errors[] = get_string('graphcheck_notunique', 'mod_vrroom', "{$where}.id");
+            } else {
+                $roleids[$id] = true;
+            }
+            if (!is_string($role['name'] ?? null) || trim($role['name']) === '') {
+                $errors[] = get_string('graphcheck_text', 'mod_vrroom', "{$where}.name");
+            }
+            if (array_key_exists('prompt', $role) && !is_string($role['prompt'])) {
+                $errors[] = get_string('graphcheck_text', 'mod_vrroom', "{$where}.prompt");
+            }
+            if (array_key_exists('max', $role) && (!self::is_integer($role['max']) || $role['max'] < 0)) {
+                $errors[] = get_string('graphcheck_integernonneg', 'mod_vrroom', "{$where}.max");
+            }
+            if (
+                array_key_exists('spot', $role)
+                    && (!is_string($role['spot']) || !preg_match(self::ROLE_SPOT_PATTERN, $role['spot']))
+            ) {
+                $errors[] = get_string('graphcheck_rolespot', 'mod_vrroom', "{$where}.spot");
+            }
+        }
+        return $roleids;
     }
 
     /**

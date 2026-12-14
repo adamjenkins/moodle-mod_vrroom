@@ -228,6 +228,10 @@ class handler extends \core_xapi\handler {
         if (!$this->object_exists($activity['index'], $object)) {
             return false;
         }
+        if ($object['type'] === 'role' && !$this->role_exists($attempt, (string)$object['id'])) {
+            // A role claim names a role of the attempt's own graph (DESIGN-shared-state §6), else it is not stored.
+            return false;
+        }
 
         $limit = (int)get_config('mod_vrroom', 'maxattemptevents');
         if ($limit <= 0) {
@@ -549,6 +553,30 @@ class handler extends \core_xapi\handler {
                 return isset($index[$object['sceneid']]['rules'][$object['id']]);
             case 'item':
                 return isset($index[$object['sceneid']]['items'][$object['id']]);
+            case 'role':
+                // The scene here; the role itself is checked against the attempt's graph (role_exists()).
+                return isset($index[$object['sceneid']]);
+        }
+        return false;
+    }
+
+    /**
+     * Whether a role id is one of the roles of the attempt's graph version (DESIGN-shared-state §6).
+     *
+     * @param \stdClass $attempt the attempt (its activity and graph version)
+     * @param string $roleid role id claimed
+     * @return bool
+     */
+    private function role_exists(\stdClass $attempt, string $roleid): bool {
+        try {
+            $graph = instance_manager::get_graph((int)$attempt->vrroomid, (int)$attempt->graphversion);
+        } catch (\moodle_exception $e) {
+            return false;
+        }
+        foreach (is_array($graph['roles'] ?? null) ? $graph['roles'] : [] as $role) {
+            if (is_array($role) && ($role['id'] ?? null) === $roleid) {
+                return true;
+            }
         }
         return false;
     }

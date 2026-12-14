@@ -144,6 +144,44 @@ const call = (methodname, args) => Promise.resolve(Ajax.call([{methodname: metho
 const closedError = () => Promise.reject({errorcode: 'errorattemptclosed', message: ''});
 
 /**
+ * The graph's roles, normalised ({id, name, prompt, max, spot}; DESIGN-shared-state, "Stage 3 contract").
+ *
+ * @param {Object} graph
+ * @returns {Object[]}
+ */
+export const rolesOf = (graph) => (graph && Array.isArray(graph.roles) ? graph.roles : [])
+    .filter((r) => r && typeof r === 'object' && typeof r.id === 'string' && r.id !== '')
+    .map((r) => ({id: r.id, name: typeof r.name === 'string' ? r.name : r.id,
+        prompt: typeof r.prompt === 'string' ? r.prompt : '', max: Number.isInteger(r.max) && r.max >= 0 ? r.max : 1,
+        spot: typeof r.spot === 'string' ? r.spot : ''}));
+
+/**
+ * The roles held and the tasks not yours (DESIGN-shared-state, "Stage 3 contract"): the server's word once fresh,
+ * else this page's; tasks of roles not held are not shown and count for nothing.
+ *
+ * @param {Object} local this page's evaluation
+ * @param {Object|null} server the server's state
+ * @param {boolean} fresh whether no local event is newer than the server's state
+ * @returns {Object} {held: Set, notyours: Set}
+ */
+export const heldRoles = (local, server, fresh) => {
+    const roles = server && fresh && server.roles ? server.roles : (local && local.roles) || null;
+    const ids = (key) => new Set(roles && Array.isArray(roles[key]) ? roles[key].map(String) : []);
+    return {held: ids('held'), notyours: ids('notyours')};
+};
+
+/**
+ * The role card's spot key of a role's spot ("<place>#a" → "roleplay:<place>:a").
+ *
+ * @param {string} spot
+ * @returns {string}
+ */
+export const spotKey = (spot) => {
+    const at = String(spot).lastIndexOf('#');
+    return at > 0 ? `roleplay:${spot.slice(0, at)}:${spot.slice(at + 1)}` : '';
+};
+
+/**
  * The client side of one attempt.
  */
 class Session {
@@ -318,7 +356,11 @@ class Session {
         let maxpoints = 0;
         let requiredtotal = 0;
         let requireddone = 0;
+        const {held, notyours} = heldRoles(local, server, this.serverfresh);
         this.objectivedefs.forEach((def) => {
+            if (notyours.has(String(def.id))) {
+                return;
+            }
             const loc = (local.objectives && local.objectives[def.id]) || {status: 'locked', earned: 0};
             let status = loc.status;
             let earnedhere = Number(loc.earned) || 0;
@@ -371,6 +413,9 @@ class Session {
             hidden = server.hidden;
         }
         return {
+            roles: rolesOf(this.graph).map((role) => ({...role, name: plainText(this.fill(role.name)),
+                prompt: plainText(this.fill(role.prompt)), held: held.has(role.id)})),
+            hiddentasks: notyours.size,
             objectives: objectives,
             byid: byid,
             earnedpoints: earned,
@@ -806,6 +851,37 @@ class Session {
      */
     getItems() {
         return heldList((this.view && this.view.items) || [], this.itemdefs, (text) => this.fill(text));
+    }
+
+    /**
+     * The graph's roles (stage 3): [{id, name, prompt, max, spot, held}], held by the server's word once fresh.
+     *
+     * @returns {Object[]}
+     */
+    getRoles() {
+        return (this.view && Array.isArray(this.view.roles)) ? this.view.roles : [];
+    }
+
+    /**
+     * Take a role: records took_role; the evaluators refuse one that is full in the live room or after a part in a
+     * task of another role.
+     *
+     * @param {string} roleid
+     * @returns {string} the record()'s status
+     */
+    takeRole(roleid) {
+        return this.record('took_role', 'role', String(roleid), this.sceneid);
+    }
+
+    /**
+     * The role whose spot this is ("roleplay:<place>:<side>", rolecard.js), or ''.
+     *
+     * @param {string} spot
+     * @returns {string}
+     */
+    roleAtSpot(spot) {
+        const role = this.getRoles().find((r) => r.spot && spotKey(r.spot) === spot);
+        return role ? role.id : '';
     }
 
     /**

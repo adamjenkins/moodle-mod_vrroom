@@ -92,6 +92,9 @@ export const objectIri = (activityiri, type, sceneid, id) => {
             return `${activityiri}/scene/${enc(sceneid)}/rule/${enc(id)}`;
         case 'item':
             return `${activityiri}/scene/${enc(sceneid)}/item/${enc(id)}`;
+        case 'role':
+            // A role of the activity's graph (shared state stage 3), in the scene where it was taken.
+            return `${activityiri}/scene/${enc(sceneid)}/role/${enc(id)}`;
         default:
             return activityiri;
     }

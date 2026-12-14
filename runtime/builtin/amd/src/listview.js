@@ -40,7 +40,26 @@ import {mediaItems} from 'vrroomruntime_builtin/media';
 import {valueAt, shown} from 'vrroomruntime_builtin/exhibitreadouts';
 import {BADGES, region, plainText, announce, showMessage, clearMessage, startScene} from 'vrroomruntime_builtin/util';
 import {createMeterHud, shownMeters} from 'vrroomruntime_builtin/meterview';
+import {createRoleChoice} from 'vrroomruntime_builtin/rolechoice';
 import {carryActions, carryOnce} from 'vrroomruntime_builtin/listcarry';
+
+/**
+ * Fill a labels object with this runtime's strings when they come (it is used at once with its defaults).
+ *
+ * @param {Object} labels name => default text
+ * @param {Object} keys name => string key in vrroomruntime_builtin
+ * @returns {Object} labels
+ */
+const loadStrings = (labels, keys) => {
+    const names = Object.keys(keys);
+    getStrings(names.map((name) => ({key: keys[name], component: 'vrroomruntime_builtin'}))).then((texts) => {
+        names.forEach((name, k) => {
+            labels[name] = texts[k];
+        });
+        return undefined;
+    }).catch(() => undefined);
+    return labels;
+};
 
 /**
  * Ids the tasks ask the student to use: interact targets and collect targets.
@@ -1023,15 +1042,18 @@ export const start = (root, session, config) => {
                 meterbox.className = 'vrroom-list-meters';
                 meterbox.dataset.region = 'vrroom-list-meters';
                 listview.prepend(meterbox);
-                const meterlabels = {waiting: '…'};
-                getString('meterwaiting', 'vrroomruntime_builtin').then((text) => {
-                    meterlabels.waiting = text;
-                    return undefined;
-                }).catch(() => undefined);
+                const meterlabels = loadStrings({waiting: '…'}, {waiting: 'meterwaiting'});
                 meterhud = createMeterHud(meterbox, (meter, threshold) => getString('meterat', 'vrroomruntime_builtin',
                     {name: meter.name, value: Math.round(meter.value), max: meter.max, threshold: threshold.id}), meterlabels);
                 meterhud.update(session.getMeters());
             }
+            // The room's roles (shared state stage 3), above the tasks.
+            const rolelabels = loadStrings({heading: 'Roles', take: 'Take this role', yours: 'Yours', hidden: '', refused: ''},
+                {heading: 'roleschoose', take: 'roletake', yours: 'roleyours', hidden: 'roleshidden', refused: 'rolerefused'});
+            const rolechoice = createRoleChoice(null, (id) => session.takeRole(id), rolelabels);
+            listview.prepend(rolechoice.element);
+            const showRoles = () => rolechoice.update(session.getRoles(), (session.getState() || {}).hiddentasks || 0);
+            showRoles();
             buildCarry(root, listview, session, Array.isArray(config.scenes) ? config.scenes : []);
             // Carry and show (DESIGN-carry-and-show §4): the things carried, under the carry buttons.
             const itemschanged = buildItems(root, listview, session);
@@ -1045,6 +1067,7 @@ export const start = (root, session, config) => {
                 }
                 if (message.type === 'change' && !stopped) {
                     update(message);
+                    showRoles();
                     if (itemschanged) {
                         itemschanged(message);
                     }
