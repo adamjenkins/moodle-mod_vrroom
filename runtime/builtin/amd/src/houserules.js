@@ -163,6 +163,22 @@ export const inForce = (rule, status, facts) => {
 };
 
 /**
+ * The facts a rule's from is held by: the condition facts now, with rules the house rules cleared now that have no
+ * from themselves (the rule itself left out). createHouseRules() and the teacher preview (previewstate.js) both use it.
+ *
+ * @param {Object} rule A rule of rulesOf().
+ * @param {Object[]} rules The room's rules (rulesOf()).
+ * @param {Function} statusOf A rule → its ruleStatus() now.
+ * @param {Object} facts The condition facts now (conditions.js).
+ * @returns {Object} the facts with rules (a Set of rule ids)
+ */
+export const fromFacts = (rule, rules, statusOf, facts) => {
+    const out = Object.assign({}, facts || {});
+    out.rules = new Set(rules.filter((r) => r.id !== rule.id && !r.from.length && statusOf(r).cleared).map((r) => r.id));
+    return out;
+};
+
+/**
  * What the next strike of a rule brings.
  *
  * @param {Object} rule A rule of rulesOf().
@@ -288,10 +304,7 @@ export const createHouseRules = (env) => {
         if (status.cleared || !rule.from.length) {
             return !status.cleared;
         }
-        const facts = Object.assign({}, factsNow());
-        facts.rules = new Set(env.rules().filter((r) => r.id !== rule.id && !r.from.length && statusOf(r).cleared)
-            .map((r) => r.id));
-        return inForce(rule, status, facts);
+        return inForce(rule, status, fromFacts(rule, env.rules(), statusOf, factsNow()));
     };
     // The zones of the rules in force now, looked at again when an event comes or every FORCE_FRAMES frames (a from
     // that asks for a time). Only these count as "inside" for where a visitor last stood outside: the hall a rule not

@@ -367,6 +367,7 @@ export class Controller {
             this.prepareExitMenu();
             if (this.config.preview) {
                 showMessage(this.root, this.strings.previewnotice, 'info');
+                this.startPreviewPanel();
             } else {
                 clearMessage(this.root);
             }
@@ -381,6 +382,27 @@ export class Controller {
             pending.resolve();
             return undefined;
         });
+    }
+
+    /**
+     * Teacher preview controls (previewpanel.js): the side panel of a preview, loaded only for one (a student's page
+     * never loads it). It changes only this page's preview session and sends nothing.
+     */
+    startPreviewPanel() {
+        if (!this.config.preview || this.previewpanel || typeof window.require !== 'function') {
+            return;
+        }
+        this.previewpanel = true;
+        window.require(['vrroomruntime_builtin/previewpanel'], (module) => {
+            module.createPreviewPanel(this.root, this.session, {
+                // Back to the room's start (3D); the list view has no place to go back to.
+                home: () => (this.view && typeof this.view.previewHome === 'function' ? this.view.previewHome() : null),
+                reload: () => window.location.reload(),
+            }).then((panel) => {
+                this.previewpanel = panel;
+                return panel;
+            }).catch((error) => Log.debug(error));
+        }, (error) => Log.debug(error));
     }
 
     /**

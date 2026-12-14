@@ -2751,3 +2751,68 @@ html.vrroom-noscroll body {
 .vrroom-stage.vrroom-cutscene .vrroom-coach {
     visibility: hidden;
 }
+
+/* Teacher preview controls (previewpanel.js): below the room or the list view, in a preview only. */
+.vrroom-preview .vrroom-preview-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+    margin-bottom: .5rem;
+}
+
+.vrroom-preview .vrroom-preview-section {
+    margin-bottom: .75rem;
+}
+
+.vrroom-preview .vrroom-preview-list > li {
+    padding: .25rem 0;
+    border-bottom: 1px solid var(--bs-border-color, #dee2e6);
+}
+
+.vrroom-preview .vrroom-preview-row,
+.vrroom-preview .vrroom-preview-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+}
+
+.vrroom-preview .vrroom-preview-form .form-control {
+    width: 7rem;
+}
+
+.vrroom-preview .vrroom-preview-task {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+}
+
+.vrroom-preview .vrroom-preview-state {
+    margin-right: .25rem;
+}
+
+.vrroom-preview .vrroom-preview-inforce {
+    background-color: #b02a37;
+    color: #fff;
+}
+
+.vrroom-preview .vrroom-preview-waiting {
+    background-color: #6c757d;
+    color: #fff;
+}
+
+.vrroom-preview .vrroom-preview-cleared {
+    background-color: #146c43;
+    color: #fff;
+}
+
+.vrroom-preview .vrroom-preview-came {
+    color: var(--bs-secondary-color, #6c757d);
+}
+
+.vrroom-preview .vrroom-preview-status {
+    min-height: 1.5em;
+}

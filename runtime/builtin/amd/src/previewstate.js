@@ -1,0 +1,449 @@
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * The teacher preview's controls, without the page (ROADMAP-platform §4 item 3; dev-docs mavr moodle-mod_vrroom
+ * DESIGN-story-checker §2): what the side panel shows and what its buttons do, worked out here so that node --test
+ * checks it; previewpanel.js draws it.
+ *
+ * What it shows, for any activity (nothing here knows a room): the current room's house rules, each in force, not yet
+ * in force or cleared, and why, in the words of the conditions the runtime itself holds them by (conditions.js holds(),
+ * houserules.js ruleStatus(), inForce(), fromFacts()); the meters (session getMeters()); the room clock's named times,
+ * whether each has come and in how many minutes, deadlines marked; the tasks and their status.
+ *
+ * What the buttons do, in the browser's preview state only: move the room clock on (to its next named time, or by some
+ * minutes) or hold it (a clock offset read by session attemptSeconds()); set a meter; mark a task done (both a preview
+ * event the client evaluator applies, graph.js PREVIEW_VERB, kept in the page and never sent: a preview session has no
+ * statement queue); start the preview again. A preview creates no attempt (config_builder: attempt id 0) and its
+ * session sends nothing, so none of this can reach a grade or a report.
+ *
+ * Imports only dependency-free modules so that node --test loads it.
+ *
+ * @module     vrroomruntime_builtin/previewstate
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {holds, clockOf} from 'vrroomruntime_builtin/conditions';
+import {rulesOf, ruleStatus, inForce, fromFacts} from 'vrroomruntime_builtin/houserules';
+
+/** @var {number} A jump to a named time lands this many seconds after it, so that the time has surely come. */
+export const JUMP_PAST = 0.001;
+
+/** @var {number} Most minutes one jump moves the clock on (the clock's own longest time, conditions.js MAX_MINUTES). */
+export const MAX_JUMP_MINUTES = 600;
+
+/**
+ * Whether a value is a plain object.
+ *
+ * @param {*} value The value.
+ * @returns {boolean}
+ */
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * A text with {name} placeholders filled (the words are loaded with such placeholders as their parameters).
+ *
+ * @param {string} template The text.
+ * @param {Object} values name → value
+ * @returns {string}
+ */
+export const fmt = (template, values = {}) => String(template || '').replace(/\{([a-z]+)\}/g, (whole, key) =>
+    (Object.prototype.hasOwnProperty.call(values, key) ? String(values[key]) : whole));
+
+/**
+ * Minutes as shown in the panel: whole minutes, or one decimal under ten.
+ *
+ * @param {number} seconds Seconds.
+ * @returns {string}
+ */
+export const minutesText = (seconds) => {
+    const minutes = Math.max(0, Number(seconds) || 0) / 60;
+    return minutes < 10 ? String(Math.round(minutes * 10) / 10) : String(Math.round(minutes));
+};
+
+/**
+ * The room clock of a preview: the real seconds since the preview started, moved on by the teacher's jumps, or held.
+ *
+ * @returns {Object} {at(real) → seconds the room reads, jump(seconds), hold(real), run(real), held()}
+ */
+export const createPreviewClock = () => {
+    let shift = 0;
+    let frozen = null;
+    return {
+        /**
+         * The seconds the room reads now.
+         *
+         * @param {number} real The real seconds since the preview started.
+         * @returns {number}
+         */
+        at(real) {
+            return frozen === null ? real + shift : frozen;
+        },
+        /**
+         * Move the clock on (never back).
+         *
+         * @param {number} seconds How far.
+         */
+        jump(seconds) {
+            const s = Math.max(0, Number(seconds) || 0);
+            shift += s;
+            if (frozen !== null) {
+                frozen += s;
+            }
+        },
+        /**
+         * Hold the clock where it is (WCAG 2.2.1: as long as the teacher needs).
+         *
+         * @param {number} real The real seconds now.
+         */
+        hold(real) {
+            if (frozen === null) {
+                frozen = real + shift;
+            }
+        },
+        /**
+         * Let a held clock run on from where it was held.
+         *
+         * @param {number} real The real seconds now.
+         */
+        run(real) {
+            if (frozen !== null) {
+                shift = frozen - real;
+                frozen = null;
+            }
+        },
+        /**
+         * Whether the clock is held.
+         *
+         * @returns {boolean}
+         */
+        held() {
+            return frozen !== null;
+        },
+    };
+};
+
+/**
+ * Names of what conditions name, for one activity: endings (the person's name and the ending, _ as spaces), tasks, house rules,
+ * things and course activities; an id the activity has not is shown as it is.
+ *
+ * @param {Object[]} scenes The activity's scenes.
+ * @param {Object[]} objectives The tasks [{id, title}] (session view).
+ * @returns {Object} {ending(id), objective(id), rule(id), object(id), activity(id), time(name)}
+ */
+export const namesOf = (scenes, objectives) => {
+    const list = Array.isArray(scenes) ? scenes.filter(isObject) : [];
+    const people = [];
+    const rules = new Map();
+    const things = new Map();
+    list.forEach((scene) => {
+        (Array.isArray(scene.characters) ? scene.characters : []).filter(isObject).forEach((c) => {
+            if (typeof c.id === 'string') {
+                people.push({id: c.id, name: String(c.name || c.id)});
+            }
+        });
+        rulesOf(scene).forEach((r) => rules.set(r.id, r.name || r.id));
+        (Array.isArray(scene.interactables) ? scene.interactables : []).filter(isObject).forEach((item) => {
+            if (typeof item.id === 'string') {
+                things.set(item.id, String(item.name || item.id));
+            }
+        });
+    });
+    // Longest id first: "guard-2" before "guard" for "guard-2-Through".
+    people.sort((a, b) => b.id.length - a.id.length);
+    const tasks = new Map((Array.isArray(objectives) ? objectives : []).filter(isObject)
+        .map((o) => [String(o.id), String(o.title || o.id)]));
+    return {
+        ending: (id) => {
+            const person = people.find((p) => id.startsWith(p.id + '-'));
+            return person ? person.name + ': ' + id.slice(person.id.length + 1).replace(/_/g, ' ') : id;
+        },
+        objective: (id) => tasks.get(id) || id,
+        rule: (id) => rules.get(id) || id,
+        object: (id) => things.get(id) || id,
+        activity: (id) => String(id),
+        time: (name) => String(name),
+    };
+};
+
+/**
+ * A condition in words (the vocabulary of conditions.js).
+ *
+ * @param {Object} c The condition.
+ * @param {Object} names namesOf().
+ * @param {Object} words The panel's words (lang strings with {a} for their parameter).
+ * @returns {string}
+ */
+export const describe = (c, names, words) => {
+    if (!isObject(c)) {
+        return words.condunknown || '';
+    }
+    const join = (list) => list.map((x) => describe(x, names, words)).join('; ');
+    if (Object.prototype.hasOwnProperty.call(c, 'time')) {
+        return fmt(c.is === 'after' ? words.condafter : words.condbefore, {a: names.time(String(c.time))});
+    }
+    if (isObject(c.not)) {
+        return fmt(words.condnot, {a: describe(c.not, names, words)});
+    }
+    if (Array.isArray(c.all)) {
+        return fmt(words.condall, {a: join(c.all)});
+    }
+    if (Array.isArray(c.any)) {
+        return fmt(words.condany, {a: join(c.any)});
+    }
+    const atoms = [['ending', 'condending'], ['object', 'condobject'], ['objective', 'condobjective'],
+        ['rule', 'condrule'], ['cleared', 'condcleared'], ['activity', 'condactivity']];
+    for (const [key, word] of atoms) {
+        if (Object.prototype.hasOwnProperty.call(c, key)) {
+            const name = key === 'cleared' ? String(c.cleared) : names[key](typeof c[key] === 'number' ? c[key] : String(c[key]));
+            return fmt(words[word], {a: name});
+        }
+    }
+    return words.condunknown || '';
+};
+
+/**
+ * The room clock of a panel state, as ruleStatus() takes it.
+ *
+ * @param {Object} state {times, now}
+ * @returns {{times: Object, now: number}}
+ */
+const clockOfState = (state) => ({times: isObject(state.times) ? state.times : {}, now: Number(state.now) || 0});
+
+/**
+ * What was used since the last house-rule reset (ids of interacted objects: things, and endings '<person>-<End>').
+ *
+ * @param {Object[]} events The events in order.
+ * @returns {Set<string>}
+ */
+const usedSinceReset = (events) => {
+    let used = new Set();
+    (Array.isArray(events) ? events : []).forEach((e) => {
+        if (!e) {
+            return;
+        }
+        if (e.type === 'rule' && e.verb === 'reset') {
+            used = new Set();
+        } else if (e.type === 'object' && e.verb === 'interacted') {
+            used.add(e.id);
+        }
+    });
+    return used;
+};
+
+/**
+ * The current room's house rules: each in force, not yet in force or cleared, and why.
+ *
+ * @param {Object|null} scene The room (scene) shown.
+ * @param {Object} state {events (all, in order), completed (Set of task ids), activities (Set), facts (session
+ *     conditionFacts()), times, now}
+ * @param {Object} names namesOf().
+ * @param {Object} words The panel's words.
+ * @returns {Object[]} [{id, name, state: 'inforce'|'waiting'|'cleared', why, strikes, max}]
+ */
+export const ruleRows = (scene, state, names, words) => {
+    const rules = rulesOf(scene);
+    const clock = clockOfState(state);
+    const statusOf = (rule) => ruleStatus(rule, state.events, state.completed, state.activities, clock);
+    const facts = Object.assign({}, state.facts || {}, {times: clock.times, now: clock.now});
+    return rules.map((rule) => {
+        const status = statusOf(rule);
+        const row = {id: rule.id, name: rule.name || rule.id, strikes: status.strikes, max: rule.strikes};
+        if (status.cleared) {
+            // An until that holds says why; with none, someone in an enforcer's role let the student through.
+            const untilfacts = {used: usedSinceReset(state.events), objectives: state.completed,
+                activities: state.activities, times: clock.times, now: clock.now};
+            const met = rule.until.find((c) => holds(c, untilfacts));
+            row.state = 'cleared';
+            row.why = met ? fmt(words.whycleared, {a: describe(met, names, words)}) : words.whyletthrough;
+            return row;
+        }
+        const own = fromFacts(rule, rules, statusOf, facts);
+        if (inForce(rule, status, own)) {
+            const from = rule.from.find((c) => holds(c, own));
+            const why = from ? fmt(words.whyfrom, {a: describe(from, names, words)}) : words.whyalways;
+            const until = rule.until.length ? fmt(words.whyuntil, {a: rule.until.map((c) => describe(c, names, words))
+                .join('; ')}) : words.whynountil;
+            row.state = 'inforce';
+            row.why = why + ' ' + until;
+            return row;
+        }
+        row.state = 'waiting';
+        row.why = fmt(words.whywaiting, {a: rule.from.map((c) => describe(c, names, words)).join('; ')});
+        return row;
+    });
+};
+
+/**
+ * The room clock's named times in the order they come: whether each has come, in how many seconds, deadlines marked.
+ *
+ * @param {Object|null} clock The scene's clock {times: {name: minutes}, deadlines}.
+ * @param {Object} times name → seconds into the attempt, or null: never (session clockTimes()).
+ * @param {number} now Seconds into the attempt now.
+ * @returns {Object[]} [{name, minutes (as written), at (seconds or null), came, left (seconds, 0 once come), deadline}]
+ */
+export const clockRows = (clock, times, now) => {
+    const {deadlines} = clockOf(clock);
+    const t = isObject(times) ? times : {};
+    return Object.keys(clockOf(clock).times).map((name) => {
+        const at = typeof t[name] === 'number' && Number.isFinite(t[name]) ? t[name] : null;
+        const came = at !== null && now >= at;
+        return {name: name, minutes: clockOf(clock).times[name], at: at, came: came,
+            left: at === null || came ? 0 : at - now, deadline: deadlines.includes(name)};
+    }).sort((a, b) => {
+        if (a.at === null || b.at === null) {
+            return a.at === null ? (b.at === null ? 0 : 1) : -1;
+        }
+        return a.at - b.at || (a.name < b.name ? -1 : 1);
+    });
+};
+
+/**
+ * How far to move the clock on to reach its next named time not come yet.
+ *
+ * @param {Object} times name → seconds, or null (session clockTimes()).
+ * @param {number} now Seconds into the attempt now.
+ * @returns {{name: string, seconds: number}|null} null when every time has come (or never comes)
+ */
+export const nextJump = (times, now) => {
+    let best = null;
+    Object.keys(isObject(times) ? times : {}).forEach((name) => {
+        const at = times[name];
+        if (typeof at !== 'number' || !Number.isFinite(at) || at <= now) {
+            return;
+        }
+        if (!best || at < best.at || (at === best.at && name < best.name)) {
+            best = {name: name, at: at};
+        }
+    });
+    return best ? {name: best.name, seconds: best.at - now + JUMP_PAST} : null;
+};
+
+/**
+ * The tasks and their status (session view objectives).
+ *
+ * @param {Object[]} objectives The view's objectives [{id, title, status, required}].
+ * @returns {Object[]} [{id, title, status, required, done}]
+ */
+export const taskRows = (objectives) => (Array.isArray(objectives) ? objectives : []).filter(isObject)
+    .map((o) => ({id: String(o.id), title: String(o.title || o.id), status: String(o.status || 'locked'),
+        required: !!o.required, done: o.status === 'completed'}));
+
+/**
+ * The meters and their values now (session getMeters()).
+ *
+ * @param {Object[]} meters [{id, name, min, max, value}]
+ * @returns {Object[]} [{id, name, min, max, value}] value rounded to two decimals
+ */
+export const meterRows = (meters) => (Array.isArray(meters) ? meters : []).filter(isObject)
+    .map((m) => ({id: String(m.id), name: String(m.name || m.id), min: Number(m.min) || 0,
+        max: Number.isFinite(Number(m.max)) ? Number(m.max) : 100, value: Math.round((Number(m.value) || 0) * 100) / 100}));
+
+/**
+ * Everything the panel shows now, from a preview session.
+ *
+ * @param {Object} session The preview session (session.js).
+ * @param {Object} words The panel's words.
+ * @returns {Object} {rules, tasks, meters, clock: {rows, now, held, has}, closed}
+ */
+export const snapshot = (session, words) => {
+    const view = session.getState() || {};
+    const objectives = view.objectives || [];
+    const facts = session.conditionFacts();
+    const scene = session.getScene(session.sceneid);
+    const names = namesOf(session.scenes, objectives);
+    const completed = new Set(objectives.filter((o) => o.status === 'completed').map((o) => o.id));
+    const events = session.allEvents();
+    const rules = ruleRows(scene, {events: events, completed: completed, activities: facts.activities, facts: facts,
+        times: facts.times, now: facts.now}, names, words);
+    const clockscene = session.clockScene();
+    const clock = session.previewclock || null;
+    return {
+        rules: rules,
+        tasks: taskRows(objectives),
+        meters: meterRows(session.getMeters()),
+        clock: {rows: clockRows(clockscene ? clockscene.clock : null, facts.times, facts.now), now: facts.now,
+            held: !!(clock && clock.held()), has: !!clockscene},
+        closed: !!session.closed,
+    };
+};
+
+/**
+ * The preview's controls: each changes only this page's preview session and sends nothing.
+ *
+ * @param {Object} session The preview session (session.js; its preview* methods).
+ * @param {Object} [hooks] {home() (the view puts the visitor back at the room's start), reload() (load the page again)}
+ * @returns {Object} {jumpNext() → {name, seconds}|null, jumpBy(minutes) → seconds, hold(on), setMeter(id, value) →
+ *     boolean, markDone(id) → boolean, restart() → 'restarted'|'reload'}
+ */
+export const createPreviewControls = (session, hooks = {}) => {
+    const live = () => !!session && session.preview === true && !session.closed;
+    return {
+        jumpNext() {
+            if (!live()) {
+                return null;
+            }
+            const facts = session.conditionFacts();
+            const next = nextJump(facts.times, facts.now);
+            if (next) {
+                session.previewJump(next.seconds);
+            }
+            return next;
+        },
+        jumpBy(minutes) {
+            const m = Number(minutes);
+            if (!live() || !Number.isFinite(m) || m <= 0) {
+                return 0;
+            }
+            const seconds = Math.min(m, MAX_JUMP_MINUTES) * 60;
+            session.previewJump(seconds);
+            return seconds;
+        },
+        hold(on) {
+            if (live()) {
+                session.previewHold(!!on);
+            }
+        },
+        setMeter(id, value) {
+            const v = Number(value);
+            if (!live() || !Number.isFinite(v) || !session.getMeters().some((m) => m.id === id)) {
+                return false;
+            }
+            return session.previewRecord('meter', id, v);
+        },
+        markDone(id) {
+            const task = ((session.getState() || {}).objectives || []).find((o) => o.id === id);
+            if (!live() || !task || task.status === 'completed') {
+                return false;
+            }
+            return session.previewRecord('objective', id, null);
+        },
+        restart() {
+            if (!live()) {
+                // A preview the room failed or ended has stopped in this page: load it again.
+                if (typeof hooks.reload === 'function') {
+                    hooks.reload();
+                }
+                return 'reload';
+            }
+            session.previewRestart();
+            if (typeof hooks.home === 'function') {
+                hooks.home();
+            }
+            return 'restarted';
+        },
+    };
+};

@@ -4240,6 +4240,9 @@ const run = (p) => { // eslint-disable-line complexity
     }
 
     return {
+        // Teacher preview (previewpanel.js): "Start the preview again" puts the visitor back at the room's start.
+        previewHome: () => (stopped || !config.preview ? null : goHome()),
+
         /**
          * The way out of an escape room: the door opens (fades), the light comes up, a door sound.
          *

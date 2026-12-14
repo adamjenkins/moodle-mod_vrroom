@@ -29,10 +29,11 @@ import Config from 'core/config';
 import Log from 'core/log';
 import Notification from 'core/notification';
 import {get_string as getString} from 'core/str';
-import {evaluate, classify, STATUS} from 'vrroomruntime_builtin/graph';
+import {evaluate, classify, STATUS, PREVIEW_VERB} from 'vrroomruntime_builtin/graph';
 import {clockTimes, fillTimes} from 'vrroomruntime_builtin/conditions';
 import {rulesOf, ruleStatus} from 'vrroomruntime_builtin/houserules';
 import {createQueue, buildStatement} from 'vrroomruntime_builtin/statements';
+import {createPreviewClock} from 'vrroomruntime_builtin/previewstate';
 import {plainText, isClosedError} from 'vrroomruntime_builtin/util';
 
 /** Order of objective states, used to merge server and local state. */
@@ -168,6 +169,9 @@ class Session {
         this.clockoffset = 0;
         // When this page started the session (the time of a preview, which has no attempt start).
         this.createdat = Date.now();
+        // Teacher preview controls (previewstate.js): the room clock as the teacher moved or held it; null until the
+        // preview panel asks for it, and always in an attempt.
+        this.previewclock = null;
         // The words a time of the room clock that never comes is shown as (DESIGN-airport-round §2), once loaded.
         this.nevertext = '';
         this.hints = hintMap(config.hints);
@@ -930,7 +934,8 @@ class Session {
     attemptSeconds() {
         const start = Number(this.config.timestart) || 0;
         const seconds = start > 0 ? (Date.now() + this.clockoffset) / 1000 - start : (Date.now() - this.createdat) / 1000;
-        return Math.max(0, seconds);
+        // Teacher preview: the clock as the panel moved or held it.
+        return Math.max(0, this.previewclock ? this.previewclock.at(seconds) : seconds);
     }
 
     /**
@@ -940,9 +945,7 @@ class Session {
      * @returns {number}
      */
     getElapsed() {
-        const start = Number(this.config.timestart) || 0;
-        const seconds = start > 0 ? (Date.now() + this.clockoffset) / 1000 - start : (Date.now() - this.createdat) / 1000;
-        return Math.max(0, Math.floor(seconds));
+        return Math.floor(this.attemptSeconds());
     }
 
     /**
@@ -1344,6 +1347,125 @@ class Session {
                 this.destroy();
                 return result;
             }, (error) => this.checkClosed(error));
+    }
+
+    // Teacher preview controls (previewstate.js, previewpanel.js). Each works only in a preview, changes only this page's
+    // state and sends nothing: a preview session has no statement queue (constructor), and none of these calls the server.
+
+    /**
+     * The preview's room clock (made on first use); null in an attempt.
+     *
+     * @returns {Object|null} previewstate createPreviewClock()
+     */
+    previewClock() {
+        if (!this.preview) {
+            return null;
+        }
+        if (!this.previewclock) {
+            this.previewclock = createPreviewClock();
+        }
+        return this.previewclock;
+    }
+
+    /**
+     * The real seconds since the preview started (the clock before the teacher's jumps).
+     *
+     * @returns {number}
+     */
+    previewRealSeconds() {
+        return Math.max(0, (Date.now() - this.createdat) / 1000);
+    }
+
+    /**
+     * See what the room does now, as the meter clock does: time_reached rules, meters run down, then the panel's views.
+     */
+    previewSettle() {
+        if (this.active && this.hasClockWork()) {
+            this.tickMeters();
+        } else {
+            this.update(true);
+        }
+    }
+
+    /**
+     * Move the preview's room clock on.
+     *
+     * @param {number} seconds How far.
+     * @returns {boolean} whether it moved
+     */
+    previewJump(seconds) {
+        const clock = this.previewClock();
+        if (!clock || this.closed) {
+            return false;
+        }
+        clock.jump(seconds);
+        this.previewSettle();
+        return true;
+    }
+
+    /**
+     * Hold the preview's room clock, or let it run on.
+     *
+     * @param {boolean} on Hold it.
+     */
+    previewHold(on) {
+        const clock = this.previewClock();
+        if (!clock || this.closed) {
+            return;
+        }
+        if (on) {
+            clock.hold(this.previewRealSeconds());
+        } else {
+            clock.run(this.previewRealSeconds());
+        }
+    }
+
+    /**
+     * A teacher's preview event (graph.js PREVIEW_VERB): a meter set, a task marked done. Kept in this page only.
+     *
+     * @param {string} type 'meter' or 'objective'.
+     * @param {string} id The meter or task.
+     * @param {number|null} value The meter's new value.
+     * @returns {boolean} whether it was taken
+     */
+    previewRecord(type, id, value) {
+        if (!this.preview || this.closed) {
+            return false;
+        }
+        const event = normaliseEvent({verb: PREVIEW_VERB, type: type, id: id, scene: this.sceneid, fraction: value,
+            t: this.attemptSeconds()});
+        this.pendingevents.push({event: event, statementid: null});
+        this.update(true);
+        if (this.hasMeters()) {
+            this.emit({type: 'meters', meters: this.getMeters()});
+        }
+        return true;
+    }
+
+    /**
+     * Start the preview again: every event of this page forgotten, the room clock back to its start (and running),
+     * the tasks, meters, house rules and the rules that fired as when the preview began.
+     */
+    previewRestart() {
+        if (!this.preview || this.closed) {
+            return;
+        }
+        this.confirmed = [];
+        this.pendingevents = [];
+        this.createdat = Date.now();
+        this.previewclock = this.previewclock ? createPreviewClock() : null;
+        this.failasked = false;
+        this.effectsseen = 0;
+        const view = this.active;
+        const sceneid = this.sceneid;
+        if (view) {
+            this.record('initialized', 'activity', null, null);
+            this.record('entered', 'scene', sceneid, sceneid);
+        }
+        this.update(true);
+        if (this.hasMeters()) {
+            this.emit({type: 'meters', meters: this.getMeters()});
+        }
     }
 
     /**

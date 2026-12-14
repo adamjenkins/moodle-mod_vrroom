@@ -49,6 +49,14 @@ export const OBJECTIVE = Object.freeze({
     COMPLETED: 'completed',
 });
 
+/**
+ * @var {string} The verb of a teacher preview's own events (previewstate.js): {verb, type: 'meter', id, fraction: the
+ * value} sets a meter, {verb, type: 'objective', id} marks a task done. Only a preview session makes them and keeps
+ * them in the page (it sends no statements); the server never sees one (the xAPI handler takes client verbs only), so
+ * the PHP evaluator has no twin of this.
+ */
+export const PREVIEW_VERB = 'previewed';
+
 /** Most rule triggers processed for one event; the rest are dropped. */
 export const TRIGGER_CAP = 100;
 
@@ -431,6 +439,12 @@ class Run {
             this.eventStatus.push(STATUS.IGNORED);
             return;
         }
+        // Teacher preview (previewstate.js): a meter set or a task marked done by the teacher, in the page only.
+        if (event.verb === PREVIEW_VERB) {
+            this.eventStatus.push(STATUS.APPLIED);
+            this.previewed(i, event);
+            return;
+        }
         const matches = this.matching(event);
         const status = this.classifyMatches(matches);
         this.eventStatus.push(status);
@@ -507,6 +521,35 @@ class Run {
         if (delivery && this.deliveryRefused && !this.deliveryCounted) {
             this.eventStatus[this.eventStatus.length - 1] = STATUS.REFUSED;
         }
+    }
+
+    /**
+     * A teacher preview's own event (PREVIEW_VERB): a meter set to a value (no max_rate: the teacher's say), or a task
+     * marked done (even one still locked); each fires what it would fire in the room (thresholds, objective_completed,
+     * unlocks, all_required_completed).
+     *
+     * @param {number} i event index
+     * @param {Object} event normalised event {type: meter|objective, id, fraction}
+     */
+    previewed(i, event) {
+        this.queue = [];
+        if (event.type === 'meter' && this.meterState.has(event.id) && event.fraction !== null) {
+            this.changeMeter(event.id, event.fraction, false);
+        } else if (event.type === 'objective' && this.index.has(event.id)) {
+            const pos = this.index.get(event.id);
+            if (this.status[pos] === OBJECTIVE.COMPLETED) {
+                return;
+            }
+            this.complete(pos, this.objectives[pos].points);
+            this.unlockPass(true);
+            if (!this.allReqFired && this.allRequiredCompleted()) {
+                this.allReqFired = true;
+                this.queue.push({on: 'all_required_completed'});
+            }
+        } else {
+            return;
+        }
+        this.processQueue(i);
     }
 
     /**
@@ -1009,13 +1052,14 @@ class Run {
      *
      * @param {string} id The meter.
      * @param {number} value Its new value.
+     * @param {boolean} [limited] Whether max_rate holds it back (false only for a teacher preview's own set).
      */
-    changeMeter(id, value) {
+    changeMeter(id, value, limited = true) {
         const meter = this.meters.get(id);
         const state = this.meterState.get(id);
         const old = state.value;
         let now = round7(Math.max(meter.min, Math.min(meter.max, value)));
-        if (now > old && meter.maxRate !== null) {
+        if (limited && now > old && meter.maxRate !== null) {
             // It rises no faster than max_rate: a bucket of max_rate x METER_WINDOW, refilled at max_rate a second.
             state.bucket = Math.min(meter.maxRate * METER_WINDOW,
                 state.bucket + meter.maxRate * Math.max(0, this.clock - state.filled));
