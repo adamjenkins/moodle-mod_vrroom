@@ -52,8 +52,21 @@ test('a "Join the live room" HUD button opens the panel, only in fullscreen befo
         'shown in fullscreen, in a live room, before joining');
     const js = read('amd/src/stagebar.js');
     assert.match(js, /liveroom\.classList\.toggle\('vrroom-liveroom-open', open\)/, 'the button opens and closes it');
-    assert.match(js, /viewport\.classList\.toggle\('vrroom-live-folded', !!livejoin && !liveroom\.classList\.contains\('d-none'\)\)/,
+    assert.match(js, /viewport\.classList\.toggle\('vrroom-live-folded', fold\)/,
         'folded only in a live room, set by the script (no :has(), so an older browser shows the panel as before)');
-    assert.match(js, /setLiveOpen\(false\);\s*viewport\.classList\.remove\('vrroom-live-folded'\);\s*liveroom\.classList\.remove\(\.\.\.LIVE_FULLSCREEN_CLASSES\)/,
-        'leaving fullscreen folds it again');
+    assert.match(js, /!liveroom\.classList\.contains\('d-none'\)\s*&& !viewport\.classList\.contains\('vrroom-live-joined'\)/,
+        'folded: the live panel shown and not joined');
+    assert.match(js, /liveplace = null;\s*syncLiveFold\(\);/, 'leaving fullscreen unfolds it and takes the button away');
+});
+
+test('bug: the HUD join button is not in the page unless the script puts it there (Behat: "should not exist")', () => {
+    // A hidden button still exists: live_room_notice.feature found "Join the live room" in an activity without live
+    // mode and in list view. The markup waits in a <template> (not part of the page) for stagebar.js.
+    const shell = read('templates/shell.mustache');
+    const outside = shell.replace(/<template\b[\s\S]*?<\/template>/g, '');
+    assert.doesNotMatch(outside, /vrroom-hud-livejoin/, 'no join button in the page as rendered');
+    assert.match(shell, /<template data-region="vrroom-hud-livejoin-template">\s*<button[^>]*data-action="vrroom-hud-livejoin"/);
+    const js = read('amd/src/stagebar.js');
+    assert.match(js, /livejoin\.remove\(\)/, 'the script takes it out again (joined, or out of fullscreen)');
+    assert.match(js, /new MutationObserver/, 'it follows joining and leaving');
 });

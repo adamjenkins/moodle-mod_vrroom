@@ -931,19 +931,52 @@ export const createStagebar = (root, controls, look) => {
     const liveroom = region(root, 'vrroom-liveroom');
     // Where the live room panel goes back to after fullscreen.
     let liveplace = null;
-    // In fullscreen before joining, the panel is folded away behind this HUD button (the stylesheet shows it).
-    const livejoin = root.querySelector('[data-action="vrroom-hud-livejoin"]');
+    // In fullscreen before joining, the panel is folded away behind a HUD button. The button is in the page only
+    // then (its markup waits in a <template>): a live room's list view and an activity without live mode have none.
+    const livejointemplate = region(root, 'vrroom-hud-livejoin-template');
+    let livejoin = null;
     const setLiveOpen = (open) => {
-        if (!liveroom || !livejoin) {
+        if (!liveroom) {
             return;
         }
         liveroom.classList.toggle('vrroom-liveroom-open', open);
-        livejoin.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (livejoin) {
+            livejoin.setAttribute('aria-expanded', open ? 'true' : 'false');
+        }
     };
     const onLiveJoin = (e) => {
         e.preventDefault();
         setLiveOpen(!!liveroom && !liveroom.classList.contains('vrroom-liveroom-open'));
     };
+    // Folded: fullscreen (the panel moved in), the live room panel shown and not joined. The button comes and goes
+    // with it; a closed panel starts each time.
+    const syncLiveFold = () => {
+        const fold = !!liveplace && !!liveroom && !!livejointemplate && !liveroom.classList.contains('d-none')
+            && !viewport.classList.contains('vrroom-live-joined');
+        viewport.classList.toggle('vrroom-live-folded', fold);
+        if (fold && !livejoin) {
+            const first = livejointemplate.content ? livejointemplate.content.firstElementChild : null;
+            if (first) {
+                livejoin = first.cloneNode(true);
+                livejoin.addEventListener('click', onLiveJoin);
+                livejointemplate.parentNode.insertBefore(livejoin, livejointemplate);
+                setLiveOpen(false);
+            }
+        } else if (!fold && livejoin) {
+            livejoin.removeEventListener('click', onLiveJoin);
+            livejoin.remove();
+            livejoin = null;
+            setLiveOpen(false);
+        }
+    };
+    // Joining and leaving (hudlive.js, on the viewport) and live mode turning the panel on (live/panel.js).
+    const foldwatch = typeof MutationObserver === 'function' ? new MutationObserver(syncLiveFold) : null;
+    if (foldwatch) {
+        foldwatch.observe(viewport, {attributes: true, attributeFilter: ['class']});
+        if (liveroom) {
+            foldwatch.observe(liveroom, {attributes: true, attributeFilter: ['class']});
+        }
+    }
     const save = (name, on) => {
         Promise.resolve(setUserPreference(name, on ? 1 : 0)).catch((error) => Log.debug(error));
     };
@@ -966,7 +999,7 @@ export const createStagebar = (root, controls, look) => {
             viewport.appendChild(liveroom);
             liveroom.classList.add(...LIVE_FULLSCREEN_CLASSES);
             // A live room (its panel shown): folded behind the HUD's join button until that opens it.
-            viewport.classList.toggle('vrroom-live-folded', !!livejoin && !liveroom.classList.contains('d-none'));
+            syncLiveFold();
             liveroom.style.maxHeight = LIVE_FULLSCREEN_HEIGHT;
         } else if (!inside && liveplace) {
             // Moving an element drops the focus inside it: give it back.
@@ -977,8 +1010,7 @@ export const createStagebar = (root, controls, look) => {
                 liveplace.parentNode.removeChild(liveplace);
             }
             liveplace = null;
-            setLiveOpen(false);
-            viewport.classList.remove('vrroom-live-folded');
+            syncLiveFold();
             liveroom.classList.remove(...LIVE_FULLSCREEN_CLASSES);
             liveroom.style.maxHeight = '';
             if (refocus && typeof refocus.focus === 'function') {
@@ -1033,9 +1065,6 @@ export const createStagebar = (root, controls, look) => {
         // Every browser gets the button: without the Fullscreen API it is pseudo fullscreen.
         button.classList.remove('d-none');
         button.addEventListener('click', onClick);
-        if (livejoin) {
-            livejoin.addEventListener('click', onLiveJoin);
-        }
         if (togglebar) {
             togglebar.addEventListener('click', onToggle);
         }
@@ -1073,6 +1102,14 @@ export const createStagebar = (root, controls, look) => {
 
         /** Remove the listeners and leave fullscreen if the room is shown that way. */
         dispose() {
+            if (foldwatch) {
+                foldwatch.disconnect();
+            }
+            if (livejoin) {
+                livejoin.removeEventListener('click', onLiveJoin);
+                livejoin.remove();
+                livejoin = null;
+            }
             guide.dispose();
             settings.dispose();
             more.dispose();
@@ -1082,9 +1119,6 @@ export const createStagebar = (root, controls, look) => {
             unpin();
             if (button) {
                 button.removeEventListener('click', onClick);
-                if (livejoin) {
-                    livejoin.removeEventListener('click', onLiveJoin);
-                }
             }
             if (togglebar) {
                 togglebar.removeEventListener('click', onToggle);
