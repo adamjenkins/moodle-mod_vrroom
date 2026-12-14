@@ -37,7 +37,8 @@
  * Everything received comes from other people's browsers: the codec has already rebuilt it from known keys within
  * bounds; here, a message counts only for the room it names, the authority's messages only from the browser that is
  * the authority by the shared rule, an intent about a body only from its holder (or a grab of a free body within
- * GRAB_REACH of the grabber, at most MAX_HELD at a time), a held or put thing at most MOVE_REACH from its holder, a
+ * GRAB_REACH of the grabber, at most MAX_HELD at a time), a held or put thing at most MOVE_REACH from its holder (both
+ * SEATED_GRAB_REACH from the head for someone seated, o.seatedHead), a
  * conversation only with a character of the room within TALK_REACH, a gesture only from that character's talker, and
  * a reset only from someone previewing (a teacher). Intents are limited to MAX_INTENTS a second per sender. Reach is
  * measured from where the sender's own pose says it stands. A talker farther than TALK_LEAVE from the character, or
@@ -100,6 +101,11 @@ export const MAX_HELD = 2;
 export const GRAB_REACH = 4;
 /** @var {number} How far (m) from a visitor's chest they may hold or put a thing. */
 export const MOVE_REACH = 4;
+/**
+ * @var {number} How far (m) from a seated visitor's head they may grab, hold or put a thing: carry.js SEATED_REACH (1.2)
+ *     and a margin for the pose's age and rounding.
+ */
+export const SEATED_GRAB_REACH = 1.5;
 /** @var {number} How far (m) from a character a visitor may be to talk to it. */
 export const TALK_REACH = 4;
 /**
@@ -325,7 +331,8 @@ export const stateFromKeys = (s) => {
  * talkerOf(id), keepTalkers(keep)); live() → the live controller or null (isJoined(), sharesWorld(),
  * worldDriver(sceneid), selfId(), selfKind(), peerKind(peerid), sendWorld(message), peersIn(sceneid),
  * peerIdsIn(sceneid), unlinkedPeerIdsIn(sceneid), joinedAt(), setNotReady(on)); sceneid() → the room; whereIs(peerid)
- * → that visitor's feet [x, y, z] in the room's frame, or null; now() → ms (default Date.now); onLost(key, holder) (a
+ * → that visitor's feet [x, y, z] in the room's frame, or null; seatedHead(peerid) (optional) → that visitor's head
+ * [x, y, z] while seated, else null; now() → ms (default Date.now); onLost(key, holder) (a
  * thing this visitor took is someone else's, holder '' nobody's); onHeld(peerid, [{key, object, hand}]) (what another
  * visitor holds changed, [] for nothing: heldChanges); onReset() (the room was reset: reload its things);
  * dayStart() → the server second this browser counts the room's day from, or null (no day cycle), sent when it drives;
@@ -874,6 +881,21 @@ export const createWorldSync = (o) => {
     };
 
     /**
+     * Where a sender's reach is measured from and how far: seated, from the head and short (a table, SEATED_GRAB_REACH);
+     * standing, from the chest (GRAB_REACH, MOVE_REACH).
+     *
+     * @param {string} peerid
+     * @returns {Array} [point [x, y, z] or null, grab reach, move reach]
+     */
+    const reachOf = (peerid) => {
+        const head = typeof o.seatedHead === 'function' ? o.seatedHead(peerid) : null;
+        if (Array.isArray(head) && head.length === 3 && head.every(Number.isFinite)) {
+            return [head, SEATED_GRAB_REACH, SEATED_GRAB_REACH];
+        }
+        return [chestOf(peerid), GRAB_REACH, MOVE_REACH];
+    };
+
+    /**
      * A point brought within reach of a chest.
      *
      * @param {number[]} chest
@@ -982,11 +1004,11 @@ export const createWorldSync = (o) => {
         if (!body) {
             return;
         }
-        const chest = chestOf(peerid);
+        const [chest, grabreach, movereach] = reachOf(peerid);
         if (verb === 'grab') {
             const p = body.object.position;
             const holding = o.physics.holds().filter(([, h]) => h === peerid).length;
-            if (chest && holding < MAX_HELD && Math.hypot(p.x - chest[0], p.y - chest[1], p.z - chest[2]) <= GRAB_REACH
+            if (chest && holding < MAX_HELD && Math.hypot(p.x - chest[0], p.y - chest[1], p.z - chest[2]) <= grabreach
                     && o.physics.take(key, peerid)) {
                 heardhold.set(key, now());
             }
@@ -998,14 +1020,14 @@ export const createWorldSync = (o) => {
         }
         heardhold.set(key, now());
         if (verb === 'hold' && chest) {
-            o.physics.hold(key, within(chest, intent.slice(2, 5), MOVE_REACH), intent.slice(5, 9));
+            o.physics.hold(key, within(chest, intent.slice(2, 5), movereach), intent.slice(5, 9));
         } else if (verb === 'drop') {
             heardhold.delete(key);
             o.physics.release(key, {velocity: intent.slice(2, 5).map((v) => Math.max(-20, Math.min(20, v)))});
         } else if (verb === 'put') {
             heardhold.delete(key);
             if (chest) {
-                o.physics.hold(key, within(chest, intent.slice(2, 5), MOVE_REACH), intent.slice(5, 9));
+                o.physics.hold(key, within(chest, intent.slice(2, 5), movereach), intent.slice(5, 9));
             }
             o.physics.release(key, {});
         } else if (verb === 'pour') {

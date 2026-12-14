@@ -15,9 +15,11 @@
 
 
 /**
- * Who drives a live room's shared actors (the cat, the people who walk between points): the lowest peer id in the
- * room that is driving now. A candidate that has sent no actor update for STALE ms is passed over for the next one,
- * so a driver that left without a word, or whose tab went to the background and stopped stepping, is replaced within
+ * Who drives a live room's shared actors (the cat, the people who walk between points) and its world (live/worldsync):
+ * a teacher previewing first, then the lowest peer id in the room that is driving now (so a student who rejoins cannot
+ * take the room from the teacher; REVIEW-rods-readiness-2026-12-15, stage 1). A candidate that has sent no actor update
+ * for STALE ms is passed over for the next one, so a driver that left without a word, or whose tab went to the
+ * background and stopped stepping, is replaced within
  * about a second by the same rule in every browser. This browser does not drive while its tab is hidden, nor for
  * STALE ms after it comes back (it follows the one that took over first, so nothing jumps), and a browser that has
  * only just come into the room passes nobody over yet.
@@ -75,8 +77,9 @@ export const createSlowMeter = () => {
 /**
  * Choose the driver.
  *
- * @param {Object} o {self: this browser's peer id, hidden (its tab is hidden), backat (ms when it came back, 0: never
- *     away), peers: [{peerid, actorsat (ms of its last actor update, 0: none)}] (the others in the room), now (ms),
+ * @param {Object} o {self: this browser's peer id, selfkind ('preview': a teacher previewing; else a student), hidden
+ *     (its tab is hidden), backat (ms when it came back, 0: never away), peers: [{peerid, kind, actorsat (ms of its last
+ *     actor update, 0: none)}] (the others in the room), now (ms),
  *     joinedat (ms when this browser came into the room), slowsince (ms since when its frames are too slow, 0: not
  *     slow), driving (this browser drove the room at the last choice)}
  * @returns {string} The driver's peer id; '' when nobody drives (this tab hidden and nobody else).
@@ -85,8 +88,11 @@ export const chooseDriver = (o) => {
     const settled = o.now - o.joinedat >= STALE;
     const selfready = !o.hidden && !(o.backat && o.now - o.backat < STALE);
     const slow = Number(o.slowsince) > 0;
-    const candidates = [{peerid: o.self, me: true}].concat((o.peers || []).map((p) => ({peerid: p.peerid,
-        actorsat: Number(p.actorsat) || 0}))).sort((a, b) => (a.peerid > b.peerid) - (a.peerid < b.peerid));
+    // A teacher previewing before the students, then by peer id: the same order in every browser.
+    const rank = (c) => (c.kind === 'preview' ? 0 : 1);
+    const candidates = [{peerid: o.self, kind: o.selfkind, me: true}].concat((o.peers || []).map((p) => ({peerid: p.peerid,
+        kind: p.kind, actorsat: Number(p.actorsat) || 0}))).sort((a, b) => rank(a) - rank(b)
+        || (a.peerid > b.peerid) - (a.peerid < b.peerid));
     let fallback = '';
     for (const c of candidates) {
         if (c.me) {

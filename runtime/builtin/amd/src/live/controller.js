@@ -1481,13 +1481,16 @@ class LiveController extends Emitter {
         if (!self || !this.sharesActors()) {
             return self ? self.peerid : '';
         }
-        // The lowest peer id in the room that is driving now (live/driver: a silent one is passed over after STALE ms).
+        // A teacher previewing, else the lowest peer id in the room that is driving now (live/driver: a silent one is
+        // passed over after STALE ms).
         const peers = this.transport.getPeers().filter((peer) => {
             const state = this.peerstates.get(peer.peerid);
             return peer.connected !== false && state && state.sc === sceneid;
-        }).map((peer) => ({peerid: peer.peerid, actorsat: this.actorsat.get(peer.peerid) || 0}));
-        const driver = chooseDriver({self: self.peerid, hidden: this.tabhidden || this.notready, backat: this.tabbackat,
-            peers: peers, now: Date.now(), joinedat: this.joinedat || 0, slowsince: this.slowsince,
+        }).map((peer) => ({peerid: peer.peerid, kind: String(peer.kind || ''),
+            actorsat: this.actorsat.get(peer.peerid) || 0}));
+        const driver = chooseDriver({self: self.peerid, selfkind: String(self.kind || ''),
+            hidden: this.tabhidden || this.notready, backat: this.tabbackat, peers: peers, now: Date.now(),
+            joinedat: this.joinedat || 0, slowsince: this.slowsince,
             driving: this.drovescene === sceneid});
         // Which room this browser drove at its last choice (a slow driver keeps it while nobody fresher drives).
         if (driver === self.peerid) {

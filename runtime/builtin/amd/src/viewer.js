@@ -2959,7 +2959,7 @@ const run = (p) => { // eslint-disable-line complexity
     const worldoffs = p.live && typeof p.live.on === 'function' ? [
         p.live.on('pose', ({peerid, pose}) => {
             if (pose && Array.isArray(pose.h) && pose.sc === sceneid()) {
-                peerfeet.set(peerid, {feet: [pose.h[0], pose.h[1] - EYE, pose.h[2]], seated: !!pose.s});
+                peerfeet.set(peerid, {feet: [pose.h[0], pose.h[1] - EYE, pose.h[2]], head: pose.h.slice(0, 3), seated: !!pose.s});
             } else {
                 peerfeet.delete(peerid);
             }
@@ -3080,6 +3080,7 @@ const run = (p) => { // eslint-disable-line complexity
         sceneid: () => sceneid(),
         // Where another visitor stands, for the authority's reach checks.
         whereIs: (peerid) => (peerfeet.has(peerid) ? peerfeet.get(peerid).feet : null),
+        seatedHead: (peerid) => (peerfeet.has(peerid) && peerfeet.get(peerid).seated ? peerfeet.get(peerid).head : null),
         loaded: () => roomloaded,
         // A room's day: everyone in a live room counts it from the same second (the driver's).
         dayStart: () => (daylight && daylight.cycles() ? daySince() : null),
