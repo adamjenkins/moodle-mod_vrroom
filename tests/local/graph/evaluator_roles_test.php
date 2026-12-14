@@ -156,7 +156,7 @@ final class evaluator_roles_test extends \basic_testcase {
         ], null, $extra);
         $this->assertSame(['applied', 'applied', 'ignored'], $after->eventstatus);
         $this->assertSame(['held' => ['cook'], 'notyours' => ['serve']], self::heldandnotyours($after->roles));
-        $this->assertSame(['cook', false], [$after->roles['claimed'], $after->roles['alone']], 'in the live room, cook taken');
+        $this->assertSame(['cook', true], [$after->roles['claimed'], $after->roles['alone']], 'alone (roles_alone one), cook taken');
         $this->assertSame(evaluator::OBJECTIVE_COMPLETED, $after->objectives['chop']['status']);
         $this->assertSame(evaluator::OBJECTIVE_LOCKED, $after->objectives['serve']['status']);
         $this->assertSame(4.0, $after->maxpoints);

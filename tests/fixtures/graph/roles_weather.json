@@ -130,7 +130,9 @@
       ],
       "notyours": [
         "serve"
-      ]
+      ],
+      "claimed": "cook",
+      "alone": true
     },
     "weather": "rain"
   }
