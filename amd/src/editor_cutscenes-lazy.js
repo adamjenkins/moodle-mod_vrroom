@@ -128,11 +128,33 @@ export const fromBuiltin = (name, id, title) => {
 };
 
 /**
+ * The place list's reference of a mark at a place ('<kind>:<name>') or at a scene object ('object:<id>'), or null.
+ *
+ * @param {*} mark
+ * @returns {string|null}
+ */
+const refOfMark = (mark) => {
+    if (isObj(mark) && typeof mark.place === 'string') {
+        return mark.place;
+    }
+    return isObj(mark) && typeof mark.object === 'string' ? `object:${mark.object}` : null;
+};
+
+/**
+ * The mark at a place of the list: a scene object's is {object: id} (its id stands alone, for the id registry),
+ * any other {place: ref}.
+ *
+ * @param {string} ref
+ * @returns {Object}
+ */
+const markOfRef = (ref) => (String(ref).startsWith('object:') ? {object: String(ref).slice(7)} : {place: String(ref)});
+
+/**
  * Add a mark (a point the beats name), or replace the one of that name in place.
  *
  * @param {Object} scene
  * @param {string} name /^[a-z][a-z0-9_]{0,31}$/, not start or post.
- * @param {Object} mark {along} | {walk} | {place, offset?} | {at}
+ * @param {Object} mark {along} | {walk} | {place, offset?} | {object, offset?} | {at}
  * @returns {Object} the new scene (the same one when the name is not a mark's name)
  */
 export const addMark = (scene, name, mark) => {
@@ -141,7 +163,7 @@ export const addMark = (scene, name, mark) => {
     }
     const marks = Object.assign({}, scene.marks);
     const m = {};
-    ['along', 'walk', 'place', 'offset', 'at'].forEach((k) => {
+    ['along', 'walk', 'place', 'object', 'offset', 'at'].forEach((k) => {
         if (mark[k] !== undefined) {
             m[k] = copy(mark[k]);
         }
@@ -493,8 +515,9 @@ export const wordsOf = (scene, names = {}) => {
             return w.post;
         }
         const m = marks[name];
-        if (isObj(m) && typeof m.place === 'string') {
-            return (names.places && names.places[m.place]) || readable(m.place.split(':')[1] || m.place);
+        const at = refOfMark(m);
+        if (at) {
+            return (names.places && names.places[at]) || readable(at.split(':')[1] || at);
         }
         if (isObj(m) && m.at !== undefined) {
             return w.markat;
@@ -1077,7 +1100,7 @@ export const init = (region, model, context, deps) => {
             out.push(['mark:post', say.w.post]);
         }
         marksOf(ed).forEach((m) => out.push([`mark:${m}`, say.mark(m)]));
-        const marked = new Set(marksOf(ed).map((m) => (isObj(ed.marks[m]) ? ed.marks[m].place : null)).filter(Boolean));
+        const marked = new Set(marksOf(ed).map((m) => refOfMark(ed.marks[m])).filter(Boolean));
         room.places.filter((p) => !marked.has(p.ref)).forEach((p) => out.push([`place:${p.ref}`, placeLabel(p)]));
         oneFigures(figuresIn(ed), who).forEach((f) => out.push([`beside:${f}`, fill(str.editorcutscenebeside,
             say.who(f))]));
@@ -1140,12 +1163,12 @@ export const init = (region, model, context, deps) => {
         }
         if (kind === 'place') {
             const p = room.places.find((x) => x.ref === value);
-            const existing = marksOf(ed).find((m) => isObj(ed.marks[m]) && ed.marks[m].place === value);
+            const existing = marksOf(ed).find((m) => refOfMark(ed.marks[m]) === value);
             if (existing) {
                 return {ed: ed, point: existing};
             }
             const name = nameFor(p ? `${p.name}${p.side ? `_${p.side}` : ''}` : value, ed.marks);
-            return {ed: addMark(ed, name, {place: value}), point: name};
+            return {ed: addMark(ed, name, markOfRef(value)), point: name};
         }
         if (kind === 'here' || kind === 'clicked') {
             const at3 = point3(kind === 'here' ? (pose() || {}).feet : clicked());

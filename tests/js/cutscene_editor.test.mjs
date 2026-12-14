@@ -125,3 +125,19 @@ test('needs follow what a scene uses: a door cue or a doorway shot needs the doo
     s = addCue(s, {at: 200, door: 'open'});
     assert.equal(needsOf(toScript(s)).doors, 1);
 });
+
+test('a mark at a scene object is {object: id}, its id alone (for the id registry); "object:<id>" is no place', () => {
+    let s = blankScene('x', 'X');
+    s = addMark(s, 'box', {object: 'crate-1', offset: [0.5, 0]});
+    s = addMove(s, {who: 'visitor', from: 0, to: 1000, path: ['start', 'box'], face: {towards: 'box'}});
+    s = addCue(s, {at: 1000, end: true, when: 'after'});
+    const script = toScript(s);
+    assert.deepEqual(script.marks.box, {object: 'crate-1', offset: [0.5, 0]});
+    assert.deepEqual(validateScript(script), []);
+    assert.deepEqual(validateScript(Object.assign({}, script, {marks: {box: {place: 'object:crate-1'}}})),
+        ['marks.box.place must be <kind>:<name> (spawn, spot, anchor, roleplay, zone)']);
+    assert.deepEqual(validateScript(Object.assign({}, script, {marks: {box: {object: 'a crate'}}})),
+        ['marks.box.object is not an object\'s id']);
+    const words = beatsInWords(s, {places: {'object:crate-1': 'the crate'}});
+    assert.ok(words.some((w) => w.text.includes('the crate')), 'the list view names the object');
+});

@@ -27,10 +27,11 @@ namespace mod_vrroom\local\scene;
  *   zone, spawn (a start point), object (an interactable or prop), piece (an object, or one copy of a set: "id#n"),
  *   character, farspawn (a start point of the scene the same portal leads to), scene (a scene id), objective, rule (a
  *   task graph rule), houserule, meter, activity (a course module id), item (a thing a student carries,
- *   DESIGN-carry-and-show). "condition" is a condition tree
- *   (conditions.php): its atoms carry the kinds of ATOM_KINDS (an ending: ending).
- * - filter (optional): a function given the object holding the last key; the place counts only when it returns true
- *   (a trigger's id is a scene's only when its type is scene).
+ *   DESIGN-carry-and-show), cutscene (one of the activity's own cut scenes, DESIGN-cutscene-editor). "condition" is a
+ *   condition tree (conditions.php): its atoms carry the kinds of ATOM_KINDS (an ending: ending).
+ * - filter (optional): a function given the object holding the last key and its ancestors (root first, a list's entry
+ *   after the list); the place counts only when it returns true (a trigger's id is a scene's only when its type is
+ *   scene; a cut scene's "towards" is a person's id only when it is none of the script's marks).
  * A place a document does not have is skipped; nothing is ever added.
  *
  * To register a new place where an id lives (owner's contract, dev-docs mavr PARALLEL-BUILD-2026-12-14.md): add one line
@@ -68,6 +69,24 @@ final class id_paths {
      * @return array[] [path, kind, ?filter]
      */
     public static function scene(): array {
+        // What a cut scene's key names is a person's id unless it is the visitor or the guards (roles), or, where a mark
+        // may be named too, one of the script's marks (start and post, and its own: a mark wins over a person).
+        $roles = ['visitor', 'guards'];
+        $person = fn(string $key): callable => fn(array $holder): bool => !in_array($holder[$key] ?? null, $roles, true);
+        $notbuiltin = fn(array $reset): bool => !in_array($reset['cutscene'] ?? null, cutscene_script::BUILTINS, true);
+        $personormark = fn(string $key): callable => function (array $holder, array $ancestors) use ($key): bool {
+            $value = $holder[$key] ?? null;
+            if (in_array($value, ['visitor', 'guards', 'start', 'post'], true)) {
+                return false;
+            }
+            foreach (array_reverse($ancestors) as $ancestor) {
+                if (is_array($ancestor['script'] ?? null)) {
+                    $marks = $ancestor['script']['marks'] ?? [];
+                    return !(is_array($marks) && is_string($value) && array_key_exists($value, $marks));
+                }
+            }
+            return true;
+        };
         return [
             // House rules.
             ['houserules[].zone', 'zone'],
@@ -83,6 +102,20 @@ final class id_paths {
             ['items[].id', 'item'],
             ['characters[].dialogue.lines.*.replies[].show', 'item'],
             ['characters[].dialogue.lines.*.replies[].when', self::CONDITION],
+            // Cut scenes (DESIGN-cutscene-editor): the activity's own, a house rule's reset that shows one (not a built-in),
+            // the people a script moves, cues, films, faces, stands beside and runs ways between, and the scene objects
+            // its marks stand at. A mark at a room place ("spawn:yard") names the installed room's place, not the scene's.
+            ['cutscenes[].id', 'cutscene'],
+            ['houserules[].reset.cutscene', 'cutscene', $notbuiltin],
+            ['cutscenes[].script.moves[].who', 'character', $person('who')],
+            ['cutscenes[].script.cues[].who', 'character', $person('who')],
+            ['cutscenes[].script.shots[].view.look.who', 'character', $person('who')],
+            ['cutscenes[].script.moves[].face.towards', 'character', $personormark('towards')],
+            ['cutscenes[].script.moves[].path[].beside', 'character', $personormark('beside')],
+            ['cutscenes[].script.cues[].target', 'character', $personormark('target')],
+            ['cutscenes[].script.dirs.*.from', 'character', $personormark('from')],
+            ['cutscenes[].script.dirs.*.to', 'character', $personormark('to')],
+            ['cutscenes[].script.marks.*.object', 'object'],
             // What things name.
             ['interactables[].zone', 'zone'],
             ['interactables[].opens', 'object'],
@@ -220,10 +253,12 @@ final class id_paths {
      * @param mixed $node The value.
      * @param string[] $segments The path left.
      * @param callable $leaf Gives the new value of what is at the end.
-     * @param callable|null $filter Given the object holding the last key: whether the place counts.
+     * @param callable|null $filter Given the object holding the last key and its ancestors: whether the place counts.
+     * @param array $ancestors The arrays from the document's root down to $node's parent, root first (a list's entry
+     *     comes after the list).
      * @return mixed The value.
      */
-    public static function walk($node, array $segments, callable $leaf, ?callable $filter = null) {
+    public static function walk($node, array $segments, callable $leaf, ?callable $filter = null, array $ancestors = []) {
         if (!$segments) {
             return $leaf($node);
         }
@@ -239,20 +274,22 @@ final class id_paths {
         } else {
             $keys = !array_is_list($node) && array_key_exists($key, $node) ? [$key] : [];
         }
-        if (!$segments && $filter !== null && $keys && !$filter($node)) {
+        if (!$segments && $filter !== null && $keys && !$filter($node, $ancestors)) {
             return $node;
         }
+        $down = [...$ancestors, $node];
         foreach ($keys as $k) {
             $child = $node[$k];
             if ($islist) {
                 if (!is_array($child) || !array_is_list($child)) {
                     continue;
                 }
-                foreach ($child as $j => $entry) {
-                    $child[$j] = self::walk($entry, $segments, $leaf, $filter);
+                $list = $child;
+                foreach ($list as $j => $entry) {
+                    $child[$j] = self::walk($entry, $segments, $leaf, $filter, [...$down, $list]);
                 }
             } else {
-                $child = self::walk($child, $segments, $leaf, $filter);
+                $child = self::walk($child, $segments, $leaf, $filter, $down);
             }
             $node[$k] = $child;
         }

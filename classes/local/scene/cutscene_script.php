@@ -56,7 +56,7 @@ final class cutscene_script {
     /** @var string[] The doorway's ways (they need the room's doors). */
     public const DOORWAY_DIRS = ['hall', 'out'];
     /** @var string[] The kinds of place a mark may name. */
-    public const PLACE_KINDS = ['spawn', 'spot', 'anchor', 'roleplay', 'zone', 'object'];
+    public const PLACE_KINDS = ['spawn', 'spot', 'anchor', 'roleplay', 'zone'];
     /** @var string[] The poses of a cue's act (VR Avatar avatarmotion ACTIONS). */
     public const ACTIONS = ['armhold', 'push', 'fall', 'standup', 'heldwalk', 'shove', 'stumble'];
     /** @var string[] The gestures of a cue's gesture (avatarmotion GESTURES). */
@@ -579,8 +579,8 @@ final class cutscene_script {
 
     /**
      * Check one mark: {along: m} or {walk: m} (the doorway's; they need the room's doors), {place: 'kind:name',
-     * offset?: [x, z]} (a place of the room or a scene object; roleplay:<name> may end in :a or :b, its side) or
-     * {at: [x, y, z]}.
+     * offset?: [x, z]} (a place of the room; roleplay:<name> may end in :a or :b, its side), {object: id, offset?}
+     * (a scene object: its id alone, so id_paths can rename it) or {at: [x, y, z]}.
      *
      * @param mixed $mark the mark
      * @param string $where path for messages
@@ -597,7 +597,7 @@ final class cutscene_script {
         array &$doorway,
         array &$errors
     ): void {
-        $shape = "{$where} must be {along}, {walk}, {place, offset} or {at}";
+        $shape = "{$where} must be {along}, {walk}, {place, offset}, {object, offset} or {at}";
         if (!self::is_map($mark) || $mark === []) {
             $errors[] = $shape;
             return;
@@ -616,7 +616,8 @@ final class cutscene_script {
             }
             return;
         }
-        if (!array_key_exists('place', $mark) || array_diff($keys, ['place', 'offset'])) {
+        $at = array_key_exists('place', $mark) ? 'place' : 'object';
+        if (!array_key_exists($at, $mark) || array_diff($keys, [$at, 'offset'])) {
             $errors[] = $shape;
             return;
         }
@@ -629,6 +630,12 @@ final class cutscene_script {
                 $errors[] = "{$where}.offset must be [x, z]";
             }
         }
+        if ($at === 'object') {
+            if (!is_string($mark['object']) || !isset($context['objects'][$mark['object']])) {
+                $errors[] = "{$where}.object names no object of the scene";
+            }
+            return;
+        }
         $place = $mark['place'];
         $parts = is_string($place) ? explode(':', $place) : [];
         $kind = $parts[0] ?? '';
@@ -637,12 +644,6 @@ final class cutscene_script {
         if (!in_array($kind, self::PLACE_KINDS, true) || (count($parts) !== 2 && !$side)) {
             $errors[] = "{$where}.place must be '<kind>:<name>', kind one of " . implode(', ', self::PLACE_KINDS)
                 . " (roleplay:<name> may end in :a or :b)";
-            return;
-        }
-        if ($kind === 'object') {
-            if (!isset($context['objects'][$name])) {
-                $errors[] = "{$where}.place names no object of the scene";
-            }
             return;
         }
         $pattern = $kind === 'roleplay' ? environment_registry::ROLEPLAY_NAME_PATTERN : environment_registry::SLOT_NAME_PATTERN;

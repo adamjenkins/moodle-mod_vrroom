@@ -161,7 +161,7 @@ final class cutscene_script_test extends \advanced_testcase {
     public function test_good_script(): void {
         $this->assertSame([], cutscene_script::errors(self::good_script(), self::context()));
         $script = self::good_script();
-        $script['marks']['helmet'] = ['place' => 'object:fs-helmet'];
+        $script['marks']['helmet'] = ['object' => 'fs-helmet', 'offset' => [0.5, 0]];
         $script['marks']['bay'] = ['place' => 'zone:engine_bay', 'offset' => [-1.5, 2]];
         $script['marks']['crew'] = ['place' => 'roleplay:crew_table'];
         $script['cues'][] = ['at' => 4000, 'who' => 'c-officer', 'dance' => 'wave'];
@@ -209,15 +209,15 @@ final class cutscene_script_test extends \advanced_testcase {
                 "marks.start: a mark's name is a-z, 0-9 and _, from a letter, at most 32 characters, and not start, post, "
                 . 'visitor, guards'],
             'a mark of no shape' => [fn(array &$s) => $s['marks']['here'] = ['near' => 'yard'],
-                'marks.here must be {along}, {walk}, {place, offset} or {at}'],
+                'marks.here must be {along}, {walk}, {place, offset}, {object, offset} or {at}'],
             'a place of an unknown kind' => [fn(array &$s) => $s['marks']['yard']['place'] = 'door:front',
-                "marks.yard.place must be '<kind>:<name>', kind one of spawn, spot, anchor, roleplay, zone, object "
+                "marks.yard.place must be '<kind>:<name>', kind one of spawn, spot, anchor, roleplay, zone "
                 . '(roleplay:<name> may end in :a or :b)'],
             'a side on a spawn' => [fn(array &$s) => $s['marks']['yard']['place'] = 'spawn:yard:a',
-                "marks.yard.place must be '<kind>:<name>', kind one of spawn, spot, anchor, roleplay, zone, object "
+                "marks.yard.place must be '<kind>:<name>', kind one of spawn, spot, anchor, roleplay, zone "
                 . '(roleplay:<name> may end in :a or :b)'],
             'a role-play side c' => [fn(array &$s) => $s['marks']['desk']['place'] = 'roleplay:watch_desk:c',
-                "marks.desk.place must be '<kind>:<name>', kind one of spawn, spot, anchor, roleplay, zone, object "
+                "marks.desk.place must be '<kind>:<name>', kind one of spawn, spot, anchor, roleplay, zone "
                 . '(roleplay:<name> may end in :a or :b)'],
             'a spawn the room lacks' => [fn(array &$s) => $s['marks']['yard']['place'] = 'spawn:nowhere',
                 'marks.yard.place names no spawn of the room'],
@@ -227,8 +227,16 @@ final class cutscene_script_test extends \advanced_testcase {
                 'marks.desk.place names no roleplay of the room'],
             'a place name of the wrong shape' => [fn(array &$s) => $s['marks']['yard']['place'] = 'spawn:The Yard',
                 'marks.yard.place is not a spawn name'],
-            'an object the scene lacks' => [fn(array &$s) => $s['marks']['yard']['place'] = 'object:nothing',
-                'marks.yard.place names no object of the scene'],
+            'an object the scene lacks' => [fn(array &$s) => $s['marks']['yard'] = ['object' => 'nothing'],
+                'marks.yard.object names no object of the scene'],
+            // A scene object's mark is {object: id} (its id alone, for id_paths), never a place "object:<id>".
+            'an object as a place' => [fn(array &$s) => $s['marks']['yard']['place'] = 'object:fs-helmet',
+                "marks.yard.place must be '<kind>:<name>', kind one of spawn, spot, anchor, roleplay, zone "
+                . '(roleplay:<name> may end in :a or :b)'],
+            'an object mark with a place too' => [
+                fn(array &$s) => $s['marks']['yard'] = ['object' => 'fs-helmet', 'place' => 'spawn:yard'],
+                'marks.yard must be {along}, {walk}, {place, offset}, {object, offset} or {at}',
+            ],
             'an offset of one number' => [fn(array &$s) => $s['marks']['pegs']['offset'] = [1],
                 'marks.pegs.offset must be [x, z]'],
             'a point of two numbers' => [fn(array &$s) => $s['marks']['here']['at'] = [1, 2],
@@ -385,10 +393,10 @@ final class cutscene_script_test extends \advanced_testcase {
         $script['needs']['cameras'] = ['tower'];
         $script['shots'][0] = ['from' => 0, 'to' => 3000, 'camera' => 'tower'];
         $this->assertSame([], cutscene_script::errors($script, $context));
-        $script['marks']['pegs']['place'] = 'object:nothing';
+        $script['marks']['pegs'] = ['object' => 'nothing'];
         $script['moves'][1]['who'] = 'c-nobody';
         $this->assertSame(
-            ['marks.pegs.place names no object of the scene', 'moves[1].who is not a person of the scene'],
+            ['marks.pegs.object names no object of the scene', 'moves[1].who is not a person of the scene'],
             cutscene_script::errors($script, $context)
         );
     }

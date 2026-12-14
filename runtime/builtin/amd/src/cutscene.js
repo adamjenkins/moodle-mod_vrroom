@@ -151,7 +151,7 @@ export const DANCES = Object.freeze(['wave', 'hattip', 'dab', 'horseride', 'maca
 const SHOTS = ['grab', 'walk', 'outside', 'shove'];
 
 /** @var {string[]} The kinds of a room's place a mark may name ('<kind>:<name>'). */
-export const PLACE_KINDS = Object.freeze(['spawn', 'spot', 'anchor', 'roleplay', 'zone', 'object']);
+export const PLACE_KINDS = Object.freeze(['spawn', 'spot', 'anchor', 'roleplay', 'zone']);
 
 /** @var {Object} The most a script may have. */
 export const LIMITS = Object.freeze({figures: 12, moves: 60, cues: 80, shots: 30, time: 60000, say: 300, title: 100});
@@ -163,7 +163,9 @@ const NAME = /^[a-z][a-z0-9_]{0,31}$/;
 const PERSON = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** @var {RegExp} A place of the room a mark names: '<kind>:<name>', a role-play place's side ':a' or ':b'. */
-const PLACE = /^(spawn|spot|anchor|zone|object):[A-Za-z0-9_-]{1,64}$|^roleplay:[A-Za-z0-9_-]{1,64}(:[ab])?$/;
+const PLACE = /^(spawn|spot|anchor|zone):[A-Za-z0-9_-]{1,64}$|^roleplay:[A-Za-z0-9_-]{1,64}(:[ab])?$/;
+/** @var {RegExp} A scene object's id a mark may stand at ({object: id}). */
+const OBJECT_ID = /^[A-Za-z0-9_.#-]{1,64}$/;
 
 /**
  * Whether a value is a plain object.
@@ -208,15 +210,17 @@ const marksOf = (script, doorway, errors) => {
             if (!doorway) {
                 errors.push(`marks.${name} is on the way through the doors: the script needs doors`);
             }
-        } else if (isObj(mark) && typeof mark.place === 'string') {
-            if (!PLACE.test(mark.place)) {
-                errors.push(`marks.${name}.place must be <kind>:<name> (${PLACE_KINDS.join(', ')})`);
+        } else if (isObj(mark) && (typeof mark.place === 'string' || typeof mark.object === 'string')) {
+            if (typeof mark.place === 'string' ? !PLACE.test(mark.place) : !OBJECT_ID.test(mark.object)) {
+                errors.push(typeof mark.place === 'string'
+                    ? `marks.${name}.place must be <kind>:<name> (${PLACE_KINDS.join(', ')})`
+                    : `marks.${name}.object is not an object's id`);
             }
             if (mark.offset !== undefined && !isPoint(mark.offset, 2)) {
                 errors.push(`marks.${name}.offset must be [x, z]`);
             }
         } else if (!(isObj(mark) && isPoint(mark.at, 3))) {
-            errors.push(`marks.${name} must be {along}, {walk}, {place} or {at}`);
+            errors.push(`marks.${name} must be {along}, {walk}, {place}, {object} or {at}`);
         }
         marks.add(name);
     });
@@ -981,6 +985,18 @@ export const createCutScene = (THREE, env) => {
     };
 
     /**
+     * Where a scene object stands, on the floor of the run, or null.
+     *
+     * @param {Object} r The run.
+     * @param {string} id The object's id.
+     * @returns {number[]|null} [x, y, z]
+     */
+    const objectAt = (r, id) => {
+        const at = typeof env.objectAt === 'function' ? env.objectAt(id) : null;
+        return Array.isArray(at) ? [at[0], r.from[1], at[2]] : null;
+    };
+
+    /**
      * A room's place by its reference ('<kind>:<name>', a role-play place's side ':a' or ':b'), or null.
      *
      * @param {Object} r The run.
@@ -989,10 +1005,6 @@ export const createCutScene = (THREE, env) => {
      */
     const placeAt = (r, ref) => {
         const [kind, name, side] = String(ref).split(':');
-        if (kind === 'object') {
-            const at = typeof env.objectAt === 'function' ? env.objectAt(name) : null;
-            return Array.isArray(at) ? [at[0], r.from[1], at[2]] : null;
-        }
         const lists = {spawn: 'spawns', spot: 'spots', anchor: 'anchors', roleplay: 'roleplay', zone: 'zones'};
         const list = Array.isArray(r.places[lists[kind]]) ? r.places[lists[kind]] : [];
         const entry = list.find((e) => e && e.name === name);
@@ -1018,8 +1030,8 @@ export const createCutScene = (THREE, env) => {
     const placeMarks = (r) => {
         Object.entries(r.script.marks || {}).forEach(([name, mark]) => {
             let at = null;
-            if (typeof mark.place === 'string') {
-                at = placeAt(r, mark.place);
+            if (typeof mark.place === 'string' || typeof mark.object === 'string') {
+                at = typeof mark.place === 'string' ? placeAt(r, mark.place) : objectAt(r, mark.object);
                 if (at && Array.isArray(mark.offset)) {
                     at = [at[0] + mark.offset[0], at[1], at[2] + mark.offset[1]];
                 }

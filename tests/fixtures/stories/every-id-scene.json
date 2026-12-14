@@ -250,7 +250,8 @@
         "roleplay:security:b"
       ],
       "reset": {
-        "show": "fade",
+        "show": "cutscene",
+        "cutscene": "airport-thrown-out",
         "landing": "yard"
       }
     },
@@ -284,7 +285,9 @@
         "guard"
       ],
       "reset": {
-        "landing": "door"
+        "landing": "door",
+        "show": "cutscene",
+        "cutscene": "cs-helmet"
       }
     }
   ],
@@ -323,6 +326,153 @@
       "id": "boarding_pass",
       "name": "Boarding pass",
       "icon": "ticket"
+    }
+  ],
+  "cutscenes": [
+    {
+      "id": "cs-helmet",
+      "title": "Helmet on",
+      "script": {
+        "needs": {
+          "cameras": [],
+          "doors": 0
+        },
+        "marks": {
+          "pegs": {
+            "place": "spot:helmet",
+            "offset": [
+              0.8,
+              0
+            ]
+          },
+          "guard": {
+            "object": "box",
+            "offset": [
+              0.5,
+              0
+            ]
+          }
+        },
+        "dirs": {
+          "topegs": {
+            "from": "visitor",
+            "to": "pegs"
+          },
+          "across": {
+            "from": "guard-2",
+            "to": "guard"
+          },
+          "back": {
+            "from": "guard",
+            "to": "guard-2"
+          }
+        },
+        "moves": [
+          {
+            "who": "visitor",
+            "from": 0,
+            "to": 2000,
+            "path": [
+              "start"
+            ],
+            "face": {
+              "towards": "guard-2"
+            }
+          },
+          {
+            "who": "guard-2",
+            "from": 0,
+            "to": 2000,
+            "path": [
+              "post",
+              {
+                "beside": "visitor",
+                "dir": "topegs",
+                "side": 1
+              }
+            ],
+            "face": {
+              "towards": "guard"
+            }
+          },
+          {
+            "who": "guard",
+            "from": 0,
+            "to": 2000,
+            "path": [
+              {
+                "beside": "guard-2",
+                "dir": "across",
+                "side": -1
+              }
+            ],
+            "face": {
+              "towards": "start"
+            }
+          }
+        ],
+        "cues": [
+          {
+            "at": 1000,
+            "who": "guard-2",
+            "gesture": "point",
+            "target": "pegs"
+          },
+          {
+            "at": 1200,
+            "who": "guard",
+            "gesture": "point",
+            "target": "guard-2"
+          },
+          {
+            "at": 1500,
+            "who": "guard",
+            "say": {
+              "text": "Helmet on, please."
+            }
+          },
+          {
+            "at": 1800,
+            "who": "visitor",
+            "gesture": "nod"
+          },
+          {
+            "at": 2000,
+            "end": true,
+            "when": "after"
+          }
+        ],
+        "shots": [
+          {
+            "from": 0,
+            "to": 2000,
+            "view": {
+              "position": [
+                0,
+                1.7,
+                -3
+              ],
+              "look": {
+                "who": "guard"
+              }
+            }
+          },
+          {
+            "from": 0,
+            "to": 2000,
+            "view": {
+              "position": [
+                0,
+                1.7,
+                3
+              ],
+              "look": {
+                "who": "visitor"
+              }
+            }
+          }
+        ]
+      }
     }
   ]
 }

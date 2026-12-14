@@ -161,13 +161,47 @@ final class id_paths_test extends \basic_testcase {
         $found = id_paths::collect($scene, id_paths::SCENE);
         // Activities at any depth and in every place: until, from (under not/all), dialogue starts (under any), screens.
         $this->assertSame([42, 43, 41, 44], $found['activity']);
-        $this->assertEqualsCanonicalizing(['guard', 'guard-2', 'guard'], $found['character']);
+        // Enforcers (3), then a cut scene's people: moves (2), cues (3), a view (1), and one each where a person or a
+        // mark may be named (towards, beside, target, a way's from and to); never the visitor, the guards as a role, start,
+        // post or a mark, even one named like a person ("guard").
+        $people = array_merge(array_fill(0, 6, 'guard'), array_fill(0, 8, 'guard-2'));
+        $this->assertEqualsCanonicalizing($people, $found['character']);
+        $this->assertContains('box', $found['object'], 'a mark at a scene object');
+        // A cut scene's id and the reset that shows it; a built-in shown by a reset is not an id.
+        $this->assertSame(['cs-helmet', 'cs-helmet'], $found['cutscene']);
         [, $graph] = self::documents()['every-id-graph'];
         $found = id_paths::collect($graph, id_paths::GRAPH);
         // The word "carried" is not an object's id; a set's copy keeps its number.
         $this->assertSame(['box#2', 'gate', 'box', 'gate'], $found['piece']);
         $this->assertSame(['hall-scene', 'hall-scene'], $found['scene']);
         $this->assertSame(['r-zone'], $found['rule']);
+    }
+
+    /**
+     * A cut scene's mark named like a person of the scene: where a beat may name a mark or a person (towards, beside, a
+     * cue's target, a way's ends) the mark wins and keeps its name when the person is renamed; the person's id
+     * everywhere else in the script, and another person's, is renamed. A filter sees the holding object's ancestors.
+     */
+    public function test_cutscene_mark_named_like_a_person(): void {
+        [, $scene] = self::documents()['every-id-scene'];
+        $names = ['guard' => 'officer', 'guard-2' => 'chief'];
+        $mapped = id_paths::map($scene, id_paths::SCENE, ['character' => fn($id) => $names[$id] ?? $id]);
+        $script = $mapped['cutscenes'][0]['script'];
+        $this->assertSame(['pegs', 'guard'], array_keys($script['marks']), 'mark names are not ids');
+        $this->assertSame('guard', $script['moves'][1]['face']['towards'], 'towards the mark');
+        $this->assertSame('chief', $script['moves'][0]['face']['towards'], 'towards the other person');
+        $this->assertSame(['from' => 'chief', 'to' => 'guard'], $script['dirs']['across']);
+        $this->assertSame(['from' => 'guard', 'to' => 'chief'], $script['dirs']['back']);
+        $this->assertSame('visitor', $script['dirs']['topegs']['from']);
+        $this->assertSame('officer', $script['moves'][2]['who'], 'the person who moves');
+        $this->assertSame('chief', $script['moves'][2]['path'][0]['beside']);
+        $this->assertSame('visitor', $script['moves'][1]['path'][1]['beside']);
+        $this->assertSame(['pegs', 'chief'], [$script['cues'][0]['target'], $script['cues'][1]['target']]);
+        $this->assertSame('officer', $script['shots'][0]['view']['look']['who']);
+        $this->assertSame('start', $script['moves'][2]['face']['towards']);
+        // Only the people changed.
+        $back = id_paths::map($mapped, id_paths::SCENE, ['character' => fn($id) => array_flip($names)[$id] ?? $id]);
+        $this->assertSame($scene, $back);
     }
 
     /**
