@@ -68,6 +68,12 @@ const TIMER_INTERVAL = 1000;
  * thresholds do as it runs down with no event (a meter that runs out fails the attempt).
  */
 const METER_INTERVAL = 500;
+/**
+ * @var {number} In a live room, how long (s) a page waits between asking the server again because the room moved on since
+ *     its answer (a room checkpoint after it), and how long after a checkpoint an answer must come to cover it (the
+ *     other's event that moved the room can reach the server just after the checkpoint).
+ */
+export const ROOM_RECHECK = 5;
 
 /**
  * The hints of the launch config as a Map objectiveid => {total, used: [{id, text}]}.
@@ -750,6 +756,7 @@ class Session {
         }
         if (this.sharedroom) {
             this.sharedroom.tick();
+            this.recheckRoom();
         }
         const local = this.evaluateLocal();
         // A task the room completed (a room count or a room meter reached by the others) is a change too.
@@ -773,6 +780,31 @@ class Session {
                 this.flush().then(() => this.reconcile()).catch((error) => Log.debug(error));
             }
         }
+    }
+
+    /**
+     * In a live room, ask the server again when the room moved on since its answer: a fresh answer's statuses stand over
+     * the page's own (buildView), and the page of someone who sends nothing would keep them, though a room meter or count
+     * went on to complete a task for them (the roles landing re-walk, 2026-12-15). Asked at most every ROOM_RECHECK
+     * seconds, until an answer comes from ROOM_RECHECK seconds after the room's last checkpoint.
+     */
+    recheckRoom() {
+        if (this.preview || this.closed || !this.config.attemptid || !this.serverfresh || !this.sharedroom
+                || !this.sharedpresent.length || this.sharedpresent[this.sharedpresent.length - 1][1] !== null) {
+            return;
+        }
+        const answered = Number(this.serverstate && this.serverstate.servertime) || 0;
+        let latest = 0;
+        const track = this.sharedroom.track();
+        Object.keys(track).forEach((id) => track[id].forEach((point) => {
+            latest = Math.max(latest, Number(point[0]) || 0);
+        }));
+        const now = Date.now();
+        if (!latest || answered >= latest + ROOM_RECHECK || now - (this.roomaskedat || 0) < ROOM_RECHECK * 1000) {
+            return;
+        }
+        this.roomaskedat = now;
+        Promise.resolve(this.reconcile()).catch((error) => Log.debug(error));
     }
 
     /**
