@@ -163,6 +163,22 @@ final class checker_test extends \basic_testcase {
         $this->assertContains('error boxed_closing houserule:hr-no-return', self::found($story));
     }
 
+    public function test_a_zone_and_its_rule_named_alike_are_named_once(): void {
+        $story = self::showcase(1146);
+        foreach ($story['scenes'][0]['zones'] as &$zone) {
+            if ($zone['id'] === 'security_lane') {
+                $zone['name'] = 'Check in before security';
+            }
+        }
+        unset($zone);
+        self::houserule($story, 'hr-checkin-first')['name'] = 'Check in before security';
+        $nested = array_values(array_filter(
+            checker::check($story['scenes'], $story['graph']),
+            fn($p) => $p['code'] === 'zone_nested'
+        ))[0];
+        $this->assertStringStartsWith('Check in before security lies wholly inside ', $nested['message']);
+    }
+
     public function test_endings_unreachable_and_unused(): void {
         $scene = ['schema' => 'vrroom-scene/1', 'spawn' => [['id' => 's', 'position' => [0, 0, 0], 'yaw' => 0]],
             'characters' => [['id' => 'c-a', 'name' => 'Ann', 'place' => ['position' => [1, 0, 1]], 'dialogue' => [

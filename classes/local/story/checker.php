@@ -40,7 +40,7 @@ use mod_vrroom\local\scene\room_houserules;
  */
 final class checker {
     /** @var string The checker's version: a change of what it reports changes this (cached results are keyed by it). */
-    const VERSION = '2026121401';
+    const VERSION = '2026121402';
 
     /** @var int Most story states walked before the checker stops and says so. */
     const MAX_STATES = 20000;
@@ -369,8 +369,9 @@ final class checker {
                 $this->problem(
                     'zone_nested',
                     'warning',
-                    ['inner' => $a['name'], 'innerrule' => $this->rule_name($innerid),
-                    'outer' => $b['name'], 'outerrule' => $this->rule_name($outerid)],
+                    ['inner' => $a['name'], 'outer' => $b['name'],
+                        'innerlabel' => self::labelled($a['name'], $this->rule_name($innerid)),
+                        'outerlabel' => self::labelled($b['name'], $this->rule_name($outerid))],
                     [['houserule', $innerid], ['houserule', $outerid], ['zone', $inner['zone']], ['zone', $outer['zone']]]
                 );
             }
@@ -1303,6 +1304,17 @@ final class checker {
     private static function key(array $state): string {
         return implode(',', array_keys($state['facts'])) . '|' . implode(',', array_keys($state['hidden'])) . '|'
             . $state['clock'] . '|' . ($state['end'] ?? '');
+    }
+
+    /**
+     * A zone's name with its house rule's in brackets, when they differ.
+     *
+     * @param string $zone
+     * @param string $rule
+     * @return string
+     */
+    private static function labelled(string $zone, string $rule): string {
+        return $zone === $rule || $rule === '' ? $zone : $zone . ' (' . $rule . ')';
     }
 
     /**
