@@ -1676,6 +1676,7 @@ final class editor_manager {
      * when local_vravatar is not installed (it is optional).
      *
      * @return array|null ['parts' => [['key', 'label', 'options' => [['value', 'label']]] or ['key', 'label', 'flag' => true]],
+     *     'outfits' => [['value', 'label']] (the Clothes of a person with a design: the whole wardrobe),
      *     'defaults' => the default "vrroom-avatar/1" document]
      */
     public static function avatar_parts(): ?array {
@@ -1693,9 +1694,12 @@ final class editor_manager {
             return $fallback;
         };
         $parts = [];
+        $outfits = [];
         // The outfit is the editor's Clothes; the picture is the user's own photo, not a scripted person's.
         foreach ($design::choices() as $key => $values) {
             if ($key === 'outfit') {
+                $outfits = array_map(fn($v) => ['value' => (string)$v,
+                    'label' => $word(['costume_' . $v, 'outfit_' . $v], (string)$v)], array_values($values));
                 continue;
             }
             $parts[] = ['key' => $key, 'label' => $word(['part_' . $key, $key], $key),
@@ -1707,7 +1711,7 @@ final class editor_manager {
         }
         $defaults = $design::defaults();
         unset($defaults['picture']);
-        return ['parts' => $parts, 'defaults' => $defaults];
+        return ['parts' => $parts, 'outfits' => $outfits, 'defaults' => $defaults];
     }
 
     /**

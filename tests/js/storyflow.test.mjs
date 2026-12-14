@@ -417,6 +417,20 @@ test('bug: choosing a person\'s clothes keeps their avatar; changing a part give
     assert.deepEqual(plain.look.avatar, {schema: 'vrroom-avatar/1', hair: 'bun', skin: 'match', outfit: 'suit', glasses: true});
 });
 
+test('bug: a person in clothes of the avatar wardrobe beyond the work costumes (the airport\'s sari) can be given them', async() => {
+    const {clothesFor} = await import('mod_vrroom/editor_characters-lazy');
+    const avatar = {parts: [], defaults: {}, outfits: [{value: 'none', label: 'No costume'}, {value: 'pilot', label: 'Pilot'},
+        {value: 'sari', label: 'Sari'}, {value: 'kilt', label: 'Kilt'}]};
+    const traveller = {id: 't4', look: {avatar: {schema: 'vrroom-avatar/1', outfit: 'sari'}}};
+    const values = clothesFor(traveller, avatar).map((o) => o.value);
+    assert.ok(values.includes('sari'), values.join(' '));
+    assert.ok(values.includes('kilt'));
+    assert.deepEqual(clothesFor(traveller, avatar).find((o) => o.value === 'sari').label, 'Sari');
+    // Clothes not offered stay offered for the one wearing them (never shown as another's and lost on the next change).
+    const odd = {id: 'o', look: {costume: 'astronaut'}};
+    assert.ok(clothesFor(odd, null).map((o) => o.value).includes('astronaut'));
+});
+
 test('stage 6: a room prop is named as a person reads it', async() => {
     const {propLabel} = await import('mod_vrroom/editor_inspector-lazy');
     assert.equal(propLabel('suitcase'), 'Suitcase');

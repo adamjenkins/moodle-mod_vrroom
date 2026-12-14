@@ -224,6 +224,10 @@ final class editor_manager_test extends \advanced_testcase {
             $this->assertTrue($parts['glasses']['flag']);
             $this->assertArrayNotHasKey('outfit', $parts, 'The outfit is the editor\'s Clothes.');
             $this->assertSame('vrroom-avatar/1', $info['avatar']['defaults']['schema']);
+            // The Clothes of a person with a design: the whole wardrobe, the airport traveller's sari too.
+            $outfits = array_column($info['avatar']['outfits'], 'label', 'value');
+            $this->assertSame('Sari', $outfits['sari']);
+            $this->assertArrayHasKey('groundstaff', $outfits);
         } else {
             $this->assertNull($info['avatar']);
         }

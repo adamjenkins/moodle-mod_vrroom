@@ -96,6 +96,28 @@ export const setClothes = (c, costume) => {
 };
 
 /**
+ * The clothes a person can be given in the editor: a person with an avatar design, the whole wardrobe of the avatar
+ * designer (traditional clothes such as the airport's sari too); a costume-only person, the costumes. What the person
+ * wears is offered even when the list lacks it, so the list never shows another's clothes and loses theirs.
+ *
+ * @param {Object} c The person.
+ * @param {Object|null} avatar The avatar designer's parts (editor_manager::avatar_parts()), or null.
+ * @returns {Object[]} [{value, label}] (label null: the costume's name, when it arrives)
+ */
+export const clothesFor = (c, avatar) => {
+    const look = (c && c.look) || {};
+    const design = look.avatar && typeof look.avatar === 'object';
+    const list = design && avatar && Array.isArray(avatar.outfits) && avatar.outfits.length
+        ? avatar.outfits.map((o) => ({value: String(o.value), label: o.label || null}))
+        : COSTUMES.map((id) => ({value: id, label: null}));
+    const wearing = look.costume || (design ? look.avatar.outfit : null);
+    if (wearing && !list.some((o) => o.value === wearing)) {
+        list.push({value: String(wearing), label: null});
+    }
+    return list;
+};
+
+/**
  * Change one part of a person's avatar (hair, skin, eyes ...). A person who had only a costume gets an avatar design
  * first: the designer's default, wearing that costume, so the clothes stay as they were.
  *
@@ -960,7 +982,8 @@ export const init = (region, model, context, deps) => {
             const costume = document.createElement('select');
             costume.className = 'form-select form-select-sm';
             const wearing = (c.look || {}).costume || ((c.look || {}).avatar || {}).outfit;
-            COSTUMES.forEach((id) => costume.add(new Option(costumes[id] || id, id, false, wearing === id)));
+            clothesFor(c, (context.info && context.info.avatar) || null).forEach((o) => costume.add(
+                new Option(o.label || costumes[o.value] || o.value, o.value, false, wearing === o.value)));
             costume.addEventListener('change', () => edit(c.id, 'costume', costume.value));
             const place = document.createElement('select');
             place.className = 'form-select form-select-sm';
