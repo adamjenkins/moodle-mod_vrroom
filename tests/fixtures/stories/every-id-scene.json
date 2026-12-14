@@ -174,7 +174,28 @@
         ],
         "lines": {
           "hello": {
-            "text": "Hello"
+            "text": "Hello",
+            "replies": [
+              {
+                "text": "Here it is.",
+                "show": "boarding_pass",
+                "when": {
+                  "all": [
+                    {
+                      "has": "boarding_pass"
+                    },
+                    {
+                      "ending": "guard-Through"
+                    }
+                  ]
+                },
+                "end": "Shown"
+              },
+              {
+                "text": "Bye.",
+                "end": "Bye"
+              }
+            ]
           },
           "again": {
             "text": "Again"
@@ -296,5 +317,12 @@
         "text": "Nothing"
       }
     ]
-  }
+  },
+  "items": [
+    {
+      "id": "boarding_pass",
+      "name": "Boarding pass",
+      "icon": "ticket"
+    }
+  ]
 }

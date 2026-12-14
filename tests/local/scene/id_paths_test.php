@@ -169,4 +169,28 @@ final class id_paths_test extends \basic_testcase {
         $this->assertSame(['hall-scene', 'hall-scene'], $found['scene']);
         $this->assertSame(['r-zone'], $found['rule']);
     }
+
+    /**
+     * Things students carry and show (DESIGN-carry-and-show): a room's items, a reply's show and its when (with a has
+     * atom and an ending), and the graph's give, take and showed trigger name items; a showed item's id is not an
+     * object's (bug, 2026-12-14: the registry took every event id not of a listed type for a thing of the rooms, so
+     * renaming an object of the same name renamed the trigger's item too).
+     */
+    public function test_items(): void {
+        [, $graph] = self::documents()['every-id-graph'];
+        $found = id_paths::collect($graph, id_paths::GRAPH);
+        $this->assertNotContains('boarding_pass', $found['object'] ?? [], 'a showed item taken for an object');
+        $this->assertSame(['boarding_pass', 'boarding_pass', 'boarding_pass'], $found['item'] ?? null);
+        [, $scene] = self::documents()['every-id-scene'];
+        $found = id_paths::collect($scene, id_paths::SCENE);
+        $this->assertSame(['boarding_pass', 'boarding_pass', 'boarding_pass'], $found['item'] ?? null);
+        $this->assertContains('guard-Through', $found['ending']);
+        $renamed = id_paths::map($graph, id_paths::GRAPH, ['item' => fn($id) => 'new_' . $id]);
+        $rule = array_values(array_filter($renamed['rules'], fn($r) => $r['id'] === 'r-item'))[0];
+        $this->assertSame('new_boarding_pass', $rule['on']['id']);
+        $this->assertSame(['new_boarding_pass', 'new_boarding_pass'], array_column($rule['actions'], 'item'));
+        $renamed = id_paths::map($graph, id_paths::GRAPH, ['object' => fn($id) => 'new_' . $id]);
+        $rule = array_values(array_filter($renamed['rules'], fn($r) => $r['id'] === 'r-item'))[0];
+        $this->assertSame('boarding_pass', $rule['on']['id']);
+    }
 }

@@ -176,6 +176,25 @@
           "object": "gate"
         }
       ]
+    },
+    {
+      "id": "r-item",
+      "on": {
+        "on": "event",
+        "verb": "showed",
+        "type": "item",
+        "id": "boarding_pass"
+      },
+      "actions": [
+        {
+          "do": "take",
+          "item": "boarding_pass"
+        },
+        {
+          "do": "give",
+          "item": "boarding_pass"
+        }
+      ]
     }
   ]
 }

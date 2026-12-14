@@ -26,7 +26,8 @@ namespace mod_vrroom\local\scene;
  * - kind: what the id names. Scene things share one id space but are kept apart here, so a caller can follow each:
  *   zone, spawn (a start point), object (an interactable or prop), piece (an object, or one copy of a set: "id#n"),
  *   character, farspawn (a start point of the scene the same portal leads to), scene (a scene id), objective, rule (a
- *   task graph rule), houserule, meter, activity (a course module id). "condition" is a condition tree
+ *   task graph rule), houserule, meter, activity (a course module id), item (a thing a student carries,
+ *   DESIGN-carry-and-show). "condition" is a condition tree
  *   (conditions.php): its atoms carry the kinds of ATOM_KINDS (an ending: ending).
  * - filter (optional): a function given the object holding the last key; the place counts only when it returns true
  *   (a trigger's id is a scene's only when its type is scene).
@@ -58,6 +59,7 @@ final class id_paths {
         'objective' => 'objective',
         'activity' => 'activity',
         'rule' => 'houserule',
+        'has' => 'item',
     ];
 
     /**
@@ -76,6 +78,11 @@ final class id_paths {
             // People's dialogue starts by condition, and the room's screens.
             ['characters[].dialogue.start[].when', self::CONDITION],
             ['screens.*[].when', self::CONDITION],
+            // Things students carry and show (DESIGN-carry-and-show): the room's items, a reply that shows one, a reply
+            // offered by condition.
+            ['items[].id', 'item'],
+            ['characters[].dialogue.lines.*.replies[].show', 'item'],
+            ['characters[].dialogue.lines.*.replies[].when', self::CONDITION],
             // What things name.
             ['interactables[].zone', 'zone'],
             ['interactables[].opens', 'object'],
@@ -96,7 +103,7 @@ final class id_paths {
             && in_array($on['type'] ?? null, $types, true);
         // An event's id that names a thing of the rooms: any type but those that name something else (or none).
         $thing = fn(array $on): bool => ($on['on'] ?? null) === 'event'
-            && !in_array($on['type'] ?? null, ['scene', 'objective', 'rule', 'hint', 'question', 'activity'], true);
+            && !in_array($on['type'] ?? null, ['scene', 'objective', 'rule', 'hint', 'question', 'activity', 'item'], true);
         return [
             ['hidden[]', 'object'],
             ['objectives[].zone', 'zone'],
@@ -112,6 +119,7 @@ final class id_paths {
             ['rules[].on.id', 'objective', $eventof('objective')],
             ['rules[].on.id', 'rule', $eventof('rule')],
             ['rules[].on.id', 'object', $thing],
+            ['rules[].on.id', 'item', $eventof('item')],
             ['rules[].on.meter', 'meter'],
             ['rules[].on.object', 'piece'],
             ['rules[].on.zone', 'zone'],
@@ -121,6 +129,7 @@ final class id_paths {
             ['rules[].actions[].meter', 'meter'],
             ['rules[].actions[].character', 'character'],
             ['rules[].actions[].media', 'object'],
+            ['rules[].actions[].item', 'item'],
         ];
     }
 
