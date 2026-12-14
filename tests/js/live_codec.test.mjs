@@ -395,3 +395,9 @@ test('onetoone1: invitations, answers and ends to one person, and the partner on
     assert.equal(JSON.parse(encode('state', {...base, ot: 'p2'})).ot, 'p2');
     assert.equal(JSON.parse(encode('state', {...base, ot: 'p 2'})).ot, undefined);
 });
+
+test('a teacher\'s readiness to drive (rd) goes through a state message; anything but true is left out', () => {
+    const base = {t: 's', m: '3d', sc: 'room1', mic: 'off'};
+    assert.equal(decode('state', encode('state', Object.assign({}, base, {rd: true}))).rd, true);
+    assert.equal(decode('state', encode('state', Object.assign({}, base, {rd: 'yes'}))).rd, undefined);
+});

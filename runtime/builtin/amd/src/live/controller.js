@@ -1394,6 +1394,10 @@ class LiveController extends Emitter {
         } else {
             this.tabbackat = this.backAt();
         }
+        if (this.selfKind() === 'preview') {
+            // A teacher's readiness to drive is in its state (rd): said at once.
+            this.sendState();
+        }
     }
 
     /**
@@ -1425,6 +1429,10 @@ class LiveController extends Emitter {
             this.setActors(null);
         } else {
             this.tabbackat = this.backAt();
+        }
+        if (this.selfKind() === 'preview') {
+            // A teacher's readiness to drive is in its state (rd): said at once.
+            this.sendState();
         }
     }
 
@@ -1487,7 +1495,7 @@ class LiveController extends Emitter {
             const state = this.peerstates.get(peer.peerid);
             return peer.connected !== false && state && state.sc === sceneid;
         }).map((peer) => ({peerid: peer.peerid, kind: String(peer.kind || ''),
-            actorsat: this.actorsat.get(peer.peerid) || 0}));
+            actorsat: this.actorsat.get(peer.peerid) || 0, ready: this.peerstates.get(peer.peerid).rd === true}));
         const driver = chooseDriver({self: self.peerid, selfkind: String(self.kind || ''),
             hidden: this.tabhidden || this.notready, backat: this.tabbackat, peers: peers, now: Date.now(),
             joinedat: this.joinedat || 0, slowsince: this.slowsince,
@@ -1688,6 +1696,11 @@ class LiveController extends Emitter {
         }
         if (floor && this.floor) {
             state.qa = Object.assign({}, this.floor);
+        }
+        // A teacher previewing who is ready to drive (the room's state had, tab shown): the driving student stops at
+        // once, so there are never two drivers (live/driver chooseDriver).
+        if (this.selfKind() === 'preview' && !this.notready && !this.tabhidden) {
+            state.rd = true;
         }
         this.addMotion(state);
         this.transport.broadcast('state', state);

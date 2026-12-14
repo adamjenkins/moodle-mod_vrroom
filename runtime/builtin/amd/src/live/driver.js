@@ -79,7 +79,8 @@ export const createSlowMeter = () => {
  *
  * @param {Object} o {self: this browser's peer id, selfkind ('preview': a teacher previewing; else a student), hidden
  *     (its tab is hidden), backat (ms when it came back, 0: never away), peers: [{peerid, kind, actorsat (ms of its last
- *     actor update, 0: none)}] (the others in the room), now (ms),
+ *     actor update, 0: none), ready (a teacher previewing whose state says it is ready to drive: rd)}] (the others in
+ *     the room), now (ms),
  *     joinedat (ms when this browser came into the room), slowsince (ms since when its frames are too slow, 0: not
  *     slow), driving (this browser drove the room at the last choice)}
  * @returns {string} The driver's peer id; '' when nobody drives (this tab hidden and nobody else).
@@ -91,17 +92,24 @@ export const chooseDriver = (o) => {
     // A teacher previewing before the students, then by peer id: the same order in every browser.
     const rank = (c) => (c.kind === 'preview' ? 0 : 1);
     const candidates = [{peerid: o.self, kind: o.selfkind, me: true}].concat((o.peers || []).map((p) => ({peerid: p.peerid,
-        kind: p.kind, actorsat: Number(p.actorsat) || 0}))).sort((a, b) => rank(a) - rank(b)
+        kind: p.kind, actorsat: Number(p.actorsat) || 0, ready: p.ready === true}))).sort((a, b) => rank(a) - rank(b)
         || (a.peerid > b.peerid) - (a.peerid < b.peerid));
+    // A student still driving (its world fresh): a teacher who is ready waits for it to stop, so there are never two
+    // drivers (it stops as soon as it sees the teacher ready, below).
+    const studentdriving = (o.peers || []).find((p) => p.kind !== 'preview' && o.now - (Number(p.actorsat) || 0) < STALE);
     let fallback = '';
     for (const c of candidates) {
         if (c.me) {
             // Slow frames give way to a faster browser of the same rank only: a teacher previewing drives slow or not
             // (the rank is why the room is theirs; a slow student would otherwise keep it, rods walk 2026-12-15).
             if (selfready && (!slow || c.kind === 'preview')) {
-                return c.peerid;
+                return c.kind === 'preview' && studentdriving && !o.driving ? studentdriving.peerid : c.peerid;
             }
             continue;
+        }
+        if (c.kind === 'preview' && c.ready) {
+            // A teacher ready to drive: the room is theirs at once, before their first world message.
+            return c.peerid;
         }
         if (!settled || o.now - c.actorsat < STALE) {
             return c.peerid;

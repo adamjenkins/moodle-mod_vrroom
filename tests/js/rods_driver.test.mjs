@@ -33,7 +33,8 @@ const view = (self, selfkind, peers, extra = {}) => chooseDriver(Object.assign({
     peers, now: NOW, joinedat: NOW - 10000}, extra));
 
 test('a teacher previewing drives, whatever the peer ids; every browser agrees', () => {
-    const peers = (...ids) => ids.map(([peerid, kind]) => ({peerid, kind, actorsat: NOW - 100}));
+    // The teacher drives (its world fresh); the students do not.
+    const peers = (...ids) => ids.map(([peerid, kind]) => ({peerid, kind, actorsat: kind === 'preview' ? NOW - 100 : 0}));
     // a and b are students, k (a higher id) is the kaiako previewing.
     assert.equal(view('a', 'attempt', peers(['b', 'attempt'], ['k', 'preview'])), 'k');
     assert.equal(view('b', 'attempt', peers(['a', 'attempt'], ['k', 'preview'])), 'k');
@@ -98,39 +99,49 @@ test('seated, a held rod is kept within the seated reach of the head', () => {
 });
 
 /**
- * Every browser's view at a moment: the teacher k joined at JOIN (late, after students a and b), had the room's state
- * at READY (not ready before: hidden), and drives from when it says so; a drove until then.
+ * Three browsers ticking every 100 ms: students a (driving) and b, and the teacher k joining at 0 and ready (the room's
+ * state had) at 3 s. A browser that chooses itself sends its world heartbeat every 400 ms (the others' actorsat); the
+ * teacher's state says it is ready (rd) from then on. Every browser's frames as given.
  *
- * @param {Object} o {now, slow: whether every browser's frames are too slow (headless, a weak machine), kdrovesat}
- * @returns {Object} {a, b, k} each browser's chosen driver
+ * @param {boolean} slow every browser's frames too slow
+ * @returns {Object[]} per tick {now, drivers: the browsers choosing themselves, views}
  */
-const lateTeacher = (o) => {
-    const JOIN = 0;
+const simulate = (slow) => {
     const READY = 3000;
-    const slowsince = o.slow ? 1 : 0;
-    const fresh = (at) => (at !== null && at <= o.now ? o.now - 100 : 0);
-    const actors = {a: o.kdrovesat !== null && o.now > o.kdrovesat + 2 * STALE ? 0 : o.now - 100, b: 0, k: fresh(o.kdrovesat)};
-    const peer = (id, kind) => ({peerid: id, kind, actorsat: actors[id]});
-    const ka = o.now >= READY;
-    return {
-        a: chooseDriver({self: 'a', selfkind: 'attempt', hidden: false, backat: 0, now: o.now, joinedat: -60000, slowsince,
-            driving: true, peers: [peer('b', 'attempt'), peer('k', 'preview')]}),
-        b: chooseDriver({self: 'b', selfkind: 'attempt', hidden: false, backat: 0, now: o.now, joinedat: -60000, slowsince,
-            peers: [peer('a', 'attempt'), peer('k', 'preview')]}),
-        k: chooseDriver({self: 'k', selfkind: 'preview', hidden: !ka, backat: READY, now: o.now, joinedat: JOIN, slowsince,
-            peers: [peer('a', 'attempt'), peer('b', 'attempt')]}),
-    };
+    const seen = {a: -100, b: -1e9, k: -1e9};
+    const sent = {a: -1e9, b: -1e9, k: -1e9};
+    const kinds = {a: 'attempt', b: 'attempt', k: 'preview'};
+    const ticks = [];
+    for (let now = 0; now <= 9000; now += 100) {
+        const views = {};
+        for (const self of ['a', 'b', 'k']) {
+            const peers = ['a', 'b', 'k'].filter((id) => id !== self).map((id) => ({peerid: id, kind: kinds[id],
+                actorsat: seen[id], ready: id === 'k' && now >= READY}));
+            const late = self === 'k';
+            views[self] = chooseDriver({self, selfkind: kinds[self], hidden: late && now < READY, backat: late ? READY : 0,
+                now, joinedat: late ? 0 : -60000, slowsince: slow ? 1 : 0, driving: ticks.length
+                    ? ticks[ticks.length - 1].views[self] === self : self === 'a', peers});
+        }
+        const drivers = Object.keys(views).filter((id) => views[id] === id);
+        drivers.forEach((id) => {
+            if (now - sent[id] >= 400) {
+                sent[id] = now;
+                seen[id] = now;
+            }
+        });
+        ticks.push({now, drivers, views});
+    }
+    return ticks;
 };
 
 for (const slow of [false, true]) {
-    test(`a teacher joining after the students takes the driving within a few seconds (frames ${slow ? 'slow' : 'fine'})`,
-        () => {
-            // Before the room's state has come, the teacher follows a, as everyone does.
-            assert.deepEqual(lateTeacher({now: 1000, slow, kdrovesat: null}), {a: 'a', b: 'a', k: 'a'});
-            // Ready and settled (STALE after the state came): the teacher chooses itself.
-            const at = 3000 + STALE;
-            assert.equal(lateTeacher({now: at, slow, kdrovesat: null}).k, 'k');
-            // Its actors arrive: every browser agrees on the teacher, a stops.
-            assert.deepEqual(lateTeacher({now: at + 200, slow, kdrovesat: at}), {a: 'k', b: 'k', k: 'k'});
-        });
+    test(`late teacher: never two drivers at once, and the teacher drives within a few seconds (frames ${slow ? 'slow'
+        : 'fine'})`, () => {
+        const ticks = simulate(slow);
+        const two = ticks.filter((tick) => tick.drivers.length > 1).map((tick) => `${tick.now}: ${tick.drivers}`);
+        assert.deepEqual(two, [], 'two drivers at once');
+        const settled = ticks.find((tick) => ['a', 'b', 'k'].every((id) => tick.views[id] === 'k'));
+        assert.ok(settled && settled.now <= 5000, `everyone on the teacher at ${settled ? settled.now : 'never'} ms`);
+        assert.deepEqual(ticks[ticks.length - 1].drivers, ['k']);
+    });
 }
