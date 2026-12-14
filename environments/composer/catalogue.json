@@ -23,6 +23,6 @@
         "stairs": {"size": [1.2, 0, 0], "resizable": ["w"], "obstacle": true, "colour": "#9a8468", "riser": 0.18,
             "going": 0.3, "minwidth": 1.0, "maxwidth": 3.0, "styles": {"wood": "#9a8468", "concrete": "#9a9a96"}}
     },
-    "rail": {"height": 1.0, "thickness": 0.05, "colour": "#3a3f45"},
+    "rail": {"height": 1.0, "thickness": 0.05, "colour": "#a3aab1"},
     "levels": {"most": 4, "lowest": 2.4, "highest": 6, "step": 3}
 }

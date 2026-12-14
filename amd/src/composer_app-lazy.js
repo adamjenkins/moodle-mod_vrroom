@@ -138,7 +138,7 @@ const parseCatalogue = (value) => {
 };
 
 /**
- * A new composition: an 8 x 6 m wooden floor and the start near its front, facing in.
+ * A new composition: an 8 x 6 m wooden floor and the start near its front, facing in, under a pale daytime sky.
  *
  * @returns {Object}
  */
@@ -147,7 +147,8 @@ export const newDoc = () => ({
     parts: [{type: 'floor', level: 0, x: 0, z: 0, w: 8, d: 6, rot: 0}],
     // Yaw 0: VR room's visitor looks along -z (facing()), into the room from z 2.
     places: [{kind: 'start', name: 'start', position: [0, 0, 2], yaw: 0}],
-    sky: '#20242a', mood: 'day',
+    // A light daytime look by default, not a dark void; the teacher can change it.
+    sky: '#cfdeea', mood: 'day',
 });
 
 /**

@@ -280,7 +280,7 @@ test('the upper level\'s open edges get railings, drawn as one mesh with the rai
     assert.equal(rails.part, -1);
     assert.equal(rails.level, 1, 'the railing mesh carries the level it guards');
     assert.equal(rails.material.name, 'rail');
-    assert.equal(rails.material.color, '#3a3f45');
+    assert.equal(rails.material.color, '#a3aab1', 'railings are a light metal grey, not near-black');
     let top = -Infinity;
     let bottom = Infinity;
     for (let v = 1; v < rails.positions.length; v += 3) {

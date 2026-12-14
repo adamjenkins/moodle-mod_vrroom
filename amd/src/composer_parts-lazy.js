@@ -52,7 +52,7 @@ export const SIGN_FACE_MARGIN = 0.02;
 const FALLBACK_COLOUR = '#808080';
 
 /** The colour of railings when the catalogue gives none. */
-const RAIL_COLOUR = '#3a3f45';
+const RAIL_COLOUR = '#a3aab1';
 
 /** The rise of a new level above the one below it (metres) when the catalogue gives none. */
 const LEVEL_STEP = 3;
