@@ -50,6 +50,7 @@ const STRINGKEYS = [
     'editororblabel', 'editororbhelp', 'editoraddroomlabel', 'editorroomlabelhelp', 'editorroomlabelsize',
     'editorroomlabeltext',
     'editorquestion', 'editornoquestion', 'editorzone', 'editornozone', 'editoropens', 'editornothing', 'editorfile',
+    'editorroomprop',
     'editornofile', 'editorfit', 'editorwidth', 'editorheight', 'editorshape', 'editorshape_box', 'editorshape_cylinder',
     'editorshape_sphere', 'editorcolour', 'editortargetscene', 'editortargetspawn', 'editormedia', 'editormedia_audio',
     'editormedia_video', 'editorloop', 'editorautoplay', 'editorenvironment', 'editorenvironmentfile', 'editorenvironmentpreset',
@@ -392,6 +393,17 @@ export const displayName = (object) => {
         return object.text;
     }
     return String(object.id || '');
+};
+
+/**
+ * A room prop's name as a person reads it: "suitcase" is "Suitcase", "coffee_cup" "Coffee cup".
+ *
+ * @param {string} name The prop's name in the room.
+ * @returns {string}
+ */
+export const propLabel = (name) => {
+    const words = String(name).replace(/[_-]+/g, ' ').trim();
+    return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
 /**
@@ -924,6 +936,17 @@ const start = (container, model, context, str) => {
             if (features.questions !== false) {
                 fields.push(selectField(str.editorquestion, 'content.question', 'selectint', qoptions));
             }
+        } else if (kind === 'model' && typeof object.prop === 'string') {
+            // One of the room's own props: which one (drawn at the prop's own size, so no file, fit or scale).
+            const env = scene.environment || {};
+            const def = env.type === 'pack' ? (context.presets || {})[`${env.pack}/${env.room}`] : null;
+            const names = (def && Array.isArray(def.props) ? def.props : []).map((p) => String(p.name));
+            if (!names.includes(object.prop)) {
+                names.push(object.prop);
+            }
+            fields.push(selectField(str.editorroomprop, 'prop', 'select',
+                names.map((n) => option(n, propLabel(n), n === object.prop))));
+            fields.push(opensField());
         } else if (kind === 'model') {
             fields.push(fileField(str.editorfile, 'file', object.file || null, 'model', ['models', 'assets'], 'fileref', null));
             fields.push(numberField(str.editorfit, 'fit', num(object.fit, 1), '0.1', {min: '0.01'}));

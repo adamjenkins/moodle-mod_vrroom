@@ -416,3 +416,9 @@ test('bug: choosing a person\'s clothes keeps their avatar; changing a part give
     setClothes(plain, 'suit');
     assert.deepEqual(plain.look.avatar, {schema: 'vrroom-avatar/1', hair: 'bun', skin: 'match', outfit: 'suit', glasses: true});
 });
+
+test('stage 6: a room prop is named as a person reads it', async() => {
+    const {propLabel} = await import('mod_vrroom/editor_inspector-lazy');
+    assert.equal(propLabel('suitcase'), 'Suitcase');
+    assert.equal(propLabel('coffee_cup'), 'Coffee cup');
+});

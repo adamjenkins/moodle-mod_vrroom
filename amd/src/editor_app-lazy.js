@@ -63,7 +63,7 @@ import {DEFAULT_FORM, choose, upload, toRef} from 'mod_vrroom/editor_assets-lazy
 import {PHOTO_EXCLUDED, isPhotoScene, newPhotoScene, placementOf, setPlacement} from 'mod_vrroom/editor_photo-lazy';
 import {boundsOf, forgetIds, graphReferences, idsOfScene, isNetworkError, keepInside, tooLarge, portalsInto, retargetPortals,
     usedAssetItemids} from 'mod_vrroom/editor_layout-lazy';
-import {displayName, init as initInspector} from 'mod_vrroom/editor_inspector-lazy';
+import {displayName, init as initInspector, propLabel} from 'mod_vrroom/editor_inspector-lazy';
 import {init as initOutline} from 'mod_vrroom/editor_outline-lazy';
 import {init as initView, isWebGLAvailable} from 'mod_vrroom/editor_view-lazy';
 import {init as initLogic} from 'mod_vrroom/editor_logic-lazy';
@@ -839,6 +839,10 @@ const start = (root, api, response, strings) => {
                 return {id: id, kind: 'hotspot', name: name, position: at(1.3), rotation: [0, 0, 0],
                     content: {title: name, text: '', textformat: '1', media: [], question: null}};
             case 'model':
+                if (extra.asset && extra.asset.roomprop) {
+                    // One of the room's own props: drawn from the room's file at the prop's own size.
+                    return {id: id, kind: 'model', name: name, prop: extra.asset.roomprop, position: at(0), rotation: [0, 0, 0]};
+                }
                 return {id: id, kind: 'model', name: name, position: at(0), rotation: [0, 0, 0], scale: [1, 1, 1], fit: 1,
                     file: toRef(extra.asset)};
             case 'image':
@@ -1209,8 +1213,16 @@ const start = (root, api, response, strings) => {
      * @param {string|undefined} media audio or video for media objects.
      * @param {HTMLElement} trigger The menu item.
      * @param {string} [presetname] A physical thing of the Add menu (a PHYSICAL key; kind is its kind).
+     * @param {string} [roomprop] One of the room's own props (a model drawn from the room's file, no file chosen).
      */
-    const addObject = (kind, media, trigger, presetname) => {
+    // The room's own props (room_looks; the airport's suitcase), which a model thing can be.
+    const roomPropsOf = (scene) => {
+        const env = scene && scene.environment;
+        const def = env && env.type === 'pack' ? (context.presets || {})[`${env.pack}/${env.room}`] : null;
+        return def && Array.isArray(def.props) ? def.props.filter((p) => p && typeof p.name === 'string') : [];
+    };
+
+    const addObject = (kind, media, trigger, presetname, roomprop) => {
         // A role-play pair and a "No entry until..." block are added their own way.
         const special = {roleplay: addRolePair, barrier: addBarrier, roomlabel: addRoomLabel}[kind];
         if (special) {
@@ -1233,7 +1245,13 @@ const start = (root, api, response, strings) => {
             return;
         }
         let assetpromise = Promise.resolve(null);
-        if (kind === 'model') {
+        const prop = kind === 'model' && roomprop ? roomPropsOf(scene).find((p) => p.name === roomprop) : null;
+        if (roomprop && !prop) {
+            return;
+        }
+        if (prop) {
+            assetpromise = Promise.resolve({roomprop: prop.name});
+        } else if (kind === 'model') {
             assetpromise = chooseAsset('model', ['models', 'assets'], trigger);
         } else if (kind === 'image') {
             assetpromise = chooseAsset('image', ['media', 'assets'], trigger);
@@ -1257,6 +1275,10 @@ const start = (root, api, response, strings) => {
             const count = getCollection(clone(state.current), collection)
                 .filter((o) => (preset ? String(o.name || '').startsWith(kindlabel)
                     : collection !== 'interactable' || o.kind === kind)).length;
+            // One of the room's own props is named after it ("Suitcase").
+            if (asset && asset.roomprop) {
+                return propLabel(asset.roomprop);
+            }
             // An exhibit is named after its package.
             if (kind === 'exhibit' && asset.title) {
                 return asset.title;
@@ -2002,6 +2024,33 @@ const start = (root, api, response, strings) => {
         root.querySelectorAll('[data-region="vrroom-editor-add-mediahead"]').forEach((el) => {
             el.classList.toggle('d-none', !anymedia);
         });
+        // The room's own props (the airport's suitcase): one button each, after the physical things.
+        const roomprops = roomPropsOf(model.getActiveScene());
+        root.querySelectorAll('[data-region="vrroom-editor-add-roomprops"]').forEach((holder) => {
+            const names = roomprops.map((p) => p.name).join('|');
+            if (holder.dataset.names !== names) {
+                holder.dataset.names = names;
+                const list = holder.parentElement;
+                list.querySelectorAll('[data-roomprop]').forEach((b) => (b.closest('li') || b).remove());
+                let after = holder;
+                roomprops.forEach((p) => {
+                    const li = document.createElement('li');
+                    const b = document.createElement('button');
+                    b.type = 'button';
+                    b.className = 'dropdown-item';
+                    b.dataset.action = 'vrroom-editor-add';
+                    b.dataset.kind = 'model';
+                    b.dataset.roomprop = p.name;
+                    b.textContent = propLabel(p.name);
+                    li.append(b);
+                    after.after(li);
+                    after = li;
+                });
+            }
+        });
+        root.querySelectorAll('[data-region="vrroom-editor-add-roomprophead"]').forEach((el) => {
+            el.classList.toggle('d-none', !roomprops.length || photo);
+        });
         // So do the physical things' heading and divider.
         const physical = Array.from(root.querySelectorAll('.dropdown-menu [data-action="vrroom-editor-add"][data-preset]'));
         const anyphysical = physical.some((button) => !(button.closest('li') || button).classList.contains('d-none'));
@@ -2256,7 +2305,7 @@ const start = (root, api, response, strings) => {
         switch (button.dataset.action) {
             case 'vrroom-editor-add':
                 e.preventDefault();
-                addObject(button.dataset.kind, button.dataset.media, button, button.dataset.preset);
+                addObject(button.dataset.kind, button.dataset.media, button, button.dataset.preset, button.dataset.roomprop);
                 break;
             case 'vrroom-editor-mode':
                 if (view) {

@@ -207,6 +207,9 @@ final class editor_manager_test extends \advanced_testcase {
         $presets = json_decode($loaded['presetsjson'], true);
         $this->assertArrayHasKey('gallery-hall', $presets);
         $this->assertSame(get_string('preset_galleryhall', 'mod_vrroom'), $presets['gallery-hall']['name']);
+        // The room's own props, which a thing can be: the airport's suitcase.
+        $airport = json_decode($loaded['presetsjson'], true)['vrroom/airport'];
+        $this->assertContains('suitcase', array_column($airport['props'], 'name'));
         // A person's avatar part by part, when the avatar designer is installed (optional).
         $info = json_decode($loaded['infojson'], true);
         if (class_exists('\\local_vravatar\\local\\design')) {

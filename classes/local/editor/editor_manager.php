@@ -1571,6 +1571,9 @@ final class editor_manager {
             ),
             // The room's own exhibits (contract C1), as the items the editor adds when the room is chosen.
             'exhibits' => self::room_exhibit_items($def),
+            // The room's own props (room_looks), which a thing can be (a model with "prop": the airport's suitcase).
+            'props' => array_values(array_map(fn($prop) => ['name' => (string)$prop['name']],
+                array_filter($def['props'] ?? [], 'is_array'))),
             // The room's live text screens (room_screens): their names and what each says when no scene changes it,
             // for the story editor's screens (DESIGN-story-editor.md stage 4).
             'screens' => array_map(
