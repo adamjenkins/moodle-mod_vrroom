@@ -88,7 +88,8 @@ const previews = [];
 /**
  * Add a "Preview from here" action to the flow's items (VR Companion's teacher preview).
  *
- * @param {Object} preview {label: text, open: (document, from {kind, id}) → void, kinds: item kinds it starts from}
+ * @param {Object} preview {label: text, open: (document, from {kind, id}) → void, kinds: item kinds it starts from,
+ *     accepts: optional (node {kind, id}) → bool, for the items of those kinds it starts from}
  */
 export const registerPreview = (preview) => {
     if (preview && typeof preview.open === 'function') {
@@ -415,12 +416,13 @@ export const init = (root, model, context, deps) => {
                 editb.setAttribute('aria-label', t('storyedit') + ': ' + words.label);
                 editb.addEventListener('click', () => edit(node.kind, node.id));
                 head.append(editb);
-                previews.filter((p) => !p.kinds || p.kinds.includes(node.kind)).forEach((p) => {
-                    const b = make('button', 'btn btn-link btn-sm p-0', p.label || t('storypreview'));
-                    b.type = 'button';
-                    b.addEventListener('click', () => p.open(model.getDocument(), {kind: node.kind, id: node.id}));
-                    head.append(b);
-                });
+                previews.filter((p) => (!p.kinds || p.kinds.includes(node.kind)) && (!p.accepts || p.accepts(node)))
+                    .forEach((p) => {
+                        const b = make('button', 'btn btn-link btn-sm p-0', p.label || t('storypreview'));
+                        b.type = 'button';
+                        b.addEventListener('click', () => p.open(model.getDocument(), {kind: node.kind, id: node.id}));
+                        head.append(b);
+                    });
                 li.append(head);
                 if (words.sub) {
                     li.append(make('div', 'small text-muted', words.sub));
