@@ -86,7 +86,8 @@ class backup_vrroom_activity_structure_step extends backup_questions_activity_st
         $this->add_question_usages($attempt, 'uniqueid');
 
         $overrides = new backup_nested_element('overrides');
-        $override = new backup_nested_element('override', ['id'], ['userid', 'timepressure', 'usermodified', 'timemodified']);
+        $override = new backup_nested_element('override', ['id'], ['userid', 'timepressure', 'groupalone', 'usermodified',
+            'timemodified']);
 
         $events = new backup_nested_element('events');
         $event = new backup_nested_element('event', ['id'], [

@@ -256,6 +256,10 @@ class Session {
         if (config.timepressure !== undefined && config.timepressure !== null && Number.isFinite(pressure)) {
             this.evaluatoroptions.timepressure = Math.max(0, Math.min(1, pressure));
         }
+        // The student can do group tasks alone (their override): their own part in a together is enough.
+        if (config.groupalone === true) {
+            this.evaluatoroptions.groupalone = true;
+        }
         this.metertimer = null;
         this.failasked = false;
         // A live room's shared meters (setSharedRoom), this visitor's time in the room, and the actions sent.

@@ -108,7 +108,7 @@ final class mechanics {
      * @param \stdClass $vrroom The activity row.
      * @param \stdClass $attempt The attempt row.
      * @param int|null $timenow Now; null: the attempt's finish if it has one, else the current time.
-     * @return array ['timepressure' => float 0..1, 'now' => float seconds into the attempt]
+     * @return array ['timepressure' => float 0..1, 'now' => float seconds into the attempt, 'groupalone' => bool]
      */
     public static function evaluator_options(\stdClass $vrroom, \stdClass $attempt, ?int $timenow = null): array {
         $end = $timenow ?? ((int)($attempt->timefinish ?? 0) > 0 ? (int)$attempt->timefinish : time());
@@ -116,6 +116,8 @@ final class mechanics {
             // The student's own time pressure when a teacher set one (overrides), else the activity's.
             'timepressure' => overrides::effective_timepressure($vrroom, (int)($attempt->userid ?? 0)) / 100.0,
             'now' => (float)max(0, $end - (int)($attempt->timestart ?? 0)),
+            // The student can do group tasks alone (their override): their own part in a together is enough.
+            'groupalone' => overrides::effective_groupalone($vrroom, (int)($attempt->userid ?? 0)),
         ];
     }
 }

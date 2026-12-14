@@ -110,6 +110,7 @@ class provider implements
         $collection->add_database_table('vrroom_overrides', [
             'userid' => 'privacy:metadata:vrroom_overrides:userid',
             'timepressure' => 'privacy:metadata:vrroom_overrides:timepressure',
+            'groupalone' => 'privacy:metadata:vrroom_overrides:groupalone',
             'usermodified' => 'privacy:metadata:vrroom_overrides:usermodified',
             'timemodified' => 'privacy:metadata:vrroom_overrides:timemodified',
         ], 'privacy:metadata:vrroom_overrides');
@@ -320,6 +321,7 @@ class provider implements
                 $pressure = \mod_vrroom\local\attempt\mechanics::clean_timepressure($override->timepressure);
                 writer::with_context($context)->export_data([get_string('privacy:override', self::COMPONENT)], (object)[
                     'timepressure' => \mod_vrroom\local\attempt\mechanics::timepressure_options()[$pressure],
+                    'groupalone' => transform::yesno(!empty($override->groupalone)),
                     'timemodified' => transform::datetime($override->timemodified),
                 ]);
             }

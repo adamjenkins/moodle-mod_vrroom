@@ -419,6 +419,7 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
         }
         $data->usermodified = (int)$this->get_mappingid('user', (int)($data->usermodified ?? 0), 0);
         $data->timepressure = \mod_vrroom\local\attempt\mechanics::clean_timepressure($data->timepressure ?? null);
+        $data->groupalone = empty($data->groupalone) ? 0 : 1;
         $data->timemodified = (int)($data->timemodified ?? 0);
         $oldid = (int)($data->id ?? 0);
         unset($data->id);

@@ -75,6 +75,29 @@ final class overrides_test extends \advanced_testcase {
     }
 
     /**
+     * "Can do group tasks alone" (stage 4): saved with the time pressure, kept when only the pressure is set again, and
+     * handed to the evaluator for the student's attempts (mechanics::evaluator_options()); no for anyone without it.
+     */
+    public function test_group_tasks_alone(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        $student = $this->getDataGenerator()->create_and_enrol($fx->course, 'student');
+        $other = $this->getDataGenerator()->create_and_enrol($fx->course, 'student');
+        $this->setUser($fx->teacher);
+        $vrroom = $DB->get_record('vrroom', ['id' => $fx->cm->instance]);
+
+        overrides::save($fx->cm, $fx->context, (int)$student->id, 50, true);
+        $this->assertTrue(overrides::effective_groupalone($vrroom, (int)$student->id));
+        overrides::set((int)$vrroom->id, (int)$student->id, 0);
+        $this->assertTrue(overrides::effective_groupalone($vrroom, (int)$student->id), 'kept');
+        $this->assertFalse(overrides::effective_groupalone($vrroom, (int)$other->id));
+        $attempt = (object)['userid' => $student->id, 'timestart' => 100, 'timefinish' => 160];
+        $this->assertTrue(\mod_vrroom\local\attempt\mechanics::evaluator_options($vrroom, $attempt)['groupalone']);
+        overrides::save($fx->cm, $fx->context, (int)$student->id, 50, false);
+        $this->assertFalse(\mod_vrroom\local\attempt\mechanics::evaluator_options($vrroom, $attempt)['groupalone']);
+    }
+
+    /**
      * Separate groups: a teacher without moodle/site:accessallgroups lists, saves, edits and deletes only their own
      * groups' students' overrides; with the capability, everyone's. Visible groups restrict nothing.
      */

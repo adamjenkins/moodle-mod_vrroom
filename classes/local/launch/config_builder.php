@@ -146,6 +146,8 @@ final class config_builder {
             // How fast the room's meters run down for this user (0..1): their override, else the activity's, as the
             // server's evaluation of the attempt applies it.
             'timepressure' => \mod_vrroom\local\attempt\overrides::effective_timepressure($vrroom, (int)$user->id) / 100.0,
+            // Whether this user can do group tasks (together) alone: their override, as the server's evaluation applies it.
+            'groupalone' => \mod_vrroom\local\attempt\overrides::effective_groupalone($vrroom, (int)$user->id),
             // The time of day in rooms that have times of day (daylight): the start, the minutes of a day (0: still)
             // and the server time the day is counted from: the attempt's start, so a fresh attempt begins at the start
             // time of day and a resumed one carries on (0 in a preview: the viewer counts from the page's start). In a

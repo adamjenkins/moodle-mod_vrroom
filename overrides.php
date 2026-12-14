@@ -80,13 +80,14 @@ if ($action === 'edit') {
         ['students' => $students, 'userid' => $edit]
     );
     $form->set_data(['id' => $cm->id, 'userid' => $edit ?: '',
-        'timepressure' => $override ? (int)$override->timepressure : mechanics::clean_timepressure($vrroom->timepressure)]);
+        'timepressure' => $override ? (int)$override->timepressure : mechanics::clean_timepressure($vrroom->timepressure),
+        'groupalone' => $override ? (int)$override->groupalone : 0]);
     if ($form->is_cancelled()) {
         redirect($url);
     }
     if ($data = $form->get_data()) {
         // Refused (thrown) unless the student is one of this teacher's here, whatever the form's list held.
-        overrides::save($cm, $context, $edit ?: (int)$data->userid, $data->timepressure);
+        overrides::save($cm, $context, $edit ?: (int)$data->userid, $data->timepressure, !empty($data->groupalone));
         redirect($url, get_string('overridesaved', 'mod_vrroom'), null, \core\output\notification::NOTIFY_SUCCESS);
     }
     echo $OUTPUT->header();
@@ -125,9 +126,9 @@ if (!$rows) {
     require_once($CFG->libdir . '/tablelib.php');
     // Every data column sorts when its header is clicked (by name until then), the sort kept the core way.
     $table = new flexible_table('mod-vrroom-overrides');
-    $table->define_columns(['student', 'timepressure', 'timemodified', 'actions']);
+    $table->define_columns(['student', 'timepressure', 'groupalone', 'timemodified', 'actions']);
     $table->define_headers([get_string('overrideuser', 'mod_vrroom'), get_string('timepressure', 'mod_vrroom'),
-        get_string('lastmodified'), get_string('actions')]);
+        get_string('overridegroupalone', 'mod_vrroom'), get_string('lastmodified'), get_string('actions')]);
     $table->define_baseurl($url);
     $table->sortable(true, 'student', SORT_ASC);
     $table->no_sorting('actions');
@@ -136,6 +137,7 @@ if (!$rows) {
     $rows = table_sort::rows($rows, $table->get_sort_columns(), [
         'student' => fn($row) => core_text::strtolower($name((int)$row->userid)),
         'timepressure' => fn($row) => (int)$row->timepressure,
+        'groupalone' => fn($row) => (int)$row->groupalone,
         'timemodified' => fn($row) => (int)$row->timemodified,
     ]);
     foreach ($rows as $row) {
@@ -150,6 +152,7 @@ if (!$rows) {
         $table->add_data([
             $who,
             s($labels[mechanics::clean_timepressure($row->timepressure)]),
+            get_string(!empty($row->groupalone) ? 'yes' : 'no'),
             userdate((int)$row->timemodified, get_string('strftimedatetimeshort', 'core_langconfig')),
             $actions,
         ]);

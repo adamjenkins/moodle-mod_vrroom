@@ -64,6 +64,9 @@ class user_override extends \moodleform {
             mechanics::timepressure_options()
         );
         $mform->addHelpButton('timepressure', 'overridetimepressure', 'mod_vrroom');
+        $mform->addElement('advcheckbox', 'groupalone', get_string('overridegroupalone', 'mod_vrroom'),
+            get_string('overridegroupalone_label', 'mod_vrroom'));
+        $mform->addHelpButton('groupalone', 'overridegroupalone', 'mod_vrroom');
         $this->add_action_buttons(true, get_string('save'));
     }
 

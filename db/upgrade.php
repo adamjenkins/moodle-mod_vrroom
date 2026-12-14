@@ -324,5 +324,15 @@ function xmldb_vrroom_upgrade(int $oldversion): bool {
         upgrade_mod_savepoint(true, 2026121405, 'vrroom');
     }
 
+    if ($oldversion < 2026121500) {
+        // A student's override: can do group tasks (together) alone (DESIGN-shared-state, stage 4).
+        $table = new xmldb_table('vrroom_overrides');
+        $field = new xmldb_field('groupalone', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0', 'timepressure');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_mod_savepoint(true, 2026121500, 'vrroom');
+    }
+
     return true;
 }

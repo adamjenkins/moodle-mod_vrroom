@@ -48,12 +48,16 @@ class overrides {
      * @param int $vrroomid The activity.
      * @param int $userid The student.
      * @param mixed $timepressure Per cent.
+     * @param bool|null $groupalone Whether the student can do group tasks alone; null: unchanged (no for a new one).
      * @return void
      */
-    public static function set(int $vrroomid, int $userid, $timepressure): void {
+    public static function set(int $vrroomid, int $userid, $timepressure, ?bool $groupalone = null): void {
         global $DB, $USER;
-        $row = self::get($vrroomid, $userid) ?? (object)['vrroomid' => $vrroomid, 'userid' => $userid];
+        $row = self::get($vrroomid, $userid) ?? (object)['vrroomid' => $vrroomid, 'userid' => $userid, 'groupalone' => 0];
         $row->timepressure = mechanics::clean_timepressure($timepressure);
+        if ($groupalone !== null) {
+            $row->groupalone = $groupalone ? 1 : 0;
+        }
         $row->usermodified = (int)($USER->id ?? 0);
         $row->timemodified = time();
         if (isset($row->id)) {
@@ -147,23 +151,25 @@ class overrides {
      * @param \context_module $context Its context.
      * @param int $userid The student.
      * @param mixed $timepressure Per cent.
+     * @param bool $groupalone Whether the student can do group tasks (together) alone.
      * @return void
      * @throws \moodle_exception overridenotstudent
      */
-    public static function save($cm, \context_module $context, int $userid, $timepressure): void {
+    public static function save($cm, \context_module $context, int $userid, $timepressure, bool $groupalone = false): void {
         if (!isset(self::students($cm, $context)[$userid])) {
             throw new \moodle_exception('overridenotstudent', 'mod_vrroom');
         }
         $vrroomid = (int)$cm->instance;
         $existed = self::get($vrroomid, $userid) !== null;
-        self::set($vrroomid, $userid, $timepressure);
+        self::set($vrroomid, $userid, $timepressure, $groupalone);
         $row = self::get($vrroomid, $userid);
         $class = $existed ? \mod_vrroom\event\user_override_updated::class : \mod_vrroom\event\user_override_created::class;
         $class::create([
             'objectid' => $row->id,
             'context' => $context,
             'relateduserid' => $userid,
-            'other' => ['vrroomid' => $vrroomid, 'timepressure' => (int)$row->timepressure],
+            'other' => ['vrroomid' => $vrroomid, 'timepressure' => (int)$row->timepressure,
+                'groupalone' => (int)$row->groupalone],
         ])->trigger();
     }
 
@@ -201,5 +207,18 @@ class overrides {
     public static function effective_timepressure(\stdClass $vrroom, int $userid): int {
         $override = $userid > 0 && !empty($vrroom->id) ? self::get((int)$vrroom->id, $userid) : null;
         return mechanics::clean_timepressure($override ? $override->timepressure : ($vrroom->timepressure ?? null));
+    }
+
+    /**
+     * Whether a student can do group tasks (together) alone at an activity: their own part is enough (their override;
+     * no without one).
+     *
+     * @param \stdClass $vrroom The activity row.
+     * @param int $userid The student.
+     * @return bool
+     */
+    public static function effective_groupalone(\stdClass $vrroom, int $userid): bool {
+        $override = $userid > 0 && !empty($vrroom->id) ? self::get((int)$vrroom->id, $userid) : null;
+        return $override !== null && !empty($override->groupalone);
     }
 }

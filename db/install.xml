@@ -213,12 +213,13 @@
         <KEY NAME="reportedid" TYPE="foreign" FIELDS="reportedid" REFTABLE="user" REFFIELDS="id"/>
       </KEYS>
     </TABLE>
-    <TABLE NAME="vrroom_overrides" COMMENT="A teacher's settings for one student of an activity, in place of the activity's own (time pressure).">
+    <TABLE NAME="vrroom_overrides" COMMENT="A teacher's settings for one student of an activity, in place of the activity's own (time pressure, group tasks alone).">
       <FIELDS>
         <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
         <FIELD NAME="vrroomid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The activity."/>
         <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The student."/>
         <FIELD NAME="timepressure" TYPE="int" LENGTH="3" NOTNULL="true" DEFAULT="100" SEQUENCE="false" COMMENT="How fast the room's meters run down for this student, per cent: 100, 50 or 0 (off)."/>
+        <FIELD NAME="groupalone" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="1: the student can do group tasks (together) alone: their own part is enough."/>
         <FIELD NAME="usermodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The teacher who set it last."/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
       </FIELDS>
