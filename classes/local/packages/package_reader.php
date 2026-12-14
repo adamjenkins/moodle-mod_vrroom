@@ -164,13 +164,12 @@ final class package_reader {
         $size = is_file($zip) ? (int)filesize($zip) : 0;
         $archive = new \ZipArchive();
         if ($size === 0 || $archive->open($zip, \ZipArchive::RDONLY) !== true) {
-            $this->fail('', '', 'is not a zip file (a .vrpack is an ordinary zip)');
+            $this->fail('', '', get_string('pkgread_notzip', 'mod_vrroom'));
             return [];
         }
         if (package_limits::overlapping($archive, $size)) {
             $archive->close();
-            $this->fail('', '', 'has entries that share their packed bytes (they add up to more than the file itself); '
-                . 'that is how zip bombs are made, and a real package never needs it');
+            $this->fail('', '', get_string('pkgread_overlapping', 'mod_vrroom'));
             return [];
         }
         $entries = [];
@@ -181,7 +180,7 @@ final class package_reader {
             if ($name === '' || str_ends_with($name, '/')) {
                 // A folder entry: allowed only for the known folders.
                 if (!in_array(rtrim($name, '/'), self::FOLDERS, true)) {
-                    $this->fail($name, '', 'is a folder a package may not have (only models/, media/ and lang/)');
+                    $this->fail($name, '', get_string('pkgread_folderentry', 'mod_vrroom'));
                 }
                 continue;
             }
@@ -190,7 +189,7 @@ final class package_reader {
             }
             $lower = \core_text::strtolower($name);
             if (isset($seen[$lower])) {
-                $this->fail($name, '', 'is in the package twice (names are compared without case)');
+                $this->fail($name, '', get_string('pkgread_duplicate', 'mod_vrroom'));
                 continue;
             }
             $seen[$lower] = true;
@@ -198,19 +197,18 @@ final class package_reader {
                 $archive->getExternalAttributesIndex($i, $opsys, $attr) && $opsys === \ZipArchive::OPSYS_UNIX
                     && (($attr >> 16) & 0170000) === 0120000
             ) {
-                $this->fail($name, '', 'is a symbolic link; a package holds only plain files');
+                $this->fail($name, '', get_string('pkgread_symlink', 'mod_vrroom'));
                 continue;
             }
             if (($stat['encryption_method'] ?? 0) !== 0) {
-                $this->fail($name, '', 'is encrypted; a package may not be');
+                $this->fail($name, '', get_string('pkgread_encrypted', 'mod_vrroom'));
                 continue;
             }
             $declared = (int)($stat['size'] ?? 0);
             $packed = (int)($stat['comp_size'] ?? 0);
             // No size limit: only the zip-bomb guard (package_limits).
             if ($declared > 0 && ($packed === 0 || $declared / $packed > package_limits::RATIO)) {
-                $this->fail($name, '', 'is compressed more than ' . package_limits::RATIO
-                    . ' times; that is how zip bombs are made, and real content never needs it');
+                $this->fail($name, '', get_string('pkgread_ratio', 'mod_vrroom', package_limits::RATIO));
                 continue;
             }
             $entries[$name] = $declared;
@@ -233,28 +231,25 @@ final class package_reader {
             count($segments) > 2 || preg_match('~^[A-Za-z0-9][A-Za-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)?\z~', $name) !== 1
                 || str_contains($name, '..')
         ) {
-            $this->fail($name, '', 'has a name a package may not use: letters, digits, dots, dashes and '
-                . 'underscores only, at most one folder deep, no ".."');
+            $this->fail($name, '', get_string('pkgread_badname', 'mod_vrroom'));
             return false;
         }
         // At the root: the known files, and pictures the room names (its environment picture).
         $picture = preg_match('/^[a-z0-9][a-z0-9_-]*\.(jpg|jpeg|png)$/', $name) === 1;
         if ($root && !in_array($name, self::ROOT_FILES, true) && !$picture) {
-            $this->fail($name, '', 'is not a file a package may have at its root (' . implode(', ', self::ROOT_FILES)
-                . ', and pictures)');
+            $this->fail($name, '', get_string('pkgread_rootfile', 'mod_vrroom', implode(', ', self::ROOT_FILES)));
             return false;
         }
         if (!$root && !in_array($segments[0], self::FOLDERS, true)) {
-            $this->fail($name, '', 'is in a folder a package may not have (only models/, media/ and lang/)');
+            $this->fail($name, '', get_string('pkgread_folder', 'mod_vrroom'));
             return false;
         }
         if ($name !== 'LICENSE' && self::type_of($name) === null) {
-            $this->fail($name, '', 'is of a type a package may not hold (allowed: .glb, .jpg, .png, .json, .md; no SVG, '
-                . 'HTML, audio or scripts)');
+            $this->fail($name, '', get_string('pkgread_type', 'mod_vrroom'));
             return false;
         }
         if (!$root && $segments[0] === 'lang' && preg_match('/^[a-z]{2,3}(_[a-z]{2,4})?\.json$/', $segments[1]) !== 1) {
-            $this->fail($name, '', 'must be lang/<language code>.json, such as lang/en.json');
+            $this->fail($name, '', get_string('pkgread_langname', 'mod_vrroom'));
             return false;
         }
         return true;
@@ -285,7 +280,7 @@ final class package_reader {
     private function extract(string $zip, array $entries, string $workdir): array {
         $archive = new \ZipArchive();
         if ($archive->open($zip, \ZipArchive::RDONLY) !== true) {
-            $this->fail('', '', 'could not be opened again to unpack it');
+            $this->fail('', '', get_string('pkgread_reopen', 'mod_vrroom'));
             return [];
         }
         $files = [];
@@ -298,7 +293,7 @@ final class package_reader {
                 if ($in) {
                     fclose($in);
                 }
-                $this->fail($name, '', 'could not be unpacked here (the server could not write it; is its disk full?)');
+                $this->fail($name, '', get_string('pkgread_unpackwrite', 'mod_vrroom'));
                 continue;
             }
             $count = 0;
@@ -326,11 +321,11 @@ final class package_reader {
             }
             fclose($out);
             if ($short) {
-                $this->fail($name, '', 'could not be unpacked here (the server could not write all of it; is its disk full?)');
+                $this->fail($name, '', get_string('pkgread_unpackshort', 'mod_vrroom'));
                 continue;
             }
             if ($toolong || $count !== $declared) {
-                $this->fail($name, '', 'unpacks to a different size than the zip says; the package is damaged or forged');
+                $this->fail($name, '', get_string('pkgread_sizemismatch', 'mod_vrroom'));
                 continue;
             }
             $files[$name] = $target;
@@ -360,17 +355,17 @@ final class package_reader {
                 case 'image':
                     $size = image_header::size((string)file_get_contents($file, false, null, 0, 65536));
                     if ($size === null) {
-                        $this->fail($name, '', 'is not a PNG, JPEG or WebP image (by its contents, whatever its name)');
+                        $this->fail($name, '', get_string('pkgread_notimage', 'mod_vrroom'));
                     } else if (max($size['width'], $size['height']) > package_limits::ADVICE['texture']) {
-                        $this->advise($name, '', "is {$size['width']} × {$size['height']} pixels; past "
-                            . package_limits::ADVICE['texture'] . ' pixels on its longer side some phones and headsets show '
-                            . 'it scaled down or not at all');
+                        $a = (object)['width' => $size['width'], 'height' => $size['height'],
+                            'limit' => package_limits::ADVICE['texture']];
+                        $this->advise($name, '', get_string('pkgread_imagelarge', 'mod_vrroom', $a));
                     }
                     break;
                 case 'json':
                     $data = json_decode((string)file_get_contents($file), true, 32);
                     if (!is_array($data)) {
-                        $this->fail($name, '', 'is not valid JSON (or is nested deeper than 32 levels)');
+                        $this->fail($name, '', get_string('pkgread_json', 'mod_vrroom'));
                     }
                     break;
                 default:
@@ -388,22 +383,22 @@ final class package_reader {
      */
     private function budget(string $name, array $stats): void {
         $checks = [
-            'triangles' => [$stats['triangles'], 'triangles'],
-            'drawcalls' => [$stats['drawcalls'], 'mesh parts (draw calls)'],
-            'nodes' => [$stats['nodes'], 'nodes'],
-            'texturebytes' => [$stats['texturebytes'], 'bytes of decoded textures'],
+            'triangles' => [$stats['triangles'], 'pkgread_budgettriangles'],
+            'drawcalls' => [$stats['drawcalls'], 'pkgread_budgetdrawcalls'],
+            'nodes' => [$stats['nodes'], 'pkgread_budgetnodes'],
+            'texturebytes' => [$stats['texturebytes'], 'pkgread_budgettexturebytes'],
         ];
         foreach ($checks as $limit => [$value, $what]) {
             if ($value > package_limits::ADVICE[$limit]) {
-                $this->advise($name, '', "has {$value} {$what}; past " . package_limits::ADVICE[$limit]
-                    . ' it may load slowly or not at all on a phone or headset');
+                $a = (object)['value' => $value, 'limit' => package_limits::ADVICE[$limit]];
+                $this->advise($name, '', get_string($what, 'mod_vrroom', $a));
             }
         }
         foreach ($stats['images'] as $i => $image) {
             if (max($image['width'], $image['height']) > package_limits::ADVICE['texture']) {
-                $this->advise($name, '', "has a {$image['width']} × {$image['height']} picture (images[{$i}]); past "
-                    . package_limits::ADVICE['texture'] . ' pixels on its longer side some phones and headsets show it '
-                    . 'scaled down or not at all');
+                $a = (object)['width' => $image['width'], 'height' => $image['height'], 'index' => $i,
+                    'limit' => package_limits::ADVICE['texture']];
+                $this->advise($name, '', get_string('pkgread_modelimagelarge', 'mod_vrroom', $a));
             }
         }
     }
@@ -416,10 +411,9 @@ final class package_reader {
      */
     private function text_file(string $name, string $text): void {
         if (!mb_check_encoding($text, 'UTF-8')) {
-            $this->fail($name, '', 'is not UTF-8 text');
+            $this->fail($name, '', get_string('pkgread_notutf8', 'mod_vrroom'));
         } else if (preg_match('~<\s*[A-Za-z!/?]~', $text) === 1) {
-            $this->fail($name, '', 'contains HTML (or something that looks like it); write plain text or Markdown '
-                . 'without tags');
+            $this->fail($name, '', get_string('pkgread_texthtml', 'mod_vrroom'));
         }
     }
 
@@ -432,84 +426,80 @@ final class package_reader {
      */
     private function package(array $files, array $stats): array {
         if (!isset($files['package.json'])) {
-            $this->fail('package.json', '', 'is missing: every package needs one');
+            $this->fail('package.json', '', get_string('pkgread_nopackagejson', 'mod_vrroom'));
             return [[], [], []];
         }
         $package = json_decode((string)file_get_contents($files['package.json']), true, 32);
         $texts = $this->texts($files);
         if (($package['schema'] ?? null) !== self::SCHEMA) {
-            $this->fail('package.json', 'schema', 'must be "' . self::SCHEMA . '"');
+            $this->fail('package.json', 'schema', get_string('pkgread_schema', 'mod_vrroom', self::SCHEMA));
             return [[], [], $texts];
         }
         $kind = $package['kind'] ?? null;
         if ($kind === world_reader::KIND) {
             // A world (a whole activity, a story) is read by world_reader, from the world.json at its root.
-            $this->fail('package.json', 'kind', 'is "world": a world package (several rooms, with world.json at its '
-                . 'root) is added to the site\'s story library, an empty room or the room editor, not as one room');
+            $this->fail('package.json', 'kind', get_string('pkgread_kindworld', 'mod_vrroom'));
             return [[], [], $texts];
         }
         if ($kind !== 'room' && $kind !== 'exhibit') {
-            $this->fail('package.json', 'kind', 'must be "room" or "exhibit"');
+            $this->fail('package.json', 'kind', get_string('pkgread_kind', 'mod_vrroom'));
             return [[], [], $texts];
         }
         $id = $package['id'] ?? null;
         if (!is_string($id) || preg_match(environment_registry::ROOM_PATTERN, $id) !== 1) {
-            $this->fail('package.json', 'id', 'must be 1-40 lower-case letters, digits and dashes, starting with a letter '
-                . 'or digit');
+            $this->fail('package.json', 'id', get_string('pkgread_id', 'mod_vrroom'));
             $id = 'room';
         }
         if (!is_string($package['version'] ?? null) || preg_match('/^\d{1,4}\.\d{1,4}\.\d{1,4}$/', $package['version']) !== 1) {
-            $this->fail('package.json', 'version', 'must be x.y.z, such as 1.0.0');
+            $this->fail('package.json', 'version', get_string('pkgread_version', 'mod_vrroom'));
         }
         foreach (['title', 'summary'] as $key) {
             if (
                 !is_string($package[$key] ?? null) || (!self::has_text($texts, $package[$key])
                     && !isset($this->refusedtexts[$package[$key]]))
             ) {
-                $this->fail('package.json', $key, 'must be a key of a file in lang/ (the text itself goes there)');
+                $this->fail('package.json', $key, get_string('pkgread_textkey', 'mod_vrroom'));
             }
         }
         // The licence is the maker's own choice, never held to a list, and may be left out: an id
         // such as CC-BY-4.0 or All-rights-reserved, or their own words, with its terms in LICENSE; or none stated yet.
         $licence = $package['licence'] ?? null;
         if (!environment_registry::valid_package_licence($licence)) {
-            $this->fail('package.json', 'licence', 'must be the package\'s licence as you choose it, up to '
-                . environment_registry::MAX_LICENCE_LENGTH . ' characters of plain text such as CC-BY-4.0 or '
-                . environment_registry::CLOSED_LICENCE . ', or left out when you state none');
+            $a = (object)['length' => environment_registry::MAX_LICENCE_LENGTH,
+                'closed' => environment_registry::CLOSED_LICENCE];
+            $this->fail('package.json', 'licence', get_string('pkgread_licence', 'mod_vrroom', $a));
         } else if (is_string($licence) && $licence !== '' && !isset($files['LICENSE'])) {
-            $this->fail('LICENSE', '', 'is missing: a package that states a licence needs its terms (or a short '
-                . 'statement of them) in LICENSE');
+            $this->fail('LICENSE', '', get_string('pkgread_nolicencefile', 'mod_vrroom'));
         }
         // Who made it, where it lives, what it is for and for whom: the maker's own words, none of them required or held
         // to a list. Plain text only.
         $credits = $package['credits'] ?? [];
         if (!is_array($credits) || !array_is_list($credits)) {
-            $this->fail('package.json', 'credits', 'must be a list of makers as {"name", "role"} (or left out)');
+            $this->fail('package.json', 'credits', get_string('pkgread_credits', 'mod_vrroom'));
             $credits = [];
         }
         $names = [];
         foreach ($credits as $i => $credit) {
             if (!is_array($credit) || !self::plain($credit['name'] ?? null) || trim($credit['name']) === '') {
-                $this->fail('package.json', "credits[{$i}].name", 'must be a name in plain text');
+                $this->fail('package.json', "credits[{$i}].name", get_string('pkgread_creditname', 'mod_vrroom'));
                 continue;
             }
             if (array_key_exists('role', $credit) && !self::plain($credit['role'])) {
-                $this->fail('package.json', "credits[{$i}].role", 'must be plain text');
+                $this->fail('package.json', "credits[{$i}].role", get_string('pkgread_creditrole', 'mod_vrroom'));
                 continue;
             }
             $names[] = trim($credit['name']) . (is_string($credit['role'] ?? null) && trim($credit['role']) !== ''
                 ? ' (' . trim($credit['role']) . ')' : '');
         }
         if (array_key_exists('source', $package) && !self::plain($package['source'])) {
-            $this->fail('package.json', 'source', 'must be plain text: where the package comes from, such as its web '
-                . 'address (or left out)');
+            $this->fail('package.json', 'source', get_string('pkgread_source', 'mod_vrroom'));
         }
         $subjects = $package['subjects'] ?? [];
         if (
             !is_array($subjects) || !array_is_list($subjects)
                 || count(array_filter($subjects, fn($w) => self::plain($w) && trim($w) !== '')) !== count($subjects)
         ) {
-            $this->fail('package.json', 'subjects', 'must be a list of subjects in plain text, any you like (or left out)');
+            $this->fail('package.json', 'subjects', get_string('pkgread_subjects', 'mod_vrroom'));
         }
         if (array_key_exists('ages', $package)) {
             $ages = $package['ages'];
@@ -517,21 +507,21 @@ final class package_reader {
                 !is_array($ages) || !array_is_list($ages) || count($ages) !== 2 || !is_int($ages[0]) || !is_int($ages[1])
                     || $ages[0] < 0 || $ages[0] > $ages[1]
             ) {
-                $this->fail('package.json', 'ages', 'must be [youngest, oldest] in whole years (or left out)');
+                $this->fail('package.json', 'ages', get_string('pkgread_ages', 'mod_vrroom'));
             }
         }
         if (array_key_exists('review', $package) && !is_array($package['review'])) {
-            $this->fail('package.json', 'review', 'must be an object {by, date, scope} or {}');
+            $this->fail('package.json', 'review', get_string('pkgread_review', 'mod_vrroom'));
         }
         if ($kind === 'exhibit') {
             return [$package, $this->exhibit($package, $files, $stats, $texts), $texts];
         }
         if (!isset($files['room.glb'])) {
-            $this->fail('room.glb', '', 'is missing: a room package needs its model');
+            $this->fail('room.glb', '', get_string('pkgread_noroomglb', 'mod_vrroom'));
         }
         $raw = $package['room'] ?? null;
         if (!is_array($raw) || array_is_list($raw)) {
-            $this->fail('package.json', 'room', 'must be the room: the keys of a room pack\'s manifest room');
+            $this->fail('package.json', 'room', get_string('pkgread_room', 'mod_vrroom'));
             return [$package, [], $texts];
         }
         // The room as VR room's own checks know it: a room of a pack laid out as rooms/<id>/.
@@ -556,8 +546,7 @@ final class package_reader {
         }
         foreach ($this->text_keys($room) as $key) {
             if (!self::has_text($texts, $key) && !isset($this->refusedtexts[$key])) {
-                $this->fail('package.json', $key, 'has no text in lang/: the room names it (a place, a level or a seat '
-                    . 'label)');
+                $this->fail('package.json', $key, get_string('pkgread_roomtext', 'mod_vrroom'));
             }
         }
         return [$package, $room, $texts];
@@ -580,13 +569,13 @@ final class package_reader {
         foreach (array_keys($package) as $key) {
             if (!in_array($key, $known, true)) {
                 $this->fail('package.json', (string)$key, in_array($key, self::LATER_KEYS, true)
-                    ? 'is not shown by this version of VR room yet: leave it out for now'
-                    : 'is not a key of an exhibit package');
+                    ? get_string('pkgread_laterkey', 'mod_vrroom')
+                    : get_string('pkgread_unknownkey', 'mod_vrroom'));
             }
         }
         $text = function (string $key, $value) use ($texts): string {
             if (!is_string($value) || (!self::has_text($texts, $value) && !isset($this->refusedtexts[$value]))) {
-                $this->fail('package.json', $key, 'must be a key of a file in lang/ (the text itself goes there)');
+                $this->fail('package.json', $key, get_string('pkgread_textkey', 'mod_vrroom'));
                 return '';
             }
             return $value;
@@ -597,7 +586,7 @@ final class package_reader {
             !is_string($model) || !str_starts_with($model, 'models/') || self::type_of($model) !== 'glb'
                 || !isset($files[$model])
         ) {
-            $this->fail('package.json', 'model', 'must name the exhibit\'s model in the package: models/<name>.glb');
+            $this->fail('package.json', 'model', get_string('pkgread_model', 'mod_vrroom'));
         }
         $nodes = $modelstats['nodenames'] ?? [];
         $clips = $modelstats['clipnames'] ?? [];
@@ -608,23 +597,23 @@ final class package_reader {
         ) {
             // At most 20 m: a cut plane reaches twice the size from the origin, and the live state carries its offset
             // only up to 40 m (codec.js, exhibit record p).
-            $this->fail('package.json', 'size', 'must be [width, height, depth] in metres, each above 0 and at most 20');
+            $this->fail('package.json', 'size', get_string('pkgread_size', 'mod_vrroom'));
             $size = [1, 1, 1];
         } else if (array_filter($size, fn($v) => $v < 0.02)) {
-            $this->advise('package.json', 'size', 'is under 2 cm on a side: it may be hard to see or to point at');
+            $this->advise('package.json', 'size', get_string('pkgread_sizesmall', 'mod_vrroom'));
         }
         $exhibit = ['model' => is_string($model) ? $model : '', 'size' => array_map('floatval', $size), 'layers' => [],
             'parts' => [], 'time' => null];
         $layers = $package['layers'] ?? [];
         if (!is_array($layers) || !array_is_list($layers) || count($layers) > self::MAX_LAYERS) {
-            $this->fail('package.json', 'layers', 'must be a list of at most ' . self::MAX_LAYERS . ' layers');
+            $this->fail('package.json', 'layers', get_string('pkgread_layers', 'mod_vrroom', self::MAX_LAYERS));
             $layers = [];
         }
         $layerids = [];
         foreach ($layers as $i => $layer) {
             $id = is_array($layer) ? ($layer['id'] ?? null) : null;
             if (!is_string($id) || preg_match(self::NAME_PATTERN, $id) !== 1 || isset($layerids[$id])) {
-                $this->fail('package.json', "layers[{$i}].id", 'must be a new name of lower-case letters, digits and dashes');
+                $this->fail('package.json', "layers[{$i}].id", get_string('pkgread_newname', 'mod_vrroom'));
                 continue;
             }
             $layerids[$id] = true;
@@ -633,21 +622,21 @@ final class package_reader {
         }
         $parts = $package['parts'] ?? [];
         if (!is_array($parts) || !array_is_list($parts) || count($parts) > self::MAX_PARTS) {
-            $this->fail('package.json', 'parts', 'must be a list of at most ' . self::MAX_PARTS . ' parts');
+            $this->fail('package.json', 'parts', get_string('pkgread_parts', 'mod_vrroom', self::MAX_PARTS));
             $parts = [];
         }
         $seen = [];
         foreach ($parts as $i => $part) {
             $node = is_array($part) ? ($part['node'] ?? null) : null;
             if (!is_string($node) || !in_array($node, $nodes, true) || isset($seen[$node])) {
-                $this->fail('package.json', "parts[{$i}].node", 'must name a node of the model, once (the model has: '
-                    . s(implode(', ', array_slice($nodes, 0, 20))) . ')');
+                $a = s(implode(', ', array_slice($nodes, 0, 20)));
+                $this->fail('package.json', "parts[{$i}].node", get_string('pkgread_partnode', 'mod_vrroom', $a));
                 continue;
             }
             $seen[$node] = true;
             $layer = $part['layer'] ?? null;
             if ($layer !== null && !isset($layerids[$layer])) {
-                $this->fail('package.json', "parts[{$i}].layer", 'must be the id of one of the layers');
+                $this->fail('package.json', "parts[{$i}].layer", get_string('pkgread_partlayer', 'mod_vrroom'));
                 $layer = null;
             }
             $exhibit['parts'][] = ['node' => $node, 'title' => $text("parts[{$i}].title", $part['title'] ?? null),
@@ -664,15 +653,14 @@ final class package_reader {
             // Counting open edges reads the whole model into memory: past OPEN_EDGES_BYTES it is skipped, and said.
             $toolarge = isset($files[$exhibit['model']]) && filesize($files[$exhibit['model']]) > self::OPEN_EDGES_BYTES;
             if ($exhibit['cut'] && $toolarge) {
-                $this->advise($exhibit['model'], '', 'is too large for the server to check its cut parts are closed; a part '
-                    . 'that is not closed shows gaps when cut');
+                $this->advise($exhibit['model'], '', get_string('pkgread_cuttoolarge', 'mod_vrroom'));
             } else if ($exhibit['cut'] && isset($files[$exhibit['model']])) {
                 $cuttable = array_values(array_diff($partnodes, $exhibit['cut']['keep']));
                 foreach (glb_inspector::open_edges($files[$exhibit['model']], $cuttable) as $node => $open) {
                     if ($open > 0) {
                         $exhibit['open'][$node] = $open;
-                        $this->warnings[] = ['file' => $exhibit['model'], 'key' => $node, 'message' => "is not closed ({$open} "
-                            . 'open edges): cut, it shows gaps. Close its mesh, or keep it whole (cut.keep).'];
+                        $this->warnings[] = ['file' => $exhibit['model'], 'key' => $node,
+                            'message' => get_string('pkgread_openedges', 'mod_vrroom', $open)];
                     }
                 }
             }
@@ -710,35 +698,33 @@ final class package_reader {
      */
     private function exhibit_inside($inside, array $files, string $outside, callable $text): ?array {
         if (!is_array($inside) || array_is_list($inside)) {
-            $this->fail('package.json', 'inside', 'must be an object {model, walk, scale, entry, rides, still}');
+            $this->fail('package.json', 'inside', get_string('pkgread_inside', 'mod_vrroom'));
             return null;
         }
         $glb = fn($path) => is_string($path) && str_starts_with($path, 'models/') && self::type_of($path) === 'glb'
             && isset($files[$path]) && $path !== $outside;
         if (!$glb($inside['model'] ?? null)) {
-            $this->fail('package.json', 'inside.model', 'must name the inside\'s own model in the package: models/<name>.glb, '
-                . 'not the exhibit\'s');
+            $this->fail('package.json', 'inside.model', get_string('pkgread_insidemodel', 'mod_vrroom'));
             return null;
         }
         $walk = $inside['walk'] ?? null;
         if ($walk !== null && (!$glb($walk) || $walk === $inside['model'])) {
-            $this->fail('package.json', 'inside.walk', 'must name the inside\'s walk mesh in the package: models/<name>.glb');
+            $this->fail('package.json', 'inside.walk', get_string('pkgread_insidewalk', 'mod_vrroom'));
             return null;
         }
         $scale = $inside['scale'] ?? 1;
         if ((!is_int($scale) && !is_float($scale)) || $scale <= 0 || $scale > 1e9) {
-            $this->fail('package.json', 'inside.scale', 'must be how many times bigger the inside is shown, above 0');
+            $this->fail('package.json', 'inside.scale', get_string('pkgread_insidescale', 'mod_vrroom'));
             return null;
         }
         if ($scale < 1) {
-            $this->advise('package.json', 'inside.scale', 'is under 1: the inside is shown smaller than the exhibit, and '
-                . 'its title does not say how much');
+            $this->advise('package.json', 'inside.scale', get_string('pkgread_insidescalesmall', 'mod_vrroom'));
         }
         $entry = $this->inside_place($inside['entry'] ?? null, 'inside.entry');
         $still = array_key_exists('still', $inside) ? $this->inside_place($inside['still'], 'inside.still') : null;
         $rides = $inside['rides'] ?? [];
         if (!is_array($rides) || !array_is_list($rides)) {
-            $this->fail('package.json', 'inside.rides', 'must be a list of rides');
+            $this->fail('package.json', 'inside.rides', get_string('pkgread_rides', 'mod_vrroom'));
             $rides = [];
         }
         $kept = [];
@@ -746,25 +732,23 @@ final class package_reader {
             $where = "inside.rides[{$i}]";
             $id = is_array($ride) ? ($ride['id'] ?? null) : null;
             if (!is_string($id) || preg_match(self::NAME_PATTERN, $id) !== 1 || isset($kept[$id])) {
-                $this->fail('package.json', "{$where}.id", 'must be a new name of lower-case letters, digits and dashes');
+                $this->fail('package.json', "{$where}.id", get_string('pkgread_newname', 'mod_vrroom'));
                 continue;
             }
             $path = $ride['path'] ?? null;
             $points = is_array($path) && array_is_list($path) && count($path) >= 2
                 ? array_map(fn($p) => $this->inside_point($p), $path) : [null];
             if (in_array(null, $points, true)) {
-                $this->fail('package.json', "{$where}.path", 'must be 2 or more points [x, y, z] (feet '
-                    . 'heights, metres, within ' . (int)self::INSIDE_REACH . ' of the inside\'s origin)');
+                $this->fail('package.json', "{$where}.path", get_string('pkgread_ridepath', 'mod_vrroom', (int)self::INSIDE_REACH));
                 continue;
             }
             $speed = $ride['speed'] ?? 1.0;
             if ((!is_int($speed) && !is_float($speed)) || $speed <= 0) {
-                $this->fail('package.json', "{$where}.speed", 'must be a speed in metres a second, above 0');
+                $this->fail('package.json', "{$where}.speed", get_string('pkgread_ridespeed', 'mod_vrroom'));
                 continue;
             }
             if ($speed < 0.1 || $speed > 5) {
-                $this->advise('package.json', "{$where}.speed", 'is outside 0.1 to 5 m/s: very slow rides drag, fast ones '
-                    . 'make some riders feel sick in a headset');
+                $this->advise('package.json', "{$where}.speed", get_string('pkgread_ridespeedadvice', 'mod_vrroom'));
             }
             $kept[$id] = ['id' => $id, 'title' => $text("{$where}.title", $ride['title'] ?? null), 'path' => $points,
                 'speed' => (float)$speed];
@@ -787,8 +771,7 @@ final class package_reader {
         $point = is_array($place) ? $this->inside_point($place['position'] ?? null) : null;
         $yaw = is_array($place) ? ($place['yaw'] ?? 0) : null;
         if (!$point || (!is_int($yaw) && !is_float($yaw)) || abs($yaw) > 360) {
-            $this->fail('package.json', $where, 'must be {position: [x, y, z], yaw: degrees}, within '
-                . (int)self::INSIDE_REACH . ' m of the inside\'s origin');
+            $this->fail('package.json', $where, get_string('pkgread_insideplace', 'mod_vrroom', (int)self::INSIDE_REACH));
             return null;
         }
         return ['position' => $point, 'yaw' => (float)$yaw];
@@ -826,37 +809,35 @@ final class package_reader {
      */
     private function exhibit_sim($sim, array $size, $requires): ?array {
         if (!is_array($sim) || array_is_list($sim)) {
-            $this->fail('package.json', 'sim', 'must be an object {module, version, box, params}');
+            $this->fail('package.json', 'sim', get_string('pkgread_sim', 'mod_vrroom'));
             return null;
         }
         foreach (array_keys($sim) as $key) {
             if (!in_array($key, ['module', 'version', 'box', 'params'], true)) {
-                $this->fail('package.json', "sim.{$key}", 'is not a key of sim (it has module, version, box and params)');
+                $this->fail('package.json', "sim.{$key}", get_string('pkgread_simkey', 'mod_vrroom'));
             }
         }
         $name = $sim['module'] ?? null;
         if (!is_string($name) || preg_match(sim_registry::NAME_PATTERN, $name) !== 1) {
-            $this->fail('package.json', 'sim.module', 'must name a simulation module: lower-case letters and digits');
+            $this->fail('package.json', 'sim.module', get_string('pkgread_simmodule', 'mod_vrroom'));
             return null;
         }
         $version = $sim['version'] ?? null;
         if (!is_int($version) || $version < 1 || $version > 999) {
-            $this->fail('package.json', 'sim.version', 'must be the module\'s major version, a whole number (1 for a first '
-                . 'version)');
+            $this->fail('package.json', 'sim.version', get_string('pkgread_simversion', 'mod_vrroom'));
             return null;
         }
         if ($requires !== null) {
             $needs = is_array($requires) ? ($requires['sim'] ?? null) : null;
             if (is_array($needs) && array_key_exists($name, $needs) && (string)$needs[$name] !== (string)$version) {
-                $this->fail('package.json', 'requires.sim', "must ask for the same version of {$name} as sim.version");
+                $this->fail('package.json', 'requires.sim', get_string('pkgread_simrequires', 'mod_vrroom', $name));
             }
         }
         $box = $sim['box'] ?? null;
         $vector = fn($v, $lo, $hi) => is_array($v) && array_is_list($v) && count($v) === 3
             && !array_filter($v, fn($n) => !is_int($n) && !is_float($n) || $n < $lo || $n > $hi);
         if (!is_array($box) || !$vector($box['centre'] ?? null, -20, 20) || !$vector($box['size'] ?? null, 0.05, 20)) {
-            $this->fail('package.json', 'sim.box', 'must be {"centre": [x, y, z], "size": [width, height, depth]} in metres, '
-                . 'in the exhibit\'s own frame');
+            $this->fail('package.json', 'sim.box', get_string('pkgread_simbox', 'mod_vrroom'));
             return null;
         }
         foreach ([0, 1, 2] as $axis) {
@@ -864,7 +845,7 @@ final class package_reader {
             $lo = $axis === 1 ? 0 : -$size[$axis] / 2;
             $hi = $axis === 1 ? $size[1] : $size[$axis] / 2;
             if ($box['centre'][$axis] - $half < $lo - 0.001 || $box['centre'][$axis] + $half > $hi + 0.001) {
-                $this->fail('package.json', 'sim.box', 'must lie within the exhibit\'s size (its middle on the floor)');
+                $this->fail('package.json', 'sim.box', get_string('pkgread_simboxwithin', 'mod_vrroom'));
                 return null;
             }
         }
@@ -873,14 +854,14 @@ final class package_reader {
             'params' => []];
         $module = sim_registry::get($name);
         if (!$module) {
-            $this->warnings[] = ['file' => 'package.json', 'key' => 'sim.module', 'message' => "needs the simulation module "
-                . "{$name}, which this site does not have: the exhibit shows without it until an administrator installs it"];
+            $this->warnings[] = ['file' => 'package.json', 'key' => 'sim.module',
+                'message' => get_string('pkgread_simmissing', 'mod_vrroom', $name)];
             $kept['params'] = is_array($sim['params'] ?? null) ? $sim['params'] : [];
             return $kept;
         }
         if ($module->version() !== $version) {
-            $this->fail('package.json', 'sim.version', "must be {$module->version()}: this site's {$name} module is version "
-                . $module->version());
+            $a = (object)['version' => $module->version(), 'name' => $name];
+            $this->fail('package.json', 'sim.version', get_string('pkgread_simversionsite', 'mod_vrroom', $a));
             return null;
         }
         [$errors, $limits] = sim_registry::limits($module, $sim['params'] ?? null);
@@ -904,7 +885,7 @@ final class package_reader {
      */
     private function exhibit_readouts($readouts, ?array $time, callable $text, ?array $sim = null): array {
         if (!is_array($readouts) || !array_is_list($readouts)) {
-            $this->fail('package.json', 'readouts', 'must be a list of readouts');
+            $this->fail('package.json', 'readouts', get_string('pkgread_readouts', 'mod_vrroom'));
             return [];
         }
         $kept = [];
@@ -912,7 +893,7 @@ final class package_reader {
             $where = "readouts[{$i}]";
             $id = is_array($readout) ? ($readout['id'] ?? null) : null;
             if (!is_string($id) || preg_match(self::NAME_PATTERN, $id) !== 1 || isset($kept[$id])) {
-                $this->fail('package.json', "{$where}.id", 'must be a new name of lower-case letters, digits and dashes');
+                $this->fail('package.json', "{$where}.id", get_string('pkgread_newname', 'mod_vrroom'));
                 continue;
             }
             $source = $readout['source'] ?? 'clip';
@@ -924,23 +905,22 @@ final class package_reader {
                 continue;
             }
             if ($source !== 'clip') {
-                $this->fail('package.json', "{$where}.source", 'must be "clip" (a table over the clip\'s time) or "sim" (an '
-                    . 'output of the exhibit\'s simulation)');
+                $this->fail('package.json', "{$where}.source", get_string('pkgread_readoutsource', 'mod_vrroom'));
                 continue;
             }
             if (!$time) {
-                $this->fail('package.json', "{$where}.source", 'needs the exhibit\'s time: a clip readout is read at its moment');
+                $this->fail('package.json', "{$where}.source", get_string('pkgread_readoutnotime', 'mod_vrroom'));
                 continue;
             }
             $unit = $readout['unit'] ?? '';
             if (!is_string($unit) || $unit !== clean_param($unit, PARAM_NOTAGS)) {
-                $this->fail('package.json', "{$where}.unit", 'must be a unit in plain text');
+                $this->fail('package.json', "{$where}.unit", get_string('pkgread_unit', 'mod_vrroom'));
                 continue;
             }
             $table = $this->readout_table($readout['table'] ?? null, (float)$time['loop'], $where);
             $show = $readout['show'] ?? ['gauge', 'card'];
             if (!is_array($show) || !array_is_list($show) || !$show || array_diff($show, ['gauge', 'graph', 'card'])) {
-                $this->fail('package.json', "{$where}.show", 'must list how it is shown: "gauge", "graph" and/or "card"');
+                $this->fail('package.json', "{$where}.show", get_string('pkgread_readoutshow', 'mod_vrroom'));
                 continue;
             }
             if ($table) {
@@ -963,7 +943,7 @@ final class package_reader {
      */
     private function sim_readout(array $readout, string $where, ?array $sim, callable $text): ?array {
         if (!$sim) {
-            $this->fail('package.json', "{$where}.source", 'needs the exhibit\'s sim: a "sim" readout shows one of its outputs');
+            $this->fail('package.json', "{$where}.source", get_string('pkgread_readoutnosim', 'mod_vrroom'));
             return null;
         }
         $output = $readout['output'] ?? null;
@@ -971,26 +951,26 @@ final class package_reader {
         $outputs = $module ? array_column($module->outputs(), 'id') : null;
         $known = $outputs === null || in_array($output, $outputs, true);
         if (!is_string($output) || preg_match(self::NAME_PATTERN, $output) !== 1 || !$known) {
-            $this->fail('package.json', "{$where}.output", 'must name an output of the simulation'
-                . ($outputs !== null ? ' (' . implode(', ', $outputs) . ')' : ''));
+            $this->fail('package.json', "{$where}.output", $outputs !== null
+                ? get_string('pkgread_simoutputs', 'mod_vrroom', implode(', ', $outputs))
+                : get_string('pkgread_simoutput', 'mod_vrroom'));
             return null;
         }
         $range = $readout['range'] ?? null;
         $numbers = is_array($range) && array_is_list($range) && count($range) === 2
             && !array_filter($range, fn($v) => !is_int($v) && !is_float($v));
         if (!$numbers || $range[0] >= $range[1]) {
-            $this->fail('package.json', "{$where}.range", 'must be [lowest, highest], what its gauge\'s dial shows');
+            $this->fail('package.json', "{$where}.range", get_string('pkgread_readoutrange', 'mod_vrroom'));
             return null;
         }
         $unit = $readout['unit'] ?? '';
         if (!is_string($unit) || $unit !== clean_param($unit, PARAM_NOTAGS)) {
-            $this->fail('package.json', "{$where}.unit", 'must be a unit in plain text');
+            $this->fail('package.json', "{$where}.unit", get_string('pkgread_unit', 'mod_vrroom'));
             return null;
         }
         $show = $readout['show'] ?? ['gauge', 'card'];
         if (!is_array($show) || !array_is_list($show) || !$show || array_diff($show, ['gauge', 'card'])) {
-            $this->fail('package.json', "{$where}.show", 'must list how it is shown: "gauge" and/or "card" (a simulation\'s '
-                . 'readouts have no graph over a loop)');
+            $this->fail('package.json', "{$where}.show", get_string('pkgread_simreadoutshow', 'mod_vrroom'));
             return null;
         }
         return ['title' => $text("{$where}.title", $readout['title'] ?? null), 'unit' => $unit, 'source' => 'sim',
@@ -1022,8 +1002,7 @@ final class package_reader {
             $rows[] = [(float)$row[0], (float)$row[1]];
         }
         if (!$ok) {
-            $this->fail('package.json', "{$where}.table", 'must be 2 or more rows [seconds, value], the '
-                . 'seconds rising within the loop (0 to ' . $loop . ')');
+            $this->fail('package.json', "{$where}.table", get_string('pkgread_readouttable', 'mod_vrroom', $loop));
             return null;
         }
         return $rows;
@@ -1040,22 +1019,20 @@ final class package_reader {
      */
     private function exhibit_cut($cut, array $parts, array $size): ?array {
         if (!is_array($cut) || array_is_list($cut)) {
-            $this->fail('package.json', 'cut', 'must be an object {planes, keep, cap}');
+            $this->fail('package.json', 'cut', get_string('pkgread_cut', 'mod_vrroom'));
             return null;
         }
         $planes = $cut['planes'] ?? null;
         if ($planes === 'free') {
-            $this->fail('package.json', 'cut.planes', 'is "free": a free plane is not shown by this version of VR room '
-                . 'yet; give up to three planes along x, y or z');
+            $this->fail('package.json', 'cut.planes', get_string('pkgread_cutfree', 'mod_vrroom'));
             return null;
         }
         if (!is_array($planes) || !array_is_list($planes) || !$planes) {
-            $this->fail('package.json', 'cut.planes', 'must list planes {axis: "x", "y" or "z", min, max}');
+            $this->fail('package.json', 'cut.planes', get_string('pkgread_cutplanes', 'mod_vrroom'));
             return null;
         }
         if (count($planes) > 1) {
-            $this->advise('package.json', 'cut.planes', 'lists more than one plane: this version of VR room cuts along the '
-                . 'first only');
+            $this->advise('package.json', 'cut.planes', get_string('pkgread_cutplanesmany', 'mod_vrroom'));
         }
         $kept = [];
         $reach = max($size) * 2;
@@ -1067,20 +1044,19 @@ final class package_reader {
                 !in_array($axis, ['x', 'y', 'z'], true) || (!is_int($min) && !is_float($min)) || (!is_int($max) && !is_float($max))
                     || $min >= $max || abs($min) > $reach || abs($max) > $reach
             ) {
-                $this->fail('package.json', "cut.planes[{$i}]", 'must be {axis: "x", "y" or "z", min, max}: min below max, '
-                    . 'both within the exhibit (in metres from its origin)');
+                $this->fail('package.json', "cut.planes[{$i}]", get_string('pkgread_cutplane', 'mod_vrroom'));
                 continue;
             }
             $kept[] = ['axis' => $axis, 'min' => (float)$min, 'max' => (float)$max];
         }
         $keep = $cut['keep'] ?? [];
         if (!is_array($keep) || !array_is_list($keep) || array_diff($keep, $parts)) {
-            $this->fail('package.json', 'cut.keep', 'must list part nodes (the parts never cut)');
+            $this->fail('package.json', 'cut.keep', get_string('pkgread_cutkeep', 'mod_vrroom'));
             $keep = [];
         }
         $cap = $cut['cap'] ?? '#c0392b';
         if (!is_string($cap) || preg_match('/^#[0-9a-fA-F]{6}$/', $cap) !== 1) {
-            $this->fail('package.json', 'cut.cap', 'must be a colour #rrggbb');
+            $this->fail('package.json', 'cut.cap', get_string('pkgread_cutcap', 'mod_vrroom'));
             $cap = '#c0392b';
         }
         return $kept ? ['planes' => $kept, 'keep' => array_values($keep), 'cap' => strtolower($cap)] : null;
@@ -1099,7 +1075,7 @@ final class package_reader {
             !is_array($explode) || array_is_list($explode) || !is_array($explode['parts'] ?? null)
                 || array_is_list($explode['parts'])
         ) {
-            $this->fail('package.json', 'explode', 'must be an object {parts: {node: {dir, dist}}, order}');
+            $this->fail('package.json', 'explode', get_string('pkgread_explode', 'mod_vrroom'));
             return null;
         }
         $kept = [];
@@ -1111,19 +1087,17 @@ final class package_reader {
             if (
                 !in_array((string)$node, $parts, true) || $length < 1e-6 || (!is_int($dist) && !is_float($dist)) || $dist <= 0
             ) {
-                $this->fail('package.json', "explode.parts.{$node}", 'must be a part node with {dir: [x, y, z], dist: metres, '
-                    . 'above 0}');
+                $this->fail('package.json', "explode.parts.{$node}", get_string('pkgread_explodepart', 'mod_vrroom'));
                 continue;
             }
             if ($dist > 5) {
-                $this->advise('package.json', "explode.parts.{$node}", 'moves more than 5 m apart: the part may leave the '
-                    . 'room or the view');
+                $this->advise('package.json', "explode.parts.{$node}", get_string('pkgread_explodefar', 'mod_vrroom'));
             }
             $kept[(string)$node] = ['dir' => array_map(fn($v) => round($v / $length, 4), $dir), 'dist' => (float)$dist];
         }
         $order = $explode['order'] ?? 'together';
         if (!in_array($order, ['together', 'staged'], true)) {
-            $this->fail('package.json', 'explode.order', 'must be "together" or "staged"');
+            $this->fail('package.json', 'explode.order', get_string('pkgread_explodeorder', 'mod_vrroom'));
             $order = 'together';
         }
         return $kept ? ['parts' => $kept, 'order' => $order] : null;
@@ -1139,22 +1113,24 @@ final class package_reader {
      */
     private function exhibit_time($time, array $clips, callable $text): ?array {
         if (!is_array($time) || array_is_list($time)) {
-            $this->fail('package.json', 'time', 'must be an object {clips, loop, unit, speeds, markers}');
+            $this->fail('package.json', 'time', get_string('pkgread_time', 'mod_vrroom'));
             return null;
         }
         $names = $time['clips'] ?? null;
         if (!is_array($names) || !array_is_list($names) || !$names || array_diff($names, $clips)) {
-            $this->fail('package.json', 'time.clips', 'must list clips of the model (it has: '
-                . s(implode(', ', $clips) ?: 'none') . ')');
+            $a = implode(', ', $clips);
+            $this->fail('package.json', 'time.clips', $a
+                ? get_string('pkgread_timeclips', 'mod_vrroom', s($a))
+                : get_string('pkgread_timeclipsnone', 'mod_vrroom'));
             $names = [];
         }
         $loop = $time['loop'] ?? null;
         // At most an hour: the live state carries the clock's phase as 0 to 3600 seconds (codec.js, exhibit record t).
         if ((!is_int($loop) && !is_float($loop)) || $loop <= 0 || $loop > 3600) {
-            $this->fail('package.json', 'time.loop', 'must be the loop\'s length in seconds, above 0 and at most 3600');
+            $this->fail('package.json', 'time.loop', get_string('pkgread_timeloop', 'mod_vrroom'));
             $loop = 1.0;
         } else if ($loop < 0.1) {
-            $this->advise('package.json', 'time.loop', 'is under 0.1 s: the motion flickers rather than moves');
+            $this->advise('package.json', 'time.loop', get_string('pkgread_timeloopshort', 'mod_vrroom'));
         }
         $speeds = $time['speeds'] ?? [0.25, 0.5, 1];
         if (
@@ -1162,15 +1138,15 @@ final class package_reader {
                 || array_filter($speeds, fn($v) => !is_int($v) && !is_float($v) || $v <= 0 || $v > 16)
         ) {
             // At most 16: the live state carries the clock's rate as -16 to 16 (codec.js, exhibit record t).
-            $this->fail('package.json', 'time.speeds', 'must be a list of speeds, each above 0 and at most 16');
+            $this->fail('package.json', 'time.speeds', get_string('pkgread_timespeeds', 'mod_vrroom'));
             $speeds = [1];
         } else if (count($speeds) > 8) {
-            $this->advise('package.json', 'time.speeds', 'lists more than 8 speeds: the speed menu gets long');
+            $this->advise('package.json', 'time.speeds', get_string('pkgread_timespeedsmany', 'mod_vrroom'));
         }
         $markers = [];
         $list = $time['markers'] ?? [];
         if (!is_array($list) || !array_is_list($list) || count($list) > self::MAX_MARKERS) {
-            $this->fail('package.json', 'time.markers', 'must be a list of at most ' . self::MAX_MARKERS . ' markers');
+            $this->fail('package.json', 'time.markers', get_string('pkgread_timemarkers', 'mod_vrroom', self::MAX_MARKERS));
             $list = [];
         }
         $ids = [];
@@ -1178,12 +1154,11 @@ final class package_reader {
             $id = is_array($marker) ? ($marker['id'] ?? null) : null;
             $t = is_array($marker) ? ($marker['t'] ?? null) : null;
             if (!is_string($id) || preg_match(self::NAME_PATTERN, $id) !== 1 || isset($ids[$id])) {
-                $this->fail('package.json', "time.markers[{$i}].id", 'must be a new name of lower-case letters, digits '
-                    . 'and dashes');
+                $this->fail('package.json', "time.markers[{$i}].id", get_string('pkgread_newname', 'mod_vrroom'));
                 continue;
             }
             if ((!is_int($t) && !is_float($t)) || $t < 0 || $t > $loop) {
-                $this->fail('package.json', "time.markers[{$i}].t", 'must be a time in seconds within the loop');
+                $this->fail('package.json', "time.markers[{$i}].t", get_string('pkgread_markertime', 'mod_vrroom'));
                 continue;
             }
             $ids[$id] = true;
@@ -1209,7 +1184,7 @@ final class package_reader {
             $lang = basename($name, '.json');
             $data = json_decode((string)file_get_contents($file), true, 4);
             if (!is_array($data) || array_is_list($data) && $data) {
-                $this->fail($name, '', 'must be an object of texts: {"key": "text", ...}');
+                $this->fail($name, '', get_string('pkgread_langobject', 'mod_vrroom'));
                 continue;
             }
             foreach ($data as $key => $text) {
@@ -1217,13 +1192,11 @@ final class package_reader {
                     preg_match('/^[a-z0-9_]{1,100}$/', (string)$key) !== 1 || !is_string($text)
                         || !mb_check_encoding($text, 'UTF-8')
                 ) {
-                    $this->fail($name, (string)$key, 'must be a key of lower-case letters, digits and underscores '
-                        . 'with a text in UTF-8');
+                    $this->fail($name, (string)$key, get_string('pkgread_langkey', 'mod_vrroom'));
                     continue;
                 }
                 if (preg_match('~<\s*[A-Za-z!/?]~', $text) === 1) {
-                    $this->fail($name, (string)$key, 'contains HTML (or something that looks like it); texts are shown '
-                        . 'as plain text, so write them without tags');
+                    $this->fail($name, (string)$key, get_string('pkgread_langhtml', 'mod_vrroom'));
                     $this->refusedtexts[(string)$key] = true;
                     continue;
                 }

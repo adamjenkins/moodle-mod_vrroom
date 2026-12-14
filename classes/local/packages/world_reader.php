@@ -181,14 +181,14 @@ final class world_reader {
                 $exhibitfiles[$segments[1]][implode('/', array_slice($segments, 2))] = $file;
             } else if ($segments[0] === 'rooms') {
                 if (!in_array($segments[1], $roomids, true)) {
-                    $this->fail($name, '', 'is in the folder of a room world.json does not list');
+                    $this->fail($name, '', get_string('worldread_roomnotlisted', 'mod_vrroom'));
                     continue;
                 }
                 $roomfiles[$segments[1]][implode('/', array_slice($segments, 2))] = $file;
             } else if ($segments[0] === 'scenes') {
                 $roomid = substr($segments[1], 0, -strlen('.json'));
                 if (!in_array($roomid, $roomids, true)) {
-                    $this->fail($name, '', 'is the scene of a room world.json does not list');
+                    $this->fail($name, '', get_string('worldread_scenenotlisted', 'mod_vrroom'));
                     continue;
                 }
                 $scenefiles[$roomid] = $file;
@@ -212,7 +212,8 @@ final class world_reader {
         $n = 0;
         foreach ($exhibitfiles as $key => $contents) {
             if (!isset($placed[$key])) {
-                $this->warnings[] = ['file' => "exhibits/{$key}/", 'key' => '', 'message' => 'is placed in no room: left out'];
+                $this->warnings[] = ['file' => "exhibits/{$key}/", 'key' => '',
+                    'message' => get_string('worldread_exhibitnotplaced', 'mod_vrroom')];
                 continue;
             }
             $exhibit = $this->package_folder("exhibits/{$key}/", $contents, $workdir, 'exhibit-' . $n++, 'exhibit');
@@ -253,13 +254,12 @@ final class world_reader {
         $size = is_file($zip) ? (int)filesize($zip) : 0;
         $archive = new \ZipArchive();
         if ($size === 0 || $archive->open($zip, \ZipArchive::RDONLY) !== true) {
-            $this->fail('', '', 'is not a zip file (a .vrpack is an ordinary zip)');
+            $this->fail('', '', get_string('worldread_notzip', 'mod_vrroom'));
             return [];
         }
         if (package_limits::overlapping($archive, $size)) {
             $archive->close();
-            $this->fail('', '', 'has entries that share their packed bytes (they add up to more than the file itself); '
-                . 'that is how zip bombs are made, and a real world never needs it');
+            $this->fail('', '', get_string('worldread_overlapping', 'mod_vrroom'));
             return [];
         }
         $entries = [];
@@ -269,8 +269,7 @@ final class world_reader {
             $name = (string)($stat['name'] ?? '');
             if ($name === '' || str_ends_with($name, '/')) {
                 if (!$this->good_folder(rtrim($name, '/'))) {
-                    $this->fail($name, '', 'is a folder a world may not have (only rooms/<room id>/ and its folders, and '
-                        . 'scenes/)');
+                    $this->fail($name, '', get_string('worldread_badfolder', 'mod_vrroom'));
                 }
                 continue;
             }
@@ -279,7 +278,7 @@ final class world_reader {
             }
             $lower = \core_text::strtolower($name);
             if (isset($seen[$lower])) {
-                $this->fail($name, '', 'is in the world twice (names are compared without case)');
+                $this->fail($name, '', get_string('worldread_twice', 'mod_vrroom'));
                 continue;
             }
             $seen[$lower] = true;
@@ -287,18 +286,17 @@ final class world_reader {
                 $archive->getExternalAttributesIndex($i, $opsys, $attr) && $opsys === \ZipArchive::OPSYS_UNIX
                     && (($attr >> 16) & 0170000) === 0120000
             ) {
-                $this->fail($name, '', 'is a symbolic link; a world holds only plain files');
+                $this->fail($name, '', get_string('worldread_symlink', 'mod_vrroom'));
                 continue;
             }
             if (($stat['encryption_method'] ?? 0) !== 0) {
-                $this->fail($name, '', 'is encrypted; a world may not be');
+                $this->fail($name, '', get_string('worldread_encrypted', 'mod_vrroom'));
                 continue;
             }
             $declared = (int)($stat['size'] ?? 0);
             $packed = (int)($stat['comp_size'] ?? 0);
             if ($declared > 0 && ($packed === 0 || $declared / $packed > package_limits::RATIO)) {
-                $this->fail($name, '', 'is compressed more than ' . package_limits::RATIO
-                    . ' times; that is how zip bombs are made, and real content never needs it');
+                $this->fail($name, '', get_string('worldread_ratio', 'mod_vrroom', package_limits::RATIO));
                 continue;
             }
             $entries[$name] = $declared;
@@ -339,21 +337,19 @@ final class world_reader {
     private function good_name(string $name): bool {
         $segments = explode('/', $name);
         if (str_contains($name, '..') || str_contains($name, '\\')) {
-            $this->fail($name, '', 'has a name a world may not use: no ".." and no backslashes');
+            $this->fail($name, '', get_string('worldread_dotsbackslash', 'mod_vrroom'));
             return false;
         }
         if (count($segments) === 1) {
             if (!in_array($name, self::ROOT_FILES, true)) {
-                $this->fail($name, '', 'is not a file a world may have at its root (' . implode(', ', self::ROOT_FILES)
-                    . '); each room goes in rooms/<room id>/');
+                $this->fail($name, '', get_string('worldread_badrootfile', 'mod_vrroom', implode(', ', self::ROOT_FILES)));
                 return false;
             }
             return true;
         }
         if ($segments[0] === 'files') {
             if (!self::good_file_path($name, false)) {
-                $this->fail($name, '', 'must be files/<area>/<item id>/<file name> (area one of '
-                    . implode(', ', editor_manager::AREAS) . '), each part a plain file name');
+                $this->fail($name, '', get_string('worldread_badfilepath', 'mod_vrroom', implode(', ', editor_manager::AREAS)));
                 return false;
             }
             return true;
@@ -361,23 +357,21 @@ final class world_reader {
         if ($segments[0] === 'exhibits') {
             $exhibit = '~^exhibits/pkg[1-9][0-9]{0,9}/[A-Za-z0-9][A-Za-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)?\z~';
             if (preg_match($exhibit, $name) !== 1) {
-                $this->fail($name, '', 'must be exhibits/pkg<number>/ then the exhibit\'s own files (as in an exhibit '
-                    . 'package)');
+                $this->fail($name, '', get_string('worldread_badexhibitpath', 'mod_vrroom'));
                 return false;
             }
             return true;
         }
         if ($segments[0] === 'scenes') {
             if (count($segments) !== 2 || preg_match('/^[a-z0-9][a-z0-9-]{0,39}\.json\z/', $segments[1]) !== 1) {
-                $this->fail($name, '', 'must be scenes/<room id>.json');
+                $this->fail($name, '', get_string('worldread_badscenepath', 'mod_vrroom'));
                 return false;
             }
             return true;
         }
         $room = '~^rooms/[a-z0-9][a-z0-9-]{0,39}/[A-Za-z0-9][A-Za-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)?\z~';
         if ($segments[0] !== 'rooms' || preg_match($room, $name) !== 1) {
-            $this->fail($name, '', 'has a name a world may not use: rooms/<room id>/ then the room\'s own files (letters, '
-                . 'digits, dots, dashes and underscores, at most one folder deep), scenes/<room id>.json, or a root file');
+            $this->fail($name, '', get_string('worldread_badname', 'mod_vrroom'));
             return false;
         }
         return true;
@@ -394,7 +388,7 @@ final class world_reader {
     private function extract(string $zip, array $entries, string $workdir): array {
         $archive = new \ZipArchive();
         if ($archive->open($zip, \ZipArchive::RDONLY) !== true) {
-            $this->fail('', '', 'could not be opened again to unpack it');
+            $this->fail('', '', get_string('worldread_reopen', 'mod_vrroom'));
             return [];
         }
         $files = [];
@@ -408,7 +402,7 @@ final class world_reader {
                 if ($in) {
                     fclose($in);
                 }
-                $this->fail($name, '', 'could not be unpacked here (the server could not write it; is its disk full?)');
+                $this->fail($name, '', get_string('worldread_cannotwrite', 'mod_vrroom'));
                 continue;
             }
             $count = 0;
@@ -436,11 +430,11 @@ final class world_reader {
             }
             fclose($out);
             if ($short) {
-                $this->fail($name, '', 'could not be unpacked here (the server could not write all of it; is its disk full?)');
+                $this->fail($name, '', get_string('worldread_cannotwriteall', 'mod_vrroom'));
                 continue;
             }
             if ($toolong || $count !== $declared) {
-                $this->fail($name, '', 'unpacks to a different size than the zip says; the world is damaged or forged');
+                $this->fail($name, '', get_string('worldread_sizemismatch', 'mod_vrroom'));
                 continue;
             }
             $files[$name] = $target;
@@ -459,7 +453,7 @@ final class world_reader {
     private function json(string $name, string $file): ?array {
         $data = json_decode((string)file_get_contents($file), true, 64);
         if (!is_array($data) || ($data !== [] && array_is_list($data))) {
-            $this->fail($name, '', 'is not a JSON object (or is nested deeper than 64 levels)');
+            $this->fail($name, '', get_string('worldread_notjson', 'mod_vrroom'));
             return null;
         }
         return $data;
@@ -473,7 +467,7 @@ final class world_reader {
      */
     private function package(array $files): array {
         if (!isset($files['package.json'])) {
-            $this->fail('package.json', '', 'is missing: every package needs one');
+            $this->fail('package.json', '', get_string('worldread_packagemissing', 'mod_vrroom'));
             return [];
         }
         $package = $this->json('package.json', $files['package.json']);
@@ -481,27 +475,29 @@ final class world_reader {
             return [];
         }
         if (($package['schema'] ?? null) !== package_reader::SCHEMA) {
-            $this->fail('package.json', 'schema', 'must be "' . package_reader::SCHEMA . '"');
+            $this->fail('package.json', 'schema', get_string('worldread_schema', 'mod_vrroom', package_reader::SCHEMA));
         }
         if (($package['kind'] ?? null) !== self::KIND) {
-            $this->fail('package.json', 'kind', 'must be "world" for a package with world.json');
+            $this->fail('package.json', 'kind', get_string('worldread_kind', 'mod_vrroom'));
         }
         $id = $package['id'] ?? null;
         if (!is_string($id) || preg_match(environment_registry::ROOM_PATTERN, $id) !== 1) {
-            $this->fail('package.json', 'id', 'must be 1-40 lower-case letters, digits and dashes, starting with a letter '
-                . 'or digit');
+            $this->fail('package.json', 'id', get_string('worldread_badid', 'mod_vrroom'));
         }
         if (!is_string($package['version'] ?? null) || preg_match('/^\d{1,4}\.\d{1,4}\.\d{1,4}$/', $package['version']) !== 1) {
-            $this->fail('package.json', 'version', 'must be x.y.z, such as 1.0.0');
+            $this->fail('package.json', 'version', get_string('worldread_badversion', 'mod_vrroom'));
         }
         foreach (['title', 'summary', 'source'] as $key) {
             if (array_key_exists($key, $package) && !self::plain($package[$key])) {
-                $this->fail('package.json', $key, 'must be plain text (or left out)');
+                $this->fail('package.json', $key, get_string('worldread_plain', 'mod_vrroom'));
             }
         }
         if (array_key_exists('licence', $package) && !environment_registry::valid_package_licence($package['licence'])) {
-            $this->fail('package.json', 'licence', 'must be the world\'s licence as you choose it, up to '
-                . environment_registry::MAX_LICENCE_LENGTH . ' characters of plain text, or left out');
+            $this->fail(
+                'package.json',
+                'licence',
+                get_string('worldread_badlicence', 'mod_vrroom', environment_registry::MAX_LICENCE_LENGTH)
+            );
         }
         return $package;
     }
@@ -516,7 +512,7 @@ final class world_reader {
     private function world(array $files): array {
         $world = ['start' => '', 'rooms' => [], 'links' => [], 'notes' => []];
         if (!isset($files['world.json'])) {
-            $this->fail('world.json', '', 'is missing: a world lists its rooms and links there');
+            $this->fail('world.json', '', get_string('worldread_worldmissing', 'mod_vrroom'));
             return $world;
         }
         $data = $this->json('world.json', $files['world.json']);
@@ -525,20 +521,19 @@ final class world_reader {
         }
         $rooms = $data['rooms'] ?? null;
         if (!is_array($rooms) || !array_is_list($rooms) || !$rooms) {
-            $this->fail('world.json', 'rooms', 'must list the world\'s rooms, at least one: [{"id", "title"}]');
+            $this->fail('world.json', 'rooms', get_string('worldread_norooms', 'mod_vrroom'));
             return $world;
         }
         $ids = [];
         foreach ($rooms as $i => $room) {
             $id = is_array($room) ? ($room['id'] ?? null) : null;
             if (!is_string($id) || preg_match(environment_registry::ROOM_PATTERN, $id) !== 1 || isset($ids[$id])) {
-                $this->fail('world.json', "rooms[{$i}].id", 'must be a new room id: 1-40 lower-case letters, digits and '
-                    . 'dashes, starting with a letter or digit');
+                $this->fail('world.json', "rooms[{$i}].id", get_string('worldread_badroomid', 'mod_vrroom'));
                 continue;
             }
             $title = $room['title'] ?? $id;
             if (!self::plain($title) || trim($title) === '') {
-                $this->fail('world.json', "rooms[{$i}].title", 'must be the room\'s name in plain text');
+                $this->fail('world.json', "rooms[{$i}].title", get_string('worldread_badroomtitle', 'mod_vrroom'));
                 $title = $id;
             }
             $ids[$id] = true;
@@ -546,48 +541,46 @@ final class world_reader {
         }
         $start = $data['start'] ?? ($world['rooms'][0]['id'] ?? '');
         if (!is_string($start) || !isset($ids[$start])) {
-            $this->fail('world.json', 'start', 'must be the id of one of the world\'s rooms (where visitors start)');
+            $this->fail('world.json', 'start', get_string('worldread_badstart', 'mod_vrroom'));
         } else {
             $world['start'] = $start;
         }
         $links = $data['links'] ?? [];
         if (!is_array($links) || !array_is_list($links)) {
-            $this->fail('world.json', 'links', 'must be a list of links [{"from", "at", "to", "arrive", "label"}]');
+            $this->fail('world.json', 'links', get_string('worldread_badlinks', 'mod_vrroom'));
             $links = [];
         }
         $linkids = [];
         foreach ($links as $i => $link) {
             $where = "links[{$i}]";
             if (!is_array($link) || array_is_list($link)) {
-                $this->fail('world.json', $where, 'must be an object {"from", "at", "to", "arrive", "label"}');
+                $this->fail('world.json', $where, get_string('worldread_badlink', 'mod_vrroom'));
                 continue;
             }
             $ok = true;
             foreach (['from', 'to'] as $key) {
                 if (!is_string($link[$key] ?? null) || !isset($ids[$link[$key]])) {
-                    $this->fail('world.json', "{$where}.{$key}", 'must be the id of one of the world\'s rooms');
+                    $this->fail('world.json', "{$where}.{$key}", get_string('worldread_badlinkroom', 'mod_vrroom'));
                     $ok = false;
                 }
             }
             if (!self::point($link['at'] ?? null)) {
-                $this->fail('world.json', "{$where}.at", 'must be where the way through stands in the room it leaves: '
-                    . '[x, y, z] in metres');
+                $this->fail('world.json', "{$where}.at", get_string('worldread_badlinkat', 'mod_vrroom'));
                 $ok = false;
             }
             $arrive = $link['arrive'] ?? 'start';
             if (!self::point($arrive) && (!is_string($arrive) || preg_match(scene_validator::ID_PATTERN, $arrive) !== 1)) {
-                $this->fail('world.json', "{$where}.arrive", 'must be a start point of the room it leads to (its id, or '
-                    . '"start" for the room\'s first), or [x, y, z] in metres');
+                $this->fail('world.json', "{$where}.arrive", get_string('worldread_badlinkarrive', 'mod_vrroom'));
                 $ok = false;
             }
             $label = $link['label'] ?? '';
             if (!self::plain($label)) {
-                $this->fail('world.json', "{$where}.label", 'must be plain text (or left out)');
+                $this->fail('world.json', "{$where}.label", get_string('worldread_plain', 'mod_vrroom'));
                 $ok = false;
             }
             $id = $link['id'] ?? null;
             if ($id !== null && (!is_string($id) || preg_match(scene_validator::ID_PATTERN, $id) !== 1 || isset($linkids[$id]))) {
-                $this->fail('world.json', "{$where}.id", 'must be a new id of letters, digits, _ and - (or left out)');
+                $this->fail('world.json', "{$where}.id", get_string('worldread_badlinkid', 'mod_vrroom'));
                 $ok = false;
             }
             if (!$ok) {
@@ -604,7 +597,7 @@ final class world_reader {
             if (array_key_exists('yaw', $link)) {
                 $yaw = $link['yaw'];
                 if ((!is_int($yaw) && !is_float($yaw)) || !is_finite((float)$yaw)) {
-                    $this->fail('world.json', "{$where}.yaw", 'must be the way through\'s turn in degrees (or left out)');
+                    $this->fail('world.json', "{$where}.yaw", get_string('worldread_badlinkyaw', 'mod_vrroom'));
                     continue;
                 }
                 $kept['yaw'] = (float)$yaw;
@@ -613,15 +606,14 @@ final class world_reader {
         }
         $notes = $data['notes'] ?? [];
         if (!is_array($notes) || !array_is_list($notes) || array_filter($notes, fn($n) => !self::plain($n))) {
-            $this->fail('world.json', 'notes', 'must be a list of notes in plain text (or left out)');
+            $this->fail('world.json', 'notes', get_string('worldread_badnotes', 'mod_vrroom'));
         } else {
             $world['notes'] = $notes;
         }
         if (array_key_exists('summary', $data)) {
             $summary = $data['summary'];
             if (!self::plain($summary) || \core_text::strlen($summary) > self::MAX_SUMMARY) {
-                $this->fail('world.json', 'summary', 'must be plain text of at most ' . self::MAX_SUMMARY
-                    . ' characters (or left out)');
+                $this->fail('world.json', 'summary', get_string('worldread_badsummary', 'mod_vrroom', self::MAX_SUMMARY));
             } else {
                 $world['summary'] = trim($summary);
             }
@@ -646,8 +638,7 @@ final class world_reader {
      * @return string|null
      */
     private static function preview_problem($path, array $files): ?string {
-        $wanted = 'must be the path in the world of a JPEG or PNG picture (.jpg or .png) of at most '
-            . display_size(self::MAX_PREVIEW) . ', such as rooms/<room id>/preview.jpg (or left out)';
+        $wanted = get_string('worldread_badpreview', 'mod_vrroom', display_size(self::MAX_PREVIEW));
         if (!is_string($path) || preg_match('~\.(jpe?g|png)\z~i', $path) !== 1 || !isset($files[$path])) {
             return $wanted;
         }
@@ -710,17 +701,17 @@ final class world_reader {
         foreach ($data as $key => $value) {
             $key = (string)$key;
             if (!isset($checks[$key])) {
-                $this->warnings[] = ['file' => 'settings.json', 'key' => $key, 'message' => 'is not a setting this site '
-                    . 'knows: left out'];
+                $this->warnings[] = ['file' => 'settings.json', 'key' => $key,
+                    'message' => get_string('worldread_unknownsetting', 'mod_vrroom')];
                 continue;
             }
             if (in_array($key, self::LISTS, true) && is_string($value) && !$checks[$key]($value)) {
-                $this->warnings[] = ['file' => 'settings.json', 'key' => $key, 'message' => 'is not one this site has: '
-                    . 'left out'];
+                $this->warnings[] = ['file' => 'settings.json', 'key' => $key,
+                    'message' => get_string('worldread_unknownlistvalue', 'mod_vrroom')];
                 continue;
             }
             if (!$checks[$key]($value)) {
-                $this->fail('settings.json', $key, 'is not a value the activity\'s settings allow');
+                $this->fail('settings.json', $key, get_string('worldread_badsetting', 'mod_vrroom'));
                 continue;
             }
             $settings[$key] = $value;
@@ -769,8 +760,11 @@ final class world_reader {
             $sceneid = $scene['id'] ?? null;
             if (is_string($sceneid)) {
                 if (isset($sceneof[$sceneid])) {
-                    $this->fail($name, 'id', "has the scene id \"{$sceneid}\" of scenes/{$sceneof[$sceneid]}.json too: "
-                        . 'each room\'s scene id must be its own');
+                    $this->fail(
+                        $name,
+                        'id',
+                        get_string('worldread_samesceneid', 'mod_vrroom', (object)['id' => $sceneid, 'room' => $sceneof[$sceneid]])
+                    );
                 } else {
                     $sceneof[$sceneid] = $roomid;
                 }
@@ -784,8 +778,11 @@ final class world_reader {
                     }
                     $seen[$id] = true;
                     if (isset($owner[$id]) && $owner[$id] !== $roomid) {
-                        $this->fail($name, $list, "uses the id \"{$id}\", which scenes/{$owner[$id]}.json uses too: an id "
-                            . 'names one thing in one room');
+                        $this->fail(
+                            $name,
+                            $list,
+                            get_string('worldread_sameobjectid', 'mod_vrroom', (object)['id' => $id, 'room' => $owner[$id]])
+                        );
                     } else {
                         $owner[$id] = $roomid;
                     }
@@ -816,9 +813,7 @@ final class world_reader {
             $own = in_array($type, ['preset', 'model', 'panorama'], true)
                 || ($type === 'pack' && !str_starts_with($pack, environment_registry::PACKAGE_PREFIX));
             if (!$own) {
-                $this->fail($prefix, '', 'is missing: each room of a world is laid out there as a room package (only a '
-                    . 'room whose scene document stands it in a built-in hall, an installed room, or a model or 360° '
-                    . 'photo under files/ may leave it out)');
+                $this->fail($prefix, '', get_string('worldread_roommissing', 'mod_vrroom'));
             }
             return null;
         }
@@ -840,7 +835,7 @@ final class world_reader {
         $packed = "{$workdir}/{$name}.vrpack";
         $archive = new \ZipArchive();
         if ($archive->open($packed, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
-            $this->fail($prefix, '', 'could not be packed on its own to check it');
+            $this->fail($prefix, '', get_string('worldread_cannotpack', 'mod_vrroom'));
             return null;
         }
         foreach ($files as $path => $file) {
@@ -862,8 +857,8 @@ final class world_reader {
         $isexhibit = !empty($read['exhibit']);
         if ($read['ok'] && $isexhibit !== ($kind === 'exhibit')) {
             $this->fail($prefix . 'package.json', 'kind', $kind === 'room'
-                ? 'must be "room": a world\'s rooms are rooms, not exhibits'
-                : 'must be "exhibit": exhibits/ holds the exhibits the rooms place');
+                ? get_string('worldread_mustberoom', 'mod_vrroom')
+                : get_string('worldread_mustbeexhibit', 'mod_vrroom'));
             return null;
         }
         return $read['ok'] ? ['read' => $read, 'zip' => $packed] : null;
@@ -968,7 +963,7 @@ final class world_reader {
             }
         }
         foreach (array_keys(array_diff_key($files, $used)) as $path) {
-            $this->warnings[] = ['file' => $path, 'key' => '', 'message' => 'is used by no room: left out'];
+            $this->warnings[] = ['file' => $path, 'key' => '', 'message' => get_string('worldread_fileunused', 'mod_vrroom')];
         }
         return $used;
     }
@@ -987,7 +982,7 @@ final class world_reader {
         $glb = $values && $values['magic'] === 'glTF' && $values['version'] === 2 && $values['length'] >= 12
             && $values['length'] <= $size;
         if (!$glb) {
-            return ['is not a binary glTF 2.0 model (.glb)'];
+            return [get_string('worldread_notglb', 'mod_vrroom')];
         }
         return glb_inspector::inspect($file)['errors'];
     }
@@ -1053,8 +1048,7 @@ final class world_reader {
             $scene = $scenes[$link['to']] ?? null;
             $spawns = $scene ? array_column(array_filter($scene['spawn'] ?? [], 'is_array'), 'id') : [];
             if (!in_array($link['arrive'], $spawns, true)) {
-                $this->fail('world.json', "links[{$i}].arrive", 'must be a start point of room ' . $link['to']
-                    . ' in its scene document, "start", or [x, y, z]');
+                $this->fail('world.json', "links[{$i}].arrive", get_string('worldread_badarrive', 'mod_vrroom', $link['to']));
             }
         }
     }
