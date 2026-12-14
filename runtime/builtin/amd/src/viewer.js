@@ -3684,9 +3684,14 @@ const run = (p) => { // eslint-disable-line complexity
 
     // Session messages: state changes, effects and the end of the time.
     // The room's meters (step 3): bars in the corner, read at thresholds only; objects sized and lit by a meter.
+    const meterlabels = {waiting: '…'};
+    getString('meterwaiting', 'vrroomruntime_builtin').then((text) => {
+        meterlabels.waiting = text;
+        return undefined;
+    }).catch((error) => Log.debug(error));
     const meterhud = createMeterHud(root.querySelector('[data-region="vrroom-hud-pills"]'),
         (meter, threshold) => getString('meterat', 'vrroomruntime_builtin',
-            {name: meter.name, value: Math.round(meter.value), max: meter.max, threshold: threshold.id}));
+            {name: meter.name, value: Math.round(meter.value), max: meter.max, threshold: threshold.id}), meterlabels);
     const looks = createMeterLooks(THREE, {partOf: (name) => roomparts.get(name) || null,
         partLight: () => (daylight ? daylight.partLight() : 1)});
     const objectOf = (id) => (current.handle && typeof current.handle.objectOf === 'function' ? current.handle.objectOf(id)

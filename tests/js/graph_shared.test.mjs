@@ -171,3 +171,16 @@ test('leaving keeps the room\'s count as one\'s own; joining takes the room\'s',
     assert.equal(mid.objectives.wood.status, 'available');
     assert.deepEqual(mid.shared.collect, {wood: 1});
 });
+
+test('waiting for the room\'s values (hold): the room fire neither runs down nor fires, an own log is only listed', () => {
+    // Joined at 0, no checkpoint yet, 100 s on: without hold the fire would be the own one, 60 run down to out.
+    const shared = {meters: ['fire'], present: [[0, Infinity]], track: {}, hold: true};
+    const r = evaluate(camp('room', {scope: 'room'}), [log(5), log(6), log(7)], {now: 100, shared});
+    assert.equal(r.failed, null, 'no "out" on a value about to be replaced');
+    assert.equal(r.meters.fire, 60, 'held: not run down, the logs not added here');
+    assert.equal(r.objectives.build.status, 'available', 'no task on a held meter');
+    assert.equal(r.shared.actions.length, 3, 'the logs are listed for the driver');
+    // The same without hold: the own fire is used and goes out (what the hold is for).
+    const nohold = evaluate(camp('room', {scope: 'room'}), [], {now: 100, shared: {...shared, hold: false}});
+    assert.notEqual(nohold.failed, null);
+});

@@ -606,7 +606,9 @@ class Session {
         });
         const objectives = typeof this.sharedroom.objectives === 'function' ? this.sharedroom.objectives() : [];
         const present = this.sharedpresent.map(([a, b]) => [a, b === null ? Infinity : b]);
-        return {meters: this.sharedroom.ids(), objectives, present, track};
+        // Waiting for the room's values: its meters and counts are held (DESIGN-shared-state, "Reload").
+        const hold = typeof this.sharedroom.waiting === 'function' && this.sharedroom.waiting();
+        return {meters: this.sharedroom.ids(), objectives, present, track, ...(hold ? {hold: true} : {})};
     }
 
     /**
@@ -647,6 +649,10 @@ class Session {
      */
     getMeters() {
         const values = (this.local && this.local.meters) || {};
+        // A room meter whose room's values are not known yet shows waiting (in the live room, before the answer).
+        const waiting = !!this.sharedroom && !!this.sharedpresent && this.sharedpresent.length > 0
+            && typeof this.sharedroom.waiting === 'function' && this.sharedroom.waiting()
+            ? new Set(this.sharedroom.ids()) : new Set();
         return (this.hasMeters() ? this.graph.meters : []).filter((m) => m && typeof m === 'object')
             .map((m) => {
                 const min = Number.isFinite(Number(m.min)) ? Number(m.min) : 0;
@@ -655,6 +661,7 @@ class Session {
                     id: String(m.id), name: String(m.name || m.id), min, max,
                     shown: ['none', 'bar', 'number'].includes(m.shown) ? m.shown : 'bar',
                     value: Number.isFinite(Number(values[m.id])) ? Number(values[m.id]) : min,
+                    waiting: waiting.has(String(m.id)),
                     thresholds: (Array.isArray(m.thresholds) ? m.thresholds : []).filter((t) => t && typeof t === 'object')
                         .map((t) => ({id: String(t.id), at: Number(t.at) || 0, up: t.direction === 'up'})),
                 };

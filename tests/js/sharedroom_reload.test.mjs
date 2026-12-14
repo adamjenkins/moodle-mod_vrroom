@@ -9,7 +9,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createSharedRoom, EPOCH} from '../../runtime/builtin/amd/src/sharedroom.js';
+import {createSharedRoom, EPOCH, SEED_GIVEUP} from '../../runtime/builtin/amd/src/sharedroom.js';
 
 const graph = {meters: [{id: 'fire', name: 'Fire', start: 60, min: 0, max: 100, decay: 0.2, scope: 'room'}],
     objectives: [{id: 'wood', type: 'collect', title: 'Bring wood', targets: ['logs'], count: 4, into: 'ring', scope: 'room'}]};
@@ -80,4 +80,40 @@ test('until the server has witnessed this page the browser asks again; a peer\'s
     other.room.sharedKeys();
     await settle();
     assert.equal(other.calls.length, 0);
+});
+
+test('until the server answers, the room waits: nothing published, the parts held, then taken on the server\'s room', async() => {
+    const clock = {t: EPOCH + 1000};
+    let answer = null;
+    const room = createSharedRoom({graph, serverNow: () => clock.t, selfId: () => 'a', isAuthority: () => true,
+        isShared: () => true, ownPressure: () => 1,
+        share: (key, value) => room.onShared('a', key, value),
+        fetchRoom: () => Promise.resolve(answer || {ready: false, time: 0, meters: [], counts: []})});
+    assert.deepEqual(room.sharedKeys(), {}, 'nothing to publish while waiting');
+    assert.equal(room.waiting(), true);
+    // A log of one's own and a delivery while waiting: held, not put on the fresh fire.
+    room.contribute({do: 'meter_add', meter: 'fire', amount: 15});
+    room.contribute({do: 'collect', objective: 'wood'});
+    await settle();
+    clock.t += 6;
+    answer = {ready: true, time: EPOCH + 1006, meters: [{id: 'fire', value: 20, rate: 0.2}], counts: [{id: 'wood', count: 1}]};
+    room.sharedKeys();
+    await settle();
+    assert.equal(room.waiting(), false);
+    clock.t += 1;
+    const keys = room.sharedKeys();
+    assert.equal(keys['rv:fire'], 3480, 'the server\'s 20, the held log (+15), less 1 s at 0.2');
+    assert.equal(keys['rc:wood'], 2, 'the server\'s 1 and the held delivery');
+});
+
+test('a driver that never hears from the server stops waiting after SEED_GIVEUP and keeps its own room', async() => {
+    const clock = {t: EPOCH + 1000};
+    const {room} = alone(clock, [{ready: false, time: 0, meters: [], counts: []}]);
+    room.sharedKeys();
+    await settle();
+    clock.t += SEED_GIVEUP + 1;
+    room.sharedKeys();
+    await settle();
+    assert.equal(room.waiting(), false);
+    assert.ok(Number.isInteger(room.sharedKeys()['rv:fire']));
 });

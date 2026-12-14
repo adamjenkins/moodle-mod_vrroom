@@ -137,6 +137,11 @@ export const createSharedRoom = (o) => {
     let changed = false;
     // Asking the server for the room: null (not asked), {from, next, busy, done}.
     let seeding = null;
+    // Since when this browser has waited for the room's values (server seconds), or null; and whether it gave up.
+    let waitfrom = null;
+    let gaveup = false;
+    // Parts taken while waiting (the driver's own and the followers' intents): [kind, id, value], applied after.
+    let held = [];
 
     /**
      * Ask the server for its replay of the room, while this browser drives a room it started afresh.
@@ -151,6 +156,9 @@ export const createSharedRoom = (o) => {
             seeding = {from: t, next: t, busy: false, done: false};
         }
         if (seeding.done || seeding.busy || t < seeding.next || t - seeding.from > SEED_GIVEUP) {
+            if (!seeding.done && t - seeding.from > SEED_GIVEUP) {
+                gaveup = true;
+            }
             return;
         }
         seeding.busy = true;
@@ -253,6 +261,65 @@ export const createSharedRoom = (o) => {
         keep(cp);
         startRun(Math.max(t, Math.floor(o.serverNow())));
         changed = true;
+        release(Math.max(t, Math.floor(o.serverNow())));
+    };
+
+    /**
+     * Whether the room's values are not known yet: no checkpoint from the server, a driver or this browser's own run
+     * (a driver that asks the server publishes nothing until the answer, or until it gives up).
+     *
+     * @param {number} t
+     * @returns {boolean}
+     */
+    const isWaiting = (t) => {
+        if ((!ids.length && !cids.length) || last !== null || gaveup) {
+            return false;
+        }
+        if (waitfrom === null) {
+            waitfrom = t;
+        }
+        if (t - waitfrom > SEED_GIVEUP || (o.isAuthority() && typeof o.fetchRoom !== 'function')) {
+            gaveup = true;
+            return false;
+        }
+        return true;
+    };
+
+    /**
+     * Take the parts held while waiting (the room's values are known now).
+     *
+     * @param {number} t
+     */
+    const release = (t) => {
+        const parts = held;
+        held = [];
+        if (!o.isAuthority()) {
+            return;
+        }
+        parts.forEach(([kind, id, value]) => take(kind, id, value, t));
+    };
+
+    /**
+     * The driver takes one part (a madd/mset/mdec or tadd intent's value).
+     *
+     * @param {string} kind
+     * @param {string} id
+     * @param {number} value
+     * @param {number} t
+     */
+    const take = (kind, id, value, t) => {
+        if (kind === 'tadd') {
+            // One counted delivery (the sender's evaluator counted it; the server's rebuild decides).
+            if (value === 1 && cids.includes(id)) {
+                if (!run) {
+                    startRun(t);
+                }
+                run.counts.set(id, run.counts.get(id) + 1);
+                changed = true;
+            }
+            return;
+        }
+        apply(kind, id, value / (kind === 'mdec' ? 1000 : 100), t);
     };
 
     /**
@@ -416,18 +483,11 @@ export const createSharedRoom = (o) => {
             if (!Number.isInteger(value)) {
                 return;
             }
-            if (kind === 'tadd') {
-                // One counted delivery (the sender's evaluator counted it; the server's rebuild decides).
-                if (value === 1 && cids.includes(id)) {
-                    if (!run) {
-                        startRun(t);
-                    }
-                    run.counts.set(id, run.counts.get(id) + 1);
-                    changed = true;
-                }
+            if (isWaiting(t)) {
+                held.push([kind, id, value]);
                 return;
             }
-            apply(kind, id, value / (kind === 'mdec' ? 1000 : 100), t);
+            take(kind, id, value, t);
         },
 
         /**
@@ -445,6 +505,13 @@ export const createSharedRoom = (o) => {
                 startRun(t);
             }
             askServer(t);
+            if (isWaiting(t)) {
+                // Nothing to publish yet: everyone waits for the server's room (or this driver's, after SEED_GIVEUP).
+                return {};
+            }
+            if (held.length) {
+                release(t);
+            }
             const p = roomPressure(t);
             if (changed || !last || Math.abs(roomPressure(last.t) - p) > 1e-9) {
                 advance(t);
@@ -500,6 +567,7 @@ export const createSharedRoom = (o) => {
             }
             seeding = seeding || {from: 0, next: Infinity, busy: false, done: true};
             keep(cp);
+            release(cp.t);
         },
 
         /**
@@ -515,6 +583,13 @@ export const createSharedRoom = (o) => {
                 o.share(`tp:${o.selfId() || 'me'}`, Math.round(Math.max(0, Math.min(1, Number(o.ownPressure()) || 0)) * 100));
             }
         },
+
+        /**
+         * Whether the room's values are not known yet (the meters show waiting, the room's rules and tasks are held).
+         *
+         * @returns {boolean}
+         */
+        waiting: () => isWaiting(o.serverNow()),
 
         /**
          * The room meters' value now, or null before any checkpoint.
@@ -555,6 +630,9 @@ export const createSharedRoom = (o) => {
             run = null;
             last = null;
             seeding = null;
+            waitfrom = null;
+            gaveup = false;
+            held = [];
             pressures.clear();
             track.forEach((list) => {
                 list.length = 0;

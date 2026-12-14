@@ -428,7 +428,9 @@ const normaliseShared = (raw, meters, objectives) => {
         track.set(`o:${id}`, asList(raws[`o:${id}`]).filter((p) => Array.isArray(p) && isNum(p[0]) && Number.isInteger(p[1])
             && p[1] >= 0).map((p) => [p[0], p[1]]).sort((a, b) => a[0] - b[0]));
     });
-    return {ids, cids, present, track};
+    // Waiting for the room's values (a driver asking the server, a follower before the driver's first checkpoint): the
+    // room meters and counts are held, so nothing fires on a value about to be replaced.
+    return {ids, cids, present, track, hold: raw.hold === true};
 };
 
 /**
@@ -695,7 +697,7 @@ class Run {
      */
     countRoomMode(id) {
         return !!this.shared && this.shared.cids.has(id) && this.isPresent(this.clock)
-            && this.trackPoint(`o:${id}`, this.clock) !== null;
+            && (this.shared.hold || this.trackPoint(`o:${id}`, this.clock) !== null);
     }
 
     /**
@@ -1359,7 +1361,8 @@ class Run {
      * @returns {boolean}
      */
     roomMode(id) {
-        return !!this.shared && this.shared.ids.has(id) && this.isPresent(this.clock) && this.trackPoint(id, this.clock) !== null;
+        return !!this.shared && this.shared.ids.has(id) && this.isPresent(this.clock)
+            && (this.shared.hold || this.trackPoint(id, this.clock) !== null);
     }
 
     /**

@@ -447,6 +447,7 @@ $string['locklooky'] = 'Lock up/down drag';
 $string['mediapause'] = 'Pause {$a}';
 $string['mediaplay'] = 'Play {$a}';
 $string['meterat'] = '{$a->name}: {$a->value} of {$a->max}';
+$string['meterwaiting'] = 'Waiting for the room';
 $string['modelinlist'] = 'This station has a 3D model, which can be seen in the 3D room.';
 $string['modelloadfailed'] = 'A model could not be loaded.';
 $string['moreactions'] = 'More';

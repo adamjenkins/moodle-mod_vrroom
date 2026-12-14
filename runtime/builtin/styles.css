@@ -748,6 +748,14 @@ html.vrroom-noscroll body {
     transition: width 0.4s linear;
 }
 
+.vrroom-meter-waiting {
+    opacity: .6;
+}
+
+.vrroom-meter-waiting .vrroom-meter-track {
+    filter: grayscale(1);
+}
+
 .vrroom-meter-low .vrroom-meter-fill {
     background: #ff6b6b;
 }

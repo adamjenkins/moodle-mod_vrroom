@@ -119,9 +119,10 @@ export const shownMeters = (meters) => meters.filter((m) => m.shown !== 'none');
  *
  * @param {HTMLElement|null} container Where the bars go (the HUD pills).
  * @param {Function} said fn(meter, threshold) → Promise<string>, what a screen reader hears at a threshold.
+ * @param {Object} labels {waiting: what a meter waiting for the room's values says} (the caller may fill it in later).
  * @returns {Object} {update(meters), destroy()}
  */
-export const createMeterHud = (container, said) => {
+export const createMeterHud = (container, said, labels = {waiting: '…'}) => {
     const doc = container ? container.ownerDocument : null;
     const live = doc ? doc.createElement('span') : null;
     if (live) {
@@ -177,6 +178,16 @@ export const createMeterHud = (container, said) => {
             const shown = shownMeters(meters);
             shown.forEach((meter) => {
                 const bar = barOf(meter);
+                bar.pill.classList.toggle('vrroom-meter-waiting', !!meter.waiting);
+                if (meter.waiting) {
+                    // Not known yet (a live room asking the server): no value is shown, none is said.
+                    bar.fill.style.width = '0%';
+                    bar.pill.classList.remove('vrroom-meter-low');
+                    bar.track.setAttribute('aria-valuenow', String(meter.min));
+                    bar.track.setAttribute('aria-valuetext', String(labels.waiting || '…'));
+                    bar.value.textContent = '…';
+                    return;
+                }
                 const share = fraction(meter);
                 const rounded = Math.round(meter.value);
                 bar.fill.style.width = `${(share * 100).toFixed(1)}%`;
@@ -185,7 +196,7 @@ export const createMeterHud = (container, said) => {
                 bar.track.setAttribute('aria-valuetext', `${rounded} / ${meter.max}`);
                 bar.value.textContent = String(rounded);
             });
-            crossed(last, shown).forEach(({meter, threshold}) => {
+            crossed(last, shown.filter((meter) => !meter.waiting)).forEach(({meter, threshold}) => {
                 Promise.resolve(said(meter, threshold)).then((text) => {
                     if (live && text) {
                         live.textContent = text;
@@ -194,7 +205,7 @@ export const createMeterHud = (container, said) => {
                 }).catch(() => undefined);
             });
             last.clear();
-            shown.forEach((meter) => last.set(meter.id, meter.value));
+            shown.filter((meter) => !meter.waiting).forEach((meter) => last.set(meter.id, meter.value));
         },
 
         /** Take the bars away. */
@@ -363,6 +374,11 @@ export const createMeterLooks = (THREE, options = {}) => {
         frame(meters, objectOf) {
             const byid = new Map(meters.map((m) => [m.id, m]));
             looks.forEach((look, id) => {
+                // A meter waiting for the room's values leaves its object as it is until they come.
+                const held = (part) => !!(part && part.meter && byid.get(part.meter) && byid.get(part.meter).waiting);
+                if (held(look.scale) || held(look.light)) {
+                    return;
+                }
                 const object = objectOf(id);
                 if (!object) {
                     const part = partOf(id);

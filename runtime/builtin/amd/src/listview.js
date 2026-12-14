@@ -1023,8 +1023,13 @@ export const start = (root, session, config) => {
                 meterbox.className = 'vrroom-list-meters';
                 meterbox.dataset.region = 'vrroom-list-meters';
                 listview.prepend(meterbox);
+                const meterlabels = {waiting: '…'};
+                getString('meterwaiting', 'vrroomruntime_builtin').then((text) => {
+                    meterlabels.waiting = text;
+                    return undefined;
+                }).catch(() => undefined);
                 meterhud = createMeterHud(meterbox, (meter, threshold) => getString('meterat', 'vrroomruntime_builtin',
-                    {name: meter.name, value: Math.round(meter.value), max: meter.max, threshold: threshold.id}));
+                    {name: meter.name, value: Math.round(meter.value), max: meter.max, threshold: threshold.id}), meterlabels);
                 meterhud.update(session.getMeters());
             }
             buildCarry(root, listview, session, Array.isArray(config.scenes) ? config.scenes : []);
