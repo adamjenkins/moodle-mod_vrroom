@@ -734,7 +734,9 @@ const coverMeshes = (doc, catalogue, flights) => {
             under = num(level.y, 0) + Math.max(wallh, ...walls);
             rects = all.map((f) => ({min: f.min, max: f.max}));
         }
-        const boxes = rects.map((r) => worldBox({min: [r.min[0], under, r.min[1]], max: [r.max[0], under + thick, r.max[1]]}));
+        // A ceiling hangs below the line under the next floor; the roof sits on the walls' tops.
+        const [y0, y1] = index < top ? [under - thick, under] : [under, under + thick];
+        const boxes = rects.map((r) => worldBox({min: [r.min[0], y0, r.min[1]], max: [r.max[0], y1, r.max[1]]}));
         const mesh = meshOf(index < top ? 'ceiling-' + index : 'roof', -1, {material, boxes, quads: []});
         if (mesh) {
             mesh.level = index;

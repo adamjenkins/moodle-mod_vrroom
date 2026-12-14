@@ -332,8 +332,11 @@ final class composer_document_test extends \advanced_testcase {
         [$doc, $errors] = composer_document::check(json_encode($covered));
         $this->assertSame([], $errors);
         $this->assertSame(['flat', 'flat'], array_column($doc['levels'], 'ceiling'));
-        $this->assertSame(composer_walk::walk($plain, $catalogue)['glb'], composer_walk::walk($doc, $catalogue)['glb'],
-            'a ceiling or a roof is never walked on');
+        $this->assertSame(
+            composer_walk::walk($plain, $catalogue)['glb'],
+            composer_walk::walk($doc, $catalogue)['glb'],
+            'a ceiling or a roof is never walked on'
+        );
         $this->assertSame(composer_document::room($plain, $catalogue), composer_document::room($doc, $catalogue));
 
         $bad = self::two_levels();
