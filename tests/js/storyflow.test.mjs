@@ -317,3 +317,18 @@ test('stage 4: the airport\'s screens read into rows and store back unchanged; e
     assert.deepEqual(editableFields({layout: 'sheet'}), ['title', 'lines']);
     assert.deepEqual(editableFields({layout: 'cell'}), ['text', 'color']);
 });
+
+test('stage 4 fix: the preview writes clock times as minutes; Insert a clock time puts the code at the cursor', async() => {
+    const {previewText, insertTime} = await import('mod_vrroom/editor_screens-lazy');
+    const words = {minutes: '{$a} min', never: 'no time limit'};
+    const times = {boarding: 8, departure: 12, late: null};
+    assert.equal(previewText('Departs {time:departure}  Boarding {time:boarding}', times, words), 'Departs 12 min  Boarding 8 min');
+    assert.equal(previewText('{time:late}', times, words), 'no time limit');
+    assert.equal(previewText('{time:other} stays', times, words), '{time:other} stays');
+    const box = {value: 'Departs  today', selectionStart: 8, selectionEnd: 8};
+    insertTime(box, 'departure');
+    assert.equal(box.value, 'Departs {time:departure} today');
+    const empty = {value: 'Gate'};
+    insertTime(empty, 'boarding');
+    assert.equal(empty.value, 'Gate{time:boarding}');
+});

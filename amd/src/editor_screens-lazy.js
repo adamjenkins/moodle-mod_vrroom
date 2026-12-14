@@ -39,8 +39,9 @@ export const MAX_LINES = 6;
 /** @var {string[]} The condition kinds a screen may test (as a person's opening). */
 export const SCREEN_ATOMS = Object.freeze(['ending', 'objective', 'time', 'activity', 'object', 'has']);
 
-const STRINGS = ['storyscreens', 'storyscreenshelp', 'storyscreenchange', 'storyscreenstop', 'storyscreenif',
-    'storyscreenshows', 'storyscreenotherwise', 'storyscreenalways', 'storyscreenadd', 'storyscreenremove',
+const STRINGS = ['storyscreeninsert', 'storyscreenminutes', 'storyscreennever', 'storyscreenpreview',
+    'storyscreenremoveentry', 'storyscreens', 'storyscreenshelp', 'storyscreenchange', 'storyscreenstop', 'storyscreenif',
+    'storyscreenshows', 'storyscreenotherwise', 'storyscreenalways', 'storyscreenadd',
     'storyscreentext', 'storyscreencolor', 'storyscreentitle', 'storyscreenlines', 'storyscreentoday',
     'storyscreenunknown'];
 
@@ -122,6 +123,41 @@ export const setField = (fields, key, value) => {
 };
 
 /**
+ * A screen's text as the editor previews it: each {time:name} of the room clock written as minutes after the start
+ * (there is no attempt here to give a clock time), a time without minutes as the "never" words, others as written.
+ *
+ * @param {string} text The text.
+ * @param {Object} times The scene clock's times {name: minutes, or null for never}.
+ * @param {Object} words {minutes: '{$a} min', never: '...'}
+ * @returns {string}
+ */
+export const previewText = (text, times, words) => String(text === null || text === undefined ? '' : text)
+    .replace(/\{time:([a-z][a-z0-9_]*)\}/g, (whole, name) => {
+        if (!times || typeof times !== 'object' || !Object.prototype.hasOwnProperty.call(times, name)) {
+            return whole;
+        }
+        const m = times[name];
+        return typeof m === 'number' && Number.isFinite(m) ? words.minutes.replace('{$a}', String(m)) : words.never;
+    });
+
+/**
+ * Write {time:name} into a text box at its cursor (else at its end).
+ *
+ * @param {HTMLInputElement|HTMLTextAreaElement} input The box.
+ * @param {string} name The clock time's name.
+ */
+export const insertTime = (input, name) => {
+    const code = `{time:${name}}`;
+    const value = String(input.value || '');
+    const start = Number.isInteger(input.selectionStart) ? input.selectionStart : value.length;
+    const end = Number.isInteger(input.selectionEnd) ? input.selectionEnd : start;
+    input.value = value.slice(0, start) + code + value.slice(end);
+    if (typeof input.setSelectionRange === 'function') {
+        input.setSelectionRange(start + code.length, start + code.length);
+    }
+};
+
+/**
  * The screens panel.
  *
  * @param {HTMLElement} region The panel's section.
@@ -196,7 +232,28 @@ export const init = (region, model, context) => {
      * @returns {HTMLElement}
      */
     const fieldsBox = (name, key, today, fields, onchange) => {
+        const outer = make('div', 'd-flex flex-column gap-1');
         const box = make('div', 'd-flex flex-wrap align-items-start gap-2');
+        const times = (sceneNow() && sceneNow().clock && sceneNow().clock.times) || {};
+        const inputs = {};
+        // The live preview: what the screen shows for this entry, times written as minutes after the start.
+        const preview = make('div', 'small text-muted vrroom-editor-screenpreview');
+        preview.dataset.key = `${name}|${key}|preview`;
+        const showPreview = () => {
+            const value = (field) => {
+                const typed = inputs[field] ? inputs[field].value : '';
+                if (field === 'lines') {
+                    const lines = typed.split('\n').filter((l) => l.trim() !== '');
+                    const own = Array.isArray(today && today.lines) ? today.lines : [];
+                    return lines.length ? lines : own;
+                }
+                return typed.trim() !== '' ? typed : String((today && today[field]) || '');
+            };
+            const words = {minutes: str.storyscreenminutes, never: str.storyscreennever};
+            const shown = today && today.layout === 'sheet' ? [value('title')].concat(value('lines')) : [value('text')];
+            preview.textContent = str.storyscreenpreview.replace('{$a}',
+                shown.filter((l) => l).map((l) => previewText(l, times, words)).join(' / '));
+        };
         editableFields(today).forEach((field) => {
             const label = make('label', 'small d-flex flex-column');
             const id = `vrroom-screen-${name}-${key}-${field}`;
@@ -224,6 +281,8 @@ export const init = (region, model, context) => {
             }
             input.id = id;
             input.dataset.key = `${name}|${key}|${field}`;
+            inputs[field] = input;
+            input.addEventListener('input', showPreview);
             input.addEventListener('change', () => {
                 const changed = Object.assign({}, fields);
                 setField(changed, field, input.value);
@@ -232,7 +291,40 @@ export const init = (region, model, context) => {
             label.append(input);
             box.append(label);
         });
-        return box;
+        // "Insert a clock time": writes {time:name} into the lines (a board) or the text (a cell) where the cursor is.
+        const target = inputs.lines || inputs.text;
+        const names = Object.keys(times);
+        if (target && names.length) {
+            const label = make('label', 'small d-flex flex-column');
+            label.htmlFor = `${target.id}-time`;
+            label.append(make('span', '', str.storyscreeninsert));
+            const select = make('select', 'form-select form-select-sm w-auto');
+            select.id = `${target.id}-time`;
+            select.dataset.key = `${name}|${key}|inserttime`;
+            select.add(new Option('', ''));
+            names.forEach((n) => select.add(new Option(n, n)));
+            // Remember the cursor: choosing in the menu takes the focus from the box.
+            let cursor = null;
+            target.addEventListener('blur', () => {
+                cursor = [target.selectionStart, target.selectionEnd];
+            });
+            select.addEventListener('change', () => {
+                if (!select.value) {
+                    return;
+                }
+                if (cursor) {
+                    target.setSelectionRange(cursor[0], cursor[1]);
+                }
+                insertTime(target, select.value);
+                select.value = '';
+                target.dispatchEvent(new Event('change'));
+            });
+            label.append(select);
+            box.append(label);
+        }
+        showPreview();
+        outer.append(box, preview);
+        return outer;
     };
 
     const screenBox = (scene, name, today, known) => {
@@ -259,7 +351,7 @@ export const init = (region, model, context) => {
             const div = make('div', 'd-flex flex-wrap align-items-start gap-2 mb-2 border-bottom pb-2');
             div.append(make('span', 'small fw-bold pt-1', str.storyscreenif), pick(when, onwhen),
                 make('span', 'small pt-1', str.storyscreenshows), fieldsBox(name, `e${n}`, today, fields, onfields),
-                button(str.storyscreenremove, `${name}|e${n}|remove`, 'btn btn-sm btn-outline-secondary', onremove));
+                button(str.storyscreenremoveentry, `${name}|e${n}|remove`, 'btn btn-sm btn-outline-secondary', onremove));
             return div;
         };
         const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
