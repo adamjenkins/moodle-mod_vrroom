@@ -19,6 +19,10 @@
             "text": "#ffffff", "styles": {}},
         "plant": {"size": [0.5, 1.2, 0.5], "resizable": [], "obstacle": true, "colour": "#3f7a3a", "styles": {}},
         "screen": {"size": [1.6, 0.9, 0.05], "resizable": ["w"], "obstacle": true, "colour": "#0d1824", "centre": 1.6,
-            "styles": {}}
-    }
+            "styles": {}},
+        "stairs": {"size": [1.2, 0, 0], "resizable": ["w"], "obstacle": true, "colour": "#9a8468", "riser": 0.18,
+            "going": 0.3, "minwidth": 1.0, "maxwidth": 3.0, "styles": {"wood": "#9a8468", "concrete": "#9a9a96"}}
+    },
+    "rail": {"height": 1.0, "thickness": 0.05, "colour": "#3a3f45"},
+    "levels": {"most": 4, "lowest": 2.4, "highest": 6, "step": 3}
 }
