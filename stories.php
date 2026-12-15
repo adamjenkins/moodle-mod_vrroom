@@ -49,7 +49,9 @@ $PAGE->navbar->add($title);
 
 $refused = null;
 $refusedtitle = '';
-$selected = 0;
+// A section's "Add content" menu opens the library with its section (menu.php); only a section of this course is
+// chosen (gallery::context() matches it against sections()), and the POST below checks it again.
+$selected = optional_param('sectionid', 0, PARAM_INT);
 $storyid = optional_param('story', '', PARAM_TEXT);
 if ($storyid !== '' && data_submitted()) {
     require_sesskey();
