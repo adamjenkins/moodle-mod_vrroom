@@ -450,4 +450,37 @@ final class exhibit_test extends \advanced_testcase {
         $this->assertNotEmpty($errorsof(['day' => 203, 'Bad-Key' => 1]), 'a key that is not a parameter id');
         $this->assertNotEmpty($errorsof(['day' => 'noon']), 'a value that is not a number');
     }
+
+    /**
+     * Security (audit since 0.2.7, 2026-12-15): a room that names another course's exhibit package (pkg<id>) gets
+     * none of its parts as things a task may name; the cross-check read any package by id. Its own activity's package and
+     * the site library's still give their parts.
+     */
+    public function test_parts_of_another_course_exhibit_are_not_offered(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $othercourse = $this->getDataGenerator()->create_course(['summary' => '']);
+        $vrroom = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
+        $foreign = $this->getDataGenerator()->create_module('vrroom', ['course' => $othercourse->id]);
+        $theirs = package_store::upload($this->pump(), (int)$foreign->id, 2)['id'];
+        $own = package_store::upload($this->pump(), (int)$vrroom->id, 2)['id'];
+        $context = \context_module::instance((int)$vrroom->cmid);
+
+        $missing = function (int $packageid) use ($context, $vrroom): array {
+            $scenes = [['id' => 'room1', 'zones' => [], 'spawn' => [], 'props' => [], 'characters' => [],
+                'interactables' => [['id' => 'x-1', 'kind' => 'exhibit', 'name' => 'Pump', 'position' => [0, 0, 0],
+                    'package' => 'pkg' . $packageid]]]];
+            $graph = ['objectives' => [['id' => 'look', 'type' => 'interact', 'title' => 'Look at the outlet valve',
+                'target' => 'x-1-part-outletvalve']]];
+            return array_column(
+                \mod_vrroom\local\editor\editor_manager::cross_check_details($scenes, $graph, null, $context, (int)$vrroom->id),
+                'missing'
+            );
+        };
+        // Control: the activity's own pump gives its outlet valve.
+        $this->assertNotContains('x-1-part-outletvalve', $missing($own));
+        // Another course's pump does not.
+        $this->assertContains('x-1-part-outletvalve', $missing($theirs));
+    }
 }

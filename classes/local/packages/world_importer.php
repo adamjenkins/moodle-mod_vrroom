@@ -295,7 +295,8 @@ final class world_importer {
                 // 3. Checked whole, as the room editor checks a save.
                 if (!$this->errors) {
                     $before = instance_manager::get_scenes((int)$fresh->id);
-                    $this->check($all, $graph, $bindings, $context, self::question_tasks($read['graph']), $before);
+                    $questiontasks = self::question_tasks($read['graph']);
+                    $this->check($all, $graph, $bindings, $context, $questiontasks, $before, (int)$vrroom->id);
                 }
                 if ($this->errors) {
                     $this->forget($stored, $context);
@@ -1280,6 +1281,7 @@ final class world_importer {
      * @param \context_module $context The activity's context.
      * @param string[] $questiontasks Titles of the world's answer-question tasks.
      * @param array $before The activity's rooms as stored before the import.
+     * @param int $vrroomid The activity (its exhibit packages, with the site library's, are the ones a room may name).
      */
     private function check(
         array $scenes,
@@ -1287,7 +1289,8 @@ final class world_importer {
         array $bindings,
         \context_module $context,
         array $questiontasks,
-        array $before
+        array $before,
+        int $vrroomid
     ): void {
         try {
             editor_manager::check_rooms($scenes, $context, $before);
@@ -1311,7 +1314,7 @@ final class world_importer {
                     'objectiveid' => (string)$objective['id']];
             }
         }
-        foreach (editor_manager::cross_check_details($scenes, $graph, $answered, $context) as $problem) {
+        foreach (editor_manager::cross_check_details($scenes, $graph, $answered, $context, $vrroomid) as $problem) {
             $missing = $problem['missing'] ?? null;
             $exhibit = null;
             if (is_string($missing)) {

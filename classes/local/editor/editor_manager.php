@@ -553,7 +553,7 @@ final class editor_manager {
         }
 
         // 6. Rooms and tasks agree, for the new tasks and for the tasks of every attempt in progress.
-        $problems = self::cross_check_problems($scenes, $graph, $bindings, $context);
+        $problems = self::cross_check_problems($scenes, $graph, $bindings, $context, (int)$vrroom->id);
         if ($problems) {
             $problem = reset($problems);
             throw new \moodle_exception(
@@ -665,10 +665,17 @@ final class editor_manager {
      * @param array $graph Valid decoded graph.
      * @param array|null $bindings Clean bindings, each with 'slot' (null: questions are not checked).
      * @param \context|null $context Context to format names in.
+     * @param int $vrroomid The activity: whose exhibit packages a room may name, with the site library's (0: those only).
      * @return array[] Each ['debug' => string, 'message' => string, 'missing' => string|null]; [] = consistent.
      */
-    public static function cross_check_details(array $scenes, array $graph, ?array $bindings, ?\context $context = null): array {
-        return self::cross_check_problems($scenes, $graph, $bindings, $context);
+    public static function cross_check_details(
+        array $scenes,
+        array $graph,
+        ?array $bindings,
+        ?\context $context = null,
+        int $vrroomid = 0
+    ): array {
+        return self::cross_check_problems($scenes, $graph, $bindings, $context, $vrroomid);
     }
 
     /**
@@ -691,10 +698,18 @@ final class editor_manager {
      * @param array|null $bindings Clean bindings, each with 'slot'; null skips the question checks (an older
      *     graph version, whose questions are kept by the attempts that use it).
      * @param \context|null $context Context to format names in; null takes them as plain text.
+     * @param int $vrroomid The activity checked: a room may name its exhibit packages and the site library's (0: the site
+     *     library's only). Passed, not read from the context: a new activity's course module has no instance yet.
      * @return array[] Each ['debug' => developer English, 'message' => plain-text teacher message,
      *     'missing' => id of the room, zone, object or start point that is not there, or null].
      */
-    private static function cross_check_problems(array $scenes, array $graph, ?array $bindings, ?\context $context = null): array {
+    private static function cross_check_problems(
+        array $scenes,
+        array $graph,
+        ?array $bindings,
+        ?\context $context = null,
+        int $vrroomid = 0
+    ): array {
         $sceneids = [];
         $zones = [];
         $zonesbyscene = [];
@@ -718,9 +733,10 @@ final class editor_manager {
                     ($item['kind'] ?? '') === 'exhibit' && is_string($item['package'] ?? null)
                         && preg_match(scene_validator::PACKAGE_PATTERN, $item['package'])
                 ) {
-                    $row = package_store::get((int)substr($item['package'], strlen(environment_registry::PACKAGE_PREFIX)));
+                    // Only a package this activity may use (its own, or the site library's): never another's by its id.
+                    $row = \mod_vrroom\local\packages\exhibit_view::package_of($item['package'], $vrroomid);
                     foreach (
-                        $row && $row->kind === 'exhibit' ? \mod_vrroom\local\packages\exhibit_view::event_ids(
+                        $row ? \mod_vrroom\local\packages\exhibit_view::event_ids(
                             (string)$item['id'],
                             $row->data
                         ) : [] as $eventid
@@ -995,7 +1011,7 @@ final class editor_manager {
                 continue;
             }
             $missing = [];
-            foreach (self::cross_check_problems($scenes, $graph, null, $context) as $problem) {
+            foreach (self::cross_check_problems($scenes, $graph, null, $context, (int)$vrroom->id) as $problem) {
                 if ($problem['missing'] === null || isset($missing[$problem['missing']])) {
                     continue;
                 }
