@@ -134,13 +134,15 @@ export const tiltOf = (THREE, q) => {
  * first pick-up of a thing records 'interacted'; false keeps it where it is); onRelease(key) (it was let go of: a delivery
  * may follow, deliveries.js); root() → the room's root (positions given to physics are in its frame); mayMove(key) →
  * false while a held thing waits where it is (a heavy one without enough hands on it, heavy.js); carryPose(key) →
- * {position, quaternion} (world) where a held thing goes instead of the view's hold point (one several carry), or null.
+ * {position, quaternion} (world) where a held thing goes instead of the view's hold point (one several carry), or null;
+ * now() → ms, the clock a held thing's speed is measured with (default performance.now(); tests give a fixed step).
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} o Options.
  * @returns {Object}
  */
 export const createCarry = (THREE, o) => {
+    const clock = typeof o.now === 'function' ? o.now : () => performance.now();
     const raycaster = new THREE.Raycaster();
     // What this visitor holds: {key, hand: null (the view) or a controller, rel (its orientation in the frame of the
     // view or the hand), ahead and lift (m, in front of the view), last ([p, t] for its speed), velocity}.
@@ -396,7 +398,7 @@ export const createCarry = (THREE, o) => {
             q.copy(pose.quaternion);
         }
         // Its speed (world, m/s), for a throw or a flick.
-        const t = performance.now();
+        const t = clock();
         if (h.last && t > h.last[1]) {
             const s = Math.max(0.008, (t - h.last[1]) / 1000);
             h.velocity = [(p.x - h.last[0].x) / s, (p.y - h.last[0].y) / s, (p.z - h.last[0].z) / s]

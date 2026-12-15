@@ -224,17 +224,16 @@ test('a headset hand that lets go of a rod just above the table, still a little 
         body.holder = 'me';
         return true;
     }, release: (k, how) => released.push(how)};
+    // A fixed 16 ms a frame, not the wall clock.
+    const clock = {t: 1000};
     const carry = createCarry(THREE, {camera: camera, physics: physics, sync: sync, say: () => null,
-        surfaces: () => [table]});
+        surfaces: () => [table], now: () => clock.t});
     const hand = new THREE.Object3D();
     hand.position.set(0, 0.78, 0);
     assert.equal(carry.grab(object, hand), true);
     // The hand shakes a little as it lets go: 1-2 cm over a few frames, faster than a hand at rest.
     [[0, 0.79, 0.01], [0.01, 0.775, 0], [0, 0.785, -0.01]].forEach((p) => {
-        const until = performance.now() + 12;
-        while (performance.now() < until) {
-            // A frame's time passes.
-        }
+        clock.t += 16;
         hand.position.set(...p);
         carry.update();
     });
@@ -262,17 +261,16 @@ test('a headset hand that flings a rod still throws it', () => {
         body.holder = 'me';
         return true;
     }, release: (k, how) => released.push(how)};
+    // A fixed 16 ms a frame, not the wall clock (a busy-wait made it fail under a loaded parallel run: VR Companion).
+    const clock = {t: 1000};
     const carry = createCarry(THREE, {camera: camera, physics: physics, sync: sync, say: () => null,
-        surfaces: () => [table]});
+        surfaces: () => [table], now: () => clock.t});
     const hand = new THREE.Object3D();
     hand.position.set(0, 0.78, 0);
     assert.equal(carry.grab(object, hand), true);
     // 10 cm a frame: a throw.
     [[0, 0.79, -0.1], [0, 0.8, -0.2]].forEach((p) => {
-        const until = performance.now() + 12;
-        while (performance.now() < until) {
-            // A frame's time passes.
-        }
+        clock.t += 16;
         hand.position.set(...p);
         carry.update();
     });
