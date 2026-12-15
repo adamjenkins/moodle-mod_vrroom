@@ -326,10 +326,17 @@ final class world_test extends \advanced_testcase {
         $def = environment_registry::get($environment['pack'] . '/' . $environment['room']);
         $this->assertSame(['day', 'dusk', 'night'], array_column($def['moods'], 'name'));
         $this->assertSame('fire', $def['parts'][0]['name']);
-        $this->assertSame(['log'], array_column($def['props'], 'name'));
-        $this->assertStringEndsWith('/models/log.glb', $def['props'][0]['url']);
+        // The round trip: the imported room has the campsite's own props (log, and since 2026-12-15 heavy-log), each
+        // carried in the package as models/<file>; not a fixed list, so a prop added to the room does not break it.
+        $own = environment_registry::get('vrroom/campsite')['props'];
+        $this->assertContains('log', array_column($own, 'name'));
+        $this->assertSame(array_column($own, 'name'), array_column($def['props'], 'name'));
         $package = package_store::get((int)substr($environment['pack'], strlen(environment_registry::PACKAGE_PREFIX)));
-        $this->assertNotNull(package_store::file($package, 'models/log.glb'));
+        foreach ($def['props'] as $i => $prop) {
+            $file = basename(parse_url($own[$i]['url'], PHP_URL_PATH));
+            $this->assertStringEndsWith('/models/' . $file, $prop['url']);
+            $this->assertNotNull(package_store::file($package, 'models/' . $file), $file);
+        }
         $grabbable = array_values(array_filter($imported['interactables'], fn($i) => ($i['id'] ?? '') === 'logs'))[0];
         $this->assertSame('log', $grabbable['prop']);
     }
