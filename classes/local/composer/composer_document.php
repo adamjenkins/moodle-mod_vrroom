@@ -104,6 +104,9 @@ final class composer_document {
     /** @var string Pattern of a model room's file name: a .glb file, with no folder in its name. */
     public const MODEL_FILE_PATTERN = '/^[^\/\\\\]+\.glb$/i';
 
+    /** @var float How far behind a seat its approach may be before it is refused (m): one would step over the seat. */
+    public const BEHIND = 0.1;
+
     /** @var float How far in front of a seat its approach is, when the composition gives none (m). */
     public const APPROACH = 0.6;
 
@@ -618,7 +621,7 @@ final class composer_document {
                     !$inside($approach) || hypot(
                         (float)$approach[0] - $entry['position'][0],
                         (float)$approach[2] - $entry['position'][2]
-                    ) > environment_registry::SEAT_REACH
+                    ) > environment_registry::SEAT_REACH || self::behind($entry['position'], $entry['yaw'], $approach)
                 ) {
                     $errors[] = self::place_error($i, $name, 'approach');
                     continue;
@@ -649,6 +652,21 @@ final class composer_document {
             $errors[] = get_string('composertoomanyscreens', 'mod_vrroom', room_screens::MAX_SCREENS);
         }
         return $clean;
+    }
+
+    /**
+     * Whether a seat's approach lies behind it: more than BEHIND back from the seat along the way a seated person faces,
+     * (sin yaw, 0, cos yaw) (the viewer's controls.js sit()). A visitor walking from there steps over the seat to sit.
+     *
+     * @param array $position The seat [x, y, z].
+     * @param float $yaw The way the seated person faces, in degrees.
+     * @param array $approach The approach [x, y, z] (numbers).
+     * @return bool
+     */
+    public static function behind(array $position, float $yaw, array $approach): bool {
+        $a = deg2rad($yaw);
+        $along = ((float)$approach[0] - (float)$position[0]) * sin($a) + ((float)$approach[2] - (float)$position[2]) * cos($a);
+        return $along < -self::BEHIND;
     }
 
     /**
