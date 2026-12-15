@@ -91,7 +91,7 @@ import {createDaylight, weatherOf} from 'vrroomruntime_builtin/daylight';
 import {createWeather} from 'vrroomruntime_builtin/weather';
 import {createSharedRoom} from 'vrroomruntime_builtin/sharedroom';
 import {needsOf, pickUp, helpersNear, heavyHold, stillHelping, helpDistance, gripsOf, assignGrips, helperSpot, helperMove,
-    afterLostTake, HOLD_HANDS}
+    afterLostTake, HOLD_HANDS, holdPose}
     from 'vrroomruntime_builtin/heavy';
 import {prime as primeSound, setMuted, isMuted, followMedia, bindSoundButton, playChime, playDoor, playAnnouncement}
     from 'vrroomruntime_builtin/sound';
@@ -3115,14 +3115,14 @@ const run = (p) => { // eslint-disable-line complexity
         if (!now || !now.moving || !now.move || !body || !body.box) {
             return null;
         }
-        const grip = gripsOf({min: body.box.min.toArray(), max: body.box.max.toArray()}, thingNeeds(key))[0];
+        const here = gripsHere(key);
         const eye = camera.getWorldPosition(new THREE.Vector3());
         const ahead = camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
         const hands = eye.clone().addScaledVector(ahead, HOLD_HANDS.ahead);
         hands.y -= HOLD_HANDS.below;
-        const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(...grip.along), ahead);
-        const position = hands.sub(new THREE.Vector3(...grip.at).applyQuaternion(quaternion));
-        return {position: position, quaternion: quaternion};
+        const pose = holdPose(THREE, {box: {min: body.box.min.toArray(), max: body.box.max.toArray()}, needs: thingNeeds(key),
+            hands: hands, ahead: ahead, grips: here ? here.world : [], holderAt: eye.toArray()});
+        return {position: pose.position, quaternion: pose.quaternion};
     };
     // This visitor's grip of a piece several carry ({grip} for the self view's hands, or {}).
     const ownGrip = (key) => {

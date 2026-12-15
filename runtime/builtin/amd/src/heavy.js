@@ -159,6 +159,33 @@ export const gripsOf = (box, needs) => {
 };
 
 /**
+ * Where a piece several carry goes while its holder carries it: level, out from their hands, the holder's grip at their
+ * hands and the rest of it ahead of them.
+ *
+ * @param {Object} THREE three.js namespace
+ * @param {Object} o {box: {min, max} the piece's box in its own frame, needs, hands: THREE.Vector3 the holder's hands
+ *     (world), ahead: THREE.Vector3 their level look direction (unit), grips: the world grips now ([x, y, z] each, as
+ *     gripsOf() turned and moved with the piece), holderAt: the holder's eye (world [x, y, z])}
+ * @returns {Object} {position: THREE.Vector3, quaternion: THREE.Quaternion, grip: the holder's grip index}
+ */
+export const holdPose = (THREE, o) => {
+    const grips = gripsOf(o.box, o.needs);
+    // The grip nearest the holder as the piece lies (the one they were told they hold): never the first by its order,
+    // which turned the piece round when that was the far one and left both pairs of hands on the wrong ends (carry7).
+    const index = Array.isArray(o.grips) && o.grips.length === grips.length && Array.isArray(o.holderAt)
+        ? assignGrips(o.grips, o.holderAt, []).holder : 0;
+    const grip = grips[index];
+    const middle = [0, 1, 2].map((i) => (o.box.min[i] + o.box.max[i]) / 2);
+    const out = new THREE.Vector3(...middle).sub(new THREE.Vector3(...grip.at));
+    if (out.lengthSq() < 1e-9) {
+        out.set(...grip.along);
+    }
+    const quaternion = new THREE.Quaternion().setFromUnitVectors(out.normalize(), o.ahead.clone().normalize());
+    const position = o.hands.clone().sub(new THREE.Vector3(...grip.at).applyQuaternion(quaternion));
+    return {position: position, quaternion: quaternion, grip: index};
+};
+
+/**
  * Who takes which grip: the holder the one nearest them, the helpers (by peer id, so every page agrees) the others,
  * the farthest from the holder's first.
  *
