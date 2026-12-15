@@ -93,7 +93,7 @@ import {createDaylight, weatherOf} from 'vrroomruntime_builtin/daylight';
 import {createWeather} from 'vrroomruntime_builtin/weather';
 import {createSharedRoom} from 'vrroomruntime_builtin/sharedroom';
 import {needsOf, pickUp, helpersNear, helpersOn, heavyHold, stillHelping, helpDistance, gripsOf, assignGrips, helperSpot,
-    helperMove, afterLostTake, HOLD_HANDS, holdPose, handsAhead, FRONT_MOST}
+    standableSpot, helperMove, afterLostTake, HOLD_HANDS, holdPose, handsAhead, FRONT_MOST}
     from 'vrroomruntime_builtin/heavy';
 import {prime as primeSound, setMuted, isMuted, followMedia, bindSoundButton, playChime, playDoor, playAnnouncement}
     from 'vrroomruntime_builtin/sound';
@@ -3188,8 +3188,12 @@ const run = (p) => { // eslint-disable-line complexity
             return null;
         }
         const body = physics.get(myhelp);
-        return helperSpot(mine, taken.grips.world[taken.holder], ownFront(),
+        const holder = taken.grips.world[taken.holder];
+        const spot = helperSpot(mine, holder, ownFront(),
             body && body.box ? {min: body.box.min.toArray(), max: body.box.max.toArray()} : null);
+        // Where they can stand, within reach of their grip (a spot over the woodpile the piece came off is not).
+        const floor = controls.getPosition()[1];
+        return standableSpot(spot, mine, holder, (at) => controls.freeAt([at[0], floor, at[1]]));
     };
     const keepToEnd = () => {
         const spot = mySpot();
@@ -4877,6 +4881,10 @@ const run = (p) => { // eslint-disable-line complexity
             return taken ? {world: taken.grips.world, holder: taken.holder, helpers: Object.fromEntries(taken.helpers),
                 self: taken.self, helping: myhelp, spot: myhelp ? mySpot() : null, goal: helpgoal} : null;
         },
+        // Whether a floor point is free for this walker (the navigation grid; the helper's standable spot).
+        freeAt: (point) => controls.freeAt(point),
+        // Look in a direction (yaw, pitch in degrees; the side-view walk's frames from above).
+        setLook: (yaw, pitch) => controls.setLook(yaw, pitch),
         // A test path no visitor can reach: a second thing held at once (the shared world allows two, MAX_HELD; the
         // carrying here holds one), left where it lies.
         holdSecond: (key) => worldsync.take(key),

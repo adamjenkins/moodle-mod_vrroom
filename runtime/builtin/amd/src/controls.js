@@ -3921,6 +3921,16 @@ export const attach = (camera, canvas, options = {}) => {
         },
 
         /**
+         * Whether a point is floor this walker can stand on (the navigation grid's free cells; false before it exists).
+         *
+         * @param {number[]} point [x, y, z]
+         * @returns {boolean}
+         */
+        freeAt(point) {
+            return nav.freeAt(point);
+        },
+
+        /**
          * Look in a direction (the coach's shown look round, coach.js).
          *
          * @param {number} yawdeg Yaw in degrees.

@@ -320,6 +320,45 @@ export const helperSpot = (grip, holderGrip, front = 0, box = null) => {
     return {at: [grip[0] + dx / len * beyond, grip[2] + dz / len * beyond], face: holderGrip.slice()};
 };
 
+/**
+ * A helper's spot they can stand on: helperSpot() as it is when free floor, else the free floor point within their arms'
+ * reach of their grip (HANDS_MOST) nearest to it, never towards the holder past their grip; the spot as it is when there
+ * is none (the walk then gets as near as it can). The log lifted off the woodpile lies along it, and its far end's spot
+ * was over the pile: the helper stood 0.45-0.69 m from her grip (belly frame walks, 2026-12-15, cm 1321).
+ *
+ * @param {Object} spot helperSpot()'s {at: [x, z], face}
+ * @param {number[]} grip the helper's grip (world [x, y, z])
+ * @param {number[]} holderGrip the holder's grip (world [x, y, z])
+ * @param {Function} free ([x, z]) => whether a walker can stand there (the navigation grid's freeAt)
+ * @returns {Object} {at, face}
+ */
+export const standableSpot = (spot, grip, holderGrip, free) => {
+    if (typeof free !== 'function' || free(spot.at)) {
+        return spot;
+    }
+    const dx = grip[0] - holderGrip[0];
+    const dz = grip[2] - holderGrip[2];
+    const len = Math.hypot(dx, dz) || 1;
+    let best = null;
+    let bestd = Infinity;
+    for (let r = 0.05; r <= HANDS_MOST + 1e-9; r += 0.05) {
+        for (let i = 0; i < 32; i++) {
+            const a = i / 32 * 2 * Math.PI;
+            const at = [grip[0] + Math.cos(a) * r, grip[2] + Math.sin(a) * r];
+            // Not between the grips: towards the holder, past their own grip.
+            if (((at[0] - grip[0]) * dx + (at[1] - grip[2]) * dz) / len < -1e-9) {
+                continue;
+            }
+            const d = Math.hypot(at[0] - spot.at[0], at[1] - spot.at[1]);
+            if (d < bestd && free(at)) {
+                best = at;
+                bestd = d;
+            }
+        }
+    }
+    return best ? {at: best, face: spot.face} : spot;
+};
+
 /** @var {Object} How far (m) a helper may be from their spot before they are moved there: on screen, in a headset. */
 export const HELPER_SLACK = Object.freeze({screen: 0.15, xr: 0.5});
 

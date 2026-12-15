@@ -23,7 +23,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {needsOf, pickUp, helpersNear, helpersOn, heavyHold, HELPER_CATCHUP, stillHelping, helpDistance, HELP_REACH, gripsOf, assignGrips, helperSpot,
+import {needsOf, pickUp, helpersNear, helpersOn, heavyHold, HELPER_CATCHUP, standableSpot, HANDS_MOST, FRONT_MOST, stillHelping, helpDistance, HELP_REACH, gripsOf, assignGrips, helperSpot,
     GRIP_INSET, PAST_GRIP_MOST, helperMove, HELPER_SLACK, HELPER_WALK_MOST} from '../../runtime/builtin/amd/src/heavy.js';
 
 test('needsOf reads physics.needs 2 to 4, else 1', () => {
@@ -188,4 +188,25 @@ test('helpers with hands on a piece are counted however far, while they are in t
     const helping = new Map([['aiko', 'logs#2'], ['maya', 'logs#3'], ['ken', 'logs#2']]);
     const feet = {aiko: [9, 0, 0], maya: [0, 0, 0]};
     assert.equal(helpersOn(helping, 'logs#2', (id) => feet[id] || null), 1, 'aiko (far, in the room); ken not in it');
+});
+
+test('a helper\'s spot over the woodpile gives the nearest free floor within reach of their grip', () => {
+    // Belly frame walks of 2026-12-15 (cm 1321): the log lifted off the woodpile lies along it, its far end's spot was over
+    // the pile, and the helper's walk ended 0.45-0.69 m from her grip: past her arms' reach (HANDS_MOST).
+    const grip = [-9.77, 0.95, 14.62];
+    const holderGrip = [-8.05, 0.95, 14.62];
+    const spot = helperSpot(grip, holderGrip, FRONT_MOST, {min: [-0.85, -0.09, -0.09], max: [0.85, 0.09, 0.09]});
+    // The pile, as the walker's grid sees it (its clearance included): everything north of z 14.3.
+    const free = ([x, z]) => z < 14.3;
+    assert.equal(free(spot.at), false, 'the spot itself is over the pile');
+    const got = standableSpot(spot, grip, holderGrip, free);
+    assert.equal(free(got.at), true, 'on free floor');
+    const reach = Math.hypot(got.at[0] - grip[0], got.at[1] - grip[2]);
+    assert.ok(reach <= HANDS_MOST + 1e-9, `within reach of her grip (${reach.toFixed(2)} m)`);
+    assert.ok(got.at[0] <= grip[0] + 1e-9, 'at her end, not along the log towards the holder');
+    assert.deepEqual(got.face, spot.face, 'still facing the holder');
+    // A free spot stays as it is.
+    assert.deepEqual(standableSpot(spot, grip, holderGrip, () => true), spot);
+    // Nothing free within reach: the spot as it was (the walk finds the nearest it can, as before).
+    assert.deepEqual(standableSpot(spot, grip, holderGrip, ([x, z]) => z < 13.5), spot);
 });
