@@ -891,6 +891,25 @@ export const createWorldSync = (o) => {
     };
 
     /**
+     * Why a grab was refused (the hold log's words).
+     *
+     * @param {number[]|null} chest
+     * @param {number} holding how many the sender holds
+     * @param {string} holder who holds the piece
+     * @param {string} peerid the sender
+     * @returns {string}
+     */
+    const refusal = (chest, holding, holder, peerid) => {
+        if (!chest) {
+            return 'grab refused: no chest';
+        }
+        if (holding >= MAX_HELD) {
+            return 'grab refused: hands full';
+        }
+        return holder && holder !== peerid ? 'grab refused: held by ' + holder : 'grab refused: out of reach';
+    };
+
+    /**
      * Where a sender's reach is measured from and how far: seated, from the head and short (a table, SEATED_GRAB_REACH);
      * standing, from the chest (GRAB_REACH, MOVE_REACH).
      *
@@ -1023,9 +1042,7 @@ export const createWorldSync = (o) => {
                 heardhold.set(key, now());
                 note('grab', key, peerid);
             } else {
-                note(!chest ? 'grab refused: no chest' : (holding >= MAX_HELD ? 'grab refused: hands full'
-                    : (body.holder && body.holder !== peerid ? 'grab refused: held by ' + body.holder
-                    : 'grab refused: out of reach')), key, peerid);
+                note(refusal(chest, holding, body.holder, peerid), key, peerid);
             }
             return;
         }
