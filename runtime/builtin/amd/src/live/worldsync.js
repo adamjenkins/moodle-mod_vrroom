@@ -853,12 +853,15 @@ export const createWorldSync = (o) => {
             return;
         }
         lastholdsent = t;
-        send({i: mine.map(([k]) => {
+        // A grab the driver's holds have not named yet goes again with each hold (a grab sent once and lost on the way
+        // left the taker holding it alone until LOST_GRACE, then without it: a helper's hands came off with it).
+        const unsure = mine.filter(([k]) => taken.has(k)).map(([k]) => ['grab', k]);
+        send({i: unsure.concat(mine.map(([k]) => {
             const b = o.physics.get(k);
             const p = b.object.position;
             const q = b.object.quaternion;
             return ['hold', k, p.x, p.y, p.z, q.x, q.y, q.z, q.w];
-        })});
+        }))});
     };
 
     /**
@@ -1109,6 +1112,12 @@ export const createWorldSync = (o) => {
     const applyHolds = (list) => {
         const self = live() ? live().selfId() : '';
         const named = new Set(list.map((h) => h[0]));
+        // The driver has it: no more grabs for it.
+        list.forEach(([k, h]) => {
+            if (h === self) {
+                taken.delete(k);
+            }
+        });
         const t = now();
         const kept = list.concat(o.physics.holds().filter(([k, h]) => h === 'me' && !named.has(k)
             && t - (taken.get(k) || 0) < LOST_GRACE).map(([k]) => [k, self]));

@@ -872,3 +872,46 @@ test('three in the room, the driver watching: a holder who keeps still keeps wha
     assert.equal(ps.c.get('rod').holder, 'me');
     assert.deepEqual([lost.b, lost.c], [[], []]);
 });
+
+test('a grab whose message is lost on the way is sent again: the driver ends up with the taker holding it', () => {
+    // A grab went once (worldsync take()); lost on the way (a receiver over its share of the second drops it, live/mesh
+    // MAX_WORLD_PER_SECOND), the taker kept the piece LOST_GRACE ms, then lost it without a word: the helper's hands
+    // came off with it (settle walk, 2026-12-15, 3 of 8 rounds). Until the driver's holds name it, the taker says so again.
+    const clock = {t: 1e6};
+    const ids = ['a', 'b'];
+    const os = {};
+    const ls = {};
+    const ps = {};
+    const ws = {};
+    const lost = {a: [], b: []};
+    ids.forEach((id, i) => {
+        os[id] = {self: id, others: ids.filter((x) => x !== id), actorsat: {}, clock: clock, joinedat: clock.t - 100000 + i * 1000};
+        ls[id] = fakeLive(os[id]);
+        ps[id] = fakePhysics(['log']);
+        ws[id] = sync(ps[id], ls[id], clock, {onLost: (k, h) => lost[id].push([k, h])});
+    });
+    let droppedgrab = false;
+    const frames = (ms) => {
+        for (let end = clock.t + ms; clock.t < end; clock.t += 20) {
+            ids.forEach((id) => ids.forEach((other) => {
+                os[id].actorsat[other] = clock.t;
+            }));
+            ids.forEach((id) => ws[id].update());
+            ids.forEach((id) => ls[id].sent.splice(0).forEach((m) => {
+                if (id === 'b' && !droppedgrab && Array.isArray(m.i) && m.i.some((x) => x[0] === 'grab')) {
+                    droppedgrab = true;
+                    return;
+                }
+                ids.filter((x) => x !== id).forEach((to) => ws[to].receive(id, m));
+            }));
+        }
+    };
+    frames(JOIN_WAIT + STALE + 200);
+    assert.equal(ws.a.isAuthority(), true);
+    assert.equal(ws.b.take('log'), true);
+    frames(LOST_GRACE + HOLD_TIMEOUT + 1000);
+    assert.ok(droppedgrab, 'the first grab was lost on the way');
+    assert.equal(ps.a.get('log').holder, 'b', 'the driver has b holding it');
+    assert.equal(ps.b.get('log').holder, 'me', 'b still holds it');
+    assert.deepEqual(lost.b, [], 'b never lost it');
+});
