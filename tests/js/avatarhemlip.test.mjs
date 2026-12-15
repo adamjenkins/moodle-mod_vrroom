@@ -408,3 +408,90 @@ test('seated on a chair, a long robe falls over the seat\'s sides and sags back 
     });
     assert.deepEqual(bad, [], bad.join('; '));
 });
+
+test('seated on a chair, a robe\'s front is gentle: no point more than 30 mm off its neighbours\' middle', () => {
+    // MAVR Overseer, 2026-12-15: "the hanbok's front: the knees make a round bulge that reads as a belly ... the knee push
+    // should show as two gentle ridges with the sag between, not one dome; your front-roughness number for the hanbok
+    // should come back near main's (≤30 mm)". Each ring in plan, in front: how far a point stands off the middle of its two
+    // neighbours (main, before the drape: gown 30, wizard 36, hanbok 27, sari 40, yukata 39 mm).
+    const bad = [];
+    ['gown', 'wizard', 'hanbok', 'sari', 'yukata'].forEach((outfit) => {
+        const a = pose({outfit}, true);
+        let worst = {d: 0, at: null};
+        a.group.traverse((o) => {
+            if (!(o.isMesh && o.visible && o.name === 'costumecloth')) {
+                return;
+            }
+            const uv = o.geometry.attributes.uv;
+            const pts = points(o);
+            let cols = 0;
+            for (let k = 0; k < uv.count; k++) {
+                cols += uv.getY(k) === 1 ? 1 : 0;
+            }
+            for (let r = 1; r < pts.length / cols; r++) {
+                for (let i = 1; i < cols - 1; i++) {
+                    const p = pts[r * cols + i];
+                    const q = pts[r * cols + i - 1];
+                    const s = pts[r * cols + i + 1];
+                    const d = Math.hypot(p.x - (q.x + s.x) / 2, p.z - (q.z + s.z) / 2);
+                    if (p.z < 0 && p.y > 0.05 && d > worst.d) {
+                        worst = {d, at: p.toArray().map((v) => +v.toFixed(2))};
+                    }
+                }
+            }
+        });
+        a.dispose();
+        // eslint-disable-next-line no-console
+        console.log(outfit, `seated, its front's worst point ${(worst.d * 1000).toFixed(0)} mm off its neighbours' middle`);
+        if (worst.d > 0.03) {
+            bad.push(`${outfit}: a point ${(worst.d * 1000).toFixed(0)} mm off its neighbours' middle at ${worst.at}`);
+        }
+    });
+    assert.deepEqual(bad, [], bad.join('; '));
+});
+
+/**
+ * The room kit's own seats, as boxes [min, max] round a sitter at the origin facing -z, the seat's top at 0.45 m:
+ * room-kit tools/props.py chair() (it faces +z, its seat point at (0, 0.47, -0.01)) and rooms/lecture.py seat_proto() (it
+ * faces -z, its seat point at (0, 0.47, -0.04); its pan down, sat on).
+ */
+const KIT_SEATS = {
+    chair: [[[-0.22, 0.43, -0.22], [0.22, 0.47, 0.2]],
+        ...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => [[sx * 0.19 - 0.015, 0, sz * 0.18 - 0.015],
+            [sx * 0.19 + 0.015, 0.43, sz * 0.18 + 0.015]])),
+        [[-0.2, 0.47, -0.22], [-0.17, 0.88, -0.19]], [[0.17, 0.47, -0.22], [0.2, 0.88, -0.19]],
+        [[-0.21, 0.62, -0.24], [0.21, 0.86, -0.2]]].map(([a, b]) => [[-a[0], a[1] - 0.02, -(a[2] + 0.01)],
+        [-b[0], b[1] - 0.02, -(b[2] + 0.01)]]),
+    lecture: [[[-0.24, 0.42, -0.3], [0.24, 0.47, 0.14]], [[-0.25, 0.47, 0.16], [0.25, 0.74, 0.25]],
+        [[-0.25, 0.74, 0.21], [0.25, 0.95, 0.31]], [[-0.24, 0.95, 0.27], [0.24, 1.02, 0.36]],
+        ...[-0.29, 0.29].flatMap((ax) => [[[ax - 0.02, 0, 0.1], [ax + 0.02, 0.62, 0.15]],
+            [[ax - 0.03, 0.62, 0.05], [ax + 0.03, 0.66, 0.22]]])].map(([a, b]) => [[a[0], a[1] - 0.02, a[2] + 0.04],
+        [b[0], b[1] - 0.02, b[2] + 0.04]]),
+};
+
+test('seated, no cloth goes into the room kit\'s chair or the lecture theatre\'s seat: its seat, legs, back or arms', () => {
+    // MAVR Overseer, 2026-12-15: "Render the next sheets seated on a real kit chair (and one with arms, e.g. the lecture
+    // hall seat), so we judge it as students will see it, including the cloth not going through the chair's legs, arms
+    // or back." Draping over the seat's sides, a robe first went 1 to 4 cm down into the seat's board.
+    const bad = [];
+    ['gown', 'wizard', 'hanbok', 'sari', 'yukata', 'qipao', 'skirt', 'dress', 'kilt'].forEach((outfit) => {
+        const a = pose({outfit}, true);
+        const pts = [];
+        a.group.traverse((o) => {
+            if (o.isMesh && o.visible && o.name === 'costumecloth') {
+                pts.push(...points(o));
+            }
+        });
+        a.dispose();
+        Object.entries(KIT_SEATS).forEach(([kind, boxes]) => boxes.forEach((box) => {
+            const min = box[0].map((v, i) => Math.min(v, box[1][i]) + 0.003);
+            const max = box[0].map((v, i) => Math.max(v, box[1][i]) - 0.003);
+            const inside = pts.filter((p) => [p.x, p.y, p.z].every((v, i) => v > min[i] && v < max[i]));
+            if (inside.length) {
+                bad.push(`${outfit} on the ${kind}: ${inside.length} points in the box ${JSON.stringify(min)}, ` +
+                    `${JSON.stringify(max)}, at ${inside[0].toArray().map((v) => +v.toFixed(2))}`);
+            }
+        }));
+    });
+    assert.deepEqual(bad, [], bad.join('; '));
+});

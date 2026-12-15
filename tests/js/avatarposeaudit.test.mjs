@@ -189,10 +189,10 @@ test('a seated skirt lies over the seat: none of it below the seat\'s top where 
                 cloth.push(...points(o));
             }
         });
-        // A bench goes on to the sides; on a chair (avatarwardrobe SEAT_HALF, 0.22 m) cloth beyond its sides falls past
+        // A bench goes on to the sides; on a chair (avatarwardrobe SEAT_HALF, 0.25 m) cloth beyond its sides falls past
         // them, as a robe's does (feat/cloth-drape, 2026-12-15).
         const through = cloth.filter((p) => p.y < 0.445 && p.y > 0.4 && p.z > -0.2 && p.z < 0.22 &&
-            Math.abs(p.x) < (wide ? 0.45 : 0.21));
+            Math.abs(p.x) < (wide ? 0.45 : 0.24));
         if (through.length) {
             bad.push(`${way} ${wide ? 'bench' : 'chair'}: ${through.length} points, the furthest forward at z ` +
                 `${Math.min(...through.map((p) => p.z)).toFixed(3)}`);
