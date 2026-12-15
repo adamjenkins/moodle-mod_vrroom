@@ -76,17 +76,17 @@ test('bug: on a narrow room the seated bar is one row of compact buttons, each a
     assert.match(button, /flex:\s*1 1 0;/);
 });
 
-test('on a narrow room the seated bar and the chip keep 4rem from each side, clear of the page\'s corner widgets', () => {
+test('on a narrow room the seated bar and the chip keep 4.5rem from each side, clear of the page\'s corner widgets', () => {
     // The rods table at 390 px (2026-12-15): the page pins its accessibility button (bottom right, up to 60 px in) and its
     // sidebar toggle (bottom left, up to 48 px in) over the room; a full-width row and the chip ran under them.
-    assert.match(rule(narrow(), '.vrroom-standup'), /width:\s*calc\(100% - 8rem\);/);
+    assert.match(rule(narrow(), '.vrroom-standup'), /width:\s*calc\(100% - 9rem\);/);
     // The chip's own .vrroom-keycapture rule comes later in the file: the narrow one must outrank it (the first try of
     // 2026-12-15 did not, and the chip stayed 0.75rem from the edge, under the sidebar toggle).
     assert.doesNotMatch(narrow(), /\n\s*\.vrroom-keycapture\s*\{/, 'a narrow .vrroom-keycapture rule loses to the later one');
     const chip = rule(narrow(), '.vrroom-stage .vrroom-keycapture');
     assert.ok(chip, 'a narrow .vrroom-stage .vrroom-keycapture rule');
-    assert.match(chip, /left:\s*4rem;/);
-    assert.match(chip, /max-width:\s*calc\(100% - 8rem\);/);
+    assert.match(chip, /left:\s*4\.5rem;/);
+    assert.match(chip, /max-width:\s*calc\(100% - 9rem\);/);
 });
 
 test('on a touch screen the seated bar\'s buttons are 44 px targets at any width', () => {
