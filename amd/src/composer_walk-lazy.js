@@ -1151,8 +1151,10 @@ export const placeProblems = (result, places) => {
     return out;
 };
 
-/** Turns from a seat's facing, in degrees, where one may stand to sit: in front, then the front corners, then the
- * sides. Never behind (composer_document::BEHIND refuses an approach behind the seat). */
+/**
+ * Turns from a seat's facing, in degrees, where one may stand to sit: in front, then the front corners, then the
+ * sides. Never behind (composer_document::BEHIND refuses an approach behind the seat).
+ */
 export const SEAT_TURNS = [0, 45, -45, 90, -90];
 
 /** The nearest and farthest an approach point may be from its seat (m); the farthest is the registry's SEAT_REACH. */
