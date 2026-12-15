@@ -200,8 +200,11 @@ final class get_preview_test extends \advanced_testcase {
         $name = (string)(json_decode($foreign, true)['scenes'][0]['name'] ?? '');
         $this->setUser($fx->editor);
         $expected = 'erroreditorroompackmissing: ' . get_string('erroreditorroompackmissing', 'mod_vrroom', s($name));
-        foreach (['preview' => fn() => get_preview::execute((int)$fx->module->cmid, $foreign),
-                'story check' => fn() => check_story::execute((int)$fx->module->cmid, $foreign)] as $what => $call) {
+        $calls = [
+            'preview' => fn() => get_preview::execute((int)$fx->module->cmid, $foreign),
+            'story check' => fn() => check_story::execute((int)$fx->module->cmid, $foreign),
+        ];
+        foreach ($calls as $what => $call) {
             try {
                 $call();
                 $refusal = 'not refused';

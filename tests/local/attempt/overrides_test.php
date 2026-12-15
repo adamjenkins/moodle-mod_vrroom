@@ -210,8 +210,8 @@ final class overrides_test extends \advanced_testcase {
         $DB->insert_record('vrroom_attempts', (object)['vrroomid' => $module->id, 'userid' => $student->id, 'attempt' => 1,
             'state' => 'failed', 'failreason' => 'Out of time & money', 'timestart' => time(), 'timemodified' => time()]);
         $vrroom = $DB->get_record('vrroom', ['id' => $module->id]);
-        $summary = \mod_vrroom\output\attempts_summary::for_user($vrroom, \context_module::instance($module->cmid),
-            (int)$student->id);
+        $context = \context_module::instance($module->cmid);
+        $summary = \mod_vrroom\output\attempts_summary::for_user($vrroom, $context, (int)$student->id);
         $this->assertSame(get_string('state_failedreason', 'vrroom', 'Out of time & money'), $summary['attempts'][0]['state']);
     }
 }
