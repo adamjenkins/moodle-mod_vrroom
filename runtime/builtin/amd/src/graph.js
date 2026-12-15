@@ -103,7 +103,7 @@ export const MAX_SCALE = 100;
 export const DEFAULT_LIGHT_COLOR = '#ffa040';
 
 /** @var {string[]} What a weather action may turn the weather to (graph_validator::WEATHER_TO). */
-export const WEATHER_TO = ['clear', 'rain', 'snow', 'autumn'];
+export const WEATHER_TO = ['clear', 'rain', 'snow', 'autumn', 'winter', 'spring', 'summer'];
 
 /** @var {number} Longest fade of a weather action, in seconds (graph_validator::MAX_WEATHER_FADE). */
 export const MAX_WEATHER_FADE = 120;
@@ -574,7 +574,7 @@ class Run {
         this.ended = false;
         // Items the student holds (given and not taken back since the last reset; DESIGN-carry-and-show §1).
         this.items = new Set();
-        /** @type {string|null} The weather the rules set last (clear, rain, snow, autumn), null while none has. */
+        /** @type {string|null} The weather the rules set last (clear, a weather or a season), null while none has. */
         this.weather = null;
         this.effects = [];
         this.allReqFired = false;

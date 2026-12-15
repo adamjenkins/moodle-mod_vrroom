@@ -14,9 +14,9 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * Falling weather (DESIGN-weather-moods.md): rain, snow or autumn leaves in the box a room declares for its weather
- * (contract C5). The look of the weather (fog, tint, dimmer light) is daylight.js's withWeather(); this module only lets
- * things fall.
+ * Falling weather (DESIGN-weather-moods.md): rain, snow, autumn leaves, a few winter flakes or spring petals in the
+ * box a room declares for its weather (contract C5). The look of the weather (fog, tint, dimmer light) is
+ * daylight.js's withWeather(); this module only lets things fall.
  *
  * Cheap on a headset: one draw call per weather (THREE.LineSegments for rain, THREE.Points for snow and leaves), a fixed
  * buffer filled once, and the fall worked out in the vertex shader from one time uniform, so nothing is done on the CPU
@@ -33,6 +33,10 @@ export const KINDS = {
     rain: {count: 1500, speed: 9, drift: 0.05, size: 0.35, color: '#b4bcc8', opacity: 0.45},
     snow: {count: 2400, speed: 0.6, drift: 0.6, size: 0.12, color: '#ffffff', opacity: 0.95},
     autumn: {count: 300, speed: 0.7, drift: 1.2, size: 0.14, color: '#c46a2b', opacity: 1},
+    // The seasons (2026-12-15): winter is a still day with a few flakes (a tenth of snow), spring a few drifting petals
+    // (half of autumn's leaves). Summer has nothing falling: no kind, so a box given there is ignored.
+    winter: {count: 240, speed: 0.5, drift: 0.5, size: 0.1, color: '#ffffff', opacity: 0.9},
+    spring: {count: 150, speed: 0.45, drift: 1.4, size: 0.1, color: '#f4c6d6', opacity: 1},
 };
 
 /** @var {number} The most keep-out boxes (shelters, tents) a weather may have. */
@@ -44,7 +48,7 @@ export const HEADSET_SHARE = 0.5;
 /**
  * How many fall: the kind's budget, half of it in a headset, none with reduced motion.
  *
- * @param {string} kind rain, snow or autumn.
+ * @param {string} kind rain, snow, autumn, winter or spring.
  * @param {boolean} headset In a WebXR session.
  * @param {boolean} reduced Reduced motion.
  * @returns {number}
@@ -77,7 +81,7 @@ const seeded = (seed) => {
  * The fixed buffers of a weather: start points inside the unit box, a seed each, and for rain a tail flag (each streak
  * is two vertices).
  *
- * @param {string} kind rain, snow or autumn.
+ * @param {string} kind rain, snow, autumn, winter or spring.
  * @param {number} count How many.
  * @returns {Object} {position: Float32Array, seed: Float32Array, tail: Float32Array, vertices}
  */
@@ -147,7 +151,11 @@ void main() {
     }
 #endif
 #ifdef LEAVES
+#ifdef PETALS
+    vec3 shade = mix(color, vec3(1.0), vseed * 0.6);
+#else
     vec3 shade = mix(color, vec3(0.55, 0.32, 0.08), vseed);
+#endif
     gl_FragColor = vec4(shade, opacity);
 #else
     gl_FragColor = vec4(color, opacity);
@@ -182,8 +190,12 @@ export const createWeather = (THREE, options) => {
     geometry.setAttribute('seed', new THREE.BufferAttribute(data.seed, 1));
     geometry.setAttribute('tail', new THREE.BufferAttribute(data.tail, 1));
     const defines = weather.name === 'rain' ? {KEEPOUT: MAX_KEEPOUT} : {ROUND: '', KEEPOUT: MAX_KEEPOUT};
-    if (weather.name === 'autumn') {
+    if (weather.name === 'autumn' || weather.name === 'spring') {
+        // Leaves and petals turn as they fall; petals go from pink to white, leaves to brown.
         defines.LEAVES = '';
+        if (weather.name === 'spring') {
+            defines.PETALS = '';
+        }
     }
     const material = new THREE.ShaderMaterial({
         uniforms: {

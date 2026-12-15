@@ -45,7 +45,7 @@ import {heldItems, itemsOf, itemName, heldList, showSceneOf} from 'vrroomruntime
  * @param {Object} local This browser's evaluation.
  * @param {Object|null} server The server's attempt state.
  * @param {boolean} serverfresh Whether the server's state is newer than every local event.
- * @returns {string|null} clear, rain, snow or autumn; null while no rule has set it (the activity's own holds)
+ * @returns {string|null} clear, a weather or a season; null while no rule has set it (the activity's own holds)
  */
 export const weatherNow = (local, server, serverfresh) => {
     if (server && serverfresh && typeof server.weather === 'string') {
@@ -497,7 +497,7 @@ class Session {
             hidden: new Set(hidden),
             // The items held (DESIGN-carry-and-show): the server's while it is fresh, as hidden; sorted ids.
             items: heldItems(local, server, this.serverfresh),
-            // The weather the rules set last (clear, rain, snow, autumn), null while none has: weatherNow().
+            // The weather the rules set last (clear, a weather or a season), null while none has: weatherNow().
             weather: weatherNow(local, server, this.serverfresh),
         };
     }

@@ -27,6 +27,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import * as T from '../../runtime/builtin/amd/src/three-lazy.js';
 import {createDaylight, weatherOf, withWeather, moodsOf, addWash} from '../../runtime/builtin/amd/src/daylight.js';
 import {weatherNow} from '../../runtime/builtin/amd/src/session.js';
@@ -279,4 +280,35 @@ test('the list view says the weather in effect: a rule\'s over the activity\'s o
     assert.equal(listWeather(scenes, 'snow', 'clear'), '', 'a rule clearing it');
     assert.equal(listWeather(scenes, '', 'autumn'), null, 'a weather the room does not have: nothing said');
     assert.equal(listWeather([{environment: {}}], 'rain', null), null, 'a room with no weathers says nothing');
+});
+
+test('the seasons: a few winter flakes, a few spring petals (turning, pink to white), nothing falls in summer', () => {
+    const seasons = {weathers: ['winter', 'spring', 'summer'].map((name) => ({name, particles: {area: AREA, follow: true}}))};
+    assert.equal(countFor('winter', false, false), 240, 'a tenth of snow');
+    assert.equal(countFor('spring', false, false), 150, 'half of autumn');
+    assert.equal(countFor('spring', true, false), 75);
+    assert.equal(countFor('winter', false, true), 0, 'none with reduced motion');
+    assert.equal(KINDS.summer, undefined);
+    const winter = createWeather(THREE, {weather: weatherOf(seasons, 'winter')});
+    assert.ok(winter.object.isPoints);
+    assert.ok('ROUND' in winter.object.material.defines && !('LEAVES' in winter.object.material.defines), 'round flakes');
+    const spring = createWeather(THREE, {weather: weatherOf(seasons, 'spring')});
+    assert.ok('LEAVES' in spring.object.material.defines && 'PETALS' in spring.object.material.defines);
+    assert.equal(spring.object.material.uniforms.color.value.getHexString(), 'f4c6d6');
+    const autumn = createWeather(THREE, {weather: {name: 'autumn', particles: {area: AREA}}});
+    assert.equal('PETALS' in autumn.object.material.defines, false, 'leaves still go brown');
+    assert.equal(createWeather(THREE, {weather: weatherOf(seasons, 'summer')}), null, 'a box given for summer is ignored');
+});
+
+test('every weather and season has its words: the form, the rule action, the room and the preview panel', () => {
+    const mod = readFileSync(new URL('../../lang/en/vrroom.php', import.meta.url), 'utf8');
+    const rt = readFileSync(new URL('../../runtime/builtin/lang/en/vrroomruntime_builtin.php', import.meta.url), 'utf8');
+    const panel = readFileSync(new URL('../../runtime/builtin/amd/src/previewpanel.js', import.meta.url), 'utf8');
+    for (const name of ['rain', 'snow', 'autumn', 'winter', 'spring', 'summer']) {
+        assert.match(mod, new RegExp(`\\$string\\['weather_${name}'\\]`), `weather_${name}`);
+        for (const key of [`weathernow_${name}`, `weatherstarts_${name}`, `previewweather${name}`]) {
+            assert.match(rt, new RegExp(`\\$string\\['${key}'\\]`), key);
+        }
+        assert.match(panel, new RegExp(`weather${name}: null`), `the panel asks for previewweather${name}`);
+    }
 });

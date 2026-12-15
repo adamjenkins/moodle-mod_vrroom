@@ -19,9 +19,10 @@ namespace mod_vrroom\local;
 use mod_vrroom\local\scene\room_looks;
 
 /**
- * An activity's weather (DESIGN-weather-moods.md): rain, snow or autumn laid over the room's time of day, in rooms that
- * declare it in their manifest (room_looks, `weathers`). '' or null is clear: the room as it always was. A weather the
- * room does not declare is clear too, so the setting never breaks a room that is changed later.
+ * An activity's weather (DESIGN-weather-moods.md): rain, snow, autumn or a season (winter, spring, summer) laid over
+ * the room's time of day, in rooms that declare it in their manifest (room_looks, `weathers`). '' or null is clear:
+ * the room as it always was. A weather the room does not declare is clear too, so the setting never breaks a room
+ * that is changed later.
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>

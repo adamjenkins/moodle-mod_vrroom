@@ -100,7 +100,7 @@ final class helper {
             ], 'Roles (empty lists when the graph has none)', VALUE_OPTIONAL),
             'weather' => new external_value(
                 PARAM_ALPHA,
-                'The weather the room rules set last (clear, rain, snow, autumn), derived by the server; absent while none has',
+                'The weather the room rules set last (clear, a weather or a season), derived by the server; absent while none has',
                 VALUE_OPTIONAL
             ),
             'timedue' => new external_value(PARAM_INT, 'When the time of the attempt runs out; 0 = no limit'),

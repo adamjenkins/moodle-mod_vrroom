@@ -120,7 +120,7 @@ export const moodsOf = (environment) => {
  * when the activity has none or the room does not declare it (then nothing changes).
  *
  * @param {Object} environment The scene's environment (a pack room's: weathers).
- * @param {string} name The activity's weather (config.weather): rain, snow, autumn or '' (clear).
+ * @param {string} name The activity's weather (config.weather): rain, snow, autumn, winter, spring, summer or '' (clear).
  * @returns {Object|null} {name, sky: [r, g, b]|null, light: [r, g, b]|null, fog: {color, near, far}|null,
  *     tint: {material: [r, g, b]} (multiplied),
  *     wash: {material: {color: [r, g, b], mix}} (the material's colour blended toward color), dim,

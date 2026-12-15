@@ -130,8 +130,9 @@ final class room_weathers_test extends \advanced_testcase {
     public static function bad_provider(): array {
         $area = ['center' => [0, 5, 0], 'size' => [20, 10, 20]];
         return [
-            'not a list' => [['name' => 'rain'], 'weathers must be a list of 1 to 3'],
-            'unknown name' => [[['name' => 'hail']], 'weathers[0].name must be one of rain, snow, autumn'],
+            'not a list' => [['name' => 'rain'], 'weathers must be a list of 1 to 6'],
+            'unknown name' => [[['name' => 'hail']],
+                'weathers[0].name must be one of rain, snow, autumn, winter, spring, summer'],
             'twice' => [[['name' => 'rain'], ['name' => 'rain']], 'weathers[1].name must be one of'],
             'too dark' => [[['name' => 'rain', 'dim' => 0.1]], 'weathers[0].dim must be a number from 0.3 to 1'],
             'fog backwards' => [[['name' => 'rain', 'fog' => ['color' => '#000000', 'near' => 50, 'far' => 10]]],
@@ -156,14 +157,50 @@ final class room_weathers_test extends \advanced_testcase {
     }
 
     /**
-     * The setting is cleaned to what it may be, and the form offers clear and the three.
+     * The setting is cleaned to what it may be, and the form offers clear, the three weathers and the three seasons.
      */
     public function test_weather_setting_cleaned(): void {
         $this->resetAfterTest();
         $this->assertSame('', weather::clean_weather(null));
         $this->assertSame('', weather::clean_weather('hail'));
         $this->assertSame('rain', weather::clean_weather('rain'));
-        $this->assertSame(['', 'rain', 'snow', 'autumn'], array_keys(weather::options()));
+        $this->assertSame(['', 'rain', 'snow', 'autumn', 'winter', 'spring', 'summer'], array_keys(weather::options()));
+        foreach (['winter', 'spring', 'summer'] as $season) {
+            $this->assertSame($season, weather::clean_weather($season));
+        }
+    }
+
+    /**
+     * A room may declare the seasons (2026-12-15: winter, spring and summer, after autumn), with the same keys as a
+     * weather; a season the list repeats is refused as a weather is.
+     */
+    public function test_room_declares_the_seasons(): void {
+        $area = ['center' => [0, 6, 0], 'size' => [30, 12, 30]];
+        $weathers = [
+            ['name' => 'rain'],
+            ['name' => 'snow'],
+            ['name' => 'autumn'],
+            ['name' => 'winter', 'sky' => '#cdd8e2', 'light' => '#dfe8f4', 'dim' => 0.9,
+                'fog' => ['color' => '#dfe6ee', 'near' => 40, 'far' => 300],
+                'tint' => ['land' => ['color' => '#d6eaf3', 'mix' => 0.9], 'leaves' => ['color' => '#6f6458', 'mix' => 0.6]]],
+            ['name' => 'spring', 'tint' => ['leaves-2' => ['color' => '#f2c4d4', 'mix' => 0.55]],
+                'particles' => ['area' => $area, 'follow' => true]],
+            ['name' => 'summer', 'light' => '#fff2d8', 'sky' => '#8ec5ee'],
+        ];
+        $room = self::room();
+        $room['weathers'] = $weathers;
+        $dir = self::make_pack($room);
+        $parsed = environment_registry::parse_manifest(file_get_contents("{$dir}/environments.json"), 'testpack', $dir);
+        $this->assertSame([], $parsed['errors']);
+        environment_registry::phpunit_set_packs(['testpack' => $dir]);
+        $def = environment_registry::get('testpack/a');
+        $this->assertSame(['rain', 'snow', 'autumn', 'winter', 'spring', 'summer'], array_column($def['weathers'], 'name'));
+        $this->assertSame(0.9, $def['weathers'][3]['dim']);
+        $this->assertSame(['color' => '#f2c4d4', 'mix' => 0.55], $def['weathers'][4]['tint']['leaves-2']);
+        $room['weathers'] = [['name' => 'winter'], ['name' => 'winter']];
+        $dir = self::make_pack($room);
+        $twice = environment_registry::parse_manifest(file_get_contents("{$dir}/environments.json"), 'testpack', $dir);
+        $this->assertArrayNotHasKey('weathers', $twice['rooms']['a']);
     }
 
     /**

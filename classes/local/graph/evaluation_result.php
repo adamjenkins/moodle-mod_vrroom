@@ -63,8 +63,8 @@ final class evaluation_result {
      * @param string[] $items ids of the items the student holds, sorted ascending (byte order; DESIGN-carry-and-show)
      * @param array|null $roles roles held at the end and the tasks not the student's (['held' => ids, 'notyours' => ids],
      *     sorted); null without roles
-     * @param string|null $weather the weather the rules set last (clear, rain, snow, autumn), null while none has: the
-     *     activity's own weather holds
+     * @param string|null $weather the weather the rules set last (clear, a weather or a season), null while none has:
+     *     the activity's own weather holds
      * @param array $claims event index => ['verdict' => the event's status, 'reason' => why] of each role claim, for the
      *     server to store (not in to_array())
      */

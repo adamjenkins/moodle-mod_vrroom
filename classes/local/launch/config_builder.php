@@ -161,7 +161,7 @@ final class config_builder {
                 'cycle' => \mod_vrroom\local\daylight::clean_daycycle($vrroom->daycycle ?? null),
                 'since' => $preview ? 0 : (int)$attempt->timestart,
             ],
-            // The weather (rain, snow, autumn; '' clear): drawn only in a room that declares it (room_looks weathers).
+            // The weather (a weather or a season; '' clear): drawn only in a room that declares it (room_looks weathers).
             'weather' => \mod_vrroom\local\weather::clean_weather($vrroom->weather ?? null),
             'look' => scene_formatter::look($user),
             // Slide decks on the rooms' screens, by screen slot name (deck_manager::describe()), and who may page

@@ -57,6 +57,7 @@ const WORDS = {
     taskstatuscompleted: null, taskstatuslocked: null,
     timeahead: {name: '{name}', left: '{left}', minutes: '{minutes}'}, timecame: {name: '{name}', minutes: '{minutes}'},
     timenever: '{a}', weatherautumn: null, weatherclear: null, weathernow: '{a}', weatherrain: null, weathersnow: null,
+    weatherspring: null, weathersummer: null, weatherwinter: null,
     whyalways: null, whycleared: '{a}', whyfrom: '{a}', whyletthrough: null, whynountil: null,
     whyuntil: '{a}', whywaiting: '{a}',
 };

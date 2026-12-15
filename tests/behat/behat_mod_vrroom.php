@@ -65,7 +65,7 @@ class behat_mod_vrroom extends behat_base {
      *
      * @Given /^the VR room "([^"]*)" turns the weather to "([a-z]+)" at the clock time "([a-z][a-z0-9_]*)" after (\d+) minutes?$/
      * @param string $name activity name
-     * @param string $weather clear, rain, snow or autumn
+     * @param string $weather clear, rain, snow, autumn, winter, spring or summer
      * @param string $time the clock time's name (also the rule's id)
      * @param int $minutes when it comes, in minutes into the room
      */

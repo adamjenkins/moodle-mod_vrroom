@@ -193,7 +193,7 @@ final class evaluator {
      *     reset; DESIGN-carry-and-show §1). */
     private array $items = [];
 
-    /** @var string|null the weather the rules have set (clear, rain, snow, autumn), null while none has */
+    /** @var string|null the weather the rules have set (clear, a weather or a season), null while none has */
     private ?string $weather = null;
 
     /** @var array<string, true> Items shown (an accepted showed) since the last reset: a show reply's way needs one. */

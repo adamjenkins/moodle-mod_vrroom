@@ -58,7 +58,7 @@ test('every built-in room starts exactly as it was drawn before rooms had times 
 test('with the weather unset, or set to one the room does not declare, every built-in room is drawn as before', async() => {
     // The viewer passes weatherOf(environment, config.weather) as daylight's weather: null in both cases.
     for (const [id, env] of Object.entries(builtinRooms())) {
-        for (const chosen of ['', 'rain', 'snow', 'autumn']) {
+        for (const chosen of ['', 'rain', 'snow', 'autumn', 'winter', 'spring', 'summer']) {
             const weather = weatherOf(env, chosen);
             if (weather) {
                 continue;

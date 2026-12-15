@@ -66,7 +66,7 @@ final class graph_validator {
         'take', 'weather'];
 
     /** @var string[] What a weather action may turn the room's weather to: clear, or a weather of contract C5. */
-    public const WEATHER_TO = ['clear', 'rain', 'snow', 'autumn'];
+    public const WEATHER_TO = ['clear', 'rain', 'snow', 'autumn', 'winter', 'spring', 'summer'];
 
     /** @var int Longest fade of a weather action, in seconds. */
     public const MAX_WEATHER_FADE = 120;

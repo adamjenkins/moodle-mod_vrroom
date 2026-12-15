@@ -59,7 +59,7 @@ export const TRIGGER_TYPES = TRIGGERS;
 
 /** Strings of the mechanics' fields. */
 /** @var {string[]} The weathers a room can change to: clear always, the others when the room has them (pack weathers). */
-export const WEATHERS = ['clear', 'rain', 'snow', 'autumn'];
+export const WEATHERS = ['clear', 'rain', 'snow', 'autumn', 'winter', 'spring', 'summer'];
 
 /** @var {number} The longest fade into a new weather, in seconds (graph.js weather). */
 export const MAX_WEATHER_FADE = 120;
