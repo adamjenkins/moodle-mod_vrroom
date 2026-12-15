@@ -18,10 +18,11 @@
  * Who drives a live room's shared actors (the cat, the people who walk between points) and its world (live/worldsync):
  * a teacher previewing first, then the lowest peer id in the room that is driving now (so a student who rejoins cannot
  * take the room from the teacher; REVIEW-rods-readiness-2026-12-15, stage 1). A student already driving keeps the room
- * from one who joins after (incumbentChoice(): ids decide only among those not driving yet). A candidate that has sent
- * no actor update for STALE ms is passed over for the next one, so a driver that left without a word, or whose tab went
- * to the background and stopped stepping, is replaced within
- * about a second by the same rule in every browser. This browser does not drive while its tab is hidden, nor for
+ * from one who joins after (incumbentChoice(): ids decide only among those not driving yet), and through a pause of its
+ * messages shorter than INCUMBENT_STALE (a stalled frame: never two drivers meanwhile). A candidate that has sent no actor
+ * update for STALE ms is passed over for the next one, and a student driving that has sent none for INCUMBENT_STALE ms
+ * (left without a word) is replaced by the same rule in every browser; one whose tab went to the background, or that
+ * turned slow, says so (aw) and is passed over at once. This browser does not drive while its tab is hidden, nor for
  * STALE ms after it comes back (it follows the one that took over first, so nothing jumps), and a browser that has
  * only just come into the room passes nobody over yet.
  *
@@ -37,6 +38,14 @@ export const STALE = 1000;
  *     when nobody else does.
  */
 export const SLOW_GRACE = 2 * STALE;
+
+/**
+ * @var {number} How long (ms) a student already driving may go without a word before another student takes the room
+ *     from them: longer than STALE, so a stalled frame or two (a busy phone, a headset, a slow page: about a second seen
+ *     on the site) does not hand the room over and back with two drivers meanwhile; a driver that stops says so (aw) and
+ *     is passed over at once.
+ */
+export const INCUMBENT_STALE = 3 * STALE;
 
 /** @var {number} Frames slower than this (ms, averaged) make a browser slow. */
 export const SLOW_ENTER = 200;
@@ -105,8 +114,10 @@ const incumbentChoice = (o) => {
     if (o.driving) {
         return '';
     }
+    // Given INCUMBENT_STALE, not STALE: a second's pause of a driving student's messages is a stalled frame, not a
+    // driver gone (take4 round 8: the room went over and back with two drivers for half a second).
     const driving = (o.peers || []).filter((p) => p.kind !== 'preview' && Number(p.actorsat) > 0
-        && o.now - Number(p.actorsat) < STALE).map((p) => p.peerid).sort();
+        && o.now - Number(p.actorsat) < INCUMBENT_STALE).map((p) => p.peerid).sort();
     return driving.length ? driving[0] : '';
 };
 

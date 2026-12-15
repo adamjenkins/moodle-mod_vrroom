@@ -1495,7 +1495,7 @@ class LiveController extends Emitter {
             return self ? self.peerid : '';
         }
         // A teacher previewing, else the lowest peer id in the room that is driving now (live/driver: a silent one is
-        // passed over after STALE ms).
+        // passed over after STALE ms, a student driving after INCUMBENT_STALE ms).
         const peers = this.transport.getPeers().filter((peer) => {
             const state = this.peerstates.get(peer.peerid);
             return peer.connected !== false && state && state.sc === sceneid;

@@ -26,7 +26,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {chooseDriver, STALE, SLOW_GRACE} from '../../runtime/builtin/amd/src/live/driver.js';
+import {chooseDriver, STALE, SLOW_GRACE, INCUMBENT_STALE} from '../../runtime/builtin/amd/src/live/driver.js';
 import {resumeIndex} from '../../runtime/builtin/amd/src/characters.js';
 
 const NOW = 100000;
@@ -49,19 +49,23 @@ test('the driver leaves mid-walk and nobody else was driving: the next takes ove
     assert.equal(view('c', [{peerid: 'b', actorsat: NOW - 50}]), 'b');
 });
 
-test('the driver\'s tab goes to the background: it stops driving, and the others replace it after STALE ms', () => {
+test('the driver\'s tab goes to the background: it stops driving, and the others replace it once it is quiet '
+    + '(INCUMBENT_STALE ms without a word; at once when it says so)', () => {
     // a's own view: hidden, it does not drive; it follows b (stale or not, nobody else).
     assert.equal(view('a', [{peerid: 'b', actorsat: 0}], {hidden: true}), 'b');
-    // b and c: a's last actors are fresh for a moment (the walkers stand still at most STALE ms)...
+    // b and c: a's last actors are fresh for a moment, and a pause of a's messages up to INCUMBENT_STALE is a stalled
+    // frame (take4 round 8), not a driver gone...
     assert.equal(view('b', [{peerid: 'a', actorsat: NOW - STALE + 200}, {peerid: 'c', actorsat: 0}]), 'a');
-    // ...then a is passed over and b drives; c follows b once b's actors arrive.
-    assert.equal(view('b', [{peerid: 'a', actorsat: NOW - STALE - 1}, {peerid: 'c', actorsat: 0}]), 'b');
-    assert.equal(view('c', [{peerid: 'a', actorsat: NOW - STALE - 1}, {peerid: 'b', actorsat: NOW - 50}]), 'b');
+    assert.equal(view('b', [{peerid: 'a', actorsat: NOW - STALE - 1}, {peerid: 'c', actorsat: 0}]), 'a');
+    // ...then a is passed over and b drives; c follows b once b's actors arrive (a hidden tab says so, aw: at once).
+    assert.equal(view('b', [{peerid: 'a', actorsat: NOW - INCUMBENT_STALE - 1}, {peerid: 'c', actorsat: 0}]), 'b');
+    assert.equal(view('b', [{peerid: 'a', actorsat: 0}, {peerid: 'c', actorsat: 0}]), 'b');
+    assert.equal(view('c', [{peerid: 'a', actorsat: NOW - INCUMBENT_STALE - 1}, {peerid: 'b', actorsat: NOW - 50}]), 'b');
     // a comes back: it follows b, which drives now, and does not take the room back by its lower id (a second hand-over,
     // from a world it has only just caught up with: stage 5, 2026-12-15); only once b stops does a drive again.
     assert.equal(view('a', [{peerid: 'b', actorsat: NOW - 50}], {backat: NOW - 200}), 'b');
     assert.equal(view('a', [{peerid: 'b', actorsat: NOW - 50}], {backat: NOW - STALE - 1}), 'b');
-    assert.equal(view('a', [{peerid: 'b', actorsat: NOW - STALE - 1}], {backat: NOW - STALE - 1}), 'a');
+    assert.equal(view('a', [{peerid: 'b', actorsat: NOW - INCUMBENT_STALE - 1}], {backat: NOW - STALE - 1}), 'a');
     // Two driving at once (each before it heard the other): the lower id keeps it, the other gives way.
     assert.equal(view('a', [{peerid: 'b', actorsat: NOW - 30}], {driving: true}), 'a');
     assert.equal(view('b', [{peerid: 'a', actorsat: NOW - 30}], {driving: true}), 'a');
@@ -99,4 +103,22 @@ test('a patrol carries on toward the next point: after the one it stands at, els
     assert.equal(resumeIndex(points, [0, 0, 4], 90), 1);
     // Half way, facing -x (yaw -90): the point at -x.
     assert.equal(resumeIndex(points, [0, 0, 4], -90), 0);
+});
+
+test('a student driving keeps the room through a pause of its messages of about a second (a stalled frame): the follower '
+    + 'with the lower id does not take it, so there are never two drivers', () => {
+    // take4 round 8 (2026-12-15, campground cm 1292, take4-stack): on Aiko's page (c2193d) Leo's last driving word was
+    // 1003 ms old while he carried the log; she took the room at once, Leo's page gave it up only when her first message
+    // came 0.5 s later, and both were the authority meanwhile (VR Companion's b6: two authorities, and a put lost).
+    const now = 5e6;
+    const aiko = (age) => chooseDriver({self: 'c2193d', selfkind: '', hidden: false, backat: 0, now: now,
+        joinedat: now - 20000, slowsince: 0, driving: false,
+        peers: [{peerid: 'f80402', kind: '', actorsat: now - age, ready: false}]});
+    assert.equal(aiko(1003), 'f80402', 'Leo keeps it after a 1 s pause');
+    assert.equal(aiko(2000), 'f80402', 'and after 2 s');
+    // Gone quiet for longer (its page closed without a word): the next one takes it.
+    assert.equal(aiko(INCUMBENT_STALE + 100), 'c2193d');
+    // A driver that says it stopped (aw: actorsat 0) is passed over at once, as before.
+    assert.equal(chooseDriver({self: 'c2193d', selfkind: '', hidden: false, backat: 0, now: now, joinedat: now - 20000,
+        slowsince: 0, driving: false, peers: [{peerid: 'f80402', kind: '', actorsat: 0, ready: false}]}), 'c2193d');
 });
