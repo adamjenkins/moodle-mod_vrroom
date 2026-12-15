@@ -257,7 +257,9 @@ final class package_store_library_test extends \advanced_testcase {
             composer_library::copy($fx->cm, $fx->context, $id, (int)$fx->teacher->id);
             $this->fail('Copied without mod/vrroom:managelibrary');
         } catch (\required_capability_exception $e) {
-            $this->assertStringContainsString('mod/vrroom:managelibrary', $e->getMessage());
+            // The message names the capability by its name ("Manage the room library"), not its id.
+            $this->assertSame('nopermissions', $e->errorcode);
+            $this->assertStringContainsString(get_string('vrroom:managelibrary', 'mod_vrroom'), $e->getMessage());
         }
         $this->assertSame(0, $DB->count_records('vrroom_packages', ['vrroomid' => 0]));
     }
