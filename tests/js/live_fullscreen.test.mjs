@@ -70,3 +70,16 @@ test('bug: the HUD join button is not in the page unless the script puts it ther
     assert.match(js, /livejoin\.remove\(\)/, 'the script takes it out again (joined, or out of fullscreen)');
     assert.match(js, /new MutationObserver/, 'it follows joining and leaving');
 });
+
+test('bug: leaving fullscreen with rooms still to join brings a room\'s Join into view, above the sticky footer', () => {
+    // A touch phone (390 x 844, 2026-12-15 15:00): out of fullscreen the panel came back with the first room's Join
+    // at (253,775)-(296,806), under Moodle's sticky footer, so a tap there hit the footer. Scrolling it into view
+    // ("nearest": no further than needed) lets its scroll-margin-bottom (styles.css) keep it above the footer.
+    const js = read('amd/src/stagebar.js');
+    const leave = js.slice(js.indexOf('} else if (!inside && liveplace) {'));
+    const branch = leave.slice(0, leave.indexOf('\n        }\n    };'));
+    assert.match(branch, /querySelector\('\[data-action="vrroom-live-joinroom"\]'\)/, 'it finds a room\'s Join');
+    assert.match(branch, /!viewport\.classList\.contains\('vrroom-live-joined'\)/, 'only before joining');
+    assert.match(branch, /!liveroom\.classList\.contains\('d-none'\)/, 'only with the panel shown');
+    assert.match(branch, /\.scrollIntoView\(\{block: 'nearest'\}\)/, 'scrolled no further than needed');
+});

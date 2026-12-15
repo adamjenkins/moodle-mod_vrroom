@@ -1016,6 +1016,14 @@ export const createStagebar = (root, controls, look) => {
             if (refocus && typeof refocus.focus === 'function') {
                 refocus.focus({preventScroll: true});
             }
+            // Back in the page with rooms still to join: a phone leaves fullscreen with the panel at the screen's
+            // foot, its first room's Join under the page's sticky footer. Bring it into view, no further than needed;
+            // its scroll-margin-bottom (styles.css) keeps it above that footer.
+            const joinroom = !viewport.classList.contains('vrroom-live-joined') && !liveroom.classList.contains('d-none')
+                ? liveroom.querySelector('[data-action="vrroom-live-joinroom"]') : null;
+            if (joinroom && typeof joinroom.scrollIntoView === 'function') {
+                joinroom.scrollIntoView({block: 'nearest'});
+            }
         }
     };
 
