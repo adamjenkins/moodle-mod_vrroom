@@ -38,8 +38,19 @@ final class gallery {
         global $CFG;
         require_once($CFG->dirroot . '/course/lib.php');
         $options = [];
+        // The format's own names. Unnamed sections that read the same (topics: "New section") also get their number, so
+        // a teacher can tell them apart; a name that is already unique (weeks: its dates) is kept as it is.
+        $names = [];
         foreach ($sections as $id => $section) {
-            $options[] = ['id' => (int)$id, 'name' => get_section_name($course, $section), 'selected' => (int)$id === $selected];
+            $names[$id] = get_section_name($course, $section);
+        }
+        $counts = array_count_values($names);
+        foreach ($sections as $id => $section) {
+            $name = $names[$id];
+            if ($counts[$name] > 1 && (int)$section->section > 0 && trim((string)$section->name) === '') {
+                $name = get_string('sectionunnamed', 'mod_vrroom', (object)['name' => $name, 'number' => (int)$section->section]);
+            }
+            $options[] = ['id' => (int)$id, 'name' => $name, 'selected' => (int)$id === $selected];
         }
         $cards = [];
         $n = 0;

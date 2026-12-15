@@ -286,9 +286,7 @@ final class world_importer {
                     $graph = $this->merge_graph($graph, $this->world_graph($read['graph'], $slotoffset));
                 }
                 if ($this->activities) {
-                    $this->advise('', '', 'waits on course activities of the course it came from (their ids: '
-                        . implode(', ', $this->activities) . '): choose the activity again in each house rule, person '
-                        . 'and screen that waits on one (the room editor shows it as no longer in the course)');
+                    $this->advise('', '', get_string('worldactivitiesfrom', 'mod_vrroom', implode(', ', $this->activities)));
                 }
                 foreach ($scenes as $i => $scene) {
                     $scenes[$i] = $this->offset_questions($scene, $slotoffset);
@@ -488,7 +486,7 @@ final class world_importer {
                 $packageid = (string)$read['rooms'][$roomid]['read']['package']['id'];
                 $def = environment_registry::get_pack_room(environment_registry::PACKAGE_PREFIX . $stored[$roomid], $packageid);
                 if ($def === null) {
-                    $this->fail("rooms/{$roomid}/", '', 'could not be added as a room of this activity');
+                    $this->fail("rooms/{$roomid}/", '', get_string('worldroomnotadded', 'mod_vrroom'));
                     continue;
                 }
             }
@@ -638,8 +636,7 @@ final class world_importer {
             $kind = isset($panoramas[$path]) ? 'panorama' : editor_manager::asset_kind($filename);
             $extension = \core_text::strtolower(pathinfo($filename, PATHINFO_EXTENSION));
             if (!in_array($extension, editor_manager::KIND_EXTENSIONS[$kind] ?? [], true)) {
-                $this->fail($path, '', 'is not a file the room editor takes (models .glb; pictures, sounds, videos and '
-                    . '360° photos of the editor\'s types)');
+                $this->fail($path, '', get_string('worldfiletype', 'mod_vrroom'));
                 continue;
             }
             // The site's own limit for the room editor's files (Maximum model file size; a 360° photo's own, checked
@@ -732,7 +729,7 @@ final class world_importer {
         if ($here) {
             return $ref;
         }
-        $this->fail("scenes/{$roomid}.json", $path, 'names a file the world does not hold (it goes at ' . $path . ')');
+        $this->fail("scenes/{$roomid}.json", $path, get_string('worldfilenotheld', 'mod_vrroom', $path));
         return null;
     }
 
@@ -883,8 +880,11 @@ final class world_importer {
             if (($item['kind'] ?? null) === 'portal') {
                 $target = $this->portal_target($item['target'] ?? null);
                 if ($target === null) {
-                    $this->advise("scenes/{$roomid}.json", (string)($item['id'] ?? ''), 'is a way through to a room the '
-                        . 'world does not hold: left out');
+                    $this->advise(
+                        "scenes/{$roomid}.json",
+                        (string)($item['id'] ?? ''),
+                        get_string('worldportalnoroom', 'mod_vrroom')
+                    );
                     continue;
                 }
                 $item['target'] = $target;
@@ -990,8 +990,7 @@ final class world_importer {
         }
         $bounds = scene_validator::walkable_bounds($scenes[$from]['environment'] ?? null);
         if ($bounds !== null && !scene_validator::inside_bounds($link['at'], $bounds)) {
-            $this->advise('world.json', "links[{$i}].at", 'is outside the walkable area of room ' . $from
-                . ': visitors may not reach the way through');
+            $this->advise('world.json', "links[{$i}].at", get_string('worldlinkoutside', 'mod_vrroom', $from));
         }
         $portalid = self::free_id(isset($link['id']) ? $link['id'] : 'portal-' . $to, $this->usedids);
         $this->usedids[$portalid] = true;

@@ -429,6 +429,35 @@ final class story_library_test extends \advanced_testcase {
         story_library::require_access($context);
     }
 
+    /**
+     * Bug (story library loose ends, 2026-12-15): unnamed sections all read "New section" in a card's section menu, so a
+     * teacher could not tell them apart. Each keeps the course format's own name (get_section_name()) and an unnamed one
+     * adds its number; a named section is shown as it is.
+     */
+    public function test_unnamed_sections_are_told_apart_in_the_section_menu(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/course/lib.php');
+        $this->resetAfterTest();
+        [$course] = $this->course();
+        course_update_section($course, get_fast_modinfo($course)->get_section_info(2), ['name' => 'Lab']);
+        $course = get_course($course->id);
+        $story = ['id' => 'plugin:fish', 'source' => 'plugin', 'rowid' => 0, 'timecreated' => 0, 'title' => 'Fish',
+            'summary' => '', 'rooms' => [], 'more' => [],
+            'uses' => ['people' => [], 'houserules' => 0, 'clock' => false, 'meters' => [], 'cutscenes' => 0],
+            'preview' => '', 'packageid' => 'fish', 'version' => '1.0.0'];
+        $context = gallery::context($course, [$story['id'] => $story], story_library::sections($course));
+        $names = array_column($context['stories'][0]['sections'], 'name');
+        $info = get_fast_modinfo($course);
+        $unnamed = get_section_name($course, $info->get_section_info(1));
+        $this->assertSame([
+            get_section_name($course, $info->get_section_info(0)),
+            $unnamed . ' (1)',
+            'Lab',
+            $unnamed . ' (3)',
+        ], $names);
+        $this->assertCount(4, array_unique($names));
+    }
+
     public function test_gallery_templates_render(): void {
         global $PAGE;
         $this->resetAfterTest();

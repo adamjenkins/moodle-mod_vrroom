@@ -52,6 +52,12 @@ if ($delete && confirm_sesskey()) {
     redirect($url);
 }
 
+// Open a course's story library (stories.php): the gallery its teachers browse. The page checks the course itself.
+$galleryform = new \mod_vrroom\form\gallery_open($url);
+if ($gallery = $galleryform->get_data()) {
+    redirect(\mod_vrroom\local\stories\story_library::url((int)$gallery->gallerycourse));
+}
+
 $form = new \mod_vrroom\form\library_upload($url);
 $refused = null;
 if ($data = $form->get_data()) {
@@ -154,6 +160,7 @@ if (!$rows) {
 // The story library: whole activities (world packages) teachers start from in a course (stories.php).
 echo $OUTPUT->heading(get_string('storylibrary', 'mod_vrroom'), 3);
 echo html_writer::tag('p', get_string('storylibrary_admin', 'mod_vrroom'), ['class' => 'text-body-secondary']);
+$galleryform->display();
 if (!$stories) {
     echo html_writer::tag('p', get_string('storylibraryempty', 'mod_vrroom'));
 } else {
