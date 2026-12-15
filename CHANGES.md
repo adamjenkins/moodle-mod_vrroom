@@ -1,5 +1,18 @@
 # Changes
 
+## Unreleased
+
+Notes for the next release, gathered as changes land on main.
+
+### Security
+
+- **A story's description can no longer carry a script link (security).** A story uploaded to the site's story
+  library could give its description in Markdown with a `javascript:` link, which was kept as it was and shown,
+  unclean, as the description of every VR room made from the story. A Markdown description is now turned into HTML and
+  cleaned before it is kept. This was never in a release: the story library came after 0.2.7.
+- **The room editor's preview and story check refuse another activity's uploaded room** (security), as saving always
+  did: a draft naming another course's room package by its id was previewed and checked against that room.
+
 ## 0.2.7 (2026-12-11) — BETA
 
 Needs Moodle 5.3 (5.3.0 or later). Fixes from a review before the Moodle Plugins directory submission; no new features

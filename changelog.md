@@ -3,6 +3,17 @@
 All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Security
+
+- **A story's description can no longer carry a script link (security).** A story uploaded to the site's story
+  library could give its description in Markdown with a `javascript:` link, which was kept as it was and shown,
+  unclean, as the description of every VR room made from the story. A Markdown description is now turned into HTML and
+  cleaned before it is kept. This was never in a release: the story library came after 0.2.7.
+- **The room editor's preview and story check refuse another activity's uploaded room** (security), as saving always
+  did: a draft naming another course's room package by its id was previewed and checked against that room.
+
 ## [0.2.7] - 2026-12-11
 
 Version 2026121100, no database changes. `vrroomruntime_builtin` is released with it at 0.2.7 (version 2026121100;
