@@ -197,23 +197,28 @@ export const helperSpot = (grip, holderGrip) => {
 /** @var {Object} How far (m) a helper may be from their spot before they are moved there: on screen, in a headset. */
 export const HELPER_SLACK = Object.freeze({screen: 0.15, xr: 0.5});
 
+/** @var {number} How long (ms) a helper's walk to their end may take before they are put there (a way round blocked). */
+export const HELPER_WALK_MOST = 3000;
+
 /**
  * How a helper is moved to their end (their own camera moves without their input): on a screen a short walk there
- * (the walk shows to the others), or a jump when far behind; in a headset always the room's comfort jump (a short
- * fade), never a smooth move (motion sickness), and only once they are HELPER_SLACK.xr off.
+ * (the walk shows to the others), or a jump when far behind or when the walk has not got there in HELPER_WALK_MOST (the
+ * end over the woodpile the log came from: the walk went round it for 12 s); in a headset always the room's comfort jump
+ * (a short fade), never a smooth move (motion sickness), and only once they are HELPER_SLACK.xr off.
  *
  * @param {number} off how far (m, on the floor) they are from their spot
  * @param {boolean} xr in a headset
+ * @param {number} [walking] how long (ms) they have been walked towards it without getting there (0 for not)
  * @returns {string} 'stay', 'walk' or 'jump'
  */
-export const helperMove = (off, xr) => {
+export const helperMove = (off, xr, walking = 0) => {
     if (xr) {
         return off > HELPER_SLACK.xr ? 'jump' : 'stay';
     }
-    if (off > 2.5) {
-        return 'jump';
+    if (off <= HELPER_SLACK.screen) {
+        return 'stay';
     }
-    return off > HELPER_SLACK.screen ? 'walk' : 'stay';
+    return off > 2.5 || walking > HELPER_WALK_MOST ? 'jump' : 'walk';
 };
 
 /**

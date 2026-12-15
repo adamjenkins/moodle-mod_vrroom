@@ -795,3 +795,41 @@ test('two learners grab the same heavy log 0.5 s apart: one holds it, the other 
     assert.equal(afterLostTake({needs: 2, live: false, holder: 'a', distance: 1}), 'lost');
     assert.equal(afterLostTake({needs: 2, live: true, holder: '', distance: 1}), 'lost', 'nobody has it: not a helper');
 });
+
+test('three in the room, the driver watching: two grab the same heavy log in the same moment; one holds it', () => {
+    const clock = {t: 1e6};
+    const ids = ['a', 'b', 'c'];
+    const os = {};
+    const ls = {};
+    const ps = {};
+    const ws = {};
+    const lost = {a: [], b: [], c: []};
+    ids.forEach((id, i) => {
+        os[id] = {self: id, others: ids.filter((x) => x !== id), actorsat: {}, clock: clock, joinedat: clock.t - 100000 + i * 1000};
+        ls[id] = fakeLive(os[id]);
+        ps[id] = fakePhysics(['log']);
+        ws[id] = sync(ps[id], ls[id], clock, {onLost: (k, h) => lost[id].push([k, h])});
+    });
+    const frames = (ms) => {
+        for (let end = clock.t + ms; clock.t < end; clock.t += 20) {
+            ids.forEach((id) => ids.forEach((other) => {
+                os[id].actorsat[other] = clock.t;
+            }));
+            ids.forEach((id) => ws[id].update());
+            ids.forEach((id) => ls[id].sent.splice(0).forEach((m) => ids.filter((x) => x !== id)
+                .forEach((to) => ws[to].receive(id, m))));
+        }
+    };
+    frames(JOIN_WAIT + STALE + 200);
+    assert.equal(ws.a.isAuthority(), true, 'a (in longest) drives');
+    // b and c grab it in the same frame.
+    assert.equal(ws.b.take('log'), true);
+    assert.equal(ws.c.take('log'), true);
+    frames(HOLD_TIMEOUT + 2000);
+    const holders = ids.map((id) => [id, ps[id].get('log').holder]);
+    const mine = holders.filter(([, h]) => h === 'me').map(([id]) => id);
+    assert.equal(mine.length, 1, 'exactly one holds it: ' + JSON.stringify(holders) + ' lost ' + JSON.stringify(lost));
+    const loser = mine[0] === 'b' ? 'c' : 'b';
+    assert.deepEqual(lost[loser], [['log', mine[0]]], 'the other is told who has it');
+    assert.equal(ps.a.get('log').holder, mine[0], 'the driver agrees');
+});

@@ -24,7 +24,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {needsOf, pickUp, helpersNear, heavyHold, stillHelping, helpDistance, HELP_REACH, gripsOf, assignGrips, helperSpot,
-    GRIP_INSET, helperMove, HELPER_SLACK} from '../../runtime/builtin/amd/src/heavy.js';
+    GRIP_INSET, helperMove, HELPER_SLACK, HELPER_WALK_MOST} from '../../runtime/builtin/amd/src/heavy.js';
 
 test('needsOf reads physics.needs 2 to 4, else 1', () => {
     assert.equal(needsOf({physics: {needs: 2}}), 2);
@@ -146,4 +146,9 @@ test('a helper in a headset is only ever moved by the comfort jump, never a smoo
     assert.ok(HELPER_SLACK.screen <= 0.3);
     assert.equal(helperMove(1, false), 'walk');
     assert.equal(helperMove(3, false), 'jump');
+    // A walk that has not got there in time (a way round blocked: the end over the woodpile) becomes a jump on a screen.
+    assert.equal(helperMove(1, false, HELPER_WALK_MOST - 100), 'walk');
+    assert.equal(helperMove(1, false, HELPER_WALK_MOST + 100), 'jump');
+    assert.equal(helperMove(0.1, false, HELPER_WALK_MOST + 100), 'stay', 'there already');
+    assert.notEqual(helperMove(1, true, HELPER_WALK_MOST + 100), 'walk');
 });

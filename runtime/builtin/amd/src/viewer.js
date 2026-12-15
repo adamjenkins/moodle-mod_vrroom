@@ -3135,8 +3135,9 @@ const run = (p) => { // eslint-disable-line complexity
     };
     // Walking a helper to their end: when it was last asked (ms).
     let helpwalkat = 0;
-    // Where that walk was going (floor [x, z]), or null.
+    // Where that walk was going (floor [x, z]), or null; since when (ms) they have been walked there without arriving.
     let helpgoal = null;
+    let helpwalkfrom = 0;
     // Whether "You are holding the far end" was said for this help.
     let helpsaid = false;
     // A helper keeps to their end of the piece: walked there (the walk shows), or put there when far behind.
@@ -3151,7 +3152,8 @@ const run = (p) => { // eslint-disable-line complexity
         const off = Math.hypot(fx - spot.at[0], fz - spot.at[1]);
         const t = Date.now();
         // Their own camera moves without their input: in a headset only by the comfort jump (a short fade).
-        const how = helperMove(off, !!xr.mode);
+        const how = helperMove(off, !!xr.mode, helpwalkfrom ? t - helpwalkfrom : 0);
+        helpwalkfrom = how === 'walk' ? helpwalkfrom || t : 0;
         const facing = Math.atan2(-(spot.face[0] - spot.at[0]), -(spot.face[2] - spot.at[1])) * 180 / Math.PI;
         if (how === 'jump' && xr.mode) {
             fadeAround(() => controls.teleport([spot.at[0], fy, spot.at[1]], facing));
@@ -3221,6 +3223,7 @@ const run = (p) => { // eslint-disable-line complexity
         myhelp = null;
         helpsaid = false;
         helpgoal = null;
+        helpwalkfrom = 0;
         if (p.live && typeof p.live.setHelping === 'function') {
             p.live.setHelping('');
         }
