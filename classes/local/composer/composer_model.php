@@ -25,17 +25,22 @@ namespace mod_vrroom\local\composer;
  *
  * Every grid cell is addressed by integer indices (i along x, k along z), c = k * cols + i, and its centre is
  * origin + (index + 0.5) * cell. A cell holds up to LAYERS surfaces, highest first; surface l of cell c is entry
- * c * LAYERS + l of the result's heights, free and reached. The cell size is grid_for()'s choice, never CELL.
+ * c * LAYERS + l of the result's heights, free and reached. The cell size is grid_for()'s choice over the content's
+ * bounds (content_bounds(): the walls and furniture near the floor, not the scenery round them), never CELL.
  *
  * Comparisons follow composer_walk: an interval "meets" another only when they overlap by more than EPS (the headroom
  * and the body band are both open at their ends).
  *
- * Memory (models up to 1.5 million triangles, grids up to MAX_CELLS cells): nothing here is a PHP array of
- * cols * rows * LAYERS elements. While the triangles are walked, the candidates and the spans go into append-only
+ * Memory (models up to 1.5 million triangles, grids up to MAX_CELLS cells; the airport and campsite room models, whose
+ * 500 m ground and 300 m sky are scenery, measured 2026-12-15 at about 2.7 s and 80-90 MB in all): nothing here is a PHP
+ * array of cols * rows * LAYERS elements. While the triangles are walked, the candidates and the spans go into append-only
  * binary strings as linked lists per cell (one int head per cell); each cell's lists are then read once, in cell order,
  * into compact arrays of its surfaces and of its spans merged where they overlap (merging overlapping spans gives the
  * same answer to "does any span meet this open interval", exactly). The result's heights are a string of float32
  * (pack 'g', NaN for none), free and reached strings of 0 and 1.
+ *
+ * A span no surface near it could meet (a sky dome's, a model's underside) is not stored at all (see the tiles' walkable
+ * height ranges in walk()), and each row of a face visits only the cells near it.
  *
  * Cost: the triangle pass is linear in the cells the triangles' plan bounds touch; the dominant cost is the body-band
  * test, which for each surface looks at the spans of every cell within CLEAR (113 cells at 0.05 m). Tiles of TILE x TILE
@@ -76,10 +81,25 @@ final class composer_model {
     public const LAYERS = 4;
 
     /** @var int The most cells (cols x rows) a grid may have. */
-    public const MAX_CELLS = 2000000;
+    public const MAX_CELLS = 400000;
 
-    /** @var float[] The cell sizes tried in order (m): the first at which the model's plan bounds fit MAX_CELLS. */
-    public const CELLS = [0.05, 0.1, 0.2];
+    /** @var float[] The cell sizes tried in order (m): the first at which the content's plan bounds fit MAX_CELLS. */
+    public const CELLS = [0.05, 0.1, 0.15, 0.2];
+
+    /** @var float The margin round the content that the grid covers too, so the floor outside a door is walkable (m). */
+    public const MARGIN = 5.0;
+
+    /** @var float Content reaches no higher than this above the floor's height (m): above it is scenery (a sky dome). */
+    public const TALL = 10.0;
+
+    /** @var float The smallest cell of the coarse plan grid that groups the content (m). */
+    public const GROUP_CELL = 4.0;
+
+    /** @var int The most coarse cells along a side: a larger model gets larger coarse cells. */
+    private const GROUP_SIDE = 256;
+
+    /** @var float The height bins (m) of the floor's height when there is no start: the bin with the most floor. */
+    private const HEIGHT_BIN = 0.5;
 
     /** @var float Tolerance for comparisons (m), and for barycentric coordinates. */
     private const EPS = 1e-9;
@@ -96,8 +116,11 @@ final class composer_model {
     /** @var int The fewest surfaces of a group of unreached floor that is reported. */
     private const MIN_GROUP = 20;
 
-    /** @var int The most unreached groups reported. */
+    /** @var int The most unreached groups reported, and the most groups of content left out. */
     private const MAX_GROUPS = 5;
+
+    /** @var float What a span must miss every surface of its tiles by to be left out (m). */
+    private const SLACK = 1e-6;
 
     /** @var int The side of a tile of the band test's quick pass, in cells. */
     private const TILE = 16;
@@ -631,6 +654,419 @@ final class composer_model {
     }
 
     /**
+     * The start [x, y, z] as three finite numbers, or null.
+     *
+     * @param array|null $start
+     * @return float[]|null
+     */
+    private static function start_of(?array $start): ?array {
+        if (is_array($start) && count($start) >= 3) {
+            $s = array_values($start);
+            $b = [self::num($s[0], NAN), self::num($s[1], NAN), self::num($s[2], NAN)];
+            if (is_finite($b[0]) && is_finite($b[1]) && is_finite($b[2])) {
+                return $b;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The plan bounds [x0, z0, x1, z1] of the grid that covers a plan box: the box grown by MARGIN on every side, kept
+     * within the model's plan bounds.
+     *
+     * @param float[] $box [x0, z0, x1, z1]
+     * @param float[] $model The model's plan bounds [x0, z0, x1, z1].
+     * @return float[]
+     */
+    private static function grown(array $box, array $model): array {
+        return [max($model[0], $box[0] - self::MARGIN), max($model[1], $box[1] - self::MARGIN),
+            min($model[2], $box[2] + self::MARGIN), min($model[3], $box[3] + self::MARGIN)];
+    }
+
+    /**
+     * The cell size of the grid over a plan box grown by MARGIN (within the model), or null when it fits no cell size.
+     *
+     * @param float[] $box [x0, z0, x1, z1]
+     * @param float[] $model The model's plan bounds [x0, z0, x1, z1].
+     * @return float|null
+     */
+    private static function cell_for(array $box, array $model): ?float {
+        $g = self::grown($box, $model);
+        $grid = self::grid_for(['min' => [$g[0], $g[1]], 'max' => [$g[2], $g[3]]], null);
+        return $grid['cut'] ? null : (float) $grid['cell'];
+    }
+
+    /**
+     * The plan bounds the walk grid covers: the content's, not the scenery's (DESIGN-room-composer.md, "Stage 3
+     * follow-ups", 1). The browser's contentBounds() is the same function.
+     *
+     * - The floor's height is the start's y; with no start, the height (in bins of HEIGHT_BIN, by plan area) with the
+     *   most walkable floor.
+     * - Content is every non-decal face that is not walkable (walls, furniture, steep slopes, ceilings) and reaches into
+     *   the body above the floor (its top above the floor's height + BAND[0]) but not from far above it (its bottom
+     *   below the floor's height + TALL). A sky dome or a cloud ring is above; a floor slab's underside and edges are
+     *   below the body; walkable ground is not content at all.
+     * - The content is grouped on a coarse plan grid (cells of GROUP_CELL, larger when the content spans more than
+     *   GROUP_SIDE of them): a face marks every coarse cell whose centre is inside its plan projection or within 0.71
+     *   of a coarse cell of it; marked cells that touch (8 ways) are one group. A group's bounds are its faces'.
+     * - The start's group is the one with a marked cell nearest the start (with no start, the group of the most faces).
+     *   The grid covers it and the start; then the other groups, nearest first, each when the grid then stays at the
+     *   same cell size.
+     * - A group left out is reported as {code: 'outsidecontent', centre: [x, z], size: [w, d]} (the largest by plan area
+     *   first, at most MAX_GROUPS), unless its bounds hold the start's group's: such a group is round the content, not
+     *   beside it (the rim of a sky dome, a ring of hills).
+     * - The bounds are then grown by MARGIN, within the model's plan bounds. A model with no content (a bare floor)
+     *   keeps its whole plan bounds.
+     *
+     * @param array $triangles read_glb()'s 'triangles' ['positions' => float[], 'decal' => int[]] (or its whole result).
+     * @param array|null $start The start's position [x, y, z], or null.
+     * @return array ['min' => [x0, z0], 'max' => [x1, z1], 'problems' => [['code' => 'outsidecontent', 'centre' =>
+     *     [x, z], 'size' => [w, d]], ...]]; [0, 0] both when there is no triangle or a coordinate is not finite
+     */
+    public static function content_bounds(array $triangles, ?array $start): array {
+        if (isset($triangles['triangles']) && is_array($triangles['triangles'])) {
+            $triangles = $triangles['triangles'];
+        }
+        $pos = is_array($triangles['positions'] ?? null) ? $triangles['positions'] : [];
+        if (!array_is_list($pos)) {
+            $pos = array_values($pos);
+        }
+        $decal = is_array($triangles['decal'] ?? null) ? array_values($triangles['decal']) : [];
+        $count = intdiv(count($pos), 9);
+        $none = ['min' => [0.0, 0.0], 'max' => [0.0, 0.0], 'problems' => []];
+        // The model's plan bounds, decals included, and its lowest point.
+        $model = [INF, INF, -INF, -INF];
+        $lowy = INF;
+        for ($p = 0; $p < $count * 9; $p += 3) {
+            $x = (float) $pos[$p];
+            $z = (float) $pos[$p + 2];
+            if (!is_finite($x) || !is_finite($z)) {
+                return $none;
+            }
+            $model = [min($model[0], $x), min($model[1], $z), max($model[2], $x), max($model[3], $z)];
+            $y = (float) $pos[$p + 1];
+            if (is_finite($y)) {
+                $lowy = min($lowy, $y);
+            }
+        }
+        if (!$count) {
+            return $none;
+        }
+        $whole = ['min' => [$model[0], $model[1]], 'max' => [$model[2], $model[3]], 'problems' => []];
+        $begin = self::start_of($start);
+
+        // The floor's height.
+        if ($begin !== null) {
+            $floory = $begin[1];
+        } else {
+            $bins = [];
+            for ($t = 0; $t < $count; $t++) {
+                $f = self::face($pos, $decal, $t);
+                if ($f === null || $f[0] < self::MIN_NY) {
+                    continue;
+                }
+                [, $ax, $ay, $az, $bx, $by, $bz, $cx, $cy, $cz] = $f;
+                $area = abs(($bz - $cz) * ($ax - $cx) + ($cx - $bx) * ($az - $cz)) / 2;
+                $bin = (int) floor(($ay + $by + $cy) / 3 / self::HEIGHT_BIN);
+                $bins[$bin] = ($bins[$bin] ?? 0.0) + $area;
+            }
+            $best = null;
+            foreach ($bins as $bin => $area) {
+                if ($best === null || $area > $bins[$best] || ($area === $bins[$best] && $bin < $best)) {
+                    $best = $bin;
+                }
+            }
+            $floory = $best !== null ? ($best + 0.5) * self::HEIGHT_BIN : (is_finite($lowy) ? $lowy : 0.0);
+        }
+        $bodylow = $floory + self::BAND[0];
+        $bodyhigh = $floory + self::TALL;
+
+        // The content faces (their indices, packed) and their plan bounds.
+        $content = '';
+        $cbox = [INF, INF, -INF, -INF];
+        for ($t = 0; $t < $count; $t++) {
+            $f = self::face($pos, $decal, $t);
+            if ($f === null || $f[0] >= self::MIN_NY) {
+                continue;
+            }
+            [, $ax, $ay, $az, $bx, $by, $bz, $cx, $cy, $cz] = $f;
+            if (max($ay, $by, $cy) <= $bodylow || min($ay, $by, $cy) >= $bodyhigh) {
+                continue;
+            }
+            $content .= pack('V', $t);
+            $cbox = [min($cbox[0], $ax, $bx, $cx), min($cbox[1], $az, $bz, $cz), max($cbox[2], $ax, $bx, $cx),
+                max($cbox[3], $az, $bz, $cz)];
+        }
+        if ($content === '') {
+            return $whole;
+        }
+
+        // The coarse grid: each face marks its cells; the first cell it marks holds its count and its bounds.
+        $coarse = max(self::GROUP_CELL, max($cbox[2] - $cbox[0], $cbox[3] - $cbox[1]) / self::GROUP_SIDE);
+        $gcols = (int) floor(($cbox[2] - $cbox[0]) / $coarse) + 1;
+        $grows = (int) floor(($cbox[3] - $cbox[1]) / $coarse) + 1;
+        $gn = $gcols * $grows;
+        $marked = str_repeat('0', $gn);
+        $faces = array_fill(0, $gn, 0);
+        $boxes = [];
+        $grow2 = ($coarse * self::GROW) * ($coarse * self::GROW);
+        foreach (unpack('V*', $content) as $t) {
+            [, $ax, , $az, $bx, , $bz, $cx, , $cz] = self::face($pos, $decal, $t);
+            $tminx = min($ax, $bx, $cx);
+            $tmaxx = max($ax, $bx, $cx);
+            $tminz = min($az, $bz, $cz);
+            $tmaxz = max($az, $bz, $cz);
+            $ia = max(0, (int) floor(($tminx - $cbox[0]) / $coarse) - 1);
+            $ib = min($gcols - 1, (int) floor(($tmaxx - $cbox[0]) / $coarse) + 1);
+            $ka = max(0, (int) floor(($tminz - $cbox[1]) / $coarse) - 1);
+            $kb = min($grows - 1, (int) floor(($tmaxz - $cbox[1]) / $coarse) + 1);
+            $den = ($bz - $cz) * ($ax - $cx) + ($cx - $bx) * ($az - $cz);
+            $flat = abs($den) < 1e-12;
+            $first = -1;
+            for ($k = $ka; $k <= $kb; $k++) {
+                $pz = $cbox[1] + ($k + 0.5) * $coarse;
+                for ($i = $ia; $i <= $ib; $i++) {
+                    $px = $cbox[0] + ($i + 0.5) * $coarse;
+                    $isin = false;
+                    if (!$flat) {
+                        $l1 = (($bz - $cz) * ($px - $cx) + ($cx - $bx) * ($pz - $cz)) / $den;
+                        $l2 = (($cz - $az) * ($px - $cx) + ($ax - $cx) * ($pz - $cz)) / $den;
+                        $l3 = 1 - $l1 - $l2;
+                        $isin = $l1 >= -self::EPS && $l2 >= -self::EPS && $l3 >= -self::EPS;
+                    }
+                    if (
+                        !$isin && min(
+                            self::segment2($px, $pz, $ax, $az, $bx, $bz),
+                            self::segment2($px, $pz, $bx, $bz, $cx, $cz),
+                            self::segment2($px, $pz, $cx, $cz, $ax, $az)
+                        ) > $grow2
+                    ) {
+                        continue;
+                    }
+                    $g = $k * $gcols + $i;
+                    $marked[$g] = '1';
+                    if ($first < 0) {
+                        $first = $g;
+                    }
+                }
+            }
+            if ($first < 0) {
+                continue;
+            }
+            $faces[$first]++;
+            $box = $boxes[$first] ?? [INF, INF, -INF, -INF];
+            $boxes[$first] = [min($box[0], $tminx), min($box[1], $tminz), max($box[2], $tmaxx), max($box[3], $tmaxz)];
+        }
+        unset($content);
+
+        // The groups: marked cells joined 8 ways, numbered in cell order.
+        $label = array_fill(0, $gn, -1);
+        $groups = [];
+        for ($g = 0; $g < $gn; $g++) {
+            if ($marked[$g] !== '1' || $label[$g] >= 0) {
+                continue;
+            }
+            $id = count($groups);
+            $group = ['id' => $id, 'faces' => 0, 'box' => [INF, INF, -INF, -INF], 'near' => INF];
+            $label[$g] = $id;
+            $stack = [$g];
+            while ($stack) {
+                $c = array_pop($stack);
+                $group['faces'] += $faces[$c];
+                if (isset($boxes[$c])) {
+                    $b = $boxes[$c];
+                    $group['box'] = [min($group['box'][0], $b[0]), min($group['box'][1], $b[1]),
+                        max($group['box'][2], $b[2]), max($group['box'][3], $b[3])];
+                }
+                $ci = $c % $gcols;
+                $ck = intdiv($c, $gcols);
+                for ($dk = -1; $dk <= 1; $dk++) {
+                    for ($di = -1; $di <= 1; $di++) {
+                        $mi = $ci + $di;
+                        $mk = $ck + $dk;
+                        if ($mi < 0 || $mi >= $gcols || $mk < 0 || $mk >= $grows) {
+                            continue;
+                        }
+                        $m = $mk * $gcols + $mi;
+                        if ($marked[$m] === '1' && $label[$m] < 0) {
+                            $label[$m] = $id;
+                            $stack[] = $m;
+                        }
+                    }
+                }
+            }
+            $groups[] = $group;
+        }
+        $n = count($groups);
+
+        // The start's group, and each group's nearest marked cell centre from the start (or from the middle of the
+        // group of the most faces, when there is no start).
+        $nearest = function (float $x, float $z) use (&$groups, $label, $gn, $gcols, $cbox, $coarse): void {
+            for ($g = 0; $g < $gn; $g++) {
+                if ($label[$g] < 0) {
+                    continue;
+                }
+                $dx = $cbox[0] + ($g % $gcols + 0.5) * $coarse - $x;
+                $dz = $cbox[1] + (intdiv($g, $gcols) + 0.5) * $coarse - $z;
+                $groups[$label[$g]]['near'] = min($groups[$label[$g]]['near'], $dx * $dx + $dz * $dz);
+            }
+        };
+        $main = 0;
+        if ($begin !== null) {
+            $nearest($begin[0], $begin[2]);
+            for ($j = 1; $j < $n; $j++) {
+                $p = $groups[$j];
+                $q = $groups[$main];
+                if ($p['near'] < $q['near'] || ($p['near'] === $q['near'] && $p['faces'] > $q['faces'])) {
+                    $main = $j;
+                }
+            }
+        } else {
+            for ($j = 1; $j < $n; $j++) {
+                if ($groups[$j]['faces'] > $groups[$main]['faces']) {
+                    $main = $j;
+                }
+            }
+            $mb = $groups[$main]['box'];
+            $nearest(($mb[0] + $mb[2]) / 2, ($mb[1] + $mb[3]) / 2);
+        }
+
+        // The grid covers the start's group and the start, then each other group that keeps its cell size.
+        $box = $groups[$main]['box'];
+        if ($begin !== null) {
+            $box = [min($box[0], $begin[0]), min($box[1], $begin[2]), max($box[2], $begin[0]), max($box[3], $begin[2])];
+        }
+        $cell = self::cell_for($box, $model);
+        $order = $groups;
+        usort($order, fn(array $p, array $q): int => [$p['near'], $p['id']] <=> [$q['near'], $q['id']]);
+        $inside = [$main => true];
+        foreach ($order as $group) {
+            if ($cell === null || isset($inside[$group['id']])) {
+                continue;
+            }
+            $b = $group['box'];
+            $union = [min($box[0], $b[0]), min($box[1], $b[1]), max($box[2], $b[2]), max($box[3], $b[3])];
+            if (self::cell_for($union, $model) === $cell) {
+                $box = $union;
+                $inside[$group['id']] = true;
+            }
+        }
+
+        // The groups left out, except those round the start's group.
+        $mb = $groups[$main]['box'];
+        $left = [];
+        foreach ($groups as $group) {
+            $b = $group['box'];
+            if (isset($inside[$group['id']]) || ($b[0] <= $mb[0] && $b[1] <= $mb[1] && $b[2] >= $mb[2] && $b[3] >= $mb[3])) {
+                continue;
+            }
+            $group['area'] = ($b[2] - $b[0]) * ($b[3] - $b[1]);
+            $left[] = $group;
+        }
+        usort($left, fn(array $p, array $q): int => [$q['area'], $q['faces'], $p['id']] <=> [$p['area'], $p['faces'], $q['id']]);
+        $problems = [];
+        foreach (array_slice($left, 0, self::MAX_GROUPS) as $group) {
+            $b = $group['box'];
+            $problems[] = ['code' => 'outsidecontent', 'centre' => [self::round2(($b[0] + $b[2]) / 2),
+                self::round2(($b[1] + $b[3]) / 2)], 'size' => [self::round2($b[2] - $b[0]), self::round2($b[3] - $b[1])]];
+        }
+        $g = self::grown($box, $model);
+        return ['min' => [$g[0], $g[1]], 'max' => [$g[2], $g[3]], 'problems' => $problems];
+    }
+
+    /**
+     * A face of the triangles as [its unit normal's y, ax, ay, az, bx, by, bz, cx, cy, cz], or null for a decal, a face
+     * with no area, or one whose height is not finite (walk() skips them all).
+     *
+     * @param array $pos The positions (x, y, z per vertex, 3 vertices per face).
+     * @param array $decal 1 per decal face.
+     * @param int $t The face.
+     * @return float[]|null
+     */
+    private static function face(array $pos, array $decal, int $t): ?array {
+        $d = $decal[$t] ?? 0;
+        if ($d === true || (is_numeric($d) && (float) $d === 1.0)) {
+            return null;
+        }
+        $b = $t * 9;
+        $ax = (float) $pos[$b];
+        $ay = (float) $pos[$b + 1];
+        $az = (float) $pos[$b + 2];
+        $bx = (float) $pos[$b + 3];
+        $by = (float) $pos[$b + 4];
+        $bz = (float) $pos[$b + 5];
+        $cx = (float) $pos[$b + 6];
+        $cy = (float) $pos[$b + 7];
+        $cz = (float) $pos[$b + 8];
+        if (!is_finite($ay) || !is_finite($by) || !is_finite($cy)) {
+            return null;
+        }
+        $ux = $bx - $ax;
+        $uy = $by - $ay;
+        $uz = $bz - $az;
+        $vx = $cx - $ax;
+        $vy = $cy - $ay;
+        $vz = $cz - $az;
+        $nx = $uy * $vz - $uz * $vy;
+        $ny = $uz * $vx - $ux * $vz;
+        $nz = $ux * $vy - $uy * $vx;
+        $len = sqrt($nx * $nx + $ny * $ny + $nz * $nz);
+        if (!($len > 0)) {
+            return null;
+        }
+        return [$ny / $len, $ax, $ay, $az, $bx, $by, $bz, $cx, $cy, $cz];
+    }
+
+    /**
+     * The x extent of a face's plan projection between two z values (the face is convex, so its extreme x there are on
+     * its edges), or null when it does not reach between them.
+     *
+     * @param float $ax
+     * @param float $az
+     * @param float $bx
+     * @param float $bz
+     * @param float $cx
+     * @param float $cz
+     * @param float $zlo
+     * @param float $zhi
+     * @return float[]|null [xmin, xmax]
+     */
+    private static function row_span(
+        float $ax,
+        float $az,
+        float $bx,
+        float $bz,
+        float $cx,
+        float $cz,
+        float $zlo,
+        float $zhi
+    ): ?array {
+        $lo = INF;
+        $hi = -INF;
+        foreach ([[$ax, $az, $bx, $bz], [$bx, $bz, $cx, $cz], [$cx, $cz, $ax, $az]] as [$px, $pz, $qx, $qz]) {
+            $dz = $qz - $pz;
+            if ($dz == 0) {
+                if ($pz >= $zlo && $pz <= $zhi) {
+                    $lo = min($lo, $px, $qx);
+                    $hi = max($hi, $px, $qx);
+                }
+                continue;
+            }
+            $t0 = ($zlo - $pz) / $dz;
+            $t1 = ($zhi - $pz) / $dz;
+            $ta = max(0.0, min($t0, $t1));
+            $tb = min(1.0, max($t0, $t1));
+            if ($ta <= $tb) {
+                $xa = $px + ($qx - $px) * $ta;
+                $xb = $px + ($qx - $px) * $tb;
+                $lo = min($lo, $xa, $xb);
+                $hi = max($hi, $xa, $xb);
+            }
+        }
+        return $lo <= $hi ? [$lo, $hi] : null;
+    }
+
+    /**
      * The squared plan distance from a point to a segment.
      *
      * @param float $px
@@ -664,6 +1100,7 @@ final class composer_model {
      * - free: no span of the cell meets (h + SAME, h + HEAD), and no span of a cell within CLEAR meets
      *   (h + BAND[0], h + BAND[1]);
      * - reach: a flood fill from the start's surface over free 4-neighbours within STEP.
+     * The grid covers content_bounds(): the content round the start, and each group of content left out is reported.
      * A triangle with a coordinate that is not finite is skipped (the browser skips one with NaN, whose normal is NaN);
      * a plan coordinate that is not finite anywhere leaves no grid (startblocked), as in the browser.
      *
@@ -674,7 +1111,8 @@ final class composer_model {
      *     'heights' => string (float32 per surface, pack 'g', NaN for none), 'free' => string of 0/1, 'reached' =>
      *     string of 0/1 (each cols * rows * LAYERS entries, entry c * LAYERS + l), 'freeCount' => int, 'reachedCount' =>
      *     int, 'problems' => [['code' => 'startblocked'] | ['code' => 'unreached', 'cells' => int, 'centre' => [x, z]] |
-     *     ['code' => 'outsidewindow'] | ['code' => 'unreadable']]]
+     *     ['code' => 'outsidewindow'] | ['code' => 'outsidecontent', 'centre' => [x, z], 'size' => [w, d]] |
+     *     ['code' => 'unreadable']]]
      */
     public static function walk(array $triangles, ?array $start): array {
         $carried = [];
@@ -722,7 +1160,9 @@ final class composer_model {
             $result['problems'] = array_merge([['code' => 'startblocked']], $carried);
             return $result;
         }
-        $grid = self::grid_for(['min' => [$lox, 0.0, $loz], 'max' => [$hix, 0.0, $hiz]], $begin);
+        // The grid covers the content, not the scenery (content_bounds()).
+        $content = self::content_bounds(['positions' => $pos, 'decal' => $decal], $begin);
+        $grid = self::grid_for($content, $begin);
         $cell = (float) $grid['cell'];
         [$x0, $z0] = $grid['origin'];
         $cols = (int) $grid['cols'];
@@ -735,6 +1175,55 @@ final class composer_model {
         $wx1 = $x0 + $cols * $cell;
         $wz1 = $z0 + $rows * $cell;
         $grow2 = ($cell * self::GROW) * ($cell * self::GROW);
+
+        // The tiles' walkable height ranges, from each walkable face's y range over the tiles its plan bounds touch, then
+        // widened to the 3 x 3 tiles round each (a cell's neighbours within CLEAR are in them: CLEAR / cell <= TILE). A
+        // span that no surface of those tiles could meet ((h + SAME, h + HEAD) holds both the headroom and the body band)
+        // is never stored: it cannot change any answer, and a model's sky and underside would otherwise give every cell
+        // spans of their own.
+        $tilecols = intdiv($cols + self::TILE - 1, self::TILE);
+        $tilerows = intdiv($rows + self::TILE - 1, self::TILE);
+        $tn = $tilecols * $tilerows;
+        $walklo = $tn ? array_fill(0, $tn, INF) : [];
+        $walkhi = $tn ? array_fill(0, $tn, -INF) : [];
+        for ($t = 0; $t < $count; $t++) {
+            $f = self::face($pos, $decal, $t);
+            if ($f === null || $f[0] < self::MIN_NY) {
+                continue;
+            }
+            [, $ax, $ay, $az, $bx, $by, $bz, $cx, $cy, $cz] = $f;
+            $ia = max(0, (int) floor((min($ax, $bx, $cx) - $x0) / $cell) - 1);
+            $ib = min($cols - 1, (int) ceil((max($ax, $bx, $cx) - $x0) / $cell) + 1);
+            $ka = max(0, (int) floor((min($az, $bz, $cz) - $z0) / $cell) - 1);
+            $kb = min($rows - 1, (int) ceil((max($az, $bz, $cz) - $z0) / $cell) + 1);
+            $ymin = min($ay, $by, $cy);
+            $ymax = max($ay, $by, $cy);
+            for ($tk = intdiv(max(0, $ka), self::TILE); $ka <= $kb && $tk <= intdiv($kb, self::TILE); $tk++) {
+                for ($ti = intdiv(max(0, $ia), self::TILE); $ia <= $ib && $ti <= intdiv($ib, self::TILE); $ti++) {
+                    $walklo[$tk * $tilecols + $ti] = min($walklo[$tk * $tilecols + $ti], $ymin);
+                    $walkhi[$tk * $tilecols + $ti] = max($walkhi[$tk * $tilecols + $ti], $ymax);
+                }
+            }
+        }
+        $keeplo = $tn ? array_fill(0, $tn, INF) : [];
+        $keephi = $tn ? array_fill(0, $tn, -INF) : [];
+        for ($tk = 0; $tk < $tilerows; $tk++) {
+            for ($ti = 0; $ti < $tilecols; $ti++) {
+                $lo = INF;
+                $hi = -INF;
+                for ($dk = max(0, $tk - 1); $dk <= min($tilerows - 1, $tk + 1); $dk++) {
+                    for ($di = max(0, $ti - 1); $di <= min($tilecols - 1, $ti + 1); $di++) {
+                        $lo = min($lo, $walklo[$dk * $tilecols + $di]);
+                        $hi = max($hi, $walkhi[$dk * $tilecols + $di]);
+                    }
+                }
+                // A span is kept when its top is above lo + SAME and its bottom below hi + HEAD (with SLACK to spare, as a
+                // candidate's height may stray from its face's y range by a rounding error).
+                $keeplo[$tk * $tilecols + $ti] = $lo + self::SAME - self::SLACK;
+                $keephi[$tk * $tilecols + $ti] = $hi + self::HEAD + self::SLACK;
+            }
+        }
+        unset($walklo, $walkhi);
 
         // Candidates and spans as linked lists per cell in append-only strings: head = 1-based entry, 0 = none.
         $candhead = $n ? array_fill(0, $n, 0) : [];
@@ -797,10 +1286,31 @@ final class composer_model {
                 // The triangle's plan bounds miss the grid.
                 continue;
             }
+            if (!$walkable) {
+                // A face with no candidate whose y range every tile it touches leaves out adds nothing (a sky dome).
+                $needed = false;
+                for ($tk = intdiv($ka, self::TILE); !$needed && $tk <= intdiv($kb, self::TILE); $tk++) {
+                    for ($ti = intdiv($ia, self::TILE); $ti <= intdiv($ib, self::TILE); $ti++) {
+                        if ($ymax > $keeplo[$tk * $tilecols + $ti] && $ymin < $keephi[$tk * $tilecols + $ti]) {
+                            $needed = true;
+                            break;
+                        }
+                    }
+                }
+                if (!$needed) {
+                    continue;
+                }
+            }
             // The plan barycentric denominator, the same number the browser computes per cell.
             $den = ($bz - $cz) * ($ax - $cx) + ($cx - $bx) * ($az - $cz);
             $flat = abs($den) < 1e-12;
             $corners = abs($unity) > self::FLAT;
+            $reachx = $cell * self::GROW + $cell;
+            // The barycentric terms, worked out once per face and per row (the same sums, in the same order, as per cell).
+            $e1 = $bz - $cz;
+            $e2 = $cx - $bx;
+            $e3 = $cz - $az;
+            $e4 = $ax - $cx;
             for ($k = $ka; $k <= $kb; $k++) {
                 $sz0 = $z0 + $k * $cell;
                 $sz1 = $z0 + ($k + 1) * $cell;
@@ -808,7 +1318,20 @@ final class composer_model {
                     continue;
                 }
                 $pz = $z0 + ($k + 0.5) * $cell;
-                for ($i = $ia; $i <= $ib; $i++) {
+                // Only the cells whose centres may be within GROW cells of the face along this row (a cell to spare).
+                $across = self::row_span($ax, $az, $bx, $bz, $cx, $cz, $pz - $reachx, $pz + $reachx);
+                if ($across === null) {
+                    continue;
+                }
+                $i0 = max($ia, (int) floor(($across[0] - $reachx - $x0) / $cell) - 1);
+                $i1 = min($ib, (int) ceil(($across[1] + $reachx - $x0) / $cell) + 1);
+                $tilerow = intdiv($k, self::TILE) * $tilecols;
+                $dzc = $pz - $cz;
+                $r1 = $e2 * $dzc;
+                $r2 = $e4 * $dzc;
+                $q0 = $nz * ($sz0 - $az);
+                $q1 = $nz * ($sz1 - $az);
+                for ($i = $i0; $i <= $i1; $i++) {
                     $sx0 = $x0 + $i * $cell;
                     $sx1 = $x0 + ($i + 1) * $cell;
                     if ($sx1 < $tminx - self::EPS || $sx0 > $tmaxx + self::EPS) {
@@ -818,8 +1341,9 @@ final class composer_model {
                     $isin = false;
                     $l1 = $l2 = $l3 = 0.0;
                     if (!$flat) {
-                        $l1 = (($bz - $cz) * ($px - $cx) + ($cx - $bx) * ($pz - $cz)) / $den;
-                        $l2 = (($cz - $az) * ($px - $cx) + ($ax - $cx) * ($pz - $cz)) / $den;
+                        $dxc = $px - $cx;
+                        $l1 = ($e1 * $dxc + $r1) / $den;
+                        $l2 = ($e3 * $dxc + $r2) / $den;
                         $l3 = 1 - $l1 - $l2;
                         $isin = $l1 >= -self::EPS && $l2 >= -self::EPS && $l3 >= -self::EPS;
                     }
@@ -827,6 +1351,11 @@ final class composer_model {
                     if ($walkable && $isin) {
                         $candbuf .= pack('eV', $l1 * $ay + $l2 * $by + $l3 * $cy, $candhead[$c]);
                         $candhead[$c] = ++$candn;
+                    }
+                    // The span lies within [ymin, ymax]: when that is left out here, so is the span (see below).
+                    $tile = $tilerow + intdiv($i, self::TILE);
+                    if ($ymax <= $keeplo[$tile] || $ymin >= $keephi[$tile]) {
+                        continue;
                     }
                     if (!$isin) {
                         $d2 = min(
@@ -841,19 +1370,24 @@ final class composer_model {
                     $slo = $ymin;
                     $shi = $ymax;
                     if ($corners) {
-                        $y1 = $ay - ($nx * ($sx0 - $ax) + $nz * ($sz0 - $az)) / $ny;
-                        $y2 = $ay - ($nx * ($sx1 - $ax) + $nz * ($sz0 - $az)) / $ny;
-                        $y3 = $ay - ($nx * ($sx1 - $ax) + $nz * ($sz1 - $az)) / $ny;
-                        $y4 = $ay - ($nx * ($sx0 - $ax) + $nz * ($sz1 - $az)) / $ny;
+                        $p0 = $nx * ($sx0 - $ax);
+                        $p1 = $nx * ($sx1 - $ax);
+                        $y1 = $ay - ($p0 + $q0) / $ny;
+                        $y2 = $ay - ($p1 + $q0) / $ny;
+                        $y3 = $ay - ($p1 + $q1) / $ny;
+                        $y4 = $ay - ($p0 + $q1) / $ny;
                         $slo = min($ymax, max($ymin, min($y1, $y2, $y3, $y4)));
                         $shi = min($ymax, max($ymin, max($y1, $y2, $y3, $y4)));
+                    }
+                    if ($shi <= $keeplo[$tile] || $slo >= $keephi[$tile]) {
+                        continue;
                     }
                     $spanbuf .= pack('eeV', $slo, $shi, $spanhead[$c]);
                     $spanhead[$c] = ++$spann;
                 }
             }
         }
-        unset($pos, $decal, $triangles);
+        unset($pos, $decal, $triangles, $keeplo, $keephi);
 
         // Per cell, in cell order: the surfaces (candidates high to low, merged within SAME, at most LAYERS) into $sh with
         // offsets $soff (reusing $candhead), and the spans merged where they overlap into $mlo/$mhi with offsets $moff
@@ -865,13 +1399,19 @@ final class composer_model {
         $sh = [];
         $mlo = [];
         $mhi = [];
-        $tilecols = intdiv($cols + self::TILE - 1, self::TILE);
-        $tilerows = intdiv($rows + self::TILE - 1, self::TILE);
         $tilehi = $tilecols * $tilerows ? array_fill(0, $tilecols * $tilerows, -INF) : [];
         $tilelo = $tilecols * $tilerows ? array_fill(0, $tilecols * $tilerows, INF) : [];
         for ($c = 0; $c < $n; $c++) {
             $e = $soff[$c];
             $soff[$c] = count($sh);
+            if ($e) {
+                $entry = unpack('eh/Vn', $candbuf, ($e - 1) * 12);
+                if (!$entry['n']) {
+                    // One candidate (most cells): it is the cell's surface.
+                    $sh[] = $entry['h'];
+                    $e = 0;
+                }
+            }
             if ($e) {
                 $list = [];
                 while ($e) {
@@ -1057,7 +1597,7 @@ final class composer_model {
         if ($outside) {
             $result['problems'][] = ['code' => 'outsidewindow'];
         }
-        $result['problems'] = array_merge($result['problems'], $carried);
+        $result['problems'] = array_merge($result['problems'], $content['problems'], $carried);
 
         // The result's per-surface strings, entry c * LAYERS + l.
         $nan = pack('g', NAN);
@@ -1230,7 +1770,8 @@ final class composer_model {
      * first cell, then of its layer.
      *
      * @param array $result walk()'s result.
-     * @return array ['positions' => float[] (x, y, z per vertex), 'normals' => float[], 'indices' => int[]]
+     * @return array ['positions' => float[] (x, y, z per vertex), 'indices' => int[]] (no normals: they all point up, and
+     *     composer_walk::glb() writes none; leaving them out keeps a large floor's mesh within the memory target)
      */
     public static function walk_mesh(array $result): array {
         $positions = [];
@@ -1285,12 +1826,7 @@ final class composer_model {
                 }
             }
         }
-        $normals = [];
-        $vertices = intdiv(count($positions), 3);
-        for ($v = 0; $v < $vertices; $v++) {
-            array_push($normals, 0.0, 1.0, 0.0);
-        }
-        return ['positions' => $positions, 'normals' => $normals, 'indices' => $indices];
+        return ['positions' => $positions, 'indices' => $indices];
     }
 
     /**

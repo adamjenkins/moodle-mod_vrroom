@@ -242,8 +242,11 @@ final class composer_model_test extends \advanced_testcase {
         $this->assertSame(0.05, composer_model::SAME);
         $this->assertSame(4, composer_model::LAYERS);
         $this->assertSame(0.8191520442889918, composer_model::MIN_NY);
-        $this->assertSame(2000000, composer_model::MAX_CELLS);
-        $this->assertSame([0.05, 0.1, 0.2], composer_model::CELLS);
+        $this->assertSame(400000, composer_model::MAX_CELLS);
+        $this->assertSame([0.05, 0.1, 0.15, 0.2], composer_model::CELLS);
+        $this->assertSame(5.0, composer_model::MARGIN);
+        $this->assertSame(10.0, composer_model::TALL);
+        $this->assertSame(4.0, composer_model::GROUP_CELL);
         $this->assertSame(composer_walk::CELL, composer_model::CELL);
     }
 
@@ -523,7 +526,7 @@ final class composer_model_test extends \advanced_testcase {
         $flat = composer_model::walk_mesh(self::walk_fixture(self::fixture('flat-floor')));
         $this->assertCount(80 * 6, $flat['indices'], 'one quad per row');
         $this->assertCount(80 * 12, $flat['positions']);
-        $this->assertCount(80 * 12, $flat['normals']);
+        $this->assertArrayNotHasKey('normals', $flat, 'walk.glb has no normals: they would only cost memory');
         for ($v = 1; $v < count($flat['positions']); $v += 3) {
             $this->assertEquals(0, $flat['positions'][$v]);
         }
@@ -577,12 +580,13 @@ final class composer_model_test extends \advanced_testcase {
         $this->assertGreaterThanOrEqual(80, $small['cols']);
         $this->assertLessThanOrEqual(81, $small['cols']);
 
-        // The campsite's walk floor, 84 x 98 m: too many cells at 0.05 m, fits at 0.1 m.
+        // The campsite's walk floor, 84 x 98 m: too many cells at 0.05 and 0.1 m, fits at 0.15 m (about 560 x 654).
         $campsite = composer_model::grid_for(['min' => [-42, 0, -49], 'max' => [42, 5, 49]], null);
-        $this->assertSame(0.1, $campsite['cell']);
+        $this->assertSame(0.15, $campsite['cell']);
         $this->assertFalse($campsite['cut']);
 
-        $large = composer_model::grid_for(['min' => [0, 0, 0], 'max' => [200, 5, 200]], null);
+        // 120 x 120 m: 600 x 600 cells at 0.2 m.
+        $large = composer_model::grid_for(['min' => [0, 0, 0], 'max' => [120, 5, 120]], null);
         $this->assertSame(0.2, $large['cell']);
         $this->assertFalse($large['cut']);
         $this->assertLessThanOrEqual(composer_model::MAX_CELLS, $large['cols'] * $large['rows']);
@@ -591,19 +595,19 @@ final class composer_model_test extends \advanced_testcase {
         $huge = composer_model::grid_for(['min' => [-150, 0, -150], 'max' => [150, 5, 150]], [100, 0, -100]);
         $this->assertSame(0.2, $huge['cell']);
         $this->assertTrue($huge['cut']);
-        $this->assertSame(1414, $huge['cols']);
-        $this->assertSame(1414, $huge['rows']);
+        $this->assertSame(632, $huge['cols']);
+        $this->assertSame(632, $huge['rows']);
         $this->assertGreaterThanOrEqual(-150.2, $huge['origin'][0]);
         $this->assertLessThanOrEqual(100, $huge['origin'][0]);
-        $this->assertGreaterThan(100, $huge['origin'][0] + 1414 * 0.2);
+        $this->assertGreaterThan(100, $huge['origin'][0] + 632 * 0.2);
         $this->assertLessThanOrEqual(-100, $huge['origin'][1]);
-        $this->assertGreaterThan(-100, $huge['origin'][1] + 1414 * 0.2);
+        $this->assertGreaterThan(-100, $huge['origin'][1] + 632 * 0.2);
 
         // A long strip: the narrow axis is kept whole, the long one gets the rest.
         $strip = composer_model::grid_for(['min' => [0, 0, 0], 'max' => [0.4, 1, 500000]], [0.2, 0, 250000]);
         $this->assertTrue($strip['cut']);
         $this->assertSame(2, $strip['cols']);
-        $this->assertSame(1000000, $strip['rows']);
+        $this->assertSame(200000, $strip['rows']);
     }
 
     /**
@@ -619,11 +623,213 @@ final class composer_model_test extends \advanced_testcase {
         ];
         $result = composer_model::walk(['positions' => $positions, 'decal' => [0, 0, 0]], [0, 0, 0]);
         $this->assertSame(0.2, $result['cell']);
-        $this->assertSame(1414, $result['cols']);
-        $this->assertSame(1414, $result['rows']);
+        $this->assertSame(632, $result['cols']);
+        $this->assertSame(632, $result['rows']);
         // Cell centres 0.1 m off the cell edges: 20 x 20 inside the floor, whichever cell -2 falls in.
         $this->assertSame(400, $result['freeCount']);
         $this->assertSame(400, $result['reachedCount']);
         $this->assertSame(['outsidewindow'], array_column($result['problems'], 'code'));
+    }
+
+    /**
+     * Add a quad as two triangles (a, b, c and a, c, d) to a list of positions.
+     *
+     * @param array $positions The positions, appended to.
+     * @param float[] $a
+     * @param float[] $b
+     * @param float[] $c
+     * @param float[] $d
+     */
+    private static function add_quad(array &$positions, array $a, array $b, array $c, array $d): void {
+        array_push($positions, ...$a, ...$b, ...$c, ...$a, ...$c, ...$d);
+    }
+
+    /**
+     * Add a walkable ground at y 0, facing up.
+     *
+     * @param array $positions The positions, appended to.
+     * @param float $x0
+     * @param float $z0
+     * @param float $x1
+     * @param float $z1
+     */
+    private static function add_ground(array &$positions, float $x0, float $z0, float $x1, float $z1): void {
+        self::add_quad($positions, [$x0, 0, $z0], [$x0, 0, $z1], [$x1, 0, $z1], [$x1, 0, $z0]);
+    }
+
+    /**
+     * Add a wall 3 m high from one plan point to another (a vertical plane).
+     *
+     * @param array $positions The positions, appended to.
+     * @param float $xa
+     * @param float $za
+     * @param float $xb
+     * @param float $zb
+     * @param float $y0 Its bottom.
+     * @param float $y1 Its top.
+     */
+    private static function add_wall(
+        array &$positions,
+        float $xa,
+        float $za,
+        float $xb,
+        float $zb,
+        float $y0 = 0.0,
+        float $y1 = 3.0
+    ): void {
+        self::add_quad($positions, [$xa, $y0, $za], [$xb, $y0, $zb], [$xb, $y1, $zb], [$xa, $y1, $za]);
+    }
+
+    /**
+     * Add a square building of four 3 m walls, with a 1.2 m door in the middle of its east or west wall.
+     *
+     * @param array $positions The positions, appended to.
+     * @param float $x0 Its west wall.
+     * @param float $z0 Its south wall.
+     * @param float $size Its side.
+     * @param string $door 'east' or 'west'.
+     */
+    private static function add_building(array &$positions, float $x0, float $z0, float $size, string $door): void {
+        $x1 = $x0 + $size;
+        $z1 = $z0 + $size;
+        $zm = $z0 + $size / 2;
+        self::add_wall($positions, $x0, $z0, $x1, $z0);
+        self::add_wall($positions, $x0, $z1, $x1, $z1);
+        foreach ([[$x0, 'west'], [$x1, 'east']] as [$x, $side]) {
+            if ($side === $door) {
+                self::add_wall($positions, $x, $z0, $x, $zm - 0.6);
+                self::add_wall($positions, $x, $zm + 0.6, $x, $z1);
+            } else {
+                self::add_wall($positions, $x, $z0, $x, $z1);
+            }
+        }
+    }
+
+    /**
+     * Add a ring of 24 vertical panels round a plan point, as a sky's rim.
+     *
+     * @param array $positions The positions, appended to.
+     * @param float $cx
+     * @param float $cz
+     * @param float $radius
+     * @param float $y0 Its bottom.
+     * @param float $y1 Its top.
+     */
+    private static function add_ring(array &$positions, float $cx, float $cz, float $radius, float $y0, float $y1): void {
+        for ($s = 0; $s < 24; $s++) {
+            $a = 2 * M_PI * $s / 24;
+            $b = 2 * M_PI * ($s + 1) / 24;
+            self::add_wall($positions, $cx + $radius * cos($a), $cz + $radius * sin($a), $cx + $radius * cos($b),
+                $cz + $radius * sin($b), $y0, $y1);
+        }
+    }
+
+    /**
+     * The codes of a result's problems.
+     *
+     * @param array $result walk()'s or content_bounds()'s result.
+     * @return string[]
+     */
+    private static function codes(array $result): array {
+        return array_column($result['problems'], 'code');
+    }
+
+    /**
+     * Two buildings 40 m apart on one walkable ground, the start in one: when both fit at the start's cell size, both
+     * are in the grid and the other is walked to through the doors (stage 3 follow-up 1: no building dropped silently).
+     */
+    public function test_two_buildings_both_in_grid(): void {
+        $positions = [];
+        self::add_ground($positions, -20, -20, 80, 20);
+        self::add_building($positions, 0, -3, 6, 'east');
+        self::add_building($positions, 46, -3, 6, 'west');
+        $triangles = ['positions' => $positions, 'decal' => []];
+        $start = [3, 0, 0];
+
+        $bounds = composer_model::content_bounds($triangles, $start);
+        $this->assertSame([], $bounds['problems']);
+        // Both buildings (x 0..52, z -3..3) and 5 m round them.
+        $this->assert_numbers([-5, -8], $bounds['min'], 'min');
+        $this->assert_numbers([57, 8], $bounds['max'], 'max');
+
+        $result = composer_model::walk($triangles, $start);
+        $this->assertSame(0.05, $result['cell']);
+        $this->assertLessThanOrEqual(composer_model::MAX_CELLS, $result['cols'] * $result['rows']);
+        $this->assertNotContains('outsidecontent', self::codes($result));
+        $this->assertNotContains('startblocked', self::codes($result));
+        // Inside the other building, through both doors.
+        $this->assertSame(0.0, composer_model::height_at($result, 49, 0, 0));
+    }
+
+    /**
+     * Two buildings 40 m apart on one walkable ground, the start in one: when the other does not fit at the start's
+     * cell size, it is named in an outsidecontent notice (its centre and size) instead; the floor just outside the
+     * start's door is walkable (the margin). With no start, the group of the most faces is covered (the first on a tie).
+     */
+    public function test_two_buildings_other_named(): void {
+        $positions = [];
+        self::add_ground($positions, -20, -20, 80, 20);
+        self::add_building($positions, 0, -5, 10, 'east');
+        self::add_building($positions, 50, -5, 10, 'west');
+        $triangles = ['positions' => $positions, 'decal' => []];
+        $notice = ['code' => 'outsidecontent', 'centre' => [55.0, 0.0], 'size' => [10.0, 10.0]];
+
+        $bounds = composer_model::content_bounds($triangles, [5, 0, 0]);
+        $this->assertSame([$notice], $bounds['problems']);
+        $this->assert_numbers([-5, -10], $bounds['min'], 'min');
+        $this->assert_numbers([15, 10], $bounds['max'], 'max');
+
+        $result = composer_model::walk($triangles, [5, 0, 0]);
+        $this->assertSame(0.05, $result['cell']);
+        $this->assertSame([$notice], array_values(array_filter(
+            $result['problems'],
+            fn($p) => $p['code'] === 'outsidecontent'
+        )));
+        $this->assertSame(0.0, composer_model::height_at($result, 12, 0, 0), 'outside the door');
+        $this->assertNull(composer_model::height_at($result, 55, 0, 0), 'the other building is off the grid');
+
+        $nostart = composer_model::content_bounds($triangles, null);
+        $this->assertSame([$notice], $nostart['problems']);
+        $this->assert_numbers([-5, -10], $nostart['min'], 'min with no start');
+        $this->assert_numbers([15, 10], $nostart['max'], 'max with no start');
+    }
+
+    /**
+     * What surrounds a building does not widen the grid: a 500 m ground plane (walkable, not content) and a 300 m sky
+     * ring, whether it hangs above (scenery, above TALL) or reaches down through the ground like a sky dome's rim (a
+     * group round the content: neither covered nor reported).
+     *
+     * @return array [name => [ring bottom, ring top]]
+     */
+    public static function sky_ring_provider(): array {
+        return ['above' => [50.0, 80.0], 'down to the ground' => [-30.0, 35.0]];
+    }
+
+    /**
+     * A sky ring and a 500 m ground plane do not widen the grid.
+     *
+     * @param float $y0 The ring's bottom.
+     * @param float $y1 The ring's top.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('sky_ring_provider')]
+    public function test_sky_ring_and_ground_do_not_widen_grid(float $y0, float $y1): void {
+        $positions = [];
+        self::add_ground($positions, -250, -250, 250, 250);
+        self::add_building($positions, 0, -5, 10, 'east');
+        self::add_ring($positions, 5, 0, 150, $y0, $y1);
+        $triangles = ['positions' => $positions, 'decal' => []];
+
+        $bounds = composer_model::content_bounds($triangles, [5, 0, 0]);
+        $this->assertSame([], $bounds['problems']);
+        $this->assert_numbers([-5, -10], $bounds['min'], 'min');
+        $this->assert_numbers([15, 10], $bounds['max'], 'max');
+
+        $result = composer_model::walk($triangles, [5, 0, 0]);
+        $this->assertSame(0.05, $result['cell']);
+        $this->assertLessThanOrEqual(401, $result['cols']);
+        $this->assertLessThanOrEqual(401, $result['rows']);
+        $this->assertNotContains('outsidecontent', self::codes($result));
+        $this->assertNotContains('outsidewindow', self::codes($result));
+        $this->assertNotContains('startblocked', self::codes($result));
     }
 }

@@ -21,9 +21,9 @@
  * tests/fixtures/composer/model-*.json. Change one, change both.
  *
  * Every grid cell is addressed by integer indices (i along x, k along z), c = k * cols + i, and its centre is
- * origin + (index + 0.5) * cell, where the cell size is gridFor()'s (the first of CELLS at which the model fits in
- * MAX_CELLS; past that, a window round the start). A cell holds up to LAYERS surfaces, highest first; surface l of
- * cell c is entry c * LAYERS + l of the result's heights, free and reached.
+ * origin + (index + 0.5) * cell, where the cell size is gridFor()'s (the first of CELLS at which the model's content,
+ * contentBounds(), fits in MAX_CELLS; past that, a window round the start). A cell holds up to LAYERS surfaces,
+ * highest first; surface l of cell c is entry c * LAYERS + l of the result's heights, free and reached.
  *
  * Comparisons follow composer_walk: an interval "meets" another only when they overlap by more than EPS (the headroom
  * and the body band are both open at their ends), so a 0.3 m step joins and a span that just touches h + 0.3 does
@@ -47,9 +47,19 @@ export const SAME = 0.05;
 /** The most surfaces kept per cell (the lowest are dropped first). */
 export const LAYERS = 4;
 /** The most cells (cols x rows) a walk grid may have. */
-export const MAX_CELLS = 2000000;
-/** The cell sizes tried in turn (m): the first at which the model's plan bounds fit in MAX_CELLS is used. */
-export const CELLS = [0.05, 0.1, 0.2];
+export const MAX_CELLS = 400000;
+/** The cell sizes tried in turn (m): the first at which the content's plan bounds fit in MAX_CELLS is used. */
+export const CELLS = [0.05, 0.1, 0.15, 0.2];
+/** The margin round the content that the grid covers too, so the floor outside a door is walkable (m). */
+export const MARGIN = 5;
+/** Content reaches no higher than this above the floor's height (m): above it is scenery (a sky dome). */
+export const TALL = 10;
+/** The smallest cell of the coarse plan grid that groups the content (m). */
+export const GROUP_CELL = 4;
+/** The most coarse cells along a side: a larger model gets larger coarse cells. */
+const GROUP_SIDE = 256;
+/** The height bins (m) of the floor's height when there is no start: the bin with the most floor. */
+const HEIGHT_BIN = 0.5;
 
 /** The cosine of SLOPE, as the contract gives it, so the server compares with the same number. */
 const MIN_NY = 0.8191520442889918;
@@ -63,7 +73,7 @@ const FLAT = 0.1;
 const RUN = 1e-6;
 /** The fewest surfaces of a group of unreached floor that is reported. */
 const MIN_GROUP = 20;
-/** The most unreached groups reported. */
+/** The most unreached groups reported, and the most groups of content left out. */
 const MAX_GROUPS = 5;
 
 /** The glTF component types. */
@@ -573,6 +583,360 @@ export const gridFor = (bounds, start) => {
 };
 
 /**
+ * The start [x, y, z] as three finite numbers, or null.
+ *
+ * @param {number[]|null} start
+ * @returns {number[]|null}
+ */
+const startOf = (start) => {
+    if (Array.isArray(start) && start.length >= 3) {
+        const s = [num(start[0], NaN), num(start[1], NaN), num(start[2], NaN)];
+        if (s.every((v) => Number.isFinite(v))) {
+            return s;
+        }
+    }
+    return null;
+};
+
+/**
+ * A face of the triangles as [its unit normal's y, ax, ay, az, bx, by, bz, cx, cy, cz], or null for a decal or a face
+ * with no area (as modelWalk() skips them).
+ *
+ * @param {Float64Array|number[]} pos The positions (x, y, z per vertex, 3 vertices per face).
+ * @param {Uint8Array|number[]} decal 1 per decal face.
+ * @param {number} t The face.
+ * @returns {number[]|null}
+ */
+const face = (pos, decal, t) => {
+    if (Number(decal[t]) === 1) {
+        return null;
+    }
+    const b = t * 9;
+    const [ax, ay, az, bx, by, bz, cx, cy, cz] = [pos[b], pos[b + 1], pos[b + 2], pos[b + 3], pos[b + 4], pos[b + 5],
+        pos[b + 6], pos[b + 7], pos[b + 8]];
+    const ux = bx - ax;
+    const uy = by - ay;
+    const uz = bz - az;
+    const vx = cx - ax;
+    const vy = cy - ay;
+    const vz = cz - az;
+    const nx = uy * vz - uz * vy;
+    const ny = uz * vx - ux * vz;
+    const nz = ux * vy - uy * vx;
+    const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
+    if (!(len > 0)) {
+        return null;
+    }
+    return [ny / len, ax, ay, az, bx, by, bz, cx, cy, cz];
+};
+
+/**
+ * The x extent of a face's plan projection between two z values (the face is convex, so its extreme x there are on its
+ * edges), or null when it does not reach between them.
+ *
+ * @param {number} ax
+ * @param {number} az
+ * @param {number} bx
+ * @param {number} bz
+ * @param {number} cx
+ * @param {number} cz
+ * @param {number} zlo
+ * @param {number} zhi
+ * @returns {number[]|null} [xmin, xmax]
+ */
+const rowSpan = (ax, az, bx, bz, cx, cz, zlo, zhi) => {
+    let lo = Infinity;
+    let hi = -Infinity;
+    [[ax, az, bx, bz], [bx, bz, cx, cz], [cx, cz, ax, az]].forEach(([px, pz, qx, qz]) => {
+        const dz = qz - pz;
+        if (dz === 0) {
+            if (pz >= zlo && pz <= zhi) {
+                lo = Math.min(lo, px, qx);
+                hi = Math.max(hi, px, qx);
+            }
+            return;
+        }
+        const t0 = (zlo - pz) / dz;
+        const t1 = (zhi - pz) / dz;
+        const ta = Math.max(0, Math.min(t0, t1));
+        const tb = Math.min(1, Math.max(t0, t1));
+        if (ta <= tb) {
+            const xa = px + (qx - px) * ta;
+            const xb = px + (qx - px) * tb;
+            lo = Math.min(lo, xa, xb);
+            hi = Math.max(hi, xa, xb);
+        }
+    });
+    return lo <= hi ? [lo, hi] : null;
+};
+
+/**
+ * The plan bounds [x0, z0, x1, z1] of the grid that covers a plan box: the box grown by MARGIN on every side, kept
+ * within the model's plan bounds.
+ *
+ * @param {number[]} box [x0, z0, x1, z1]
+ * @param {number[]} model The model's plan bounds [x0, z0, x1, z1].
+ * @returns {number[]}
+ */
+const grown = (box, model) => [Math.max(model[0], box[0] - MARGIN), Math.max(model[1], box[1] - MARGIN),
+    Math.min(model[2], box[2] + MARGIN), Math.min(model[3], box[3] + MARGIN)];
+
+/**
+ * The cell size of the grid over a plan box grown by MARGIN (within the model), or null when it fits no cell size.
+ *
+ * @param {number[]} box [x0, z0, x1, z1]
+ * @param {number[]} model The model's plan bounds [x0, z0, x1, z1].
+ * @returns {number|null}
+ */
+const cellFor = (box, model) => {
+    const g = grown(box, model);
+    const grid = gridFor({min: [g[0], g[1]], max: [g[2], g[3]]}, null);
+    return grid.cut ? null : grid.cell;
+};
+
+/**
+ * The plan bounds the walk grid covers: the content's, not the scenery's (DESIGN-room-composer.md, "Stage 3 follow-ups",
+ * 1). The server's composer_model::content_bounds() is the same function; see it for the rule in words.
+ *
+ * @param {Object} triangles readGlb()'s triangles {positions, decal} (or readGlb()'s whole result).
+ * @param {number[]|null} start The start's position [x, y, z], or null.
+ * @returns {{min: number[], max: number[], problems: Array<{code: string, centre: number[], size: number[]}>}} min and
+ *     max are plan vectors [x, z]; [0, 0] both when there is no triangle or a plan coordinate is not finite
+ */
+export const contentBounds = (triangles, start) => { // eslint-disable-line complexity
+    let tri = triangles && typeof triangles === 'object' ? triangles : {};
+    if (tri.triangles && typeof tri.triangles === 'object') {
+        tri = tri.triangles;
+    }
+    const pos = tri.positions && typeof tri.positions.length === 'number' ? tri.positions : [];
+    const decal = tri.decal && typeof tri.decal.length === 'number' ? tri.decal : [];
+    const count = Math.floor(pos.length / 9);
+    const none = {min: [0, 0], max: [0, 0], problems: []};
+    // The model's plan bounds, decals included, and its lowest point.
+    let model = [Infinity, Infinity, -Infinity, -Infinity];
+    let lowy = Infinity;
+    for (let p = 0; p < count * 9; p += 3) {
+        const x = pos[p];
+        const z = pos[p + 2];
+        if (!Number.isFinite(x) || !Number.isFinite(z)) {
+            return none;
+        }
+        model = [Math.min(model[0], x), Math.min(model[1], z), Math.max(model[2], x), Math.max(model[3], z)];
+        if (Number.isFinite(pos[p + 1])) {
+            lowy = Math.min(lowy, pos[p + 1]);
+        }
+    }
+    if (!count) {
+        return none;
+    }
+    const whole = {min: [model[0], model[1]], max: [model[2], model[3]], problems: []};
+    const begin = startOf(start);
+
+    // The floor's height.
+    let floory = 0;
+    if (begin) {
+        floory = begin[1];
+    } else {
+        const bins = new Map();
+        for (let t = 0; t < count; t++) {
+            const f = face(pos, decal, t);
+            if (f === null || f[0] < MIN_NY) {
+                continue;
+            }
+            const [, ax, ay, az, bx, by, bz, cx, cy, cz] = f;
+            const area = Math.abs((bz - cz) * (ax - cx) + (cx - bx) * (az - cz)) / 2;
+            const bin = Math.floor((ay + by + cy) / 3 / HEIGHT_BIN);
+            bins.set(bin, (bins.get(bin) ?? 0) + area);
+        }
+        let best = null;
+        bins.forEach((area, bin) => {
+            if (best === null || area > bins.get(best) || (area === bins.get(best) && bin < best)) {
+                best = bin;
+            }
+        });
+        floory = best !== null ? (best + 0.5) * HEIGHT_BIN : (Number.isFinite(lowy) ? lowy : 0);
+    }
+    const bodylow = floory + BAND[0];
+    const bodyhigh = floory + TALL;
+
+    // The content faces and their plan bounds.
+    const content = [];
+    let cbox = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let t = 0; t < count; t++) {
+        const f = face(pos, decal, t);
+        if (f === null || f[0] >= MIN_NY) {
+            continue;
+        }
+        const [, ax, ay, az, bx, by, bz, cx, cy, cz] = f;
+        if (Math.max(ay, by, cy) <= bodylow || Math.min(ay, by, cy) >= bodyhigh) {
+            continue;
+        }
+        content.push(t);
+        cbox = [Math.min(cbox[0], ax, bx, cx), Math.min(cbox[1], az, bz, cz), Math.max(cbox[2], ax, bx, cx),
+            Math.max(cbox[3], az, bz, cz)];
+    }
+    if (!content.length) {
+        return whole;
+    }
+
+    // The coarse grid: each face marks its cells; the first cell it marks holds its count and its bounds.
+    const coarse = Math.max(GROUP_CELL, Math.max(cbox[2] - cbox[0], cbox[3] - cbox[1]) / GROUP_SIDE);
+    const gcols = Math.floor((cbox[2] - cbox[0]) / coarse) + 1;
+    const grows = Math.floor((cbox[3] - cbox[1]) / coarse) + 1;
+    const gn = gcols * grows;
+    const marked = new Uint8Array(gn);
+    const faces = new Int32Array(gn);
+    const boxes = new Map();
+    const grow2 = (coarse * GROW) * (coarse * GROW);
+    content.forEach((t) => {
+        const [, ax, , az, bx, , bz, cx, , cz] = face(pos, decal, t);
+        const tminx = Math.min(ax, bx, cx);
+        const tmaxx = Math.max(ax, bx, cx);
+        const tminz = Math.min(az, bz, cz);
+        const tmaxz = Math.max(az, bz, cz);
+        const ia = Math.max(0, Math.floor((tminx - cbox[0]) / coarse) - 1);
+        const ib = Math.min(gcols - 1, Math.floor((tmaxx - cbox[0]) / coarse) + 1);
+        const ka = Math.max(0, Math.floor((tminz - cbox[1]) / coarse) - 1);
+        const kb = Math.min(grows - 1, Math.floor((tmaxz - cbox[1]) / coarse) + 1);
+        const plan = [ax, az, bx, bz, cx, cz];
+        let first = -1;
+        for (let k = ka; k <= kb; k++) {
+            const pz = cbox[1] + (k + 0.5) * coarse;
+            for (let i = ia; i <= ib; i++) {
+                const px = cbox[0] + (i + 0.5) * coarse;
+                if (!inside(barycentric(plan, px, pz)) && Math.min(segment2(px, pz, ax, az, bx, bz),
+                        segment2(px, pz, bx, bz, cx, cz), segment2(px, pz, cx, cz, ax, az)) > grow2) {
+                    continue;
+                }
+                const g = k * gcols + i;
+                marked[g] = 1;
+                if (first < 0) {
+                    first = g;
+                }
+            }
+        }
+        if (first < 0) {
+            return;
+        }
+        faces[first]++;
+        const box = boxes.get(first) ?? [Infinity, Infinity, -Infinity, -Infinity];
+        boxes.set(first, [Math.min(box[0], tminx), Math.min(box[1], tminz), Math.max(box[2], tmaxx),
+            Math.max(box[3], tmaxz)]);
+    });
+
+    // The groups: marked cells joined 8 ways, numbered in cell order.
+    const label = new Int32Array(gn).fill(-1);
+    const groups = [];
+    for (let g = 0; g < gn; g++) {
+        if (!marked[g] || label[g] >= 0) {
+            continue;
+        }
+        const group = {id: groups.length, faces: 0, box: [Infinity, Infinity, -Infinity, -Infinity], near: Infinity};
+        label[g] = group.id;
+        const stack = [g];
+        while (stack.length) {
+            const c = stack.pop();
+            group.faces += faces[c];
+            const b = boxes.get(c);
+            if (b) {
+                group.box = [Math.min(group.box[0], b[0]), Math.min(group.box[1], b[1]), Math.max(group.box[2], b[2]),
+                    Math.max(group.box[3], b[3])];
+            }
+            const ci = c % gcols;
+            const ck = Math.floor(c / gcols);
+            for (let dk = -1; dk <= 1; dk++) {
+                for (let di = -1; di <= 1; di++) {
+                    const mi = ci + di;
+                    const mk = ck + dk;
+                    if (mi < 0 || mi >= gcols || mk < 0 || mk >= grows) {
+                        continue;
+                    }
+                    const m = mk * gcols + mi;
+                    if (marked[m] && label[m] < 0) {
+                        label[m] = group.id;
+                        stack.push(m);
+                    }
+                }
+            }
+        }
+        groups.push(group);
+    }
+
+    /**
+     * Each group's squared plan distance from a point to its nearest marked cell centre.
+     *
+     * @param {number} x
+     * @param {number} z
+     */
+    const nearest = (x, z) => {
+        for (let g = 0; g < gn; g++) {
+            if (label[g] < 0) {
+                continue;
+            }
+            const dx = cbox[0] + (g % gcols + 0.5) * coarse - x;
+            const dz = cbox[1] + (Math.floor(g / gcols) + 0.5) * coarse - z;
+            groups[label[g]].near = Math.min(groups[label[g]].near, dx * dx + dz * dz);
+        }
+    };
+    let main = 0;
+    if (begin) {
+        nearest(begin[0], begin[2]);
+        for (let j = 1; j < groups.length; j++) {
+            const p = groups[j];
+            const q = groups[main];
+            if (p.near < q.near || (p.near === q.near && p.faces > q.faces)) {
+                main = j;
+            }
+        }
+    } else {
+        for (let j = 1; j < groups.length; j++) {
+            if (groups[j].faces > groups[main].faces) {
+                main = j;
+            }
+        }
+        const mb = groups[main].box;
+        nearest((mb[0] + mb[2]) / 2, (mb[1] + mb[3]) / 2);
+    }
+
+    // The grid covers the start's group and the start, then each other group that keeps its cell size.
+    let box = groups[main].box;
+    if (begin) {
+        box = [Math.min(box[0], begin[0]), Math.min(box[1], begin[2]), Math.max(box[2], begin[0]),
+            Math.max(box[3], begin[2])];
+    }
+    const cell = cellFor(box, model);
+    const included = new Set([main]);
+    if (cell !== null) {
+        groups.slice().sort((p, q) => (p.near - q.near) || (p.id - q.id)).forEach((group) => {
+            if (included.has(group.id)) {
+                return;
+            }
+            const b = group.box;
+            const union = [Math.min(box[0], b[0]), Math.min(box[1], b[1]), Math.max(box[2], b[2]), Math.max(box[3], b[3])];
+            if (cellFor(union, model) === cell) {
+                box = union;
+                included.add(group.id);
+            }
+        });
+    }
+
+    // The groups left out, except those round the start's group.
+    const mb = groups[main].box;
+    const left = groups.filter((group) => {
+        const b = group.box;
+        return !included.has(group.id) && !(b[0] <= mb[0] && b[1] <= mb[1] && b[2] >= mb[2] && b[3] >= mb[3]);
+    }).map((group) => ({...group, area: (group.box[2] - group.box[0]) * (group.box[3] - group.box[1])}));
+    left.sort((p, q) => (q.area - p.area) || (q.faces - p.faces) || (p.id - q.id));
+    const problems = left.slice(0, MAX_GROUPS).map((group) => {
+        const b = group.box;
+        return {code: 'outsidecontent', centre: [round2((b[0] + b[2]) / 2), round2((b[1] + b[3]) / 2)],
+            size: [round2(b[2] - b[0]), round2(b[3] - b[1])]};
+    });
+    const g = grown(box, model);
+    return {min: [g[0], g[1]], max: [g[2], g[3]], problems};
+};
+
+/**
  * Work out a model's walk floor from its triangles (DESIGN-room-composer.md, "The walk floor"):
  * - candidates: every cell centre inside the plan projection of a non-decal face within SLOPE of +y gives the face's
  *   height there;
@@ -582,6 +946,7 @@ export const gridFor = (bounds, start) => {
  * - free: no span of the cell meets (h + SAME, h + HEAD), and no span of a cell within CLEAR meets
  *   (h + BAND[0], h + BAND[1]);
  * - reach: a flood fill from the start's surface over free 4-neighbours within STEP.
+ * The grid covers contentBounds(): the content round the start, and each group of content left out is reported.
  *
  * @param {Object} triangles readGlb()'s triangles {positions, decal} (readGlb()'s whole result is taken too, and its
  *     problems are carried over).
@@ -589,7 +954,7 @@ export const gridFor = (bounds, start) => {
  * @returns {Object} {cell, origin: [x0, z0], cols, rows, layers: LAYERS, heights: Float32Array (NaN = none), free:
  *     Uint8Array, reached: Uint8Array (each cols * rows * LAYERS, entry c * LAYERS + l), freeCount, reachedCount,
  *     problems: [{code: 'startblocked'} | {code: 'unreached', cells, centre: [x, z]} | {code: 'outsidewindow'} |
- *     {code: 'unreadable'}]}
+ *     {code: 'outsidecontent', centre: [x, z], size: [w, d]} | {code: 'unreadable'}]}
  */
 export const modelWalk = (triangles, start) => { // eslint-disable-line complexity
     let tri = triangles && typeof triangles === 'object' ? triangles : {};
@@ -607,13 +972,7 @@ export const modelWalk = (triangles, start) => { // eslint-disable-line complexi
     const count = Math.floor(pos.length / 9);
     const result = {cell: CELL, origin: [0, 0], cols: 0, rows: 0, layers: LAYERS, heights: new Float32Array(0),
         free: new Uint8Array(0), reached: new Uint8Array(0), freeCount: 0, reachedCount: 0, problems: []};
-    let begin = null;
-    if (Array.isArray(start) && start.length >= 3) {
-        const s = [num(start[0], NaN), num(start[1], NaN), num(start[2], NaN)];
-        if (s.every((v) => Number.isFinite(v))) {
-            begin = s;
-        }
-    }
+    const begin = startOf(start);
     // The plan bounds of the whole model.
     const lo = [Infinity, Infinity];
     const hi = [-Infinity, -Infinity];
@@ -627,7 +986,9 @@ export const modelWalk = (triangles, start) => { // eslint-disable-line complexi
         result.problems.push({code: 'startblocked'}, ...carried);
         return result;
     }
-    const grid = gridFor({min: [lo[0], 0, lo[1]], max: [hi[0], 0, hi[1]]}, begin);
+    // The grid covers the content, not the scenery (contentBounds()).
+    const content = contentBounds({positions: pos, decal}, begin);
+    const grid = gridFor(content, begin);
     const cell = grid.cell;
     const [x0, z0] = grid.origin;
     const cols = grid.cols;
@@ -683,6 +1044,7 @@ export const modelWalk = (triangles, start) => { // eslint-disable-line complexi
         const ib = Math.min(cols - 1, Math.ceil((tmaxx - x0) / cell) + 1);
         const ka = Math.max(0, Math.floor((tminz - z0) / cell) - 1);
         const kb = Math.min(rows - 1, Math.ceil((tmaxz - z0) / cell) + 1);
+        const reachx = cell * GROW + cell;
         for (let k = ka; k <= kb; k++) {
             const sz0 = z0 + k * cell;
             const sz1 = z0 + (k + 1) * cell;
@@ -690,7 +1052,14 @@ export const modelWalk = (triangles, start) => { // eslint-disable-line complexi
                 continue;
             }
             const pz = z0 + (k + 0.5) * cell;
-            for (let i = ia; i <= ib; i++) {
+            // Only the cells whose centres may be within GROW cells of the face along this row (a cell to spare).
+            const across = rowSpan(ax, az, bx, bz, cx, cz, pz - reachx, pz + reachx);
+            if (across === null) {
+                continue;
+            }
+            const i0 = Math.max(ia, Math.floor((across[0] - reachx - x0) / cell) - 1);
+            const i1 = Math.min(ib, Math.ceil((across[1] + reachx - x0) / cell) + 1);
+            for (let i = i0; i <= i1; i++) {
                 const sx0 = x0 + i * cell;
                 const sx1 = x0 + (i + 1) * cell;
                 if (sx1 < tminx - EPS || sx0 > tmaxx + EPS) {
@@ -887,7 +1256,7 @@ export const modelWalk = (triangles, start) => { // eslint-disable-line complexi
     if (outside) {
         result.problems.push({code: 'outsidewindow'});
     }
-    result.problems.push(...carried);
+    result.problems.push(...content.problems, ...carried);
     return result;
 };
 

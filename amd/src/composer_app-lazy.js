@@ -154,7 +154,8 @@ const STRINGS = [
     'composermodelreadystart', 'composerhintmodelscreen',
     'composermodelproblem', 'composermodelmissed', 'composerhintmodelpoint', 'composerhintmodelseat',
     'composerproblemmodelnone', 'composerproblemmodelloading', 'composerproblemmodelfailed',
-    'composerproblemoutsidewindow', 'composerproblemunreadable',
+    'composerproblemoutsidecontent', 'composerproblemoutsidecontentsome', 'composerproblemoutsidewindow',
+    'composerproblemunreadable',
     'composerbudgetheading', 'composerbudgettriangles', 'composerbudgetdrawcalls', 'composerbudgetnodes',
     'composerbudgettexture', 'composerbudgettexturenone', 'composerbudgettextureunknown', 'composerbudgetfile',
     'composerbudgetslow', 'composerbudgetfilelarge', 'composerbudgetadvice', 'composerbudgetbrowser',
@@ -2291,6 +2292,11 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
                 return fill(str.composerproblemplace, {name: problem.name || ''});
             case 'outsidewindow':
                 return str.composerproblemoutsidewindow;
+            case 'outsidecontent':
+                return Array.isArray(problem.centre) && Array.isArray(problem.size)
+                    ? fill(str.composerproblemoutsidecontent, {x: shown(problem.centre[0]), z: shown(problem.centre[1]),
+                        w: shown(problem.size[0]), d: shown(problem.size[1])})
+                    : str.composerproblemoutsidecontentsome;
             case 'unreadable':
                 return str.composerproblemunreadable;
             case 'modelnone':

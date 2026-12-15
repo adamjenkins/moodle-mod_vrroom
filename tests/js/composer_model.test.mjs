@@ -30,8 +30,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {readGlb, modelWalk, modelWalkMesh, modelPlaceProblems, heightAt, gridFor, SLOPE, STEP, SAME, LAYERS, MAX_CELLS}
-    from '../../amd/src/composer_model-lazy.js';
+import {readGlb, modelWalk, modelWalkMesh, modelPlaceProblems, heightAt, gridFor, contentBounds, SLOPE, STEP, SAME, LAYERS,
+    MAX_CELLS, CELLS, MARGIN, TALL, GROUP_CELL} from '../../amd/src/composer_model-lazy.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixturedir = path.join(here, '..', 'fixtures', 'composer');
@@ -220,6 +220,11 @@ test('the constants are the contract\'s', () => {
     assert.equal(STEP, 0.35);
     assert.equal(SAME, 0.05);
     assert.equal(LAYERS, 4);
+    assert.equal(MAX_CELLS, 400000);
+    assert.deepEqual(CELLS, [0.05, 0.1, 0.15, 0.2]);
+    assert.equal(MARGIN, 5);
+    assert.equal(TALL, 10);
+    assert.equal(GROUP_CELL, 4);
 });
 
 test('there are at least nine model fixtures', () => {
@@ -446,11 +451,12 @@ test('gridFor: the first cell size at which the plan fits MAX_CELLS, and a windo
     assert.equal(small.cell, 0.05);
     assert.equal(small.cut, false);
     assert.ok(small.cols >= 80 && small.cols <= 81, `cols ${small.cols}`);
-    // The campsite's walk floor, 84 x 98 m: too many cells at 0.05 m, fits at 0.1 m.
+    // The campsite's walk floor, 84 x 98 m: too many cells at 0.05 and 0.1 m, fits at 0.15 m (about 560 x 654).
     const campsite = gridFor({min: [-42, 0, -49], max: [42, 5, 49]}, null);
-    assert.equal(campsite.cell, 0.1);
+    assert.equal(campsite.cell, 0.15);
     assert.equal(campsite.cut, false);
-    const large = gridFor({min: [0, 0, 0], max: [200, 5, 200]}, null);
+    // 120 x 120 m: 600 x 600 cells at 0.2 m.
+    const large = gridFor({min: [0, 0, 0], max: [120, 5, 120]}, null);
     assert.equal(large.cell, 0.2);
     assert.equal(large.cut, false);
     assert.ok(large.cols * large.rows <= MAX_CELLS);
@@ -458,13 +464,165 @@ test('gridFor: the first cell size at which the plan fits MAX_CELLS, and a windo
     const huge = gridFor({min: [-150, 0, -150], max: [150, 5, 150]}, [100, 0, -100]);
     assert.equal(huge.cell, 0.2);
     assert.equal(huge.cut, true);
-    assert.equal(huge.cols, 1414);
-    assert.equal(huge.rows, 1414);
-    assert.ok(huge.origin[0] >= -150.2 && huge.origin[0] <= 100 && huge.origin[0] + 1414 * 0.2 > 100);
-    assert.ok(huge.origin[1] <= -100 && huge.origin[1] + 1414 * 0.2 > -100);
+    assert.equal(huge.cols, 632);
+    assert.equal(huge.rows, 632);
+    assert.ok(huge.origin[0] >= -150.2 && huge.origin[0] <= 100 && huge.origin[0] + 632 * 0.2 > 100);
+    assert.ok(huge.origin[1] <= -100 && huge.origin[1] + 632 * 0.2 > -100);
     // A long strip: the narrow axis is kept whole, the long one gets the rest.
     const strip = gridFor({min: [0, 0, 0], max: [0.4, 1, 500000]}, [0.2, 0, 250000]);
     assert.equal(strip.cut, true);
     assert.equal(strip.cols, 2);
-    assert.equal(strip.rows, 1000000);
+    assert.equal(strip.rows, 200000);
+});
+
+/**
+ * Adds a quad as two triangles (a, b, c and a, c, d) to a list of positions.
+ *
+ * @param {number[]} positions The positions, appended to.
+ * @param {number[]} a
+ * @param {number[]} b
+ * @param {number[]} c
+ * @param {number[]} d
+ */
+const addQuad = (positions, a, b, c, d) => {
+    positions.push(...a, ...b, ...c, ...a, ...c, ...d);
+};
+
+/**
+ * Adds a walkable ground at y 0, facing up.
+ *
+ * @param {number[]} positions The positions, appended to.
+ * @param {number} x0
+ * @param {number} z0
+ * @param {number} x1
+ * @param {number} z1
+ */
+const addGround = (positions, x0, z0, x1, z1) => addQuad(positions, [x0, 0, z0], [x0, 0, z1], [x1, 0, z1], [x1, 0, z0]);
+
+/**
+ * Adds a wall from one plan point to another (a vertical plane), 3 m high unless told otherwise.
+ *
+ * @param {number[]} positions The positions, appended to.
+ * @param {number} xa
+ * @param {number} za
+ * @param {number} xb
+ * @param {number} zb
+ * @param {number} [y0] Its bottom.
+ * @param {number} [y1] Its top.
+ */
+const addWall = (positions, xa, za, xb, zb, y0 = 0, y1 = 3) =>
+    addQuad(positions, [xa, y0, za], [xb, y0, zb], [xb, y1, zb], [xa, y1, za]);
+
+/**
+ * Adds a square building of four 3 m walls, with a 1.2 m door in the middle of its east or west wall.
+ *
+ * @param {number[]} positions The positions, appended to.
+ * @param {number} x0 Its west wall.
+ * @param {number} z0 Its south wall.
+ * @param {number} size Its side.
+ * @param {string} door 'east' or 'west'.
+ */
+const addBuilding = (positions, x0, z0, size, door) => {
+    const x1 = x0 + size;
+    const z1 = z0 + size;
+    const zm = z0 + size / 2;
+    addWall(positions, x0, z0, x1, z0);
+    addWall(positions, x0, z1, x1, z1);
+    [[x0, 'west'], [x1, 'east']].forEach(([x, side]) => {
+        if (side === door) {
+            addWall(positions, x, z0, x, zm - 0.6);
+            addWall(positions, x, zm + 0.6, x, z1);
+        } else {
+            addWall(positions, x, z0, x, z1);
+        }
+    });
+};
+
+/**
+ * Adds a ring of 24 vertical panels round a plan point, as a sky's rim.
+ *
+ * @param {number[]} positions The positions, appended to.
+ * @param {number} cx
+ * @param {number} cz
+ * @param {number} radius
+ * @param {number} y0 Its bottom.
+ * @param {number} y1 Its top.
+ */
+const addRing = (positions, cx, cz, radius, y0, y1) => {
+    for (let s = 0; s < 24; s++) {
+        const a = 2 * Math.PI * s / 24;
+        const b = 2 * Math.PI * (s + 1) / 24;
+        addWall(positions, cx + radius * Math.cos(a), cz + radius * Math.sin(a), cx + radius * Math.cos(b),
+            cz + radius * Math.sin(b), y0, y1);
+    }
+};
+
+/**
+ * The codes of a result's problems.
+ *
+ * @param {Object} result modelWalk()'s or contentBounds()'s result.
+ * @returns {string[]}
+ */
+const codes = (result) => result.problems.map((p) => p.code);
+
+test('two buildings 40 m apart, both fitting at the start\'s cell size: both are in the grid (as composer_model_test)', () => {
+    const positions = [];
+    addGround(positions, -20, -20, 80, 20);
+    addBuilding(positions, 0, -3, 6, 'east');
+    addBuilding(positions, 46, -3, 6, 'west');
+    const triangles = {positions, decal: []};
+    const bounds = contentBounds(triangles, [3, 0, 0]);
+    assert.deepEqual(bounds.problems, []);
+    // Both buildings (x 0..52, z -3..3) and 5 m round them.
+    sameNumbers(bounds.min, [-5, -8], 'min');
+    sameNumbers(bounds.max, [57, 8], 'max');
+    const result = modelWalk(triangles, [3, 0, 0]);
+    assert.equal(result.cell, 0.05);
+    assert.ok(result.cols * result.rows <= MAX_CELLS);
+    assert.ok(!codes(result).includes('outsidecontent'));
+    assert.ok(!codes(result).includes('startblocked'));
+    assert.ok(heightAt(result, 49, 0, 0) === 0, 'inside the other building, through both doors');
+});
+
+test('two buildings 40 m apart, the other too far for the start\'s cell size: it is named (as composer_model_test)', () => {
+    const positions = [];
+    addGround(positions, -20, -20, 80, 20);
+    addBuilding(positions, 0, -5, 10, 'east');
+    addBuilding(positions, 50, -5, 10, 'west');
+    const triangles = {positions, decal: []};
+    const notice = {code: 'outsidecontent', centre: [55, 0], size: [10, 10]};
+    const bounds = contentBounds(triangles, [5, 0, 0]);
+    assert.deepEqual(bounds.problems, [notice]);
+    sameNumbers(bounds.min, [-5, -10], 'min');
+    sameNumbers(bounds.max, [15, 10], 'max');
+    const result = modelWalk(triangles, [5, 0, 0]);
+    assert.equal(result.cell, 0.05);
+    assert.deepEqual(result.problems.filter((p) => p.code === 'outsidecontent'), [notice]);
+    assert.ok(heightAt(result, 12, 0, 0) === 0, 'outside the door');
+    assert.equal(heightAt(result, 55, 0, 0), null, 'the other building is off the grid');
+    // With no start: the group of the most faces (the first on a tie).
+    const nostart = contentBounds(triangles, null);
+    assert.deepEqual(nostart.problems, [notice]);
+    sameNumbers(nostart.min, [-5, -10], 'min with no start');
+    sameNumbers(nostart.max, [15, 10], 'max with no start');
+});
+
+[['above', 50, 80], ['down to the ground', -30, 35]].forEach(([name, y0, y1]) => {
+    test(`a 300 m sky ring (${name}) and a 500 m ground plane do not widen the grid (as composer_model_test)`, () => {
+        const positions = [];
+        addGround(positions, -250, -250, 250, 250);
+        addBuilding(positions, 0, -5, 10, 'east');
+        addRing(positions, 5, 0, 150, y0, y1);
+        const triangles = {positions, decal: []};
+        const bounds = contentBounds(triangles, [5, 0, 0]);
+        assert.deepEqual(bounds.problems, []);
+        sameNumbers(bounds.min, [-5, -10], 'min');
+        sameNumbers(bounds.max, [15, 10], 'max');
+        const result = modelWalk(triangles, [5, 0, 0]);
+        assert.equal(result.cell, 0.05);
+        assert.ok(result.cols <= 401 && result.rows <= 401, `${result.cols} x ${result.rows}`);
+        ['outsidecontent', 'outsidewindow', 'startblocked'].forEach((code) => {
+            assert.ok(!codes(result).includes(code), code);
+        });
+    });
 });

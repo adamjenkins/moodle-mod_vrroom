@@ -1,6 +1,6 @@
 {
     "name": "outside-window",
-    "why": "A 4 x 4 m floor (x and z -2..2) at y 0 round the start (0, 0, 0), and one walkable triangle 300 m away (x and z 299..300). The plan bounds, 302 x 302 m, pass MAX_CELLS even at 0.2 m (1510 x 1510 cells), so the grid is a window of floor(sqrt(MAX_CELLS)) = 1414 cells a side at 0.2 m, centred on the start and shifted to stay within the bounds: origin (-2, -2), reaching x and z 280.8. The floor's cells are 20 x 20 = 400, all free and reached. The far triangle lies beyond the window: 'outsidewindow', once. (The same model as composer_model_test::test_outside_window().)",
+    "why": "A 4 x 4 m floor (x and z -2..2) at y 0 round the start (0, 0, 0), and one walkable triangle 300 m away (x and z 299..300). There is no content (no face that is not walkable), so the grid covers the model's whole plan bounds, 302 x 302 m, which pass MAX_CELLS even at 0.2 m (1510 x 1510 cells): the grid is a window of floor(sqrt(MAX_CELLS)) = 632 cells a side at 0.2 m, centred on the start and shifted to stay within the bounds: origin (-2, -2), reaching x and z 124.4. The floor's cells are 20 x 20 = 400, all free and reached. The far triangle lies beyond the window: 'outsidewindow', once. (The same model as composer_model_test::test_outside_window().)",
     "positions": [
         -2,
         0,
