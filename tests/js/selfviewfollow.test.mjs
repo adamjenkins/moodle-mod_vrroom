@@ -715,3 +715,38 @@ test('bug: dispose() takes off the follow button\'s own click listener', () => {
     assert.equal(clicks.length, 1, 'one click listener');
     assert.ok(removed.some((r) => r[0] === 'click' && r[1] === clicks[0][1]), 'the same listener taken off');
 });
+
+test('bug: seated in the follow view, the own chair\'s back never pulls the camera in onto the avatar\'s back; a wall '
+    + 'behind still does', async() => {
+    // The rods table (5.3 site, 2026-12-15 17:08): seated at the whole-avatar level on a phone and over the right
+    // shoulder on a desktop, the frame was the avatar's back and its chair from 0.4 m: the camera's ray from the head (or,
+    // for the whole avatar, from half way up) hit the chair's own back, a hand's width behind the head, and came in.
+    const box = (size, at) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(size[0], size[1], size[2]), new THREE.MeshStandardMaterial());
+        mesh.position.set(at[0], at[1], at[2]);
+        mesh.updateMatrixWorld(true);
+        return mesh;
+    };
+    // The chair the avatar sits in: seat (0, 0.45, 0), facing -z; its back 0.25 m behind, up to 1.1 m.
+    const chairback = box([0.45, 0.65, 0.05], [0, 0.775, 0.25]);
+    const frame = async(level, obstacles, pitch) => {
+        const f = make({follow: level});
+        f.state.seat = {position: [0, 0.45, 0], yaw: 0, floor: 0};
+        f.state.obstacles = obstacles;
+        f.state.pitch = pitch;
+        f.view.setSeated(true);
+        await wait();
+        f.view.update(1000);
+        const far = f.view.camera().position.distanceTo(new THREE.Vector3(0, 1.25, 0));
+        f.view.dispose();
+        return far;
+    };
+    for (const level of [1, 2, 3]) {
+        for (const pitch of [0, 0.3]) {
+            const far = await frame(level, [chairback], pitch);
+            assert.ok(far > 1.5, `level ${level}, look pitch ${pitch}: the camera stays back, ${far.toFixed(2)} m from the head`);
+        }
+    }
+    const near = await frame(1, [chairback, box([6, 4, 0.2], [0, 2, 1.2])], 0);
+    assert.ok(near < 1.2, 'a wall 1.2 m behind still brings the camera in: ' + near.toFixed(2));
+});

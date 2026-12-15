@@ -71,6 +71,8 @@ const RANGE = [1.2, 3];
 const TILT = [-0.15, 0.6];
 /** @var {number} How far (m) the camera keeps from a wall in its way. */
 const MARGIN = 0.2;
+/** @var {number} Seated, hits this near the seat's middle, across the floor, are the own chair (m): no wall for the camera. */
+const SEAT_CLEAR = 0.4;
 /** @var {number} Seated eye height above the seat surface (m), as seats.js. */
 const SEATED_EYE = 0.8;
 /** @var {number} Standing eye height above the floor (m), as the viewer's EYE. */
@@ -1192,7 +1194,11 @@ export const createSelfView = (THREE, env) => {
             raycaster.set(head, dir);
             raycaster.camera = view;
             raycaster.far = length + MARGIN;
-            const hit = raycaster.intersectObjects(env.obstacles(), true).find((h) => !avatar || !isIn(h.object, avatar.group));
+            // Seated, the own chair (its back a hand's width behind the head) is no wall: a hit within the seat's
+            // footprint is passed over (the rods table, 2026-12-15: the camera came in to 0.4 m, onto one's own back).
+            const own = (point) => !standing && Math.hypot(point.x - seat.position[0], point.z - seat.position[2]) < SEAT_CLEAR;
+            const hit = raycaster.intersectObjects(env.obstacles(), true).find((h) => (!avatar || !isIn(h.object, avatar.group))
+                && !own(h.point));
             if (hit) {
                 reach = Math.max(0.4, hit.distance - MARGIN);
             }
