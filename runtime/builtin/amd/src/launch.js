@@ -481,10 +481,12 @@ export class Controller {
                 ? this.view.previewStartAt(start.plan.place) : Promise.resolve(false);
             // Whether the draft is what is shown (a run mode that cannot preview one shows what is saved).
             const drafted = this.config.previewdraft === true;
+            // A string for one and one for any other number (no English plural made here).
+            const one = (key, n) => (n === 1 ? key + 'one' : key);
             const words = getStrings([
-                {key: drafted ? 'previewfromhere' : 'previewfromheresaved', component: 'vrroomruntime_builtin',
-                    param: result.done.length},
-                {key: 'previewfromhereleft', component: 'vrroomruntime_builtin', param: left}]);
+                {key: one(drafted ? 'previewfromhere' : 'previewfromheresaved', result.done.length),
+                    component: 'vrroomruntime_builtin', param: result.done.length},
+                {key: one('previewfromhereleft', left), component: 'vrroomruntime_builtin', param: left}]);
             return Promise.all([placing, words, left]);
         }).then(([, texts, left]) => {
             showMessage(this.root, left ? texts[0] + ' ' + texts[1] : texts[0], 'info');

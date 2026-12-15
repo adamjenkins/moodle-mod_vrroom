@@ -67,11 +67,15 @@ test('a task after another: that one done as its conversation ends, at the time 
     assert.deepEqual(plan.place, {kind: 'objective', id: 'board'});
 });
 
-test('a time: the clock at it, nothing done, the room\'s start', () => {
+test('a time: the clock at it, nothing done, the room\'s start; a deadline 30 s short of it, not passed', () => {
     const plan = startPlan(airport(), {kind: 'time', id: 'departure'});
     assert.deepEqual(plan.steps, []);
     assert.equal(plan.time, 'departure');
     assert.equal(plan.place, null);
+    // Departure is a deadline: at it the flight is missed and the attempt ends (the frame, 2026-12-15).
+    assert.equal(plan.lead, 30);
+    assert.equal(startPlan(airport(), {kind: 'time', id: 'boarding'}).lead, 0, 'boarding comes, as it does');
+    assert.equal(startPlan(airport(), {kind: 'objective', id: 'board'}).lead, 0);
 });
 
 test('the first task and the background people start as the room does', () => {

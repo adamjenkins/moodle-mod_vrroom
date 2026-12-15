@@ -39,6 +39,9 @@ import {BACKGROUND, endingOf, storySceneOf} from 'mod_vrroom/editor_storyflow-la
 /** @var {string} sessionStorage key (+ cmid) the new tab reads the draft and its start from (runtime launch.js). */
 export const PREVIEW_KEY = 'mod_vrroom_story_preview_';
 
+/** @var {number} Seconds short of a deadline a preview from it starts: at the deadline the attempt ends (missed). */
+export const DEADLINE_LEAD = 30;
+
 /** @var {string[]} The flow's items a preview starts from. */
 export const KINDS = Object.freeze(['time', 'objective', 'person']);
 
@@ -105,7 +108,8 @@ const startOf = (from, story) => {
  *
  * @param {Object} doc The editor document (vrroom-editdoc/1: scenes, graph); not changed.
  * @param {Object} from {kind: 'time'|'objective'|'person', id}
- * @returns {Object} {from, steps: [{ending}|{objective}] in order, time: the clock time to be at or null, place:
+ * @returns {Object} {from, steps: [{ending}|{objective}] in order, time: the clock time to be at or null, lead: seconds
+ *     short of it (a deadline, DEADLINE_LEAD) or 0, place:
  *     {kind: 'objective'|'person', id} or null (the room's start), unmet: [conditions the preview cannot bring about]}
  */
 export const startPlan = (doc, from) => {
@@ -221,7 +225,8 @@ export const startPlan = (doc, from) => {
     // The latest time it needs; a time not on the clock is left out.
     const known = n.times.filter((t) => typeof times[t] === 'number' && Number.isFinite(times[t]));
     const time = known.reduce((best, t) => (best === null || times[t] > times[best] ? t : best), null);
-    return {from: from || null, steps: n.steps, time: time, place: place, unmet: n.unmet};
+    const lead = time !== null && deadlines.includes(time) ? DEADLINE_LEAD : 0;
+    return {from: from || null, steps: n.steps, time: time, lead: lead, place: place, unmet: n.unmet};
 };
 
 /**

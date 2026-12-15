@@ -506,7 +506,7 @@ export const createPreviewControls = (session, hooks = {}) => {
  * and listed. A time that has already come is not jumped back to.
  *
  * @param {Object} session The preview session (session.js).
- * @param {Object} plan {steps: [{ending}|{objective}], time: name|null}
+ * @param {Object} plan {steps: [{ending}|{objective}], time: name|null, lead: seconds short of a deadline}
  * @returns {Object} {time: the time jumped to or null, done: [the ending or task ids done], refused: [ids]}
  */
 export const applyStart = (session, plan) => {
@@ -520,8 +520,12 @@ export const applyStart = (session, plan) => {
     if (plan && typeof plan.time === 'string') {
         const facts = session.conditionFacts();
         const at = facts.times ? facts.times[plan.time] : null;
-        if (typeof at === 'number' && Number.isFinite(at) && at > facts.now) {
-            session.previewJump(at - facts.now + JUMP_PAST);
+        // A deadline: some seconds short of it (plan.lead), so the attempt is still running; another time: just past.
+        const lead = Number.isFinite(plan.lead) && plan.lead > 0 ? plan.lead : 0;
+        const known = typeof at === 'number' && Number.isFinite(at);
+        const to = lead ? at - lead : at + JUMP_PAST;
+        if (known && to > facts.now) {
+            session.previewJump(to - facts.now);
             out.time = plan.time;
         }
     }
@@ -535,4 +539,37 @@ export const applyStart = (session, plan) => {
         }
     });
     return out;
+};
+
+/** @var {number} How far outside a zone (m) a preview started from a "visit a zone" task puts the visitor. */
+export const ZONE_STEP_OUT = 0.6;
+
+/**
+ * Where a teacher preview started from a task puts the visitor (viewer.js previewStartAt): the task's place, as "Take me
+ * there" finds it (guide3d placeOf()). For a "visit a zone" task whose place is in the zone, just outside it on the
+ * visitor's side, facing it: put in the zone, the visitor would visit it at once and the task (and what it starts, the
+ * walk's end at the airport's gate) would be done before the teacher sees it.
+ *
+ * @param {Object} spot {position: [x, y, z], face: [x, y, z]|null} (guide3d placeOf())
+ * @param {Object|null} zone The task's zone, for a "visit a zone" task ({center, size}), else null.
+ * @param {number[]} here Where the visitor stands now.
+ * @returns {Object} {target: [x, y, z], look: [x, y, z]|null}
+ */
+export const startSpot = (spot, zone, here) => {
+    const c = zone && Array.isArray(zone.center) ? zone.center.map(Number) : null;
+    const s = zone && Array.isArray(zone.size) ? zone.size.map(Number) : null;
+    const p = spot.position;
+    const hx = s ? Math.abs(s[0]) / 2 : 0;
+    const hz = s ? Math.abs(s[2]) / 2 : 0;
+    if (!c || !s || ![c[0], c[2], hx, hz].every(Number.isFinite) || Math.abs(p[0] - c[0]) > hx || Math.abs(p[2] - c[2]) > hz) {
+        return {target: p, look: spot.face || null};
+    }
+    // From the zone's centre towards the visitor (else towards +z), to its edge and a step beyond.
+    let dx = Array.isArray(here) ? here[0] - c[0] : 0;
+    let dz = Array.isArray(here) ? here[2] - c[2] : 0;
+    const far = Math.hypot(dx, dz);
+    [dx, dz] = far > 0.01 ? [dx / far, dz / far] : [0, 1];
+    const edge = Math.min(Math.abs(dx) > 1e-9 ? hx / Math.abs(dx) : Infinity, Math.abs(dz) > 1e-9 ? hz / Math.abs(dz) : Infinity);
+    const out = edge + ZONE_STEP_OUT;
+    return {target: [c[0] + dx * out, p[1], c[2] + dz * out], look: [c[0], p[1], c[2]]};
 };

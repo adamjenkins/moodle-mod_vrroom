@@ -42,6 +42,7 @@ import {buildScene, DEG, orbColourOf} from 'vrroomruntime_builtin/scenebuilder';
 import {VIEW_FAR_LEAST, viewDistance} from 'vrroomruntime_builtin/environment';
 import {attach, createPeerLead, movementAllowed} from 'vrroomruntime_builtin/controls';
 import {createGuide, placeOf as placeOfObjective, stationView, viewNear} from 'vrroomruntime_builtin/guide3d';
+import {startSpot} from 'vrroomruntime_builtin/previewstate';
 import {createPanels, nextObjective, createInventory} from 'vrroomruntime_builtin/panels';
 import {detect, createXr, createWristPanel} from 'vrroomruntime_builtin/xr';
 import {createXrInput} from 'vrroomruntime_builtin/xrinput';
@@ -4997,7 +4998,9 @@ const run = (p) => { // eslint-disable-line complexity
             const task = (session.getState().objectives || []).find((o) => o.id === place.id);
             const spot = task && !session.getState().hidden.has(task.id)
                 ? placeOfObjective(THREE, current.doc, current.handle, task, controls.getPosition()) : null;
-            return {target: spot ? spot.position : null, look: spot && spot.face ? spot.face : null};
+            const zone = task && task.type === 'visit_zone' && Array.isArray(current.doc.zones)
+                ? current.doc.zones.find((z) => z && z.id === task.zone) || null : null;
+            return spot ? startSpot(spot, zone, controls.getPosition()) : {target: null, look: null};
         }
         const at = place.kind === 'person' ? characters.placeOf(place.id) : null;
         if (!at) {

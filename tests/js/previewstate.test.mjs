@@ -60,7 +60,7 @@ const {createSession} = await import('../../runtime/builtin/amd/src/session.js')
 const {holds} = await import('../../runtime/builtin/amd/src/conditions.js');
 const {PREVIEW_VERB} = await import('../../runtime/builtin/amd/src/graph.js');
 const {ruleRows, clockRows, nextJump, meterRows, durationText, namesOf, describe, snapshot, createPreviewControls,
-    createPreviewClock, fmt, JUMP_PAST, applyStart} = await import('../../runtime/builtin/amd/src/previewstate.js');
+    createPreviewClock, fmt, JUMP_PAST, applyStart, startSpot} = await import('../../runtime/builtin/amd/src/previewstate.js');
 
 const AIRPORT = JSON.parse(readFileSync(new URL('../fixtures/story/showcase-cm1146.json', import.meta.url), 'utf8'));
 const SCENE = AIRPORT.scenes[0];
@@ -413,5 +413,36 @@ test('a start is refused outside a live preview, and a time already past is not 
     assert.deepEqual(applyStart(session, {steps: [{objective: 'board'}], time: 'departure'}),
         {time: null, done: [], refused: ['board']});
     assert.deepEqual(applyStart(null, null), {time: null, done: [], refused: []});
+    session.destroy();
+});
+
+test('from a "visit a zone" task the visitor starts just outside the zone, facing it, not in it (Board, 2026-12-15)', () => {
+    // The frame from Board finished the walk: put at the zone's floor centre, the visitor visited the zone at once.
+    const zone = {id: 'gate', center: [10, 1, -4], size: [4, 2, 3]};
+    const spot = {position: [10, 0, -4], face: null};
+    const inside = (p) => Math.abs(p[0] - 10) < 2 && Math.abs(p[2] + 4) < 1.5;
+    for (const here of [[0, 1.6, -4], [10, 1.6, 10], [13, 1.6, -9], [10, 1.6, -4]]) {
+        const {target, look} = startSpot(spot, zone, here);
+        assert.ok(!inside(target), `from ${here}: ${target} is in the zone`);
+        assert.ok(Math.max(Math.abs(target[0] - 10) - 2, Math.abs(target[2] + 4) - 1.5) <= 1, 'close to it');
+        assert.equal(target[1], 0, 'on its floor');
+        assert.deepEqual(look, [10, 0, -4], 'facing the zone');
+    }
+    // On the side the visitor comes from.
+    assert.ok(startSpot(spot, zone, [0, 1.6, -4]).target[0] < 8);
+    // A station marker's spot (in front of it, inside the zone too): out as well.
+    assert.ok(!inside(startSpot({position: [10.5, 0, -3.5], face: [10.5, 1, -3]}, zone, [0, 1.6, -4]).target));
+    // Not a zone task: the task's place and what it faces, as before.
+    assert.deepEqual(startSpot({position: [1, 0, 2], face: [1, 1, 3]}, null, [0, 0, 0]), {target: [1, 0, 2], look: [1, 1, 3]});
+});
+
+test('from a deadline the clock stops short of it, so the attempt is still running (departure, 2026-12-15)', () => {
+    const {session, at} = preview();
+    const result = at(5, () => applyStart(session, {steps: [], time: 'departure', lead: 30}));
+    assert.equal(result.time, 'departure');
+    const facts = at(5, () => session.conditionFacts());
+    assert.equal(holds({time: 'departure', is: 'before'}, facts), true, 'not yet missed');
+    assert.ok(Math.abs(facts.now - (720 - 30)) < 1, `${facts.now} s in`);
+    assert.equal(session.closed, false, 'the preview still runs');
     session.destroy();
 });
