@@ -243,10 +243,11 @@ test('seated, the hem\'s lower edge runs smoothly round (no notch where the lap 
 test('seated, long skirts have no shard behind or at the sides: no point folds out of its ring', () => {
     // MAVR Overseer, 2026-12-15, the regression sheet: stopping the lap's spread behind the hips for all cloth (it is for
     // the snug hem only) left the skirt's, the dress's and the hanbok's seated hem with a shard behind the left hip. The
-    // measure: a point's distance off the line between its neighbours in its ring, over their spacing (main: 0.27 at most;
-    // the gown, the wizard's robe and the winter coat fold behind already on main, 0.49 to 1.26, and are not held to it).
+    // measure: a point's distance off the line between its neighbours in its ring, over their spacing (main: 0.27 at most).
+    // The gown and the wizard's robe folded behind (0.47, 0.44: a column given a small share of the lap hung straight
+    // between flaring ones; MAVR Overseer, 2026-12-15, round 3), and are held to it too.
     const bad = [];
-    ['skirt', 'dress', 'hanbok', 'sari', 'kilt', 'yukata', 'qipao'].forEach((outfit) => {
+    ['skirt', 'dress', 'hanbok', 'sari', 'kilt', 'yukata', 'qipao', 'gown', 'wizard'].forEach((outfit) => {
         const a = pose({outfit}, true);
         let worst = {ratio: 0, at: null};
         a.group.traverse((o) => {
@@ -280,6 +281,44 @@ test('seated, long skirts have no shard behind or at the sides: no point folds o
         console.log(outfit, `worst fold behind or at the sides ${worst.ratio.toFixed(2)} at ${worst.at}`);
         if (worst.ratio > 0.3) {
             bad.push(`${outfit}: a shard, a point folded ${worst.ratio.toFixed(2)} of its neighbours' spacing out at ${worst.at}`);
+        }
+    });
+    assert.deepEqual(bad, [], bad.join('; '));
+});
+
+test('seated, a long skirt\'s hem has no strip or point: no point of it hangs more than 10 mm below both its neighbours', () => {
+    // MAVR Overseer, 2026-12-15, round 3: "the seated skirt's narrow strip at its right edge from three-quarter behind and
+    // the point under it from behind left". The column at a lap's corner, beside a knee where the cloth beyond rests on the
+    // seat, hung longest of all (main: the skirt's 50 mm below the next).
+    const bad = [];
+    ['skirt', 'dress', 'hanbok', 'sari', 'kilt', 'yukata', 'qipao', 'gown', 'wizard'].forEach((outfit) => {
+        const a = pose({outfit}, true);
+        let worst = {drop: 0, at: null};
+        a.group.traverse((o) => {
+            if (!(o.isMesh && o.visible && o.name === 'costumecloth')) {
+                return;
+            }
+            const uv = o.geometry.attributes.uv;
+            const rings = new Map();
+            points(o).forEach((p, i) => {
+                const v = uv.getY(i).toFixed(4);
+                rings.set(v, [...(rings.get(v) || []), {u: uv.getX(i), p}]);
+            });
+            rings.forEach((ring) => {
+                ring.sort((x, y) => x.u - y.u);
+                for (let i = 1; i < ring.length - 1; i++) {
+                    const drop = Math.min(ring[i - 1].p.y, ring[i + 1].p.y) - ring[i].p.y;
+                    if (drop > worst.drop) {
+                        worst = {drop, at: ring[i].p.toArray().map((v) => +v.toFixed(3))};
+                    }
+                }
+            });
+        });
+        a.dispose();
+        // eslint-disable-next-line no-console
+        console.log(outfit, `seated, a point at most ${(worst.drop * 1000).toFixed(1)} mm below both its neighbours at ${worst.at}`);
+        if (worst.drop > 0.01) {
+            bad.push(`${outfit}: a point ${(worst.drop * 1000).toFixed(0)} mm below both its neighbours at ${worst.at}`);
         }
     });
     assert.deepEqual(bad, [], bad.join('; '));

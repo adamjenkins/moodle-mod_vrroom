@@ -667,6 +667,71 @@ const spreadLap = (cols, ring) => {
 };
 
 /**
+ * Seated, smooth each ring's distance out across the columns behind the hips (no leg there to shape it): a column given a
+ * small share of the lap over the thighs (spreadLap()) hung straight from it while the one beside it flared, and the hem
+ * folded in and out behind (the gown's and the wizard's robe's). Each ring's own radius, never its height.
+ *
+ * @param {Float32Array} positions The cloth's vertex positions (changed in place).
+ * @param {Object[]} cols Each column {dx, dz}.
+ * @param {number[]} shift [x, z] of the ring's middle.
+ * @param {number} rings How many rings below the top one.
+ */
+const smoothBehind = (positions, cols, shift, rings) => {
+    const n = cols.length;
+    for (let r = 1; r <= rings; r++) {
+        const radius = cols.map((col, i) => {
+            const at = (r * n + i) * 3;
+            return (positions[at] - shift[0]) * col.dx + (positions[at + 2] - shift[1]) * col.dz;
+        });
+        for (let pass = 0; pass < SMOOTH_PASSES; pass++) {
+            const was = radius.slice();
+            for (let i = 1; i < n - 1; i++) {
+                // Behind the hips: fully from 60 degrees off straight behind, fading out to the sides.
+                const w = cols[i].still ? 0 : Math.max(0, Math.min(1, (cols[i].dz - 0.2) / 0.3));
+                radius[i] = was[i] + w * ((was[i - 1] + was[i + 1]) / 2 - was[i]) / 2;
+            }
+        }
+        cols.forEach((col, i) => {
+            const at = (r * n + i) * 3;
+            positions[at] = col.dx * radius[i] + shift[0];
+            positions[at + 2] = col.dz * radius[i] + shift[1];
+        });
+    }
+};
+/**
+ * Seated, no point of the cloth hangs lower than both its neighbours in its ring: the column at a lap's corner, beside a
+ * knee where the cloth beyond rests on the seat, hung longest of all (the lap is lowest at the thigh's side) in a strip
+ * or a point under the skirt (MAVR Overseer, 2026-12-15). It is raised level with the lower neighbour, never lowered (so
+ * never into a leg). Not a snug hem's columns (still): they hang on the body.
+ *
+ * @param {Float32Array} positions The cloth's vertex positions (changed in place).
+ * @param {Object[]} cols Each column {still}.
+ * @param {number} rings How many rings below the top one.
+ * @param {boolean} ring The columns go all round (the last is the first).
+ */
+const noPoints = (positions, cols, rings, ring) => {
+    const n = cols.length;
+    const last = ring ? n - 1 : n;
+    for (let r = 1; r <= rings; r++) {
+        const y = (i) => positions[(r * n + i) * 3 + 1];
+        const was = cols.map((col, i) => y(i));
+        for (let i = 0; i < last; i++) {
+            const before = i > 0 ? i - 1 : ring ? last - 1 : -1;
+            const after = i < last - 1 ? i + 1 : ring ? 0 : -1;
+            if (cols[i].still || before < 0 || after < 0) {
+                continue;
+            }
+            positions[(r * n + i) * 3 + 1] = Math.max(was[i], Math.min(was[before], was[after]));
+        }
+        if (ring) {
+            positions[(r * n + n - 1) * 3 + 1] = positions[(r * n) * 3 + 1];
+        }
+    }
+};
+/** @var {number} How many times smoothBehind() evens out each ring. */
+const SMOOTH_PASSES = 3;
+
+/**
  * Hanging cloth (a skirt, a kilt, a coat's tails) from the waist: a ring of columns, each as long
  * as the cloth. A column goes from the waist straight to the outermost part of the legs in its
  * direction (the knee of a stride, the knees and thighs when seated) and hangs straight down from
@@ -873,24 +938,33 @@ const hangingCloth = (kit, material, spec) => {
                     radius = Math.max(radius, (r0 + flare * Math.pow(f, 0.85) * (1 - over)) * pleat);
                     if (state.body.radiusAt) {
                         // The leaning torso's axis is off the upright one by -y sin(lean) front to back.
-                        // Lower, the leaning body's middle is further off the waist's (shift).
-                        const body = state.body.radiusAt(y) * flat + (spec.gap || 0) - dz * (y - top) * Math.sin(lean) -
-                            dx * (y - top) * Math.sin(tilt);
+                        // Lower, the leaning body's middle is further off the waist's (shift); a seated snug hem follows
+                        // it (axis, below).
+                        const body = state.body.radiusAt(y) * flat + (spec.gap || 0) - (1 - (snug ? seated : 0)) *
+                            (dz * (y - top) * Math.sin(lean) + dx * (y - top) * Math.sin(tilt));
                         // Never nearer the hips than 6 mm, 10 mm seated (nearer, their facets come through the cloth in teeth:
                         // seated, the hips' mesh stands a few mm out of their outline); a snug hem's top edge SNUG from
                         // the jumper above it.
-                        radius = Math.max(radius, body + (snug && r === 0 ? SNUG : 0.006 + 0.004 * seated));
+                        radius = Math.max(radius, body + (snug && r === 0 ? SNUG : 0.006 + (snug ? 0 : 0.004) * seated));
                     }
                     // Seated: where the seat is (behind its front edge: behind and beside the legs) the cloth rests on it.
                     if (seated > 0 && dz * radius > seatfront && y < seattop) {
                         y += (seattop - y) * seated;
                     }
                     y = Math.max(y, floor);
+                    // Seated, a snug hem (ribbing, on the body) goes down the torso's own axis as it leans, rather than
+                    // hanging plumb from the waist: sitting on the floor, leaning back, it stood off the back in a lip.
+                    // Standing it hangs plumb (stumbling, down the axis it went into the body).
+                    const axis = snug ? (y - top) * seated : 0;
                     const at = (r * columns + i) * 3;
-                    positions[at] = dx * radius + shift[0];
+                    positions[at] = dx * radius + shift[0] - axis * Math.sin(tilt);
                     positions[at + 1] = y;
-                    positions[at + 2] = dz * radius + shift[1];
+                    positions[at + 2] = dz * radius + shift[1] - axis * Math.sin(lean);
                 }
+            }
+            if (seated > 0) {
+                smoothBehind(positions, cols, shift, rings);
+                noPoints(positions, cols, rings, !spec.opening && !spec.arc);
             }
             geometry.attributes.position.needsUpdate = true;
             geometry.computeVertexNormals();

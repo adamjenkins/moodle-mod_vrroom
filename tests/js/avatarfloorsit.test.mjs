@@ -113,11 +113,12 @@ test('sitting on the floor, a jumper\'s hem lies on the hips behind and at the s
         const most = Math.max(...onFloor(look).filter((c) => c.angle <= 100).map((c) => c.gap));
         // eslint-disable-next-line no-console
         console.log(`# ${label} on the floor: the hem ${(most * 1000).toFixed(1)} mm off the hips at most`);
-        if (most > 0.025) {
+        // Round 3 (MAVR Overseer, 2026-12-15: "the thin hem rim from behind when sitting on the floor"): 18.5 mm before.
+        if (most > 0.016) {
             bad.push(`${label}: ${(most * 1000).toFixed(0)} mm off the hips`);
         }
     });
-    assert.deepEqual(bad, [], 'no hem stands more than 25 mm off the hips (10 mm of that the seated cloth\'s own floor)');
+    assert.deepEqual(bad, [], 'no hem stands more than 16 mm off the hips (6 mm of that the seated hem\'s own floor)');
 });
 
 test('sitting on the floor, a jacket\'s fronts rest on the thighs, never flat blades standing out over them', () => {
