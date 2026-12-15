@@ -1260,6 +1260,43 @@ export const init = (stage, model, context) => {
         });
     };
 
+    /**
+     * A click while picking a point (pickPoint) takes the room's surface clicked. Otherwise a click on a person drawn
+     * in the room (or a patrol dot) nearer than the room's own things opens their card.
+     *
+     * @param {Object[]} hits the room's hits, nearest first (the raycaster is already set from the click)
+     * @returns {boolean} Whether the click was used.
+     */
+    const clickPerson = (hits) => {
+        if (picking) {
+            // A point for the person card (a patrol point): the room's surface clicked; a click on nothing waits on.
+            if (hits.length) {
+                endPick([hits[0].point.x, hits[0].point.y, hits[0].point.z]);
+            }
+            return true;
+        }
+        if (!context.actions || !context.actions.openPerson) {
+            return false;
+        }
+        const shown = (o) => {
+            for (let p = o; p; p = p.parent) {
+                if (!p.visible) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        // Not the patrol's loop: a line is hit a metre round it (three.js Line threshold), which would take the room's clicks.
+        const personhit = raycaster.intersectObject(people.group, true)
+            .filter((h) => !h.object.isLine && drawn(h) && shown(h.object) && personOfHit(h.object))[0];
+        if (!personhit || (hits.length && personhit.distance > hits[0].distance)) {
+            return false;
+        }
+        const who = personOfHit(personhit.object);
+        context.actions.openPerson(who.id, who.point);
+        return true;
+    };
+
     /** Stop placing (the thing stays where it is). */
     const stopPlacing = () => {
         placing = null;
@@ -1302,29 +1339,7 @@ export const init = (stage, model, context) => {
         }
         raycaster.setFromCamera(ndc, camera);
         const hits = raycaster.intersectObject(handle.root, true).filter(drawn);
-        if (picking) {
-            // A point for the person card (a patrol point): the room's surface clicked; a click on nothing waits on.
-            if (hits.length) {
-                endPick([hits[0].point.x, hits[0].point.y, hits[0].point.z]);
-            }
-            return true;
-        }
-        // A person drawn in the room (or a patrol dot) nearer than the room's own things: their card opens.
-        const shown = (o) => {
-            for (let p = o; p; p = p.parent) {
-                if (!p.visible) {
-                    return false;
-                }
-            }
-            return true;
-        };
-        // Not the patrol's loop: a line is hit a metre round it (three.js Line threshold), which would take the room's clicks.
-        const personhit = raycaster.intersectObject(people.group, true)
-            .filter((h) => !h.object.isLine && drawn(h) && shown(h.object) && personOfHit(h.object))[0];
-        const who = personhit && (!hits.length || personhit.distance <= hits[0].distance) ? personOfHit(personhit.object)
-            : null;
-        if (who && context.actions && context.actions.openPerson) {
-            context.actions.openPerson(who.id, who.point);
+        if (clickPerson(hits)) {
             return true;
         }
         // The point clicked in the room, for the cut-scene editor's "the point last clicked" (getLastClick()).
@@ -1644,13 +1659,25 @@ export const init = (stage, model, context) => {
     // Keyboard in the preview.
     const GIZMOKEYS = {'1': 'translate', '2': 'rotate', '3': 'scale', 'w': 'translate', 'e': 'rotate', 'r': 'scale'};
     const walking = () => mover.getView() === 'walk' && !photomode;
+    /**
+     * Picking a point by keyboard: Enter takes the point in front (getPlacement), Escape cancels.
+     *
+     * @param {KeyboardEvent} e
+     * @param {string} key its key, lower case
+     * @returns {boolean} Whether the key was the picking's.
+     */
+    const pickKey = (e, key) => {
+        if (!picking || (key !== 'enter' && key !== 'escape')) {
+            return false;
+        }
+        e.preventDefault();
+        endPick(key === 'enter' ? getPlacement() : null);
+        return true;
+    };
     const onKeyDown = (e) => {
         const key = e.key.toLowerCase();
         const ctrl = e.ctrlKey || e.metaKey;
-        if (picking && (key === 'enter' || key === 'escape')) {
-            // Picking a point by keyboard: Enter takes the point in front, Escape cancels.
-            e.preventDefault();
-            endPick(key === 'enter' ? getPlacement() : null);
+        if (pickKey(e, key)) {
             return;
         }
         if (ctrl && key === 'z') {
