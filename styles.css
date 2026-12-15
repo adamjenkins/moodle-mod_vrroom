@@ -444,9 +444,13 @@
     background-color: #20242a;
 }
 
-/* The palette is a column beside the 3D view, no taller than the view, and scrolls inside itself: a teacher sees the
-   tools and the view at once on a 1366 x 768 laptop (the palette grew with stage 4's props). Narrow screens stack. */
-.vrroom-composer .vrroom-composer-main {
+/* The palette is a column beside the 3D view and everything under it (the selected part, the checks, the list of parts and
+   places), and scrolls inside itself. It stays in sight while the page scrolls: below Boost's fixed navbar
+   (--navbar-height) and above its fixed footer (--sticky-footer-total-height, set only while there is one). At the page's
+   end Boost leaves 5.5rem under the content, which the palette must leave too, or its top would go under the navbar.
+   Narrow screens stack, and the palette scrolls with the page there. */
+.vrroom-composer .vrroom-composer-main,
+.vrroom-composer .vrroom-composer-side {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 1rem;
@@ -459,13 +463,11 @@
     }
 
     .vrroom-composer .vrroom-composer-palette {
-        max-height: 70vh;
+        position: sticky;
+        top: calc(var(--navbar-height, 60px) + 0.5rem);
+        max-height: calc(100vh - var(--navbar-height, 60px) - 0.5rem - max(var(--sticky-footer-total-height, 0px) + 1.5rem, 6rem));
         overflow-y: auto;
         padding-right: 0.25rem;
-    }
-
-    .vrroom-composer .vrroom-composer-props {
-        grid-column: 2;
     }
 }
 
@@ -527,12 +529,21 @@
 }
 
 .vrroom-composer .vrroom-composer-table input[type="number"] {
-    min-width: 4.5rem;
+    min-width: 4rem;
     max-width: 6rem;
 }
 
 .vrroom-composer .vrroom-composer-table input[type="text"] {
     min-width: 7rem;
+}
+
+/* Scrolled sideways in a narrow window, a row keeps its part's name. */
+.vrroom-composer .vrroom-composer-table th:first-child,
+.vrroom-composer .vrroom-composer-table td:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background-color: var(--bs-body-bg);
 }
 
 .vrroom-composer .vrroom-composer-table caption {

@@ -102,30 +102,33 @@
             aria-labelledby="vrroom-composer-palettehead-{{cmid}}">
             <h3 class="h5" id="vrroom-composer-palettehead-{{cmid}}">{{#str}}composerpalette, mod_vrroom{{/str}}</h3>
         </section>
-        <div class="vrroom-composer-view flex-grow-1" data-region="composer-view" role="region"
-            aria-label="{{#str}}composerview, mod_vrroom{{/str}}">
-            <p class="text-muted">{{#str}}composerloading, mod_vrroom{{/str}}</p>
+        <div class="vrroom-composer-side">
+            <div class="vrroom-composer-view flex-grow-1" data-region="composer-view" role="region"
+                aria-label="{{#str}}composerview, mod_vrroom{{/str}}">
+                <p class="text-muted">{{#str}}composerloading, mod_vrroom{{/str}}</p>
+            </div>
+            <section class="vrroom-composer-props" data-region="composer-props" aria-labelledby="vrroom-composer-propshead-{{cmid}}">
+                <h3 class="h5" id="vrroom-composer-propshead-{{cmid}}">{{#str}}composerprops, mod_vrroom{{/str}}</h3>
+            </section>
+            <div class="vrroom-composer-status d-flex flex-wrap gap-3">
+                <div class="vrroom-composer-problems" data-region="composer-problems" role="status" aria-live="polite"></div>
+                <div class="vrroom-composer-budget" data-region="composer-budget"></div>
+            </div>
+            <section class="vrroom-composer-list" data-region="composer-list"
+                aria-labelledby="vrroom-composer-listhead-{{cmid}}">
+                <h3 class="h5" id="vrroom-composer-listhead-{{cmid}}">{{#str}}composerlist, mod_vrroom{{/str}}</h3>
+            </section>
+            {{#librarycopy}}
+            <form method="post" action="{{action}}" class="vrroom-composer-librarycopy">
+                <input type="hidden" name="id" value="{{cmid}}">
+                <input type="hidden" name="packageid" value="{{packageid}}">
+                <input type="hidden" name="sesskey" value="{{sesskey}}">
+                <button type="submit" class="btn btn-outline-secondary btn-sm" aria-describedby="vrroom-composer-librarynote-{{cmid}}">
+                    {{#str}}composerlibrarycopy, mod_vrroom{{/str}}
+                </button>
+                <span class="form-text ms-2" id="vrroom-composer-librarynote-{{cmid}}">{{#str}}composerlibrarycopynote, mod_vrroom{{/str}}</span>
+            </form>
+            {{/librarycopy}}
         </div>
-        <section class="vrroom-composer-props" data-region="composer-props" aria-labelledby="vrroom-composer-propshead-{{cmid}}">
-            <h3 class="h5" id="vrroom-composer-propshead-{{cmid}}">{{#str}}composerprops, mod_vrroom{{/str}}</h3>
-        </section>
     </div>
-    <div class="vrroom-composer-status d-flex flex-wrap gap-3 mt-2">
-        <div class="vrroom-composer-problems" data-region="composer-problems" role="status" aria-live="polite"></div>
-        <div class="vrroom-composer-budget" data-region="composer-budget"></div>
-    </div>
-    <section class="vrroom-composer-list mt-3" data-region="composer-list" aria-labelledby="vrroom-composer-listhead-{{cmid}}">
-        <h3 class="h5" id="vrroom-composer-listhead-{{cmid}}">{{#str}}composerlist, mod_vrroom{{/str}}</h3>
-    </section>
-    {{#librarycopy}}
-    <form method="post" action="{{action}}" class="vrroom-composer-librarycopy mt-3">
-        <input type="hidden" name="id" value="{{cmid}}">
-        <input type="hidden" name="packageid" value="{{packageid}}">
-        <input type="hidden" name="sesskey" value="{{sesskey}}">
-        <button type="submit" class="btn btn-outline-secondary btn-sm" aria-describedby="vrroom-composer-librarynote-{{cmid}}">
-            {{#str}}composerlibrarycopy, mod_vrroom{{/str}}
-        </button>
-        <span class="form-text ms-2" id="vrroom-composer-librarynote-{{cmid}}">{{#str}}composerlibrarycopynote, mod_vrroom{{/str}}</span>
-    </form>
-    {{/librarycopy}}
 </div>
