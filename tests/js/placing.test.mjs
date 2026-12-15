@@ -15,8 +15,9 @@
 
 /**
  * Placing like a hand (runtime/builtin physics.js and carry.js): a rod put down near another snaps parallel and flush
- * to it (side by side, end to end) or centred on the rod below, and never into it; Alt and items without snap put down
- * exactly where pointed; a headset hand that lets go of a rod just above a surface puts it there, not throws it.
+ * to it (side by side, end to end) or centred on the rod below, and never into it; near a tray's wall of fixed props,
+ * flush and parallel against it; Alt and items without snap put down exactly where pointed; a headset hand that lets
+ * go of a rod just above a surface puts it there, not throws it.
  *
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -49,11 +50,21 @@ const rod = (id, position, yaw = 0, physics = {}) => ({id: id, kind: 'grabbable'
  * A floor and the given things, and their physics.
  *
  * @param {Object[]} things Interactables (yaw in degrees).
+ * @param {Object[]} [more] More room meshes.
+ * @param {Object[]} [fixedprops] Props with fixed physics (a tray's base and walls; yaw in degrees).
  * @returns {Promise<Object>} {physics, floor}
  */
-const world = async(things, more = []) => {
+const world = async(things, more = [], fixedprops = []) => {
     const root = new THREE.Group();
     const items = new Map();
+    const props = new Map();
+    fixedprops.forEach((prop) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(...prop.size), new THREE.MeshBasicMaterial());
+        mesh.position.set(...prop.position);
+        mesh.quaternion.setFromAxisAngle(UP, (prop.yaw || 0) * Math.PI / 180);
+        root.add(mesh);
+        props.set(prop.id, {prop: prop, mesh: mesh});
+    });
     things.forEach((item) => {
         const group = new THREE.Group();
         group.position.set(...item.position);
@@ -70,7 +81,8 @@ const world = async(things, more = []) => {
     root.updateMatrixWorld(true);
     const physics = createPhysics(THREE, {loadEngine: () => RAPIER, staticMeshes: () => [floor, ...more], walkmesh: () => false,
         people: () => [], onPlate: () => null});
-    assert.equal(await physics.load({root: root, items: items, props: new Map()}, {id: 'r', interactables: things}), true);
+    assert.equal(await physics.load({root: root, items: items, props: props}, {id: 'r', interactables: things,
+        props: fixedprops}), true);
     return {physics, floor};
 };
 
@@ -632,4 +644,65 @@ test('a click puts a rod down on the table under a decal, not on the decal', () 
     carry.click({x: 0, y: 0});
     assert.equal(released.length, 1, 'put down');
     assert.ok(Math.abs(released[0].put[1] - 0.75) < 1 * MM, 'on the table top, under the decal: ' + released[0].put);
+});
+
+/** @var {number} The test tray's turn from the room (degrees). */
+const TRAY_YAW = 25;
+
+/**
+ * A tray of fixed props, as the editor builds one from boxes: a base 30 x 20 cm, 1 cm thick (its top at 1 cm), and a
+ * wall 4 cm high along each long side, their inner faces 9 cm from the middle; turned 25 degrees from the room.
+ *
+ * @returns {Object[]} props
+ */
+const tray = () => {
+    const turn = new THREE.Quaternion().setFromAxisAngle(UP, TRAY_YAW * Math.PI / 180);
+    const at = (v) => new THREE.Vector3(...v).applyQuaternion(turn).toArray();
+    const prop = (id, size, position) => ({id: id, shape: 'box', size: size, position: at(position), yaw: TRAY_YAW,
+        physics: {body: 'fixed'}});
+    return [prop('base', [0.3, 0.01, 0.2], [0, 0.005, 0]), prop('near', [0.3, 0.04, 0.01], [0, 0.02, -0.095]),
+        prop('far', [0.3, 0.04, 0.01], [0, 0.02, 0.095])];
+};
+
+/**
+ * A point in the tray's frame (along, up, across) as a room point, or a room point in the tray's frame.
+ *
+ * @param {number[]} v
+ * @param {boolean} [back] From the room to the tray.
+ * @returns {number[]}
+ */
+const trayPoint = (v, back = false) => new THREE.Vector3(...v).applyQuaternion(new THREE.Quaternion()
+    .setFromAxisAngle(UP, (back ? -1 : 1) * TRAY_YAW * Math.PI / 180)).toArray();
+
+test('a rod put down a little into a tray\'s wall (fixed props) lies flush and parallel against it, on the tray', async() => {
+    const {physics} = await world([rod('b', [1, 0.005, 1])], [], tray());
+    run(physics, 0.3);
+    // 3 mm into the near wall (its inner face at -9 cm), 2 cm along from the middle, held 8 degrees off the tray.
+    putAt(physics, 'b', trayPoint([0.02, 0.01, -0.087]), TRAY_YAW + 8);
+    run(physics, 2);
+    const rel = trayPoint(pos(physics, 'b').toArray(), true);
+    assert.ok(yawApart(yawOf(physics, 'b'), TRAY_YAW) < 0.5, 'parallel to the wall: ' + yawOf(physics, 'b').toFixed(2));
+    assert.ok(Math.abs(rel[2] - (-0.09 + 0.005 + CONTACT_GAP)) < 0.3 * MM, 'flush against the wall: ' + rel[2].toFixed(5));
+    assert.ok(Math.abs(rel[0] - 0.02) < 1 * MM, 'where it was put along the wall: ' + rel[0].toFixed(5));
+    assert.ok(Math.abs(rel[1] - 0.015) < 1 * MM, 'lying on the tray\'s base: ' + rel[1].toFixed(5));
+});
+
+test('a rod put down well inside a tray of fixed props is left where it is put, squared to the room as before', async() => {
+    const {physics} = await world([rod('b', [1, 0.005, 1])], [], tray());
+    run(physics, 0.3);
+    const point = trayPoint([-0.03, 0.01, 0.01]);
+    putAt(physics, 'b', point, 3);
+    run(physics, 2);
+    assert.ok(Math.hypot(pos(physics, 'b').x - point[0], pos(physics, 'b').z - point[2]) < 1 * MM, 'it stayed where it was put: '
+        + pos(physics, 'b').toArray().map((v) => v.toFixed(4)));
+    assert.ok(yawApart(yawOf(physics, 'b'), 0) < 0.5, 'and squared to the room: ' + yawOf(physics, 'b').toFixed(2));
+});
+
+test('a rod put down 2 mm beside a fixed felt mat 4 mm thick is left where it is put: a mat is not a wall', async() => {
+    const mat = {id: 'mat', shape: 'box', size: [0.4, 0.004, 0.3], position: [0, 0.002, 0], physics: {body: 'fixed'}};
+    const {physics} = await world([rod('b', [1, 0.005, 1])], [], [mat]);
+    run(physics, 0.3);
+    putAt(physics, 'b', [0, 0, -0.157], 0);
+    run(physics, 1);
+    assert.ok(Math.abs(pos(physics, 'b').z + 0.157) < 0.5 * MM, 'not moved against the mat: ' + pos(physics, 'b').z.toFixed(5));
 });

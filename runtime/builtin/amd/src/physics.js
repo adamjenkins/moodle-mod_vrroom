@@ -150,8 +150,9 @@ export const settingsOf = (thing, scene = {}) => { // eslint-disable-line comple
         friction: Math.max(0, num(p.friction, calm ? CALM.friction : 0.6)),
         bounce: Math.min(1, Math.max(0, num(p.bounce, calm ? 0 : 0.2))),
         calm: calm,
-        // Put down near another calm thing, a calm thing lies flush and parallel beside it, end to end, or on it
-        // (placeAgainst()); off unless the item asks (the editor's Rods preset does).
+        // Put down near another calm thing, a calm thing lies flush and parallel beside it, end to end, or on it; near
+        // a fixed thing (a tray's wall), flush and parallel beside it (placeAgainst()); off unless the item asks (the
+        // editor's Rods preset does).
         snap: calm && p.snap === true,
         carry: body === 'dynamic' && p.carry !== false,
         set: set,
@@ -217,6 +218,11 @@ export const CONTACT_GAP = 2 * TUNING.skin;
  */
 export const HOLD_JUMP = 0.05;
 
+/**
+ * @var {number} A step up or down of at most this (m) is the same top, not its edge: a felt mat on a table (4 mm).
+ */
+const EDGE_STEP = 0.005;
+
 /** @var {number} How far (m) above the top of a thing a put-down point may be and still count as on it. */
 const ON_TOP = 0.004;
 
@@ -251,6 +257,24 @@ const turnedBox = (THREE, box, q) => {
     return out;
 };
 
+/** @var {number} A fixed thing whose box is within this many metres of a put-down point may be set against. */
+const FIXED_NEAR = 0.1;
+
+/**
+ * How far a point is from a thing's box (0 inside it).
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} box THREE.Box3 in the thing's own frame.
+ * @param {Object} p THREE.Vector3, the thing's position.
+ * @param {Object} q THREE.Quaternion, the thing's turn.
+ * @param {Object} point THREE.Vector3
+ * @returns {number} m
+ */
+const boxDistance = (THREE, box, p, q, point) => {
+    const local = point.clone().sub(p).applyQuaternion(q.clone().invert());
+    return local.distanceTo(local.clone().clamp(box.min, box.max));
+};
+
 /**
  * Of a value and the places it may snap to, the nearest within SNAP_NEAR, else the value.
  *
@@ -268,11 +292,17 @@ const nearestOf = (v, to) => {
  * the other, centred or with an end flush; or beside it, flush against its side or its end, parallel, and lined up with
  * it (centred or an end flush) when nearly so. Never into it: a thing put a little into another is set against it.
  *
+ * A fixed thing (fixed: true: a tray's wall, a raised board, a block, made of fixed props) is a side to set it against
+ * the same way, flush and parallel beside it, but never one to line up on: a rod put down on a fixed thing's top is left
+ * to the edge of that top (alongEdge()), and one beside a fixed thing no more than EDGE_STEP high (a felt mat) is not
+ * set against it, as a mat in the room is not an edge.
+ *
  * Everything is worked out in the other thing's own level frame (yawFrame()), where both are square boxes.
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} mover {box: THREE.Box3 in its own frame, q: THREE.Quaternion as held}
- * @param {Object[]} others [{box, p: THREE.Vector3, q: THREE.Quaternion}] calm things near the point, nearest first
+ * @param {Object[]} others [{box, p: THREE.Vector3, q: THREE.Quaternion, fixed: true for a fixed thing}] calm things
+ *     near the point, nearest first, then fixed things
  * @param {Object} put THREE.Vector3, the surface point it is put down on
  * @returns {Object|null} {p: THREE.Vector3, q: THREE.Quaternion, against: index into others}, or null (nothing near)
  */
@@ -291,6 +321,10 @@ export const placeAgainst = (THREE, mover, others, put) => {
         const lineUp = (axis) => nearestOf(r[axis], [centre(nb, axis) - centre(mb, axis), nb.min[axis] - mb.min[axis],
             nb.max[axis] - mb.max[axis]]);
         let placed = null;
+        if (n.fixed && (r.y >= nb.max.y - ON_TOP || nb.max.y - r.y <= EDGE_STEP)) {
+            // On a fixed thing's top, or beside one no higher than a mat: nothing to set it against.
+            continue;
+        }
         if (r.y >= nb.max.y - ON_TOP && r.y <= nb.max.y + ON_TOP
                 && r.x >= nb.min.x - SNAP_NEAR && r.x <= nb.max.x + SNAP_NEAR
                 && r.z >= nb.min.z - SNAP_NEAR && r.z <= nb.max.z + SNAP_NEAR) {
@@ -339,11 +373,6 @@ const EDGE_INSET = 0.0005;
 
 /** @var {number} How far (m) above and below a top's height a point of it is looked for (alongEdge()). */
 const EDGE_TOP = 0.01;
-
-/**
- * @var {number} A step up or down of at most this (m) is the same top, not its edge: a felt mat on a table (4 mm).
- */
-const EDGE_STEP = 0.005;
 
 /** @var {number} A thing turned more than this (degrees) from the edge keeps its turn and is only set back on the top. */
 const EDGE_DEGREES = 45;
@@ -1463,7 +1492,8 @@ export const createPhysics = (THREE, options = {}) => {
                     .forEach((z) => corners.push(new THREE.Vector3(x, y, z).applyQuaternion(q)))));
                 const low = Math.min(...corners.map((c) => c.y));
                 p.set(how.put[0], how.put[1] - low + 0.002, how.put[2]);
-                // Near another calm thing, a snapping one is set against it or on it as a hand would (not with Alt).
+                // Near another calm thing or a fixed one (a tray wall), a snapping one is set against it as a hand would
+                // (not with Alt).
                 const point = new THREE.Vector3(how.put[0], how.put[1], how.put[2]);
                 if (e.settings.snap && !how.free) {
                     const near = Array.from(bodies.values())
@@ -1471,6 +1501,15 @@ export const createPhysics = (THREE, options = {}) => {
                             && o.object.position.distanceTo(point) < 0.3)
                         .sort((a, b) => a.object.position.distanceTo(point) - b.object.position.distanceTo(point))
                         .map((o) => ({box: o.box, p: o.object.position.clone(), q: o.object.quaternion.clone()}));
+                    // Then the fixed things it may be set against (a tray's wall), by how near their sides are: a long
+                    // wall's middle may be far from where a rod is put beside its end.
+                    Array.from(bodies.values())
+                        .filter((o) => o.settings.body === 'fixed' && o.object.visible !== false)
+                        .map((o) => ({o: o, d: boxDistance(THREE, o.box, o.object.position, o.object.quaternion, point)}))
+                        .filter((f) => f.d < FIXED_NEAR)
+                        .sort((a, b) => a.d - b.d)
+                        .forEach((f) => near.push({box: f.o.box, p: f.o.object.position.clone(),
+                            q: f.o.object.quaternion.clone(), fixed: true}));
                     const placed = placeAgainst(THREE, {box: e.box, q: asheld}, near, point);
                     if (placed) {
                         p.copy(placed.p);
