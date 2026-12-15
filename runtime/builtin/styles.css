@@ -1969,6 +1969,12 @@ html.vrroom-noscroll body {
         flex: none;
         white-space: nowrap;
     }
+    /* The live room panel's Join for a room (outside fullscreen the panel is above the room): kept left of the page's
+       accessibility button at the bottom right, and scrolled to, or tabbed to, above Moodle's sticky footer (80 px). */
+    .vrroom-liveroom [data-action="vrroom-live-joinroom"] {
+        margin-right: 3.5rem;
+        scroll-margin-bottom: 6rem;
+    }
 }
 
 /* A touch screen at any width (a tablet): the seated bar's buttons are 44 px touch targets too. */
