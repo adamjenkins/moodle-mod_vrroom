@@ -147,13 +147,8 @@ if ($packageid > 0) {
     }
 }
 
-/**
- * The budget's figures of a .glb (glb_inspector::inspect() on a copy of it): its triangles, draw calls, nodes, the
- * largest side of its pictures and its size, and the first reason the viewer could not show it ('' for none).
- *
- * @param stored_file $file The model.
- * @return array {triangles, drawcalls, nodes, texture, bytes, problem}
- */
+// The budget's figures of a .glb (glb_inspector::inspect() on a copy of it): its triangles, draw calls, nodes, the
+// largest side of its pictures and its size, and the first reason the viewer could not show it ('' for none).
 $figures = function (stored_file $file): array {
     $path = make_request_directory() . '/model.glb';
     $file->copy_content_to($path);

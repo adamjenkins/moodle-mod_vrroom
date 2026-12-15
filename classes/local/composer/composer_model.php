@@ -829,8 +829,11 @@ final class composer_model {
                         $candhead[$c] = ++$candn;
                     }
                     if (!$isin) {
-                        $d2 = min(self::segment2($px, $pz, $ax, $az, $bx, $bz), self::segment2($px, $pz, $bx, $bz, $cx, $cz),
-                            self::segment2($px, $pz, $cx, $cz, $ax, $az));
+                        $d2 = min(
+                            self::segment2($px, $pz, $ax, $az, $bx, $bz),
+                            self::segment2($px, $pz, $bx, $bz, $cx, $cz),
+                            self::segment2($px, $pz, $cx, $cz, $ax, $az)
+                        );
                         if ($d2 > $grow2) {
                             continue;
                         }
@@ -1384,8 +1387,12 @@ final class composer_model {
             }
             $ok = false;
             if (self::is_list($point) && count($point) >= 3) {
-                $ok = self::on_reached($result, self::num($point[0], NAN), self::num($point[1], NAN),
-                    self::num($point[2], NAN));
+                $ok = self::on_reached(
+                    $result,
+                    self::num($point[0], NAN),
+                    self::num($point[1], NAN),
+                    self::num($point[2], NAN)
+                );
             }
             if (!$ok) {
                 $name = $place['name'] ?? '';

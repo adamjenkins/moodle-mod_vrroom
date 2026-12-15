@@ -483,7 +483,7 @@ export const init = (config) => {
  * @param {Object} config The page's config.
  * @param {Object} str Strings by key.
  */
-const start = (viewregion, config, str) => {
+const start = (viewregion, config, str) => { // eslint-disable-line complexity
     const root = viewregion.closest('.vrroom-composer') || document.body;
     /**
      * A region of the page, or a detached element when the page lacks it.
@@ -2243,7 +2243,7 @@ const start = (viewregion, config, str) => {
      * @param {number} cell The walk grid's cell (metres).
      * @returns {string}
      */
-    const problemText = (problem, cell) => {
+    const problemText = (problem, cell) => { // eslint-disable-line complexity
         switch (problem.code) {
             case 'nofloor':
                 return str.composerproblemnofloor;

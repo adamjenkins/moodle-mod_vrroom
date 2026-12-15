@@ -62,8 +62,10 @@ final class composer_model_test extends \advanced_testcase {
      * @return array composer_model::walk()'s result.
      */
     private static function walk_fixture(array $fixture): array {
-        return composer_model::walk(['positions' => $fixture['positions'], 'decal' => $fixture['decal'] ?? []],
-            $fixture['start']);
+        return composer_model::walk(
+            ['positions' => $fixture['positions'], 'decal' => $fixture['decal'] ?? []],
+            $fixture['start']
+        );
     }
 
     /**
@@ -306,7 +308,7 @@ final class composer_model_test extends \advanced_testcase {
             }
         }
 
-        // walk.glb: one node named walk, with the mesh when anything is reached.
+        // The walk.glb: one node named walk, with the mesh when anything is reached.
         [$json, $bin] = $this->parse_glb(composer_walk::glb($mesh));
         $this->assertCount(1, $json['nodes']);
         $this->assertSame('walk', $json['nodes'][0]['name']);
@@ -394,8 +396,11 @@ final class composer_model_test extends \advanced_testcase {
         $glb = self::new_glb();
         $mesh = self::add_mesh($glb, [['attributes' => ['POSITION' => self::add_positions($glb, $expected)]]]);
         $glb['json']['nodes'][] = ['mesh' => $mesh];
-        $this->assert_numbers($expected, composer_model::read_glb(self::glb_bytes($glb))['triangles']['positions'],
-            'no indices');
+        $this->assert_numbers(
+            $expected,
+            composer_model::read_glb(self::glb_bytes($glb))['triangles']['positions'],
+            'no indices'
+        );
     }
 
     /**
@@ -469,8 +474,10 @@ final class composer_model_test extends \advanced_testcase {
         $this->assertSame([], $out['triangles']['positions']);
         $this->assertEquals(['min' => [0, 0, 0], 'max' => [0, 0, 0]], $out['bounds']);
         $this->assertSame([['code' => 'unreadable']], $out['problems']);
-        $this->assertSame(['startblocked', 'unreadable'],
-            array_column(composer_model::walk($out, [0, 0, 0])['problems'], 'code'));
+        $this->assertSame(
+            ['startblocked', 'unreadable'],
+            array_column(composer_model::walk($out, [0, 0, 0])['problems'], 'code')
+        );
     }
 
     /**
@@ -496,8 +503,12 @@ final class composer_model_test extends \advanced_testcase {
         // The x 3.01 is in column 100 (centre 3.025), ramp j 60: 0.0075 + 0.025 * 60.
         $this->assertEqualsWithDelta(1.5075, composer_model::height_at($result, 3.01, 0, 1.5), 1e-6, 'on the ramp');
         // The x 1.01 is in column 60 (centre 1.025, ramp j 20, 0.5075); the ground there is not free.
-        $this->assertEqualsWithDelta(0.5075, composer_model::height_at($result, 1.01, 0, 0), 1e-6,
-            'the ramp, though the hint is the ground');
+        $this->assertEqualsWithDelta(
+            0.5075,
+            composer_model::height_at($result, 1.01, 0, 0),
+            1e-6,
+            'the ramp, though the hint is the ground'
+        );
         $this->assertNull(composer_model::height_at($result, 50, 0, 0), 'off the grid');
         $steps = self::walk_fixture(self::fixture('steps'));
         $this->assertNull(composer_model::height_at($steps, 2.0, 0, 0.7), 'the upper step is not reached');
@@ -532,7 +543,8 @@ final class composer_model_test extends \advanced_testcase {
     }
 
     /**
-     * place_problems: a seat by its approach, a zone by its centre, a spot by position, screens not at all (they hang above the floor).
+     * place_problems: a seat by its approach, a zone by its centre, a spot by position, screens not at all (they hang
+     * above the floor).
      */
     public function test_place_problems(): void {
         $result = self::walk_fixture(self::fixture('steps'));
@@ -548,8 +560,10 @@ final class composer_model_test extends \advanced_testcase {
             ['kind' => 'pa', 'name' => 'pa_off', 'position' => [9, 0, 0]],
             ['kind' => 'other', 'name' => 'ignored', 'position' => [9, 0, 0]],
         ];
-        $expected = array_map(fn($name) => ['code' => 'placeunreached', 'name' => $name],
-            ['seat_up', 'zone_up', 'pa_off']);
+        $expected = array_map(
+            fn($name) => ['code' => 'placeunreached', 'name' => $name],
+            ['seat_up', 'zone_up', 'pa_off']
+        );
         $this->assertSame($expected, composer_model::place_problems($result, $places));
     }
 

@@ -51,7 +51,7 @@ export const MAX_CELLS = 2000000;
 /** The cell sizes tried in turn (m): the first at which the model's plan bounds fit in MAX_CELLS is used. */
 export const CELLS = [0.05, 0.1, 0.2];
 
-/** cos(SLOPE), as the contract gives it, so the server compares with the same number. */
+/** The cosine of SLOPE, as the contract gives it, so the server compares with the same number. */
 const MIN_NY = 0.8191520442889918;
 /** Tolerance for comparisons (m), and for barycentric coordinates. */
 const EPS = 1e-9;
@@ -66,7 +66,7 @@ const MIN_GROUP = 20;
 /** The most unreached groups reported. */
 const MAX_GROUPS = 5;
 
-/** glTF component types. */
+/** The glTF component types. */
 const BYTE = 5120;
 const UNSIGNED_BYTE = 5121;
 const SHORT = 5122;
@@ -332,7 +332,7 @@ const rootNodes = (json) => {
  *     problems: Array<{code: string}>}} positions are x, y, z per vertex, 3 vertices per triangle; decal is 1 per
  *     triangle whose material's name starts "decal-"; bounds are [0, 0, 0] both when there is no triangle
  */
-export const readGlb = (bytes) => { // eslint-disable-line complexity
+export const readGlb = (bytes) => {
     const positions = [];
     const decal = [];
     const problems = [];
@@ -927,6 +927,38 @@ const reachedAt = (result, s) => {
 const layersOf = (result) => (Number.isInteger(result.layers) && result.layers > 0 ? result.layers : LAYERS);
 
 /**
+ * Where a row's run of reached surfaces ends: from column j on, while the next cell has an unused reached surface
+ * within RUN of the previous one's height (each one taken is marked used).
+ *
+ * @param {Object} result modelWalk()'s result.
+ * @param {Uint8Array} used The surfaces already drawn.
+ * @param {number} cols The grid's columns.
+ * @param {number} layers Surfaces per cell.
+ * @param {number} k The row.
+ * @param {number} j The first column after the run's first cell.
+ * @param {number} h The run's first height.
+ * @returns {number} The first column not in the run.
+ */
+const runEnd = (result, used, cols, layers, k, j, h) => {
+    let prev = h;
+    let more = true;
+    while (more && j < cols) {
+        more = false;
+        for (let m = 0; m < layers; m++) {
+            const t = (k * cols + j) * layers + m;
+            if (!used[t] && reachedAt(result, t) && Math.abs(heightOf(result, t) - prev) <= RUN) {
+                used[t] = 1;
+                prev = heightOf(result, t);
+                more = true;
+                j++;
+                break;
+            }
+        }
+    }
+    return j;
+};
+
+/**
  * The walk floor as a mesh: one quad per reached surface at its height (two triangles, counter-clockwise seen from
  * above, so their normals point up), merged into runs along a row (+x) while the next cell has a reached surface
  * within 1e-6 of the previous one's height. Rows in order of k, runs in order of their first cell, then of its layer.
@@ -939,46 +971,27 @@ export const modelWalkMesh = (result) => {
     const indices = [];
     const cols = Math.max(0, Math.trunc(num(result && result.cols, 0)));
     const rows = Math.max(0, Math.trunc(num(result && result.rows, 0)));
-    if (result && cols && rows) {
-        const layers = layersOf(result);
-        const [x0, z0] = result.origin;
-        const cell = num(result.cell, CELL);
-        const used = new Uint8Array(cols * rows * layers);
-        for (let k = 0; k < rows; k++) {
-            for (let i = 0; i < cols; i++) {
-                for (let l = 0; l < layers; l++) {
-                    const s = (k * cols + i) * layers + l;
-                    if (used[s] || !reachedAt(result, s)) {
-                        continue;
-                    }
-                    used[s] = 1;
-                    const h = heightOf(result, s);
-                    let prev = h;
-                    let j = i + 1;
-                    let more = true;
-                    while (more && j < cols) {
-                        more = false;
-                        for (let m = 0; m < layers; m++) {
-                            const t = (k * cols + j) * layers + m;
-                            if (!used[t] && reachedAt(result, t) && Math.abs(heightOf(result, t) - prev) <= RUN) {
-                                used[t] = 1;
-                                prev = heightOf(result, t);
-                                more = true;
-                                j++;
-                                break;
-                            }
-                        }
-                    }
-                    const xa = x0 + i * cell;
-                    const xb = x0 + j * cell;
-                    const za = z0 + k * cell;
-                    const zb = z0 + (k + 1) * cell;
-                    const base = positions.length / 3;
-                    positions.push(xa, h, za, xb, h, za, xb, h, zb, xa, h, zb);
-                    indices.push(base, base + 3, base + 2, base, base + 2, base + 1);
-                }
-            }
+    const layers = result && cols && rows ? layersOf(result) : 0;
+    const [x0, z0] = layers ? result.origin : [0, 0];
+    const cell = layers ? num(result.cell, CELL) : CELL;
+    const used = new Uint8Array(cols * rows * layers);
+    for (let s = 0; s < used.length; s++) {
+        if (used[s] || !reachedAt(result, s)) {
+            continue;
         }
+        used[s] = 1;
+        const c = Math.floor(s / layers);
+        const k = Math.floor(c / cols);
+        const i = c - k * cols;
+        const h = heightOf(result, s);
+        const j = runEnd(result, used, cols, layers, k, i + 1, h);
+        const xa = x0 + i * cell;
+        const xb = x0 + j * cell;
+        const za = z0 + k * cell;
+        const zb = z0 + (k + 1) * cell;
+        const base = positions.length / 3;
+        positions.push(xa, h, za, xb, h, za, xb, h, zb, xa, h, zb);
+        indices.push(base, base + 3, base + 2, base, base + 2, base + 1);
     }
     const normals = new Float32Array(positions.length);
     for (let v = 1; v < normals.length; v += 3) {

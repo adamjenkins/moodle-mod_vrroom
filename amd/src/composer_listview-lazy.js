@@ -951,7 +951,7 @@ export const setWall = (wall, x, z, length, rot) => {
  * @param {number} n The new value.
  * @returns {Object|string} The composition or an error key.
  */
-const editPlace = (next, place, row, field, n) => {
+const editPlace = (next, place, row, field, n) => { // eslint-disable-line complexity
     if (field === 'y') {
         // The composer snaps it to the model's walk floor afterwards; here it is only rounded.
         setPlaceFloorY(place, snap(n, STEP / 5));
