@@ -299,7 +299,8 @@ export const createPoke = (env) => {
                 showing.avatar.headTopWorldPosition(top);
             }
             top.y += 0.12;
-            const p = top.project(env.camera);
+            // Over the head as drawn: from the camera the room is drawn from (the follow view's when it is on).
+            const p = top.project((typeof env.viewCamera === 'function' && env.viewCamera()) || env.camera);
             const box = (bubble.offsetParent || env.stage || env.canvas).getBoundingClientRect();
             const canvas = env.canvas.getBoundingClientRect();
             const hidden = p.z > 1 || Math.abs(p.x) > 1.1 || Math.abs(p.y) > 1.1;

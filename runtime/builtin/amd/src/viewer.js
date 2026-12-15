@@ -2527,9 +2527,18 @@ const run = (p) => { // eslint-disable-line complexity
             window.require(['vrroomruntime_builtin/live/avatarmodel-lazy'], resolve, reject);
         }),
     });
+    /**
+     * The camera the room is drawn from now: the follow view's while it draws the room, else the visitor's own. What is
+     * put on the screen over the room, or matched to a click by its screen place, is projected with it (picks are
+     * redirected by selfview itself); a cut scene's camera is not, as nothing is clicked while one plays. In a headset
+     * always the visitor's own (the headset draws from it), whatever selfview says.
+     *
+     * @returns {Object} THREE.Camera
+     */
+    const viewCamera = () => (!xrmode && selfview && selfview.active() ? selfview.camera() : camera);
     // Raised hands and the floor in a live room (raisehand.js).
     const hands = p.live ? createHands(THREE, {
-        live: p.live, root: root, stage: stage, camera: camera, canvas: canvas,
+        live: p.live, root: root, stage: stage, camera: camera, viewCamera: () => viewCamera(), canvas: canvas,
         avatars: () => avatars || null,
         seat: () => seats.current(),
         hasStage: () => {
@@ -2544,7 +2553,8 @@ const run = (p) => { // eslint-disable-line complexity
     // Poking (poke.js): a click on a seated person's avatar, or quick clicks on a talking character, make it flinch; the
     // fifth in a row brings a "quit poking me" bubble. Seen by everyone in a live room.
     poke = Number((p.config || {}).allowpoke ?? 1) !== 0 ? createPoke({
-        THREE: THREE, camera: camera, canvas: canvas, stage: stage, live: p.live || null, allowed: true,
+        THREE: THREE, camera: camera, viewCamera: () => viewCamera(), canvas: canvas, stage: stage, live: p.live || null,
+        allowed: true,
         reduced: () => reducedMotion(),
         avatars: () => avatars || null,
         character: (id) => characters.avatarOf(id),
@@ -4573,8 +4583,9 @@ const run = (p) => { // eslint-disable-line complexity
             nextarrow.classList.add('d-none');
             return;
         }
-        camspace.copy(target).applyMatrix4(camera.matrixWorldInverse);
-        const ndc = target.clone().project(camera);
+        const drawn = viewCamera();
+        camspace.copy(target).applyMatrix4(drawn.matrixWorldInverse);
+        const ndc = target.clone().project(drawn);
         const onscreen = camspace.z < 0 && Math.abs(ndc.x) <= 0.95 && Math.abs(ndc.y) <= 0.95;
         nextarrow.classList.toggle('d-none', onscreen);
         if (onscreen) {
@@ -4707,11 +4718,11 @@ const run = (p) => { // eslint-disable-line complexity
         updatePhysics(dt);
         if (typeof current.handle.declutter === 'function') {
             // In a headset no decluttering (each eye sees the labels apart): the room's labels are drawn as built.
-            current.handle.declutter(xrmode ? null : camera, dt, canvas.clientHeight);
+            current.handle.declutter(xrmode ? null : viewCamera(), dt, canvas.clientHeight);
         }
         if (typeof current.handle.makeWay === 'function') {
             // Station labels and markers fade for a face in front of them, and labels for an open role card.
-            current.handle.makeWay(camera, avatars ? avatars.headPositions() : [], dt, !xrmode && roleplay.isOpen());
+            current.handle.makeWay(viewCamera(), avatars ? avatars.headPositions() : [], dt, !xrmode && roleplay.isOpen());
         }
         updateNextArrow();
         if (!xrmode) {
@@ -4930,7 +4941,7 @@ const run = (p) => { // eslint-disable-line complexity
         cameraFar: () => camera.far,
         selfView: () => selfview.active(),
         screenOf: (point) => {
-            const v = new THREE.Vector3(Number(point[0]), Number(point[1]), Number(point[2])).project(camera);
+            const v = new THREE.Vector3(Number(point[0]), Number(point[1]), Number(point[2])).project(viewCamera());
             const rect = canvas.getBoundingClientRect();
             return v.z > 1 ? null : [rect.left + (v.x + 1) / 2 * rect.width, rect.top + (1 - v.y) / 2 * rect.height];
         },
@@ -4938,7 +4949,7 @@ const run = (p) => { // eslint-disable-line complexity
         // {at: [x, y] on the page, top: what a real mouse click there would land on (the canvas, or what covers it)},
         // or null when the point is behind the view.
         clickPoint: (point) => {
-            const v = new THREE.Vector3(Number(point[0]), Number(point[1]), Number(point[2])).project(camera);
+            const v = new THREE.Vector3(Number(point[0]), Number(point[1]), Number(point[2])).project(viewCamera());
             if (v.z > 1 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1) {
                 return null;
             }

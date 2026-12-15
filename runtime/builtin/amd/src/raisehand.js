@@ -105,7 +105,8 @@ export const floorOf = (qa, hasHand, isHere) => {
  * Create the raised hands of a live room.
  *
  * @param {Object} THREE three.js namespace.
- * @param {Object} env {live, root (the viewer), stage (its 3D stage element), camera, canvas, avatars() (the layer
+ * @param {Object} env {live, root (the viewer), stage (its 3D stage element), camera, viewCamera() (optional: the camera
+ *     the room is drawn from now, the follow view's when it is on; else camera), canvas, avatars() (the layer
  *     or null), seat() (own seat number, 0 standing), hasStage() (the room has a stage or a lectern), isXr(),
  *     canPresent() (this person may present), announce(text), scene() (the 3D scene, for the markers)}
  * @returns {Object} {update(), click(ndc), setSeated(seated), state(), act(action, peerid), dispose()}
@@ -142,6 +143,8 @@ export const createHands = (THREE, env) => {
         return peer && peer.name ? peer.name : '';
     };
     const presenting = () => !!(env.canPresent && env.canPresent());
+    // Markers are sized and clicked as drawn: from the camera the room is drawn from (the follow view's when it is on).
+    const view = () => (typeof env.viewCamera === 'function' && env.viewCamera()) || env.camera;
     const joined = () => !!(live && live.isJoined && live.isJoined() && live.carriesFloor && live.carriesFloor());
     const closed = () => !!(qa && qa.q === 1);
 
@@ -508,9 +511,9 @@ export const createHands = (THREE, env) => {
             return MARKER_SIZE;
         }
         const height = env.canvas.clientHeight || 1;
-        const up = new THREE.Vector3().setFromMatrixColumn(env.camera.matrixWorld, 1);
-        const a = at.clone().project(env.camera);
-        const b = at.clone().add(up).project(env.camera);
+        const up = new THREE.Vector3().setFromMatrixColumn(view().matrixWorld, 1);
+        const a = at.clone().project(view());
+        const b = at.clone().add(up).project(view());
         const perMetre = Math.abs(b.y - a.y) * height / 2;
         return perMetre > 0 ? Math.min(MARKER_SIZE * 6, Math.max(MARKER_SIZE, MARKER_MIN_PX / perMetre)) : MARKER_SIZE;
     };
@@ -551,7 +554,7 @@ export const createHands = (THREE, env) => {
             const layer = env.avatars();
             const heads = layer && typeof layer.getPeerHeads === 'function' ? layer.getPeerHeads() : new Map();
             const shown = new Set();
-            const right = new THREE.Vector3().setFromMatrixColumn(env.camera.matrixWorld, 0).setY(0).normalize();
+            const right = new THREE.Vector3().setFromMatrixColumn(view().matrixWorld, 0).setY(0).normalize();
             hands.forEach((n, peerid) => {
                 const head = heads.get(peerid);
                 if (head) {
@@ -590,7 +593,7 @@ export const createHands = (THREE, env) => {
                 if (!marker.visible || !hands.has(peerid)) {
                     return;
                 }
-                const p = marker.position.clone().project(env.camera);
+                const p = marker.position.clone().project(view());
                 const d = Math.hypot((p.x + 1) / 2 * rect.width - at.x, (1 - p.y) / 2 * rect.height - at.y);
                 if (p.z < 1 && d < MARKER_REACH && (!best || d < best.d)) {
                     best = {peerid: peerid, d: d};
