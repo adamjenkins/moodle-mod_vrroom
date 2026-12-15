@@ -183,4 +183,35 @@ final class overrides_test extends \advanced_testcase {
         $this->assertSame([50, 0, 0], array_map(fn($e) => $e->other['timepressure'], $events));
         $this->assertSame(get_string('eventoverridecreated', 'mod_vrroom'), $events[0]->get_name());
     }
+
+    /**
+     * Preflight 2026-12-15 (2a): the row's icons name the student escaped once; the name went through s() and then the
+     * icon's template escaped it again ("O&amp;#039;Brien" in the page).
+     */
+    public function test_action_icons_name_escaped_once(): void {
+        $this->resetAfterTest();
+        $html = overrides::action_icons(new \moodle_url('/mod/vrroom/overrides.php', ['id' => 1]), 5, "Tia O'Brien & co");
+        $once = s(get_string('overrideeditfor', 'mod_vrroom', "Tia O'Brien & co"));
+        $this->assertStringContainsString('title="' . $once . '"', $html);
+        $this->assertStringNotContainsString('&amp;#039;', $html);
+        $this->assertStringNotContainsString('&amp;amp;', $html);
+    }
+
+    /**
+     * Preflight 2026-12-15 (2a): a failed attempt's reason reaches the attempts table as text, for the template's own
+     * escape; format_string() escaped it first, so "&" showed as "&amp;".
+     */
+    public function test_fail_reason_escaped_once_in_the_attempts_table(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $module = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $DB->insert_record('vrroom_attempts', (object)['vrroomid' => $module->id, 'userid' => $student->id, 'attempt' => 1,
+            'state' => 'failed', 'failreason' => 'Out of time & money', 'timestart' => time(), 'timemodified' => time()]);
+        $vrroom = $DB->get_record('vrroom', ['id' => $module->id]);
+        $summary = \mod_vrroom\output\attempts_summary::for_user($vrroom, \context_module::instance($module->cmid),
+            (int)$student->id);
+        $this->assertSame(get_string('state_failedreason', 'vrroom', 'Out of time & money'), $summary['attempts'][0]['state']);
+    }
 }

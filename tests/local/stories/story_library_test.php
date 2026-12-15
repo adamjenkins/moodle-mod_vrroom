@@ -507,4 +507,37 @@ final class story_library_test extends \advanced_testcase {
         $this->assertStringNotContainsString('[[', $empty);
         $this->assertStringContainsString(get_string('storynone', 'mod_vrroom'), $empty);
     }
+
+    /**
+     * Preflight 2026-12-15 (1m): with the VR room disabled on the site, the story library refuses (stories.php and
+     * storyfile.php both go through require_access()), and can_use() offers no link to it.
+     */
+    public function test_refused_while_the_vr_room_is_disabled(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'editingteacher'));
+        $context = \core\context\course::instance($course->id);
+        $this->assertTrue(story_library::can_use($context));
+        \core\plugininfo\mod::enable_plugin('vrroom', 0);
+        $this->assertFalse(story_library::can_use($context));
+        $this->expectException(\moodle_exception::class);
+        $this->expectExceptionMessage(get_string('moduledisable', 'error', 'vrroom'));
+        story_library::require_access($context);
+    }
+
+    /**
+     * Preflight 2026-12-15 (2a): a section's name is escaped once, by the card's template; get_section_name() gives
+     * format_string() output, which was escaped again ("Q&amp;A" in the menu).
+     */
+    public function test_section_names_escaped_once(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course(['summary' => '', 'numsections' => 1]);
+        $DB->set_field('course_sections', 'name', 'Q&A', ['course' => $course->id, 'section' => 1]);
+        rebuild_course_cache($course->id, true);
+        $course = get_course($course->id);
+        $context = gallery::context($course, story_library::list(), story_library::sections($course));
+        $names = array_column($context['stories'][0]['sections'], 'name');
+        $this->assertContains('Q&A', $names);
+    }
 }

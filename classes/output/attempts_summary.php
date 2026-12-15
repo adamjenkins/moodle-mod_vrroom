@@ -45,10 +45,11 @@ class attempts_summary {
             $hasscore = $attempt->score !== null && in_array($attempt->state, ['finished', 'failed'], true);
             $state = get_string('state_' . $attempt->state, 'vrroom');
             if ($attempt->state === 'failed' && trim((string)$attempt->failreason) !== '') {
+                // Text, for the template's own escape (format_string() escaped it once already).
                 $state = get_string('state_failedreason', 'vrroom', format_string(
                     $attempt->failreason,
                     true,
-                    ['context' => $context]
+                    ['context' => $context, 'escape' => false]
                 ));
             }
             $attemptscore = $hasscore ? grader::attempt_score($vrroom, $attempt) : 0.0;

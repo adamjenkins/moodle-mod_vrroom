@@ -247,4 +247,17 @@ final class sim_test extends \advanced_testcase {
         $this->assertSame(evaluator::STATUS_APPLIED, $evaluator->classify([], $read));
         $this->assertSame(['day'], $evaluator->evaluate([$read])->completed_ids());
     }
+
+    /**
+     * Preflight 2026-12-15 (6g): a readout's unit in words is the plugin's string, so it is translated; "million km" and
+     * "days" were English in the code. Symbols (°, h, W/m²) stay as they are.
+     */
+    public function test_word_units_are_strings(): void {
+        $strings = get_string_manager()->load_component_strings('vrroomsim_orrery', 'en');
+        foreach ((new sim())->outputs() as $output) {
+            if (preg_match('/[a-z]{3,}/i', $output['unit'])) {
+                $this->assertContains($output['unit'], $strings, $output['id'] . ': ' . $output['unit']);
+            }
+        }
+    }
 }

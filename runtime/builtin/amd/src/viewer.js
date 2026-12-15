@@ -4279,13 +4279,17 @@ const run = (p) => { // eslint-disable-line complexity
     meterhud.update(session.getMeters());
     looks.frame(session.getMeters(), objectOf);
     // The room's roles (shared state stage 3): chosen here, or taken by standing on a role's spot.
-    const rolelabels = {heading: 'Roles', take: 'Take this role', yours: 'Yours', alone: '', hidden: '', refused: '',
-        takenby: '{$a}', full: ''};
+    // Filled when the strings arrive, and the panel drawn again then: no English of its own before.
+    const rolelabels = {heading: '', take: '', yours: '', alone: '', hidden: '', refused: '', takenby: '{$a}', full: ''};
+    let rolesdrawn = null;
     getStrings(['roleschoose', 'roletake', 'roleyours', 'rolealone', 'roleshidden', 'rolerefused', 'roletakenby', 'rolefull']
         .map((key) => ({key, component: 'vrroomruntime_builtin'}))).then(([heading, take, yours, alone, hidden, refused, takenby,
             full]) => {
         // Taken by: the name goes in where the string has {$a} (filled per role).
         Object.assign(rolelabels, {heading, take, yours, alone, hidden, refused, takenby, full});
+        if (rolesdrawn) {
+            rolesdrawn();
+        }
         return undefined;
     }).catch(() => undefined);
     const rolechoice = createRoleChoice(root.querySelector('[data-region="vrroom-hud-pills"]'),
@@ -4301,6 +4305,7 @@ const run = (p) => { // eslint-disable-line complexity
             p.live.setRole(session.serverRole());
         }
     };
+    rolesdrawn = showRoles;
     showRoles();
     // Another's role changed: this page's panel asks the server who holds what.
     const peerroles = new Map();

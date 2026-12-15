@@ -232,7 +232,8 @@ class overrides {
      */
     public static function action_icons(\moodle_url $url, int $userid, string $fullname): string {
         global $OUTPUT;
-        $who = s($fullname);
+        // As text: the icon's template escapes its title and label itself.
+        $who = $fullname;
         return $OUTPUT->action_icon(
             new \moodle_url($url, ['action' => 'edit', 'edit' => $userid]),
             new \pix_icon('t/edit', get_string('overrideeditfor', 'mod_vrroom', $who))

@@ -42,7 +42,8 @@ final class gallery {
         // a teacher can tell them apart; a name that is already unique (weeks: its dates) is kept as it is.
         $names = [];
         foreach ($sections as $id => $section) {
-            $names[$id] = get_section_name($course, $section);
+            // Text, for the card template's own escape: the format gives format_string() output, already escaped.
+            $names[$id] = html_entity_decode(get_section_name($course, $section), ENT_QUOTES | ENT_HTML5, 'UTF-8');
         }
         $counts = array_count_values($names);
         foreach ($sections as $id => $section) {

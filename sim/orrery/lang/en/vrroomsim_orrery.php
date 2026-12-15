@@ -149,3 +149,5 @@ $string['param_yearspin'] = 'Spin in year view';
 $string['param_yearspin_tip'] = 'How the Earth turns while a year plays.';
 $string['pluginname'] = 'Sun, Earth and Moon';
 $string['privacy:metadata'] = 'The Sun, Earth and Moon simulation stores no personal data.';
+$string['unit_distance'] = 'million km';
+$string['unit_moonage'] = 'days';

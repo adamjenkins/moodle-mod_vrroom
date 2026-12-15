@@ -61,7 +61,7 @@ export const ITEM_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
 /** @var {string[]} Lang strings (mod_vrroom). */
 const STRINGS = ['items', 'items_help', 'itemsadd', 'itemsadded', 'itemsconditionalways', 'itemsconditionhas',
     'itemsconditionhasnamed', 'itemsconditionother', 'itemsicon', ...ICONS.map((i) => `itemsicon_${i}`), 'itemsid',
-    'itemsid_help', 'itemsidinvalid', 'itemsiduse', 'itemsinuse', 'itemsinuse_houserule', 'itemsinuse_person',
+    'itemsid_help', 'itemsidinvalid', 'itemsinuse', 'itemsinuse_houserule', 'itemsinuse_person',
     'itemsinuse_rule', 'itemsinuse_screen', 'itemsmax', 'itemsname', 'itemsnew', 'itemsnone', 'itemsremove',
     'itemsreplyshow', 'itemsreplyshownone', 'itemsreplywhen', 'itemsroom', 'itemstext', 'itemstext_help',
     'editorchange_add', 'editorchange_delete', 'editorchange_edit'];

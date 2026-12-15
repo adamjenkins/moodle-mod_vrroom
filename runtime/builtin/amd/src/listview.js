@@ -48,14 +48,18 @@ import {carryActions, carryOnce} from 'vrroomruntime_builtin/listcarry';
  *
  * @param {Object} labels name => default text
  * @param {Object} keys name => string key in vrroomruntime_builtin
+ * @param {Function} [loaded] Called once the strings are in (to draw again what showed the defaults)
  * @returns {Object} labels
  */
-const loadStrings = (labels, keys) => {
+const loadStrings = (labels, keys, loaded = null) => {
     const names = Object.keys(keys);
     getStrings(names.map((name) => ({key: keys[name], component: 'vrroomruntime_builtin'}))).then((texts) => {
         names.forEach((name, k) => {
             labels[name] = texts[k];
         });
+        if (loaded) {
+            loaded();
+        }
         return undefined;
     }).catch(() => undefined);
     return labels;
@@ -1178,10 +1182,12 @@ export const start = (root, session, config) => {
                 meterhud.update(session.getMeters());
             }
             // The room's roles (shared state stage 3), above the tasks.
+            // No English of its own before the strings arrive: drawn again once they have.
             const rolelabels = loadStrings(
-                {heading: 'Roles', take: 'Take this role', yours: 'Yours', alone: '', hidden: '', refused: ''},
+                {heading: '', take: '', yours: '', alone: '', hidden: '', refused: ''},
                 {heading: 'roleschoose', take: 'roletake', yours: 'roleyours', alone: 'rolealone', hidden: 'roleshidden',
-                    refused: 'rolerefused'});
+                    refused: 'rolerefused'},
+                () => showRoles());
             const rolechoice = createRoleChoice(null, (id) => session.takeRole(id), rolelabels);
             listview.prepend(rolechoice.element);
             const showRoles = () => rolechoice.update(session.getRoles(), (session.getState() || {}).hiddentasks || 0);

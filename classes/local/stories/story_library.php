@@ -80,8 +80,18 @@ final class story_library {
      * @return bool
      */
     public static function can_use(\context_course $context, ?int $userid = null): bool {
-        return has_capability('moodle/course:manageactivities', $context, $userid)
+        return self::enabled() && has_capability('moodle/course:manageactivities', $context, $userid)
             && has_capability('mod/vrroom:addinstance', $context, $userid);
+    }
+
+    /**
+     * Whether the VR room is enabled on the site (Site administration > Plugins > Activity modules): the story library
+     * makes VR rooms, so it is closed with them.
+     *
+     * @return bool
+     */
+    private static function enabled(): bool {
+        return in_array('vrroom', \core\plugininfo\mod::get_enabled_plugins() ?: [], true);
     }
 
     /**
@@ -91,6 +101,10 @@ final class story_library {
      * @throws \required_capability_exception
      */
     public static function require_access(\context_course $context): void {
+        if (!self::enabled()) {
+            // As core refuses a disabled activity's pages.
+            throw new \moodle_exception('moduledisable', 'error', '', 'vrroom');
+        }
         require_capability('moodle/course:manageactivities', $context);
         require_capability('mod/vrroom:addinstance', $context);
     }
