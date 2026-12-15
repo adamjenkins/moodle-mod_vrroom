@@ -34,7 +34,7 @@ const WR = await import('../../runtime/builtin/amd/src/live/avatarwardrobe-lazy.
 const LOOKS = ['capsule', 'slim', 'broad'].flatMap((body) => [{}, ...Object.keys(WR.GROUPS).map((o) => ({outfit: o}))]
     .map((dress) => ({schema: 'vrroom-avatar/1', body: body, hair: 'short', ...dress})));
 // The campground's heavy log, a short one, and a long beam.
-const LOGS = [[1.7, 0.18], [0.45, 0.13], [2.4, 0.2]];
+const LOGS = [[1.7, 0.18], [0.45, 0.13], [2.4, 0.2], [4.0, 0.3]];
 
 /**
  * How far ahead of the eye the holder's hands go (the viewer's carryPose(); before the fix, HOLD_HANDS.ahead for all).
@@ -60,6 +60,7 @@ test('the holder: the log\'s near end is ahead of the front of their chest and b
             const ends = [-length / 2, length / 2].map((x) => new THREE.Vector3(x, 0, 0).applyQuaternion(pose.quaternion)
                 .add(pose.position).sub(eye).dot(ahead));
             const near = Math.min(...ends);
+            assert.ok(handsAhead(front, box) <= 0.4 + 1e-9, 'the hands within reach (VR Avatar: 0.40 m ahead of the eye)');
             assert.ok(near >= front + 0.04, `${length} m log, ${JSON.stringify(look)}: near end ${near.toFixed(3)} m ahead,`
                 + ` the body's front ${front.toFixed(3)} m`);
         }
@@ -80,9 +81,14 @@ test('the helper: the log\'s far end stops short of the front of their chest and
             const ahead = ((end[0] - spot.at[0]) * toward[0] + (end[2] - spot.at[1]) * toward[1]) / len;
             assert.ok(ahead >= front + 0.04, `${length} m log, ${JSON.stringify(look)}: far end ${ahead.toFixed(3)} m`
                 + ` ahead of the helper, their front ${front.toFixed(3)} m`);
-            // Still within reach of their grip (arms about 0.6 m).
-            assert.ok(Math.hypot(grips[1][0] - spot.at[0], grips[1][2] - spot.at[1]) <= 0.55, `${length} m log,`
+            // Still within reach of their grip (VR Avatar: hands reach 0.40 m ahead of the eye, not farther).
+            assert.ok(Math.hypot(grips[1][0] - spot.at[0], grips[1][2] - spot.at[1]) <= 0.4 + 1e-9, `${length} m log,`
                 + ` ${JSON.stringify(look)}: the helper's grip out of reach`);
         }
     }
+});
+
+test('no body or costume reaches farther ahead than FRONT_MOST (the grips near a long log\'s ends are set for it)', () => {
+    const deepest = Math.max(...LOOKS.map((look) => torsoFront(look)));
+    assert.ok(deepest <= H.FRONT_MOST, `the deepest front ${deepest.toFixed(3)} m`);
 });

@@ -143,15 +143,33 @@ export const HOLD_HANDS = Object.freeze({ahead: 0.3, below: 0.65});
 export const CARRY_CLEAR = 0.05;
 
 /**
+ * @var {number} The farthest (m, level) a carrier's hands reach ahead of the eye holding a grip at hip height: measured by
+ * VR Avatar on every body (2026-12-15: exact to 0.40, short of it beyond).
+ */
+export const HANDS_MOST = 0.4;
+
+/**
+ * @var {number} The deepest front of a chest or belly ahead of the head (torsoFront(): a broad body in a hanbok, 0.305 m);
+ * tests/js/heavy_belly.test.mjs fails if a body or costume ever reaches farther.
+ */
+export const FRONT_MOST = 0.31;
+
+/**
+ * @var {number} The most of a piece (m) past an end grip, for every carrier alike (so every page agrees where the grips
+ * are): with the hands at most HANDS_MOST ahead, the end stays CARRY_CLEAR in front of the deepest body.
+ */
+export const PAST_GRIP_MOST = HANDS_MOST - FRONT_MOST - CARRY_CLEAR;
+
+/**
  * How far a piece several carry reaches past an end grip, along its long side (m): the part between a carrier's hands and
- * their body.
+ * their body. (1 - GRIP_INSET) of its half length, at most PAST_GRIP_MOST (a long log's grips are near its ends).
  *
  * @param {Object} box {min, max} the piece's box in its own frame
  * @returns {number}
  */
 export const pastGrip = (box) => {
     const size = [0, 1, 2].map((k) => box.max[k] - box.min[k]);
-    return (1 - GRIP_INSET) * Math.max(...size) / 2;
+    return Math.min((1 - GRIP_INSET) * Math.max(...size) / 2, PAST_GRIP_MOST);
 };
 
 /**
@@ -163,7 +181,8 @@ export const pastGrip = (box) => {
  * @param {Object} box {min, max} the piece's box in its own frame
  * @returns {number}
  */
-export const handsAhead = (front, box) => Math.max(HOLD_HANDS.ahead, (Number(front) || 0) + pastGrip(box) + CARRY_CLEAR);
+export const handsAhead = (front, box) => Math.min(HANDS_MOST,
+    Math.max(HOLD_HANDS.ahead, (Number(front) || 0) + pastGrip(box) + CARRY_CLEAR));
 
 /**
  * The grip points of a piece several carry, along its longest side: two ends for two people, the ends and the middle
@@ -181,7 +200,7 @@ export const gripsOf = (box, needs) => {
     const middle = [0, 1, 2].map((i) => (box.min[i] + box.max[i]) / 2);
     const along = [0, 0, 0];
     along[k] = 1;
-    const reach = GRIP_INSET * size[k] / 2;
+    const reach = size[k] / 2 - pastGrip(box);
     const n = Math.max(2, Math.min(MAX_NEEDS, Number(needs) || 2));
     return Array.from({length: n}, (_, i) => {
         const at = middle.slice();
@@ -258,7 +277,8 @@ export const helperSpot = (grip, holderGrip, front = 0, box = null) => {
     const dx = grip[0] - holderGrip[0];
     const dz = grip[2] - holderGrip[2];
     const len = Math.hypot(dx, dz) || 1;
-    const beyond = box ? Math.max(HELPER_BEYOND, (Number(front) || 0) + pastGrip(box) + CARRY_CLEAR) : HELPER_BEYOND;
+    const beyond = box ? Math.min(HANDS_MOST, Math.max(HELPER_BEYOND, (Number(front) || 0) + pastGrip(box) + CARRY_CLEAR))
+        : HELPER_BEYOND;
     return {at: [grip[0] + dx / len * beyond, grip[2] + dz / len * beyond], face: holderGrip.slice()};
 };
 

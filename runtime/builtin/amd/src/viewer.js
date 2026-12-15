@@ -92,7 +92,7 @@ import {createDaylight, weatherOf} from 'vrroomruntime_builtin/daylight';
 import {createWeather} from 'vrroomruntime_builtin/weather';
 import {createSharedRoom} from 'vrroomruntime_builtin/sharedroom';
 import {needsOf, pickUp, helpersNear, heavyHold, stillHelping, helpDistance, gripsOf, assignGrips, helperSpot, helperMove,
-    afterLostTake, HOLD_HANDS, holdPose, handsAhead}
+    afterLostTake, HOLD_HANDS, holdPose, handsAhead, FRONT_MOST}
     from 'vrroomruntime_builtin/heavy';
 import {prime as primeSound, setMuted, isMuted, followMedia, bindSoundButton, playChime, playDoor, playAnnouncement}
     from 'vrroomruntime_builtin/sound';
@@ -3117,7 +3117,7 @@ const run = (p) => { // eslint-disable-line complexity
     };
     // How far the front of this visitor's own chest or belly reaches ahead of their head (torsoFront() of their look,
     // live/avatarmodel-lazy, loaded when first needed): a piece they carry, and the spot they help from, keep clear of it.
-    // Until it has loaded (a moment), the deepest there is (a broad body in a hanbok, pose audit 2026-12-15).
+    // Until it has loaded (a moment), the deepest there is (FRONT_MOST).
     let ownfront = null;
     let ownfrontasked = false;
     const ownFront = () => {
@@ -3128,7 +3128,7 @@ const run = (p) => { // eslint-disable-line complexity
                 ownfront = model.torsoFront((look && look.appearance) || null);
             }, (e) => Log.debug(e));
         }
-        return ownfront === null ? 0.31 : ownfront;
+        return ownfront === null ? FRONT_MOST : ownfront;
     };
     // A held piece several carry, with its helpers' hands on it: level, from the holder's hands forward, the holder's
     // grip (the first) at their hands (carry.js carryPose()), far enough ahead that its near end is clear of their body.

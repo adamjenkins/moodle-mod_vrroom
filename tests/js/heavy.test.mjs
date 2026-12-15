@@ -24,7 +24,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {needsOf, pickUp, helpersNear, heavyHold, stillHelping, helpDistance, HELP_REACH, gripsOf, assignGrips, helperSpot,
-    GRIP_INSET, helperMove, HELPER_SLACK, HELPER_WALK_MOST} from '../../runtime/builtin/amd/src/heavy.js';
+    GRIP_INSET, PAST_GRIP_MOST, helperMove, HELPER_SLACK, HELPER_WALK_MOST} from '../../runtime/builtin/amd/src/heavy.js';
 
 test('needsOf reads physics.needs 2 to 4, else 1', () => {
     assert.equal(needsOf({physics: {needs: 2}}), 2);
@@ -97,12 +97,13 @@ test('a log for two has a grip at each end of its long side, in its own frame', 
     const grips = gripsOf(box, 2);
     assert.equal(grips.length, 2);
     assert.deepEqual(grips[0].along, [1, 0, 0]);
-    const reach = GRIP_INSET * 1;
+    // GRIP_INSET of the half length, but no more than PAST_GRIP_MOST of it past the grip (a carrier's body, 2026-12-15).
+    const reach = 1 - Math.min((1 - GRIP_INSET) * 1, PAST_GRIP_MOST);
     assert.ok(Math.abs(grips[0].at[0] - (1 - reach)) < 1e-9);
     assert.ok(Math.abs(grips[1].at[0] - (1 + reach)) < 1e-9);
     assert.deepEqual(grips[0].at.slice(1), [0.15, 0], 'at the middle of the log\'s thickness');
     // Three: the ends and the middle; four: the ends and two between.
-    assert.deepEqual(gripsOf(box, 3).map((g) => Math.round(g.at[0] * 100) / 100), [0.15, 1, 1.85]);
+    assert.deepEqual(gripsOf(box, 3).map((g) => Math.round(g.at[0] * 100) / 100), [0.04, 1, 1.96]);
     assert.equal(gripsOf(box, 4).length, 4);
     // Long along z.
     assert.deepEqual(gripsOf({min: [-0.1, 0, -1], max: [0.1, 0.2, 1]}, 2)[1].along, [0, 0, 1]);
