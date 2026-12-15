@@ -498,6 +498,21 @@ export const createPreviewControls = (session, hooks = {}) => {
 };
 
 /**
+ * The string for a count: its own for none and for one, the plain key for any other number (no English plural is
+ * made in code; each language words its own).
+ *
+ * @param {string} key The string for any other number
+ * @param {number} n The count
+ * @returns {string} key + 'none', key + 'one', or key
+ */
+export const countKey = (key, n) => {
+    if (n === 0) {
+        return key + 'none';
+    }
+    return n === 1 ? key + 'one' : key;
+};
+
+/**
  * Start a teacher preview from an item of the story (the Story tab's "Preview from here", mod_vrroom
  * editor_storypreview startPlan()): the room clock moved on to the plan's time, then the steps before the item done in
  * order, each as it happens in the room: a conversation's ending as its 'interacted' event (the task it completes and

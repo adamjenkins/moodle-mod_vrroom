@@ -60,7 +60,7 @@ const {createSession} = await import('../../runtime/builtin/amd/src/session.js')
 const {holds} = await import('../../runtime/builtin/amd/src/conditions.js');
 const {PREVIEW_VERB} = await import('../../runtime/builtin/amd/src/graph.js');
 const {ruleRows, clockRows, nextJump, meterRows, durationText, namesOf, describe, snapshot, createPreviewControls,
-    createPreviewClock, fmt, JUMP_PAST, applyStart, startSpot} = await import('../../runtime/builtin/amd/src/previewstate.js');
+    createPreviewClock, fmt, JUMP_PAST, applyStart, startSpot, countKey} = await import('../../runtime/builtin/amd/src/previewstate.js');
 
 const AIRPORT = JSON.parse(readFileSync(new URL('../fixtures/story/showcase-cm1146.json', import.meta.url), 'utf8'));
 const SCENE = AIRPORT.scenes[0];
@@ -445,4 +445,16 @@ test('from a deadline the clock stops short of it, so the attempt is still runni
     assert.ok(Math.abs(facts.now - (720 - 30)) < 1, `${facts.now} s in`);
     assert.equal(session.closed, false, 'the preview still runs');
     session.destroy();
+});
+
+test('the "from here" notice has its own string for none, for one and for any other number, each in the lang file', () => {
+    assert.equal(countKey('previewfromhere', 0), 'previewfromherenone');
+    assert.equal(countKey('previewfromhere', 1), 'previewfromhereone');
+    assert.equal(countKey('previewfromhere', 2), 'previewfromhere');
+    assert.equal(countKey('previewfromhere', 11), 'previewfromhere');
+    const lang = readFileSync(new URL('../../runtime/builtin/lang/en/vrroomruntime_builtin.php', import.meta.url), 'utf8');
+    ['previewfromhere', 'previewfromheresaved'].forEach((key) => [0, 1, 2].forEach((n) =>
+        assert.match(lang, new RegExp(`\\$string\\['${countKey(key, n)}'\\]`), countKey(key, n))));
+    ['previewfromhereleft'].forEach((key) => [1, 2].forEach((n) =>
+        assert.match(lang, new RegExp(`\\$string\\['${countKey(key, n)}'\\]`), countKey(key, n))));
 });
