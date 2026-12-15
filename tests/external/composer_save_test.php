@@ -137,8 +137,9 @@ final class composer_save_test extends \advanced_testcase {
     }
 
     /**
-     * With the VR room activity disabled on the site, the editing teacher's save is refused (moduledisable), though
-     * moodle/course:viewhiddenactivities lets the teacher past validate_context(). Nothing is saved.
+     * With the VR room activity disabled on the site, the editing teacher's save is refused: core leaves a disabled
+     * module's activities out of the course's modinfo (get_course_mods(), m.visible = 1), so the course module is not
+     * found (invalidcoursemoduleid) before any capability is asked. Nothing is saved.
      */
     public function test_refused_when_module_disabled(): void {
         global $DB;
@@ -149,7 +150,7 @@ final class composer_save_test extends \advanced_testcase {
             composer_save::execute($fx->module->cmid, 0, self::composition(), self::glb(), self::picture());
             $this->fail('Saved with the VR room activity disabled');
         } catch (\moodle_exception $e) {
-            $this->assertSame('moduledisable', $e->errorcode);
+            $this->assertSame('invalidcoursemoduleid', $e->errorcode);
         }
         $this->assertSame(0, $DB->count_records('vrroom_packages', ['vrroomid' => $fx->module->id]));
     }

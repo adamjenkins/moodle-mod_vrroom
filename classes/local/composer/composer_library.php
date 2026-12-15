@@ -16,6 +16,7 @@
 
 namespace mod_vrroom\local\composer;
 
+use mod_vrroom\local\file_serving;
 use mod_vrroom\local\packages\package_store;
 
 /**
@@ -28,15 +29,16 @@ use mod_vrroom\local\packages\package_store;
  */
 final class composer_library {
     /**
-     * Whether a user may copy the activity's composed rooms to the site library: mod/vrroom:manage in the activity and
-     * mod/vrroom:managelibrary on the site.
+     * Whether a user may copy the activity's composed rooms to the site library: the VR room activity is enabled on the
+     * site, and the user has mod/vrroom:manage in the activity and mod/vrroom:managelibrary on the site.
      *
      * @param \context_module $context The activity's context.
      * @param int|null $userid The user, or null for the current one.
      * @return bool
      */
     public static function can_copy(\context_module $context, ?int $userid = null): bool {
-        return has_capability('mod/vrroom:manage', $context, $userid)
+        return file_serving::module_enabled()
+            && has_capability('mod/vrroom:manage', $context, $userid)
             && has_capability('mod/vrroom:managelibrary', \context_system::instance(), $userid);
     }
 
@@ -48,6 +50,7 @@ final class composer_library {
      * @param int $packageid The package, which must be a composed room of this very activity.
      * @param int $userid Who copies it.
      * @return int The library row's id.
+     * @throws \moodle_exception moduledisable when the VR room activity is disabled on the site.
      * @throws \required_capability_exception Without either capability.
      * @throws \moodle_exception composernotfound when the package is not a composed room of this activity.
      */
@@ -56,6 +59,7 @@ final class composer_library {
         if ((int)$context->instanceid !== (int)$cm->id) {
             throw new \coding_exception('The context is not the activity\'s');
         }
+        file_serving::require_module_enabled();
         require_capability('mod/vrroom:manage', $context, $userid);
         require_capability('mod/vrroom:managelibrary', \context_system::instance(), $userid);
         // The id is bound to the activity whose capability was checked.

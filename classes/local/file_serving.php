@@ -67,9 +67,10 @@ final class file_serving {
     }
 
     /**
-     * Refuse when the VR room activity is disabled on this site (module_enabled()). Pages and web services that act on
-     * an activity call it after require_login() or validate_context(): those let a teacher with
-     * moodle/course:viewhiddenactivities through to an activity whose module is disabled.
+     * Refuse when the VR room activity is disabled on this site (module_enabled()). For code given a course module it
+     * did not look up itself (composer_library::copy()): a page or web service that looks the cmid up is already
+     * refused by core, which leaves a disabled module's activities out of the course's modinfo (get_course_mods(),
+     * m.visible = 1), so get_course_and_cm_from_cmid() throws invalidcoursemoduleid.
      *
      * @throws \moodle_exception moduledisable
      */
