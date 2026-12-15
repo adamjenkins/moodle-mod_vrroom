@@ -116,7 +116,8 @@ const MESSAGE_TIME = 4000;
 
 /** The carrying notices shown as well as said (carry.js say()): what a sighted visitor would otherwise not know. */
 const SHOWN_CARRY = ['carryheld', 'carrysomeonehas', 'carrynothing', 'carryempty', 'carryspilt', 'carryheavy', 'carryhelping',
-    'carryhelpoff', 'carryputheavy', 'carrywaiting', 'carryfarend'];
+    'carryhelpoff', 'carryputheavy', 'carrywaiting', 'carryfarend', 'carrymovedwith',
+    'carrymovedwithsomeone'];
 
 /** How often the wrist panel is refreshed (s). */
 const WRIST_INTERVAL = 0.5;
@@ -3214,10 +3215,16 @@ const run = (p) => { // eslint-disable-line complexity
             helpgoal = spot.at.slice();
             controls.walkToGoal([spot.at[0], fy, spot.at[1]], {face: spot.face, nojump: true});
         }
-        // Said once, on every device, when they are first moved to their end.
+        // Said once, on every device, when they are first moved to their end; after that, each time the holder's turn or
+        // jump puts them at their end in one move (being moved by someone else, the one move a helper did not choose: in a
+        // headset it is the comfort jump's fade, on a screen a cut).
         if (how !== 'stay' && !helpsaid) {
             helpsaid = true;
             sayCarry('carryfarend');
+        } else if (how === 'jump') {
+            const body = physics.get(myhelp);
+            const name = body && body.holder && body.holder !== 'me' ? peerName(body.holder) : '';
+            sayCarry(name ? 'carrymovedwith' : 'carrymovedwithsomeone', name);
         }
     };
     const helperFeet = (peerid) => (peerfeet.has(peerid) && !peerfeet.get(peerid).seated ? peerfeet.get(peerid).feet : null);
