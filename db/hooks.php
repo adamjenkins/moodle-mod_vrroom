@@ -13,6 +13,7 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
 /**
  * Hook callbacks of mod_vrroom.
  *
@@ -25,7 +26,7 @@ defined('MOODLE_INTERNAL') || die();
 
 $callbacks = [
     [
-        // "VR room from a story" in each section's "Add content" menu (as core's subsection adds "Subsection").
+        // The "VR room from a story" link in each section's "Add content" menu (as core's subsection adds "Subsection").
         'hook' => \core_course\hook\before_activitychooserbutton_exported::class,
         'callback' => [\mod_vrroom\local\stories\menu::class, 'before_activitychooserbutton'],
     ],
