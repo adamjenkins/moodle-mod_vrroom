@@ -597,13 +597,17 @@ const legsOut = (samples, top, bottom, dx, dz, radius) => {
 
 /** Seated, how much of a column's lie over a leg the next column takes (and so on round, less each time). */
 const LAP_SPREAD = 0.7;
+/** @var {number} The spread stops at columns facing further back than this (their direction's z, +Z behind): behind the
+ * hips nothing lies out to tent over, and spread there the seated hem stood 50 mm off the hips (pose audit fault 6). */
+const LAP_BACK = 0.1;
 
 /**
  * Seated, spread where the cloth lies out over a leg to the columns either side, less with each column (hangingCloth()):
  * a raised knee tents the cloth round it, never one column standing out alone like a fin with the next ones hanging from
- * the waist. A column over a leg of its own goes as far out and as high as either.
+ * the waist. A column over a leg of its own goes as far out and as high as either. Never on round behind the hips
+ * (LAP_BACK): there the cloth stays on the body.
  *
- * @param {Object[]} cols Each column {r0, waist, reach, lap} (reach and lap changed in place).
+ * @param {Object[]} cols Each column {dz, r0, waist, reach, lap} (reach and lap changed in place).
  * @param {boolean} ring The columns go all round (the last is the first); otherwise never across the opening.
  */
 const spreadLap = (cols, ring) => {
@@ -619,7 +623,7 @@ const spreadLap = (cols, ring) => {
         for (let k = 1; k < pass.length; k++) {
             const from = lies[pass[k - 1]];
             const to = lies[pass[k]];
-            if (from.out * LAP_SPREAD > 0.01) {
+            if (from.out * LAP_SPREAD > 0.01 && !(cols[pass[k]].dz > LAP_BACK)) {
                 to.up = to.out > 0 ? Math.max(to.up, from.up * LAP_SPREAD) : from.up * LAP_SPREAD;
                 to.out = Math.max(to.out, from.out * LAP_SPREAD);
             }
