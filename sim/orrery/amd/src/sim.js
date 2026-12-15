@@ -1887,6 +1887,95 @@ export const clockTexts = (lang) => {
         full: (d) => `${year.format(at(d))}, ${time(d)}`};
 };
 
+/** @var {Object} The words of the readouts and the label until the language strings are here (label_<key>). */
+export const WORDS = Object.freeze({spring: 'Spring', summer: 'Summer', autumn: 'Autumn', winter: 'Winter', north: 'North',
+    south: 'South', yearnoon: 'Pin at noon',
+    yearmidnight: 'Pin at midnight', polaris: 'Polaris',
+    polarisnote: 'The North Star: the Earth\'s axis points here', scp: 'South Celestial Pole',
+    scpnote: 'The Earth\'s axis points here', crux: 'Southern Cross', pointers: 'The Pointers',
+    event0: 'March equinox', event1: 'June solstice', event2: 'September equinox', event3: 'December solstice',
+    begins: '{$a} begins', eclipse0: 'None', eclipse1: 'Penumbral', eclipse2: 'Partial', eclipse3: 'Total',
+    solar0: 'None', solar1: 'Partial', solar2: 'Annular', solar3: 'Total'});
+
+/** @var {string[]} The words' keys (the strings label_<key> of vrroomsim_orrery). */
+export const WORD_KEYS = Object.keys(WORDS);
+
+/**
+ * The solar eclipse at the pin in words: its kind and, while there is one, the share of the Sun's diameter covered.
+ *
+ * @param {Object} at solarAt()'s {kind, magnitude}.
+ * @param {Object} words WORDS, or the user's language's.
+ * @param {string} lang The user's language.
+ * @returns {string}
+ */
+export const solarText = (at, words, lang) => (at.kind === SOLAR.none ? words.solar0
+    : `${words[`solar${at.kind}`]} (${new Intl.NumberFormat(String(lang || 'en').replace('_', '-'),
+        {maximumFractionDigits: 3}).format(at.magnitude)})`);
+
+/**
+ * The readouts at these accumulators and values, as the panel shows them (the date and the seasons as text in the
+ * user's language): the 3D room's outputs() and the list view's reader() alike.
+ *
+ * @param {number[]} acc The accumulators.
+ * @param {number[]} values The values.
+ * @param {Object} how {words, texts (clockTexts()), lang, hold (shownSpin(); 0: the true turn)}
+ * @returns {Object} {date, time, seasonnorth, seasonsouth, distance, noonheight, daylight, insolation, sunnow,
+ *     moonage, eclipse, solar, tips: {time, date}}
+ */
+export const outputsOf = (acc, values, how) => {
+    const words = how.words;
+    const texts = how.texts;
+    const hold = how.hold || 0;
+    const r = readings(acc, values, hold);
+    const v = clampValues(values);
+    // The time where the user is (20:34 JST), with UTC as its tooltip (exhibit.js: an output's tip).
+    const moment = dayOf(acc, values);
+    let time = texts.time(moment);
+    const tips = {time: texts.utc(moment), date: `${texts.full(moment)} (${texts.utc(moment)})`};
+    if (v[1] === VIEW.year && v[7] > 0 && hold >= 0.5) {
+        time = v[7] === 2 ? words.yearmidnight : words.yearnoon;
+        delete tips.time;
+    }
+    return {date: texts.date(moment), time: time, seasonnorth: words[r.seasons[0]], seasonsouth: words[r.seasons[1]],
+        distance: r.distance, noonheight: r.noonheight, daylight: r.daylight, insolation: r.insolation,
+        sunnow: r.sunnow, moonage: r.moonage, eclipse: words[`eclipse${lunarEclipseAt(r.day).kind}`],
+        solar: solarText(solarAt(r.day, v[3], v[5]), words, how.lang), tips: tips};
+};
+
+/**
+ * The readouts without the 3D room (the simulation contract's optional reader(): the list view shows a simulation's
+ * readouts with it, at the values the student sets there): {outputs(acc, values), ready (a Promise: the words in the
+ * user's language are loaded, or could not be)}.
+ *
+ * @param {Object} [options] {strings (words to use), lang, timezone (IANA)}
+ * @returns {Object}
+ */
+export const reader = (options = {}) => {
+    const words = Object.assign({}, WORDS, options.strings || {});
+    const lang = options.lang || (typeof document !== 'undefined' && document.documentElement
+        && document.documentElement.lang) || 'en';
+    if (options.timezone) {
+        setZone(options.timezone);
+    }
+    const texts = clockTexts(lang);
+    let ready = Promise.resolve();
+    if (!options.strings && typeof window !== 'undefined' && typeof window.require === 'function') {
+        ready = new Promise((resolve) => {
+            window.require(['core/str'], (str) => {
+                str.getStrings(WORD_KEYS.map((key) => ({key: `label_${key}`, component: 'vrroomsim_orrery'})))
+                    .then((list) => {
+                        WORD_KEYS.forEach((key, i) => {
+                            words[key] = list[i];
+                        });
+                        resolve();
+                        return null;
+                    }).catch(() => resolve());
+            }, () => resolve());
+        });
+    }
+    return {outputs: (acc, values) => outputsOf(acc, values, {words: words, texts: texts, lang: lang}), ready: ready};
+};
+
 /**
  * Draw the Sun, the Earth and the Moon in an exhibit.
  *
@@ -2534,15 +2623,7 @@ export const create = (THREE, options) => {
         lines.forEach((line, i) => ctx.fillText(line, 256, 98 + i * 66, 492));
         polaris.texture.needsUpdate = true;
     };
-    const words = Object.assign({spring: 'Spring', summer: 'Summer', autumn: 'Autumn', winter: 'Winter', north: 'North',
-        south: 'South', yearnoon: 'Pin at noon',
-        yearmidnight: 'Pin at midnight', polaris: 'Polaris',
-        polarisnote: 'The North Star: the Earth\'s axis points here', scp: 'South Celestial Pole',
-        scpnote: 'The Earth\'s axis points here', crux: 'Southern Cross', pointers: 'The Pointers',
-        event0: 'March equinox', event1: 'June solstice', event2: 'September equinox', event3: 'December solstice',
-        begins: '{$a} begins', eclipse0: 'None', eclipse1: 'Penumbral', eclipse2: 'Partial', eclipse3: 'Total',
-        solar0: 'None', solar1: 'Partial', solar2: 'Annular', solar3: 'Total'},
-    options.strings || {});
+    const words = Object.assign({}, WORDS, options.strings || {});
     drawPolaris();
     drawSouthern();
     const lang = options.lang || (typeof document !== 'undefined' && document.documentElement.lang) || 'en';
@@ -2607,14 +2688,9 @@ export const create = (THREE, options) => {
         stubGeometry.attributes.position.array.set(ends);
         stubGeometry.attributes.position.needsUpdate = true;
     };
-    // The solar eclipse at the pin: its kind and, while there is one, the share of the Sun's diameter covered.
-    const solarText = (at) => (at.kind === SOLAR.none ? words.solar0
-        : `${words[`solar${at.kind}`]} (${new Intl.NumberFormat(lang, {maximumFractionDigits: 3}).format(at.magnitude)})`);
     // The words in the user's language, when the page has Moodle's string loader (not in the node tests).
     if (!options.strings && typeof window !== 'undefined' && typeof window.require === 'function') {
-        const keys = ['spring', 'summer', 'autumn', 'winter', 'north', 'south', 'yearnoon', 'yearmidnight', 'polaris',
-            'polarisnote', 'scp', 'scpnote', 'crux', 'pointers', 'event0', 'event1', 'event2', 'event3', 'begins', 'eclipse0',
-            'eclipse1', 'eclipse2', 'eclipse3', 'solar0', 'solar1', 'solar2', 'solar3'];
+        const keys = WORD_KEYS;
         window.require(['core/str'], (str) => {
             str.getStrings(keys.map((key) => ({key: `label_${key}`, component: 'vrroomsim_orrery'}))).then((list) => {
                 const more = {};
@@ -2985,20 +3061,7 @@ export const create = (THREE, options) => {
          *     moonage, eclipse, solar (the solar eclipse at the pin, with its magnitude)}
          */
         outputs(acc, values) {
-            const r = readings(acc, values, hold);
-            const v = clampValues(values);
-            // The time where the user is (20:34 JST), with UTC as its tooltip (exhibit.js: an output's tip).
-            const moment = dayOf(acc, values);
-            let time = texts.time(moment);
-            const tips = {time: texts.utc(moment), date: `${texts.full(moment)} (${texts.utc(moment)})`};
-            if (v[1] === VIEW.year && v[7] > 0 && hold >= 0.5) {
-                time = v[7] === 2 ? words.yearmidnight : words.yearnoon;
-                delete tips.time;
-            }
-            return {date: dateText(moment), time: time, seasonnorth: words[r.seasons[0]], seasonsouth: words[r.seasons[1]],
-                distance: r.distance, noonheight: r.noonheight, daylight: r.daylight, insolation: r.insolation,
-                sunnow: r.sunnow, moonage: r.moonage, eclipse: words[`eclipse${lunarEclipseAt(r.day).kind}`],
-                solar: solarText(solarAt(r.day, v[3], v[5])), tips: tips};
+            return outputsOf(acc, values, {words: words, texts: texts, lang: lang, hold: hold});
         },
 
         /**

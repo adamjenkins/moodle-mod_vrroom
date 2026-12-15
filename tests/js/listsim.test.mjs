@@ -1,0 +1,154 @@
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * The list view is the accessible way through a room, so every task must be doable there (2026-12-15: the orrery's
+ * three "read" tasks, its daylight, noon height and distance, could not be done in the list view: a simulation's
+ * readouts were left out of it). A simulation exhibit in the list now has its settings (the pin, the day) as numbers
+ * and its readouts with their values from the module's reader(), read once shown.
+ *
+ * Run from the repository root: node --import ./tests/js/support/amd-names.mjs --test tests/js/listsim.test.mjs
+ *
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+
+globalThis.document = globalThis.document || {createElement: () => ({getContext: () => null, style: {}})};
+
+const listview = await import('../../runtime/builtin/amd/src/listview.js');
+const orrery = await import('../../sim/orrery/amd/src/sim.js');
+
+/** The orrery's parameters as the exhibit's item carries them (vrroomsim_orrery\sim::params(), registry describe()). */
+const CHOICES = {view: [0, 2, 1], moon: [0, 1], heat: [0, 1, 2], follow: [0, 1, 2, 3, 4, 5], yearspin: [0, 1, 2],
+    pinlock: [0, 1], shadows: [0, 1], diagram: [0, 1], seasons: [0, 1], axis: [0, 1]};
+const PARAM = {day: {min: 1, max: 365, default: 1, step: 1, unit: ''},
+    latitude: {min: -90, max: 90, default: 35.7, step: 0.1, unit: '°'},
+    longitude: {min: -180, max: 180, default: 139.7, step: 0.1, unit: '°'}};
+const params = orrery.PARAMS.map((id) => Object.assign({id: id, title: id}, PARAM[id] || {min: 0,
+    max: Math.max(...CHOICES[id]), default: CHOICES[id][0], step: 1, unit: '',
+    choices: CHOICES[id].map((v) => ({value: v, title: String(v)})), local: id === 'follow'}));
+
+/** The orrery of the showcase activities 13, 14 and 16 (cm 1280, 1281, 1283), opening on 21 June at Tokyo's pin. */
+const ITEM = {id: 'room-orrery', kind: 'exhibit', name: 'Orrery', opens_with: {sim: {day: 172}},
+    exhibit: {title: 'Sun, Earth and Moon', builtin: true, sim: {module: 'orrery', available: true, params: params},
+        readouts: ['daylight', 'noonheight', 'distance'].map((id) => ({id: id, title: id, source: 'sim', output: id,
+            unit: {daylight: 'h', noonheight: '°', distance: 'million km'}[id]}))}};
+
+test('the list view offers a simulation exhibit\'s readouts, and the orrery\'s three read tasks are theirs', () => {
+    assert.equal(typeof listview.listSim, 'function', 'the list view shows a simulation\'s readouts');
+    const sim = listview.listSim(ITEM);
+    assert.ok(sim, 'the orrery has a part in the list');
+    // The three tasks' targets (survey of cm 1280, 1281, 1283: read-daylight, read-noon, read-distance).
+    assert.deepEqual(sim.events, ['room-orrery-readout-daylight', 'room-orrery-readout-noonheight',
+        'room-orrery-readout-distance']);
+    assert.deepEqual(sim.controls.map((c) => c.id), ['day', 'latitude', 'longitude'], 'the day and the pin, as numbers');
+    assert.equal(sim.values[orrery.PARAMS.indexOf('day')], 172, 'the teacher\'s opening day');
+});
+
+test('the orrery\'s readouts without the 3D room: Tokyo on 21 June, as the 3D panel shows them', async() => {
+    assert.equal(typeof orrery.reader, 'function', 'the orrery can be read without the 3D room');
+    const r = orrery.reader({strings: {}});
+    await r.ready;
+    const sim = listview.listSim(ITEM);
+    const out = r.outputs([], sim.values);
+    // The 3D panel's values on cm 1281 (probe 2026-12-15 19:40): 21 June, 14.4 h, 77.7°, 152 million km.
+    assert.equal(out.daylight, 14.4);
+    assert.equal(out.noonheight, 77.7);
+    assert.equal(Math.round(out.distance), 152);
+    assert.match(out.date, /June 21|21 June/);
+});
+
+test('a setting changed in the list moves the readouts: the pin at Sydney in June has a short day', async() => {
+    assert.equal(typeof orrery.reader, 'function', 'the orrery can be read without the 3D room');
+    assert.equal(typeof listview.listSim, 'function', 'the list view shows a simulation\'s readouts');
+    const r = orrery.reader({strings: {}});
+    const sim = listview.listSim(ITEM);
+    const values = sim.values.slice();
+    values[orrery.PARAMS.indexOf('latitude')] = -33.9;
+    values[orrery.PARAMS.indexOf('longitude')] = 151.2;
+    const out = r.outputs([], values);
+    assert.ok(out.daylight < 10.5, `Sydney's June day: ${out.daylight} h`);
+});
+
+/**
+ * A stand-in for the list's readouts and its block: closest() finds the block and the room's scene, querySelector(All)
+ * the readout cells and the setting inputs.
+ *
+ * @param {Object[]} readouts The item's readouts.
+ * @returns {Object} {list, cells}
+ */
+const fakeList = (readouts) => {
+    const cells = readouts.map((r) => ({dataset: {output: r.output}, textContent: ''}));
+    const block = {querySelectorAll: () => []};
+    const scene = {dataset: {scene: 'main'}};
+    const list = {
+        dataset: {item: ITEM.id, pending: '1'},
+        isConnected: true,
+        closest: (sel) => ({'[data-region="vrroom-list-sim"]': block, '[data-scene]': scene}[sel] || null),
+        querySelector: (sel) => cells.find((c) => sel.includes(`"${c.dataset.output}"`)) || null,
+        querySelectorAll: (sel) => (sel.startsWith('dd') ? cells : []),
+    };
+    return {list, cells};
+};
+
+test('a simulation\'s readouts are not read once the list view is closed while they load', async() => {
+    // Review of list-sim (2026-12-15, dev-docs review-list-sim-2026-12-15.md finding 1): closing the list while the
+    // module's strings loaded still recorded the readouts as read, after the session's 'terminated'.
+    let release = null;
+    const ready = new Promise((resolve) => {
+        release = resolve;
+    });
+    const module = {reader: () => ({ready: ready, outputs: () => ({daylight: 14.4, noonheight: 77.7, distance: 152})})};
+    const {list} = fakeList(ITEM.exhibit.readouts);
+    let running = true;
+    const reads = [];
+    listview.wireSim(list, {item: ITEM, timezone: 'Asia/Tokyo', live: () => running,
+        read: (block, scene) => reads.push(scene), load: (name, done) => done(module)});
+    running = false;
+    list.isConnected = false;
+    release();
+    await ready;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.deepEqual(reads, [], 'no readout is read after the list view stopped');
+});
+
+test('a readout cell is found whatever its output id holds, and only a value is shown in it', async() => {
+    // Review findings 2 and 3: an output id with a quote broke the cell's selector, and an output named 'tips' (the
+    // module's hints, an object) showed "[object Object]".
+    const item = JSON.parse(JSON.stringify(ITEM));
+    item.exhibit.readouts = [{id: 'q', title: 'q', source: 'sim', output: 'a"b', unit: ''},
+        {id: 't', title: 't', source: 'sim', output: 'tips', unit: ''},
+        {id: 'd', title: 'd', source: 'sim', output: 'daylight', unit: 'h'}];
+    const ready = Promise.resolve();
+    const module = {reader: () => ({ready: ready, outputs: () => ({'a"b': 3, tips: {daylight: 'x'}, daylight: 14.4})})};
+    const {list, cells} = fakeList(item.exhibit.readouts);
+    // The browser's selector parser: a quote inside the attribute value must be escaped.
+    list.querySelector = (sel) => {
+        const m = /^dd\[data-output="((?:[^"\\]|\\.)*)"\]$/.exec(sel);
+        if (!m) {
+            throw new SyntaxError(`not a valid selector: ${sel}`);
+        }
+        return cells.find((c) => c.dataset.output === m[1].replace(/\\(.)/g, '$1')) || null;
+    };
+    globalThis.CSS = globalThis.CSS || {escape: (s) => String(s).replace(/["\\\]]/g, '\\$&')};
+    listview.wireSim(list, {item: item, timezone: '', live: () => true, read: () => null,
+        load: (name, done) => done(module)});
+    await ready;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.deepEqual(cells.map((c) => c.textContent), ['3', '', '14.4 h']);
+});

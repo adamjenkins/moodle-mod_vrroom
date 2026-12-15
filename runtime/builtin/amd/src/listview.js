@@ -37,7 +37,7 @@ import {itemChangeTexts} from 'vrroomruntime_builtin/announcer';
 import {createItemIcon} from 'vrroomruntime_builtin/inventory';
 import {renderQuestion} from 'vrroomruntime_builtin/question';
 import {mediaItems} from 'vrroomruntime_builtin/media';
-import {valueAt, shown} from 'vrroomruntime_builtin/exhibitreadouts';
+import {valueAt, shown, withUnit} from 'vrroomruntime_builtin/exhibitreadouts';
 import {eventId} from 'vrroomruntime_builtin/exhibit';
 import {BADGES, region, plainText, announce, showMessage, clearMessage, startScene} from 'vrroomruntime_builtin/util';
 import {createMeterHud, shownMeters} from 'vrroomruntime_builtin/meterview';
@@ -157,6 +157,7 @@ const exhibitContext = (item) => {
         readitem: item.id,
         ...insideContext(inside),
         ...simContext(sim),
+        ...simReadoutsContext(item),
     };
 };
 
@@ -180,12 +181,146 @@ const insideContext = (inside) => ({
  * @param {Object|null} sim The exhibit's simulation.
  * @returns {Object}
  */
+/**
+ * A simulation exhibit's part of the list view (the list is the accessible way through a room: every task in it must
+ * be doable there, a simulation's readouts too): the settings the student can change in the list (a number each: a
+ * parameter that is not a choice and not the student's own view), its readouts (source 'sim'), their event ids, and the
+ * values it opens with (the package's defaults, the teacher's opens_with.sim within the limits, as in 3D). The values
+ * come from the module's reader() (the simulation contract's optional THREE-free part); a module without one shows
+ * the settings as text only, as before.
+ *
+ * @param {Object} item Interactable.
+ * @returns {Object|null} {module, values, controls: [{index, id, title, min, max, step, value}],
+ *     readouts: [{id, title, unit, output}], events: [event id]}
+ */
+export const listSim = (item) => {
+    const ex = item && item.kind === 'exhibit' ? item.exhibit : null;
+    const sim = ex && ex.sim && ex.sim.available && Array.isArray(ex.sim.params) ? ex.sim : null;
+    if (!sim) {
+        return null;
+    }
+    const opens = item.opens_with && item.opens_with.sim && typeof item.opens_with.sim === 'object' ? item.opens_with.sim : {};
+    const values = sim.params.map((p) => (Number.isFinite(Number(opens[p.id]))
+        ? Math.min(p.max, Math.max(p.min, Number(opens[p.id]))) : p.default));
+    const offered = !item.tools || item.tools.readouts !== false;
+    const readouts = offered ? (ex.readouts || []).filter((r) => r.source === 'sim' && r.output) : [];
+    return {
+        module: String(sim.module),
+        values: values,
+        controls: sim.params.map((p, index) => ({p: p, index: index}))
+            .filter(({p}) => !(Array.isArray(p.choices) && p.choices.length) && !p.local)
+            .map(({p, index}) => ({index: index, id: p.id,
+                title: plainText(p.unit ? `${p.title || p.id} (${p.unit})` : p.title || p.id),
+                min: p.min, max: p.max, step: p.step || 'any', value: values[index]})),
+        readouts: readouts.map((r) => ({id: r.id, title: plainText(r.title || r.id), unit: r.unit || '', output: r.output})),
+        events: readouts.map((r) => eventId(item.id, 'readout', r.id)),
+    };
+};
+
 const simContext = (sim) => ({
     hassim: !!sim,
     simparams: sim ? sim.params.map((p) => ({title: plainText(p.title || p.id),
         range: plainText(`${p.min}–${p.max} ${p.unit || ''}`.trim()), start: plainText(`${p.default} ${p.unit || ''}`.trim())}))
         : [],
 });
+
+/**
+ * A simulation's settings and readouts in the list (listSim()): filled by wireSims() once its module is loaded.
+ *
+ * @param {Object} item Interactable.
+ * @returns {Object} {hassimreadouts, simcontrols, simreadouts, simevents}
+ */
+const simReadoutsContext = (item) => {
+    const sim = listSim(item);
+    return {
+        hassimreadouts: !!sim && sim.readouts.length > 0,
+        simcontrols: sim ? sim.controls : [],
+        simreadouts: sim ? sim.readouts : [],
+        simevents: sim ? sim.events.join(' ') : '',
+    };
+};
+
+/**
+ * One simulation exhibit's settings and readouts in the list (listSim(), the listview template's
+ * vrroom-list-simreadouts): its module's reader() gives the values, again as the student changes a setting (the module's
+ * rebase() as in 3D: a new date starts the days from it). Shown once there are values; read then if its card is open
+ * (else when it is opened, readTables()).
+ *
+ * @param {Element} list The readouts list (dl data-region="vrroom-list-simreadouts").
+ * @param {Object} how {item, timezone, read(block, sceneid), live() still running, load(name, done) the AMD loader}
+ */
+export const wireSim = (list, how) => {
+    const block = list.closest('[data-region="vrroom-list-sim"]');
+    const item = how.item;
+    const sim = listSim(item);
+    if (!sim || !block || typeof how.load !== 'function') {
+        return;
+    }
+    // Closed while the module or its strings loaded: nothing more is shown or read (no 'interacted' after the
+    // session's 'terminated'; review of list-sim 2026-12-15, finding 1).
+    const live = () => how.live() && list.isConnected !== false;
+    how.load(`vrroomsim_${sim.module}/sim`, (module) => {
+        if (!live() || typeof module.reader !== 'function') {
+            return;
+        }
+        const reader = module.reader({timezone: how.timezone || ''});
+        let values = sim.values.slice();
+        let acc = [];
+        if (typeof module.opening === 'function') {
+            const start = item.opens_with && item.opens_with.sim && typeof item.opens_with.sim === 'object'
+                ? item.opens_with.sim : {};
+            const done = module.opening(start, values.slice());
+            if (done && Array.isArray(done.acc) && Array.isArray(done.values)) {
+                acc = done.acc;
+                values = done.values;
+            }
+        }
+        const fill = () => {
+            if (!live()) {
+                return;
+            }
+            const out = reader.outputs(acc, values) || {};
+            sim.readouts.forEach((r) => {
+                const dd = list.querySelector(`dd[data-output="${CSS.escape(String(r.output))}"]`);
+                const v = out[r.output];
+                if (dd) {
+                    // Only a value: the module's other outputs (its tips, an object) are not readouts.
+                    dd.textContent = typeof v === 'number' || typeof v === 'string' ? withUnit(v, r.unit) : '';
+                }
+            });
+        };
+        block.querySelectorAll('[data-region="vrroom-list-simparam"]').forEach((input) => {
+            input.addEventListener('change', () => {
+                const i = Number(input.dataset.index);
+                const p = item.exhibit.sim.params[i];
+                const v = Number(input.value);
+                if (!p || !Number.isFinite(v)) {
+                    return;
+                }
+                const before = values.slice();
+                values[i] = Math.min(p.max, Math.max(p.min, v));
+                input.value = String(values[i]);
+                acc = typeof module.rebase === 'function' ? module.rebase(acc, before, values) : acc;
+                fill();
+            });
+        });
+        reader.ready.then(() => {
+            if (!live()) {
+                return null;
+            }
+            fill();
+            block.querySelectorAll('.d-none[data-region="vrroom-list-simset"], .d-none[data-region='
+                + '"vrroom-list-simreadouts"]').forEach((e) => e.classList.remove('d-none'));
+            delete list.dataset.pending;
+            const body = list.closest('[hidden]');
+            const scene = list.closest('[data-scene]');
+            if (!body && scene) {
+                how.read(block, scene.dataset.scene);
+            }
+            return null;
+        }).catch(() => null);
+    });
+};
 
 /**
  * Template context of one item (labels that need strings are filled in later).
@@ -1003,11 +1138,27 @@ export const start = (root, session, config) => {
             // in 3D a click on its gauge or on its line of the panel (exhibit.js readReadout); not a locked exhibit's.
             const readTables = (body, sceneid) => {
                 body.querySelectorAll('[data-readouts]').forEach((table) => {
-                    if (!session.isObjectLocked(table.dataset.item)) {
+                    // A simulation's readouts count once their values are shown (wireSims()).
+                    if (!table.dataset.pending && !session.isObjectLocked(table.dataset.item)) {
                         table.dataset.readouts.split(' ').filter((id) => id).forEach((id) => {
                             session.record('interacted', 'object', id, sceneid);
                         });
                     }
+                });
+            };
+            // Each simulation exhibit's settings and readouts (wireSim()), read only while the list view runs.
+            const wireSims = (within) => {
+                within.querySelectorAll('[data-region="vrroom-list-simreadouts"]').forEach((list) => {
+                    const item = scenes.flatMap((sc) => (Array.isArray(sc.interactables) ? sc.interactables : []))
+                        .find((i) => String(i.id) === list.dataset.item);
+                    wireSim(list, {
+                        item: item,
+                        timezone: config.timezone || '',
+                        read: readTables,
+                        live: () => !stopped,
+                        load: typeof window.require === 'function'
+                            ? (name, done) => window.require([name], done, () => null) : null,
+                    });
                 });
             };
             const openStation = (button, quiet) => {
@@ -1073,6 +1224,7 @@ export const start = (root, session, config) => {
             };
 
             const listview = region(root, 'vrroom-listview');
+            wireSims(listview);
             listview.addEventListener('click', (e) => {
                 const stationbutton = e.target.closest('[data-action="vrroom-open-station"]');
                 if (stationbutton) {
