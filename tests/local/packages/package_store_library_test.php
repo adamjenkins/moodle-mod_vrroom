@@ -219,6 +219,79 @@ final class package_store_library_test extends \advanced_testcase {
     }
 
     /**
+     * With the VR room activity disabled on the site, a librarian who manages the activity is refused (moduledisable),
+     * compose.php does not offer the copy, and nothing reaches the library.
+     */
+    public function test_copy_refused_when_module_disabled(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        $id = $this->save($fx, self::shop());
+        \core\plugininfo\mod::enable_plugin('vrroom', 0);
+        $this->assertFalse(composer_library::can_copy($fx->context));
+        try {
+            composer_library::copy($fx->cm, $fx->context, $id, (int)$fx->teacher->id);
+            $this->fail('Copied with the VR room activity disabled');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('moduledisable', $e->errorcode);
+        }
+        $this->assertSame(0, $DB->count_records('vrroom_packages', ['vrroomid' => 0]));
+    }
+
+    /**
+     * A librarian who manages an activity in one course is refused a package of an activity in another course, which
+     * that librarian has no role in: the id is bound to the activity whose capability was checked (composernotfound).
+     */
+    public function test_package_of_another_course_refused(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course(['summary' => '']);
+        $module = $generator->create_module('vrroom', ['course' => $course->id]);
+        [, $cm] = get_course_and_cm_from_cmid($module->cmid, 'vrroom');
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+        $this->setUser($teacher);
+        $theirs = $this->save((object)[
+            'cm' => $cm,
+            'context' => \context_module::instance($module->cmid),
+            'teacher' => $teacher,
+        ], self::shop());
+        $this->setUser($fx->teacher);
+        try {
+            composer_library::copy($fx->cm, $fx->context, $theirs, (int)$fx->teacher->id);
+            $this->fail('A package of another course was copied');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('composernotfound', $e->errorcode);
+        }
+        $this->assertSame(0, $DB->count_records('vrroom_packages', ['vrroomid' => 0]));
+    }
+
+    /**
+     * A user who may manage the site library but has no role in the course is refused for want of mod/vrroom:manage,
+     * and nothing reaches the library.
+     */
+    public function test_librarian_without_manage_refused(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        $id = $this->save($fx, self::shop());
+        $generator = $this->getDataGenerator();
+        $librarian = $generator->create_user();
+        $roleid = $generator->create_role();
+        assign_capability('mod/vrroom:managelibrary', CAP_ALLOW, $roleid, \context_system::instance()->id, true);
+        role_assign($roleid, $librarian->id, \context_system::instance()->id);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->setUser($librarian);
+        $this->assertFalse(composer_library::can_copy($fx->context));
+        try {
+            composer_library::copy($fx->cm, $fx->context, $id, (int)$librarian->id);
+            $this->fail('Copied without mod/vrroom:manage');
+        } catch (\required_capability_exception $e) {
+            $this->assertSame('nopermissions', $e->errorcode);
+            $this->assertStringContainsString(get_string('vrroom:manage', 'mod_vrroom'), $e->getMessage());
+        }
+        $this->assertSame(0, $DB->count_records('vrroom_packages', ['vrroomid' => 0]));
+    }
+
+    /**
      * Only a composed room is copied by the composer's action, and package_store::copy_to_library() copies only an
      * activity's package, never a library row.
      */

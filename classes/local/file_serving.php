@@ -65,4 +65,17 @@ final class file_serving {
         global $DB;
         return (bool)$DB->get_field('modules', 'visible', ['name' => 'vrroom']);
     }
+
+    /**
+     * Refuse when the VR room activity is disabled on this site (module_enabled()). Pages and web services that act on
+     * an activity call it after require_login() or validate_context(): those let a teacher with
+     * moodle/course:viewhiddenactivities through to an activity whose module is disabled.
+     *
+     * @throws \moodle_exception moduledisable
+     */
+    public static function require_module_enabled(): void {
+        if (!self::module_enabled()) {
+            throw new \moodle_exception('moduledisable', 'error', '', 'vrroom');
+        }
+    }
 }

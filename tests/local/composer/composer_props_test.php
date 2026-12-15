@@ -192,6 +192,34 @@ final class composer_props_test extends \advanced_testcase {
     }
 
     /**
+     * A model in composer/props/ that is a symbolic link to a .glb outside the folder is left out (the reader takes
+     * the real path), and composerprop.php gets no file for it; a real model beside it is kept.
+     */
+    public function test_symlink_out_of_the_folder_is_left_out(): void {
+        global $CFG;
+        $rug = self::fixtures() . '/testgood/composer/props/rug.glb';
+        $outside = make_request_directory();
+        copy($rug, $outside . '/outside.glb');
+        $dir = make_request_directory();
+        mkdir($dir . '/composer/props', $CFG->directorypermissions, true);
+        copy($rug, $dir . '/composer/props/real.glb');
+        $this->assertTrue(symlink($outside . '/outside.glb', $dir . '/composer/props/link.glb'));
+        $entry = ['category' => 'decor', 'size' => [1, 0.01, 1], 'obstacle' => false];
+        file_put_contents($dir . '/composer/props.json', json_encode(['schema' => 'vrroom-props/1', 'props' => [
+            ['id' => 'real', 'file' => 'composer/props/real.glb'] + $entry,
+            ['id' => 'link', 'file' => 'composer/props/link.glb'] + $entry,
+        ]]));
+
+        composer_props::phpunit_set_packs(['testlink' => $dir]);
+        $this->assertSame(['testlink/real'], array_keys(composer_props::all()));
+        $this->assertDebuggingCalled(
+            'Room pack testlink, composer/props.json: props[1]: link: file is not a .glb file in composer/props/'
+        );
+        $this->assertNull(composer_props::file('testlink/link'));
+        $this->assertNotNull(composer_props::file('testlink/real'));
+    }
+
+    /**
      * A prop part of an installed prop is kept as the contract has it; an unknown prop key is refused on its field
      * 'prop', and so are the fields a prop does not have.
      */
