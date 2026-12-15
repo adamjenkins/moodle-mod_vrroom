@@ -7038,7 +7038,9 @@ export const createAvatar = (THREE, appearance, options) => {
      */
     function clothSeat() {
         if (seatweight > 0 && lastseat) {
-            return {weight: seatweight, top: lastseat.position[1]};
+            // Its footprint too: a robe falls over a chair's edges (a bench, wide, has no sides; a back stops it).
+            return {weight: seatweight, top: lastseat.position[1], at: [lastseat.position[0], lastseat.position[2]],
+                wide: lastseat.wide, back: lastseat.back};
         }
         if (actframe && actframe.floor > 0 && lastpose) {
             const spec = BODIES[bodyshape] || BODIES.capsule;

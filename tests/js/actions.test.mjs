@@ -535,8 +535,6 @@ const shownCloth = (a) => {
     return found;
 };
 
-/** Columns and rings of a hanging cloth's vertices (avatarwardrobe CLOTH: 28 segments, 7 rings). */
-const CLOTH_GRID = {columns: 29, rings: 8};
 
 /**
  * How far the cloth's worst vertex stands out from the middle of its two neighbours in its ring (m): a fin or a sliver
@@ -548,6 +546,13 @@ const CLOTH_GRID = {columns: 29, rings: 8};
 const clothFin = (a) => {
     const mesh = shownCloth(a);
     const pos = mesh.geometry.attributes.position;
+    // Its grid, from itself (avatarwardrobe CLOTH: 28 segments, 7 rings, or 14 for long cloth): the top ring is at v = 1.
+    const uv = mesh.geometry.attributes.uv;
+    let columns = 0;
+    for (let k = 0; k < uv.count; k++) {
+        columns += uv.getY(k) === 1 ? 1 : 0;
+    }
+    const CLOTH_GRID = {columns, rings: pos.count / columns};
     const at = (r, i) => new THREE.Vector3().fromBufferAttribute(pos, r * CLOTH_GRID.columns + i);
     let most = 0;
     for (let r = 1; r < CLOTH_GRID.rings; r++) {

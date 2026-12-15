@@ -356,3 +356,55 @@ test('seated, a skirt to mid-calf comes down from the seat to the knees gently: 
     });
     assert.deepEqual(bad, [], bad.join('; '));
 });
+
+/**
+ * Where a seated long robe's cloth is: the lowest point beside the seat (past its side, within its depth) and how far
+ * the hem's middle front stands back from its front-most point.
+ *
+ * @param {string} outfit The costume.
+ * @returns {Object} {side: y (m, Infinity if none), back: m}
+ */
+const drape = (outfit) => {
+    const a = pose({outfit}, true);
+    let side = Infinity;
+    let front = Infinity;
+    let middle = -Infinity;
+    a.group.traverse((o) => {
+        if (!(o.isMesh && o.visible && o.name === 'costumecloth')) {
+            return;
+        }
+        const uv = o.geometry.attributes.uv;
+        points(o).forEach((p, i) => {
+            if (Math.abs(p.x) > 0.23 && p.z > -0.2 && p.z < 0.25) {
+                side = Math.min(side, p.y);
+            }
+            front = Math.min(front, p.z);
+            if (uv.getY(i) < 0.001 && Math.abs(p.x) < 0.05 && p.z < 0) {
+                middle = Math.max(middle, p.z);
+            }
+        });
+    });
+    a.dispose();
+    return {side, back: middle - front};
+};
+
+test('seated on a chair, a long robe falls over the seat\'s sides and sags back between the shins', () => {
+    // MAVR Overseer, 2026-12-15: "seated, the long garments (wizard, hanbok, gown) read as a box with the front panels
+    // hanging as flat blades beside and between the shins, seen from behind" (then: "start A1+A2 ... seat-edge fall and
+    // sag between the shins, more rings"). On main the cloth beside the seat ended in a flat ring at the seat's top
+    // (0.45 m), and the front hung plumb from the knees, its middle level with its front-most point.
+    const bad = [];
+    ['gown', 'wizard', 'hanbok', 'sari', 'yukata'].forEach((outfit) => {
+        const {side, back} = drape(outfit);
+        // eslint-disable-next-line no-console
+        console.log(outfit, `seated, beside the seat down to ${side.toFixed(2)} m; the hem's middle front ` +
+            `${(back * 1000).toFixed(0)} mm behind its front-most point`);
+        if (!(side < 0.3)) {
+            bad.push(`${outfit}: beside the seat the cloth ends at ${side.toFixed(2)} m (the seat is at 0.45 m)`);
+        }
+        if (outfit !== 'gown' && back < 0.025) {
+            bad.push(`${outfit}: the hem's middle front only ${(back * 1000).toFixed(0)} mm behind its front-most point`);
+        }
+    });
+    assert.deepEqual(bad, [], bad.join('; '));
+});
