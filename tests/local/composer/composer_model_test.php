@@ -719,8 +719,15 @@ final class composer_model_test extends \advanced_testcase {
         for ($s = 0; $s < 24; $s++) {
             $a = 2 * M_PI * $s / 24;
             $b = 2 * M_PI * ($s + 1) / 24;
-            self::add_wall($positions, $cx + $radius * cos($a), $cz + $radius * sin($a), $cx + $radius * cos($b),
-                $cz + $radius * sin($b), $y0, $y1);
+            self::add_wall(
+                $positions,
+                $cx + $radius * cos($a),
+                $cz + $radius * sin($a),
+                $cx + $radius * cos($b),
+                $cz + $radius * sin($b),
+                $y0,
+                $y1
+            );
         }
     }
 
