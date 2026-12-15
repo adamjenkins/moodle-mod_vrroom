@@ -108,7 +108,7 @@ final class composer_document_test extends \advanced_testcase {
     public static function broken_provider(): array {
         $names = ['notjson', 'schema', 'id', 'emptytitle', 'htmltitle', 'longtitle', 'unknowntype', 'rot', 'infinite',
             'diagonalwall', 'doortoowide', 'longsign', 'notresizable', 'twostarts', 'nostart', 'samespot', 'paspot',
-            'screenname', 'toomanyparts', 'outside', 'farapproach', 'nofloor', 'modelbase', 'badsky', 'badzone', 'toowide',
+            'screenname', 'toomanyparts', 'outside', 'farapproach', 'behindapproach', 'nofloor', 'modelbase', 'badsky', 'badzone', 'toowide',
             'fivelevels', 'groundnotzero', 'levelstooclose', 'levelstoofar', 'levelsfalling', 'longlevelname', 'htmllevelname',
             'stairsnoto', 'stairstosame', 'stairstomissing', 'stairsnarrow', 'stairswide', 'stairsdepth', 'stairsrot',
             'stairsfloatto'];
@@ -189,6 +189,10 @@ final class composer_document_test extends \advanced_testcase {
                 break;
             case 'farapproach':
                 $doc['places'][3]['approach'] = [3, 0, 0];
+                break;
+            case 'behindapproach':
+                // 0.6 m behind the seat (it faces -z): one would step over the seat to sit (the SIST benches, 2026-12-15).
+                $doc['places'][3]['approach'] = [3, 0, 2.6];
                 break;
             case 'nofloor':
                 array_shift($doc['parts']);
