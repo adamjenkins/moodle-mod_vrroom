@@ -1912,7 +1912,7 @@ export const holdWrist = (shoulder, point, reach) => {
  * Held things (avatars-lazy setHeld(), setHeldObjects()): at most this many per person (two hands), and a thing
  * wider than wide (m, across) is held in both hands, each on one side of it, at most most (m) from its middle.
  */
-export const HELD = Object.freeze({max: 2, wide: 0.4, most: 0.35, thin: 0.02, grip: 0.2, across: 0.07, front: 0.3});
+export const HELD = Object.freeze({max: 2, wide: 0.4, most: 0.35, thin: 0.02, grip: 0.2, across: 0.07, front: 0.2});
 
 /**
  * A grip on a piece several people carry (VRRoom's shared carrying), checked: {at: [x, y, z], along: [x, y, z] (unit)}

@@ -668,7 +668,8 @@ export const createAvatarLayer = (THREE, options) => {
 
     /**
      * The holder's name over each thing someone holds (a rod), for the others to see who has it: made when they take
-     * it, moved over it each frame, gone when they let go (REVIEW-rods-readiness C.11).
+     * it, moved over it each frame, gone when they let go (REVIEW-rods-readiness C.11). None over a piece several carry
+     * with grips (a log): the holders' own names are just over it (carry7, 2026-12-15: the small tags repeated them).
      *
      * @param {Object} entry The peer's entry.
      * @param {string} peerid
@@ -676,6 +677,8 @@ export const createAvatarLayer = (THREE, options) => {
      */
     const markHeld = (entry, peerid, list) => {
         const tags = entry.tags || (entry.tags = new Map());
+        // Not over a piece several carry (one with a grip): each holder's own name is just over it already.
+        list = roomroot ? list.filter((item) => !gripInRoom(THREE, item, roomroot)) : list;
         const keys = new Set(list.map((item) => item.key));
         tags.forEach((tag, key) => {
             if (!keys.has(key) || !tag || tag.object.parent !== roomroot) {
@@ -701,19 +704,11 @@ export const createAvatarLayer = (THREE, options) => {
                 return;
             }
             tagbox.setFromObject(item.object);
-            const grip = gripInRoom(THREE, item, roomroot);
             if (tagbox.isEmpty()) {
                 item.object.getWorldPosition(heldat);
             } else {
                 tagbox.getCenter(heldat);
                 heldat.y = tagbox.max.y;
-            }
-            if (grip) {
-                // A piece several carry: each name over that person's own grip, so each reads at its own end.
-                const top = heldat.y;
-                heldat.set(...grip.at);
-                roomroot.localToWorld(heldat);
-                heldat.y = top;
             }
             heldat.y += TAG.above + TAG.height / 2;
             roomroot.worldToLocal(heldat);
@@ -1731,7 +1726,7 @@ export const createAvatarLayer = (THREE, options) => {
          * @param {Object[]} list Up to HELD.max {key: string, object: THREE.Object3D (in the room), hand: 'left' |
          *     'right' | null (not used yet: the side is chosen from where it is), grip? ({at, along}: a piece several
          *     carry, in its own frame, metres from its origin with its scale in; both hands close on it either side of
-         *     the grip, and the name tag floats over the grip)}; [] for none.
+         *     the grip, and no name tag over it: the holder's own is just above)}; [] for none.
          */
         setHeld(peerid, list) {
             if (disposed || typeof peerid !== 'string' || !peerid) {

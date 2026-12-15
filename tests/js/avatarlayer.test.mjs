@@ -371,7 +371,7 @@ test('flying peers: aloft over a walk floor, over none, in a flat room; taking o
     assert.equal(stepFlight(state, false, 3000 + FLIGHT.dwell), false);
 });
 
-test('carrying a log with another: the hands close on the person\'s own grip, either side of it along the log, and the name floats over it', () => {
+test('carrying a log with another: the hands close on the person\'s own grip, either side of it along the log, carried low, with no second name tag', () => {
     // A 2 m log, turned a quarter (its own x runs along the room's -Z), its near end in front of p1, who faces it
     // (owner's picture, 2026-12-15: the helper reached at air 2 m away, at the log's middle). The grip is the near end
     // (85 % of the half length from the middle), in the log's own frame.
@@ -412,14 +412,24 @@ test('carrying a log with another: the hands close on the person\'s own grip, ei
         log.position.set(0.85, 1.0, -0.45);
         step(800);
         on([new THREE.Vector3(-0.2, 1, -0.45), new THREE.Vector3(0.2, 1, -0.45)], 'the log across');
-        // Its name over the grip, not over the log's middle 0.85 m further on.
-        const tag = root.children.find((o) => o !== avatar && o !== log && o.visible !== false && o.position.y > 1.05);
-        assert.ok(tag, 'a name tag');
-        assert.ok(Math.hypot(tag.position.x, tag.position.z + 0.45) < 0.01, `the name over the grip, not the log's middle: ` +
-            `${tag.position.toArray()}`);
-        // A bad grip is no grip: the log is held as any wide thing (both hands, across it).
+        // Carried low, as a heavy log is (MAVR Overseer, 2026-12-15, carry7: "a heavy log is carried low, at hip or waist
+        // height with arms nearly straight down"): the grip 0.65 m under the eyes and 0.25 m ahead. The hands go down to
+        // it, HELD.front (0.2 m) ahead of the head at least, not pushed out to arm's length.
+        log.position.set(0.85, 0.95, -0.25);
+        step(800);
+        on([new THREE.Vector3(-0.2, 0.95, -0.25), new THREE.Vector3(0.2, 0.95, -0.25)], 'the log carried low');
+        // No name over a piece several carry: each holder's own tag is just over it (carry7: the small tags repeated them).
+        const tags = () => root.children.filter((o) => o.name === 'vrroom-nametag' && o.visible !== false);
+        assert.equal(tags().length, 0, 'no name tag over a log carried with a grip');
+        // A bad grip is no grip: the log is held as any wide thing (both hands, across it), with its holder's name over it.
         layer.setHeld('p1', [{key: 'log', object: log, hand: null, grip: {at: [0, 0], along: [0, 0, 0]}}]);
         step(100);
+        assert.equal(tags().length, 1, 'the holder\'s name over a thing held without a grip');
+        // Exactly: a log across the body 0.22 m ahead is held where it is (HELD.front 0.2), not pushed out to 0.3 m.
+        const low = holdPoints([{at: [0, 0.95, -0.22], half: 1, grip: {at: [0, 0.95, -0.22], along: [1, 0, 0]}}],
+            [0, 1.6, 0], 0);
+        low.forEach((h, i) => assert.ok(Math.abs(h[2] + 0.22) < 1e-9 && Math.abs(h[1] - 0.95) < 1e-9,
+            `held low and close: the ${i ? 'right' : 'left'} hand at ${h.map((v) => v.toFixed(3))}, not 0.22 m ahead`));
     } finally {
         globalThis.performance.now = real;
         layer.dispose();
