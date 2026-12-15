@@ -71,7 +71,10 @@ final class uninstall_test extends \advanced_testcase {
         ], true);
         $this->setAdminUser();
 
-        $names = array_keys(vrroom_user_preferences());
+        // A preference named by a pattern (the story problems dismissed, one per activity) is set under a real name.
+        $real = \mod_vrroom\local\story\dismissals::name((int)$vrroom->cmid);
+        $pattern = \mod_vrroom\local\story\dismissals::NAME_PATTERN;
+        $names = array_map(fn($name) => $name === $pattern ? $real : $name, array_keys(vrroom_user_preferences()));
         $this->assertNotEmpty($names);
         foreach ($names as $name) {
             set_user_preference($name, $name === 'mod_vrroom_movement' ? 'run' : 1, $student);

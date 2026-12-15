@@ -202,14 +202,12 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
      */
     public function test_export_story_dismissals(): void {
         $teacher = $this->getDataGenerator()->create_user();
-        set_user_preference('mod_vrroom_storydismissed_' . $this->vrroom->cmid, json_encode(['zone_nested zone:a,zone:b']),
-            $teacher);
-        set_user_preference('mod_vrroom_storydismissed_' . $this->vrroom->cmid, json_encode(['label_empty label:x']),
-            $this->students[1]);
+        $name = 'mod_vrroom_storydismissed_' . $this->vrroom->cmid;
+        set_user_preference($name, json_encode(['zone_nested zone:a,zone:b']), $teacher);
+        set_user_preference($name, json_encode(['label_empty label:x']), $this->students[1]);
 
         provider::export_user_preferences((int)$teacher->id);
         $prefs = writer::with_context(\context_system::instance())->get_user_preferences('mod_vrroom');
-        $name = 'mod_vrroom_storydismissed_' . $this->vrroom->cmid;
         $this->assertSame('zone_nested zone:a,zone:b', $prefs->$name->value);
         $this->assertSame(
             get_string('privacy:metadata:preference:mod_vrroom_storydismissed', 'mod_vrroom'),

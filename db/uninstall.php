@@ -58,6 +58,9 @@ function xmldb_vrroom_uninstall(): bool {
             'mod_vrroom_followview']
     );
     $DB->delete_records_select('user_preferences', "name $insql", $params);
+    // And the story problems teachers dismissed, one preference per activity (mod_vrroom_storydismissed_<cmid>).
+    $like = $DB->sql_like_escape(\mod_vrroom\local\story\dismissals::PREFIX) . '%';
+    $DB->delete_records_select('user_preferences', $DB->sql_like('name', ':name'), ['name' => $like]);
 
     // The glb file type, only when this plugin added it.
     if (get_config('mod_vrroom', 'addedglbtype')) {
