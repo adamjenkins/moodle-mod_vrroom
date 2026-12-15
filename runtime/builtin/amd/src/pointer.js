@@ -42,13 +42,16 @@ export const createPointer = (THREE, env) => {
     let seated = false;
     let at = null;
     let mark = null;
+    // Whether the button was last shown: joining or leaving the live room, or a headset, changes it as the seat does.
+    let shown = null;
 
     /** Show the button while seated in a live room on a screen, pressed while on. */
     const showButton = () => {
+        shown = seated && env.isLive() && !env.isXr();
         if (!env.button) {
             return;
         }
-        env.button.classList.toggle('d-none', !seated || !env.isLive() || env.isXr());
+        env.button.classList.toggle('d-none', !shown);
         env.button.setAttribute('aria-pressed', on ? 'true' : 'false');
     };
 
@@ -121,8 +124,15 @@ export const createPointer = (THREE, env) => {
             showButton();
         },
 
-        /** Each frame: follow the middle of the view, and draw one's own dot. */
+        /**
+         * Each frame: show or hide the button as the live room is joined or left, follow the middle of the view, and
+         * draw one's own dot.
+         */
         update() {
+            if (shown !== (seated && env.isLive() && !env.isXr())) {
+                // Sitting and then joining (a phone's order) changes no seat, so the seat alone cannot show it.
+                showButton();
+            }
             if (!on) {
                 return;
             }
