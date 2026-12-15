@@ -447,6 +447,7 @@ const buildState = (message) => {
     const optional = {sl: stateSlide(message.sl), ex: buildExhibits(message.ex), hd: message.hd === true || null,
         qa: stateFloor(message.qa), dn: stateDance(message.dn), wg: stateGoal(message.wg), fm: stateFlight(message.fm),
         pk: statePoke(message.pk), fl: isPeerId(message.fl) ? message.fl : null, nf: stateUnfollow(message.nf),
+        ft: message.ft === true || null,
         ot: isPeerId(message.ot) ? message.ot : null, go: isItemId(message.go) ? message.go : null,
         rd: message.rd === true || null, rl: isItemId(message.rl) ? message.rl : null,
         hc: typeof message.hc === 'string' && BODY_KEY.test(message.hc) ? message.hc : null};

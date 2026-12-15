@@ -236,6 +236,8 @@ class LiveController extends Emitter {
         this.flight = null;
         // The last poke this person gave ("poke1"): {p, at, d, s, n, b}, or null.
         this.poke = null;
+        // Seen in the follow view (sent as ft with "fly1"): their avatar faces the way it walks (VR avatar's FOLLOW_FACE).
+        this.facetravel = false;
         this.clockoffsets = new Map();
         this.peerstates = new Map();
         // Shared actors' driver (live/driver): when each peer last sent actors, and this tab's visibility.
@@ -1767,6 +1769,9 @@ class LiveController extends Emitter {
         if (this.flight && this.carries('fly1')) {
             state.fm = this.flight;
         }
+        if (this.facetravel && this.carries('fly1')) {
+            state.ft = true;
+        }
         if (this.poke && this.carries('poke1')) {
             state.pk = Object.assign({}, this.poke);
         }
@@ -1836,6 +1841,21 @@ class LiveController extends Emitter {
             return;
         }
         this.flight = next;
+        this.sendState();
+    }
+
+    /**
+     * Whether this person is seen in the follow view (sent with the own state as ft, with "fly1"): the others' copy of
+     * their avatar then faces the way it walks, as their own does (owner, 2026-12-15).
+     *
+     * @param {boolean} on
+     */
+    setFaceTravel(on) {
+        const next = !!on;
+        if (next === this.facetravel) {
+            return;
+        }
+        this.facetravel = next;
         this.sendState();
     }
 

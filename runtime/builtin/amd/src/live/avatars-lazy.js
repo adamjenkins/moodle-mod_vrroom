@@ -903,13 +903,16 @@ export const createAvatarLayer = (THREE, options) => {
     };
 
     /**
-     * Show a peer's fly mode on their avatar (the cape, the ghost).
+     * Show a peer's fly mode on their avatar (the cape, the ghost), and whether they walk in their follow view (ft).
      *
      * @param {Object} entry Peer entry.
      */
     const flyMode = (entry) => {
         if (entry.avatar && typeof entry.avatar.setFlyMode === 'function') {
             entry.avatar.setFlyMode(entry.flymode || '');
+        }
+        if (entry.avatar && typeof entry.avatar.setFaceTravel === 'function') {
+            entry.avatar.setFaceTravel(entry.facetravel === true);
         }
     };
 
@@ -1003,6 +1006,8 @@ export const createAvatarLayer = (THREE, options) => {
         entry.mic = typeof state.mic === 'string' ? state.mic : 'off';
         // Their fly mode (VRRoom's fm: 'fly' or 'noclip', none on the ground): the cape, and through walls the ghost.
         entry.flymode = state.fm === 'fly' || state.fm === 'noclip' ? state.fm : '';
+        // Seen in their follow view (ft): their avatar faces the way it walks.
+        entry.facetravel = state.ft === true;
         flyMode(entry);
     };
 
@@ -1768,6 +1773,18 @@ export const createAvatarLayer = (THREE, options) => {
             // Watching themselves: they settle sooner and move a little within a way of sitting.
             if (selfentry && fresh && typeof avatar.setSelfView === 'function') {
                 avatar.setSelfView(true);
+            }
+        },
+
+        /**
+         * Whether the own avatar is seen in the follow view (VR Companion's selfview.js): told to the others with the
+         * own state, so their copy of it faces the way it walks too (owner, 2026-12-15).
+         *
+         * @param {boolean} on
+         */
+        setFaceTravel(on) {
+            if (live && typeof live.setFaceTravel === 'function') {
+                live.setFaceTravel(!!on);
             }
         },
 

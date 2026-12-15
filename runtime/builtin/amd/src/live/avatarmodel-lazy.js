@@ -510,6 +510,18 @@ export const flightLean = (vx, vz, yaw) => {
 export const TRAVEL = Object.freeze({from: 2, full: 3, most: 70 * Math.PI / 180, back: 110 * Math.PI / 180, ease: 0.2});
 
 /**
+ * Facing the way walked in the follow view (owner, 2026-12-15: "In follow views, when walking, the avatar needs to walk
+ * in the direction that he's walking. ... And only when it stops does it turn to face the direction that the camera is
+ * pointed in."; setFaceTravel()): at any speed over start (m/s) the body turns to the way of travel, strafing, on a
+ * diagonal or backwards (it turns round and walks towards the camera), at most rate (radians/s: 90° in about 0.2 s)
+ * easing in over ease (s); under stop it is standing, and after settle (s: a quick stop and start does not wobble) it
+ * turns back to the look the same way. The head leads towards the look by at most lead (radians); the speed is the
+ * head's own, smoothed over smooth (s: the gait's is too slow to tell a stop).
+ */
+export const FOLLOW_FACE = Object.freeze({start: 0.3, stop: 0.15, rate: 8, ease: 0.04, settle: 0.15, lead: 0.5,
+    smooth: 0.05});
+
+/**
  * How far the body turns from the look towards the way of travel (TRAVEL).
  *
  * @param {number} vx Head velocity x (m/s, room).
@@ -2986,6 +2998,10 @@ export const createAvatar = (THREE, appearance, options) => {
     let headextra = 0;
     // The body's turn from the look towards the way of travel (TRAVEL), eased.
     let travelturn = 0;
+    // The follow view's facing (FOLLOW_FACE, setFaceTravel()): on, the head's smoothed motion, moving or not, how long
+    // stopped (s) and the turn it holds (from the look).
+    let facetravel = false;
+    const follow = {vx: 0, vz: 0, x: null, z: null, moving: false, stopped: 0, turn: 0};
     // The seated chest's turn after the head (radians), eased (CHEST_TURN.ease) so a look turns it gently.
     let chestturn = 0;
     let bodylean = 0;
@@ -7109,6 +7125,50 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
+     * The follow view's facing (FOLLOW_FACE): turn the body (travelturn, from the look) to the way the head moves, at
+     * any speed; stopped for FOLLOW_FACE.settle, back to the look.
+     *
+     * @param {number[]} raw The head as posed.
+     * @param {number} dt Seconds since the last frame.
+     */
+    function followTurn(raw, dt) {
+        if (follow.x === null || dt === 0) {
+            follow.vx = 0;
+            follow.vz = 0;
+        } else {
+            const k = 1 - Math.exp(-dt / FOLLOW_FACE.smooth);
+            const vx = (raw[0] - follow.x) / dt;
+            const vz = (raw[2] - follow.z) / dt;
+            // A jump (a teleport) is no walk.
+            if (Math.hypot(vx, vz) < 20) {
+                follow.vx += (vx - follow.vx) * k;
+                follow.vz += (vz - follow.vz) * k;
+            }
+        }
+        follow.x = raw[0];
+        follow.z = raw[2];
+        const speed = Math.hypot(follow.vx, follow.vz);
+        follow.moving = speed > (follow.moving ? FOLLOW_FACE.stop : FOLLOW_FACE.start);
+        if (follow.moving) {
+            follow.stopped = 0;
+            follow.turn = Math.atan2(-follow.vx, -follow.vz) - yaw;
+        } else {
+            follow.stopped += dt;
+            if (follow.stopped >= FOLLOW_FACE.settle) {
+                follow.turn = 0;
+            }
+        }
+        const want = Math.atan2(Math.sin(follow.turn - travelturn), Math.cos(follow.turn - travelturn));
+        if (reducedMotion() || dt === 0) {
+            travelturn += want;
+        } else {
+            const most = FOLLOW_FACE.rate * dt;
+            travelturn += Math.max(-most, Math.min(most, want * (1 - Math.exp(-dt / FOLLOW_FACE.ease))));
+        }
+        travelturn = Math.atan2(Math.sin(travelturn), Math.cos(travelturn));
+    }
+
+    /**
      * Put the head, body and hands where the last pose says.
      */
     function applyPose() {
@@ -7133,6 +7193,15 @@ export const createAvatar = (THREE, appearance, options) => {
         }
         moveHead(h);
         placeBody(h, raw);
+        if (facetravel && seatweight === 0) {
+            // Facing the way walked in the follow view, the head turns with the body and leads towards the look a little
+            // (FOLLOW_FACE.lead), never over the shoulder.
+            const turn = Math.atan2(Math.sin(yaw - bodyyaw), Math.cos(yaw - bodyyaw));
+            const keep = Math.max(-FOLLOW_FACE.lead, Math.min(FOLLOW_FACE.lead, turn));
+            if (keep !== turn) {
+                head.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(yaxis, keep - turn));
+            }
+        }
         body.position.set(bodycentre[0], bodycentre[1], bodycentre[2]);
         body.rotation.set(0, bodyyaw, 0);
         // The outfit hangs from the head like the body; a floating device also tilts a little.
@@ -7468,11 +7537,16 @@ export const createAvatar = (THREE, appearance, options) => {
         // Faster than a walk, standing or flying, the body turns to the way of travel; seated, dancing, acting or in the
         // designer's walk in place it keeps the look's.
         const travelling = seatweight === 0 && !dance && !action && walkdemo === 0;
-        const turnto = travelling ? travelTurn(gait.vx, gait.vz, yaw) : 0;
-        if (reducedMotion() || dt === 0 || !travelling) {
-            travelturn = turnto;
+        if (facetravel && travelling) {
+            followTurn(raw, dt);
         } else {
-            travelturn += (turnto - travelturn) * (1 - Math.exp(-dt / TRAVEL.ease));
+            follow.x = null;
+            const turnto = travelling ? travelTurn(gait.vx, gait.vz, yaw) : 0;
+            if (reducedMotion() || dt === 0 || !travelling) {
+                travelturn = turnto;
+            } else {
+                travelturn += (turnto - travelturn) * (1 - Math.exp(-dt / TRAVEL.ease));
+            }
         }
         // The floor: the room's, or a standing head's height below the head. A head that moves
         // carries the estimate with it (stairs, ramps); a head that stays and goes down (crouching)
@@ -7740,6 +7814,17 @@ export const createAvatar = (THREE, appearance, options) => {
          */
         setFlying(on) {
             flying = !!on;
+        },
+
+        /**
+         * The follow view (VR Companion's selfview.js, the follow view's levels; for others in the room, their state's
+         * ft): on, the body faces the way it walks at any speed and turns back to the look when it stops (FOLLOW_FACE);
+         * off (first person), a walk keeps the look and only a run turns the body (TRAVEL).
+         *
+         * @param {boolean} on
+         */
+        setFaceTravel(on) {
+            facetravel = !!on;
         },
 
         /**
