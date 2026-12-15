@@ -597,9 +597,6 @@ const legsOut = (samples, top, bottom, dx, dz, radius) => {
 
 /** Seated, how much of a column's lie over a leg the next column takes (and so on round, less each time). */
 const LAP_SPREAD = 0.7;
-/** @var {number} The spread stops at columns facing further back than this (their direction's z, +Z behind): behind the
- * hips nothing lies out to tent over, and spread there the seated hem stood 50 mm off the hips (pose audit fault 6). */
-const LAP_BACK = 0.1;
 /**
  * @var {number} A short closed hem (a jumper's, a T-shirt's: CLOTH.hem long at most, no opening, all round) is snug: its top
  * this far (m) outside the torso, where other cloth's top keeps 8 mm or the waist's radius. Seated it hangs on the body and
@@ -611,8 +608,8 @@ const SNUG = 0.003;
 /**
  * Seated, spread where the cloth lies out over a leg to the columns either side, less with each column (hangingCloth()):
  * a raised knee tents the cloth round it, never one column standing out alone like a fin with the next ones hanging from
- * the waist. A column over a leg of its own goes as far out and as high as either. Never on round behind the hips
- * (LAP_BACK): there the cloth stays on the body.
+ * the waist. A column over a leg of its own goes as far out and as high as either. Never on to a snug hem's columns (SNUG):
+ * they stay on the body. (Stopped behind the hips for all cloth, a long skirt's seated hem stuck out in a shard there.)
  *
  * @param {Object[]} cols Each column {still (it takes no share), r0, waist, reach, lap} (reach and lap changed in place).
  * @param {boolean} ring The columns go all round (the last is the first); otherwise never across the opening.
@@ -781,7 +778,7 @@ const hangingCloth = (kit, material, spec) => {
                 if (snug && state.body.radiusAt) {
                     upright = (state.body.radiusAt(top) + SNUG) * flat + (spec.gap || 0);
                 }
-                const still = dz > LAP_BACK || snug;
+                const still = snug;
                 // The waist leans with the torso about the body's centre (avatarbody torsoFrame()): below the centre it
                 // goes back as the body leans forwards, so the hem stays on the body all round (never a ring standing off
                 // it in front and cut by it behind); the cloth still hangs straight down from there.

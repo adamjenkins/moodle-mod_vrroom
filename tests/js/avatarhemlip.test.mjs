@@ -239,3 +239,48 @@ test('seated, the hem\'s lower edge runs smoothly round (no notch where the lap 
     });
     assert.deepEqual(bad, [], bad.join('; '));
 });
+
+test('seated, long skirts have no shard behind or at the sides: no point folds out of its ring', () => {
+    // MAVR Overseer, 2026-12-15, the regression sheet: stopping the lap's spread behind the hips for all cloth (it is for
+    // the snug hem only) left the skirt's, the dress's and the hanbok's seated hem with a shard behind the left hip. The
+    // measure: a point's distance off the line between its neighbours in its ring, over their spacing (main: 0.27 at most;
+    // the gown, the wizard's robe and the winter coat fold behind already on main, 0.49 to 1.26, and are not held to it).
+    const bad = [];
+    ['skirt', 'dress', 'hanbok', 'sari', 'kilt', 'yukata', 'qipao'].forEach((outfit) => {
+        const a = pose({outfit}, true);
+        let worst = {ratio: 0, at: null};
+        a.group.traverse((o) => {
+            if (!(o.isMesh && o.visible && o.name === 'costumecloth')) {
+                return;
+            }
+            const uv = o.geometry.attributes.uv;
+            const rings = new Map();
+            points(o).forEach((p, i) => {
+                const v = uv.getY(i).toFixed(4);
+                rings.set(v, [...(rings.get(v) || []), {u: uv.getX(i), p}]);
+            });
+            rings.forEach((ring) => {
+                ring.sort((x, y) => x.u - y.u);
+                for (let i = 1; i < ring.length - 1; i++) {
+                    const [a0, q, b0] = [ring[i - 1].p, ring[i].p, ring[i + 1].p];
+                    // Behind and at the sides only (the avatar faces -Z): the lap's front corners fold by design.
+                    if (q.z <= -0.15) {
+                        continue;
+                    }
+                    const ab = b0.clone().sub(a0);
+                    const t = Math.max(0, Math.min(1, q.clone().sub(a0).dot(ab) / ab.lengthSq()));
+                    const ratio = q.distanceTo(a0.clone().add(ab.multiplyScalar(t))) / a0.distanceTo(b0);
+                    if (ratio > worst.ratio) {
+                        worst = {ratio, at: q.toArray().map((v) => +v.toFixed(3))};
+                    }
+                }
+            });
+        });
+        a.dispose();
+        console.log(outfit, `worst fold behind or at the sides ${worst.ratio.toFixed(2)} at ${worst.at}`);
+        if (worst.ratio > 0.3) {
+            bad.push(`${outfit}: a shard, a point folded ${worst.ratio.toFixed(2)} of its neighbours' spacing out at ${worst.at}`);
+        }
+    });
+    assert.deepEqual(bad, [], bad.join('; '));
+});
