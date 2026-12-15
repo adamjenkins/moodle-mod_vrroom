@@ -2446,12 +2446,13 @@ export const CAPE = Object.freeze({cols: 10, rows: 9, wrap: 1.85, over: 0.04, ri
  * 20 m, and a hair cap lies 0.03 mm off the skull, a beard on the face, a coat on the torso (tests/js/
  * avatarzfight.test.mjs). Each layer is drawn with a polygon offset of its level (factor and units times it) towards
  * the camera: the body 0, the hips over the tops of the legs 0.5, what lies on the body 1 (costume parts 1 and on by
- * order, each over the last), on that 2.
+ * order, each over the last), on that 2. A constant offset only (units): with a slope factor (-1) a layer came through
+ * at silhouettes, and SwiftShader counted more flips than with none (cape-jitter-2026-12-15 in the dev-docs).
  */
 const DEPTH_LAYERS = Object.freeze({levels: {torsohips: 0.5, facescreen: 1, strands: 1, lefthand: 1, righthand: 1,
     leftshoeupper: 1, rightshoeupper: 1, leftshoesole: 1, rightshoesole: 1, costumepart: 1, beardface: 2, beardlower: 2,
     ties: 2, costumecloth: 2.5, lefthem: 2, righthem: 2, leftshoecollar: 2, rightshoecollar: 2, cloth: 2.5},
-    part: 0.2, factor: -1, units: -2});
+    part: 0.2, factor: 0, units: -4});
 
 /**
  * The ghost of flying through walls (owner, 2026-12-05: "a little bit see-through, so a little ghosty ... still be
