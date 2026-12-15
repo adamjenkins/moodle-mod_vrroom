@@ -1970,10 +1970,11 @@ html.vrroom-noscroll body {
         white-space: nowrap;
     }
     /* The live room panel's Join for a room (outside fullscreen the panel is above the room): kept left of the page's
-       accessibility button at the bottom right, and scrolled to, or tabbed to, above Moodle's sticky footer (80 px). */
+       accessibility button at the bottom right, and scrolled to, or tabbed to, above Moodle's sticky footer, whose
+       height Boost sets on the page as --sticky-footer-total-height (none on a page without one). */
     .vrroom-liveroom [data-action="vrroom-live-joinroom"] {
         margin-right: 3.5rem;
-        scroll-margin-bottom: 6rem;
+        scroll-margin-bottom: calc(var(--sticky-footer-total-height, 0px) + 1rem);
     }
 }
 

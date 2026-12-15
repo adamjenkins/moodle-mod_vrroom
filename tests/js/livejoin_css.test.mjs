@@ -71,7 +71,12 @@ test('on a narrow screen the room row\'s Join keeps clear of the bottom-right co
     assert.ok(rem(decl, 'margin-right') >= 3.5, 'margin-right of 3.5 rem or more');
 });
 
-test('scrolled or tabbed to on a narrow screen, the Join stops above the sticky footer', () => {
-    const decl = rule(narrow(), JOIN);
-    assert.ok(rem(decl, 'scroll-margin-bottom') >= 6, 'scroll-margin-bottom of 6 rem or more (the footer is 80 px)');
+test('scrolled or tabbed to on a narrow screen, the Join stops above the sticky footer, however tall the page makes it', () => {
+    const decl = rule(narrow(), JOIN) || '';
+    // Boost sets --sticky-footer-total-height on body.hasstickyfooter for the footer it shows (the 4 rem footer, the
+    // 2.5 rem supplementary one, or both: theme/boost/scss/moodle/core.scss), so the margin follows the page's own
+    // footer, not a number copied from it, and is only a small gap on a page with none.
+    const m = decl.match(/scroll-margin-bottom:\s*calc\(\s*var\(--sticky-footer-total-height,\s*0(px)?\)\s*\+\s*([\d.]+)rem\s*\)/);
+    assert.ok(m, 'scroll-margin-bottom: calc(var(--sticky-footer-total-height, 0px) + a gap)');
+    assert.ok(Number(m[2]) >= 0.5, 'a gap of half a rem or more above the footer');
 });
