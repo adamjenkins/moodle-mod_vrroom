@@ -114,6 +114,11 @@ final class composer_store {
         // The walk grid is at most 1000 x 1000 cells (composer_document::MAX_EXTENT); give it room to be worked out.
         raise_memory_limit(MEMORY_EXTRA);
         if ($model) {
+            // A model's grid is up to composer_model::MAX_CELLS (2 million cells). Measured 2026-12-15 on the airport and
+            // campsite room models (500 m ground planes, so the full 0.2 m grid): about 530 to 600 MB and 15 to 18 s in
+            // PHP 8.4, more than MEMORY_EXTRA (512 MB) and close to a default time limit.
+            raise_memory_limit(MEMORY_HUGE);
+            \core_php_time_limit::raise(300);
             $walk = self::model_walk($doc, $roomglb);
             $modelbounds = $walk['bounds'];
         } else {
