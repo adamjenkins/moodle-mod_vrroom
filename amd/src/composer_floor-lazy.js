@@ -120,14 +120,12 @@ export const largestFloor = (result, step = 0) => { // eslint-disable-line compl
             if (k < rows - 1) {
                 next.push(c + cols);
             }
-            for (const m of next) {
-                for (let l = 0; l < layers; l++) {
-                    const other = m * layers + l;
-                    if (group[other] === 0 && isFree(result, other)
-                            && Math.abs(heightOf(result, other) - h) <= JOIN + EPS) {
-                        group[other] = id;
-                        stack[top++] = other;
-                    }
+            // Every surface of the four neighbours, cell by cell and layer by layer.
+            const others = next.flatMap((m) => Array.from({length: layers}, (_, l) => m * layers + l));
+            for (const other of others) {
+                if (group[other] === 0 && isFree(result, other) && Math.abs(heightOf(result, other) - h) <= JOIN + EPS) {
+                    group[other] = id;
+                    stack[top++] = other;
                 }
             }
         }

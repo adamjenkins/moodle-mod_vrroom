@@ -1165,7 +1165,7 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
      *
      * @param {MouseEvent} e The click.
      */
-    const placeModelScreen = (e) => {
+    const placeModelScreen = (e) => { // eslint-disable-line complexity
         const entry = entryOf('screen');
         const size = Array.isArray(entry.size) ? entry.size : [1.6, 0.9, 0.05];
         const centre = Number(entry.centre) || 1.6;

@@ -754,7 +754,11 @@ export const contentBounds = (triangles, start) => { // eslint-disable-line comp
                 best = bin;
             }
         });
-        floory = best !== null ? (best + 0.5) * HEIGHT_BIN : (Number.isFinite(lowy) ? lowy : 0);
+        if (best !== null) {
+            floory = (best + 0.5) * HEIGHT_BIN;
+        } else {
+            floory = Number.isFinite(lowy) ? lowy : 0;
+        }
     }
     const bodylow = floory + BAND[0];
     const bodyhigh = floory + TALL;
@@ -844,18 +848,17 @@ export const contentBounds = (triangles, start) => { // eslint-disable-line comp
             }
             const ci = c % gcols;
             const ck = Math.floor(c / gcols);
-            for (let dk = -1; dk <= 1; dk++) {
-                for (let di = -1; di <= 1; di++) {
-                    const mi = ci + di;
-                    const mk = ck + dk;
-                    if (mi < 0 || mi >= gcols || mk < 0 || mk >= grows) {
-                        continue;
-                    }
-                    const m = mk * gcols + mi;
-                    if (marked[m] && label[m] < 0) {
-                        label[m] = group.id;
-                        stack.push(m);
-                    }
+            // The eight neighbours and the cell itself, row by row (dk, then di, each from -1 to 1).
+            for (let d = 0; d < 9; d++) {
+                const mi = ci + (d % 3) - 1;
+                const mk = ck + Math.floor(d / 3) - 1;
+                if (mi < 0 || mi >= gcols || mk < 0 || mk >= grows) {
+                    continue;
+                }
+                const m = mk * gcols + mi;
+                if (marked[m] && label[m] < 0) {
+                    label[m] = group.id;
+                    stack.push(m);
                 }
             }
         }
