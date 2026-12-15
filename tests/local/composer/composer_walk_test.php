@@ -178,8 +178,21 @@ final class composer_walk_test extends \advanced_testcase {
         if (array_key_exists('placeProblems', $expect)) {
             $this->assertSame($expect['placeProblems'], array_column($places, 'name'), 'placeProblems');
         }
+        // The shared seat rule (the owner's, 2026-12-15): settle_seats() as settleSeats() in the browser.
+        $settled = composer_walk::settle_seats($result, $doc['places']);
+        if (array_key_exists('settledApproaches', $expect)) {
+            foreach ($expect['settledApproaches'] as $name => $approach) {
+                $seat = array_values(array_filter($settled, fn($p) => ($p['name'] ?? null) === $name))[0];
+                $this->assertSame(array_map('floatval', $approach), array_map('floatval', $seat['approach']),
+                    "settled approach of $name");
+            }
+        }
+        $placessettled = composer_walk::place_problems($result, $settled);
+        if (array_key_exists('settledPlaceProblems', $expect)) {
+            $this->assertSame($expect['settledPlaceProblems'], array_column($placessettled, 'name'), 'settledPlaceProblems');
+        }
         $stairs = composer_walk::stair_problems($doc, $catalogue, $result);
-        $this->assertSame(array_merge($result['problems'], $stairs, $places), $walk['problems']);
+        $this->assertSame(array_merge($result['problems'], $stairs, $placessettled), $walk['problems']);
 
         // The same result through the separate calls.
         $surfaces = composer_walk::surfaces($doc, $catalogue);
@@ -499,5 +512,18 @@ final class composer_walk_test extends \advanced_testcase {
         $doc['parts'][2]['to'] = 5;
         $walk = composer_walk::walk($doc, self::catalogue());
         $this->assertContains(['code' => 'stairbadlevels', 'name' => 'stairs_1'], $walk['problems']);
+    }
+
+    /**
+     * A chair pulled up to a table, named as a seat with its approach under the table, is sat on from beside it: the
+     * save's walk (composer_walk::walk()) finds no unreached place and hands back the seat with a side approach (the
+     * owner's seat rule, 2026-12-15; the shared fixture seat-at-table.json, which composer_walk.test.mjs runs too).
+     */
+    public function test_chair_at_a_table_is_sat_on_from_beside(): void {
+        $fixture = json_decode(file_get_contents(__DIR__ . '/../../fixtures/composer/seat-at-table.json'), true);
+        $walk = composer_walk::walk($fixture['composition'], self::catalogue());
+        $this->assertSame([], array_values(array_filter($walk['problems'], fn($p) => $p['code'] === 'placeunreached')));
+        $seat = array_values(array_filter($walk['doc']['places'], fn($p) => $p['kind'] === 'seat'))[0];
+        $this->assertEqualsWithDelta([-0.537, 0.0, 0.75], array_map('floatval', $seat['approach']), 1e-9);
     }
 }

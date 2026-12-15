@@ -18,7 +18,8 @@
  * fixtures (tests/fixtures/composer) are run against the server's copy by tests/local/composer/composer_walk_test.php.
  *
  * A fixture's expect block may give freeCount, reachedCount, problems (codes of the walk's and the stairs' problems,
- * compared sorted), placeProblems (names), reachedLevels (sorted indices of the levels with a reached cell) and
+ * compared sorted), placeProblems (names), settledApproaches (name => the approach settleSeats() gives that seat),
+ * settledPlaceProblems (names, after settleSeats()), reachedLevels (sorted indices of the levels with a reached cell) and
  * flightsReached (how many flights have a reached cell). A key that is absent is not asserted.
  *
  * Run from the repository root: node --test tests/js/composer_walk.test.mjs
@@ -33,7 +34,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {floors, obstacles, computeWalk, walkMesh, placeProblems, CELL, surfaces, railings, stairsOf, stairProblems,
-    layerY, STEPUP, LANDING, RAIL_T, RAIL_H} from '../../amd/src/composer_walk-lazy.js';
+    layerY, STEPUP, LANDING, RAIL_T, RAIL_H, settleSeats} from '../../amd/src/composer_walk-lazy.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixturedir = path.join(here, '..', 'fixtures', 'composer');
@@ -141,6 +142,16 @@ for (const file of files) {
         if (expect.placeProblems !== undefined) {
             const names = placeProblems(result, doc.places).map((p) => p.name);
             assert.deepEqual(names, expect.placeProblems, 'placeProblems');
+        }
+        const settled = settleSeats(result, doc.places);
+        if (expect.settledApproaches !== undefined) {
+            Object.entries(expect.settledApproaches).forEach(([name, approach]) => {
+                assert.deepEqual(settled.find((p) => p.name === name).approach, approach, `settled approach of ${name}`);
+            });
+        }
+        if (expect.settledPlaceProblems !== undefined) {
+            assert.deepEqual(placeProblems(result, settled).map((p) => p.name), expect.settledPlaceProblems,
+                'settledPlaceProblems');
         }
         if (expect.reachedLevels !== undefined) {
             const levels = result.layers.filter((l) => l.kind === 'level' && reachedIn(l) > 0).map((l) => l.level);
