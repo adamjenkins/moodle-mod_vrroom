@@ -529,6 +529,11 @@
 }
 
 /* The room editor's Story tab (editor_story): the flow diagram, its list and the room clock's table. */
+/* Picking a point in the room editor's 3D view for a person's patrol (editor_view pickPoint). */
+[data-region="vrroom-editor-canvas"].vrroom-editor-picking {
+    cursor: crosshair;
+}
+
 .vrroom-story-diagramwrap {
     overflow-x: auto;
     border: 1px solid #dee2e6;

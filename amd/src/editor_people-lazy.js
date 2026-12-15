@@ -101,6 +101,25 @@ export const peopleOf = (scene, spots = []) => {
  * @param {Object} options {loadModel: () → Promise of live/avatarmodel-lazy}
  * @returns {Object} {group, sync(scene, spots) → Promise, update(nowms), list(), dispose()}
  */
+/**
+ * The person a click in the 3D view hit: a part of their body, or one of their patrol's dots (then which point).
+ *
+ * @param {Object} object the THREE.Object3D hit
+ * @returns {Object|null} {id, point: the patrol point's index, or -1 for the body}, or null for no one
+ */
+export const personOfHit = (object) => {
+    for (let o = object; o; o = o.parent) {
+        const data = o.userData || {};
+        if (data.vrroomPatrolPoint) {
+            return {id: String(data.vrroomPatrolPoint), point: Number(data.vrroomPatrolIndex) || 0};
+        }
+        if (data.vrroomCharacter) {
+            return {id: String(data.vrroomCharacter), point: -1};
+        }
+    }
+    return null;
+};
+
 export const createPeopleLayer = (THREE, options) => {
     const group = new THREE.Group();
     group.name = 'vrroom-editor-people';
@@ -134,10 +153,11 @@ export const createPeopleLayer = (THREE, options) => {
         }
         const marks = new THREE.Group();
         marks.name = `vrroom-editor-patrol-${person.id}`;
-        person.patrol.forEach((q) => {
+        person.patrol.forEach((q, i) => {
             const dot = new THREE.Mesh(dotgeometry, material);
             dot.position.set(q[0], q[1] + DOT, q[2]);
             dot.userData.vrroomPatrolPoint = person.id;
+            dot.userData.vrroomPatrolIndex = i;
             marks.add(dot);
         });
         // The patrol walks its points round and round (characters.js: index + 1 modulo the points).

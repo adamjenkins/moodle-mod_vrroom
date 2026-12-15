@@ -1691,6 +1691,8 @@ const start = (root, api, response, strings) => {
         },
         deleteSelection: deleteSelection,
         duplicateSelection: duplicateSelection,
+        // A person (or their patrol dot) clicked in the 3D view: their card opens, as the Story tab's Edit does.
+        openPerson: (id) => goToItem('person', id),
         // The inspector's action buttons (resetroleplaces: "Reset to the room's own role-play places").
         inspectorAction: (name) => {
             if (name === 'resetroleplaces') {
@@ -2407,6 +2409,43 @@ const start = (root, api, response, strings) => {
     }).catch(Notification.exception);
     // The activity's cut scenes (editor_cutscenes).
     cutscenesPanel(region(root, 'vrroom-editor-cutscenes'), model, context, api, announce, () => view);
+    /**
+     * Open an item where it is edited (the Story tab's Edit, a person clicked in the 3D view).
+     *
+     * @param {string} kind person, houserule, objective, rule, screen or label
+     * @param {string} id
+     */
+    const goToItem = (kind, id) => {
+        if (kind === 'screen') {
+            showTab('room');
+            screens.open(String(id));
+            return;
+        }
+        // A room label (VR Assign's editor_roomlabels): chosen, its text field focused.
+        if (kind === 'label') {
+            showTab('room');
+            openRoomLabel(String(id));
+            return;
+        }
+        const place = {person: 'vrroom-editor-characters', houserule: 'vrroom-editor-houserules',
+            objective: 'vrroom-editor-logic', rule: 'vrroom-editor-logic'}[kind];
+        showTab(kind === 'objective' || kind === 'rule' ? 'tasks' : 'room');
+        const target = place ? region(root, place) : null;
+        // A person: open their conversation in the people list and go to it.
+        const summary = kind === 'person' && target
+            ? target.querySelector(`summary[data-key="${CSS.escape(String(id))}|summary"]`) : null;
+        if (summary) {
+            summary.closest('details').open = true;
+            summary.scrollIntoView({block: 'start'});
+            summary.focus();
+        } else if (target) {
+            target.scrollIntoView({block: 'start'});
+            const first = target.querySelector('input, select, button, textarea');
+            if (first) {
+                first.focus();
+            }
+        }
+    };
     let logic = Promise.resolve(null);
     if (features.logic) {
         // "Preview from here" on its items (editor_storypreview), registered before the tab draws them.
@@ -2415,37 +2454,7 @@ const start = (root, api, response, strings) => {
         story = initStory(region(root, 'vrroom-editor-story'), model, {cmid: api.own ? api.cmid : 0, info: context.info,
             presets: context.presets}, {
             announce: announce,
-            goTo: (kind, id) => {
-                if (kind === 'screen') {
-                    showTab('room');
-                    screens.open(String(id));
-                    return;
-                }
-                // A room label (VR Assign's editor_roomlabels): chosen, its text field focused.
-                if (kind === 'label') {
-                    showTab('room');
-                    openRoomLabel(String(id));
-                    return;
-                }
-                const place = {person: 'vrroom-editor-characters', houserule: 'vrroom-editor-houserules',
-                    objective: 'vrroom-editor-logic', rule: 'vrroom-editor-logic'}[kind];
-                showTab(kind === 'objective' || kind === 'rule' ? 'tasks' : 'room');
-                const target = place ? region(root, place) : null;
-                // A person: open their conversation in the people list and go to it.
-                const summary = kind === 'person' && target
-                    ? target.querySelector(`summary[data-key="${CSS.escape(String(id))}|summary"]`) : null;
-                if (summary) {
-                    summary.closest('details').open = true;
-                    summary.scrollIntoView({block: 'start'});
-                    summary.focus();
-                } else if (target) {
-                    target.scrollIntoView({block: 'start'});
-                    const first = target.querySelector('input, select, button, textarea');
-                    if (first) {
-                        first.focus();
-                    }
-                }
-            },
+            goTo: (kind, id) => goToItem(kind, id),
         });
         // The Mechanics panel above the tasks: presets and meters. Its house-rule presets go to the room's house rules.
         initMechanics(region(root, 'vrroom-editor-mechanics'), model, {

@@ -48,7 +48,7 @@ import {findAsset} from 'mod_vrroom/editor_assets-lazy';
 import {displayName} from 'mod_vrroom/editor_inspector-lazy';
 import {boundsOf, keepInside, moveStation} from 'mod_vrroom/editor_layout-lazy';
 import {EYE, directionToAngles, isPhotoScene, placementOf, setPlacement} from 'mod_vrroom/editor_photo-lazy';
-import {createPeopleLayer} from 'mod_vrroom/editor_people-lazy';
+import {createPeopleLayer, personOfHit} from 'mod_vrroom/editor_people-lazy';
 import {createNavigator} from 'mod_vrroom/editor_navigate-lazy';
 import {KIND as ROOMLABEL, clampPosition, drawnKey, labelIdOf, labelObject, labelsOf, positionsOf}
     from 'mod_vrroom/editor_roomlabels-lazy';
@@ -255,9 +255,9 @@ const writeTransform = (draft, ref, t, mode, report) => { // eslint-disable-line
  * @param {HTMLElement} stage The stage region (holds the canvas).
  * @param {Object} model The editor model.
  * @param {Object} context Editor context ({assets, actions: {deleteSelection, onMode, showMessage, keptInside,
- *     onClearance}}).
+ *     onClearance, openPerson(id, point)}}).
  * @returns {Object} {setMode(mode), getMode(), getPlacement(), getLookDirection(), isPhotoMode(), frame(), goTo(),
- *     goStart(), putHere(), startPlacing(), getView(), setView(view), setSlots(slots), destroy()}
+ *     goStart(), putHere(), startPlacing(), pickPoint(), getView(), setView(view), setSlots(slots), destroy()}
  */
 export const init = (stage, model, context) => {
     const canvas = stage.querySelector('[data-region="vrroom-editor-canvas"]');
@@ -265,7 +265,7 @@ export const init = (stage, model, context) => {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     const scene3 = new THREE.Scene();
     scene3.background = new THREE.Color('#20242a');
-    // The room's people, as in the room (editor_people-lazy.js); never picked, the room's own objects are.
+    // The room's people, as in the room (editor_people-lazy.js); a click on one opens their card (handleClick).
     const people = createPeopleLayer(THREE, {loadModel: () => new Promise((resolve, reject) => {
         window.require(['vrroomruntime_builtin/live/avatarmodel-lazy'], resolve, reject);
     })});
@@ -1223,6 +1223,43 @@ export const init = (stage, model, context) => {
         }).catch(Notification.exception);
     };
 
+    // Picking a point for the person card (pickPoint): its promise's resolve, while waiting.
+    let picking = null;
+    /**
+     * End picking a point.
+     *
+     * @param {number[]|null} at [x, y, z], or null (cancelled)
+     */
+    const endPick = (at) => {
+        const resolve = picking;
+        picking = null;
+        canvas.classList.remove('vrroom-editor-picking');
+        if (resolve) {
+            resolve(at ? at.map((v) => Math.round(Number(v) * 100) / 100 + 0) : null);
+        }
+    };
+    /**
+     * Wait for a point in the room: the next click on the room's surface, or Enter in the view (the point in front of
+     * where the teacher stands there, getPlacement). Escape, or another pick, cancels (null). The view takes the
+     * focus so the keys work at once.
+     *
+     * @returns {Promise<number[]|null>} [x, y, z]
+     */
+    const pickPoint = () => {
+        endPick(null);
+        if (photomode || !handle) {
+            return Promise.resolve(null);
+        }
+        if (placing) {
+            stopPlacing();
+        }
+        canvas.classList.add('vrroom-editor-picking');
+        canvas.focus({preventScroll: true});
+        return new Promise((resolve) => {
+            picking = resolve;
+        });
+    };
+
     /** Stop placing (the thing stays where it is). */
     const stopPlacing = () => {
         placing = null;
@@ -1265,6 +1302,31 @@ export const init = (stage, model, context) => {
         }
         raycaster.setFromCamera(ndc, camera);
         const hits = raycaster.intersectObject(handle.root, true).filter(drawn);
+        if (picking) {
+            // A point for the person card (a patrol point): the room's surface clicked; a click on nothing waits on.
+            if (hits.length) {
+                endPick([hits[0].point.x, hits[0].point.y, hits[0].point.z]);
+            }
+            return true;
+        }
+        // A person drawn in the room (or a patrol dot) nearer than the room's own things: their card opens.
+        const shown = (o) => {
+            for (let p = o; p; p = p.parent) {
+                if (!p.visible) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        // Not the patrol's loop: a line is hit a metre round it (three.js Line threshold), which would take the room's clicks.
+        const personhit = raycaster.intersectObject(people.group, true)
+            .filter((h) => !h.object.isLine && drawn(h) && shown(h.object) && personOfHit(h.object))[0];
+        const who = personhit && (!hits.length || personhit.distance <= hits[0].distance) ? personOfHit(personhit.object)
+            : null;
+        if (who && context.actions && context.actions.openPerson) {
+            context.actions.openPerson(who.id, who.point);
+            return true;
+        }
         // The point clicked in the room, for the cut-scene editor's "the point last clicked" (getLastClick()).
         lastroompoint = hits.length ? [hits[0].point.x, hits[0].point.y, hits[0].point.z] : lastroompoint;
         const scene = model.getActiveScene();
@@ -1585,6 +1647,12 @@ export const init = (stage, model, context) => {
     const onKeyDown = (e) => {
         const key = e.key.toLowerCase();
         const ctrl = e.ctrlKey || e.metaKey;
+        if (picking && (key === 'enter' || key === 'escape')) {
+            // Picking a point by keyboard: Enter takes the point in front, Escape cancels.
+            e.preventDefault();
+            endPick(key === 'enter' ? getPlacement() : null);
+            return;
+        }
         if (ctrl && key === 'z') {
             e.preventDefault();
             if (e.shiftKey) {
@@ -1889,6 +1957,7 @@ export const init = (stage, model, context) => {
         goStart: goStart,
         putHere: putHere,
         startPlacing: startPlacing,
+        pickPoint: pickPoint,
         getView: () => mover.getView(),
         setView: (v) => mover.setView(v),
         setSlots: setSlots,
@@ -1916,6 +1985,7 @@ export const init = (stage, model, context) => {
         /** Release the renderer and everything else. */
         destroy: () => {
             destroyed = true;
+            endPick(null);
             people.dispose();
             unsubscribers.forEach((u) => u());
             renderer.setAnimationLoop(null);

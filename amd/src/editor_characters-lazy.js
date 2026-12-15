@@ -61,7 +61,8 @@ const STRINGS = ['editorcharacterlook', 'editorcharacterlookdefault', 'editorcha
     'editorpreviewended', 'editorreplydefault', 'editorendingdefault', 'editorcharacterexamples', 'editorcharacterroleplay',
     'editorcharacterseattaken', 'editorcharactersmany',
     'editorroutine', 'editorroutine_stand', 'editorroutine_patrol', 'editorpatrolpoint', 'editorpatroladd', 'editorpatrolremove',
-    'editorpatrolpause', 'editorpatroltwo', 'storyopeningadd', 'storyopeningfirst', 'storyopeningif', 'storyopeningotherwise',
+    'editorpatrolpause', 'editorpatrolpick', 'editorpatrolpickadd', 'editorpatrolpicked', 'editorpatrolpickhint',
+    'editorpatroltwo', 'storyopeningadd', 'storyopeningfirst', 'storyopeningif', 'storyopeningotherwise',
     'storyopeningremove', 'storyopenings', 'storyopeningshelp', 'storyopeningsays']
     .concat(GESTURES.map((g) => `editorgesture_${g}`));
 
@@ -152,6 +153,28 @@ export const setPatrolPoint = (c, i, axis, value) => {
     }
     points[i] = points[i].slice();
     points[i][k] = Math.round(n * 100) / 100;
+    return true;
+};
+
+/** @var {number} Most points a patrol has. */
+export const MAX_PATROL = 6;
+
+/**
+ * Put a walker's patrol point where a point in the room was clicked (editor_view pickPoint): point i moved there, or
+ * (i the number of points) a new last point. Rounded to the centimetre.
+ *
+ * @param {Object} c The person (changed).
+ * @param {number} i The point's index.
+ * @param {number[]|null} at [x, y, z] in the room.
+ * @returns {boolean} Whether it changed.
+ */
+export const placePatrolPoint = (c, i, at) => {
+    const points = c.routine && Array.isArray(c.routine.points) ? c.routine.points : null;
+    if (!points || !Array.isArray(at) || at.length < 3 || !at.slice(0, 3).every((v) => Number.isFinite(Number(v)))
+        || !(i >= 0 && i <= points.length) || i >= MAX_PATROL) {
+        return false;
+    }
+    points[i] = at.slice(0, 3).map((v) => Math.round(Number(v) * 100) / 100 + 0);
     return true;
 };
 
@@ -395,7 +418,9 @@ export const init = (region, model, context, deps) => {
         } else if (field === 'addpoint') {
             const p = deps.view && deps.view.getPlacement ? deps.view.getPlacement() : [0, 0, 0];
             const point = [0, 1, 2].map((k) => Math.round((Number(p[k]) || 0) * 100) / 100);
-            c.routine.points = (c.routine.points || []).concat([point]).slice(0, 6);
+            c.routine.points = (c.routine.points || []).concat([point]).slice(0, MAX_PATROL);
+        } else if (field === 'pointat') {
+            return placePatrolPoint(c, value.i, value.at);
         } else if (field === 'pointcoord') {
             return setPatrolPoint(c, value.i, value.axis, value.value);
         } else if (field === 'removepoint') {
@@ -428,7 +453,7 @@ export const init = (region, model, context, deps) => {
                 c.dialogue = c.dialogue && c.dialogue.lines ? c.dialogue : {start: 'a', lines: {a: {text: ''}}};
                 // The line the conversation opens on (a start chosen by condition: its last entry's).
                 c.dialogue.lines[normalise(c.dialogue).start].text = value;
-            } else if (['routine', 'addpoint', 'pointcoord', 'removepoint', 'pause'].includes(field)) {
+            } else if (['routine', 'addpoint', 'pointat', 'pointcoord', 'removepoint', 'pause'].includes(field)) {
                 return editRoutine(c, field, value);
             } else if (field === 'place') {
                 const spot = spotsOf(sceneNow()).find((s) => s.spot === value);
@@ -864,6 +889,50 @@ export const init = (region, model, context, deps) => {
         return box;
     };
 
+    /**
+     * A button that puts patrol point i (or a new last point) where the teacher next clicks the room in the 3D view,
+     * or, with Enter in the view, in front of where they stand there (editor_view pickPoint). The typed fields stay.
+     *
+     * @param {Object} c The person.
+     * @param {number} i The point's index.
+     * @param {string} label Its accessible name.
+     * @param {string} text Its text.
+     * @returns {HTMLElement|null} null without a 3D view
+     */
+    const pickButton = (c, i, label, text) => {
+        if (!deps.view || !deps.view.pickPoint) {
+            return null;
+        }
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = text;
+        button.setAttribute('aria-label', label);
+        button.dataset.key = `${c.id}|pick|${i}`;
+        button.addEventListener('click', () => {
+            if (deps.announce) {
+                deps.announce(str.editorpatrolpickhint);
+            }
+            const key = button.dataset.key;
+            deps.view.pickPoint().then((at) => {
+                if (at) {
+                    edit(c.id, 'pointat', {i: i, at: at});
+                }
+                // Back to the card: the same button (redrawn), or the person's patrol list.
+                const back = region.querySelector(`[data-key="${CSS.escape(key)}"]`)
+                    || region.querySelector(`[data-key="${CSS.escape(c.id + '|addpoint')}"]`);
+                if (back) {
+                    back.focus();
+                }
+                if (at && deps.announce) {
+                    const words = {number: String(i + 1), x: at[0].toFixed(1), z: at[2].toFixed(1)};
+                    deps.announce(str.editorpatrolpicked.replace(/\{\$a->(number|x|z)\}/g, (m, k) => words[k]));
+                }
+                return null;
+            }).catch(() => null);
+        });
+        return button;
+    };
+
     const routineOf = (c) => {
         const wrap = document.createElement('div');
         wrap.className = 'd-flex flex-wrap align-items-end w-100';
@@ -904,6 +973,11 @@ export const init = (region, model, context, deps) => {
             del.textContent = str.editorpatrolremove;
             del.dataset.key = `${c.id}|point|${i}`;
             del.addEventListener('click', () => edit(c.id, 'removepoint', i));
+            const pick = pickButton(c, i, `${str.editorpatrolpick}: ${str.editorpatrolpoint} ${i + 1}`, str.editorpatrolpick);
+            if (pick) {
+                pick.className = 'btn btn-link btn-sm p-0 me-2';
+                li.append(pick);
+            }
             li.append(del);
             list.append(li);
         });
@@ -914,6 +988,11 @@ export const init = (region, model, context, deps) => {
         add.dataset.key = `${c.id}|addpoint`;
         add.disabled = points.length >= 6;
         add.addEventListener('click', () => edit(c.id, 'addpoint', ''));
+        const addpick = points.length < MAX_PATROL ? pickButton(c, points.length, str.editorpatrolpickadd, str.editorpatrolpickadd)
+            : null;
+        if (addpick) {
+            addpick.className = 'btn btn-sm btn-outline-secondary mb-1 me-2';
+        }
         const pause = document.createElement('input');
         pause.type = 'number';
         pause.min = '0';
@@ -922,7 +1001,7 @@ export const init = (region, model, context, deps) => {
         pause.value = String(c.routine.pause === undefined ? 6 : c.routine.pause);
         pause.dataset.key = `${c.id}|pause`;
         pause.addEventListener('change', () => edit(c.id, 'pause', pause.value));
-        wrap.append(add, field(str.editorpatrolpause, pause), list);
+        wrap.append(...[add, addpick].filter((el) => el), field(str.editorpatrolpause, pause), list);
         if (points.length < 2) {
             const note = document.createElement('p');
             note.className = 'small text-danger mb-1 w-100';

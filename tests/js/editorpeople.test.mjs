@@ -25,7 +25,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {peopleOf, createPeopleLayer} from 'mod_vrroom/editor_people-lazy';
+import {peopleOf, createPeopleLayer, personOfHit} from 'mod_vrroom/editor_people-lazy';
+import {placePatrolPoint} from 'mod_vrroom/editor_characters-lazy';
 
 const THREE = await import('../../runtime/builtin/amd/src/three.js');
 const airport = JSON.parse(readFileSync(new URL('../fixtures/story/airport-cm1146.json', import.meta.url))).scenes[0];
@@ -132,4 +133,33 @@ test('bug: a seated person is posed too, the head at seated eye height (as chara
     assert.ok(made[0].sat, 'sat down');
     assert.ok(made[0].posed, 'posed');
     assert.equal(made[0].posed.h[1], eyeOf([1, 0.45, 2], true));
+});
+
+test('a click on a drawn person or a patrol dot names the person (and the dot its point); the room is no one', () => {
+    const body = new THREE.Group();
+    body.userData.vrroomCharacter = 'c-cleaner';
+    const arm = new THREE.Mesh();
+    const hand = new THREE.Mesh();
+    body.add(arm);
+    arm.add(hand);
+    assert.deepEqual(personOfHit(hand), {id: 'c-cleaner', point: -1});
+    const dot = new THREE.Mesh();
+    dot.userData.vrroomPatrolPoint = 'c-cleaner';
+    dot.userData.vrroomPatrolIndex = 2;
+    assert.deepEqual(personOfHit(dot), {id: 'c-cleaner', point: 2});
+    assert.equal(personOfHit(new THREE.Mesh()), null);
+});
+
+test('a patrol point from a point clicked in the room: moved, or added at the end; at most 6', () => {
+    const c = {id: 'c1', routine: {kind: 'patrol', points: [[0, 0, 0], [1, 0, 1]], pause: 6}};
+    assert.equal(placePatrolPoint(c, 1, [2.345, 0.004, -3.211]), true);
+    assert.deepEqual(c.routine.points[1], [2.35, 0, -3.21]);
+    assert.equal(placePatrolPoint(c, 2, [4, 0, 4]), true);
+    assert.equal(c.routine.points.length, 3);
+    assert.equal(placePatrolPoint(c, 7, [4, 0, 4]), false);
+    assert.equal(placePatrolPoint(c, 0, null), false);
+    assert.equal(placePatrolPoint(c, 0, [NaN, 0, 0]), false);
+    c.routine.points = [[0, 0, 0], [1, 0, 0], [2, 0, 0], [3, 0, 0], [4, 0, 0], [5, 0, 0]];
+    assert.equal(placePatrolPoint(c, 6, [6, 0, 0]), false);
+    assert.equal(placePatrolPoint({id: 'c2'}, 0, [1, 0, 1]), false);
 });
