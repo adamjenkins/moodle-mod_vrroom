@@ -1935,9 +1935,12 @@ const start = (root, api, response, strings) => {
         let sentbytes = 0;
         return checkLogic(doc).then((problem) => {
             if (problem) {
+                // Refused before sending: said in the alert that stays until closed (as a failed save), not only in the
+                // status line; the changes stay unsaved and Save works again.
                 showTab('tasks');
                 setStatus(problem);
                 announce(problem);
+                showNote(problem, 'error');
                 return null;
             }
             setStatus(strings.editorsaving);

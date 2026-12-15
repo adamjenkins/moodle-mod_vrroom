@@ -179,7 +179,7 @@ const OBJECT_ID = /^[A-Za-z0-9_.#-]{1,64}$/;
  *     translator one string; an id of its own only where this check differs from the server's (or has no twin).
  */
 export const PROBLEM_KEYS = Object.freeze([
-    'cutcheck_act_cue', 'cutcheck_beside_mark_person', 'cutcheck_camera_names_camera_needs', 'cutcheck_cue_at_when',
+    'cutcheck_act_cue', 'cutcheck_beside_names_mark_person', 'cutcheck_camera_names_camera_needs', 'cutcheck_cue_at_when',
     'cutcheck_cue_kind', 'cutcheck_cues_list_most_cues', 'cutcheck_cues_script_exactly_one', 'cutcheck_dance_cue',
     'cutcheck_door_cue', 'cutcheck_end_true', 'cutcheck_face_towards_names_mark', 'cutcheck_face_way_turn_going',
     'cutcheck_gesture_cue', 'cutcheck_mark_name_pattern', 'cutcheck_mark_post_beside_dir', 'cutcheck_mark_shape',
@@ -189,7 +189,8 @@ export const PROBLEM_KEYS = Object.freeze([
     'cutcheck_offset_x_z', 'cutcheck_path_one_two_points', 'cutcheck_place_kind_name_kind', 'cutcheck_point_dir',
     'cutcheck_say_cue', 'cutcheck_scene_name_word', 'cutcheck_script_figures_most', 'cutcheck_script_object',
     'cutcheck_shot_doorway', 'cutcheck_shot_view', 'cutcheck_shots_list_most_shots', 'cutcheck_side_1_1',
-    'cutcheck_stumble_names_mark', 'cutcheck_title_text_most_characters', 'cutcheck_uses_doors', 'cutcheck_way_name',
+    'cutcheck_stumble_names_mark', 'cutcheck_target_names_mark_person', 'cutcheck_title_text_most_characters',
+    'cutcheck_uses_doors', 'cutcheck_way_name',
 ]);
 
 /**
@@ -282,9 +283,11 @@ const motionProblem = (c, where, k) => {
     if (c.act !== undefined && (!ACTS.includes(c.act) || !k.figure(c.who) || (c.target !== undefined && !k.one(c.target)))) {
         return {key: 'cutcheck_act_cue', a: where};
     }
-    if (c.gesture !== undefined && (!GESTURES.includes(c.gesture) || !k.figure(c.who)
-        || (c.target !== undefined && !(k.marks.has(c.target) || k.one(c.target))))) {
+    if (c.gesture !== undefined && (!GESTURES.includes(c.gesture) || !k.figure(c.who))) {
         return {key: 'cutcheck_gesture_cue', a: where};
+    }
+    if (c.gesture !== undefined && c.target !== undefined && !(k.marks.has(c.target) || k.one(c.target))) {
+        return {key: 'cutcheck_target_names_mark_person', a: where};
     }
     if (c.dance !== undefined && (!DANCES.includes(c.dance) || !k.figure(c.who))) {
         return {key: 'cutcheck_dance_cue', a: where};
@@ -362,6 +365,9 @@ export const validateScript = (script) => {
     const doorway = Number.isInteger(needs.doors) && needs.doors > 0;
     const cameras = Array.isArray(needs.cameras) ? needs.cameras : [];
     const marks = marksOf(script, doorway, errors);
+    // What a way, a beside, a stumble, a facing or a target may name: a mark or the student's start, never "post" (every
+    // figure has its own; it is a path point only), as cutscene_script.php.
+    const points = new Set([...marks].filter((m) => m !== 'post'));
     const figure = (who) => who === 'visitor' || who === 'guards' || (typeof who === 'string' && PERSON.test(who)
         && !marks.has(who));
     const one = (who) => figure(who) && who !== 'guards';
@@ -371,7 +377,7 @@ export const validateScript = (script) => {
             errors.push({key: 'cutcheck_way_name', a: {where: `dirs.${name}`, list: DOORWAY_DIRS.join(' or ')}});
         }
         ['from', 'to'].forEach((end) => {
-            if (!isObj(d) || !(marks.has(d[end]) || one(d[end]))) {
+            if (!isObj(d) || !(points.has(d[end]) || one(d[end]))) {
                 errors.push({key: 'cutcheck_names_mark_person_scene', a: {where: `dirs.${name}`, end: end}});
             }
         });
@@ -384,9 +390,9 @@ export const validateScript = (script) => {
             }
         } else if (isObj(p) && (p.beside !== undefined || p.stumble !== undefined)) {
             const at = p.beside !== undefined ? p.beside : p.stumble;
-            if (at !== 'visitor' && !marks.has(at) && !(p.beside !== undefined && one(at) && at !== who)) {
+            if (at !== 'visitor' && !points.has(at) && !(p.beside !== undefined && one(at) && at !== who)) {
                 errors.push(p.beside !== undefined
-                    ? {key: 'cutcheck_beside_mark_person', a: {where: where, mark: String(at)}}
+                    ? {key: 'cutcheck_beside_names_mark_person', a: where}
                     : {key: 'cutcheck_stumble_names_mark', a: where});
             }
             if (!dirs.has(p.dir)) {
@@ -401,7 +407,7 @@ export const validateScript = (script) => {
     };
     const facing = (f, where) => {
         if (isObj(f) && f.towards !== undefined) {
-            if (!(marks.has(f.towards) || one(f.towards))) {
+            if (!(points.has(f.towards) || one(f.towards))) {
                 errors.push({key: 'cutcheck_face_towards_names_mark', a: where});
             }
             return;
@@ -442,7 +448,7 @@ export const validateScript = (script) => {
         errors.push({key: 'cutcheck_cues_list_most_cues', a: LIMITS.cues});
     }
     cues.forEach((c, i) => {
-        const problem = cueProblem(c, `cues[${i}]`, {marks: marks, figure: figure, one: one, doorway: doorway});
+        const problem = cueProblem(c, `cues[${i}]`, {marks: points, figure: figure, one: one, doorway: doorway});
         if (problem) {
             errors.push(problem);
         }

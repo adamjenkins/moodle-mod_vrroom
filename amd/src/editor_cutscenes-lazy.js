@@ -672,6 +672,54 @@ export const nameFor = (base, taken) => {
 };
 
 /**
+ * Where a figure is at a time: the last point of their last move begun by then (the student's start, or a person's or
+ * the guards' own post, before any).
+ *
+ * @param {Object} ed The editor scene.
+ * @param {string} who The figure.
+ * @param {number} at The time (ms).
+ * @returns {*} the path point
+ */
+export const endOf = (ed, who, at) => {
+    let found = null;
+    ed.moves.forEach((m) => {
+        if (m.who === who && m.from <= at && (!found || m.from >= found.from)) {
+            found = m;
+        }
+    });
+    const path = found ? list(found.path) : [];
+    if (path.length) {
+        return copy(path[path.length - 1]);
+    }
+    return who === 'visitor' ? 'start' : 'post';
+};
+
+/**
+ * A figure walking to beside someone: side by side along the way from where the figure is to them, the way added to the
+ * scene unless it has one already.
+ *
+ * @param {Object} ed The editor scene.
+ * @param {string} who The figure who walks.
+ * @param {string} value The person or mark they end beside.
+ * @param {number} at When the walk starts (ms).
+ * @returns {{ed: Object, point: Object}} the scene with the way, and the path point
+ */
+export const besideWay = (ed, who, value, at) => {
+    const from = endOf(ed, who, at);
+    // A way runs between points of the scene: a mark, the student's start or one person. "post" is none (every figure
+    // has its own, and the server refuses it), so a person at their post goes from themselves, and the guards, who are
+    // two, from the student's start.
+    let fromref = who !== 'guards' ? who : 'start';
+    if (typeof from === 'string' && from !== 'post') {
+        fromref = from;
+    }
+    const found = Object.keys(ed.dirs).find((d) => ed.dirs[d].from === fromref && ed.dirs[d].to === value);
+    const dir = found || nameFor(`${fromref}_to_${value}`, Object.keys(ed.dirs));
+    const next = found ? ed : addDir(ed, dir, fromref, value);
+    return {ed: next, point: {beside: value, dir: dir}};
+};
+
+/**
  * A cut scene's id not yet taken, from its title: "Helmet on" → "helmet-on", then "helmet-on-2"...
  *
  * @param {string} title
@@ -1137,20 +1185,6 @@ export const init = (region, model, context, deps) => {
         });
         return out;
     };
-    // Where a figure is at a time: the last point of their last move begun by then.
-    const endOf = (ed, who, at) => {
-        let found = null;
-        ed.moves.forEach((m) => {
-            if (m.who === who && m.from <= at && (!found || m.from >= found.from)) {
-                found = m;
-            }
-        });
-        const path = found ? list(found.path) : [];
-        if (path.length) {
-            return copy(path[path.length - 1]);
-        }
-        return who === 'visitor' ? 'start' : 'post';
-    };
     // When a figure's beats end (the default start of the next).
     const lastOf = (ed, who) => ed.moves.filter((m) => m.who === who).map((m) => m.to)
         .concat(ed.cues.filter((c) => c.who === who && c.end === undefined).map((c) => c.at)).reduce((a, b) => Math.max(a, b),
@@ -1189,16 +1223,7 @@ export const init = (region, model, context, deps) => {
             return {ed: addMark(ed, name, {at: at3}), point: name};
         }
         if (kind === 'beside') {
-            // Side by side along the way from where they are to the person.
-            const from = endOf(ed, who, at);
-            let fromref = who !== 'guards' ? who : 'post';
-            if (typeof from === 'string') {
-                fromref = from;
-            }
-            const found = Object.keys(ed.dirs).find((d) => ed.dirs[d].from === fromref && ed.dirs[d].to === value);
-            const dir = found || nameFor(`${fromref}_to_${value}`, Object.keys(ed.dirs));
-            const next = found ? ed : addDir(ed, dir, fromref, value);
-            return {ed: next, point: {beside: value, dir: dir}};
+            return besideWay(ed, who, value, at);
         }
         return null;
     };

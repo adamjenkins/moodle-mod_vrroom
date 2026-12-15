@@ -330,7 +330,6 @@ $string['customisednotice'] = 'This room has been changed in the room editor, so
 $string['cutcheck_act_cue'] = '{$a} needs act (an avatar pose), who (a figure) and, if any, target (the visitor or a person)';
 $string['cutcheck_act_one'] = '{$a->where}.act must be one of {$a->list}';
 $string['cutcheck_beside_dir_side'] = '{$a} must be {beside, dir, side}';
-$string['cutcheck_beside_mark_person'] = '{$a->where}.beside "{$a->mark}" is not a mark, the visitor or another person';
 $string['cutcheck_beside_names_mark_person'] = '{$a}.beside names no mark or person of the scene (not the guards)';
 $string['cutcheck_camera_names_camera_needs'] = '{$a}.camera must be one of the cameras in needs.cameras';
 $string['cutcheck_cue_at'] = '{$a->where}.at must be a time from 0 to {$a->max} ms';

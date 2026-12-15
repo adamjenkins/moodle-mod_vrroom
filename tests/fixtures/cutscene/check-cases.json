@@ -1884,6 +1884,296 @@
             "errors": [
                 "shots must be a list of at most 30 shots"
             ]
+        },
+        {
+            "name": "a way from a figure's post (each figure's own place, no point of the scene)",
+            "script": {
+                "title": "Parity",
+                "needs": {
+                    "cameras": [
+                        "gate_view"
+                    ],
+                    "doors": 0
+                },
+                "marks": {
+                    "desk": {
+                        "at": [
+                            1,
+                            0,
+                            2
+                        ]
+                    }
+                },
+                "dirs": {
+                    "to_desk": {
+                        "from": "start",
+                        "to": "desk"
+                    },
+                    "post_to_visitor": {
+                        "from": "post",
+                        "to": "visitor"
+                    }
+                },
+                "moves": [
+                    {
+                        "who": "visitor",
+                        "from": 0,
+                        "to": 2000,
+                        "path": [
+                            "start",
+                            "desk"
+                        ],
+                        "face": {
+                            "going": "to_desk"
+                        }
+                    },
+                    {
+                        "who": "c-officer",
+                        "from": 0,
+                        "to": 1000,
+                        "path": [
+                            "post"
+                        ],
+                        "face": {
+                            "towards": "visitor"
+                        }
+                    }
+                ],
+                "cues": [
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    }
+                ],
+                "shots": [
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    }
+                ]
+            },
+            "errors": [
+                "dirs.post_to_visitor.from names no mark or person of the scene (not the guards)"
+            ]
+        },
+        {
+            "name": "beside a figure's post",
+            "script": {
+                "title": "Parity",
+                "needs": {
+                    "cameras": [
+                        "gate_view"
+                    ],
+                    "doors": 0
+                },
+                "marks": {
+                    "desk": {
+                        "at": [
+                            1,
+                            0,
+                            2
+                        ]
+                    }
+                },
+                "dirs": {
+                    "to_desk": {
+                        "from": "start",
+                        "to": "desk"
+                    }
+                },
+                "moves": [
+                    {
+                        "who": "visitor",
+                        "from": 0,
+                        "to": 2000,
+                        "path": [
+                            "start",
+                            "desk"
+                        ],
+                        "face": {
+                            "going": "to_desk"
+                        }
+                    },
+                    {
+                        "who": "c-officer",
+                        "from": 0,
+                        "to": 1000,
+                        "path": [
+                            "post",
+                            {
+                                "beside": "post",
+                                "dir": "to_desk"
+                            }
+                        ],
+                        "face": {
+                            "towards": "visitor"
+                        }
+                    }
+                ],
+                "cues": [
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    }
+                ],
+                "shots": [
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    }
+                ]
+            },
+            "errors": [
+                "moves[1].path[1].beside names no mark or person of the scene (not the guards)"
+            ]
+        },
+        {
+            "name": "facing towards a figure's post",
+            "script": {
+                "title": "Parity",
+                "needs": {
+                    "cameras": [
+                        "gate_view"
+                    ],
+                    "doors": 0
+                },
+                "marks": {
+                    "desk": {
+                        "at": [
+                            1,
+                            0,
+                            2
+                        ]
+                    }
+                },
+                "dirs": {
+                    "to_desk": {
+                        "from": "start",
+                        "to": "desk"
+                    }
+                },
+                "moves": [
+                    {
+                        "who": "visitor",
+                        "from": 0,
+                        "to": 2000,
+                        "path": [
+                            "start",
+                            "desk"
+                        ],
+                        "face": {
+                            "going": "to_desk"
+                        }
+                    },
+                    {
+                        "who": "c-officer",
+                        "from": 0,
+                        "to": 1000,
+                        "path": [
+                            "post"
+                        ],
+                        "face": {
+                            "towards": "post"
+                        }
+                    }
+                ],
+                "cues": [
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    }
+                ],
+                "shots": [
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    }
+                ]
+            },
+            "errors": [
+                "moves[1].face.towards names no mark or person of the scene (not the guards)"
+            ]
+        },
+        {
+            "name": "pointing at a figure's post",
+            "script": {
+                "title": "Parity",
+                "needs": {
+                    "cameras": [
+                        "gate_view"
+                    ],
+                    "doors": 0
+                },
+                "marks": {
+                    "desk": {
+                        "at": [
+                            1,
+                            0,
+                            2
+                        ]
+                    }
+                },
+                "dirs": {
+                    "to_desk": {
+                        "from": "start",
+                        "to": "desk"
+                    }
+                },
+                "moves": [
+                    {
+                        "who": "visitor",
+                        "from": 0,
+                        "to": 2000,
+                        "path": [
+                            "start",
+                            "desk"
+                        ],
+                        "face": {
+                            "going": "to_desk"
+                        }
+                    },
+                    {
+                        "who": "c-officer",
+                        "from": 0,
+                        "to": 1000,
+                        "path": [
+                            "post"
+                        ],
+                        "face": {
+                            "towards": "visitor"
+                        }
+                    }
+                ],
+                "cues": [
+                    {
+                        "at": 2000,
+                        "end": true,
+                        "when": "after"
+                    },
+                    {
+                        "at": 500,
+                        "who": "c-officer",
+                        "gesture": "point",
+                        "target": "post"
+                    }
+                ],
+                "shots": [
+                    {
+                        "from": 0,
+                        "to": 2000,
+                        "camera": "gate_view"
+                    }
+                ]
+            },
+            "errors": [
+                "cues[1].target names no mark or person of the scene"
+            ]
         }
     ]
 }

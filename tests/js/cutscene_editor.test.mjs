@@ -28,8 +28,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createCutScene, registerScene, validateScript, THROWN_OUT} from '../../runtime/builtin/amd/src/cutscene.js';
-import {addCue, addDir, addMark, addMove, addShot, beatsInWords, blankScene, fromBuiltin, needsOf, setGuardsOut, setNeeds,
-    toEntry, toScript} from '../../amd/src/editor_cutscenes-lazy.js';
+import {addCue, addDir, addMark, addMove, addShot, beatsInWords, besideWay, blankScene, fromBuiltin, needsOf, setGuardsOut,
+    setNeeds, toEntry, toScript} from '../../amd/src/editor_cutscenes-lazy.js';
 import {GOLDEN, SCENARIOS, trace} from './support/cutscene-trace.mjs';
 import {english} from './support/lang-en.mjs';
 
@@ -161,4 +161,22 @@ test('the list view reads as sentences: the student in lower case, "the Fire hel
     assert.ok(text.includes('2.6 s: Station officer says "Helmet first. They hang on the pegs."'));
     assert.ok(text.includes('4 to 7 s: the student walks from where the student stands to the Fire helmet, facing towards '
         + 'the Fire helmet.'));
+});
+
+test('walking to beside someone from their own post: the way starts at the person, not at "post" (the 00:48 save)', () => {
+    // As the panel does it: the officer ticked in (a move at their post), the student standing at the start, then
+    // "Station officer walks to beside the student" at 0.5 s. The way the editor made ran from "post", which the server
+    // refuses (no point of the scene: every figure has its own), so the teacher's save was refused (2026-12-15).
+    let s = blankScene('helmet', 'Helmet on in the engine bay');
+    s = addMove(s, {who: 'c-officer', from: 0, to: 1000, path: ['post'], face: {towards: 'visitor'}});
+    s = addMove(s, {who: 'visitor', from: 0, to: 2500, path: ['start'], face: {towards: 'c-officer'}});
+    const made = besideWay(s, 'c-officer', 'visitor', 500);
+    s = addMove(made.ed, {who: 'c-officer', from: 500, to: 2500, path: ['post', made.point], face: {towards: 'visitor'}});
+    s = addCue(s, {at: 2500, end: true, when: 'after'});
+    const way = s.dirs[made.point.dir];
+    assert.deepEqual(way, {from: 'c-officer', to: 'visitor'});
+    assert.deepEqual(validateScript(toEntry(s).script), []);
+    // Later beside walks reuse the way; the guards, who are no point either, go from the student's start.
+    assert.equal(besideWay(s, 'c-officer', 'visitor', 3000).point.dir, made.point.dir);
+    assert.deepEqual(besideWay(blankScene('g', 'G'), 'guards', 'visitor', 0).ed.dirs, {'start_to_visitor': {from: 'start', to: 'visitor'}});
 });
