@@ -2420,12 +2420,26 @@ const makeWatch = (THREE, geometries, materials) => {
  * but never folds through itself). It stays outside the body and the arms (clear behind the back, arms
  * beyond the shoulders) and never comes in front of them; and wherever the arms go it is pushed out of their way
  * (limbs: each arm's upper and fore radii, m, times the body's limbThickness(), and clear more for a sleeve and the
- * cloth, from a share of the upper arm down: owner, 2026-12-15, "the cape should be pushed out of the way"). Made in code: no model, no texture.
+ * cloth, from a share of the upper arm down: owner, 2026-12-15, "the cape should be pushed out of the way"). Made in code:
+ * no model, no texture.
  */
 export const CAPE = Object.freeze({cols: 10, rows: 9, wrap: 1.85, over: 0.04, rise: 0.04, collar: 0.07, flare: 0.8,
     length: 0.95, drag: 4, flutter: 2.2, ripple: 0.6, unfold: 0.85, gravity: 9.8, substep: 1 / 120, iterations: 4, clear: 0.025,
     arms: 0.08, limbs: {upper: 0.054, fore: 0.045, clear: 0.022, from: 0.25}, colour: 0xb3141c,
     clasp: {radius: 0.026, colour: 0xd4af37}, modes: ['fly', 'noclip']});
+
+/**
+ * Layered surfaces drawn in front of what they lie on (owner, 2026-12-15: "you need to fix the flicker issues"): with
+ * the viewer's near plane at 0.05 m a 24-bit depth buffer tells depths apart to about 0.03 mm at 5 m and 0.48 mm at
+ * 20 m, and a hair cap lies 0.03 mm off the skull, a beard on the face, a coat on the torso (tests/js/
+ * avatarzfight.test.mjs). Each layer is drawn with a polygon offset of its level (factor and units times it) towards
+ * the camera: the body 0, the hips over the tops of the legs 0.5, what lies on the body 1 (costume parts 1 and on by
+ * order, each over the last), on that 2.
+ */
+const DEPTH_LAYERS = Object.freeze({levels: {torsohips: 0.5, facescreen: 1, strands: 1, lefthand: 1, righthand: 1,
+    leftshoeupper: 1, rightshoeupper: 1, leftshoesole: 1, rightshoesole: 1, costumepart: 1, beardface: 2, beardlower: 2,
+    ties: 2, costumecloth: 2.5, lefthem: 2, righthem: 2, leftshoecollar: 2, rightshoecollar: 2, cloth: 2.5},
+    part: 0.2, factor: -1, units: -2});
 
 /**
  * The ghost of flying through walls (owner, 2026-12-05: "a little bit see-through, so a little ghosty ... still be
@@ -6159,6 +6173,54 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
+     * Give each layered mesh (DEPTH_LAYERS) its polygon offset for its own draw: switched on in its material just before
+     * it is drawn and off after (the material is shared with what lies under it, a coat's with the torso: an offset on it
+     * would move both). Costume parts go one over another in the order they were made. Cheap when nothing changed.
+     */
+    function layerDepths() {
+        let part = 0;
+        group.traverse((o) => {
+            if (!o.isMesh) {
+                return;
+            }
+            let level = DEPTH_LAYERS.levels[o.name] || 0;
+            if (o.name === 'costumepart') {
+                level += DEPTH_LAYERS.part * part++;
+            }
+            if (o.userData.depthlevel === level) {
+                return;
+            }
+            o.userData.depthlevel = level;
+            if (!level) {
+                return;
+            }
+            const before = o.onBeforeRender;
+            const after = o.onAfterRender;
+            const kept = {};
+            o.onBeforeRender = function(renderer, scene, camera, geometry, material, g) {
+                before.call(this, renderer, scene, camera, geometry, material, g);
+                if (material) {
+                    kept.on = material.polygonOffset;
+                    kept.factor = material.polygonOffsetFactor;
+                    kept.units = material.polygonOffsetUnits;
+                    const l = this.userData.depthlevel || 0;
+                    material.polygonOffset = l > 0 || kept.on;
+                    material.polygonOffsetFactor = kept.factor + DEPTH_LAYERS.factor * l;
+                    material.polygonOffsetUnits = kept.units + DEPTH_LAYERS.units * l;
+                }
+            };
+            o.onAfterRender = function(renderer, scene, camera, geometry, material, g) {
+                if (material && 'on' in kept) {
+                    material.polygonOffset = kept.on;
+                    material.polygonOffsetFactor = kept.factor;
+                    material.polygonOffsetUnits = kept.units;
+                }
+                after.call(this, renderer, scene, camera, geometry, material, g);
+            };
+        });
+    }
+
+    /**
      * The cape (CAPE): shown in a fly mode while not seated, hung from the shoulders and the back of the neck, each point
      * moved by gravity, the air's drag and a flutter, its lengths kept, and never inside the body or the arms.
      *
@@ -8391,6 +8453,7 @@ export const createAvatar = (THREE, appearance, options) => {
          * @param {number} nowms performance.now()
          */
         update(nowms) {
+            layerDepths();
             if (!disposed) {
                 const at = Number.isFinite(Number(nowms)) ? Number(nowms) : now();
                 // Posed once and left (the own avatar in "See yourself", a character standing at its place): the
