@@ -19,7 +19,10 @@
  * them away, so the second start gave it a second pair. Each pair moved its own cues to the very top and bottom, each
  * move a change the other pair's observer saw, without end: the page never drew another frame. These tests run the
  * room's exhibits (exhibit.js createExhibits) start, stop, start on a small stand-in page whose MutationObserver
- * delivers its records until the page is quiet, and count what is left on the panel.
+ * delivers its records until the page is quiet, and count what is left on the panel. The other modules a room starts
+ * that can be built on that page (the HUD's layout, the keyboard capture) are started and stopped the same way, and
+ * one test reads the runtime's sources for listeners given to the page's own elements that nothing takes away (the
+ * viewer itself needs WebGL to start).
  *
  * Run from the repository root: node --import ./tests/js/support/amd-names.mjs --test tests/js/listswitch.test.mjs
  *
@@ -29,6 +32,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync, readdirSync} from 'node:fs';
 
 /** @var {Object[]} The observers alive: {kind, callback, targets, records, live}. */
 const observers = [];
@@ -325,6 +329,9 @@ const page = () => {
             this.ob.targets = [];
         }
     };
+    // hudlayout.js takes them from the window.
+    win.MutationObserver = globalThis.MutationObserver;
+    win.ResizeObserver = globalThis.ResizeObserver;
     return {doc, root, canvas, panel, body};
 };
 
@@ -390,4 +397,107 @@ test('a list given scroll cues twice keeps one pair and settles', async() => {
     attachScrollCue(p.body);
     assert.notEqual(settle(), Infinity, 'the page settles');
     assert.equal(leftOn(p).cues, 2, 'one pair');
+});
+
+/**
+ * The listeners on the page's own elements and on the document and window.
+ *
+ * @param {Object} p The page.
+ * @returns {number}
+ */
+const pageListeners = (p) => [p.root, ...p.root.all()].reduce((n, el) => n + el.listeners.length, 0)
+    + p.doc.listeners.length + window.listeners.length;
+
+/**
+ * The observers still watching something.
+ *
+ * @returns {number}
+ */
+const watching = () => observers.filter((ob) => ob.live && ob.targets.length).length;
+
+test('the HUD layout and the keyboard capture leave nothing behind when the room stops', async() => {
+    const {keepClear} = await import('../../runtime/builtin/amd/src/hudlayout.js');
+    const {createKeyCapture} = await import('../../runtime/builtin/amd/src/keycapture.js');
+    const p = page();
+    const stage = new El(p.doc, 'div');
+    stage.dataset.region = 'vrroom-stage';
+    const bar = new El(p.doc, 'div');
+    bar.className = 'vrroom-hud-buttons';
+    const corner = new El(p.doc, 'div');
+    corner.className = 'vrroom-hud-topleft';
+    stage.append(bar, corner);
+    p.root.appendChild(stage);
+    window.requestAnimationFrame = () => 0;
+    window.getComputedStyle = () => ({top: '0px', bottom: '0px', overflowY: 'visible', overflowX: 'visible'});
+    const before = pageListeners(p);
+    for (let start = 1; start <= 2; start++) {
+        const stopClear = keepClear(stage);
+        const keys = createKeyCapture({root: p.root, canvas: p.canvas, stage: stage,
+            strings: {hint: 'h', leave: 'l', on: 'on', off: 'off'}, announce: () => null, busy: () => false});
+        assert.notEqual(settle(), Infinity, `start ${start}: the page settles`);
+        assert.equal(stage.dataset.vrroomHudlayout, '1', `start ${start}: the HUD layout runs`);
+        assert.ok(watching() >= 4, `start ${start}: its observers watch the stage`);
+        keys.dispose();
+        stopClear();
+        assert.deepEqual({observers: watching(), listeners: pageListeners(p) - before, hints: stage.children.length - 2},
+            {observers: 0, listeners: 0, hints: 0}, `start ${start}: nothing left`);
+    }
+});
+
+/**
+ * The text of a call from its opening parenthesis to the one that closes it.
+ *
+ * @param {string} source The file.
+ * @param {number} open Where the opening parenthesis is.
+ * @returns {string}
+ */
+const callText = (source, open) => {
+    let depth = 0;
+    for (let i = open; i < source.length; i++) {
+        depth += source[i] === '(' ? 1 : (source[i] === ')' ? -1 : 0);
+        if (depth === 0) {
+            return source.slice(open, i + 1);
+        }
+    }
+    return source.slice(open);
+};
+
+test('what a room gives the page\'s own elements is taken away when it stops', () => {
+    // Started once per page, not once per room (the launcher, the stand-alone page), or rendered into a host the
+    // module empties when it stops (the list view): their listeners go with the page or with that content.
+    const PERPAGE = new Set(['launch.js', 'standalone.js', 'listview.js']);
+    const dir = new URL('../../runtime/builtin/amd/src/', import.meta.url);
+    const files = readdirSync(dir, {recursive: true}).filter((f) => f.endsWith('.js') && !f.startsWith('three')
+        && !PERPAGE.has(f));
+    const PAGE = '(?:root|stage|canvas|viewport|document|window|doc|env\\.root|env\\.stage|env\\.canvas)';
+    const leaks = [];
+    files.forEach((file) => {
+        const source = readFileSync(new URL(file, dir), 'utf8');
+        // The page's elements by name: the page itself, and what is looked up in it.
+        const names = new Set(['root', 'stage', 'canvas', 'viewport', 'document', 'window', 'env.root', 'env.stage',
+            'env.canvas']);
+        const lookup = new RegExp(`(?:const|let)\\s+([A-Za-z_$][\\w$]*)\\s*=\\s*(?:${PAGE}\\.querySelector\\(|region\\(${PAGE},)`, 'g');
+        for (const m of source.matchAll(lookup)) {
+            names.add(m[1]);
+        }
+        const add = /([A-Za-z_$][\w$.]*)\.addEventListener\(/g;
+        for (const m of source.matchAll(add)) {
+            if (!names.has(m[1])) {
+                continue;
+            }
+            const call = callText(source, m.index + m[0].length - 1);
+            if (/signal|once:\s*true/.test(call)) {
+                continue;
+            }
+            const [, type, handler] = call.match(/^\(\s*(['"][^'"]+['"])\s*,\s*([A-Za-z_$][\w$]*)?/) || [];
+            // Taken away for the same handler (the event's name may come from a list, as it is given).
+            const removed = handler && (source.includes(`${m[1]}.removeEventListener(${type}, ${handler}`)
+                || new RegExp(`${m[1].replace('.', '\\.')}\\.removeEventListener\\([^,()]+, ${handler}\\b`).test(source));
+            if (!removed) {
+                const line = source.slice(0, m.index).split('\n').length;
+                leaks.push(`${file}:${line} ${m[1]}.addEventListener${call.slice(0, 40)}`);
+            }
+        }
+    });
+    assert.deepEqual(leaks, [], 'listeners on the page that stay when the room stops');
 });

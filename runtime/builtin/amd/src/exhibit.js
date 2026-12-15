@@ -2583,6 +2583,9 @@ export const createExhibits = (THREE, env) => {
                 panel.removeEventListener('input', onPanelInput);
                 root.removeEventListener('keydown', onKey);
             }
+            if (reopen) {
+                reopen.removeEventListener('click', onReopen);
+            }
             if (bodycue) {
                 bodycue.dispose();
             }

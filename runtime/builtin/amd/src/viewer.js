@@ -292,8 +292,9 @@ const reportLoadError = (root, strings, error, item, explain) => {
  * @param {Object} config The launch config.
  * @param {boolean} resumed The walker came back to a saved place.
  * @param {HTMLElement} canvas The canvas (the focus goes back to it).
+ * @param {AbortSignal} signal Ends the card's listener when the room stops (the card is the page's).
  */
-const showIntro = (root, session, doc, config, resumed, canvas) => {
+const showIntro = (root, session, doc, config, resumed, canvas, signal) => {
     const card = region(root, 'vrroom-intro');
     const items = doc && Array.isArray(doc.interactables) ? doc.interactables : [];
     const story = items.find((i) => i && i.id === STORY_ID && i.kind === 'text');
@@ -324,7 +325,7 @@ const showIntro = (root, session, doc, config, resumed, canvas) => {
         if (e.key === 'Escape' && !card.classList.contains('d-none')) {
             close(e);
         }
-    });
+    }, {signal});
     card.classList.remove('d-none');
     if (start) {
         start.focus({preventScroll: true});
@@ -629,6 +630,9 @@ const run = (p) => { // eslint-disable-line complexity
     const config = p.config || {};
     // The task pill and the button bar never cover each other, nor the carried thing's buttons them.
     const stopClear = stage ? keepClear(stage) : () => null;
+    // The listeners given to the page's own controls (the light's hold-still box, the flying button, the intro card):
+    // they stay when the room stops, and the room may start again after the list view.
+    const pagelisteners = new AbortController();
     let current = {doc: p.doc, handle: p.handle};
     // Bumped whenever the set of obstacles may have changed (see obstacleMeshes()).
     let obstacleversion = 0;
@@ -882,7 +886,7 @@ const run = (p) => { // eslint-disable-line complexity
             if (daylight) {
                 daylight.holdStill(stillbox.checked);
             }
-        });
+        }, {signal: pagelisteners.signal});
     }
     const director = createDirector(THREE, {camera: camera, rig: rig, stage: stage, isXr: () => !!xrmode});
 
@@ -2349,7 +2353,7 @@ const run = (p) => { // eslint-disable-line complexity
         flytoggle.addEventListener('click', () => {
             controls.cyclePace();
             canvas.focus({preventScroll: true});
-        });
+        }, {signal: pagelisteners.signal});
     }
     /** Back to the start point of the room, walking (Home, the API, or nowhere to land after flight). */
     const goHome = () => {
@@ -4991,7 +4995,7 @@ const run = (p) => { // eslint-disable-line complexity
         root.vrroomTest = testHooks();
     }
     canvas.focus({preventScroll: true});
-    showIntro(root, session, current.doc, config, !!resume, canvas);
+    showIntro(root, session, current.doc, config, !!resume, canvas, pagelisteners.signal);
     if (config.preview) {
         showMissingRoom(root, current.doc, strings);
     }
@@ -5148,6 +5152,7 @@ const run = (p) => { // eslint-disable-line complexity
             if (stopped) {
                 return;
             }
+            pagelisteners.abort();
             if (!xrmode) {
                 lastplaces.set(session, here());
             }
