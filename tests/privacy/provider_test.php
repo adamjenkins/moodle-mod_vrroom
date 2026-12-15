@@ -129,7 +129,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->assertEqualsCanonicalizing(['vrroom_attempts', 'vrroom_events', 'vrroom_decks', 'vrroom_packages', 'vrroom_reports',
             'vrroom_overrides', 'core_question', 'core_xapi',
             'mod_vrroom_controlsseen', 'mod_vrroom_invertx', 'mod_vrroom_inverty', 'mod_vrroom_locky',
-            'mod_vrroom_movement', 'mod_vrroom_followview'], $names);
+            'mod_vrroom_movement', 'mod_vrroom_followview', 'mod_vrroom_storydismissed'], $names);
 
         $fields = [];
         foreach ($collection->get_collection() as $item) {
@@ -195,6 +195,26 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $other = $this->getDataGenerator()->create_user();
         provider::export_user_preferences((int)$other->id);
         $this->assertFalse(writer::with_context(\context_system::instance())->has_any_data());
+    }
+
+    /**
+     * The story problems a teacher dismissed are exported activity by activity, as their keys.
+     */
+    public function test_export_story_dismissals(): void {
+        $teacher = $this->getDataGenerator()->create_user();
+        set_user_preference('mod_vrroom_storydismissed_' . $this->vrroom->cmid, json_encode(['zone_nested zone:a,zone:b']),
+            $teacher);
+        set_user_preference('mod_vrroom_storydismissed_' . $this->vrroom->cmid, json_encode(['label_empty label:x']),
+            $this->students[1]);
+
+        provider::export_user_preferences((int)$teacher->id);
+        $prefs = writer::with_context(\context_system::instance())->get_user_preferences('mod_vrroom');
+        $name = 'mod_vrroom_storydismissed_' . $this->vrroom->cmid;
+        $this->assertSame('zone_nested zone:a,zone:b', $prefs->$name->value);
+        $this->assertSame(
+            get_string('privacy:metadata:preference:mod_vrroom_storydismissed', 'mod_vrroom'),
+            $prefs->$name->description
+        );
     }
 
     /**

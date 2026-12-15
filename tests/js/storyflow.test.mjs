@@ -512,3 +512,19 @@ test('stage 4 group tasks: a together task and a heavy carry say the people they
     assert.equal(nodeWords({kind: 'rule', id: 'r', label: 'r', on: {on: 'together', objects: ['a', 'b', 'c']}, actions: []},
         {objective: new Map()}, t).label, 'storyruletogether:3');
 });
+
+test('dismissed story problems: a warning or note by its key leaves the list, an error never does', async() => {
+    const {dismissKey, splitDismissed} = await import('mod_vrroom/editor_story-lazy');
+    const nested = {code: 'zone_nested', severity: 'warning', message: 'm', refs: [{kind: 'zone', id: 'security_lane'},
+        {kind: 'zone', id: 'landside'}]};
+    const stuck = {code: 'task_unreachable', severity: 'error', message: 'e', refs: [{kind: 'objective', id: 'board'}]};
+    const note = {code: 'group_heavy', severity: 'notice', message: 'n', refs: [{kind: 'objective', id: 'stack'}]};
+    assert.equal(dismissKey(nested), 'zone_nested zone:security_lane,zone:landside');
+    const keys = new Set([dismissKey(nested), dismissKey(stuck)]);
+    const {shown, dismissed} = splitDismissed([nested, stuck, note], keys);
+    assert.deepEqual(shown.map((p) => p.code), ['task_unreachable', 'group_heavy']);
+    assert.deepEqual(dismissed.map((p) => p.code), ['zone_nested']);
+    // The same warning on other zones is a new problem: it shows.
+    const other = Object.assign({}, nested, {refs: [{kind: 'zone', id: 'gate'}, {kind: 'zone', id: 'landside'}]});
+    assert.equal(splitDismissed([other], keys).shown.length, 1);
+});

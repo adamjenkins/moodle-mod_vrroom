@@ -27,6 +27,7 @@ use core_privacy\local\request\writer;
 use mod_vrroom\local\attempt\event_store;
 use mod_vrroom\local\launch\scene_formatter;
 use mod_vrroom\local\questions\usage;
+use mod_vrroom\local\story\dismissals;
 
 /**
  * Privacy provider for mod_vrroom.
@@ -62,6 +63,8 @@ class provider implements
         foreach (self::PREFERENCES as $name) {
             $collection->add_user_preference($name, 'privacy:metadata:preference:' . $name);
         }
+        // One per activity: mod_vrroom_storydismissed_<cmid> (dismissals).
+        $collection->add_user_preference('mod_vrroom_storydismissed', 'privacy:metadata:preference:mod_vrroom_storydismissed');
         $collection->add_database_table('vrroom_attempts', [
             'userid' => 'privacy:metadata:vrroom_attempts:userid',
             'attempt' => 'privacy:metadata:vrroom_attempts:attempt',
@@ -247,7 +250,8 @@ class provider implements
     }
 
     /**
-     * Export the user's VR room preferences (reversed and locked dragging, controls guide dismissed, the chosen pace).
+     * Export the user's VR room preferences (reversed and locked dragging, controls guide dismissed, the chosen pace,
+     * story problems dismissed).
      *
      * @param int $userid the user
      * @return void
@@ -268,6 +272,18 @@ class provider implements
                     $name,
                     $shown,
                     get_string('privacy:metadata:preference:' . $name, self::COMPONENT)
+                );
+            }
+        }
+        // The story problems the user dismissed, activity by activity (one preference each).
+        foreach (get_user_preferences(null, null, $userid) as $name => $value) {
+            $cmid = dismissals::cmid_of((string)$name);
+            if ($cmid !== null) {
+                writer::export_user_preference(
+                    self::COMPONENT,
+                    $name,
+                    implode('; ', json_decode(dismissals::clean($value), true)),
+                    get_string('privacy:metadata:preference:mod_vrroom_storydismissed', self::COMPONENT)
                 );
             }
         }

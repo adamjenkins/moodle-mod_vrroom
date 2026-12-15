@@ -73,6 +73,16 @@ function vrroom_user_preferences(): array {
             'choices' => ['walk', 'run', 'fly', 'noclip'],
             'permissioncallback' => [core_user::class, 'is_current_user'],
         ],
+        // The story checker's warnings a teacher has dismissed in an activity (mod_vrroom_storydismissed_<cmid>): their
+        // own, for an activity whose room they may edit; a JSON list of problem keys, cleaned and capped.
+        \mod_vrroom\local\story\dismissals::NAME_PATTERN => [
+            'type' => PARAM_RAW,
+            'null' => NULL_NOT_ALLOWED,
+            'default' => '[]',
+            'isregex' => true,
+            'permissioncallback' => [\mod_vrroom\local\story\dismissals::class, 'can_set'],
+            'cleancallback' => fn($value, $name) => \mod_vrroom\local\story\dismissals::clean($value),
+        ],
     ];
 }
 
@@ -128,6 +138,11 @@ function vrroom_update_instance(stdClass $data, ?mod_vrroom_mod_form $mform = nu
  * @return bool
  */
 function vrroom_delete_instance(int $id): bool {
+    // Teachers' dismissed story problems for this activity go with it (a preference per course module).
+    $cm = get_coursemodule_from_instance('vrroom', $id, 0, false, IGNORE_MISSING);
+    if ($cm) {
+        \mod_vrroom\local\story\dismissals::delete_for_cm((int)$cm->id);
+    }
     return instance_manager::delete_instance($id);
 }
 

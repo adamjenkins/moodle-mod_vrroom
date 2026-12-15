@@ -202,6 +202,8 @@ final class editor_manager {
                 array_map(fn($row) => self::client_exhibit($row), package_store::exhibits((int)$vrroom->id)),
                 self::builtin_exhibits()
             ),
+            // The story checker's warnings this teacher has dismissed here (the Story tab; a preference per activity).
+            'storydismissed' => \mod_vrroom\local\story\dismissals::of((int)$cm->id),
             // The way back, always on the toolbar (mod_vrroom/editor_app asks to save unsaved changes first).
             'exit' => [
                 'label' => get_string('editorbacktoactivity', 'mod_vrroom'),

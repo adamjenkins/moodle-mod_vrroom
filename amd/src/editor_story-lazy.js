@@ -28,6 +28,7 @@
 
 import Ajax from 'core/ajax';
 import Log from 'core/log';
+import {setUserPreference} from 'core_user/repository';
 import {getStrings} from 'core/str';
 import {BACKGROUND, COLUMNS, clip, describeCondition, layoutFlow, linksOf, namesOf, nodeWords, storyFlow, wrapLabel}
     from 'mod_vrroom/editor_storyflow-lazy';
@@ -42,7 +43,8 @@ const KEYS = [
     'storycolhouserule', 'storycolobjective', 'storycolperson', 'storycolrule', 'storycolscreen', 'storycoltime',
     'storycondactivity', 'storycondafter', 'storycondand', 'storycondbefore', 'storycondcleared', 'storycondending',
     'storycondnot', 'storycondobject', 'storycondobjective', 'storycondor', 'storycondrule', 'storydiagram',
-    'storydiagramhelp', 'storydo_end_attempt', 'storydo_fail_attempt', 'storydo_finish', 'storydo_hide',
+    'storydiagramhelp', 'storydismiss', 'storydismissed', 'storydismissedhelp', 'storydo_end_attempt',
+    'storydo_fail_attempt', 'storydo_finish', 'storydo_hide',
     'storydo_light', 'storydo_meter_add', 'storydo_meter_decay', 'storydo_meter_set', 'storydo_open_question',
     'storydo_play_media', 'storydo_remove_object', 'storydo_say', 'storydo_scale', 'storydo_show', 'storydo_sound',
     'storydo_weather',
@@ -50,7 +52,8 @@ const KEYS = [
     'storylegendblue', 'storylegendgrey', 'storylegendnotice', 'storylegendred', 'storylegendwarning', 'storylist',
     'storyneeds', 'storyopens', 'storyoptional', 'storyotherwise', 'storypreview', 'storyproblems',
     'storyproblemsnone', 'storyremove', 'storyruleallrequired', 'storyruleat', 'storyruledone', 'storyruleother',
-    'storyrulestart', 'storyruletogether', 'storyruleunlocked', 'storytaskheavy', 'storytasktogether', 'storyuntil',
+    'storyrulestart', 'storyruletogether', 'storyruleunlocked', 'storyshowagain', 'storytaskheavy', 'storytasktogether',
+    'storyuntil',
     'storywhyafter', 'storywhycompletes', 'storywhydoes',
     'storywhyfrom', 'storywhyopens', 'storywhyshows', 'storywhyuntil', 'storywhywhen'];
 
@@ -81,6 +84,29 @@ const edgePath = (a, b) => {
  * @returns {string}
  */
 const iconOf = (problem) => ({error: '⛔ ', warning: '⚠ '}[problem.severity] || 'ℹ ');
+
+/**
+ * A problem's key for a dismissal: its code and its refs ("zone_nested zone:security_lane,zone:landside"), so a
+ * dismissal lapses when the problem changes (classes/local/story/dismissals.php keeps these).
+ *
+ * @param {Object} problem {code, refs: [{kind, id}]}
+ * @returns {string}
+ */
+export const dismissKey = (problem) => `${problem.code} ` + (problem.refs || []).map((r) => `${r.kind}:${r.id}`).join(',');
+
+/**
+ * The problems to show and the ones this teacher dismissed. An error is always shown.
+ *
+ * @param {Object[]} problems the checker's problems
+ * @param {Set<string>} keys the dismissed keys
+ * @returns {Object} {shown: Object[], dismissed: Object[]}
+ */
+export const splitDismissed = (problems, keys) => {
+    const shown = [];
+    const dismissed = [];
+    (problems || []).forEach((p) => (p.severity !== 'error' && keys.has(dismissKey(p)) ? dismissed : shown).push(p));
+    return {shown: shown, dismissed: dismissed};
+};
 
 /** @var {Object[]} Registered previews (the teacher preview). */
 const previews = [];
@@ -133,7 +159,42 @@ export const init = (root, model, context, deps) => {
     }
     const words = {};
     const t = (key, params) => fill(words[key] || key, params);
+    // The checker's problems: all of them, those shown (problems: every count, mark and link uses these) and those
+    // this teacher dismissed (a preference per activity, mod_vrroom_storydismissed_<cmid>).
+    let allproblems = [];
     let problems = [];
+    let hidden = [];
+    const dismissed = new Set((context.info && Array.isArray(context.info.storydismissed) ? context.info.storydismissed : [])
+        .map(String));
+    const take = (list) => {
+        allproblems = Array.isArray(list) ? list : [];
+        const split = splitDismissed(allproblems, dismissed);
+        problems = split.shown;
+        hidden = split.dismissed;
+    };
+    const keepDismissed = () => {
+        if (!context.cmid) {
+            return;
+        }
+        // Only keys of problems there now: a dismissal of a problem that changed has lapsed.
+        const now = new Set(allproblems.map(dismissKey));
+        const keys = Array.from(dismissed).filter((k) => now.has(k));
+        Promise.resolve(setUserPreference(`mod_vrroom_storydismissed_${context.cmid}`, JSON.stringify(keys)))
+            .catch((e) => Log.debug(e));
+    };
+    const setDismissed = (problem, on) => {
+        if (on) {
+            dismissed.add(dismissKey(problem));
+        } else {
+            dismissed.delete(dismissKey(problem));
+        }
+        take(allproblems);
+        keepDismissed();
+        render();
+        if (deps.announce) {
+            deps.announce(on ? t('storydismiss') : t('storyshowagain'));
+        }
+    };
     let checktimer = null;
     let checking = 0;
     const clocksort = {key: 'minutes', dir: 1};
@@ -466,11 +527,35 @@ export const init = (root, model, context, deps) => {
         });
     };
 
+    const drawDismissed = (into) => {
+        if (!hidden.length) {
+            return;
+        }
+        const box = make('details', 'small mb-2');
+        box.dataset.region = 'vrroom-story-dismissed';
+        box.append(make('summary', '', t('storydismissed', {count: hidden.length})),
+            make('p', 'text-muted mb-1', t('storydismissedhelp')));
+        const ul = make('ul', 'mb-0');
+        hidden.forEach((p) => {
+            const li = make('li', 'text-muted');
+            li.append(iconOf(p) + p.message + ' ');
+            const again = make('button', 'btn btn-link btn-sm p-0', t('storyshowagain'));
+            again.type = 'button';
+            again.setAttribute('aria-label', t('storyshowagain') + ': ' + String(p.message).slice(0, 80));
+            again.addEventListener('click', () => setDismissed(p, false));
+            li.append(again);
+            ul.append(li);
+        });
+        box.append(ul);
+        into.append(box);
+    };
+
     const drawProblems = (into) => {
         into.replaceChildren();
         into.append(make('h3', 'h5', t('storyproblems') + ` (${problems.length})`));
         if (!problems.length) {
             into.append(make('p', 'small text-muted', t('storyproblemsnone')));
+            drawDismissed(into);
             return;
         }
         const ul = make('ul', 'small');
@@ -511,9 +596,19 @@ export const init = (root, model, context, deps) => {
                 });
                 li.append(a);
             }
+            if (p.severity !== 'error' && context.cmid) {
+                // Fine by design (the airport's nested zones): out of this teacher's list until it changes.
+                const off = make('button', 'btn btn-link btn-sm p-0 ms-2', t('storydismiss'));
+                off.type = 'button';
+                off.dataset.storyDismiss = '1';
+                off.setAttribute('aria-label', t('storydismiss') + ': ' + String(p.message).slice(0, 80));
+                off.addEventListener('click', () => setDismissed(p, true));
+                li.append(off);
+            }
             ul.append(li);
         });
         into.append(ul);
+        drawDismissed(into);
     };
 
     const render = () => {
@@ -552,7 +647,7 @@ export const init = (root, model, context, deps) => {
         Ajax.call([{methodname: 'mod_vrroom_check_story', args: {cmid: context.cmid,
             documentjson: JSON.stringify(model.getDocument())}}])[0].then((result) => {
             if (ask === checking) {
-                problems = (result && result.problems) || [];
+                take((result && result.problems) || []);
                 render();
             }
             return null;
@@ -611,7 +706,7 @@ export const init = (root, model, context, deps) => {
     return {
         ready: ready,
         setProblems: (list) => {
-            problems = Array.isArray(list) ? list : [];
+            take(list);
             if (Object.keys(words).length) {
                 render();
             }
