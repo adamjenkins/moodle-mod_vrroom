@@ -472,3 +472,201 @@ test('the fade eases in without reduced motion; flying through walls keeps the g
     assert.equal(g.avatar.group.visible, true);
     g.view.dispose();
 });
+
+/**
+ * Walk on at a steady pace with frames coming unevenly (20 to 30 a second, a 100 ms stall now and then, as a busy laptop
+ * draws), and read where the follow camera is against the own avatar's head after each frame.
+ *
+ * @param {Object} f make()'s, following.
+ * @param {number} speed m/s along the look (yaw 0: towards -Z).
+ * @param {number} seconds How long.
+ * @returns {number[]} The camera's distance behind the head (m, along Z) after each frame past the first 2 s.
+ */
+const walkUneven = (f, speed, seconds) => {
+    let seed = 7;
+    const random = () => {
+        seed = (seed * 16807) % 2147483647;
+        return seed / 2147483647;
+    };
+    const behind = [];
+    let now = 2000;
+    let z = 0;
+    for (let n = 0; now < 2000 + seconds * 1000; n++) {
+        const dt = n % 13 === 12 ? 100 : 1000 / (20 + 10 * random());
+        now += dt;
+        z -= speed * dt / 1000;
+        f.state.feet = [0, 0, z];
+        f.view.update(now);
+        if (now > 4000) {
+            behind.push(f.view.camera().position.z - z);
+        }
+    }
+    return behind;
+};
+
+test('walking on at an uneven frame rate, the follow camera keeps one distance behind the own avatar (no shake)',
+    async() => {
+    // Owner, 2026-12-15: "as he's walking along, he sort of seems to shake a bit, vibrate a bit, flicker a bit".
+    const f = make({follow: 1});
+    f.view.update(1000);
+    await wait();
+    f.view.update(1016);
+    const behind = walkUneven(f, 1.4, 6);
+    const spread = Math.max(...behind) - Math.min(...behind);
+    assert.ok(spread < 0.002, `the camera's distance behind the head varies by ${(spread * 1000).toFixed(1)} mm from frame `
+        + 'to frame: the avatar shakes on the screen');
+    // Still eased: walking, it trails a little further back than standing (the pace times its time constant).
+    const mean = behind.reduce((a, b) => a + b, 0) / behind.length;
+    assert.ok(Math.abs(mean - (1.3 + 1.4 * 0.12)) < 0.01, 'trails by the pace times the ease: ' + mean);
+    f.view.dispose();
+});
+
+/**
+ * The own avatar's head and feet as the follow camera sees them (-1..1 across the view), standing at feet.
+ *
+ * @param {Object} camera THREE.PerspectiveCamera
+ * @param {number[]} feet [x, y, z]
+ * @returns {Object} {head, toe} THREE.Vector3 (projected)
+ */
+const headToToe = (camera, feet) => ({head: new THREE.Vector3(feet[0], feet[1] + 1.75, feet[2]).project(camera),
+    toe: new THREE.Vector3(feet[0], feet[1], feet[2]).project(camera)});
+
+test('Shift+T goes round three levels: over the right shoulder, the left, the whole avatar from further back, the right '
+    + 'again; each kept with the preference and said', async() => {
+    // Owner, 2026-12-15: "one more though is where you Shift T again, and you go even another couple of meters back so
+    // you can see the entire avatar from head to toe".
+    const f = make({follow: 1, strings: {followright: 'right', followleft: 'left', followfull: 'whole', followon: 'on',
+        followoff: 'off'}});
+    f.state.reduced = true;
+    f.view.update(1000);
+    await wait();
+    f.view.update(1016);
+    const shift = () => f.env.canvas.listeners.keydown({code: 'KeyT', shiftKey: true, preventDefault: noop});
+    shift();
+    f.view.update(1032);
+    assert.ok(f.view.camera().position.x < -0.3, 'over the left: ' + f.view.camera().position.x);
+    shift();
+    f.view.update(1048);
+    const camera = f.view.camera();
+    assert.equal(f.view.level(), 3);
+    // Yaw 0 looks towards -Z: the camera behind (+Z), in line with the avatar, a good 3 m further back than a shoulder.
+    assert.ok(camera.position.z > 1.3 + 3, 'further back: ' + camera.position.z);
+    assert.ok(Math.abs(camera.position.x) < 0.01, 'straight behind: ' + camera.position.x);
+    assert.ok(camera.position.y > 1.6, 'a little above: ' + camera.position.y);
+    const {head, toe} = headToToe(camera, [0, 0, 0]);
+    assert.ok(head.y < 0.95 && toe.y > -0.95, 'head to toe in the view: ' + head.y + ', ' + toe.y);
+    assert.ok(Math.abs(head.x) < 0.01 && Math.abs((head.y + toe.y) / 2) < 0.1, 'in the middle of the view: '
+        + head.toArray() + ' ' + toe.toArray());
+    shift();
+    f.view.update(1064);
+    assert.ok(f.view.camera().position.x > 0.3, 'the right shoulder again: ' + f.view.camera().position.x);
+    assert.deepEqual(f.saved, [2, 3, 1], 'each level kept');
+    assert.deepEqual(f.said, ['left', 'whole', 'right'], 'each level said');
+    f.view.dispose();
+});
+
+test('T turns it off and on again at the level last used; 3 from the start is the whole avatar', async() => {
+    const f = make({follow: 3});
+    f.state.reduced = true;
+    f.view.update(1000);
+    await wait();
+    f.view.update(1016);
+    assert.equal(f.view.level(), 3, 'the whole avatar from the start');
+    assert.ok(f.view.camera().position.z > 4, 'further back: ' + f.view.camera().position.z);
+    f.view.toggleFollow();
+    f.view.update(1032);
+    assert.equal(f.view.active(), false, 'first person');
+    f.view.toggleFollow();
+    f.view.update(1048);
+    assert.equal(f.view.active(), true);
+    assert.equal(f.view.level(), 3, 'back at the whole avatar');
+    assert.deepEqual(f.saved, [0, 3]);
+    f.view.dispose();
+});
+
+test('the button goes round the same: off, the right shoulder, the left, the whole avatar, off', async() => {
+    const f = make();
+    f.state.reduced = true;
+    f.view.update(1000);
+    await wait();
+    const click = () => f.env.followbutton.listeners.click();
+    const seen = [];
+    for (let n = 0; n < 4; n++) {
+        click();
+        f.view.update(1016 + 16 * n);
+        await wait();
+        f.view.update(1024 + 16 * n);
+        seen.push([f.view.active(), f.view.level(), f.env.followbutton.attributes['aria-pressed']]);
+    }
+    assert.deepEqual(seen, [[true, 1, 'true'], [true, 2, 'true'], [true, 3, 'true'], [false, 1, 'false']]);
+    assert.deepEqual(f.saved, [1, 2, 3, 0]);
+    f.view.dispose();
+});
+
+test('the whole avatar flying: further back, the trailing legs in the view too; a wall behind brings the camera in',
+    async() => {
+    const f = make({follow: 3});
+    f.state.reduced = true;
+    f.state.movement = 'fly';
+    f.state.feet = [0, 3, 0];
+    f.env.camera.aspect = 0.6;
+    f.view.update(1000);
+    await wait();
+    f.view.update(1016);
+    const middle = new THREE.Vector3(0, 3 + 1.75 / 2, 0);
+    const camera = f.view.camera();
+    const far = camera.position.distanceTo(middle);
+    const half = Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * camera.aspect);
+    assert.ok(far * Math.sin(half) >= 1.15, 'a narrow view: back far enough to show 1.15 m round the middle, ' + far);
+    f.view.dispose();
+    const g = make({follow: 3});
+    g.state.reduced = true;
+    g.state.obstacles = [wall(2)];
+    g.view.update(1000);
+    await wait();
+    g.view.update(1016);
+    assert.ok(g.view.camera().position.z < 2 - 0.1, 'in front of the wall: ' + g.view.camera().position.z);
+    g.view.dispose();
+});
+
+test('seated at the whole-avatar level, See yourself starts further back and looks at the whole seated avatar', async() => {
+    const f = make({follow: 3});
+    f.state.seat = {position: [0, 0.45, 0], yaw: 0, floor: 0};
+    f.view.setSeated(true);
+    await wait();
+    f.view.update(1000);
+    const camera = f.view.camera();
+    const far = camera.position.distanceTo(new THREE.Vector3(0, (0 + 0.45 + 0.8 + 0.12) / 2, 0));
+    assert.ok(Math.abs(far - 3) < 0.01, 'from 3 m: ' + far);
+    const top = new THREE.Vector3(0, 0.45 + 0.8 + 0.12, 0).project(camera);
+    const floor = new THREE.Vector3(0, 0, 0).project(camera);
+    assert.ok(top.y < 0.95 && floor.y > -0.95, 'the head and the floor under the chair in the view: ' + top.y + ', ' + floor.y);
+    f.view.dispose();
+});
+
+test('the follow view tells the own avatar and the live layer to face the way it walks, and stops when it ends', async() => {
+    // Owner, 2026-12-15: walking, the body faces the way it goes; VR Avatar's setFaceTravel() does the turning.
+    const told = [];
+    const layer = {watchSelf: noop, setFaceTravel: (on) => told.push(['layer', on])};
+    const f = make({follow: 1, avatars: () => layer});
+    f.avatar.setFaceTravel = (on) => told.push(['avatar', on]);
+    f.state.reduced = true;
+    f.view.update(1000);
+    await wait();
+    f.view.update(1016);
+    f.view.update(1032);
+    assert.deepEqual(told.filter((t) => t[0] === 'layer'), [['layer', true]], 'the room told once');
+    assert.ok(told.filter((t) => t[0] === 'avatar').every((t) => t[1] === true) && told.length > 2, 'the avatar on');
+    told.length = 0;
+    f.view.toggleFollow();
+    f.view.update(1048);
+    assert.deepEqual(told, [['avatar', false], ['layer', false]], 'both off when the follow view ends');
+    f.view.dispose();
+    // Without VR Avatar's calls (an older avatar model), nothing breaks.
+    const g = make({follow: 3});
+    g.view.update(1000);
+    await wait();
+    g.view.update(1016);
+    assert.equal(g.view.active(), true);
+    g.view.dispose();
+});

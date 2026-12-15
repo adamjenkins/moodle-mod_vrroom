@@ -63,7 +63,7 @@ function vrroom_user_preferences(): array {
             'type' => PARAM_INT,
             'null' => NULL_NOT_ALLOWED,
             'default' => 0,
-            'choices' => [0, 1, 2],
+            'choices' => [0, 1, 2, 3],
             'permissioncallback' => [core_user::class, 'is_current_user'],
         ],
         'mod_vrroom_movement' => [

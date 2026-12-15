@@ -1166,6 +1166,7 @@ $string['failretry_teacher'] = 'Wait until a teacher deletes the failed attempt'
 $string['followview_0'] = 'Off';
 $string['followview_1'] = 'On, over the right shoulder';
 $string['followview_2'] = 'On, over the left shoulder';
+$string['followview_3'] = 'On, the whole avatar from further back';
 $string['ghostopacity'] = 'Ghost opacity when flying through walls';
 $string['ghostopacity_desc'] = 'How solid an avatar looks while its visitor flies through walls, so the others can tell (100% would be fully solid). 50% by default.';
 $string['glbcheck_badjson'] = 'has a JSON chunk that is not valid JSON';

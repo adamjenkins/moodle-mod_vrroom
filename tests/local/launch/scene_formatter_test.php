@@ -317,4 +317,17 @@ final class scene_formatter_test extends \advanced_testcase {
         $this->assertSame('', $config['finishurl']);
         $this->assertSame('', $config['startscene']);
     }
+
+    /**
+     * The follow view's stored choice as the viewer takes it: off, either shoulder, or the whole avatar from further back
+     * (owner, 2026-12-15); anything else is off.
+     */
+    public function test_follow_choices(): void {
+        $this->assertSame(0, scene_formatter::follow(0));
+        $this->assertSame(1, scene_formatter::follow('1'));
+        $this->assertSame(2, scene_formatter::follow(2));
+        $this->assertSame(3, scene_formatter::follow('3'));
+        $this->assertSame(0, scene_formatter::follow(4));
+        $this->assertSame(0, scene_formatter::follow('whole'));
+    }
 }

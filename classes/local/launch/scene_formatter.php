@@ -431,15 +431,15 @@ final class scene_formatter {
     }
 
     /**
-     * A stored follow view choice as the viewer takes it: 0 off, 1 over the right shoulder, 2 over the left (0 for
-     * anything else).
+     * A stored follow view choice as the viewer takes it: 0 off, 1 over the right shoulder, 2 over the left, 3 the whole
+     * avatar from further back (0 for anything else).
      *
      * @param mixed $value The preference's value.
      * @return int
      */
     public static function follow($value): int {
         $value = (int)$value;
-        return in_array($value, [1, 2], true) ? $value : 0;
+        return in_array($value, [1, 2, 3], true) ? $value : 0;
     }
 
     /**
