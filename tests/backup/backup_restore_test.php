@@ -558,6 +558,34 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
+     * Audit since 0.2.7 (2026-12-15): the fields added since then that no round trip covered. The activity's failed-attempt
+     * settings, a failed attempt's reason and a student's "group tasks alone" override come across with user data.
+     */
+    public function test_backup_restore_fail_settings_reason_and_group_alone(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$course, $vrroom, $cm, , $student, $attempt] = $this->create_setup();
+        $DB->update_record('vrroom', (object)['id' => $vrroom->id,
+            'failgrade' => \mod_vrroom\local\attempt\mechanics::FAILGRADE_EARNED,
+            'failretry' => \mod_vrroom\local\attempt\mechanics::FAILRETRY_TEACHER]);
+        $DB->update_record('vrroom_attempts', (object)['id' => $attempt->id, 'state' => 'failed',
+            'failreason' => 'The fire went out']);
+        \mod_vrroom\local\attempt\overrides::set((int)$vrroom->id, (int)$student->id, 100, true);
+
+        $newcourseid = $this->backup_and_restore($course, $cm, true);
+        [$new] = $this->get_restored($newcourseid);
+        $this->assertEquals(\mod_vrroom\local\attempt\mechanics::FAILGRADE_EARNED, $new->failgrade);
+        $this->assertEquals(\mod_vrroom\local\attempt\mechanics::FAILRETRY_TEACHER, $new->failretry);
+        $restored = $DB->get_record('vrroom_attempts', ['vrroomid' => $new->id], '*', MUST_EXIST);
+        $this->assertSame('failed', $restored->state);
+        $this->assertSame('The fire went out', $restored->failreason);
+        $override = \mod_vrroom\local\attempt\overrides::get((int)$new->id, (int)$student->id);
+        $this->assertNotNull($override);
+        $this->assertEquals(1, $override->groupalone);
+    }
+
+    /**
      * The weather and the starting mood survive a backup and restore.
      */
     public function test_backup_restore_weather_and_mood(): void {

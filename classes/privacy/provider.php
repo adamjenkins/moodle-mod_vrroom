@@ -341,6 +341,19 @@ class provider implements
                     'timemodified' => transform::datetime($override->timemodified),
                 ]);
             }
+            // The settings this user set as a teacher for students (usermodified): what they set and when, not for whom
+            // (that is the students' data).
+            $set = $DB->get_records('vrroom_overrides', ['vrroomid' => $vrroomid, 'usermodified' => $userid], 'timemodified ASC');
+            if ($set) {
+                $options = \mod_vrroom\local\attempt\mechanics::timepressure_options();
+                writer::with_context($context)->export_data([get_string('privacy:overridesset', self::COMPONENT)], (object)[
+                    'overrides' => array_values(array_map(fn($o) => (object)[
+                        'timepressure' => $options[\mod_vrroom\local\attempt\mechanics::clean_timepressure($o->timepressure)],
+                        'groupalone' => transform::yesno(!empty($o->groupalone)),
+                        'timemodified' => transform::datetime($o->timemodified),
+                    ], $set)),
+                ]);
+            }
             $decks = $DB->get_records('vrroom_decks', ['vrroomid' => $vrroomid, 'userid' => $userid], 'screen ASC');
             if ($decks) {
                 writer::with_context($context)->export_data([get_string('privacy:decks', self::COMPONENT)], (object)[

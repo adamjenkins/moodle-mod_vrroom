@@ -475,4 +475,28 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         provider::delete_data_for_all_users_in_context($this->context);
         $this->assertSame(0, $DB->count_records('vrroom_overrides'));
     }
+
+    /**
+     * Bug (audit since 0.2.7, 2026-12-15): a teacher who set students' overrides is found in the activity's context
+     * (usermodified), but their export held nothing of it. It now lists the settings they set, without the students.
+     */
+    public function test_overrides_a_teacher_set_are_in_their_export(): void {
+        $teacher = $this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher');
+        $this->setUser($teacher);
+        $vrroomid = (int)$this->vrroom->id;
+        \mod_vrroom\local\attempt\overrides::set($vrroomid, (int)$this->students[1]->id, 50);
+        \mod_vrroom\local\attempt\overrides::set($vrroomid, (int)$this->students[2]->id, 0);
+        $this->setUser(null);
+
+        provider::export_user_data(new approved_contextlist($teacher, 'mod_vrroom', [$this->context->id]));
+        $set = writer::with_context($this->context)->get_data([get_string('privacy:overridesset', 'mod_vrroom')]);
+        $this->assertNotEmpty($set, 'nothing exported of the overrides the teacher set');
+        $pressures = array_column(array_map(fn($o) => (array)$o, $set->overrides), 'timepressure');
+        sort($pressures);
+        $expected = [get_string('timepressure_half', 'mod_vrroom'), get_string('timepressure_off', 'mod_vrroom')];
+        sort($expected);
+        $this->assertSame($expected, $pressures);
+        // Only the teacher's own part: which students they were for is the students' data.
+        $this->assertArrayNotHasKey('userid', (array)$set->overrides[0]);
+    }
 }
