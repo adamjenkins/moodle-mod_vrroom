@@ -956,7 +956,7 @@ export const contentBounds = (triangles, start) => { // eslint-disable-line comp
  * @param {number[]|null} start The start's position [x, y, z].
  * @returns {Object} {cell, origin: [x0, z0], cols, rows, layers: LAYERS, heights: Float32Array (NaN = none), free:
  *     Uint8Array, reached: Uint8Array (each cols * rows * LAYERS, entry c * LAYERS + l), freeCount, reachedCount,
- *     problems: [{code: 'startblocked'} | {code: 'unreached', cells, centre: [x, z]} | {code: 'outsidewindow'} |
+ *     problems: [{code: 'startblocked'} | {code: 'unreached', cells, centre: [x, z], y (mean height)} | {code: 'outsidewindow'} |
  *     {code: 'outsidecontent', centre: [x, z], size: [w, d]} | {code: 'unreadable'}]}
  */
 export const modelWalk = (triangles, start) => { // eslint-disable-line complexity
@@ -1173,13 +1173,15 @@ export const modelWalk = (triangles, start) => { // eslint-disable-line complexi
      *
      * @param {number} from The first surface (c * LAYERS + l).
      * @param {number} mark The value to mark them with.
-     * @returns {{count: number, sx: number, sz: number}} The surfaces marked and the sums of their cells' centres.
+     * @returns {{count: number, sx: number, sy: number, sz: number}} The surfaces marked, the sums of their cells' centres
+     *     and of their heights.
      */
     const fill = (from, mark) => {
         const stack = [from];
         seen[from] = mark;
         let filled = 0;
         let sx = 0;
+        let sy = 0;
         let sz = 0;
         while (stack.length) {
             const node = stack.pop();
@@ -1189,6 +1191,7 @@ export const modelWalk = (triangles, start) => { // eslint-disable-line complexi
             const k = (c - i) / cols;
             filled++;
             sx += x0 + (i + 0.5) * cell;
+            sy += h;
             sz += z0 + (k + 0.5) * cell;
             const next = [];
             if (i > 0) {
@@ -1213,7 +1216,7 @@ export const modelWalk = (triangles, start) => { // eslint-disable-line complexi
                 }
             });
         }
-        return {count: filled, sx, sz};
+        return {count: filled, sx, sy, sz};
     };
     let startnode = -1;
     if (begin && n > 0) {
@@ -1253,7 +1256,8 @@ export const modelWalk = (triangles, start) => { // eslint-disable-line complexi
         }
         groups.sort((p, q) => q.count - p.count);
         groups.slice(0, MAX_GROUPS).forEach((g) => {
-            result.problems.push({code: 'unreached', cells: g.count, centre: [round2(g.sx / g.count), round2(g.sz / g.count)]});
+            result.problems.push({code: 'unreached', cells: g.count, centre: [round2(g.sx / g.count), round2(g.sz / g.count)],
+                y: round2(g.sy / g.count)});
         });
     }
     if (outside) {

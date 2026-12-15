@@ -1110,7 +1110,7 @@ final class composer_model {
      * @return array ['cell' => float, 'origin' => [x0, z0], 'cols' => int, 'rows' => int, 'layers' => LAYERS,
      *     'heights' => string (float32 per surface, pack 'g', NaN for none), 'free' => string of 0/1, 'reached' =>
      *     string of 0/1 (each cols * rows * LAYERS entries, entry c * LAYERS + l), 'freeCount' => int, 'reachedCount' =>
-     *     int, 'problems' => [['code' => 'startblocked'] | ['code' => 'unreached', 'cells' => int, 'centre' => [x, z]] |
+     *     int, 'problems' => [['code' => 'startblocked'] | ['code' => 'unreached', 'cells' => int, 'centre' => [x, z], 'y'] |
      *     ['code' => 'outsidewindow'] | ['code' => 'outsidecontent', 'centre' => [x, z], 'size' => [w, d]] |
      *     ['code' => 'unreadable']]]
      */
@@ -1589,9 +1589,9 @@ final class composer_model {
                 }
             }
             usort($groups, fn(array $p, array $q): int => $q[0] <=> $p[0]);
-            foreach (array_slice($groups, 0, self::MAX_GROUPS) as [$cells, $sx, $sz]) {
+            foreach (array_slice($groups, 0, self::MAX_GROUPS) as [$cells, $sx, $sz, $sy]) {
                 $result['problems'][] = ['code' => 'unreached', 'cells' => $cells,
-                    'centre' => [self::round2($sx / $cells), self::round2($sz / $cells)]];
+                    'centre' => [self::round2($sx / $cells), self::round2($sz / $cells)], 'y' => self::round2($sy / $cells)];
             }
         }
         if ($outside) {
@@ -1643,7 +1643,7 @@ final class composer_model {
      * @param int $from The first surface.
      * @param int $fromcell Its cell.
      * @param string $mark The mark ('1' reached, '2' a group of unreached floor).
-     * @return array [surfaces marked, sum of their cells' centre x, sum of their cells' centre z]
+     * @return array [surfaces marked, sum of their cells' centre x, sum of their cells' centre z, sum of their heights]
      */
     private static function fill(array $grid, string &$seen, int $from, int $fromcell, string $mark): array {
         $soff = $grid['soff'];
@@ -1659,6 +1659,7 @@ final class composer_model {
         $seen[$from] = $mark;
         $filled = 0;
         $sx = 0.0;
+        $sy = 0.0;
         $sz = 0.0;
         while ($stack) {
             $u = array_pop($stack);
@@ -1668,6 +1669,7 @@ final class composer_model {
             $k = intdiv($c - $i, $cols);
             $filled++;
             $sx += $x0 + ($i + 0.5) * $cell;
+            $sy += $h;
             $sz += $z0 + ($k + 0.5) * $cell;
             $next = [];
             if ($i > 0) {
@@ -1692,7 +1694,7 @@ final class composer_model {
                 }
             }
         }
-        return [$filled, $sx, $sz];
+        return [$filled, $sx, $sz, $sy];
     }
 
     /**

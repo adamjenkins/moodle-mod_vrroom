@@ -340,6 +340,36 @@ final class composer_model_test extends \advanced_testcase {
     }
 
     /**
+     * Two triangles of a level quad facing up, from (x0, z0) to (x1, z1) at height y.
+     *
+     * @param float $x0
+     * @param float $z0
+     * @param float $x1
+     * @param float $z1
+     * @param float $y
+     * @return float[] 18 coordinates.
+     */
+    private static function quad(float $x0, float $z0, float $x1, float $z1, float $y): array {
+        return [$x0, $y, $z0, $x0, $y, $z1, $x1, $y, $z1, $x0, $y, $z0, $x1, $y, $z1, $x1, $y, $z0];
+    }
+
+    /**
+     * An unreached part says its height: the ground group under the two-storey slab at 0, a lone slab at 3.
+     */
+    public function test_unreached_height(): void {
+        $result = self::walk_fixture(self::fixture('two-storey'));
+        $ground = array_values(array_filter($result['problems'], fn($p) => $p['code'] === 'unreached'))[0];
+        $this->assertEqualsWithDelta(0.0, $ground['y'], 1e-9);
+        // A 4 x 4 m floor at 0 with the start on it, and a 2 x 2 m slab 3 m up beside it that nothing leads to (a roof).
+        $positions = array_merge(self::quad(-2, -2, 2, 2, 0), self::quad(4, -1, 6, 1, 3));
+        $result = composer_model::walk(['positions' => $positions, 'decal' => []], [0, 0, 0]);
+        $parts = array_values(array_filter($result['problems'], fn($p) => $p['code'] === 'unreached'));
+        $this->assertCount(1, $parts);
+        $this->assertSame(1600, $parts[0]['cells']);
+        $this->assertEqualsWithDelta(3.0, $parts[0]['y'], 1e-9);
+    }
+
+    /**
      * read_glb: a translated node moves its triangle, and the bounds follow.
      */
     public function test_read_glb_translation(): void {

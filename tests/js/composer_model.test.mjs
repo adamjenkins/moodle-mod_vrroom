@@ -278,6 +278,29 @@ test('the unreached ground of the two-storey model is one group, centred under i
     assert.ok(Math.abs(group.centre[1]) < 1e-9);
 });
 
+/**
+ * Two triangles of a level quad facing up, from (x0, z0) to (x1, z1) at height y.
+ *
+ * @param {number} x0
+ * @param {number} z0
+ * @param {number} x1
+ * @param {number} z1
+ * @param {number} y
+ * @returns {number[]} 18 coordinates.
+ */
+const quad = (x0, z0, x1, z1, y) => [x0, y, z0, x0, y, z1, x1, y, z1, x0, y, z0, x1, y, z1, x1, y, z0];
+
+test('an unreached part says its height: the ground group under the two-storey slab at 0, a lone slab at 3', () => {
+    const [ground] = walk(fixture('two-storey')).problems.filter((p) => p.code === 'unreached');
+    assert.ok(close(ground.y, 0, 1e-9), `ground y ${ground.y}`);
+    // A 4 x 4 m floor at 0 with the start on it, and a 2 x 2 m slab 3 m up beside it that nothing leads to (a roof).
+    const result = modelWalk({positions: [...quad(-2, -2, 2, 2, 0), ...quad(4, -1, 6, 1, 3)], decal: []}, [0, 0, 0]);
+    const parts = result.problems.filter((p) => p.code === 'unreached');
+    assert.equal(parts.length, 1);
+    assert.equal(parts[0].cells, 1600);
+    assert.ok(close(parts[0].y, 3, 1e-9), `slab y ${parts[0].y}`);
+});
+
 test('readGlb: a translated node moves its triangle, and the bounds follow', () => {
     const out = readGlb(oneTriangle({translation: [1, 2, 3]}));
     sameNumbers(out.triangles.positions, [1, 2, 3, 2, 2, 3, 1, 2, 4], 'positions');

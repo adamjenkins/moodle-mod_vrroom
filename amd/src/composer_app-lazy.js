@@ -61,7 +61,7 @@ import {buildMeshes, partBox, colourOf} from 'mod_vrroom/composer_parts-lazy';
 import {surfaces, obstacles, computeWalk, walkMesh, placeProblems, stairProblems} from 'mod_vrroom/composer_walk-lazy';
 import {writeGlb, triangleCount} from 'mod_vrroom/composer_glb-lazy';
 import {createPlainView, createView, drawSign, faceSize} from 'mod_vrroom/composer_view-lazy';
-import {heightAt, modelPlaceProblems, modelWalk, modelWalkMesh, readGlb} from 'mod_vrroom/composer_model-lazy';
+import {STEP as WALKSTEP, heightAt, modelPlaceProblems, modelWalk, modelWalkMesh, readGlb} from 'mod_vrroom/composer_model-lazy';
 import {largestFloor} from 'mod_vrroom/composer_floor-lazy';
 import {DEFAULT_FORM, upload as uploadAsset} from 'mod_vrroom/editor_assets-lazy';
 import {APPROACH, GRID, LEVELNAMEMOST, MOSTSCREEN, PLACEKINDS, STEP, ZONEHEIGHT, addLevel, applyEdit, changeText,
@@ -151,7 +151,8 @@ const STRINGS = [
     'composeruntitled',
     'composerbasekitset', 'composerbasemodelpick', 'composerbasemodelset', 'composerfieldy', 'composermovedy',
     'composermodelchoose', 'composermodelsavedwith', 'composermodelloading', 'composermodelready', 'composermodelfailed',
-    'composermodelreadystart', 'composerhintmodelscreen',
+    'composermodelreadystart', 'composerhintmodelscreen', 'composermodelreadyparts', 'composerproblemunreachedabove',
+    'composerproblemunreachedbelow',
     'composermodelproblem', 'composermodelmissed', 'composerhintmodelpoint', 'composerhintmodelseat',
     'composerproblemmodelnone', 'composerproblemmodelloading', 'composerproblemmodelfailed',
     'composerproblemoutsidecontent', 'composerproblemoutsidecontentsome', 'composerproblemoutsidewindow',
@@ -1089,6 +1090,16 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
      *
      * @returns {Object|null} modelWalk()'s result, or null before the model is read
      */
+    /**
+     * The start's height, or null when there is no start.
+     *
+     * @returns {number|null}
+     */
+    const startY = () => {
+        const start = doc.places.find((p) => p.kind === 'start');
+        return start && Array.isArray(start.position) && Number.isFinite(start.position[1]) ? start.position[1] : null;
+    };
+
     const modelResult = () => {
         if (!model.read) {
             return null;
@@ -1351,9 +1362,14 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
             drawWalk();
             const walk = modelResult();
             // When the start was put on the largest floor, say so (screen readers hear where the start went).
-            announce(fill(put ? str.composermodelreadystart : str.composermodelready, {name: filename,
+            const ready = fill(put ? str.composermodelreadystart : str.composermodelready, {name: filename,
                 area: shown(walk ? walk.reachedCount * walk.cell * walk.cell : 0), x: put ? shown(put.position[0]) : '',
-                z: put ? shown(put.position[2]) : ''}));
+                z: put ? shown(put.position[2]) : ''});
+            // The walkable surfaces the start does not reach are in parts: say how many and how big (each is listed
+            // with where it is and how high under "Walking round the room").
+            const parts = walk ? walk.problems.filter((p) => p.code === 'unreached' && Number.isFinite(p.cells)) : [];
+            announce(parts.length ? ready + ' ' + fill(str.composermodelreadyparts, {count: parts.length,
+                sizes: parts.map((p) => shown(p.cells * walk.cell * walk.cell)).join(', ')}) : ready);
             return null;
         }).catch((error) => {
             Log.debug(error);
@@ -2282,6 +2298,14 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
                 if (Array.isArray(problem.centre) && levelsOf(doc).length > 1 && Number.isInteger(problem.level)) {
                     return fill(str.composerproblemunreachedlevel, {level: levelLabel(doc, problem.level, str),
                         x: shown(problem.centre[0]), z: shown(problem.centre[1]), area: shown(problem.cells * cell * cell)});
+                }
+                if (Array.isArray(problem.centre) && isModel() && Number.isFinite(problem.y) && startY() !== null
+                        && Math.abs(problem.y - startY()) > WALKSTEP) {
+                    // A model's part at another height: a roof, or an upper floor with no way up the walk can take.
+                    const rise = problem.y - startY();
+                    return fill(rise > 0 ? str.composerproblemunreachedabove : str.composerproblemunreachedbelow, {
+                        x: shown(problem.centre[0]), z: shown(problem.centre[1]), height: shown(Math.abs(rise)),
+                        area: shown(problem.cells * cell * cell)});
                 }
                 if (Array.isArray(problem.centre)) {
                     return fill(str.composerproblemunreached, {x: shown(problem.centre[0]), z: shown(problem.centre[1]),
