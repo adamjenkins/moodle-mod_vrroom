@@ -1019,3 +1019,137 @@ test("after Home into a closed zone, the visitor's own move (a pointer teleport,
     assert.deepEqual(events.map((e) => e.verb), ['entered'], 'their own move is a strike');
     assert.deepEqual(said, ['Stop!']);
 });
+
+/**
+ * A house-rules env of one zone z1 (|x| < 1, |z| < 1) whose step back works like the viewer's: back() moves the
+ * visitor behind a fade, and a back() asked for while a fade runs is dropped (viewer.js fadeAround()).
+ *
+ * @param {Object[]} rules The scene's house rules.
+ * @param {Object[]} events The attempt's events.
+ * @returns {Object} {rules (createHouseRules()), env, backs, fade(on), feet(p), frames(n)}
+ */
+const fadingRoom = (rules, events) => {
+    const state = {feet: [0, 0, 5], fade: false, now: 100000, backs: []};
+    const env = {
+        rules: () => rulesOf({houserules: rules}),
+        events: () => events,
+        completed: () => new Set(),
+        zone: (id) => ({id: id, center: [0, 1, 0], size: [2, 2, 2]}),
+        inside: (zone, p) => Math.abs(p[0]) < 1 && Math.abs(p[2]) < 1,
+        feet: () => state.feet,
+        record: (verb, id) => events.push(ev(verb, 'rule', id)),
+        placeOf: () => null,
+        warn: () => null,
+        back: (place) => {
+            state.backs.push(place);
+            if (!state.fade) {
+                // The fade runs and moves them (the test ends it with fade(false)).
+                state.fade = true;
+                state.feet = place.position.slice();
+            }
+        },
+        reset: () => null,
+        now: () => state.now,
+        busy: () => state.fade,
+    };
+    const hr = createHouseRules(env);
+    return {
+        hr: hr,
+        state: state,
+        frames(n) {
+            for (let i = 0; i < n; i++) {
+                state.now += 16;
+                hr.update();
+            }
+        },
+    };
+};
+
+test('a step back swallowed by a fade still running is done again once it ends: a student who walks straight back in '
+    + 'is not let through (the owner, cm 1320, 2026-12-15)', () => {
+    const room = fadingRoom([RULE], []);
+    room.frames(2);
+    // Walks in: a strike, and the step back starts its fade (the move is done).
+    room.state.feet = [0, 0, 0.9];
+    assert.equal(room.hr.entered('z1'), true);
+    assert.equal(room.state.backs.length, 1);
+    // Still in that fade, the student (Shift held, still facing in) is back in the zone: the viewer's back() is dropped.
+    room.state.feet = [0, 0, 0.8];
+    assert.equal(room.hr.entered('z1'), true);
+    assert.equal(room.state.backs.length, 2);
+    assert.deepEqual(room.state.feet, [0, 0, 0.8], 'the dropped step back left them inside');
+    // The fade ends; they stand inside the zone. The viewer sees no new crossing, so only update() can act.
+    room.state.fade = false;
+    room.frames(3);
+    assert.equal(room.state.backs.length, 3, 'stepped back again once the fade was over');
+    assert.ok(!(Math.abs(room.state.feet[0]) < 1 && Math.abs(room.state.feet[2]) < 1), 'out of the zone');
+    // One strike only: the step back belongs to the same entry.
+    assert.equal(room.hr.status('hr1').strikes, 1);
+});
+
+test('a rule that comes into force around a student already standing in its zone does not push them (hr-no-return)', () => {
+    const events = [];
+    const norule = {id: 'hr-no-return', name: 'No return', zone: 'z1', from: [{rule: 'hr1'}], until: [], strikes: 3,
+        warnings: ['No going back.'], reset: {show: 'fade', landing: '', line: ''}};
+    const first = Object.assign({}, RULE, {zone: 'z9'});
+    const room = fadingRoom([first, norule], events);
+    room.state.feet = [0, 0, 0];
+    room.frames(2);
+    // hr1 is cleared (by its role-play), so hr-no-return comes into force around the student.
+    events.push(ev('interacted', 'rule', 'hr1'));
+    room.frames(20);
+    assert.equal(room.state.backs.length, 0);
+    assert.deepEqual(room.state.feet, [0, 0, 0]);
+});
+
+test('a jump that lands in a closed zone while its own fade still runs (a clicked floor beyond the scanner) is stepped '
+    + 'back once that fade ends', () => {
+    const room = fadingRoom([RULE], []);
+    room.frames(2);
+    // The jump's fade is running; its move set them down inside the zone, and the viewer sees the crossing.
+    room.state.fade = true;
+    room.state.feet = [0, 0, -0.5];
+    assert.equal(room.hr.entered('z1'), true);
+    assert.equal(room.state.backs.length, 1);
+    assert.deepEqual(room.state.feet, [0, 0, -0.5], 'the step back was dropped under the jump\'s fade');
+    room.frames(5);
+    assert.equal(room.state.backs.length, 1, 'nothing while the fade runs');
+    room.state.fade = false;
+    room.frames(2);
+    assert.equal(room.state.backs.length, 2, 'stepped back once the jump\'s fade was over');
+    assert.ok(!(Math.abs(room.state.feet[0]) < 1 && Math.abs(room.state.feet[2]) < 1), 'out of the zone');
+    assert.equal(room.hr.status('hr1').strikes, 1);
+});
+
+test('after a step back that worked, walking in again is a new crossing with the usual strike rules', () => {
+    const room = fadingRoom([RULE], []);
+    room.frames(2);
+    room.state.feet = [0, 0, 0.9];
+    room.hr.entered('z1');
+    room.state.fade = false;
+    room.frames(3);
+    assert.equal(room.state.backs.length, 1, 'the step back worked: nothing more');
+    room.state.now += DEBOUNCE_MS + 1;
+    room.state.feet = [0, 0, 0.9];
+    room.hr.entered('z1');
+    assert.equal(room.hr.status('hr1').strikes, 2);
+});
+
+test('a reset whose landing was dropped (the last strike came by a headset jump, under its fade) still leaves the '
+    + 'student outside the zone', () => {
+    const events = [];
+    const room = fadingRoom([RULE], events);
+    room.frames(2);
+    // Two strikes already (a reset of their own: the landing would be the move).
+    events.push(ev('entered', 'rule', 'hr1'), ev('entered', 'rule', 'hr1'));
+    // The jump's fade runs; it set them down inside; the third strike is the reset, whose landing fade is dropped.
+    room.state.fade = true;
+    room.state.feet = [0, 0, -0.5];
+    assert.equal(room.hr.entered('z1'), true);
+    assert.deepEqual(events.slice(-2).map((e) => e.verb), ['entered', 'reset']);
+    room.state.fade = false;
+    room.frames(2);
+    assert.equal(room.state.backs.length, 1, 'stepped out once nothing moved them');
+    assert.ok(!(Math.abs(room.state.feet[0]) < 1 && Math.abs(room.state.feet[2]) < 1), 'out of the zone');
+    assert.equal(room.hr.status('hr1').strikes, 0, 'no strike: the reset started the rule again');
+});

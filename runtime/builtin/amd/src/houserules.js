@@ -40,6 +40,12 @@
  * could sit their way into a closed hall. A place inside a zone the visitor already stands in is no way in, so it is
  * allowed.
  *
+ * A step back is done again, with no new strike, once nothing moves the visitor (no fade, switch or cut scene) while they
+ * still stand in that zone and its rule is in force: the viewer drops a move asked for during a fade, so a student who
+ * walked straight back in during the step back's fade, or a jump set down in the zone, was let through (the owner, cm
+ * 1320, 2026-12-15). A zone a visitor already stands in when its rule comes into force is not pushed: only a zone
+ * they were stepped out of is.
+ *
  * Strikes, clearances and resets are events on the rule (xAPI object type rule: entered = a strike, interacted =
  * cleared by someone playing an enforcer's role, reset), so the server counts the same and a reload keeps them. A rule
  * is cleared, until the next reset, by any one of its until conditions: an ending of a conversation or a thing used
@@ -356,6 +362,8 @@ export const createHouseRules = (env) => {
         }
         return forcezones;
     };
+    // The rule whose zone the visitor was last stepped out of, until they are seen out of it.
+    let steppedout = null;
     // Stepped back to where they last stood outside, turned to the enforcer who says the warning (houserules: turnedBack).
     const stepOut = (rule, zone) => {
         const p = env.feet() || [0, 0, 0];
@@ -364,6 +372,9 @@ export const createHouseRules = (env) => {
         const away = stepBack(zone, outside);
         const heading = typeof env.heading === 'function' ? env.heading() : null;
         env.back(turnedBack(away.position, speaker ? placeOf(speaker) : null, heading, away));
+        // Until they are seen out of it: a step back the viewer could not do (its fade still running from the last one,
+        // or from a jump that set them down here) is done again once nothing moves them (update()).
+        steppedout = rule;
     };
 
     return {
@@ -382,6 +393,18 @@ export const createHouseRules = (env) => {
             const at = placedNow();
             if (at && !near(p, at)) {
                 walkedfrom = at;
+            }
+            if (steppedout) {
+                // Stepped out of a zone but still in it, with its rule still in force: the step back was dropped (the
+                // owner went through airport security by walking straight back in during the step back's fade,
+                // 2026-12-15). Again, with no new strike: it is the same walk-in.
+                const zone = env.zone(steppedout.zone);
+                if (!zone || !env.inside(zone, p) || !forceOf(steppedout)) {
+                    steppedout = null;
+                } else if (outside) {
+                    stepOut(steppedout, zone);
+                    return;
+                }
             }
             const inany = zonesInForce(rules).some((id) => {
                 const zone = env.zone(id);
@@ -423,6 +446,9 @@ export const createHouseRules = (env) => {
             const strike = nextStrike(rule, statusOf(rule));
             env.record('entered', rule.id);
             if (strike.reset) {
+                // The reset lands them elsewhere; if its landing was dropped too (a headset jump's fade still running),
+                // they are stepped out of the zone like any step back that did not happen.
+                steppedout = rule;
                 env.record('reset', rule.id);
                 env.reset(rule);
                 return true;
