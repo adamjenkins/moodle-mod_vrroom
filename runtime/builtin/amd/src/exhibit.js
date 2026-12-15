@@ -312,7 +312,7 @@ export const newer = (a, b) => !b || a.n > b.n || (a.n === b.n && String(a.from)
  * @param {Object} THREE three.js namespace.
  * @param {Object} env {camera, canvas, root (the viewer root), announce(text), record(objectid), position() (feet),
  *     live (the live controller or null), mayPresent(atExhibit), canFollow (bool: live)}
- * @returns {Object} {setRoom(handle), update(), click(ndc), isOpen(), state(id), dispose()}
+ * @returns {Object} {setRoom(handle), update(), click(ndc), isOpen(), state(id), gaugeAt(id, readout), dispose()}
  */
 /**
  * Arrange the exhibit panel for a simulation: play and the time just above the part that scrolls (always in view),
@@ -2525,6 +2525,25 @@ export const createExhibits = (THREE, env) => {
                 readouts: x.gauges.values(timeOf(x, Date.now())).map((v) => ({id: v.id, value: v.value, text: v.text})),
                 simloaded: !!x.sim, simfail: !!x.simfail, simout: x.simout, shown: x.group.visible, carry: carryNow()},
                 x.record) : null;
+        },
+
+        /**
+         * Where a readout's gauge is in the room (tests): its centre in world coordinates, so a test projects it to the
+         * page (screenOf) and clicks it there with the mouse, as a student does.
+         *
+         * @param {string} id The exhibit item's id.
+         * @param {string} readout The readout's id.
+         * @returns {number[]|null} [x, y, z], or null with no such gauge
+         */
+        gaugeAt(id, readout) {
+            const x = exhibits.get(id);
+            const mesh = x && x.gauges ? x.gauges.meshes.find((m) => m.userData.exhibitReadout === readout) : null;
+            if (!mesh) {
+                return null;
+            }
+            mesh.updateWorldMatrix(true, false);
+            const e = mesh.matrixWorld.elements;
+            return [e[12], e[13], e[14]];
         },
 
         /**

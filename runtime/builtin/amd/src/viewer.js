@@ -4946,6 +4946,7 @@ const run = (p) => { // eslint-disable-line complexity
         peerStates: () => (p.live ? p.live.getPeers().map((peer) => p.live.getPeerState(peer.peerid)) : []),
         exhibit: (id) => exhibits.state(id),
         exhibitSim: (id, index, value, final) => exhibits.simAct(id, index, value, final),
+        exhibitGauge: (id, readout) => exhibits.gaugeAt(id, readout),
         inside: () => Object.assign(insideview.state(), {scene: sceneid()}),
         insideAct: (action, index) => insideview.act(action, index),
         goInside: (id) => (exhibits.get(id) ? goInside(exhibits.get(id)) : null),
