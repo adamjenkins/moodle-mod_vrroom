@@ -88,6 +88,11 @@ const ASIDE = 0.6;
 const STOP_FOR = 1.2;
 /** @var {number} Longest (s) a patrolling character stays for someone in front of it who is not talking to it. */
 const STOP_MAX = 6;
+/**
+ * @var {number} Longest (s) a patrolling character stays for a talker in another browser who has not said so again (a
+ * talker says so every 2 s, live/worldsync FULL_MS): one whose link dropped mid-talk does not hold it for ever.
+ */
+export const TALK_QUIET = 6;
 /** @var {number[]} Actor states sent to followers: standing still, walking, pausing at a point. */
 export const STATES = {still: 0, walking: 1, pausing: 2};
 
@@ -563,6 +568,8 @@ export const createCharacters = (THREE, env) => {
     // Shared facing (live "world1"): who talks to each character (the driver's record: id → 'me' or a peer id), and
     // what the driver says each faces (id → 'me', a peer id or ''), with the last gesture seen.
     const talkers = new Map();
+    // The characters whose talker said so again since their last frame (a patrol stays for a talker heard lately).
+    const talkheard = new Set();
     const faces = new Map();
     const seengesture = new Map();
 
@@ -689,9 +696,10 @@ export const createCharacters = (THREE, env) => {
     };
 
     /**
-     * Whether a patrol stays where it is this frame: someone talking to it, or standing just in front of it while it
-     * is still (for at most STOP_MAX seconds when nobody is talking: someone standing about does not hold it for
-     * ever), or its pause at a point.
+     * Whether a patrol stays where it is this frame: someone talking to it (this visitor's bubble, or a talker in
+     * another browser heard in the last TALK_QUIET seconds), or standing just in front of it while it is still (for at
+     * most STOP_MAX seconds when nobody is talking: someone standing about does not hold it for ever), or its pause at
+     * a point.
      *
      * @param {Object} person The character.
      * @param {Object} t Its patrol.
@@ -700,7 +708,9 @@ export const createCharacters = (THREE, env) => {
      * @returns {boolean}
      */
     const holds = (person, t, dt, nowms) => {
-        const talkedto = open && open.person === person;
+        const who = talkers.get(person.data.id) || '';
+        t.quiet = talkheard.delete(person.data.id) || !who ? 0 : (t.quiet || 0) + dt;
+        const talkedto = (open && open.person === person) || (who !== '' && who !== 'me' && t.quiet < TALK_QUIET);
         const infront = t.state !== STATES.walking && everyone().some((q) => inFront(person, q, STOP_FOR)
             && Math.abs(q[1] - person.at[1]) < 1.5);
         t.held = talkedto || infront ? (t.held || 0) + dt : 0;
@@ -948,6 +958,7 @@ export const createCharacters = (THREE, env) => {
             env.publish(null);
         }
         talkers.clear();
+        talkheard.clear();
         faces.clear();
         seengesture.clear();
     };
@@ -1405,8 +1416,10 @@ export const createCharacters = (THREE, env) => {
          * @param {boolean} on
          */
         setTalker(id, who, on) {
-            if (on && !talkers.has(id)) {
+            if (on && (!talkers.has(id) || talkers.get(id) === who)) {
+                // The first to say so keeps the character; saying so again is heard (a patrol stays for it).
                 talkers.set(id, who);
+                talkheard.add(id);
             } else if (!on && talkers.get(id) === who) {
                 talkers.delete(id);
             }
@@ -1419,6 +1432,15 @@ export const createCharacters = (THREE, env) => {
          * @returns {boolean}
          */
         knows: (id) => people.some((q) => q.data.id === id && !q.patrol),
+
+        /**
+         * Whether this room has a character with this id that visitors may talk to: standing, sitting or patrolling
+         * (a talk intent names any of them; knows() is the shared facing and gestures, which patrols do not have).
+         *
+         * @param {string} id
+         * @returns {boolean}
+         */
+        talkable: (id) => people.some((q) => q.data.id === id),
 
         /**
          * Where a character stands ([x, y, z] in the room), or null.

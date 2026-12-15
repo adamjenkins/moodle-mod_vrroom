@@ -334,7 +334,7 @@ export const stateFromKeys = (s) => {
  * Create the world sync of a viewer.
  *
  * Options: physics (physics.js API or null; a room without physical things has none loaded); characters
- * (characters.js API: sharedState(), applyShared(list, self), setTalker(id, who, on), knows(id), placeOf(id),
+ * (characters.js API: sharedState(), applyShared(list, self), setTalker(id, who, on), knows(id), talkable(id), placeOf(id),
  * talkerOf(id), keepTalkers(keep)); live() → the live controller or null (isJoined(), sharesWorld(),
  * worldDriver(sceneid), selfId(), selfKind(), peerKind(peerid), sendWorld(message), peersIn(sceneid),
  * peerIdsIn(sceneid), unlinkedPeerIdsIn(sceneid), joinedAt(), setNotReady(on)); sceneid() → the room; whereIs(peerid)
@@ -990,7 +990,10 @@ export const createWorldSync = (o) => {
             return;
         }
         const id = intent[1];
-        if (!chars('setTalker') || !chars('knows') || !o.characters.knows(id)) {
+        // Any character of the room, a patrolling one too (it stays for its talker); an older characters module says
+        // only knows().
+        const talkable = chars('talkable') ? o.characters.talkable(id) : chars('knows') && o.characters.knows(id);
+        if (!chars('setTalker') || !talkable) {
             return;
         }
         if (intent[2] === 1) {

@@ -335,6 +335,30 @@ test('M1 and M2: talk only to a character of the room, near it; gestures only fr
     assert.ok(c.includes('nod-4') && !c.includes('wave-1'), JSON.stringify(c));
 });
 
+test('a talk intent for a patrolling character reaches setTalker (it stays for its talker; the waiter of cm 1143)', () => {
+    const clock = {t: 1e6};
+    const talkers = new Map();
+    // guide stands; waiter patrols: knows() is the shared facing (standing and sitting only), talkable() any character.
+    const characters = {
+        knows: (id) => id === 'guide',
+        talkable: (id) => id === 'guide' || id === 'waiter',
+        placeOf: () => [2, 0, 3],
+        talkerOf: (id) => talkers.get(id) || '',
+        setTalker: (id, who, on) => (on ? talkers.set(id, who) : talkers.delete(id)),
+        keepTalkers: () => null,
+        sharedState: () => [['guide', 0, '']],
+        applyShared: () => null,
+    };
+    const o = {self: 'a', others: ['b'], clock: clock, joinedat: clock.t - 60000};
+    const w = sync(fakePhysics([]), fakeLive(o), clock, {characters: characters,
+        whereIs: (p) => (p === 'b' ? [1, 0, 3] : null)});
+    settle(w, clock);
+    w.receive('b', {t: 'w', sc: 'room1', n: 1, i: [['talk', 'waiter', 1]]});
+    assert.equal(talkers.get('waiter'), 'b');
+    w.receive('b', {t: 'w', sc: 'room1', n: 2, i: [['talk', 'waiter', 0]]});
+    assert.equal(talkers.has('waiter'), false);
+});
+
 test('M3: a thing just taken is not lost to a holds list sent before the grab arrived; later it is', () => {
     const clock = {t: 1e6};
     const physics = fakePhysics(['rod']);
