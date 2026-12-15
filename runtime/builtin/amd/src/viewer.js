@@ -74,6 +74,7 @@ import {createPhysics} from 'vrroomruntime_builtin/physics';
 import {createCarry} from 'vrroomruntime_builtin/carry';
 import {createDeliveries} from 'vrroomruntime_builtin/deliveries';
 import {keepClear} from 'vrroomruntime_builtin/hudlayout';
+import {releaseRenderer, startRenderer} from 'vrroomruntime_builtin/glcontext';
 import {createWorldSync, KEEPALIVE_MS} from 'vrroomruntime_builtin/live/worldsync';
 import {stairAt, stairTarget} from 'vrroomruntime_builtin/stairs';
 import {createSelfView} from 'vrroomruntime_builtin/selfview';
@@ -373,8 +374,8 @@ const prepareRoom = (base, values) => {
     // The loading bar over the stage, fed by the model downloads, with the room's picture behind it.
     const loadbar = showLoading(root, loading, previewUrlOf(startScene(config)));
 
-    const renderer = new THREE.WebGLRenderer({canvas: canvas, antialias: true});
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // The canvas keeps one renderer for all the room's starts, sized for this one (glcontext.js).
+    const renderer = startRenderer(THREE, canvas, window.devicePixelRatio);
     renderer.xr.enabled = true;
     // Neutral tone mapping, exposure 1, sRGB output (render.js).
     configureRenderer(THREE, renderer);
@@ -428,8 +429,8 @@ const prepareRoom = (base, values) => {
         },
     })).catch((error) => {
         stopped = true;
-        renderer.setAnimationLoop(null);
-        renderer.dispose();
+        // The list view takes over, and the room may be started again with this renderer (glcontext.js).
+        releaseRenderer(renderer);
         loadbar.done();
         throw error;
     });
@@ -3661,7 +3662,8 @@ const run = (p) => { // eslint-disable-line complexity
         worldsync.update();
         physics.step(dt);
     };
-    renderer.xr.addEventListener('sessionstart', () => {
+    // On the renderer, which outlives this start (glcontext.js): taken away in stop().
+    const onXrStart = () => {
         const session = renderer.xr.getSession();
         if (session) {
             session.addEventListener('visibilitychange', () => {
@@ -3670,7 +3672,8 @@ const run = (p) => { // eslint-disable-line complexity
                 worldsync.setAway(document.hidden || xrhidden);
             });
         }
-    });
+    };
+    renderer.xr.addEventListener('sessionstart', onXrStart);
     // A teacher's "Reset this room's puzzle": things, plates, doors and fills back to the start, for everyone.
     const resetbutton = root.querySelector('[data-action="vrroom-resetroom"]');
     const showResetRoom = () => {
@@ -5285,7 +5288,10 @@ const run = (p) => { // eslint-disable-line complexity
             reticle.material.dispose();
             director.dispose();
             look3d.dispose();
-            renderer.dispose();
+            // The renderer stays with the canvas for the next start (glcontext.js); the room's own GPU memory went
+            // with its handle, the pipeline and the reticle above.
+            renderer.xr.removeEventListener('sessionstart', onXrStart);
+            releaseRenderer(renderer);
             [vrbutton, arbutton, exitbutton, xrnote, xrstatus].forEach((element) => {
                 if (element) {
                     element.classList.add('d-none');

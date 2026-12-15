@@ -624,6 +624,10 @@ const materialsOf = (object) => {
  */
 export const disposeTree = (object) => {
     object.traverse((child) => {
+        // An instanced or batched mesh's own buffers (instance matrices and colours) go only with the mesh itself.
+        if ((child.isInstancedMesh || child.isBatchedMesh) && typeof child.dispose === 'function') {
+            child.dispose();
+        }
         if (child.geometry) {
             child.geometry.dispose();
         }
