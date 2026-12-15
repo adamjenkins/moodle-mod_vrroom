@@ -108,7 +108,8 @@ final class composer_document_test extends \advanced_testcase {
     public static function broken_provider(): array {
         $names = ['notjson', 'schema', 'id', 'emptytitle', 'htmltitle', 'longtitle', 'unknowntype', 'rot', 'infinite',
             'diagonalwall', 'doortoowide', 'longsign', 'notresizable', 'twostarts', 'nostart', 'samespot', 'paspot',
-            'screenname', 'toomanyparts', 'outside', 'farapproach', 'behindapproach', 'nofloor', 'modelbase', 'badsky', 'badzone', 'toowide',
+            'screenname', 'toomanyparts', 'outside', 'farapproach', 'behindapproach', 'nofloor', 'modelbase', 'badsky', 'badzone',
+            'toowide',
             'fivelevels', 'groundnotzero', 'levelstooclose', 'levelstoofar', 'levelsfalling', 'longlevelname', 'htmllevelname',
             'stairsnoto', 'stairstosame', 'stairstomissing', 'stairsnarrow', 'stairswide', 'stairsdepth', 'stairsrot',
             'stairsfloatto'];
