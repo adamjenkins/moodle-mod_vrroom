@@ -2077,9 +2077,9 @@ export const heldItems = (THREE, list) => (Array.isArray(list) ? list : []).filt
  */
 const gripEnds = (box, grip) => {
     const on = (p) => p[0] * grip.along[0] + p[1] * grip.along[1] + p[2] * grip.along[2];
-    const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => [k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y,
-        k & 4 ? box.max.z : box.min.z]);
-    const along = corners.map(on);
+    const along = [];
+    [box.min.x, box.max.x].forEach((x) => [box.min.y, box.max.y].forEach((y) => [box.min.z, box.max.z].forEach((z) =>
+        along.push(on([x, y, z])))));
     const at = on(grip.at);
     return [Math.max(0, Math.max(...along) - at), Math.max(0, at - Math.min(...along))];
 };
