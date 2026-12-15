@@ -1128,7 +1128,6 @@ export const createStagebar = (root, controls, look) => {
             document.removeEventListener('fullscreenchange', showLabel);
             document.removeEventListener('webkitfullscreenchange', showLabel);
             document.removeEventListener(PSEUDO_CHANGE, showLabel);
-            document.removeEventListener(PSEUDO_CHANGE, showLabel);
             if (isPseudo(viewport)) {
                 leavePseudo(false);
             }

@@ -489,7 +489,7 @@ test('what a room gives the page\'s own elements is taken away when it stops', (
             if (/signal|once:\s*true/.test(call)) {
                 continue;
             }
-            const [, type, handler] = call.match(/^\(\s*(['"][^'"]+['"])\s*,\s*([A-Za-z_$][\w$]*)?/) || [];
+            const [, type, handler] = call.match(/^\(\s*([^,()]+?)\s*,\s*([A-Za-z_$][\w$]*)?/) || [];
             // Taken away for the same handler (the event's name may come from a list, as it is given).
             const removed = handler && (source.includes(`${m[1]}.removeEventListener(${type}, ${handler}`)
                 || new RegExp(`${m[1].replace('.', '\\.')}\\.removeEventListener\\([^,()]+, ${handler}\\b`).test(source));
