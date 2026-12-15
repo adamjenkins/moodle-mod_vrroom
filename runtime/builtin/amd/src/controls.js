@@ -3833,7 +3833,10 @@ export const attach = (camera, canvas, options = {}) => {
             const to = point.map(Number);
             const path = [from];
             // One floor point, or several in turn (round a chair from behind: seats.js).
-            const points = Array.isArray(via) && Array.isArray(via[0]) ? via : (Array.isArray(via) ? [via] : []);
+            let points = [];
+            if (Array.isArray(via)) {
+                points = Array.isArray(via[0]) ? via : [via];
+            }
             points.forEach((p) => {
                 const last = path[path.length - 1];
                 if (Math.hypot(p[0] - last[0], p[2] - last[2]) > 0.05) {
