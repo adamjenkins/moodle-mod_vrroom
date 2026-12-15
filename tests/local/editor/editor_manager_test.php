@@ -609,6 +609,36 @@ final class editor_manager_test extends \advanced_testcase {
     }
 
     /**
+     * Bug (2026-12-15, the 00:48 cut scene save): a room the room check refused for a reason no item names (a cut scene's
+     * script) told the teacher only "a form VR room cannot store". The check's own words now reach the alert, the cut
+     * scene named by its title.
+     */
+    public function test_invalid_cutscene_says_the_check(): void {
+        $fx = $this->setup_activity();
+        $document = $this->load_document($fx);
+        $document['scenes'][0]['cutscenes'] = [['id' => 'helmet', 'title' => 'Helmet on in the bay', 'script' => [
+            'needs' => ['cameras' => [], 'doors' => 0],
+            'marks' => ['desk' => ['at' => [1, 0, 2]]],
+            'dirs' => ['post_to_desk' => ['from' => 'post', 'to' => 'desk']],
+            'moves' => [['who' => 'visitor', 'from' => 0, 'to' => 2000, 'path' => ['start', 'desk'],
+                'face' => ['going' => 'post_to_desk']]],
+            'cues' => [['at' => 2000, 'end' => true, 'when' => 'after']],
+            'shots' => [['from' => 0, 'to' => 2000, 'view' => ['position' => [0, 1.6, 3], 'look' => [1, 1, 2]]]],
+        ]]];
+        try {
+            $this->save_document($fx, $document);
+            $this->fail('saving did not fail.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('erroreditorinvalid', $e->errorcode);
+            $this->assertStringContainsString('Helmet on in the bay', $e->a, 'the cut scene is named');
+            $said = 'dirs.post_to_desk.from names no mark or person of the scene';
+            $this->assertStringContainsString($said, $e->a, 'the check says what is wrong');
+            $this->assertStringNotContainsString(get_string('erroreditorinvalidgeneric', 'mod_vrroom'), $e->a);
+        }
+        $this->assertSame([], instance_manager::get_scenes($fx->vrroomid)[0]['cutscenes'] ?? [], 'nothing was stored');
+    }
+
+    /**
      * Bug: a room the validator refuses for one item told the teacher only "a form VR room cannot store". The message
      * names the room, the item and the field (the airport proof: a removed person left as a house rule's enforcer).
      */

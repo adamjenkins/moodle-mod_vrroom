@@ -376,7 +376,7 @@ final class editor_manager {
                 'erroreditorinvalid',
                 'mod_vrroom',
                 '',
-                $teacher !== null ? self::message($teacher) : self::message(get_string('erroreditorinvalidgeneric', 'mod_vrroom')),
+                self::message($teacher ?? self::check_said($scenes, $errors[0])),
                 implode('; ', array_slice($errors, 0, 5))
             );
         }
@@ -2167,6 +2167,25 @@ final class editor_manager {
      */
     private static function message(string $message): string {
         return s($message);
+    }
+
+    /**
+     * The room check's own words for a refusal no item of the editor names (2026-12-15: a cut scene's script was refused
+     * as "a form VR room cannot store", and nobody could tell why): its message (a lang string of the check), a cut
+     * scene named by its title instead of its place in the list.
+     *
+     * @param array $scenes The rooms, decoded.
+     * @param string $error The check's first message, such as "scenes[0]: cutscenes[1].script.dirs.x.from names ...".
+     * @return string Plain text for the teacher.
+     */
+    private static function check_said(array $scenes, string $error): string {
+        if (preg_match('/^scenes\[(\d+)\]: cutscenes\[(\d+)\]\.(.+)$/s', $error, $m)) {
+            $title = $scenes[(int)$m[1]]['cutscenes'][(int)$m[2]]['title'] ?? null;
+            if (is_string($title) && trim($title) !== '') {
+                return get_string('erroreditorinvalidcutscene', 'mod_vrroom', (object)['title' => $title, 'problem' => $m[3]]);
+            }
+        }
+        return get_string('erroreditorinvalidcheck', 'mod_vrroom', $error);
     }
 
     /**
