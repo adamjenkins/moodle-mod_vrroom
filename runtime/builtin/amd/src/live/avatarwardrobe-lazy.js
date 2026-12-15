@@ -91,9 +91,10 @@ const TEX = Object.freeze({width: 512, height: 512});
 
 /**
  * Hanging cloth: segments round and rings down; the longest that is a shirt's hem (m), and how much shorter a hem
- * bunches when seated.
+ * bunches when seated; seated, where the seat is taken to begin (m behind the front of the knees: cloth further back
+ * rests on it; pose audit 2026-12-15, a qipao's skirt hung down through a bench beside the thighs).
  */
-const CLOTH = Object.freeze({segments: 28, rings: 7, hem: 0.16, bunch: 0.5});
+const CLOTH = Object.freeze({segments: 28, rings: 7, hem: 0.16, bunch: 0.5, seatedge: 0.22});
 
 /** Room left between the cloth and a leg (m). */
 const CLOTH_GAP = 0.014;
@@ -734,6 +735,14 @@ const hangingCloth = (kit, material, spec) => {
                     }
                 }
             });
+            // Seated, the seat's front edge: CLOTH.seatedge behind the front of the knees (the body's frame, -Z ahead).
+            let kneefront = 0;
+            samples.forEach(([, , sz, sr, onthigh]) => {
+                if (onthigh) {
+                    kneefront = Math.min(kneefront, sz - sr);
+                }
+            });
+            const seatfront = kneefront + CLOTH.seatedge;
             const open = (spec.opening || 0) * (1 + 1.6 * seated);
             // A shirt's hem bunches on the lap when seated (it would stand out over the thighs like a brim); skirts and
             // coats keep their length to drape over the knees.
@@ -806,8 +815,8 @@ const hangingCloth = (kit, material, spec) => {
                         radius = Math.max(radius, state.body.radiusAt(y) * flat + 0.006 + (spec.gap || 0) -
                             dz * y * Math.sin(lean));
                     }
-                    // Seated: behind and beside the legs the cloth rests on the seat.
-                    if (seated > 0 && dz > -0.35 && y < seattop) {
+                    // Seated: where the seat is (behind its front edge: behind and beside the legs) the cloth rests on it.
+                    if (seated > 0 && dz * radius > seatfront && y < seattop) {
                         y += (seattop - y) * seated;
                     }
                     y = Math.max(y, floor);

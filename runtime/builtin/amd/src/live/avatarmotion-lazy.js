@@ -494,24 +494,70 @@ const waveArm = (shoulder, t) => {
 /** How long a raised hand takes to go up or come down (ms). */
 export const RAISE_MS = 320;
 
+/** How far the middle of a raised arm passes outside a hat's brim (m: the arm's own radius and a little air). */
+export const RAISE_CLEAR = 0.07;
+
+/**
+ * Where an arm (shoulder, elbow, wrist) is, at a height, nearest the head's middle line: how far out from it (m),
+ * or Infinity if the arm does not pass that height.
+ *
+ * @param {number[][]} joints [shoulder, elbow, wrist] in the body's frame.
+ * @param {number} y The height.
+ * @param {number[]} centre [x, z] the head's middle line.
+ * @returns {number}
+ */
+const armOutAt = (joints, y, centre) => {
+    let out = Infinity;
+    for (let i = 0; i + 1 < joints.length; i++) {
+        const [a, b] = [joints[i], joints[i + 1]];
+        if ((a[1] - y) * (b[1] - y) <= 0 && a[1] !== b[1]) {
+            const k = (y - a[1]) / (b[1] - a[1]);
+            out = Math.min(out, Math.hypot(a[0] + (b[0] - a[0]) * k - centre[0], a[2] + (b[2] - a[2]) * k - centre[1]));
+        }
+    }
+    return out;
+};
+
 /**
  * A raised hand (asking to speak): one arm up above the head, almost straight, the elbow a little out,
  * the open hand upright with its palm to the front. Held as long as it is asked for; while held the arm
  * sways a few degrees and the hand rocks a little now and then, so it looks alive but never like a wave.
+ * Under a hat the arm is tipped out until it passes the brim RAISE_CLEAR outside it (pose audit 2026-12-15: it went up
+ * through a sun hat's brim).
  *
  * @param {number[]} shoulder Right shoulder [x, y, z] in the body's frame.
  * @param {number} side 0 left, 1 right.
  * @param {number} t Seconds since it went up.
  * @param {boolean} still No living motion (reduced motion).
+ * @param {Object} hat The worn hat's box in the body's frame ({min, max}: [x, y, z]), or null.
  * @returns {Object} A hand of a frame: {wrist, pole, up, forward, grip, point, roll, twist}.
  */
-export const raisedArm = (shoulder, side, t, still = false) => {
+export const raisedArm = (shoulder, side, t, still = false, hat = null) => {
     const live = still ? 0 : ramp(t, 0.4, 1.4);
     // A slow sway of the whole arm (about 2.5 degrees), and every few seconds a small eager stretch.
     const sway = live * 0.045 * Math.sin(t * Math.PI * 2 * 0.23);
     const stretch = live * 0.05 * bump(((t % 5.5) + 5.5) % 5.5, 3.6, 4.6);
-    return aimArm(shoulder, side, [0.2 + sway, 1, -0.12 + stretch * 0.3], [0.06 + sway * 1.3, 1, -0.05 - stretch],
-        {up: 1, twist: WAVE_TWIST, roll: -0.06 + sway * 0.8});
+    const arm = (out) => aimArm(shoulder, side, [0.2 + out + sway, 1, -0.12 + stretch * 0.3],
+        [0.06 + out + sway * 1.3, 1, -0.05 - stretch], {up: 1, twist: WAVE_TWIST, roll: -0.06 + sway * 0.8});
+    if (!hat || !Array.isArray(hat.min) || !Array.isArray(hat.max)) {
+        return arm(0);
+    }
+    const centre = [(hat.min[0] + hat.max[0]) / 2, (hat.min[2] + hat.max[2]) / 2];
+    const brim = Math.max(hat.max[0] - hat.min[0], hat.max[2] - hat.min[2]) / 2 + RAISE_CLEAR;
+    const m = side === 1 ? 1 : -1;
+    const sh = [m * Math.abs(shoulder[0]), shoulder[1], shoulder[2] || 0];
+    let made = arm(0);
+    for (let out = 0; out <= 1.5; out += 0.05) {
+        made = arm(out);
+        const middle = mix3(sh, made.wrist, 0.5);
+        const elbow = [middle[0] + made.pole[0], middle[1] + made.pole[1], middle[2] + made.pole[2]];
+        const joints = [sh, elbow, made.wrist];
+        // The brim's height, and a little above it (its edge may be turned up).
+        if (armOutAt(joints, hat.min[1], centre) >= brim && armOutAt(joints, hat.min[1] + 0.03, centre) >= brim) {
+            break;
+        }
+    }
+    return made;
 };
 
 /**
@@ -1987,6 +2033,12 @@ export const FIDGETS = Object.freeze({
     phone: Object.freeze({duration: 6400, seated: true, not: 'audience'}),
 });
 
+/**
+ * Folded arms (the fold fidget): the chest's front as a share of the body's radius (the trunk is flatter front to back),
+ * and how far out from it each wrist goes [right, left] (m: the forearm's own thickness, the left over the right).
+ */
+const FOLD = Object.freeze({front: 0.82, out: [0.07, 0.1]});
+
 /** How much of the arm's length a fidget's hand reaches out at most (the elbow always a little bent). */
 const FIDGET_REACH = 0.88;
 
@@ -2412,9 +2464,10 @@ export const fidgetFrame = (name, elapsed, body = {}) => {
         frame.hands[1] = reachTo(1, [0.05, b.head[1] - 0.16, -0.26], [1, -0.6, 0.2], {up: 1, point: 1});
         frame.head.pitch = -0.04 * hold;
     } else if (name === 'fold') {
-        // The arms folded in front of the chest, each hand at the other elbow, outside the body.
-        frame.hands[1] = reachTo(1, [-0.1, 0.07, -(b.r + 0.08)], [1, -0.3, 0.4], {grip: 0.6, forward: 0.2});
-        frame.hands[0] = reachTo(0, [-0.1, 0.03, -(b.r + 0.13)], [1, -0.4, 0.4], {grip: 0.6, forward: 0.2});
+        // The arms folded against the chest, each hand at the other elbow, the forearms on the body (pose audit
+        // 2026-12-15: 8 and 13 cm out past its radius, they were held some 18 cm off it).
+        frame.hands[1] = reachTo(1, [-0.1, 0.07, -(b.r * FOLD.front + FOLD.out[0])], [1, -0.3, 0.4], {grip: 0.6, forward: 0.2});
+        frame.hands[0] = reachTo(0, [-0.1, 0.03, -(b.r * FOLD.front + FOLD.out[1])], [1, -0.4, 0.4], {grip: 0.6, forward: 0.2});
         frame.head.pitch = 0.04 * hold;
     } else if (name === 'stretch') {
         // Both arms up and out, a lean back and the face up.

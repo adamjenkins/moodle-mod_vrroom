@@ -893,6 +893,31 @@ export const cleanAppearance = (input) => {
 };
 
 /**
+ * How far a costume stands out in front of the body at the chest and belly (m) where it is more than TORSO_FRONT.cloth:
+ * measured on the three bodies, standing (pose audit 2026-12-15, tests/js/avatarposeaudit.test.mjs).
+ */
+const COSTUME_FRONT = Object.freeze({hanbok: 0.115, astronaut: 0.05, builder: 0.045, market: 0.045, wintercoat: 0.045,
+    wizard: 0.045, dashiki: 0.03, captain: 0.03, police: 0.03, security: 0.03, guide: 0.03, skirt: 0.025});
+
+/** The body's front at the chest and belly as a share of its radius; what any other costume or the clothes add (m). */
+const TORSO_FRONT = Object.freeze({share: 0.845, cloth: 0.02});
+
+/**
+ * How far the front of someone's chest or belly reaches ahead of their head's middle line (m), with what they wear: for
+ * a thing carried in front of them, kept clear of it (pose audit 2026-12-15: a log's near end went into a broad belly).
+ *
+ * @param {Object|string|null} appearance Their appearance (a document or its JSON text; null: the default).
+ * @returns {number}
+ */
+export const torsoFront = (appearance) => {
+    const look = cleanAppearance(appearance || {}) || {};
+    const spec = BODIES[look.body] || BODIES.capsule;
+    const outfit = typeof look.outfit === 'string' ? look.outfit : 'none';
+    return spec.radius * TORSO_FRONT.share + (Object.prototype.hasOwnProperty.call(COSTUME_FRONT, outfit) ?
+        COSTUME_FRONT[outfit] : TORSO_FRONT.cloth);
+};
+
+/**
  * The appearance of a peer as the server sends it: JSON text, '' for none.
  *
  * @param {*} text JSON text of the appearance document.
@@ -1910,9 +1935,15 @@ export const holdWrist = (shoulder, point, reach) => {
 
 /**
  * Held things (avatars-lazy setHeld(), setHeldObjects()): at most this many per person (two hands), and a thing
- * wider than wide (m, across) is held in both hands, each on one side of it, at most most (m) from its middle.
+ * wider than wide (m, across) is held in both hands, each on one side of it, at most most (m) from its middle; but a
+ * slim one (thinner than slim, m, across its own length, whatever its tilt: a rod, a pole) in one hand on its shaft
+ * (pose audit 2026-12-15: a rod tilted forwards read as wide and was held in two hands either side of it). thin: thinner
+ * than this, a pinch. A piece several carry (a grip): grip (m) either side of it along it; pointing ahead, a hand either
+ * side of it, its radius and palm (m, half a hand's thickness) out from its middle line, and never less than across
+ * (pose audit: a fixed 7 cm put the hands inside a log of radius 9 cm); the nearer hand front (m) ahead of the head.
  */
-export const HELD = Object.freeze({max: 2, wide: 0.4, most: 0.35, thin: 0.02, grip: 0.2, across: 0.07, front: 0.2});
+export const HELD = Object.freeze({max: 2, wide: 0.4, most: 0.35, thin: 0.02, slim: 0.05, grip: 0.2, across: 0.07, palm: 0.025,
+    front: 0.2});
 
 /**
  * A grip on a piece several people carry (VRRoom's shared carrying), checked: {at: [x, y, z], along: [x, y, z] (unit)}
@@ -1962,8 +1993,8 @@ export const gripInRoom = (THREE, item, room) => {
  * hand on the side nearer it (so someone facing the other end does not cross their arms); a log pointing ahead is held
  * with a hand either side of it, and no hand nearer than HELD.front ahead of the head.
  *
- * @param {Object[]} items [{at: [x, y, z] (room), half (m: half its width when held in both hands, else 0), grip?
- *     ({at, along}, room)}].
+ * @param {Object[]} items [{at: [x, y, z] (room), half (m: half its width when held in both hands, else 0), radius?
+ *     (m, half its girth: a log's), grip? ({at, along}, room)}].
  * @param {number[]} head [x, y, z] the holder's head (room).
  * @param {number} yaw The holder's yaw (radians, as Object3D.rotation.y; they look along -Z).
  * @returns {Array} [left, right]: each [x, y, z] (room) or null.
@@ -1981,7 +2012,7 @@ export const holdPoints = (items, head, yaw) => {
         const ahead = (p) => (p[0] - head[0]) * front[0] + (p[2] - head[2]) * front[2];
         const lean = Math.abs(along[0] * front[0] + along[2] * front[2]);
         const apart = HELD.grip * (1 - lean);
-        const aside = HELD.across * lean;
+        const aside = Math.max(HELD.across, (Number(gripped.radius) || 0) + HELD.palm) * lean;
         const pair = [1, -1].map((k) => at.map((v, i) => v + along[i] * apart * k + right[i] * aside * k));
         const short = Math.max(0, HELD.front - Math.min(...pair.map(ahead)));
         const [a, b] = pair.map((p) => p.map((v, i) => v + front[i] * short));
@@ -2010,16 +2041,48 @@ export const holdPoints = (items, head, yaw) => {
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object[]} list [{object: THREE.Object3D, key?, grip? (cleanGrip())}]
- * @returns {Object[]} [{key, object, half, thin, grip (or null)}]
+ * @returns {Object[]} [{key, object, half, thin, radius (m, half its girth), grip (or null)}]
  */
 export const heldItems = (THREE, list) => (Array.isArray(list) ? list : []).filter((item) => item && item.object &&
     typeof item.object.getWorldPosition === 'function').slice(0, HELD.max).map((item) => {
     const size = new THREE.Box3().setFromObject(item.object).getSize(new THREE.Vector3());
     const across = Math.max(Number.isFinite(size.x) ? size.x : 0, Number.isFinite(size.z) ? size.z : 0);
-    const sides = [size.x, size.y, size.z].map((v) => (Number.isFinite(v) ? v : 0)).sort((a, b) => a - b);
-    return {key: String(item.key || ''), object: item.object, half: across > HELD.wide ? Math.min(HELD.most, across / 2) : 0,
-        thin: sides[1] > 0 && sides[1] < HELD.thin, grip: cleanGrip(item.grip)};
+    // Its girth from its own sizes (its frame, its scale in), not the room's box: a tilted rod's box is deep.
+    const own = ownSize(THREE, item.object) || size;
+    const sides = [own.x, own.y, own.z].map((v) => (Number.isFinite(v) ? Math.abs(v) : 0)).sort((a, b) => a - b);
+    const slim = sides[1] > 0 && sides[1] < HELD.slim;
+    return {key: String(item.key || ''), object: item.object,
+        half: !slim && across > HELD.wide ? Math.min(HELD.most, across / 2) : 0,
+        thin: sides[1] > 0 && sides[1] < HELD.thin, radius: sides[1] / 2, grip: cleanGrip(item.grip)};
 });
+
+/**
+ * A thing's size in its own frame (its turn left out, its scale in): the box of its meshes' geometry, or null without.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} object THREE.Object3D.
+ * @returns {Object|null} THREE.Vector3.
+ */
+const ownSize = (THREE, object) => {
+    object.updateWorldMatrix(true, true);
+    const back = object.matrixWorld.clone().invert();
+    const box = new THREE.Box3();
+    const m = new THREE.Matrix4();
+    object.traverse((o) => {
+        if (o.geometry && o.geometry.attributes && o.geometry.attributes.position) {
+            if (!o.geometry.boundingBox) {
+                o.geometry.computeBoundingBox();
+            }
+            box.union(o.geometry.boundingBox.clone().applyMatrix4(m.multiplyMatrices(back, o.matrixWorld)));
+        }
+    });
+    if (box.isEmpty()) {
+        return null;
+    }
+    const scale = object.getWorldScale(new THREE.Vector3());
+    return box.getSize(new THREE.Vector3()).multiply(new THREE.Vector3(Math.abs(scale.x), Math.abs(scale.y),
+        Math.abs(scale.z)));
+};
 
 /** How long a gesture takes to blend in (s, time constant). */
 const HAND_BLEND = 0.06;
@@ -5263,7 +5326,7 @@ export const createAvatar = (THREE, appearance, options) => {
             // A raised hand goes over whatever else that arm was doing (a gesture, talking), held until lowered.
             const sp = shoulderPoint(BODIES[bodyshape] || BODIES.capsule, 0);
             const up = MOTION.raisedArm([-sp[0], sp[1], 0], hand.side, raise.on ? (at - raise.changed) / 1000 : 0,
-                reducedMotion());
+                reducedMotion(), hatBox());
             if (raised < 1) {
                 // On the way up or down the hand swings out to the side, clear of the face (not straight
                 // from the lap through the head).
@@ -5508,6 +5571,19 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
+     * The worn hat's box in the body's frame (the head grown for a video face), for moves whose hands go near it.
+     *
+     * @returns {Object|null} {min, max}: [x, y, z]; null without a hat.
+     */
+    function hatBox() {
+        const grown = videoHeadScale(headgrow);
+        return builthat && builthat.box ? {
+            min: builthat.box.min.map((v, i) => v * grown.scale + (i === 1 ? bodydrop + grown.lift : 0)),
+            max: builthat.box.max.map((v, i) => v * grown.scale + (i === 1 ? bodydrop + grown.lift : 0)),
+        } : null;
+    }
+
+    /**
      * A fidget's frame at a moment, for this body.
      *
      * @param {Object} pick {name, start} (MOTION.fidgetAt()).
@@ -5518,10 +5594,7 @@ export const createAvatar = (THREE, appearance, options) => {
         const spec = BODIES[bodyshape] || BODIES.capsule;
         const sp = shoulderPoint(spec, 0);
         const grown = videoHeadScale(headgrow);
-        const hatbox = builthat && builthat.box ? {
-            min: builthat.box.min.map((v, i) => v * grown.scale + (i === 1 ? bodydrop + grown.lift : 0)),
-            max: builthat.box.max.map((v, i) => v * grown.scale + (i === 1 ? bodydrop + grown.lift : 0)),
-        } : null;
+        const hatbox = hatBox();
         const frame = MOTION.fidgetFrame(pick.name, t - pick.start, {shoulder: [-sp[0], sp[1], 0], hipx: hipPoint(spec)[0],
             head: [0, bodydrop + grown.lift, 0], radius: spec.radius, hat: hatbox,
             seatlean: postureValue((p) => p.lean), prop: look && look.outfit === WATCH_OUTFIT ? 'watch' : 'phone'});
@@ -5687,7 +5760,7 @@ export const createAvatar = (THREE, appearance, options) => {
         const items = room ? heldobjects.map((item) => {
             item.object.getWorldPosition(heldat);
             room.worldToLocal(heldat);
-            return {at: [heldat.x, heldat.y, heldat.z], half: item.half, grip: gripInRoom(THREE, item, room)};
+            return {at: [heldat.x, heldat.y, heldat.z], half: item.half, radius: item.radius, grip: gripInRoom(THREE, item, room)};
         }) : [];
         setHoldPoints(holdPoints(items, h, bodyyaw));
     }
