@@ -27,6 +27,11 @@
  * the room editor's view also reads), hitModel() is where a pointer's ray meets it, and the walk overlay lies on its
  * floors. A model room has one level, so the level helpers leave it as it is.
  *
+ * Props (stage 4): setProps() draws each placed prop's own model (three's GLTFLoader), read once per prop key and
+ * copied for every placement, turned by the part's rot and standing on its level. Until a prop's model has loaded,
+ * and when it cannot be read, a translucent box of the prop's catalogue size stands in for it. Props hide and fade
+ * with their level like the room's meshes.
+ *
  * The view knows nothing of the composition's rules: mod_vrroom/composer_app-lazy tells it what to draw and decides
  * what a click means.
  *
@@ -59,6 +64,10 @@ const GHOSTANGLE = 30;
 
 /** How far (metres) above the active level the walk overlay is still drawn (a flight's lower half shows). */
 const OVERLAYABOVE = 1.2;
+
+/** Colour and opacity of the box that stands in for a prop whose model has not loaded. */
+const PROPCOLOUR = 0x9aa5b1;
+const PROPOPACITY = 0.45;
 
 /** Field of view (degrees) of the camera. */
 const FOV = 50;
@@ -156,8 +165,8 @@ export const faceSize = (mesh) => {
  * @param {Object} handlers {click(event), move(event), label: string (the canvas's accessible name)}
  * @returns {Object} {setMeshes(meshes), setLevel(level, y), setWalk(walkmesh, unreached, y), setSelection(box),
  *     setMarkers(markers), setPending(points), groundPoint(event, y), hitBoxes(event, boxes), setModel(bytes),
- *     hitModel(event), setOverlayClip(on), cameraPosition(), setTopDown(on), isTopDown(), frame(bounds), setSky(colour),
- *     capturePreview(bounds), canvas, destroy()}
+ *     setProps(instances, load), hitModel(event), setOverlayClip(on), cameraPosition(), setTopDown(on), isTopDown(),
+ *     frame(bounds), setSky(colour), capturePreview(bounds), canvas, destroy()}
  */
 export const createView = (region, handlers) => {
     let canvas = region.querySelector('canvas');
@@ -205,7 +214,13 @@ export const createView = (region, handlers) => {
     const ghostgroup = new THREE.Group();
     // An uploaded model, drawn as it is (a model room).
     const modelgroup = new THREE.Group();
-    scene.add(roomgroup, overlaygroup, markergroup, helpergroup, ghostgroup, modelgroup);
+    // Placed props (setProps()): one group per placement, holding its prop's model or a box standing in for it.
+    const propgroup = new THREE.Group();
+    scene.add(roomgroup, overlaygroup, markergroup, helpergroup, ghostgroup, modelgroup, propgroup);
+    // Each prop's model by its key, read once: a promise of its scene (a template copied per placement) or null.
+    const propcache = new Map();
+    // The latest setProps() call: a model that loads after a newer call is not added to an older placement.
+    let proptoken = 0;
     // The latest setModel() call: an older one that finishes later draws nothing.
     let modeltoken = 0;
 
@@ -314,7 +329,32 @@ export const createView = (region, handlers) => {
             mesh.material.depthWrite = opacity < 1 ? false : mesh.userData.depthwrite !== false;
             mesh.material.needsUpdate = true;
         });
+        propgroup.children.forEach((holder) => showProp(holder, level));
         drawGhost(level);
+    };
+
+    /**
+     * Show one placed prop for a level: hidden above it, at half opacity below it, as it is on it (or with null).
+     *
+     * @param {THREE.Object3D} holder The placement's group (setProps()).
+     * @param {number|null} level The active level, or null for all.
+     */
+    const showProp = (holder, level) => {
+        const own = holder.userData.level || 0;
+        holder.visible = level === null || own <= level;
+        const factor = level !== null && own < level ? BELOWOPACITY : 1;
+        holder.traverse((o) => {
+            if (!o.isMesh) {
+                return;
+            }
+            (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => {
+                const base = m.userData.base || {opacity: 1, transparent: false, depthWrite: true};
+                m.opacity = base.opacity * factor;
+                m.transparent = base.transparent || m.opacity < 1;
+                m.depthWrite = m.opacity < 1 ? false : base.depthWrite;
+                m.needsUpdate = true;
+            });
+        });
     };
 
     /**
@@ -633,6 +673,109 @@ export const createView = (region, handlers) => {
     };
 
     /**
+     * A material of a placed prop, remembering how it is drawn on its own level (showProp() fades it from there).
+     *
+     * @param {THREE.Material} m The material (a copy owned by one placement).
+     * @returns {THREE.Material}
+     */
+    const ownMaterial = (m) => {
+        m.userData.base = {opacity: m.opacity, transparent: m.transparent, depthWrite: m.depthWrite};
+        m.userData.propown = true;
+        return m;
+    };
+
+    /**
+     * Take away every placed prop, freeing what each placement owns: its stand-in box and its copies of the materials
+     * (not the models' geometry and textures, which the cached templates keep).
+     */
+    const clearProps = () => {
+        propgroup.traverse((o) => {
+            if (!o.isMesh) {
+                return;
+            }
+            if (o.userData.standin) {
+                o.geometry.dispose();
+            }
+            (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => {
+                if (m && m.userData.propown) {
+                    m.dispose();
+                }
+            });
+        });
+        propgroup.clear();
+    };
+
+    /**
+     * A prop's model, read once per key: its bytes from load(key), parsed by GLTFLoader.
+     *
+     * @param {string} key The prop's key.
+     * @param {Function} load (key) => Promise of its .glb bytes (Uint8Array or ArrayBuffer), or null.
+     * @returns {Promise<THREE.Object3D|null>} Its scene, to be copied, or null when it cannot be read.
+     */
+    const propModel = (key, load) => {
+        if (!propcache.has(key)) {
+            const promise = Promise.resolve().then(() => load(key)).then((bytes) => new Promise((resolve) => {
+                if (!bytes) {
+                    resolve(null);
+                    return;
+                }
+                const buffer = bytes instanceof ArrayBuffer ? bytes
+                    : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+                new GLTFLoader().parse(buffer, '', (gltf) => resolve(gltf.scene), () => resolve(null));
+            })).catch(() => null);
+            propcache.set(key, promise);
+        }
+        return propcache.get(key);
+    };
+
+    /**
+     * Draw the placed props: for each, a copy of its prop's model at its place, turned by its rot about y (rot 0 faces
+     * +z), standing on its level's y; a translucent box of its size until the model has loaded, or when it cannot.
+     *
+     * @param {Array<Object>} instances {key, x, y, z, rot, level, part, size: [w, h, d]} of each placed prop.
+     * @param {Function} load (key) => Promise of a prop's .glb bytes, or null (called once per key).
+     */
+    const setProps = (instances, load) => {
+        const token = ++proptoken;
+        clearProps();
+        (instances || []).forEach((instance) => {
+            const holder = new THREE.Group();
+            holder.position.set(instance.x, instance.y, instance.z);
+            holder.rotation.y = (Number(instance.rot) || 0) * Math.PI / 180;
+            holder.userData.level = Number(instance.level) || 0;
+            holder.userData.part = instance.part;
+            const [w, h, d] = (Array.isArray(instance.size) ? instance.size : [0.5, 0.5, 0.5])
+                .map((v) => Math.max(0.01, Number(v) || 0.5));
+            const standin = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), ownMaterial(new THREE.MeshStandardMaterial({
+                color: PROPCOLOUR, metalness: 0, roughness: 0.85, transparent: true, opacity: PROPOPACITY,
+                depthWrite: false})));
+            standin.position.y = h / 2;
+            standin.userData.standin = true;
+            holder.add(standin);
+            propgroup.add(holder);
+            showProp(holder, activelevel);
+            propModel(instance.key, load).then((template) => {
+                if (destroyed || token !== proptoken || !template || holder.parent !== propgroup) {
+                    return null;
+                }
+                const copy = template.clone(true);
+                copy.traverse((o) => {
+                    if (o.isMesh) {
+                        o.material = Array.isArray(o.material) ? o.material.map((m) => ownMaterial(m.clone()))
+                            : ownMaterial(o.material.clone());
+                    }
+                });
+                standin.geometry.dispose();
+                standin.material.dispose();
+                holder.remove(standin);
+                holder.add(copy);
+                showProp(holder, activelevel);
+                return copy;
+            });
+        });
+    };
+
+    /**
      * Where a pointer event's ray first meets the uploaded model, and the face it meets there.
      *
      * @param {MouseEvent} e The event.
@@ -830,6 +973,7 @@ export const createView = (region, handlers) => {
         groundPoint: groundPoint,
         hitBoxes: hitBoxes,
         setModel: setModel,
+        setProps: setProps,
         hitModel: hitModel,
         setOverlayClip: setOverlayClip,
         cameraPosition: cameraPosition,
@@ -848,7 +992,15 @@ export const createView = (region, handlers) => {
             canvas.removeEventListener('pointerdown', onDown);
             canvas.removeEventListener('pointerup', onUp);
             canvas.removeEventListener('pointermove', onMove);
+            clearProps();
             [roomgroup, overlaygroup, markergroup, helpergroup, ghostgroup, modelgroup].forEach(clear);
+            // The cached models' own geometry and textures.
+            propcache.forEach((promise) => promise.then((template) => {
+                if (template) {
+                    clear(template);
+                }
+                return null;
+            }));
             orbit.dispose();
             renderer.dispose();
         },
@@ -899,6 +1051,7 @@ export const createPlainView = (region, handlers) => {
         groundPoint: groundPoint,
         hitBoxes: none,
         setModel: () => Promise.resolve(null),
+        setProps: none,
         hitModel: none,
         setOverlayClip: none,
         cameraPosition: () => {

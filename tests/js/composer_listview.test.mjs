@@ -29,7 +29,7 @@ import {readFileSync} from 'node:fs';
 import {
     applyEdit, changeText, defaultName, fill, nameTaken, removeRow, rowLabel, rows, wallShape, facing, placeFloor,
     addLevel, removeLevel, renameLevel, levelLabel, levelEmpty, placeLevel, placeStairs, flightOf, toChoices, chairTurn,
-    setCeiling,
+    setCeiling, propEntry, sizeOf,
 } from '../../amd/src/composer_listview-lazy.js';
 
 const CATALOGUE = JSON.parse(readFileSync(new URL('../../environments/composer/catalogue.json', import.meta.url), 'utf8'));
@@ -336,4 +336,26 @@ test('setCeiling gives a level a flat ceiling, and none takes the key away again
     assert.deepEqual(back.levels, doc.levels, 'none leaves no key behind');
     assert.equal(setCeiling(doc, 5, 'flat'), 'composererrorlevelname');
     assert.equal(addLevel(flat, CATALOGUE, STR).levels[1].ceiling, 'flat', 'a level added above keeps the one below\'s');
+});
+
+test('props are listed like parts, named and numbered by their prop, x z and rot only, and a prop table turns a chair', () => {
+    const catalogue = {...CATALOGUE, props: [
+        {key: 'rooms/chairwood', name: 'Wooden chair', category: 'seating', size: [0.5, 0.9, 0.5], seats: []},
+        {key: 'rooms/tableround', name: 'Round table', category: 'tables', size: [1, 0.75, 1], seats: []},
+    ]};
+    const doc = {levels: [{name: 'ground', y: 0}], places: [], parts: [
+        {type: 'prop', prop: 'rooms/chairwood', level: 0, x: 0, z: 0, rot: 0},
+        {type: 'prop', prop: 'rooms/tableround', level: 0, x: 3, z: 0, rot: 0},
+        {type: 'prop', prop: 'rooms/chairwood', level: 0, x: 1, z: 0, rot: 90},
+        {type: 'prop', prop: 'rooms/gone', level: 0, x: 1, z: 1, rot: 0},
+    ]};
+    const list = rows(doc, catalogue);
+    assert.deepEqual(list.map((r) => rowLabel(r, {composerpart_prop: 'Prop'})),
+        ['Wooden chair 1', 'Round table 1', 'Wooden chair 2', 'rooms/gone 1']);
+    assert.deepEqual(list[2].fields, ['x', 'z', 'rot']);
+    assert.equal(propEntry(catalogue, 'rooms/tableround').name, 'Round table');
+    assert.equal(propEntry(catalogue, 'rooms/gone'), null);
+    assert.equal(sizeOf(catalogue, doc.parts[1], 'w'), 1);
+    // A chair just west of the round table turns to face it, east (90).
+    assert.equal(chairTurn(doc, catalogue, 1.5, 0, 0), 90);
 });

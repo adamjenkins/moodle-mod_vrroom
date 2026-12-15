@@ -41,6 +41,12 @@
  * with advice past package_limits::ADVICE; it never stops a save. Saving sends no model (roomglb ''): the server takes
  * the activity's own file. A saved model room reopens from its package's room.glb.
  *
+ * Props (stage 4, DESIGN-room-composer.md "Module contracts, stage 4"): when the catalogue lists props (models from the
+ * installed room packs, catalogue.props), the palette has a Props group per category. A prop is placed like a chair
+ * (a prop with seats turns to the nearest table); the view draws its model, fetched once per key from its url; the
+ * seat tool also names a prop's seat points, one seat each; the budget counts each placement's triangles; saving
+ * fetches each used prop's .glb once and merges it into room.glb (mod_vrroom/composer_glb mergeGlb()).
+ *
  * Page regions (templates/composer_page.mustache): composer-base (the choice of kit or model, composer-modelselect
  * and composer-modelupload), composer-levels, composer-view, composer-palette, composer-list, composer-problems,
  * composer-budget, composer-props, the title input composer-title, and the buttons data-action="composer-save" and
@@ -59,7 +65,7 @@ import Pending from 'core/pending';
 import {getStrings} from 'core/str';
 import {buildMeshes, partBox, colourOf} from 'mod_vrroom/composer_parts-lazy';
 import {surfaces, obstacles, computeWalk, walkMesh, placeProblems, stairProblems} from 'mod_vrroom/composer_walk-lazy';
-import {writeGlb, triangleCount} from 'mod_vrroom/composer_glb-lazy';
+import {mergeGlb, propMatrix, writeGlb, triangleCount} from 'mod_vrroom/composer_glb-lazy';
 import {createPlainView, createView, drawSign, faceSize} from 'mod_vrroom/composer_view-lazy';
 import {STEP as WALKSTEP, heightAt, modelPlaceProblems, modelWalk, modelWalkMesh, readGlb} from 'mod_vrroom/composer_model-lazy';
 import {largestFloor} from 'mod_vrroom/composer_floor-lazy';
@@ -67,7 +73,8 @@ import {DEFAULT_FORM, upload as uploadAsset} from 'mod_vrroom/editor_assets-lazy
 import {APPROACH, GRID, LEVELNAMEMOST, MOSTSCREEN, PLACEKINDS, STEP, ZONEHEIGHT, addLevel, applyEdit, changeText,
     chairTurn, copyDoc, defaultName, fieldInput, fieldLabels, fill, flightOf, forward, isModelDoc, levelEmpty, levelLabel,
     levelRules, levelsOf, normaliseYaw, placeFloorY, setPlaceFloorY,
-    levelY as levelYOf, placeFloor, placeLevel, placeStairs, removeLevel, removeRow, renameLevel, render as renderList, setCeiling,
+    levelY as levelYOf, placeFloor, placeLevel, placeStairs, propEntry, removeLevel, removeRow, renameLevel,
+    render as renderList, setCeiling,
     round3, rowLabel, rows, shown, sizeOf, snap, wallShape,
 } from 'mod_vrroom/composer_listview-lazy';
 
@@ -104,6 +111,12 @@ const SCREENWALL = 0.5;
 /** The budget's figures of a model, in the order shown: {key, lang string}. */
 const FIGURES = [['triangles', 'composerbudgettriangles'], ['drawcalls', 'composerbudgetdrawcalls'],
     ['nodes', 'composerbudgetnodes'], ['texture', 'composerbudgettexture'], ['bytes', 'composerbudgetfile']];
+
+/** The categories of props, in the palette's order (vrroom-props/1). */
+const PROPCATEGORIES = ['seating', 'tables', 'storage', 'plants', 'lighting', 'decor', 'equipment'];
+
+/** How close (m, in plan) a seat place must be to a prop's seat point to be that seat. */
+const SEATNEAR = 0.05;
 
 /** Wall heights offered (metres). */
 const WALLHEIGHTS = [2.6, 3];
@@ -160,6 +173,10 @@ const STRINGS = [
     'composerbudgetheading', 'composerbudgettriangles', 'composerbudgetdrawcalls', 'composerbudgetnodes',
     'composerbudgettexture', 'composerbudgettexturenone', 'composerbudgettextureunknown', 'composerbudgetfile',
     'composerbudgetslow', 'composerbudgetfilelarge', 'composerbudgetadvice', 'composerbudgetbrowser',
+    'composerpart_prop', 'composerpaletteprops_seating', 'composerpaletteprops_tables', 'composerpaletteprops_storage',
+    'composerpaletteprops_plants', 'composerpaletteprops_lighting', 'composerpaletteprops_decor',
+    'composerpaletteprops_equipment', 'composerhintseatprops', 'composererrornoseatprops', 'composererrorpropseatstaken',
+    'composererrorpropload',
 ];
 
 /**
@@ -503,6 +520,8 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
     let model = {key: null, read: null, walk: null, walkkey: null, stats: null, failed: false};
     // Which palette is drawn: 'kit' or 'model'.
     let shownkind = null;
+    // Each prop's .glb by its key, fetched once: a promise of its bytes, or of null when it cannot be had.
+    const propbytes = new Map();
 
     // The view's own bar: top-down, undo, redo, and what a click does now.
     const bar = document.createElement('div');
@@ -617,6 +636,64 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
      * @returns {Object}
      */
     const entryOf = (type) => (Object.prototype.hasOwnProperty.call(catalogue.parts, type) ? catalogue.parts[type] : {});
+
+    /**
+     * The catalogue's props (stage 4), those with a key.
+     *
+     * @returns {Array<Object>} {key, name, category, size, obstacle, seats, triangles, bytes, url}
+     */
+    const catalogueProps = () => (Array.isArray(catalogue.props) ? catalogue.props : [])
+        .filter((p) => p && typeof p.key === 'string' && p.key !== '');
+
+    /**
+     * A prop's seat points, those that can be read.
+     *
+     * @param {Object|null} prop The prop (catalogue.props).
+     * @returns {Array<Object>} {position: [x, y, z], yaw} in the prop's own frame
+     */
+    const propSeats = (prop) => (prop && Array.isArray(prop.seats) ? prop.seats : [])
+        .filter((seat) => seat && Array.isArray(seat.position) && seat.position.length === 3
+            && seat.position.every((v) => Number.isFinite(Number(v))));
+
+    /**
+     * A prop's .glb, fetched from its url once per key (the view draws it; saving merges it into room.glb).
+     *
+     * @param {string} key The prop's key.
+     * @returns {Promise<Uint8Array|null>}
+     */
+    const propBytes = (key) => {
+        if (!propbytes.has(key)) {
+            const prop = propEntry(catalogue, key);
+            const promise = !prop || !prop.url ? Promise.resolve(null)
+                : window.fetch(prop.url, {credentials: 'same-origin'})
+                    .then((response) => (response.ok ? response.arrayBuffer() : null))
+                    .then((buffer) => (buffer ? new Uint8Array(buffer) : null))
+                    .catch((e) => {
+                        Log.debug(e);
+                        return null;
+                    });
+            propbytes.set(key, promise);
+            // A failed fetch may be tried again later (a save, the next drawing).
+            promise.then((bytes) => {
+                if (!bytes) {
+                    propbytes.delete(key);
+                }
+                return null;
+            }).catch(Log.debug);
+        }
+        return propbytes.get(key);
+    };
+
+    /**
+     * The props placed in the composition that the catalogue knows.
+     *
+     * @param {Object} composition The composition.
+     * @returns {Array<{part: Object, index: number, prop: Object}>}
+     */
+    const placedProps = (composition) => (Array.isArray(composition.parts) ? composition.parts : [])
+        .map((part, index) => ({part: part, index: index,
+            prop: part && part.type === 'prop' ? propEntry(catalogue, part.prop) : null}))
+        .filter((p) => p.prop);
 
     /**
      * A row's key for the selection.
@@ -1000,14 +1077,69 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
     };
 
     /**
-     * Name a chair or a bench as a seat: at its seat height, facing its front, with the approach point in front.
+     * Name one seat point of a prop as a seat: the free seat point (none already named there) nearest to where the
+     * click met the prop, facing the prop's rot plus the point's yaw, with its approach point in front, just past the
+     * prop's box.
+     *
+     * @param {Object} part The prop part.
+     * @param {Object} prop Its catalogue entry.
+     * @param {number[]} point Where the click met it [x, y, z].
+     */
+    const placePropSeat = (part, prop, point) => {
+        const y = levelY(part);
+        const rot = Number(part.rot) || 0;
+        const [c, s] = [Math.cos(rot * Math.PI / 180), Math.sin(rot * Math.PI / 180)];
+        const [w, , d] = (Array.isArray(prop.size) ? prop.size : [0.5, 1, 0.5]).map((v) => Number(v) || 0.5);
+        const taken = doc.places.filter((p) => p && p.kind === 'seat' && Array.isArray(p.position));
+        const seats = propSeats(prop).map((seat) => {
+            const [lx, ly, lz] = seat.position.map(Number);
+            const x = Number(part.x) + lx * c + lz * s;
+            const z = Number(part.z) - lx * s + lz * c;
+            const local = (Number(seat.yaw) || 0) * Math.PI / 180;
+            const [dx, dz] = [Math.sin(local), Math.cos(local)];
+            // How far from the seat point, facing out, to the edge of the prop's box (in its own frame).
+            const exits = [];
+            if (Math.abs(dx) > 1e-9) {
+                exits.push(((dx > 0 ? w / 2 : -w / 2) - lx) / dx);
+            }
+            if (Math.abs(dz) > 1e-9) {
+                exits.push(((dz > 0 ? d / 2 : -d / 2) - lz) / dz);
+            }
+            const out = Math.max(0, Math.min(...exits));
+            return {x: x, y: y + ly, z: z, yaw: normaliseYaw(rot + (Number(seat.yaw) || 0)), reach: out + APPROACH};
+        }).filter((seat) => !taken.some((p) => Math.abs(Number(p.position[0]) - seat.x) < SEATNEAR
+            && Math.abs(Number(p.position[2]) - seat.z) < SEATNEAR && Math.abs(Number(p.position[1]) - seat.y) < 0.5));
+        if (!seats.length) {
+            announce(str.composererrorpropseatstaken);
+            return;
+        }
+        seats.sort((a, b) => Math.hypot(a.x - point[0], a.z - point[2]) - Math.hypot(b.x - point[0], b.z - point[2]));
+        const seat = seats[0];
+        const [fx, fz] = forward(seat.yaw);
+        const next = copyDoc(doc);
+        next.places.push({kind: 'seat', name: defaultName(doc, 'seat'),
+            position: [round3(seat.x), round3(seat.y), round3(seat.z)], yaw: seat.yaw,
+            approach: [round3(seat.x + fx * seat.reach), y, round3(seat.z + fz * seat.reach)]});
+        add(next, 'place');
+    };
+
+    /**
+     * Name a chair or a bench as a seat: at its seat height, facing its front, with the approach point in front. A
+     * prop with seat points gets one of them (placePropSeat()).
      *
      * @param {MouseEvent} e The click.
      */
     const placeSeat = (e) => {
-        const hit = view.hitBoxes(e, partBoxes(['chair', 'bench'], active));
+        const boxes = partBoxes(['chair', 'bench', 'prop'], active).filter((b) => doc.parts[b.id].type !== 'prop'
+            || propSeats(propEntry(catalogue, doc.parts[b.id].prop)).length);
+        const hit = view.hitBoxes(e, boxes);
         if (!hit) {
-            announce(str.composererrornoseat);
+            announce(catalogueProps().some((p) => propSeats(p).length) ? str.composererrornoseatprops
+                : str.composererrornoseat);
+            return;
+        }
+        if (doc.parts[hit.id].type === 'prop') {
+            placePropSeat(doc.parts[hit.id], propEntry(catalogue, doc.parts[hit.id].prop), hit.point);
             return;
         }
         const part = doc.parts[hit.id];
@@ -1736,6 +1868,20 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
             add(next, 'part');
             return;
         }
+        if (group === 'prop') {
+            // A prop: its centre on half the grid; one with seats turns to the nearest table, as a chair does.
+            const prop = propEntry(catalogue, tool.slice(5));
+            if (!prop) {
+                return;
+            }
+            const x = snap(ground[0], grid / 2);
+            const z = snap(ground[2], grid / 2);
+            const next = copyDoc(doc);
+            next.parts.push({type: 'prop', prop: prop.key, level: active, x: x, z: z,
+                rot: propSeats(prop).length ? chairTurn(doc, catalogue, x, z, active) : 0});
+            add(next, 'part');
+            return;
+        }
         // Any other part: its centre on the grid.
         const next = copyDoc(doc);
         const x = snap(ground[0], grid);
@@ -1788,6 +1934,10 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
      */
     const toolLabel = (name) => {
         const [group, kind] = name.split(':');
+        if (group === 'prop') {
+            const prop = propEntry(catalogue, name.slice(5));
+            return prop && prop.name ? String(prop.name) : name.slice(5);
+        }
         if (group === 'part' || group === 'opening') {
             return str[`composerpart_${kind}`] || kind;
         }
@@ -1809,7 +1959,7 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
         } else if (tool === 'place:zone') {
             text = first ? str.composerhintzonenext : str.composerhintzone;
         } else if (tool === 'place:seat') {
-            text = str.composerhintseat;
+            text = catalogueProps().some((p) => propSeats(p).length) ? str.composerhintseatprops : str.composerhintseat;
         } else if (tool === 'place:screen') {
             text = str.composerhintscreen;
         } else if (tool === 'part:stairs') {
@@ -1820,7 +1970,7 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
             text = fill(str.composerhintboard, {name: name});
         } else if (group === 'place') {
             text = fill(str.composerhintpoint, {name: name});
-        } else if (group === 'part') {
+        } else if (group === 'part' || group === 'prop') {
             text = fill(str.composerhintpart, {name: name});
         }
         if (isModel() && group === 'place' && tool !== 'place:zone') {
@@ -1852,7 +2002,8 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
     };
 
     /**
-     * Draw the palette: the select tool, the catalogue's parts with doors and windows, and the places.
+     * Draw the palette: the select tool, the catalogue's parts with doors and windows, the props (a group per
+     * category) and the places.
      */
     const drawPalette = () => {
         palette.textContent = '';
@@ -1902,8 +2053,16 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
         }
         group(str.composerpaletteparts, Object.keys(catalogue.parts).map((type) => `part:${type}`)
             .concat(['opening:door', 'opening:window']));
+        // The installed room packs' props, a group per category, in the catalogue's order within it.
+        const kitprops = catalogueProps();
+        PROPCATEGORIES.forEach((category) => {
+            const tools = kitprops.filter((p) => p.category === category).map((p) => `prop:${p.key}`);
+            if (tools.length) {
+                group(str[`composerpaletteprops_${category}`] || category, tools);
+            }
+        });
         group(str.composerpaletteplaces, PLACEKINDS.map((kind) => `place:${kind}`));
-        setTool(tool);
+        setTool(palette.querySelector(`[data-tool="${CSS.escape(tool)}"]`) ? tool : 'select');
     };
 
     /**
@@ -2448,8 +2607,14 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
             drawModelBudget();
             return;
         }
-        const triangles = triangleCount(meshes);
+        // Each placed prop's triangles; each prop's file once (room.glb holds it once, mergeGlb()).
+        const placed = placedProps(doc);
+        const triangles = triangleCount(meshes)
+            + placed.reduce((sum, p) => sum + Math.max(0, Number(p.prop.triangles) || 0), 0);
         let bytes = 2048;
+        new Map(placed.map((p) => [p.prop.key, Math.max(0, Number(p.prop.bytes) || 0)])).forEach((n) => {
+            bytes += n;
+        });
         let signs = 0;
         meshes.forEach((m) => {
             bytes += m.positions.length * 4 + m.normals.length * 4 + (m.uvs ? m.uvs.length * 4 : 0) + m.indices.length * 4;
@@ -2479,6 +2644,44 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
     };
 
     /**
+     * Draw the placed props in the view (none in a model room), each standing on its level.
+     */
+    const drawPlacedProps = () => {
+        const placed = isModel() ? [] : placedProps(doc);
+        view.setProps(placed.map((p) => ({key: p.prop.key, x: Number(p.part.x) || 0, y: levelY(p.part),
+            z: Number(p.part.z) || 0, rot: Number(p.part.rot) || 0, level: Number(p.part.level) || 0, part: p.index,
+            size: p.prop.size})), propBytes);
+    };
+
+    /**
+     * The room's .glb: the parts' meshes, with every placed prop's model merged in (each prop's file fetched once).
+     *
+     * @param {Array<Object>} out buildMeshes()'s meshes, sign pictures drawn.
+     * @param {Object} composition The composition being saved (a copy: the teacher may go on editing meanwhile).
+     * @returns {Promise<Uint8Array>} Rejected when a prop's model cannot be fetched.
+     */
+    const roomGlb = (out, composition) => {
+        const glb = writeGlb(out);
+        const placed = placedProps(composition);
+        if (!placed.length) {
+            return Promise.resolve(glb);
+        }
+        const keys = [...new Set(placed.map((p) => p.prop.key))];
+        return Promise.all(keys.map((key) => propBytes(key).then((bytes) => {
+            if (!bytes) {
+                const prop = propEntry(catalogue, key);
+                throw new Error(fill(str.composererrorpropload, (prop && prop.name) || key));
+            }
+            return [key, bytes];
+        }))).then((loaded) => {
+            const files = new Map(loaded);
+            return mergeGlb(glb, placed.map((p) => ({key: p.prop.key, bytes: files.get(p.prop.key), name: `p${p.index}-prop`,
+                matrix: propMatrix(Number(p.part.x) || 0, levelYOf(composition, Number(p.part.level) || 0), Number(p.part.z) || 0,
+                    Number(p.part.rot) || 0)})));
+        });
+    };
+
+    /**
      * Draw everything again after a change; the walk floor follows a moment later.
      */
     const refresh = () => {
@@ -2503,6 +2706,7 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
             meshes = [];
         }
         view.setMeshes(meshes);
+        drawPlacedProps();
         drawLevels();
         showHint();
         view.setSky(doc.sky);
@@ -2547,8 +2751,8 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
     };
 
     /**
-     * Save the room: sign pictures, the GLB (none for a model room), the preview picture, then
-     * mod_vrroom_composer_save.
+     * Save the room: sign pictures, the GLB with the placed props merged in (none for a model room), the preview
+     * picture, then mod_vrroom_composer_save.
      */
     const save = () => {
         if (saving) {
@@ -2581,6 +2785,7 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
             return;
         }
         const composition = JSON.stringify(doc);
+        const snapshot = JSON.parse(composition);
         const out = buildMeshes(doc, catalogue);
         const signs = out.filter((m) => /^decal-sign-/.test((m.material && m.material.name) || ''));
         Promise.all(signs.map((m) => {
@@ -2594,9 +2799,9 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
             });
         })).then(() => view.capturePreview(bounds()))
         .then(blobBytes)
-        .then((jpeg) => ({glb: modelroom ? '' : base64(writeGlb(out)), jpeg: jpeg}))
-        .then(({glb, jpeg}) => Ajax.call([{methodname: 'mod_vrroom_composer_save', args: {
-            cmid: Number(config.cmid), packageid: packageid, composition: composition, roomglb: glb,
+        .then((jpeg) => Promise.all([modelroom ? null : roomGlb(out, snapshot), jpeg]))
+        .then(([glb, jpeg]) => Ajax.call([{methodname: 'mod_vrroom_composer_save', args: {
+            cmid: Number(config.cmid), packageid: packageid, composition: composition, roomglb: glb ? base64(glb) : '',
             preview: jpeg ? base64(jpeg) : '',
         }}])[0]).then((result) => {
             packageid = Number(result.packageid) || packageid;

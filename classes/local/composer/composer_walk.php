@@ -647,7 +647,8 @@ final class composer_walk {
     }
 
     /**
-     * The obstacle boxes of a composition: every part whose catalogue entry says obstacle, as axis-aligned world boxes;
+     * The obstacle boxes of a composition: every part whose catalogue entry says obstacle, and every prop whose pack says
+     * so (composer_document::part_spec(): its size, base on its level), as axis-aligned world boxes;
      * every floor slab (after the stairwells are cut out of it) and every flight's steps, each with the surface it
      * belongs to as its owner; and the railings. Walls are split around their openings. A part hung at a height (a sign,
      * a screen: 'centre' in the catalogue) is a box centred there, so it blocks only when it hangs in the body band, as
@@ -691,10 +692,14 @@ final class composer_walk {
                 }
                 continue;
             }
-            if (!is_string($type) || !array_key_exists($type, $specs)) {
+            if ($type === 'prop') {
+                // A prop's box: its size from its pack's props.json (stage 4b), never its model.
+                $spec = composer_document::part_spec($part, $catalogue);
+            } else if (!is_string($type) || !array_key_exists($type, $specs)) {
                 continue;
+            } else {
+                $spec = $specs[$type];
             }
-            $spec = $specs[$type];
             if (!is_array($spec) || ($spec['obstacle'] ?? false) !== true) {
                 continue;
             }

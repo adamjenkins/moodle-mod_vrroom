@@ -1,0 +1,40 @@
+{
+ "schema": "vrroom-props/1",
+ "props": [
+  {
+   "id": "chairwood",
+   "file": "composer/props/chairwood.glb",
+   "category": "seating",
+   "size": [
+    0.46,
+    0.9,
+    0.5
+   ],
+   "obstacle": true,
+   "seats": [
+    {
+     "position": [
+      0,
+      0.45,
+      -0.02
+     ],
+     "yaw": 0
+    }
+   ],
+   "triangles": 812,
+   "bytes": 41234
+  },
+  {
+   "id": "rug",
+   "file": "composer/props/rug.glb",
+   "category": "decor",
+   "size": [
+    2,
+    0.02,
+    1.5
+   ],
+   "obstacle": false,
+   "triangles": 2
+  }
+ ]
+}

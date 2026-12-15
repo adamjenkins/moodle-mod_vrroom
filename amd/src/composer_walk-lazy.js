@@ -690,10 +690,15 @@ export const obstacles = (doc, catalogue) => {
             }
             return;
         }
-        if (!Object.prototype.hasOwnProperty.call(specs, part.type)) {
-            return;
+        let spec = null;
+        if (part.type === 'prop') {
+            // A prop's box: its size from its pack's props.json (stage 4b, catalogue.props), never its model; the same
+            // rule as composer_walk::obstacles() with composer_document::part_spec().
+            const prop = (Array.isArray(catalogue && catalogue.props) ? catalogue.props : []).find((q) => q && q.key === part.prop);
+            spec = prop && Array.isArray(prop.size) ? {size: prop.size, obstacle: prop.obstacle !== false} : null;
+        } else if (Object.prototype.hasOwnProperty.call(specs, part.type)) {
+            spec = specs[part.type];
         }
-        const spec = specs[part.type];
         if (!spec || spec.obstacle !== true) {
             return;
         }

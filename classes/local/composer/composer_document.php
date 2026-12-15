@@ -137,6 +137,94 @@ final class composer_document {
     }
 
     /**
+     * The catalogue the composer page gets: catalogue() and the installed packs' props (contract stage 4b), each with the
+     * URL of its model. catalogue() itself stays the file as it is (the node tests read the same file).
+     *
+     * @return array catalogue() plus 'props' => [{key, name, category, size, obstacle, seats, triangles, bytes, url}]
+     */
+    public static function page_catalogue(): array {
+        return self::catalogue() + ['props' => composer_props::page_list()];
+    }
+
+    /**
+     * The spec of a part, as a catalogue entry: the catalogue's entry of its type, or for a prop ({type: 'prop', prop:
+     * '<pack>/<id>'}) one made from the prop: its size, not resizable, its obstacle flag and seats. A prop is looked up
+     * in the catalogue's 'props' list when it has one (page_catalogue(), as the page's walk does), else among the
+     * installed props (composer_props).
+     *
+     * @param array $part The part.
+     * @param array $catalogue The catalogue (catalogue() or page_catalogue()).
+     * @return array|null {size, resizable, obstacle, seats?, ...}, or null for an unknown type or prop
+     */
+    public static function part_spec(array $part, array $catalogue): ?array {
+        $type = $part['type'] ?? null;
+        if ($type !== 'prop') {
+            $spec = is_string($type) ? ($catalogue['parts'][$type] ?? null) : null;
+            return is_array($spec) ? $spec : null;
+        }
+        $key = $part['prop'] ?? null;
+        if (!is_string($key)) {
+            return null;
+        }
+        $prop = null;
+        if (isset($catalogue['props']) && is_array($catalogue['props'])) {
+            foreach ($catalogue['props'] as $entry) {
+                if (is_array($entry) && ($entry['key'] ?? null) === $key) {
+                    $prop = $entry;
+                    break;
+                }
+            }
+        } else {
+            $prop = composer_props::get($key);
+        }
+        if ($prop === null) {
+            return null;
+        }
+        return [
+            'size' => array_map('floatval', $prop['size']),
+            'resizable' => [],
+            'obstacle' => (bool)$prop['obstacle'],
+            'seats' => $prop['seats'] ?? [],
+        ];
+    }
+
+    /**
+     * The seats a prop part offers, in the room: each of its seat points turned by the part's rot and moved to the part's
+     * place, facing rot + the seat's own yaw, with the default approach (approach(): APPROACH in front, on the part's
+     * floor; never behind). A seat place named on one is checked as any seat is, a chair's among them.
+     *
+     * @param array $part A checked prop part ({type: 'prop', prop, level, x, z, rot}).
+     * @param array $doc The composition (its levels).
+     * @param array|null $catalogue The catalogue to find the prop in (part_spec()); null for catalogue().
+     * @return array [['position' => float[3], 'yaw' => float, 'approach' => float[3]]], [] when it has none
+     */
+    public static function prop_seats(array $part, array $doc, ?array $catalogue = null): array {
+        $spec = self::part_spec($part, $catalogue ?? self::catalogue());
+        if ($spec === null || empty($spec['seats'])) {
+            return [];
+        }
+        $rot = (int)($part['rot'] ?? 0);
+        $rad = deg2rad($rot);
+        [$cos, $sin] = [cos($rad), sin($rad)];
+        $floory = (float)($doc['levels'][(int)($part['level'] ?? 0)]['y'] ?? 0.0);
+        $seats = [];
+        foreach ($spec['seats'] as $seat) {
+            [$sx, $sy, $sz] = array_map('floatval', $seat['position']);
+            $seatyaw = (float)($seat['yaw'] ?? 0);
+            // Local to world: a turn by rot about y, where forward (0, 0, 1) becomes (sin rot, 0, cos rot).
+            $position = [
+                round((float)$part['x'] + $sx * $cos + $sz * $sin, 3),
+                round($floory + $sy, 3),
+                round((float)$part['z'] - $sx * $sin + $sz * $cos, 3),
+            ];
+            $yaw = fmod($rot + $seatyaw, 360.0);
+            $yaw = $yaw < 0 ? $yaw + 360.0 : $yaw;
+            $seats[] = ['position' => $position, 'yaw' => $yaw, 'approach' => self::approach($position, $yaw, $floory)];
+        }
+        return $seats;
+    }
+
+    /**
      * Check a composition.
      *
      * A model room's places are checked against its model's bounds when they are given (the store reads the model, then
@@ -368,6 +456,9 @@ final class composer_document {
      */
     private static function check_part(int $i, $part, array $catalogue, int $levels, array &$errors): ?array {
         $type = is_array($part) ? ($part['type'] ?? null) : null;
+        if ($type === 'prop') {
+            return self::check_prop($i, $part, $levels, $errors);
+        }
         if (!is_string($type) || !isset($catalogue['parts'][$type])) {
             $errors[] = self::part_error($i, is_string($type) ? $type : '?', 'type');
             return null;
@@ -441,6 +532,51 @@ final class composer_document {
             $errors[] = self::part_error($i, $type, 'text');
             return null;
         }
+        return $clean;
+    }
+
+    /**
+     * A prop part ({type: 'prop', prop: '<pack>/<id>', level, x, z, rot}): a prop an installed pack offers
+     * (composer_props), a level, finite numbers in reach and a right-angle turn. A prop is not resizable and has no
+     * style or text, so w, d, style, text and to are refused.
+     *
+     * @param int $i Its index.
+     * @param array $part The part.
+     * @param int $levels How many levels there are.
+     * @param string[] $errors Errors, appended to.
+     * @return array|null The clean part, or null when it is refused.
+     */
+    private static function check_prop(int $i, array $part, int $levels, array &$errors): ?array {
+        $key = $part['prop'] ?? null;
+        if (!is_string($key) || composer_props::get($key) === null) {
+            $errors[] = self::part_error($i, 'prop', 'prop');
+            return null;
+        }
+        $level = $part['level'] ?? 0;
+        if (!is_int($level) || $level < 0 || $level >= $levels) {
+            $errors[] = self::part_error($i, 'prop', 'level');
+            return null;
+        }
+        foreach (['w', 'd', 'style', 'text', 'to'] as $field) {
+            if (array_key_exists($field, $part)) {
+                $errors[] = self::part_error($i, 'prop', $field);
+                return null;
+            }
+        }
+        $clean = ['type' => 'prop', 'level' => $level, 'prop' => $key];
+        foreach (['x', 'z'] as $axis) {
+            if (!self::is_coordinate($part[$axis] ?? null)) {
+                $errors[] = self::part_error($i, 'prop', $axis);
+                return null;
+            }
+            $clean[$axis] = (float)$part[$axis];
+        }
+        $rot = $part['rot'] ?? 0;
+        if (!self::is_number($rot) || !in_array((int)$rot, [0, 90, 180, 270], true) || (float)$rot !== (float)(int)$rot) {
+            $errors[] = self::part_error($i, 'prop', 'rot');
+            return null;
+        }
+        $clean['rot'] = (int)$rot;
         return $clean;
     }
 
@@ -837,7 +973,7 @@ final class composer_document {
      * @return float[] [w, d]
      */
     public static function footprint(array $part, array $catalogue): array {
-        $size = $catalogue['parts'][$part['type']]['size'];
+        $size = (self::part_spec($part, $catalogue) ?? ['size' => [0, 0, 0]])['size'];
         $w = (float)($part['w'] ?? $size[0]);
         $d = (float)($part['d'] ?? $size[2]);
         return in_array((int)($part['rot'] ?? 0), [90, 270], true) ? [$d, $w] : [$w, $d];
@@ -854,7 +990,10 @@ final class composer_document {
         $top = max(array_map(fn($level) => (float)$level['y'], $doc['levels']));
         foreach ($doc['parts'] as $part) {
             $y = (float)$doc['levels'][$part['level']]['y'];
-            $spec = $catalogue['parts'][$part['type']];
+            $spec = self::part_spec($part, $catalogue);
+            if ($spec === null) {
+                continue;
+            }
             if ($part['type'] === 'wall') {
                 $height = (float)($part['h'] ?? $catalogue['wall']['height']);
             } else if (isset($spec['centre'])) {

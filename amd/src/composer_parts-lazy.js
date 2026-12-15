@@ -26,6 +26,8 @@
  * - A flight of stairs is n solid step boxes, each from the lower level up to its own top, with a railing on each
  *   side. A floor on the level a flight rises to is cut around the flight's footprint (the stairwell). An upper
  *   level's open edges get railings. Railings are drawn from composer_walk's railings(), material 'rail'.
+ * - A prop (stage 4, type 'prop', its model from an installed room pack) gives no meshes here: the view draws its .glb
+ *   and the app merges it into room.glb (composer_glb-lazy.js mergeGlb()). partBox() gives its catalogue box.
  * - A sign is a board plus a face just in front of it, material 'decal-sign-<index>' (decal: true, with the
  *   sign's text), whose UVs run u left to right as seen from the front and v bottom to top: text drawn on
  *   it is never mirrored.
@@ -295,6 +297,10 @@ const wallPieces = (part, catalogue, y) => {
  * @returns {object[]} pieces {what, material, boxes, quads}
  */
 const partPieces = (part, index, catalogue, y) => { // eslint-disable-line complexity
+    if (part.type === 'prop') {
+        // Its own model: the view and the room's .glb draw it (mergeGlb()).
+        return [];
+    }
     const entry = entryOf(part, catalogue);
     if (!entry) {
         return [];
@@ -475,6 +481,42 @@ const stairsBox = (part, catalogue, y, doc) => {
 };
 
 /**
+ * A prop of the catalogue (catalogue.props, stage 4: {key, name, category, size, obstacle, seats, triangles, bytes,
+ * url}) by its key ('<pack>/<id>'), or null.
+ *
+ * @param {object} catalogue the parts catalogue as the page gives it
+ * @param {string} key the prop's key
+ * @returns {object|null}
+ */
+export const propOf = (catalogue, key) => {
+    const props = catalogue && Array.isArray(catalogue.props) ? catalogue.props : [];
+    return props.find((p) => p && p.key === key) || null;
+};
+
+/**
+ * The world-space box of a placed prop: its catalogue size [w, h, d] turned by its rot (90 and 270 swap w and d in
+ * plan), centred on its x and z, from its level's y up to its height.
+ *
+ * @param {object} part the prop part {type: 'prop', prop, x, z, rot}
+ * @param {object} catalogue the parts catalogue (catalogue.props)
+ * @param {number} y the y of its level
+ * @returns {{min: number[], max: number[]}|null} null for a prop the catalogue does not have
+ */
+const propBox = (part, catalogue, y) => {
+    const prop = propOf(catalogue, part.prop);
+    if (!prop || !Array.isArray(prop.size) || prop.size.length !== 3) {
+        return null;
+    }
+    const [w, h, d] = prop.size.map((v) => Math.max(0.01, num(v, 0.01)));
+    const turned = yawOf(part) % 180 !== 0;
+    const ex = (turned ? d : w) / 2;
+    const ez = (turned ? w : d) / 2;
+    const x = num(part.x, 0);
+    const z = num(part.z, 0);
+    return {min: [x - ex, y, z - ez], max: [x + ex, y + h, z + ez]};
+};
+
+/**
  * The world-space axis-aligned box around a part, for picking it in the view.
  *
  * @param {object} part a part of the composition
@@ -488,6 +530,9 @@ const stairsBox = (part, catalogue, y, doc) => {
 export const partBox = (part, catalogue, y = 0, doc = null) => {
     if (part && part.type === 'stairs') {
         return stairsBox(part, catalogue, num(y, 0), doc);
+    }
+    if (part && part.type === 'prop') {
+        return propBox(part, catalogue, num(y, 0));
     }
     const pieces = partPieces(part || {}, 0, catalogue, num(y, 0));
     const min = [Infinity, Infinity, Infinity];

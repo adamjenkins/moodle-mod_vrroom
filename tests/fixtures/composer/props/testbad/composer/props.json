@@ -1,0 +1,156 @@
+{
+ "schema": "vrroom-props/1",
+ "props": [
+  {
+   "id": "lamp",
+   "file": "composer/props/lamp.glb",
+   "category": "lighting",
+   "size": [
+    0.4,
+    1.6,
+    0.4
+   ],
+   "obstacle": true,
+   "triangles": 300,
+   "bytes": 1000
+  },
+  {
+   "id": "Bad-Id",
+   "file": "composer/props/lamp.glb",
+   "category": "lighting",
+   "size": [
+    0.4,
+    1.6,
+    0.4
+   ],
+   "obstacle": true,
+   "triangles": 300,
+   "bytes": 1000
+  },
+  {
+   "id": "outside",
+   "file": "models/outside.glb",
+   "category": "lighting",
+   "size": [
+    0.4,
+    1.6,
+    0.4
+   ],
+   "obstacle": true,
+   "triangles": 300,
+   "bytes": 1000
+  },
+  {
+   "id": "climb",
+   "file": "composer/props/../models/outside.glb",
+   "category": "lighting",
+   "size": [
+    0.4,
+    1.6,
+    0.4
+   ],
+   "obstacle": true,
+   "triangles": 300,
+   "bytes": 1000
+  },
+  {
+   "id": "missing",
+   "file": "composer/props/missing.glb",
+   "category": "lighting",
+   "size": [
+    0.4,
+    1.6,
+    0.4
+   ],
+   "obstacle": true,
+   "triangles": 300,
+   "bytes": 1000
+  },
+  {
+   "id": "weapon",
+   "file": "composer/props/lamp.glb",
+   "category": "weapons",
+   "size": [
+    0.4,
+    1.6,
+    0.4
+   ],
+   "obstacle": true,
+   "triangles": 300,
+   "bytes": 1000
+  },
+  {
+   "id": "flat",
+   "file": "composer/props/lamp.glb",
+   "category": "lighting",
+   "size": [
+    1,
+    0,
+    1
+   ],
+   "obstacle": true,
+   "triangles": 300,
+   "bytes": 1000
+  },
+  {
+   "id": "twod",
+   "file": "composer/props/lamp.glb",
+   "category": "lighting",
+   "size": [
+    1,
+    1
+   ],
+   "obstacle": true,
+   "triangles": 300,
+   "bytes": 1000
+  },
+  {
+   "id": "stool",
+   "file": "composer/props/lamp.glb",
+   "category": "lighting",
+   "size": [
+    0.4,
+    1.6,
+    0.4
+   ],
+   "obstacle": true,
+   "triangles": 300,
+   "bytes": 1000,
+   "seats": [
+    {
+     "position": [
+      0,
+      0.45
+     ]
+    }
+   ]
+  },
+  {
+   "id": "bench",
+   "file": "composer/props/lamp.glb",
+   "category": "lighting",
+   "size": [
+    0.4,
+    1.6,
+    0.4
+   ],
+   "obstacle": true,
+   "triangles": 300,
+   "bytes": 1000,
+   "seats": "yes"
+  },
+  {
+   "id": "lamp",
+   "file": "composer/props/lamp.glb",
+   "category": "decor",
+   "size": [
+    0.4,
+    1.6,
+    0.4
+   ],
+   "obstacle": true,
+   "triangles": 300,
+   "bytes": 1000
+  }
+ ]
+}

@@ -351,3 +351,28 @@ test('ceilings and the roof are drawn only when a level asks for them, and nothi
     near([low], [3 + catalogue.wall.height], 'the roof sits on the top of the top level\'s walls');
     near([wide], [4], 'the roof covers the floors');
 });
+
+// Stage 4: a prop from a room pack, 0.6 wide (x), 0.9 high and 0.4 deep (z) in its own frame.
+const propcatalogue = {...catalogue, props: [{key: 'rooms/chairwood', name: 'Wooden chair', category: 'seating',
+    size: [0.6, 0.9, 0.4], obstacle: true, seats: [{position: [0, 0.45, 0], yaw: 0}], triangles: 800, bytes: 40000,
+    url: 'http://example.invalid/chairwood.glb'}]};
+
+test('a prop\'s pick box is its catalogue size at rot 0, its w and d swapped in plan at rot 90, on its level', () => {
+    const part = {type: 'prop', prop: 'rooms/chairwood', level: 0, x: 2, z: 1, rot: 0};
+    const flat = partBox(part, propcatalogue, 0);
+    near(flat.min, [1.7, 0, 0.8], 'rot 0 min');
+    near(flat.max, [2.3, 0.9, 1.2], 'rot 0 max');
+    const turned = partBox({...part, rot: 90}, propcatalogue, 3);
+    near(turned.min, [1.8, 3, 0.7], 'rot 90 min');
+    near(turned.max, [2.2, 3.9, 1.3], 'rot 90 max');
+    near(partBox({...part, rot: 270}, propcatalogue, 0).min, [1.8, 0, 0.7], 'rot 270 min');
+    assert.equal(partBox({...part, prop: 'rooms/nosuchprop'}, propcatalogue, 0), null, 'an unknown prop has no box');
+});
+
+test('a prop gives no meshes of its own: its model is drawn by the view and merged into room.glb', () => {
+    const withprop = {levels: [{y: 0}], parts: [{type: 'floor', level: 0, x: 0, z: 0, w: 4, d: 4, rot: 0},
+        {type: 'prop', prop: 'rooms/chairwood', level: 0, x: 0, z: 0, rot: 0}]};
+    const names = buildMeshes(withprop, propcatalogue).map((m) => m.name);
+    assert.ok(names.some((n) => n.startsWith('p0-')), 'the floor is drawn');
+    assert.ok(!names.some((n) => n.startsWith('p1-')), 'the prop is not');
+});

@@ -183,6 +183,20 @@ test('a part turned 90 degrees swaps its width and depth in plan', () => {
     assert.ok(Math.abs(box.max[1] - 0.75) < 1e-9);
 });
 
+test('a prop blocks with its pack\'s box, turned with its rot, and a rug (obstacle false) does not', () => {
+    const cat = Object.assign({}, catalogue, {props: [
+        {key: 'rooms/sofa', size: [2.2, 0.82, 0.92], obstacle: true, seats: []},
+        {key: 'rooms/rug', size: [2, 0.012, 1.4], obstacle: false, seats: []}]});
+    const doc = {levels: [{y: 0}], parts: [{type: 'prop', prop: 'rooms/sofa', x: 1, z: 2, rot: 90},
+        {type: 'prop', prop: 'rooms/rug', x: 0, z: 0, rot: 0}, {type: 'prop', prop: 'rooms/gone', x: 3, z: 3, rot: 0}]};
+    const boxes = obstacles(doc, cat);
+    assert.equal(boxes.length, 1);
+    const [box] = boxes;
+    assert.ok(Math.abs(box.min[0] - 0.54) < 1e-9 && Math.abs(box.max[0] - 1.46) < 1e-9, `x ${box.min[0]}..${box.max[0]}`);
+    assert.ok(Math.abs(box.min[2] - 0.9) < 1e-9 && Math.abs(box.max[2] - 3.1) < 1e-9, `z ${box.min[2]}..${box.max[2]}`);
+    assert.ok(Math.abs(box.max[1] - 0.82) < 1e-9);
+});
+
 test('a hung sign and screen block the body band at their own height; floors are not obstacles', () => {
     const doc = {parts: [{type: 'floor', x: 0, z: 0, w: 4, d: 4}, {type: 'sign', x: 0, z: 0},
         {type: 'screen', x: 0, z: 0}]};

@@ -24,6 +24,8 @@
  * - a wall: x, z (its centre), rot (the direction from its first end to its second: 0 is +x, 90 is -z, 180 is -x,
  *   270 is +z, as a part's local x turns) and w (its length). Its ends stay on grid points;
  * - a place: x, z, its name, and yaw (not a zone), w (a screen's width; a zone's width) and d (a zone's depth);
+ * - a prop (stage 4, a model from an installed room pack, {type: 'prop', prop: '<pack>/<id>'}): x, z and rot, never
+ *   resized; its row is named by the prop's name from the catalogue (catalogue.props), numbered among that prop;
  * - stairs: x, z, rot, w (the flight's width) and to (the level the flight goes up to, a choice of the levels above);
  * - in a room made from an uploaded model (base kind "model", stage 3), every place also has y: the height of its
  *   floor point (a zone's bottom, a seat's approach, else its position). The composer snaps it to the model's walk
@@ -154,6 +156,18 @@ const entryOf = (catalogue, type) => {
 };
 
 /**
+ * A prop of the catalogue (catalogue.props, stage 4) by its key ('<pack>/<id>'), or null.
+ *
+ * @param {Object|null} catalogue The parts catalogue as the page gives it.
+ * @param {string} key The prop's key.
+ * @returns {Object|null} {key, name, category, size, obstacle, seats, triangles, bytes, url}
+ */
+export const propEntry = (catalogue, key) => {
+    const props = catalogue && Array.isArray(catalogue.props) ? catalogue.props : [];
+    return props.find((p) => p && p.key === key) || null;
+};
+
+/**
  * Whether a part's type may be resized along w or d. Without a catalogue, whether the part carries that size.
  *
  * @param {Object|null} catalogue The parts catalogue.
@@ -162,6 +176,9 @@ const entryOf = (catalogue, type) => {
  * @returns {boolean}
  */
 export const resizable = (catalogue, part, axis) => {
+    if (part.type === 'prop') {
+        return false;
+    }
     const entry = entryOf(catalogue, part.type);
     if (entry) {
         return Array.isArray(entry.resizable) && entry.resizable.includes(axis);
@@ -178,7 +195,7 @@ export const resizable = (catalogue, part, axis) => {
  * @returns {number}
  */
 export const sizeOf = (catalogue, part, axis) => {
-    const entry = entryOf(catalogue, part.type);
+    const entry = part.type === 'prop' ? propEntry(catalogue, part.prop) : entryOf(catalogue, part.type);
     const size = entry && Array.isArray(entry.size) ? entry.size : [1, 1, 1];
     return num(part[axis], axis === 'w' ? size[0] : size[2]);
 };
@@ -257,7 +274,8 @@ const fitOpenings = (wall, catalogue) => {
 };
 
 /**
- * The turn of a new chair: towards the nearest table on its level whose plan rectangle is within TABLEREACH of the
+ * The turn of a new chair (or a prop with seats): towards the nearest table (a table part, or a prop of the
+ * 'tables' category) on its level whose plan rectangle is within TABLEREACH of the
  * chair's centre, snapped to a quarter turn (a seat's sitter looks along forward(rot)); 0 when there is none.
  *
  * @param {Object} doc The composition.
@@ -271,7 +289,9 @@ export const chairTurn = (doc, catalogue, x, z, level = 0) => {
     let best = null;
     let bestgap = Infinity;
     (Array.isArray(doc.parts) ? doc.parts : []).forEach((p) => {
-        if (!p || p.type !== 'table' || (Number(p.level) || 0) !== level) {
+        const table = p && (p.type === 'table'
+            || (p.type === 'prop' && (propEntry(catalogue, p.prop) || {}).category === 'tables'));
+        if (!table || (Number(p.level) || 0) !== level) {
             return;
         }
         const turned = (Number(p.rot) || 0) % 180 !== 0;
@@ -723,9 +743,16 @@ export const rows = (doc, catalogue = null) => {
         if (!part || typeof part !== 'object') {
             return;
         }
-        counts[part.type] = (counts[part.type] || 0) + 1;
-        const row = {key: `part:${index}`, group: 'part', index: index, type: String(part.type), number: counts[part.type],
+        // Props are numbered among the same prop ("Wooden chair 2"), other parts among their type.
+        const count = part.type === 'prop' ? `prop:${part.prop}` : part.type;
+        counts[count] = (counts[count] || 0) + 1;
+        const row = {key: `part:${index}`, group: 'part', index: index, type: String(part.type), number: counts[count],
             name: '', level: Math.max(0, Math.round(num(part.level, 0))), fields: [], values: {}};
+        if (part.type === 'prop') {
+            const entry = propEntry(catalogue, part.prop);
+            row.prop = String(part.prop || '');
+            row.propname = entry && entry.name ? String(entry.name) : row.prop;
+        }
         if (part.type === 'wall') {
             const shape = wallShape(part);
             row.fields = ['x', 'z', 'rot', 'w'];
@@ -1067,6 +1094,9 @@ export const fill = (template, a) => {
 export const rowLabel = (row, str) => {
     if (row.group === 'place') {
         return row.name || `${str[`composerplace_${row.type}`] || row.type} ${row.number}`;
+    }
+    if (row.type === 'prop') {
+        return `${row.propname || row.prop || str.composerpart_prop || 'prop'} ${row.number}`;
     }
     return `${str[`composerpart_${row.type}`] || row.type} ${row.number}`;
 };

@@ -25,6 +25,9 @@
  * - Mesh UVs come with v upwards (composer_parts-lazy.js, the way three.js draws a canvas); glTF puts v = 0 at the
  *   top of an image, so TEXCOORD_0 is written as (u, 1 - v) and an upright picture stays upright.
  *
+ * - mergeGlb() adds placed props (stage 4) to a written room: each distinct prop's .glb appended once, one node per
+ *   placed instance.
+ *
  * @module     mod_vrroom/composer_glb
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -298,4 +301,330 @@ export const writeGlb = (meshes, options = {}) => {
         }
     }
     return out;
+};
+
+/**
+ * Reads a .glb file into its JSON and its binary chunk.
+ *
+ * @param {Uint8Array|ArrayBuffer|ArrayBufferView} bytes the .glb file
+ * @returns {{json: object, bin: Uint8Array}} the parsed JSON chunk and the BIN chunk (empty when it has none)
+ * @throws {Error} when the bytes are not a glTF 2.0 binary file
+ */
+export const parseGlb = (bytes) => {
+    const data = asBytes(bytes);
+    if (data.length < 20) {
+        throw new Error('glb: too short');
+    }
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    if (view.getUint32(0, true) !== MAGIC || view.getUint32(4, true) !== 2) {
+        throw new Error('glb: not a glTF 2.0 binary file');
+    }
+    const total = Math.min(view.getUint32(8, true), data.length);
+    let json = null;
+    let bin = new Uint8Array(0);
+    let at = 12;
+    while (at + 8 <= total) {
+        const length = view.getUint32(at, true);
+        const type = view.getUint32(at + 4, true);
+        const start = at + 8;
+        if (start + length > total) {
+            throw new Error('glb: a chunk runs past the end');
+        }
+        if (type === CHUNK_JSON && json === null) {
+            json = JSON.parse(new TextDecoder().decode(data.subarray(start, start + length)));
+        } else if (type === CHUNK_BIN && !bin.length) {
+            bin = data.subarray(start, start + length);
+        }
+        at = start + pad4(length);
+    }
+    if (!json || typeof json !== 'object') {
+        throw new Error('glb: no JSON chunk');
+    }
+    return {json, bin};
+};
+
+/**
+ * Adds an offset to a numeric index property of an object, when it has one.
+ *
+ * @param {object|undefined} object the object
+ * @param {string} key the property
+ * @param {number} offset what to add
+ */
+const shift = (object, key, offset) => {
+    if (object && typeof object === 'object' && Number.isInteger(object[key])) {
+        object[key] += offset;
+    }
+};
+
+/**
+ * Moves every texture reference in a material (any property named like 'baseColorTexture' or 'normalTexture',
+ * extensions included, holding a textureInfo {index}) by an offset.
+ *
+ * @param {*} value the material, or a part of it
+ * @param {number} offset what to add to each texture index
+ */
+const shiftTextures = (value, offset) => {
+    if (!value || typeof value !== 'object') {
+        return;
+    }
+    Object.keys(value).forEach((key) => {
+        const child = value[key];
+        if (/Texture$/.test(key) && child && typeof child === 'object' && Number.isInteger(child.index)) {
+            child.index += offset;
+        }
+        shiftTextures(child, offset);
+    });
+};
+
+/**
+ * Appends one prop's resources (bufferViews, accessors, images, samplers, textures, materials, meshes) to the
+ * merged file's JSON, its binary data being appended at binoffset. Nodes are not appended here: each instance gets
+ * its own copy of the prop's node tree (propNodes()).
+ *
+ * @param {object} out the merged JSON (changed in place)
+ * @param {object} json the prop's JSON (not changed)
+ * @param {number} binoffset where the prop's BIN chunk starts in the merged buffer
+ * @returns {{meshes: number}} the offset of the prop's meshes in out.meshes
+ */
+const appendResources = (out, json, binoffset) => {
+    const src = JSON.parse(JSON.stringify(json));
+    // A .glb's only embedded buffer is buffer 0, its BIN chunk; a prop that names another one is refused before
+    // anything is appended.
+    if ((src.bufferViews || []).some((v) => (v.buffer || 0) !== 0)) {
+        throw new Error('glb: a prop with more than one buffer');
+    }
+    const offsets = {};
+    ['bufferViews', 'accessors', 'images', 'samplers', 'textures', 'materials', 'meshes'].forEach((key) => {
+        out[key] = Array.isArray(out[key]) ? out[key] : [];
+        offsets[key] = out[key].length;
+    });
+    (src.bufferViews || []).forEach((v) => {
+        v.buffer = 0;
+        v.byteOffset = (v.byteOffset || 0) + binoffset;
+        out.bufferViews.push(v);
+    });
+    (src.accessors || []).forEach((a) => {
+        shift(a, 'bufferView', offsets.bufferViews);
+        if (a.sparse) {
+            shift(a.sparse.indices, 'bufferView', offsets.bufferViews);
+            shift(a.sparse.values, 'bufferView', offsets.bufferViews);
+        }
+        out.accessors.push(a);
+    });
+    (src.images || []).forEach((image) => {
+        shift(image, 'bufferView', offsets.bufferViews);
+        out.images.push(image);
+    });
+    (src.samplers || []).forEach((sampler) => out.samplers.push(sampler));
+    (src.textures || []).forEach((texture) => {
+        shift(texture, 'sampler', offsets.samplers);
+        shift(texture, 'source', offsets.images);
+        Object.values(texture.extensions || {}).forEach((ext) => shift(ext, 'source', offsets.images));
+        out.textures.push(texture);
+    });
+    (src.materials || []).forEach((material) => {
+        shiftTextures(material, offsets.textures);
+        out.materials.push(material);
+    });
+    (src.meshes || []).forEach((mesh) => {
+        (mesh.primitives || []).forEach((p) => {
+            Object.keys(p.attributes || {}).forEach((name) => {
+                p.attributes[name] += offsets.accessors;
+            });
+            shift(p, 'indices', offsets.accessors);
+            shift(p, 'material', offsets.materials);
+            (p.targets || []).forEach((target) => Object.keys(target).forEach((name) => {
+                target[name] += offsets.accessors;
+            }));
+            Object.values(p.extensions || {}).forEach((ext) => shift(ext, 'bufferView', offsets.bufferViews));
+        });
+        out.meshes.push(mesh);
+    });
+    // Empty arrays are not valid glTF: leave out the ones neither file had.
+    Object.keys(offsets).forEach((key) => {
+        if (!out[key].length) {
+            delete out[key];
+        }
+    });
+    return {meshes: offsets.meshes};
+};
+
+/**
+ * Copies a prop's node tree (the roots of its scene and everything under them) into the merged JSON, its meshes
+ * moved by an offset. Skins, cameras and animations are left out.
+ *
+ * @param {object} out the merged JSON (out.nodes grows)
+ * @param {object} json the prop's JSON
+ * @param {number} meshoffset the offset of the prop's meshes in out.meshes
+ * @returns {number[]} the indices in out.nodes of the copied roots
+ */
+const propNodes = (out, json, meshoffset) => {
+    const nodes = Array.isArray(json.nodes) ? json.nodes : [];
+    const scenes = Array.isArray(json.scenes) ? json.scenes : [];
+    const scene = scenes[Number.isInteger(json.scene) ? json.scene : 0];
+    let roots = scene && Array.isArray(scene.nodes) ? scene.nodes : null;
+    if (!roots) {
+        // No scene: every node that is nobody's child.
+        const children = new Set();
+        nodes.forEach((n) => (n.children || []).forEach((c) => children.add(c)));
+        roots = nodes.map((n, i) => i).filter((i) => !children.has(i));
+    }
+    out.nodes = Array.isArray(out.nodes) ? out.nodes : [];
+    /**
+     * Copies one node and its children, depth first.
+     *
+     * @param {number} index the node's index in the prop
+     * @param {Set<number>} path the nodes above it (a loop in a broken file stops there)
+     * @returns {number|null} its index in out.nodes
+     */
+    const copy = (index, path) => {
+        const node = nodes[index];
+        if (!node || path.has(index)) {
+            return null;
+        }
+        const clone = {};
+        ['name', 'matrix', 'translation', 'rotation', 'scale', 'extras'].forEach((key) => {
+            if (node[key] !== undefined) {
+                clone[key] = JSON.parse(JSON.stringify(node[key]));
+            }
+        });
+        if (Number.isInteger(node.mesh)) {
+            clone.mesh = node.mesh + meshoffset;
+        }
+        out.nodes.push(clone);
+        const at = out.nodes.length - 1;
+        const inner = new Set(path).add(index);
+        const children = (node.children || []).map((c) => copy(c, inner)).filter((c) => c !== null);
+        if (children.length) {
+            clone.children = children;
+        }
+        return at;
+    };
+    return roots.map((r) => copy(r, new Set())).filter((r) => r !== null);
+};
+
+/**
+ * Merges a room's .glb with placed props: each distinct prop's buffers, bufferViews, accessors, meshes, materials,
+ * textures, images and samplers are appended once (indices moved past the room's), and every instance gets one node
+ * with its matrix whose children are a copy of the prop's scene roots, so two instances share their meshes. The
+ * result has one buffer. Instances whose prop cannot be read are left out.
+ *
+ * @param {Uint8Array|ArrayBuffer|ArrayBufferView} baseBytes the room's .glb (writeGlb())
+ * @param {Array<{bytes: Uint8Array|ArrayBuffer, matrix: number[], key?: string, name?: string}>} instances the props
+ *     placed: the prop's .glb, its column-major 4x4 matrix, optionally its key (instances with the same key, or the
+ *     same bytes object, are one prop) and the instance node's name
+ * @returns {Uint8Array} the merged .glb
+ */
+export const mergeGlb = (baseBytes, instances) => {
+    const base = parseGlb(baseBytes);
+    const json = JSON.parse(JSON.stringify(base.json));
+    const chunks = [];
+    let length = 0;
+    /**
+     * Appends binary data on a 4-byte boundary.
+     *
+     * @param {Uint8Array} bytes the data
+     * @returns {number} where it starts
+     */
+    const append = (bytes) => {
+        const at = length;
+        chunks.push({at, bytes});
+        length = pad4(length + bytes.length);
+        return at;
+    };
+    if (Array.isArray(json.buffers) && json.buffers.length > 1) {
+        throw new Error('glb: a room with more than one buffer');
+    }
+    append(base.bin);
+    const sceneindex = Number.isInteger(json.scene) ? json.scene : 0;
+    json.scene = sceneindex;
+    json.scenes = Array.isArray(json.scenes) && json.scenes.length ? json.scenes : [{}];
+    const scene = json.scenes[sceneindex] || (json.scenes[sceneindex] = {});
+    const used = new Set(Array.isArray(json.extensionsUsed) ? json.extensionsUsed : []);
+    const required = new Set(Array.isArray(json.extensionsRequired) ? json.extensionsRequired : []);
+    const props = new Map();
+    (Array.isArray(instances) ? instances : []).forEach((instance, i) => {
+        if (!instance || !instance.bytes) {
+            return;
+        }
+        const id = instance.key !== undefined && instance.key !== null ? 'key:' + instance.key : instance.bytes;
+        if (!props.has(id)) {
+            let prop = null;
+            try {
+                const parsed = parseGlb(instance.bytes);
+                const meshoffset = appendResources(json, parsed.json, length).meshes;
+                append(parsed.bin);
+                (parsed.json.extensionsUsed || []).forEach((e) => used.add(e));
+                (parsed.json.extensionsRequired || []).forEach((e) => required.add(e));
+                prop = {json: parsed.json, meshoffset};
+            } catch (e) {
+                prop = null;
+            }
+            props.set(id, prop);
+        }
+        const prop = props.get(id);
+        if (!prop) {
+            return;
+        }
+        const matrix = Array.isArray(instance.matrix) && instance.matrix.length === 16
+            && instance.matrix.every(Number.isFinite) ? instance.matrix.slice() : null;
+        const children = propNodes(json, prop.json, prop.meshoffset);
+        const node = {name: String(instance.name || ('prop-' + i))};
+        if (matrix) {
+            node.matrix = matrix;
+        }
+        if (children.length) {
+            node.children = children;
+        }
+        json.nodes.push(node);
+        scene.nodes = (Array.isArray(scene.nodes) ? scene.nodes : []).concat([json.nodes.length - 1]);
+    });
+    if (used.size) {
+        json.extensionsUsed = [...used];
+    }
+    if (required.size) {
+        json.extensionsRequired = [...required];
+    }
+    if (length > 0) {
+        json.buffers = [{byteLength: length}];
+    } else {
+        delete json.buffers;
+    }
+    const jsonbytes = new TextEncoder().encode(JSON.stringify(json));
+    const jsonlength = pad4(jsonbytes.length);
+    const total = 12 + 8 + jsonlength + (length > 0 ? 8 + length : 0);
+    const out = new Uint8Array(total);
+    const head = new DataView(out.buffer);
+    head.setUint32(0, MAGIC, true);
+    head.setUint32(4, 2, true);
+    head.setUint32(8, total, true);
+    head.setUint32(12, jsonlength, true);
+    head.setUint32(16, CHUNK_JSON, true);
+    out.set(jsonbytes, 20);
+    out.fill(0x20, 20 + jsonbytes.length, 20 + jsonlength);
+    if (length > 0) {
+        const at = 20 + jsonlength;
+        head.setUint32(at, length, true);
+        head.setUint32(at + 4, CHUNK_BIN, true);
+        chunks.forEach((c) => out.set(c.bytes, at + 8 + c.at));
+    }
+    return out;
+};
+
+/**
+ * The column-major 4x4 matrix that places a prop: turned by rot degrees about y (yaw 0 faces +z), then moved to
+ * (x, y, z).
+ *
+ * @param {number} x where its centre stands, x
+ * @param {number} y the level's y
+ * @param {number} z where its centre stands, z
+ * @param {number} rot its yaw in degrees (0, 90, 180 or 270)
+ * @returns {number[]} 16 numbers, column-major
+ */
+export const propMatrix = (x, y, z, rot) => {
+    const quarter = ((Math.round((Number(rot) || 0) / 90) % 4) + 4) % 4;
+    const [c, s] = [[1, 0], [0, 1], [-1, 0], [0, -1]][quarter];
+    // Local x goes to (c, 0, -s) and local z to (s, 0, c), as composer_parts-lazy.js place(); 0 - s, not -s, so
+    // there is no -0 (JSON writes it as 0).
+    return [c, 0, 0 - s, 0, 0, 1, 0, 0, s, 0, c, 0, Number(x) || 0, Number(y) || 0, Number(z) || 0, 1];
 };
