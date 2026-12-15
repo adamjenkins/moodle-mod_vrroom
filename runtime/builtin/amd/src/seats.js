@@ -68,6 +68,12 @@ const XR_LEAVE = Object.freeze({far: 0.5, wait: 3});
 /** @var {number[]} A rider coming from behind a seat goes round by a point this far ahead of it and to the side (m). */
 const ROUND = [0.3, 0.75];
 
+/**
+ * @var {number[][]} A seat taken from behind (nothing free in front or beside: frontSpot()) is ridden into round the
+ * backrest's end, as one pulls a chair out and sits: by these points (m ahead, m to the side), then onto the seat.
+ */
+const BACK_ROUND = [[-0.45, 0.34], [0.05, 0.34]];
+
 /** @var {number} How far (m) a person must keep from a standing point for it to be free. */
 const CLEAR = 0.5;
 
@@ -163,9 +169,11 @@ export const seatShape = (seat, ray) => {
  * The room's own standing point is kept when it is in front (least m ahead of the seat's point: a gap under a table the
  * room chose); one behind is not (36 of the SIST courtyard's 48 seats had theirs 0.63 m behind: the walk went round the
  * back and the ride in went over the backrest). Tried in turn: each turn from the facing (degrees, either side) at each
- * distance (m from the seat's point).
+ * distance (m from the seat's point). With nothing free in front or beside (a chair between others at a table: the rods
+ * table) the room's own standing point is kept, behind, and the ride in goes round the backrest's end (BACK_ROUND). A
+ * walker within at (m) of the spot is at it.
  */
-export const FRONT = Object.freeze({least: 0.2, turns: [0, 25, 50, 75, 95], out: [0.6, 0.75, 0.9]});
+export const FRONT = Object.freeze({least: 0.2, turns: [0, 25, 50, 75, 95], out: [0.6, 0.45, 0.75, 0.9], at: 0.3});
 
 /**
  * The seat's spot in front (FRONT).
@@ -194,7 +202,7 @@ export const frontSpot = (seat, open) => {
             }
         }
     }
-    return [x + FRONT.out[0] * Math.sin(yaw), a[1], z + FRONT.out[0] * Math.cos(yaw)];
+    return a;
 };
 
 /**
@@ -464,18 +472,27 @@ export const createSeats = (THREE, env) => {
         const eye = Number(env.eye) || 1.6;
         const point = [seat.position[0], seat.position[1] + SEATED_EYE - eye, seat.position[2]];
         const spot = spotOf(i);
-        // From behind or beside the seat (a flier: the walk comes round by itself), first round to the side the
-        // rider is on, clear of the backrest, then to the spot in front.
-        const [ahead, side] = seatLocal(seat, controls.getPosition());
+        const from = controls.getPosition();
+        const [ahead, side] = seatLocal(seat, from);
+        const round = side >= 0 ? 1 : -1;
+        const yaw = Number(seat.yaw) * Math.PI / 180;
+        // A point in the seat's frame: m ahead, m to the side.
+        const place = (along, across, y) => [seat.position[0] + along * Math.sin(yaw) + across * Math.cos(yaw), y,
+            seat.position[2] + along * Math.cos(yaw) - across * Math.sin(yaw)];
         const via = [];
-        if (ahead < FRONT.least) {
-            const round = side >= 0 ? 1 : -1;
-            const yaw = Number(seat.yaw) * Math.PI / 180;
-            const out = [ROUND[0], round * ROUND[1]];
-            via.push([seat.position[0] + out[0] * Math.sin(yaw) + out[1] * Math.cos(yaw), Math.max(spot[1],
-                controls.getPosition()[1]), seat.position[2] + out[0] * Math.cos(yaw) - out[1] * Math.sin(yaw)]);
+        if (seatLocal(seat, spot)[0] < 0) {
+            // Nothing free in front or beside (frontSpot()): from the room's point behind, round the backrest's end on
+            // the rider's side, as one pulls a chair out and sits.
+            via.push(spot);
+            BACK_ROUND.forEach(([along, across]) => via.push(place(along, round * across, spot[1])));
+        } else {
+            // From behind or beside the seat (a flier; a walker comes round by itself), first round to the rider's
+            // side, clear of the backrest, then to the spot.
+            if (ahead < FRONT.least && Math.hypot(from[0] - spot[0], from[2] - spot[2]) > FRONT.at) {
+                via.push(place(ROUND[0], round * ROUND[1], Math.max(spot[1], from[1])));
+            }
+            via.push(spot);
         }
-        via.push(spot);
         if (controls.sit(point, seat.yaw, onLeave, via, Number(seat.pitch) || 0)) {
             setMine(i + 1);
             say('seatsitting', label(seat));
@@ -508,7 +525,8 @@ export const createSeats = (THREE, env) => {
         const p = controls.getPosition();
         const level = Math.abs(p[1] - spot[1]) < 1;
         // Near the spot and in front of the seat (from behind or beside it, the walk goes round).
-        if (level && Math.hypot(p[0] - spot[0], p[2] - spot[2]) <= NEAR && seatLocal(seat, p)[0] >= FRONT.least) {
+        const at = Math.hypot(p[0] - spot[0], p[2] - spot[2]);
+        if (level && (at <= FRONT.at || at <= NEAR && seatLocal(seat, p)[0] >= FRONT.least)) {
             sitOn(i);
             return;
         }

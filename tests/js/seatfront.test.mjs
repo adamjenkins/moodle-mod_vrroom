@@ -87,16 +87,17 @@ const chair = (at, yaw, options = {}) => {
  * @param {Object} built chair()'s.
  * @param {number[]} from Where the visitor is [x, y, z].
  * @param {string} movement 'walk' or 'fly'.
+ * @param {number} clearance How far (m) the walk mesh keeps from furniture.
  * @returns {Object} {did: [['walk', goal] | ['sit', point, via] | ['stand', point]], seats}
  */
-const take = (seat, built, from, movement = 'walk') => {
+const take = (seat, built, from, movement = 'walk', clearance = 0) => {
     const did = [];
     const root = new THREE.Group();
     root.add(built.group);
     // The walk mesh: the floor, with no floor where furniture stands.
     const inside = (x, z) => Object.values(built.boxes).some((b) => {
         const [ahead, side] = local(seat, [x, 0, z]);
-        return ahead > b[0] && ahead < b[1] && side > b[2] && side < b[3];
+        return ahead > b[0] - clearance && ahead < b[1] + clearance && side > b[2] - clearance && side < b[3] + clearance;
     });
     const controls = {getPosition: () => from, getMovement: () => movement, isWalking: () => false,
         sit: (point, yaw, onLeave, via) => did.push(['sit', point, via]) && true,
@@ -173,7 +174,7 @@ const checkWay = (what, seat, built, from, did) => {
     }
     const path = [from, ...(Array.isArray(via) && via.length && Array.isArray(via[0]) ? via : (via ? [via] : [])), point];
     for (let i = 1; i < path.length; i++) {
-        ['back', 'table'].filter((n) => built.boxes[n]).forEach((n) => assert.ok(!crosses(seat, path[i - 1], path[i],
+        Object.keys(built.boxes).filter((n) => n !== 'seat').forEach((n) => assert.ok(!crosses(seat, path[i - 1], path[i],
             built.boxes[n]), `${what}: the ride from ${local(seat, path[i - 1]).map((v) => v.toFixed(2))} to `
             + `${local(seat, path[i]).map((v) => v.toFixed(2))} (ahead, side) goes through the ${n}`));
         if (i < path.length - 1) {
@@ -227,4 +228,59 @@ test('standing up: back to the spot in front of the seat, not behind it', () => 
     const stand = did.find((d) => d[0] === 'stand');
     assert.ok(stand, 'stood up');
     assert.ok(local(SIST, stand[1])[0] >= 0.2, `stood up ${local(SIST, stand[1])[0].toFixed(2)} m ahead of the seat`);
+});
+
+/**
+ * The rods table: the middle of seven chairs 0.85 m apart along x, facing +z, the table's near edge 0.3 m in front.
+ *
+ * @returns {Object} {seat, built}
+ */
+const rodsRow = () => {
+    const seat = {name: 'rods_4', position: [0, 0.45, 0], yaw: 0, approach: [0, 0, -0.63]};
+    const built = chair([0, 0], 0, {table: 0.3});
+    built.boxes.table = [0.3, 1.1, -3.2, 3.2];
+    [-3, -2, -1, 1, 2, 3].forEach((k) => {
+        const other = chair([k * 0.85, 0], 0);
+        built.group.add(other.group);
+        other.group.position.set(k * 0.85, 0, 0);
+        built.boxes[`chair ${k}`] = [-0.3, 0.225, k * 0.85 - 0.225, k * 0.85 + 0.225];
+    });
+    built.group.children.filter((c) => c.geometry && c.geometry.parameters.width === 1.2).forEach((c) => {
+        c.scale.x = 6.4 / 1.2;
+    });
+    return {seat, built};
+};
+
+test('the rods table: seven chairs 0.85 m apart at a table, no free front: in by the gap beside the chair, or round the '
+    + 'backrest\'s end, never through a chair or the table', () => {
+    const {seat, built} = rodsRow();
+    [['from behind', at(seat, -1.2, 0)], ['from behind and beside', at(seat, -1.0, 1.5)], ['from across the table',
+        at(seat, 2.0, 0)], ['from the end of the row', at(seat, 0.2, 4.0)]]
+        .forEach(([what, from]) => {
+            const {did} = take(seat, built, from);
+            checkWay(`rods table, ${what}`, seat, built, from, did);
+            if (did[0][0] === 'walk') {
+                const goal = local(seat, did[0][1]);
+                assert.ok(goal[0] < 0.3, `rods table, ${what}: the walk's goal is ${goal[0].toFixed(2)} m ahead: under the table`);
+            }
+        });
+    // Arrived at the walk's goal, the ride in: none of it through a chair, the backrest or the table.
+    const goal = take(seat, built, at(seat, -1.2, 0)).did[0][1];
+    const {did} = take(seat, built, goal);
+    assert.equal(did[0][0], 'sit', `at the goal ${local(seat, goal).map((v) => v.toFixed(2))} the visitor sits`);
+    checkWay('rods table, the ride in from the goal', seat, built, goal, did);
+});
+
+test('the rods table with no free floor beside the chair (a walk mesh 0.25 m clear of furniture): from the room\'s '
+    + 'point behind, the ride goes round the backrest\'s end, not over it, and not through the next chair', () => {
+    const {seat, built} = rodsRow();
+    const behind = [seat.approach[0], 0, seat.approach[2]];
+    const {did} = take(seat, built, at(seat, -2, 0.1), 'walk', 0.25);
+    assert.equal(did[0][0], 'walk');
+    const goal = local(seat, did[0][1]);
+    assert.ok(Math.hypot(goal[0] - local(seat, behind)[0], goal[1] - local(seat, behind)[1]) < 0.05,
+        `nothing free in front or beside: the walk goes to the room's point behind, not ${goal.map((v) => v.toFixed(2))}`);
+    const there = take(seat, built, did[0][1], 'walk', 0.25).did;
+    assert.equal(there[0][0], 'sit', 'there, the visitor sits');
+    checkWay('rods table, round the backrest', seat, built, did[0][1], there);
 });
