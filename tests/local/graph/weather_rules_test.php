@@ -91,7 +91,7 @@ final class weather_rules_test extends \advanced_testcase {
     public function test_the_editor_gets_the_room_weathers(): void {
         $this->resetAfterTest();
         $camp = editor_manager::client_room('vrroom/campsite');
-        $this->assertSame(['rain', 'snow', 'autumn'], $camp['weathers']);
+        $this->assertSame(['rain', 'snow', 'autumn', 'winter', 'spring', 'summer'], $camp['weathers']);
         $this->assertSame([], editor_manager::client_room('vrroom/airport')['weathers']);
     }
 
