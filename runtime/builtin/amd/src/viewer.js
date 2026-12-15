@@ -42,7 +42,7 @@ import {buildScene, DEG, orbColourOf} from 'vrroomruntime_builtin/scenebuilder';
 import {VIEW_FAR_LEAST, viewDistance} from 'vrroomruntime_builtin/environment';
 import {attach, createPeerLead, movementAllowed} from 'vrroomruntime_builtin/controls';
 import {createGuide, placeOf as placeOfObjective, stationView, viewNear} from 'vrroomruntime_builtin/guide3d';
-import {startSpot} from 'vrroomruntime_builtin/previewstate';
+import {restartRoom, startSpot} from 'vrroomruntime_builtin/previewstate';
 import {createPanels, nextObjective, createInventory} from 'vrroomruntime_builtin/panels';
 import {detect, createXr, createWristPanel} from 'vrroomruntime_builtin/xr';
 import {createXrInput} from 'vrroomruntime_builtin/xrinput';
@@ -5067,10 +5067,15 @@ const run = (p) => { // eslint-disable-line complexity
                 return [spot.spot, spot.role ? spot.role.name : pair];
             }));
         },
-        // Physical things go back too, unless others share this live room (their things are not the preview's).
+        // Physical things go back too, unless others share this live room (their things are not the preview's). In a
+        // multi-room activity it starts again in the first room, built afresh: its things where they first stood.
         previewHome: () => {
             if (stopped || !config.preview) {
                 return null;
+            }
+            const first = restartRoom(config, sceneid());
+            if (first) {
+                return goTo(first, null);
             }
             if (physics.active() && !(p.live && p.live.isJoined()) && worldsync.canReset()) {
                 worldsync.reset();

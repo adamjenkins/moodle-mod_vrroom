@@ -60,7 +60,7 @@ const {createSession} = await import('../../runtime/builtin/amd/src/session.js')
 const {holds} = await import('../../runtime/builtin/amd/src/conditions.js');
 const {PREVIEW_VERB} = await import('../../runtime/builtin/amd/src/graph.js');
 const {ruleRows, clockRows, nextJump, meterRows, durationText, namesOf, describe, snapshot, createPreviewControls,
-    createPreviewClock, fmt, JUMP_PAST, applyStart, startSpot, countKey} = await import('../../runtime/builtin/amd/src/previewstate.js');
+    createPreviewClock, fmt, JUMP_PAST, applyStart, startSpot, countKey, restartRoom} = await import('../../runtime/builtin/amd/src/previewstate.js');
 
 const AIRPORT = JSON.parse(readFileSync(new URL('../fixtures/story/showcase-cm1146.json', import.meta.url), 'utf8'));
 const SCENE = AIRPORT.scenes[0];
@@ -457,4 +457,27 @@ test('the "from here" notice has its own string for none, for one and for any ot
         assert.match(lang, new RegExp(`\\$string\\['${countKey(key, n)}'\\]`), countKey(key, n))));
     ['previewfromhereleft'].forEach((key) => [1, 2].forEach((n) =>
         assert.match(lang, new RegExp(`\\$string\\['${countKey(key, n)}'\\]`), countKey(key, n))));
+});
+
+test('Start the preview again goes back to the first room of a multi-room activity, else stays in this room', () => {
+    // The rough edge left by stage 2 (DESIGN-story-checker.md, "Rough"): in a multi-room activity "Start the preview
+    // again" walked the teacher to the start of the room they were in, not back to where a student starts.
+    const scenes = [{id: 'landside'}, {id: 'airside'}, {id: 'gate'}];
+    assert.equal(restartRoom({scenes}, 'gate'), 'landside', 'from the last room, the first');
+    assert.equal(restartRoom({scenes}, 'landside'), null, 'in the first room: stay, back to its start point');
+    assert.equal(restartRoom({scenes, startscene: 'airside'}, 'gate'), 'airside', 'the activity\'s own start room');
+    assert.equal(restartRoom({scenes, startscene: 'airside'}, 'airside'), null);
+    assert.equal(restartRoom({scenes, startscene: 'gone'}, 'gate'), 'landside', 'a start room that is gone: the first');
+    assert.equal(restartRoom({scenes: [{id: 'one'}]}, 'one'), null, 'one room');
+    assert.equal(restartRoom({}, 'x'), null, 'no rooms');
+    assert.equal(restartRoom(null, 'x'), null);
+    // An exhibit's inside (not one of the activity's rooms): back out to the first room.
+    assert.equal(restartRoom({scenes}, 'exhibit-heart-inside'), 'landside');
+});
+
+test('the viewer\'s preview home goes to restartRoom()\'s room before putting things back', () => {
+    const src = readFileSync(new URL('../../runtime/builtin/amd/src/viewer.js', import.meta.url), 'utf8');
+    const home = src.slice(src.indexOf('previewHome: () => {'), src.indexOf('previewStartAt:'));
+    assert.match(home, /const first = restartRoom\(config, sceneid\(\)\);\s*if \(first\) \{\s*return goTo\(first, null\);/);
+    assert.ok(home.indexOf('restartRoom') < home.indexOf('worldsync.reset()'), 'the room first, then the reset');
 });

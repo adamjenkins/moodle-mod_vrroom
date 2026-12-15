@@ -38,6 +38,7 @@
 
 import {holds, clockOf} from 'vrroomruntime_builtin/conditions';
 import {rulesOf, ruleStatus, inForce, fromFacts} from 'vrroomruntime_builtin/houserules';
+import {startScene} from 'vrroomruntime_builtin/util';
 
 /** @var {number} A jump to a named time lands this many seconds after it, so that the time has surely come. */
 export const JUMP_PAST = 0.001;
@@ -334,6 +335,20 @@ export const clockRows = (clock, times, now) => {
         }
         return a.at - b.at || (a.name < b.name ? -1 : 1);
     });
+};
+
+/**
+ * Where "Start the preview again" takes the visitor: the activity's first room (where a student starts) when they are
+ * in another room of it, so a multi-room activity starts again from its beginning; null to stay in this room and go
+ * back to its start point.
+ *
+ * @param {Object} config Launch config ({scenes, startscene}).
+ * @param {string|null} here The id of the room the visitor is in.
+ * @returns {string|null} The first room's id, or null.
+ */
+export const restartRoom = (config, here) => {
+    const first = startScene(config || {});
+    return first && first.id !== here ? first.id : null;
 };
 
 /**
