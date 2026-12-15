@@ -537,7 +537,11 @@ export const createSeats = (THREE, env) => {
         }
         if (controls.walkToGoal(spot, {land: true, nojump: true})) {
             pending = i;
+            return;
         }
+        // No way there on foot (from a raked row behind, a lecture hall's walk finds no way down): ride in as a flier
+        // would. A click on a free seat always ends seated.
+        sitOn(i);
     };
 
     /**

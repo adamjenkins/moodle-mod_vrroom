@@ -88,9 +88,10 @@ const chair = (at, yaw, options = {}) => {
  * @param {number[]} from Where the visitor is [x, y, z].
  * @param {string} movement 'walk' or 'fly'.
  * @param {number} clearance How far (m) the walk mesh keeps from furniture.
+ * @param {boolean} way Whether the walk finds a way to its goal (walkToGoal()'s answer).
  * @returns {Object} {did: [['walk', goal] | ['sit', point, via] | ['stand', point]], seats}
  */
-const take = (seat, built, from, movement = 'walk', clearance = 0) => {
+const take = (seat, built, from, movement = 'walk', clearance = 0, way = true) => {
     const did = [];
     const root = new THREE.Group();
     root.add(built.group);
@@ -101,7 +102,7 @@ const take = (seat, built, from, movement = 'walk', clearance = 0) => {
     });
     const controls = {getPosition: () => from, getMovement: () => movement, isWalking: () => false,
         sit: (point, yaw, onLeave, via) => did.push(['sit', point, via]) && true,
-        walkToGoal: (goal) => did.push(['walk', goal]) && true,
+        walkToGoal: (goal) => did.push(['walk', goal]) && way,
         standUp: (point) => did.push(['stand', point]) && true};
     const seats = createSeats(THREE, {controls: controls, camera: new THREE.PerspectiveCamera(), eye: 1.6,
         isXr: () => false, jump: noop, announce: null, people: () => [], taken: () => new Set(),
@@ -283,4 +284,19 @@ test('the rods table with no free floor beside the chair (a walk mesh 0.25 m cle
     const there = take(seat, built, did[0][1], 'walk', 0.25).did;
     assert.equal(there[0][0], 'sit', 'there, the visitor sits');
     checkWay('rods table, round the backrest', seat, built, did[0][1], there);
+});
+
+test('a lecture-hall seat in a tight raked row (rows 0.9 m apart, seats 0.55 m apart) clicked from the row behind, where '
+    + 'the walk finds no way down: the visitor still ends seated (the old ride in), never left standing', () => {
+    // Seat 4 of seven in a row facing +z, the row behind 0.9 m back and 0.33 m up; the row in front 0.9 m ahead.
+    const seat = {name: 'seats_4', position: [0, 0.8, 0], yaw: 0, approach: [0.4, 0.33, 0.3]};
+    const built = chair([0, 0], 0);
+    [-3, -2, -1, 1, 2, 3].forEach((k) => {
+        built.boxes[`seat ${k}`] = [-0.3, 0.225, k * 0.55 - 0.225, k * 0.55 + 0.225];
+    });
+    [-0.9, 0.9].forEach((row) => {
+        built.boxes[`row ${row}`] = [row - 0.3, row + 0.225, -2, 2];
+    });
+    const {did} = take(seat, built, [0, 0.66, -0.6], 'walk', 0, false);
+    assert.deepEqual(did.map((d) => d[0]), ['walk', 'sit'], 'no way on foot: it rides in, as before the change');
 });
