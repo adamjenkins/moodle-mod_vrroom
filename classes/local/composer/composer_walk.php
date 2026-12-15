@@ -1329,6 +1329,86 @@ final class composer_walk {
         return $out;
     }
 
+    /** @var int[] Turns from a seat's facing (degrees) where one may stand to sit; never behind (composer_document::BEHIND). */
+    public const SEAT_TURNS = [0, 45, -45, 90, -90];
+
+    /** @var float The nearest an approach point may be from its seat (m). */
+    public const SEAT_NEAR = 0.3;
+
+    /** @var float The farthest (m): the registry's SEAT_REACH. */
+    public const SEAT_FAR = 0.8;
+
+    /** @var float The step along each turn (m). */
+    public const SEAT_STEP = 0.05;
+
+    /** @var float What a side costs against the front (m). */
+    public const SEAT_SIDE = 0.15;
+
+    /**
+     * Where one stands to sit on a seat (the owner's seat rule, 2026-12-15): along each of SEAT_TURNS from the seat's
+     * facing, the nearest point from SEAT_NEAR to SEAT_FAR that is on reached floor; of those, the one whose distance,
+     * plus SEAT_SIDE for a side, is least (the first turn on a tie). The browser's copy is composer_walk.seatApproach(),
+     * and both round as it does (half up, to the millimetre).
+     *
+     * @param array $result compute()'s result.
+     * @param array $position The seat's position [x, y, z].
+     * @param float $yaw The way the seated person faces, in degrees.
+     * @param float $floory The floor's height under the seat.
+     * @return float[]|null [x, y, z], or null when no such point is reached.
+     */
+    public static function seat_approach(array $result, array $position, float $yaw, float $floory): ?array {
+        $position = array_values($position);
+        $best = null;
+        $steps = (int)round((self::SEAT_FAR - self::SEAT_NEAR) / self::SEAT_STEP);
+        foreach (self::SEAT_TURNS as $turn) {
+            $a = ($yaw + $turn) * M_PI / 180;
+            [$dx, $dz] = [sin($a), cos($a)];
+            for ($i = 0; $i <= $steps; $i++) {
+                $d = self::SEAT_NEAR + $i * self::SEAT_STEP;
+                $x = floor((self::num($position[0] ?? null, NAN) + $d * $dx) * 1000 + 0.5) / 1000;
+                $z = floor((self::num($position[2] ?? null, NAN) + $d * $dz) * 1000 + 0.5) / 1000;
+                if (self::on_reached($result, $x, $floory, $z)) {
+                    $score = $d + (abs($turn) > 45 ? self::SEAT_SIDE : 0);
+                    if ($best === null || $score < $best['score'] - self::EPS) {
+                        $best = ['score' => $score, 'point' => [$x, $floory, $z]];
+                    }
+                    break;
+                }
+            }
+        }
+        return $best === null ? null : $best['point'];
+    }
+
+    /**
+     * The places with each seat whose approach point is not on reached floor given the best one there is
+     * (seat_approach(), at the approach's own height), when there is one. Other places, and seats with nowhere better,
+     * are returned as they are. The browser's copy is composer_walk.settleSeats().
+     *
+     * @param array $result compute()'s result.
+     * @param array $places The composition's places.
+     * @return array The places.
+     */
+    public static function settle_seats(array $result, array $places): array {
+        foreach ($places as $i => $place) {
+            if (
+                !is_array($place) || ($place['kind'] ?? null) !== 'seat' || !is_array($place['approach'] ?? null)
+                || count($place['approach']) < 3 || !is_array($place['position'] ?? null) || count($place['position']) < 3
+            ) {
+                continue;
+            }
+            $approach = array_values($place['approach']);
+            $floory = self::num($approach[1], NAN);
+            if (self::on_reached($result, self::num($approach[0], NAN), $floory, self::num($approach[2], NAN))) {
+                continue;
+            }
+            $better = self::seat_approach($result, $place['position'], self::num($place['yaw'] ?? 0, 0.0), $floory);
+            if ($better !== null) {
+                $places[$i]['approach'] = $better;
+            }
+        }
+        return $places;
+    }
+
     /**
      * The JS name of place_problems(), for the contract's placeProblems(result, places).
      *
@@ -1523,13 +1603,17 @@ final class composer_walk {
      *
      * @param array $doc The composition (composer.json, decoded as arrays).
      * @param array $catalogue The parts catalogue (decoded as arrays).
-     * @return array ['result' => compute()'s result, 'glb' => string, 'problems' => array[]]
+     * @return array ['result' => compute()'s result, 'glb' => string, 'problems' => array[], 'doc' => the composition
+     *     with its seats settled (settle_seats())]
      */
     public static function walk(array $doc, array $catalogue): array {
         $result = self::compute(self::surfaces($doc, $catalogue), self::obstacles($doc, $catalogue), self::start_of($doc));
         $places = isset($doc['places']) && is_array($doc['places']) ? array_values($doc['places']) : [];
+        // A seat whose approach point is not reached takes the best one there is (as the page does before it saves).
+        $places = self::settle_seats($result, $places);
+        $doc['places'] = $places;
         $stairs = self::stair_problems($doc, $catalogue, $result);
         $problems = array_merge($result['problems'], $stairs, self::place_problems($result, $places));
-        return ['result' => $result, 'glb' => self::glb(self::walk_mesh($result)), 'problems' => $problems];
+        return ['result' => $result, 'glb' => self::glb(self::walk_mesh($result)), 'problems' => $problems, 'doc' => $doc];
     }
 }

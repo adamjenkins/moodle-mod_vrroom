@@ -64,7 +64,8 @@ import Notification from 'core/notification';
 import Pending from 'core/pending';
 import {getStrings} from 'core/str';
 import {buildMeshes, partBox, colourOf} from 'mod_vrroom/composer_parts-lazy';
-import {surfaces, obstacles, computeWalk, walkMesh, placeProblems, stairProblems} from 'mod_vrroom/composer_walk-lazy';
+import {surfaces, obstacles, computeWalk, walkMesh, placeProblems, stairProblems, settleSeats}
+    from 'mod_vrroom/composer_walk-lazy';
 import {mergeGlb, propMatrix, writeGlb, triangleCount} from 'mod_vrroom/composer_glb-lazy';
 import {createPlainView, createView, drawSign, faceSize} from 'mod_vrroom/composer_view-lazy';
 import {STEP as WALKSTEP, heightAt, modelPlaceProblems, modelWalk, modelWalkMesh, readGlb} from 'mod_vrroom/composer_model-lazy';
@@ -117,6 +118,8 @@ const PROPCATEGORIES = ['seating', 'tables', 'storage', 'plants', 'lighting', 'd
 
 /** How close (m, in plan) a seat place must be to a prop's seat point to be that seat. */
 const SEATNEAR = 0.05;
+/** How near a chair, bench or prop must be to a seat for an unreached seat's message to name it (m). */
+const SEATPART = 1.2;
 
 /** Wall heights offered (metres). */
 const WALLHEIGHTS = [2.6, 3];
@@ -156,7 +159,8 @@ const STRINGS = [
     'composerleveln', 'composerlevelactive', 'composerleveladded', 'composerlevelremoved', 'composerstairsto',
     'composerstairfoot', 'composerstairhead',
     'composerproblemnofloor', 'composerproblemnostart', 'composerproblemstart', 'composerproblemunreached',
-    'composerproblemunreachedsome', 'composerproblemplace', 'composerproblemother', 'composernoproblems',
+    'composerproblemunreachedsome', 'composerproblemplace', 'composerproblemseatunreached',
+    'composerproblemseatunreachedpart', 'composerproblemother', 'composernoproblems',
     'composerproblemsheading', 'composerproblemunreachedlevel', 'composerproblemstairlanding',
     'composerproblemstairexact', 'composerproblemstairbadlevels', 'composerproblemstairlandingend',
     'composerbudget', 'composerbudgetheavy', 'composerbudgetlarge', 'composersizekb', 'composersizemb',
@@ -2455,6 +2459,37 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
     };
 
     /**
+     * An unreached place in words. A seat says what it is on (the chair, bench or prop nearest it on its level, within
+     * SEATPART m) and how to fix it: leave room beside it or in front of it.
+     *
+     * @param {string} name The place's name.
+     * @returns {string}
+     */
+    const placeText = (name) => {
+        const place = doc.places.find((p) => p && p.name === name);
+        if (!place || place.kind !== 'seat' || !Array.isArray(place.position)) {
+            return fill(str.composerproblemplace, {name: name});
+        }
+        const [sx, sy, sz] = place.position.map(Number);
+        let part = null;
+        let near = SEATPART;
+        doc.parts.forEach((p) => {
+            if (!p || !['chair', 'bench', 'prop'].includes(p.type) || Math.abs(levelY(p) - sy) > 1.5) {
+                return;
+            }
+            const d = Math.hypot(Number(p.x) - sx, Number(p.z) - sz);
+            if (d < near) {
+                near = d;
+                part = p;
+            }
+        });
+        return part
+            ? fill(str.composerproblemseatunreachedpart, {name: name,
+                part: toolLabel(part.type === 'prop' ? `prop:${part.prop}` : `part:${part.type}`)})
+            : fill(str.composerproblemseatunreached, {name: name});
+    };
+
+    /**
      * A problem in words.
      *
      * @param {Object} problem {code, name?, cells?, centre?, level?, end?}
@@ -2488,7 +2523,7 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
                 }
                 return str.composerproblemunreachedsome;
             case 'placeunreached':
-                return fill(str.composerproblemplace, {name: problem.name || ''});
+                return placeText(problem.name || '');
             case 'outsidewindow':
                 return str.composerproblemoutsidewindow;
             case 'outsidecontent':
@@ -2560,6 +2595,11 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
                 problems.push({code: 'nostart'});
             } else {
                 result = computeWalk(surfacelist, obstacles(doc, catalogue), starts[0].position);
+                // A seat whose approach point is not reached (a chair pulled up to a table, or moved after it was named)
+                // takes the best one there is, beside it or in front (settleSeats(); the server does the same).
+                settleSeats(result, doc.places).forEach((place, i) => {
+                    doc.places[i] = place;
+                });
                 // The server's order (composer_walk::walk()): the walk floor's own, the stairs', then the places'.
                 problems.push(...result.problems);
                 problems.push(...stairProblems(doc, catalogue, result));
@@ -2793,6 +2833,11 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
             }
             pending.resolve();
             return;
+        }
+        if (walktimer && !modelroom) {
+            // The last change's walk has not run yet: run it now, so the seats are settled before the room is sent.
+            clearTimeout(walktimer);
+            drawWalk();
         }
         const composition = JSON.stringify(doc);
         const snapshot = JSON.parse(composition);

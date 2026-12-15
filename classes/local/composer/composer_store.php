@@ -134,6 +134,8 @@ final class composer_store {
             $walk = self::model_walk($doc, $read);
         } else {
             $walk = composer_walk::walk($doc, $catalogue);
+            // Seats whose approach point was not reached carry the one the walk found (composer_walk::settle_seats()).
+            $doc = $walk['doc'];
         }
         $refusing = [];
         $problems = [];
@@ -141,7 +143,9 @@ final class composer_store {
             $code = is_array($problem) ? (string)($problem['code'] ?? '') : '';
             $name = is_array($problem) && is_string($problem['name'] ?? null) ? $problem['name'] : '';
             if (in_array($code, self::REFUSING, true)) {
-                $refusing[] = self::refusal($code, $name);
+                $seat = $code === 'placeunreached' && in_array($name, array_column(array_filter($doc['places'] ?? [],
+                    fn($p) => is_array($p) && ($p['kind'] ?? null) === 'seat'), 'name'), true);
+                $refusing[] = self::refusal($code, $name, $seat);
             } else if ($code !== '') {
                 $problems[] = ['code' => $code, 'name' => $name];
             }
@@ -266,11 +270,15 @@ final class composer_store {
      *
      * @param string $code The problem's code (one of REFUSING).
      * @param string $name The place's or the flight's name, or ''.
+     * @param bool $seat Whether the place is a seat (it says how to fix it: leave room beside it or in front of it).
      * @return string
      */
-    private static function refusal(string $code, string $name): string {
+    private static function refusal(string $code, string $name, bool $seat = false): string {
         if ($code === 'startblocked') {
             return get_string('composerproblemstartblocked', 'mod_vrroom');
+        }
+        if ($code === 'placeunreached' && $seat) {
+            return get_string('composerproblemseatunreached', 'mod_vrroom', ['name' => s($name)]);
         }
         if ($code === 'placeunreached') {
             return get_string('composerproblemplaceunreached', 'mod_vrroom', s($name));

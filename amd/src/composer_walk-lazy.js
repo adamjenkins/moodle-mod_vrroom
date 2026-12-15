@@ -1151,6 +1151,75 @@ export const placeProblems = (result, places) => {
     return out;
 };
 
+/** Turns from a seat's facing, in degrees, where one may stand to sit: in front, then the front corners, then the
+ * sides. Never behind (composer_document::BEHIND refuses an approach behind the seat). */
+export const SEAT_TURNS = [0, 45, -45, 90, -90];
+
+/** The nearest and farthest an approach point may be from its seat (m); the farthest is the registry's SEAT_REACH. */
+export const SEAT_NEAR = 0.3;
+export const SEAT_FAR = 0.8;
+
+/** The step along each turn (m), and what a side costs against the front (m). */
+export const SEAT_STEP = 0.05;
+export const SEAT_SIDE = 0.15;
+
+/**
+ * Where one stands to sit on a seat (the owner's seat rule, 2026-12-15): along each of SEAT_TURNS from the seat's
+ * facing, the nearest point from SEAT_NEAR to SEAT_FAR that is on reached floor; of those, the one whose distance, plus
+ * SEAT_SIDE for a side, is least (the first turn on a tie). A chair pulled up to a table is reached from beside it.
+ * The server's copy is composer_walk::seat_approach().
+ *
+ * @param {Object} result computeWalk()'s result.
+ * @param {number[]} position The seat's position [x, y, z].
+ * @param {number} yaw The way the seated person faces, in degrees.
+ * @param {number} floorY The floor's height under the seat.
+ * @returns {number[]|null} [x, y, z] (x and z to the millimetre), or null when no such point is reached.
+ */
+export const seatApproach = (result, position, yaw, floorY) => {
+    let best = null;
+    const steps = Math.round((SEAT_FAR - SEAT_NEAR) / SEAT_STEP);
+    SEAT_TURNS.forEach((turn) => {
+        const a = (yaw + turn) * Math.PI / 180;
+        const [dx, dz] = [Math.sin(a), Math.cos(a)];
+        for (let i = 0; i <= steps; i++) {
+            const d = SEAT_NEAR + i * SEAT_STEP;
+            const x = Math.round((num(position[0], NaN) + d * dx) * 1000) / 1000;
+            const z = Math.round((num(position[2], NaN) + d * dz) * 1000) / 1000;
+            if (onReached(result, x, floorY, z)) {
+                const score = d + (Math.abs(turn) > 45 ? SEAT_SIDE : 0);
+                if (!best || score < best.score - EPS) {
+                    best = {score: score, point: [x, floorY, z]};
+                }
+                break;
+            }
+        }
+    });
+    return best ? best.point : null;
+};
+
+/**
+ * The places with each seat whose approach point is not on reached floor given the best one there is
+ * (seatApproach(), at the approach's own height), when there is one: a seat named before a table was pulled up, or a
+ * chair moved after. Other places, and seats with nowhere better, are returned as they are. The server's copy is
+ * composer_walk::settle_seats().
+ *
+ * @param {Object} result computeWalk()'s result.
+ * @param {Array} places The composition's places.
+ * @returns {Array} The places (a new array; a changed seat is a new object).
+ */
+export const settleSeats = (result, places) => (Array.isArray(places) ? places : []).map((place) => {
+    if (!place || place.kind !== 'seat' || !Array.isArray(place.approach) || place.approach.length < 3
+            || !Array.isArray(place.position) || place.position.length < 3) {
+        return place;
+    }
+    const floorY = num(place.approach[1], NaN);
+    if (onReached(result, num(place.approach[0], NaN), floorY, num(place.approach[2], NaN))) {
+        return place;
+    }
+    const approach = seatApproach(result, place.position, num(place.yaw, 0), floorY);
+    return approach ? Object.assign({}, place, {approach: approach}) : place;
+});
+
 /**
  * Whether every cell whose centre is inside a plan rectangle is a free cell of a layer (false when there is no such
  * cell, or one is outside the grid).
