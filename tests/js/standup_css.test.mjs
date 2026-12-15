@@ -97,8 +97,9 @@ test('on a touch screen the seated bar\'s buttons are 44 px targets at any width
 });
 
 test('bug: on a narrow room the keyboard chip keeps to one line', () => {
+    // Its hint gives way to its button there (keycapture_css.test.mjs), and the button does not wrap.
     const text = rule(narrow(), '.vrroom-stage .vrroom-keycapture > span');
     assert.ok(text, 'a narrow .vrroom-keycapture > span rule');
-    assert.match(text, /white-space:\s*nowrap;/);
-    assert.match(text, /text-overflow:\s*ellipsis;/);
+    assert.match(text, /display:\s*none;/);
+    assert.match(rule(narrow(), '.vrroom-stage .vrroom-keycapture > .btn'), /white-space:\s*nowrap;/);
 });

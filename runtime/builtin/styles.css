@@ -2021,13 +2021,13 @@ html.vrroom-noscroll body {
     .vrroom-stage .vrroom-keycapture {
         left: 4.5rem;
         max-width: calc(100% - 9rem);
+        padding-left: 0.25rem;
         font-size: 0.75rem;
     }
+    /* One line, and no word cut: the hint was cut to "Keybo…" beside its button on a 390 px phone (2026-12-15), so
+       here the chip is its button alone, "Leave keyboard control", which says the room has the keyboard. */
     .vrroom-stage .vrroom-keycapture > span {
-        min-width: 0;
-        overflow: hidden;
-        white-space: nowrap;
-        text-overflow: ellipsis;
+        display: none;
     }
     .vrroom-stage .vrroom-keycapture > .btn {
         flex: none;
