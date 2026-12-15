@@ -96,21 +96,59 @@ export const helpersNear = (helping, key, at, feetOf) => {
 };
 
 /**
+ * How many others have their hands on a piece, however far from it, while they are in the room (their live state's hc,
+ * and their feet known here): a helper just left behind by the holder's jump is still one of them.
+ *
+ * @param {Map} helping peer id → the piece they help to carry ('' or none for nothing)
+ * @param {string} key the piece
+ * @param {Function} feetOf peer id → their feet (world [x, y, z]) in this room, or null
+ * @returns {number}
+ */
+export const helpersOn = (helping, key, feetOf) => {
+    let count = 0;
+    helping.forEach((piece, peerid) => {
+        if (piece === key && Array.isArray(feetOf(peerid))) {
+            count++;
+        }
+    });
+    return count;
+};
+
+/**
+ * @var {number} How long (ms) a helper whose hands are on a carried piece may be beyond HELP_REACH of it before the holder
+ *     puts it down: the holder's jump (a headset's teleport) leaves them behind until their own jump or walk catches up
+ *     (helperMove: a walk of up to HELPER_WALK_MOST, then a jump).
+ */
+export const HELPER_CATCHUP = 4000;
+
+/**
  * Whether a heavy thing the holder took moves this frame (multi-holder carry, stage 4): only while enough others have
  * their hands on it (needs - 1 helpers). Until they have, it waits where it is, held; once it has moved, a helper too
  * few (walked off beyond reach, let go, left) makes the holder put it down.
  *
+ * Once it has moved, a helper whose hands are still on it but who is beyond reach (the holder's jump left them behind) has
+ * HELPER_CATCHUP to catch up, and it stays in the holder's hands meanwhile; a helper who lets go is gone at once.
+ *
  * @param {Object|undefined} was what the last call gave for this piece (undefined on the first frame)
  * @param {number} needs needsOf() the thing
  * @param {number} helpers helpersNear() the piece now
+ * @param {Object} [o] {on: helpersOn() the piece now (hands on it, however far; default helpers), now: ms}
  * @returns {Object} {move: it follows the holder this frame, drop: put it down now, moving: it has moved since taken,
- *     more: how many more hands it needs (0 when enough)}
+ *     more: how many more hands it needs (0 when enough); while helpers catch up also behind: since when (ms)}
  */
-export const heavyHold = (was, needs, helpers) => {
+export const heavyHold = (was, needs, helpers, o = {}) => {
     const more = Math.max(0, needs - 1 - helpers);
     const moving = !!(was && was.moving);
     if (more === 0) {
         return {move: true, drop: false, moving: true, more: 0};
+    }
+    const on = Number.isFinite(Number(o.on)) ? Number(o.on) : helpers;
+    const now = Number(o.now) || 0;
+    if (moving && on >= needs - 1) {
+        const behind = was.behind || now;
+        if (now - behind < HELPER_CATCHUP) {
+            return {move: true, drop: false, moving: true, more: more, behind: behind};
+        }
     }
     return {move: false, drop: moving, moving: moving, more: more};
 };

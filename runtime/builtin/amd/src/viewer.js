@@ -92,8 +92,8 @@ import {createMeterHud, createMeterLooks, meterLine, shownMeters} from 'vrroomru
 import {createDaylight, weatherOf} from 'vrroomruntime_builtin/daylight';
 import {createWeather} from 'vrroomruntime_builtin/weather';
 import {createSharedRoom} from 'vrroomruntime_builtin/sharedroom';
-import {needsOf, pickUp, helpersNear, heavyHold, stillHelping, helpDistance, gripsOf, assignGrips, helperSpot, helperMove,
-    afterLostTake, HOLD_HANDS, holdPose, handsAhead, FRONT_MOST}
+import {needsOf, pickUp, helpersNear, helpersOn, heavyHold, stillHelping, helpDistance, gripsOf, assignGrips, helperSpot,
+    helperMove, afterLostTake, HOLD_HANDS, holdPose, handsAhead, FRONT_MOST}
     from 'vrroomruntime_builtin/heavy';
 import {prime as primeSound, setMuted, isMuted, followMedia, bindSoundButton, playChime, playDoor, playAnnouncement}
     from 'vrroomruntime_builtin/sound';
@@ -3179,15 +3179,22 @@ const run = (p) => { // eslint-disable-line complexity
     // Whether "You are holding the far end" was said for this help.
     let helpsaid = false;
     // A helper keeps to their end of the piece: walked there (the walk shows), or put there when far behind.
-    const keepToEnd = () => {
-        const taken = gripsTaken(myhelp);
+    // Where this helper should stand for the piece they help with (helperSpot), or null.
+    const mySpot = () => {
+        const taken = myhelp ? gripsTaken(myhelp) : null;
         const mine = taken && taken.helpers.has(taken.self) ? taken.grips.world[taken.helpers.get(taken.self)] : null;
         if (!mine) {
-            return;
+            return null;
         }
         const body = physics.get(myhelp);
-        const spot = helperSpot(mine, taken.grips.world[taken.holder], ownFront(),
+        return helperSpot(mine, taken.grips.world[taken.holder], ownFront(),
             body && body.box ? {min: body.box.min.toArray(), max: body.box.max.toArray()} : null);
+    };
+    const keepToEnd = () => {
+        const spot = mySpot();
+        if (!spot) {
+            return;
+        }
         const [fx, fy, fz] = controls.getPosition();
         const off = Math.hypot(fx - spot.at[0], fz - spot.at[1]);
         const t = Date.now();
@@ -3308,7 +3315,8 @@ const run = (p) => { // eslint-disable-line complexity
             return true;
         }
         const was = heavyholds.get(key);
-        const now = heavyHold(was, needs, helpersNear(helping, key, at, helperFeet));
+        const now = heavyHold(was, needs, helpersNear(helping, key, at, helperFeet),
+            {on: helpersOn(helping, key, helperFeet), now: Date.now()});
         heavyholds.set(key, now);
         if (!was && now.more) {
             sayCarry('carrywaiting', now.more);
@@ -4860,7 +4868,7 @@ const run = (p) => { // eslint-disable-line complexity
         heavyGrips: (key) => {
             const taken = gripsTaken(key);
             return taken ? {world: taken.grips.world, holder: taken.holder, helpers: Object.fromEntries(taken.helpers),
-                self: taken.self, helping: myhelp} : null;
+                self: taken.self, helping: myhelp, spot: myhelp ? mySpot() : null, goal: helpgoal} : null;
         },
         // A test path no visitor can reach: a second thing held at once (the shared world allows two, MAX_HELD; the
         // carrying here holds one), left where it lies.

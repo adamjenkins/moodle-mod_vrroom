@@ -23,7 +23,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {needsOf, pickUp, helpersNear, heavyHold, stillHelping, helpDistance, HELP_REACH, gripsOf, assignGrips, helperSpot,
+import {needsOf, pickUp, helpersNear, helpersOn, heavyHold, HELPER_CATCHUP, stillHelping, helpDistance, HELP_REACH, gripsOf, assignGrips, helperSpot,
     GRIP_INSET, PAST_GRIP_MOST, helperMove, HELPER_SLACK, HELPER_WALK_MOST} from '../../runtime/builtin/amd/src/heavy.js';
 
 test('needsOf reads physics.needs 2 to 4, else 1', () => {
@@ -156,4 +156,36 @@ test('a helper in a headset is only ever moved by the comfort jump, never a smoo
     assert.equal(helperMove(1, false, HELPER_WALK_MOST + 100), 'jump');
     assert.equal(helperMove(0.1, false, HELPER_WALK_MOST + 100), 'stay', 'there already');
     assert.notEqual(helperMove(1, true, HELPER_WALK_MOST + 100), 'walk');
+});
+
+test('a holder\'s jump does not shed a helper whose hands are still on it: they get time to catch up', () => {
+    // Belly frame walk (2026-12-15, cm 1321, carry14): Leo jumped 2.5 m carrying a heavy log; Aiko, helping, was then
+    // over HELP_REACH from it until her own jump caught up, and Leo's page put it down at once ("a helper too few").
+    const t = 1e6;
+    let now = heavyHold(undefined, 2, 1, {on: 1, now: t});
+    assert.equal(now.move, true, 'carried together');
+    // Just after the jump: her hands are on it (hc), her feet over HELP_REACH away.
+    now = heavyHold(now, 2, 0, {on: 1, now: t + 50});
+    assert.equal(now.drop, false, 'not put down at once');
+    assert.equal(now.move, true, 'still in the holder\'s hands');
+    now = heavyHold(now, 2, 0, {on: 1, now: t + HELPER_CATCHUP - 100});
+    assert.equal(now.drop, false, 'not within the catch-up time');
+    // She catches up: carried together again, and a later jump gets the full time again.
+    now = heavyHold(now, 2, 1, {on: 1, now: t + HELPER_CATCHUP});
+    assert.equal(now.move, true);
+    now = heavyHold(now, 2, 0, {on: 1, now: t + 2 * HELPER_CATCHUP});
+    assert.equal(now.drop, false, 'a new jump, a new catch-up time');
+    // She never catches up: put down once the time is up.
+    now = heavyHold(now, 2, 0, {on: 1, now: t + 3 * HELPER_CATCHUP + 50});
+    assert.equal(now.drop, true, 'put down when she has not caught up in time');
+    // A helper who lets go (hands off) is gone at once.
+    let other = heavyHold(undefined, 2, 1, {on: 1, now: t});
+    other = heavyHold(other, 2, 0, {on: 0, now: t + 50});
+    assert.equal(other.drop, true, 'hands off: put down at once');
+});
+
+test('helpers with hands on a piece are counted however far, while they are in the room', () => {
+    const helping = new Map([['aiko', 'logs#2'], ['maya', 'logs#3'], ['ken', 'logs#2']]);
+    const feet = {aiko: [9, 0, 0], maya: [0, 0, 0]};
+    assert.equal(helpersOn(helping, 'logs#2', (id) => feet[id] || null), 1, 'aiko (far, in the room); ken not in it');
 });
