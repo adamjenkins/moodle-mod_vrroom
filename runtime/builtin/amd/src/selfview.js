@@ -95,6 +95,13 @@ const DANCER_DISTANCE = 3;
 const FOLLOW = Object.freeze({back: 1.3, side: 0.42, rise: 0.18, ahead: 6, lift: 0.25, least: 0.45, ease: 0.12,
     fade: 0.35, pitch: 0.9, clear: 0.85});
 /**
+ * @var {Object} The follow view over a shoulder on a portrait screen (aspect under 1; phone pass 2026-12-15 at 390x844:
+ * FOLLOW's step left the avatar big and low, the touch joystick, 25% up on the left, on its body): further back, higher
+ * and looking down at the ground ahead (ahead, lift), and less aside, so the avatar, a fifth of the height, stands above
+ * and to the right of the joystick (tests/js/followportrait.test.mjs).
+ */
+const FOLLOW_PORTRAIT = Object.freeze(Object.assign({}, FOLLOW, {back: 2.6, side: 0.2, rise: 0.6, ahead: 4, lift: -1.6}));
+/**
  * @var {Object} The follow view's whole-avatar level, m and radians: the camera at least distance from the middle of the
  * avatar (further when the view is too narrow to show it all), rise above level, looking at that middle; height: a
  * standing avatar's, head to toe; flying: the radius to show round its middle (the legs trail, the body leans); margin:
@@ -636,6 +643,13 @@ export const createSelfView = (THREE, env) => {
     };
 
     /**
+     * The follow view's step over a shoulder: FOLLOW, or FOLLOW_PORTRAIT on a portrait screen.
+     *
+     * @returns {Object}
+     */
+    const followStep = () => (Number(env.camera.aspect) < 1 ? FOLLOW_PORTRAIT : FOLLOW);
+
+    /**
      * Where the follow camera should be: over the chosen shoulder (the look's right, yaw θ: (cos θ, 0, −sin θ), or its
      * left); a wall on that side (a pillar beside the visitor) tries the other shoulder, then straight behind, before
      * it brings the camera in. Flying through walls it stays over the chosen shoulder (the walls fade instead).
@@ -649,14 +663,15 @@ export const createSelfView = (THREE, env) => {
      *     pulled in)}
      */
     const followPlace = (head, ahead, yaw, ghost) => {
+        const step = followStep();
         const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
         const own = avatar.group;
         const mine = (h) => !isIn(h.object, own);
         let best = null;
         for (const side of ghost ? [shoulder] : [shoulder, -shoulder, 0]) {
-            const aside = right.clone().multiplyScalar(FOLLOW.side * side);
-            const want = head.clone().addScaledVector(ahead, -FOLLOW.back).add(aside);
-            want.y += FOLLOW.rise;
+            const aside = right.clone().multiplyScalar(step.side * side);
+            const want = head.clone().addScaledVector(ahead, -step.back).add(aside);
+            want.y += step.rise;
             const way = want.clone().sub(head);
             const length = way.length();
             way.normalize();
@@ -733,8 +748,8 @@ export const createSelfView = (THREE, env) => {
         view.aspect = env.camera.aspect;
         view.fov = env.camera.fov;
         view.updateProjectionMatrix();
-        const towards = head.clone().addScaledVector(ahead, FOLLOW.ahead).add(aside);
-        towards.y += FOLLOW.lift;
+        const towards = head.clone().addScaledVector(ahead, followStep().ahead).add(aside);
+        towards.y += followStep().lift;
         view.lookAt(towards);
         view.updateMatrixWorld(true);
     };
