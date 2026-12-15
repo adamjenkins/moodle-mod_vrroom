@@ -1,17 +1,91 @@
 # Changes
 
-## Unreleased
+## 0.2.8 (2026-12-15) — BETA
 
-Notes for the next release, gathered as changes land on main.
+Needs Moodle 5.3 (5.3.0 or later). The room composer, the story editor and checker, the story library, room
+mechanics, house rules, shared state in live rooms, weather and seasons, and the Space room with its orrery. This
+release changes the database (the upgrade runs on install). No issues were reported on GitHub for this release.
+
+### New
+
+- **Make a room in the browser (room composer).** A teacher builds a room from a kit of parts (floors, walls,
+  doors, windows, furniture), with levels, stairs with landings and railings, flat ceilings and roofs, a start
+  point, spots and a PA speaker, and saves it as the activity's room. A room can also be made from an uploaded
+  `.glb` model, which gets its own walk floor. Props from installed room packs are offered in a Props palette.
+  A composed room can be copied to the site's room library and reopened from any activity. Without WebGL the
+  tools, levels and parts list still work.
+- **Edit the story in the browser (Story tab).** Conversations that open by condition, the room's screens changed
+  by condition (with clock times and a live preview), rules that start at a clock time, announcements from the PA,
+  house rules, weather changes, items a student carries and shows, people placed, posed and dressed part by part,
+  their patrol points set by clicking in the 3D view, and room labels placed by clicking. A cut-scene editor makes
+  a room's cut scenes from figures, moves, poses, gestures and dances, with a preview.
+- **Story checker.** Finds a story's dead ends before a student does, and warns when a seat, a pole or a teleport
+  pad sets a student down inside a closed zone. A teacher can dismiss
+  a warning that is fine by design. "Preview from here" starts the teacher preview of the unsaved story from a time,
+  a task or a person.
+- **Story library.** A gallery of whole activities to use in a course or download, opened from a section's "Add
+  content" menu ("VR room from a story"). The airport and the campground are the first two stories.
+- **Room mechanics.** Meters that run down (with a time-pressure setting), a threshold trigger, and attempts the
+  room can fail, with a grade for a failed attempt, a retry setting and the reason recorded. Carrying pieces into
+  zones, a room clock with time of day, room parts driven by a meter, and cut scenes the room plays.
+- **House rules.** Zones a student may not walk into yet ("No entry until…", which can wait on a completed course
+  activity), with warnings from a guard, a step back, and a reset with its own cut scene filmed by the cameras a
+  teacher chooses.
+- **Live rooms share more.** A meter can be one for the whole room or each person's own (the teacher chooses). Room
+  collect tasks count everyone's work. Roles have a limit, and a full role says who has it. Group tasks need
+  2 to 8 people at once, and things too heavy for one are carried together, each person holding a grip point.
+- **Per-student settings.** A teacher can give a student their own time pressure, or let them do group tasks alone
+  (new capability `mod/vrroom:manageoverrides`; the overrides table sorts by any column).
+- **Weather and seasons.** A room can declare rain, snow or autumn, with fog, tints and falling particles; the
+  campground has all four seasons. A rule can change the weather, and the list view says the weather in effect.
+- **New rooms.** A Space room with Sun, Earth and Moon (the new `vrroomsim_orrery` simulation: true motions,
+  seasons, eclipses that match NASA's within a minute from 1800 to 2200, NASA maps credited), and a rods table for a
+  rods lesson. The airport and fire station are ready for house rules, and the campsite has day, dusk, night and a fire.
+- **Follow view.** Press T (or its button) to walk a step behind your own avatar, at three distances.
+- **Teacher preview with controls.** A side panel that explains the house rules and drives the room (room time,
+  meters, jump to a time).
+
+### Changed
+
+- **Avatars.** Faces have form; collars, neck rings and capes fit the body. Clothes drape over a chair or the floor
+  when seated. Layered parts (hair, face, hems) no longer flicker at a distance. A seat is sat on from the front.
+  People in a live room no longer walk into each other.
+- **Picking things up.** A thing is held by the point it was taken by. In a headset a tracked hand pinches a rod.
+  A rod put down near another snaps flush beside it, and near a table's edge it lies along it.
+- **Keyboard.** A room keeps the keyboard once clicked into and gives it back on Escape; a chip says how. The
+  editor has skip links, long lists are one tab stop, and items say their place ("3 of 16").
+- **Room labels** in the 3D view are drawn facing the visitor, stay readable from afar, and the nearer of two that
+  overlap is drawn.
+- **Room files** get a new address whenever they change, so browsers stop showing old rooms.
+- **Live rooms** are named after their activity ("Airport: live room 1").
+
+### Fixed
+
+- **Switching to the list view and back no longer hangs or slows the page.** The room took its listeners and the
+  exhibit panel with it when it stopped only in part, and its GPU memory and keep-alive timers grew with each switch.
+- **Live rooms never have two drivers** when a teacher or a slow browser joins late, and things held survive a short
+  stall or a tab switch.
+- **On a phone** the live room's Join button, the seated bar and the keyboard chip stay clear of the page's own
+  buttons and the sticky footer.
 
 ### Security
 
-- **A story's description can no longer carry a script link (security).** A story uploaded to the site's story
-  library could give its description in Markdown with a `javascript:` link, which was kept as it was and shown,
-  unclean, as the description of every VR room made from the story. A Markdown description is now turned into HTML and
-  cleaned before it is kept. This was never in a release: the story library came after 0.2.7.
-- **The room editor's preview and story check refuse another activity's uploaded room** (security), as saving always
-  did: a draft naming another course's room package by its id was previewed and checked against that room.
+- **A story's description can no longer carry a script link.** A story uploaded to the site's story library could
+  give its description in Markdown with a `javascript:` link, kept as it was and shown, unclean, as the description of
+  every VR room made from the story. A Markdown description is now turned into HTML and cleaned before it is kept.
+  The story library came after 0.2.7, so no release had this.
+- **The room editor's preview and story check refuse another activity's uploaded room**, as saving always did.
+- **The rooms' cross-check offers only the parts of exhibit packages the activity may use**, and copying a composed
+  room to the library is refused while the VR room activity is disabled on the site.
+
+### Privacy
+
+- A teacher's export lists the per-student settings they set. Backup and restore carry the new settings.
+
+### Known gaps
+
+The same as 0.2.7: not tried in a headset; group talks, one-to-one talks, mutes and the ambient ducking not heard with
+real voices; browser runs in Chromium only.
 
 ## 0.2.7 (2026-12-11) — BETA
 

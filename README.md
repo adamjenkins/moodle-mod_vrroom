@@ -76,12 +76,18 @@ objectives and recorded statements under *Reports* and can delete attempts there
 
 ## What is included
 
-The current release is 0.2.7 (BETA); `CHANGES.md` lists what it adds and its known gaps. The code includes:
+The current release is 0.2.8 (BETA); `CHANGES.md` lists what it adds and its known gaps. The code includes:
 
 - The activity with scenes, task graph (objectives and rules), attempts, grading and completion.
 - The built-in viewer for desktop and phone browsers, with WebXR for VR headsets (and AR and mixed
   reality as extras), and the accessible list view.
 - Three templates: Gallery walk, Escape chain and Empty room; a room and task editor.
+- A room composer that builds a room in the browser from a kit of parts (levels, stairs, ceilings and roofs, props from
+  room packs) or from an uploaded `.glb` model, and can copy it to the site's room library.
+- A story editor in the browser (conversations, screens, rules, announcements, house rules, weather, items, people and
+  cut scenes), a story checker that finds dead ends, and a story library of whole activities to use in a course.
+- Room mechanics: meters, attempts a room can fail, a room clock and time of day, house rules with zones a student may
+  not enter yet, weather and seasons, and per-student settings (time pressure, group tasks alone).
 - Question-bank questions graded by Moodle's question engine, in either question mode.
 - Live mode for small groups (below), built in.
 - Room packs (below): ready-made 3D rooms that templates and the room editor offer next to the
@@ -93,10 +99,12 @@ The current release is 0.2.7 (BETA); `CHANGES.md` lists what it adds and its kno
 - Rooms with seats, stairs, picture slots, presentation screens with a lectern, and role-play places a teacher
   can move and re-word.
 - Room and exhibit packages (below), with exhibits that can be taken apart, cut open, seen through, played in time,
-  read off gauges and gone inside, and simulation modules for exhibits (the bundled "Particles in a box").
+  read off gauges and gone inside, and simulation modules for exhibits (the bundled "Particles in a box", and "Sun,
+  Earth and Moon" in the Space room).
 - People in a room who talk with the visitor in conversations with choices, and who can walk between points; cats.
 - In live rooms: raising a hand and giving someone the floor, dancing, and everyone seeing the same exhibits,
-  slides, cats and walking people.
+  slides, cats and walking people; shared meters and tasks, roles with a limit, group tasks, and things too heavy for
+  one person carried together.
 
 Separate, optional: the **companion** run mode (`vrroomruntime_companion` plus the
 `vrroom-companion` container stack) for larger live rooms. Not yet built: Hubs integration,
