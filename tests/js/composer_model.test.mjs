@@ -423,7 +423,7 @@ test('modelWalkMesh: one quad per row on a flat floor, two where a row has two h
     assert.equal(storey.indices.length, (1 + 120 + 1) * 40 * 6);
 });
 
-test('modelPlaceProblems: a seat by its approach, a zone by its centre, a screen and a spot by position', () => {
+test('modelPlaceProblems: a seat by its approach, a zone by its centre, a spot by position, screens not at all (they hang above the floor)', () => {
     const result = walk(fixture('steps'));
     const places = [
         {kind: 'start', name: 'start', position: [-1, 0, 0]},
@@ -438,7 +438,7 @@ test('modelPlaceProblems: a seat by its approach, a zone by its centre, a screen
         {kind: 'other', name: 'ignored', position: [9, 0, 0]},
     ];
     assert.deepEqual(modelPlaceProblems(result, places),
-        ['seat_up', 'zone_up', 'screen_high', 'pa_off'].map((name) => ({code: 'placeunreached', name})));
+        ['seat_up', 'zone_up', 'pa_off'].map((name) => ({code: 'placeunreached', name})));
 });
 
 test('gridFor: the first cell size at which the plan fits MAX_CELLS, and a window past the last (as grid_for)', () => {

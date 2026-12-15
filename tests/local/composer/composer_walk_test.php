@@ -47,6 +47,10 @@ final class composer_walk_test extends \advanced_testcase {
         $files = glob(__DIR__ . '/../../fixtures/composer/*.json');
         sort($files);
         foreach ($files as $file) {
+            if (str_starts_with(basename($file), 'model-')) {
+                // The uploaded-model fixtures (stage 3) have no composition: composer_model_test reads them.
+                continue;
+            }
             $cases[basename($file, '.json')] = [$file];
         }
         return $cases;

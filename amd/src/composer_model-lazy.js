@@ -1046,8 +1046,9 @@ const onReached = (result, x, y, z) => {
 };
 
 /**
- * The named places that are not on reached floor: the start, spots, the PA and screens by their position, each seat by
- * its approach point (its position when it has none) and each zone by its centre at the height of its min corner.
+ * The named places that are not on reached floor: the start, spots and the PA by their position (not screens, which
+ * hang above the floor, as in composer_walk), each seat by its approach point (its position when it has none) and
+ * each zone by its centre at the height of its min corner.
  *
  * @param {Object} result modelWalk()'s result.
  * @param {Array} places The composition's places.
@@ -1060,7 +1061,7 @@ export const modelPlaceProblems = (result, places) => {
             return;
         }
         let point = null;
-        if (['start', 'spot', 'pa', 'screen'].includes(place.kind)) {
+        if (['start', 'spot', 'pa'].includes(place.kind)) {
             point = place.position;
         } else if (place.kind === 'seat') {
             point = Array.isArray(place.approach) ? place.approach : place.position;

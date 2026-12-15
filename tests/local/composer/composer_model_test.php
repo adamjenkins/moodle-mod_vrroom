@@ -532,7 +532,7 @@ final class composer_model_test extends \advanced_testcase {
     }
 
     /**
-     * place_problems: a seat by its approach, a zone by its centre, a screen and a spot by position.
+     * place_problems: a seat by its approach, a zone by its centre, a spot by position, screens not at all (they hang above the floor).
      */
     public function test_place_problems(): void {
         $result = self::walk_fixture(self::fixture('steps'));
@@ -549,7 +549,7 @@ final class composer_model_test extends \advanced_testcase {
             ['kind' => 'other', 'name' => 'ignored', 'position' => [9, 0, 0]],
         ];
         $expected = array_map(fn($name) => ['code' => 'placeunreached', 'name' => $name],
-            ['seat_up', 'zone_up', 'screen_high', 'pa_off']);
+            ['seat_up', 'zone_up', 'pa_off']);
         $this->assertSame($expected, composer_model::place_problems($result, $places));
     }
 

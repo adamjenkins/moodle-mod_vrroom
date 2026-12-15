@@ -1352,9 +1352,9 @@ final class composer_model {
     }
 
     /**
-     * The named places that are not on reached floor: the start, spots, the PA and screens by their position, each seat
-     * by its approach point (its position when it has none) and each zone by its centre at the height of its min corner.
-     * Places of other kinds are not checked.
+     * The named places that are not on reached floor: the start, spots and the PA by their position (not screens,
+     * which hang above the floor, as in composer_walk), each seat by its approach point (its position when it has
+     * none) and each zone by its centre at the height of its min corner. Places of other kinds are not checked.
      *
      * @param array $result walk()'s result.
      * @param array $places The composition's places.
@@ -1368,7 +1368,7 @@ final class composer_model {
             }
             $kind = $place['kind'] ?? null;
             $point = null;
-            if (in_array($kind, ['start', 'spot', 'pa', 'screen'], true)) {
+            if (in_array($kind, ['start', 'spot', 'pa'], true)) {
                 $point = $place['position'] ?? null;
             } else if ($kind === 'seat') {
                 $point = self::is_list($place['approach'] ?? null) ? $place['approach'] : ($place['position'] ?? null);
