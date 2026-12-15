@@ -248,6 +248,9 @@ class LiveController extends Emitter {
         // Since when this browser's frames are too slow (ms, 0: not slow): it drives only when nobody faster does.
         this.slowsince = 0;
         this.drovescene = '';
+        // Each change of a room's driver as this browser chose it, with what it chose from (test hook: why it changed).
+        this.driverlog = [];
+        this.lastdriver = new Map();
         this.tabbackat = 0;
         this.joinedat = 0;
         this.firstseen = new Map();
@@ -1498,10 +1501,22 @@ class LiveController extends Emitter {
             return peer.connected !== false && state && state.sc === sceneid;
         }).map((peer) => ({peerid: peer.peerid, kind: String(peer.kind || ''),
             actorsat: this.actorsat.get(peer.peerid) || 0, ready: this.peerstates.get(peer.peerid).rd === true}));
+        const now = Date.now();
         const driver = chooseDriver({self: self.peerid, selfkind: String(self.kind || ''),
-            hidden: this.tabhidden || this.notready, backat: this.tabbackat, peers: peers, now: Date.now(),
+            hidden: this.tabhidden || this.notready, backat: this.tabbackat, peers: peers, now: now,
             joinedat: this.joinedat || 0, slowsince: this.slowsince,
             driving: this.drovescene === sceneid});
+        if (this.lastdriver.get(sceneid) !== driver) {
+            this.driverlog.push({at: now, scene: sceneid, from: this.lastdriver.get(sceneid) || '', to: driver,
+                tabhidden: this.tabhidden, notready: this.notready, backat: this.tabbackat, joinedat: this.joinedat || 0,
+                slowsince: this.slowsince, driving: this.drovescene === sceneid,
+                peers: peers.map((p) => ({id: p.peerid, kind: p.kind, age: p.actorsat ? now - p.actorsat : -1,
+                    ready: p.ready}))});
+            if (this.driverlog.length > 40) {
+                this.driverlog.shift();
+            }
+            this.lastdriver.set(sceneid, driver);
+        }
         // Which room this browser drove at its last choice (a slow driver keeps it while nobody fresher drives).
         if (driver === self.peerid) {
             this.drovescene = sceneid;
@@ -1509,6 +1524,16 @@ class LiveController extends Emitter {
             this.drovescene = '';
         }
         return driver;
+    }
+
+    /**
+     * The last driver changes this browser chose, with what it chose from (newest last; for tests and walks).
+     *
+     * @returns {Array<Object>} {at, scene, from, to, tabhidden, notready, backat, joinedat, slowsince, driving,
+     *     peers: [{id, kind, age (ms since its last driving word, -1 none), ready}]}
+     */
+    driverEvents() {
+        return this.driverlog.slice();
     }
 
     /**

@@ -4866,6 +4866,7 @@ const run = (p) => { // eslint-disable-line complexity
         // carrying here holds one), left where it lies.
         holdSecond: (key) => worldsync.take(key),
         holdEvents: () => worldsync.holdEvents(),
+        driverEvents: () => (p.live && typeof p.live.driverEvents === 'function' ? p.live.driverEvents() : []),
         releaseSecond: (key) => worldsync.release(key, {}),
         heldTold: () => Object.fromEntries(Array.from(heldtold.entries())),
         avatarHeldSupported: () => !!(avatars && typeof avatars.setHeld === 'function'),
