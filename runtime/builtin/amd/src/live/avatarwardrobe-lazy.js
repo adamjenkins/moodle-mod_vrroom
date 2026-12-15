@@ -600,6 +600,13 @@ const LAP_SPREAD = 0.7;
 /** @var {number} The spread stops at columns facing further back than this (their direction's z, +Z behind): behind the
  * hips nothing lies out to tent over, and spread there the seated hem stood 50 mm off the hips (pose audit fault 6). */
 const LAP_BACK = 0.1;
+/**
+ * @var {Object} A short closed hem (a jumper's, a T-shirt's: CLOTH.hem long at most, no opening, all round): off (m outside
+ * the torso at its top: snug, where other cloth's top keeps 8 mm or the waist's radius), front (seated, columns lie out over the lap by how far forward they face,
+ * their direction's z, -Z ahead: not at all from the first, wholly from the second; the rest hang on the body, never a
+ * brim out to the thighs' sides, and no corner where the two meet). Pose audit fault 6.
+ */
+const SNUG = Object.freeze({off: 0.003, front: [-0.25, -0.65]});
 
 /**
  * Seated, spread where the cloth lies out over a leg to the columns either side, less with each column (hangingCloth()):
@@ -607,7 +614,7 @@ const LAP_BACK = 0.1;
  * the waist. A column over a leg of its own goes as far out and as high as either. Never on round behind the hips
  * (LAP_BACK): there the cloth stays on the body.
  *
- * @param {Object[]} cols Each column {dz, r0, waist, reach, lap} (reach and lap changed in place).
+ * @param {Object[]} cols Each column {still (it takes no share), r0, waist, reach, lap} (reach and lap changed in place).
  * @param {boolean} ring The columns go all round (the last is the first); otherwise never across the opening.
  */
 const spreadLap = (cols, ring) => {
@@ -623,7 +630,7 @@ const spreadLap = (cols, ring) => {
         for (let k = 1; k < pass.length; k++) {
             const from = lies[pass[k - 1]];
             const to = lies[pass[k]];
-            if (from.out * LAP_SPREAD > 0.01 && !(cols[pass[k]].dz > LAP_BACK)) {
+            if (from.out * LAP_SPREAD > 0.01 && !cols[pass[k]].still) {
                 to.up = to.out > 0 ? Math.max(to.up, from.up * LAP_SPREAD) : from.up * LAP_SPREAD;
                 to.out = Math.max(to.out, from.out * LAP_SPREAD);
             }
@@ -755,17 +762,26 @@ const hangingCloth = (kit, material, spec) => {
             // stand up from the knees in sheets, so it (and cloth on part of the ring: an apron, a cape) lies over the
             // thighs below the waist only.
             const tents = !spec.arc && (!open || spec.length <= CLOTH.hem);
+            const snug = spec.length <= CLOTH.hem && !spec.opening && !spec.arc;
+            const flare = snug ? 0 : spec.flare;
             const cols = Array.from({length: columns}, (_, i) => {
                 // Angle 0 is the front (-Z), growing towards the avatar's left; the opening is left out.
                 const angle = spec.arc ? spec.arc[0] + (spec.arc[1] - spec.arc[0]) * i / segments :
                     open + (Math.PI * 2 - 2 * open) * i / segments;
                 const dx = -Math.sin(angle);
                 const dz = -Math.cos(angle);
-                const pleat = spec.pleats ? 1 + 0.05 * Math.cos(angle * spec.pleats) : 1;
+                // Pleats (a snug hem's are ribbing, shallow).
+                const pleat = spec.pleats ? 1 + (snug ? 0.01 : 0.05) * Math.cos(angle * spec.pleats) : 1;
                 // The waist, flattened front to back like the torso.
                 const flat = 1 / Math.sqrt(dx * dx + (dz / state.body.depth) * (dz / state.body.depth));
-                const upright = (spec.hug && state.body.radiusAt ? state.body.radiusAt(top) + 0.008 :
+                let upright = (spec.hug && state.body.radiusAt ? state.body.radiusAt(top) + 0.008 :
                     state.body.waistradius) * flat + (spec.gap || 0);
+                if (snug && state.body.radiusAt) {
+                    upright = (state.body.radiusAt(top) + SNUG.off) * flat + (spec.gap || 0);
+                }
+                // Seated, a snug hem lies out over the lap in front only, eased in from the sides.
+                const onlap = snug ? Math.min(1, Math.max(0, (SNUG.front[0] - dz) / (SNUG.front[0] - SNUG.front[1]))) : 1;
+                const still = dz > LAP_BACK || onlap === 0;
                 // The waist leans with the torso about the body's centre (avatarbody torsoFrame()): below the centre it
                 // goes back as the body leans forwards, so the hem stays on the body all round (never a ring standing off
                 // it in front and cut by it behind); the cloth still hangs straight down from there.
@@ -779,12 +795,17 @@ const hangingCloth = (kit, material, spec) => {
                 let lap = waist;
                 samples.forEach(([sx, sy, sz, sr, onthigh]) => {
                     const out = sx * dx + sz * dz + sr + CLOTH_GAP;
-                    if (out > reach && (seated > 0 ? onthigh && (tents || sy < waist) : sy < waist)) {
+                    if (!(seated > 0 && snug && onlap === 0) && out > reach &&
+                        (seated > 0 ? onthigh && (tents || sy < waist) : sy < waist)) {
                         reach = out;
                         lap = sy + sr + CLOTH_GAP;
                     }
                 });
-                return {dx: dx, dz: dz, pleat: pleat, flat: flat, r0: r0, waist: waist, reach: reach, lap: lap};
+                if (seated > 0 && reach > r0) {
+                    reach = r0 + (reach - r0) * onlap;
+                    lap = waist + (lap - waist) * onlap;
+                }
+                return {dx: dx, dz: dz, still: still, pleat: pleat, flat: flat, r0: r0, waist: waist, reach: reach, lap: lap};
             });
             if (seated > 0 && tents) {
                 spreadLap(cols, !open);
@@ -813,11 +834,13 @@ const hangingCloth = (kit, material, spec) => {
                     // Its own flare and pleats, fading out where the cloth lies out over a leg (a seated shirt's hem would
                     // stand out from the lap like a brim), and never inside the hips.
                     const over = across > 0 ? Math.min(1, d / across) : 0;
-                    radius = Math.max(radius, (r0 + spec.flare * Math.pow(f, 0.85) * (1 - over)) * pleat);
+                    radius = Math.max(radius, (r0 + flare * Math.pow(f, 0.85) * (1 - over)) * pleat);
                     if (state.body.radiusAt) {
                         // The leaning torso's axis is off the upright one by -y sin(lean) front to back.
-                        radius = Math.max(radius, state.body.radiusAt(y) * flat + 0.006 + (spec.gap || 0) -
-                            dz * y * Math.sin(lean));
+                        const body = state.body.radiusAt(y) * flat + (spec.gap || 0) - dz * y * Math.sin(lean);
+                        // Never nearer the hips than 6 mm (nearer, their facets come through the cloth in teeth); a snug
+                        // hem's top edge SNUG.off from the jumper above it.
+                        radius = Math.max(radius, body + (snug && r === 0 ? SNUG.off : 0.006));
                     }
                     // Seated: where the seat is (behind its front edge: behind and beside the legs) the cloth rests on it.
                     if (seated > 0 && dz * radius > seatfront && y < seattop) {

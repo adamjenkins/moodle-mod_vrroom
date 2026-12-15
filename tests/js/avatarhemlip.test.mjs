@@ -15,7 +15,9 @@
 
 /**
  * A seated jumper's hem lies on the hips (pose audit fault 6, 2026-12-15: "seated, arms folded", the hoodie and the
- * default jumper showed a ring floating at the waist, 55 mm off the body behind the hips).
+ * default jumper showed a ring floating at the waist, 55 mm off the body behind the hips), flush with the jumper: no
+ * ledge at the waist and no hollow under it (MAVR Overseer, 2026-12-15: "the hem still reads as a separate band standing
+ * proud of the jumper ... a visible ledge at the waist with a dark, jagged gap under it").
  *
  * Run from the repository root: node --import ./tests/js/support/amd-names.mjs --test tests/js/avatarhemlip.test.mjs
  *
@@ -43,6 +45,7 @@ let clock = 1000;
 globalThis.performance.now = () => clock;
 const SAT = [0, 1.2, -0.05, 0, 0, 0, 1];
 const STAND = [0, 1.6, 0, 0, 0, 0, 1];
+const SURFACE = ['torsobody', 'torsohips', 'costumepart', 'leftleg', 'rightleg'];
 const BODY = ['torsohips', 'torsobody', 'leftthigh', 'rightthigh', 'leftleg', 'rightleg', 'leftshin', 'rightshin'];
 
 /**
@@ -63,7 +66,7 @@ const points = (mesh) => {
  * @param {boolean} seated Seated on a chair.
  * @returns {Object} {gap, at, cloth (point count)}
  */
-const hemGap = (look, seated) => {
+const pose = (look, seated) => {
     clock = 1000;
     const a = AM.createAvatar(THREE, {schema: 'vrroom-avatar/1', hands: 'natural', face: 'drawn', ...look}, {seed: 'audit'});
     new THREE.Scene().add(a.group);
@@ -76,6 +79,19 @@ const hemGap = (look, seated) => {
         a.setPose({h: seated ? SAT : STAND, l: null, r: null}, '3d');
         a.update(clock);
     }
+    a.group.updateMatrixWorld(true);
+    return a;
+};
+
+/**
+ * How far the hem's cloth behind the hips' middle stands off the body, at its worst (m), seated or standing.
+ *
+ * @param {Object} look The avatar's look.
+ * @param {boolean} seated Seated on a chair.
+ * @returns {Object} {gap, at, cloth (point count)}
+ */
+const hemGap = (look, seated) => {
+    const a = pose(look, seated);
     a.group.updateMatrixWorld(true);
     const cloth = [];
     const body = [];
@@ -111,4 +127,78 @@ test('seated, the default jumper\'s and the hoodie\'s hem lie on the hips behind
         });
     });
     assert.deepEqual(bad, [], `the hem stands off the hips: ${bad.join('; ')}`);
+});
+
+/**
+ * How the hem stands off what lies under it, measured along rays from outside in towards its middle at each point's
+ * height (the jumper, the hips, the legs; three.js's own Mesh raycast, the avatar's meshes being unpickable): its top edge
+ * on average, and every ring at its worst where it does not lie on the lap (seated: the points facing back of 25 degrees
+ * short of the front).
+ *
+ * @param {Object} look The avatar's look.
+ * @param {boolean} seated Seated on a chair.
+ * @returns {Object} {top (m, mean), worst (m), at}
+ */
+const hemStep = (look, seated) => {
+    const a = pose(look, seated);
+    let cloth = null;
+    const surface = [];
+    a.group.traverse((o) => {
+        if (o.isMesh && o.visible && o.name === 'costumecloth') {
+            cloth = o;
+        } else if (o.isMesh && o.visible && SURFACE.includes(o.name)) {
+            o.geometry.computeBoundingSphere();
+            o.geometry.computeBoundingBox();
+            surface.push(o);
+        }
+    });
+    const uv = cloth.geometry.attributes.uv;
+    const all = points(cloth);
+    const top = all.filter((p, i) => uv.getY(i) > 0.999);
+    const cx = top.reduce((sum, p) => sum + p.x, 0) / top.length;
+    const cz = top.reduce((sum, p) => sum + p.z, 0) / top.length;
+    const ray = new THREE.Raycaster();
+    // How far a point stands off the surface under it (m), or null where nothing is under it.
+    const off = (p) => {
+        const dir = new THREE.Vector3(p.x - cx, 0, p.z - cz);
+        const r = dir.length();
+        dir.normalize();
+        ray.set(new THREE.Vector3(cx + dir.x, p.y, cz + dir.z), dir.clone().negate());
+        ray.far = 1;
+        const hits = [];
+        surface.forEach((m) => THREE.Mesh.prototype.raycast.call(m, ray, hits));
+        return hits.length ? r - (1 - Math.min(...hits.map((h) => h.distance))) : null;
+    };
+    const tops = top.map(off).filter((d) => d !== null);
+    let worst = {d: 0, at: null};
+    all.forEach((p) => {
+        if (seated && (p.z - cz) / Math.hypot(p.x - cx, p.z - cz) < -0.25) {
+            return;
+        }
+        const d = off(p);
+        if (d !== null && d > worst.d) {
+            worst = {d, at: p.toArray().map((v) => +v.toFixed(3))};
+        }
+    });
+    a.dispose();
+    return {top: tops.reduce((sum, d) => sum + d, 0) / tops.length, worst: worst.d, at: worst.at};
+};
+
+test('the jumper\'s and the hoodie\'s hem lie flush with the jumper, seated and standing: its top edge under 5 mm off '
+    + 'on average, no ring off the lap standing out more than 20 mm (a ledge)', () => {
+    const bad = [];
+    [{}, {outfit: 'hoodie'}].forEach((look) => {
+        [false, true].forEach((seated) => {
+            const w = hemStep(look, seated);
+            const name = `${look.outfit || 'default'} ${seated ? 'seated' : 'standing'}`;
+            console.log(name, `top ${(w.top * 1000).toFixed(1)} mm, worst off the lap ${(w.worst * 1000).toFixed(1)} mm at ${w.at}`);
+            if (w.top > 0.005) {
+                bad.push(`${name}: the top edge ${(w.top * 1000).toFixed(1)} mm off the jumper on average`);
+            }
+            if (w.worst > 0.02) {
+                bad.push(`${name}: a ledge ${(w.worst * 1000).toFixed(1)} mm off the body at ${w.at}`);
+            }
+        });
+    });
+    assert.deepEqual(bad, [], bad.join('; '));
 });
