@@ -1109,3 +1109,64 @@ test('a driver that gives the room up while carrying keeps what it carries: the 
     assert.equal(ps.b.get('log').holder, 'me');
     assert.deepEqual(lost.b, [], 'b never lost it');
 });
+
+test('a driver whose take the new driver never heard keeps it after the room changes hands, however old the take', () => {
+    // Stage 5 batch 2 (VR Companion, 2026-12-15, campground cm 1292): Leo, driving, took a log; the room passed to
+    // Aiko, whose world had not heard of the take; Leo's own page dropped it the moment her first holds came (he drove
+    // when he took it, so no grab had gone, and his grace had run from the take). Here: b drives and takes the log
+    // while a is still loading (a loading page takes nothing the driver sends); a has loaded; b's tab is hidden 2.5 s
+    // after its take, before its next full snapshot reaches a; a takes over; b's keep-alive still fires about once a
+    // second, and b comes back 7 s later to follow a.
+    const clock = {t: 1e6};
+    const ids = ['b', 'a'];
+    const os = {};
+    const ls = {};
+    const ps = {};
+    const ws = {};
+    const lost = {a: [], b: []};
+    let aloaded = false;
+    ids.forEach((id, i) => {
+        os[id] = {self: id, others: [], actorsat: {}, clock: clock, joinedat: clock.t - 100000 + i};
+        ls[id] = fakeLive(os[id]);
+        ps[id] = fakePhysics(['log']);
+        ws[id] = sync(ps[id], ls[id], clock, Object.assign({onLost: (k, h) => lost[id].push([k, h])},
+            id === 'a' ? {loaded: () => aloaded} : {}));
+    });
+    const hidden = new Set(['a']);
+    const frames = (ms) => {
+        for (let end = clock.t + ms; clock.t < end; clock.t += 20) {
+            ids.filter((id) => !hidden.has(id)).forEach((id) => ws[id].update());
+            ids.forEach((id) => ls[id].sent.splice(0).forEach((m) => ids.filter((x) => x !== id && !(x === 'a'
+                && hidden.has('a'))).forEach((to) => deliver(os, ws, id, to, m, clock))));
+        }
+    };
+    frames(2000);
+    assert.equal(ws.b.isAuthority(), true, 'b, alone, drives');
+    // a comes in, still loading its room.
+    hidden.delete('a');
+    os.a.joinedat = clock.t;
+    os.a.others = ['b'];
+    os.b.others = ['a'];
+    frames(500);
+    assert.equal(ws.b.take('log'), true);
+    frames(2000);
+    aloaded = true;
+    // Its next full snapshot has not reached a yet when b's tab is hidden.
+    frames(40);
+    ws.b.setAway(true);
+    ls.b.sent.splice(0).forEach((m) => deliver(os, ws, 'b', 'a', m, clock));
+    hidden.add('b');
+    // Hidden for 7 s (a, just loaded, waits out its join before it drives).
+    for (let k = 0; k < 7; k++) {
+        frames(1000);
+        ws.b.keepAlive();
+    }
+    assert.equal(ws.a.isAuthority(), true, 'a took over');
+    hidden.delete('b');
+    ws.b.setAway(false);
+    frames(LOST_GRACE + HOLD_TIMEOUT + 1000);
+    assert.equal(ws.b.isAuthority(), false, 'b follows a');
+    assert.deepEqual(lost.b, [], 'b never lost it');
+    assert.equal(ps.b.get('log').holder, 'me');
+    assert.equal(ps.a.get('log').holder, 'b', 'the new driver has b holding it');
+});

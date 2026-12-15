@@ -1125,12 +1125,31 @@ export const createWorldSync = (o) => {
     };
 
     /**
+     * This browser has just given the room up (another took it while its tab was hidden, it was slow, or they had not
+     * heard each other yet): what it holds, the new driver may not have heard of (taken as the driver, no grab went).
+     * Its grab goes with its holds (and its keep-alive) until the new driver names it, and the grace starts now (stage 5
+     * batch 2, campground cm 1292: Leo's log was dropped on his own page the moment Aiko's first holds came).
+     */
+    const gaveUp = () => {
+        if (!o.physics || !sharing()) {
+            return;
+        }
+        const t = now();
+        o.physics.holds().filter(([, h]) => h === 'me').forEach(([k]) => taken.set(k, t));
+    };
+
+    /**
      * Holds from the authority: a thing this visitor took a moment ago is still its own when the list does not name
      * it yet (the list was sent before the grab arrived).
      *
      * @param {Array[]} list
      */
     const applyHolds = (list) => {
+        if (wasauthority && !isAuthority()) {
+            // Holds from the new driver before this browser's next frame (a hidden tab still hears them).
+            gaveUp();
+            wasauthority = false;
+        }
         const self = live() ? live().selfId() : '';
         const named = new Set(list.map((h) => h[0]));
         // The driver has it: no more grabs for it.
@@ -1404,6 +1423,9 @@ export const createWorldSync = (o) => {
                 if (chars('setTalker')) {
                     mytalks.forEach((id) => o.characters.setTalker(id, 'me', true));
                 }
+            }
+            if (!authority && wasauthority) {
+                gaveUp();
             }
             if (authority && !versionknown) {
                 versionknown = true;
