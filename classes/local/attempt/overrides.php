@@ -221,4 +221,24 @@ class overrides {
         $override = $userid > 0 && !empty($vrroom->id) ? self::get((int)$vrroom->id, $userid) : null;
         return $override !== null && !empty($override->groupalone);
     }
+
+    /**
+     * The edit and delete icons of one student's row on the overrides page.
+     *
+     * @param \moodle_url $url The overrides page.
+     * @param int $userid The student.
+     * @param string $fullname The student's full name, as text.
+     * @return string HTML
+     */
+    public static function action_icons(\moodle_url $url, int $userid, string $fullname): string {
+        global $OUTPUT;
+        $who = s($fullname);
+        return $OUTPUT->action_icon(
+            new \moodle_url($url, ['action' => 'edit', 'edit' => $userid]),
+            new \pix_icon('t/edit', get_string('overrideeditfor', 'mod_vrroom', $who))
+        ) . $OUTPUT->action_icon(
+            new \moodle_url($url, ['action' => 'delete', 'userid' => $userid]),
+            new \pix_icon('t/delete', get_string('overridedeletefor', 'mod_vrroom', $who))
+        );
+    }
 }

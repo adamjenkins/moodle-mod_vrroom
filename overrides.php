@@ -142,13 +142,7 @@ if (!$rows) {
     ]);
     foreach ($rows as $row) {
         $who = s($name((int)$row->userid));
-        $actions = $OUTPUT->action_icon(
-            new moodle_url($url, ['action' => 'edit', 'edit' => $row->userid]),
-            new pix_icon('t/edit', get_string('overrideeditfor', 'mod_vrroom', $who))
-        ) . $OUTPUT->action_icon(
-            new moodle_url($url, ['action' => 'delete', 'userid' => $row->userid]),
-            new pix_icon('t/delete', get_string('overridedeletefor', 'mod_vrroom', $who))
-        );
+        $actions = overrides::action_icons($url, (int)$row->userid, $name((int)$row->userid));
         $table->add_data([
             $who,
             s($labels[mechanics::clean_timepressure($row->timepressure)]),
