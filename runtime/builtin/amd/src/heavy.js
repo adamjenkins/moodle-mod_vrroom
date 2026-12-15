@@ -130,8 +130,12 @@ export const GRIP_INSET = 0.85;
 /** @var {number} How far (m, on the floor) beyond their grip a helper stands: their body at their end. */
 export const HELPER_BEYOND = 0.25;
 
-/** @var {Object} Where the holder's hands hold their grip of a shared piece: ahead of the eye and below it (m). */
-export const HOLD_HANDS = Object.freeze({ahead: 0.4, below: 0.55});
+/**
+ * @var {Object} Where the holder's hands hold their grip of a shared piece: ahead of the eye and below it (m). Low, arms
+ * nearly straight, as a heavy log is carried (the Overseer, 2026-12-15): about 0.95 m up for someone standing (eye
+ * 1.6 m), agreed with VR Avatar, whose hands go to the grip.
+ */
+export const HOLD_HANDS = Object.freeze({ahead: 0.3, below: 0.65});
 
 /**
  * The grip points of a piece several carry, along its longest side: two ends for two people, the ends and the middle
@@ -165,15 +169,20 @@ export const gripsOf = (box, needs) => {
  * @param {Object} THREE three.js namespace
  * @param {Object} o {box: {min, max} the piece's box in its own frame, needs, hands: THREE.Vector3 the holder's hands
  *     (world), ahead: THREE.Vector3 their level look direction (unit), grips: the world grips now ([x, y, z] each, as
- *     gripsOf() turned and moved with the piece), holderAt: the holder's eye (world [x, y, z])}
+ *     gripsOf() turned and moved with the piece), holderAt: the holder's eye (world [x, y, z]), grip: the holder's grip
+ *     index kept from the carry's start (else the one nearest them now)}
  * @returns {Object} {position: THREE.Vector3, quaternion: THREE.Quaternion, grip: the holder's grip index}
  */
 export const holdPose = (THREE, o) => {
     const grips = gripsOf(o.box, o.needs);
     // The grip nearest the holder as the piece lies (the one they were told they hold): never the first by its order,
     // which turned the piece round when that was the far one and left both pairs of hands on the wrong ends (carry7).
-    const index = Array.isArray(o.grips) && o.grips.length === grips.length && Array.isArray(o.holderAt)
-        ? assignGrips(o.grips, o.holderAt, []).holder : 0;
+    // Kept for the whole carry once chosen: chosen afresh each frame, a holder who stepped past the middle turned the
+    // log round their hands.
+    let index = Number.isInteger(o.grip) && o.grip >= 0 && o.grip < grips.length ? o.grip : 0;
+    if (!Number.isInteger(o.grip) && Array.isArray(o.grips) && o.grips.length === grips.length && Array.isArray(o.holderAt)) {
+        index = assignGrips(o.grips, o.holderAt, []).holder;
+    }
     const grip = grips[index];
     const middle = [0, 1, 2].map((i) => (o.box.min[i] + o.box.max[i]) / 2);
     const out = new THREE.Vector3(...middle).sub(new THREE.Vector3(...grip.at));

@@ -3076,6 +3076,8 @@ const run = (p) => { // eslint-disable-line complexity
     const helping = new Map();
     let myhelp = null;
     const heavyholds = new Map();
+    // The grip each heavy piece this visitor carries is carried by (holdPose()), kept for the carry.
+    const posegrips = new Map();
     // Grip points (heavy.js gripsOf()): a piece several carry, its grips in its own frame and in the world now.
     const gripsHere = (key) => {
         const body = physics.get(key);
@@ -3113,6 +3115,7 @@ const run = (p) => { // eslint-disable-line complexity
         const now = heavyholds.get(key);
         const body = physics.get(key);
         if (!now || !now.moving || !now.move || !body || !body.box) {
+            posegrips.delete(key);
             return null;
         }
         const here = gripsHere(key);
@@ -3121,7 +3124,8 @@ const run = (p) => { // eslint-disable-line complexity
         const hands = eye.clone().addScaledVector(ahead, HOLD_HANDS.ahead);
         hands.y -= HOLD_HANDS.below;
         const pose = holdPose(THREE, {box: {min: body.box.min.toArray(), max: body.box.max.toArray()}, needs: thingNeeds(key),
-            hands: hands, ahead: ahead, grips: here ? here.world : [], holderAt: eye.toArray()});
+            hands: hands, ahead: ahead, grips: here ? here.world : [], holderAt: eye.toArray(), grip: posegrips.get(key)});
+        posegrips.set(key, pose.grip);
         return {position: pose.position, quaternion: pose.quaternion};
     };
     // This visitor's grip of a piece several carry ({grip} for the self view's hands, or {}).

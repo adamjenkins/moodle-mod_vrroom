@@ -76,3 +76,15 @@ for (const length of [0.45, 1.7]) {
         assert.ok(dist(leoEnd, hands.toArray()) < 0.01, 'the holder\'s end at their hands');
     });
 }
+
+test('the holder steps past the middle of the log they carry: it does not turn round their hands', () => {
+    const {box} = situation(1.7);
+    const ahead = new THREE.Vector3(-1, 0, 0);
+    const hands = new THREE.Vector3(-8, 1.05, 14.4);
+    // Their grip was the east one (index 1) at the take; now, a step on, their eye is nearer the west grip.
+    const grips = [[-8.9, 1.05, 14.4], [-7.6, 1.05, 14.4]];
+    const pose = holdPose(THREE, {box, needs: 2, hands, ahead, grips, holderAt: [-9.2, 1.6, 14.4], grip: 1});
+    assert.equal(pose.grip, 1);
+    const east = new THREE.Vector3(...gripsOf(box, 2)[1].at).applyQuaternion(pose.quaternion).add(pose.position);
+    assert.ok(east.distanceTo(hands) < 0.01, 'their kept grip is still at their hands');
+});
