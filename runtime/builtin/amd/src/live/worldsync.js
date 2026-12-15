@@ -852,6 +852,9 @@ export const createWorldSync = (o) => {
         if (!mine.length) {
             return;
         }
+        if (lastholdsent && t - lastholdsent > 1000) {
+            note('holds sent again after ' + Math.round(t - lastholdsent) + ' ms', mine[0][0], '');
+        }
         lastholdsent = t;
         // A grab the driver's holds have not named yet goes again with each hold (a grab sent once and lost on the way
         // left the taker holding it alone until LOST_GRACE, then without it: a helper's hands came off with it).
