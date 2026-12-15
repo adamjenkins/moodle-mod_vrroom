@@ -98,6 +98,7 @@ final class composer_store {
         $catalogue = composer_document::catalogue();
         $model = composer_document::is_model($doc);
         $modelbounds = null;
+        $read = null;
         if ($model) {
             // The model is the activity's own file, never bytes or an address from the browser.
             if ($roomglb !== '') {
@@ -110,17 +111,27 @@ final class composer_store {
                 throw new \moodle_exception('composermodelbad', 'mod_vrroom', '', s($problem));
             }
             $roomglb = $file->get_content();
+            // A model room's places reach as far as its model does (its bounds + composer_document::MODEL_REACH): the
+            // composition is checked again now that they are known.
+            $read = composer_model::read_glb($roomglb);
+            $modelbounds = $read['bounds'];
+            $id = $doc['id'];
+            [$doc, $errors] = composer_document::check($compositionjson, $modelbounds);
+            if ($doc === null) {
+                throw new \moodle_exception('composerrefused', 'mod_vrroom', '', self::listed($errors));
+            }
+            $doc['id'] = $id;
         }
         // The walk grid is at most 1000 x 1000 cells (composer_document::MAX_EXTENT); give it room to be worked out.
         raise_memory_limit(MEMORY_EXTRA);
         if ($model) {
-            // A model's grid is up to composer_model::MAX_CELLS (2 million cells). Measured 2026-12-15 on the airport and
-            // campsite room models (500 m ground planes, so the full 0.2 m grid): about 530 to 600 MB and 15 to 18 s in
-            // PHP 8.4, more than MEMORY_EXTRA (512 MB) and close to a default time limit.
+            // A model's grid covers its content, not its scenery, in at most composer_model::MAX_CELLS (400000) cells.
+            // Measured 2026-12-15 on the airport and campsite room models (500 m ground planes and sky domes): about
+            // 2.3 to 2.7 s and 80 to 90 MB in PHP 8.4 for the read, the walk and walk.glb. MEMORY_HUGE and five minutes
+            // stay as a safety net for larger models (1.5 million triangles are allowed).
             raise_memory_limit(MEMORY_HUGE);
             \core_php_time_limit::raise(300);
-            $walk = self::model_walk($doc, $roomglb);
-            $modelbounds = $walk['bounds'];
+            $walk = self::model_walk($doc, $read);
         } else {
             $walk = composer_walk::walk($doc, $catalogue);
         }
@@ -219,12 +230,10 @@ final class composer_store {
      * start, walk.glb, and every problem: the reader's, the walk's, then the places not on reached floor.
      *
      * @param array $doc The checked composition (a model room).
-     * @param string $bytes The model's GLB bytes.
-     * @return array ['result' => composer_model::walk()'s result, 'glb' => string (walk.glb), 'problems' => array[],
-     *     'bounds' => {min: [x, y, z], max: [x, y, z]} (the model's)]
+     * @param array $read composer_model::read_glb()'s result for the model's GLB bytes.
+     * @return array ['result' => composer_model::walk()'s result, 'glb' => string (walk.glb), 'problems' => array[]]
      */
-    private static function model_walk(array $doc, string $bytes): array {
-        $read = composer_model::read_glb($bytes);
+    private static function model_walk(array $doc, array $read): array {
         $start = null;
         foreach ($doc['places'] as $place) {
             if ($place['kind'] === 'start') {
@@ -248,7 +257,6 @@ final class composer_store {
             'result' => $result,
             'glb' => composer_walk::glb(composer_model::walk_mesh($result)),
             'problems' => $problems,
-            'bounds' => $read['bounds'],
         ];
     }
 

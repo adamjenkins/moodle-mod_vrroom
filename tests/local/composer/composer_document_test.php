@@ -482,6 +482,52 @@ final class composer_document_test extends \advanced_testcase {
     }
 
     /**
+     * A model room's places reach as far as its model does: its bounds plus MODEL_REACH along x, y and z, so a model
+     * larger than REACH (200 m) can have places out to its edges; without the bounds, only package_reader::INSIDE_REACH
+     * holds them (the store checks again once it has read the model). A kit room keeps REACH.
+     */
+    public function test_model_place_reach_follows_model(): void {
+        $this->resetAfterTest();
+        // The airport room model's bounds: a 500 m ground and a sky dome.
+        $airport = ['min' => [-249.9, -57.4, -249.9], 'max' => [249.9, 230, 249.9]];
+        $at = function (array $position, ?array $bounds): ?array {
+            $doc = self::hall();
+            $doc['places'][1]['position'] = $position;
+            return composer_document::check(json_encode($doc), $bounds)[0];
+        };
+        // Before follow-up 3, a place 254 m out was refused by REACH even though the model reaches 250 m.
+        $doc = $at([254, 0.5, -30], $airport);
+        $this->assertNotNull($doc, 'within the bounds plus 5 m');
+        $this->assertSame([254.0, 0.5, -30.0], $doc['places'][1]['position']);
+        $this->assertNotNull($at([-254.5, 234, 254.5], $airport), 'every axis within 5 m of the bounds');
+        $this->assertNull($at([255.5, 0.5, -30], $airport), 'more than 5 m past the bounds along x');
+        $this->assertNull($at([12, 0.5, -255.5], $airport), 'more than 5 m past the bounds along z');
+        $this->assertNull($at([12, 235.5, -30], $airport), 'more than 5 m above the model');
+        $this->assertNull($at([12, -62.5, -30], $airport), 'more than 5 m below the model');
+
+        // A small model holds its places close.
+        $small = ['min' => [-2, 0, -2], 'max' => [2, 3, 2]];
+        $this->assertNull($at([12, 0.5, -30], $small));
+        $this->assertNotNull($at([6.5, 0.5, -6.5], $small));
+
+        // Bounds that are not numbers are as none.
+        $this->assertNotNull($at([254, 0.5, -30], ['min' => [NAN, 0, 0], 'max' => [1, 1, 1]]));
+        // With no bounds yet: anywhere within package_reader::INSIDE_REACH.
+        $this->assertNotNull($at([254, 0.5, -30], null));
+        $this->assertNotNull($at([500, 0.5, -500], null));
+        $this->assertNull($at([500.5, 0.5, 0], null));
+        $huge = ['min' => [-600, -1, -600], 'max' => [600, 10, 600]];
+        $this->assertNull($at([550, 0.5, 0], $huge), 'no further than a package allows');
+
+        // A kit room keeps its own rule, whatever bounds are passed.
+        $shop = self::shop();
+        [$kit] = composer_document::check(json_encode($shop), $airport);
+        $this->assertNotNull($kit);
+        $shop['places'][0]['position'] = [250, 0, 0];
+        $this->assertNull(composer_document::check(json_encode($shop), $airport)[0]);
+    }
+
+    /**
      * What each broken model composition changes in the good one.
      *
      * @return array [name => [name]]
@@ -539,7 +585,8 @@ final class composer_document_test extends \advanced_testcase {
                 $doc['levels'] = [['name' => 'ground', 'y' => 1]];
                 break;
             case 'farplace':
-                $doc['places'][1]['position'] = [250, 0, 0];
+                // Past package_reader::INSIDE_REACH: refused even before the model's bounds are known.
+                $doc['places'][1]['position'] = [501, 0, 0];
                 break;
             case 'unknownkind':
                 $doc['base']['kind'] = 'photo';

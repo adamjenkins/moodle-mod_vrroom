@@ -16,6 +16,7 @@
 
 namespace mod_vrroom\local\composer;
 
+use mod_vrroom\local\packages\package_reader;
 use mod_vrroom\local\scene\environment_registry;
 use mod_vrroom\local\scene\room_looks;
 use mod_vrroom\local\scene\room_screens;
@@ -77,8 +78,12 @@ final class composer_document {
     /** @var int Largest composition the server reads, in bytes (400 parts and 200 places fit in far less). */
     public const MAX_BYTES = 524288;
 
-    /** @var float Farthest a part or place may be from the origin in plan, in metres. */
+    /** @var float Farthest a part or place may be from the origin in plan, in metres (a kit room's; a model room's places
+     * follow its model, MODEL_REACH). */
     public const REACH = 200.0;
+
+    /** @var float How far past its model's bounds a model room's place may be, in metres, along x, y and z. */
+    public const MODEL_REACH = 5.0;
 
     /** @var float Largest width or depth of a resizable part, in metres. */
     public const MAX_SIZE = 50.0;
@@ -131,10 +136,16 @@ final class composer_document {
     /**
      * Check a composition.
      *
+     * A model room's places are checked against its model's bounds when they are given (the store reads the model, then
+     * checks again with them): within MODEL_REACH of the bounds along x, y and z. Without them, they need only be within
+     * package_reader::INSIDE_REACH, as every room's places must be. Kit rooms are not affected by the bounds.
+     *
      * @param string $json composer.json as the browser sent it
+     * @param array|null $modelbounds For a model room, its model's bounds {min: [x, y, z], max: [x, y, z]}
+     *     (composer_model::read_glb()'s), or null when they are not known yet.
      * @return array [doc|null (the composition with only the contract's keys, numbers as numbers), string[] errors]
      */
-    public static function check(string $json): array {
+    public static function check(string $json, ?array $modelbounds = null): array {
         if (strlen($json) > self::MAX_BYTES) {
             return [null, [get_string('composertoolarge', 'mod_vrroom', display_size(self::MAX_BYTES))]];
         }
@@ -204,7 +215,7 @@ final class composer_document {
         ) {
             $errors[] = get_string('composertoowide', 'mod_vrroom', self::MAX_EXTENT);
         }
-        $doc['places'] = self::check_places($places, $doc, $catalogue, $errors);
+        $doc['places'] = self::check_places($places, $doc, $catalogue, $errors, $model ? $modelbounds : null);
 
         if (array_key_exists('sky', $data)) {
             if (!is_string($data['sky']) || preg_match('/^#[0-9a-fA-F]{6}$/', $data['sky']) !== 1) {
@@ -499,16 +510,49 @@ final class composer_document {
      * @param array $doc The clean composition so far (its levels and parts).
      * @param array $catalogue The catalogue.
      * @param string[] $errors Errors, appended to.
+     * @param array|null $modelbounds For a model room, its model's bounds, or null (check()).
      * @return array The clean places.
      */
-    private static function check_places(array $places, array $doc, array $catalogue, array &$errors): array {
+    private static function check_places(
+        array $places,
+        array $doc,
+        array $catalogue,
+        array &$errors,
+        ?array $modelbounds = null
+    ): array {
         $extent = self::floor_extent($doc, $catalogue);
-        $inside = function ($point) use ($extent): bool {
+        $model = self::is_model($doc);
+        $box = null;
+        if (
+            $model && is_array($modelbounds) && self::is_vector($modelbounds['min'] ?? null)
+                && self::is_vector($modelbounds['max'] ?? null)
+        ) {
+            $box = [array_map('floatval', $modelbounds['min']), array_map('floatval', $modelbounds['max'])];
+        }
+        $inside = function ($point) use ($extent, $model, $box): bool {
             if (!self::is_vector($point)) {
                 return false;
             }
+            if ($model) {
+                // A model room: the walk floor places it, within the model's reach and within what a package allows.
+                if (count(array_filter($point, fn($v) => abs((float)$v) <= package_reader::INSIDE_REACH)) !== 3) {
+                    return false;
+                }
+                if ($box === null) {
+                    return true;
+                }
+                for ($a = 0; $a < 3; $a++) {
+                    if (
+                        (float)$point[$a] < $box[0][$a] - self::MODEL_REACH
+                            || (float)$point[$a] > $box[1][$a] + self::MODEL_REACH
+                    ) {
+                        return false;
+                    }
+                }
+                return true;
+            }
             if ($extent === null) {
-                // A model room (or a kit room with no floor, refused already): the walk floor places it, within reach.
+                // A kit room with no floor (refused already): within reach.
                 return count(array_filter($point, fn($v) => abs((float)$v) <= self::REACH)) === 3;
             }
             return $point[0] >= $extent['min'][0] - self::MARGIN && $point[0] <= $extent['max'][0] + self::MARGIN

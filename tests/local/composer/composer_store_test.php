@@ -358,6 +358,19 @@ final class composer_store_test extends \advanced_testcase {
     }
 
     /**
+     * A floor strip 2 m wide from x -2 to 253 at y 0, as an uploaded model: a model reaching further than
+     * composer_document::REACH (200 m).
+     *
+     * @return string GLB bytes
+     */
+    private static function strip_model(): string {
+        return composer_walk::glb([
+            'positions' => [-2, 0, -1, 253, 0, -1, 253, 0, 1, -2, 0, 1],
+            'indices' => [0, 2, 1, 0, 3, 2],
+        ]);
+    }
+
+    /**
      * A GLB with only a JSON chunk.
      *
      * @param array $gltf The glTF JSON.
@@ -601,6 +614,29 @@ final class composer_store_test extends \advanced_testcase {
         $doc['places'][1]['position'] = [1, 0, 1];
         $e = $this->refused_model($fx, $doc, 'composerrefusedwalk');
         $this->assertStringContainsString(get_string('composerproblemstartblocked', 'mod_vrroom'), $e->getMessage());
+    }
+
+    /**
+     * A model room's places reach as far as its model does: a spot 252 m out on a 255 m model is kept (REACH, 200 m,
+     * refused it before stage 3 follow-up 3), and a spot more than 5 m past a small model's bounds is refused as a
+     * composition error, before the walk.
+     */
+    public function test_model_places_follow_model_bounds(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        self::store_asset($fx->context, 'hall.glb', self::strip_model());
+        $doc = self::hall();
+        $doc['places'][1]['position'] = [252, 0, 0];
+        $saved = $this->save_model($fx, $doc);
+        $kept = package_store::file($DB->get_record('vrroom_packages', ['id' => $saved['packageid']]), 'composer.json');
+        $this->assertEquals([252, 0, 0], json_decode($kept->get_content(), true)['places'][1]['position']);
+
+        $fx2 = $this->setup_activity();
+        self::store_asset($fx2->context, 'hall.glb', self::floor_model());
+        $far = self::hall();
+        $far['places'][1]['position'] = [7.5, 0, 0];
+        $e = $this->refused_model($fx2, $far, 'composerrefused');
+        $this->assertStringContainsString('stage', $e->getMessage());
     }
 
     /**
