@@ -92,7 +92,7 @@ import {createDaylight, weatherOf} from 'vrroomruntime_builtin/daylight';
 import {createWeather} from 'vrroomruntime_builtin/weather';
 import {createSharedRoom} from 'vrroomruntime_builtin/sharedroom';
 import {needsOf, pickUp, helpersNear, heavyHold, stillHelping, helpDistance, gripsOf, assignGrips, helperSpot, helperMove,
-    afterLostTake, HOLD_HANDS, holdPose}
+    afterLostTake, HOLD_HANDS, holdPose, handsAhead}
     from 'vrroomruntime_builtin/heavy';
 import {prime as primeSound, setMuted, isMuted, followMedia, bindSoundButton, playChime, playDoor, playAnnouncement}
     from 'vrroomruntime_builtin/sound';
@@ -3115,8 +3115,23 @@ const run = (p) => { // eslint-disable-line complexity
         const taken = assignGrips(grips.world, holderAt, helpers);
         return {grips: grips, holder: taken.holder, helpers: taken.helpers, self: self};
     };
+    // How far the front of this visitor's own chest or belly reaches ahead of their head (torsoFront() of their look,
+    // live/avatarmodel-lazy, loaded when first needed): a piece they carry, and the spot they help from, keep clear of it.
+    // Until it has loaded (a moment), the deepest there is (a broad body in a hanbok, pose audit 2026-12-15).
+    let ownfront = null;
+    let ownfrontasked = false;
+    const ownFront = () => {
+        if (ownfront === null && !ownfrontasked) {
+            ownfrontasked = true;
+            window.require(['vrroomruntime_builtin/live/avatarmodel-lazy'], (model) => {
+                const look = selfLookOf(p);
+                ownfront = model.torsoFront((look && look.appearance) || null);
+            }, (e) => Log.debug(e));
+        }
+        return ownfront === null ? 0.31 : ownfront;
+    };
     // A held piece several carry, with its helpers' hands on it: level, from the holder's hands forward, the holder's
-    // grip (the first) at their hands (carry.js carryPose()).
+    // grip (the first) at their hands (carry.js carryPose()), far enough ahead that its near end is clear of their body.
     const carryPose = (key) => {
         const now = heavyholds.get(key);
         const body = physics.get(key);
@@ -3127,9 +3142,10 @@ const run = (p) => { // eslint-disable-line complexity
         const here = gripsHere(key);
         const eye = camera.getWorldPosition(new THREE.Vector3());
         const ahead = camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
-        const hands = eye.clone().addScaledVector(ahead, HOLD_HANDS.ahead);
+        const box = {min: body.box.min.toArray(), max: body.box.max.toArray()};
+        const hands = eye.clone().addScaledVector(ahead, handsAhead(ownFront(), box));
         hands.y -= HOLD_HANDS.below;
-        const pose = holdPose(THREE, {box: {min: body.box.min.toArray(), max: body.box.max.toArray()}, needs: thingNeeds(key),
+        const pose = holdPose(THREE, {box: box, needs: thingNeeds(key),
             hands: hands, ahead: ahead, grips: here ? here.world : [], holderAt: eye.toArray(), grip: posegrips.get(key)});
         posegrips.set(key, pose.grip);
         return {position: pose.position, quaternion: pose.quaternion};
@@ -3159,7 +3175,9 @@ const run = (p) => { // eslint-disable-line complexity
         if (!mine) {
             return;
         }
-        const spot = helperSpot(mine, taken.grips.world[taken.holder]);
+        const body = physics.get(myhelp);
+        const spot = helperSpot(mine, taken.grips.world[taken.holder], ownFront(),
+            body && body.box ? {min: body.box.min.toArray(), max: body.box.max.toArray()} : null);
         const [fx, fy, fz] = controls.getPosition();
         const off = Math.hypot(fx - spot.at[0], fz - spot.at[1]);
         const t = Date.now();

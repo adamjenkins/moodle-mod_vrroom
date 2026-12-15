@@ -139,6 +139,32 @@ export const HELPER_BEYOND = 0.25;
  */
 export const HOLD_HANDS = Object.freeze({ahead: 0.3, below: 0.65});
 
+/** @var {number} The gap (m) kept between a carried piece's end and the front of a carrier's chest or belly. */
+export const CARRY_CLEAR = 0.05;
+
+/**
+ * How far a piece several carry reaches past an end grip, along its long side (m): the part between a carrier's hands and
+ * their body.
+ *
+ * @param {Object} box {min, max} the piece's box in its own frame
+ * @returns {number}
+ */
+export const pastGrip = (box) => {
+    const size = [0, 1, 2].map((k) => box.max[k] - box.min[k]);
+    return (1 - GRIP_INSET) * Math.max(...size) / 2;
+};
+
+/**
+ * How far ahead of the eye (m, level) the holder's hands go: HOLD_HANDS.ahead, or farther so the piece's near end is
+ * CARRY_CLEAR in front of their chest or belly (pose audit 2026-12-15, item 4: a 1.7 m log's near end went into a broad
+ * belly; agreed with VR Avatar, whose torsoFront() says where the body's front is).
+ *
+ * @param {number} front how far the front of their chest or belly is ahead of the head's middle line (torsoFront(), m)
+ * @param {Object} box {min, max} the piece's box in its own frame
+ * @returns {number}
+ */
+export const handsAhead = (front, box) => Math.max(HOLD_HANDS.ahead, (Number(front) || 0) + pastGrip(box) + CARRY_CLEAR);
+
 /**
  * The grip points of a piece several carry, along its longest side: two ends for two people, the ends and the middle
  * for three, the ends and two between for four. Each is in the piece's own frame (its box, physics.js: metres from the
@@ -223,13 +249,17 @@ export const assignGrips = (grips, holderAt, helpers) => {
  *
  * @param {number[]} grip their grip (world [x, y, z])
  * @param {number[]} holderGrip the holder's grip (world [x, y, z])
+ * @param {number} [front] how far the front of the helper's chest or belly is ahead of their head's middle line
+ *     (torsoFront(), m): with box, far enough back that the piece's end is CARRY_CLEAR in front of it
+ * @param {Object} [box] {min, max} the piece's box in its own frame
  * @returns {Object} {at: [x, z] the feet's floor point, face: [x, y, z] the point to face}
  */
-export const helperSpot = (grip, holderGrip) => {
+export const helperSpot = (grip, holderGrip, front = 0, box = null) => {
     const dx = grip[0] - holderGrip[0];
     const dz = grip[2] - holderGrip[2];
     const len = Math.hypot(dx, dz) || 1;
-    return {at: [grip[0] + dx / len * HELPER_BEYOND, grip[2] + dz / len * HELPER_BEYOND], face: holderGrip.slice()};
+    const beyond = box ? Math.max(HELPER_BEYOND, (Number(front) || 0) + pastGrip(box) + CARRY_CLEAR) : HELPER_BEYOND;
+    return {at: [grip[0] + dx / len * beyond, grip[2] + dz / len * beyond], face: holderGrip.slice()};
 };
 
 /** @var {Object} How far (m) a helper may be from their spot before they are moved there: on screen, in a headset. */
