@@ -65,6 +65,9 @@ const NEAR = 1.2;
  */
 const XR_LEAVE = Object.freeze({far: 0.5, wait: 3});
 
+/** @var {number[]} A rider coming from behind a seat goes round by a point this far ahead of it and to the side (m). */
+const ROUND = [0.3, 0.75];
+
 /** @var {number} How far (m) a person must keep from a standing point for it to be free. */
 const CLEAR = 0.5;
 
@@ -151,6 +154,61 @@ export const seatShape = (seat, ray) => {
         return hit !== null && Math.abs(hit[1] - y) <= WIDE_LEVEL;
     };
     return {back: backs >= 2, wide: level(1) && level(-1)};
+};
+
+/**
+ * Where one stands to sit on a seat, and to get up (owner, 2026-12-15: "they should sit down from the front of the
+ * chair, not from the back ... if there's something blocking the front of the chair, then they can come in from the
+ * side"): in front of the seat, along its facing, or as near the front as is clear, round to the side (never behind).
+ * The room's own standing point is kept when it is in front (least m ahead of the seat's point: a gap under a table the
+ * room chose); one behind is not (36 of the SIST courtyard's 48 seats had theirs 0.63 m behind: the walk went round the
+ * back and the ride in went over the backrest). Tried in turn: each turn from the facing (degrees, either side) at each
+ * distance (m from the seat's point).
+ */
+export const FRONT = Object.freeze({least: 0.2, turns: [0, 25, 50, 75, 95], out: [0.6, 0.75, 0.9]});
+
+/**
+ * The seat's spot in front (FRONT).
+ *
+ * @param {Object} seat {position, yaw (degrees; 0 faces +z), approach}.
+ * @param {Function} open (x, z) => the floor's y there when one can stand there (on the floor, nothing over it), or null.
+ * @returns {number[]} [x, y, z].
+ */
+export const frontSpot = (seat, open) => {
+    const yaw = Number(seat.yaw) * Math.PI / 180;
+    const [x, , z] = seat.position.map(Number);
+    const a = seat.approach.map(Number);
+    if ((a[0] - x) * Math.sin(yaw) + (a[2] - z) * Math.cos(yaw) >= FRONT.least) {
+        return a;
+    }
+    for (const turn of FRONT.turns) {
+        for (const sign of turn ? [1, -1] : [1]) {
+            for (const out of FRONT.out) {
+                const t = yaw + sign * turn * Math.PI / 180;
+                const px = x + out * Math.sin(t);
+                const pz = z + out * Math.cos(t);
+                const y = open(px, pz);
+                if (y !== null && y !== undefined) {
+                    return [px, y, pz];
+                }
+            }
+        }
+    }
+    return [x + FRONT.out[0] * Math.sin(yaw), a[1], z + FRONT.out[0] * Math.cos(yaw)];
+};
+
+/**
+ * Where a seat is from a point, in plan: how far ahead of the seat (along its facing) and to its side.
+ *
+ * @param {Object} seat {position, yaw}.
+ * @param {number[]} p [x, y, z].
+ * @returns {number[]} [ahead, side] (m).
+ */
+const seatLocal = (seat, p) => {
+    const yaw = Number(seat.yaw) * Math.PI / 180;
+    const dx = p[0] - seat.position[0];
+    const dz = p[2] - seat.position[2];
+    return [dx * Math.sin(yaw) + dz * Math.cos(yaw), dx * Math.cos(yaw) - dz * Math.sin(yaw)];
 };
 
 /**
@@ -296,6 +354,8 @@ export const createSeats = (THREE, env) => {
     let nodes = [];
     let roomroot = null;
     let shapes = [];
+    // Where one stands to sit on each seat (spotOf()), found when first asked.
+    let spots = [];
     let pending = -1;
     let mine = 0;
     const strings = {};
@@ -335,9 +395,10 @@ export const createSeats = (THREE, env) => {
      */
     const onLeave = (reason) => {
         const seat = seats[mine - 1];
+        const mine0 = mine - 1;
         setMine(0);
         if (reason === 'move' && seat) {
-            controls.standUp(freeSpot(seat.approach, env.walk(), env.people()));
+            controls.standUp(freeSpot(spotOf(mine0), env.walk(), env.people()));
         }
         say('seatstanding');
     };
@@ -348,8 +409,9 @@ export const createSeats = (THREE, env) => {
         if (!seat) {
             return;
         }
+        const i = mine - 1;
         setMine(0);
-        controls.standUp(freeSpot(seat.approach, env.walk(), env.people()));
+        controls.standUp(freeSpot(spotOf(i), env.walk(), env.people()));
         say('seatstanding');
     };
     const onStandButton = () => standUp();
@@ -401,7 +463,20 @@ export const createSeats = (THREE, env) => {
         const seat = seats[i];
         const eye = Number(env.eye) || 1.6;
         const point = [seat.position[0], seat.position[1] + SEATED_EYE - eye, seat.position[2]];
-        if (controls.sit(point, seat.yaw, onLeave, seat.approach, Number(seat.pitch) || 0)) {
+        const spot = spotOf(i);
+        // From behind or beside the seat (a flier: the walk comes round by itself), first round to the side the
+        // rider is on, clear of the backrest, then to the spot in front.
+        const [ahead, side] = seatLocal(seat, controls.getPosition());
+        const via = [];
+        if (ahead < FRONT.least) {
+            const round = side >= 0 ? 1 : -1;
+            const yaw = Number(seat.yaw) * Math.PI / 180;
+            const out = [ROUND[0], round * ROUND[1]];
+            via.push([seat.position[0] + out[0] * Math.sin(yaw) + out[1] * Math.cos(yaw), Math.max(spot[1],
+                controls.getPosition()[1]), seat.position[2] + out[0] * Math.cos(yaw) - out[1] * Math.sin(yaw)]);
+        }
+        via.push(spot);
+        if (controls.sit(point, seat.yaw, onLeave, via, Number(seat.pitch) || 0)) {
             setMine(i + 1);
             say('seatsitting', label(seat));
         }
@@ -418,7 +493,8 @@ export const createSeats = (THREE, env) => {
             return;
         }
         // A standing point in a zone closed to the visitor now: no way in by sitting (houserules.js refuses()).
-        if (typeof env.closed === 'function' && env.closed(seat.approach)) {
+        const spot = spotOf(i);
+        if (typeof env.closed === 'function' && env.closed(spot)) {
             return;
         }
         if (env.taken().has(i + 1)) {
@@ -430,8 +506,9 @@ export const createSeats = (THREE, env) => {
             return;
         }
         const p = controls.getPosition();
-        const level = Math.abs(p[1] - seat.approach[1]) < 1;
-        if (level && Math.hypot(p[0] - seat.approach[0], p[2] - seat.approach[2]) <= NEAR) {
+        const level = Math.abs(p[1] - spot[1]) < 1;
+        // Near the spot and in front of the seat (from behind or beside it, the walk goes round).
+        if (level && Math.hypot(p[0] - spot[0], p[2] - spot[2]) <= NEAR && seatLocal(seat, p)[0] >= FRONT.least) {
             sitOn(i);
             return;
         }
@@ -440,7 +517,7 @@ export const createSeats = (THREE, env) => {
             sitOn(i);
             return;
         }
-        if (controls.walkToGoal(seat.approach, {land: true, nojump: true})) {
+        if (controls.walkToGoal(spot, {land: true, nojump: true})) {
             pending = i;
         }
     };
@@ -597,6 +674,33 @@ export const createSeats = (THREE, env) => {
         return shapes[i];
     };
 
+    /**
+     * Where one stands to sit on a seat and to get up (frontSpot()), found once per room, when first asked: on the walk
+     * mesh, with nothing over it lower than a person's middle (a table, the chair itself).
+     *
+     * @param {number} i The seat's index.
+     * @returns {number[]} [x, y, z].
+     */
+    const spotOf = (i) => {
+        if (!spots[i]) {
+            const seat = seats[i];
+            const floor = Number(seat.approach[1]);
+            if (roomroot) {
+                roomroot.updateMatrixWorld(true);
+            }
+            const walk = env.walk();
+            spots[i] = frontSpot(seat, (x, z) => {
+                const y = walk ? walk.heightAt(x, z, floor, 0.3) : floor;
+                if (y === null || y === undefined) {
+                    return null;
+                }
+                const over = roomroot ? topAt(x, z, y + 1.0) : null;
+                return over !== null && over > y + 0.1 ? null : y;
+            });
+        }
+        return spots[i];
+    };
+
     return {
         /**
          * Take this room's seats (none in a photo room).
@@ -614,6 +718,7 @@ export const createSeats = (THREE, env) => {
                 .map((s) => Object.assign({}, s, {yaw: Number(s.yaw) || 0})) : [];
             nodes = seats.map((s) => (s.trigger ? findNode(root, String(s.trigger)) : null));
             shapes = [];
+            spots = [];
             (env.helpLines || []).forEach((line) => line.classList.toggle('d-none', !seats.length));
         },
 
@@ -730,7 +835,8 @@ export const createSeats = (THREE, env) => {
                 pending = -1;
                 const p = controls.getPosition();
                 const seat = seats[i];
-                if (seat && Math.hypot(p[0] - seat.approach[0], p[2] - seat.approach[2]) <= NEAR) {
+                const spot = seat ? spotOf(i) : null;
+                if (seat && Math.hypot(p[0] - spot[0], p[2] - spot[2]) <= NEAR) {
                     if (env.taken().has(i + 1)) {
                         refuse(i);
                     } else {
