@@ -2447,12 +2447,14 @@ export const CAPE = Object.freeze({cols: 10, rows: 9, wrap: 1.85, over: 0.04, ri
  * avatarzfight.test.mjs). Each layer is drawn with a polygon offset of its level (factor and units times it) towards
  * the camera: the body 0, the hips over the tops of the legs 0.5, what lies on the body 1 (costume parts 1 and on by
  * order, each over the last), on that 2. A constant offset only (units): with a slope factor (-1) a layer came through
- * at silhouettes, and SwiftShader counted more flips than with none (cape-jitter-2026-12-15 in the dev-docs).
+ * at silhouettes, and SwiftShader counted more flips than with none (cape-jitter-2026-12-15 in the dev-docs). Only at a
+ * distance (from near, m, none; full at far): nearer, the depth buffer tells the layers apart by itself, and an offset
+ * only let a layer show through what lies over it (a tailcoat's shirt front through its lapels, a knight's tabard).
  */
 const DEPTH_LAYERS = Object.freeze({levels: {torsohips: 0.5, facescreen: 1, strands: 1, lefthand: 1, righthand: 1,
     leftshoeupper: 1, rightshoeupper: 1, leftshoesole: 1, rightshoesole: 1, costumepart: 1, beardface: 2, beardlower: 2,
     ties: 2, costumecloth: 2.5, lefthem: 2, righthem: 2, leftshoecollar: 2, rightshoecollar: 2, cloth: 2.5},
-    part: 0.2, factor: 0, units: -4});
+    part: 0.2, factor: 0, units: -2, near: 6, far: 10});
 
 /**
  * The ghost of flying through walls (owner, 2026-12-05: "a little bit see-through, so a little ghosty ... still be
@@ -6195,6 +6197,8 @@ export const createAvatar = (THREE, appearance, options) => {
      * would move both). Costume parts go one over another in the order they were made. Cheap when nothing changed.
      */
     function layerDepths() {
+        const seen = new THREE.Vector3();
+        const eye = new THREE.Vector3();
         let part = 0;
         group.traverse((o) => {
             if (!o.isMesh) {
@@ -6220,7 +6224,10 @@ export const createAvatar = (THREE, appearance, options) => {
                     kept.on = material.polygonOffset;
                     kept.factor = material.polygonOffsetFactor;
                     kept.units = material.polygonOffsetUnits;
-                    const l = this.userData.depthlevel || 0;
+                    const away = camera ? seen.setFromMatrixPosition(this.matrixWorld)
+                        .distanceTo(eye.setFromMatrixPosition(camera.matrixWorld)) : 0;
+                    const l = (this.userData.depthlevel || 0) * Math.max(0, Math.min(1, (away - DEPTH_LAYERS.near) /
+                        (DEPTH_LAYERS.far - DEPTH_LAYERS.near)));
                     material.polygonOffset = l > 0 || kept.on;
                     material.polygonOffsetFactor = kept.factor + DEPTH_LAYERS.factor * l;
                     material.polygonOffsetUnits = kept.units + DEPTH_LAYERS.units * l;

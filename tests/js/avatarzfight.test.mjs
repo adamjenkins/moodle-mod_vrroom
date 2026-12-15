@@ -71,7 +71,10 @@ const triangles = (m) => {
 };
 
 /** How far a mesh is drawn towards the camera (0 none; more negative: in front), as the renderer sees it when it draws it. */
+// Seen from 20 m, where the depth buffer is coarsest of the distances FIGHT is worked out for.
 const camera = new THREE.PerspectiveCamera(60, 1, NEAR, 100);
+camera.position.set(0, 1.6, -20);
+camera.updateMatrixWorld(true);
 const offsetOf = (m) => {
     const mat = Array.isArray(m.material) ? m.material[0] : m.material;
     m.onBeforeRender(null, null, camera, m.geometry, mat, null);
