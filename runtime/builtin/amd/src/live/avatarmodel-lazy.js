@@ -2695,6 +2695,8 @@ export const createAvatar = (THREE, appearance, options) => {
     group.add(cape);
     let capesim = null;
     let capeclock = null;
+    // How far what the costume wears stands out behind the back where the cape hangs (m, the torso's frame; wornBack()).
+    let capeworn = 0;
     const capematrix = new THREE.Matrix4();
     const capeinverse = new THREE.Matrix4();
     const capev = new THREE.Vector3();
@@ -6178,7 +6180,10 @@ export const createAvatar = (THREE, appearance, options) => {
         capematrix.compose(capev.set(bodycentre[0], bodycentre[1], bodycentre[2]), capeq, capeone);
         capeinverse.copy(capematrix).invert();
         const cols = CAPE.cols + 1;
-        const body = capeBody(spec);
+        if (!capesim) {
+            capeworn = wornBack(spec);
+        }
+        const body = capeBody(spec, capeworn);
         const arms = capeArms(spec);
         const world = (v) => capev.set(v[0], v[1], v[2]).applyMatrix4(capematrix).toArray();
         const anchors = body.top.map(world);
@@ -6249,12 +6254,13 @@ export const createAvatar = (THREE, appearance, options) => {
      * back of the neck) and what it must stay outside of.
      *
      * @param {Object} spec Body shape.
+     * @param {number} worn How far what the costume wears stands out behind the back (wornBack()): the cape hangs over it.
      * @returns {Object} {top: [[x, y, z]], y (the shoulders' top), ex, ez (the half widths it stays outside, below y),
      *     back, ax (the shoulders' half width)}
      */
-    function capeBody(spec) {
+    function capeBody(spec, worn = 0) {
         const sp = shoulderPoint(spec, 0);
-        const back = spec.radius * TORSO_DEPTH + CAPE.clear;
+        const back = Math.max(spec.radius * TORSO_DEPTH, worn) + CAPE.clear;
         const ax = Math.abs(sp[0]) + CAPE.over;
         const y = sp[1] + CAPE.rise;
         const top = [];
@@ -6355,6 +6361,46 @@ export const createAvatar = (THREE, appearance, options) => {
                 p[i] = capev.toArray();
             }
         }
+    }
+
+    /**
+     * How far the costume's own parts stand out behind the back where the cape hangs (m, the torso's frame, +Z behind):
+     * a hoodie's hood lay 2 cm through the cape, an astronaut's pack 14.5 cm (owner, 2026-12-15, the cape through the
+     * arms; tests/js/avatarcapearms.test.mjs). Read when the cape is hung (first shown).
+     *
+     * @param {Object} spec Body shape.
+     * @returns {number} 0 without a costume part there.
+     */
+    function wornBack(spec) {
+        const sp = shoulderPoint(spec, 0);
+        const ax = Math.abs(sp[0]) + CAPE.over;
+        const top = sp[1] + CAPE.rise + CAPE.collar;
+        group.updateMatrixWorld(true);
+        const back = new THREE.Matrix4().copy(group.matrixWorld).invert();
+        const m = new THREE.Matrix4();
+        const v = new THREE.Vector3();
+        let most = 0;
+        group.traverse((o) => {
+            if (!o.isMesh || o.name !== 'costumepart' || !o.geometry || !o.geometry.attributes.position) {
+                return;
+            }
+            let shown = true;
+            o.traverseAncestors((up) => {
+                shown = shown && (up.visible || up === group.parent);
+            });
+            if (!shown || !o.visible) {
+                return;
+            }
+            m.multiplyMatrices(capeinverse, back).multiply(o.matrixWorld);
+            const p = o.geometry.attributes.position;
+            for (let i = 0; i < p.count; i++) {
+                v.fromBufferAttribute(p, i).applyMatrix4(m);
+                if (Math.abs(v.x) < ax && v.y < top && v.y > top - CAPE.length && v.z > most) {
+                    most = v.z;
+                }
+            }
+        });
+        return most;
     }
 
     /**

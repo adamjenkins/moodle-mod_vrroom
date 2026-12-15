@@ -105,3 +105,48 @@ test('flying, the cape is pushed out of the way of the arms: none of it inside a
     });
     assert.equal(bad.length, 0, bad.join('; '));
 });
+
+test('flying, the cape hangs over what a costume wears on its back (a hoodie\'s hood), not through it', () => {
+    // The hood lies on the upper back up to 5.6 cm out; the cape kept 2.5 cm behind the body and the hood came through it.
+    const bad = [];
+    ['hoodie', 'wintercoat', 'knight', 'astronaut', 'explorer'].forEach((outfit) => {
+        clock = 1000;
+        const scene = new THREE.Scene();
+        const a = AM.createAvatar(THREE, {schema: 'vrroom-avatar/1', outfit: outfit, hair: 'short', body: 'broad'}, {seed: 'a'});
+        scene.add(a.group);
+        a.setGround(0);
+        a.setFlyMode('fly');
+        a.setFlying(true);
+        for (; clock < 4000; clock += 33) {
+            a.setPose({h: [0, 2.6, 0, 0, 0, 0, 1], l: null, r: null}, '3d');
+            a.update(clock);
+        }
+        a.group.updateMatrixWorld(true);
+        const worn = [];
+        a.group.traverse((o) => {
+            if (o.isMesh && o.visible && o.name === 'costumepart') {
+                const p = o.geometry.attributes.position;
+                for (let i = 0; i < p.count; i++) {
+                    worn.push(new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld));
+                }
+            }
+        });
+        const cape = a.group.getObjectByName('cape');
+        const p = cape.geometry.attributes.position;
+        let worst = 0;
+        for (let i = 11; i < p.count; i++) {
+            const c = new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(cape.matrixWorld);
+            // Behind the body (+Z), what is worn right in front of this cape point is behind the cape: it shows through.
+            worn.forEach((w) => {
+                if (w.z > 0.05 && Math.abs(w.x - c.x) < 0.02 && Math.abs(w.y - c.y) < 0.02) {
+                    worst = Math.max(worst, w.z - c.z);
+                }
+            });
+        }
+        if (worst > 0.003) {
+            bad.push(`${outfit}: worn ${(worst * 1000).toFixed(0)} mm through the cape`);
+        }
+        a.dispose();
+    });
+    assert.equal(bad.length, 0, bad.join('; '));
+});
