@@ -365,6 +365,8 @@ export const createSeats = (THREE, env) => {
     // Where one stands to sit on each seat (spotOf()), found when first asked.
     let spots = [];
     let pending = -1;
+    // A seat clicked during a ride (sitting down, standing up): taken when the ride ends (use()).
+    let after = -1;
     let mine = 0;
     const strings = {};
     ['seatsitting', 'seatstanding', 'seattaken', 'seattakenby'].forEach((key) => {
@@ -520,6 +522,18 @@ export const createSeats = (THREE, env) => {
         }
         if (env.isXr()) {
             sitInHeadset(i);
+            return;
+        }
+        // Seated on another seat: stand up first, then go from where one stands (from the chair itself the walk finds no
+        // floor, and the ride in went straight over the backrests: a raked lecture hall's row behind). During a ride
+        // (sitting down, standing up) the click waits for it: a walk asked then was lost (nothing happened).
+        if (mine > 0) {
+            after = i;
+            standUp();
+            return;
+        }
+        if (typeof controls.isRiding === 'function' && controls.isRiding()) {
+            after = i;
             return;
         }
         const p = controls.getPosition();
@@ -732,6 +746,7 @@ export const createSeats = (THREE, env) => {
          */
         setRoom(root, ...environments) {
             pending = -1;
+            after = -1;
             xrseat = null;
             setMine(0);
             roomroot = root;
@@ -852,6 +867,11 @@ export const createSeats = (THREE, env) => {
                     leaveHeadsetSeat();
                 }
             }
+            if (after >= 0 && !(typeof controls.isRiding === 'function' && controls.isRiding())) {
+                const i = after;
+                after = -1;
+                use(i);
+            }
             if (pending >= 0 && !controls.isWalking()) {
                 const i = pending;
                 pending = -1;
@@ -897,6 +917,7 @@ export const createSeats = (THREE, env) => {
             nodes = [];
             roomroot = null;
             pending = -1;
+            after = -1;
         },
     };
 };
