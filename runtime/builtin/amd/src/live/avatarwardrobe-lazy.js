@@ -722,8 +722,10 @@ const noPoints = (positions, cols, rings, ring, most) => {
         for (let pass = 0; pass < STEP_PASSES; pass++) {
             const was = cols.map((col, i) => positions[at(i)]);
             for (let i = 0; i < last; i++) {
-                const before = i > 0 ? i - 1 : ring ? last - 1 : -1;
-                const after = i < last - 1 ? i + 1 : ring ? 0 : -1;
+                // Round a ring the first and last are neighbours; across an opening they are not (-1).
+                const wrap = (k) => (ring ? (k + last) % last : k);
+                const before = i > 0 || ring ? wrap(i - 1) : -1;
+                const after = i < last - 1 || ring ? wrap(i + 1) : -1;
                 if (cols[i].still) {
                     continue;
                 }
@@ -744,7 +746,10 @@ const noPoints = (positions, cols, rings, ring, most) => {
 };
 /** @var {number} Seated, the most (m) a point of the cloth hangs below a neighbour in its ring (noPoints()). */
 const STEP_MOST = 0.03;
-/** @var {number} Cloth this long at most (m: to mid-calf, the long skirt) comes down from the seat to the knees gently (noPoints()). */
+/**
+ * @var {number} Cloth this long at most (m: to mid-calf, the long skirt) comes down from the seat to the knees gently
+ * (noPoints()).
+ */
 const STEP_LENGTH = 0.62;
 /** @var {number} How many times noPoints() goes round each ring (a sheer edge comes down over this many columns). */
 const STEP_PASSES = 6;
