@@ -193,6 +193,9 @@ const KNEE_UP = 2.5;
  *   above the body's top, the height of a collar), at most stemshare of the way up to its top: it bent from its foot,
  *   so a seated trunk's lean put the neck 2 cm behind the body's axis at a collar's top edge and through the back of
  *   the collar (owner, 2026-12-15: the tailcoat on a bench, "the neck fading in and out of the collar");
+ * - fold: how much of the most a ring may turn from the one before without folding behind it (the sine of the turn at most
+ *   fold times the gap between them over the radius): square to a bend tighter than the neck's radius, the inside of
+ *   the bend folded back (dev-docs OPEN-BUG-neck-back-jump-2026-12-15);
  * - thinnest: the least thickness (a slim body's limbs are 0.82, which made the neck a peg);
  * - flare: its outline up from its foot, [distance (m), radius in neck radii], into the slope of the shoulders;
  * - sides and rings (parameters along the curve, 0 the foot, 1 the top, which is closed);
@@ -200,7 +203,7 @@ const KNEE_UP = 2.5;
  *   underside of the head, not like a wall facing the light (it read paler than the face).
  */
 const NECK = Object.freeze({radius: 0.056, overlap: 0.03, depth: 0.55, behind: 0.06, follow: 0.5, thinnest: 0.92,
-    aside: 0.03, inside: 0.2, rise: 0.5, enter: 0.3, stem: 0.072, stemshare: 0.6,
+    aside: 0.03, inside: 0.2, rise: 0.5, enter: 0.3, stem: 0.072, stemshare: 0.6, fold: 0.9,
     flare: [[0, 1.24], [0.01, 1.17], [0.022, 1.08], [0.034, 1.02], [0.046, 1.0]],
     sides: 18, rings: [0, 0.08, 0.16, 0.25, 0.35, 0.45, 0.55, 0.66, 0.78, 0.9, 1], shade: [0.35, 0.95]});
 
@@ -1396,6 +1399,17 @@ const neckGeometry = (THREE) => {
 };
 
 /**
+ * A neck on its own, for tests and tools: its mesh (neckGeometry()) and its bender (neckBender()).
+ *
+ * @param {Object} THREE three.js.
+ * @returns {{neck: Object, bend: Object}} The mesh and {place(state)}.
+ */
+export const createNeck = (THREE) => {
+    const neck = new THREE.Mesh(neckGeometry(THREE));
+    return {neck: neck, bend: neckBender(THREE, neck)};
+};
+
+/**
  * Bends the neck each frame: a cubic curve leaving the body along the body's up and entering the head along the
  * head's own up (from its turn), each ring square to the curve and kept from twisting by the body's side axis.
  *
@@ -1486,14 +1500,33 @@ const neckBender = (THREE, neck) => {
             }
             neck.userData.length = arc[ARC];
             neck.visible = span > 1e-4;
+            // Each ring square to the curve, but turned from the ring before at most as far as the gap between them
+            // allows (NECK.fold): turned further, the inside of a bend tighter than the neck's radius folds back behind
+            // the ring before (seated back, the back of a wider neck hung down over the collar's top edge). A ring
+            // held back catches up further on. The top ring turns freely: it and its cap lie inside the head, where a
+            // fold is not seen, square to the curve and clear of the head's surface however far it tips.
+            let before = null;
+            let beforeat = null;
             NECK.rings.forEach((t, r) => {
-                const [p, tangent] = along(t);
-                const side = unit(sub(side0, scale(tangent, dot(side0, tangent))));
-                const other = cross(tangent, side);
+                const [p, curveway] = along(t);
                 // Its flare by the distance along it from the foot (the curve's parameter is not: the stem is quick).
                 const f = t * ARC;
                 const j = Math.min(ARC - 1, Math.floor(f));
                 const radius = s.radius * neckFlare(arc[j] + (arc[j + 1] - arc[j]) * (f - j));
+                let tangent = curveway;
+                if (before && r < NECK.rings.length - 1) {
+                    const gap = dot(sub(p, beforeat), before);
+                    const most = Math.asin(clamp(NECK.fold * gap / radius, 0, 1));
+                    const turn = Math.acos(clamp(dot(before, curveway), -1, 1));
+                    if (turn > most) {
+                        const towards = unit(sub(curveway, scale(before, dot(before, curveway))));
+                        tangent = unit(add(scale(before, Math.cos(most)), scale(towards, Math.sin(most))));
+                    }
+                }
+                before = tangent;
+                beforeat = p;
+                const side = unit(sub(side0, scale(tangent, dot(side0, tangent))));
+                const other = cross(tangent, side);
                 // Its normals turn to the head's down, more up the neck: under the jaw it is in the jaw's light.
                 const w = NECK.shade[0] + (NECK.shade[1] - NECK.shade[0]) * clamp((t - 0.2) / 0.45, 0, 1);
                 for (let i = 0; i < n; i++) {
