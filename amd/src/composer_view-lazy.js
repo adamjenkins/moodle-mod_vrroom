@@ -771,7 +771,7 @@ export const createView = (region, handlers) => {
                 holder.add(copy);
                 showProp(holder, activelevel);
                 return copy;
-            });
+            }).catch(() => null); // A model that cannot be read keeps its stand-in box.
         });
     };
 

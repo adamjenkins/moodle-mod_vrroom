@@ -1950,7 +1950,7 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
     /**
      * Say what a click does with the tool, and how far a two-click tool has got.
      */
-    const showHint = () => {
+    const showHint = () => { // eslint-disable-line complexity
         const group = tool.split(':')[0];
         const name = toolLabel(tool);
         let text = str.composerhintselect;
@@ -2654,6 +2654,22 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
     };
 
     /**
+     * The fetched models of the props a room uses, by key; throws when one could not be fetched (the save says which).
+     *
+     * @param {string[]} keys The props' keys.
+     * @param {Array<Uint8Array|null>} loaded Their models, in the same order (null: not fetched).
+     * @returns {Map<string, Uint8Array>}
+     */
+    const propFiles = (keys, loaded) => {
+        const missing = keys.find((key, i) => !loaded[i]);
+        if (missing !== undefined) {
+            const prop = propEntry(catalogue, missing);
+            throw new Error(fill(str.composererrorpropload, (prop && prop.name) || missing));
+        }
+        return new Map(keys.map((key, i) => [key, loaded[i]]));
+    };
+
+    /**
      * The room's .glb: the parts' meshes, with every placed prop's model merged in (each prop's file fetched once).
      *
      * @param {Array<Object>} out buildMeshes()'s meshes, sign pictures drawn.
@@ -2667,14 +2683,8 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
             return Promise.resolve(glb);
         }
         const keys = [...new Set(placed.map((p) => p.prop.key))];
-        return Promise.all(keys.map((key) => propBytes(key).then((bytes) => {
-            if (!bytes) {
-                const prop = propEntry(catalogue, key);
-                throw new Error(fill(str.composererrorpropload, (prop && prop.name) || key));
-            }
-            return [key, bytes];
-        }))).then((loaded) => {
-            const files = new Map(loaded);
+        return Promise.all(keys.map((key) => propBytes(key))).then((loaded) => {
+            const files = propFiles(keys, loaded);
             return mergeGlb(glb, placed.map((p) => ({key: p.prop.key, bytes: files.get(p.prop.key), name: `p${p.index}-prop`,
                 matrix: propMatrix(Number(p.part.x) || 0, levelYOf(composition, Number(p.part.level) || 0), Number(p.part.z) || 0,
                     Number(p.part.rot) || 0)})));
