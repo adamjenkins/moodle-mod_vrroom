@@ -2171,8 +2171,9 @@ final class editor_manager {
 
     /**
      * The room check's own words for a refusal no item of the editor names (2026-12-15: a cut scene's script was refused
-     * as "a form VR room cannot store", and nobody could tell why): its message (a lang string of the check), a cut
-     * scene named by its title instead of its place in the list.
+     * as "a form VR room cannot store", and nobody could tell why): its message (a lang string of the check); a cut
+     * scene's in the teacher's words (cutscene_words: the cut scene by its title, the walk, move or place by name, no
+     * data path).
      *
      * @param array $scenes The rooms, decoded.
      * @param string $error The check's first message, such as "scenes[0]: cutscenes[1].script.dirs.x.from names ...".
@@ -2180,9 +2181,13 @@ final class editor_manager {
      */
     private static function check_said(array $scenes, string $error): string {
         if (preg_match('/^scenes\[(\d+)\]: cutscenes\[(\d+)\]\.(.+)$/s', $error, $m)) {
-            $title = $scenes[(int)$m[1]]['cutscenes'][(int)$m[2]]['title'] ?? null;
-            if (is_string($title) && trim($title) !== '') {
-                return get_string('erroreditorinvalidcutscene', 'mod_vrroom', (object)['title' => $title, 'problem' => $m[3]]);
+            $scene = is_array($scenes[(int)$m[1]] ?? null) ? $scenes[(int)$m[1]] : [];
+            $entry = $scene['cutscenes'][(int)$m[2]] ?? null;
+            if (is_array($entry)) {
+                $title = is_string($entry['title'] ?? null) && trim($entry['title']) !== '' ? $entry['title']
+                    : (string)($entry['id'] ?? '');
+                return get_string('erroreditorinvalidcutscene', 'mod_vrroom', (object)['title' => $title,
+                    'problem' => \mod_vrroom\local\scene\cutscene_words::of($scene, $entry, $m[3])]);
             }
         }
         return get_string('erroreditorinvalidcheck', 'mod_vrroom', $error);

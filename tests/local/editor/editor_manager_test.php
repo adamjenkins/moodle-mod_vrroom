@@ -631,9 +631,12 @@ final class editor_manager_test extends \advanced_testcase {
         } catch (\moodle_exception $e) {
             $this->assertSame('erroreditorinvalid', $e->errorcode);
             $this->assertStringContainsString('Helmet on in the bay', $e->a, 'the cut scene is named');
-            $said = 'dirs.post_to_desk.from names no mark or person of the scene';
-            $this->assertStringContainsString($said, $e->a, 'the check says what is wrong');
+            $said = s('the walk "post to desk" starts at "post", which is not a mark or a person in the scene');
+            $this->assertStringContainsString($said, $e->a, 'the check says what is wrong, in words');
             $this->assertStringNotContainsString(get_string('erroreditorinvalidgeneric', 'mod_vrroom'), $e->a);
+            $this->assertStringNotContainsString('script.', $e->a, 'no data path for the teacher');
+            $this->assertStringNotContainsString('dirs.', $e->a, 'no data path for the teacher');
+            $this->assertStringContainsString('dirs.post_to_desk.from', (string)$e->debuginfo, 'the path is in the details');
         }
         $this->assertSame([], instance_manager::get_scenes($fx->vrroomid)[0]['cutscenes'] ?? [], 'nothing was stored');
     }
