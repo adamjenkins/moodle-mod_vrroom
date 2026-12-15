@@ -1953,18 +1953,19 @@ html.vrroom-noscroll body {
         line-height: 1.15;
         white-space: normal;
     }
-    .vrroom-keycapture {
+    /* .vrroom-stage first: the chip's own rule comes later in this file and would win. */
+    .vrroom-stage .vrroom-keycapture {
         left: 4rem;
         max-width: calc(100% - 8rem);
         font-size: 0.75rem;
     }
-    .vrroom-keycapture > span {
+    .vrroom-stage .vrroom-keycapture > span {
         min-width: 0;
         overflow: hidden;
         white-space: nowrap;
         text-overflow: ellipsis;
     }
-    .vrroom-keycapture > .btn {
+    .vrroom-stage .vrroom-keycapture > .btn {
         flex: none;
         white-space: nowrap;
     }
