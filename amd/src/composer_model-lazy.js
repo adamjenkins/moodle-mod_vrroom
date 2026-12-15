@@ -21,8 +21,9 @@
  * tests/fixtures/composer/model-*.json. Change one, change both.
  *
  * Every grid cell is addressed by integer indices (i along x, k along z), c = k * cols + i, and its centre is
- * origin + (index + 0.5) * CELL. A cell holds up to LAYERS surfaces, highest first; surface l of cell c is entry
- * c * LAYERS + l of the result's heights, free and reached.
+ * origin + (index + 0.5) * cell, where the cell size is gridFor()'s (the first of CELLS at which the model fits in
+ * MAX_CELLS; past that, a window round the start). A cell holds up to LAYERS surfaces, highest first; surface l of
+ * cell c is entry c * LAYERS + l of the result's heights, free and reached.
  *
  * Comparisons follow composer_walk: an interval "meets" another only when they overlap by more than EPS (the headroom
  * and the body band are both open at their ends), so a 0.3 m step joins and a span that just touches h + 0.3 does
@@ -45,15 +46,17 @@ export const STEP = 0.35;
 export const SAME = 0.05;
 /** The most surfaces kept per cell (the lowest are dropped first). */
 export const LAYERS = 4;
-/** The largest plan extent walked (m): a larger model is cut to a window this size centred on the start. */
-export const MAX_EXTENT = 50;
+/** The most cells (cols x rows) a walk grid may have. */
+export const MAX_CELLS = 2000000;
+/** The cell sizes tried in turn (m): the first at which the model's plan bounds fit in MAX_CELLS is used. */
+export const CELLS = [0.05, 0.1, 0.2];
 
 /** cos(SLOPE), as the contract gives it, so the server compares with the same number. */
 const MIN_NY = 0.8191520442889918;
 /** Tolerance for comparisons (m), and for barycentric coordinates. */
 const EPS = 1e-9;
-/** How far past a triangle's plan projection a cell centre still takes its span (m): half a cell, grown. */
-const GROW = CELL * 0.71;
+/** How far past a triangle's plan projection a cell centre still takes its span, in cells: half a cell, grown. */
+const GROW = 0.71;
 /** A face whose unit normal has |ny| above this spans its plane at the cell's corners; else its whole y range. */
 const FLAT = 0.1;
 /** Two neighbours' heights within this are one run of the walk mesh (m). */
@@ -62,10 +65,6 @@ const RUN = 1e-6;
 const MIN_GROUP = 20;
 /** The most unreached groups reported. */
 const MAX_GROUPS = 5;
-/** The body band's reach in cells: a cell (di, dk) away is within CLEAR when di * di + dk * dk <= REACH2. */
-const REACH = Math.round(CLEAR / CELL);
-/** REACH squared. */
-const REACH2 = REACH * REACH;
 
 /** glTF component types. */
 const BYTE = 5120;
@@ -114,9 +113,10 @@ const round2 = (v) => (v < 0 ? -1 : 1) * Math.floor(Math.abs(v) * 100 + 0.5) / 1
  *
  * @param {number} v The coordinate.
  * @param {number} origin The grid's origin on that axis.
+ * @param {number} [cell] The cell size (m).
  * @returns {number}
  */
-const cellOf = (v, origin) => Math.floor((v - origin) / CELL + EPS);
+const cellOf = (v, origin, cell = CELL) => Math.floor((v - origin) / cell + EPS);
 
 /**
  * The product of two column-major 4 x 4 matrices, a * b, each entry summed in the order k = 0..3.
@@ -513,25 +513,63 @@ const pack = (n, cells, columns) => {
 };
 
 /**
- * The plan window walked: the model's plan bounds, each axis longer than MAX_EXTENT cut to MAX_EXTENT centred on the
- * start (on the bounds' middle when there is no start).
+ * The grid of a model's walk floor (as composer_model::grid_for()): the first cell size of CELLS at which the model's
+ * plan bounds fit in MAX_CELLS, origin floor(min / cell) * cell, cols x rows. A model larger still gets a window of at
+ * most MAX_CELLS at the last cell size, centred on the start (on the bounds' middle when there is none) and shifted to
+ * stay within the bounds: an axis that fits whole is kept whole and the other gets MAX_CELLS / that many cells; when
+ * neither fits, both get floor(sqrt(MAX_CELLS)) cells. The window's origin is the full grid's origin plus a whole
+ * number of cells, so its cells are the full grid's.
  *
- * @param {number[]} lo The plan bounds' least [x, z].
- * @param {number[]} hi The plan bounds' greatest [x, z].
- * @param {number[]|null} start The start [x, y, z].
- * @returns {{lo: number[], hi: number[], cut: boolean}}
+ * @param {Object} bounds The model's bounds {min: [x, y, z], max: [x, y, z]} (or plan vectors [x, z]).
+ * @param {number[]|null} start The start [x, y, z], or null.
+ * @returns {{cell: number, origin: number[], cols: number, rows: number, cut: boolean}}
  */
-const windowOf = (lo, hi, start) => {
-    const out = {lo: lo.slice(), hi: hi.slice(), cut: false};
-    [0, 1].forEach((a) => {
-        if (hi[a] - lo[a] > MAX_EXTENT) {
-            const centre = start ? start[a === 0 ? 0 : 2] : (lo[a] + hi[a]) / 2;
-            out.lo[a] = Math.max(lo[a], centre - MAX_EXTENT / 2);
-            out.hi[a] = Math.min(hi[a], centre + MAX_EXTENT / 2);
-            out.cut = true;
+export const gridFor = (bounds, start) => {
+    const min = bounds && Array.isArray(bounds.min) ? bounds.min : [];
+    const max = bounds && Array.isArray(bounds.max) ? bounds.max : [];
+    const zi = min.length >= 3 && max.length >= 3 ? 2 : 1;
+    const plan = [num(min[0], NaN), num(min[zi], NaN), num(max[0], NaN), num(max[zi], NaN)];
+    if (!plan.every((v) => Number.isFinite(v))) {
+        return {cell: CELLS[0], origin: [0, 0], cols: 0, rows: 0, cut: false};
+    }
+    const [lox, loz, hix, hiz] = plan;
+    let cell = CELLS[0];
+    let x0 = 0;
+    let z0 = 0;
+    let cols = 0;
+    let rows = 0;
+    for (cell of CELLS) {
+        x0 = Math.floor(lox / cell) * cell;
+        z0 = Math.floor(loz / cell) * cell;
+        cols = Math.max(0, Math.ceil((hix - x0) / cell - EPS));
+        rows = Math.max(0, Math.ceil((hiz - z0) / cell - EPS));
+        if (cols * rows <= MAX_CELLS) {
+            return {cell, origin: [x0, z0], cols, rows, cut: false};
         }
-    });
-    return out;
+    }
+    const side = Math.floor(Math.sqrt(MAX_CELLS));
+    let wc = side;
+    let wr = side;
+    if (cols <= side) {
+        wc = cols;
+        wr = Math.min(rows, Math.trunc(MAX_CELLS / cols));
+    } else if (rows <= side) {
+        wr = rows;
+        wc = Math.min(cols, Math.trunc(MAX_CELLS / rows));
+    }
+    let cx = (lox + hix) / 2;
+    let cz = (loz + hiz) / 2;
+    if (Array.isArray(start) && start.length >= 3) {
+        const sx = num(start[0], NaN);
+        const sz = num(start[2], NaN);
+        if (Number.isFinite(sx) && Number.isFinite(sz)) {
+            cx = sx;
+            cz = sz;
+        }
+    }
+    const a = Math.max(0, Math.min(cols - wc, cellOf(cx, x0, cell) - Math.trunc(wc / 2)));
+    const b = Math.max(0, Math.min(rows - wr, cellOf(cz, z0, cell) - Math.trunc(wr / 2)));
+    return {cell, origin: [x0 + a * cell, z0 + b * cell], cols: wc, rows: wr, cut: true};
 };
 
 /**
@@ -589,12 +627,16 @@ export const modelWalk = (triangles, start) => { // eslint-disable-line complexi
         result.problems.push({code: 'startblocked'}, ...carried);
         return result;
     }
-    const win = windowOf(lo, hi, begin);
-    const x0 = Math.floor(win.lo[0] / CELL) * CELL;
-    const z0 = Math.floor(win.lo[1] / CELL) * CELL;
-    const cols = Math.max(0, Math.ceil((win.hi[0] - x0) / CELL - EPS));
-    const rows = Math.max(0, Math.ceil((win.hi[1] - z0) / CELL - EPS));
+    const grid = gridFor({min: [lo[0], 0, lo[1]], max: [hi[0], 0, hi[1]]}, begin);
+    const cell = grid.cell;
+    const [x0, z0] = grid.origin;
+    const cols = grid.cols;
+    const rows = grid.rows;
     const n = cols * rows;
+    const wx1 = x0 + cols * cell;
+    const wz1 = z0 + rows * cell;
+    const grow2 = (cell * GROW) * (cell * GROW);
+    result.cell = cell;
     result.origin = [x0, z0];
     result.cols = cols;
     result.rows = rows;
@@ -633,28 +675,28 @@ export const modelWalk = (triangles, start) => { // eslint-disable-line complexi
         const ymax = Math.max(ay, by, cy);
         const plan = [ax, az, bx, bz, cx, cz];
         const walkable = unity >= MIN_NY;
-        if (walkable && win.cut && (tminx < win.lo[0] - EPS || tmaxx > win.hi[0] + EPS || tminz < win.lo[1] - EPS
-                || tmaxz > win.hi[1] + EPS)) {
+        if (walkable && grid.cut && (tminx < x0 - EPS || tmaxx > wx1 + EPS || tminz < z0 - EPS
+                || tmaxz > wz1 + EPS)) {
             outside = true;
         }
-        const ia = Math.max(0, Math.floor((tminx - x0) / CELL) - 1);
-        const ib = Math.min(cols - 1, Math.ceil((tmaxx - x0) / CELL) + 1);
-        const ka = Math.max(0, Math.floor((tminz - z0) / CELL) - 1);
-        const kb = Math.min(rows - 1, Math.ceil((tmaxz - z0) / CELL) + 1);
+        const ia = Math.max(0, Math.floor((tminx - x0) / cell) - 1);
+        const ib = Math.min(cols - 1, Math.ceil((tmaxx - x0) / cell) + 1);
+        const ka = Math.max(0, Math.floor((tminz - z0) / cell) - 1);
+        const kb = Math.min(rows - 1, Math.ceil((tmaxz - z0) / cell) + 1);
         for (let k = ka; k <= kb; k++) {
-            const sz0 = z0 + k * CELL;
-            const sz1 = z0 + (k + 1) * CELL;
+            const sz0 = z0 + k * cell;
+            const sz1 = z0 + (k + 1) * cell;
             if (sz1 < tminz - EPS || sz0 > tmaxz + EPS) {
                 continue;
             }
-            const pz = z0 + (k + 0.5) * CELL;
+            const pz = z0 + (k + 0.5) * cell;
             for (let i = ia; i <= ib; i++) {
-                const sx0 = x0 + i * CELL;
-                const sx1 = x0 + (i + 1) * CELL;
+                const sx0 = x0 + i * cell;
+                const sx1 = x0 + (i + 1) * cell;
                 if (sx1 < tminx - EPS || sx0 > tmaxx + EPS) {
                     continue;
                 }
-                const px = x0 + (i + 0.5) * CELL;
+                const px = x0 + (i + 0.5) * cell;
                 const bary = barycentric(plan, px, pz);
                 const isin = inside(bary);
                 const c = k * cols + i;
@@ -664,7 +706,7 @@ export const modelWalk = (triangles, start) => { // eslint-disable-line complexi
                 }
                 const d2 = isin ? 0 : Math.min(segment2(px, pz, ax, az, bx, bz), segment2(px, pz, bx, bz, cx, cz),
                     segment2(px, pz, cx, cz, ax, az));
-                if (d2 > GROW * GROW) {
+                if (d2 > grow2) {
                     continue;
                 }
                 let slo = ymin;
@@ -717,10 +759,13 @@ export const modelWalk = (triangles, start) => { // eslint-disable-line complexi
         }
         return false;
     };
+    // The cells within CLEAR of a cell (centre to centre), in cells, as composer_model::walk() counts them.
+    const ratio = CLEAR / cell;
+    const reach = Math.floor(ratio + EPS);
     const around = [];
-    for (let dk = -REACH; dk <= REACH; dk++) {
-        for (let di = -REACH; di <= REACH; di++) {
-            if (di * di + dk * dk <= REACH2) {
+    for (let dk = -reach; dk <= reach; dk++) {
+        for (let di = -reach; di <= reach; di++) {
+            if (di * di + dk * dk <= ratio * ratio + 1e-6) {
                 around.push([di, dk]);
             }
         }
@@ -771,8 +816,8 @@ export const modelWalk = (triangles, start) => { // eslint-disable-line complexi
             const i = c % cols;
             const k = (c - i) / cols;
             filled++;
-            sx += x0 + (i + 0.5) * CELL;
-            sz += z0 + (k + 0.5) * CELL;
+            sx += x0 + (i + 0.5) * cell;
+            sz += z0 + (k + 0.5) * cell;
             const next = [];
             if (i > 0) {
                 next.push(c - 1);
@@ -800,8 +845,8 @@ export const modelWalk = (triangles, start) => { // eslint-disable-line complexi
     };
     let startnode = -1;
     if (begin && n > 0) {
-        const i = cellOf(begin[0], x0);
-        const k = cellOf(begin[2], z0);
+        const i = cellOf(begin[0], x0, cell);
+        const k = cellOf(begin[2], z0, cell);
         if (i >= 0 && i < cols && k >= 0 && k < rows) {
             const c = k * cols + i;
             let gap = Infinity;
@@ -955,8 +1000,9 @@ export const heightAt = (result, x, z, yhint) => {
     if (!result || !Number.isFinite(x) || !Number.isFinite(z) || !Array.isArray(result.origin)) {
         return null;
     }
-    const i = cellOf(x, result.origin[0]);
-    const k = cellOf(z, result.origin[1]);
+    const cell = num(result.cell, CELL);
+    const i = cellOf(x, num(result.origin[0], 0), cell);
+    const k = cellOf(z, num(result.origin[1], 0), cell);
     if (i < 0 || i >= result.cols || k < 0 || k >= result.rows) {
         return null;
     }

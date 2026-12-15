@@ -1,25 +1,34 @@
 {
     "name": "outside-window",
-    "why": "A strip of floor 54 m long (x -2..52) and 0.5 m wide (z -0.25..0.25) at y 0, start (0, 0, 0). The x extent is over MAX_EXTENT, so x is cut to the start +- 25, within the model: -2..25. Grid origin (-2, -0.25), 27 / 0.05 = 540 columns and 10 rows: 5400 cells, all free and reached. The floor goes on past x = 25: 'outsidewindow', once.",
+    "why": "A 4 x 4 m floor (x and z -2..2) at y 0 round the start (0, 0, 0), and one walkable triangle 300 m away (x and z 299..300). The plan bounds, 302 x 302 m, pass MAX_CELLS even at 0.2 m (1510 x 1510 cells), so the grid is a window of floor(sqrt(MAX_CELLS)) = 1414 cells a side at 0.2 m, centred on the start and shifted to stay within the bounds: origin (-2, -2), reaching x and z 280.8. The floor's cells are 20 x 20 = 400, all free and reached. The far triangle lies beyond the window: 'outsidewindow', once. (The same model as composer_model_test::test_outside_window().)",
     "positions": [
         -2,
         0,
-        -0.25,
+        -2,
         -2,
         0,
-        0.25,
-        52,
+        2,
+        2,
         0,
-        -0.25,
-        52,
+        -2,
+        2,
         0,
-        -0.25,
+        -2,
         -2,
         0,
-        0.25,
-        52,
+        2,
+        2,
         0,
-        0.25
+        2,
+        299,
+        0,
+        299,
+        299,
+        0,
+        300,
+        300,
+        0,
+        299
     ],
     "start": [
         0,
@@ -27,8 +36,8 @@
         0
     ],
     "expect": {
-        "freeCount": 5400,
-        "reachedCount": 5400,
+        "freeCount": 400,
+        "reachedCount": 400,
         "problems": [
             "outsidewindow"
         ]

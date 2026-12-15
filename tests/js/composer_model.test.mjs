@@ -30,9 +30,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {readGlb, modelWalk, modelWalkMesh, modelPlaceProblems, heightAt, SLOPE, STEP, SAME, LAYERS}
+import {readGlb, modelWalk, modelWalkMesh, modelPlaceProblems, heightAt, gridFor, SLOPE, STEP, SAME, LAYERS, MAX_CELLS}
     from '../../amd/src/composer_model-lazy.js';
-import {CELL} from '../../amd/src/composer_walk-lazy.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixturedir = path.join(here, '..', 'fixtures', 'composer');
@@ -257,7 +256,7 @@ for (const file of files) {
             assert.ok(up > 0, 'triangle faces up');
             area += up / 2;
         }
-        assert.ok(Math.abs(area - result.reachedCount * CELL * CELL) < 1e-3, `area ${area}`);
+        assert.ok(Math.abs(area - result.reachedCount * result.cell * result.cell) < 1e-3, `area ${area}`);
         result.problems.filter((p) => p.code === 'unreached').forEach((p) => {
             assert.ok(p.cells >= 20);
             assert.equal(p.centre.length, 2);
@@ -440,4 +439,32 @@ test('modelPlaceProblems: a seat by its approach, a zone by its centre, a screen
     ];
     assert.deepEqual(modelPlaceProblems(result, places),
         ['seat_up', 'zone_up', 'screen_high', 'pa_off'].map((name) => ({code: 'placeunreached', name})));
+});
+
+test('gridFor: the first cell size at which the plan fits MAX_CELLS, and a window past the last (as grid_for)', () => {
+    const small = gridFor({min: [-2, 0, -2], max: [2, 1, 2]}, [0, 0, 0]);
+    assert.equal(small.cell, 0.05);
+    assert.equal(small.cut, false);
+    assert.ok(small.cols >= 80 && small.cols <= 81, `cols ${small.cols}`);
+    // The campsite's walk floor, 84 x 98 m: too many cells at 0.05 m, fits at 0.1 m.
+    const campsite = gridFor({min: [-42, 0, -49], max: [42, 5, 49]}, null);
+    assert.equal(campsite.cell, 0.1);
+    assert.equal(campsite.cut, false);
+    const large = gridFor({min: [0, 0, 0], max: [200, 5, 200]}, null);
+    assert.equal(large.cell, 0.2);
+    assert.equal(large.cut, false);
+    assert.ok(large.cols * large.rows <= MAX_CELLS);
+    // Larger still: a square window of floor(sqrt(MAX_CELLS)) cells a side, the start inside it.
+    const huge = gridFor({min: [-150, 0, -150], max: [150, 5, 150]}, [100, 0, -100]);
+    assert.equal(huge.cell, 0.2);
+    assert.equal(huge.cut, true);
+    assert.equal(huge.cols, 1414);
+    assert.equal(huge.rows, 1414);
+    assert.ok(huge.origin[0] >= -150.2 && huge.origin[0] <= 100 && huge.origin[0] + 1414 * 0.2 > 100);
+    assert.ok(huge.origin[1] <= -100 && huge.origin[1] + 1414 * 0.2 > -100);
+    // A long strip: the narrow axis is kept whole, the long one gets the rest.
+    const strip = gridFor({min: [0, 0, 0], max: [0.4, 1, 500000]}, [0.2, 0, 250000]);
+    assert.equal(strip.cut, true);
+    assert.equal(strip.cols, 2);
+    assert.equal(strip.rows, 1000000);
 });
