@@ -16,6 +16,7 @@
 
 namespace mod_vrroom\local\composer;
 
+use mod_vrroom\local\editor\editor_manager;
 use mod_vrroom\local\packages\package_reader;
 use mod_vrroom\local\packages\package_store;
 use mod_vrroom\local\scene\environment_registry;
@@ -29,6 +30,7 @@ use mod_vrroom\local\scene\environment_registry;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 #[\PHPUnit\Framework\Attributes\CoversClass(composer_store::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(composer_document::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(package_store::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(package_reader::class)]
 final class composer_store_test extends \advanced_testcase {
@@ -341,5 +343,275 @@ final class composer_store_test extends \advanced_testcase {
         $this->assertFalse($read['ok']);
         $this->assertSame(['composer.json'], array_values(array_unique(array_column($read['errors'], 'file'))));
         $this->assertStringContainsString('not valid JSON', $read['errors'][0]['message']);
+    }
+
+    /**
+     * A 4 x 4 m floor at y 0, centred on the origin, as an uploaded model: two triangles facing up.
+     *
+     * @return string GLB bytes
+     */
+    private static function floor_model(): string {
+        return composer_walk::glb([
+            'positions' => [-2, 0, -2, 2, 0, -2, 2, 0, 2, -2, 0, 2],
+            'indices' => [0, 2, 1, 0, 3, 2],
+        ]);
+    }
+
+    /**
+     * A GLB with only a JSON chunk.
+     *
+     * @param array $gltf The glTF JSON.
+     * @return string GLB bytes
+     */
+    private static function json_glb(array $gltf): string {
+        $json = json_encode($gltf, JSON_UNESCAPED_SLASHES);
+        $json .= str_repeat(' ', (4 - strlen($json) % 4) % 4);
+        return pack('a4VV', 'glTF', 2, 20 + strlen($json)) . pack('VV', strlen($json), 0x4E4F534A) . $json;
+    }
+
+    /**
+     * Store a file in an activity's files.
+     *
+     * @param \context $context The activity's context.
+     * @param string $filename The file's name.
+     * @param string $bytes Its content.
+     * @param int $itemid Its item id.
+     * @param string $area Its file area (the assets area by default).
+     * @return \stored_file
+     */
+    private static function store_asset(
+        \context $context,
+        string $filename,
+        string $bytes,
+        int $itemid = 3,
+        string $area = editor_manager::ASSET_AREA
+    ): \stored_file {
+        return get_file_storage()->create_file_from_string([
+            'contextid' => $context->id,
+            'component' => 'mod_vrroom',
+            'filearea' => $area,
+            'itemid' => $itemid,
+            'filepath' => '/',
+            'filename' => $filename,
+        ], $bytes);
+    }
+
+    /**
+     * A room made from an uploaded model: the hall (asset item 3), a start and a spot on its floor.
+     *
+     * @param string $filename The model's file name.
+     * @return array The composition.
+     */
+    private static function hall(string $filename = 'hall.glb'): array {
+        return [
+            'schema' => 'vrroom-composer/1',
+            'id' => 'my-hall',
+            'title' => 'My hall',
+            'base' => ['kind' => 'model', 'asset' => ['itemid' => 3, 'filename' => $filename]],
+            'levels' => [['name' => 'ground', 'y' => 0]],
+            'parts' => [],
+            'places' => [
+                ['kind' => 'start', 'name' => 'start', 'position' => [0, 0, 0], 'yaw' => 180],
+                ['kind' => 'spot', 'name' => 'stage', 'position' => [1, 0, 1], 'yaw' => 0],
+            ],
+        ];
+    }
+
+    /**
+     * Save a model room as the fixture's teacher, sending no model (as the browser does).
+     *
+     * @param \stdClass $fx The fixture (setup_activity()).
+     * @param array $doc The composition.
+     * @param int $packageid The package to replace, or 0.
+     * @param string $roomglb What the browser sends as the model ('' for a model room).
+     * @return array composer_store::save()'s result
+     */
+    private function save_model(\stdClass $fx, array $doc, int $packageid = 0, string $roomglb = ''): array {
+        return composer_store::save($fx->cm, $fx->context, $packageid, json_encode($doc), $roomglb, '', (int)$fx->teacher->id);
+    }
+
+    /**
+     * Save a model room that must be refused, and check that nothing was kept.
+     *
+     * @param \stdClass $fx The fixture (setup_activity()).
+     * @param array $doc The composition.
+     * @param string $errorcode The error expected.
+     * @param string $roomglb What the browser sends as the model.
+     * @return \moodle_exception The refusal.
+     */
+    private function refused_model(\stdClass $fx, array $doc, string $errorcode, string $roomglb = ''): \moodle_exception {
+        global $DB;
+        try {
+            $this->save_model($fx, $doc, 0, $roomglb);
+            $this->fail('expected ' . $errorcode);
+        } catch (\moodle_exception $e) {
+            $this->assertSame($errorcode, $e->errorcode, $e->getMessage());
+        }
+        $this->assertSame(0, $DB->count_records('vrroom_packages', ['vrroomid' => $fx->module->id]));
+        return $e;
+    }
+
+    /**
+     * A room made from an uploaded model is kept: room.glb is the asset byte for byte, walk.glb is the server's own,
+     * the room's bounds are the model's grown by 0.5 m (and 3.5 m high), and the kept package reads again.
+     */
+    public function test_model_room_saved(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        $asset = self::store_asset($fx->context, 'hall.glb', self::floor_model());
+        $result = $this->save_model($fx, self::hall());
+        $this->assertSame(environment_registry::PACKAGE_PREFIX . $result['packageid'] . '/my-hall', $result['key']);
+        $this->assertSame([], $result['problems']);
+
+        $row = $DB->get_record('vrroom_packages', ['id' => $result['packageid']], '*', MUST_EXIST);
+        $this->assertTrue(package_store::composed($row));
+        $this->assertSame($asset->get_content(), package_store::file($row, 'room.glb')->get_content());
+        $walk = package_store::file($row, 'walk.glb');
+        $this->assertNotNull($walk);
+        $this->assertNotSame($asset->get_content(), $walk->get_content());
+        $this->assertStringStartsWith('glTF', $walk->get_content());
+
+        $package = json_decode(package_store::file($row, 'package.json')->get_content(), true);
+        $this->assertEqualsWithDelta([-2.5, -0.5, -2.5], $package['room']['bounds']['min'], 1e-6);
+        $this->assertEqualsWithDelta([2.5, 3.5, 2.5], $package['room']['bounds']['max'], 1e-6);
+        $this->assertSame('walk.glb', $package['room']['walk']);
+        $this->assertSame(['stage'], array_column($package['room']['spots'], 'name'));
+
+        // The kept package is accepted by the package reader again, as an upload of it would be.
+        $kept = make_request_directory() . '/kept.vrpack';
+        package_store::original($row)->copy_content_to($kept);
+        $read = package_reader::read($kept, make_request_directory());
+        $this->assertTrue($read['ok'], json_encode($read['errors']));
+
+        // It reopens from its own room.glb, not the asset.
+        $composition = json_decode((string)composer_store::composition($result['packageid'], (int)$fx->module->id), true);
+        $this->assertSame(['kind' => 'model', 'asset' => ['itemid' => 3, 'filename' => 'hall.glb']], $composition['base']);
+        $url = composer_store::model_url($result['packageid'], (int)$fx->module->id);
+        $this->assertStringContainsString('/mod/vrroom/packagefile.php/' . $row->id . '/' . substr($row->sha256, 0, 16)
+            . '/room.glb', (string)$url);
+        $other = $this->getDataGenerator()->create_module('vrroom', ['course' => $fx->module->course]);
+        $this->assertNull(composer_store::model_url($result['packageid'], (int)$other->id));
+        // A kit room has no model of its own to reopen from.
+        $kit = $this->save($fx, self::shop());
+        $this->assertNull(composer_store::model_url($kit['packageid'], (int)$fx->module->id));
+    }
+
+    /**
+     * A resave of a model room whose asset the room editor has since pruned uses the package's own room.glb; a resave
+     * naming another, missing asset is refused.
+     */
+    public function test_model_room_resaved_after_asset_pruned(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        $asset = self::store_asset($fx->context, 'hall.glb', self::floor_model());
+        $bytes = $asset->get_content();
+        $first = $this->save_model($fx, self::hall());
+        $asset->delete();
+
+        $moved = self::hall();
+        $moved['places'][1]['position'] = [-1, 0, -1];
+        $second = $this->save_model($fx, $moved, $first['packageid']);
+        $this->assertSame($first['packageid'], $second['packageid']);
+        $row = $DB->get_record('vrroom_packages', ['id' => $first['packageid']], '*', MUST_EXIST);
+        $this->assertSame('1.0.1', $row->version);
+        $this->assertSame($bytes, package_store::file($row, 'room.glb')->get_content());
+
+        try {
+            $this->save_model($fx, self::hall('other.glb'), $first['packageid']);
+            $this->fail('A missing asset must be refused');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('composermodelmissing', $e->errorcode);
+        }
+    }
+
+    /**
+     * The model is looked up in this activity's assets only: the same item id and file name in another course's
+     * activity, or in another file area of this activity, is refused as missing.
+     */
+    public function test_model_bound_to_own_assets(): void {
+        $fx = $this->setup_activity();
+        $generator = $this->getDataGenerator();
+        $othercourse = $generator->create_course(['summary' => '']);
+        $othermodule = $generator->create_module('vrroom', ['course' => $othercourse->id]);
+        self::store_asset(\context_module::instance($othermodule->cmid), 'hall.glb', self::floor_model());
+        $this->refused_model($fx, self::hall(), 'composermodelmissing');
+
+        self::store_asset($fx->context, 'hall.glb', self::floor_model(), 3, 'models');
+        $e = $this->refused_model($fx, self::hall(), 'composermodelmissing');
+        $this->assertStringContainsString('hall.glb', $e->getMessage());
+    }
+
+    /**
+     * What each unusable model is, and what its refusal says.
+     *
+     * @return array [name => [file name, content kind, text expected in the reason]]
+     */
+    public static function unusable_model_provider(): array {
+        return [
+            'renamed text file' => ['notes.glb', 'text', 'notes.glb'],
+            'external picture' => ['pictured.glb', 'external', 'outside the file'],
+            'Draco' => ['squeezed.glb', 'draco', 'cannot decode'],
+            'Meshopt' => ['packed.glb', 'meshopt', 'not a rule about what the model may show'],
+        ];
+    }
+
+    /**
+     * A model that is not a GLB, keeps a picture outside the file or uses compression the viewer cannot decode is
+     * refused with the reason, and nothing is kept.
+     *
+     * @param string $filename The asset's file name.
+     * @param string $kind What is in it: text, external, draco or meshopt.
+     * @param string $reason Text the refusal must hold.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('unusable_model_provider')]
+    public function test_unusable_model_refused(string $filename, string $kind, string $reason): void {
+        $fx = $this->setup_activity();
+        $bytes = match ($kind) {
+            'text' => 'This is a text file with a .glb name, not a model.',
+            'external' => self::json_glb(['asset' => ['version' => '2.0'],
+                'images' => [['uri' => 'https://example.com/wood.png']]]),
+            'draco' => self::json_glb(['asset' => ['version' => '2.0'],
+                'extensionsUsed' => ['KHR_draco_mesh_compression'], 'extensionsRequired' => ['KHR_draco_mesh_compression']]),
+            'meshopt' => self::json_glb(['asset' => ['version' => '2.0'],
+                'extensionsUsed' => ['EXT_meshopt_compression'], 'extensionsRequired' => ['EXT_meshopt_compression']]),
+        };
+        self::store_asset($fx->context, $filename, $bytes);
+        $e = $this->refused_model($fx, self::hall($filename), 'composermodelbad');
+        $this->assertStringContainsString($reason, $e->getMessage());
+        $this->assertStringContainsString($filename, $e->getMessage());
+    }
+
+    /**
+     * A model room for which the browser sends a model of its own is refused, even when that model is a good GLB.
+     */
+    public function test_model_room_with_sent_bytes_refused(): void {
+        $fx = $this->setup_activity();
+        self::store_asset($fx->context, 'hall.glb', self::floor_model());
+        $this->refused_model($fx, self::hall(), 'composermodelbytes', self::floor_model());
+    }
+
+    /**
+     * A model room whose start is off the model's floor is refused (startblocked), as a kit room's is.
+     */
+    public function test_model_start_off_floor_refused(): void {
+        $fx = $this->setup_activity();
+        self::store_asset($fx->context, 'hall.glb', self::floor_model());
+        $doc = self::hall();
+        $doc['places'][0]['position'] = [5, 0, 5];
+        $doc['places'][1]['position'] = [1, 0, 1];
+        $e = $this->refused_model($fx, $doc, 'composerrefusedwalk');
+        $this->assertStringContainsString(get_string('composerproblemstartblocked', 'mod_vrroom'), $e->getMessage());
+    }
+
+    /**
+     * A model room's place off the floor the start reaches is refused (placeunreached).
+     */
+    public function test_model_place_off_floor_refused(): void {
+        $fx = $this->setup_activity();
+        self::store_asset($fx->context, 'hall.glb', self::floor_model());
+        $doc = self::hall();
+        $doc['places'][1]['position'] = [4, 0, 4];
+        $e = $this->refused_model($fx, $doc, 'composerrefusedwalk');
+        $this->assertStringContainsString('stage', $e->getMessage());
     }
 }

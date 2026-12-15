@@ -19,6 +19,8 @@ namespace mod_vrroom\external;
 use core_external\external_api;
 use mod_vrroom\local\composer\composer_document;
 use mod_vrroom\local\composer\composer_walk;
+use mod_vrroom\local\editor\editor_manager;
+use mod_vrroom\local\packages\package_store;
 
 /**
  * Tests of mod_vrroom_composer_save (the room composer's save).
@@ -269,5 +271,96 @@ final class composer_save_test extends \advanced_testcase {
         $this->assertSame(0, $DB->count_records('vrroom_packages', ['vrroomid' => $fx->module->id]));
         $walk = composer_walk::walk(json_decode(self::no_head_landing(), true), composer_document::catalogue());
         $this->assertContains(['code' => 'stairlanding', 'name' => 'stairs_1', 'end' => 'head'], $walk['problems']);
+    }
+
+    /**
+     * A room made from the activity's uploaded model hall.glb (asset item 3): a start and a spot on its floor.
+     *
+     * @return string composer.json
+     */
+    private static function hall(): string {
+        return json_encode([
+            'schema' => 'vrroom-composer/1',
+            'id' => 'my-hall',
+            'title' => 'My hall',
+            'base' => ['kind' => 'model', 'asset' => ['itemid' => 3, 'filename' => 'hall.glb']],
+            'parts' => [],
+            'places' => [
+                ['kind' => 'start', 'name' => 'start', 'position' => [0, 0, 0], 'yaw' => 180],
+                ['kind' => 'spot', 'name' => 'stage', 'position' => [1, 0, 1], 'yaw' => 0],
+            ],
+        ]);
+    }
+
+    /**
+     * Store a 4 x 4 m floor as the activity's uploaded model hall.glb (asset item 3).
+     *
+     * @param int $cmid The activity's course module id.
+     * @return \stored_file
+     */
+    private static function store_hall(int $cmid): \stored_file {
+        $bytes = composer_walk::glb([
+            'positions' => [-2, 0, -2, 2, 0, -2, 2, 0, 2, -2, 0, 2],
+            'indices' => [0, 2, 1, 0, 3, 2],
+        ]);
+        return get_file_storage()->create_file_from_string([
+            'contextid' => \context_module::instance($cmid)->id,
+            'component' => 'mod_vrroom',
+            'filearea' => editor_manager::ASSET_AREA,
+            'itemid' => 3,
+            'filepath' => '/',
+            'filename' => 'hall.glb',
+        ], $bytes);
+    }
+
+    /**
+     * The editing teacher saves a room made from an uploaded model, sending no model: room.glb is the asset's bytes.
+     */
+    public function test_teacher_saves_model_room(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        $asset = self::store_hall($fx->module->cmid);
+        $this->setUser($fx->teacher);
+        $result = external_api::clean_returnvalue(
+            composer_save::execute_returns(),
+            composer_save::execute($fx->module->cmid, 0, self::hall(), '', self::picture())
+        );
+        $this->assertSame('pkg' . $result['packageid'] . '/my-hall', $result['key']);
+        $row = $DB->get_record('vrroom_packages', ['id' => $result['packageid'], 'vrroomid' => $fx->module->id], '*', MUST_EXIST);
+        $this->assertSame($asset->get_content(), package_store::file($row, 'room.glb')->get_content());
+    }
+
+    /**
+     * A model room for which the page sends a model is refused, and nothing is kept.
+     */
+    public function test_model_room_with_bytes_refused(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        self::store_hall($fx->module->cmid);
+        $this->setUser($fx->teacher);
+        try {
+            composer_save::execute($fx->module->cmid, 0, self::hall(), self::glb(), self::picture());
+            $this->fail('A model room with a model sent must be refused');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('composermodelbytes', $e->errorcode);
+        }
+        $this->assertSame(0, $DB->count_records('vrroom_packages', ['vrroomid' => $fx->module->id]));
+    }
+
+    /**
+     * A student may not save a room made from a model either.
+     */
+    public function test_student_refused_model_room(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        self::store_hall($fx->module->cmid);
+        $this->setUser($fx->student);
+        try {
+            composer_save::execute($fx->module->cmid, 0, self::hall(), '', self::picture());
+            $this->fail('A student must be refused');
+        } catch (\required_capability_exception $e) {
+            $this->assertSame('nopermissions', $e->errorcode);
+        }
+        $this->assertSame(0, $DB->count_records('vrroom_packages', ['vrroomid' => $fx->module->id]));
     }
 }

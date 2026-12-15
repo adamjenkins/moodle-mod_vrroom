@@ -407,4 +407,150 @@ final class composer_document_test extends \advanced_testcase {
         $this->assertArrayNotHasKey('levels', $room);
         $this->assertArrayNotHasKey('stairs', $room);
     }
+
+    /**
+     * A room made from an uploaded model: no parts, the ground level only, a start, a spot and a seat.
+     *
+     * @return array The composition.
+     */
+    public static function hall(): array {
+        return [
+            'schema' => 'vrroom-composer/1',
+            'id' => 'my-hall',
+            'title' => 'My hall',
+            'base' => ['kind' => 'model', 'asset' => ['itemid' => 3, 'filename' => 'Main Hall.GLB']],
+            'levels' => [['name' => 'ground', 'y' => 0]],
+            'parts' => [],
+            'places' => [
+                ['kind' => 'start', 'name' => 'start', 'position' => [0, 0, 0], 'yaw' => 180],
+                ['kind' => 'spot', 'name' => 'stage', 'position' => [12, 0.5, -30], 'yaw' => 0],
+                ['kind' => 'seat', 'name' => 'bench_1', 'position' => [1, 0.45, 1], 'yaw' => 0,
+                    'approach' => [1, 0, 1.6]],
+            ],
+        ];
+    }
+
+    /**
+     * A model room's composition is accepted with its asset, and its room's bounds are the model's grown by 0.5 m, at
+     * least 3.5 m high; the room passes the room checks of every package.
+     */
+    public function test_model_room(): void {
+        $this->resetAfterTest();
+        [$doc, $errors] = composer_document::check(json_encode(self::hall()));
+        $this->assertSame([], $errors);
+        $this->assertTrue(composer_document::is_model($doc));
+        $this->assertSame(['kind' => 'model', 'asset' => ['itemid' => 3, 'filename' => 'Main Hall.GLB']], $doc['base']);
+        $this->assertSame([], $doc['parts']);
+        // With no floor parts, a place is anywhere within reach: the walk floor decides where it may be.
+        $this->assertSame([12.0, 0.5, -30.0], $doc['places'][1]['position']);
+
+        $catalogue = composer_document::catalogue();
+        $flat = ['min' => [-14, 0, -32], 'max' => [14, 0.2, 2]];
+        $room = composer_document::room($doc, $catalogue, $flat);
+        $this->assertEqualsWithDelta([-14.5, -0.5, -32.5], $room['bounds']['min'], 1e-6);
+        $this->assertEqualsWithDelta([14.5, 3.5, 2.5], $room['bounds']['max'], 1e-6);
+        $tall = composer_document::room($doc, $catalogue, ['min' => [-14, -1, -32], 'max' => [14, 9, 2]]);
+        $this->assertEqualsWithDelta([-14.5, -1.5, -32.5], $tall['bounds']['min'], 1e-6);
+        $this->assertEqualsWithDelta([14.5, 9.5, 2.5], $tall['bounds']['max'], 1e-6);
+        $this->assertSame('walk.glb', $room['walk']);
+        $this->assertArrayNotHasKey('levels', $room);
+        $this->assertArrayNotHasKey('stairs', $room);
+        $this->assertSame(['stage'], array_column($room['spots'], 'name'));
+
+        $room['name'] = 'room_package';
+        $room['file'] = 'rooms/my-hall/room.glb';
+        $room['bytes'] = 1000;
+        $room['credit'] = '';
+        $room['licence'] = '';
+        $room['source'] = '';
+        $files = new package_file_source('my-hall', ['room.glb' => 1000, 'walk.glb' => 200]);
+        $this->assertSame([], environment_registry::check_package_room('my-hall', $room, $files));
+
+        // A kit room is built as before, whatever bounds are passed.
+        [$shop] = composer_document::check(json_encode(self::shop()));
+        $this->assertSame(composer_document::room($shop, $catalogue), composer_document::room($shop, $catalogue, $flat));
+    }
+
+    /**
+     * A model room's room cannot be built without its model's bounds.
+     */
+    public function test_model_room_needs_bounds(): void {
+        $this->resetAfterTest();
+        [$doc] = composer_document::check(json_encode(self::hall()));
+        $this->expectException(\coding_exception::class);
+        composer_document::room($doc, composer_document::catalogue());
+    }
+
+    /**
+     * What each broken model composition changes in the good one.
+     *
+     * @return array [name => [name]]
+     */
+    public static function broken_model_provider(): array {
+        $names = ['noasset', 'itemidzero', 'itemidstring', 'itemidfloat', 'nofilename', 'gltf', 'folder', 'backslash',
+            'dotsonly', 'hasparts', 'twolevels', 'groundraised', 'farplace', 'unknownkind'];
+        return array_combine($names, array_map(fn($n) => [$n], $names));
+    }
+
+    /**
+     * A broken model composition is refused, with reasons.
+     *
+     * @param string $broken What is broken (broken_model_provider()).
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('broken_model_provider')]
+    public function test_broken_model_refused(string $broken): void {
+        $this->resetAfterTest();
+        $doc = self::hall();
+        switch ($broken) {
+            case 'noasset':
+                unset($doc['base']['asset']);
+                break;
+            case 'itemidzero':
+                $doc['base']['asset']['itemid'] = 0;
+                break;
+            case 'itemidstring':
+                $doc['base']['asset']['itemid'] = '3';
+                break;
+            case 'itemidfloat':
+                $doc['base']['asset']['itemid'] = 3.5;
+                break;
+            case 'nofilename':
+                unset($doc['base']['asset']['filename']);
+                break;
+            case 'gltf':
+                $doc['base']['asset']['filename'] = 'hall.gltf';
+                break;
+            case 'folder':
+                $doc['base']['asset']['filename'] = 'rooms/hall.glb';
+                break;
+            case 'backslash':
+                $doc['base']['asset']['filename'] = '..\\hall.glb';
+                break;
+            case 'dotsonly':
+                $doc['base']['asset']['filename'] = '.glb';
+                break;
+            case 'hasparts':
+                $doc['parts'] = [['type' => 'floor', 'level' => 0, 'x' => 0, 'z' => 0, 'w' => 8, 'd' => 6, 'rot' => 0]];
+                break;
+            case 'twolevels':
+                $doc['levels'][] = ['name' => 'upstairs', 'y' => 3];
+                break;
+            case 'groundraised':
+                $doc['levels'] = [['name' => 'ground', 'y' => 1]];
+                break;
+            case 'farplace':
+                $doc['places'][1]['position'] = [250, 0, 0];
+                break;
+            case 'unknownkind':
+                $doc['base']['kind'] = 'photo';
+                break;
+        }
+        [$checked, $errors] = composer_document::check(json_encode($doc));
+        $this->assertNull($checked);
+        $this->assertNotEmpty($errors);
+        foreach ($errors as $error) {
+            $this->assertIsString($error);
+            $this->assertStringNotContainsString('[[', $error);
+        }
+    }
 }

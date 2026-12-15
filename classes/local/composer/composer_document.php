@@ -22,8 +22,8 @@ use mod_vrroom\local\scene\room_screens;
 
 /**
  * A room composer composition (composer.json, schema vrroom-composer/1): its checks, and the manifest room built from
- * it (dev-docs mavr/moodle-mod_vrroom DESIGN-room-composer.md, "Module contracts (stage 1)" and "Module contracts,
- * stage 2: levels, stairs, railings").
+ * it (dev-docs mavr/moodle-mod_vrroom DESIGN-room-composer.md, "Module contracts (stage 1)", "Module contracts,
+ * stage 2: levels, stairs, railings" and "Module contracts, stage 3: an uploaded model").
  *
  * Nothing the browser sends is trusted: check() reads the composition whole and gives back a clean copy holding only
  * the keys of the contract, or the reasons it is refused, in words a teacher can act on. room() builds the manifest
@@ -96,6 +96,9 @@ final class composer_document {
     /** @var float Lowest top of a room's bounds, in metres above its floor. */
     public const MIN_TOP = 3.5;
 
+    /** @var string Pattern of a model room's file name: a .glb file, with no folder in its name. */
+    public const MODEL_FILE_PATTERN = '/^[^\/\\\\]+\.glb$/i';
+
     /** @var float How far in front of a seat its approach is, when the composition gives none (m). */
     public const APPROACH = 0.6;
 
@@ -164,16 +167,18 @@ final class composer_document {
         }
         $doc['grid'] = (float)$catalogue['grid'];
 
-        // Stage 1 builds rooms from the kit only; a room from an uploaded model comes with stage 3.
-        $base = $data['base'] ?? ['kind' => 'kit'];
-        if (!is_array($base) || ($base['kind'] ?? null) !== 'kit') {
-            $errors[] = get_string('composerbadbase', 'mod_vrroom');
-        }
-        $doc['base'] = ['kind' => 'kit'];
+        // The base: the kit of parts (stages 1 and 2), or one of the activity's uploaded .glb models (stage 3).
+        $doc['base'] = self::check_base($data['base'] ?? ['kind' => 'kit'], $errors);
+        $model = $doc['base']['kind'] === 'model';
 
         $doc['levels'] = self::check_levels($data['levels'] ?? [['name' => 'ground', 'y' => 0]], $errors);
 
-        $parts = $data['parts'] ?? null;
+        // A model room has no parts and only the ground level: the model is the room.
+        $parts = $model ? ($data['parts'] ?? []) : ($data['parts'] ?? null);
+        if ($model && ($parts !== [] || count($doc['levels']) !== 1 || abs((float)$doc['levels'][0]['y']) > 1e-9)) {
+            $errors[] = get_string('composermodelparts', 'mod_vrroom');
+            return [null, $errors];
+        }
         $places = $data['places'] ?? null;
         if (
             !is_array($parts) || !array_is_list($parts) || count($parts) > self::MAX_PARTS
@@ -189,7 +194,7 @@ final class composer_document {
                 $doc['parts'][] = $clean;
             }
         }
-        if (!array_filter($doc['parts'], fn($p) => $p['type'] === 'floor')) {
+        if (!$model && !array_filter($doc['parts'], fn($p) => $p['type'] === 'floor')) {
             $errors[] = get_string('composernofloor', 'mod_vrroom');
         }
         $extent = self::floor_extent($doc, $catalogue);
@@ -225,6 +230,47 @@ final class composer_document {
             }
         }
         return $errors ? [null, $errors] : [$doc, []];
+    }
+
+    /**
+     * The base of a composition: {kind: 'kit'}, or {kind: 'model', asset: {itemid, filename}} naming a file of the
+     * activity's own assets area (editor_manager::ASSET_AREA, filepath '/'): an itemid that is an int of at least 1, and a
+     * file name ending in .glb with no folder in it, as Moodle stores it (PARAM_FILE). Only the name is checked here;
+     * composer_store::save() finds the file in this activity's context, and nowhere else.
+     *
+     * @param mixed $base The composition's base.
+     * @param string[] $errors Errors, appended to.
+     * @return array The clean base ({kind: 'kit'} when it is refused).
+     */
+    private static function check_base($base, array &$errors): array {
+        $kind = is_array($base) ? ($base['kind'] ?? null) : null;
+        if ($kind === 'kit') {
+            return ['kind' => 'kit'];
+        }
+        if ($kind === 'model') {
+            $asset = is_array($base['asset'] ?? null) ? $base['asset'] : [];
+            $itemid = $asset['itemid'] ?? null;
+            $filename = $asset['filename'] ?? null;
+            if (
+                is_int($itemid) && $itemid >= 1 && is_string($filename) && strlen($filename) <= 255
+                    && mb_check_encoding($filename, 'UTF-8') && preg_match(self::MODEL_FILE_PATTERN, $filename) === 1
+                    && clean_param($filename, PARAM_FILE) === $filename
+            ) {
+                return ['kind' => 'model', 'asset' => ['itemid' => $itemid, 'filename' => $filename]];
+            }
+        }
+        $errors[] = get_string('composerbadbase', 'mod_vrroom');
+        return ['kind' => 'kit'];
+    }
+
+    /**
+     * Whether a checked composition is a room made from an uploaded model.
+     *
+     * @param array $doc The composition, from check().
+     * @return bool
+     */
+    public static function is_model(array $doc): bool {
+        return ($doc['base']['kind'] ?? 'kit') === 'model';
     }
 
     /**
@@ -462,7 +508,8 @@ final class composer_document {
                 return false;
             }
             if ($extent === null) {
-                return true;
+                // A model room (or a kit room with no floor, refused already): the walk floor places it, within reach.
+                return count(array_filter($point, fn($v) => abs((float)$v) <= self::REACH)) === 3;
             }
             return $point[0] >= $extent['min'][0] - self::MARGIN && $point[0] <= $extent['max'][0] + self::MARGIN
                 && $point[2] >= $extent['min'][1] - self::MARGIN && $point[2] <= $extent['max'][1] + self::MARGIN
@@ -582,26 +629,51 @@ final class composer_document {
      * level, its levels; with stairs, a stairs entry per flight {name: stairs_<i+1>, foot, head, width}; the bounds'
      * top at least LEVEL_TOP above the highest level.
      *
+     * A room made from an uploaded model takes its bounds from the model instead ($modelbounds, the bounds of
+     * composer_model::read_glb()): the model's box grown by MARGIN on every side, its top at least MIN_TOP above the
+     * model's lowest point. It has no parts, so no stairs and no levels.
+     *
      * @param array $doc The composition, from check().
      * @param array $catalogue The catalogue (catalogue()).
+     * @param array|null $modelbounds For a model room, the model's world-space box {min: [x, y, z], max: [x, y, z]};
+     *     null for a kit room.
      * @return array The room, as package.json's room key.
+     * @throws \coding_exception For a model room without its model's bounds.
      */
-    public static function room(array $doc, array $catalogue): array {
-        $extent = self::floor_extent($doc, $catalogue) ?? ['min' => [-1.0, -1.0], 'max' => [1.0, 1.0], 'y' => 0.0];
-        $flights = composer_walk::stairs_of($doc, $catalogue);
-        foreach ($flights as $flight) {
-            // A flight's footprint is in the room, whatever floor is round it.
-            $extent['min'] = [min($extent['min'][0], $flight['rect']['min'][0]), min($extent['min'][1], $flight['rect']['min'][1])];
-            $extent['max'] = [max($extent['max'][0], $flight['rect']['max'][0]), max($extent['max'][1], $flight['rect']['max'][1])];
-        }
-        $floory = (float)$doc['levels'][0]['y'];
-        $toplevel = (float)$doc['levels'][count($doc['levels']) - 1]['y'];
-        $top = max($floory + self::MIN_TOP, self::highest($doc, $catalogue) + 1.0, $toplevel + self::LEVEL_TOP);
-        $room = [
-            'bounds' => [
+    public static function room(array $doc, array $catalogue, ?array $modelbounds = null): array {
+        if (self::is_model($doc)) {
+            if (
+                !is_array($modelbounds) || !self::is_vector($modelbounds['min'] ?? null)
+                    || !self::is_vector($modelbounds['max'] ?? null)
+            ) {
+                throw new \coding_exception('A room made from a model needs the model\'s bounds');
+            }
+            $min = array_map('floatval', $modelbounds['min']);
+            $max = array_map('floatval', $modelbounds['max']);
+            $bounds = [
+                'min' => [$min[0] - self::MARGIN, $min[1] - self::MARGIN, $min[2] - self::MARGIN],
+                'max' => [$max[0] + self::MARGIN, max($max[1] + self::MARGIN, $min[1] + self::MIN_TOP), $max[2] + self::MARGIN],
+            ];
+            $flights = [];
+        } else {
+            $extent = self::floor_extent($doc, $catalogue) ?? ['min' => [-1.0, -1.0], 'max' => [1.0, 1.0], 'y' => 0.0];
+            $flights = composer_walk::stairs_of($doc, $catalogue);
+            foreach ($flights as $flight) {
+                // A flight's footprint is in the room, whatever floor is round it.
+                $rect = $flight['rect'];
+                $extent['min'] = [min($extent['min'][0], $rect['min'][0]), min($extent['min'][1], $rect['min'][1])];
+                $extent['max'] = [max($extent['max'][0], $rect['max'][0]), max($extent['max'][1], $rect['max'][1])];
+            }
+            $floory = (float)$doc['levels'][0]['y'];
+            $toplevel = (float)$doc['levels'][count($doc['levels']) - 1]['y'];
+            $top = max($floory + self::MIN_TOP, self::highest($doc, $catalogue) + 1.0, $toplevel + self::LEVEL_TOP);
+            $bounds = [
                 'min' => [$extent['min'][0] - self::MARGIN, $floory - 0.5, $extent['min'][1] - self::MARGIN],
                 'max' => [$extent['max'][0] + self::MARGIN, $top, $extent['max'][1] + self::MARGIN],
-            ],
+            ];
+        }
+        $room = [
+            'bounds' => $bounds,
             'anchors' => [],
             'walk' => 'walk.glb',
         ];

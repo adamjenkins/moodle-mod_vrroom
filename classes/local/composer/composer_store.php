@@ -16,6 +16,7 @@
 
 namespace mod_vrroom\local\composer;
 
+use mod_vrroom\local\editor\editor_manager;
 use mod_vrroom\local\packages\package_reader;
 use mod_vrroom\local\packages\package_store;
 use mod_vrroom\local\scene\environment_registry;
@@ -28,6 +29,10 @@ use mod_vrroom\local\scene\environment_registry;
  * works out the walk floor itself (composer_walk) and writes walk.glb, builds package.json and lang/en.json, and runs
  * the whole package through package_reader before keeping it. A resave replaces the package in place, so the scenes that
  * use it keep their key.
+ *
+ * A room made from an uploaded model (stage 3, "Module contracts, stage 3: an uploaded model") sends no model: the
+ * server takes the .glb the composition names from this activity's own assets area, byte for byte, and works out the
+ * walk floor from its triangles (composer_model).
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -48,13 +53,16 @@ final class composer_store {
      * @param \context_module $context Its context.
      * @param int $packageid The package to replace (a resave), or 0 for a new room.
      * @param string $compositionjson composer.json as the browser sent it.
-     * @param string $roomglb The room's model as the browser drew it (GLB bytes).
+     * @param string $roomglb The room's model as the browser drew it (GLB bytes); '' for a room made from an uploaded
+     *     model, whose model is the activity's own asset the composition names.
      * @param string $preview A JPEG preview, or '' for none.
      * @param int $userid Who saves it.
      * @return array {packageid: int, key: string (pkg<id>/<room id>), problems: [{code, name}] (floor nobody can reach,
      *     left out of the walk floor)}
      * @throws \moodle_exception When the composition, its walk floor or the package is refused, or the package to
-     *     replace is not a composed room of this activity.
+     *     replace is not a composed room of this activity; for a model room also composermodelbytes (the browser sent a
+     *     model), composermodelmissing (no such file in this activity's assets) and composermodelbad (not a GLB the
+     *     viewer can show, with the reason).
      */
     public static function save(
         $cm,
@@ -88,9 +96,29 @@ final class composer_store {
             $doc['id'] = (string)$existing->packageid;
         }
         $catalogue = composer_document::catalogue();
+        $model = composer_document::is_model($doc);
+        $modelbounds = null;
+        if ($model) {
+            // The model is the activity's own file, never bytes or an address from the browser.
+            if ($roomglb !== '') {
+                throw new \moodle_exception('composermodelbytes', 'mod_vrroom');
+            }
+            $file = self::model_file($context, $doc, $existing);
+            if (!editor_manager::is_glb($file)) {
+                $problem = editor_manager::glb_problem($file)
+                    ?? get_string('erroreditorbadglb', 'mod_vrroom', $file->get_filename());
+                throw new \moodle_exception('composermodelbad', 'mod_vrroom', '', s($problem));
+            }
+            $roomglb = $file->get_content();
+        }
         // The walk grid is at most 1000 x 1000 cells (composer_document::MAX_EXTENT); give it room to be worked out.
         raise_memory_limit(MEMORY_EXTRA);
-        $walk = composer_walk::walk($doc, $catalogue);
+        if ($model) {
+            $walk = self::model_walk($doc, $roomglb);
+            $modelbounds = $walk['bounds'];
+        } else {
+            $walk = composer_walk::walk($doc, $catalogue);
+        }
         $refusing = [];
         $problems = [];
         foreach ($walk['problems'] as $problem) {
@@ -109,7 +137,7 @@ final class composer_store {
         $work = make_request_directory();
         $zip = $work . '/room.vrpack';
         $version = $existing ? self::next_version((string)$existing->version) : self::FIRST_VERSION;
-        self::write_zip($zip, $doc, $catalogue, $version, $roomglb, (string)$walk['glb'], $preview);
+        self::write_zip($zip, $doc, $catalogue, $version, $roomglb, (string)$walk['glb'], $preview, $modelbounds);
         $read = package_reader::read($zip, make_request_directory());
         if (!$read['ok']) {
             $lines = array_map(
@@ -140,6 +168,82 @@ final class composer_store {
             'packageid' => $id,
             'key' => environment_registry::PACKAGE_PREFIX . $id . '/' . $doc['id'],
             'problems' => $problems,
+        ];
+    }
+
+    /**
+     * The file of a model room: the composition's asset, looked up only in this activity's own assets area (its context,
+     * mod_vrroom, editor_manager::ASSET_AREA, the item id and file name, filepath '/').
+     *
+     * The room editor prunes assets no room uses, so a composed model room may outlive its asset. On a resave of such a
+     * room that names the same asset as when it was saved, the package's own room.glb (the asset's bytes as they were
+     * then) stands in for it.
+     *
+     * @param \context_module $context The activity's context.
+     * @param array $doc The checked composition (a model room).
+     * @param \stdClass|null $existing The composed room being replaced, or null.
+     * @return \stored_file
+     * @throws \moodle_exception composermodelmissing when there is no such file.
+     */
+    private static function model_file(\context_module $context, array $doc, ?\stdClass $existing): \stored_file {
+        $asset = $doc['base']['asset'];
+        $file = get_file_storage()->get_file(
+            $context->id,
+            'mod_vrroom',
+            editor_manager::ASSET_AREA,
+            (int)$asset['itemid'],
+            '/',
+            (string)$asset['filename']
+        );
+        if ($file && !$file->is_directory()) {
+            return $file;
+        }
+        if ($existing) {
+            $saved = package_store::file($existing, 'composer.json');
+            $before = $saved ? json_decode($saved->get_content(), true) : null;
+            $kept = package_store::file($existing, 'room.glb');
+            if (is_array($before) && ($before['base'] ?? null) === $doc['base'] && $kept) {
+                return $kept;
+            }
+        }
+        throw new \moodle_exception('composermodelmissing', 'mod_vrroom', '', s((string)$asset['filename']));
+    }
+
+    /**
+     * The walk floor of a model room (composer_model): its triangles read from the GLB, the floor reached from the
+     * start, walk.glb, and every problem: the reader's, the walk's, then the places not on reached floor.
+     *
+     * @param array $doc The checked composition (a model room).
+     * @param string $bytes The model's GLB bytes.
+     * @return array ['result' => composer_model::walk()'s result, 'glb' => string (walk.glb), 'problems' => array[],
+     *     'bounds' => {min: [x, y, z], max: [x, y, z]} (the model's)]
+     */
+    private static function model_walk(array $doc, string $bytes): array {
+        $read = composer_model::read_glb($bytes);
+        $start = null;
+        foreach ($doc['places'] as $place) {
+            if ($place['kind'] === 'start') {
+                $start = $place['position'];
+            }
+        }
+        $result = composer_model::walk($read['triangles'], $start);
+        $problems = [];
+        $codes = [];
+        foreach (array_merge($read['problems'] ?? [], $result['problems'] ?? []) as $problem) {
+            $code = is_array($problem) ? (string)($problem['code'] ?? '') : (string)$problem;
+            // The reader's notices and the walk's may repeat (unreadable, outsidewindow): each is listed once.
+            if ($code !== 'unreached' && isset($codes[$code])) {
+                continue;
+            }
+            $codes[$code] = true;
+            $problems[] = is_array($problem) ? $problem : ['code' => $code];
+        }
+        $problems = array_merge($problems, composer_model::place_problems($result, $doc['places']));
+        return [
+            'result' => $result,
+            'glb' => composer_walk::glb(composer_model::walk_mesh($result)),
+            'problems' => $problems,
+            'bounds' => $read['bounds'],
         ];
     }
 
@@ -175,6 +279,7 @@ final class composer_store {
      * @param string $roomglb The room's model.
      * @param string $walkglb The walk floor's model.
      * @param string $preview The preview JPEG, or ''.
+     * @param array|null $modelbounds For a model room, the model's bounds (composer_document::room()); else null.
      */
     private static function write_zip(
         string $zip,
@@ -183,7 +288,8 @@ final class composer_store {
         string $version,
         string $roomglb,
         string $walkglb,
-        string $preview
+        string $preview,
+        ?array $modelbounds = null
     ): void {
         $package = [
             'schema' => package_reader::SCHEMA,
@@ -196,7 +302,7 @@ final class composer_store {
         if (isset($doc['licence'])) {
             $package['licence'] = $doc['licence'];
         }
-        $package['room'] = composer_document::room($doc, $catalogue);
+        $package['room'] = composer_document::room($doc, $catalogue, $modelbounds);
         // The package's own texts are English (lang/en.json), whatever the language of the person saving it.
         $texts = [
             'title' => $doc['title'],
@@ -241,6 +347,28 @@ final class composer_store {
         }
         $file = package_store::file($row, 'composer.json');
         return $file ? $file->get_content() : null;
+    }
+
+    /**
+     * The address of a composed model room's own model (room.glb in its package), from which the composer reopens it:
+     * the asset it was made from may have been pruned since.
+     *
+     * @param int $packageid The package.
+     * @param int $vrroomid The activity it must belong to.
+     * @return string|null The URL, or null when the package is not a composed room of that activity made from a model.
+     */
+    public static function model_url(int $packageid, int $vrroomid): ?string {
+        global $DB;
+        $composition = self::composition($packageid, $vrroomid);
+        $doc = $composition === null ? null : json_decode($composition, true);
+        if (!is_array($doc) || !composer_document::is_model($doc)) {
+            return null;
+        }
+        $row = $DB->get_record('vrroom_packages', ['id' => $packageid, 'vrroomid' => $vrroomid], 'id, sha256', MUST_EXIST);
+        return \moodle_url::make_file_url(
+            '/mod/vrroom/packagefile.php',
+            '/' . $row->id . '/' . substr((string)$row->sha256, 0, 16) . '/' . environment_registry::MODEL_NAME
+        )->out(false);
     }
 
     /**

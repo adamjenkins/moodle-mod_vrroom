@@ -33,6 +33,9 @@ use mod_vrroom\local\editor\editor_manager;
  * editor's upload limit, checked before they are decoded; the model must be a GLB and the preview a JPEG. Everything
  * else (the composition, the walk floor, the package) is checked by composer_store.
  *
+ * A room made from an uploaded model (base kind "model") sends no model: roomglb is '' and the server takes the
+ * activity's own asset the composition names (composer_store). Anything else in roomglb is refused.
+ *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -50,7 +53,10 @@ class composer_save extends external_api {
             // Raw: JSON, checked whole by composer_document::check() (it keeps only the contract's keys).
             'composition' => new external_value(PARAM_RAW, 'The composition (composer.json)'),
             // Raw: base64 of a GLB, decoded strictly and checked in execute() and by the package reader.
-            'roomglb' => new external_value(PARAM_RAW, 'The room\'s model (GLB), base64-encoded'),
+            'roomglb' => new external_value(
+                PARAM_RAW,
+                'The room\'s model (GLB), base64-encoded; empty for a room made from an uploaded model'
+            ),
             // Raw: base64 of a JPEG, decoded strictly and checked as an image in execute().
             'preview' => new external_value(PARAM_RAW, 'A JPEG preview, base64-encoded, or empty for none', VALUE_DEFAULT, ''),
         ]);
@@ -62,7 +68,7 @@ class composer_save extends external_api {
      * @param int $cmid course module id
      * @param int $packageid the composed room to replace, or 0
      * @param string $composition composer.json
-     * @param string $roomglb base64 GLB
+     * @param string $roomglb base64 GLB, or '' for a room made from an uploaded model
      * @param string $preview base64 JPEG, or ''
      * @return array {packageid, key, problems: [{code, name}]}
      */
@@ -86,14 +92,24 @@ class composer_save extends external_api {
         if (strlen($params['composition']) > composer_document::MAX_BYTES) {
             throw new \moodle_exception('composertoolarge', 'mod_vrroom', '', display_size(composer_document::MAX_BYTES));
         }
+        // A room made from an uploaded model: the server takes the activity's own file, so the browser sends none.
+        // Only the base is read here; composer_store::save() checks the whole composition.
+        $sent = json_decode($params['composition'], true, 16);
+        $model = is_array($sent) && is_array($sent['base'] ?? null) && ($sent['base']['kind'] ?? null) === 'model';
+        if ($model && $params['roomglb'] !== '') {
+            throw new \moodle_exception('composermodelbytes', 'mod_vrroom');
+        }
         // Base64 is 4 characters for 3 bytes: refuse an oversized model or preview before decoding it.
         $encoded = (int)ceil($max / 3) * 4 + 4;
         if (strlen($params['roomglb']) > $encoded || strlen($params['preview']) > $encoded) {
             throw new \moodle_exception('composertoolarge', 'mod_vrroom', '', display_size($max));
         }
-        $glb = base64_decode($params['roomglb'], true);
-        if ($glb === false || strlen($glb) < 12 || strlen($glb) > $max || !str_starts_with($glb, 'glTF')) {
-            throw new \moodle_exception('composerbadglb', 'mod_vrroom');
+        $glb = '';
+        if (!$model) {
+            $glb = base64_decode($params['roomglb'], true);
+            if ($glb === false || strlen($glb) < 12 || strlen($glb) > $max || !str_starts_with($glb, 'glTF')) {
+                throw new \moodle_exception('composerbadglb', 'mod_vrroom');
+            }
         }
         $jpeg = '';
         if ($params['preview'] !== '') {
