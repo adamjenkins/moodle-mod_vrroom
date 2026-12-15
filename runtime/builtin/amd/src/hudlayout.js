@@ -17,7 +17,7 @@
  * Keeps the room's top corners clear of each other (0.2.6): the task pill at the top left and the button bar at the top
  * right are placed apart, and when the room is too narrow for both on one line (the pill's text is long, or the bar
  * wraps on a phone), the pill goes below the bar. The carried thing's buttons go below both. At the foot, the keyboard
- * chip (keycapture.js, bottom left) rises above the seated bar (Stand up, See yourself, Raise hand) or the lectern's bar
+ * chip (keycapture.js, bottom left) rises above the seated bar (Stand up, Point, Raise hand) or the lectern's bar
  * when it would meet them (a seat at 1280 px, a phone). The stage gets
  * --vrroom-bar-below and --vrroom-pill-below, where the popovers under the bar and under the pill open (0.2.7).
  * At the foot, in one order: the bars (Stand up, the lectern's) stay, the keyboard chip clears them, and the room's
@@ -55,7 +55,7 @@ export const pillTop = (o) => (across(o.pill, o.bar) ? o.bar.bottom - o.stageTop
  * of the view across, else above the highest bar it would meet.
  *
  * @param {Object} o {chipBottom (its own, from the stylesheet), chip: DOMRect at its own place, bars: DOMRect[] (the
- *     bars at the foot of the view: Stand up, See yourself, Raise hand; the lectern's), stageBottom}
+ *     bars at the foot of the view: Stand up, Point, Raise hand; the lectern's), stageBottom}
  * @returns {number} pixels from the stage's bottom
  */
 export const chipBottom = (o) => {

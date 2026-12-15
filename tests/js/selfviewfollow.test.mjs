@@ -81,7 +81,7 @@ const make = (over = {}) => {
     const state = {feet: [0, 0, 0], yaw: 0, pitch: 0, seat: null, xr: false, movement: 'walk', reduced: false,
         obstacles: []};
     const env = Object.assign({camera: new THREE.PerspectiveCamera(60, 1.5, 0.05, 100), canvas: element(),
-        stage: element(), button: element(), followbutton: element(), scene: {add: noop},
+        stage: element(), followbutton: element(), scene: {add: noop},
         seatOf: () => state.seat, look: () => ({yaw: state.yaw, pitch: state.pitch}), obstacles: () => state.obstacles,
         isXr: () => state.xr, standing: () => ({position: state.feet.slice(), yaw: state.yaw}),
         flying: () => state.movement !== 'walk', movement: () => state.movement, reduced: () => state.reduced,
@@ -300,8 +300,9 @@ test('never in a headset; seated with it on, See yourself turns on', async() => 
     g.view.setSeated(true);
     await wait();
     g.view.update(1000);
-    assert.equal(g.view.active(), true, 'See yourself on, seated');
-    assert.equal(g.env.button.attributes['aria-pressed'], 'true');
+    assert.equal(g.view.active(), true, 'the seated view on, seated');
+    assert.equal(g.env.followbutton.attributes['aria-pressed'], 'true', 'shown on the follow button (the seated bar has no '
+        + 'See yourself button: owner, 2026-12-15)');
     g.view.dispose();
 });
 
@@ -320,12 +321,11 @@ test('a sprite in the way (a label, a sign) never stops the seated or the follow
         s.updateMatrixWorld(true);
         return s;
     };
-    const g = make({follow: false});
+    const g = make({follow: 1});
     g.state.seat = {position: [0, 0.45, 0], yaw: 0, floor: 0};
-    // Seated the camera is behind the head (0, 1.25, 0), along +Z: the sprite between them.
-    g.state.obstacles = [sprite([0, 1.4, 0.8])];
+    // Seated the camera is behind the head (0, 1.25, 0), along +Z and a shoulder aside: the sprite between them.
+    g.state.obstacles = [sprite([0.2, 1.4, 0.8])];
     g.view.setSeated(true);
-    g.view.toggle();
     await wait();
     assert.doesNotThrow(() => g.view.update(1000), 'the seated camera placed');
     assert.ok(g.view.camera().position.z > 0.3, 'behind the seated head: ' + g.view.camera().position.toArray());
@@ -669,4 +669,49 @@ test('the follow view tells the own avatar and the live layer to face the way it
     g.view.update(1016);
     assert.equal(g.view.active(), true);
     g.view.dispose();
+});
+
+test('bug: seated, the follow view\'s shoulder levels frame the seated avatar over that shoulder, not both from straight '
+    + 'behind', async() => {
+    // Owner, 2026-12-15 ~16:45 JST: "With the follow view now built, there seems no further need for the see yourself
+    // button while seated." Seated, the follow view's right and left levels both put the camera straight behind the
+    // head, the same picture, so Shift+T seemed to do nothing in a chair.
+    const seatedAt = async(level) => {
+        const f = make({follow: level});
+        f.state.seat = {position: [0, 0.45, 0], yaw: 0, floor: 0};
+        f.view.setSeated(true);
+        await wait();
+        f.view.update(1000);
+        const camera = f.view.camera();
+        const head = new THREE.Vector3(0, 0.45 + 0.8, 0);
+        const at = {x: camera.position.x, back: camera.position.z, onscreen: head.clone().project(camera)};
+        f.view.dispose();
+        return at;
+    };
+    const right = await seatedAt(1);
+    const left = await seatedAt(2);
+    assert.ok(right.x > 0.3, 'level 1: the camera over the right shoulder (look yaw 0: +x): ' + right.x);
+    assert.ok(left.x < -0.3, 'level 2: over the left: ' + left.x);
+    assert.ok(right.back > 1, 'still behind the seated avatar: ' + right.back);
+    assert.ok(right.onscreen.x < -0.05 && Math.abs(right.onscreen.x) < 0.7, 'the head left of the middle, in view: '
+        + right.onscreen.x);
+    assert.ok(left.onscreen.x > 0.05 && Math.abs(left.onscreen.x) < 0.7, 'the head right of the middle, in view: '
+        + left.onscreen.x);
+    assert.ok(Math.abs(right.onscreen.y) < 0.8 && Math.abs(left.onscreen.y) < 0.8, 'the head in view, up and down');
+});
+
+test('bug: dispose() takes off the follow button\'s own click listener', () => {
+    // dispose() removed toggleFollow, but the button listens with buttonLevel, so a disposed room's button still went
+    // round the levels and kept the old view alive.
+    const added = [];
+    const removed = [];
+    const followbutton = Object.assign(element(), {
+        addEventListener: (type, fn) => added.push([type, fn]),
+        removeEventListener: (type, fn) => removed.push([type, fn]),
+    });
+    const f = make({followbutton});
+    f.view.dispose();
+    const clicks = added.filter((a) => a[0] === 'click');
+    assert.equal(clicks.length, 1, 'one click listener');
+    assert.ok(removed.some((r) => r[0] === 'click' && r[1] === clicks[0][1]), 'the same listener taken off');
 });

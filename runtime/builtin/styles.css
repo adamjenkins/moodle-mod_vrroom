@@ -2088,7 +2088,7 @@ html.vrroom-noscroll body {
     padding: 0 0.5rem;
 }
 
-/* The outside view (selfview.js): no reticle; the pressed See yourself button in the toolbar's active amber. */
+/* The outside view (selfview.js): no reticle; a pressed button on the seated bar (Point) in the toolbar's active amber. */
 .vrroom-selfview .vrroom-crosshair {
     display: none;
 }

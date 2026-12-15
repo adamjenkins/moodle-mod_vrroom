@@ -54,11 +54,11 @@ const recorder = () => {
 const viewOn = (seat) => {
     const avatar = recorder();
     const element = {addEventListener: noop, removeEventListener: noop, classList: {toggle: noop}, setAttribute: noop};
-    const view = createSelfView(THREE, {camera: new THREE.PerspectiveCamera(), canvas: element, stage: null, button: null,
+    const view = createSelfView(THREE, {camera: new THREE.PerspectiveCamera(), canvas: element, stage: null,
         scene: {add: noop}, seatOf: () => seat, look: () => ({yaw: 0, pitch: 0}), obstacles: () => [], isXr: () => false,
         loadModel: () => Promise.resolve({createAvatar: () => avatar}), selflook: {}, name: 'Me'});
     view.setSeated(true);
-    view.toggle();
+    view.toggleFollow();
     return {view, avatar};
 };
 
@@ -92,19 +92,19 @@ test('See yourself tells the own avatar it flies only while it stands aloft (a d
     const avatar = Object.assign(recorder(), {setFlying: (on) => told.push(on), move: () => 60000, stopMove: noop});
     const element = {addEventListener: noop, removeEventListener: noop, classList: {toggle: noop}, setAttribute: noop};
     let seat = {position: [0, 0.47, 0], yaw: 0, floor: 0};
-    const view = createSelfView(THREE, {camera: new THREE.PerspectiveCamera(), canvas: element, stage: null, button: null,
+    const view = createSelfView(THREE, {camera: new THREE.PerspectiveCamera(), canvas: element, stage: null,
         scene: {add: noop}, seatOf: () => seat, look: () => ({yaw: 0, pitch: 0}), obstacles: () => [], isXr: () => false,
         loadModel: () => Promise.resolve({createAvatar: () => avatar}), selflook: {}, name: 'Me',
         standing: () => ({position: [0, 5, 0], yaw: 0}), flying: () => flying});
     // Seated: never flying, whatever the movement mode.
     view.setSeated(true);
-    view.toggle();
+    view.toggleFollow();
     await wait();
     view.update(1);
     view.update(2);
     assert.deepEqual(told, [false]);
     // Standing, dancing in the air while flying: told once; landing: told once more.
-    view.toggle();
+    view.toggleFollow();
     view.setSeated(false);
     seat = null;
     await view.dance('wave');
@@ -123,12 +123,12 @@ test('See yourself hands the own avatar what the visitor holds, again when it ch
     let held = [];
     const avatar = Object.assign(recorder(), {setHeldObjects: (list) => told.push(list.map((h) => h.object))});
     const element = {addEventListener: noop, removeEventListener: noop, classList: {toggle: noop}, setAttribute: noop};
-    const view = createSelfView(THREE, {camera: new THREE.PerspectiveCamera(), canvas: element, stage: null, button: null,
+    const view = createSelfView(THREE, {camera: new THREE.PerspectiveCamera(), canvas: element, stage: null,
         scene: {add: noop}, seatOf: () => ({position: [0, 0.47, 0], yaw: 0, floor: 0}), look: () => ({yaw: 0, pitch: 0}),
         obstacles: () => [], isXr: () => false, loadModel: () => Promise.resolve({createAvatar: () => avatar}),
         selflook: {}, name: 'Me', held: () => held});
     view.setSeated(true);
-    view.toggle();
+    view.toggleFollow();
     await wait();
     view.update(1);
     held = [{key: 'rod-1', object: rod}];
@@ -229,13 +229,13 @@ test('See yourself sits the own avatar at its table, gives it idle life and lets
     const avatar = Object.assign(recorder(), {setIdle: (on) => idle.push(on)});
     const element = {addEventListener: noop, removeEventListener: noop, classList: {toggle: noop}, setAttribute: noop};
     const layer = {watchSelf: (a) => watched.push(a)};
-    const view = createSelfView(THREE, {camera: new THREE.PerspectiveCamera(), canvas: element, stage: null, button: null,
+    const view = createSelfView(THREE, {camera: new THREE.PerspectiveCamera(), canvas: element, stage: null,
         scene: {add: noop}, seatOf: () => ({position: [0, 0.45, 0], yaw: 0, floor: 0, table: {top: 0.75, near: 0.35},
             back: true, wide: false, audience: true}),
         look: () => ({yaw: 0, pitch: 0}), obstacles: () => [], isXr: () => false,
         loadModel: () => Promise.resolve({createAvatar: () => avatar}), selflook: {}, name: 'Me', avatars: () => layer});
     view.setSeated(true);
-    view.toggle();
+    view.toggleFollow();
     await wait();
     const sat = avatar.calls.find((c) => c[0] === 'sit')[1];
     assert.deepEqual([sat.table, sat.back, sat.wide, sat.audience], [{top: 0.75, near: 0.35}, true, false, true]);
@@ -306,12 +306,12 @@ test('standing up after See yourself sat the own avatar, the Dance menu gets the
         made.push(avatar);
         return avatar;
     }};
-    const view = createSelfView(THREE, {camera: new THREE.PerspectiveCamera(), canvas: element, stage: null, button: null,
+    const view = createSelfView(THREE, {camera: new THREE.PerspectiveCamera(), canvas: element, stage: null,
         scene: {add: noop}, seatOf: () => ({position: [0, 0.45, 0], yaw: 0, floor: 0}), look: () => ({yaw: 0, pitch: 0}),
         obstacles: () => [], isXr: () => false, loadModel: () => Promise.resolve(model), selflook: {}, name: 'Me',
         standing: () => ({position: [0, 0, 1], yaw: 0})});
     view.setSeated(true);
-    view.toggle();
+    view.toggleFollow();
     await wait();
     assert.deepEqual(await view.moves(), ['wave'], 'seated');
     view.setSeated(false);

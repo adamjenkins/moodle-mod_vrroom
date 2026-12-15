@@ -2495,7 +2495,6 @@ const run = (p) => { // eslint-disable-line complexity
         .catch((e) => Log.debug(e));
     const selfview = createSelfView(THREE, {
         camera: camera, canvas: canvas, scene: scene3, stage: stage,
-        button: root.querySelector('[data-action="vrroom-see-yourself"]'),
         followbutton: root.querySelector('[data-action="vrroom-follow-toggle"]'),
         // 0 off, 1 over the right shoulder, 2 over the left, 3 the whole avatar from further back.
         follow: Number(config.look && config.look.followview) || 0,

@@ -736,7 +736,6 @@ $string['roompackmissing'] = 'This activity uses the room "{$a}" from a room pac
 $string['scenechanged'] = 'You are now in {$a}.';
 $string['scoreprogress'] = 'Points: {$a->earned} of {$a->max}';
 $string['scrollhint'] = 'Scroll for more';
-$string['seatseeyourself'] = 'See yourself';
 $string['seatsitting'] = 'Sitting down ({$a}). Look around with the mouse, A, D or the arrow keys; + and - zoom in and out, 0 goes back; to stand up, press W or the Stand up button.';
 $string['seatsittingxr'] = 'Sitting down ({$a}). Sit on a chair where you are; the others see you seated. Move away from the seat to stand up.';
 $string['seatstanding'] = 'Standing up.';

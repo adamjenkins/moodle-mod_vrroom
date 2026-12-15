@@ -145,7 +145,7 @@ export const createHands = (THREE, env) => {
     const joined = () => !!(live && live.isJoined && live.isJoined() && live.carriesFloor && live.carriesFloor());
     const closed = () => !!(qa && qa.q === 1);
 
-    // The audience's button, beside Stand up and See yourself.
+    // The audience's button, beside Stand up and Point.
     const bar = env.root.querySelector('.vrroom-standup');
     const button = document.createElement('button');
     button.type = 'button';
