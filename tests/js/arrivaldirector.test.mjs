@@ -128,3 +128,27 @@ test('every teleport tells the viewer, which cuts the director', () => {
     const viewer = readFileSync(new URL('../../runtime/builtin/amd/src/viewer.js', import.meta.url), 'utf8');
     assert.match(viewer, /onTeleport: \(\) => director\.cut\(\)/, 'the viewer wires it to director.cut()');
 });
+
+test('the arrival\'s own placement (startAtView) does not cut its own sweep', async() => {
+    const {startAtView} = await import('../../runtime/builtin/amd/src/arrival.js');
+    const s = setup();
+    // Controls as the viewer wires them: every teleport cuts the director (onTeleport: () => director.cut()).
+    const pose = {p: [0, 0, 0], yaw: 0};
+    const controls = {
+        findStart: (p) => ({position: p}),
+        teleport: (p, yaw) => {
+            s.director.cut();
+            pose.p = p.slice();
+            pose.yaw = yaw;
+            s.rig.position.set(p[0], p[1], p[2]);
+            s.rig.updateMatrixWorld(true);
+        },
+        getPosition: () => pose.p.slice(),
+        setLook: () => undefined,
+    };
+    const started = startAtView(THREE, {position: [0, 1.6, 6], look: [0, 1.6, -4]}, {controls: controls, director: s.director, eye: 1.6});
+    assert.equal(started, true);
+    assert.equal(s.director.isSweeping(), true, 'the opening sweep runs after the arrival placed the walker');
+    const p = drawnAt(s);
+    assert.ok(p.distanceTo(new THREE.Vector3(0, 1.6, 6)) > 0.5, `the first frame is drawn from the sweep's start, at ${p.toArray()}`);
+});
