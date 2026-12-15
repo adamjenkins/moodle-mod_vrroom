@@ -1936,23 +1936,26 @@ html.vrroom-noscroll body {
 }
 
 /* A narrow room (a phone): the seated bar is one row of compact buttons, each still a 44 px touch target, and the
-   keyboard chip one line, so the two keep to the bottom sixth of the view rather than the bottom 40 % (2026-12-15). */
+   keyboard chip one line, so the two keep to the bottom sixth of the view rather than the bottom 40 % (2026-12-15).
+   Both keep 4rem from each side: the page pins its own widgets over the room's bottom corners on a phone (an
+   accessibility button at the right, a sidebar toggle at the left). */
 @media (max-width: 575.98px) {
     .vrroom-standup {
         flex-wrap: nowrap;
-        width: calc(100% - 1rem);
+        width: calc(100% - 8rem);
     }
     .vrroom-standup .btn {
         flex: 1 1 0;
         min-width: 44px;
         min-height: 44px;
-        padding: 0.25rem 0.375rem;
-        font-size: 0.8125rem;
+        padding: 0.25rem 0.125rem;
+        font-size: 0.75rem;
         line-height: 1.15;
         white-space: normal;
     }
     .vrroom-keycapture {
-        max-width: calc(100% - 1.5rem);
+        left: 4rem;
+        max-width: calc(100% - 8rem);
         font-size: 0.75rem;
     }
     .vrroom-keycapture > span {
@@ -1964,6 +1967,14 @@ html.vrroom-noscroll body {
     .vrroom-keycapture > .btn {
         flex: none;
         white-space: nowrap;
+    }
+}
+
+/* A touch screen at any width (a tablet): the seated bar's buttons are 44 px touch targets too. */
+@media (pointer: coarse) {
+    .vrroom-standup .btn {
+        min-width: 44px;
+        min-height: 44px;
     }
 }
 

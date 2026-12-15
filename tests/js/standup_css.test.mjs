@@ -76,6 +76,22 @@ test('bug: on a narrow room the seated bar is one row of compact buttons, each a
     assert.match(button, /flex:\s*1 1 0;/);
 });
 
+test('on a narrow room the seated bar and the chip keep 4rem from each side, clear of the page\'s corner widgets', () => {
+    // The rods table at 390 px (2026-12-15): the page pins its accessibility button (bottom right, up to 60 px in) and its
+    // sidebar toggle (bottom left, up to 48 px in) over the room; a full-width row and the chip ran under them.
+    assert.match(rule(narrow(), '.vrroom-standup'), /width:\s*calc\(100% - 8rem\);/);
+    const chip = rule(narrow(), '.vrroom-keycapture');
+    assert.match(chip, /left:\s*4rem;/);
+    assert.match(chip, /max-width:\s*calc\(100% - 8rem\);/);
+});
+
+test('on a touch screen the seated bar\'s buttons are 44 px targets at any width', () => {
+    const button = rule(blocks(/@media \(pointer: coarse\)/).join('\n'), '.vrroom-standup .btn');
+    assert.ok(button, 'a (pointer: coarse) .vrroom-standup .btn rule');
+    assert.match(button, /min-height:\s*44px;/);
+    assert.match(button, /min-width:\s*44px;/);
+});
+
 test('bug: on a narrow room the keyboard chip keeps to one line', () => {
     const text = rule(narrow(), '.vrroom-keycapture > span');
     assert.ok(text, 'a narrow .vrroom-keycapture > span rule');
