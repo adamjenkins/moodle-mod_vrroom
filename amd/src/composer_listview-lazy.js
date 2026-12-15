@@ -24,7 +24,11 @@
  * - a wall: x, z (its centre), rot (the direction from its first end to its second: 0 is +x, 90 is -z, 180 is -x,
  *   270 is +z, as a part's local x turns) and w (its length). Its ends stay on grid points;
  * - a place: x, z, its name, and yaw (not a zone), w (a screen's width; a zone's width) and d (a zone's depth);
- * - stairs: x, z, rot, w (the flight's width) and to (the level the flight goes up to, a choice of the levels above).
+ * - stairs: x, z, rot, w (the flight's width) and to (the level the flight goes up to, a choice of the levels above);
+ * - in a room made from an uploaded model (base kind "model", stage 3), every place also has y: the height of its
+ *   floor point (a zone's bottom, a seat's approach, else its position). The composer snaps it to the model's walk
+ *   floor (composer_model heightAt()), so a model with floors above each other can have places on each. The y column
+ *   is drawn only when a row has it.
  *
  * Every row also carries its level (a part's `level`, a place's level from its height); railings are not parts and
  * are never rows. The level helpers (addLevel(), removeLevel(), renameLevel(), levelLabel()) and placeStairs() are
@@ -53,8 +57,8 @@ export const MOSTSCREEN = 4;
 /** The kinds of place, in the order the palette offers them. */
 export const PLACEKINDS = ['start', 'spot', 'zone', 'seat', 'screen', 'pa'];
 
-/** Every field a row may have, in column order. */
-export const FIELDS = ['x', 'z', 'rot', 'w', 'd', 'to', 'name', 'yaw'];
+/** Every field a row may have, in column order (y only in a room made from an uploaded model). */
+export const FIELDS = ['x', 'y', 'z', 'rot', 'w', 'd', 'to', 'name', 'yaw'];
 
 /** The most characters of a level's name. */
 export const LEVELNAMEMOST = 40;
@@ -646,6 +650,60 @@ export const defaultName = (doc, kind) => {
 };
 
 /**
+ * Whether a composition is a room made from an uploaded model (base kind "model").
+ *
+ * @param {Object} doc The composition.
+ * @returns {boolean}
+ */
+export const isModelDoc = (doc) => !!doc && !!doc.base && typeof doc.base === 'object' && doc.base.kind === 'model';
+
+/**
+ * The height of a place's floor point: a zone's bottom, a seat's approach, else its position.
+ *
+ * @param {Object} place The place.
+ * @returns {number}
+ */
+export const placeFloorY = (place) => {
+    if (place && place.kind === 'zone') {
+        return num(Array.isArray(place.min) ? place.min[1] : undefined, 0);
+    }
+    if (place && Array.isArray(place.approach)) {
+        return num(place.approach[1], 0);
+    }
+    return num(place && Array.isArray(place.position) ? place.position[1] : undefined, 0);
+};
+
+/**
+ * Move a place up or down so its floor point is at a height, keeping everything else (a seat's position stays the same
+ * height above its approach, a zone keeps its height). Changes the place in place.
+ *
+ * @param {Object} place The place.
+ * @param {number} y The new height of its floor point.
+ */
+export const setPlaceFloorY = (place, y) => {
+    const delta = round3(y) - placeFloorY(place);
+    if (!Number.isFinite(delta) || delta === 0) {
+        return;
+    }
+    /**
+     * A point moved up by delta.
+     *
+     * @param {Array} p The point [x, y, z].
+     * @returns {Array}
+     */
+    const up = (p) => [num(p[0], 0), round3(num(p[1], 0) + delta), num(p[2], 0)];
+    if (place.kind === 'zone') {
+        place.min = up(Array.isArray(place.min) ? place.min : [0, 0, 0]);
+        place.max = up(Array.isArray(place.max) ? place.max : [0, ZONEHEIGHT, 0]);
+        return;
+    }
+    if (Array.isArray(place.approach)) {
+        place.approach = up(place.approach);
+    }
+    place.position = up(Array.isArray(place.position) ? place.position : [0, 0, 0]);
+};
+
+/**
  * The rows of the list: every part, then every place.
  *
  * @param {Object} doc The composition.
@@ -656,6 +714,7 @@ export const defaultName = (doc, kind) => {
  */
 export const rows = (doc, catalogue = null) => {
     const out = [];
+    const model = isModelDoc(doc);
     const counts = {};
     const parts = Array.isArray(doc && doc.parts) ? doc.parts : [];
     const places = Array.isArray(doc && doc.places) ? doc.places : [];
@@ -701,12 +760,20 @@ export const rows = (doc, catalogue = null) => {
             row.values = {x: round3((num(min[0], 0) + num(max[0], 0)) / 2), z: round3((num(min[2], 0) + num(max[2], 0)) / 2),
                 w: round3(Math.abs(num(max[0], 0) - num(min[0], 0))), d: round3(Math.abs(num(max[2], 0) - num(min[2], 0))),
                 name: row.name};
+            if (model) {
+                row.fields = ['x', 'y', 'z', 'w', 'd', 'name'];
+                row.values.y = placeFloorY(place);
+            }
         } else {
             const p = Array.isArray(place.position) ? place.position : [0, 0, 0];
             row.fields = place.kind === 'screen' ? ['x', 'z', 'w', 'name', 'yaw'] : ['x', 'z', 'name', 'yaw'];
             row.values = {x: num(p[0], 0), z: num(p[2], 0), name: row.name, yaw: num(place.yaw, 0)};
             if (place.kind === 'screen') {
                 row.values.w = num(Array.isArray(place.size) ? place.size[0] : undefined, 1.6);
+            }
+            if (model) {
+                row.fields = ['x', 'y'].concat(row.fields.slice(1));
+                row.values.y = placeFloorY(place);
             }
         }
         out.push(row);
@@ -880,11 +947,16 @@ export const setWall = (wall, x, z, length, rot) => {
  * @param {Object} next The copied composition.
  * @param {Object} place The place in it (changed in place).
  * @param {Object} row Its row before the change.
- * @param {string} field x, z, w, d or yaw.
+ * @param {string} field x, y (a model room's), z, w, d or yaw.
  * @param {number} n The new value.
  * @returns {Object|string} The composition or an error key.
  */
 const editPlace = (next, place, row, field, n) => {
+    if (field === 'y') {
+        // The composer snaps it to the model's walk floor afterwards; here it is only rounded.
+        setPlaceFloorY(place, snap(n, STEP / 5));
+        return next;
+    }
     if (place.kind === 'zone') {
         const min = Array.isArray(place.min) ? place.min.slice() : [0, 0, 0];
         const max = Array.isArray(place.max) ? place.max.slice() : [0, ZONEHEIGHT, 0];
@@ -1003,8 +1075,8 @@ export const rowLabel = (row, str) => {
  *
  * @param {Object} row The row after the change (rows() of the new composition).
  * @param {string} field The field that changed.
- * @param {Object} str Strings by key: composermoved, composerturned, composerwidth, composerdepth, composerrenamed,
- *     composerfaces, composerstairsto.
+ * @param {Object} str Strings by key: composermoved, composermovedy, composerturned, composerwidth, composerdepth,
+ *     composerrenamed, composerfaces, composerstairsto.
  * @param {Object|null} [doc] The composition after the change (names the level of a stairs' "to").
  * @returns {string}
  */
@@ -1021,6 +1093,8 @@ export const changeText = (row, field, str, doc = null) => {
             return fill(str.composerwidth, {name: name, w: shown(v.w)});
         case 'd':
             return fill(str.composerdepth, {name: name, d: shown(v.d)});
+        case 'y':
+            return fill(str.composermovedy, {name: name, y: shown(v.y)});
         case 'name':
             return fill(str.composerrenamed, {name: name});
         case 'yaw':
@@ -1038,7 +1112,8 @@ export const changeText = (row, field, str, doc = null) => {
  * @param {Object} str Strings by key (composerfield<field>).
  * @returns {Object}
  */
-export const fieldLabels = (str) => ({x: str.composerfieldx, z: str.composerfieldz, rot: str.composerfieldrot,
+export const fieldLabels = (str) => ({x: str.composerfieldx, y: str.composerfieldy, z: str.composerfieldz,
+    rot: str.composerfieldrot,
     w: str.composerfieldw, d: str.composerfieldd, to: str.composerfieldto, name: str.composerfieldname,
     yaw: str.composerfieldyaw});
 
@@ -1095,6 +1170,8 @@ export const render = (container, doc, catalogue, str, handlers, selectedkey = n
     const focusfield = active ? (active.dataset.field || active.dataset.action) : null;
     const list = rows(doc, catalogue);
     const labels = fieldLabels(str);
+    // The y column only when a row has it (a room made from an uploaded model).
+    const columns = FIELDS.filter((field) => field !== 'y' || list.some((row) => row.fields.includes('y')));
 
     const table = document.createElement('table');
     table.className = 'table table-sm vrroom-composer-table';
@@ -1102,7 +1179,7 @@ export const render = (container, doc, catalogue, str, handlers, selectedkey = n
     caption.textContent = str.composerlistcaption;
     table.appendChild(caption);
     const head = table.createTHead().insertRow();
-    [str.composerfielditem, str.composerfieldlevel].concat(FIELDS.map((f) => labels[f]), [str.composerfieldactions])
+    [str.composerfielditem, str.composerfieldlevel].concat(columns.map((f) => labels[f]), [str.composerfieldactions])
             .forEach((text) => {
         const th = document.createElement('th');
         th.scope = 'col';
@@ -1112,7 +1189,7 @@ export const render = (container, doc, catalogue, str, handlers, selectedkey = n
     const body = table.createTBody();
     if (!list.length) {
         const cell = body.insertRow().insertCell();
-        cell.colSpan = FIELDS.length + 3;
+        cell.colSpan = columns.length + 3;
         cell.textContent = str.composerlistempty;
     }
     list.forEach((row) => {
@@ -1135,7 +1212,7 @@ export const render = (container, doc, catalogue, str, handlers, selectedkey = n
         th.appendChild(pick);
         tr.appendChild(th);
         tr.insertCell().textContent = levelLabel(doc, row.level, str);
-        FIELDS.forEach((field) => {
+        columns.forEach((field) => {
             const td = tr.insertCell();
             if (!row.fields.includes(field)) {
                 return;

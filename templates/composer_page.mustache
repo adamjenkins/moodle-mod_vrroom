@@ -17,16 +17,19 @@
 {{!
     @template mod_vrroom/composer_page
 
-    The room composer's frame (compose.php): the room's title, Save and Back, the parts palette, the 3D view, the list
-    view of every part and place, the selected item's fields, the problems and the budget. mod_vrroom/composer_app-lazy
-    fills the regions.
+    The room composer's frame (compose.php): the room's title, Save and Back, the choice of building from parts or
+    from one of the activity's 3D models (.glb), the parts palette, the 3D view, the list view of every part and place,
+    the selected item's fields, the problems and the budget. mod_vrroom/composer_app-lazy fills the regions.
 
     Classes required for JS:
     * vrroom-composer
 
     Data attributes required for JS:
     * data-region="composer", data-cmid, data-composition (composer.json of the room, or empty for a new one),
-      data-catalogue (the parts catalogue as JSON)
+      data-catalogue (the parts catalogue as JSON), data-models (the activity's models, as JSON {models, saved, advice})
+    * data-region="composer-base" (the choice), its radios data-action="composer-base" (value kit or model),
+      data-region="composer-modelpick" (shown for a model room), "composer-modelselect" (the model's select) and
+      data-action="composer-modelupload" (the upload button)
     * data-region="composer-levels" (the level bar above the view), "composer-view" (the 3D view's canvas host),
       "composer-palette", "composer-list" (the accessible list view), "composer-problems", "composer-budget",
       "composer-props"
@@ -38,17 +41,20 @@
     * backurl - URL of the list of the activity's composed rooms
     * composition - composer.json of the room being changed, or empty for a new room
     * catalogue - the parts catalogue (environments/composer/catalogue.json) as JSON
+    * models - the activity's .glb models with their figures, the saved room's own model and package_limits::ADVICE,
+      as JSON
 
     Example context (json):
     {
         "cmid": 12,
         "backurl": "https://example.com/mod/vrroom/compose.php?id=12",
         "composition": "",
-        "catalogue": "{\"schema\": \"vrroom-composer-catalogue/1\", \"grid\": 0.5, \"parts\": { } }"
+        "catalogue": "{\"schema\": \"vrroom-composer-catalogue/1\", \"grid\": 0.5, \"parts\": { } }",
+        "models": "{\"models\": [], \"saved\": null, \"advice\": {\"triangles\": 1500000}}"
     }
 }}
 <div class="vrroom-composer" data-region="composer" data-cmid="{{cmid}}" data-composition="{{composition}}"
-    data-catalogue="{{catalogue}}">
+    data-catalogue="{{catalogue}}" data-models="{{models}}">
     <div class="vrroom-composer-bar d-flex flex-wrap align-items-end gap-2 mb-2">
         <div class="vrroom-composer-titlefield">
             <label for="vrroom-composer-title-{{cmid}}" class="form-label mb-0">{{#str}}composertitle, mod_vrroom{{/str}}</label>
@@ -58,6 +64,34 @@
         <button type="button" class="btn btn-primary" data-action="composer-save">{{#str}}composersave, mod_vrroom{{/str}}</button>
         <a class="btn btn-secondary" href="{{backurl}}" data-action="composer-back">{{#str}}composerback, mod_vrroom{{/str}}</a>
     </div>
+    <fieldset class="vrroom-composer-model mb-2" data-region="composer-base">
+        <legend class="h6 mb-1">{{#str}}composerbase, mod_vrroom{{/str}}</legend>
+        <div class="form-check form-check-inline">
+            <input class="form-check-input" type="radio" name="vrroom-composer-base-{{cmid}}" value="kit"
+                id="vrroom-composer-base-kit-{{cmid}}" data-action="composer-base" checked>
+            <label class="form-check-label" for="vrroom-composer-base-kit-{{cmid}}">
+                {{#str}}composerbasekit, mod_vrroom{{/str}}
+            </label>
+        </div>
+        <div class="form-check form-check-inline">
+            <input class="form-check-input" type="radio" name="vrroom-composer-base-{{cmid}}" value="model"
+                id="vrroom-composer-base-model-{{cmid}}" data-action="composer-base">
+            <label class="form-check-label" for="vrroom-composer-base-model-{{cmid}}">
+                {{#str}}composerbasemodel, mod_vrroom{{/str}}
+            </label>
+        </div>
+        <div class="vrroom-composer-modelpick mt-1" data-region="composer-modelpick" hidden>
+            <div>
+                <label for="vrroom-composer-modelselect-{{cmid}}" class="form-label mb-0">
+                    {{#str}}composermodel, mod_vrroom{{/str}}
+                </label>
+                <select class="form-select" id="vrroom-composer-modelselect-{{cmid}}" data-region="composer-modelselect"></select>
+            </div>
+            <button type="button" class="btn btn-secondary" data-action="composer-modelupload">
+                {{#str}}composermodelupload, mod_vrroom{{/str}}
+            </button>
+        </div>
+    </fieldset>
     <div class="vrroom-composer-levels mb-2" data-region="composer-levels"></div>
     <div class="vrroom-composer-main d-flex flex-wrap gap-3">
         <section class="vrroom-composer-palette" data-region="composer-palette"

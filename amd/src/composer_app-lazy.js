@@ -29,9 +29,21 @@
  * names the active one. Every tool works on the active level; the view hides the levels above it and fades the ones
  * below. The Stairs tool puts a flight on the active level rising to the level above.
  *
- * Page regions (templates/composer_page.mustache): composer-levels, composer-view, composer-palette, composer-list,
- * composer-problems, composer-budget, composer-props, the title input composer-title, and the buttons
- * data-action="composer-save" and "composer-back". Without composer-view this module does nothing.
+ * A room made from an uploaded model (stage 3, DESIGN-room-composer.md "Module contracts, stage 3"): the teacher
+ * chooses "Use a 3D model (.glb)" and one of the activity's models, or uploads one with the room editor's upload form.
+ * The model is drawn in the view, its bytes are fetched once and read (mod_vrroom/composer_model readGlb()) and its
+ * walk floor worked out from the start (modelWalk()); a new start goes to the model's middle, on the highest floor
+ * found there. A click puts a place where the pointer meets the model, on the walk floor below (heightAt()); the
+ * list edits the same places, with a y field. The budget shows the model's triangles, draw calls, nodes, largest
+ * picture and file size (the server's figures, glb_inspector), each with advice past package_limits::ADVICE; it never
+ * stops a save. Saving sends no model (roomglb ''): the server takes the activity's own file. A saved model room
+ * reopens from its package's room.glb.
+ *
+ * Page regions (templates/composer_page.mustache): composer-base (the choice of kit or model, composer-modelselect
+ * and composer-modelupload), composer-levels, composer-view, composer-palette, composer-list, composer-problems,
+ * composer-budget, composer-props, the title input composer-title, and the buttons data-action="composer-save" and
+ * "composer-back". The root's data-models carries the activity's models ({models, saved, advice}). Without
+ * composer-view this module does nothing.
  *
  * @module     mod_vrroom/composer_app-lazy
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -47,8 +59,11 @@ import {buildMeshes, partBox, colourOf} from 'mod_vrroom/composer_parts-lazy';
 import {surfaces, obstacles, computeWalk, walkMesh, placeProblems, stairProblems} from 'mod_vrroom/composer_walk-lazy';
 import {writeGlb, triangleCount} from 'mod_vrroom/composer_glb-lazy';
 import {createPlainView, createView, drawSign, faceSize} from 'mod_vrroom/composer_view-lazy';
+import {heightAt, modelPlaceProblems, modelWalk, modelWalkMesh, readGlb} from 'mod_vrroom/composer_model-lazy';
+import {DEFAULT_FORM, upload as uploadAsset} from 'mod_vrroom/editor_assets-lazy';
 import {APPROACH, GRID, LEVELNAMEMOST, MOSTSCREEN, PLACEKINDS, STEP, ZONEHEIGHT, addLevel, applyEdit, changeText,
-    chairTurn, copyDoc, defaultName, fieldInput, fieldLabels, fill, flightOf, forward, levelEmpty, levelLabel, levelRules, levelsOf,
+    chairTurn, copyDoc, defaultName, fieldInput, fieldLabels, fill, flightOf, forward, isModelDoc, levelEmpty, levelLabel,
+    levelRules, levelsOf, placeFloorY, setPlaceFloorY,
     levelY as levelYOf, placeFloor, placeLevel, placeStairs, removeLevel, removeRow, renameLevel, render as renderList, setCeiling,
     round3, rowLabel, rows, shown, sizeOf, snap, wallShape,
 } from 'mod_vrroom/composer_listview-lazy';
@@ -70,6 +85,16 @@ const ADVICETRIANGLES = 100000;
 
 /** A rough size (bytes) of one sign's picture in the GLB, for the estimate. */
 const SIGNBYTES = 12000;
+
+/** A seat's height above its floor in a model room (metres), as the kit's chairs. */
+const SEATHEIGHT = 0.45;
+
+/** The places a model room offers: a named screen needs a screen board, which only the kit has. */
+const MODELPLACES = PLACEKINDS.filter((kind) => kind !== 'screen');
+
+/** The budget's figures of a model, in the order shown: {key, lang string}. */
+const FIGURES = [['triangles', 'composerbudgettriangles'], ['drawcalls', 'composerbudgetdrawcalls'],
+    ['nodes', 'composerbudgetnodes'], ['texture', 'composerbudgettexture'], ['bytes', 'composerbudgetfile']];
 
 /** Wall heights offered (metres). */
 const WALLHEIGHTS = [2.6, 3];
@@ -115,7 +140,197 @@ const STRINGS = [
     'composerbudget', 'composerbudgetheavy', 'composerbudgetlarge', 'composersizekb', 'composersizemb',
     'composersaving', 'composersaved', 'composersavedproblems', 'composersaveerror', 'composeropeneditor',
     'composeruntitled',
+    'composerbasekitset', 'composerbasemodelpick', 'composerbasemodelset', 'composerfieldy', 'composermovedy',
+    'composermodelchoose', 'composermodelsavedwith', 'composermodelloading', 'composermodelready', 'composermodelfailed',
+    'composermodelproblem', 'composermodelmissed', 'composerhintmodelpoint', 'composerhintmodelseat',
+    'composerproblemmodelnone', 'composerproblemmodelloading', 'composerproblemmodelfailed',
+    'composerproblemoutsidewindow', 'composerproblemunreadable',
+    'composerbudgetheading', 'composerbudgettriangles', 'composerbudgetdrawcalls', 'composerbudgetnodes',
+    'composerbudgettexture', 'composerbudgettexturenone', 'composerbudgettextureunknown', 'composerbudgetfile',
+    'composerbudgetslow', 'composerbudgetfilelarge', 'composerbudgetadvice', 'composerbudgetbrowser',
 ];
+
+/**
+ * The activity's models from the page ({models: [{itemid, filename, url, stats}], saved: {...}|null, advice}), an
+ * object or its JSON.
+ *
+ * @param {Object|string|null} value The page's models.
+ * @returns {{models: Array<Object>, saved: Object|null, advice: Object}}
+ */
+const parseModels = (value) => {
+    let data = value;
+    if (typeof value === 'string') {
+        try {
+            data = JSON.parse(value);
+        } catch (e) {
+            data = null;
+        }
+    }
+    data = data && typeof data === 'object' ? data : {};
+    /**
+     * Whether a model entry can be used: an item id, a file name and an address.
+     *
+     * @param {*} m The entry.
+     * @returns {boolean}
+     */
+    const entry = (m) => m && typeof m === 'object' && Number(m.itemid) >= 1 && typeof m.filename === 'string'
+        && typeof m.url === 'string';
+    return {
+        models: (Array.isArray(data.models) ? data.models : []).filter(entry),
+        saved: entry(data.saved) ? data.saved : null,
+        advice: data.advice && typeof data.advice === 'object' ? data.advice : {},
+    };
+};
+
+/**
+ * The JSON chunk of a GLB, or null.
+ *
+ * @param {Uint8Array} bytes The file.
+ * @returns {Object|null}
+ */
+const glbJson = (bytes) => {
+    try {
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        if (bytes.byteLength < 20 || view.getUint32(0, true) !== 0x46546C67 || view.getUint32(16, true) !== 0x4E4F534A) {
+            return null;
+        }
+        const length = view.getUint32(12, true);
+        return JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + length)));
+    } catch (e) {
+        return null;
+    }
+};
+
+/**
+ * A model's budget figures worked out in the browser, for a model just uploaded (the server's come with the page):
+ * its triangles as read, draw calls and the largest picture as drawn (from the file when it is not drawn), nodes.
+ *
+ * @param {Uint8Array} bytes The file.
+ * @param {Object} read readGlb()'s result.
+ * @param {Object|null} drawn The view's setModel() result {texture, drawcalls}, or null.
+ * @returns {Object} {triangles, drawcalls, nodes, texture (null: not known), bytes, problem: '', browser: true}
+ */
+const browserFigures = (bytes, read, drawn) => {
+    const json = glbJson(bytes) || {};
+    const nodes = Array.isArray(json.nodes) ? json.nodes : [];
+    const meshes = Array.isArray(json.meshes) ? json.meshes : [];
+    let drawcalls = 0;
+    nodes.forEach((node) => {
+        const mesh = node && Number.isInteger(node.mesh) ? meshes[node.mesh] : null;
+        drawcalls += mesh && Array.isArray(mesh.primitives) ? mesh.primitives.length : 0;
+    });
+    const positions = read && read.triangles && read.triangles.positions ? read.triangles.positions : [];
+    return {
+        triangles: Math.floor(positions.length / 9),
+        drawcalls: drawn ? drawn.drawcalls : drawcalls,
+        nodes: nodes.length,
+        texture: drawn ? drawn.texture : null,
+        bytes: bytes.byteLength,
+        problem: '',
+        browser: true,
+    };
+};
+
+/**
+ * The index of the cell of a walk result under a plan point, or -1 off the grid.
+ *
+ * @param {Object} result modelWalk()'s result.
+ * @param {number} x
+ * @param {number} z
+ * @returns {number}
+ */
+const cellAt = (result, x, z) => {
+    if (!result || !Array.isArray(result.origin) || !(result.cell > 0)) {
+        return -1;
+    }
+    const i = Math.floor((x - result.origin[0]) / result.cell + 1e-9);
+    const k = Math.floor((z - result.origin[1]) / result.cell + 1e-9);
+    return i >= 0 && i < result.cols && k >= 0 && k < result.rows ? k * result.cols + i : -1;
+};
+
+/**
+ * The free surface (headroom and clearance, whether reached or not) of a cell nearest a height, or its highest
+ * when no height is given: where a start can go, since the start decides what is reached.
+ *
+ * @param {Object} result modelWalk()'s result.
+ * @param {number} c The cell's index.
+ * @param {number} [yhint] The height wanted.
+ * @returns {number|null}
+ */
+const freeInCell = (result, c, yhint) => {
+    if (c < 0) {
+        return null;
+    }
+    const layers = result.layers || 4;
+    let best = null;
+    for (let l = 0; l < layers; l++) {
+        const s = c * layers + l;
+        const h = result.heights[s];
+        if (Number(result.free[s]) !== 1 || typeof h !== 'number' || !Number.isFinite(h)) {
+            continue;
+        }
+        if (best === null || (Number.isFinite(yhint) ? Math.abs(h - yhint) < Math.abs(best - yhint) : h > best)) {
+            best = h;
+        }
+    }
+    return best;
+};
+
+/**
+ * The free surface under a plan point nearest a height (freeInCell()).
+ *
+ * @param {Object} result modelWalk()'s result.
+ * @param {number} x
+ * @param {number} z
+ * @param {number} [yhint] The height wanted.
+ * @returns {number|null}
+ */
+const freeHeight = (result, x, z, yhint) => freeInCell(result, cellAt(result, x, z), yhint);
+
+/**
+ * The free floor nearest a plan point: the point itself on the highest free surface of its cell, else the centre of
+ * the nearest cell with one (searched in growing squares round the point) on its highest.
+ *
+ * @param {Object} result modelWalk()'s result.
+ * @param {number} x
+ * @param {number} z
+ * @returns {number[]|null} [x, y, z], or null when the model has no free floor
+ */
+const nearestFree = (result, x, z) => {
+    if (!result || !result.cols || !result.rows) {
+        return null;
+    }
+    // The point itself when its cell has free floor (the start stays where it was asked to be).
+    const here = freeHeight(result, x, z);
+    if (here !== null) {
+        return [round3(x), round3(here), round3(z)];
+    }
+    const cell = result.cell;
+    const i0 = Math.min(result.cols - 1, Math.max(0, Math.floor((x - result.origin[0]) / cell)));
+    const k0 = Math.min(result.rows - 1, Math.max(0, Math.floor((z - result.origin[1]) / cell)));
+    const most = Math.max(result.cols, result.rows);
+    for (let r = 0; r <= most; r++) {
+        let best = null;
+        for (let k = k0 - r; k <= k0 + r; k++) {
+            for (let i = i0 - r; i <= i0 + r; i++) {
+                const edge = Math.abs(k - k0) === r || Math.abs(i - i0) === r;
+                if (!edge || i < 0 || k < 0 || i >= result.cols || k >= result.rows) {
+                    continue;
+                }
+                const h = freeInCell(result, k * result.cols + i);
+                const d = (i - i0) * (i - i0) + (k - k0) * (k - k0);
+                if (h !== null && (!best || d < best.d)) {
+                    best = {d: d, point: [round3(result.origin[0] + (i + 0.5) * cell), round3(h),
+                        round3(result.origin[1] + (k + 0.5) * cell)]};
+                }
+            }
+        }
+        if (best) {
+            return best.point;
+        }
+    }
+    return null;
+};
 
 /**
  * The catalogue, from the page's config (an object or its JSON).
@@ -237,8 +452,9 @@ const sizeText = (bytes, str) => (bytes < 1048576
 /**
  * Start the composer on compose.php.
  *
- * @param {Object} config {cmid, packageid, maxbytes, backurl, editurl}, and optionally composition (JSON or null) and
- *     catalogue (object or JSON); without them they are read from the root's data-composition and data-catalogue
+ * @param {Object} config {cmid, packageid, maxbytes, backurl, editurl}, and optionally composition (JSON or null),
+ *     catalogue (object or JSON) and models (object or JSON); without them they are read from the root's
+ *     data-composition, data-catalogue and data-models
  */
 export const init = (config) => {
     const viewregion = document.querySelector('[data-region="composer-view"]');
@@ -314,6 +530,12 @@ const start = (viewregion, config, str) => {
     let saving = false;
     // Focus the sign's text field when the props are next drawn (a sign just placed asks for its words).
     let asktext = false;
+    // The activity's models (compose.php), and the one drawn: {key ('<itemid>/<filename>'), read (readGlb()), walk
+    // (modelWalk() from walkkey, the start it was worked out from), stats (the budget's figures), failed}.
+    const modeldata = parseModels(config.models || root.dataset.models || null);
+    let model = {key: null, read: null, walk: null, walkkey: null, stats: null, failed: false};
+    // Which palette is drawn: 'kit' or 'model'.
+    let shownkind = null;
 
     // The view's own bar: top-down, undo, redo, and what a click does now.
     const bar = document.createElement('div');
@@ -354,6 +576,13 @@ const start = (viewregion, config, str) => {
         levelsregion.dataset.region = 'composer-levels';
         bar.insertAdjacentElement('beforebegin', levelsregion);
     }
+
+    // The choice of kit or model, and the model's controls (the template's composer-base).
+    const baseregion = root.querySelector('[data-region="composer-base"]');
+    const baseradios = baseregion ? Array.from(baseregion.querySelectorAll('input[data-action="composer-base"]')) : [];
+    const modelpick = baseregion ? baseregion.querySelector('[data-region="composer-modelpick"]') : null;
+    const modelselect = baseregion ? baseregion.querySelector('[data-region="composer-modelselect"]') : null;
+    const uploadbutton = baseregion ? baseregion.querySelector('[data-action="composer-modelupload"]') : null;
 
     // The list's status line, read out after each change.
     const status = document.createElement('div');
@@ -445,6 +674,15 @@ const start = (viewregion, config, str) => {
      * @returns {{min: number[], max: number[]}}
      */
     const bounds = () => {
+        if (isModel()) {
+            const b = model.read ? model.read.bounds : null;
+            const ok = b && Array.isArray(b.min) && Array.isArray(b.max)
+                && [b.min[0], b.min[2], b.max[0], b.max[2]].every(Number.isFinite);
+            if (ok) {
+                return {min: [b.min[0], b.min[2]], max: [b.max[0], b.max[2]]};
+            }
+            return {min: [-4, -4], max: [4, 4]};
+        }
         const list = [];
         try {
             surfaces(doc, catalogue).forEach((surface) => {
@@ -600,6 +838,11 @@ const start = (viewregion, config, str) => {
      */
     const edit = (key, field, value, input = null) => {
         const next = applyEdit(doc, key, field, value, catalogue);
+        const placed = /^place:(\d+)$/.exec(key);
+        if (typeof next !== 'string' && placed && isModel() && ['x', 'y', 'z'].includes(field)) {
+            // In a model room a place stands on the walk floor: the height typed is where to look for it.
+            snapPlace(next.places[Number(placed[1])], field === 'y' ? Number(String(value).replace(',', '.')) : NaN);
+        }
         if (typeof next === 'string') {
             announce(str[next] || next);
             if (input) {
@@ -835,6 +1078,468 @@ const start = (viewregion, config, str) => {
     };
 
     /**
+     * Whether the room is made from an uploaded model.
+     *
+     * @returns {boolean}
+     */
+    const isModel = () => isModelDoc(doc);
+
+    /**
+     * The key of a model ('<itemid>/<filename>'), or null.
+     *
+     * @param {Object|null} asset {itemid, filename}
+     * @returns {string|null}
+     */
+    const assetKey = (asset) => (asset && Number(asset.itemid) >= 1 && typeof asset.filename === 'string' && asset.filename
+        ? `${Number(asset.itemid)}/${asset.filename}` : null);
+
+    /**
+     * The key of the composition's model, or null (a kit room, or no model chosen yet).
+     *
+     * @returns {string|null}
+     */
+    const docKey = () => (isModel() ? assetKey(doc.base.asset) : null);
+
+    /**
+     * One of the activity's models by its key.
+     *
+     * @param {string|null} key The key.
+     * @returns {Object|null} {itemid, filename, url, stats}
+     */
+    const modelEntry = (key) => modeldata.models.find((m) => assetKey(m) === key) || null;
+
+    /**
+     * The saved room's own model (its package's room.glb) when it was made from this key's model.
+     *
+     * @param {string|null} key The key.
+     * @returns {Object|null} {itemid, filename, url, stats}
+     */
+    const savedEntry = (key) => (key && modeldata.saved && assetKey(modeldata.saved) === key ? modeldata.saved : null);
+
+    /**
+     * The model's walk floor from the start as it is now (worked out again only when the start has moved).
+     *
+     * @returns {Object|null} modelWalk()'s result, or null before the model is read
+     */
+    const modelResult = () => {
+        if (!model.read) {
+            return null;
+        }
+        const start = doc.places.find((p) => p.kind === 'start');
+        const position = start && Array.isArray(start.position) ? start.position : null;
+        const key = JSON.stringify(position);
+        if (model.walkkey !== key) {
+            model.walk = modelWalk(model.read, position);
+            model.walkkey = key;
+        }
+        return model.walk;
+    };
+
+    /**
+     * Put a place of a model room on the walk floor under its floor point (a zone's centre, a seat's approach, else
+     * its position), at the surface nearest a height: the start on any free floor (it decides what is reached), the
+     * others on reached floor. Where there is none it stays as it is, and the problems say so.
+     *
+     * @param {Object} place The place (changed in place).
+     * @param {number} [hint] The height to look near; its own floor height when not a number.
+     */
+    const snapPlace = (place, hint = NaN) => {
+        const walk = modelResult();
+        if (!walk || !place) {
+            return;
+        }
+        let point = Array.isArray(place.approach) ? place.approach : place.position;
+        if (place.kind === 'zone' && Array.isArray(place.min) && Array.isArray(place.max)) {
+            point = [(Number(place.min[0]) + Number(place.max[0])) / 2, 0, (Number(place.min[2]) + Number(place.max[2])) / 2];
+        }
+        if (!Array.isArray(point)) {
+            return;
+        }
+        const x = Number(point[0]);
+        const z = Number(point[2]);
+        const yhint = Number.isFinite(hint) ? hint : placeFloorY(place);
+        const h = place.kind === 'start' ? freeHeight(walk, x, z, yhint) : heightAt(walk, x, z, yhint);
+        if (typeof h === 'number' && Number.isFinite(h)) {
+            setPlaceFloorY(place, h);
+        }
+    };
+
+    /**
+     * Where a click meets a model room: the point the pointer's ray first meets the model (without a 3D view, the
+     * middle of the room), on the 0.05 m step, at the height of the walk floor there nearest it.
+     *
+     * @param {MouseEvent} e The click.
+     * @param {boolean} [start] Whether it is for the start (any free floor, not only reached floor).
+     * @returns {number[]|null} [x, y, z], or null when the ray misses the model and the ground
+     */
+    const modelPoint = (e, start = false) => {
+        const hit = view.hitModel(e);
+        const p = hit ? hit.point : view.groundPoint(e, 0);
+        if (!p) {
+            return null;
+        }
+        const x = snap(p[0], STEP);
+        const z = snap(p[2], STEP);
+        const walk = modelResult();
+        let y = null;
+        if (walk) {
+            y = start ? freeHeight(walk, x, z, p[1]) : heightAt(walk, x, z, p[1]);
+        }
+        return [x, round3(typeof y === 'number' && Number.isFinite(y) ? y : p[1]), z];
+    };
+
+    /**
+     * A click in a model room with a place tool: the place goes on the walk floor where the click met the model.
+     *
+     * @param {MouseEvent} e The click.
+     */
+    const placeOnModel = (e) => {
+        const [group, kind] = tool.split(':');
+        if (group !== 'place' || !MODELPLACES.includes(kind)) {
+            return;
+        }
+        const point = modelPoint(e, kind === 'start');
+        if (!point) {
+            announce(str.composermodelmissed);
+            return;
+        }
+        const [x, y, z] = point;
+        if (kind === 'zone') {
+            if (!first) {
+                first = point;
+                view.setPending([first], 'box');
+                showHint();
+                return;
+            }
+            const a = first;
+            first = null;
+            view.setPending([]);
+            showHint();
+            if (Math.abs(x - a[0]) < grid / 2 || Math.abs(z - a[2]) < grid / 2) {
+                announce(str.composererrorzonesmall);
+                return;
+            }
+            const bottom = Math.min(a[1], y);
+            const zone = {kind: 'zone', name: defaultName(doc, 'zone'),
+                min: [Math.min(a[0], x), bottom, Math.min(a[2], z)],
+                max: [Math.max(a[0], x), round3(bottom + ZONEHEIGHT), Math.max(a[2], z)]};
+            snapPlace(zone);
+            const next = copyDoc(doc);
+            next.places.push(zone);
+            add(next, 'place');
+            return;
+        }
+        if (kind === 'seat') {
+            // A seat faces the camera; whoever sits walks up to it from the floor in front.
+            const yaw = facingCamera(x, z);
+            const [fx, fz] = forward(yaw);
+            const seat = {kind: 'seat', name: defaultName(doc, 'seat'), position: [x, round3(y + SEATHEIGHT), z], yaw: yaw,
+                approach: [round3(x + fx * APPROACH), y, round3(z + fz * APPROACH)]};
+            snapPlace(seat);
+            const next = copyDoc(doc);
+            next.places.push(seat);
+            add(next, 'place');
+            return;
+        }
+        const next = copyDoc(doc);
+        // There is one start and one PA: a click moves the one there is.
+        const existing = (kind === 'start' || kind === 'pa') ? next.places.findIndex((p) => p.kind === kind) : -1;
+        if (existing >= 0) {
+            next.places[existing].position = [x, y, z];
+            selected = {group: 'place', index: existing};
+            commit(next, (after) => {
+                const row = rows(after, catalogue).find((r) => r.key === `place:${existing}`);
+                return row ? changeText(row, 'x', str) : '';
+            });
+            return;
+        }
+        next.places.push({kind: kind, name: defaultName(doc, kind), position: [x, y, z],
+            yaw: kind === 'pa' ? 0 : facingCamera(x, z)});
+        add(next, 'place');
+    };
+
+    /**
+     * Keep the start where it is when the model has free floor there; else put it in the middle of the model, on the
+     * highest free floor found there (or the nearest free floor to it). Part of choosing the model, so not a change
+     * of its own to undo.
+     */
+    const placeStart = () => {
+        const start = doc.places.find((p) => p.kind === 'start');
+        const walk = start && Array.isArray(start.position) ? modelResult() : null;
+        if (walk && !walk.problems.some((p) => p.code === 'startblocked')) {
+            return;
+        }
+        const b = model.read.bounds || {min: [0, 0, 0], max: [0, 0, 0]};
+        const point = nearestFree(modelWalk(model.read, null), snap((Number(b.min[0]) + Number(b.max[0])) / 2, STEP),
+            snap((Number(b.min[2]) + Number(b.max[2])) / 2, STEP));
+        if (!point) {
+            return;
+        }
+        if (start) {
+            start.position = point;
+        } else {
+            doc.places.push({kind: 'start', name: 'start', position: point, yaw: 0});
+        }
+    };
+
+    /**
+     * Draw a model and read it: its bytes fetched once, read into triangles, drawn in the view, its figures (the
+     * server's, or worked out here for a model just uploaded), the start put on its floor, the walk floor worked out.
+     * A saved model room reads its own package's room.glb.
+     *
+     * @param {string|null} key The model's key, or null for none.
+     */
+    const loadModel = (key) => {
+        model = {key: key, read: null, walk: null, walkkey: null, stats: null, failed: false};
+        view.setModel(null);
+        if (!key) {
+            return;
+        }
+        const filename = key.slice(key.indexOf('/') + 1);
+        const source = savedEntry(key) || modelEntry(key);
+        if (!source) {
+            model.failed = true;
+            announce(fill(str.composermodelfailed, {name: filename, message: str.composerproblemmodelnone}));
+            return;
+        }
+        announce(fill(str.composermodelloading, {name: filename}));
+        const pending = new Pending('mod_vrroom/composer_app:model');
+        let bytes = null;
+        window.fetch(source.url, {credentials: 'same-origin'}).then((response) => {
+            if (!response.ok) {
+                throw new Error(`${response.status} ${response.statusText}`);
+            }
+            return response.arrayBuffer();
+        }).then((buffer) => {
+            if (model.key !== key) {
+                return null;
+            }
+            bytes = new Uint8Array(buffer);
+            model.read = readGlb(bytes);
+            return view.setModel(bytes);
+        }).then((drawn) => {
+            if (model.key !== key || !model.read) {
+                return null;
+            }
+            model.stats = source.stats && typeof source.stats === 'object' ? source.stats
+                : browserFigures(bytes, model.read, drawn);
+            placeStart();
+            view.frame(bounds());
+            drawSelection();
+            drawList();
+            drawProps();
+            drawBudget();
+            drawWalk();
+            const walk = modelResult();
+            announce(fill(str.composermodelready, {name: filename,
+                area: shown(walk ? walk.reachedCount * walk.cell * walk.cell : 0)}));
+            return null;
+        }).catch((error) => {
+            Log.debug(error);
+            if (model.key === key) {
+                model.failed = true;
+                model.read = null;
+                announce(fill(str.composermodelfailed, {name: filename, message: String((error && error.message) || error)}));
+                drawBudget();
+                drawWalk();
+            }
+        }).then(() => {
+            pending.resolve();
+            return null;
+        }).catch(Log.error);
+    };
+
+    /**
+     * Draw a model room's walk floor and list its problems: the model's own (not chosen, loading, unreadable, too
+     * large), the walk's from the start, then the places not on reached floor.
+     */
+    const drawModelWalk = () => {
+        const problems = [];
+        let walk = null;
+        const start = doc.places.find((p) => p.kind === 'start');
+        if (!docKey()) {
+            problems.push({code: 'modelnone'});
+        } else if (model.failed) {
+            problems.push({code: 'modelfailed'});
+        } else if (!model.read) {
+            problems.push({code: 'modelloading'});
+        } else if (!start) {
+            problems.push({code: 'nostart'});
+        } else {
+            try {
+                walk = modelResult();
+                problems.push(...walk.problems);
+                if (!walk.problems.some((p) => p.code === 'startblocked')) {
+                    problems.push(...modelPlaceProblems(walk, doc.places));
+                }
+            } catch (e) {
+                Log.error(e);
+                walk = null;
+            }
+        }
+        const starty = start && Array.isArray(start.position) ? Number(start.position[1]) || 0 : 0;
+        const marks = walk ? problems.filter((p) => p.code === 'unreached' && Array.isArray(p.centre)).map((p) => {
+            const y = freeHeight(walk, p.centre[0], p.centre[1]);
+            return Object.assign({cell: walk.cell, y: y === null ? starty : y}, p);
+        }) : [];
+        view.setWalk(walk ? modelWalkMesh(walk) : null, marks, starty);
+        showProblems(problems, walk ? walk.cell : 0.05);
+    };
+
+    /**
+     * Show a model's figures against package_limits::ADVICE (the file's size against the site's upload limit), each
+     * with advice past it. Advice only: saving is never stopped by them.
+     */
+    const drawModelBudget = () => {
+        budgetregion.textContent = '';
+        const heading = document.createElement('h3');
+        heading.className = 'h6';
+        heading.textContent = str.composerbudgetheading;
+        budgetregion.appendChild(heading);
+        const stats = model.stats;
+        if (!stats) {
+            const p = document.createElement('p');
+            p.className = 'small mb-0';
+            let text = str.composerproblemmodelnone;
+            if (model.failed) {
+                text = str.composerproblemmodelfailed;
+            } else if (docKey()) {
+                text = str.composerproblemmodelloading;
+            }
+            p.textContent = text;
+            budgetregion.appendChild(p);
+            return;
+        }
+        const advice = modeldata.advice;
+        const list = document.createElement('ul');
+        list.className = 'vrroom-composer-figures list-unstyled small mb-1';
+        FIGURES.forEach(([key, label]) => {
+            const value = stats[key];
+            const n = Number(value) || 0;
+            let text = fill(str[label], n.toLocaleString());
+            if (key === 'bytes') {
+                text = fill(str[label], sizeText(n, str));
+            } else if (key === 'texture' && (value === null || value === undefined)) {
+                text = str.composerbudgettextureunknown;
+            } else if (key === 'texture' && !n) {
+                text = str.composerbudgettexturenone;
+            }
+            let warn = '';
+            if (key === 'bytes') {
+                warn = maxbytes && n > maxbytes ? fill(str.composerbudgetfilelarge, sizeText(maxbytes, str)) : '';
+            } else if (Number(advice[key]) > 0 && n > Number(advice[key])) {
+                warn = fill(str.composerbudgetslow, Number(advice[key]).toLocaleString());
+            }
+            const li = document.createElement('li');
+            li.dataset.figure = key;
+            li.textContent = text;
+            if (warn) {
+                li.classList.add('vrroom-composer-figure-over');
+                const note = document.createElement('span');
+                note.className = 'd-block text-warning-emphasis';
+                note.textContent = warn;
+                li.appendChild(note);
+            }
+            list.appendChild(li);
+        });
+        budgetregion.appendChild(list);
+        /**
+         * A line of the budget.
+         *
+         * @param {string} text What it says.
+         * @param {string} kind Its Bootstrap text class.
+         */
+        const line = (text, kind) => {
+            const p = document.createElement('p');
+            p.className = `small mb-0 ${kind}`;
+            p.textContent = text;
+            budgetregion.appendChild(p);
+        };
+        if (stats.problem) {
+            line(fill(str.composermodelproblem, String(stats.problem)), 'text-danger');
+        }
+        if (stats.browser) {
+            line(str.composerbudgetbrowser, 'text-body-secondary');
+        }
+        line(str.composerbudgetadvice, 'text-body-secondary');
+    };
+
+    /**
+     * Show the choice of kit or model as the composition has it, and the activity's models to choose from.
+     */
+    const drawBase = () => {
+        if (!baseregion) {
+            return;
+        }
+        const modelroom = isModel();
+        baseradios.forEach((radio) => {
+            radio.checked = (radio.value === 'model') === modelroom;
+        });
+        if (modelpick) {
+            modelpick.hidden = !modelroom;
+        }
+        if (!modelselect) {
+            return;
+        }
+        const current = docKey();
+        modelselect.textContent = '';
+        /**
+         * An option of the model choice.
+         *
+         * @param {string} value Its value (a model's key, or '').
+         * @param {string} text Its text.
+         */
+        const option = (value, text) => {
+            const o = document.createElement('option');
+            o.value = value;
+            o.textContent = text;
+            modelselect.appendChild(o);
+        };
+        option('', str.composermodelchoose);
+        modeldata.models.forEach((m) => option(assetKey(m), m.filename));
+        if (current && !modelEntry(current)) {
+            // The saved room's model, no longer among the activity's files: it reopens from the room's own copy.
+            option(current, fill(str.composermodelsavedwith, current.slice(current.indexOf('/') + 1)));
+        }
+        modelselect.value = current || '';
+    };
+
+    /**
+     * Build the room from the kit of parts, or from a model (the model is the room: no parts, the ground level only).
+     * Undo brings back what was there.
+     *
+     * @param {string} kind 'kit' or 'model'.
+     * @param {Object|null} [asset] The model {itemid, filename}, or null when it is still to be chosen.
+     */
+    const setBase = (kind, asset = null) => {
+        if (kind === 'kit') {
+            if (!isModel()) {
+                return;
+            }
+            const next = copyDoc(doc);
+            next.base = {kind: 'kit'};
+            if (!next.parts.length) {
+                next.parts = newDoc().parts;
+            }
+            commit(next, str.composerbasekitset);
+            return;
+        }
+        const key = assetKey(asset);
+        if (isModel() && key === docKey()) {
+            return;
+        }
+        const next = copyDoc(doc);
+        next.base = key ? {kind: 'model', asset: {itemid: Number(asset.itemid), filename: String(asset.filename)}}
+            : {kind: 'model'};
+        next.parts = [];
+        next.levels = [{name: 'ground', y: 0}];
+        active = 0;
+        first = null;
+        view.setPending([]);
+        commit(next, key ? fill(str.composerbasemodelset, String(asset.filename)) : str.composerbasemodelpick);
+    };
+
+    /**
      * A click in the view, as the tool says.
      *
      * @param {MouseEvent} e The click.
@@ -852,6 +1557,10 @@ const start = (viewregion, config, str) => {
             } else {
                 select(null);
             }
+            return;
+        }
+        if (isModel()) {
+            placeOnModel(e);
             return;
         }
         if (group === 'opening') {
@@ -992,6 +1701,13 @@ const start = (viewregion, config, str) => {
         if (!first) {
             return;
         }
+        if (isModel()) {
+            const point = tool === 'place:zone' ? modelPoint(e) : null;
+            if (point) {
+                view.setPending([first, point], 'box');
+            }
+            return;
+        }
         const y = activeY();
         const ground = view.groundPoint(e, y);
         if (!ground) {
@@ -1053,6 +1769,9 @@ const start = (viewregion, config, str) => {
             text = fill(str.composerhintpoint, {name: name});
         } else if (group === 'part') {
             text = fill(str.composerhintpart, {name: name});
+        }
+        if (isModel() && group === 'place' && tool !== 'place:zone') {
+            text = tool === 'place:seat' ? str.composerhintmodelseat : fill(str.composerhintmodelpoint, {name: name});
         }
         hint.textContent = text;
     };
@@ -1116,6 +1835,12 @@ const start = (viewregion, config, str) => {
             palette.appendChild(wrap);
         };
         group(str.composerpalettetools, ['select']);
+        if (isModel()) {
+            // The model is the room: no parts, and the places a model can take.
+            group(str.composerpaletteplaces, MODELPLACES.map((kind) => `place:${kind}`));
+            setTool(MODELPLACES.map((kind) => `place:${kind}`).includes(tool) ? tool : 'select');
+            return;
+        }
         group(str.composerpaletteparts, Object.keys(catalogue.parts).map((type) => `part:${type}`)
             .concat(['opening:door', 'opening:window']));
         group(str.composerpaletteplaces, PLACEKINDS.map((kind) => `place:${kind}`));
@@ -1158,6 +1883,12 @@ const start = (viewregion, config, str) => {
      * for an empty top level) and the active level's name. Focus stays on the control that had it.
      */
     const drawLevels = () => {
+        // A model room has the one level its model gives it.
+        levelsregion.hidden = isModel();
+        if (isModel()) {
+            levelsregion.textContent = '';
+            return;
+        }
         const focused = document.activeElement && levelsregion.contains(document.activeElement)
             ? document.activeElement.id : '';
         const levels = levelsOf(doc);
@@ -1532,6 +2263,16 @@ const start = (viewregion, config, str) => {
                 return str.composerproblemunreachedsome;
             case 'placeunreached':
                 return fill(str.composerproblemplace, {name: problem.name || ''});
+            case 'outsidewindow':
+                return str.composerproblemoutsidewindow;
+            case 'unreadable':
+                return str.composerproblemunreadable;
+            case 'modelnone':
+                return str.composerproblemmodelnone;
+            case 'modelloading':
+                return str.composerproblemmodelloading;
+            case 'modelfailed':
+                return str.composerproblemmodelfailed;
             case 'stairbadlevels':
                 return fill(str.composerproblemstairbadlevels, {name: stairsName(problem)});
             case 'stairexact':
@@ -1573,6 +2314,10 @@ const start = (viewregion, config, str) => {
      */
     const drawWalk = () => {
         walktimer = null;
+        if (isModel()) {
+            drawModelWalk();
+            return;
+        }
         const problems = [];
         let result = null;
         const starts = doc.places.filter((p) => p.kind === 'start');
@@ -1598,6 +2343,16 @@ const start = (viewregion, config, str) => {
         // Each cut-off piece is marked on its own level (a flight's piece on the level it goes up to).
         view.setWalk(result ? walkMesh(result) : null, problems.filter((p) => p.code === 'unreached')
             .map((p) => Object.assign({cell: cell, y: levelYOf(doc, Number.isInteger(p.level) ? p.level : 0)}, p)), activeY());
+        showProblems(problems, cell);
+    };
+
+    /**
+     * List the problems in the problems region, or say there are none.
+     *
+     * @param {Array<Object>} problems The problems.
+     * @param {number} cell The walk grid's cell (metres).
+     */
+    const showProblems = (problems, cell) => {
         problemsregion.textContent = '';
         const h = document.createElement('h3');
         h.className = 'h6';
@@ -1617,6 +2372,10 @@ const start = (viewregion, config, str) => {
      * Show the triangle count and an estimated size, as advice.
      */
     const drawBudget = () => {
+        if (isModel()) {
+            drawModelBudget();
+            return;
+        }
         const triangles = triangleCount(meshes);
         let bytes = 2048;
         let signs = 0;
@@ -1654,6 +2413,17 @@ const start = (viewregion, config, str) => {
         // An undone level may have taken the active one with it.
         active = Math.max(0, Math.min(active, levelsOf(doc).length - 1));
         view.setLevel(active, activeY());
+        // Kit or model: the palette, the overlay's cut and the model drawn follow the composition (Undo too).
+        const kind = isModel() ? 'model' : 'kit';
+        if (kind !== shownkind) {
+            shownkind = kind;
+            view.setOverlayClip(kind === 'kit');
+            drawPalette();
+        }
+        drawBase();
+        if (docKey() !== model.key) {
+            loadModel(docKey());
+        }
         try {
             meshes = buildMeshes(doc, catalogue);
         } catch (e) {
@@ -1705,7 +2475,8 @@ const start = (viewregion, config, str) => {
     };
 
     /**
-     * Save the room: sign pictures, the GLB, the preview picture, then mod_vrroom_composer_save.
+     * Save the room: sign pictures, the GLB (none for a model room), the preview picture, then
+     * mod_vrroom_composer_save.
      */
     const save = () => {
         if (saving) {
@@ -1726,6 +2497,17 @@ const start = (viewregion, config, str) => {
         if (!IDPATTERN.test(String(doc.id || ''))) {
             doc.id = idOf(doc.title);
         }
+        // A model room sends no model: the server takes the activity's own file the composition names.
+        const modelroom = isModel();
+        if (modelroom && !docKey()) {
+            showSaved(fill(str.composersaveerror, {message: str.composerproblemmodelnone}), 'danger');
+            saving = false;
+            if (savebutton) {
+                savebutton.disabled = false;
+            }
+            pending.resolve();
+            return;
+        }
         const composition = JSON.stringify(doc);
         const out = buildMeshes(doc, catalogue);
         const signs = out.filter((m) => /^decal-sign-/.test((m.material && m.material.name) || ''));
@@ -1740,9 +2522,9 @@ const start = (viewregion, config, str) => {
             });
         })).then(() => view.capturePreview(bounds()))
         .then(blobBytes)
-        .then((jpeg) => ({glb: writeGlb(out), jpeg: jpeg}))
+        .then((jpeg) => ({glb: modelroom ? '' : base64(writeGlb(out)), jpeg: jpeg}))
         .then(({glb, jpeg}) => Ajax.call([{methodname: 'mod_vrroom_composer_save', args: {
-            cmid: Number(config.cmid), packageid: packageid, composition: composition, roomglb: base64(glb),
+            cmid: Number(config.cmid), packageid: packageid, composition: composition, roomglb: glb,
             preview: jpeg ? base64(jpeg) : '',
         }}])[0]).then((result) => {
             packageid = Number(result.packageid) || packageid;
@@ -1851,6 +2633,41 @@ const start = (viewregion, config, str) => {
             e.returnValue = '';
         }
     });
+
+    baseradios.forEach((radio) => radio.addEventListener('change', () => {
+        if (!radio.checked) {
+            return;
+        }
+        if (radio.value === 'model') {
+            setBase('model', isModel() ? doc.base.asset : null);
+        } else {
+            setBase('kit');
+        }
+    }));
+    if (modelselect) {
+        modelselect.addEventListener('change', () => {
+            const entry = modelEntry(modelselect.value) || savedEntry(modelselect.value);
+            if (entry) {
+                setBase('model', entry);
+            }
+        });
+    }
+    if (uploadbutton) {
+        uploadbutton.addEventListener('click', () => {
+            // The room editor's own upload form: the file goes into the activity's assets area.
+            uploadAsset({formClass: DEFAULT_FORM.formClass, args: {cmid: Number(config.cmid)}}, 'model', [], uploadbutton)
+                .then((asset) => {
+                    if (!asset || asset.area !== 'assets' || !asset.filename || !asset.url) {
+                        return null;
+                    }
+                    const entry = {itemid: Number(asset.itemid), filename: String(asset.filename), url: String(asset.url),
+                        stats: null};
+                    modeldata.models.push(entry);
+                    setBase('model', entry);
+                    return null;
+                }).catch(Notification.exception);
+        });
+    }
 
     drawPalette();
     refresh();

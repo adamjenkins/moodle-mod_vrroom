@@ -296,4 +296,35 @@ class behat_mod_vrroom extends behat_base {
         }
         $this->wait_for_pending_js();
     }
+
+    /**
+     * Put a .glb model in a VR room activity's own files (its assets area, where the room editor's uploads go), made
+     * from the triangles of one of the room composer's walk fixtures (tests/fixtures/composer/<fixture>.json), written
+     * as a GLB the way the composer writes walk.glb.
+     *
+     * @Given /^the VR room "([^"]*)" has the uploaded model "([^"]*)" made from the composer fixture "([a-z0-9-]+)"$/
+     * @param string $name activity name
+     * @param string $filename the model's file name (ending .glb)
+     * @param string $fixture the fixture's name, without .json
+     */
+    public function the_vrroom_has_the_uploaded_model(string $name, string $filename, string $fixture): void {
+        global $CFG;
+        $cm = $this->get_cm_by_activity_name('vrroom', $name);
+        $context = \context_module::instance($cm->id);
+        $path = $CFG->dirroot . '/mod/vrroom/tests/fixtures/composer/' . $fixture . '.json';
+        $data = json_decode((string)file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
+        $positions = array_map('floatval', $data['positions']);
+        $glb = \mod_vrroom\local\composer\composer_walk::glb([
+            'positions' => $positions,
+            'indices' => range(0, intdiv(count($positions), 3) - 1),
+        ]);
+        get_file_storage()->create_file_from_string([
+            'contextid' => $context->id,
+            'component' => 'mod_vrroom',
+            'filearea' => \mod_vrroom\local\editor\editor_manager::ASSET_AREA,
+            'itemid' => \mod_vrroom\local\editor\editor_manager::next_asset_itemid($context),
+            'filepath' => '/',
+            'filename' => $filename,
+        ], $glb);
+    }
 }

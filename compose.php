@@ -18,7 +18,9 @@
  * The room composer: the activity's composed rooms, and the composer itself for a new room or one of them.
  *
  * compose.php?id=<cmid> lists the rooms; &new=1 opens the composer on an empty room and &package=<id> on a composed room
- * of this activity. mod_vrroom/composer_app-lazy draws the composer and saves through mod_vrroom_composer_save.
+ * of this activity. mod_vrroom/composer_app-lazy draws the composer and saves through mod_vrroom_composer_save. A room
+ * is built from the kit of parts or from one of the activity's own uploaded .glb models (stage 3), whose figures
+ * (glb_inspector) the page shows against package_limits::ADVICE.
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -30,6 +32,9 @@ require('../../config.php');
 use mod_vrroom\local\composer\composer_document;
 use mod_vrroom\local\composer\composer_store;
 use mod_vrroom\local\editor\editor_manager;
+use mod_vrroom\local\packages\glb_inspector;
+use mod_vrroom\local\packages\package_limits;
+use mod_vrroom\local\packages\package_store;
 
 $id = required_param('id', PARAM_INT);
 $packageid = optional_param('package', 0, PARAM_INT);
@@ -142,8 +147,76 @@ if ($packageid > 0) {
     }
 }
 
+/**
+ * The budget's figures of a .glb (glb_inspector::inspect() on a copy of it): its triangles, draw calls, nodes, the
+ * largest side of its pictures and its size, and the first reason the viewer could not show it ('' for none).
+ *
+ * @param stored_file $file The model.
+ * @return array {triangles, drawcalls, nodes, texture, bytes, problem}
+ */
+$figures = function (stored_file $file): array {
+    $path = make_request_directory() . '/model.glb';
+    $file->copy_content_to($path);
+    $inspected = glb_inspector::inspect($path);
+    $stats = $inspected['stats'];
+    $texture = 0;
+    foreach ($stats['images'] as $image) {
+        $texture = max($texture, (int)($image['width'] ?? 0), (int)($image['height'] ?? 0));
+    }
+    return [
+        'triangles' => (int)$stats['triangles'],
+        'drawcalls' => (int)$stats['drawcalls'],
+        'nodes' => (int)$stats['nodes'],
+        'texture' => $texture,
+        'bytes' => (int)$file->get_filesize(),
+        'problem' => $inspected['errors'] ? (string)$inspected['errors'][0] : '',
+    ];
+};
+
+// A room made from an uploaded model (stage 3): the activity's own .glb files in its assets area, the only ones a
+// composition may name, each with its figures for the budget (advice only, never a refusal). Only these are copied
+// to be inspected.
+$fs = get_file_storage();
+$models = [];
+foreach (editor_manager::list_assets($context) as $asset) {
+    if ($asset['kind'] !== 'model' || $asset['area'] !== editor_manager::ASSET_AREA || $asset['filepath'] !== '/') {
+        continue;
+    }
+    $file = $fs->get_file($context->id, 'mod_vrroom', editor_manager::ASSET_AREA, $asset['itemid'], '/', $asset['filename']);
+    if (!$file || $file->is_directory()) {
+        continue;
+    }
+    $models[] = [
+        'itemid' => (int)$asset['itemid'],
+        'filename' => (string)$asset['filename'],
+        'url' => (string)$asset['url'],
+        'stats' => $figures($file),
+    ];
+}
+// A saved model room reopens from its own package's room.glb: the asset it was made from may have been pruned since.
+$saved = null;
+$decoded = $composition === null ? null : json_decode((string)$composition, true);
+if (is_array($decoded) && composer_document::is_model($decoded)) {
+    $url = composer_store::model_url($packageid, (int)$cm->instance);
+    $row = $DB->get_record('vrroom_packages', ['id' => $packageid, 'vrroomid' => (int)$cm->instance]);
+    $file = $row ? package_store::file($row, 'room.glb') : null;
+    if ($url !== null && $file) {
+        $saved = [
+            'itemid' => (int)($decoded['base']['asset']['itemid'] ?? 0),
+            'filename' => (string)($decoded['base']['asset']['filename'] ?? ''),
+            'url' => $url,
+            'stats' => $figures($file),
+        ];
+    }
+}
+$modeldata = [
+    'models' => $models,
+    'saved' => $saved,
+    'advice' => package_limits::ADVICE,
+];
+
 // The composition and the catalogue are too large for js_call_amd's arguments (it warns past 1 KB): they go to the
-// page as data attributes of the composer's root, which composer_app-lazy reads.
+// page as data attributes of the composer's root, which composer_app-lazy reads. So do the models.
 $config = [
     'cmid' => (int)$cm->id,
     'packageid' => $packageid > 0 ? $packageid : 0,
@@ -160,5 +233,6 @@ echo $OUTPUT->render_from_template('mod_vrroom/composer_page', [
     'backurl' => $listurl->out(false),
     'composition' => (string)$composition,
     'catalogue' => json_encode(composer_document::catalogue(), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+    'models' => json_encode($modeldata, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
 ]);
 echo $OUTPUT->footer();

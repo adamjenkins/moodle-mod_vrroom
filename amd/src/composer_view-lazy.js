@@ -23,6 +23,10 @@
  * sits at the active level's y, and the walk overlay above it is cut away. The outline of the level just below is
  * also drawn faintly on the active level's plane, so stairs and walls can be lined up with it.
  *
+ * A room made from an uploaded model (stage 3): setModel() draws the .glb itself (GLTFLoader, with the Hubs lightmaps
+ * the room editor's view also reads), hitModel() is where a pointer's ray meets it, and the walk overlay lies on its
+ * floors. A model room has one level, so the level helpers leave it as it is.
+ *
  * The view knows nothing of the composition's rules: mod_vrroom/composer_app-lazy tells it what to draw and decides
  * what a click means.
  *
@@ -32,7 +36,8 @@
  */
 
 import * as THREE from 'vrroomruntime_builtin/three-lazy';
-import {OrbitControls} from 'vrroomruntime_builtin/three-lazy';
+import {GLTFLoader, OrbitControls} from 'vrroomruntime_builtin/three-lazy';
+import {register as registerMozLightmap} from 'vrroomruntime_builtin/mozlightmap';
 import {facing} from 'mod_vrroom/composer_listview-lazy';
 
 /** Size (metres) of the grid drawn at the level's y, and its step. */
@@ -150,8 +155,9 @@ export const faceSize = (mesh) => {
  * @param {HTMLElement} region The composer-view region (holds the canvas).
  * @param {Object} handlers {click(event), move(event), label: string (the canvas's accessible name)}
  * @returns {Object} {setMeshes(meshes), setLevel(level, y), setWalk(walkmesh, unreached, y), setSelection(box),
- *     setMarkers(markers), setPending(points), groundPoint(event, y), hitBoxes(event, boxes), cameraPosition(),
- *     setTopDown(on), isTopDown(), frame(bounds), setSky(colour), capturePreview(bounds), canvas, destroy()}
+ *     setMarkers(markers), setPending(points), groundPoint(event, y), hitBoxes(event, boxes), setModel(bytes),
+ *     hitModel(event), setOverlayClip(on), cameraPosition(), setTopDown(on), isTopDown(), frame(bounds), setSky(colour),
+ *     capturePreview(bounds), canvas, destroy()}
  */
 export const createView = (region, handlers) => {
     let canvas = region.querySelector('canvas');
@@ -197,7 +203,11 @@ export const createView = (region, handlers) => {
     const helpergroup = new THREE.Group();
     // The outline of the level below the active one, flattened onto the active level's plane.
     const ghostgroup = new THREE.Group();
-    scene.add(roomgroup, overlaygroup, markergroup, helpergroup, ghostgroup);
+    // An uploaded model, drawn as it is (a model room).
+    const modelgroup = new THREE.Group();
+    scene.add(roomgroup, overlaygroup, markergroup, helpergroup, ghostgroup, modelgroup);
+    // The latest setModel() call: an older one that finishes later draws nothing.
+    let modeltoken = 0;
 
     let topdown = false;
     let saved = null;
@@ -205,6 +215,8 @@ export const createView = (region, handlers) => {
     let activelevel = 0;
     let activey = 0;
     let destroyed = false;
+    // Whether the walk overlay is cut away above the active level (setOverlayClip()).
+    let clipping = true;
     const raycaster = new THREE.Raycaster();
     raycaster.camera = camera;
 
@@ -349,7 +361,9 @@ export const createView = (region, handlers) => {
         activelevel = level;
         activey = y;
         grid.position.y = y + 0.002;
-        overlayclip.constant = y + OVERLAYABOVE;
+        if (clipping) {
+            overlayclip.constant = y + OVERLAYABOVE;
+        }
         showLevels(level);
         if (dy !== 0) {
             orbit.target.y += dy;
@@ -359,6 +373,17 @@ export const createView = (region, handlers) => {
             }
             orbit.update();
         }
+    };
+
+    /**
+     * Cut the walk overlay away above the active level (a kit room's levels), or draw it at every height (a model's
+     * floors, which may be anywhere).
+     *
+     * @param {boolean} on Whether to cut it.
+     */
+    const setOverlayClip = (on) => {
+        overlayclip.constant = on ? activey + OVERLAYABOVE : 1e6;
+        clipping = on;
     };
 
     /**
@@ -563,6 +588,70 @@ export const createView = (region, handlers) => {
     };
 
     /**
+     * Draw an uploaded model (a .glb's bytes) in place of the room's meshes, or none.
+     *
+     * @param {Uint8Array|ArrayBuffer|null} bytes The .glb, or null to take the model away.
+     * @returns {Promise<Object|null>} {texture: the largest side (px) of its pictures, drawcalls: its meshes drawn}, or
+     *     null when there is no model or it could not be read
+     */
+    const setModel = (bytes) => {
+        const token = ++modeltoken;
+        clear(modelgroup);
+        if (!bytes) {
+            return Promise.resolve(null);
+        }
+        const buffer = bytes instanceof ArrayBuffer ? bytes
+            : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+        return new Promise((resolve) => {
+            const loader = registerMozLightmap(new GLTFLoader());
+            loader.parse(buffer, '', (gltf) => {
+                if (destroyed || token !== modeltoken) {
+                    resolve(null);
+                    return;
+                }
+                let texture = 0;
+                let drawcalls = 0;
+                gltf.scene.traverse((o) => {
+                    if (!o.isMesh) {
+                        return;
+                    }
+                    drawcalls++;
+                    (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => {
+                        Object.keys(m || {}).forEach((key) => {
+                            const map = m[key];
+                            const image = map && map.isTexture ? map.image : null;
+                            if (image) {
+                                texture = Math.max(texture, Number(image.width) || 0, Number(image.height) || 0);
+                            }
+                        });
+                    });
+                });
+                modelgroup.add(gltf.scene);
+                resolve({texture: texture, drawcalls: drawcalls});
+            }, () => resolve(null));
+        });
+    };
+
+    /**
+     * Where a pointer event's ray first meets the uploaded model.
+     *
+     * @param {MouseEvent} e The event.
+     * @returns {Object|null} {point: [x, y, z], distance}, or null when it misses or there is no model
+     */
+    const hitModel = (e) => {
+        if (!modelgroup.children.length) {
+            return null;
+        }
+        aim(e);
+        const hits = raycaster.intersectObject(modelgroup, true).filter((h) => h.object.visible !== false);
+        if (!hits.length) {
+            return null;
+        }
+        const p = hits[0].point;
+        return {point: [p.x, p.y, p.z], distance: hits[0].distance};
+    };
+
+    /**
      * The camera's position.
      *
      * @returns {number[]} [x, y, z]
@@ -730,6 +819,9 @@ export const createView = (region, handlers) => {
         setPending: setPending,
         groundPoint: groundPoint,
         hitBoxes: hitBoxes,
+        setModel: setModel,
+        hitModel: hitModel,
+        setOverlayClip: setOverlayClip,
         cameraPosition: cameraPosition,
         setTopDown: setTopDown,
         isTopDown: () => topdown,
@@ -746,7 +838,7 @@ export const createView = (region, handlers) => {
             canvas.removeEventListener('pointerdown', onDown);
             canvas.removeEventListener('pointerup', onUp);
             canvas.removeEventListener('pointermove', onMove);
-            [roomgroup, overlaygroup, markergroup, helpergroup, ghostgroup].forEach(clear);
+            [roomgroup, overlaygroup, markergroup, helpergroup, ghostgroup, modelgroup].forEach(clear);
             orbit.dispose();
             renderer.dispose();
         },
@@ -796,6 +888,9 @@ export const createPlainView = (region, handlers) => {
         setPending: none,
         groundPoint: groundPoint,
         hitBoxes: none,
+        setModel: () => Promise.resolve(null),
+        hitModel: none,
+        setOverlayClip: none,
         cameraPosition: () => {
             const [x, z] = handlers.centre ? handlers.centre() : [0, 0];
             return [x, 10, z + 10];

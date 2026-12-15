@@ -515,6 +515,28 @@
     min-height: 1.5em;
 }
 
+/* A room made from an uploaded model (stage 3): the choice of parts or a model, the model's choice and its figures. */
+.vrroom-composer .vrroom-composer-model {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+}
+
+.vrroom-composer .vrroom-composer-modelpick {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.5rem;
+}
+
+.vrroom-composer .vrroom-composer-modelpick[hidden] {
+    display: none;
+}
+
+.vrroom-composer .vrroom-composer-figures li + li {
+    margin-top: 0.1rem;
+}
+
 /* The story library (stories.php): the stories as cards in a grid, one column on a phone. */
 .vrroom-stories .vrroom-stories-list {
     display: grid;
