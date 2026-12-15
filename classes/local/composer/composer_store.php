@@ -143,8 +143,11 @@ final class composer_store {
             $code = is_array($problem) ? (string)($problem['code'] ?? '') : '';
             $name = is_array($problem) && is_string($problem['name'] ?? null) ? $problem['name'] : '';
             if (in_array($code, self::REFUSING, true)) {
-                $seat = $code === 'placeunreached' && in_array($name, array_column(array_filter($doc['places'] ?? [],
-                    fn($p) => is_array($p) && ($p['kind'] ?? null) === 'seat'), 'name'), true);
+                $seats = array_filter(
+                    $doc['places'] ?? [],
+                    fn($p) => is_array($p) && ($p['kind'] ?? null) === 'seat'
+                );
+                $seat = $code === 'placeunreached' && in_array($name, array_column($seats, 'name'), true);
                 $refusing[] = self::refusal($code, $name, $seat);
             } else if ($code !== '') {
                 $problems[] = ['code' => $code, 'name' => $name];

@@ -1,5 +1,5 @@
 {
-    "why": "The owner's seat rule (2026-12-15): a chair pulled up to a table is sat on from beside it. A 4 x 4 m floor; a table at the origin (1.2 x 0.8 m: x -0.6..0.6, z -0.4..0.4); a chair at (0.0125, 0.75) turned 180 degrees, facing the table (its box x -0.2125..0.2375, z 0.525..0.975; offset 12.5 mm so no candidate lies on a cell edge). seat1 on it faces the table (yaw 180) and was named with its approach in front, at z 0.2: under the table, not reached. settle_seats() tries the turns 0, 45, -45, 90, -90 from 0.3 to 0.8 m in 0.05 m steps. In front and at the front corners every point is in the table or within CLEAR (0.3) of it. At +90 (towards -x) the first free point is 0.55 m out: x -0.5375, its cell centre -0.525 is 0.3125 from the chair's edge and z 0.75 is 0.35 from the table's; at -90 (towards +x) also 0.55 m (x 0.5625, cell centre 0.575, 0.3375 from the chair). A tie, so the first turn, +90: [-0.537, 0, 0.75] (half up to the millimetre).",
+    "why": "The owner's seat rule (2026-12-15): a chair pulled up to a table is sat on from beside it. A 4 x 4 m floor; a table at the origin (1.2 x 0.8 m: x -0.6..0.6, z -0.4..0.4); a chair at (0.0125, 0.75) turned 180 degrees, facing the table (its box x -0.2125..0.2375, z 0.525..0.975; offset 12.5 mm so no candidate lies on a cell edge). seat1 on it faces the table (yaw 180) and was named with its approach in front, at z 0.2: under the table, not reached. settle_seats() tries the turns 0, 45, -45, 90, -90 from 0.3 to 0.8 m in 0.05 m steps. In front and at the front corners every point is in the table or within CLEAR (0.3) of it. At +90 (towards -x) the first free point is 0.55 m out: x -0.5375, its cell centre -0.525 is 0.3125 from the chair's edge and z 0.75 is 0.35 from the table's; at -90 (towards +x) also 0.55 m (x 0.5625, cell centre 0.575, 0.3375 from the chair). A tie, so the first turn, +90: [-0.538, 0, 0.75] (rounded half away from zero to the millimetre, in PHP and in the browser).",
     "composition": {
         "schema": "vrroom-composer/1", "id": "seat-at-table", "title": "A chair pulled up to a table", "grid": 0.5,
         "base": {"kind": "kit"},
@@ -15,6 +15,6 @@
         ]
     },
     "catalogue": "default",
-    "expect": {"problems": [], "placeProblems": ["seat1"], "settledApproaches": {"seat1": [-0.537, 0, 0.75]},
+    "expect": {"problems": [], "placeProblems": ["seat1"], "settledApproaches": {"seat1": [-0.538, 0, 0.75]},
         "settledPlaceProblems": []}
 }

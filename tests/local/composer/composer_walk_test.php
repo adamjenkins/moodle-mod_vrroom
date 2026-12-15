@@ -183,8 +183,11 @@ final class composer_walk_test extends \advanced_testcase {
         if (array_key_exists('settledApproaches', $expect)) {
             foreach ($expect['settledApproaches'] as $name => $approach) {
                 $seat = array_values(array_filter($settled, fn($p) => ($p['name'] ?? null) === $name))[0];
-                $this->assertSame(array_map('floatval', $approach), array_map('floatval', $seat['approach']),
-                    "settled approach of $name");
+                $this->assertSame(
+                    array_map('floatval', $approach),
+                    array_map('floatval', $seat['approach']),
+                    "settled approach of $name"
+                );
             }
         }
         $placessettled = composer_walk::place_problems($result, $settled);
@@ -524,6 +527,6 @@ final class composer_walk_test extends \advanced_testcase {
         $walk = composer_walk::walk($fixture['composition'], self::catalogue());
         $this->assertSame([], array_values(array_filter($walk['problems'], fn($p) => $p['code'] === 'placeunreached')));
         $seat = array_values(array_filter($walk['doc']['places'], fn($p) => $p['kind'] === 'seat'))[0];
-        $this->assertEqualsWithDelta([-0.537, 0.0, 0.75], array_map('floatval', $seat['approach']), 1e-9);
+        $this->assertEqualsWithDelta([-0.538, 0.0, 0.75], array_map('floatval', $seat['approach']), 1e-9);
     }
 }
