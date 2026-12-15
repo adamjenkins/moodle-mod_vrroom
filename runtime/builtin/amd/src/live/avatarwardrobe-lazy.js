@@ -789,7 +789,165 @@ const smoothBehind = (positions, cols, shift, rings, chair, top, floor, ring) =>
             }
         });
     }
+    if (chair && Number.isFinite(chair.half)) {
+        edgeOut(positions, n, rings, chair, top);
+    }
 };
+
+/**
+ * On a chair, a point fallen past the seat's side next to one lying on it (down the column, round the ring or across)
+ * stays level with the seat's top, so the cloth between them runs out over the edge before it falls: from a point lying
+ * well inside down to the fallen one it ran under the seat's top, and the board's edge came through it (up to 20 mm, the
+ * lecture seat's; MAVR Overseer, 2026-12-15: "Show me ... no cloth passes through the arm or the rail").
+ *
+ * @param {Float32Array} positions The cloth's vertex positions (changed in place).
+ * @param {number} n How many columns.
+ * @param {number} rings How many rings below the top one.
+ * @param {Object} chair Its seat (overSeat()).
+ * @param {number} top The seat's top (m).
+ */
+const edgeOut = (positions, n, rings, chair, top) => {
+    const beside = (k) => Math.abs(positions[k * 3] - chair.x) >= chair.half;
+    const onSeat = (k) => positions[k * 3 + 1] >= top - 1e-4 && !beside(k);
+    const fallen = (k) => positions[k * 3 + 1] < top - 1e-4 && beside(k);
+    const lift = [];
+    for (let r = 0; r <= rings; r++) {
+        for (let i = 0; i < n; i++) {
+            const k = r * n + i;
+            let next = false;
+            [-1, 0, 1].forEach((dr) => [-1, 0, 1].forEach((di) => {
+                const m = k + dr * n + di;
+                next = next || ((dr || di) && r + dr >= 0 && r + dr <= rings && i + di >= 0 && i + di < n && onSeat(m));
+            }));
+            if (fallen(k) && next) {
+                lift.push(k);
+            }
+        }
+    }
+    lift.forEach((k) => {
+        positions[k * 3 + 1] = top;
+    });
+};
+/**
+ * Seated on a chair, a robe's front (within 70 degrees of straight ahead) falls from the knees in a near-straight
+ * line, with the knees as low ridges and the cloth between them sagging back a little, deepest at the hem (DRAPE_SAG):
+ * each column's profile down is its upper hull (no dip under the bust or the lap that the knees push out again: the
+ * hanbok's front read as two balloons, and the knees and the sag between them 69 mm deep; MAVR Overseer, 2026-12-15),
+ * and in each ring the columns between the two knees' ridges lie on a smooth curve between them. Never in past where the
+ * legs hold a point (floor).
+ *
+ * @param {Float32Array} positions The cloth's vertex positions (changed in place).
+ * @param {Object[]} cols Each column {dx, dz, still, lap}.
+ * @param {number[]} shift [x, z] of the ring's middle.
+ * @param {number} rings How many rings below the top one.
+ * @param {number} top The seat's top (m, as the points' heights).
+ * @param {Float32Array} floor For each point (ring by ring), how far out the legs hold it (m; -Infinity where they do not).
+ * @param {boolean} ring The columns go all round (the last is the first).
+ */
+const drapeFront = (positions, cols, shift, rings, top, floor, ring) => {
+    const n = cols.length;
+    const last = ring ? n - 1 : n;
+    const front = [];
+    for (let i = 0; i < last; i++) {
+        if (!cols[i].still && cols[i].dz < -HULL_FROM) {
+            front.push(i);
+        }
+    }
+    if (front.length < 3) {
+        return;
+    }
+    const out = (r, i) => (positions[(r * n + i) * 3] - shift[0]) * cols[i].dx +
+        (positions[(r * n + i) * 3 + 2] - shift[1]) * cols[i].dz;
+    const radius = [];
+    for (let r = 0; r <= rings; r++) {
+        radius.push(cols.map((col, i) => out(r, i)));
+    }
+    // Down each column: its upper hull by height (a point behind the straight line between two others, one above it and
+    // one below, comes out to it), leaving out points lying at the seat's top, fading in from HULL_FROM (where it began at
+    // once, the corner beside the lap stood 50 mm off its neighbours; begun at 60 degrees off ahead, the columns beside the
+    // knees kept their dip in a crease) to fully 30 degrees nearer ahead.
+    front.forEach((i) => {
+        const was = radius.map((row) => row[i]);
+        const y = radius.map((row, r) => positions[(r * n + i) * 3 + 1]);
+        const hangs = y.map((h, r) => r > 0 && Math.abs(h - top) > 0.002 && h < y[r - 1] - 0.001);
+        const w = Math.min(1, (-cols[i].dz - HULL_FROM) / 0.3);
+        for (let r = 1; r < rings; r++) {
+            if (!hangs[r]) {
+                continue;
+            }
+            let hull = was[r];
+            for (let a = 0; a < r; a++) {
+                for (let b = r + 1; b <= rings; b++) {
+                    if ((a === 0 || hangs[a]) && hangs[b] && y[a] > y[r] && y[r] > y[b]) {
+                        hull = Math.max(hull, was[a] + (was[b] - was[a]) * (y[a] - y[r]) / (y[a] - y[b]));
+                    }
+                }
+            }
+            radius[r][i] = was[r] + w * (hull - was[r]);
+        }
+    });
+    // Across each ring, from one knee's ridge to the other's (round the front, by angle; an open front's edges side by
+    // side): a smooth curve, back from the straight line between the ridges by up to DRAPE_SAG at its middle, more the
+    // further below the lap.
+    const angle = (i) => Math.atan2(cols[i].dx, -cols[i].dz);
+    const order = front.filter((i) => cols[i].dz < -0.5).sort((p, q) => angle(p) - angle(q));
+    for (let r = 1; r <= rings; r++) {
+        const depth = (i) => -radius[r][i] * cols[i].dz;
+        // A knee's ridge is the column its leg holds furthest out on its side (the cloth furthest out there may be beside
+        // the middle, where one knee is further forward than the other).
+        const held = (i) => -floor[r * n + i] * cols[i].dz;
+        const ridge = (side) => order.filter((i) => Math.sign(cols[i].dx) === side && floor[r * n + i] > 0)
+            .reduce((best, i) => (best < 0 || held(i) > held(best) ? i : best), -1);
+        const left = ridge(-1);
+        const right = ridge(1);
+        if (left < 0 || right < 0) {
+            continue;
+        }
+        const from = angle(left);
+        const to = angle(right);
+        order.forEach((i) => {
+            const s = (angle(i) - from) / (to - from);
+            if (s <= 0 || s >= 1) {
+                return;
+            }
+            const y = positions[(r * n + i) * 3 + 1];
+            // At the lap as it was, fully on the curve DRAPE_DEPTH below it.
+            const below = Math.max(0, Math.min(1, (cols[i].lap - y) / DRAPE_DEPTH));
+            const want = depth(left) + (depth(right) - depth(left)) * s - DRAPE_SAG * Math.sin(Math.PI * s) ** 2;
+            radius[r][i] = Math.max(radius[r][i] + below * (want / -cols[i].dz - radius[r][i]), floor[r * n + i]);
+        });
+        // A ridge (a shin's, held out by it) standing more than RIDGE_MOST off its neighbours' middle brings the lower
+        // neighbour out to it, never in (the shins made ridges 33 mm off their neighbours).
+        for (let pass = 0; pass < 20; pass++) {
+            for (let k = 1; k < order.length - 1; k++) {
+                const [a, i, b] = [order[k - 1], order[k], order[k + 1]];
+                const over = radius[r][i] - (radius[r][a] + radius[r][b]) / 2 - RIDGE_MOST;
+                if (over > 0) {
+                    radius[r][radius[r][a] < radius[r][b] ? a : b] += 2 * over;
+                }
+            }
+        }
+    }
+    for (let r = 1; r <= rings; r++) {
+        front.forEach((i) => {
+            const at = (r * n + i) * 3;
+            positions[at] = cols[i].dx * radius[r][i] + shift[0];
+            positions[at + 2] = cols[i].dz * radius[r][i] + shift[1];
+        });
+        if (ring) {
+            positions[(r * n + n - 1) * 3] = positions[(r * n) * 3];
+            positions[(r * n + n - 1) * 3 + 2] = positions[(r * n) * 3 + 2];
+        }
+    }
+};
+/** @var {number} drapeFront() straightens a robe's columns from this far round towards ahead (-dz, 0.35: 70 degrees off). */
+const HULL_FROM = 0.35;
+/** @var {number} How far (m) a robe's front on a chair sags back between the knees' ridges at most (drapeFront()). */
+const DRAPE_SAG = 0.008;
+/** @var {number} The most (m) a robe's front on a chair stands out from its neighbours' middle at a ridge (drapeFront()). */
+const RIDGE_MOST = 0.022;
+/** @var {number} How far (m) below the lap the sag between the knees comes to its full depth (drapeFront()). */
+const DRAPE_DEPTH = 0.25;
 /**
  * Seated, no point of the cloth hangs lower than both its neighbours in its ring, nor more than STEP_MOST below either:
  * the column at a lap's corner, beside a knee where the cloth beyond rests on the seat, hung longest of all (the lap is
@@ -1123,12 +1281,16 @@ const hangingCloth = (kit, material, spec) => {
                             // but stays in front of the seat's edge (falling back past it, it went into the seat) ...
                             const ahead = chairseat && across && dz < 0;
                             const edge = ahead ? (seatfront - SEAT_ROUND) / dz : radius;
+                            const hung = radius;
                             radius = Math.max(ahead ? r0 : radius, Math.min(radius, edge),
                                 radius - (ahead ? CLOTH_SAG * seated * (d - across) : 0));
                             // ... outside any part of the legs between the lap and here in its way (a shin going forwards,
                             // crossed or stretched out), and down to the next ring (the cloth runs straight between rings,
-                            // so a shin between two would come through).
-                            const legs = legsOut(samples, lap, y - length / rings, dx, dz, radius, chairseat ? segments : 0);
+                            // so a shin between two would come through). Which legs are in its way is judged from where it
+                            // hung before falling back: judged from where it fell back to, a shin going forwards was wholly
+                            // in front of it and let through (the hanbok's shins came 82 mm out through its front, read as
+                            // flaps; MAVR Overseer, 2026-12-15).
+                            const legs = legsOut(samples, lap, y - length / rings, dx, dz, hung, chairseat ? segments : 0);
                             radius = Math.max(radius, legs);
                             legfloor[r * columns + i] = legs;
                         }
@@ -1178,6 +1340,9 @@ const hangingCloth = (kit, material, spec) => {
                 const chair = seattop - floor > 0.15;
                 smoothBehind(positions, cols, shift, rings, chairseat && {...chairseat, front: seatfront}, seattop, legfloor,
                     !!chairseat && !spec.opening && !spec.arc);
+                if (chairseat) {
+                    drapeFront(positions, cols, shift, rings, seattop, legfloor, !spec.opening && !spec.arc);
+                }
                 noPoints(positions, cols, rings, !spec.opening && !spec.arc,
                     chair && spec.length <= STEP_LENGTH ? STEP_MOST : Infinity);
             }

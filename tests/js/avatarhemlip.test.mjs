@@ -388,7 +388,7 @@ const drape = (outfit) => {
     return {side, back: middle - front};
 };
 
-test('seated on a chair, a long robe falls over the seat\'s sides and sags back between the shins', () => {
+test('seated on a chair, a long robe falls over the seat\'s sides and sags back between the shins, 25 to 40 mm', () => {
     // MAVR Overseer, 2026-12-15: "seated, the long garments (wizard, hanbok, gown) read as a box with the front panels
     // hanging as flat blades beside and between the shins, seen from behind" (then: "start A1+A2 ... seat-edge fall and
     // sag between the shins, more rings"). On main the cloth beside the seat ended in a flat ring at the seat's top
@@ -404,6 +404,11 @@ test('seated on a chair, a long robe falls over the seat\'s sides and sags back 
         }
         if (outfit !== 'gown' && back < 0.025) {
             bad.push(`${outfit}: the hem's middle front only ${(back * 1000).toFixed(0)} mm behind its front-most point`);
+        }
+        // MAVR Overseer, 2026-12-15 (second round): "front relief from knee to sag no more than about 40 mm; your hanbok
+        // sag of 69 mm is too deep".
+        if (back > 0.04) {
+            bad.push(`${outfit}: the hem's middle front ${(back * 1000).toFixed(0)} mm behind its front-most point (40 at most)`);
         }
     });
     assert.deepEqual(bad, [], bad.join('; '));
@@ -469,6 +474,117 @@ const KIT_SEATS = {
         [b[0], b[1] - 0.02, b[2] + 0.04]]),
 };
 
+test('seated on a chair, no part of the legs comes out through a robe\'s front: its hem is one edge', () => {
+    // MAVR Overseer, 2026-12-15 (second round): "no separate flaps at the shins (the hem is one continuous edge)". The flaps
+    // were the shins: where a robe's front fell back from the knees, a shin going forwards was taken to be wholly in front
+    // of it and left out, and came through (the hanbok's 82 mm, the yukata's 51, the wizard's 29). Each shin point in front,
+    // below the seat and above the shoes, against the cloth's front-most point near it (within 60 mm across, 80 mm up or down).
+    const bad = [];
+    ['wizard', 'hanbok', 'sari', 'yukata'].forEach((outfit) => {
+        const a = pose({outfit}, true);
+        const cloth = [];
+        const legs = [];
+        a.group.traverse((o) => {
+            if (o.isMesh && o.visible && o.name === 'costumecloth') {
+                cloth.push(...points(o));
+            } else if (o.isMesh && o.visible && (o.name === 'leftleg' || o.name === 'rightleg')) {
+                legs.push(...points(o).filter((p) => p.z < -0.25 && p.y > 0.05 && p.y < 0.4));
+            }
+        });
+        a.dispose();
+        let worst = {d: 0, at: null};
+        legs.forEach((p) => {
+            const near = cloth.filter((c) => c.z < 0 && Math.abs(c.x - p.x) < 0.06 && Math.abs(c.y - p.y) < 0.08);
+            const front = near.length ? Math.min(...near.map((c) => c.z)) : Infinity;
+            if (front - p.z > worst.d) {
+                worst = {d: front - p.z, at: p.toArray().map((v) => +v.toFixed(2))};
+            }
+        });
+        // eslint-disable-next-line no-console
+        console.log(outfit, `seated, the legs at most ${(worst.d * 1000).toFixed(0)} mm out through the front`);
+        if (worst.d > 0.005) {
+            bad.push(`${outfit}: a leg ${(worst.d * 1000).toFixed(0)} mm out through the front at ${worst.at}`);
+        }
+    });
+    assert.deepEqual(bad, [], bad.join('; '));
+});
+
+/**
+ * Whether a segment meets a box (slabs).
+ *
+ * @param {Object} p One end (THREE.Vector3).
+ * @param {Object} q The other end.
+ * @param {number[]} min The box's lowest corner.
+ * @param {number[]} max Its highest.
+ * @returns {boolean}
+ */
+const segmentInBox = (p, q, min, max) => {
+    let from = 0;
+    let to = 1;
+    const a = [p.x, p.y, p.z];
+    const d = [q.x - p.x, q.y - p.y, q.z - p.z];
+    for (let k = 0; k < 3; k++) {
+        if (Math.abs(d[k]) < 1e-9) {
+            if (a[k] <= min[k] || a[k] >= max[k]) {
+                return false;
+            }
+        } else {
+            const t1 = (min[k] - a[k]) / d[k];
+            const t2 = (max[k] - a[k]) / d[k];
+            from = Math.max(from, Math.min(t1, t2));
+            to = Math.min(to, Math.max(t1, t2));
+            if (from >= to) {
+                return false;
+            }
+        }
+    }
+    return true;
+};
+
+/**
+ * Whether a segment crosses a triangle (Möller-Trumbore).
+ *
+ * @param {number[]} p One end [x, y, z].
+ * @param {number[]} q The other end.
+ * @param {Object[]} tri The triangle's corners (THREE.Vector3).
+ * @returns {boolean}
+ */
+const segmentThroughTriangle = (p, q, tri) => {
+    const o = new THREE.Vector3(...p);
+    const dir = new THREE.Vector3(...q).sub(o);
+    const e1 = tri[1].clone().sub(tri[0]);
+    const e2 = tri[2].clone().sub(tri[0]);
+    const h = dir.clone().cross(e2);
+    const det = e1.dot(h);
+    if (Math.abs(det) < 1e-12) {
+        return false;
+    }
+    const s = o.clone().sub(tri[0]);
+    const u = s.dot(h) / det;
+    const qv = s.clone().cross(e1);
+    const v = dir.dot(qv) / det;
+    const t = e2.dot(qv) / det;
+    return u >= 0 && v >= 0 && u + v <= 1 && t > 0 && t < 1;
+};
+
+/**
+ * A mesh's triangles in the world.
+ *
+ * @param {Object} mesh The mesh.
+ * @returns {Object[][]} Each [a, b, c] (THREE.Vector3s).
+ */
+const triangles = (mesh) => {
+    const pts = points(mesh);
+    const index = mesh.geometry.index;
+    const corner = index ? (k) => index.getX(k) : (k) => k;
+    const count = index ? index.count : pts.length;
+    const out = [];
+    for (let k = 0; k + 2 < count; k += 3) {
+        out.push([pts[corner(k)], pts[corner(k + 1)], pts[corner(k + 2)]]);
+    }
+    return out;
+};
+
 test('seated, no cloth goes into the room kit\'s chair or the lecture theatre\'s seat: its seat, legs, back or arms', () => {
     // MAVR Overseer, 2026-12-15: "Render the next sheets seated on a real kit chair (and one with arms, e.g. the lecture
     // hall seat), so we judge it as students will see it, including the cloth not going through the chair's legs, arms
@@ -476,20 +592,27 @@ test('seated, no cloth goes into the room kit\'s chair or the lecture theatre\'s
     const bad = [];
     ['gown', 'wizard', 'hanbok', 'sari', 'yukata', 'qipao', 'skirt', 'dress', 'kilt'].forEach((outfit) => {
         const a = pose({outfit}, true);
-        const pts = [];
+        const tris = [];
         a.group.traverse((o) => {
             if (o.isMesh && o.visible && o.name === 'costumecloth') {
-                pts.push(...points(o));
+                tris.push(...triangles(o));
             }
         });
         a.dispose();
         Object.entries(KIT_SEATS).forEach(([kind, boxes]) => boxes.forEach((box) => {
             const min = box[0].map((v, i) => Math.min(v, box[1][i]) + 0.003);
             const max = box[0].map((v, i) => Math.max(v, box[1][i]) - 0.003);
-            const inside = pts.filter((p) => [p.x, p.y, p.z].every((v, i) => v > min[i] && v < max[i]));
-            if (inside.length) {
-                bad.push(`${outfit} on the ${kind}: ${inside.length} points in the box ${JSON.stringify(min)}, ` +
-                    `${JSON.stringify(max)}, at ${inside[0].toArray().map((v) => +v.toFixed(2))}`);
+            // Not only the cloth's points: its triangles' edges through the box, and the box's edges through its
+            // triangles (a thin arm or rail through one wide triangle has no point of the cloth in it; MAVR Overseer,
+            // 2026-12-15: "Show me ... no cloth passes through the arm or the rail").
+            const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((c) => [c & 1 ? max[0] : min[0], c & 2 ? max[1] : min[1],
+                c & 4 ? max[2] : min[2]]);
+            const edges = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
+            const through = tris.filter((tri) => tri.some((p, k) => segmentInBox(p, tri[(k + 1) % 3], min, max)) ||
+                edges.some(([e, f]) => segmentThroughTriangle(corners[e], corners[f], tri)));
+            if (through.length) {
+                bad.push(`${outfit} on the ${kind}: ${through.length} triangles through the box ${JSON.stringify(min)}, ` +
+                    `${JSON.stringify(max)}, at ${through[0][0].toArray().map((v) => +v.toFixed(2))}`);
             }
         }));
     });
