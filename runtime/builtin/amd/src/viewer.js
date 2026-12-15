@@ -3133,6 +3133,8 @@ const run = (p) => { // eslint-disable-line complexity
     };
     // Walking a helper to their end: when it was last asked (ms).
     let helpwalkat = 0;
+    // Where that walk was going (floor [x, z]), or null.
+    let helpgoal = null;
     // Whether "You are holding the far end" was said for this help.
     let helpsaid = false;
     // A helper keeps to their end of the piece: walked there (the walk shows), or put there when far behind.
@@ -3153,8 +3155,12 @@ const run = (p) => { // eslint-disable-line complexity
             fadeAround(() => controls.teleport([spot.at[0], fy, spot.at[1]], facing));
         } else if (how === 'jump') {
             controls.teleport([spot.at[0], fy, spot.at[1]], facing);
-        } else if (how === 'walk' && t - helpwalkat > 300) {
+        } else if (how === 'walk' && (!helpgoal || Math.hypot(helpgoal[0] - spot.at[0], helpgoal[1] - spot.at[1]) > 0.3
+                || t - helpwalkat > 2000)) {
+            // A new walk only when the end has moved on or the last one has had its time: each call starts the walk
+            // afresh (the walk showed a helper asked every 300 ms still 1.9 m off after 5 s).
             helpwalkat = t;
+            helpgoal = spot.at.slice();
             controls.walkToGoal([spot.at[0], fy, spot.at[1]], {face: spot.face, nojump: true});
         }
         // Said once, on every device, when they are first moved to their end.
@@ -3212,6 +3218,7 @@ const run = (p) => { // eslint-disable-line complexity
     const stopHelping = (say) => {
         myhelp = null;
         helpsaid = false;
+        helpgoal = null;
         if (p.live && typeof p.live.setHelping === 'function') {
             p.live.setHelping('');
         }
