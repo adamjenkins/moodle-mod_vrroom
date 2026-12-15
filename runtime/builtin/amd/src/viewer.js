@@ -4816,6 +4816,7 @@ const run = (p) => { // eslint-disable-line complexity
         // A test path no visitor can reach: a second thing held at once (the shared world allows two, MAX_HELD; the
         // carrying here holds one), left where it lies.
         holdSecond: (key) => worldsync.take(key),
+        holdEvents: () => worldsync.holdEvents(),
         releaseSecond: (key) => worldsync.release(key, {}),
         heldTold: () => Object.fromEntries(Array.from(heldtold.entries())),
         avatarHeldSupported: () => !!(avatars && typeof avatars.setHeld === 'function'),

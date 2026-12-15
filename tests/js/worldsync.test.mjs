@@ -833,3 +833,42 @@ test('three in the room, the driver watching: two grab the same heavy log in the
     assert.deepEqual(lost[loser], [['log', mine[0]]], 'the other is told who has it');
     assert.equal(ps.a.get('log').holder, mine[0], 'the driver agrees');
 });
+
+test('three in the room, the driver watching: a holder who keeps still keeps what they hold past HOLD_TIMEOUT', () => {
+    // The settle walk (2026-12-15): a held heavy log that did not move vanished about 2 s after the take; the Overseer:
+    // a one-person hold kept still (a rod held over the table) must not vanish either. worldsync does not know a piece
+    // is heavy: the same hold, kept still, three times HOLD_TIMEOUT.
+    const clock = {t: 1e6};
+    const ids = ['a', 'b', 'c'];
+    const os = {};
+    const ls = {};
+    const ps = {};
+    const ws = {};
+    const lost = {a: [], b: [], c: []};
+    ids.forEach((id, i) => {
+        os[id] = {self: id, others: ids.filter((x) => x !== id), actorsat: {}, clock: clock, joinedat: clock.t - 100000 + i * 1000};
+        ls[id] = fakeLive(os[id]);
+        ps[id] = fakePhysics(['log', 'rod']);
+        ws[id] = sync(ps[id], ls[id], clock, {onLost: (k, h) => lost[id].push([k, h])});
+    });
+    const frames = (ms) => {
+        for (let end = clock.t + ms; clock.t < end; clock.t += 20) {
+            ids.forEach((id) => ids.forEach((other) => {
+                os[id].actorsat[other] = clock.t;
+            }));
+            ids.forEach((id) => ws[id].update());
+            ids.forEach((id) => ls[id].sent.splice(0).forEach((m) => ids.filter((x) => x !== id)
+                .forEach((to) => ws[to].receive(id, m))));
+        }
+    };
+    frames(JOIN_WAIT + STALE + 200);
+    assert.equal(ws.a.isAuthority(), true, 'a (in longest) drives');
+    assert.equal(ws.b.take('log'), true);
+    assert.equal(ws.c.take('rod'), true);
+    frames(HOLD_TIMEOUT * 3);
+    assert.equal(ps.a.get('log').holder, 'b', 'the driver still has b holding the log');
+    assert.equal(ps.a.get('rod').holder, 'c', 'the driver still has c holding the rod');
+    assert.equal(ps.b.get('log').holder, 'me');
+    assert.equal(ps.c.get('rod').holder, 'me');
+    assert.deepEqual([lost.b, lost.c], [[], []]);
+});

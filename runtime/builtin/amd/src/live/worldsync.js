@@ -399,6 +399,14 @@ export const createWorldSync = (o) => {
     const heardhold = new Map();
     // When this visitor took each thing it holds (ms).
     const taken = new Map();
+    // What happened to holds here, newest last (for the test hook: why a hold went): [ms, what, key, who].
+    const events = [];
+    const note = (what, key, who) => {
+        events.push([now(), what, key, who || '']);
+        if (events.length > 60) {
+            events.shift();
+        }
+    };
     // Intents per sender in the current second.
     const intentcount = new Map();
     let intentsecond = 0;
@@ -765,6 +773,7 @@ export const createWorldSync = (o) => {
             }
             if (!present.has(holder) && !unlinked.has(holder)) {
                 heardhold.delete(key);
+                note('released: holder not here', key, holder);
                 o.physics.release(key, {});
             } else if (!heardhold.has(key)) {
                 // Held before this browser became the authority: the clock starts now.
@@ -777,6 +786,7 @@ export const createWorldSync = (o) => {
                 heardhold.delete(key);
             } else if (t - at > HOLD_TIMEOUT) {
                 heardhold.delete(key);
+                note('released: holder silent', key, body.holder);
                 o.physics.release(key, {});
             }
         });
@@ -1011,6 +1021,11 @@ export const createWorldSync = (o) => {
             if (chest && holding < MAX_HELD && Math.hypot(p.x - chest[0], p.y - chest[1], p.z - chest[2]) <= grabreach
                     && o.physics.take(key, peerid)) {
                 heardhold.set(key, now());
+                note('grab', key, peerid);
+            } else {
+                note(!chest ? 'grab refused: no chest' : (holding >= MAX_HELD ? 'grab refused: hands full'
+                    : (body.holder && body.holder !== peerid ? 'grab refused: held by ' + body.holder
+                    : 'grab refused: out of reach')), key, peerid);
             }
             return;
         }
@@ -1023,9 +1038,11 @@ export const createWorldSync = (o) => {
             o.physics.hold(key, within(chest, intent.slice(2, 5), movereach), intent.slice(5, 9));
         } else if (verb === 'drop') {
             heardhold.delete(key);
+            note('drop', key, peerid);
             o.physics.release(key, {velocity: intent.slice(2, 5).map((v) => Math.max(-20, Math.min(20, v)))});
         } else if (verb === 'put') {
             heardhold.delete(key);
+            note('put', key, peerid);
             if (chest) {
                 o.physics.hold(key, within(chest, intent.slice(2, 5), movereach), intent.slice(5, 9));
             }
@@ -1081,6 +1098,7 @@ export const createWorldSync = (o) => {
         o.physics.setHolds(kept, self).forEach((key) => {
             taken.delete(key);
             const holder = (list.find((h) => h[0] === key) || [])[1] || '';
+            note('lost here', key, holder);
             if (typeof o.onLost === 'function') {
                 o.onLost(key, holder);
             }
@@ -1235,6 +1253,13 @@ export const createWorldSync = (o) => {
          * @returns {boolean}
          */
         isAuthority: isAuthority,
+
+        /**
+         * What happened to holds here lately (the test hook's: why a hold went).
+         *
+         * @returns {Array[]} [ms, what, key, who], newest last
+         */
+        holdEvents: () => events.slice(),
 
         /**
          * Whether the room's world is shared with others now.
