@@ -915,3 +915,62 @@ test('a grab whose message is lost on the way is sent again: the driver ends up 
     assert.equal(ps.b.get('log').holder, 'me', 'b still holds it');
     assert.deepEqual(lost.b, [], 'b never lost it');
 });
+
+/**
+ * Two in a room, a driving and b holding the log: a's frames run all along; b's frames stop for stallms (a frame
+ * stall, a quick tab switch) while b's keep-alive timer (keepAlive(), every 500 ms from the viewer) runs unless
+ * silent; then b's frames run again for a moment.
+ *
+ * @param {number} stallms
+ * @param {boolean} silent b sends nothing at all meanwhile (gone)
+ * @returns {Object} {driver: who the driver has holding it, b: b's own holder}
+ */
+const stalled = (stallms, silent) => {
+    const clock = {t: 1e6};
+    const ids = ['a', 'b'];
+    const os = {};
+    const ls = {};
+    const ps = {};
+    const ws = {};
+    ids.forEach((id, i) => {
+        os[id] = {self: id, others: ids.filter((x) => x !== id), actorsat: {}, clock: clock, joinedat: clock.t - 100000 + i * 1000};
+        ls[id] = fakeLive(os[id]);
+        ps[id] = fakePhysics(['log']);
+        ws[id] = sync(ps[id], ls[id], clock);
+    });
+    const frames = (ms, bruns) => {
+        let tick = 0;
+        for (let end = clock.t + ms; clock.t < end; clock.t += 20) {
+            ids.forEach((id) => ids.forEach((other) => {
+                os[id].actorsat[other] = clock.t;
+            }));
+            ws.a.update();
+            if (bruns) {
+                ws.b.update();
+            } else if (!silent && (tick += 20) >= 500 && typeof ws.b.keepAlive === 'function') {
+                tick = 0;
+                ws.b.keepAlive();
+            }
+            ids.forEach((id) => ls[id].sent.splice(0).forEach((m) => ids.filter((x) => x !== id)
+                .forEach((to) => ws[to].receive(id, m))));
+        }
+    };
+    frames(JOIN_WAIT + STALE + 200, true);
+    assert.equal(ws.b.take('log'), true);
+    frames(500, true);
+    assert.equal(ps.a.get('log').holder, 'b');
+    frames(stallms, false);
+    const driver = ps.a.get('log').holder;
+    frames(300, true);
+    return {driver: driver, b: ps.b.get('log').holder};
+};
+
+test('a holder whose frames stop for 3 s (a stall, a quick tab switch) keeps what they hold: the keep-alive timer', () => {
+    // The settle walk (2026-12-15, round 7): the driver heard no holds from a carrier for 2 s and took the log away;
+    // the Overseer: a frame stall or a quick tab switch must not take a carried piece away.
+    assert.deepEqual(stalled(3000, false), {driver: 'b', b: 'me'});
+});
+
+test('a holder silent for 6 s (gone, a tab left long) loses what they held, so others are not blocked', () => {
+    assert.equal(stalled(6000, true).driver, '');
+});

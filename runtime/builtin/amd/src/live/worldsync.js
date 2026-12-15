@@ -76,8 +76,15 @@ export const FULL_MS = 2000;
 export const BEAT_MS = 400;
 /** @var {number} How often (ms) a holder sends where it holds a thing. */
 export const HOLD_MS = 66;
-/** @var {number} A holder silent this long (ms) drops what it holds. */
-export const HOLD_TIMEOUT = 2000;
+/**
+ * @var {number} A holder silent this long (ms) drops what it holds: longer than a frame stall or a quick tab switch (the
+ * holder's keep-alive, KEEPALIVE_MS, goes on through those), short enough that someone who walked away does not block
+ * the others (the Overseer, 2026-12-15; a background tab's timers slow to once a minute after five minutes).
+ */
+export const HOLD_TIMEOUT = 5000;
+
+/** @var {number} How often (ms) a holder's keep-alive says what it holds, frames or not (keepAlive(), the viewer's timer). */
+export const KEEPALIVE_MS = 500;
 /**
  * @var {number} How long (ms) a browser new to a room, or to the live room, follows before it may drive, when others are
  *     there: two of the authority's full snapshots and a second more, so one late or long snapshot still arrives first.
@@ -357,6 +364,8 @@ export const createWorldSync = (o) => {
     let lastfull = 0;
     let lastbeat = 0;
     let lastholdsent = 0;
+    // When the frames last ran (ms): the keep-alive notes a stall.
+    let lastframe = 0;
     let lastholds = '';
     // What the avatars were last told each other visitor holds (heldChanges).
     const toldheld = new Map();
@@ -848,6 +857,15 @@ export const createWorldSync = (o) => {
         if (!o.physics || t - lastholdsent < HOLD_MS) {
             return;
         }
+        sendHolds(t);
+    };
+
+    /**
+     * Say where this visitor holds what it holds (each frame's follower turn, and the keep-alive between frames).
+     *
+     * @param {number} t ms
+     */
+    const sendHolds = (t) => {
         const mine = o.physics.holds().filter(([, h]) => h === 'me');
         if (!mine.length) {
             return;
@@ -1284,6 +1302,22 @@ export const createWorldSync = (o) => {
         isAuthority: isAuthority,
 
         /**
+         * The holder's keep-alive (the viewer calls it every KEEPALIVE_MS from a timer, not a frame): what this visitor
+         * holds is said again when the frames have not said it lately (a frame stall, a quick tab switch), so the
+         * driver does not take it away (HOLD_TIMEOUT).
+         */
+        keepAlive() {
+            const t = now();
+            if (!o.physics || isAuthority() || !sharing() || t - lastholdsent < KEEPALIVE_MS) {
+                return;
+            }
+            if (lastframe && t - lastframe > 1000) {
+                note('frames stopped ' + Math.round(t - lastframe) + ' ms', '', '');
+            }
+            sendHolds(t);
+        },
+
+        /**
          * What happened to holds here lately (the test hook's: why a hold went).
          *
          * @returns {Array[]} [ms, what, key, who], newest last
@@ -1379,6 +1413,7 @@ export const createWorldSync = (o) => {
                 return;
             }
             const t = now();
+            lastframe = t;
             if (authority) {
                 // This browser has driven this room (in this live room): it no longer waits for anyone's link.
                 drove = true;

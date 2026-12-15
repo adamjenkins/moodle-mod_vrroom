@@ -74,7 +74,7 @@ import {createPhysics} from 'vrroomruntime_builtin/physics';
 import {createCarry} from 'vrroomruntime_builtin/carry';
 import {createDeliveries} from 'vrroomruntime_builtin/deliveries';
 import {keepClear} from 'vrroomruntime_builtin/hudlayout';
-import {createWorldSync} from 'vrroomruntime_builtin/live/worldsync';
+import {createWorldSync, KEEPALIVE_MS} from 'vrroomruntime_builtin/live/worldsync';
 import {stairAt, stairTarget} from 'vrroomruntime_builtin/stairs';
 import {createSelfView} from 'vrroomruntime_builtin/selfview';
 import {createPointer} from 'vrroomruntime_builtin/pointer';
@@ -3471,6 +3471,11 @@ const run = (p) => { // eslint-disable-line complexity
             getString('resetroomdone', 'vrroomruntime_builtin').then((text) => announce(root, text)).catch((e) => Log.debug(e));
         },
     });
+    // In a live room, what this visitor holds is said again every KEEPALIVE_MS from a timer, frames or not: a frame
+    // stall or a quick tab switch does not take a carried piece away (worldsync HOLD_TIMEOUT).
+    if (p.live) {
+        window.setInterval(() => worldsync.keepAlive(), KEEPALIVE_MS);
+    }
     // Said to screen readers; what a sighted visitor would otherwise miss is shown too (someone else has it, nothing to
     // pick up or pour, spilt, too heavy alone, helping).
     const sayCarry = (key, a) => getString(key, 'vrroomruntime_builtin', a).then((text) => (SHOWN_CARRY.includes(key)
