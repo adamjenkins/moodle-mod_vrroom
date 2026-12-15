@@ -501,3 +501,28 @@ test('what a room gives the page\'s own elements is taken away when it stops', (
     });
     assert.deepEqual(leaks, [], 'listeners on the page that stay when the room stops');
 });
+
+test('every repeating timer a room starts is stopped with it', () => {
+    // A live room's keep-alive (viewer.js) ran on from every start, forever: each round trip to the list view and back
+    // left one more, holding that start's live-room state (2026-12-15). A setInterval keeps its id and clears it.
+    const PERPAGE = new Set(['launch.js', 'standalone.js', 'listview.js']);
+    const dir = new URL('../../runtime/builtin/amd/src/', import.meta.url);
+    const files = readdirSync(dir, {recursive: true}).filter((f) => f.endsWith('.js') && !f.startsWith('three')
+        && !PERPAGE.has(f));
+    const running = [];
+    files.forEach((file) => {
+        const source = readFileSync(new URL(file, dir), 'utf8');
+        source.split('\n').forEach((line, i) => {
+            if (!/\bsetInterval\(/.test(line) || /^\s*(\/\/|\*)/.test(line)) {
+                return;
+            }
+            // Kept by name, also when started only on a condition (`x = cond ? setInterval(...) : null`).
+            const kept = line.match(/([A-Za-z_$][\w$.]*)\s*=\s*(?:[^=;?]+\?\s*)?(?:window\.)?setInterval\(/);
+            const name = kept ? kept[1] : null;
+            if (!name || !new RegExp(`clearInterval\\(${name.replace(/[.$]/g, '\\$&')}\\)`).test(source)) {
+                running.push(`${file}:${i + 1} ${line.trim()}`);
+            }
+        });
+    });
+    assert.deepEqual(running, [], 'intervals that outlive the room');
+});

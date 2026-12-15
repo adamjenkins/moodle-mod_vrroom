@@ -3525,10 +3525,8 @@ const run = (p) => { // eslint-disable-line complexity
         },
     });
     // In a live room, what this visitor holds is said again every KEEPALIVE_MS from a timer, frames or not: a frame
-    // stall or a quick tab switch does not take a carried piece away (worldsync HOLD_TIMEOUT).
-    if (p.live) {
-        window.setInterval(() => worldsync.keepAlive(), KEEPALIVE_MS);
-    }
+    // stall or a quick tab switch does not take a carried piece away (worldsync HOLD_TIMEOUT). Stopped with the room.
+    const keepalive = p.live ? window.setInterval(() => worldsync.keepAlive(), KEEPALIVE_MS) : null;
     // Said to screen readers; what a sighted visitor would otherwise miss is shown too (someone else has it, nothing to
     // pick up or pour, spilt, too heavy alone, helping).
     const sayCarry = (key, a) => getString(key, 'vrroomruntime_builtin', a).then((text) => (SHOWN_CARRY.includes(key)
@@ -5222,7 +5220,9 @@ const run = (p) => { // eslint-disable-line complexity
             if (!xrmode) {
                 lastplaces.set(session, here());
             }
-            // A driver leaving says so, as on a room change, while the live room is still there to tell.
+            // A driver leaving says so, as on a room change, while the live room is still there to tell; and no longer
+            // says what it holds.
+            clearInterval(keepalive);
             worldsync.leaveRoom();
             stopped = true;
             if (keycapture) {
