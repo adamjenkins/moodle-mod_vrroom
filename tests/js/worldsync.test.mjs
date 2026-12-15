@@ -1170,3 +1170,67 @@ test('a driver whose take the new driver never heard keeps it after the room cha
     assert.equal(ps.b.get('log').holder, 'me');
     assert.equal(ps.a.get('log').holder, 'b', 'the new driver has b holding it');
 });
+
+test('a put-down survives the driver handing the room over: the release is not lost, nobody holds it after', () => {
+    // VR Companion's b6 (2026-12-15, campground cm 1292, main 458aa2d): Leo, following, put the log down; his page kept
+    // it held by him ("me") and Aiko's by Leo, and the put never took. A follower's release went once, and the driver
+    // drops intents it gets when it is not the authority (its tab hidden, too slow, mid hand-over), while its last
+    // holds, still naming the follower, took the thing back into the follower's hands on its own page.
+    const clock = {t: 1e6};
+    const ids = ['a', 'b'];
+    const os = {};
+    const ls = {};
+    const ps = {};
+    const ws = {};
+    ids.forEach((id, i) => {
+        os[id] = {self: id, others: [], actorsat: {}, clock: clock, joinedat: clock.t - 100000 + i};
+        ls[id] = fakeLive(os[id]);
+        ps[id] = fakePhysics(['log']);
+        ws[id] = sync(ps[id], ls[id], clock);
+    });
+    const here = new Set(['a']);
+    const held = [];
+    const frames = (ms) => {
+        for (let end = clock.t + ms; clock.t < end; clock.t += 20) {
+            ids.filter((id) => here.has(id)).forEach((id) => ws[id].update());
+            ids.forEach((id) => ls[id].sent.splice(0).forEach((m) => {
+                if (id === 'a' && m.h) {
+                    held.push(m);
+                }
+                ids.filter((x) => x !== id && here.has(x)).forEach((to) => deliver(os, ws, id, to, m, clock));
+            }));
+        }
+    };
+    frames(2000);
+    here.add('b');
+    os.b.joinedat = clock.t;
+    os.a.others = ['b'];
+    os.b.others = ['a'];
+    frames(JOIN_WAIT + LINK_WAIT + 500);
+    assert.equal(ws.a.isAuthority(), true, 'a drives');
+    // b picks the log up; a names b.
+    assert.equal(ws.b.take('log'), true);
+    frames(1000);
+    assert.equal(ps.a.get('log').holder, 'b');
+    const named = held.filter((m) => JSON.stringify(m.h).includes('"b"')).pop();
+    assert.ok(named, 'a has sent holds naming b');
+    // b puts it down; a's holds sent a moment before (still naming b) arrive at b after; then a's tab is hidden and b's
+    // put reaches a only then.
+    ws.b.release('log', {put: [2, 0, 3]});
+    const put = ls.b.sent.splice(0);
+    deliver(os, ws, 'a', 'b', named, clock);
+    ws.a.setAway(true);
+    ls.a.sent.splice(0).forEach((m) => deliver(os, ws, 'a', 'b', m, clock));
+    here.delete('a');
+    put.forEach((m) => deliver(os, ws, 'b', 'a', m, clock));
+    // b drives now; a comes back a few seconds later and follows.
+    frames(3000);
+    assert.equal(ws.b.isAuthority(), true, 'b took over');
+    assert.equal(ps.b.get('log').holder, '', 'nobody holds it on b\'s page: the put took');
+    here.add('a');
+    ws.a.setAway(false);
+    frames(LOST_GRACE + HOLD_TIMEOUT + 2000);
+    assert.equal(ws.a.isAuthority(), false, 'a follows b');
+    assert.equal(ps.a.get('log').holder, '', 'nobody holds it on a\'s page');
+    assert.equal(ps.b.get('log').holder, '');
+});

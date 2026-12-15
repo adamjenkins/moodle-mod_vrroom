@@ -408,6 +408,11 @@ export const createWorldSync = (o) => {
     const heardhold = new Map();
     // When this visitor took each thing it holds (ms).
     const taken = new Map();
+    // What this visitor (a follower) let go of that the driver's holds still name it as holding: the put or drop intent,
+    // sent again with its holds until they stop naming it (an intent the driver got while it was not the authority, its
+    // tab hidden or mid hand-over, was dropped, and its holds took the thing back into this visitor's hands here: VR
+    // Companion's b6, cm 1292, the put that never took).
+    const released = new Map();
     // What happened to holds here, newest last (for the test hook: why a hold went): [ms, what, key, who].
     const events = [];
     const note = (what, key, who) => {
@@ -867,17 +872,18 @@ export const createWorldSync = (o) => {
      */
     const sendHolds = (t) => {
         const mine = o.physics.holds().filter(([, h]) => h === 'me');
-        if (!mine.length) {
+        if (!mine.length && !released.size) {
             return;
         }
-        if (lastholdsent && t - lastholdsent > 1000) {
+        if (mine.length && lastholdsent && t - lastholdsent > 1000) {
             note('holds sent again after ' + Math.round(t - lastholdsent) + ' ms', mine[0][0], '');
         }
         lastholdsent = t;
         // A grab the driver's holds have not named yet goes again with each hold (a grab sent once and lost on the way
         // left the taker holding it alone until LOST_GRACE, then without it: a helper's hands came off with it).
         const unsure = mine.filter(([k]) => taken.has(k)).map(([k]) => ['grab', k]);
-        send({i: unsure.concat(mine.map(([k]) => {
+        // So does a put or drop their holds still name it for (only the holder's counts: once taken, a repeat is nothing).
+        send({i: unsure.concat(Array.from(released.values()), mine.map(([k]) => {
             const b = o.physics.get(k);
             const p = b.object.position;
             const q = b.object.quaternion;
@@ -1140,17 +1146,26 @@ export const createWorldSync = (o) => {
 
     /**
      * Holds from the authority: a thing this visitor took a moment ago is still its own when the list does not name
-     * it yet (the list was sent before the grab arrived).
+     * it yet (the list was sent before the grab arrived); a thing it let go of is not taken back while the list still
+     * names it (released).
      *
-     * @param {Array[]} list
+     * @param {Array[]} given the driver's holds: [key, holder peer id]
      */
-    const applyHolds = (list) => {
+    const applyHolds = (given) => {
         if (wasauthority && !isAuthority()) {
             // Holds from the new driver before this browser's next frame (a hidden tab still hears them).
             gaveUp();
             wasauthority = false;
         }
         const self = live() ? live().selfId() : '';
+        // A thing this visitor let go of stays let go of here while the driver's holds still name it (its put or drop
+        // goes again with the holds); once they do not, the driver has it.
+        released.forEach((_, k) => {
+            if (!given.some(([key, h]) => key === k && h === self)) {
+                released.delete(k);
+            }
+        });
+        const list = given.filter(([k, h]) => !(h === self && released.has(k)));
         const named = new Set(list.map((h) => h[0]));
         // The driver has it: no more grabs for it.
         list.forEach(([k, h]) => {
@@ -1379,6 +1394,7 @@ export const createWorldSync = (o) => {
             versionknown = false;
             heardhold.clear();
             taken.clear();
+            released.clear();
             gestures.clear();
             outbox.length = 0;
             pending.clear();
@@ -1413,6 +1429,8 @@ export const createWorldSync = (o) => {
                 }).forEach(([peer, list]) => o.onHeld(peer, list));
             }
             if (authority && !wasauthority) {
+                // What it let go of is let go of here: its own world is the room's now.
+                released.clear();
                 // Just took over: tell everyone everything at once; what the last one was sending is its own. The
                 // characters this visitor talks to are its own from now on.
                 lastfull = 0;
@@ -1524,6 +1542,7 @@ export const createWorldSync = (o) => {
                 return false;
             }
             taken.set(key, now());
+            released.delete(key);
             if (!isAuthority()) {
                 send({i: [['grab', key]]});
             }
@@ -1544,17 +1563,21 @@ export const createWorldSync = (o) => {
             taken.delete(key);
             o.physics.release(key, how);
             if (isAuthority()) {
+                released.delete(key);
                 return;
             }
             const b = o.physics.get(key);
+            let intent;
             if (Array.isArray(how.put) && b) {
                 const p = b.object.position;
                 const q = b.object.quaternion;
-                send({i: [['put', key, p.x, p.y, p.z, q.x, q.y, q.z, q.w]]});
+                intent = ['put', key, p.x, p.y, p.z, q.x, q.y, q.z, q.w];
             } else {
                 const v = Array.isArray(how.velocity) ? how.velocity.map((c) => Math.max(-20, Math.min(20, c))) : [0, 0, 0];
-                send({i: [['drop', key, v[0], v[1], v[2]]]});
+                intent = ['drop', key, v[0], v[1], v[2]];
             }
+            released.set(key, intent);
+            send({i: [intent]});
         },
 
         /**
@@ -1641,6 +1664,7 @@ export const createWorldSync = (o) => {
             version = (version + 1) % 1000000;
             heardhold.clear();
             taken.clear();
+            released.clear();
             outbox.length = 0;
             pending.clear();
             fullopen = false;
