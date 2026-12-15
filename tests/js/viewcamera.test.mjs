@@ -18,8 +18,9 @@
  * redirected by selfview (selfviewfollow.test.mjs); this file covers what is put on the screen over the room, or matched
  * to a click by its screen place: those are projected with the camera the room is drawn from, never the eye camera
  * (behaviour: a raised hand's marker clicked and the poke bubble placed, with real cameras; source guard after)
- * (2026-12-15: the raised-hand markers a presenter clicks, the poke bubble over a head, the next-station arrow, label
- * hiding and sizing, and the test hooks screenOf and clickPoint all used the eye camera).
+ * (2026-12-15: the raised-hand markers a presenter clicks, the poke bubble over a head, the person menu over a head, the
+ * characters' bubbles and name tags, the next-station arrow, label hiding and sizing, and the test hooks screenOf and
+ * clickPoint all used the eye camera).
  *
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -146,20 +147,24 @@ test('in the follow view the poke bubble stands over the head where it is drawn'
 
 const src = (name) => readFileSync(new URL(`../../runtime/builtin/amd/src/${name}`, import.meta.url), 'utf8');
 
-test('nothing over the room is projected from the eye camera: raised hands, the poke bubble, the viewer', () => {
-    for (const name of ['raisehand.js', 'poke.js', 'viewer.js']) {
+test('nothing over the room is projected from the eye camera: raised hands, the poke bubble, the person menu, the viewer',
+    () => {
+    for (const name of ['raisehand.js', 'poke.js', 'personview.js', 'viewer.js']) {
         const s = src(name);
-        const eye = s.match(/\.project\((env\.)?camera\)/g) || [];
+        const eye = s.match(/\.project\((env\.|options\.)?camera\)/g) || [];
         assert.deepEqual(eye, [], `${name} projects from the eye camera`);
         assert.equal(/setFromMatrixColumn\(env\.camera\.matrixWorld/.test(s), false, `${name} takes an axis of the eye camera`);
     }
 });
 
-test('the viewer hands the drawn camera to raised hands, the poke and the room\'s labels, and uses it in the hooks', () => {
+test('the viewer hands the drawn camera to raised hands, the poke, the person menu, the characters and the room\'s labels, '
+    + 'and uses it in the hooks', () => {
     const s = src('viewer.js');
     assert.match(s, /const viewCamera = \(\) => \(!xrmode && selfview && selfview\.active\(\) \? selfview\.camera\(\) : camera\);/,
         'in a headset the eye camera, whatever selfview says');
-    assert.equal((s.match(/viewCamera: \(\) => viewCamera\(\)/g) || []).length, 2, 'raisehand and poke');
+    assert.equal((s.match(/viewCamera: \(\) => viewCamera\(\)/g) || []).length, 3, 'raisehand, poke and the person menu');
+    assert.match(s, /view: \(\) => \(cutsceneview \? cutsceneview\(\) : null\) \|\| viewCamera\(\),/,
+        'the characters\' bubbles and name tags: a cut scene\'s camera, else the drawn one');
     assert.match(s, /declutter\(xrmode \? null : viewCamera\(\)/);
     assert.match(s, /makeWay\(viewCamera\(\)/);
     const hooks = s.slice(s.indexOf('screenOf: (point) => {'), s.indexOf('clickPoint: (point) => {') + 400);
@@ -167,6 +172,7 @@ test('the viewer hands the drawn camera to raised hands, the poke and the room\'
 });
 
 test('raised hands and the poke fall back to the eye camera when no drawn camera is given', () => {
-    assert.match(src('raisehand.js'), /const view = \(\) => \(typeof env\.viewCamera === 'function' && env\.viewCamera\(\)\) \|\| env\.camera;/);
+    assert.match(src('raisehand.js'),
+        /const view = \(\) => \(typeof env\.viewCamera === 'function' && env\.viewCamera\(\)\) \|\| env\.camera;/);
     assert.match(src('poke.js'), /\.project\(\(typeof env\.viewCamera === 'function' && env\.viewCamera\(\)\) \|\| env\.camera\)/);
 });

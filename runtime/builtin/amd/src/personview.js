@@ -187,7 +187,8 @@ const sharedStart = (at) => () => {
  * The person menu of one room view.
  *
  * @param {Object} THREE three.js.
- * @param {Object} options {stage, canvas, camera, live (the live controller), config, avatars: () => the avatar layer or
+ * @param {Object} options {stage, canvas, camera, viewCamera() (optional: the camera the room is drawn from now, the
+ *     follow view's when it is on; else camera), live (the live controller), config, avatars: () => the avatar layer or
  *     null, controls, sceneid: () => string, peerFeet: (peerid) => [x, y, z] or null, goTo(scene, spawn, after),
  *     travel(fn) (move with the fade), orbColour: (orbid) => '#rrggbb' or null, xr: {active: () => boolean, scene, rays:
  *     () => THREE.Ray[]} (a headset: the in-world bar, xrbar.js), letThrough: {rules(peerid) → the house rule ids this
@@ -245,7 +246,8 @@ export const createPersonView = (THREE, options) => {
             return null;
         }
         avatar.headWorldPosition(head);
-        head.project(options.camera);
+        // Over the head as drawn: from the camera the room is drawn from (the follow view's when it is on).
+        head.project((typeof options.viewCamera === 'function' && options.viewCamera()) || options.camera);
         if (head.z > 1) {
             return null;
         }

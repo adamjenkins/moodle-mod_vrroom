@@ -456,10 +456,10 @@ const showTag = (person, shown) => {
  *     loadModel() → Promise of live/avatarmodel-lazy, findPath(from, to) → {points} or null (the walker's paths),
  *     drives() (this browser runs the patrols), publish(actors or null), people() → [[x, y, z]] (everyone's feet,
  *     the visitor's first), seatHeld(name) (whether a visitor sits on that seat of the room now), view() (the camera
- *     the room is drawn from now, when not camera: a cut scene's), facts() (optional: the condition facts now, for a
- *     conversation that starts by condition), fill(text) (optional: the room clock's {time:name} written out),
- *     showItem(itemid) (optional: a reply that shows an item was chosen; records "showed item <id>"), item(itemid)
- *     (optional: {name, text, icon} of an item, for its card beside the bubble)}
+ *     the room is drawn from now, when not camera: a cut scene's, the follow view's), facts() (optional: the
+ *     condition facts now, for a conversation that starts by condition), fill(text) (optional: the room clock's
+ *     {time:name} written out), showItem(itemid) (optional: a reply that shows an item was chosen; records "showed
+ *     item <id>"), item(itemid) (optional: {name, text, icon} of an item, for its card beside the bubble)}
  * @returns {Object} {setRoom(root, doc, environment), click(ndc), activate(), posts(), seats(), close(),
  *     update(dt, nowms), applyRemote(list), state(), testBubble(), warn(id, line), say(name, line, at), hush(), dispose()}
  */

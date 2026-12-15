@@ -2800,7 +2800,7 @@ const run = (p) => { // eslint-disable-line complexity
                 || !!(avatars && avatars.getPeerSeats && new Set(avatars.getPeerSeats()).has(n)));
         },
         // While a cut scene plays the room is drawn from its camera (cutscene.js), and a bubble follows that.
-        view: () => (cutsceneview ? cutsceneview() : null),
+        view: () => (cutsceneview ? cutsceneview() : null) || viewCamera(),
         // A conversation that starts by condition opens where the facts say now; its lines show the room clock's times.
         facts: () => session.conditionFacts(),
         fill: (text) => session.fill(text),
@@ -3354,7 +3354,8 @@ const run = (p) => { // eslint-disable-line complexity
     ] : [];
     // The person menu (personview.js): right click or long press on an avatar, the live panel's Actions.
     personview = p.live && p.live.persons ? createPersonView(THREE, {
-        stage: stage, canvas: canvas, camera: camera, live: p.live, config: config, controls: controls,
+        stage: stage, canvas: canvas, camera: camera, viewCamera: () => viewCamera(), live: p.live, config: config,
+        controls: controls,
         avatars: () => avatars,
         sceneid: () => sceneid(),
         peerFeet: (peerid) => (peerfeet.has(peerid) ? peerfeet.get(peerid).feet : null),
