@@ -27,8 +27,9 @@
  * - stairs: x, z, rot, w (the flight's width) and to (the level the flight goes up to, a choice of the levels above);
  * - in a room made from an uploaded model (base kind "model", stage 3), every place also has y: the height of its
  *   floor point (a zone's bottom, a seat's approach, else its position). The composer snaps it to the model's walk
- *   floor (composer_model heightAt()), so a model with floors above each other can have places on each. The y column
- *   is drawn only when a row has it.
+ *   floor (composer_model heightAt()), so a model with floors above each other can have places on each. A screen's y
+ *   is the height of its middle, which the composer keeps as typed (a screen hangs, it does not stand on the walk
+ *   floor). The y column is drawn only when a row has it.
  *
  * Every row also carries its level (a part's `level`, a place's level from its height); railings are not parts and
  * are never rows. The level helpers (addLevel(), removeLevel(), renameLevel(), levelLabel()) and placeStairs() are

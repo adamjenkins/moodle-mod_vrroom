@@ -633,10 +633,12 @@ export const createView = (region, handlers) => {
     };
 
     /**
-     * Where a pointer event's ray first meets the uploaded model.
+     * Where a pointer event's ray first meets the uploaded model, and the face it meets there.
      *
      * @param {MouseEvent} e The event.
-     * @returns {Object|null} {point: [x, y, z], distance}, or null when it misses or there is no model
+     * @returns {Object|null} {point: [x, y, z], distance, normal: [x, y, z]|null (the face's unit normal in world space,
+     *     turned to the side the ray came from; null when the hit has no face)}, or null when it misses or there is no
+     *     model
      */
     const hitModel = (e) => {
         if (!modelgroup.children.length) {
@@ -648,7 +650,15 @@ export const createView = (region, handlers) => {
             return null;
         }
         const p = hits[0].point;
-        return {point: [p.x, p.y, p.z], distance: hits[0].distance};
+        let normal = null;
+        if (hits[0].face && hits[0].face.normal) {
+            const n = hits[0].face.normal.clone().transformDirection(hits[0].object.matrixWorld);
+            if (n.dot(raycaster.ray.direction) > 0) {
+                n.negate();
+            }
+            normal = [n.x, n.y, n.z];
+        }
+        return {point: [p.x, p.y, p.z], distance: hits[0].distance, normal: normal};
     };
 
     /**

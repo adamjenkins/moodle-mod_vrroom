@@ -32,12 +32,14 @@
  * A room made from an uploaded model (stage 3, DESIGN-room-composer.md "Module contracts, stage 3"): the teacher
  * chooses "Use a 3D model (.glb)" and one of the activity's models, or uploads one with the room editor's upload form.
  * The model is drawn in the view, its bytes are fetched once and read (mod_vrroom/composer_model readGlb()) and its
- * walk floor worked out from the start (modelWalk()); a new start goes to the model's middle, on the highest floor
- * found there. A click puts a place where the pointer meets the model, on the walk floor below (heightAt()); the
- * list edits the same places, with a y field. The budget shows the model's triangles, draw calls, nodes, largest
- * picture and file size (the server's figures, glb_inspector), each with advice past package_limits::ADVICE; it never
- * stops a save. Saving sends no model (roomglb ''): the server takes the activity's own file. A saved model room
- * reopens from its package's room.glb.
+ * walk floor worked out from the start (modelWalk()); a start the model has no free floor under (or none) goes to the
+ * middle of the model's largest connected free floor (mod_vrroom/composer_floor largestFloor(), "Stage 3 follow-ups"
+ * 2), and the ready message says where. A click puts a place where the pointer meets the model, on the walk floor below
+ * (heightAt()); a screen hangs where the click meets the model, at the hit's height (follow-up 4). The list edits the
+ * same places, with a y field (a screen's is its middle's height, never snapped to the floor). The budget shows the
+ * model's triangles, draw calls, nodes, largest picture and file size (the server's figures, glb_inspector), each
+ * with advice past package_limits::ADVICE; it never stops a save. Saving sends no model (roomglb ''): the server takes
+ * the activity's own file. A saved model room reopens from its package's room.glb.
  *
  * Page regions (templates/composer_page.mustache): composer-base (the choice of kit or model, composer-modelselect
  * and composer-modelupload), composer-levels, composer-view, composer-palette, composer-list, composer-problems,
@@ -60,10 +62,11 @@ import {surfaces, obstacles, computeWalk, walkMesh, placeProblems, stairProblems
 import {writeGlb, triangleCount} from 'mod_vrroom/composer_glb-lazy';
 import {createPlainView, createView, drawSign, faceSize} from 'mod_vrroom/composer_view-lazy';
 import {heightAt, modelPlaceProblems, modelWalk, modelWalkMesh, readGlb} from 'mod_vrroom/composer_model-lazy';
+import {largestFloor} from 'mod_vrroom/composer_floor-lazy';
 import {DEFAULT_FORM, upload as uploadAsset} from 'mod_vrroom/editor_assets-lazy';
 import {APPROACH, GRID, LEVELNAMEMOST, MOSTSCREEN, PLACEKINDS, STEP, ZONEHEIGHT, addLevel, applyEdit, changeText,
     chairTurn, copyDoc, defaultName, fieldInput, fieldLabels, fill, flightOf, forward, isModelDoc, levelEmpty, levelLabel,
-    levelRules, levelsOf, placeFloorY, setPlaceFloorY,
+    levelRules, levelsOf, normaliseYaw, placeFloorY, setPlaceFloorY,
     levelY as levelYOf, placeFloor, placeLevel, placeStairs, removeLevel, removeRow, renameLevel, render as renderList, setCeiling,
     round3, rowLabel, rows, shown, sizeOf, snap, wallShape,
 } from 'mod_vrroom/composer_listview-lazy';
@@ -89,8 +92,14 @@ const SIGNBYTES = 12000;
 /** A seat's height above its floor in a model room (metres), as the kit's chairs. */
 const SEATHEIGHT = 0.45;
 
-/** The places a model room offers: a named screen needs a screen board, which only the kit has. */
-const MODELPLACES = PLACEKINDS.filter((kind) => kind !== 'screen');
+/** The places a model room offers: all of a kit room's (a screen hangs where the click meets the model, no board). */
+const MODELPLACES = PLACEKINDS;
+
+/** How far (m) a screen in a model room hangs in front of the face it was put on. */
+const SCREENGAP = 0.02;
+
+/** A face of a model whose normal has |ny| below this is a wall for a screen: it hangs on it, facing out. */
+const SCREENWALL = 0.5;
 
 /** The budget's figures of a model, in the order shown: {key, lang string}. */
 const FIGURES = [['triangles', 'composerbudgettriangles'], ['drawcalls', 'composerbudgetdrawcalls'],
@@ -142,6 +151,7 @@ const STRINGS = [
     'composeruntitled',
     'composerbasekitset', 'composerbasemodelpick', 'composerbasemodelset', 'composerfieldy', 'composermovedy',
     'composermodelchoose', 'composermodelsavedwith', 'composermodelloading', 'composermodelready', 'composermodelfailed',
+    'composermodelreadystart', 'composerhintmodelscreen',
     'composermodelproblem', 'composermodelmissed', 'composerhintmodelpoint', 'composerhintmodelseat',
     'composerproblemmodelnone', 'composerproblemmodelloading', 'composerproblemmodelfailed',
     'composerproblemoutsidewindow', 'composerproblemunreadable',
@@ -286,51 +296,6 @@ const freeInCell = (result, c, yhint) => {
  * @returns {number|null}
  */
 const freeHeight = (result, x, z, yhint) => freeInCell(result, cellAt(result, x, z), yhint);
-
-/**
- * The free floor nearest a plan point: the point itself on the highest free surface of its cell, else the centre of
- * the nearest cell with one (searched in growing squares round the point) on its highest.
- *
- * @param {Object} result modelWalk()'s result.
- * @param {number} x
- * @param {number} z
- * @returns {number[]|null} [x, y, z], or null when the model has no free floor
- */
-const nearestFree = (result, x, z) => {
-    if (!result || !result.cols || !result.rows) {
-        return null;
-    }
-    // The point itself when its cell has free floor (the start stays where it was asked to be).
-    const here = freeHeight(result, x, z);
-    if (here !== null) {
-        return [round3(x), round3(here), round3(z)];
-    }
-    const cell = result.cell;
-    const i0 = Math.min(result.cols - 1, Math.max(0, Math.floor((x - result.origin[0]) / cell)));
-    const k0 = Math.min(result.rows - 1, Math.max(0, Math.floor((z - result.origin[1]) / cell)));
-    const most = Math.max(result.cols, result.rows);
-    for (let r = 0; r <= most; r++) {
-        let best = null;
-        for (let k = k0 - r; k <= k0 + r; k++) {
-            for (let i = i0 - r; i <= i0 + r; i++) {
-                const edge = Math.abs(k - k0) === r || Math.abs(i - i0) === r;
-                if (!edge || i < 0 || k < 0 || i >= result.cols || k >= result.rows) {
-                    continue;
-                }
-                const h = freeInCell(result, k * result.cols + i);
-                const d = (i - i0) * (i - i0) + (k - k0) * (k - k0);
-                if (h !== null && (!best || d < best.d)) {
-                    best = {d: d, point: [round3(result.origin[0] + (i + 0.5) * cell), round3(h),
-                        round3(result.origin[1] + (k + 0.5) * cell)]};
-                }
-            }
-        }
-        if (best) {
-            return best.point;
-        }
-    }
-    return null;
-};
 
 /**
  * The catalogue, from the page's config (an object or its JSON).
@@ -839,9 +804,11 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
     const edit = (key, field, value, input = null) => {
         const next = applyEdit(doc, key, field, value, catalogue);
         const placed = /^place:(\d+)$/.exec(key);
-        if (typeof next !== 'string' && placed && isModel() && ['x', 'y', 'z'].includes(field)) {
-            // In a model room a place stands on the walk floor: the height typed is where to look for it.
-            snapPlace(next.places[Number(placed[1])], field === 'y' ? Number(String(value).replace(',', '.')) : NaN);
+        const moved = typeof next !== 'string' && placed ? next.places[Number(placed[1])] : null;
+        if (moved && moved.kind !== 'screen' && isModel() && ['x', 'y', 'z'].includes(field)) {
+            // In a model room a place stands on the walk floor: the height typed is where to look for it. A screen
+            // hangs where it is put, at the height given.
+            snapPlace(moved, field === 'y' ? Number(String(value).replace(',', '.')) : NaN);
         }
         if (typeof next === 'string') {
             announce(str[next] || next);
@@ -1189,13 +1156,63 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
     };
 
     /**
-     * A click in a model room with a place tool: the place goes on the walk floor where the click met the model.
+     * A screen in a model room, where the click met the model, at the height of the hit (not on the walk floor): on a
+     * wall (a steep face) its middle is at the hit, SCREENGAP in front, facing out of the wall; on a floor or a table
+     * it stands with its middle the catalogue's screen centre (1.6 m) above the hit, facing the camera; under a
+     * ceiling it hangs with its top at the hit. Without a 3D view (or when the click misses the model) it stands that
+     * high above the walk floor in the middle of the room. Its width and height are the catalogue screen's.
+     *
+     * @param {MouseEvent} e The click.
+     */
+    const placeModelScreen = (e) => {
+        const entry = entryOf('screen');
+        const size = Array.isArray(entry.size) ? entry.size : [1.6, 0.9, 0.05];
+        const centre = Number(entry.centre) || 1.6;
+        const hit = view.hitModel(e);
+        const normal = hit && Array.isArray(hit.normal) ? hit.normal.map(Number) : null;
+        let position = null;
+        let yaw = 0;
+        if (hit && normal && normal.every(Number.isFinite) && Math.abs(normal[1]) < SCREENWALL
+                && Math.hypot(normal[0], normal[2]) > 0) {
+            const plan = Math.hypot(normal[0], normal[2]);
+            const [nx, nz] = [normal[0] / plan, normal[2] / plan];
+            position = [hit.point[0] + nx * SCREENGAP, hit.point[1], hit.point[2] + nz * SCREENGAP];
+            yaw = normaliseYaw(Math.round(Math.atan2(nx, nz) * 180 / Math.PI));
+        } else {
+            let p = hit ? hit.point : null;
+            if (!p) {
+                const ground = view.groundPoint(e, 0);
+                if (!ground) {
+                    announce(str.composermodelmissed);
+                    return;
+                }
+                const walk = modelResult();
+                const floor = walk ? heightAt(walk, ground[0], ground[2], 0) : null;
+                p = [ground[0], typeof floor === 'number' && Number.isFinite(floor) ? floor : 0, ground[2]];
+            }
+            const below = hit && normal && normal[1] < 0;
+            position = [p[0], below ? p[1] - size[1] / 2 : p[1] + centre, p[2]];
+            yaw = facingCamera(p[0], p[2]);
+        }
+        const next = copyDoc(doc);
+        next.places.push({kind: 'screen', name: defaultName(doc, 'screen'), position: position.map(round3), yaw: yaw,
+            size: [Math.min(MOSTSCREEN, Number(size[0]) || 1.6), Number(size[1]) || 0.9]});
+        add(next, 'place');
+    };
+
+    /**
+     * A click in a model room with a place tool: the place goes on the walk floor where the click met the model (a
+     * screen where the click met the model, placeModelScreen()).
      *
      * @param {MouseEvent} e The click.
      */
     const placeOnModel = (e) => {
         const [group, kind] = tool.split(':');
         if (group !== 'place' || !MODELPLACES.includes(kind)) {
+            return;
+        }
+        if (kind === 'screen') {
+            placeModelScreen(e);
             return;
         }
         const point = modelPoint(e, kind === 'start');
@@ -1259,27 +1276,28 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
     };
 
     /**
-     * Keep the start where it is when the model has free floor there; else put it in the middle of the model, on the
-     * highest free floor found there (or the nearest free floor to it). Part of choosing the model, so not a change
-     * of its own to undo.
+     * Keep the start where it is when the model has free floor there; else (no start, or a start the model has no free
+     * floor under, such as a kit room's start carried over) put it in the middle of the model's largest connected free
+     * floor (composer_floor largestFloor()). Part of choosing the model, so not a change of its own to undo.
+     *
+     * @returns {Object|null} largestFloor()'s answer when the start was put there, else null
      */
     const placeStart = () => {
         const start = doc.places.find((p) => p.kind === 'start');
         const walk = start && Array.isArray(start.position) ? modelResult() : null;
         if (walk && !walk.problems.some((p) => p.code === 'startblocked')) {
-            return;
+            return null;
         }
-        const b = model.read.bounds || {min: [0, 0, 0], max: [0, 0, 0]};
-        const point = nearestFree(modelWalk(model.read, null), snap((Number(b.min[0]) + Number(b.max[0])) / 2, STEP),
-            snap((Number(b.min[2]) + Number(b.max[2])) / 2, STEP));
-        if (!point) {
-            return;
+        const floor = largestFloor(modelWalk(model.read, null), STEP);
+        if (!floor) {
+            return null;
         }
         if (start) {
-            start.position = point;
+            start.position = floor.position;
         } else {
-            doc.places.push({kind: 'start', name: 'start', position: point, yaw: 0});
+            doc.places.push({kind: 'start', name: 'start', position: floor.position, yaw: 0});
         }
+        return floor;
     };
 
     /**
@@ -1323,7 +1341,7 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
             }
             model.stats = source.stats && typeof source.stats === 'object' ? source.stats
                 : browserFigures(bytes, model.read, drawn);
-            placeStart();
+            const put = placeStart();
             view.frame(bounds());
             drawSelection();
             drawList();
@@ -1331,8 +1349,10 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
             drawBudget();
             drawWalk();
             const walk = modelResult();
-            announce(fill(str.composermodelready, {name: filename,
-                area: shown(walk ? walk.reachedCount * walk.cell * walk.cell : 0)}));
+            // When the start was put on the largest floor, say so (screen readers hear where the start went).
+            announce(fill(put ? str.composermodelreadystart : str.composermodelready, {name: filename,
+                area: shown(walk ? walk.reachedCount * walk.cell * walk.cell : 0), x: put ? shown(put.position[0]) : '',
+                z: put ? shown(put.position[2]) : ''}));
             return null;
         }).catch((error) => {
             Log.debug(error);
@@ -1771,7 +1791,13 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
             text = fill(str.composerhintpart, {name: name});
         }
         if (isModel() && group === 'place' && tool !== 'place:zone') {
-            text = tool === 'place:seat' ? str.composerhintmodelseat : fill(str.composerhintmodelpoint, {name: name});
+            if (tool === 'place:seat') {
+                text = str.composerhintmodelseat;
+            } else if (tool === 'place:screen') {
+                text = str.composerhintmodelscreen;
+            } else {
+                text = fill(str.composerhintmodelpoint, {name: name});
+            }
         }
         hint.textContent = text;
     };
