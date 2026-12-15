@@ -137,7 +137,8 @@ test('seated, the default jumper\'s and the hoodie\'s hem lie on the hips behind
  *
  * @param {Object} look The avatar's look.
  * @param {boolean} seated Seated on a chair.
- * @returns {Object} {top (m, mean), worst (m), at}
+ * @returns {Object} {top (m, mean), worst (m), at, front (m, worst all round, the lap too), inside (m, deepest inside the
+ *     body, 0 for none), step (m, most the lower edge's height changes from one column to the next)}
  */
 const hemStep = (look, seated) => {
     const a = pose(look, seated);
@@ -171,17 +172,30 @@ const hemStep = (look, seated) => {
     };
     const tops = top.map(off).filter((d) => d !== null);
     let worst = {d: 0, at: null};
+    let front = 0;
+    let inside = 0;
     all.forEach((p) => {
+        const d = off(p);
+        if (d === null) {
+            return;
+        }
+        front = Math.max(front, d);
+        inside = Math.max(inside, -d);
         if (seated && (p.z - cz) / Math.hypot(p.x - cx, p.z - cz) < -0.25) {
             return;
         }
-        const d = off(p);
-        if (d !== null && d > worst.d) {
+        if (d > worst.d) {
             worst = {d, at: p.toArray().map((v) => +v.toFixed(3))};
         }
     });
+    // The lower edge: the points of the last ring, in column order round the ring.
+    const edge = all.map((p, i) => ({p, u: uv.getX(i), v: uv.getY(i)})).filter((q) => q.v < 0.001).sort((x, y) => x.u - y.u);
+    let step = 0;
+    for (let i = 1; i < edge.length; i++) {
+        step = Math.max(step, Math.abs(edge[i].p.y - edge[i - 1].p.y));
+    }
     a.dispose();
-    return {top: tops.reduce((sum, d) => sum + d, 0) / tops.length, worst: worst.d, at: worst.at};
+    return {top: tops.reduce((sum, d) => sum + d, 0) / tops.length, worst: worst.d, at: worst.at, front, inside, step};
 };
 
 test('the jumper\'s and the hoodie\'s hem lie flush with the jumper, seated and standing: its top edge under 5 mm off '
@@ -199,6 +213,29 @@ test('the jumper\'s and the hoodie\'s hem lie flush with the jumper, seated and 
                 bad.push(`${name}: a ledge ${(w.worst * 1000).toFixed(1)} mm off the body at ${w.at}`);
             }
         });
+    });
+    assert.deepEqual(bad, [], bad.join('; '));
+});
+
+test('seated, the hem\'s lower edge runs smoothly round (no notch where the lap begins, no flap beside the hands) and stays '
+    + 'out of the hips on both sides', () => {
+    // MAVR Overseer, 2026-12-15: "the stepped notch at the band's lower corners behind ... the flap near the hand in seated
+    // side and low side (a small triangle sticking out)".
+    const bad = [];
+    [{}, {outfit: 'hoodie'}].forEach((look) => {
+        const w = hemStep(look, true);
+        const name = `${look.outfit || 'default'} seated`;
+        console.log(name, `all round ${(w.front * 1000).toFixed(1)} mm out at most, ${(w.inside * 1000).toFixed(1)} mm inside ` +
+            `at most, the lower edge's steepest step ${(w.step * 1000).toFixed(1)} mm`);
+        if (w.front > 0.02) {
+            bad.push(`${name}: a flap ${(w.front * 1000).toFixed(1)} mm out`);
+        }
+        if (w.inside > 0.001) {
+            bad.push(`${name}: ${(w.inside * 1000).toFixed(1)} mm inside the hips`);
+        }
+        if (w.step > 0.008) {
+            bad.push(`${name}: a notch, the lower edge stepping ${(w.step * 1000).toFixed(1)} mm between columns`);
+        }
     });
     assert.deepEqual(bad, [], bad.join('; '));
 });

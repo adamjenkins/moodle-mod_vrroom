@@ -7443,11 +7443,15 @@ export const createAvatar = (THREE, appearance, options) => {
                 fly: flyBlend(),
             });
             if (garment && garment.cloth) {
-                garment.cloth.update({centre: bodycentre, yaw: legyaw, thick: limbThickness(spec.radius),
+                // Hung from the torso's waist: its yaw and tilt (with the legs' yaw, seated, a hem stood off one hip and
+                // sank into the other).
+                garment.cloth.update({centre: bodycentre, yaw: bodyyaw, thick: limbThickness(spec.radius),
                     body: {radius: spec.radius, length: spec.length, depth: TORSO_DEPTH, radiusAt: (y) => torsoRadiusAt(spec, y),
                         waistradius: torsoRadiusAt(spec, WAIST * (spec.length / 2 + spec.radius)) + 0.006},
                     legs: lowerbody.joints,
-                    seat: clothSeat(), floor: ground === null ? undefined : ground, lean: bodylean});
+                    seat: clothSeat(), floor: ground === null ? undefined : ground, lean: bodylean,
+                    // The torso's sideways tilt (the idle weight shift and a move's), as torso.update() turns it.
+                    tilt: bodyIdle(idle, depth, sway).tilt + (Number(tilt) || 0)});
             }
         }
     }
