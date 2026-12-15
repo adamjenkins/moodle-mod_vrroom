@@ -30,9 +30,11 @@
  * env.placed(), where the room last put them) is no strike, no warning and no step back while they still stand within
  * PLACED_RADIUS of that place: a student is never punished for what the room did (IDEAS 2026-12-15: Home to a start
  * point inside airside was a strike, and three ended the attempt). Once they have stood farther than that from it, the
- * place no longer counts, so walking out and in again is a strike as for anyone. A move the visitor makes themselves
- * (a pointer teleport, a clicked floor, following someone) ends it at once (moved()), however short: own moves always
- * count.
+ * place no longer counts, so walking out and in again is a strike as for anyone. Only a place inside the zone excuses
+ * it: a step back or a reset landing is a place the room chose too, but outside, so walking in from it counts (the
+ * owner walked through airport security on his second try, right after a step back, 2026-12-15). A move the visitor
+ * makes themselves (a pointer teleport, a clicked floor, following someone) ends it at once (moved()), however short:
+ * own moves always count.
  *
  * Closed arrivals (MAVR Overseer, 2026-12-15): a seat, a pole or a teleport pad that would set the visitor down inside
  * the zone of a rule in force, from outside that zone, is refused (refuses()): the rule's warning for the visitor's
@@ -429,12 +431,16 @@ export const createHouseRules = (env) => {
             }
             const at = placedNow();
             const p0 = env.feet();
-            if (at && p0 && near(p0, at)) {
-                // The room put them here: no strike, no warning, no step back (still not a visit of the zone).
+            const zone = env.zone(rule.zone);
+            if (at && p0 && near(p0, at) && zone && env.inside(zone, at)) {
+                // The room put them here, in the zone: no strike, no warning, no step back (still not a visit of the
+                // zone). A place outside it excuses nothing: walking in from there is their own walk. A step back is a
+                // teleport and marks where the room put them (viewer.js), so before, walking straight in again from
+                // it was let through (the owner, cm 1320, 2026-12-15: "I was stopped. And then I tried to go through a
+                // second time, and it let me straight through").
                 return true;
             }
             const now = env.now();
-            const zone = env.zone(rule.zone);
             if (now - (last.get(rule.id) || -Infinity) < DEBOUNCE_MS) {
                 // The same step on the line: no new strike, but the visitor still goes back.
                 if (zone && outside) {

@@ -1153,3 +1153,72 @@ test('a reset whose landing was dropped (the last strike came by a headset jump,
     assert.ok(!(Math.abs(room.state.feet[0]) < 1 && Math.abs(room.state.feet[2]) < 1), 'out of the zone');
     assert.equal(room.hr.status('hr1').strikes, 0, 'no strike: the reset started the rule again');
 });
+
+/**
+ * The owner's sequence (cm 1320, 2026-12-15: "I just tried to go through. I was stopped. And then I tried to go through
+ * a second time, and it let me straight through"): walk in, be stepped back (the fade completes), walk straight in
+ * again at a walking pace. The viewer's step back is a teleport, and every teleport marks where the room put the
+ * visitor (viewer.js controls.teleport → markPlaced; the headset's moveHeadTo marks it too).
+ *
+ * @param {number} pause Milliseconds between the step back and the second walk-in.
+ * @returns {Object} {events, backs, said}
+ */
+const ownerSequence = (pause) => {
+    const events = [];
+    const backs = [];
+    const said = [];
+    let feet = [0, 0, 5];
+    let placed = null;
+    let now = 100000;
+    const rules = createHouseRules({
+        rules: () => rulesOf({houserules: [RULE]}),
+        events: () => events,
+        completed: () => new Set(),
+        zone: () => ({id: 'z1', center: [0, 1, 0], size: [2, 2, 2]}),
+        inside: (zone, p) => Math.abs(p[0]) < 1 && Math.abs(p[2]) < 1,
+        feet: () => feet,
+        record: (verb, id) => events.push(ev(verb, 'rule', id)),
+        placeOf: () => null,
+        warn: (rule, text) => said.push(text),
+        back: (place) => {
+            // The fade completes: the teleport moves them and marks the place.
+            backs.push(place);
+            feet = place.position.slice();
+            placed = place.position.slice();
+        },
+        reset: () => undefined,
+        now: () => now,
+        busy: () => false,
+        placed: () => placed,
+    });
+    const walk = (z) => {
+        now += 100;
+        feet = [0, 0, z];
+        rules.update();
+    };
+    // Walks up to the line and in: stopped.
+    [3, 2, 1.4, 1.1].forEach(walk);
+    feet = [0, 0, 0.95];
+    assert.equal(rules.entered('z1'), true);
+    assert.equal(backs.length, 1, 'the first walk-in is stepped back');
+    assert.ok(feet[2] >= 1, 'out of the zone');
+    for (let t = 0; t < pause; t += 100) {
+        now += 100;
+        rules.update();
+    }
+    // Straight in again at a walking pace (0.25 m a frame), from where the step back put them.
+    walk(feet[2] - 0.2);
+    feet = [0, 0, 0.95];
+    rules.entered('z1');
+    return {events: events, backs: backs, said: said};
+};
+
+test('walking straight in again after a step back is stepped back again: the step back is not a place the room put '
+    + 'them in the zone (the owner, cm 1320)', () => {
+    const soon = ownerSequence(500);
+    assert.equal(soon.backs.length, 2, 'stepped back the second time, half a second after the first');
+    const later = ownerSequence(4000);
+    assert.equal(later.backs.length, 2, 'stepped back the second time, four seconds after the first');
+    assert.deepEqual(later.events.map((e) => e.verb), ['entered', 'entered'], 'a second strike after the debounce');
+    assert.deepEqual(later.said, ['Stop!', 'Last warning.']);
+});
