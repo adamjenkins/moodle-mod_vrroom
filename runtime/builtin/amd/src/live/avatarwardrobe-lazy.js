@@ -595,6 +595,28 @@ const legsOut = (samples, top, bottom, dx, dz, radius) => {
     return out;
 };
 
+/**
+ * The top of the legs under a column of cloth at a radius (m, room y), or -Infinity: the parts of them in its way, at
+ * most that far out along its direction and beside it by less than their own radius (a snug hem rests on them).
+ *
+ * @param {number[][]} samples Leg samples [x, y, z, r, onthigh] (relative to the body's centre).
+ * @param {number} dx Column direction x.
+ * @param {number} dz Column direction z.
+ * @param {number} radius How far out the cloth is there (m).
+ * @returns {number} y.
+ */
+const legsTop = (samples, dx, dz, radius) => {
+    let top = -Infinity;
+    samples.forEach(([sx, sy, sz, sr]) => {
+        const along = sx * dx + sz * dz;
+        const beside = Math.abs(sx * dz - sz * dx);
+        if (along > 0 && along - sr - CLOTH_GAP < radius && beside < sr + CLOTH_GAP) {
+            top = Math.max(top, sy + sr + CLOTH_GAP);
+        }
+    });
+    return top;
+};
+
 /** Seated, how much of a column's lie over a leg the next column takes (and so on round, less each time). */
 const LAP_SPREAD = 0.7;
 /**
@@ -819,7 +841,11 @@ const hangingCloth = (kit, material, spec) => {
                     } else {
                         radius = across ? reach : r0;
                         y = (across ? lap : waist) - (d - across);
-                        if (seated > 0) {
+                        if (seated > 0 && snug) {
+                            // A snug hem rests on the legs where they come up under it (sitting on the floor the thighs
+                            // run forwards at its height): pushed out past them it stood out along the thighs in a fin.
+                            y = Math.min(waist, Math.max(y, legsTop(samples, dx, dz, radius)));
+                        } else if (seated > 0) {
                             // Hanging from the lap, outside any part of the legs between it and here (a shin going
                             // forwards, crossed or stretched out), and down to the next ring (the cloth runs straight
                             // between rings, so a shin between two would come through).

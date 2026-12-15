@@ -119,6 +119,22 @@ test('in the lecture hall with its audience seated, a walk from a row to a seat 
         if (aisle < 4.2) {
             bad.push(`seat ${from} to seat ${to}: not by an aisle (|x| ${aisle.toFixed(2)} at most)`);
         }
+        // Past the people sitting there, never through them (MAVR Overseer, 2026-12-15: "a route never passes within
+        // 0.25 m of a seated audience member's seat point"): every straight stretch, in plan.
+        const pts = path.points;
+        seated.forEach((person) => {
+            for (let k = 1; k < pts.length; k++) {
+                const [ax, az, bx, bz] = [pts[k - 1][0], pts[k - 1][2], pts[k][0], pts[k][2]];
+                const len2 = (bx - ax) ** 2 + (bz - az) ** 2;
+                const t = len2 > 0 ? Math.max(0, Math.min(1, ((person.at[0] - ax) * (bx - ax) + (person.at[2] - az) *
+                    (bz - az)) / len2)) : 0;
+                const gap = Math.hypot(ax + (bx - ax) * t - person.at[0], az + (bz - az) * t - person.at[2]);
+                if (gap < 0.25) {
+                    bad.push(`seat ${from} to seat ${to}: ${gap.toFixed(2)} m from someone seated at ${person.at[0]}, ` +
+                        `${person.at[2]}`);
+                }
+            }
+        });
     });
     nav.dispose();
     assert.deepEqual(bad, [], bad.join('; '));
