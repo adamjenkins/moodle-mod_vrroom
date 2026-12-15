@@ -444,6 +444,35 @@
     background-color: #20242a;
 }
 
+/* The palette is a column beside the 3D view, no taller than the view, and scrolls inside itself: a teacher sees the
+   tools and the view at once on a 1366 x 768 laptop (the palette grew with stage 4's props). Narrow screens stack. */
+.vrroom-composer .vrroom-composer-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+}
+
+@media (min-width: 768px) {
+    .vrroom-composer .vrroom-composer-main {
+        grid-template-columns: 15rem minmax(0, 1fr);
+        align-items: start;
+    }
+
+    .vrroom-composer .vrroom-composer-palette {
+        max-height: 70vh;
+        overflow-y: auto;
+        padding-right: 0.25rem;
+    }
+
+    .vrroom-composer .vrroom-composer-props {
+        grid-column: 2;
+    }
+}
+
+.vrroom-composer .vrroom-composer-palette .vrroom-composer-tools {
+    margin-bottom: 0.5rem;
+}
+
 .vrroom-composer [data-region="composer-view"] canvas:focus-visible {
     outline: 3px solid var(--bs-primary, #0f6cbf);
     outline-offset: 2px;
