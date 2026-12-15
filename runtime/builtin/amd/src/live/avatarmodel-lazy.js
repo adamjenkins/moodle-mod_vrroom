@@ -1999,7 +1999,8 @@ export const gripInRoom = (THREE, item, room) => {
  * with a hand either side of it, and no hand nearer than HELD.front ahead of the head.
  *
  * @param {Object[]} items [{at: [x, y, z] (room), half (m: half its width when held in both hands, else 0), radius?
- *     (m, half its girth: a log's), grip? ({at, along}, room)}].
+ *     (m, half its girth: a log's), ends? ([m past the grip on along, back]: the hands stay on it), grip? ({at, along},
+ *     room)}].
  * @param {number[]} head [x, y, z] the holder's head (room).
  * @param {number} yaw The holder's yaw (radians, as Object3D.rotation.y; they look along -Z).
  * @returns {Array} [left, right]: each [x, y, z] (room) or null.
@@ -2018,7 +2019,10 @@ export const holdPoints = (items, head, yaw) => {
         const lean = Math.abs(along[0] * front[0] + along[2] * front[2]);
         const apart = HELD.grip * (1 - lean);
         const aside = Math.max(HELD.across, (Number(gripped.radius) || 0) + HELD.palm) * lean;
-        const pair = [1, -1].map((k) => at.map((v, i) => v + along[i] * apart * k + right[i] * aside * k));
+        // Never past an end of it: a hand's width in from each (end grips sit 4 cm from the ends, heavy.js).
+        const ends = Array.isArray(gripped.ends) ? gripped.ends : [Infinity, Infinity];
+        const pair = [1, -1].map((k, j) => at.map((v, i) => v + along[i] * k * Math.min(apart, Math.max(0, ends[j] -
+            2 * HELD.palm)) + right[i] * aside * k));
         const short = Math.max(0, HELD.front - Math.min(...pair.map(ahead)));
         const [a, b] = pair.map((p) => p.map((v, i) => v + front[i] * short));
         return side(a) <= side(b) ? [a, b] : [b, a];
@@ -2046,29 +2050,48 @@ export const holdPoints = (items, head, yaw) => {
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object[]} list [{object: THREE.Object3D, key?, grip? (cleanGrip())}]
- * @returns {Object[]} [{key, object, half, thin, radius (m, half its girth), grip (or null)}]
+ * @returns {Object[]} [{key, object, half, thin, radius (m, half its girth), grip (or null), ends (gripEnds(), or null)}]
  */
 export const heldItems = (THREE, list) => (Array.isArray(list) ? list : []).filter((item) => item && item.object &&
     typeof item.object.getWorldPosition === 'function').slice(0, HELD.max).map((item) => {
     const size = new THREE.Box3().setFromObject(item.object).getSize(new THREE.Vector3());
     const across = Math.max(Number.isFinite(size.x) ? size.x : 0, Number.isFinite(size.z) ? size.z : 0);
     // Its girth from its own sizes (its frame, its scale in), not the room's box: a tilted rod's box is deep.
-    const own = ownSize(THREE, item.object) || size;
+    const box = ownBox(THREE, item.object);
+    const own = box ? box.getSize(new THREE.Vector3()) : size;
     const sides = [own.x, own.y, own.z].map((v) => (Number.isFinite(v) ? Math.abs(v) : 0)).sort((a, b) => a - b);
     const slim = sides[1] > 0 && sides[1] < HELD.slim;
+    const grip = cleanGrip(item.grip);
     return {key: String(item.key || ''), object: item.object,
         half: !slim && across > HELD.wide ? Math.min(HELD.most, across / 2) : 0,
-        thin: sides[1] > 0 && sides[1] < HELD.thin, radius: sides[1] / 2, grip: cleanGrip(item.grip)};
+        thin: sides[1] > 0 && sides[1] < HELD.thin, radius: sides[1] / 2, grip: grip,
+        ends: grip && box ? gripEnds(box, grip) : null};
 });
 
 /**
- * A thing's size in its own frame (its turn left out, its scale in): the box of its meshes' geometry, or null without.
+ * How much of a piece lies past its grip each way along it (m): [on along, back against it], from its own box.
+ *
+ * @param {Object} box Its own box (ownBox()).
+ * @param {Object} grip cleanGrip().
+ * @returns {number[]}
+ */
+const gripEnds = (box, grip) => {
+    const on = (p) => p[0] * grip.along[0] + p[1] * grip.along[1] + p[2] * grip.along[2];
+    const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => [k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y,
+        k & 4 ? box.max.z : box.min.z]);
+    const along = corners.map(on);
+    const at = on(grip.at);
+    return [Math.max(0, Math.max(...along) - at), Math.max(0, at - Math.min(...along))];
+};
+
+/**
+ * A thing's box in its own frame (its turn left out, its scale in): the box of its meshes' geometry, or null without.
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} object THREE.Object3D.
- * @returns {Object|null} THREE.Vector3.
+ * @returns {Object|null} THREE.Box3.
  */
-const ownSize = (THREE, object) => {
+const ownBox = (THREE, object) => {
     object.updateWorldMatrix(true, true);
     const back = object.matrixWorld.clone().invert();
     const box = new THREE.Box3();
@@ -2085,8 +2108,8 @@ const ownSize = (THREE, object) => {
         return null;
     }
     const scale = object.getWorldScale(new THREE.Vector3());
-    return box.getSize(new THREE.Vector3()).multiply(new THREE.Vector3(Math.abs(scale.x), Math.abs(scale.y),
-        Math.abs(scale.z)));
+    const by = new THREE.Vector3(Math.abs(scale.x), Math.abs(scale.y), Math.abs(scale.z));
+    return new THREE.Box3(box.min.clone().multiply(by), box.max.clone().multiply(by));
 };
 
 /** How long a gesture takes to blend in (s, time constant). */
@@ -5765,7 +5788,8 @@ export const createAvatar = (THREE, appearance, options) => {
         const items = room ? heldobjects.map((item) => {
             item.object.getWorldPosition(heldat);
             room.worldToLocal(heldat);
-            return {at: [heldat.x, heldat.y, heldat.z], half: item.half, radius: item.radius, grip: gripInRoom(THREE, item, room)};
+            return {at: [heldat.x, heldat.y, heldat.z], half: item.half, radius: item.radius, ends: item.ends,
+                grip: gripInRoom(THREE, item, room)};
         }) : [];
         setHoldPoints(holdPoints(items, h, bodyyaw));
     }

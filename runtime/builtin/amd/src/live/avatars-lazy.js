@@ -789,7 +789,7 @@ export const createAvatarLayer = (THREE, options) => {
         const items = list.map((item) => {
             item.object.getWorldPosition(heldat);
             parent.worldToLocal(heldat);
-            return {at: [heldat.x, heldat.y, heldat.z], half: item.half, radius: item.radius,
+            return {at: [heldat.x, heldat.y, heldat.z], half: item.half, radius: item.radius, ends: item.ends,
                 grip: gripInRoom(THREE, item, parent)};
         });
         const h = pose.h;

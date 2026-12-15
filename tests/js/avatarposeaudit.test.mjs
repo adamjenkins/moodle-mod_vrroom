@@ -249,3 +249,22 @@ test('torsoFront(): how far the belly or chest reaches ahead of the head, for ea
         a.dispose();
     }));
 });
+
+test('a log held across the body by a grip near its end: both hands on the log, none past its end', () => {
+    // VR Runtime Companion's end grips sit 4 cm in from a log's ends (heavy.js PAST_GRIP_MOST, 2026-12-15); across the body
+    // the hands went HELD.grip (20 cm) either side of the grip along it, one 16 cm past the end, in the air.
+    const {a, scene} = make({outfit: 'hoodie', hair: 'curly', body: 'slim'});
+    const log = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 1.7, 14));
+    log.rotation.z = Math.PI / 2;
+    log.position.set(0.81, 0.95, -0.3);
+    scene.add(log);
+    scene.updateMatrixWorld(true);
+    a.setHeldObjects([{object: log, key: 'log', grip: {at: [0, 0.81, 0], along: [0, 1, 0]}}]);
+    play(a, 2000, STAND);
+    // Its axis runs along X; the end near the grip is at x -0.04.
+    ['left', 'right'].forEach((side) => {
+        const x = wrist(a, side).x;
+        assert.ok(x >= -0.04 + 0.025, `the ${side} wrist at x ${x.toFixed(3)}, the log's end at -0.040`);
+    });
+    a.dispose();
+});
