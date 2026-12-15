@@ -3142,6 +3142,8 @@ const run = (p) => { // eslint-disable-line complexity
     // Where that walk was going (floor [x, z]), or null; since when (ms) they have been walked there without arriving.
     let helpgoal = null;
     let helpwalkfrom = 0;
+    // Where the piece being helped with was at the last look (world [x, y, z]): moved since, it is being carried.
+    let helpwas = null;
     // Whether "You are holding the far end" was said for this help.
     let helpsaid = false;
     // A helper keeps to their end of the piece: walked there (the walk shows), or put there when far behind.
@@ -3228,6 +3230,7 @@ const run = (p) => { // eslint-disable-line complexity
         helpsaid = false;
         helpgoal = null;
         helpwalkfrom = 0;
+        helpwas = null;
         if (p.live && typeof p.live.setHelping === 'function') {
             p.live.setHelping('');
         }
@@ -3251,7 +3254,10 @@ const run = (p) => { // eslint-disable-line complexity
         const body = physics.get(myhelp);
         const at = worldAt(myhelp);
         const me = camera.getWorldPosition(new THREE.Vector3()).toArray();
-        if (!stillHelping({holder: body && body.holder ? body.holder : '', distance: at ? helpDistance(me, at) : Infinity})) {
+        const carried = !!at && !!helpwas && helpDistance(helpwas, at) > 0.01;
+        helpwas = at;
+        if (!stillHelping({holder: body && body.holder ? body.holder : '', distance: at ? helpDistance(me, at) : Infinity,
+                carried: carried})) {
             stopHelping(true);
             return;
         }

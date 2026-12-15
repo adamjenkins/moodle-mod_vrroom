@@ -83,6 +83,10 @@ test('a piece for two moves only while the second pair of hands is on it; a help
 test('a helper\'s hands stay on while someone else holds it and they are within reach', () => {
     assert.equal(stillHelping({holder: 'leo', distance: 1}), true);
     assert.equal(stillHelping({holder: 'leo', distance: HELP_REACH + 0.1}), false, 'walked off');
+    // The holder jumps on with it (a teleport, as in a headset): the piece is carried away from the helper, who is moved
+    // to their end after it; their hands stay on (the walk at 10:01: 4.15 m from it, hands off, the log put down).
+    assert.equal(stillHelping({holder: 'leo', distance: HELP_REACH + 0.2, carried: true}), true, 'carried on: kept on');
+    assert.equal(stillHelping({holder: '', distance: 1, carried: true}), false, 'put down');
     assert.equal(stillHelping({holder: '', distance: 1}), false, 'the holder put it down');
     assert.equal(stillHelping({holder: 'me', distance: 1}), false, 'it is this visitor\'s own now');
 });

@@ -116,13 +116,15 @@ export const heavyHold = (was, needs, helpers) => {
 };
 
 /**
- * Whether a helper's hands stay on a piece: someone else still holds it, and the helper is still within reach.
+ * Whether a helper's hands stay on a piece: someone else still holds it, and the helper is still within reach, or the
+ * piece is being carried (the helper is moved to their end after it, so a holder's jump does not take it out of their
+ * hands; their own way off while it is carried is to let go).
  *
  * @param {Object} o {holder: who holds the piece now ('' nobody, 'me', else a peer id), distance: from the helper to it, in
- *     metres, on the floor}
+ *     metres, on the floor, carried: it moved since the last look}
  * @returns {boolean}
  */
-export const stillHelping = (o) => !!o.holder && o.holder !== 'me' && o.distance <= HELP_REACH;
+export const stillHelping = (o) => !!o.holder && o.holder !== 'me' && (o.distance <= HELP_REACH || !!o.carried);
 
 /** @var {number} Where the end grips sit: this share of the half length out from the middle of the long side. */
 export const GRIP_INSET = 0.85;
