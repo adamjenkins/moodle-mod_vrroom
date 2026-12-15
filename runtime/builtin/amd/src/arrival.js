@@ -59,6 +59,13 @@ const GLIDE_HEIGHTS = [0.5, 1.6];
 
 /** The establishing sweep (s), and the quick settle when it is skipped (s). */
 const SWEEP_TIME = 2;
+
+/**
+ * A frame longer than this (s) is a hitch (a long first frame after loading), not time to show: it counts as HITCH_STEP,
+ * so the moves and the sweep run on real time on a slow phone without a hitch skipping them. A hidden tab ends them.
+ */
+const HITCH_TIME = 1;
+const HITCH_STEP = 0.1;
 const SKIP_TIME = 0.3;
 
 /** How much higher and further back the sweep starts (m). */
@@ -265,6 +272,18 @@ export const createDirector = (THREE, options) => {
         move = {from: from, time: 0, length: SKIP_TIME};
     };
 
+    // Back from a hidden tab, the room is shown as it is: no sweep or move goes on from where it stopped.
+    const onHidden = () => {
+        if (typeof document !== 'undefined' && document.hidden) {
+            sweep = null;
+            move = null;
+            removeSkip();
+        }
+    };
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        document.addEventListener('visibilitychange', onHidden);
+    }
+
     return {
         /** Fade in from black (arriving in a room, or after a jump to another room or start point). */
         arrive() {
@@ -367,6 +386,17 @@ export const createDirector = (THREE, options) => {
         },
 
         /**
+         * The walker was put somewhere at once (controls.teleport: a seat, "Bring everyone here", a test hook): end
+         * the sweep and any eased move, so the next frame draws the real pose. A move that eases from the old place
+         * (travel(), easeMove()) is started after its teleport, so it is kept.
+         */
+        cut() {
+            sweep = null;
+            move = null;
+            removeSkip();
+        },
+
+        /**
          * Whether the sweep is running.
          *
          * @returns {boolean}
@@ -381,7 +411,9 @@ export const createDirector = (THREE, options) => {
          * @param {number} dt Seconds since the last frame.
          */
         update(dt) {
-            const step = Math.min(0.1, Math.max(0, Number(dt) || 0));
+            // Real elapsed time, so the 2 s sweep takes 2 s at 4 frames a second too; a hitch counts as one short step.
+            const elapsed = Math.max(0, Number(dt) || 0);
+            const step = elapsed > HITCH_TIME ? HITCH_STEP : elapsed;
             if (jump) {
                 jump.time += step;
                 const t = jump.time;
@@ -479,6 +511,9 @@ export const createDirector = (THREE, options) => {
         /** Release the veil and the listeners. */
         dispose() {
             removeSkip();
+            if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+                document.removeEventListener('visibilitychange', onHidden);
+            }
             if (veil.parent) {
                 veil.parent.remove(veil);
             }

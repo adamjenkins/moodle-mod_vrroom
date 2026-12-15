@@ -2110,6 +2110,8 @@ const run = (p) => { // eslint-disable-line complexity
         holding: () => carry.holdingInView(),
         onDragTurn: (dx, dy) => carry.dragTurn(dx, dy),
         onWheel: (e) => carry.wheel(e),
+        // A teleport (a seat, "Bring everyone here", a test hook) ends the opening sweep: the view shows the new place.
+        onTeleport: () => director.cut(),
         // Scripted characters are posts (stationPosts); live peers are people the walker keeps clear of (peerFeet()).
         people: () => peerLead(peerFeet(), performance.now() / 1000),
         posts: stationPosts,

@@ -453,7 +453,7 @@ export const movementAllowed = (config) => {
  * hit something (no walking then); onActivate() (Enter); onKey(KeyboardEvent) → true when it used a key the
  * walker does not (carrying); holding() → whether something is carried in front of the view (a right-button or
  * Shift drag then calls onDragTurn(dx, dy) instead of looking); onWheel(WheelEvent) → true when it used the wheel
- * (carrying); onTouch() (first touch input seen);
+ * (carrying); onTouch() (first touch input seen); onTeleport() (at each teleport: the viewer ends an opening sweep);
  * invertX, invertY (reverse the drag-to-look direction on that axis); lockY (dragging never tilts);
  * obstacles() → THREE.Mesh[] the walker may not pass through (walls, furniture), or none;
  * posts() → [{x, z, r, y0, y1}] upright round posts the walker stops at (station markers: the walker
@@ -3145,6 +3145,8 @@ export const attach = (camera, canvas, options = {}) => {
         }
         pinch.distance = distance;
     };
+    // Told at each teleport (options.onTeleport), or nothing.
+    const tellTeleport = typeof options.onTeleport === 'function' ? options.onTeleport : () => null;
     listen(canvas, 'pointermove', (e) => {
         if (touches.has(e.pointerId)) {
             touches.set(e.pointerId, {x: e.clientX, y: e.clientY});
@@ -3473,6 +3475,8 @@ export const attach = (camera, canvas, options = {}) => {
          * @param {number|null} yawdeg Yaw in degrees (null keeps the current one).
          */
         teleport(pos, yawdeg) {
+            // The view shows the new place on the next frame (the viewer ends an opening sweep or an eased move).
+            tellTeleport();
             // A start point, a saved place or a jump is a floor position: flight ends there.
             settle = null;
             ride = null;
