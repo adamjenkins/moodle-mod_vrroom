@@ -1091,6 +1091,22 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
      * @returns {Object|null} modelWalk()'s result, or null before the model is read
      */
     /**
+     * An area or a size for the teacher's text: whole square metres or metres ("about 79", not "about 79.46").
+     *
+     * @param {number} v
+     * @returns {string}
+     */
+    const about = (v) => String(Math.round(v));
+
+    /**
+     * A coordinate or a height for the teacher's text, to a tenth of a metre.
+     *
+     * @param {number} v
+     * @returns {string}
+     */
+    const near = (v) => String(Math.round(v * 10) / 10);
+
+    /**
      * The start's height, or null when there is no start.
      *
      * @returns {number|null}
@@ -1363,13 +1379,13 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
             const walk = modelResult();
             // When the start was put on the largest floor, say so (screen readers hear where the start went).
             const ready = fill(put ? str.composermodelreadystart : str.composermodelready, {name: filename,
-                area: shown(walk ? walk.reachedCount * walk.cell * walk.cell : 0), x: put ? shown(put.position[0]) : '',
-                z: put ? shown(put.position[2]) : ''});
+                area: about(walk ? walk.reachedCount * walk.cell * walk.cell : 0), x: put ? near(put.position[0]) : '',
+                z: put ? near(put.position[2]) : ''});
             // The walkable surfaces the start does not reach are in parts: say how many and how big (each is listed
             // with where it is and how high under "Walking round the room").
             const parts = walk ? walk.problems.filter((p) => p.code === 'unreached' && Number.isFinite(p.cells)) : [];
             announce(parts.length ? ready + ' ' + fill(str.composermodelreadyparts, {count: parts.length,
-                sizes: parts.map((p) => shown(p.cells * walk.cell * walk.cell)).join(', ')}) : ready);
+                sizes: parts.map((p) => about(p.cells * walk.cell * walk.cell)).join(', ')}) : ready);
             return null;
         }).catch((error) => {
             Log.debug(error);
@@ -2297,19 +2313,19 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
             case 'unreached':
                 if (Array.isArray(problem.centre) && levelsOf(doc).length > 1 && Number.isInteger(problem.level)) {
                     return fill(str.composerproblemunreachedlevel, {level: levelLabel(doc, problem.level, str),
-                        x: shown(problem.centre[0]), z: shown(problem.centre[1]), area: shown(problem.cells * cell * cell)});
+                        x: near(problem.centre[0]), z: near(problem.centre[1]), area: about(problem.cells * cell * cell)});
                 }
                 if (Array.isArray(problem.centre) && isModel() && Number.isFinite(problem.y) && startY() !== null
                         && Math.abs(problem.y - startY()) > WALKSTEP) {
                     // A model's part at another height: a roof, or an upper floor with no way up the walk can take.
                     const rise = problem.y - startY();
                     return fill(rise > 0 ? str.composerproblemunreachedabove : str.composerproblemunreachedbelow, {
-                        x: shown(problem.centre[0]), z: shown(problem.centre[1]), height: shown(Math.abs(rise)),
-                        area: shown(problem.cells * cell * cell)});
+                        x: near(problem.centre[0]), z: near(problem.centre[1]), height: near(Math.abs(rise)),
+                        area: about(problem.cells * cell * cell)});
                 }
                 if (Array.isArray(problem.centre)) {
-                    return fill(str.composerproblemunreached, {x: shown(problem.centre[0]), z: shown(problem.centre[1]),
-                        area: shown(problem.cells * cell * cell)});
+                    return fill(str.composerproblemunreached, {x: near(problem.centre[0]), z: near(problem.centre[1]),
+                        area: about(problem.cells * cell * cell)});
                 }
                 return str.composerproblemunreachedsome;
             case 'placeunreached':
@@ -2318,8 +2334,8 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
                 return str.composerproblemoutsidewindow;
             case 'outsidecontent':
                 return Array.isArray(problem.centre) && Array.isArray(problem.size)
-                    ? fill(str.composerproblemoutsidecontent, {x: shown(problem.centre[0]), z: shown(problem.centre[1]),
-                        w: shown(problem.size[0]), d: shown(problem.size[1])})
+                    ? fill(str.composerproblemoutsidecontent, {x: near(problem.centre[0]), z: near(problem.centre[1]),
+                        w: about(problem.size[0]), d: about(problem.size[1])})
                     : str.composerproblemoutsidecontentsome;
             case 'unreadable':
                 return str.composerproblemunreadable;
