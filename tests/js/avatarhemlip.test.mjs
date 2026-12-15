@@ -323,3 +323,36 @@ test('seated, a long skirt\'s hem has no strip or point: no point of it hangs mo
     });
     assert.deepEqual(bad, [], bad.join('; '));
 });
+
+test('seated, a skirt to mid-calf comes down from the seat to the knees gently: no sheer edge in its hem', () => {
+    // MAVR Overseer, 2026-12-15, round 3: "in 'skirt, seated, behind right three-quarter' ... the vertical strip at the
+    // skirt's right edge". It was the side of the cloth hanging from the knees, ending in a sheer edge beside the cloth
+    // resting on the seat (main: the skirt's hem 147 mm down between two neighbouring points). Robes to the ankle fall from
+    // the knees to the floor beside the seat, and are not held to it.
+    const bad = [];
+    ['skirt', 'dress', 'kilt'].forEach((outfit) => {
+        const a = pose({outfit}, true);
+        let worst = {step: 0, at: null};
+        a.group.traverse((o) => {
+            if (!(o.isMesh && o.visible && o.name === 'costumecloth')) {
+                return;
+            }
+            const uv = o.geometry.attributes.uv;
+            const hem = points(o).map((p, i) => ({p, u: uv.getX(i), v: uv.getY(i)})).filter((q) => q.v < 0.001)
+                .sort((x, y) => x.u - y.u);
+            for (let i = 1; i < hem.length; i++) {
+                const step = Math.abs(hem[i].p.y - hem[i - 1].p.y);
+                if (step > worst.step) {
+                    worst = {step, at: hem[i].p.toArray().map((v) => +v.toFixed(3))};
+                }
+            }
+        });
+        a.dispose();
+        // eslint-disable-next-line no-console
+        console.log(outfit, `seated, the hem's steepest step ${(worst.step * 1000).toFixed(1)} mm at ${worst.at}`);
+        if (worst.step > 0.04) {
+            bad.push(`${outfit}: the hem ${(worst.step * 1000).toFixed(0)} mm down between neighbours at ${worst.at}`);
+        }
+    });
+    assert.deepEqual(bad, [], bad.join('; '));
+});

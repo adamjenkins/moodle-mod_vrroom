@@ -699,35 +699,55 @@ const smoothBehind = (positions, cols, shift, rings) => {
     }
 };
 /**
- * Seated, no point of the cloth hangs lower than both its neighbours in its ring: the column at a lap's corner, beside a
- * knee where the cloth beyond rests on the seat, hung longest of all (the lap is lowest at the thigh's side) in a strip
- * or a point under the skirt (MAVR Overseer, 2026-12-15). It is raised level with the lower neighbour, never lowered (so
- * never into a leg). Not a snug hem's columns (still): they hang on the body.
+ * Seated, no point of the cloth hangs lower than both its neighbours in its ring, nor more than STEP_MOST below either:
+ * the column at a lap's corner, beside a knee where the cloth beyond rests on the seat, hung longest of all (the lap is
+ * lowest at the thigh's side) in a point under the skirt, and the cloth hanging from the knees ended at its sides in a
+ * sheer edge 0.15 m deep, a strip seen past the hip (MAVR Overseer, 2026-12-15). So the hem comes down from the seat to
+ * the knees over a few columns. Points are only raised, never lowered (so never into a leg), and never above the ring
+ * over them. Not a snug hem's columns (still): they hang on the body.
  *
  * @param {Float32Array} positions The cloth's vertex positions (changed in place).
  * @param {Object[]} cols Each column {still}.
  * @param {number} rings How many rings below the top one.
  * @param {boolean} ring The columns go all round (the last is the first).
+ * @param {number} most The most (m) a point hangs below a neighbour: STEP_MOST on a chair for cloth to mid-calf
+ *     (STEP_LENGTH long at most), none for longer (a robe to the ankles falls from the knees to the floor beside the seat)
+ *     or sitting on the floor.
  */
-const noPoints = (positions, cols, rings, ring) => {
+const noPoints = (positions, cols, rings, ring, most) => {
     const n = cols.length;
     const last = ring ? n - 1 : n;
     for (let r = 1; r <= rings; r++) {
-        const y = (i) => positions[(r * n + i) * 3 + 1];
-        const was = cols.map((col, i) => y(i));
-        for (let i = 0; i < last; i++) {
-            const before = i > 0 ? i - 1 : ring ? last - 1 : -1;
-            const after = i < last - 1 ? i + 1 : ring ? 0 : -1;
-            if (cols[i].still || before < 0 || after < 0) {
-                continue;
+        const at = (i) => (r * n + i) * 3 + 1;
+        for (let pass = 0; pass < STEP_PASSES; pass++) {
+            const was = cols.map((col, i) => positions[at(i)]);
+            for (let i = 0; i < last; i++) {
+                const before = i > 0 ? i - 1 : ring ? last - 1 : -1;
+                const after = i < last - 1 ? i + 1 : ring ? 0 : -1;
+                if (cols[i].still) {
+                    continue;
+                }
+                const near = [before, after].filter((k) => k >= 0).map((k) => was[k]);
+                let y = Math.max(was[i], Math.max(...near) - most);
+                if (near.length === 2) {
+                    y = Math.max(y, Math.min(...near));
+                }
+                // Raised no higher than the ring over it, but never lowered (over raised knees the lower rings are the
+                // higher ones).
+                positions[at(i)] = Math.max(was[i], Math.min(y, positions[((r - 1) * n + i) * 3 + 1]));
             }
-            positions[(r * n + i) * 3 + 1] = Math.max(was[i], Math.min(was[before], was[after]));
         }
         if (ring) {
             positions[(r * n + n - 1) * 3 + 1] = positions[(r * n) * 3 + 1];
         }
     }
 };
+/** @var {number} Seated, the most (m) a point of the cloth hangs below a neighbour in its ring (noPoints()). */
+const STEP_MOST = 0.03;
+/** @var {number} Cloth this long at most (m: to mid-calf, the long skirt) comes down from the seat to the knees gently (noPoints()). */
+const STEP_LENGTH = 0.62;
+/** @var {number} How many times noPoints() goes round each ring (a sheer edge comes down over this many columns). */
+const STEP_PASSES = 6;
 /** @var {number} How many times smoothBehind() evens out each ring. */
 const SMOOTH_PASSES = 3;
 
@@ -964,7 +984,11 @@ const hangingCloth = (kit, material, spec) => {
             }
             if (seated > 0) {
                 smoothBehind(positions, cols, shift, rings);
-                noPoints(positions, cols, rings, !spec.opening && !spec.arc);
+                // On a chair (its seat well above the floor) cloth to mid-calf comes down from the seat gently; sitting on the
+                // floor it lies over the raised knees, and lifted it let them through.
+                const chair = seattop - floor > 0.15;
+                noPoints(positions, cols, rings, !spec.opening && !spec.arc,
+                    chair && spec.length <= STEP_LENGTH ? STEP_MOST : Infinity);
             }
             geometry.attributes.position.needsUpdate = true;
             geometry.computeVertexNormals();
