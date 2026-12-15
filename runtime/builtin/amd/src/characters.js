@@ -350,6 +350,25 @@ export const eyeOf = (at, seated) => Number(at[1]) + (seated ? SEATED_EYE : HEAD
 const floorOf = (person) => (person.seated && Number.isFinite(person.floor) ? person.floor : person.at[1]);
 
 /**
+ * @var {number} A seated character's post's radius (m): the chair it sits on is in the way already (the room's own
+ * geometry), and the strip in front of a row of seats stays open to walk along past it, as past a seated visitor. With a
+ * standing person's (BODY) it closed the strip: in a raked lecture hall, two of the audience sitting in a row left no way
+ * along it to either aisle, and a click on a seat in front rode over the backrests.
+ */
+export const SEATED_POST = 0.05;
+
+/**
+ * Where a character stands, as a post the walker stops at and paths go round (posts()).
+ *
+ * @param {Object} person {at, seated, floor}
+ * @returns {Object} {x, z, r, y0, y1}
+ */
+export const postOf = (person) => {
+    const floor = floorOf(person);
+    return {x: person.at[0], z: person.at[2], r: person.seated ? SEATED_POST : BODY, y0: floor, y1: floor + 1.8};
+};
+
+/**
  * What a speech bubble keeps clear of: the room's toolbar, the task chip, and a role-play's badge and prompt card (the
  * part a visitor reads while talking to someone). Hidden ones measure empty and are skipped.
  */
@@ -1103,10 +1122,7 @@ export const createCharacters = (THREE, env) => {
          * @returns {Object[]} [{x, z, r, y0, y1}]
          */
         posts() {
-            return people.map((p) => {
-                const floor = floorOf(p);
-                return {x: p.at[0], z: p.at[2], r: BODY, y0: floor, y1: floor + 1.8};
-            });
+            return people.map(postOf);
         },
 
         /** Close the bubble. */
