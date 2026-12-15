@@ -57,10 +57,14 @@ test('the driver\'s tab goes to the background: it stops driving, and the others
     // ...then a is passed over and b drives; c follows b once b's actors arrive.
     assert.equal(view('b', [{peerid: 'a', actorsat: NOW - STALE - 1}, {peerid: 'c', actorsat: 0}]), 'b');
     assert.equal(view('c', [{peerid: 'a', actorsat: NOW - STALE - 1}, {peerid: 'b', actorsat: NOW - 50}]), 'b');
-    // a comes back: it follows b for STALE ms (taking b's positions), then drives again; b follows a once a sends.
+    // a comes back: it follows b, which drives now, and does not take the room back by its lower id (a second hand-over,
+    // from a world it has only just caught up with: stage 5, 2026-12-15); only once b stops does a drive again.
     assert.equal(view('a', [{peerid: 'b', actorsat: NOW - 50}], {backat: NOW - 200}), 'b');
-    assert.equal(view('a', [{peerid: 'b', actorsat: NOW - 50}], {backat: NOW - STALE - 1}), 'a');
-    assert.equal(view('b', [{peerid: 'a', actorsat: NOW - 30}]), 'a');
+    assert.equal(view('a', [{peerid: 'b', actorsat: NOW - 50}], {backat: NOW - STALE - 1}), 'b');
+    assert.equal(view('a', [{peerid: 'b', actorsat: NOW - STALE - 1}], {backat: NOW - STALE - 1}), 'a');
+    // Two driving at once (each before it heard the other): the lower id keeps it, the other gives way.
+    assert.equal(view('a', [{peerid: 'b', actorsat: NOW - 30}], {driving: true}), 'a');
+    assert.equal(view('b', [{peerid: 'a', actorsat: NOW - 30}], {driving: true}), 'a');
 });
 
 test('a browser that has just come into the room passes nobody over yet; alone and hidden, nobody drives', () => {

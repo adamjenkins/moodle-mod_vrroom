@@ -17,9 +17,10 @@
 /**
  * Who drives a live room's shared actors (the cat, the people who walk between points) and its world (live/worldsync):
  * a teacher previewing first, then the lowest peer id in the room that is driving now (so a student who rejoins cannot
- * take the room from the teacher; REVIEW-rods-readiness-2026-12-15, stage 1). A candidate that has sent no actor update
- * for STALE ms is passed over for the next one, so a driver that left without a word, or whose tab went to the
- * background and stopped stepping, is replaced within
+ * take the room from the teacher; REVIEW-rods-readiness-2026-12-15, stage 1). A student already driving keeps the room
+ * from one who joins after (incumbentChoice(): ids decide only among those not driving yet). A candidate that has sent
+ * no actor update for STALE ms is passed over for the next one, so a driver that left without a word, or whose tab went
+ * to the background and stopped stepping, is replaced within
  * about a second by the same rule in every browser. This browser does not drive while its tab is hidden, nor for
  * STALE ms after it comes back (it follows the one that took over first, so nothing jumps), and a browser that has
  * only just come into the room passes nobody over yet.
@@ -89,7 +90,24 @@ const selfChoice = (c, o, selfready, slow) => {
     if (!selfready || (slow && c.kind !== 'preview')) {
         return '';
     }
-    return c.kind === 'preview' ? teacherChoice(o) : c.peerid;
+    return c.kind === 'preview' ? teacherChoice(o) : incumbentChoice(o) || c.peerid;
+};
+
+/**
+ * A student already driving keeps the room from a student who is not (yet): a newcomer with a lower id does not take
+ * it from them, for it would drive from a world it may not have caught up with (stage 5, 2026-12-15: two students
+ * joined near-together, the driver flipped, and the carrier's log snapped back to the woodpile on the new driver's
+ * page). Peer ids decide only among those not driving.
+ * @param {Object} o chooseDriver()'s argument
+ * @returns {string} the student driving now (the lowest id of them), or '' for none (or this browser drives)
+ */
+const incumbentChoice = (o) => {
+    if (o.driving) {
+        return '';
+    }
+    const driving = (o.peers || []).filter((p) => p.kind !== 'preview' && Number(p.actorsat) > 0
+        && o.now - Number(p.actorsat) < STALE).map((p) => p.peerid).sort();
+    return driving.length ? driving[0] : '';
 };
 
 /**

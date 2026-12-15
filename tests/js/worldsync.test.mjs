@@ -125,8 +125,15 @@ const fakeLive = (o) => {
                 }
             }
         },
-        worldDriver: () => chooseDriver({self: o.self, hidden: l.notready, backat: l.backat, now: o.clock.t,
-            joinedat: o.joinedat || 0, peers: o.others.map((p) => ({peerid: p, actorsat: (o.actorsat || {})[p] || 0}))}),
+        drove: false,
+        // As the controller: whether this browser drove at its last choice goes into the next one (driving).
+        worldDriver: () => {
+            const driver = chooseDriver({self: o.self, hidden: l.notready, backat: l.backat, now: o.clock.t,
+                joinedat: o.joinedat || 0, peers: o.others.map((p) => ({peerid: p, actorsat: (o.actorsat || {})[p] || 0})),
+                driving: l.drove});
+            l.drove = driver === o.self;
+            return driver;
+        },
         sendWorld(message) {
             const text = encode('state', message);
             assert.notEqual(text, null, 'the codec takes it: ' + JSON.stringify(message).slice(0, 200));
@@ -135,6 +142,26 @@ const fakeLive = (o) => {
         },
     };
     return l;
+};
+
+/**
+ * Deliver a world message, counting its sender as driving the way the controller does (live/controller onMessage): a
+ * world message that is not intents shows its sender drives; aw says it stopped.
+ *
+ * @param {Object} os the pages' fakeLive options, by peer id
+ * @param {Object} ws the pages' world syncs, by peer id
+ * @param {string} from
+ * @param {string} to
+ * @param {Object} m
+ * @param {Object} clock
+ */
+const deliver = (os, ws, from, to, m, clock) => {
+    if (m.aw === 1) {
+        os[to].actorsat[from] = 0;
+    } else if (!m.i) {
+        os[to].actorsat[from] = clock.t;
+    }
+    ws[to].receive(from, m);
 };
 
 const sync = (physics, live, clock, more = {}) => createWorldSync(Object.assign({physics: physics, live: () => live,
@@ -765,13 +792,11 @@ test('two learners grab the same heavy log 0.5 s apart: one holds it, the other 
     // Each frame: both run, and what each sent reaches the other.
     const frames = (ms) => {
         for (let end = clock.t + ms; clock.t < end; clock.t += 20) {
-            // Both are active in the room (their states keep coming).
-            oa.actorsat.b = clock.t;
-            ob.actorsat.a = clock.t;
             wa.update();
             wb.update();
-            la.sent.splice(0).forEach((m) => wb.receive('a', m));
-            lb.sent.splice(0).forEach((m) => wa.receive('b', m));
+            // A sender counts as driving as the controller counts it (deliver()).
+            la.sent.splice(0).forEach((m) => deliver({b: ob}, {b: wb}, 'a', 'b', m, clock));
+            lb.sent.splice(0).forEach((m) => deliver({a: oa}, {a: wa}, 'b', 'a', m, clock));
         }
     };
     frames(JOIN_WAIT + STALE + 200);
@@ -812,12 +837,9 @@ test('three in the room, the driver watching: two grab the same heavy log in the
     });
     const frames = (ms) => {
         for (let end = clock.t + ms; clock.t < end; clock.t += 20) {
-            ids.forEach((id) => ids.forEach((other) => {
-                os[id].actorsat[other] = clock.t;
-            }));
             ids.forEach((id) => ws[id].update());
             ids.forEach((id) => ls[id].sent.splice(0).forEach((m) => ids.filter((x) => x !== id)
-                .forEach((to) => ws[to].receive(id, m))));
+                .forEach((to) => deliver(os, ws, id, to, m, clock))));
         }
     };
     frames(JOIN_WAIT + STALE + 200);
@@ -853,12 +875,9 @@ test('three in the room, the driver watching: a holder who keeps still keeps wha
     });
     const frames = (ms) => {
         for (let end = clock.t + ms; clock.t < end; clock.t += 20) {
-            ids.forEach((id) => ids.forEach((other) => {
-                os[id].actorsat[other] = clock.t;
-            }));
             ids.forEach((id) => ws[id].update());
             ids.forEach((id) => ls[id].sent.splice(0).forEach((m) => ids.filter((x) => x !== id)
-                .forEach((to) => ws[to].receive(id, m))));
+                .forEach((to) => deliver(os, ws, id, to, m, clock))));
         }
     };
     frames(JOIN_WAIT + STALE + 200);
@@ -893,16 +912,13 @@ test('a grab whose message is lost on the way is sent again: the driver ends up 
     let droppedgrab = false;
     const frames = (ms) => {
         for (let end = clock.t + ms; clock.t < end; clock.t += 20) {
-            ids.forEach((id) => ids.forEach((other) => {
-                os[id].actorsat[other] = clock.t;
-            }));
             ids.forEach((id) => ws[id].update());
             ids.forEach((id) => ls[id].sent.splice(0).forEach((m) => {
                 if (id === 'b' && !droppedgrab && Array.isArray(m.i) && m.i.some((x) => x[0] === 'grab')) {
                     droppedgrab = true;
                     return;
                 }
-                ids.filter((x) => x !== id).forEach((to) => ws[to].receive(id, m));
+                ids.filter((x) => x !== id).forEach((to) => deliver(os, ws, id, to, m, clock));
             }));
         }
     };
@@ -941,9 +957,6 @@ const stalled = (stallms, silent) => {
     const frames = (ms, bruns) => {
         let tick = 0;
         for (let end = clock.t + ms; clock.t < end; clock.t += 20) {
-            ids.forEach((id) => ids.forEach((other) => {
-                os[id].actorsat[other] = clock.t;
-            }));
             ws.a.update();
             if (bruns) {
                 ws.b.update();
@@ -952,7 +965,7 @@ const stalled = (stallms, silent) => {
                 ws.b.keepAlive();
             }
             ids.forEach((id) => ls[id].sent.splice(0).forEach((m) => ids.filter((x) => x !== id)
-                .forEach((to) => ws[to].receive(id, m))));
+                .forEach((to) => deliver(os, ws, id, to, m, clock))));
         }
     };
     frames(JOIN_WAIT + STALE + 200, true);
@@ -973,4 +986,126 @@ test('a holder whose frames stop for 3 s (a stall, a quick tab switch) keeps wha
 
 test('a holder silent for 6 s (gone, a tab left long) loses what they held, so others are not blocked', () => {
     assert.equal(stalled(6000, true).driver, '');
+});
+
+/**
+ * Two pages: b in the room and driving, a (a lower id) joining joinat ms later; b takes the log takeat ms after a joined
+ * and walks off with it. Peers count as driving only as the controller counts them (their world messages arrive).
+ *
+ * @param {number} takeat
+ * @returns {Object} {flips: {a, b} after the take, drivers: what each page names, holders: {a, b}, holdsAtDriver}
+ */
+const joinAndTake = (takeat) => {
+    const clock = {t: 1e6};
+    const ids = ['b', 'a'];
+    const os = {};
+    const ls = {};
+    const ps = {};
+    const ws = {};
+    ids.forEach((id) => {
+        os[id] = {self: id, others: [], actorsat: {}, clock: clock, joinedat: clock.t};
+        ls[id] = fakeLive(os[id]);
+        ps[id] = fakePhysics(['log']);
+        ws[id] = sync(ps[id], ls[id], clock);
+    });
+    const here = new Set(['b']);
+    const flips = {a: [], b: []};
+    const was = {a: null, b: null};
+    const frames = (ms) => {
+        for (let end = clock.t + ms; clock.t < end; clock.t += 20) {
+            ids.filter((id) => here.has(id)).forEach((id) => {
+                ws[id].update();
+                const now = ws[id].isAuthority();
+                if (was[id] !== null && now !== was[id]) {
+                    flips[id].push(now);
+                }
+                was[id] = now;
+            });
+            ids.filter((id) => here.has(id)).forEach((id) => ls[id].sent.splice(0).forEach((m) => ids
+                .filter((x) => x !== id && here.has(x)).forEach((to) => {
+                    if (m.aw === 1) {
+                        os[to].actorsat[id] = 0;
+                    } else if (!m.i) {
+                        os[to].actorsat[id] = clock.t;
+                    }
+                    ws[to].receive(id, m);
+                })));
+        }
+    };
+    frames(3000);
+    // a joins: both list each other.
+    here.add('a');
+    os.a.joinedat = clock.t;
+    os.a.others = ['b'];
+    os.b.others = ['a'];
+    frames(takeat);
+    const took = ws.b.take('log');
+    const before = {a: flips.a.length, b: flips.b.length};
+    frames(500);
+    for (let k = 0; k < 20; k++) {
+        ps.b.get('log').object.position.x += 0.1;
+        frames(100);
+    }
+    frames(LOST_GRACE + HOLD_TIMEOUT);
+    const drivers = {a: ls.a.worldDriver(), b: ls.b.worldDriver()};
+    const driver = drivers.a;
+    return {took: took, flips: {a: flips.a.slice(before.a), b: flips.b.slice(before.b)}, drivers: drivers,
+        holders: {a: ps.a.get('log').holder, b: ps.b.get('log').holder},
+        heard: driver === 'a' ? ps.a.log.filter((e) => e[0] === 'hold').length : -1};
+};
+
+test('a page joins while another drives: wherever in the join a take falls, the room keeps one driver and its holder', () => {
+    // Stage 5 (VR Companion, 2026-12-15, campground cm 1292, 2 of 3 runs): soon after both joined, each page's authority
+    // flipped; the page that ended up driving had the log still on the woodpile, so the carrier's log snapped back.
+    const bad = [];
+    for (let takeat = 0; takeat <= JOIN_WAIT + 2000; takeat += 100) {
+        const r = joinAndTake(takeat);
+        const ok = r.took && r.drivers.a === r.drivers.b && !r.flips.a.length && !r.flips.b.length
+            && r.holders.b === 'me' && r.holders.a === 'b';
+        if (!ok) {
+            bad.push(Object.assign({takeat: takeat}, r));
+        }
+    }
+    assert.equal(JSON.stringify(bad.slice(0, 2)), '[]', bad.length + ' of the take moments went wrong');
+});
+
+test('a driver that gives the room up while carrying keeps what it carries: the new driver is told by its grabs', () => {
+    // b drives and carries the log; a, whose id is lower, drove too, not having heard b (a late link); once they hear
+    // each other the lower id keeps the room. a's world never had b's hold: b says it again (grabs with its holds).
+    const clock = {t: 1e6};
+    const ids = ['b', 'a'];
+    const os = {};
+    const ls = {};
+    const ps = {};
+    const ws = {};
+    const lost = {a: [], b: []};
+    ids.forEach((id) => {
+        os[id] = {self: id, others: ids.filter((x) => x !== id), actorsat: {}, clock: clock, joinedat: clock.t - 100000};
+        ls[id] = fakeLive(os[id]);
+        ps[id] = fakePhysics(['log']);
+        ws[id] = sync(ps[id], ls[id], clock, {onLost: (k, h) => lost[id].push([k, h])});
+    });
+    let linked = false;
+    const frames = (ms) => {
+        for (let end = clock.t + ms; clock.t < end; clock.t += 20) {
+            ids.forEach((id) => ws[id].update());
+            ids.forEach((id) => ls[id].sent.splice(0).forEach((m) => {
+                if (linked) {
+                    ids.filter((x) => x !== id).forEach((to) => deliver(os, ws, id, to, m, clock));
+                }
+            }));
+        }
+    };
+    frames(JOIN_WAIT + LINK_WAIT + 500);
+    assert.equal(ws.a.isAuthority(), true);
+    assert.equal(ws.b.isAuthority(), true, 'not linked yet: each drives its own');
+    assert.equal(ws.b.take('log'), true);
+    frames(300);
+    linked = true;
+    frames(LOST_GRACE + HOLD_TIMEOUT + 1000);
+    assert.equal(ws.a.isAuthority(), true, 'the lower id keeps the room');
+    assert.equal(ws.b.isAuthority(), false);
+    assert.equal(ps.a.get('log').holder, 'b', 'the new driver has b holding it');
+    assert.equal(ps.b.get('log').holder, 'me');
+    assert.deepEqual(lost.b, [], 'b never lost it');
 });
