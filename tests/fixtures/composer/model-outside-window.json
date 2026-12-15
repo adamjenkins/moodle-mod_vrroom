@@ -1,0 +1,36 @@
+{
+    "name": "outside-window",
+    "why": "A strip of floor 54 m long (x -2..52) and 0.5 m wide (z -0.25..0.25) at y 0, start (0, 0, 0). The x extent is over MAX_EXTENT, so x is cut to the start +- 25, within the model: -2..25. Grid origin (-2, -0.25), 27 / 0.05 = 540 columns and 10 rows: 5400 cells, all free and reached. The floor goes on past x = 25: 'outsidewindow', once.",
+    "positions": [
+        -2,
+        0,
+        -0.25,
+        -2,
+        0,
+        0.25,
+        52,
+        0,
+        -0.25,
+        52,
+        0,
+        -0.25,
+        -2,
+        0,
+        0.25,
+        52,
+        0,
+        0.25
+    ],
+    "start": [
+        0,
+        0,
+        0
+    ],
+    "expect": {
+        "freeCount": 5400,
+        "reachedCount": 5400,
+        "problems": [
+            "outsidewindow"
+        ]
+    }
+}

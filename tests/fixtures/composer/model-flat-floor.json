@@ -1,0 +1,34 @@
+{
+    "name": "flat-floor",
+    "why": "A flat 4 x 4 m floor at y 0 (two triangles facing up), nothing else. Grid origin (-2, -2), 4 / 0.05 = 80 columns and 80 rows: 6400 cells, one surface each (the cells on the diagonal get the same height 0 from both triangles, merged within SAME). The only spans are the floor's own [0, 0], which meets neither (0.05, 1.9) nor (0.3, 1.9): all 6400 free. The start (0, 0, 0) is in cell (40, 40) at height 0; all 6400 joined at equal heights, reached.",
+    "positions": [
+        -2,
+        0,
+        -2,
+        -2,
+        0,
+        2,
+        2,
+        0,
+        -2,
+        2,
+        0,
+        -2,
+        -2,
+        0,
+        2,
+        2,
+        0,
+        2
+    ],
+    "start": [
+        0,
+        0,
+        0
+    ],
+    "expect": {
+        "freeCount": 6400,
+        "reachedCount": 6400,
+        "problems": []
+    }
+}

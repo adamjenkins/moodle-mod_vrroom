@@ -1,0 +1,52 @@
+{
+    "name": "low-ceiling",
+    "why": "The 4 x 4 m floor (80 x 80 cells) under a ceiling plane at y 1.8 (facing down, so no candidate) over x 0.01..2. The ceiling's span [1.8, 1.8] lands on the cells whose square reaches x >= 0.01: centres 0.025..1.975, i 40..79, all 80 rows. Those fail the headroom (1.8 is inside (0.05, 1.9)), and the 6 columns before them (i 34..39, 6 cells or less away in the same row) fail the body band (1.8 is inside (0.3, 1.9)). Free: i 0..33, 34 x 80 = 2720, all reached from (-1, 0, 0).",
+    "positions": [
+        -2,
+        0,
+        -2,
+        -2,
+        0,
+        2,
+        2,
+        0,
+        -2,
+        2,
+        0,
+        -2,
+        -2,
+        0,
+        2,
+        2,
+        0,
+        2,
+        0.01,
+        1.8,
+        -2,
+        2,
+        1.8,
+        -2,
+        0.01,
+        1.8,
+        2,
+        2,
+        1.8,
+        -2,
+        2,
+        1.8,
+        2,
+        0.01,
+        1.8,
+        2
+    ],
+    "start": [
+        -1,
+        0,
+        0
+    ],
+    "expect": {
+        "freeCount": 2720,
+        "reachedCount": 2720,
+        "problems": []
+    }
+}

@@ -1,0 +1,1036 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * The room composer's uploaded model, for the browser's preview (DESIGN-room-composer.md, "Module contracts, stage 3:
+ * an uploaded model"): a .glb read into world-space triangles, its walk floor found from the triangles themselves, the
+ * walk floor as a mesh, and the named places checked against it. The server works out the same result itself in
+ * \mod_vrroom\local\composer\composer_model; the two must agree exactly on the shared fixtures in
+ * tests/fixtures/composer/model-*.json. Change one, change both.
+ *
+ * Every grid cell is addressed by integer indices (i along x, k along z), c = k * cols + i, and its centre is
+ * origin + (index + 0.5) * CELL. A cell holds up to LAYERS surfaces, highest first; surface l of cell c is entry
+ * c * LAYERS + l of the result's heights, free and reached.
+ *
+ * Comparisons follow composer_walk: an interval "meets" another only when they overlap by more than EPS (the headroom
+ * and the body band are both open at their ends), so a 0.3 m step joins and a span that just touches h + 0.3 does
+ * not block.
+ *
+ * This module imports only composer_walk's constants, so the node tests run it directly.
+ *
+ * @module     mod_vrroom/composer_model
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {CELL, CLEAR, BAND, HEAD} from 'mod_vrroom/composer_walk-lazy';
+
+/** The steepest walkable face (degrees from +y). */
+export const SLOPE = 35;
+/** The most two neighbouring surfaces may differ in height and still join (m). */
+export const STEP = 0.35;
+/** Candidate heights in one cell closer than this are one surface (m). */
+export const SAME = 0.05;
+/** The most surfaces kept per cell (the lowest are dropped first). */
+export const LAYERS = 4;
+/** The largest plan extent walked (m): a larger model is cut to a window this size centred on the start. */
+export const MAX_EXTENT = 50;
+
+/** cos(SLOPE), as the contract gives it, so the server compares with the same number. */
+const MIN_NY = 0.8191520442889918;
+/** Tolerance for comparisons (m), and for barycentric coordinates. */
+const EPS = 1e-9;
+/** How far past a triangle's plan projection a cell centre still takes its span (m): half a cell, grown. */
+const GROW = CELL * 0.71;
+/** A face whose unit normal has |ny| above this spans its plane at the cell's corners; else its whole y range. */
+const FLAT = 0.1;
+/** Two neighbours' heights within this are one run of the walk mesh (m). */
+const RUN = 1e-6;
+/** The fewest surfaces of a group of unreached floor that is reported. */
+const MIN_GROUP = 20;
+/** The most unreached groups reported. */
+const MAX_GROUPS = 5;
+/** The body band's reach in cells: a cell (di, dk) away is within CLEAR when di * di + dk * dk <= REACH2. */
+const REACH = Math.round(CLEAR / CELL);
+/** REACH squared. */
+const REACH2 = REACH * REACH;
+
+/** glTF component types. */
+const BYTE = 5120;
+const UNSIGNED_BYTE = 5121;
+const SHORT = 5122;
+const UNSIGNED_SHORT = 5123;
+const UNSIGNED_INT = 5125;
+const FLOAT = 5126;
+/** Bytes per component, by component type. */
+const COMPONENT_SIZE = {[BYTE]: 1, [UNSIGNED_BYTE]: 1, [SHORT]: 2, [UNSIGNED_SHORT]: 2, [UNSIGNED_INT]: 4, [FLOAT]: 4};
+/** Components per element, by accessor type. */
+const TYPE_SIZE = {SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16};
+/** The GLB magic ("glTF"), and the JSON and BIN chunk types, little-endian. */
+const GLB_MAGIC = 0x46546C67;
+const CHUNK_JSON = 0x4E4F534A;
+const CHUNK_BIN = 0x004E4942;
+
+/**
+ * A finite number, or a fallback.
+ *
+ * @param {*} value
+ * @param {number} fallback
+ * @returns {number}
+ */
+const num = (value, fallback) => {
+    if (typeof value === 'number') {
+        return Number.isFinite(value) ? value : fallback;
+    }
+    if (typeof value === 'string' && value.trim() !== '') {
+        const n = Number(value);
+        return Number.isFinite(n) ? n : fallback;
+    }
+    return fallback;
+};
+
+/**
+ * Round to two decimals, the same way as the server (half away from zero).
+ *
+ * @param {number} v
+ * @returns {number}
+ */
+const round2 = (v) => (v < 0 ? -1 : 1) * Math.floor(Math.abs(v) * 100 + 0.5) / 100;
+
+/**
+ * The grid cell index of a coordinate (as composer_walk's cellOf()).
+ *
+ * @param {number} v The coordinate.
+ * @param {number} origin The grid's origin on that axis.
+ * @returns {number}
+ */
+const cellOf = (v, origin) => Math.floor((v - origin) / CELL + EPS);
+
+/**
+ * The product of two column-major 4 x 4 matrices, a * b, each entry summed in the order k = 0..3.
+ *
+ * @param {number[]} a
+ * @param {number[]} b
+ * @returns {number[]}
+ */
+const multiply = (a, b) => {
+    const out = new Array(16);
+    for (let col = 0; col < 4; col++) {
+        for (let row = 0; row < 4; row++) {
+            let sum = 0;
+            for (let k = 0; k < 4; k++) {
+                sum += a[k * 4 + row] * b[col * 4 + k];
+            }
+            out[col * 4 + row] = sum;
+        }
+    }
+    return out;
+};
+
+/**
+ * A node's local transform as a column-major matrix: its 'matrix', or its translation, rotation (a quaternion
+ * [x, y, z, w]) and scale composed T * R * S.
+ *
+ * @param {Object} node A glTF node.
+ * @returns {number[]}
+ */
+const localMatrix = (node) => {
+    if (Array.isArray(node.matrix) && node.matrix.length === 16) {
+        return node.matrix.map((v) => num(v, 0));
+    }
+    const t = Array.isArray(node.translation) ? node.translation : [];
+    const r = Array.isArray(node.rotation) ? node.rotation : [];
+    const s = Array.isArray(node.scale) ? node.scale : [];
+    const [tx, ty, tz] = [num(t[0], 0), num(t[1], 0), num(t[2], 0)];
+    const [x, y, z, w] = [num(r[0], 0), num(r[1], 0), num(r[2], 0), num(r[3], 1)];
+    const [sx, sy, sz] = [num(s[0], 1), num(s[1], 1), num(s[2], 1)];
+    const x2 = x + x;
+    const y2 = y + y;
+    const z2 = z + z;
+    const xx = x * x2;
+    const xy = x * y2;
+    const xz = x * z2;
+    const yy = y * y2;
+    const yz = y * z2;
+    const zz = z * z2;
+    const wx = w * x2;
+    const wy = w * y2;
+    const wz = w * z2;
+    return [
+        (1 - (yy + zz)) * sx, (xy + wz) * sx, (xz - wy) * sx, 0,
+        (xy - wz) * sy, (1 - (xx + zz)) * sy, (yz + wx) * sy, 0,
+        (xz + wy) * sz, (yz - wx) * sz, (1 - (xx + yy)) * sz, 0,
+        tx, ty, tz, 1,
+    ];
+};
+
+/**
+ * The JSON and the binary chunk of a GLB, or null when it is not one.
+ *
+ * @param {Uint8Array|ArrayBuffer} bytes
+ * @returns {{json: Object, bin: Uint8Array|null}|null}
+ */
+const parseGlb = (bytes) => {
+    let u8 = null;
+    if (bytes instanceof Uint8Array) {
+        u8 = bytes;
+    } else if (bytes instanceof ArrayBuffer) {
+        u8 = new Uint8Array(bytes);
+    } else if (ArrayBuffer.isView(bytes)) {
+        u8 = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    }
+    if (!u8 || u8.byteLength < 20) {
+        return null;
+    }
+    const view = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    if (view.getUint32(0, true) !== GLB_MAGIC || view.getUint32(4, true) !== 2) {
+        return null;
+    }
+    const total = Math.min(view.getUint32(8, true), u8.byteLength);
+    const jsonlength = view.getUint32(12, true);
+    if (view.getUint32(16, true) !== CHUNK_JSON || 20 + jsonlength > total) {
+        return null;
+    }
+    let json = null;
+    try {
+        json = JSON.parse(new TextDecoder('utf-8').decode(u8.subarray(20, 20 + jsonlength)));
+    } catch (e) {
+        return null;
+    }
+    if (!json || typeof json !== 'object' || Array.isArray(json)) {
+        return null;
+    }
+    let bin = null;
+    const at = 20 + jsonlength;
+    if (at + 8 <= total && view.getUint32(at + 4, true) === CHUNK_BIN) {
+        const binlength = view.getUint32(at, true);
+        if (at + 8 + binlength <= total) {
+            bin = u8.subarray(at + 8, at + 8 + binlength);
+        }
+    }
+    return {json, bin};
+};
+
+/**
+ * An accessor's values as numbers (count * components), normalized values mapped as glTF says, or null when it cannot
+ * be read (sparse, no bufferView, an external buffer, out of range, or a component type not in the allowed list).
+ *
+ * @param {Object} json The glTF JSON.
+ * @param {Uint8Array|null} bin The binary chunk.
+ * @param {number} index The accessor's index.
+ * @param {string} type The accessor type wanted ('VEC3', 'SCALAR').
+ * @param {number[]} allowed The component types allowed.
+ * @returns {Float64Array|null}
+ */
+const readAccessor = (json, bin, index, type, allowed) => { // eslint-disable-line complexity
+    const accessors = Array.isArray(json.accessors) ? json.accessors : [];
+    const acc = accessors[index];
+    if (!acc || typeof acc !== 'object' || acc.sparse !== undefined || acc.type !== type
+            || !allowed.includes(acc.componentType) || !Number.isInteger(acc.bufferView)) {
+        return null;
+    }
+    const views = Array.isArray(json.bufferViews) ? json.bufferViews : [];
+    const bv = views[acc.bufferView];
+    const buffers = Array.isArray(json.buffers) ? json.buffers : [];
+    if (!bv || typeof bv !== 'object' || !bin || num(bv.buffer, 0) !== 0 || !buffers[0] || buffers[0].uri !== undefined) {
+        return null;
+    }
+    const count = num(acc.count, -1);
+    if (!Number.isInteger(count) || count < 0) {
+        return null;
+    }
+    const ncomp = TYPE_SIZE[type];
+    const size = COMPONENT_SIZE[acc.componentType];
+    const viewstart = num(bv.byteOffset, 0);
+    const viewlength = num(bv.byteLength, -1);
+    const stride = num(bv.byteStride, 0) || ncomp * size;
+    const start = viewstart + num(acc.byteOffset, 0);
+    if (viewlength < 0 || viewstart + viewlength > bin.byteLength
+            || (count > 0 && start + stride * (count - 1) + ncomp * size > viewstart + viewlength)) {
+        return null;
+    }
+    const data = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
+    const norm = acc.normalized === true;
+    const out = new Float64Array(count * ncomp);
+    for (let e = 0; e < count; e++) {
+        for (let j = 0; j < ncomp; j++) {
+            const at = start + e * stride + j * size;
+            let v = 0;
+            switch (acc.componentType) {
+                case FLOAT:
+                    v = data.getFloat32(at, true);
+                    break;
+                case BYTE:
+                    v = data.getInt8(at);
+                    v = norm ? Math.max(v / 127, -1) : v;
+                    break;
+                case UNSIGNED_BYTE:
+                    v = data.getUint8(at);
+                    v = norm ? v / 255 : v;
+                    break;
+                case SHORT:
+                    v = data.getInt16(at, true);
+                    v = norm ? Math.max(v / 32767, -1) : v;
+                    break;
+                case UNSIGNED_SHORT:
+                    v = data.getUint16(at, true);
+                    v = norm ? v / 65535 : v;
+                    break;
+                default:
+                    v = data.getUint32(at, true);
+            }
+            out[e * ncomp + j] = v;
+        }
+    }
+    return out;
+};
+
+/**
+ * The root nodes of a glTF's default scene ('scene', else 0). A file with no scenes at all walks the nodes that are no
+ * node's child.
+ *
+ * @param {Object} json The glTF JSON.
+ * @returns {number[]}
+ */
+const rootNodes = (json) => {
+    const nodes = Array.isArray(json.nodes) ? json.nodes : [];
+    if (Array.isArray(json.scenes)) {
+        const scene = json.scenes[Number.isInteger(json.scene) ? json.scene : 0];
+        return scene && Array.isArray(scene.nodes) ? scene.nodes.filter((n) => Number.isInteger(n)) : [];
+    }
+    const children = new Set();
+    nodes.forEach((node) => {
+        if (node && Array.isArray(node.children)) {
+            node.children.forEach((c) => children.add(c));
+        }
+    });
+    return nodes.map((node, index) => index).filter((index) => !children.has(index));
+};
+
+/**
+ * Read a .glb into world-space triangles: the default scene walked from its root nodes (world = parent * local), every
+ * primitive of mode 4 (triangles) with its POSITION (FLOAT, or a BYTE/UNSIGNED_BYTE/SHORT/UNSIGNED_SHORT accessor,
+ * normalized or not) and its indices (UNSIGNED_BYTE/SHORT/INT, or none). Other modes are skipped; a primitive that
+ * cannot be read (a sparse accessor, a missing bufferView) is skipped with the problem 'unreadable', reported once. A
+ * file that is not a GLB at all is 'unreadable' too. The browser reader is for the preview; the server trusts a file
+ * only after editor_manager::is_glb().
+ *
+ * @param {Uint8Array|ArrayBuffer} bytes The file.
+ * @returns {{triangles: {positions: Float64Array, decal: Uint8Array}, bounds: {min: number[], max: number[]},
+ *     problems: Array<{code: string}>}} positions are x, y, z per vertex, 3 vertices per triangle; decal is 1 per
+ *     triangle whose material's name starts "decal-"; bounds are [0, 0, 0] both when there is no triangle
+ */
+export const readGlb = (bytes) => { // eslint-disable-line complexity
+    const positions = [];
+    const decal = [];
+    const problems = [];
+    /**
+     * Notes an unreadable primitive or file, once.
+     */
+    const unreadable = () => {
+        if (!problems.length) {
+            problems.push({code: 'unreadable'});
+        }
+    };
+    const glb = parseGlb(bytes);
+    if (!glb) {
+        unreadable();
+    } else {
+        const {json, bin} = glb;
+        const nodes = Array.isArray(json.nodes) ? json.nodes : [];
+        const meshes = Array.isArray(json.meshes) ? json.meshes : [];
+        const materials = Array.isArray(json.materials) ? json.materials : [];
+        const visited = new Set();
+        const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+        const stack = rootNodes(json).slice().reverse().map((index) => ({index, parent: identity}));
+        while (stack.length) {
+            const {index, parent} = stack.pop();
+            const node = nodes[index];
+            if (!node || typeof node !== 'object' || visited.has(index)) {
+                continue;
+            }
+            visited.add(index);
+            const m = multiply(parent, localMatrix(node));
+            const mesh = Number.isInteger(node.mesh) ? meshes[node.mesh] : null;
+            const primitives = mesh && Array.isArray(mesh.primitives) ? mesh.primitives : [];
+            primitives.forEach((prim) => {
+                if (!prim || typeof prim !== 'object' || num(prim.mode, 4) !== 4) {
+                    return;
+                }
+                const attributes = prim.attributes && typeof prim.attributes === 'object' ? prim.attributes : {};
+                if (!Number.isInteger(attributes.POSITION)) {
+                    unreadable();
+                    return;
+                }
+                const pos = readAccessor(json, bin, attributes.POSITION, 'VEC3',
+                    [FLOAT, BYTE, UNSIGNED_BYTE, SHORT, UNSIGNED_SHORT]);
+                if (!pos) {
+                    unreadable();
+                    return;
+                }
+                const vertices = pos.length / 3;
+                let indices = null;
+                if (prim.indices !== undefined) {
+                    indices = Number.isInteger(prim.indices)
+                        ? readAccessor(json, bin, prim.indices, 'SCALAR', [UNSIGNED_BYTE, UNSIGNED_SHORT, UNSIGNED_INT])
+                        : null;
+                    if (!indices || indices.some((v) => v >= vertices)) {
+                        unreadable();
+                        return;
+                    }
+                }
+                const material = Number.isInteger(prim.material) ? materials[prim.material] : null;
+                const isdecal = material && typeof material.name === 'string' && material.name.startsWith('decal-') ? 1 : 0;
+                const n = indices ? indices.length : vertices;
+                const triangles = Math.floor(n / 3);
+                for (let t = 0; t < triangles; t++) {
+                    for (let v = 0; v < 3; v++) {
+                        const at = (indices ? indices[t * 3 + v] : t * 3 + v) * 3;
+                        const x = pos[at];
+                        const y = pos[at + 1];
+                        const z = pos[at + 2];
+                        positions.push(m[0] * x + m[4] * y + m[8] * z + m[12],
+                            m[1] * x + m[5] * y + m[9] * z + m[13],
+                            m[2] * x + m[6] * y + m[10] * z + m[14]);
+                    }
+                    decal.push(isdecal);
+                }
+            });
+            const children = Array.isArray(node.children) ? node.children : [];
+            for (let c = children.length - 1; c >= 0; c--) {
+                if (Number.isInteger(children[c])) {
+                    stack.push({index: children[c], parent: m});
+                }
+            }
+        }
+    }
+    const min = [0, 0, 0];
+    const max = [0, 0, 0];
+    if (positions.length) {
+        for (let a = 0; a < 3; a++) {
+            min[a] = Infinity;
+            max[a] = -Infinity;
+        }
+        for (let p = 0; p < positions.length; p += 3) {
+            for (let a = 0; a < 3; a++) {
+                min[a] = Math.min(min[a], positions[p + a]);
+                max[a] = Math.max(max[a], positions[p + a]);
+            }
+        }
+    }
+    return {triangles: {positions: Float64Array.from(positions), decal: Uint8Array.from(decal)}, bounds: {min, max},
+        problems};
+};
+
+/**
+ * The squared plan distance from a point to a segment.
+ *
+ * @param {number} px
+ * @param {number} pz
+ * @param {number} ax
+ * @param {number} az
+ * @param {number} bx
+ * @param {number} bz
+ * @returns {number}
+ */
+const segment2 = (px, pz, ax, az, bx, bz) => {
+    const dx = bx - ax;
+    const dz = bz - az;
+    const len2 = dx * dx + dz * dz;
+    let t = 0;
+    if (len2 > 0) {
+        t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / len2));
+    }
+    const ex = ax + dx * t - px;
+    const ez = az + dz * t - pz;
+    return ex * ex + ez * ez;
+};
+
+/**
+ * The plan barycentric coordinates of a point in a triangle, or null when its plan projection has no area.
+ *
+ * @param {number[]} tri [ax, az, bx, bz, cx, cz]
+ * @param {number} px
+ * @param {number} pz
+ * @returns {number[]|null} [l1, l2, l3]
+ */
+const barycentric = (tri, px, pz) => {
+    const [ax, az, bx, bz, cx, cz] = tri;
+    const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+    if (Math.abs(d) < 1e-12) {
+        return null;
+    }
+    const l1 = ((bz - cz) * (px - cx) + (cx - bx) * (pz - cz)) / d;
+    const l2 = ((cz - az) * (px - cx) + (ax - cx) * (pz - cz)) / d;
+    return [l1, l2, 1 - l1 - l2];
+};
+
+/**
+ * Whether barycentric coordinates are inside the triangle (edges included, within EPS).
+ *
+ * @param {number[]|null} b
+ * @returns {boolean}
+ */
+const inside = (b) => b !== null && b[0] >= -EPS && b[1] >= -EPS && b[2] >= -EPS;
+
+/**
+ * Lists of numbers grouped by cell, packed: the entries of cell c are offsets[c] .. offsets[c + 1] - 1.
+ *
+ * @param {number} n The number of cells.
+ * @param {number[]} cells The cell of each entry.
+ * @param {Array<number[]>} columns Each column of values, one per entry.
+ * @returns {{offsets: Int32Array, columns: Float64Array[]}}
+ */
+const pack = (n, cells, columns) => {
+    const offsets = new Int32Array(n + 1);
+    cells.forEach((c) => {
+        offsets[c + 1]++;
+    });
+    for (let c = 0; c < n; c++) {
+        offsets[c + 1] += offsets[c];
+    }
+    const fill = offsets.slice(0, n);
+    const out = columns.map(() => new Float64Array(cells.length));
+    cells.forEach((c, e) => {
+        const at = fill[c]++;
+        columns.forEach((col, j) => {
+            out[j][at] = col[e];
+        });
+    });
+    return {offsets, columns: out};
+};
+
+/**
+ * The plan window walked: the model's plan bounds, each axis longer than MAX_EXTENT cut to MAX_EXTENT centred on the
+ * start (on the bounds' middle when there is no start).
+ *
+ * @param {number[]} lo The plan bounds' least [x, z].
+ * @param {number[]} hi The plan bounds' greatest [x, z].
+ * @param {number[]|null} start The start [x, y, z].
+ * @returns {{lo: number[], hi: number[], cut: boolean}}
+ */
+const windowOf = (lo, hi, start) => {
+    const out = {lo: lo.slice(), hi: hi.slice(), cut: false};
+    [0, 1].forEach((a) => {
+        if (hi[a] - lo[a] > MAX_EXTENT) {
+            const centre = start ? start[a === 0 ? 0 : 2] : (lo[a] + hi[a]) / 2;
+            out.lo[a] = Math.max(lo[a], centre - MAX_EXTENT / 2);
+            out.hi[a] = Math.min(hi[a], centre + MAX_EXTENT / 2);
+            out.cut = true;
+        }
+    });
+    return out;
+};
+
+/**
+ * Work out a model's walk floor from its triangles (DESIGN-room-composer.md, "The walk floor"):
+ * - candidates: every cell centre inside the plan projection of a non-decal face within SLOPE of +y gives the face's
+ *   height there;
+ * - spans: every non-decal face adds [ylo, yhi] to each cell it touches (grown by half a cell): its plane at the cell's
+ *   corners clamped to its own y range, or its whole y range when it is nearly vertical;
+ * - surfaces: per cell, the candidates high to low, merged within SAME, at most LAYERS;
+ * - free: no span of the cell meets (h + SAME, h + HEAD), and no span of a cell within CLEAR meets
+ *   (h + BAND[0], h + BAND[1]);
+ * - reach: a flood fill from the start's surface over free 4-neighbours within STEP.
+ *
+ * @param {Object} triangles readGlb()'s triangles {positions, decal} (readGlb()'s whole result is taken too, and its
+ *     problems are carried over).
+ * @param {number[]|null} start The start's position [x, y, z].
+ * @returns {Object} {cell, origin: [x0, z0], cols, rows, layers: LAYERS, heights: Float32Array (NaN = none), free:
+ *     Uint8Array, reached: Uint8Array (each cols * rows * LAYERS, entry c * LAYERS + l), freeCount, reachedCount,
+ *     problems: [{code: 'startblocked'} | {code: 'unreached', cells, centre: [x, z]} | {code: 'outsidewindow'} |
+ *     {code: 'unreadable'}]}
+ */
+export const modelWalk = (triangles, start) => { // eslint-disable-line complexity
+    let tri = triangles && typeof triangles === 'object' ? triangles : {};
+    const carried = [];
+    if (tri.triangles && typeof tri.triangles === 'object') {
+        (Array.isArray(tri.problems) ? tri.problems : []).forEach((p) => {
+            if (p && p.code === 'unreadable' && !carried.length) {
+                carried.push({code: 'unreadable'});
+            }
+        });
+        tri = tri.triangles;
+    }
+    const pos = tri.positions && typeof tri.positions.length === 'number' ? tri.positions : [];
+    const decal = tri.decal && typeof tri.decal.length === 'number' ? tri.decal : [];
+    const count = Math.floor(pos.length / 9);
+    const result = {cell: CELL, origin: [0, 0], cols: 0, rows: 0, layers: LAYERS, heights: new Float32Array(0),
+        free: new Uint8Array(0), reached: new Uint8Array(0), freeCount: 0, reachedCount: 0, problems: []};
+    let begin = null;
+    if (Array.isArray(start) && start.length >= 3) {
+        const s = [num(start[0], NaN), num(start[1], NaN), num(start[2], NaN)];
+        if (s.every((v) => Number.isFinite(v))) {
+            begin = s;
+        }
+    }
+    // The plan bounds of the whole model.
+    const lo = [Infinity, Infinity];
+    const hi = [-Infinity, -Infinity];
+    for (let p = 0; p < count * 9; p += 3) {
+        lo[0] = Math.min(lo[0], pos[p]);
+        hi[0] = Math.max(hi[0], pos[p]);
+        lo[1] = Math.min(lo[1], pos[p + 2]);
+        hi[1] = Math.max(hi[1], pos[p + 2]);
+    }
+    if (!count || !lo.every((v) => Number.isFinite(v)) || !hi.every((v) => Number.isFinite(v))) {
+        result.problems.push({code: 'startblocked'}, ...carried);
+        return result;
+    }
+    const win = windowOf(lo, hi, begin);
+    const x0 = Math.floor(win.lo[0] / CELL) * CELL;
+    const z0 = Math.floor(win.lo[1] / CELL) * CELL;
+    const cols = Math.max(0, Math.ceil((win.hi[0] - x0) / CELL - EPS));
+    const rows = Math.max(0, Math.ceil((win.hi[1] - z0) / CELL - EPS));
+    const n = cols * rows;
+    result.origin = [x0, z0];
+    result.cols = cols;
+    result.rows = rows;
+    const candcells = [];
+    const candh = [];
+    const spancells = [];
+    const spanlo = [];
+    const spanhi = [];
+    let outside = false;
+    for (let t = 0; t < count; t++) {
+        if (Number(decal[t]) === 1) {
+            continue;
+        }
+        const b = t * 9;
+        const [ax, ay, az, bx, by, bz, cx, cy, cz] = [pos[b], pos[b + 1], pos[b + 2], pos[b + 3], pos[b + 4], pos[b + 5],
+            pos[b + 6], pos[b + 7], pos[b + 8]];
+        const ux = bx - ax;
+        const uy = by - ay;
+        const uz = bz - az;
+        const vx = cx - ax;
+        const vy = cy - ay;
+        const vz = cz - az;
+        const nx = uy * vz - uz * vy;
+        const ny = uz * vx - ux * vz;
+        const nz = ux * vy - uy * vx;
+        const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
+        if (!(len > 0)) {
+            continue;
+        }
+        const unity = ny / len;
+        const tminx = Math.min(ax, bx, cx);
+        const tmaxx = Math.max(ax, bx, cx);
+        const tminz = Math.min(az, bz, cz);
+        const tmaxz = Math.max(az, bz, cz);
+        const ymin = Math.min(ay, by, cy);
+        const ymax = Math.max(ay, by, cy);
+        const plan = [ax, az, bx, bz, cx, cz];
+        const walkable = unity >= MIN_NY;
+        if (walkable && win.cut && (tminx < win.lo[0] - EPS || tmaxx > win.hi[0] + EPS || tminz < win.lo[1] - EPS
+                || tmaxz > win.hi[1] + EPS)) {
+            outside = true;
+        }
+        const ia = Math.max(0, Math.floor((tminx - x0) / CELL) - 1);
+        const ib = Math.min(cols - 1, Math.ceil((tmaxx - x0) / CELL) + 1);
+        const ka = Math.max(0, Math.floor((tminz - z0) / CELL) - 1);
+        const kb = Math.min(rows - 1, Math.ceil((tmaxz - z0) / CELL) + 1);
+        for (let k = ka; k <= kb; k++) {
+            const sz0 = z0 + k * CELL;
+            const sz1 = z0 + (k + 1) * CELL;
+            if (sz1 < tminz - EPS || sz0 > tmaxz + EPS) {
+                continue;
+            }
+            const pz = z0 + (k + 0.5) * CELL;
+            for (let i = ia; i <= ib; i++) {
+                const sx0 = x0 + i * CELL;
+                const sx1 = x0 + (i + 1) * CELL;
+                if (sx1 < tminx - EPS || sx0 > tmaxx + EPS) {
+                    continue;
+                }
+                const px = x0 + (i + 0.5) * CELL;
+                const bary = barycentric(plan, px, pz);
+                const isin = inside(bary);
+                const c = k * cols + i;
+                if (walkable && isin) {
+                    candcells.push(c);
+                    candh.push(bary[0] * ay + bary[1] * by + bary[2] * cy);
+                }
+                const d2 = isin ? 0 : Math.min(segment2(px, pz, ax, az, bx, bz), segment2(px, pz, bx, bz, cx, cz),
+                    segment2(px, pz, cx, cz, ax, az));
+                if (d2 > GROW * GROW) {
+                    continue;
+                }
+                let slo = ymin;
+                let shi = ymax;
+                if (Math.abs(unity) > FLAT) {
+                    const ys = [[sx0, sz0], [sx1, sz0], [sx1, sz1], [sx0, sz1]]
+                        .map(([qx, qz]) => ay - (nx * (qx - ax) + nz * (qz - az)) / ny);
+                    slo = Math.min(ymax, Math.max(ymin, Math.min(...ys)));
+                    shi = Math.min(ymax, Math.max(ymin, Math.max(...ys)));
+                }
+                spancells.push(c);
+                spanlo.push(slo);
+                spanhi.push(shi);
+            }
+        }
+    }
+    const spans = pack(n, spancells, [spanlo, spanhi]);
+    const cands = pack(n, candcells, [candh]);
+    const [slos, shis] = spans.columns;
+    const [hs] = cands.columns;
+    const heights = new Float64Array(n * LAYERS).fill(NaN);
+    for (let c = 0; c < n; c++) {
+        const list = Array.from(hs.subarray(cands.offsets[c], cands.offsets[c + 1])).sort((p, q) => q - p);
+        let l = 0;
+        let top = NaN;
+        for (const h of list) {
+            if (l >= LAYERS) {
+                break;
+            }
+            if (l === 0 || top - h >= SAME) {
+                heights[c * LAYERS + l] = h;
+                top = h;
+                l++;
+            }
+        }
+    }
+    /**
+     * Whether any span of a cell meets the open interval (a, b), by more than EPS.
+     *
+     * @param {number} c The cell.
+     * @param {number} a
+     * @param {number} b
+     * @returns {boolean}
+     */
+    const meets = (c, a, b) => {
+        for (let e = spans.offsets[c]; e < spans.offsets[c + 1]; e++) {
+            if (shis[e] > a + EPS && slos[e] < b - EPS) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const around = [];
+    for (let dk = -REACH; dk <= REACH; dk++) {
+        for (let di = -REACH; di <= REACH; di++) {
+            if (di * di + dk * dk <= REACH2) {
+                around.push([di, dk]);
+            }
+        }
+    }
+    const free = new Uint8Array(n * LAYERS);
+    let freecount = 0;
+    for (let k = 0; k < rows; k++) {
+        for (let i = 0; i < cols; i++) {
+            const c = k * cols + i;
+            for (let l = 0; l < LAYERS; l++) {
+                const h = heights[c * LAYERS + l];
+                if (Number.isNaN(h) || meets(c, h + SAME, h + HEAD)) {
+                    continue;
+                }
+                const blocked = around.some(([di, dk]) => {
+                    const mi = i + di;
+                    const mk = k + dk;
+                    return mi >= 0 && mi < cols && mk >= 0 && mk < rows && meets(mk * cols + mi, h + BAND[0], h + BAND[1]);
+                });
+                if (!blocked) {
+                    free[c * LAYERS + l] = 1;
+                    freecount++;
+                }
+            }
+        }
+    }
+    result.heights = Float32Array.from(heights);
+    result.free = free;
+    result.freeCount = freecount;
+    const seen = new Uint8Array(n * LAYERS);
+    /**
+     * Flood-fill the free surfaces from one, joining 4-neighbours within STEP, marking them with a value.
+     *
+     * @param {number} from The first surface (c * LAYERS + l).
+     * @param {number} mark The value to mark them with.
+     * @returns {{count: number, sx: number, sz: number}} The surfaces marked and the sums of their cells' centres.
+     */
+    const fill = (from, mark) => {
+        const stack = [from];
+        seen[from] = mark;
+        let filled = 0;
+        let sx = 0;
+        let sz = 0;
+        while (stack.length) {
+            const node = stack.pop();
+            const c = Math.floor(node / LAYERS);
+            const h = heights[node];
+            const i = c % cols;
+            const k = (c - i) / cols;
+            filled++;
+            sx += x0 + (i + 0.5) * CELL;
+            sz += z0 + (k + 0.5) * CELL;
+            const next = [];
+            if (i > 0) {
+                next.push(c - 1);
+            }
+            if (i < cols - 1) {
+                next.push(c + 1);
+            }
+            if (k > 0) {
+                next.push(c - cols);
+            }
+            if (k < rows - 1) {
+                next.push(c + cols);
+            }
+            next.forEach((m) => {
+                for (let l = 0; l < LAYERS; l++) {
+                    const other = m * LAYERS + l;
+                    if (free[other] === 1 && seen[other] === 0 && Math.abs(heights[other] - h) <= STEP + EPS) {
+                        seen[other] = mark;
+                        stack.push(other);
+                    }
+                }
+            });
+        }
+        return {count: filled, sx, sz};
+    };
+    let startnode = -1;
+    if (begin && n > 0) {
+        const i = cellOf(begin[0], x0);
+        const k = cellOf(begin[2], z0);
+        if (i >= 0 && i < cols && k >= 0 && k < rows) {
+            const c = k * cols + i;
+            let gap = Infinity;
+            for (let l = 0; l < LAYERS; l++) {
+                const g = Math.abs(heights[c * LAYERS + l] - begin[1]);
+                if (free[c * LAYERS + l] === 1 && g <= STEP + EPS && g < gap) {
+                    gap = g;
+                    startnode = c * LAYERS + l;
+                }
+            }
+        }
+    }
+    const reached = new Uint8Array(n * LAYERS);
+    result.reached = reached;
+    if (startnode < 0) {
+        result.problems.push({code: 'startblocked'});
+    } else {
+        result.reachedCount = fill(startnode, 1).count;
+        for (let s = 0; s < n * LAYERS; s++) {
+            if (seen[s] === 1) {
+                reached[s] = 1;
+            }
+        }
+        const groups = [];
+        for (let s = 0; s < n * LAYERS; s++) {
+            if (free[s] === 1 && seen[s] === 0) {
+                const group = fill(s, 2);
+                if (group.count >= MIN_GROUP) {
+                    groups.push(group);
+                }
+            }
+        }
+        groups.sort((p, q) => q.count - p.count);
+        groups.slice(0, MAX_GROUPS).forEach((g) => {
+            result.problems.push({code: 'unreached', cells: g.count, centre: [round2(g.sx / g.count), round2(g.sz / g.count)]});
+        });
+    }
+    if (outside) {
+        result.problems.push({code: 'outsidewindow'});
+    }
+    result.problems.push(...carried);
+    return result;
+};
+
+/**
+ * A surface's height from a result (a JS result's Float32Array with NaN, or the server's array with null).
+ *
+ * @param {Object} result modelWalk()'s result.
+ * @param {number} s The surface's index (c * LAYERS + l).
+ * @returns {number} NaN when there is none
+ */
+const heightOf = (result, s) => {
+    const h = result.heights ? result.heights[s] : undefined;
+    return typeof h === 'number' ? h : NaN;
+};
+
+/**
+ * Whether a surface is reached (a Uint8Array, or the server's string of 0 and 1).
+ *
+ * @param {Object} result modelWalk()'s result.
+ * @param {number} s The surface's index.
+ * @returns {boolean}
+ */
+const reachedAt = (result, s) => {
+    const r = result.reached;
+    if (typeof r === 'string') {
+        return r.charAt(s) === '1';
+    }
+    return Boolean(r) && Number(r[s]) === 1;
+};
+
+/**
+ * The layers per cell of a result.
+ *
+ * @param {Object} result modelWalk()'s result.
+ * @returns {number}
+ */
+const layersOf = (result) => (Number.isInteger(result.layers) && result.layers > 0 ? result.layers : LAYERS);
+
+/**
+ * The walk floor as a mesh: one quad per reached surface at its height (two triangles, counter-clockwise seen from
+ * above, so their normals point up), merged into runs along a row (+x) while the next cell has a reached surface
+ * within 1e-6 of the previous one's height. Rows in order of k, runs in order of their first cell, then of its layer.
+ *
+ * @param {Object} result modelWalk()'s result.
+ * @returns {{positions: Float32Array, normals: Float32Array, indices: Uint32Array}}
+ */
+export const modelWalkMesh = (result) => {
+    const positions = [];
+    const indices = [];
+    const cols = Math.max(0, Math.trunc(num(result && result.cols, 0)));
+    const rows = Math.max(0, Math.trunc(num(result && result.rows, 0)));
+    if (result && cols && rows) {
+        const layers = layersOf(result);
+        const [x0, z0] = result.origin;
+        const cell = num(result.cell, CELL);
+        const used = new Uint8Array(cols * rows * layers);
+        for (let k = 0; k < rows; k++) {
+            for (let i = 0; i < cols; i++) {
+                for (let l = 0; l < layers; l++) {
+                    const s = (k * cols + i) * layers + l;
+                    if (used[s] || !reachedAt(result, s)) {
+                        continue;
+                    }
+                    used[s] = 1;
+                    const h = heightOf(result, s);
+                    let prev = h;
+                    let j = i + 1;
+                    let more = true;
+                    while (more && j < cols) {
+                        more = false;
+                        for (let m = 0; m < layers; m++) {
+                            const t = (k * cols + j) * layers + m;
+                            if (!used[t] && reachedAt(result, t) && Math.abs(heightOf(result, t) - prev) <= RUN) {
+                                used[t] = 1;
+                                prev = heightOf(result, t);
+                                more = true;
+                                j++;
+                                break;
+                            }
+                        }
+                    }
+                    const xa = x0 + i * cell;
+                    const xb = x0 + j * cell;
+                    const za = z0 + k * cell;
+                    const zb = z0 + (k + 1) * cell;
+                    const base = positions.length / 3;
+                    positions.push(xa, h, za, xb, h, za, xb, h, zb, xa, h, zb);
+                    indices.push(base, base + 3, base + 2, base, base + 2, base + 1);
+                }
+            }
+        }
+    }
+    const normals = new Float32Array(positions.length);
+    for (let v = 1; v < normals.length; v += 3) {
+        normals[v] = 1;
+    }
+    return {positions: new Float32Array(positions), normals, indices: new Uint32Array(indices)};
+};
+
+/**
+ * The reached surface of the cell under a plan point nearest a height: used to snap a clicked place onto the floor.
+ *
+ * @param {Object} result modelWalk()'s result.
+ * @param {number} x
+ * @param {number} z
+ * @param {number} [yhint] The height wanted; when it is not a number, the highest reached surface.
+ * @returns {number|null} null when the cell has no reached surface or is off the grid
+ */
+export const heightAt = (result, x, z, yhint) => {
+    if (!result || !Number.isFinite(x) || !Number.isFinite(z) || !Array.isArray(result.origin)) {
+        return null;
+    }
+    const i = cellOf(x, result.origin[0]);
+    const k = cellOf(z, result.origin[1]);
+    if (i < 0 || i >= result.cols || k < 0 || k >= result.rows) {
+        return null;
+    }
+    const layers = layersOf(result);
+    const c = k * result.cols + i;
+    let best = null;
+    let gap = Infinity;
+    for (let l = 0; l < layers; l++) {
+        const s = c * layers + l;
+        if (!reachedAt(result, s)) {
+            continue;
+        }
+        const h = heightOf(result, s);
+        if (!Number.isFinite(yhint)) {
+            return h;
+        }
+        const g = Math.abs(h - yhint);
+        if (g < gap) {
+            gap = g;
+            best = h;
+        }
+    }
+    return best;
+};
+
+/**
+ * Whether a point is on reached floor: its cell has a reached surface within STEP of its y.
+ *
+ * @param {Object} result modelWalk()'s result.
+ * @param {number} x
+ * @param {number} y
+ * @param {number} z
+ * @returns {boolean}
+ */
+const onReached = (result, x, y, z) => {
+    if (!Number.isFinite(y)) {
+        return false;
+    }
+    const h = heightAt(result, x, z, y);
+    return h !== null && Math.abs(h - y) <= STEP + EPS;
+};
+
+/**
+ * The named places that are not on reached floor: the start, spots, the PA and screens by their position, each seat by
+ * its approach point (its position when it has none) and each zone by its centre at the height of its min corner.
+ *
+ * @param {Object} result modelWalk()'s result.
+ * @param {Array} places The composition's places.
+ * @returns {Array<{code: string, name: string}>}
+ */
+export const modelPlaceProblems = (result, places) => {
+    const out = [];
+    (Array.isArray(places) ? places : []).forEach((place) => {
+        if (!place || typeof place !== 'object') {
+            return;
+        }
+        let point = null;
+        if (['start', 'spot', 'pa', 'screen'].includes(place.kind)) {
+            point = place.position;
+        } else if (place.kind === 'seat') {
+            point = Array.isArray(place.approach) ? place.approach : place.position;
+        } else if (place.kind === 'zone') {
+            if (Array.isArray(place.min) && Array.isArray(place.max) && place.min.length >= 3 && place.max.length >= 3) {
+                point = [(num(place.min[0], NaN) + num(place.max[0], NaN)) / 2, num(place.min[1], NaN),
+                    (num(place.min[2], NaN) + num(place.max[2], NaN)) / 2];
+            }
+        } else {
+            return;
+        }
+        const ok = Array.isArray(point) && point.length >= 3
+            && onReached(result, num(point[0], NaN), num(point[1], NaN), num(point[2], NaN));
+        if (!ok) {
+            out.push({code: 'placeunreached', name: String(place.name ?? '')});
+        }
+    });
+    return out;
+};

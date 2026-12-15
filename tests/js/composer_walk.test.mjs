@@ -37,7 +37,8 @@ import {floors, obstacles, computeWalk, walkMesh, placeProblems, CELL, surfaces,
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixturedir = path.join(here, '..', 'fixtures', 'composer');
-const files = fs.readdirSync(fixturedir).filter((f) => f.endsWith('.json')).sort();
+// The model-*.json fixtures are an uploaded model's (composer_model.test.mjs), not compositions.
+const files = fs.readdirSync(fixturedir).filter((f) => f.endsWith('.json') && !f.startsWith('model-')).sort();
 const catalogue = JSON.parse(fs.readFileSync(path.join(here, '..', '..', 'environments', 'composer', 'catalogue.json'),
     'utf8'));
 
