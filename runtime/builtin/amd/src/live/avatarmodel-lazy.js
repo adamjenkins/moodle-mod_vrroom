@@ -894,10 +894,11 @@ export const cleanAppearance = (input) => {
 
 /**
  * How far a costume stands out in front of the body at the chest and belly (m) where it is more than TORSO_FRONT.cloth:
- * measured on the three bodies, standing (pose audit 2026-12-15, tests/js/avatarposeaudit.test.mjs).
+ * measured on the three bodies, standing (pose audit 2026-12-15, tests/js/avatarposeaudit.test.mjs); per body where they
+ * differ.
  */
-const COSTUME_FRONT = Object.freeze({hanbok: 0.115, astronaut: 0.05, builder: 0.045, market: 0.045, wintercoat: 0.045,
-    wizard: 0.045, dashiki: 0.03, captain: 0.03, police: 0.03, security: 0.03, guide: 0.03, skirt: 0.025});
+const COSTUME_FRONT = Object.freeze({hanbok: {capsule: 0.115, slim: 0.065, broad: 0.115}, astronaut: 0.05, builder: 0.045,
+    market: 0.045, wintercoat: 0.045, wizard: 0.045, dashiki: 0.03, captain: 0.03, police: 0.03, security: 0.03, guide: 0.03, skirt: 0.025});
 
 /** The body's front at the chest and belly as a share of its radius; what any other costume or the clothes add (m). */
 const TORSO_FRONT = Object.freeze({share: 0.845, cloth: 0.02});
@@ -913,8 +914,9 @@ export const torsoFront = (appearance) => {
     const look = cleanAppearance(appearance || {}) || {};
     const spec = BODIES[look.body] || BODIES.capsule;
     const outfit = typeof look.outfit === 'string' ? look.outfit : 'none';
-    return spec.radius * TORSO_FRONT.share + (Object.prototype.hasOwnProperty.call(COSTUME_FRONT, outfit) ?
-        COSTUME_FRONT[outfit] : TORSO_FRONT.cloth);
+    const extra = Object.prototype.hasOwnProperty.call(COSTUME_FRONT, outfit) ? COSTUME_FRONT[outfit] : TORSO_FRONT.cloth;
+    return spec.radius * TORSO_FRONT.share + (typeof extra === 'number' ? extra : extra[BODIES[look.body] ? look.body :
+        'capsule']);
 };
 
 /**
