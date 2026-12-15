@@ -25,9 +25,10 @@
  * when the teacher allows it.
  *
  * Events (as 'interacted' with an object): the exhibit on first use, <id>-part-<node> for each part read about,
- * <id>-marker-<id> for each marked moment reached, <id>-readout-<id> for each readout read (its gauge clicked;
- * slice 4) (exhibit_view::event_id() makes the same ids). Readouts (exhibitreadouts.js) are read off the shared time,
- * so every browser shows the same value; the panel lists each one's value, the gauges' words for every reader.
+ * <id>-marker-<id> for each marked moment reached, <id>-readout-<id> for each readout read (its gauge clicked, or its
+ * line in the panel; slice 4) (exhibit_view::event_id() makes the same ids). Readouts (exhibitreadouts.js) are read off
+ * the shared time, so every browser shows the same value; the panel lists each one's value, the gauges' words for every
+ * reader.
  *
  * @module     vrroomruntime_builtin/exhibit
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -1064,31 +1065,40 @@ export const createExhibits = (THREE, env) => {
                 dt.textContent = v.title || v.id;
                 const dd = document.createElement('dd');
                 dd.dataset.readout = v.id;
+                // The value is a button: a click or Enter on it reads the readout, as a click on its gauge does. Not
+                // every readout has a gauge (only those shown as one), and keyboard users read the panel.
+                const line = document.createElement('button');
+                line.type = 'button';
+                line.className = 'vrroom-exhibit-readoutline';
+                line.dataset.action = 'vrroom-exhibit-readout';
+                line.dataset.readout = v.id;
+                dd.append(line);
                 return [dt, dd];
             }));
         }
         // A simulation may give an output a tooltip (outputs().tips: the orrery's time in UTC).
         const tips = x.simout && x.simout.tips ? x.simout.tips : {};
         values.forEach((v) => {
-            const dd = list.querySelector(`dd[data-readout="${v.id}"]`);
-            if (dd && dd.textContent !== v.text) {
-                dd.textContent = v.text;
+            const line = list.querySelector(`[data-action="vrroom-exhibit-readout"][data-readout="${v.id}"]`);
+            if (line && line.textContent !== v.text) {
+                line.textContent = v.text;
             }
             const readout = (x.ex.readouts || []).find((r) => r.id === v.id);
             const tip = readout && readout.source === 'sim' ? tips[readout.output] : '';
-            if (dd && (dd.dataset.tip || '') !== (tip || '')) {
+            if (line && (line.dataset.tip || '') !== (tip || '')) {
                 if (tip) {
-                    setTip(dd, tip, `vrroom-exhibit-tip-readout-${v.id}`);
+                    setTip(line, tip, `vrroom-exhibit-tip-readout-${v.id}`);
                 } else {
-                    delete dd.dataset.tip;
-                    dd.removeAttribute('aria-describedby');
+                    delete line.dataset.tip;
+                    line.removeAttribute('aria-describedby');
                 }
             }
         });
     };
 
     /**
-     * A readout read (its gauge clicked or selected): counted, its line shown and marked; in a headset, its card.
+     * A readout read (its gauge clicked or selected, or its line in the panel): counted, its line shown and marked; in a
+     * headset, its card.
      *
      * @param {Object} x The exhibit.
      * @param {string} id The readout's id.
@@ -1661,6 +1671,8 @@ export const createExhibits = (THREE, env) => {
             actSim(x, target.dataset.id);
             showSim(x);
         },
+        // A readout's line in the panel: read, as a click on its gauge.
+        'vrroom-exhibit-readout': (x, target) => readReadout(x, target.dataset.readout),
         'vrroom-exhibit-close': () => {
             closePanel();
             canvas.focus({preventScroll: true});

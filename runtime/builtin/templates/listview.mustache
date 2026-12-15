@@ -31,7 +31,8 @@
     Item fields: id, sceneid, title (plain text), html (server-formatted), text (plain text),
     imageurl, alt (a picture's description, else its title), ismodel, isaudio, isvideo, mediaurl,
     exhibit (null, or an exhibit's summary, parts: [{title, text}], hasmoments, moments: [{title}], hasreadouts,
-        readoutheads: [{title}], readoutrows: [{moment, cells: [{value}]}], hasinside, insidescale, insiderides: [{title}]),
+        readoutheads: [{title}], readoutrows: [{moment, cells: [{value}]}], readevents (the readouts' event ids, by
+        spaces), readitem (the exhibit's item id), hasinside, insidescale, insiderides: [{title}]),
     portaltext (plain text), only3d (plain text: a task done only in the 3D room), uselabel (plain text,
     empty when the item has no use button), hidden, slot, contentmedia (a hotspot's pictures, audio
     and video: list of {url, alt, isimage, isaudio, isvideo}); others also roomlabel.
@@ -102,7 +103,7 @@
                             {{#summary}}<p>{{summary}}</p>{{/summary}}
                             <dl class="vrroom-list-exhibit">{{#parts}}<dt>{{title}}</dt><dd>{{text}}</dd>{{/parts}}</dl>
                             {{#hasmoments}}<p class="mb-1">{{#str}}exhibitmoments, vrroomruntime_builtin{{/str}}:</p><ul>{{#moments}}<li>{{title}}</li>{{/moments}}</ul>{{/hasmoments}}
-                            {{#hasreadouts}}<table class="table table-sm vrroom-list-readouts"><caption>{{#str}}exhibitreadouts, vrroomruntime_builtin{{/str}}</caption><thead><tr><th scope="col">{{#str}}exhibitmoments, vrroomruntime_builtin{{/str}}</th>{{#readoutheads}}<th scope="col">{{title}}</th>{{/readoutheads}}</tr></thead><tbody>{{#readoutrows}}<tr><th scope="row">{{moment}}</th>{{#cells}}<td>{{value}}</td>{{/cells}}</tr>{{/readoutrows}}</tbody></table>{{/hasreadouts}}
+                            {{#hasreadouts}}<table class="table table-sm vrroom-list-readouts" data-readouts="{{readevents}}" data-item="{{readitem}}"><caption>{{#str}}exhibitreadouts, vrroomruntime_builtin{{/str}}</caption><thead><tr><th scope="col">{{#str}}exhibitmoments, vrroomruntime_builtin{{/str}}</th>{{#readoutheads}}<th scope="col">{{title}}</th>{{/readoutheads}}</tr></thead><tbody>{{#readoutrows}}<tr><th scope="row">{{moment}}</th>{{#cells}}<td>{{value}}</td>{{/cells}}</tr>{{/readoutrows}}</tbody></table>{{/hasreadouts}}
                             {{#hassim}}<p class="mb-1">{{#str}}exhibitsimlist, vrroomruntime_builtin{{/str}}</p><ul>{{#simparams}}<li>{{title}}: {{range}} ({{#str}}exhibitsimstart, vrroomruntime_builtin, {{start}}{{/str}})</li>{{/simparams}}</ul>{{/hassim}}
                             {{#hasinside}}<p class="mb-1">{{#str}}exhibitinsidescale, vrroomruntime_builtin, {{insidescale}}{{/str}}</p>{{#insiderides}}<p class="mb-1">{{#str}}exhibitinsideride, vrroomruntime_builtin{{/str}}: {{title}}</p>{{/insiderides}}{{/hasinside}}
                             {{/exhibit}}
@@ -144,7 +145,7 @@
                     {{#summary}}<p>{{summary}}</p>{{/summary}}
                     <dl class="vrroom-list-exhibit">{{#parts}}<dt>{{title}}</dt><dd>{{text}}</dd>{{/parts}}</dl>
                     {{#hasmoments}}<p class="mb-1">{{#str}}exhibitmoments, vrroomruntime_builtin{{/str}}:</p><ul>{{#moments}}<li>{{title}}</li>{{/moments}}</ul>{{/hasmoments}}
-                    {{#hasreadouts}}<table class="table table-sm vrroom-list-readouts"><caption>{{#str}}exhibitreadouts, vrroomruntime_builtin{{/str}}</caption><thead><tr><th scope="col">{{#str}}exhibitmoments, vrroomruntime_builtin{{/str}}</th>{{#readoutheads}}<th scope="col">{{title}}</th>{{/readoutheads}}</tr></thead><tbody>{{#readoutrows}}<tr><th scope="row">{{moment}}</th>{{#cells}}<td>{{value}}</td>{{/cells}}</tr>{{/readoutrows}}</tbody></table>{{/hasreadouts}}
+                    {{#hasreadouts}}<table class="table table-sm vrroom-list-readouts" data-readouts="{{readevents}}" data-item="{{readitem}}"><caption>{{#str}}exhibitreadouts, vrroomruntime_builtin{{/str}}</caption><thead><tr><th scope="col">{{#str}}exhibitmoments, vrroomruntime_builtin{{/str}}</th>{{#readoutheads}}<th scope="col">{{title}}</th>{{/readoutheads}}</tr></thead><tbody>{{#readoutrows}}<tr><th scope="row">{{moment}}</th>{{#cells}}<td>{{value}}</td>{{/cells}}</tr>{{/readoutrows}}</tbody></table>{{/hasreadouts}}
                     {{#hasinside}}<p class="mb-1">{{#str}}exhibitinsidescale, vrroomruntime_builtin, {{insidescale}}{{/str}}</p>{{#insiderides}}<p class="mb-1">{{#str}}exhibitinsideride, vrroomruntime_builtin{{/str}}: {{title}}</p>{{/insiderides}}{{/hasinside}}
                     {{/exhibit}}
                     {{#isaudio}}<audio controls preload="none" src="{{mediaurl}}" aria-label="{{title}}" data-region="vrroom-media" data-item="{{id}}" data-scene="{{sceneid}}"></audio>{{/isaudio}}

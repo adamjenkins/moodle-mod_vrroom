@@ -38,6 +38,7 @@ import {createItemIcon} from 'vrroomruntime_builtin/inventory';
 import {renderQuestion} from 'vrroomruntime_builtin/question';
 import {mediaItems} from 'vrroomruntime_builtin/media';
 import {valueAt, shown} from 'vrroomruntime_builtin/exhibitreadouts';
+import {eventId} from 'vrroomruntime_builtin/exhibit';
 import {BADGES, region, plainText, announce, showMessage, clearMessage, startScene} from 'vrroomruntime_builtin/util';
 import {createMeterHud, shownMeters} from 'vrroomruntime_builtin/meterview';
 import {createRoleChoice} from 'vrroomruntime_builtin/rolechoice';
@@ -127,7 +128,8 @@ const questionSlot = (item, content) => {
 
 /**
  * An exhibit in the list: what it is, its parts and what each does, its marked moments (the 3D tools' words), and its
- * readouts' values at each marked moment (the gauges' table; slice 4).
+ * readouts' values at each marked moment (the gauges' table; slice 4). The table read (its card or station opened)
+ * counts as each of its readouts read, as a click on a gauge or on a line of the panel does in 3D (readevents).
  *
  * @param {Object} item Interactable.
  * @returns {Object|null}
@@ -151,6 +153,8 @@ const exhibitContext = (item) => {
         readoutheads: readouts.map((r) => ({title: plainText(r.unit ? `${r.title || r.id} (${r.unit})` : r.title || r.id)})),
         readoutrows: markers.map((m) => ({moment: plainText(m.title || m.id),
             cells: readouts.map((r) => ({value: shown(valueAt(r.table, m.t))}))})),
+        readevents: readouts.map((r) => eventId(item.id, 'readout', r.id)).join(' '),
+        readitem: item.id,
         ...insideContext(inside),
         ...simContext(sim),
     };
@@ -995,6 +999,17 @@ export const start = (root, session, config) => {
                 (first || talkbutton).focus();
             };
 
+            // An exhibit's readouts table shown (its card or its station opened): each of its readouts counts as read, as
+            // in 3D a click on its gauge or on its line of the panel (exhibit.js readReadout); not a locked exhibit's.
+            const readTables = (body, sceneid) => {
+                body.querySelectorAll('[data-readouts]').forEach((table) => {
+                    if (!session.isObjectLocked(table.dataset.item)) {
+                        table.dataset.readouts.split(' ').filter((id) => id).forEach((id) => {
+                            session.record('interacted', 'object', id, sceneid);
+                        });
+                    }
+                });
+            };
             const openStation = (button, quiet) => {
                 const station = button.closest('[data-region="vrroom-station"]');
                 const zoneid = button.dataset.zone;
@@ -1023,6 +1038,7 @@ export const start = (root, session, config) => {
                 interactables.filter((i) => i.zone === zoneid && i.kind === 'hotspot').forEach((i) => {
                     session.record('interacted', 'object', i.id, sceneid);
                 });
+                readTables(body, sceneid);
                 renderQuestions(body);
             };
 
@@ -1042,6 +1058,7 @@ export const start = (root, session, config) => {
                 button.setAttribute('aria-expanded', 'true');
                 session.setScene(card.dataset.scene);
                 session.record('interacted', 'object', button.dataset.item, card.dataset.scene);
+                readTables(body, card.dataset.scene);
                 renderQuestions(body);
             };
 

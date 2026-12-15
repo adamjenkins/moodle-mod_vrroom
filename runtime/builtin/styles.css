@@ -2441,6 +2441,24 @@ html.vrroom-noscroll body {
     outline-offset: 2px;
 }
 
+/* A readout's value: a button that reads it (a click or Enter), shown as the value with a dotted underline. */
+.vrroom-exhibit-readouts .vrroom-exhibit-readoutline {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+    text-decoration: underline dotted;
+    text-underline-offset: 2px;
+}
+
+.vrroom-exhibit-readouts .vrroom-exhibit-readoutline:focus-visible {
+    outline: 2px solid #ffc107;
+    outline-offset: 2px;
+}
+
 /* Inside an exhibit (exhibitinside.js): the bar of choices, and the vignette while moving or going in and out. */
 .vrroom-inside-bar {
     position: absolute;
