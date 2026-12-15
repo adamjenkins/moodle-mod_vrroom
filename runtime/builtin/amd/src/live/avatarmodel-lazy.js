@@ -2418,11 +2418,14 @@ const makeWatch = (THREE, geometries, materials) => {
  * m/s, across and, ripple of it, through the cloth, in waves running down it), its
  * lengths kept by iterations passes of substep s, and points two apart at least unfold of their length apart (it bends
  * but never folds through itself). It stays outside the body and the arms (clear behind the back, arms
- * beyond the shoulders) and never comes in front of them. Made in code: no model, no texture.
+ * beyond the shoulders) and never comes in front of them; and wherever the arms go it is pushed out of their way
+ * (limbs: each arm's upper and fore radii, m, times the body's limbThickness(), and clear more for a sleeve and the
+ * cloth, from a share of the upper arm down: owner, 2026-12-15, "the cape should be pushed out of the way"). Made in code: no model, no texture.
  */
 export const CAPE = Object.freeze({cols: 10, rows: 9, wrap: 1.85, over: 0.04, rise: 0.04, collar: 0.07, flare: 0.8,
     length: 0.95, drag: 4, flutter: 2.2, ripple: 0.6, unfold: 0.85, gravity: 9.8, substep: 1 / 120, iterations: 4, clear: 0.025,
-    arms: 0.08, colour: 0xb3141c, clasp: {radius: 0.026, colour: 0xd4af37}, modes: ['fly', 'noclip']});
+    arms: 0.08, limbs: {upper: 0.054, fore: 0.045, clear: 0.022, from: 0.25}, colour: 0xb3141c,
+    clasp: {radius: 0.026, colour: 0xd4af37}, modes: ['fly', 'noclip']});
 
 /**
  * The ghost of flying through walls (owner, 2026-12-05: "a little bit see-through, so a little ghosty ... still be
@@ -6176,6 +6179,7 @@ export const createAvatar = (THREE, appearance, options) => {
         capeinverse.copy(capematrix).invert();
         const cols = CAPE.cols + 1;
         const body = capeBody(spec);
+        const arms = capeArms(spec);
         const world = (v) => capev.set(v[0], v[1], v[2]).applyMatrix4(capematrix).toArray();
         const anchors = body.top.map(world);
         const moved = capesim ? Math.hypot(...[0, 1, 2].map((k) => anchors[0][k] - capesim.anchors[0][k])) : Infinity;
@@ -6225,6 +6229,7 @@ export const createAvatar = (THREE, appearance, options) => {
                 }
             }
             clearBody(p, body);
+            clearArms(p, arms);
         }
         capesim.anchors = anchors;
         const position = cape.geometry.attributes.position;
@@ -6349,6 +6354,66 @@ export const createAvatar = (THREE, appearance, options) => {
                 capev.applyMatrix4(capematrix);
                 p[i] = capev.toArray();
             }
+        }
+    }
+
+    /**
+     * The arms as the cape keeps out of them, now (the arms are placed before the cape each frame): a capsule for each
+     * upper arm (from CAPE.limbs.from of the way down, clear of the shoulder the cape hangs from) and each forearm, in
+     * the avatar's frame, as the cape's points are. None without arms of ours (a costume model).
+     *
+     * @param {Object} spec Body shape.
+     * @returns {Object[]} [{a, b, r}]
+     */
+    function capeArms(spec) {
+        if (!upperbody || outfit) {
+            return [];
+        }
+        const thick = limbThickness(spec.radius);
+        const L = CAPE.limbs;
+        const out = [];
+        upperbody.joints.forEach((j) => {
+            if (!j || !Array.isArray(j.shoulder) || !Array.isArray(j.elbow) || !Array.isArray(j.wrist)) {
+                return;
+            }
+            const from = [0, 1, 2].map((i) => j.shoulder[i] + (j.elbow[i] - j.shoulder[i]) * L.from);
+            out.push({a: from, b: j.elbow, r: L.upper * thick + L.clear, top: {a: j.shoulder, r: L.upper * thick}},
+                {a: j.elbow, b: j.wrist, r: L.fore * thick + L.clear});
+        });
+        return out;
+    }
+
+    /**
+     * Push the cape's free points out of the arms (capeArms()), each straight out from the arm's middle line; and its
+     * top edge (hung from the shoulders) out of the upper arm's skin from the shoulder down, as a raised arm passes it.
+     *
+     * @param {number[][]} p Points (changed).
+     * @param {Object[]} arms capeArms().
+     */
+    function clearArms(p, arms) {
+        const cols = CAPE.cols + 1;
+        for (let i = 0; i < p.length; i++) {
+            const v = p[i];
+            arms.forEach((arm) => {
+                if (i < cols && !arm.top) {
+                    return;
+                }
+                const a = i < cols ? arm.top.a : arm.a;
+                const r = i < cols ? arm.top.r : arm.r;
+                const b = arm.b;
+                const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+                const len = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2] || 1e-9;
+                const t = Math.max(0, Math.min(1, ((v[0] - a[0]) * ab[0] + (v[1] - a[1]) * ab[1] + (v[2] - a[2]) * ab[2]) / len));
+                const d = [0, 1, 2].map((k) => v[k] - a[k] - ab[k] * t);
+                const l = Math.hypot(d[0], d[1], d[2]);
+                if (l < r) {
+                    // Straight out; a point on the middle line goes out behind the arm (the body's back, -Z ahead).
+                    const dir = l > 1e-6 ? d.map((x) => x / l) : [0, 0, 1];
+                    for (let k = 0; k < 3; k++) {
+                        v[k] = a[k] + ab[k] * t + dir[k] * r;
+                    }
+                }
+            });
         }
     }
 
@@ -7915,6 +7980,23 @@ export const createAvatar = (THREE, appearance, options) => {
          */
         acting() {
             return action ? action.name : '';
+        },
+
+        /**
+         * Where this avatar's arm's joints are now, in the world (the cape keeps clear of them; tests).
+         *
+         * @param {string} side 'left' or 'right'.
+         * @returns {Object|null} {shoulder, elbow, wrist} each [x, y, z]; null without arms of ours or a pose yet.
+         */
+        armJoints(side) {
+            const k = SIDES.indexOf(side);
+            const joints = upperbody && !outfit && lastpose && k >= 0 ? upperbody.joints[k] : null;
+            if (!joints || !Array.isArray(joints.shoulder) || !Array.isArray(joints.elbow) || !Array.isArray(joints.wrist)) {
+                return null;
+            }
+            group.updateMatrixWorld();
+            const world = (a) => group.localToWorld(new THREE.Vector3(a[0], a[1], a[2])).toArray();
+            return {shoulder: world(joints.shoulder), elbow: world(joints.elbow), wrist: world(joints.wrist)};
         },
 
         /**

@@ -150,6 +150,12 @@ const CAPSULE_RADIUS = 0.18;
 /** How far an arm may stretch to reach a tracked hand (times its own length). */
 const STRETCH = 1.4;
 
+/**
+ * How near its full reach (a share of it) a limb that may stretch starts to bend less than the distance asks and stretch
+ * the rest (solveArm()): the elbow comes onto the line smoothly instead of snapping onto it.
+ */
+const SOFT_REACH = 0.06;
+
 /** Where the shoulder joint sits: out from the axis in body radii, down from the top in half body heights. */
 const SHOULDER = Object.freeze({out: 0.86, down: 0.2});
 
@@ -307,6 +313,10 @@ export const GAIT = Object.freeze({
     cadencemax: 2.4,
     lift: 0.11,
     bob: 0.025,
+    // How round roundAbs() makes a |cos| at its corner, and how far into the swing (its sin, from half as far before
+    // it) a foot's pitch takes to grow smoothly from the stance's to the swing's.
+    round: 0.25,
+    lifting: 0.3,
     twist: 0.07,
     lean: 0.035,
     leanmax: 0.07,
@@ -435,7 +445,17 @@ export const solveArm = (start, end, upper, fore, pole, maxstretch = STRETCH) =>
     let stretch = 1;
     let a = upper;
     let b = fore;
-    if (distance > reach * 0.999) {
+    const soft = SOFT_REACH * reach;
+    if (maxstretch > 1 && distance > reach - soft) {
+        // Near its full reach the limb bends as for a distance that comes up to its reach only slowly, and stretches by
+        // the rest, so its end is still where it is wanted: bent for the very distance, the middle joint went out from
+        // the line as the root of what was left of the reach and snapped onto it (a walking arm's elbow jumped 4 cm in a
+        // frame as the swing straightened it; tests/js/avatarwalkjerk.test.mjs).
+        const bent = reach - soft * Math.exp(-(distance - (reach - soft)) / soft);
+        stretch = Math.min(maxstretch, distance / bent);
+        a *= stretch;
+        b *= stretch;
+    } else if (distance > reach * 0.999) {
         stretch = Math.max(1, Math.min(maxstretch, distance / (reach * 0.999)));
         a *= stretch;
         b *= stretch;
@@ -540,6 +560,30 @@ export const stepGait = (gait, head, yaw, at, still = false) => {
  * @param {number} side 0 left, 1 right.
  * @returns {Object} {forward, lift, pitch (radians, toe up positive)}
  */
+/**
+ * 0 below a, 1 above b, and a smooth S between (no corner at either end).
+ *
+ * @param {number} a Where it starts to rise.
+ * @param {number} b Where it is all the way up.
+ * @param {number} x The value.
+ * @returns {number}
+ */
+const smoothstep = (a, b, x) => {
+    const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+};
+
+/**
+ * |x| with its corner at 0 rounded off (as |x| from ±1 to past the round, 0 at 0, 1 at ±1): a walk's bob and a foot's
+ * lift went as |cos|, whose corner at every passing step was a jolt in a single frame (owner, 2026-12-15: "as he's
+ * walking along, he sort of seems to shake a bit"; tests/js/avatarwalkjerk.test.mjs).
+ *
+ * @param {number} x Between -1 and 1.
+ * @returns {number} Between 0 and 1.
+ */
+const roundAbs = (x) => (Math.sqrt(x * x + GAIT.round * GAIT.round) - GAIT.round) /
+    (Math.sqrt(1 + GAIT.round * GAIT.round) - GAIT.round);
+
 export const footStep = (gait, side) => {
     const s = gait.phase + (side === 0 ? 0 : Math.PI);
     const w = gait.weight;
@@ -549,8 +593,9 @@ export const footStep = (gait, side) => {
         forward: (gait.step / 2) * Math.cos(s) * w,
         // The swing lifts the foot; at the ends of the stride the heel (in front) or the toe (behind)
         // stays down while the ankle rises, so the legs reach without crouching.
-        lift: (GAIT.lift * Math.min(1, 0.6 + gait.speed * 0.3) * swing + 0.045 * Math.abs(Math.cos(s))) * w,
-        pitch: 0.28 * Math.cos(s) * w * (swing > 0 ? 1 : 0.4),
+        lift: (GAIT.lift * Math.min(1, 0.6 + gait.speed * 0.3) * swing + 0.045 * roundAbs(Math.cos(s))) * w,
+        // Its pitch grows as it leaves the ground (it flipped by 0.17 rad there in a single frame, on every step).
+        pitch: 0.28 * Math.cos(s) * w * (0.4 + 0.6 * smoothstep(-GAIT.lifting / 2, GAIT.lifting, -Math.sin(s))),
     };
 };
 
@@ -587,7 +632,7 @@ export const walkTwist = (gait) => (gait && gait.weight ? GAIT.twist * Math.cos(
  * @returns {number} Metres (zero or below).
  */
 export const walkBob = (gait) => (gait && gait.weight ?
-    -GAIT.bob * Math.abs(Math.cos(gait.phase)) * gait.weight : 0);
+    -GAIT.bob * roundAbs(Math.cos(gait.phase)) * gait.weight : 0);
 
 /**
  * How far the torso leans into the walk (radians, top forwards when walking forwards).
