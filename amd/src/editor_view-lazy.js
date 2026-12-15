@@ -1228,25 +1228,26 @@ export const init = (stage, model, context) => {
     /**
      * End picking a point.
      *
-     * @param {number[]|null} at [x, y, z], or null (cancelled)
+     * @param {number[]|null|undefined} at [x, y, z]; null: cancelled (Escape); undefined: another pick took over
      */
     const endPick = (at) => {
         const resolve = picking;
         picking = null;
         canvas.classList.remove('vrroom-editor-picking');
         if (resolve) {
-            resolve(at ? at.map((v) => Math.round(Number(v) * 100) / 100 + 0) : null);
+            resolve(Array.isArray(at) ? at.map((v) => Math.round(Number(v) * 100) / 100 + 0) : at);
         }
     };
     /**
      * Wait for a point in the room: the next click on the room's surface, or Enter in the view (the point in front of
-     * where the teacher stands there, getPlacement). Escape, or another pick, cancels (null). The view takes the
-     * focus so the keys work at once.
+     * where the teacher stands there, getPlacement). Escape cancels (null); another pick takes over (undefined, so
+     * the one taken over leaves the focus alone). The view comes into sight and takes the focus, so a click or a key
+     * works at once.
      *
-     * @returns {Promise<number[]|null>} [x, y, z]
+     * @returns {Promise<number[]|null|undefined>} [x, y, z]
      */
     const pickPoint = () => {
-        endPick(null);
+        endPick(undefined);
         if (photomode || !handle) {
             return Promise.resolve(null);
         }
@@ -1254,6 +1255,7 @@ export const init = (stage, model, context) => {
             stopPlacing();
         }
         canvas.classList.add('vrroom-editor-picking');
+        canvas.scrollIntoView({block: 'nearest'});
         canvas.focus({preventScroll: true});
         return new Promise((resolve) => {
             picking = resolve;
@@ -2012,7 +2014,7 @@ export const init = (stage, model, context) => {
         /** Release the renderer and everything else. */
         destroy: () => {
             destroyed = true;
-            endPick(null);
+            endPick(undefined);
             people.dispose();
             unsubscribers.forEach((u) => u());
             renderer.setAnimationLoop(null);

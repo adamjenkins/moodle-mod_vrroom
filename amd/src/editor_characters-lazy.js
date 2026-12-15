@@ -914,6 +914,10 @@ export const init = (region, model, context, deps) => {
             }
             const key = button.dataset.key;
             deps.view.pickPoint().then((at) => {
+                if (at === undefined) {
+                    // Another pick took over: it has the focus.
+                    return null;
+                }
                 if (at) {
                     edit(c.id, 'pointat', {i: i, at: at});
                 }
