@@ -81,8 +81,13 @@ const smooth = () => {
     }
 };
 
+/** @var {WeakMap} The cues given to each list: {refresh(), dispose()}, by element. */
+const attached = new WeakMap();
+
 /**
- * Give a scrolling list its cues.
+ * Give a scrolling list its cues. A list has one pair at a time: cues given again replace the ones it has. Two pairs
+ * would each move their own to the very top and bottom, each move a change the other sees, and the page would hang
+ * (the 3D room started again after the list view kept the exhibit panel's first pair, 2026-12-15).
  *
  * @param {HTMLElement|null} element The list (it scrolls up and down: overflow-y auto).
  * @returns {Object} {refresh(), dispose()}
@@ -90,6 +95,9 @@ const smooth = () => {
 export const attachScrollCue = (element) => {
     if (!element) {
         return {refresh: () => null, dispose: () => null};
+    }
+    if (attached.has(element)) {
+        attached.get(element).dispose();
     }
     const below = makeCue('below');
     const above = makeCue('above');
@@ -141,11 +149,14 @@ export const attachScrollCue = (element) => {
     }
     refresh();
 
-    return {
+    const handle = {
         refresh: refresh,
 
         /** Remove the cues and the listeners. */
         dispose() {
+            if (attached.get(element) === handle) {
+                attached.delete(element);
+            }
             if (mutations) {
                 mutations.disconnect();
             }
@@ -158,4 +169,6 @@ export const attachScrollCue = (element) => {
             above.remove();
         },
     };
+    attached.set(element, handle);
+    return handle;
 };

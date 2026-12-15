@@ -1775,27 +1775,33 @@ export const createExhibits = (THREE, env) => {
         e.preventDefault();
         moveCut(open, e.code === 'BracketRight' ? 0.05 : -0.05);
     };
+    // A simulation's slider shows its effect while it is dragged (sent at most every SIM_SEND_EVERY ms).
+    const onPanelInput = (e) => {
+        if (open && open.ex.time && e.target.dataset.region === 'vrroom-exhibit-speed') {
+            showSpeed(open.ex.time.speeds, speedSteps(open.ex.time.speeds)[Math.round(Number(e.target.value))]);
+            return;
+        }
+        if (open && e.target.dataset.region === 'vrroom-exhibit-simparam') {
+            changeSim(open, Number(e.target.dataset.index), Number(e.target.value), false);
+            showSim(open);
+        }
+    };
+    // The panel is the page's, and stays when the room stops (the list view, then the room again): what is given to
+    // it here goes in dispose().
+    let bodycue = null;
+    let bodysize = null;
     if (panel) {
         panel.addEventListener('click', onPanelClick);
         panel.addEventListener('change', onPanelChange);
-        // A simulation's slider shows its effect while it is dragged (sent at most every SIM_SEND_EVERY ms).
-        panel.addEventListener('input', (e) => {
-            if (open && open.ex.time && e.target.dataset.region === 'vrroom-exhibit-speed') {
-                showSpeed(open.ex.time.speeds, speedSteps(open.ex.time.speeds)[Math.round(Number(e.target.value))]);
-                return;
-            }
-            if (open && e.target.dataset.region === 'vrroom-exhibit-simparam') {
-                changeSim(open, Number(e.target.dataset.index), Number(e.target.value), false);
-                showSim(open);
-            }
-        });
+        panel.addEventListener('input', onPanelInput);
         root.addEventListener('keydown', onKey);
         // The controls that scroll in a short view say there is more (a fade and a chevron at the cut edge).
         if (q('body')) {
-            attachScrollCue(q('body'));
+            bodycue = attachScrollCue(q('body'));
             // A panel that changes width (the window turned, a phone's bar shown) fits its rows of buttons again.
             if (typeof ResizeObserver === 'function') {
-                new ResizeObserver(() => fitRows(q('body'))).observe(q('body'));
+                bodysize = new ResizeObserver(() => fitRows(q('body')));
+                bodysize.observe(q('body'));
             }
         }
     }
@@ -2574,7 +2580,17 @@ export const createExhibits = (THREE, env) => {
             if (panel) {
                 panel.removeEventListener('click', onPanelClick);
                 panel.removeEventListener('change', onPanelChange);
+                panel.removeEventListener('input', onPanelInput);
                 root.removeEventListener('keydown', onKey);
+            }
+            if (bodycue) {
+                bodycue.dispose();
+            }
+            if (bodysize) {
+                bodysize.disconnect();
+            }
+            if (typeof hideTip.dispose === 'function') {
+                hideTip.dispose();
             }
             exhibits.forEach((x) => {
                 x.strip.dispose();

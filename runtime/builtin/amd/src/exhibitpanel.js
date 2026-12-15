@@ -327,10 +327,13 @@ export const tipPlace = (row, control, tip, panel, view) => {
  * technology: the control's description says the same.
  *
  * @param {HTMLElement} panel The panel.
- * @returns {Function} Hide the tooltip now.
+ * @returns {Function} Hide the tooltip now; its dispose() takes the tooltip and its listeners away.
  */
 export const attachTips = (panel) => {
     const doc = panel.ownerDocument;
+    // Every listener goes with dispose() (the room started again after the list view adds its own).
+    const listening = new AbortController();
+    const on = {signal: listening.signal};
     const tip = doc.createElement('div');
     tip.className = 'vrroom-exhibit-tip d-none';
     tip.setAttribute('aria-hidden', 'true');
@@ -378,20 +381,20 @@ export const attachTips = (panel) => {
                 show(control);
             }
         }, HOVER_DELAY);
-    });
+    }, on);
     panel.addEventListener('pointerout', (e) => {
         const control = tipped(e);
         if (e.pointerType !== 'touch' && control && !control.contains(e.relatedTarget)) {
             hide();
         }
-    });
+    }, on);
     panel.addEventListener('focusin', (e) => {
         const control = tipped(e);
         if (control && !down && control.matches(':focus-visible')) {
             show(control);
         }
-    });
-    panel.addEventListener('focusout', hide);
+    }, on);
+    panel.addEventListener('focusout', hide, on);
     panel.addEventListener('pointerdown', (e) => {
         const control = tipped(e);
         held = false;
@@ -404,7 +407,7 @@ export const attachTips = (panel) => {
                 show(control);
             }, LONG_PRESS);
         }
-    });
+    }, on);
     // A finger that moves (dragging a slider, scrolling the panel) is not a long press.
     panel.addEventListener('pointermove', (e) => {
         const moved = pressAt ? Math.hypot(e.clientX - pressAt[0], e.clientY - pressAt[1]) : 0;
@@ -412,7 +415,7 @@ export const attachTips = (panel) => {
             clearTimeout(timer);
             pressAt = null;
         }
-    });
+    }, on);
     doc.addEventListener('pointerup', () => {
         down = false;
         pressAt = null;
@@ -420,12 +423,12 @@ export const attachTips = (panel) => {
         if (held) {
             timer = setTimeout(hide, 1500);
         }
-    }, true);
+    }, {capture: true, signal: listening.signal});
     doc.addEventListener('pointercancel', () => {
         down = false;
         pressAt = null;
         hide();
-    }, true);
+    }, {capture: true, signal: listening.signal});
     // A long press shows the tooltip; it does not press the control too. Any other click hides it.
     panel.addEventListener('click', (e) => {
         if (held) {
@@ -435,17 +438,22 @@ export const attachTips = (panel) => {
             return;
         }
         hide();
-    }, true);
+    }, {capture: true, signal: listening.signal});
     panel.addEventListener('contextmenu', (e) => {
         if (held) {
             e.preventDefault();
         }
-    });
+    }, on);
     panel.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && current) {
             e.stopPropagation();
             hide();
         }
-    });
+    }, on);
+    hide.dispose = () => {
+        listening.abort();
+        hide();
+        tip.remove();
+    };
     return hide;
 };
