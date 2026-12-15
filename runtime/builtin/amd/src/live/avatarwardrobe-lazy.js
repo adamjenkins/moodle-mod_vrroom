@@ -582,14 +582,14 @@ const LEG_FILL = Object.freeze({thigh: [0.078, 0.1], thightaper: [0.25, 0.34], s
  * @param {number} dx The direction's x.
  * @param {number} dz The direction's z.
  * @param {number} radius How far out the cloth is there (m).
- * @param {number} segments How many columns the cloth has round (a leg counts within one column's spacing of this one's
- *     line: one off to the side, a shin seen past a gap between them, held the columns between the shins out at its far
- *     side in a flat sheet).
+ * @param {number} segments How many columns the cloth has round (a robe on a chair: a leg counts within one column's
+ *     spacing of this one's line: one off to the side, a shin seen past a gap between them, held the columns between the
+ *     shins out at its far side in a flat sheet), or 0 (any leg in its way counts).
  * @returns {number} m (0 if no sample lies there).
  */
 const legsOut = (samples, top, bottom, dx, dz, radius, segments) => {
     let out = 0;
-    const spacing = radius * 2 * Math.PI / segments;
+    const spacing = segments ? radius * 2 * Math.PI / segments : Infinity;
     samples.forEach(([sx, sy, sz, sr]) => {
         const along = sx * dx + sz * dz;
         const beside = Math.abs(sx * dz - sz * dx);
@@ -715,9 +715,10 @@ const smoothBehind = (positions, cols, shift, rings, chair, top) => {
             const was = radius.slice();
             for (let i = 1; i < n - 1; i++) {
                 // Behind the hips: fully from 60 degrees off straight behind, fading out to the sides.
-                // And at the front's corners (45 degrees off straight ahead, beside the knees: no leg there), where
-                // the cloth falling over the seat's side meets the cloth hanging from the knees in a box's edge.
-                const corner = r >= 2 && cols[i].dz < 0 ? Math.max(0, 2 * Math.abs(cols[i].dx * cols[i].dz) * 2 - 1) : 0;
+                // And, a robe on a chair, at the front's corners (45 degrees off straight ahead, beside the knees: no leg
+                // there), where the cloth falling over the seat's side meets the cloth hanging from the knees in a box's
+                // edge.
+                const corner = chair && r >= 2 && cols[i].dz < 0 ? Math.max(0, 4 * Math.abs(cols[i].dx * cols[i].dz) - 1) : 0;
                 const w = cols[i].still ? 0 : Math.max(corner, Math.min(1, (cols[i].dz - 0.2) / 0.3));
                 const even = ((was[i - 1] + was[i + 1]) / 2 - was[i]) / 2;
                 // Elsewhere over the legs only outwards, so never into a leg (a point drawn in from its neighbours).
@@ -965,8 +966,9 @@ const hangingCloth = (kit, material, spec) => {
                 }
             });
             const seatfront = kneefront + CLOTH.seatedge;
-            // Robes (to the ankle; a skirt to mid-calf lies on the seat): a chair's seat in the body's frame (from the ring's middle, as the cloth's points are): its middle, half its
-            // width (none for a bench) and whether a back stops the cloth behind.
+            // Robes (to the ankle; a skirt to mid-calf lies on the seat): a chair's seat in the body's frame (from the
+            // ring's middle, as the cloth's points are): its middle, half its width (none for a bench) and whether a back
+            // stops the cloth behind.
             let chairseat = null;
             if (seated > 0 && state.seat && Array.isArray(state.seat.at) && spec.length > CLOTH.longcloth) {
                 const ox = state.seat.at[0] - centre[0];
@@ -1051,16 +1053,18 @@ const hangingCloth = (kit, material, spec) => {
                             // run forwards at its height): pushed out past them it stood out along the thighs in a fin.
                             y = Math.min(waist, Math.max(y, legsTop(samples, dx, dz, radius)));
                         } else if (seated > 0) {
-                            // In front, from the lap it falls back a little as it goes down (between the shins it hung
+                            // A robe on a chair: in front, from the lap it falls back a little as it goes down (between the shins it hung
                             // plumb from the knees in a flat sheet; MAVR Overseer, 2026-12-15), but stays in front of the
                             // seat's edge (falling back past it, it went into the seat) ...
-                            const sag = across && dz < 0 ? CLOTH_SAG * seated * (d - across) : 0;
-                            const edge = sag ? (seatfront - SEAT_ROUND) / dz : radius;
-                            radius = Math.max(sag ? r0 : radius, Math.min(radius, edge), radius - sag);
+                            const ahead = chairseat && across && dz < 0;
+                            const edge = ahead ? (seatfront - SEAT_ROUND) / dz : radius;
+                            radius = Math.max(ahead ? r0 : radius, Math.min(radius, edge),
+                                radius - (ahead ? CLOTH_SAG * seated * (d - across) : 0));
                             // ... outside any part of the legs between the lap and here in its way (a shin going forwards,
                             // crossed or stretched out), and down to the next ring (the cloth runs straight between rings,
                             // so a shin between two would come through).
-                            radius = Math.max(radius, legsOut(samples, lap, y - length / rings, dx, dz, radius, segments));
+                            radius = Math.max(radius, legsOut(samples, lap, y - length / rings, dx, dz, radius,
+                                chairseat ? segments : 0));
                         }
                     }
                     // Its own flare and pleats, fading out where the cloth lies out over a leg (a seated shirt's hem would
