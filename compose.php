@@ -30,6 +30,7 @@
 require('../../config.php');
 
 use mod_vrroom\local\composer\composer_document;
+use mod_vrroom\local\composer\composer_library;
 use mod_vrroom\local\composer\composer_store;
 use mod_vrroom\local\editor\editor_manager;
 use mod_vrroom\local\packages\glb_inspector;
@@ -221,13 +222,25 @@ $config = [
 ];
 $PAGE->requires->js_call_amd('mod_vrroom/composer_app-lazy', 'init', [$config]);
 
+// Copy to the site library (stage 4a): a small POST form to composelibrary.php, for a saved room only and only for those
+// who may manage both the activity and the site library.
+$librarycopy = null;
+if ($packageid > 0 && $composition !== null && composer_library::can_copy($context)) {
+    $librarycopy = [
+        'action' => (new moodle_url('/mod/vrroom/composelibrary.php'))->out(false),
+        'packageid' => $packageid,
+        'sesskey' => sesskey(),
+    ];
+}
+
 echo $OUTPUT->header();
 echo $OUTPUT->heading(get_string('composerheading', 'vrroom', $name), 2);
 echo $OUTPUT->render_from_template('mod_vrroom/composer_page', [
     'cmid' => (int)$cm->id,
     'backurl' => $listurl->out(false),
     'composition' => (string)$composition,
-    'catalogue' => json_encode(composer_document::catalogue(), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+    'librarycopy' => $librarycopy,
+    'catalogue' => json_encode(composer_document::page_catalogue(), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
     'models' => json_encode($modeldata, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
 ]);
 echo $OUTPUT->footer();

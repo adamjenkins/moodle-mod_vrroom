@@ -35,11 +35,14 @@
       "composer-props"
     * data-region="composer-title" (the title input)
     * data-action="composer-save", "composer-back"
+    The copy to the site library is a plain POST form (composelibrary.php), no JS.
 
     Context variables required for this template:
     * cmid - course module id (also makes the element ids unique)
     * backurl - URL of the list of the activity's composed rooms
     * composition - composer.json of the room being changed, or empty for a new room
+    * librarycopy - null, or {action, packageid, sesskey} for the form that copies the saved room to the site library
+      (shown only to those who may manage both the activity and the site library)
     * catalogue - the parts catalogue (environments/composer/catalogue.json) as JSON
     * models - the activity's .glb models with their figures, the saved room's own model and package_limits::ADVICE,
       as JSON
@@ -49,6 +52,7 @@
         "cmid": 12,
         "backurl": "https://example.com/mod/vrroom/compose.php?id=12",
         "composition": "",
+        "librarycopy": {"action": "https://example.com/mod/vrroom/composelibrary.php", "packageid": 5, "sesskey": "abc"},
         "catalogue": "{\"schema\": \"vrroom-composer-catalogue/1\", \"grid\": 0.5, \"parts\": { } }",
         "models": "{\"models\": [], \"saved\": null, \"advice\": {\"triangles\": 1500000} }"
     }
@@ -113,4 +117,15 @@
     <section class="vrroom-composer-list mt-3" data-region="composer-list" aria-labelledby="vrroom-composer-listhead-{{cmid}}">
         <h3 class="h5" id="vrroom-composer-listhead-{{cmid}}">{{#str}}composerlist, mod_vrroom{{/str}}</h3>
     </section>
+    {{#librarycopy}}
+    <form method="post" action="{{action}}" class="vrroom-composer-librarycopy mt-3">
+        <input type="hidden" name="id" value="{{cmid}}">
+        <input type="hidden" name="packageid" value="{{packageid}}">
+        <input type="hidden" name="sesskey" value="{{sesskey}}">
+        <button type="submit" class="btn btn-outline-secondary btn-sm" aria-describedby="vrroom-composer-librarynote-{{cmid}}">
+            {{#str}}composerlibrarycopy, mod_vrroom{{/str}}
+        </button>
+        <span class="form-text ms-2" id="vrroom-composer-librarynote-{{cmid}}">{{#str}}composerlibrarycopynote, mod_vrroom{{/str}}</span>
+    </form>
+    {{/librarycopy}}
 </div>

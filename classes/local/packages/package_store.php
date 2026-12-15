@@ -230,6 +230,62 @@ final class package_store {
     }
 
     /**
+     * Copy an activity's package into the site library (the reverse of copy_to_activity()): a new library row with the
+     * same manifest ('composer' => true kept, so a room composer room copied back into any activity reopens in the
+     * composer) and every file of it (composer.json and the package itself included). A copy, not a link: a later resave
+     * in the activity leaves the library's copy as it was. When the library already holds a copy of the same bytes, that
+     * one is returned.
+     *
+     * The library row is the copier's (userid), held under the activity package's own site licence, which its maker
+     * chose, unless another is given; it is changed on the library page as any other.
+     *
+     * @param int $id The activity's package row.
+     * @param int $userid Who copies it.
+     * @param string|null $licence null to keep the package's site licence, or a choice as set_licence() takes it.
+     * @return int The library row's id.
+     * @throws \dml_missing_record_exception When the row is not an activity's package.
+     * @throws \invalid_parameter_exception When the licence is not a choice of this site.
+     */
+    public static function copy_to_library(int $id, int $userid, ?string $licence = null): int {
+        global $DB;
+        if ($licence !== null && !array_key_exists($licence, licences::choices())) {
+            throw new \invalid_parameter_exception('not a licence of this site: ' . $licence);
+        }
+        $source = $DB->get_record_select('vrroom_packages', 'id = :id AND vrroomid > 0', ['id' => $id], '*', MUST_EXIST);
+        $existing = $DB->get_record(
+            'vrroom_packages',
+            ['vrroomid' => 0, 'sha256' => $source->sha256, 'kind' => $source->kind],
+            'id',
+            IGNORE_MULTIPLE
+        );
+        if ($existing) {
+            return (int)$existing->id;
+        }
+        [$from, $fromarea] = self::place((int)$source->vrroomid);
+        [$to, $toarea] = self::place(0);
+        $transaction = $DB->start_delegated_transaction();
+        $row = clone $source;
+        unset($row->id);
+        $row->vrroomid = 0;
+        $row->userid = $userid;
+        $row->timecreated = time();
+        $row->id = $DB->insert_record('vrroom_packages', $row);
+        $fs = get_file_storage();
+        foreach ($fs->get_area_files($from->id, 'mod_vrroom', $fromarea, $id, 'id', false) as $file) {
+            $fs->create_file_from_storedfile(
+                ['contextid' => $to->id, 'filearea' => $toarea, 'itemid' => $row->id, 'userid' => $userid],
+                $file
+            );
+        }
+        $transaction->allow_commit();
+        if ($licence !== null) {
+            self::set_licence((int)$row->id, $licence);
+        }
+        environment_registry::reset_caches();
+        return (int)$row->id;
+    }
+
+    /**
      * Where a package's files are kept.
      *
      * @param int $vrroomid The activity, or 0 for the library.
