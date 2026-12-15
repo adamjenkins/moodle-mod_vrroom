@@ -455,4 +455,24 @@ final class world_story_test extends \advanced_testcase {
         $this->assertSame('vrroom', $scenes[0]['environment']['pack']);
         $this->assertSame('cafe-bar', $scenes[0]['environment']['room']);
     }
+
+    /**
+     * Security (preflight 2026-12-15): a story's description in Markdown is shown as the activity's own, and Moodle shows
+     * activity descriptions unclean (format_module_intro(): noclean). Cleaning the Markdown source left a Markdown
+     * javascript: link alone; what is kept must have no script link once shown.
+     */
+    public function test_markdown_description_cannot_carry_a_script_link(): void {
+        $this->resetAfterTest();
+        $read = world_reader::read($this->world(null, function (\ZipArchive $zip): void {
+            $zip->addFromString('settings.json', json_encode([
+                'intro' => "Start [here](javascript:alert(document.cookie)) and *enjoy*.",
+                'introformat' => (int)FORMAT_MARKDOWN,
+            ]));
+        }), make_request_directory());
+        $this->assertTrue($read['ok'], json_encode($read['errors']));
+        $settings = $read['settings'];
+        $shown = format_text($settings['intro'], (int)($settings['introformat'] ?? FORMAT_HTML), ['noclean' => true]);
+        $this->assertStringNotContainsStringIgnoringCase('javascript:', $shown);
+        $this->assertStringContainsString('<em>enjoy</em>', $shown);
+    }
 }

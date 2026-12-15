@@ -167,4 +167,48 @@ final class get_preview_test extends \advanced_testcase {
         }
         $this->assertSame($before, $this->stored($fx));
     }
+
+    /**
+     * A room package uploaded to an activity in another course, and a draft of this activity whose first room is in it.
+     *
+     * @param \stdClass $fx fixture
+     * @return string the draft
+     */
+    private function draft_in_foreign_room(\stdClass $fx): string {
+        $this->setAdminUser();
+        $other = $this->getDataGenerator()->create_course(['summary' => '']);
+        $foreign = $this->getDataGenerator()->create_module('vrroom', ['course' => $other->id]);
+        $file = make_request_directory() . '/cafe-bar.vrpack';
+        $this->assertTrue(\mod_vrroom\local\packages\room_exporter::export('vrroom', 'cafe-bar', $file)['ok']);
+        $packageid = \mod_vrroom\local\packages\package_store::upload($file, (int)$foreign->id, 2)['id'];
+        $document = json_decode($this->draft($fx, 'Somewhere else'), true);
+        $document['scenes'][0]['environment'] = ['type' => 'pack',
+            'pack' => \mod_vrroom\local\scene\environment_registry::PACKAGE_PREFIX . $packageid, 'room' => 'cafe-bar'];
+        return json_encode($document);
+    }
+
+    /**
+     * Security (preflight 2026-12-15): a draft in a room package of another course's activity is refused as the save
+     * refuses it, naming only the draft's own room. The preview and the story check read that room (its bounds, levels,
+     * seats) by the id the draft carried: on the unfixed code the preview's refusal was that the start point "is outside
+     * the area students can walk in" of the other course's room, where a package that does not exist gives "bounds is
+     * required".
+     */
+    public function test_draft_in_another_courses_room_package_refused(): void {
+        $fx = $this->setup_activity();
+        $foreign = $this->draft_in_foreign_room($fx);
+        $name = (string)(json_decode($foreign, true)['scenes'][0]['name'] ?? '');
+        $this->setUser($fx->editor);
+        $expected = 'erroreditorroompackmissing: ' . get_string('erroreditorroompackmissing', 'mod_vrroom', s($name));
+        foreach (['preview' => fn() => get_preview::execute((int)$fx->module->cmid, $foreign),
+                'story check' => fn() => check_story::execute((int)$fx->module->cmid, $foreign)] as $what => $call) {
+            try {
+                $call();
+                $refusal = 'not refused';
+            } catch (\moodle_exception $e) {
+                $refusal = $e->errorcode . ': ' . $e->getMessage();
+            }
+            $this->assertSame($expected, $refusal, $what);
+        }
+    }
 }

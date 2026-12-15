@@ -70,6 +70,8 @@ class check_story extends external_api {
         ) {
             throw new \invalid_parameter_exception('documentjson: not a vrroom-editor document');
         }
+        // The checker reads each room's seats, poles and pads: only rooms this activity may use.
+        \mod_vrroom\local\editor\editor_manager::refuse_foreign_rooms($document['scenes'], (int)$cm->instance);
         return ['problems' => checker::check($document['scenes'], $document['graph'])];
     }
 

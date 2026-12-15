@@ -717,9 +717,20 @@ final class world_reader {
             $settings[$key] = $value;
         }
         if (isset($settings['intro'])) {
-            // The description is shown as the activity's own: cleaned here as any text from outside the site is.
+            // The description is shown as the activity's own, and Moodle shows activity descriptions unclean
+            // (format_module_intro(): noclean): cleaned here as any text from outside the site is. Markdown is cleaned
+            // as what it becomes, HTML (its source has no tags for the cleaner to see: a [link](javascript:...) went
+            // through), and kept as that HTML.
             $format = (string)($settings['introformat'] ?? FORMAT_HTML);
+            if ($format === FORMAT_MARKDOWN) {
+                $settings['intro'] = markdown_to_html($settings['intro']);
+                $settings['introformat'] = (int)FORMAT_HTML;
+                $format = FORMAT_HTML;
+            }
             $settings['intro'] = $format === FORMAT_PLAIN ? $settings['intro'] : clean_text($settings['intro'], $format);
+        } else {
+            // A format alone would change how the activity's own description is shown.
+            unset($settings['introformat']);
         }
         return $settings;
     }

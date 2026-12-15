@@ -583,6 +583,8 @@ final class editor_manager {
     public static function draft(\cm_info $cm, \context_module $context, \stdClass $vrroom, string $documentjson): array {
         $document = self::parse_document($documentjson);
         if (is_array($document['scenes'] ?? null)) {
+            // Before any room is read: another activity's room package is not this draft's to preview.
+            self::refuse_foreign_rooms($document['scenes'], (int)$vrroom->id);
             foreach ($document['scenes'] as $i => $scene) {
                 if (is_array($scene) && is_array($scene['environment'] ?? null)) {
                     $document['scenes'][$i]['environment'] = environment_registry::with_current_bounds($scene['environment']);
@@ -1519,6 +1521,32 @@ final class editor_manager {
     }
 
     /**
+     * Refuse a room in another activity's uploaded room package (pkg<id>): never stored, previewed or checked (the same
+     * rule as the room lists); one this site does not have shows as a plain hall. Every reader of a document's rooms
+     * calls this first: the save, the draft preview and the story check.
+     *
+     * @param array $scenes The document's rooms.
+     * @param int $vrroomid The activity checked.
+     * @throws \moodle_exception erroreditorroompackmissing, naming the room as the document names it
+     */
+    public static function refuse_foreign_rooms(array $scenes, int $vrroomid): void {
+        foreach ($scenes as $scene) {
+            $env = is_array($scene) ? ($scene['environment'] ?? null) : null;
+            if (
+                is_array($env) && ($env['type'] ?? null) === 'pack' && is_string($env['pack'] ?? null)
+                    && !environment_registry::pack_owned($env['pack'], $vrroomid)
+            ) {
+                throw new \moodle_exception(
+                    'erroreditorroompackmissing',
+                    'mod_vrroom',
+                    '',
+                    s((string)($scene['name'] ?? $scene['id'] ?? ''))
+                );
+            }
+        }
+    }
+
+    /**
      * Copy every site-library room package a document's rooms use into the activity, and point the rooms at the copy.
      *
      * @param array $document The editor document (changed).
@@ -1526,6 +1554,7 @@ final class editor_manager {
      * @param \context_module $context Its context.
      */
     private static function pin_library_rooms(array &$document, int $vrroomid, \context_module $context): void {
+        self::refuse_foreign_rooms(is_array($document['scenes'] ?? null) ? $document['scenes'] : [], $vrroomid);
         foreach ($document['scenes'] ?? [] as $i => $scene) {
             // Exhibits of the library placed in the room: the activity's own copy too.
             foreach (is_array($scene) && is_array($scene['interactables'] ?? null) ? $scene['interactables'] : [] as $j => $item) {
@@ -1554,15 +1583,6 @@ final class editor_manager {
                     || !is_string($env['room'] ?? null)
             ) {
                 continue;
-            }
-            if (!environment_registry::pack_owned($env['pack'], $vrroomid)) {
-                // Another activity's uploaded room package: never stored (the same rule as the room lists).
-                throw new \moodle_exception(
-                    'erroreditorroompackmissing',
-                    'mod_vrroom',
-                    '',
-                    s((string)($scene['name'] ?? $scene['id'] ?? ''))
-                );
             }
             $libraryid = environment_registry::library_package($env['pack'] . '/' . $env['room']);
             if ($libraryid) {
