@@ -1053,9 +1053,9 @@ const hangingCloth = (kit, material, spec) => {
                             // run forwards at its height): pushed out past them it stood out along the thighs in a fin.
                             y = Math.min(waist, Math.max(y, legsTop(samples, dx, dz, radius)));
                         } else if (seated > 0) {
-                            // A robe on a chair: in front, from the lap it falls back a little as it goes down (between the shins it hung
-                            // plumb from the knees in a flat sheet; MAVR Overseer, 2026-12-15), but stays in front of the
-                            // seat's edge (falling back past it, it went into the seat) ...
+                            // A robe on a chair: in front, from the lap it falls back a little as it goes down
+                            // (between the shins it hung plumb from the knees in a flat sheet; MAVR Overseer, 2026-12-15),
+                            // but stays in front of the seat's edge (falling back past it, it went into the seat) ...
                             const ahead = chairseat && across && dz < 0;
                             const edge = ahead ? (seatfront - SEAT_ROUND) / dz : radius;
                             radius = Math.max(ahead ? r0 : radius, Math.min(radius, edge),
