@@ -120,6 +120,11 @@ const tileAppearance = (key, value, appearance) => {
     } else if (CHOICES[key] || key === 'outfit') {
         base[key] = value;
     }
+    // A tile of a set worn together (layers) shows its single value as it always was, not the design's list.
+    if (base.layers && Object.prototype.hasOwnProperty.call(base.layers, key)) {
+        base.layers = Object.assign({}, base.layers);
+        delete base.layers[key];
+    }
     return cleanAppearance(base) || Object.assign({}, DEFAULT_APPEARANCE);
 };
 
