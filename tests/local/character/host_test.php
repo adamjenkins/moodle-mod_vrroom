@@ -516,8 +516,11 @@ final class host_test extends \advanced_testcase {
         $this->assertSame($url->out(false), $found->action->out(false));
         $this->assertSame('i/report', $found->icon->pix);
         $keys = $node->get_children_key_list();
-        $this->assertSame(array_search('mod_vrroom_reports', $keys) + 1, array_search('vrroomcharacter_test_page', $keys),
-            'right after Reports');
+        $this->assertSame(
+            array_search('mod_vrroom_reports', $keys) + 1,
+            array_search('vrroomcharacter_test_page', $keys),
+            'right after Reports'
+        );
         $this->assertCount(1, array_filter($keys, fn($key) => str_starts_with((string)$key, 'vrroomcharacter_')));
 
         host::set_brains_for_testing(['test' => [new test_brain(), false]]);
