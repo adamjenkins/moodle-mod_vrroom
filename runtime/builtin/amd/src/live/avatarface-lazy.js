@@ -37,6 +37,9 @@
  *   and to kit().consts (EYE_Y, NOSE_Y, MOUSTACHE_Y, MOUTH_Y), so every part follows the layout.
  * - buildFeatures3D(kit, look, shape, {skin}) → {nose: Object3D|null, ears: Object3D|null} or null
  *   (null: avatarmodel builds its own). The nose hides while the webcam or the picture shows.
+ * - LAYERS: {key: {slots, values: value → slots}} of the keys here whose values may be worn together (cheeks, marks,
+ *   lines, makeup). When look.layers[key] is a list, it is what is drawn (layerValues()); look.layers.beard changes the
+ *   beard checks (a chin or beard style in a list has no moustache).
  *
  * Drawing: every size below is in pixels of the first face canvas (192 px across the 0.15 m face
  * screen) before the feature scale (env.feature); drawing scales them by env.width / 192, so a
@@ -430,6 +433,66 @@ export const APPEARANCE = Object.freeze({
 });
 
 /**
+ * One set of parts that may be worn together: its slots in their order of priority and each value's slots.
+ *
+ * @param {string[]} slots Slots, first the most important.
+ * @param {Array[]} groups [[slots, [value, ...]], ...]
+ * @returns {Object} {slots, values: value → slots}
+ */
+const layerSet = (slots, groups) => {
+    const values = {};
+    groups.forEach(([taken, list]) => list.forEach((value) => {
+        values[value] = Object.freeze(taken.slice());
+    }));
+    return Object.freeze({slots: Object.freeze(slots), values: Object.freeze(values)});
+};
+
+/**
+ * The keys drawn here whose values may be worn together (a design's layers, 2026-12-22): key → {slots (in their order
+ * of priority: the value standing for a list in the single key is the one covering most slots, ties to the earlier
+ * slot), values: value → slots}. Two values sharing a slot are not worn together: the newer replaces the older. Cheeks
+ * and marks draw each value in the list's order, lines the parts of them all at the widest width, make-up the shadow,
+ * then the liner over it, then the lashes.
+ */
+export const LAYERS = Object.freeze({
+    cheeks: layerSet(['blush', 'dimples', 'stickers'], [
+        [['blush'], ['pink', 'peach', 'coral', 'rose', 'berry', 'sunkissed', 'glow', 'hatch']],
+        [['dimples'], ['dimples']],
+        [['stickers'], ['hearts', 'stars']],
+    ]),
+    marks: layerSet([...MARKS.slice(0, 10), 'paint'], [
+        ...MARKS.slice(0, 10).map((mark) => [[mark], [mark]]),
+        [['paint'], MARKS.slice(10)],
+    ]),
+    lines: layerSet(['smile', 'crow', 'forehead', 'bags', 'mouth', 'frown'],
+        Object.keys(LINES).map((name) => [LINES[name].parts, [name]])),
+    makeup: layerSet(['shadow', 'liner', 'lashes'], [
+        [['shadow'], ['smoky', 'bronze', 'gold', 'peach', 'pink', 'plum', 'blue', 'green', 'glitter']],
+        [['liner'], ['liner', 'wing', 'kohl', 'graphic']],
+        [['lashes'], ['lashes']],
+    ]),
+});
+
+/**
+ * The values of a key of this module that a look wears: its layers' list when it has one for the key (only the key's
+ * values, in order, once each), else its single value (or the default) as before layers.
+ *
+ * @param {Object|null} look Appearance.
+ * @param {string} key Appearance key of this module (cheeks, marks, lines, makeup).
+ * @returns {string[]}
+ */
+export const layerValues = (look, key) => {
+    const layers = look && look.layers;
+    const list = layers && typeof layers === 'object' && Array.isArray(layers[key]) ? layers[key] : null;
+    if (!list) {
+        const value = look ? look[key] : undefined;
+        return [APPEARANCE[key].values.indexOf(value) >= 0 ? value : APPEARANCE[key].default];
+    }
+    return list.filter((value, i) => typeof value === 'string' && value !== 'none' &&
+        APPEARANCE[key].values.indexOf(value) >= 0 && list.indexOf(value) === i);
+};
+
+/**
  * Where the features of a face are: the height (m, from the head centre) of the eyes, the nose, the
  * moustache and the mouth for a look's face layout on a head whose chin is chin below its centre.
  *
@@ -446,7 +509,7 @@ export const faceLayout = (look, chin = HEAD_CHIN) => {
     const nose = layout.nose * stretch;
     // A moustache covers the upper lip: under one the mouth keeps the lower place it had before the mouths moved up
     // (2026-12-15), so the moustache keeps its body (a moustache alone at least 8 mm tall).
-    const moustache = look && layout.lip !== undefined && MOUSTACHED.indexOf(look.beard) >= 0;
+    const moustache = look && layout.lip !== undefined && beardHas(look, MOUSTACHED, LAYERED_MOUSTACHE);
     const mouth = (moustache ? layout.lip : layout.mouth) * stretch;
     return {eyeY: layout.eye, noseY: nose, moustacheY: nose + (mouth - nose) * 0.55, mouthY: mouth};
 };
@@ -1274,6 +1337,33 @@ const drawLidEye = (ctx, env, e, side, c) => {
 };
 
 /**
+ * The eye make-up a look wears: one MAKEUP entry, or for a list worn together the shadow's, the liner's line (and its
+ * colour) over it, then the lashes.
+ *
+ * @param {Object|null} look Appearance.
+ * @returns {Object|null} MAKEUP-like spec, or null (none).
+ */
+const makeupSpec = (look) => {
+    const names = layerValues(look, 'makeup').filter((name) => MAKEUP[name]);
+    if (names.length < 2) {
+        return names.length ? MAKEUP[names[0]] : null;
+    }
+    const slot = (value) => LAYERS.makeup.values[value][0];
+    const merged = {};
+    names.filter((name) => slot(name) === 'shadow').forEach((name) => Object.assign(merged, MAKEUP[name]));
+    names.filter((name) => slot(name) === 'liner').forEach((name) => {
+        merged.liner = MAKEUP[name].liner;
+        if (MAKEUP[name].colour) {
+            merged.colour = MAKEUP[name].colour;
+        }
+    });
+    names.filter((name) => slot(name) === 'lashes').forEach((name) => {
+        merged.lashes = MAKEUP[name].lashes;
+    });
+    return merged;
+};
+
+/**
  * Draw the eyes open.
  *
  * @param {CanvasRenderingContext2D} ctx Face canvas context.
@@ -1283,7 +1373,7 @@ const drawLidEye = (ctx, env, e, side, c) => {
 export const drawEyes = (ctx, env) => {
     const style = pick(env, 'eyes');
     const c = palette(env);
-    const m = MAKEUP[pick(env, 'makeup')] || null;
+    const m = makeupSpec(env.look);
     const e = eyeSpec(style);
     eyeCentres(env).forEach((centre) => {
         if (m) {
@@ -1315,7 +1405,7 @@ export const drawEyes = (ctx, env) => {
 export const drawClosedEyes = (ctx, env) => {
     const style = pick(env, 'eyes');
     const c = palette(env);
-    const m = MAKEUP[pick(env, 'makeup')] || null;
+    const m = makeupSpec(env.look);
     const e = eyeSpec(style);
     const old = !!OLD_EYES[style];
     eyeCentres(env).forEach((centre) => {
@@ -2142,6 +2232,32 @@ const BEARD_UNDER_LIP = Object.freeze(['stubble', 'heavystubble', 'soulpatch', '
     'full', 'long']);
 
 /**
+ * Facial hair worn with others (a design's layers.beard) that has a moustache: only the moustaches, since a chin or beard
+ * style in a list leaves out its own (avatarhair buildBeard()).
+ */
+const LAYERED_MOUSTACHE = Object.freeze(['moustache', 'pencil', 'chevron', 'handlebar', 'walrus', 'horseshoe']);
+
+/** Facial hair worn with others that grows between the nose and the mouth: the moustaches and stubble. */
+const LAYERED_OVER_LIP = Object.freeze(['stubble', 'heavystubble', ...LAYERED_MOUSTACHE]);
+
+/**
+ * Whether a look's facial hair has any of some styles: with a list of styles worn together (layers.beard), any of
+ * them in the layered list; else its single style in the list of single styles.
+ *
+ * @param {Object|null} look Appearance.
+ * @param {string[]} single The styles that count when worn alone (look.beard).
+ * @param {string[]} layered The styles that count in a list worn together.
+ * @returns {boolean}
+ */
+const beardHas = (look, single, layered) => {
+    const layers = look && look.layers;
+    if (layers && typeof layers === 'object' && Array.isArray(layers.beard)) {
+        return layers.beard.some((style) => typeof style === 'string' && layered.indexOf(style) >= 0);
+    }
+    return !!look && single.indexOf(look.beard) >= 0;
+};
+
+/**
  * Subtle shading of a face drawn on the skin: the eyes sit in soft sockets, the nose and the lower lip cast soft
  * shadows.
  *
@@ -2156,13 +2272,13 @@ const drawShading = (ctx, env, c) => {
     const socket = 0.12 * (0.45 + 0.55 * lightness(c.skin));
     eyeCentres(env).forEach(([x, y]) => softSpot(ctx, x, y - 2 * s, 21 * s, 14 * s, c.skin, shade, socket));
     // The face is drawn in front of the facial hair and the spots are opaque: none where the hair grows.
-    const beard = env.look && env.look.beard;
-    if (pick(env, 'nose') !== 'none' && BEARD_OVER_LIP.indexOf(beard) < 0) {
+    // In a list worn together a chin or beard style has no moustache: under the lip only.
+    if (pick(env, 'nose') !== 'none' && !beardHas(env.look, BEARD_OVER_LIP, LAYERED_OVER_LIP)) {
         const n = env.feature.nose * unit(env);
         const [nx, ny] = env.px(0, env.noseY);
         softSpot(ctx, nx, ny + 8 * n, 11 * n, 4.5 * n, c.skin, shade, 0.2);
     }
-    if (BEARD_UNDER_LIP.indexOf(beard) < 0) {
+    if (!beardHas(env.look, BEARD_UNDER_LIP, BEARD_UNDER_LIP)) {
         const m = env.feature.mouth * unit(env);
         const [mx, my] = env.px(0, env.mouthY);
         softSpot(ctx, mx, my + 13 * m, 13 * m, 4 * m, c.skin, shade, 0.12);
@@ -2200,14 +2316,23 @@ const drawSymbol = (ctx, kind, x, y, r) => {
 };
 
 /**
- * Draw the cheeks: blush, sun on the nose, a glow, dimples, anime hatching, hearts or stars.
+ * Draw the cheeks: each style worn (layerValues()), in order.
  *
  * @param {CanvasRenderingContext2D} ctx Context (in canvas pixels).
  * @param {Object} env FaceEnv.
  * @param {Object} c palette().
  */
-const drawCheeks = (ctx, env, c) => {
-    const style = pick(env, 'cheeks');
+const drawCheeks = (ctx, env, c) => layerValues(env.look, 'cheeks').forEach((style) => drawCheek(ctx, env, c, style));
+
+/**
+ * Draw one style of cheeks: blush, sun on the nose, a glow, dimples, anime hatching, hearts or stars.
+ *
+ * @param {CanvasRenderingContext2D} ctx Context (in canvas pixels).
+ * @param {Object} env FaceEnv.
+ * @param {Object} c palette().
+ * @param {string} style Cheeks value.
+ */
+const drawCheek = (ctx, env, c, style) => {
     if (style === 'none') {
         return;
     }
@@ -2302,6 +2427,26 @@ const drawFreckles = (ctx, env, c) => {
 };
 
 /**
+ * The lines a look wears: one LINES entry, or for a list worn together the parts of them all at the widest width.
+ *
+ * @param {Object|null} look Appearance.
+ * @returns {Object|null} {parts, width}, or null (none).
+ */
+const linesSpec = (look) => {
+    const specs = layerValues(look, 'lines').map((name) => LINES[name]).filter(Boolean);
+    if (specs.length < 2) {
+        return specs[0] || null;
+    }
+    const parts = [];
+    specs.forEach((spec) => spec.parts.forEach((part) => {
+        if (parts.indexOf(part) < 0) {
+            parts.push(part);
+        }
+    }));
+    return {parts: parts, width: Math.max(...specs.map((spec) => spec.width))};
+};
+
+/**
  * Draw age and expression lines.
  *
  * @param {CanvasRenderingContext2D} ctx Context (in canvas pixels).
@@ -2309,7 +2454,7 @@ const drawFreckles = (ctx, env, c) => {
  * @param {Object} c palette().
  */
 const drawLines = (ctx, env, c) => {
-    const spec = LINES[pick(env, 'lines')];
+    const spec = linesSpec(env.look);
     if (!spec) {
         return;
     }
@@ -2373,15 +2518,24 @@ const drawLines = (ctx, env, c) => {
 };
 
 /**
- * Draw marks on the skin: moles, a birthmark, lighter patches, a scar, a forehead dot or face paint.
+ * Draw the marks on the skin: each mark worn (layerValues()), in order.
  *
  * @param {CanvasRenderingContext2D} ctx Context (in canvas pixels).
  * @param {Object} env FaceEnv.
  * @param {Object} c palette().
  */
+const drawMarks = (ctx, env, c) => layerValues(env.look, 'marks').forEach((style) => drawMark(ctx, env, c, style));
+
+/**
+ * Draw one mark on the skin: moles, a birthmark, lighter patches, a scar, a forehead dot or face paint.
+ *
+ * @param {CanvasRenderingContext2D} ctx Context (in canvas pixels).
+ * @param {Object} env FaceEnv.
+ * @param {Object} c palette().
+ * @param {string} style Marks value.
+ */
 // eslint-disable-next-line complexity
-const drawMarks = (ctx, env, c) => {
-    const style = pick(env, 'marks');
+const drawMark = (ctx, env, c, style) => {
     if (style === 'none' || MARKS.indexOf(style) < 0) {
         return;
     }

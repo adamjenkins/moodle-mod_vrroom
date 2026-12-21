@@ -227,6 +227,83 @@ export const CHOICES = Object.freeze((() => {
 })());
 
 /**
+ * The keys whose values may be worn together (a design's "layers", 2026-12-22): key → {slots (first the most
+ * important), values: value → slots}, from the hair module (beard) and the face module (cheeks, marks, lines, makeup).
+ * When layers.<key> is a list it is what is drawn, and <key> holds the value standing for it (layerRepresentative()).
+ */
+export const LAYERS = Object.freeze(Object.assign({beard: HAIR.BEARD_LAYERS}, FACE.LAYERS));
+
+/**
+ * The list of a key that a look wears together (its layers' list), or null when it has none for the key (the single
+ * value is what is drawn, as before layers).
+ *
+ * @param {Object|null} look Appearance (clean).
+ * @param {string} key A LAYERS key.
+ * @returns {string[]|null}
+ */
+export const layersOf = (look, key) => (look && isObject(look.layers) && Array.isArray(look.layers[key]) ?
+    look.layers[key] : null);
+
+/**
+ * A clean list of values worn together: only the key's values (never 'none'), once each, and where two share a slot the
+ * newer (later) one replaces the older; the order kept.
+ *
+ * @param {string} key A LAYERS key.
+ * @param {*} list The list.
+ * @returns {string[]|null} null when it is not a list.
+ */
+export const cleanLayer = (key, list) => {
+    if (!Array.isArray(list) || !LAYERS[key]) {
+        return null;
+    }
+    const values = LAYERS[key].values;
+    const allowed = CHOICES[key] || [];
+    const kept = [];
+    list.forEach((value) => {
+        if (typeof value !== 'string' || value === 'none' || allowed.indexOf(value) < 0 ||
+                !Object.prototype.hasOwnProperty.call(values, value) || kept.indexOf(value) >= 0) {
+            return;
+        }
+        const slots = values[value];
+        for (let i = kept.length - 1; i >= 0; i--) {
+            if (values[kept[i]].some((slot) => slots.indexOf(slot) >= 0)) {
+                kept.splice(i, 1);
+            }
+        }
+        kept.push(value);
+    });
+    return kept;
+};
+
+/**
+ * The value standing for a list worn together in its single key (for readers older than layers): the one covering most
+ * slots, ties to the one whose first slot comes earlier in the key's order; 'none' for an empty list.
+ *
+ * @param {string} key A LAYERS key.
+ * @param {string[]} list A clean list (cleanLayer()).
+ * @returns {string}
+ */
+export const layerRepresentative = (key, list) => {
+    const set = LAYERS[key];
+    let best = 'none';
+    let bestcount = 0;
+    let bestrank = Infinity;
+    (list || []).forEach((value) => {
+        const slots = set && set.values[value];
+        if (!slots) {
+            return;
+        }
+        const rank = Math.min(...slots.map((slot) => set.slots.indexOf(slot)));
+        if (slots.length > bestcount || (slots.length === bestcount && rank < bestrank)) {
+            best = value;
+            bestcount = slots.length;
+            bestrank = rank;
+        }
+    });
+    return best;
+};
+
+/**
  * A character's whole look from a costume and a seed: the body, skin, hair and face picked from the
  * seed (so a room's characters differ, and no costume implies a gender: any body, any face).
  *
@@ -900,6 +977,21 @@ export const cleanAppearance = (input) => {
     // Glasses before there were eyewear styles: the first version's glasses.
     if (CHOICES.eyewear && (typeof value.eyewear !== 'string' || CHOICES.eyewear.indexOf(value.eyewear) < 0)) {
         clean.eyewear = clean.glasses && CHOICES.eyewear.indexOf('classic') >= 0 ? 'classic' : DEFAULT_APPEARANCE.eyewear;
+    }
+    // Parts worn together (2026-12-22): a list is what is drawn, the single key the value standing for it. A design
+    // without layers gets none.
+    if (isObject(value.layers)) {
+        const layers = {};
+        Object.keys(LAYERS).forEach((key) => {
+            const list = cleanLayer(key, value.layers[key]);
+            if (list) {
+                layers[key] = list;
+                clean[key] = layerRepresentative(key, list);
+            }
+        });
+        if (Object.keys(layers).length) {
+            clean.layers = layers;
+        }
     }
     return clean;
 };
@@ -3408,11 +3500,12 @@ export const createAvatar = (THREE, appearance, options) => {
             mouthdrawnat = at;
             redraw = true;
             // A beard's chin goes down with the jaw (its morph target, avatarhair buildBeard()).
-            [beardface, beardlower].forEach((part) => {
-                if (part && part.morphTargetInfluences && part.morphTargetInfluences.length) {
-                    part.morphTargetInfluences[0] = open;
+            // Facial hair worn together may be a group of meshes (one per material).
+            [beardface, beardlower].forEach((part) => part && part.traverse((mesh) => {
+                if (mesh.morphTargetInfluences && mesh.morphTargetInfluences.length) {
+                    mesh.morphTargetInfluences[0] = open;
                 }
-            });
+            }));
         }
         if (redraw) {
             drawFace();
@@ -4214,12 +4307,22 @@ export const createAvatar = (THREE, appearance, options) => {
         }
         const depth = screenFrame(shape).c;
         const ext = headExtent(shape);
-        const beard = HAIR.buildBeard(kit(), style.beard, shape, {material: hairmaterial, skin: skin, look: style});
+        // Facial hair worn together (layers.beard) is drawn as its list, even an empty one.
+        const beards = layersOf(style, 'beard');
+        const beard = HAIR.buildBeard(kit(), beards || style.beard, shape, {material: hairmaterial, skin: skin, look: style});
         if (beard) {
             beardface = beard.face || null;
             beardlower = beard.lower || null;
             [beardface, beardlower].forEach((part) => part && headparts.add(part));
+        }
+        if (beard || beards) {
+            // Drawn: nothing below draws it again (the first version's beards), from the single key or the list.
             style = Object.assign({}, style, {beard: 'none'});
+            if (beards) {
+                const layers = Object.assign({}, style.layers);
+                delete layers.beard;
+                style.layers = layers;
+            }
         }
         const features = FACE.buildFeatures3D(kit(), style, shape, {skin: skin});
         if (features) {

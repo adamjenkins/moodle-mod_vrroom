@@ -31,7 +31,9 @@
  *   hidden while the profile picture or the webcam shows), lower: Object3D|null (round the jaw,
  *   hidden while the webcam shows)}, or null to let avatarmodel draw it its first way. Each mesh has one morph target,
  *   the jaw: avatarmodel sets its influence to how open the mouth is drawn (0..1), so the chin of a beard goes down
- *   and back with it (JAW_DROP).
+ *   and back with it (JAW_DROP). style may be a list of styles worn together (a design's layers.beard, BEARD_LAYERS):
+ *   then face and lower are each one mesh, or a THREE.Group of two (stubble and hair have different materials) named
+ *   as the mesh would be, its meshes named the same.
  * kit: see avatarmodel's kit() (THREE, bg, bm, headPiece, headPoint, headExtent, screenFrame,
  * placeGeometry, turnTo, mergeGeometries, gridGeometry, hairFall, shellScale, earCutBottom, consts).
  *
@@ -114,6 +116,29 @@ export const APPEARANCE = Object.freeze({
     ], 'hair'),
     // Grey in the hair: none (today's look), at the temples, or salt and pepper all over.
     hairgrey: describe([['grey', ['none', 'temples', 'salt']]], 'none'),
+});
+
+/**
+ * The facial hair that may be worn together (a design's layers.beard, 2026-12-22): slots in their order of priority (the
+ * value standing for a list in "beard" is the one covering most slots, ties to the earlier slot), and each style's slots.
+ * Two styles sharing a slot are not worn together: the newer replaces the older. In a list a chin or beard style leaves
+ * out its own moustache (buildBeard()): the moustache is the moustache slot's choice.
+ */
+export const BEARD_LAYERS = Object.freeze({
+    slots: Object.freeze(['beard', 'chin', 'moustache', 'sides', 'stubble']),
+    values: Object.freeze((() => {
+        const all = {};
+        [
+            [['stubble'], ['stubble', 'heavystubble']],
+            [['moustache'], ['moustache', 'pencil', 'chevron', 'handlebar', 'walrus', 'horseshoe']],
+            [['chin'], ['soulpatch', 'goatee', 'vandyke', 'circle']],
+            [['sides'], ['sideburns', 'chinstrap', 'muttonchops']],
+            [['beard', 'chin', 'sides'], ['boxed', 'full', 'long']],
+        ].forEach(([slots, list]) => list.forEach((value) => {
+            all[value] = Object.freeze(slots);
+        }));
+        return all;
+    })()),
 });
 
 /** How much bigger a hat is drawn over each hair style. */
@@ -2052,17 +2077,30 @@ const beardMaterial = (kit, spec, options) => {
  * moustache, the patch under the lip) are left out, and what lies under the screen is pressed in behind
  * it, so the rest frames it.
  *
+ * A list of styles (a design's layers.beard) is worn together: each style draws its own parts, with its own stubble and
+ * fall, except that a chin or beard style leaves out its own moustache (the moustache is the moustache slot's choice,
+ * BEARD_LAYERS). Its parts are merged by material (stubble, hair), so each of face and lower is one mesh, or a group of
+ * the two named as the mesh would be.
+ *
  * @param {Object} kit The avatarmodel kit.
- * @param {string} style Beard style.
+ * @param {string|string[]} style Beard style, or the styles worn together (layers.beard).
  * @param {string} shape Head shape.
  * @param {Object} options {material, skin, look}
- * @returns {Object|null} {face, lower}, or null (no facial hair, or a style this module does not know).
+ * @returns {Object|null} {face, lower}, or null (no facial hair, or no style this module knows).
  */
+// eslint-disable-next-line complexity
 export const buildBeard = (kit, style, shape, options) => {
-    const spec = Object.prototype.hasOwnProperty.call(BEARDS, style) ? BEARDS[style] : null;
-    if (!spec) {
+    const layered = Array.isArray(style);
+    const styles = (layered ? style : [style]).filter((name, i, list) => typeof name === 'string' &&
+        Object.prototype.hasOwnProperty.call(BEARDS, name) && list.indexOf(name) === i);
+    if (!styles.length) {
         return null;
     }
+    // The style being built (its stubble and its fall), and where its parts go (by material).
+    let spec = BEARDS[styles[0]];
+    let hang = spec.hang || 0;
+    let faceparts = [];
+    let lowerparts = [];
     const look = (options && options.look) || {};
     const THREE = kit.THREE;
     const plate = look.face !== 'drawn';
@@ -2074,7 +2112,6 @@ export const buildBeard = (kit, style, shape, options) => {
     const grey = new THREE.Color(GREY);
     const skin = options && options.skin && options.skin.color ? options.skin.color.clone() :
         new THREE.Color(skinHex(kit, look) || '#c99266');
-    const hang = spec.hang || 0;
     const warp = layoutWarp(kit, shape);
     /**
      * The point of the skin at (X, v), the height moved with the face layout (layoutWarp()).
@@ -2151,9 +2188,13 @@ export const buildBeard = (kit, style, shape, options) => {
             colours.push(tint.r, tint.g, tint.b);
         }
     };
-    const lowerparts = [];
-    const faceparts = [];
-    spec.parts.forEach((part, n) => {
+    /**
+     * Build one part of the style being built (spec) into faceparts or lowerparts.
+     *
+     * @param {Object} part The part.
+     * @param {number} n Its number in the style (seeds its strands).
+     */
+    const addPart = (part, n) => {
         // A moustache is fitted between the nose base and the mouth line (moustacheFit()).
         fit = part.moustache ? moustacheFit(kit, shape, warp, part) : null;
         const across = part.x0 > 0 ? [-1, 1] : [0];
@@ -2246,9 +2287,31 @@ export const buildBeard = (kit, style, shape, options) => {
             }
             (part.front ? faceparts : lowerparts).push(strip());
         });
+    };
+    // One set of parts per material: stubble (lit as the skin) and hair. A single style has one.
+    const kinds = [];
+    styles.forEach((name) => {
+        spec = BEARDS[name];
+        hang = spec.hang || 0;
+        let kind = kinds.find((k) => !k.spec.stubble === !spec.stubble);
+        if (!kind) {
+            kind = {spec: spec, face: [], lower: []};
+            kinds.push(kind);
+        }
+        faceparts = kind.face;
+        lowerparts = kind.lower;
+        // Worn with others, a chin or beard style has no moustache of its own (BEARD_LAYERS).
+        const bare = layered && BEARD_LAYERS.values[name].indexOf('moustache') < 0;
+        spec.parts.forEach((part, n) => {
+            if (!(bare && part.moustache)) {
+                addPart(part, n);
+            }
+        });
     });
     fit = null;
-    const material = beardMaterial(kit, spec, options);
+    kinds.forEach((kind) => {
+        kind.material = beardMaterial(kit, kind.spec, options);
+    });
     const mouthY = (kit.consts && kit.consts.MOUTH_Y !== undefined) ? kit.consts.MOUTH_Y : -0.022;
     /**
      * The jaw (JAW_DROP): one morph target that moves what is under the mouth down and a little back as the mouth opens
@@ -2273,9 +2336,10 @@ export const buildBeard = (kit, style, shape, options) => {
      *
      * @param {Object[]} list Geometries.
      * @param {string} name Mesh name.
+     * @param {Object} material Its material.
      * @returns {Object|null}
      */
-    const mesh = (list, name) => {
+    const mesh = (list, name, material) => {
         if (!list.length) {
             return null;
         }
@@ -2285,5 +2349,23 @@ export const buildBeard = (kit, style, shape, options) => {
         made.name = name;
         return made;
     };
-    return {face: mesh(faceparts, 'beardface'), lower: mesh(lowerparts, 'beardlower')};
+    /**
+     * The face or the lower parts: one mesh, a group of the meshes of each material (named as the mesh would be), or
+     * null.
+     *
+     * @param {string} key 'face' or 'lower'.
+     * @param {string} name Name.
+     * @returns {Object|null}
+     */
+    const joined = (key, name) => {
+        const made = kinds.map((kind) => mesh(kind[key], name, kind.material)).filter(Boolean);
+        if (made.length < 2) {
+            return made[0] || null;
+        }
+        const group = new THREE.Group();
+        group.name = name;
+        made.forEach((m) => group.add(m));
+        return group;
+    };
+    return {face: joined('face', 'beardface'), lower: joined('lower', 'beardlower')};
 };
