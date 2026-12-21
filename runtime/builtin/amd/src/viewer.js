@@ -3389,6 +3389,8 @@ const run = (p) => { // eslint-disable-line complexity
         stage: stage, canvas: canvas, camera: camera, viewCamera: () => viewCamera(), live: p.live, config: config,
         controls: controls,
         avatars: () => avatars,
+        // A room character nearer along the pointer's ray than the person hovered hides them (recheck 1149, 2026-12-22).
+        nearer: (ray, distance) => characters.distanceAlong(ray) < distance,
         sceneid: () => sceneid(),
         peerFeet: (peerid) => (peerfeet.has(peerid) ? peerfeet.get(peerid).feet : null),
         goTo: (scene, spawn, after) => goTo(scene, spawn, after),

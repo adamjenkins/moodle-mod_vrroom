@@ -1323,6 +1323,29 @@ export const createCharacters = (THREE, env) => {
         },
 
         /**
+         * How far along a ray the nearest character stands, by the click's own test (within BODY of its upright axis,
+         * floor to just above the eyes), or Infinity: personview.js leaves a person standing behind a character unpicked.
+         *
+         * @param {Object} ray A THREE.Ray.
+         * @returns {number}
+         */
+        distanceAlong(ray) {
+            let best = Infinity;
+            const point = new THREE.Vector3();
+            people.filter((p) => p.avatar).forEach((p) => {
+                const top = eyeOf(p.at, p.seated) + 0.2;
+                for (let y = floorOf(p) + 0.2; y <= top + 1e-6; y += 0.2) {
+                    point.set(p.at[0], y, p.at[2]);
+                    const along = point.clone().sub(ray.origin).dot(ray.direction);
+                    if (along > 0 && along < best && ray.distanceToPoint(point) <= BODY + 0.05) {
+                        best = along;
+                    }
+                }
+            });
+            return best;
+        },
+
+        /**
          * A character's avatar (poke.js plays others' pokes on it).
          *
          * @param {string} id The character's id.

@@ -55,6 +55,8 @@ const KEYS = [
 
 /** Hovering this long over a person shows their menu (ms). */
 const HOVER_MS = 300;
+/** @var {string[]} The bubbles a hover menu never covers: a room character's speech (characters.js), a poke's (poke.js). */
+const BUBBLES = ['vrroom-npc-bubble', 'vrroom-poke-bubble'];
 
 /** The hovered menu goes this long after the pointer left the person and the menu (ms). */
 const HOVER_LEAVE_MS = 1000;
@@ -558,7 +560,17 @@ export const createPersonView = (THREE, options) => {
         // The layer answers {peerid, avatar, point} or null (VR Avatar's peerAt, the shape of its pokeTarget).
         const hit = avatars.peerAt(raycaster.ray);
         const peerid = hit && typeof hit === 'object' ? hit.peerid : hit;
-        return peerid && people.peer(peerid) ? peerid : null;
+        if (!peerid || !people.peer(peerid)) {
+            return null;
+        }
+        // Only the nearest under the pointer: a person standing behind a room character is not picked (recheck 1149).
+        const point = hit && typeof hit === 'object' ? hit.point : null;
+        const origin = raycaster.ray && raycaster.ray.origin;
+        if (point && origin && typeof origin.distanceTo === 'function' && typeof options.nearer === 'function'
+                && options.nearer(raycaster.ray, origin.distanceTo(point))) {
+            return null;
+        }
+        return peerid;
     };
 
     const openAt = (peerid, clientx, clienty) => {
@@ -578,7 +590,11 @@ export const createPersonView = (THREE, options) => {
     // Hovering (owner: "mousing over that user creates a couple of buttons on the top"): HOVER_MS over a person shows
     // the bar; it stays while the pointer is on them or the bar and goes HOVER_LEAVE_MS after leaving both. A left click
     // on the avatar still pokes (poke.js); a click on the bar is on the bar, never on the canvas.
+    // While a character's speech bubble or a poke bubble is open, hovering opens no menu, and one shown gives way: the
+    // pointer rests on the person just clicked, and the menu covered the bubble (recheck 1117, 1149, 2026-12-22).
     const hover = {peerid: null, since: 0, shown: null, leftat: 0, lookedat: 0, timer: null};
+    const bubbleOpen = () => BUBBLES.some((name) => Array.from(options.stage.querySelectorAll('.' + name))
+        .some((el) => !String(el.className).split(' ').includes('d-none')));
     const onHoverMove = (e) => {
         if (e.pointerType !== 'mouse' || e.buttons) {
             return;
@@ -597,7 +613,7 @@ export const createPersonView = (THREE, options) => {
                 const x = e.clientX;
                 const y = e.clientY;
                 hover.timer = window.setTimeout(() => {
-                    if (hover.peerid === peerid && !(menu.isOpen() && menu.openFor() === peerid)) {
+                    if (hover.peerid === peerid && !(menu.isOpen() && menu.openFor() === peerid) && !bubbleOpen()) {
                         const stagebox = options.stage.getBoundingClientRect();
                         if (menu.open(peerid, headOnStage(peerid) || {x: x - stagebox.left, y: y - stagebox.top},
                                 options.canvas, null, false)) {
@@ -633,6 +649,9 @@ export const createPersonView = (THREE, options) => {
     const hoverTimer = window.setInterval(() => {
         if (!hover.shown) {
             return;
+        }
+        if (bubbleOpen() && menu.isOpen() && menu.openFor() === hover.shown) {
+            menu.close();
         }
         if (!menu.isOpen() || menu.openFor() !== hover.shown) {
             hover.shown = null;

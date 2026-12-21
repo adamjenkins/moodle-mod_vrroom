@@ -34,10 +34,14 @@ import assert from 'node:assert/strict';
 const element = (tag) => {
     const el = {
         tagName: tag.toUpperCase(), className: '', children: [], parent: null, attributes: {}, style: {}, type: '',
+        listeners: {}, dataset: {},
         appendChild(child) {
             child.parent = el;
             el.children.push(child);
             return child;
+        },
+        append(...nodes) {
+            nodes.forEach((node) => el.appendChild(node));
         },
         remove() {
             if (el.parent) {
@@ -49,7 +53,9 @@ const element = (tag) => {
             el.attributes[name] = String(value);
         },
         getAttribute: (name) => el.attributes[name] ?? null,
-        addEventListener: () => undefined,
+        addEventListener(type, fn) {
+            el.listeners[type] = (el.listeners[type] || []).concat([fn]);
+        },
         removeEventListener: () => undefined,
         getBoundingClientRect: () => ({left: 0, top: 0, width: 800, height: 600}),
         contains: (node) => node === el || el.children.some((c) => c.contains(node)),
@@ -143,4 +149,123 @@ test('removed by a teacher: told in the room, not only in the live panel (run 20
     const toasts = stage.querySelectorAll('.vrroom-person-toast').map((el) => el.textContent);
     // The test page has no language strings, so the toast reads as its string's name.
     assert.deepEqual(toasts, ['liveremoved']);
+});
+
+/**
+ * A room where the pointer hovers over Aiko: a layer whose ray finds her 5 m away, the hover's timers run by hand.
+ *
+ * @param {Object} [extra] More person view options (nearer).
+ * @returns {Object} {stage, hover(), tick(), menus()}
+ */
+const hoverRoom = (extra = {}) => {
+    const timeouts = [];
+    const intervals = [];
+    const saved = Object.assign({}, globalThis.window);
+    const capture = () => Object.assign(globalThis.window, {setTimeout: (fn) => timeouts.push(fn),
+        setInterval: (fn) => intervals.push(fn)});
+    capture();
+    const controller = {
+        config: {canmoderate: false}, joined: true, selfId: () => 'me', carries: () => true, transport: null,
+        voice: {setPeerSilenced: () => undefined, setPeerClear: () => undefined, setPeerMuted: () => undefined,
+            isPeerMuted: () => false, isPeerSilenced: () => false, isPeerClear: () => false, getMicState: () => 'off',
+            disableMic: () => undefined},
+        getPeers: () => [], getPeerName: () => 'Aiko', sendState: () => undefined, on: () => () => undefined,
+    };
+    controller.persons = createPersonLive(controller);
+    controller.persons.people.setRoster([{peerid: 'aiko', name: 'Aiko'}]);
+    const stage = element('div');
+    const canvas = element('canvas');
+    const hit = {peerid: 'aiko', point: {x: 0, y: 1.5, z: -5}};
+    const three = Object.assign({}, THREE, {Raycaster: class {
+        /**
+         * A ray caster whose ray starts at the eye, 5 m from Aiko.
+         */
+        constructor() {
+            this.ray = {origin: {distanceTo: () => 5}};
+        }
+
+        /**
+         * Aimed by the camera: nothing to do here.
+         */
+        setFromCamera() {
+            return undefined;
+        }
+    }});
+    createPersonView(three, Object.assign({stage: stage, canvas: canvas, camera: {updateMatrixWorld: () => undefined},
+        live: controller, config: {}, controls: {}, avatars: () => ({peerAt: () => hit}), sceneid: () => 's1',
+        peerFeet: () => null, goTo: () => undefined, travel: (fn) => fn(), orbColour: () => null}, extra));
+    Object.assign(globalThis.window, saved);
+    let at = Date.now();
+    return {
+        stage: stage,
+        hover() {
+            // Past HOVER_EVERY since the last look: the move is looked at.
+            const realnow = Date.now;
+            at += 1000;
+            Date.now = () => at;
+            capture();
+            canvas.listeners.pointermove.forEach((fn) => fn({pointerType: 'mouse', buttons: 0, clientX: 400, clientY: 300}));
+            timeouts.splice(0).forEach((fn) => fn());
+            Object.assign(globalThis.window, saved);
+            Date.now = realnow;
+        },
+        tick: () => intervals.forEach((fn) => fn()),
+        menus: () => stage.querySelectorAll('vrroom-person-menu').filter((m) => !m.className.split(' ').includes('d-none')),
+    };
+};
+
+/**
+ * A speech bubble on the stage, open or closed, as characters.js and poke.js put theirs.
+ *
+ * @param {Object} stage The stage.
+ * @param {string} className vrroom-npc-bubble or vrroom-poke-bubble.
+ * @returns {Object} The bubble.
+ */
+const bubbleOn = (stage, className) => {
+    const bubble = element('div');
+    bubble.className = className;
+    stage.appendChild(bubble);
+    return bubble;
+};
+
+test('hovering a person opens their menu; not while a speech or poke bubble is open (recheck 1117, 1149)', () => {
+    const plain = hoverRoom();
+    plain.hover();
+    assert.equal(plain.menus().length, 1, 'the control: a hover over Aiko opens her menu');
+
+    for (const className of ['vrroom-npc-bubble', 'vrroom-poke-bubble']) {
+        const r = hoverRoom();
+        bubbleOn(r.stage, className);
+        r.hover();
+        assert.equal(r.menus().length, 0, 'no hover menu over an open ' + className);
+    }
+
+    // A hover menu already shown closes when a bubble opens (the click that started the talk).
+    const r = hoverRoom();
+    r.hover();
+    assert.equal(r.menus().length, 1);
+    bubbleOn(r.stage, 'vrroom-npc-bubble');
+    r.tick();
+    assert.equal(r.menus().length, 0, 'the hover menu gives way to the bubble');
+
+    // A closed bubble (d-none) is no bubble.
+    const c = hoverRoom();
+    bubbleOn(c.stage, 'vrroom-npc-bubble d-none');
+    c.hover();
+    assert.equal(c.menus().length, 1);
+});
+
+test('hover picks only the nearest: a person behind a character is not picked (recheck 1149)', () => {
+    let asked = null;
+    const behind = hoverRoom({nearer: (ray, distance) => {
+        asked = distance;
+        return true;
+    }});
+    behind.hover();
+    assert.equal(asked, 5, 'asked about the room between the eye and the person, 5 m');
+    assert.equal(behind.menus().length, 0, 'Aiko behind the character: no menu');
+
+    const clear = hoverRoom({nearer: () => false});
+    clear.hover();
+    assert.equal(clear.menus().length, 1, 'nothing nearer: her menu');
 });
