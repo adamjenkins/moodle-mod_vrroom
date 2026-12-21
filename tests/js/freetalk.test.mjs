@@ -189,19 +189,22 @@ test('closed while the brain thinks: no turn, no failure, the source closed', as
 test('listening: only a source with listen() can; what it heard comes back cleaned; speak is never waited on',
         async() => {
     let spoken = 0;
+    // Timers that never fire: the voice that never ends must not keep the test waiting SPEAK_TIMEOUT.
+    const still = {setTimeout: () => 0, clearTimeout: () => undefined};
     const c = conversation({start: () => ({text: 'Hi'}), say: () => ({text: 'Yes'}), listen: () => '  my laptop  ',
         speak: () => {
             spoken++;
             return new Promise(() => undefined);
-        }});
+        }}, {options: {timers: still}});
     c.talk.begin();
     await settle();
     assert.equal(c.talk.canListen(), true);
     assert.equal(await c.talk.listen(), 'my laptop');
     c.talk.speak(c.turns[0]);
-    assert.equal(spoken, 1);
+    assert.equal(spoken, 1, 'spoken at once, in the same tick');
+    c.talk.close();
 
-    const d = conversation({start: () => ({text: 'Hi'}), say: () => ({text: 'Yes'})});
+    const d = conversation({start: () => ({text: 'Hi'}), say: () => ({text: 'Yes'})}, {options: {timers: still}});
     d.talk.begin();
     await settle();
     assert.equal(d.talk.canListen(), false);

@@ -297,8 +297,15 @@ export const createFreeTalk = (options) => {
             if (!source || typeof source.speak !== 'function' || closed || failed) {
                 return;
             }
-            // Never waited on: a voice that hangs (Firefox speechSynthesis) must not hold the conversation.
-            withTimeout(Promise.resolve().then(() => source.speak(turn)), SPEAK_TIMEOUT, timers).catch(() => undefined);
+            // Called at once (a browser's voice may need the student's own action, this tick) and never waited on: a voice
+            // that hangs (Firefox speechSynthesis) must not hold the conversation.
+            let speaking;
+            try {
+                speaking = source.speak(turn);
+            } catch (e) {
+                return;
+            }
+            withTimeout(speaking, SPEAK_TIMEOUT, timers).catch(() => undefined);
         },
         isBusy() {
             return busy;

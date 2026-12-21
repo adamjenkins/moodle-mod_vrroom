@@ -148,8 +148,10 @@ final class host {
                 continue;
             }
             if (self::leaks($config, $character)) {
-                debugging("vrroomcharacter_{$name} launch_config() holds the persona or goal: character left scripted",
-                    DEBUG_DEVELOPER);
+                debugging(
+                    "vrroomcharacter_{$name} launch_config() holds the persona or goal: character left scripted",
+                    DEBUG_DEVELOPER
+                );
                 continue;
             }
             return ['name' => (string)$name, 'module' => $module, 'config' => $config];
@@ -167,10 +169,15 @@ final class host {
      * @param \stdClass|null $attempt the attempt, or null in a teacher's preview
      * @param array|null $prepared the same characters already formatted for the viewer (scene_formatter), same order;
      *     null = use $characters
-     * @return array the characters for the viewer
+     * @return array the characters for the viewer, never with a persona or a goal (taken off here too, whatever the
+     *     caller passed)
      */
-    public static function prepare_characters(array $characters, \cm_info $cm, ?\stdClass $attempt,
-            ?array $prepared = null): array {
+    public static function prepare_characters(
+        array $characters,
+        \cm_info $cm,
+        ?\stdClass $attempt,
+        ?array $prepared = null
+    ): array {
         $out = $prepared ?? $characters;
         $installed = self::installed();
         foreach ($out as $i => $character) {
@@ -180,7 +187,7 @@ final class host {
             foreach (array_keys($installed) as $name) {
                 unset($character[$name]);
             }
-            unset($character[self::LAUNCH_KEY]);
+            unset($character[self::LAUNCH_KEY], $character['persona'], $character['goal']);
             $stored = is_array($characters[$i] ?? null) ? $characters[$i] : $character;
             $brain = self::brain_for($cm, $stored, $attempt);
             if ($brain !== null) {

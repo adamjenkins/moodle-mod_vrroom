@@ -579,8 +579,11 @@ final class backup_restore_test extends \advanced_testcase {
         $newcourseid = $this->backup_and_restore($course, $cm, false);
         [$new] = $this->get_restored($newcourseid);
         $restored = instance_manager::get_graph((int)$new->id);
-        $this->assertSame(array_column($graph['objectives'], 'id'), array_column($restored['objectives'], 'id'),
-            'the tasks are kept, not replaced by the template\'s');
+        $this->assertSame(
+            array_column($graph['objectives'], 'id'),
+            array_column($restored['objectives'], 'id'),
+            'the tasks are kept, not replaced by the template\'s'
+        );
         $this->assertSame('x-1-part-outletvalve', array_column($restored['objectives'], null, 'id')['look']['target']);
         $package = $DB->get_record('vrroom_packages', ['vrroomid' => $new->id, 'kind' => 'exhibit'], '*', MUST_EXIST);
         $things = array_column(instance_manager::get_scenes((int)$new->id)[0]['interactables'], null, 'id');

@@ -225,6 +225,28 @@ final class host_test extends \advanced_testcase {
     }
 
     /**
+     * Called with the stored characters alone (no formatted copy), prepare_characters() still takes the persona and the
+     * goal off, scripted characters too: no caller can pass them to the browser.
+     *
+     * @return void
+     */
+    public function test_prepare_characters_alone_takes_persona_and_goal_off(): void {
+        $fx = $this->setup_activity(self::character(['test' => ['enabled' => true]]));
+        $plain = self::character();
+        $plain['id'] = 'c-plain';
+        $out = host::prepare_characters([self::character(['test' => ['enabled' => true]]), $plain], $fx->cm, null);
+        $this->assertCount(2, $out);
+        foreach ($out as $character) {
+            $this->assertArrayNotHasKey('persona', $character);
+            $this->assertArrayNotHasKey('goal', $character);
+            $this->assertArrayNotHasKey('test', $character);
+        }
+        $this->assertSame('vrroomcharacter_test/source', $out[0][host::LAUNCH_KEY]['module']);
+        $this->assertArrayNotHasKey(host::LAUNCH_KEY, $out[1]);
+        $this->assertSame('hello', $out[1]['dialogue']['start']);
+    }
+
+    /**
      * The character stays scripted when its key says off, the brain is switched off, throws, names another plugin's
      * module, or puts the persona or goal in its config.
      *
@@ -331,8 +353,10 @@ final class host_test extends \advanced_testcase {
         $this->assertSame('object', $row->objecttype);
         $this->assertSame($fx->sceneid, $row->sceneid);
         $this->assertEquals(0, $row->clientasserted);
-        $this->assertCount(1, array_filter($sink->get_events(),
-            fn($e) => $e instanceof \mod_vrroom\event\statement_recorded));
+        $this->assertCount(1, array_filter(
+            $sink->get_events(),
+            fn($e) => $e instanceof \mod_vrroom\event\statement_recorded
+        ));
         $evaluation = attempt_manager::evaluate(attempt_manager::get_attempt((int)$attempt->id));
         $this->assertSame(evaluator::OBJECTIVE_COMPLETED, $evaluation->objectives['talk']['status']);
 
@@ -400,9 +424,13 @@ final class host_test extends \advanced_testcase {
      * @return void
      */
     public function test_privacy_links_the_brains(): void {
+        // The delete reaches each installed brain's delete_attempts_data(), which may write.
+        $this->resetAfterTest();
         $collection = \mod_vrroom\privacy\provider::get_metadata(new \core_privacy\local\metadata\collection('mod_vrroom'));
-        $links = array_filter($collection->get_collection(),
-            fn($item) => $item instanceof \core_privacy\local\metadata\types\plugintype_link);
+        $links = array_filter(
+            $collection->get_collection(),
+            fn($item) => $item instanceof \core_privacy\local\metadata\types\plugintype_link
+        );
         $this->assertSame(['vrroomcharacter'], array_values(array_map(fn($item) => $item->get_name(), $links)));
         \mod_vrroom\local\attempt\event_store::delete_for_attempts([123456789]);
         $this->assertTrue(interface_exists(\mod_vrroom\privacy\vrroomcharacter_provider::class));
