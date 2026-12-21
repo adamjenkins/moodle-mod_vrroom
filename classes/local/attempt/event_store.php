@@ -208,7 +208,7 @@ final class event_store {
     }
 
     /**
-     * Delete the events of some attempts.
+     * Delete the events of some attempts, and the data character brains keep for them (host::attempts_deleted()).
      *
      * @param int[] $attemptids
      * @return void
@@ -223,5 +223,6 @@ final class event_store {
             [$insql, $params] = $DB->get_in_or_equal($chunk, SQL_PARAMS_NAMED);
             $DB->delete_records_select('vrroom_events', "attemptid $insql", $params);
         }
+        \mod_vrroom\local\character\host::attempts_deleted($attemptids);
     }
 }

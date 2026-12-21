@@ -392,4 +392,19 @@ final class host_test extends \advanced_testcase {
         $this->assertTrue($DB->record_exists('vrroom_events', ['attemptid' => $id, 'objectid' => 'c-officer-goal',
             'clientasserted' => 1]));
     }
+
+    /**
+     * mod_vrroom's privacy metadata names the brains' own data, and deleting attempts hands their ids to the brains
+     * (none installed here: it does nothing and does not fail).
+     *
+     * @return void
+     */
+    public function test_privacy_links_the_brains(): void {
+        $collection = \mod_vrroom\privacy\provider::get_metadata(new \core_privacy\local\metadata\collection('mod_vrroom'));
+        $links = array_filter($collection->get_collection(),
+            fn($item) => $item instanceof \core_privacy\local\metadata\types\plugintype_link);
+        $this->assertSame(['vrroomcharacter'], array_values(array_map(fn($item) => $item->get_name(), $links)));
+        \mod_vrroom\local\attempt\event_store::delete_for_attempts([123456789]);
+        $this->assertTrue(interface_exists(\mod_vrroom\privacy\vrroomcharacter_provider::class));
+    }
 }

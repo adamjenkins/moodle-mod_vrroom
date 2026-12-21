@@ -81,6 +81,10 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
             $paths[] = $attempt;
             $this->add_question_usages($attempt, $paths);
             $paths[] = new restore_path_element('vrroom_event', '/activity/vrroom/attempts/attempt/events/event');
+            // A character brain's data of the attempt: restore_vrroomcharacter_<name>_subplugin::
+            // define_attempt_subplugin_structure(); its rows map the attempt through 'vrroom_attempt' (set when
+            // the attempt is inserted, after its question usage, which comes first in the XML).
+            $this->add_subplugin_structure('vrroomcharacter', $attempt);
             $paths[] = new restore_path_element('vrroom_override', '/activity/vrroom/overrides/override');
         }
 

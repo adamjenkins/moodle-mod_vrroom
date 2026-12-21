@@ -269,6 +269,55 @@ final class host {
     }
 
     /**
+     * Tell every installed brain whose privacy provider keeps per-attempt data that these attempts are gone
+     * (vrroomcharacter_provider::delete_attempts_data()). A brain that throws is logged and the others still run:
+     * deleting attempts never fails because of a brain.
+     *
+     * @param int[] $attemptids attempt ids
+     * @return void
+     */
+    public static function attempts_deleted(array $attemptids): void {
+        if (!$attemptids) {
+            return;
+        }
+        self::each_provider('delete_attempts_data', [array_values($attemptids)]);
+    }
+
+    /**
+     * Have every installed brain export its data of one attempt (vrroomcharacter_provider::export_attempt_data()).
+     *
+     * @param \context_module $context the activity's context
+     * @param \stdClass $attempt the attempt
+     * @param array $subcontext the attempt's subcontext
+     * @return void
+     */
+    public static function export_attempt(\context_module $context, \stdClass $attempt, array $subcontext): void {
+        self::each_provider('export_attempt_data', [$context, $attempt, $subcontext]);
+    }
+
+    /**
+     * Call a vrroomcharacter_provider method on each installed brain's privacy provider that implements it.
+     *
+     * @param string $method the method
+     * @param array $params its parameters
+     * @return void
+     */
+    private static function each_provider(string $method, array $params): void {
+        foreach (array_keys(\core_component::get_plugin_list('vrroomcharacter')) as $name) {
+            try {
+                \core_privacy\manager::component_class_callback(
+                    'vrroomcharacter_' . $name,
+                    \mod_vrroom\privacy\vrroomcharacter_provider::class,
+                    $method,
+                    $params
+                );
+            } catch (\Throwable $e) {
+                debugging("vrroomcharacter_{$name} {$method}() failed: " . $e->getMessage(), DEBUG_DEVELOPER);
+            }
+        }
+    }
+
+    /**
      * Whether a launch config contains the character's persona or goal text (or a long piece of either).
      *
      * @param array $config the config

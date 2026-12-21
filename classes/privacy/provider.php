@@ -120,6 +120,8 @@ class provider implements
 
         $collection->add_subsystem_link('core_question', [], 'privacy:metadata:core_question');
         $collection->add_subsystem_link('core_xapi', [], 'privacy:metadata:core_xapi');
+        // Character brains keep their own data per attempt (a conversation with an AI character) and describe it.
+        $collection->add_plugintype_link('vrroomcharacter', [], 'privacy:metadata:vrroomcharacter');
 
         return $collection;
     }
@@ -447,6 +449,11 @@ class provider implements
                 'statements',
                 (object)['statements' => $statements]
             );
+        }
+
+        // A character brain's own data of the attempt (a conversation and its turns), below the attempt.
+        if ($context instanceof \context_module) {
+            \mod_vrroom\local\character\host::export_attempt($context, $attempt, $subcontext);
         }
 
         if (!empty($attempt->uniqueid)) {

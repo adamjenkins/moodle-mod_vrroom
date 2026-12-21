@@ -1935,6 +1935,7 @@ $string['privacy:metadata:vrroom_reports:reason'] = 'The reason the reporter gav
 $string['privacy:metadata:vrroom_reports:reportedid'] = 'The person who was reported.';
 $string['privacy:metadata:vrroom_reports:reporterid'] = 'The person who sent the report.';
 $string['privacy:metadata:vrroom_reports:timecreated'] = 'When the report was sent.';
+$string['privacy:metadata:vrroomcharacter'] = 'Character brains keep their own data per attempt, such as a conversation with an AI character.';
 $string['privacy:override'] = 'Your own settings in this activity';
 $string['privacy:overridesset'] = 'Settings you set for students in this activity';
 $string['privacy:packages'] = 'Room packages uploaded';
