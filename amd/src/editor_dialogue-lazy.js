@@ -259,6 +259,9 @@ export const problems = (dialogue) => {
     return found;
 };
 
+/** @var {string[]} The endings the server records for a person who talks with the AI (host::SERVER_ENDINGS). */
+export const AI_ENDINGS = Object.freeze(['goal', 'effort']);
+
 /**
  * The task targets of a scene's characters: each person ("talk to") and each of their endings ("reach this ending").
  *
@@ -270,8 +273,12 @@ export const targets = (characters) => {
     (Array.isArray(characters) ? characters : []).filter((c) => c && typeof c === 'object').forEach((c) => {
         const name = String(c.name || c.id);
         found.push({value: String(c.id), label: name, ending: ''});
-        endings(c.dialogue).forEach((end) => found.push({value: `${c.id}-${end}`, label: `${name}: ${endingName(end)}`,
-            ending: end}));
+        const ends = endings(c.dialogue);
+        // A person who talks with the AI reaches goal and effort through it, whatever the scripted dialogue offers.
+        if (c.ai && c.ai.enabled) {
+            AI_ENDINGS.filter((end) => !ends.includes(end)).forEach((end) => ends.push(end));
+        }
+        ends.forEach((end) => found.push({value: `${c.id}-${end}`, label: `${name}: ${endingName(end)}`, ending: end}));
     });
     return found;
 };

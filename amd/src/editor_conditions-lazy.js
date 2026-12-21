@@ -79,6 +79,15 @@ export const endingsOf = (scene) => {
                 }
             }
         }));
+        // A person who talks with the AI reaches goal and effort through it (host::SERVER_ENDINGS).
+        if (c && c.ai && c.ai.enabled) {
+            ['goal', 'effort'].forEach((end) => {
+                const value = c.id + '-' + end;
+                if (!out.some((o) => o.value === value)) {
+                    out.push({value: value, label: `${end} (${c.name || c.id})`});
+                }
+            });
+        }
     });
     return out;
 };

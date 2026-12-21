@@ -89,6 +89,16 @@ test('task targets: each person, and each of their endings by name', () => {
         ['c-1-Checked_in', 'Check-in agent: Checked in'], ['c-2', 'Porter']]);
 });
 
+test('task targets: a person who talks with the AI offers goal and effort, once each', () => {
+    const scripted = {start: 'a', lines: {a: {text: 'Hello', replies: [{text: 'Bye', end: 'goal'}]}}};
+    assert.deepEqual(targets([{id: 'c-1', name: 'Ann', ai: {enabled: true}, dialogue: checkin()}]).map((t) => t.value), [
+        'c-1', 'c-1-Not_flying', 'c-1-Checked_in', 'c-1-goal', 'c-1-effort']);
+    assert.deepEqual(targets([{id: 'c-1', name: 'Ann', ai: {enabled: true}, dialogue: scripted}]).map((t) => t.value),
+        ['c-1', 'c-1-goal', 'c-1-effort'], 'a scripted goal is not offered twice');
+    assert.deepEqual(targets([{id: 'c-1', name: 'Ann', ai: {enabled: false}, dialogue: checkin()}]).map((t) => t.value),
+        ['c-1', 'c-1-Not_flying', 'c-1-Checked_in'], 'the AI switched off: the script only');
+});
+
 test('a start chosen by condition survives the form: kept, shown from its last entry, its lines kept', () => {
     // The airport's security officer (2026-12-14): asks for a boarding pass until the student has checked in.
     const starts = [{when: {ending: 'checkin-Checked_in'}, line: 'hello'}, {line: 'no_pass'}];
