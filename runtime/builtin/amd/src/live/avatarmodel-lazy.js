@@ -1035,6 +1035,31 @@ export const torsoFront = (appearance) => {
 export const parseAppearance = (text) => (typeof text === 'string' ? cleanAppearance(text) : null);
 
 /**
+ * A person's appearance in the costume of the room role they hold (owner, 2026-12-22: "if your role is to be the
+ * security guard, then suddenly you're wearing the security guard's outfit"): their own design with its outfit
+ * replaced, so the face, hair, skin, body and the rest stay theirs; a hat the costume brings (COSTUME_HATS) only when
+ * nothing is on their head. A person with no design of their own wears it on the default design (today's look has no
+ * clothes to change). No costume (an empty or bad id): their own appearance, unchanged. Their saved design is never
+ * touched: this is a new document.
+ *
+ * @param {Object|string|null} appearance Their appearance (a document or its JSON text; null or '': none).
+ * @param {string} costume The role's costume id, or ''.
+ * @returns {Object|null} The appearance to draw (null: today's look).
+ */
+export const dressedAppearance = (appearance, costume) => {
+    const own = appearance === null || appearance === undefined || appearance === '' ? null : cleanAppearance(appearance);
+    const id = cleanCostumeId(costume);
+    if (id === 'none') {
+        return own;
+    }
+    const dressed = Object.assign({}, own || DEFAULT_APPEARANCE, {outfit: id});
+    if ((!dressed.hat || dressed.hat === 'none') && WARDROBE.COSTUME_HATS[id]) {
+        dressed.hat = WARDROBE.COSTUME_HATS[id];
+    }
+    return cleanAppearance(dressed);
+};
+
+/**
  * A picture URL that may be loaded: http(s) only, else ''.
  *
  * @param {*} url URL.

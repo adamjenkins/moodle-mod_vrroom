@@ -28,7 +28,8 @@
  * It is a local view only. The visitor's own camera stays at their seated eyes and the live pose stream reads
  * it, so others see them looking where they look (the camera they see from outside is never sent). The own
  * avatar is VR Avatar's model (live/avatarmodel-lazy, loaded only when the view is first used) in the visitor's own
- * look (the launch config's selflook), seated in the chair. Not offered in a headset.
+ * look (the launch config's selflook), seated in the chair, in the costume of the room role they hold if it has one
+ * (setCostume(); owner, 2026-12-22: "when you take on a role ... maybe your clothes change"). Not offered in a headset.
  *
  * Dancing (dance.js) uses it too: standing, a dance turns it on for the move's length, the own avatar standing where
  * the visitor stands and dancing, the camera in front of it (turning the look swings it round); seated, the move plays
@@ -205,6 +206,10 @@ export const createSelfView = (THREE, env) => {
     // selfopacity: how solid it is drawn now (eased towards followOpacity()).
     const selffaded = new Map();
     let selfopacity = 1;
+    // The costume of the room role the visitor holds (setCostume()), worn over their own look; '' for none. And how to
+    // dress the own avatar again when it changes (set once the avatar is made).
+    let costume = '';
+    let redress = null;
 
     const setButton = () => {
         // The outside view hides the reticle (it would sit on the back of one's own head).
@@ -272,8 +277,13 @@ export const createSelfView = (THREE, env) => {
             } catch (e) {
                 assets = null;
             }
-            avatar = model.createAvatar(THREE, appearance, {name: look.name || env.name || '', pictureurl: look.picture || '',
+            // Their own look, in their role's costume if it has one (the saved design is never changed).
+            const worn = () => (typeof model.dressedAppearance === 'function' ? model.dressedAppearance(appearance, costume)
+                : appearance);
+            avatar = model.createAvatar(THREE, worn(), {name: look.name || env.name || '', pictureurl: look.picture || '',
                 seed: 'self', assets: assets || undefined, ghostopacity: env.ghostopacity});
+            const made = avatar;
+            redress = () => made.setAppearance(worn(), look.picture || '');
             avatar.group.visible = false;
             env.scene.add(avatar.group);
             // Idle life, and the layer chooses where it glances, as for everyone else (VR Avatar, 2026-12-03).
@@ -999,6 +1009,23 @@ export const createSelfView = (THREE, env) => {
          * @returns {Object}
          */
         camera: () => view,
+
+        /**
+         * The costume of the room role the visitor holds ('' for none: their own clothes): the own avatar wears it
+         * now, or when it is made.
+         *
+         * @param {string} id costume id
+         */
+        setCostume(id) {
+            const next = typeof id === 'string' ? id : '';
+            if (next === costume) {
+                return;
+            }
+            costume = next;
+            if (avatar && redress) {
+                redress();
+            }
+        },
 
         /**
          * Sitting down or standing up (standing ends the view).

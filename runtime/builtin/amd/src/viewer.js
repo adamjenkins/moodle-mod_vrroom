@@ -53,7 +53,7 @@ import {createKeyCapture} from 'vrroomruntime_builtin/keycapture';
 import {createCoach} from 'vrroomruntime_builtin/coach';
 import {createRolePlay, spotsOf} from 'vrroomruntime_builtin/rolecard';
 import {createRoleChoice} from 'vrroomruntime_builtin/rolechoice';
-import {peerRoleChanged} from 'vrroomruntime_builtin/session';
+import {peerRoleChanged, roleCostumes} from 'vrroomruntime_builtin/session';
 import {createSlides} from 'vrroomruntime_builtin/slides';
 import {applySlotPictures} from 'vrroomruntime_builtin/slotpictures';
 import {createSeats, takenSeats, occupantOf} from 'vrroomruntime_builtin/seats';
@@ -917,6 +917,8 @@ const run = (p) => { // eslint-disable-line complexity
     });
     // The avatar modules load only in a live room: a room on one's own never fetches them.
     let avatars = null;
+    // The room's roles that have a costume (role id → costume id, showRoles()): a person holding one wears it.
+    let rolecostumes = {};
     // The pointer of a live room (pointer.js), made once the room's controls exist.
     let pointer = null;
     // The person menu of a live room (personview.js), made once the room's controls exist.
@@ -934,6 +936,7 @@ const run = (p) => { // eslint-disable-line complexity
                 return;
             }
             avatars = module.createAvatarLayer(THREE, avatarOptions(p.live));
+            avatars.setRoleCostumes(rolecostumes);
             avatars.setRoom(current.handle.root, current.doc.id);
             worldsync.resendHeld();
             avatars.setMode(xrmode || '3d');
@@ -4374,6 +4377,14 @@ const run = (p) => { // eslint-disable-line complexity
         // One badge for "who am I here": the role taken shows where a role-play spot's role shows (rolecard.js).
         const mine = (Array.isArray(roles) ? roles : []).find((r) => r && r.claimed);
         roleplay.setOwn(mine ? String(mine.name || mine.id) : '');
+        // A role's costume (owner, 2026-12-22): the one taken is worn by the own avatar (follow view, See yourself), and
+        // the others wear theirs, by the role their live state says they hold (avatars-lazy). Giving the role up, or a
+        // role with no costume, gives one's own clothes back; the saved avatar is never changed.
+        rolecostumes = roleCostumes(roles);
+        selfview.setCostume(mine && mine.costume ? mine.costume : '');
+        if (avatars && typeof avatars.setRoleCostumes === 'function') {
+            avatars.setRoleCostumes(rolecostumes);
+        }
         // The others' panels learn of a role once the server holds it (live state rl).
         if (p.live && typeof p.live.setRole === 'function' && roles.length) {
             p.live.setRole(session.serverRole());

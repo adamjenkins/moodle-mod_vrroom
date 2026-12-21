@@ -22,7 +22,10 @@
  *
  * Each avatar wears the person's appearance (from the live-room peer list: a "vrroom-avatar/1"
  * JSON text, a picture URL and a JSON object of costume model URLs {outfit, hat}, each '' for none)
- * and can show their webcam on its face screen:
+ * and can show their webcam on its face screen. A person holding a room role that has a costume wears it over their
+ * own design (setRoleCostumes(), from the room's roles; the role they hold is their live state's rl, by the server's
+ * word, so a late joiner sees it from the next state): their own clothes come back when they hold none.
+ * Their webcam:
  * setVideo(peerid, stream) gives a person's media stream (or null), and the video fades in while the
  * stream has a live, unmuted video track, and fades back to the face when the track ends or is muted.
  * The layer registers itself with the live controller's attachVideoSink() to get these calls.
@@ -47,8 +50,8 @@
 import Log from 'core/log';
 import {createInterpolator} from 'vrroomruntime_builtin/live/interpolation';
 import {createPoseSource} from 'vrroomruntime_builtin/live/posesource';
-import {HELD, holdPoints, heldItems, gripInRoom, createAvatar, parseAppearance, parseAssets, cleanPictureUrl, hasLiveVideo, FADE_MS,
-    COLOURS, hueOf, STANDING_HEAD_HEIGHT} from 'vrroomruntime_builtin/live/avatarmodel-lazy';
+import {HELD, holdPoints, heldItems, gripInRoom, createAvatar, parseAppearance, parseAssets, cleanPictureUrl, hasLiveVideo,
+    FADE_MS, COLOURS, hueOf, STANDING_HEAD_HEIGHT, dressedAppearance} from 'vrroomruntime_builtin/live/avatarmodel-lazy';
 import {createSpawnFlash, prefersReducedMotion, timeline as flashTimeline} from 'vrroomruntime_builtin/live/spawnflash';
 import {ringPose} from 'vrroomruntime_builtin/live/ring';
 import {MOVES} from 'vrroomruntime_builtin/live/avatarmotion-lazy';
@@ -360,6 +363,8 @@ export const createAvatarLayer = (THREE, options) => {
     // The marks over each person's head, {muted, talk, group}, kept for an avatar built later.
     const peermarks = new Map();
     let ownraised = false;
+    // The room's roles that have a costume (setRoleCostumes()): role id → costume id.
+    let rolecostumes = {};
     // When a hand went up and when a thing was picked up (clockNow()), peer id → ms, for idle glances; and the
     // own avatar of See yourself (watchSelf(): {avatar, glancing}) or null.
     const raisedat = new Map();
@@ -390,6 +395,8 @@ export const createAvatarLayer = (THREE, options) => {
                 mic: 'off',
                 lastpos: null,
                 look: {appearance: '', picture: '', assets: ''},
+                // The room role they hold (their live state's rl), '' for none.
+                role: '',
                 video: null,
             };
             peers.set(peerid, entry);
@@ -429,6 +436,15 @@ export const createAvatarLayer = (THREE, options) => {
     };
 
     /**
+     * The appearance a peer's avatar wears: their own, in the costume of the room role they hold if it has one.
+     *
+     * @param {Object} entry Peer entry.
+     * @returns {Object|null} appearance document (null: today's look)
+     */
+    const wornOf = (entry) => dressedAppearance(entry.look.appearance,
+        Object.hasOwn(rolecostumes, entry.role) ? rolecostumes[entry.role] : '');
+
+    /**
      * Give an avatar a (new) look when it changed.
      *
      * @param {Object} entry Peer entry.
@@ -440,9 +456,18 @@ export const createAvatarLayer = (THREE, options) => {
             return;
         }
         entry.look = look;
+        dress(entry);
+    };
+
+    /**
+     * Draw a peer's avatar in what it wears now (their look and their role's costume); the avatar does nothing when
+     * it is the same as before.
+     *
+     * @param {Object} entry Peer entry.
+     */
+    const dress = (entry) => {
         if (entry.avatar) {
-            entry.avatar.setAppearance(parseAppearance(look.appearance), cleanPictureUrl(look.picture),
-                parseAssets(look.assets));
+            entry.avatar.setAppearance(wornOf(entry), cleanPictureUrl(entry.look.picture), parseAssets(entry.look.assets));
         }
     };
 
@@ -867,7 +892,7 @@ export const createAvatarLayer = (THREE, options) => {
             if (look) {
                 entry.look = look;
             }
-            entry.avatar = createAvatar(THREE, parseAppearance(entry.look.appearance), {
+            entry.avatar = createAvatar(THREE, wornOf(entry), {
                 seed: detail.peerid,
                 name: nameOf(detail.peerid),
                 pictureurl: cleanPictureUrl(entry.look.picture),
@@ -1009,6 +1034,12 @@ export const createAvatarLayer = (THREE, options) => {
         // Seen in their follow view (ft): their avatar faces the way it walks.
         entry.facetravel = state.ft === true;
         flyMode(entry);
+        // The room role they hold (rl, by the server's word): its costume, or their own clothes again.
+        const role = typeof state.rl === 'string' ? state.rl : '';
+        if (role !== entry.role) {
+            entry.role = role;
+            dress(entry);
+        }
     };
 
     const onPeerJoined = (detail) => {
@@ -1720,6 +1751,30 @@ export const createAvatarLayer = (THREE, options) => {
             overlay.appendChild(element);
             local.element = element;
             play(element);
+        },
+
+        /**
+         * The room's roles that have a costume: a person holding one of them (their live state's rl) wears it over
+         * their own design; the others are dressed again at once (a role whose costume changed, or was removed, in a
+         * new version of the room).
+         *
+         * @param {Object} costumes role id → costume id (a role without a costume is left out)
+         */
+        setRoleCostumes(costumes) {
+            if (disposed) {
+                return;
+            }
+            const next = {};
+            Object.entries(costumes && typeof costumes === 'object' ? costumes : {}).forEach(([role, costume]) => {
+                if (typeof costume === 'string' && costume !== '') {
+                    next[role] = costume;
+                }
+            });
+            if (JSON.stringify(next) === JSON.stringify(rolecostumes)) {
+                return;
+            }
+            rolecostumes = next;
+            peers.forEach((entry) => dress(entry));
         },
 
         /**

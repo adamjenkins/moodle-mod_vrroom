@@ -42,6 +42,7 @@ import Notification from 'core/notification';
 import {getStrings} from 'core/str';
 import {carryable, piecesOf} from 'vrroomruntime_builtin/listcarry';
 import {init as initItems} from 'mod_vrroom/editor_items-lazy';
+import {COSTUMES} from 'mod_vrroom/editor_characters-lazy';
 
 /** @var {number} Most meters in a graph (graph.js MAX_METERS). */
 export const MAX_METERS = 8;
@@ -384,11 +385,15 @@ export const setMeterField = (meter, field, value) => {
 };
 
 // Roles (DESIGN-shared-state.md section 6 and "Stage 3 contract: roles") ------------------------------------------
-// graph.roles [{id, name, prompt?, max?, spot?}], graph.roles_alone 'one' (absent: all), objectives[].roles [ids].
+// graph.roles [{id, name, prompt?, max?, spot?, costume?}], graph.roles_alone 'one' (absent: all), objectives[].roles [ids].
+// A role's costume (owner, 2026-12-22): the clothes a student wears while holding it, over their own avatar.
 // A graph without roles is never given any of these keys; removing the last role takes them away again.
 
 /** @var {RegExp} A role's spot: a role-play place's name and side, "pair1#a" (graph.js). */
 const SPOT_PATTERN = /^[^#\s]+#[ab]$/;
+
+/** @var {RegExp} A costume id of the avatar wardrobe (scene_validator::COSTUME_PATTERN, graph.js). */
+const COSTUME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /** @var {string[]} What a student working alone holds, in menu order: every role (no key stored) or one they choose. */
 const ALONE = ['all', 'one'];
@@ -435,12 +440,13 @@ export const addRole = (graph, name) => {
 };
 
 /**
- * Change one field of a role, keeping it valid: a name is never emptied; an empty prompt, max or spot is left out
- * (max then counts as 1); max is a whole number of 0 or more (0: any number); a spot is "place#a" or "place#b".
- * The id never changes, so the tasks that name it keep it.
+ * Change one field of a role, keeping it valid: a name is never emptied; an empty prompt, max, spot or costume is left
+ * out (max then counts as 1; no costume: students keep their own clothes); max is a whole number of 0 or more (0: any
+ * number); a spot is "place#a" or "place#b"; a costume is a costume id. The id never changes, so the tasks that name
+ * it keep it.
  *
  * @param {Object} role (changed in place)
- * @param {string} field name, prompt, max or spot
+ * @param {string} field name, prompt, max, spot or costume
  * @param {string} value the form value
  */
 export const setRoleField = (role, field, value) => {
@@ -453,9 +459,10 @@ export const setRoleField = (role, field, value) => {
             break;
         case 'prompt':
         case 'spot':
+        case 'costume':
             if (text === '') {
                 delete role[field];
-            } else if (field === 'prompt' || SPOT_PATTERN.test(text)) {
+            } else if (field === 'prompt' || (field === 'spot' ? SPOT_PATTERN : COSTUME_PATTERN).test(text)) {
                 role[field] = text;
             }
             break;
@@ -469,6 +476,25 @@ export const setRoleField = (role, field, value) => {
             break;
         }
     }
+};
+
+/**
+ * The costumes a role can be given in the editor: none (their own clothes) first, then the avatar wardrobe's costumes
+ * by name when the names have come (else the ids); the role's own costume stays listed when the list lacks it.
+ *
+ * @param {Object} role
+ * @param {Object} names costume id → its name (local_vravatar's costume_<id>), maybe empty
+ * @param {string} none the label of "their own clothes"
+ * @returns {Object[]} [{value, label}]
+ */
+export const roleCostumeOptions = (role, names, none) => {
+    const options = [{value: '', label: none}].concat(COSTUMES.map((id) => ({value: id,
+        label: (names && typeof names[id] === 'string' && names[id]) || id})));
+    const current = role && typeof role.costume === 'string' ? role.costume : '';
+    if (current && !options.some((o) => o.value === current)) {
+        options.push({value: current, label: current});
+    }
+    return options;
 };
 
 /**
@@ -585,8 +611,11 @@ export const init = (container, model, hooks = {}) => {
         'mechanicsaddrole', 'mechanicsnewrole', 'mechanicsremoverole', 'mechanicsrolename', 'mechanicsroleprompt',
         'mechanicsrolemax', 'mechanicsrolemax_help', 'mechanicsrolespot', 'mechanicsrolespot_help', 'mechanicsrolespot_none',
         'mechanicsrolespot_role', 'mechanicsrolespot_side', 'mechanicsrolespot_text', 'mechanicsrolesalone',
+        'mechanicsrolecostume', 'mechanicsrolecostume_help', 'mechanicsrolecostume_none',
         'mechanicsrolesalone_all', 'mechanicsrolesalone_one', 'mechanicsrolesalone_help'];
     const str = {};
+    // The costumes' names (local_vravatar's), when they have come; the ids are shown until then, or without it.
+    let costumenames = {};
     let ready = false;
     let destroyed = false;
     const uid = `vrroom-mech-${Math.random().toString(36).slice(2, 8)}`;
@@ -832,6 +861,12 @@ export const init = (container, model, hooks = {}) => {
         }
         spot.dataset.key = 'spot';
         spot.addEventListener('change', change('spot'));
+        // The costume worn while holding it (none: their own clothes); one not in the wardrobe's list stays listed.
+        const costume = select(roleCostumeOptions(role, costumenames, str.mechanicsrolecostume_none),
+            typeof role.costume === 'string' ? role.costume : '');
+        costume.dataset.key = 'costume';
+        costume.addEventListener('change', change('costume'));
+        body.append(helped(str.mechanicsrolecostume, costume, str.mechanicsrolecostume_help, 'col-12'));
         const foot = el('div', 'col-12 d-flex justify-content-end');
         const remove = el('button', 'btn btn-outline-danger btn-sm', str.mechanicsremoverole);
         remove.type = 'button';
@@ -1114,6 +1149,20 @@ export const init = (container, model, hooks = {}) => {
         refresh();
         return undefined;
     }).catch(Notification.exception);
+    // The costumes' names, from the avatar designer (local_vravatar) when it is installed; a separate chain, so the
+    // panel never waits for them.
+    getStrings(COSTUMES.map((id) => ({key: 'costume_' + id, component: 'local_vravatar'}))).then((names) => {
+        costumenames = {};
+        COSTUMES.forEach((id, i) => {
+            costumenames[id] = names[i];
+        });
+        if (ready && !destroyed) {
+            refresh();
+        }
+        return undefined;
+    }).catch(() => {
+        costumenames = {};
+    });
 
     return {
         refresh,

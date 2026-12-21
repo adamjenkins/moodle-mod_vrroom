@@ -2339,6 +2339,10 @@ const validateRoles = (list, errors) => {
         if (has(role, 'spot') && (typeof role.spot !== 'string' || !/^.+#[ab]$/.test(role.spot))) {
             errors.push({key: 'graphcheck_rolespot', a: `${where}.spot`});
         }
+        // The clothes worn while holding the role: a costume id (scene_validator::COSTUME_PATTERN).
+        if (has(role, 'costume') && (typeof role.costume !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(role.costume))) {
+            errors.push({key: 'graphcheck_rolecostume', a: `${where}.costume`});
+        }
     });
     return ids;
 };

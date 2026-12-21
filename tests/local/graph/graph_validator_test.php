@@ -144,6 +144,37 @@ final class graph_validator_test extends \advanced_testcase {
     }
 
     /**
+     * A role's costume (owner, 2026-12-22: taking a role changes one's clothes): a costume id of the avatar wardrobe,
+     * the same pattern as a character's look (scene_validator::COSTUME_PATTERN); the twin graph.js says the same.
+     */
+    public function test_role_costume(): void {
+        $this->resetAfterTest();
+        $graph = fn(array $roles) => [
+            'schema' => 'vrroom-graph/1',
+            'roles' => $roles,
+            'objectives' => [['id' => 'serve', 'type' => 'visit_zone', 'title' => 'Serve', 'zone' => 'table']],
+        ];
+        $this->assertSame([], graph_validator::validate($graph([
+            ['id' => 'officer', 'name' => 'Security officer', 'costume' => 'security'],
+            ['id' => 'crew', 'name' => 'Crew', 'costume' => 'cabin-crew-2'],
+            ['id' => 'passenger', 'name' => 'Passenger'],
+        ])));
+        $errors = graph_validator::validate($graph([
+            ['id' => 'a', 'name' => 'A', 'costume' => 'Security'],
+            ['id' => 'b', 'name' => 'B', 'costume' => ''],
+            ['id' => 'c', 'name' => 'C', 'costume' => ['security']],
+            ['id' => 'd', 'name' => 'D', 'costume' => 'police-'],
+            ['id' => 'e', 'name' => 'E', 'costume' => 'security'],
+        ]));
+        $this->assertSame([
+            'roles[0].costume must be a costume id (lower-case letters and digits, in words joined by hyphens)',
+            'roles[1].costume must be a costume id (lower-case letters and digits, in words joined by hyphens)',
+            'roles[2].costume must be a costume id (lower-case letters and digits, in words joined by hyphens)',
+            'roles[3].costume must be a costume id (lower-case letters and digits, in words joined by hyphens)',
+        ], $errors);
+    }
+
+    /**
      * The example graph from contract §4.4.
      *
      * @return array

@@ -25,6 +25,7 @@
 namespace mod_vrroom\local\graph;
 
 use mod_vrroom\local\scene\conditions;
+use mod_vrroom\local\scene\scene_validator;
 
 /**
  * Structural validator for vrroom-graph/1 task graphs (contract §4.4).
@@ -825,6 +826,13 @@ final class graph_validator {
                     && (!is_string($role['spot']) || !preg_match(self::ROLE_SPOT_PATTERN, $role['spot']))
             ) {
                 $errors[] = get_string('graphcheck_rolespot', 'mod_vrroom', "{$where}.spot");
+            }
+            // The clothes worn while holding the role (a costume of the avatar wardrobe, as a character's look).
+            if (
+                array_key_exists('costume', $role)
+                    && (!is_string($role['costume']) || !preg_match(scene_validator::COSTUME_PATTERN, $role['costume']))
+            ) {
+                $errors[] = get_string('graphcheck_rolecostume', 'mod_vrroom', "{$where}.costume");
             }
         }
         return $roleids;

@@ -184,8 +184,12 @@ const call = (methodname, args) => Promise.resolve(Ajax.call([{methodname: metho
  */
 const closedError = () => Promise.reject({errorcode: 'errorattemptclosed', message: ''});
 
+/** @var {RegExp} A costume id of the avatar wardrobe (scene_validator::COSTUME_PATTERN, graph.js). */
+const COSTUME_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
 /**
- * The graph's roles, normalised ({id, name, prompt, max, spot}; DESIGN-shared-state, "Stage 3 contract").
+ * The graph's roles, normalised ({id, name, prompt, max, spot, costume}; DESIGN-shared-state, "Stage 3 contract";
+ * costume '' for none).
  *
  * @param {Object} graph
  * @returns {Object[]}
@@ -194,7 +198,25 @@ export const rolesOf = (graph) => (graph && Array.isArray(graph.roles) ? graph.r
     .filter((r) => r && typeof r === 'object' && typeof r.id === 'string' && r.id !== '')
     .map((r) => ({id: r.id, name: typeof r.name === 'string' ? r.name : r.id,
         prompt: typeof r.prompt === 'string' ? r.prompt : '', max: Number.isInteger(r.max) && r.max >= 0 ? r.max : 1,
-        spot: typeof r.spot === 'string' ? r.spot : ''}));
+        spot: typeof r.spot === 'string' ? r.spot : '',
+        costume: typeof r.costume === 'string' && COSTUME_ID.test(r.costume) ? r.costume : ''}));
+
+/**
+ * The costumes of the roles that have one (owner, 2026-12-22: "when you take on a role ... maybe your clothes
+ * change"): role id → costume id, from the roles as getRoles() or rolesOf() give them.
+ *
+ * @param {Object[]} roles
+ * @returns {Object}
+ */
+export const roleCostumes = (roles) => {
+    const costumes = {};
+    (Array.isArray(roles) ? roles : []).forEach((r) => {
+        if (r && typeof r.id === 'string' && typeof r.costume === 'string' && COSTUME_ID.test(r.costume)) {
+            costumes[r.id] = r.costume;
+        }
+    });
+    return costumes;
+};
 
 /**
  * The roles held and the tasks not yours (DESIGN-shared-state, "Stage 3 contract"): the server's word once fresh,
