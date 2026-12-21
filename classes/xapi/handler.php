@@ -20,6 +20,7 @@ use core_xapi\local\state;
 use core_xapi\local\statement;
 use core_xapi\xapi_exception;
 use mod_vrroom\event\statement_recorded;
+use mod_vrroom\local\character\host;
 use mod_vrroom\local\attempt\attempt_manager;
 use mod_vrroom\local\attempt\event_store;
 use mod_vrroom\local\attempt\overrides;
@@ -44,6 +45,8 @@ use mod_vrroom\local\xapi\iri;
  * batch size and per-attempt volume are limited (the volume under a per-attempt lock); a statement
  * for an attempt whose time ran out is refused and the attempt is finished; a user who can no
  * longer see the activity or is no longer actively enrolled is refused, as validate_context would.
+ * The goal and effort endings of a character a character brain runs are refused: the server records them
+ * (\mod_vrroom\local\character\host::record_ending()).
  * Accepted statements are labelled client-asserted. Results sent by a client are ignored.
  *
  * @package    mod_vrroom
@@ -83,6 +86,9 @@ class handler extends \core_xapi\handler {
 
     /** @var array Per-request cache: "cmid:userid" => whether the user may still use the activity. */
     private array $access = [];
+
+    /** @var array Per-batch cache: "attemptid:sceneid:characterid" => whether a character brain runs the character. */
+    private array $brains = [];
 
     /**
      * Not used: process_statements() is overridden and stores statements itself.
@@ -228,6 +234,10 @@ class handler extends \core_xapi\handler {
             return false;
         }
         if (!$this->object_exists($activity['index'], $object)) {
+            return false;
+        }
+        if ($verb === 'interacted' && $this->server_ending($activity, $attempt, $object)) {
+            // A character brain's goal or effort ending is recorded by the server only (host::record_ending()).
             return false;
         }
         if ($object['type'] === 'role' && !$this->role_exists($attempt, (string)$object['id'])) {
@@ -406,7 +416,8 @@ class handler extends \core_xapi\handler {
                     if ($sceneid === '') {
                         continue;
                     }
-                    $entry = ['zones' => [], 'objects' => [], 'rules' => [], 'pieces' => [], 'items' => []];
+                    $entry = ['zones' => [], 'objects' => [], 'rules' => [], 'pieces' => [], 'items' => [],
+                        'characters' => []];
                     // The items a student may hold in this room (DESIGN-carry-and-show): "showed" on their ids.
                     foreach (\mod_vrroom\local\scene\room_items::of($scene) as $item) {
                         $entry['items'][(string)$item['id']] = true;
@@ -462,6 +473,7 @@ class handler extends \core_xapi\handler {
                             continue;
                         }
                         $entry['objects'][(string)$character['id']] = true;
+                        $entry['characters'][(string)$character['id']] = $character;
                         foreach ($character['dialogue']['lines'] ?? [] as $line) {
                             foreach (is_array($line) ? ($line['replies'] ?? []) : [] as $reply) {
                                 if (is_array($reply) && is_string($reply['end'] ?? null)) {
@@ -563,6 +575,36 @@ class handler extends \core_xapi\handler {
     }
 
     /**
+     * Whether an object is a character's ending that only the server records: <characterid>-goal or -effort of a
+     * character whose launch config comes from a character brain (host::brain_for(), as the launch data had it).
+     *
+     * @param array $activity the activity (get_activity())
+     * @param \stdClass $attempt the attempt
+     * @param array $object the parsed object IRI
+     * @return bool
+     */
+    private function server_ending(array $activity, \stdClass $attempt, array $object): bool {
+        if ($object['type'] !== 'object') {
+            return false;
+        }
+        $endings = implode('|', host::SERVER_ENDINGS);
+        if (!preg_match('/^(.+)-(' . $endings . ')$/', (string)$object['id'], $m)) {
+            return false;
+        }
+        $character = $activity['index'][$object['sceneid']]['characters'][$m[1]] ?? null;
+        if (!is_array($character)) {
+            return false;
+        }
+        $key = (int)$attempt->id . ':' . $object['sceneid'] . ':' . $m[1];
+        if (!array_key_exists($key, $this->brains)) {
+            $cm = $activity['cm'];
+            $cminfo = get_fast_modinfo((int)$cm->course, (int)$attempt->userid)->get_cm((int)$cm->id);
+            $this->brains[$key] = host::brain_for($cminfo, $character, $attempt) !== null;
+        }
+        return $this->brains[$key];
+    }
+
+    /**
      * Whether a role id is one of the roles of the attempt's graph version (DESIGN-shared-state §6).
      *
      * @param \stdClass $attempt the attempt (its activity and graph version)
@@ -654,5 +696,6 @@ class handler extends \core_xapi\handler {
         $this->shared = [];
         $this->events = [];
         $this->access = [];
+        $this->brains = [];
     }
 }

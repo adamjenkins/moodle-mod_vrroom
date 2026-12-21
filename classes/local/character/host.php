@@ -182,6 +182,93 @@ final class host {
     }
 
     /**
+     * Record an ending a brain's conversation reached, server-side, as the scripted bubble's statement would:
+     * "interacted" on <characterid>-<ending> in the character's scene, through the same event store and graph
+     * evaluator, so objectives, grades and completion work unchanged. The browser may not claim the SERVER_ENDINGS
+     * for a character a brain runs (the xAPI handler refuses them), so this is their only way in.
+     *
+     * The caller (the brain's web service) has already checked the user, the attempt and the character's brain. Not
+     * recorded, as a browser statement would not be: an attempt that is not open (an overdue one is finished
+     * instead), an ending whose objective is still locked on the server, an attempt at its event limit.
+     *
+     * @param \stdClass $attempt the attempt (vrroom_attempts row)
+     * @param string $characterid the character's id in a scene of the attempt's activity
+     * @param string $ending the ending's id (`goal`, `effort`, or another id)
+     * @return void
+     * @throws \invalid_parameter_exception when the ending is not an id or the character is not in the activity
+     */
+    public static function record_ending(\stdClass $attempt, string $characterid, string $ending): void {
+        global $DB;
+        $objectid = $characterid . '-' . $ending;
+        if (!preg_match('/^[A-Za-z0-9_]+$/', $ending) || !preg_match(\mod_vrroom\local\xapi\iri::ID_PATTERN, $objectid)) {
+            throw new \invalid_parameter_exception('Not an ending id: ' . $ending);
+        }
+        $attempt = $DB->get_record('vrroom_attempts', ['id' => (int)$attempt->id], '*', MUST_EXIST);
+        $sceneid = null;
+        foreach (\mod_vrroom\local\instance_manager::get_scenes((int)$attempt->vrroomid) as $scene) {
+            foreach (\mod_vrroom\local\scene\room_characters::of($scene) as $character) {
+                if ((string)($character['id'] ?? '') === $characterid && (string)($scene['id'] ?? '') !== '') {
+                    $sceneid = (string)$scene['id'];
+                    break 2;
+                }
+            }
+        }
+        if ($sceneid === null) {
+            throw new \invalid_parameter_exception('No character ' . $characterid . ' in the activity');
+        }
+        if ($attempt->state !== \mod_vrroom\local\attempt\attempt_manager::STATE_INPROGRESS) {
+            return;
+        }
+        if (\mod_vrroom\local\attempt\attempt_manager::is_overdue($attempt)) {
+            \mod_vrroom\local\attempt\attempt_manager::close_if_overdue($attempt);
+            return;
+        }
+
+        $event = ['verb' => 'interacted', 'type' => 'object', 'id' => $objectid, 'scene' => $sceneid, 'fraction' => null];
+        $graph = \mod_vrroom\local\instance_manager::get_graph((int)$attempt->vrroomid, (int)$attempt->graphversion);
+        $evaluator = new \mod_vrroom\local\graph\evaluator(
+            $graph,
+            \mod_vrroom\local\attempt\attempt_manager::evaluator_options($attempt, $graph)
+        );
+        $events = \mod_vrroom\local\attempt\event_store::get_events((int)$attempt->id);
+        if ($evaluator->classify($events, $event) === \mod_vrroom\local\graph\evaluator::STATUS_LOCKED) {
+            return;
+        }
+
+        $limit = (int)get_config('mod_vrroom', 'maxattemptevents');
+        $limit = $limit > 0 ? $limit : 5000;
+        $lock = \core\lock\lock_config::get_lock_factory('mod_vrroom')->get_lock('events_' . (int)$attempt->id, 5);
+        if (!$lock) {
+            return;
+        }
+        try {
+            if (\mod_vrroom\local\attempt\event_store::count((int)$attempt->id) >= $limit) {
+                return;
+            }
+            $statementid = strtolower(\core\uuid::generate());
+            $rowid = \mod_vrroom\local\attempt\event_store::insert((int)$attempt->id, $statementid, $event, false, null, time());
+        } finally {
+            $lock->release();
+        }
+
+        $cm = get_coursemodule_from_instance('vrroom', (int)$attempt->vrroomid, 0, false, MUST_EXIST);
+        \mod_vrroom\event\statement_recorded::create([
+            'objectid' => $rowid,
+            'relateduserid' => (int)$attempt->userid,
+            'context' => \context_module::instance((int)$cm->id),
+            'other' => [
+                'attemptid' => (int)$attempt->id,
+                'verb' => 'interacted',
+                'objecttype' => 'object',
+                'objectid' => $objectid,
+            ],
+        ])->trigger();
+
+        $result = \mod_vrroom\local\attempt\attempt_manager::recompute($attempt);
+        \mod_vrroom\local\attempt\event_store::store_claim_verdicts((int)$attempt->id, $result->claims);
+    }
+
+    /**
      * Whether a launch config contains the character's persona or goal text (or a long piece of either).
      *
      * @param array $config the config

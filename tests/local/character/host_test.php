@@ -17,9 +17,12 @@
 namespace mod_vrroom\local\character;
 
 use mod_vrroom\local\attempt\attempt_manager;
+use mod_vrroom\local\graph\evaluator;
 use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\launch\config_builder;
 use mod_vrroom\local\scene\scene_validator;
+use mod_vrroom\local\xapi\iri;
+use mod_vrroom\xapi\handler;
 use vrroomcharacter_test\brain as test_brain;
 
 defined('MOODLE_INTERNAL') || die();
@@ -37,6 +40,7 @@ require_once($CFG->dirroot . '/mod/vrroom/tests/fixtures/character/test_brain.ph
  */
 #[\PHPUnit\Framework\Attributes\CoversClass(host::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(brain::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(handler::class)]
 final class host_test extends \advanced_testcase {
     /** @var string The persona of the fixture's character. */
     private const PERSONA = 'You are a tired airport security officer who has seen every trick in the book.';
@@ -110,6 +114,12 @@ final class host_test extends \advanced_testcase {
         $scene = json_decode($row->scenejson, true);
         $scene['characters'] = [$character];
         $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+        // An objective met by the character's goal ending, as a teacher would set for the scripted dialogue too.
+        $graph = instance_manager::get_graph((int)$module->id);
+        $graph['objectives'][] = ['id' => 'talk', 'type' => 'interact', 'title' => 'Get through security',
+            'target' => 'c-officer-goal', 'points' => 1];
+        $DB->set_field('vrroom', 'graphjson', json_encode($graph), ['id' => $module->id]);
+        $DB->set_field('vrroom_graphs', 'graphjson', json_encode($graph), ['vrroomid' => $module->id]);
         $vrroom = $DB->get_record('vrroom', ['id' => $module->id], '*', MUST_EXIST);
         $cm = get_fast_modinfo($course)->get_cm($module->cmid);
         return (object) [
@@ -270,5 +280,116 @@ final class host_test extends \advanced_testcase {
         }
         $this->assertSame('test', (new test_brain())->name());
         $this->assertSame([], (new test_brain())->editor_fields());
+    }
+
+    /**
+     * A browser statement "interacted" on an object of the activity, from the student.
+     *
+     * @param \stdClass $fx the fixture
+     * @param int $attemptid the attempt
+     * @param string $objectid the object id
+     * @return bool whether the handler stored it
+     */
+    private function browser_says(\stdClass $fx, int $attemptid, string $objectid): bool {
+        global $CFG;
+        $this->setUser($fx->student);
+        $statement = \core_xapi\local\statement::create_from_data((object) [
+            'actor' => (object) [
+                'objectType' => 'Agent',
+                'account' => (object) ['homePage' => $CFG->wwwroot, 'name' => (string)$fx->student->id],
+            ],
+            'verb' => (object) ['id' => iri::verb_iri('interacted'), 'display' => (object) ['en' => 'interacted']],
+            'object' => (object) ['objectType' => 'Activity',
+                'id' => iri::for_object((int)$fx->cm->id, 'object', $fx->sceneid, $objectid)],
+            'context' => (object) ['extensions' => (object) [
+                iri::EXT_STATEMENT => \core\uuid::generate(),
+                iri::EXT_VOCAB => iri::VOCAB,
+                iri::EXT_CHANNEL => 'builtin-3d',
+                iri::EXT_ATTEMPT => $attemptid,
+            ]],
+            'timestamp' => date('c'),
+        ]);
+        return handler::create('mod_vrroom')->process_statements([$statement])[0];
+    }
+
+    /**
+     * The server records a brain's goal ending as the scripted bubble's statement would, and the objective it meets
+     * is completed.
+     *
+     * @return void
+     */
+    public function test_record_ending_meets_the_objective(): void {
+        global $DB;
+        $fx = $this->setup_activity(self::character(['test' => ['enabled' => true]]));
+        [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id);
+        $sink = $this->redirectEvents();
+
+        host::record_ending($attempt, 'c-officer', 'goal');
+
+        $row = $DB->get_record('vrroom_events', ['attemptid' => $attempt->id, 'objectid' => 'c-officer-goal'], '*', MUST_EXIST);
+        $this->assertSame('interacted', $row->verb);
+        $this->assertSame('object', $row->objecttype);
+        $this->assertSame($fx->sceneid, $row->sceneid);
+        $this->assertEquals(0, $row->clientasserted);
+        $this->assertCount(1, array_filter($sink->get_events(),
+            fn($e) => $e instanceof \mod_vrroom\event\statement_recorded));
+        $evaluation = attempt_manager::evaluate(attempt_manager::get_attempt((int)$attempt->id));
+        $this->assertSame(evaluator::OBJECTIVE_COMPLETED, $evaluation->objectives['talk']['status']);
+
+        // An effort ending is recorded the same way, even with no such ending in the scripted dialogue.
+        host::record_ending($attempt, 'c-officer', 'effort');
+        $this->assertTrue($DB->record_exists('vrroom_events', ['attemptid' => $attempt->id, 'objectid' => 'c-officer-effort']));
+    }
+
+    /**
+     * record_ending() refuses a character that is not in the activity and an ending that is not an id, and records
+     * nothing for an attempt that is not open.
+     *
+     * @return void
+     */
+    public function test_record_ending_refuses_what_is_not_there(): void {
+        global $DB;
+        $fx = $this->setup_activity(self::character(['test' => ['enabled' => true]]));
+        [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id);
+        try {
+            host::record_ending($attempt, 'c-nobody', 'goal');
+            $this->fail('A character of no scene was accepted');
+        } catch (\invalid_parameter_exception $e) {
+            $this->assertStringContainsString('c-nobody', $e->getMessage());
+        }
+        try {
+            host::record_ending($attempt, 'c-officer', 'goal/../x');
+            $this->fail('An ending that is not an id was accepted');
+        } catch (\invalid_parameter_exception $e) {
+            $this->assertStringContainsString('ending', $e->getMessage());
+        }
+        $DB->set_field('vrroom_attempts', 'state', attempt_manager::STATE_FINISHED, ['id' => $attempt->id]);
+        host::record_ending($attempt, 'c-officer', 'goal');
+        $this->assertFalse($DB->record_exists('vrroom_events', ['attemptid' => $attempt->id, 'objectid' => 'c-officer-goal']));
+    }
+
+    /**
+     * The browser cannot claim the goal or effort ending of a character a brain runs; with the brain off, the scripted
+     * dialogue's goal ending is the browser's to report, as before.
+     *
+     * @return void
+     */
+    public function test_browser_cannot_claim_a_brains_ending(): void {
+        global $DB;
+        $fx = $this->setup_activity(self::character(['test' => ['enabled' => true]]));
+        [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id);
+        $id = (int)$attempt->id;
+
+        $this->assertFalse($this->browser_says($fx, $id, 'c-officer-goal'));
+        // Its other endings and the character itself are the browser's, as before.
+        $this->assertTrue($this->browser_says($fx, $id, 'c-officer-refused'));
+        $this->assertTrue($this->browser_says($fx, $id, 'c-officer'));
+        $this->assertFalse($DB->record_exists('vrroom_events', ['attemptid' => $id, 'objectid' => 'c-officer-goal']));
+
+        // The brain gives no config for this character (no AI here): it runs scripted, and its goal is the browser's.
+        test_brain::$config = null;
+        $this->assertTrue($this->browser_says($fx, $id, 'c-officer-goal'));
+        $this->assertTrue($DB->record_exists('vrroom_events', ['attemptid' => $id, 'objectid' => 'c-officer-goal',
+            'clientasserted' => 1]));
     }
 }
