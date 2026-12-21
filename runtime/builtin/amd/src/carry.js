@@ -25,8 +25,8 @@
  * (touch, and the keyboard by Tab).
  * Mouse and touch, sliding (2026-12-22): pressing on a calm thing lying free (a rod on the Rods table) and dragging slides
  * it across the top it lies on, held by the point pressed: that point follows the pointer and the rest trails behind it
- * (towPose()), so pulling an end sideways swings it round and pulling along it slides it straight. Walls, fixed things
- * and the edge of the top stop it, other things are pushed (physics.slide()); the wheel, or J and L, turn it about the
+ * (towPose()), so pulling an end sideways swings it round and pulling along it slides it straight. Walls, fixed things,
+ * the edge of the top and other things lying free stop it (physics.slide()); the wheel, or J and L, turn it about the
  * point dragged meanwhile. Letting go leaves it there, turned as it is, set against a thing or an edge near it as a put
  * is. A press and release without moving (a click) still picks it up; a drag anywhere else still looks round.
  * Keyboard: X picks up the nearest carryable thing in view within reach, or puts what is held down on the surface

@@ -68,6 +68,7 @@ const visitor = (how = {}) => {
             return how.begins !== false;
         },
         onSlide: (ndc) => log.push(['slide', ndc]),
+        // Whether the grabbing cursor is still shown when the slide ends (it is taken off first).
         onSlideEnd: () => log.push(['end', classes.has('vrroom-sliding')]),
         onClick: (ndc) => {
             log.push(['click', ndc]);
@@ -111,7 +112,7 @@ test('a press and a drag on a rod slides it from the point pressed; the view sta
     assert.ok(Math.abs(starts[0][1].x) < 1e-9 && Math.abs(starts[0][1].y) < 1e-9, 'from where it was pressed (the middle)');
     assert.ok(log.filter((l) => l[0] === 'slide').length >= 9, 'each move slides it');
     assert.ok(log[log.length - 2][1].x > 0.2, 'to the pointer: ' + JSON.stringify(log[log.length - 2]));
-    assert.deepEqual(log[log.length - 1], ['end', true], 'ended once, at the release');
+    assert.deepEqual(log[log.length - 1], ['end', false], 'ended once, at the release, the cursor already back');
     assert.equal(log.filter((l) => l[0] === 'click').length, 0, 'a slide is not a click');
     assert.equal(classes.has('vrroom-sliding'), false);
     assert.ok(look().distanceTo(before) < 1e-9, 'the view did not turn');
@@ -148,7 +149,7 @@ test('a slide that cannot begin (nobody may slide it) looks round instead', () =
 test('a cancelled drag lets go of what it slid', () => {
     const {log, fire} = visitor();
     drag(fire, 50, true);
-    assert.deepEqual(log[log.length - 1], ['end', true]);
+    assert.deepEqual(log[log.length - 1], ['end', false]);
     assert.equal(log.filter((l) => l[0] === 'click').length, 0);
 });
 

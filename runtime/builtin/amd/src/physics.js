@@ -232,6 +232,18 @@ const ON_TOP = 0.004;
  */
 export const SLIDE_LIFT = EDGE_STEP + 0.001;
 
+/**
+ * @var {number} A slid thing is kept this far (m) from another thing lying free (the gap a put keeps, CONTACT_GAP: up
+ *      against it the solver would push the other away), and counts as already in one only this far (m) into it.
+ */
+const SLIDE_INTO = 0.002;
+
+/** @var {number} A slide is tested for walls at least every this many metres of its way (slide()). */
+const SLIDE_SUBSTEP = 0.004;
+
+/** @var {number} And every this many radians of its turn. */
+const SLIDE_SUBTURN = 5 * Math.PI / 180;
+
 /** @var {number} The shape a slid thing is tested with is this much (m) smaller each way: it slides along a side flush with it. */
 const SLIDE_SHRINK = 0.0008;
 
@@ -898,15 +910,17 @@ export const createPhysics = (THREE, options = {}) => {
     };
 
     /**
-     * Whether a body at a pose, raised SLIDE_LIFT and SLIDE_SHRINK smaller, is clear of the walls.
+     * Whether a body at a pose, raised SLIDE_LIFT, is clear of the walls (SLIDE_SHRINK smaller), or of the other things
+     * lying free (its own size).
      *
      * @param {Object} e Its entry.
      * @param {Object} p THREE.Vector3
      * @param {Object} q THREE.Quaternion
      * @param {Object[]} list walls()
+     * @param {boolean|string} [others] Test the other things lying free, not the walls ('start': where it starts).
      * @returns {boolean}
      */
-    const slideClear = (e, p, q, list) => {
+    const slideClear = (e, p, q, list, others = false) => {
         if (typeof R.Cuboid !== 'function') {
             return true;
         }
@@ -917,7 +931,26 @@ export const createPhysics = (THREE, options = {}) => {
         const shape = new R.Cuboid(half.x, half.y, half.z);
         const at = {x: centre.x, y: centre.y, z: centre.z};
         const turn = {x: q.x, y: q.y, z: q.z, w: q.w};
-        return !list.some((c) => c.intersectsShape(shape, at, turn));
+        if (!others) {
+            return !list.some((c) => c.intersectsShape(shape, at, turn));
+        }
+        // Other things lying free stop it too, by where they are drawn (a follower's world never steps): pushed by a held
+        // body, a calm rod was left asleep a few millimetres inside it. One it lies on is under the raised shape.
+        // Its own size against them (shrunk, it would stop a little inside one before it is put flush against it).
+        const full = e.box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+        const whole = new R.Cuboid(full.x, full.y, full.z);
+        return !Array.from(bodies.values()).some((o) => {
+            if (o === e || o.holder || o.settings.body === 'fixed' || o.object.visible === false) {
+                return false;
+            }
+            const oq = o.object.quaternion;
+            const oc = o.box.getCenter(new THREE.Vector3()).applyQuaternion(oq).add(o.object.position);
+            // Kept CONTACT_GAP from it; where it starts, in it only when SLIDE_INTO into it (up against it is not in it).
+            const oh = o.box.getSize(new THREE.Vector3()).multiplyScalar(0.5)
+                .addScalar(others === 'start' ? -SLIDE_INTO : CONTACT_GAP).max(new THREE.Vector3(0.001, 0.001, 0.001));
+            return whole.intersectsShape(at, turn, new R.Cuboid(oh.x, oh.y, oh.z), {x: oc.x, y: oc.y, z: oc.z},
+                {x: oq.x, y: oq.y, z: oq.z, w: oq.w});
+        });
     };
 
     /**
@@ -1563,8 +1596,9 @@ export const createPhysics = (THREE, options = {}) => {
 
         /**
          * Slide a body this visitor holds across the top it lies on, towards a pose (carry.js, a mouse or touch drag): held
-         * there as hold() does (so what it meets is pushed, and a live room sees it move), but never into the room or a
-         * fixed thing (a tray's wall, a raised rim; tested raised SLIDE_LIFT, so a mat is slid over) and never beyond where
+         * there as hold() does (a live room sees it move), but never into the room, a fixed thing (a tray's wall, a raised
+         * rim) or another thing lying free (a rod; one it lies on is slid over), all tested raised SLIDE_LIFT, so a mat is
+         * slid over, and along its whole way, not only where it ends; and never beyond where
          * there is a top under its middle (SLIDE_DROP): what is in the way stops it, or it slides along it. Already in a
          * wall or over nothing where it lies, only the other test applies.
          *
@@ -1582,28 +1616,55 @@ export const createPhysics = (THREE, options = {}) => {
             const list = walls();
             const fromp = e.object.position.clone();
             const fromq = e.object.quaternion.clone();
+            // Already in a wall, or in another thing, or over nothing where it lies: that test is left out (it gets out).
             const inwall = !slideClear(e, fromp, fromq, list);
+            const inother = !slideClear(e, fromp, fromq, list, 'start');
             const overnothing = topUnder(e, fromp, fromq, list) === null;
-            const ok = (tp, tq) => (inwall || slideClear(e, tp, tq, list)) && (overnothing || topUnder(e, tp, tq, list) !== null);
+            const ok = (tp, tq) => (inwall || slideClear(e, tp, tq, list)) && (inother || slideClear(e, tp, tq, list, true))
+                && (overnothing || topUnder(e, tp, tq, list) !== null);
             const wantp = new THREE.Vector3(p[0], p[1], p[2]);
             const wantq = new THREE.Quaternion(q[0], q[1], q[2], q[3]).normalize();
-            // The whole move; else without the turn; else along one axis of the room (along a wall); else as far as it goes.
-            const tries = [[wantp, wantq], [wantp, fromq], [new THREE.Vector3(wantp.x, wantp.y, fromp.z), fromq],
-                [new THREE.Vector3(fromp.x, wantp.y, wantp.z), fromq]];
-            let found = tries.find(([tp, tq]) => ok(tp, tq));
-            if (!found) {
-                let lo = 0;
+            // Clear all the way there, not only where it ends: tested every SLIDE_SUBSTEP and SLIDE_SUBTURN, so a long move
+            // does not jump a thin wall (a tray's wall is 1 cm; a drag moves up to 2 cm a frame).
+            const clear = (tp, tq) => {
+                const n = Math.min(60, Math.max(1, Math.ceil(Math.max(tp.distanceTo(fromp) / SLIDE_SUBSTEP,
+                    fromq.angleTo(tq) / SLIDE_SUBTURN))));
+                for (let k = 1; k <= n; k++) {
+                    if (!ok(fromp.clone().lerp(tp, k / n), fromq.clone().slerp(tq, k / n))) {
+                        return false;
+                    }
+                }
+                return true;
+            };
+            // As far as it goes along the straight way (the whole of it when clear).
+            let lo = 0;
+            if (clear(wantp, wantq)) {
+                lo = 1;
+            } else {
                 let hi = 1;
-                for (let i = 0; i < 6; i++) {
+                for (let i = 0; i < 7; i++) {
                     const mid = (lo + hi) / 2;
-                    if (ok(fromp.clone().lerp(wantp, mid), fromq.clone().slerp(wantq, mid))) {
+                    if (clear(fromp.clone().lerp(wantp, mid), fromq.clone().slerp(wantq, mid))) {
                         lo = mid;
                     } else {
                         hi = mid;
                     }
                 }
-                found = [fromp.clone().lerp(wantp, lo), fromq.clone().slerp(wantq, lo)];
             }
+            const part = fromp.clone().lerp(wantp, lo);
+            // Of that, the whole move without the turn, and the rest of the move along each axis of the room (along a wall
+            // it was stopped at): whichever clear one ends nearest where it is wanted (the turn wins a tie).
+            const tries = [[part, fromq.clone().slerp(wantq, lo)], [wantp, fromq],
+                [new THREE.Vector3(wantp.x, wantp.y, part.z), fromq], [new THREE.Vector3(part.x, wantp.y, wantp.z), fromq]];
+            let found = tries[0];
+            let best = part.distanceTo(wantp);
+            tries.slice(1).forEach(([tp, tq]) => {
+                const d = tp.distanceTo(wantp);
+                if (d < best - 1e-9 && clear(tp, tq)) {
+                    found = [tp, tq];
+                    best = d;
+                }
+            });
             const [tp, tq] = found;
             api.hold(key, [tp.x, tp.y, tp.z], [tq.x, tq.y, tq.z, tq.w]);
             return {p: [tp.x, tp.y, tp.z], q: [tq.x, tq.y, tq.z, tq.w], top: topUnder(e, tp, tq, list)};

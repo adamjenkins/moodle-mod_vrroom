@@ -15,8 +15,8 @@
 
 /**
  * Sliding rods across a table with the mouse (runtime/builtin carry.js towPose() and slide*, physics.js slide() and
- * release({slid}) / release({keep})): the point pressed follows the pointer and the rest trails behind it; walls and
- * fixed things and the table's edge stop it, a felt mat does not, other rods are pushed; let go, it keeps its turn.
+ * release({slid}) / release({keep})): the point pressed follows the pointer and the rest trails behind it; walls,
+ * fixed things, other rods and the table's edge stop it, a felt mat does not; let go, it keeps its turn.
  *
  * Run from the repository root:
  * node --import ./tests/js/support/amd-names.mjs --test tests/js/roddrag.test.mjs
@@ -29,7 +29,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 
 const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
-const {createPhysics} = await import('../../runtime/builtin/amd/src/physics.js');
+const {createPhysics, CONTACT_GAP} = await import('../../runtime/builtin/amd/src/physics.js');
 const {createCarry, towPose, SLIDE_MIDDLE} = await import('../../runtime/builtin/amd/src/carry.js');
 const RAPIER = (await import('../../runtime/builtin/amd/src/rapier-lazy.js')).default;
 
@@ -214,7 +214,9 @@ test('slide(): a rod is slid over a felt mat 4 mm thick, not stopped at it', asy
     const y = pos(physics, 'a').y;
     const went = physics.slide('a', [0.3, y, 0], qa(physics.get('a').object.quaternion));
     assert.ok(Math.abs(went.p[0] - 0.3) < 1e-6, 'onto the mat: ' + went.p);
-    assert.ok(Math.abs(went.top - 0.004) < 1 * MM, 'the mat is the top under it: ' + went.top);
+    // A box collider is at least 3 mm each way from its middle (physics.js colliderDesc()), so the 4 mm mat's top is
+    // at 5 mm in the physics: still lower than the 6 mm a slide steps over.
+    assert.ok(went.top > 0.0035 && went.top < 0.0055, 'the mat is the top under it: ' + went.top);
 });
 
 test('slide(): a rod slid off a table stops at its edge, and stays on the table when let go', async() => {
@@ -232,7 +234,7 @@ test('slide(): a rod slid off a table stops at its edge, and stays on the table 
     assert.ok(pos(physics, 'a').y > 0.74, 'still on the table: ' + pos(physics, 'a').toArray());
 });
 
-test('slide(): a rod slid into another rod pushes it along', async() => {
+test('slide(): a rod slid into another rod stops against it, without pushing it, and put down lies flush beside it', async() => {
     const {physics} = await world([rod('a', [0, 0.005, 0]), rod('b', [0, 0.005, 0.03])]);
     run(physics, 0.5);
     const before = pos(physics, 'b');
@@ -245,9 +247,25 @@ test('slide(): a rod slid into another rod pushes it along', async() => {
     }
     const a = pos(physics, 'a');
     const b = pos(physics, 'b');
-    assert.ok(a.z > 0.07, 'the slid rod went on: ' + a.z);
-    assert.ok(b.z - before.z > 0.03, 'the other was pushed: ' + before.z + ' to ' + b.z);
-    assert.ok(b.z - a.z > 0.009, 'not through it: ' + a.z + ', ' + b.z);
+    // Pushed by a held rod, a calm rod was left asleep 3 mm inside it (VR Assign's run, 2026-12-22): it stops instead.
+    assert.ok(b.z - a.z >= 0.010 - 0.2 * MM, 'not into it: ' + a.toArray() + ' / ' + b.toArray());
+    assert.ok(b.z - a.z < 0.012, 'up against it: ' + a.toArray() + ' / ' + b.toArray());
+    assert.ok(b.distanceTo(before) < 0.3 * MM, 'the other is where it was: ' + before.toArray() + ' to ' + b.toArray());
+    const went = physics.slide('a', [a.x, a.y, a.z], q);
+    physics.release('a', {put: [a.x, went.top, a.z], slid: true});
+    run(physics, 1);
+    const rel = pos(physics, 'b').sub(pos(physics, 'a'));
+    assert.ok(Math.abs(rel.z - 0.010 - CONTACT_GAP) < 0.3 * MM, 'flush beside it: ' + rel.z);
+});
+
+test('slide(): a rod lying on another is slid over it and off its end onto the floor beside', async() => {
+    const {physics} = await world([rod('low', [0, 0.005, 0]), rod('top', [0, 0.015, 0], 90)]);
+    run(physics, 0.5);
+    assert.ok(pos(physics, 'top').y > 0.012, 'lying across the other: ' + pos(physics, 'top').toArray());
+    assert.equal(physics.take('top', 'me'), true);
+    const p = pos(physics, 'top');
+    const went = physics.slide('top', [p.x + 0.03, p.y, p.z], qa(physics.get('top').object.quaternion));
+    assert.ok(Math.abs(went.p[0] - (p.x + 0.03)) < 1e-6, 'slid along over it: ' + went.p);
 });
 
 test('release({slid}): a rod slid to a turn keeps that turn; a put the old way is squared to the room', async() => {
@@ -367,7 +385,9 @@ test('carry: the wheel turns a slid rod about the point it is dragged by', async
     const before = grip();
     assert.equal(carry.wheel({deltaY: -100}), true, 'the wheel is used');
     assert.ok(yawApart(yawOf(physics, 'a'), 15) < 0.5, 'a notch turns it 15°: ' + yawOf(physics, 'a'));
-    assert.ok(Math.hypot(grip().x - before.x, grip().z - before.z) < 1e-6, 'about the point dragged');
+    // grip() is the point aimed at in the rod as it was placed; the rod settled a hair off that, and carry turns it about
+    // the point the ray met (0.07 mm apart in VR Assign's run).
+    assert.ok(Math.hypot(grip().x - before.x, grip().z - before.z) < 0.3 * MM, 'about the point dragged: ' + Math.hypot(grip().x - before.x, grip().z - before.z) + ' ' + yawOf(physics, 'a'));
     carry.slideEnd();
 });
 
