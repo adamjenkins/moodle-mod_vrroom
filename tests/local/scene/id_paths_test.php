@@ -242,4 +242,19 @@ final class id_paths_test extends \basic_testcase {
         $rule = array_values(array_filter($renamed['rules'], fn($r) => $r['id'] === 'r-item'))[0];
         $this->assertSame('boarding_pass', $rule['on']['id']);
     }
+    /**
+     * A rule on a role taken (an event of type role) names a role of the graph, never a room thing, even when a thing
+     * has the same id: a world added to an activity renames its things that clash, and the role's id went with them.
+     */
+    public function test_roles(): void {
+        [, $graph] = self::documents()['every-id-graph'];
+        $rule = fn(array $doc): array => array_values(array_filter($doc['rules'], fn($r) => $r['id'] === 'r-role'))[0];
+        $renamed = id_paths::map($graph, id_paths::GRAPH, ['object' => fn($id) => 'new_' . $id]);
+        $this->assertSame('box', $rule($renamed)['on']['id'], 'a role renamed as a room thing');
+        $this->assertSame('new_box', $rule($renamed)['actions'][0]['media'], 'the thing itself is renamed');
+        $found = id_paths::collect($graph, id_paths::GRAPH);
+        $this->assertSame(['box'], $found['role'] ?? null);
+        $renamed = id_paths::map($graph, id_paths::GRAPH, ['role' => fn($id) => 'new_' . $id]);
+        $this->assertSame('new_box', $rule($renamed)['on']['id']);
+    }
 }

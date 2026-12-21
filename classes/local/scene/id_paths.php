@@ -28,8 +28,8 @@ namespace mod_vrroom\local\scene;
  *   character, farspawn (a start point of the scene the same portal leads to), scene (a scene id), objective, rule (a
  *   task graph rule), houserule, meter, activity (a course module id), item (a thing a student carries,
  *   DESIGN-carry-and-show), cutscene (one of the activity's own cut scenes, DESIGN-cutscene-editor), label (a name
- *   the room shows, DESIGN-room-labels). "condition" is a condition tree (conditions.php): its atoms carry the kinds
- *   of ATOM_KINDS (an ending: ending).
+ *   the room shows, DESIGN-room-labels), role (one of the graph's roles, DESIGN-shared-state). "condition" is a
+ *   condition tree (conditions.php): its atoms carry the kinds of ATOM_KINDS (an ending: ending).
  * - filter (optional): a function given the object holding the last key and its ancestors (root first, a list's entry
  *   after the list); the place counts only when it returns true (a trigger's id is a scene's only when its type is
  *   scene; a cut scene's "towards" is a person's id only when it is none of the script's marks).
@@ -139,7 +139,11 @@ final class id_paths {
             && in_array($on['type'] ?? null, $types, true);
         // An event's id that names a thing of the rooms: any type but those that name something else (or none).
         $thing = fn(array $on): bool => ($on['on'] ?? null) === 'event'
-            && !in_array($on['type'] ?? null, ['scene', 'objective', 'rule', 'hint', 'question', 'activity', 'item'], true);
+            && !in_array(
+                $on['type'] ?? null,
+                ['scene', 'objective', 'rule', 'hint', 'question', 'activity', 'item', 'role'],
+                true
+            );
         return [
             ['hidden[]', 'object'],
             ['objectives[].zone', 'zone'],
@@ -156,6 +160,8 @@ final class id_paths {
             ['rules[].on.id', 'rule', $eventof('rule')],
             ['rules[].on.id', 'object', $thing],
             ['rules[].on.id', 'item', $eventof('item')],
+            // A role taken (took_role): one of the graph's roles, whose ids an import keeps as they are.
+            ['rules[].on.id', 'role', $eventof('role')],
             ['rules[].on.meter', 'meter'],
             ['rules[].on.object', 'piece'],
             ['rules[].on.zone', 'zone'],

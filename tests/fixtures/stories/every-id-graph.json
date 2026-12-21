@@ -195,6 +195,21 @@
           "item": "boarding_pass"
         }
       ]
+    },
+    {
+      "id": "r-role",
+      "on": {
+        "on": "event",
+        "verb": "took_role",
+        "type": "role",
+        "id": "box"
+      },
+      "actions": [
+        {
+          "do": "sound",
+          "media": "box"
+        }
+      ]
     }
   ]
 }
