@@ -208,3 +208,49 @@ test('listening: only a source with listen() can; what it heard comes back clean
     await assert.rejects(d.talk.listen());
     d.talk.speak(d.turns[0]);
 });
+
+test('a held start (the AI policy being read) does not time out; the clock starts again when the hold ends', async() => {
+    let pending = [];
+    const fake = {setTimeout: (fn) => pending.push(fn), clearTimeout: () => undefined};
+    const fire = () => {
+        const now = pending;
+        pending = [];
+        now.forEach((fn) => fn());
+    };
+    let accept = null;
+    let answer = null;
+    const c = conversation({start: () => null, say: () => null}, {options: {timers: fake}, module: {createSource: (config,
+        context) => ({
+        start: () => context.hold(new Promise((resolve) => {
+            accept = resolve;
+        })).then(() => new Promise((resolve) => {
+            answer = resolve;
+        })),
+        say: () => null,
+    })}});
+    c.talk.begin();
+    await settle();
+    assert.equal(typeof accept, 'function', 'the policy is being asked');
+    fire();
+    await settle();
+    assert.deepEqual(c.fails, [], 'no timeout while the policy is open');
+    accept(true);
+    await settle();
+    fire();
+    await settle();
+    assert.deepEqual(c.fails, ['start'], 'after the hold the clock runs again');
+    answer({text: 'too late'});
+    await settle();
+    assert.equal(c.turns.length, 0);
+});
+
+test('a policy declined: the held promise rejects, the start fails, the script runs', async() => {
+    const c = conversation(null, {module: {createSource: (config, context) => ({
+        start: () => context.hold(Promise.reject(new Error('declined'))),
+        say: () => null,
+    })}});
+    c.talk.begin();
+    await settle();
+    assert.deepEqual(c.fails, ['start']);
+    assert.equal(c.turns.length, 0);
+});

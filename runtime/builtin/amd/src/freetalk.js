@@ -24,6 +24,11 @@
  * checked and normalised before it is shown: its text is plain text, its progress 0..1, its done false, 'goal' or
  * 'effort' (the server records those endings; the browser never sends them).
  *
+ * The context the source is given carries hold(promise): while a held promise is pending the timeout is paused (the
+ * student reading the AI policy that core asks them to accept), and it starts again in full when the promise settles.
+ * hold() gives back the promise, so a source may write `await context.hold(askPolicy())`; a rejection (the policy
+ * declined) is the source's own to pass on, and a start that fails runs the script as any other failure.
+ *
  * @module     vrroomruntime_builtin/freetalk
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -64,6 +69,85 @@ export const withTimeout = (value, ms, timers = globalThis) => new Promise((reso
 });
 
 /**
+ * A clock the timeouts of one conversation share: hold(promise) pauses every one of them until the promise settles.
+ *
+ * @returns {Object} {hold(promise) → the promise, held() → bool, watch(fn) → unwatch()}
+ */
+export const createClock = () => {
+    let holds = 0;
+    const watchers = new Set();
+    const tell = () => Array.from(watchers).forEach((fn) => fn());
+    return {
+        hold(promise) {
+            holds++;
+            tell();
+            const release = () => {
+                holds--;
+                tell();
+            };
+            Promise.resolve(promise).then(release, release);
+            return promise;
+        },
+        held: () => holds > 0,
+        watch(fn) {
+            watchers.add(fn);
+            return () => watchers.delete(fn);
+        },
+    };
+};
+
+/**
+ * A value, or its rejection when it takes longer than ms not counting the time a clock is held: a hold stops the
+ * timer, and its end starts it again in full.
+ *
+ * @param {*} value A value or a promise.
+ * @param {number} ms Milliseconds.
+ * @param {Object} timers {setTimeout, clearTimeout}.
+ * @param {Object} clock createClock().
+ * @returns {Promise}
+ */
+export const withHeldTimeout = (value, ms, timers, clock) => new Promise((resolve, reject) => {
+    let timer = null;
+    let token = 0;
+    let over = false;
+    const finish = () => {
+        over = true;
+        timers.clearTimeout(timer);
+        unwatch();
+    };
+    const arm = () => {
+        token++;
+        timers.clearTimeout(timer);
+        timer = null;
+        if (over || clock.held()) {
+            return;
+        }
+        const mine = token;
+        timer = timers.setTimeout(() => {
+            // A timer that was stopped (by a hold or a later arm) never fires the timeout.
+            if (over || mine !== token || clock.held()) {
+                return;
+            }
+            finish();
+            reject(new Error('timed out after ' + ms + ' ms'));
+        }, ms);
+    };
+    const unwatch = clock.watch(arm);
+    arm();
+    Promise.resolve(value).then((result) => {
+        if (!over) {
+            finish();
+            resolve(result);
+        }
+    }, (error) => {
+        if (!over) {
+            finish();
+            reject(error);
+        }
+    });
+});
+
+/**
  * A source's turn, checked: {text, gesture, mood, progress (0..1), done (false|'goal'|'effort'), listen}.
  *
  * @param {*} raw What the source gave.
@@ -99,14 +183,17 @@ export const cleanLine = (text) => Array.from(String(text === null || text === u
  * A conversation with one brain's source.
  *
  * @param {Object} options {load() → Promise of the brain's AMD module, config (its launch config), context ({cmid,
- *     attemptid, characterid, sceneid, name, preview}), onTurn(turn), onFail(error, stage ('start' or 'say')), onBusy(busy)
- *     (optional), timers (optional, {setTimeout, clearTimeout}), timeout (optional ms)}
+ *     attemptid, characterid, sceneid, name, preview}; the source gets it with hold(promise) added), onTurn(turn),
+ *     onFail(error, stage ('start' or 'say')), onBusy(busy) (optional), timers (optional, {setTimeout, clearTimeout}),
+ *     timeout (optional ms)}
  * @returns {Object} {begin(), say(text) → bool (sent), close(), canListen(), listen() → Promise<string>, stopListening(),
  *     speak(turn), isBusy(), isDone()}
  */
 export const createFreeTalk = (options) => {
     const timers = options.timers || globalThis;
     const timeout = Number(options.timeout) > 0 ? Number(options.timeout) : TIMEOUT;
+    const clock = createClock();
+    const timed = (fn) => withHeldTimeout(Promise.resolve().then(fn), timeout, timers, clock);
     let source = null;
     let closed = false;
     let busy = false;
@@ -145,18 +232,18 @@ export const createFreeTalk = (options) => {
         done = turn.done !== false;
         options.onTurn(turn);
     };
-    const ask = (fn) => withTimeout(Promise.resolve().then(fn), timeout, timers).then(normaliseTurn);
+    const ask = (fn) => timed(fn).then(normaliseTurn);
 
     return {
         begin() {
             setBusy(true);
-            withTimeout(Promise.resolve().then(() => options.load()), timeout, timers)
+            timed(() => options.load())
                 .then((module) => {
                     if (!module || typeof module.createSource !== 'function') {
                         throw new Error('The brain module has no createSource()');
                     }
-                    return withTimeout(Promise.resolve().then(() => module.createSource(options.config || {},
-                        Object.assign({}, options.context || {}))), timeout, timers);
+                    const context = Object.assign({}, options.context || {}, {hold: (promise) => clock.hold(promise)});
+                    return timed(() => module.createSource(options.config || {}, context));
                 })
                 .then((made) => {
                     if (!made || typeof made.start !== 'function' || typeof made.say !== 'function') {
