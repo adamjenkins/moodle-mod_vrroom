@@ -144,3 +144,8 @@ foreach (core_plugin_manager::instance()->get_plugins_of_type('vrroomruntime') a
     /** @var \mod_vrroom\plugininfo\vrroomruntime $plugin */
     $plugin->load_settings($ADMIN, 'modvrroomfolder', $hassiteconfig);
 }
+// Character brains (vrroomcharacter_*): each one's own settings page, in the same category.
+foreach (core_plugin_manager::instance()->get_plugins_of_type('vrroomcharacter') as $plugin) {
+    /** @var \mod_vrroom\plugininfo\vrroomcharacter $plugin */
+    $plugin->load_settings($ADMIN, 'modvrroomfolder', $hassiteconfig);
+}

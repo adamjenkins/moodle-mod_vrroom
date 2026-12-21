@@ -1154,8 +1154,8 @@ final class scene_validator {
     /**
      * Check a scene's characters (scripted people): id, name, look (a costume id or an avatar design), place (a
      * position and yaw, or a spot of the room by name), routine, a dialogue (lines by id: text, optional gesture,
-     * up to MAX_REPLIES replies each leading to another line or an ending), persona and goal (for a later AI
-     * conversation; stored, unused by the scripted dialogue).
+     * up to MAX_REPLIES replies each leading to another line or an ending), persona and goal (for a character brain's
+     * conversation; stored, unused by the scripted dialogue), and each installed brain's own key (host).
      *
      * @param mixed $characters the scene's characters
      * @param callable $checkid checks an id is valid and unique in the scene
@@ -1240,6 +1240,9 @@ final class scene_validator {
                     );
                 }
             }
+            // A character brain's own key (`ai` for vrroomcharacter_ai) is checked by the brain; a key no installed
+            // brain owns is kept and ignored (a room restored onto a site without the plugin must load).
+            array_push($errors, ...\mod_vrroom\local\character\host::validate_character($c, $where));
             $dialogue = $c['dialogue'] ?? null;
             $lines = is_array($dialogue) ? ($dialogue['lines'] ?? null) : null;
             $start = is_array($dialogue) ? ($dialogue['start'] ?? null) : null;

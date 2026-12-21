@@ -75,7 +75,17 @@ final class config_builder {
 
         $scenes = [];
         foreach ($draft !== null ? $draft[0] : instance_manager::get_scenes((int)$vrroom->id) as $scene) {
-            $scenes[] = scene_formatter::prepare_scene($scene, $context);
+            $prepared = scene_formatter::prepare_scene($scene, $context);
+            // Characters a brain runs here carry its launch config, never its persona or goal (DESIGN vrroomcharacter_ai).
+            if (!empty($prepared['characters']) && is_array($prepared['characters'])) {
+                $prepared['characters'] = \mod_vrroom\local\character\host::prepare_characters(
+                    \mod_vrroom\local\scene\room_characters::of($scene),
+                    $cm,
+                    $attempt,
+                    $prepared['characters']
+                );
+            }
+            $scenes[] = $prepared;
         }
 
         if ($preview) {
