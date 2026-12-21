@@ -41,6 +41,16 @@ final class host {
     private static ?array $testing = null;
 
     /**
+     * Whether the vrroomcharacter sub-plugin type is registered on this site: its folder (mod/vrroom/character/, which
+     * ships with a README.txt) is present. Backup and restore add the brains' part only then.
+     *
+     * @return bool
+     */
+    public static function type_registered(): bool {
+        return array_key_exists('vrroomcharacter', \core_component::get_subplugins('mod_vrroom') ?? []);
+    }
+
+    /**
      * The installed brains, enabled or not, by name.
      *
      * @return brain[] name => brain

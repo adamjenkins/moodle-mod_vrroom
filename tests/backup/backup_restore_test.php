@@ -526,6 +526,31 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
+     * Bug (2026-12-22): on a site where the vrroomcharacter sub-plugin type is not registered (mod/vrroom/character/
+     * missing, as a deploy that excluded the whole folder left it), every backup threw incorrect_subplugin_type. The
+     * activity is backed up and restored without the brains' part, attempts included.
+     */
+    public function test_backup_restore_without_the_character_type(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$course, $vrroom, $cm] = $this->create_setup();
+        $property = new \ReflectionProperty(\core_component::class, 'subplugins');
+        $all = $property->getValue();
+        unset($all['mod_vrroom']['vrroomcharacter']);
+        $property->setValue(null, $all);
+        try {
+            $this->assertArrayNotHasKey('vrroomcharacter', \core_component::get_subplugins('mod_vrroom'));
+            $newcourseid = $this->backup_and_restore($course, $cm, true);
+        } finally {
+            \core_component::reset();
+        }
+        [$new] = $this->get_restored($newcourseid);
+        $this->assertSame(1, $DB->count_records('vrroom_attempts', ['vrroomid' => $new->id]));
+        $this->assertArrayHasKey('vrroomcharacter', \core_component::get_subplugins('mod_vrroom'), 'the type is back');
+    }
+
+    /**
      * A "press the plate" task survives a backup and restore (the restore's cross-check takes the plate as an object,
      * so the room is not rebuilt from its template), and so does the flying setting.
      */

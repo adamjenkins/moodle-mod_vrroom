@@ -114,7 +114,10 @@ class backup_vrroom_activity_structure_step extends backup_questions_activity_st
         $events->add_child($event);
         // A character brain's data of the attempt (a conversation with an AI character), after its events: the brain's
         // backup_vrroomcharacter_<name>_subplugin::define_attempt_subplugin_structure().
-        $this->add_subplugin_structure('vrroomcharacter', $attempt, true);
+        // Only where the type is registered (mod/vrroom/character/ present): core throws incorrect_subplugin_type otherwise.
+        if (\mod_vrroom\local\character\host::type_registered()) {
+            $this->add_subplugin_structure('vrroomcharacter', $attempt, true);
+        }
 
         // Sources.
         $vrroom->set_source_table('vrroom', ['id' => backup::VAR_ACTIVITYID]);
