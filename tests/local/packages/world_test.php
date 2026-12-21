@@ -749,6 +749,97 @@ final class world_test extends \advanced_testcase {
     }
 
     /**
+     * A world's roles, with their costumes, are the new activity's (VR Assign, 2026-12-22: the import dropped
+     * graph.roles, so an activity made from the airport story had no roles).
+     */
+    public function test_world_roles_imported(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$vrroom, $context] = $this->activity();
+        $roles = [
+            ['id' => 'guide', 'name' => 'Guide', 'prompt' => 'Show the visitors round.', 'max' => 1, 'spot' => 'desk#b',
+                'costume' => 'security'],
+            ['id' => 'visitor', 'name' => 'Visitor'],
+        ];
+        $result = world_importer::import($this->world(null, null, function (array $graph) use ($roles): array {
+            $graph['roles'] = $roles;
+            return $graph;
+        }), $vrroom, $context, 2, true);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+        $this->assertSame($roles, instance_manager::get_graph((int)$vrroom->id)['roles'] ?? null);
+    }
+
+    /**
+     * A world's roles_alone (how roles go when one student is alone) is the new activity's; a world added to an activity
+     * that sets it keeps the activity's. The import dropped it with graph.roles.
+     */
+    public function test_world_roles_alone_imported(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$vrroom, $context] = $this->activity();
+        $alone = fn(string $value): callable => function (array $graph) use ($value): array {
+            $graph['roles'] = [['id' => 'guide', 'name' => 'Guide']];
+            $graph['roles_alone'] = $value;
+            return $graph;
+        };
+        $result = world_importer::import($this->world(null, null, $alone('one')), $vrroom, $context, 2, true);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+        $this->assertSame('one', instance_manager::get_graph((int)$vrroom->id)['roles_alone'] ?? null);
+        $result = world_importer::import($this->world(null, null, $alone('all')), $vrroom, $context, 2, false);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+        $this->assertSame('one', instance_manager::get_graph((int)$vrroom->id)['roles_alone'] ?? null);
+    }
+
+    /**
+     * A world's movement limit (graph.movement: walk, fly or noclip, read by movement::allowed() and the runtime's
+     * controls) is the new activity's; a world added to an activity that sets it keeps the activity's. The import
+     * dropped it.
+     */
+    public function test_world_movement_imported(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$vrroom, $context] = $this->activity();
+        $movement = fn(string $value): callable => function (array $graph) use ($value): array {
+            $graph['movement'] = $value;
+            return $graph;
+        };
+        $result = world_importer::import($this->world(null, null, $movement('walk')), $vrroom, $context, 2, true);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+        $this->assertSame('walk', instance_manager::get_graph((int)$vrroom->id)['movement'] ?? null);
+        $result = world_importer::import($this->world(null, null, $movement('noclip')), $vrroom, $context, 2, false);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+        $this->assertSame('walk', instance_manager::get_graph((int)$vrroom->id)['movement'] ?? null);
+    }
+
+    /**
+     * A world added to an activity with roles: the world's roles follow the activity's; one with an id the activity has
+     * already is that role, kept as the activity has it (a task or spot of the world naming it then means the
+     * activity's role, as with its timelimit).
+     */
+    public function test_added_world_roles_follow_the_activitys(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$vrroom, $context] = $this->activity();
+        $with = fn(array $roles): callable => function (array $graph) use ($roles): array {
+            $graph['roles'] = $roles;
+            return $graph;
+        };
+        $guide = ['id' => 'guide', 'name' => 'Guide', 'costume' => 'security'];
+        $result = world_importer::import($this->world(null, null, $with([$guide])), $vrroom, $context, 2, true);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+        $visitor = ['id' => 'visitor', 'name' => 'Visitor', 'costume' => 'pilot'];
+        $result = world_importer::import(
+            $this->world(null, null, $with([['id' => 'guide', 'name' => 'Tour guide'], $visitor])),
+            $vrroom,
+            $context,
+            2,
+            false
+        );
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+        $this->assertSame([$guide, $visitor], instance_manager::get_graph((int)$vrroom->id)['roles'] ?? null);
+    }
+
+    /**
      * A scene document or a graph that is not valid refuses the world, named by its file.
      */
     public function test_invalid_scene_or_graph_refused(): void {

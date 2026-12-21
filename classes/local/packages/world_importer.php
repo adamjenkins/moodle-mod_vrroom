@@ -1184,8 +1184,9 @@ final class world_importer {
     }
 
     /**
-     * The activity's tasks with the world's after them (replace mode: the activity's graph is empty), its meters with
-     * the world's after them.
+     * The activity's tasks with the world's after them (replace mode: the activity's graph is empty), its meters and
+     * roles with the world's after them, and the world's timelimit, roles_alone and movement where the activity has
+     * none. Every top-level key graph_validator and the runtime read is carried; one left out here is lost on import.
      *
      * @param array $graph The activity's graph.
      * @param array $world The world's graph, in the activity's ids.
@@ -1213,8 +1214,25 @@ final class world_importer {
         if ($meters || array_key_exists('meters', $graph)) {
             $merged['meters'] = $meters;
         }
-        if (!array_key_exists('timelimit', $graph) && array_key_exists('timelimit', $world)) {
-            $merged['timelimit'] = $world['timelimit'];
+        // The roles (DESIGN-shared-state, stage 3): the world's after the activity's. Role ids are not renamed: a world's
+        // role with an id the activity has already is that role, kept as the activity has it, so a task or spot of the
+        // world that names it means the activity's.
+        $roles = is_array($graph['roles'] ?? null) ? $graph['roles'] : [];
+        $roleids = array_flip(array_map(fn($role) => (string)($role['id'] ?? ''), $roles));
+        foreach (is_array($world['roles'] ?? null) ? $world['roles'] : [] as $role) {
+            if (!array_key_exists((string)($role['id'] ?? ''), $roleids)) {
+                $roles[] = $role;
+                $roleids[(string)($role['id'] ?? '')] = true;
+            }
+        }
+        if ($roles || array_key_exists('roles', $graph)) {
+            $merged['roles'] = $roles;
+        }
+        // One value each: the activity's when it has one, else the world's.
+        foreach (['timelimit', 'roles_alone', 'movement'] as $key) {
+            if (!array_key_exists($key, $graph) && array_key_exists($key, $world)) {
+                $merged[$key] = $world[$key];
+            }
         }
         return $merged;
     }

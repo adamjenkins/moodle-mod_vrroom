@@ -332,6 +332,33 @@ final class story_library_test extends \advanced_testcase {
         }
     }
 
+    /**
+     * The airport story used in a course keeps its roles, each with its costume (VR Assign, 2026-12-22: a new activity
+     * made from it had none, because the import's merge of the task graph dropped graph.roles).
+     */
+    public function test_the_airport_story_in_a_course_keeps_its_roles(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$course, $teacher] = $this->course();
+        $this->setUser($teacher);
+        $zip = new \ZipArchive();
+        $this->assertTrue($zip->open(story_library::file('plugin:airport')) === true);
+        $roles = json_decode($zip->getFromName('graph.json'), true)['roles'];
+        $zip->close();
+        $this->assertCount(5, $roles);
+
+        $result = story_library::use_in_course('plugin:airport', $course, self::section_id($course, 1), (int)$teacher->id);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+        $vrroomid = (int)$DB->get_field('course_modules', 'instance', ['id' => $result['cmid']]);
+        $imported = instance_manager::get_graph($vrroomid);
+        $this->assertSame($roles, $imported['roles'] ?? null);
+        $this->assertSame(
+            ['passenger' => null, 'security-officer' => 'security', 'checkin-agent' => 'groundstaff',
+                'gate-agent' => 'groundstaff', 'cafe-assistant' => 'barista'],
+            array_map(fn(array $role) => $role['costume'] ?? null, array_column($imported['roles'] ?? [], null, 'id'))
+        );
+    }
+
     public function test_the_stories_that_come_with_the_plugin_make_working_rooms(): void {
         global $DB;
         $this->resetAfterTest();
