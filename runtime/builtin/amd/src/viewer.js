@@ -2810,6 +2810,14 @@ const run = (p) => { // eslint-disable-line complexity
         showItem: (itemid) => session.showItem(itemid),
         item: (itemid) => session.getItems().find((i) => i.id === itemid)
             || (session.getItemDefs().has(itemid) ? session.getItemDefs().get(itemid) : null),
+        // Character brains (vrroomcharacter_*): a character with a launch config talks through the brain's own module;
+        // the ending it reaches is recorded by the server, so the room asks for the state afterwards.
+        loadBrain: (module) => new Promise((resolve, reject) => {
+            window.require([module], resolve, reject);
+        }),
+        brainContext: () => ({cmid: Number(config.cmid) || 0, attemptid: Number(config.attemptid) || 0,
+            preview: !!config.preview, sceneid: sceneid()}),
+        reconcile: () => session.reconcile(),
     });
 
     // The room keeps the keyboard once clicked into (keycapture.js): Space and Tab stay in the room, Escape or the hint's

@@ -30,8 +30,11 @@
  * 'interacted' on the character's id (a "talk to" task); an ending records 'interacted' on
  * '<character id>-<ending>' (a "reach this ending" task). A dialogue is private to the visitor having it.
  *
- * The dialogue comes from a source with start() / choose(index) (DialogueSource): the scripted one here; a later
- * AI conversation can be another source without changing the bubble.
+ * The dialogue comes from a source with start() / choose(index) (DialogueSource): the scripted one here. A character
+ * a character brain runs (its launch data carries brain: {name, module, config}) talks freely instead (freetalk.js):
+ * the bubble shows a text box (and a microphone when the brain can listen), a progress bar and "Thinking..." while it
+ * waits; any failure of the brain gives the scripted dialogue. The goal or effort ending of such a conversation is
+ * recorded by the server; the bubble only asks for the attempt's state afterwards (env.reconcile()).
  *
  * Routines: stand (at its place), sit (on its seat), or patrol: walk between two to six points of the room on the
  * walker's paths (round the furniture), at walking pace, pausing `pause` seconds at each. A patrolling character
@@ -53,12 +56,13 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {get_string as getString} from 'core/str';
+import {get_string as getString, get_strings as getStrings} from 'core/str';
 import Log from 'core/log';
 import {SEATED_EYE} from 'vrroomruntime_builtin/seats';
 import {isRepeat} from 'vrroomruntime_builtin/poke';
 import {firstHolding} from 'vrroomruntime_builtin/conditions';
 import {offeredReplies, createItemIcon} from 'vrroomruntime_builtin/inventory';
+import {createFreeTalk, MAX_SAY} from 'vrroomruntime_builtin/freetalk';
 
 /** @var {number} How near (m) a visitor must come for a character to turn to them. */
 const NEAR = 3;
@@ -497,7 +501,53 @@ export const createCharacters = (THREE, env) => {
     close.className = 'btn btn-sm btn-light vrroom-npc-close';
     close.textContent = '×';
     bubble.setAttribute('aria-labelledby', heading.id);
-    bubble.append(close, heading, text, replies);
+    // A free conversation (a character brain): progress, "Thinking...", the student's line, and Continue at its end.
+    const free = document.createElement('div');
+    free.className = 'vrroom-npc-free d-none';
+    const progress = document.createElement('div');
+    progress.className = 'progress vrroom-npc-progress';
+    progress.setAttribute('role', 'progressbar');
+    progress.setAttribute('aria-valuemin', '0');
+    progress.setAttribute('aria-valuemax', '100');
+    const progressbar = document.createElement('div');
+    progressbar.className = 'progress-bar';
+    progress.append(progressbar);
+    const status = document.createElement('p');
+    status.className = 'vrroom-npc-status';
+    status.setAttribute('aria-live', 'polite');
+    const sayform = document.createElement('form');
+    sayform.className = 'vrroom-npc-say';
+    const saybox = document.createElement('textarea');
+    saybox.className = 'form-control vrroom-npc-saybox';
+    saybox.rows = 2;
+    saybox.maxLength = MAX_SAY;
+    const saybutton = document.createElement('button');
+    saybutton.type = 'submit';
+    saybutton.className = 'btn btn-sm btn-primary vrroom-npc-send';
+    const micbutton = document.createElement('button');
+    micbutton.type = 'button';
+    micbutton.className = 'btn btn-sm btn-secondary vrroom-npc-mic d-none';
+    sayform.append(saybox, saybutton, micbutton);
+    const continuebutton = document.createElement('button');
+    continuebutton.type = 'button';
+    continuebutton.className = 'btn btn-sm btn-primary vrroom-npc-continue d-none';
+    free.append(progress, status, sayform, continuebutton);
+    bubble.append(close, heading, text, replies, free);
+    const words = {thinking: '', listening: ''};
+    getStrings(['characterthinking', 'charactersend', 'charactermic', 'charactersaybox', 'charactercontinue',
+        'characterprogress', 'characterlistening'].map((key) => ({key: key, component: 'vrroomruntime_builtin'})))
+        .then(([thinking, send, mic, sayboxlabel, cont, progresslabel, listening]) => {
+            words.thinking = thinking;
+            words.listening = listening;
+            saybutton.textContent = send;
+            micbutton.textContent = mic;
+            saybox.setAttribute('aria-label', sayboxlabel);
+            saybox.placeholder = sayboxlabel;
+            continuebutton.textContent = cont;
+            progress.setAttribute('aria-label', progresslabel);
+            return undefined;
+        })
+        .catch((e) => Log.debug(e));
     getString('characterclose', 'vrroomruntime_builtin').then((label) => close.setAttribute('aria-label', label))
         .catch((e) => Log.debug(e));
     getString('characterreplies', 'vrroomruntime_builtin').then((label) => replies.setAttribute('aria-label', label))
@@ -821,6 +871,12 @@ export const createCharacters = (THREE, env) => {
     };
 
     const closeBubble = () => {
+        if (open && open.free) {
+            open.free.close();
+            open.free = null;
+        }
+        free.classList.add('d-none');
+        replies.classList.remove('d-none');
         if (open && open.person.avatar && open.person.avatar.setTalking) {
             open.person.avatar.setTalking(false);
         }
@@ -851,6 +907,8 @@ export const createCharacters = (THREE, env) => {
             // The item the chosen reply showed (recorded already, by the source's show()).
             showItemCard(turn.shown);
         }
+        free.classList.add('d-none');
+        replies.classList.remove('d-none');
         if (!turn || turn.ending) {
             if (turn && turn.ending && env.record) {
                 env.record(person.data.id + '-' + turn.ending);
@@ -898,6 +956,167 @@ export const createCharacters = (THREE, env) => {
         }
     };
 
+    /**
+     * Make the character's gesture and mood, and say its line to screen readers.
+     *
+     * @param {Object} person The character.
+     * @param {Object} turn {text, gesture, mood}
+     */
+    const act = (person, turn) => {
+        if (person.avatar) {
+            if (turn.gesture && person.avatar.gesture) {
+                person.avatar.gesture(turn.gesture, {});
+                if (typeof env.onGesture === 'function') {
+                    seengesture.set(person.data.id, env.onGesture(person.data.id, turn.gesture));
+                }
+            }
+            if (turn.mood && typeof person.avatar.setMood === 'function') {
+                person.avatar.setMood(turn.mood);
+            }
+            if (person.avatar.setTalking) {
+                person.avatar.setTalking(true);
+            }
+        }
+        if (env.announce && turn.text) {
+            env.announce(person.name + ': ' + turn.text);
+        }
+    };
+
+    /**
+     * Show the free-talk part of the bubble: waiting ("Thinking...") or taking the student's line.
+     *
+     * @param {boolean} waiting Whether the character is answering.
+     */
+    const freeWaiting = (waiting) => {
+        status.textContent = waiting ? words.thinking : '';
+        saybox.disabled = waiting;
+        saybutton.disabled = waiting;
+        micbutton.disabled = waiting;
+    };
+
+    /**
+     * Show a turn of a free conversation.
+     *
+     * @param {Object} convo The conversation (open).
+     * @param {Object} turn A normalised turn (freetalk.js normaliseTurn()).
+     */
+    const showFree = (convo, turn) => {
+        const person = convo.person;
+        heading.textContent = person.name;
+        text.textContent = turn.text;
+        const percent = Math.round(turn.progress * 100);
+        progressbar.style.width = percent + '%';
+        progress.setAttribute('aria-valuenow', String(percent));
+        replies.classList.add('d-none');
+        free.classList.remove('d-none');
+        bubble.classList.remove('d-none');
+        act(person, turn);
+        convo.free.speak(turn);
+        const ended = turn.done !== false;
+        sayform.classList.toggle('d-none', ended);
+        continuebutton.classList.toggle('d-none', !ended);
+        micbutton.classList.toggle('d-none', ended || !convo.free.canListen());
+        freeWaiting(false);
+        saybox.disabled = !turn.listen;
+        saybutton.disabled = !turn.listen;
+        if (ended && typeof env.reconcile === 'function') {
+            // The server recorded the ending: the tasks and the chip catch up.
+            Promise.resolve(env.reconcile()).catch((e) => Log.debug(e));
+        }
+        (ended ? continuebutton : saybox).focus({preventScroll: true});
+    };
+
+    /**
+     * Talk to a character a character brain runs: its module's source, else (on any failure) the scripted dialogue.
+     *
+     * @param {Object} person The character.
+     * @param {Object} brain Its launch config {name, module, config}.
+     */
+    const talkFreely = (person, brain) => {
+        const convo = open;
+        const context = Object.assign({}, typeof env.brainContext === 'function' ? env.brainContext() : {},
+            {characterid: String(person.data.id), name: person.name});
+        heading.textContent = person.name;
+        text.textContent = '';
+        progressbar.style.width = '0%';
+        progress.setAttribute('aria-valuenow', '0');
+        saybox.value = '';
+        replies.replaceChildren();
+        replies.classList.add('d-none');
+        sayform.classList.remove('d-none');
+        continuebutton.classList.add('d-none');
+        micbutton.classList.add('d-none');
+        free.classList.remove('d-none');
+        bubble.classList.remove('d-none');
+        freeWaiting(true);
+        convo.free = createFreeTalk({
+            load: () => env.loadBrain(brain.module),
+            config: brain.config || {},
+            context: context,
+            onBusy: (busy) => {
+                if (open === convo) {
+                    freeWaiting(busy);
+                }
+            },
+            onTurn: (turn) => {
+                if (open === convo) {
+                    showFree(convo, turn);
+                }
+            },
+            onFail: (error) => {
+                // The brain could not talk (no module, no AI, an error, too slow): the scripted dialogue instead.
+                window.console.warn('VR room: the character ' + person.data.id + ' talks from its script:', error);
+                if (open !== convo) {
+                    return;
+                }
+                convo.free = null;
+                show(convo.source.start());
+            },
+        });
+        convo.free.begin();
+    };
+
+    sayform.addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (open && open.free && open.free.say(saybox.value)) {
+            saybox.value = '';
+        }
+    });
+    saybox.addEventListener('keydown', (e) => {
+        // Enter sends, Shift+Enter starts a new line.
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+            e.preventDefault();
+            if (sayform.requestSubmit) {
+                sayform.requestSubmit();
+            } else {
+                sayform.dispatchEvent(new Event('submit', {cancelable: true}));
+            }
+        }
+    });
+    micbutton.addEventListener('click', () => {
+        const convo = open;
+        if (!convo || !convo.free || !convo.free.canListen()) {
+            return;
+        }
+        micbutton.disabled = true;
+        status.textContent = words.listening;
+        convo.free.listen().then((heard) => {
+            if (open === convo && heard) {
+                // Put in the box for the student to check and send.
+                saybox.value = heard;
+            }
+            return undefined;
+        }).catch((e) => Log.debug(e)).then(() => {
+            if (open === convo) {
+                micbutton.disabled = false;
+                status.textContent = '';
+                saybox.focus({preventScroll: true});
+            }
+            return undefined;
+        });
+    });
+    continuebutton.addEventListener('click', () => closeBubble());
+
     const talk = (person) => {
         if (open && open.person === person) {
             return;
@@ -917,6 +1136,11 @@ export const createCharacters = (THREE, env) => {
         if (env.record) {
             env.record(person.data.id);
         }
+        const brain = person.data.brain;
+        if (brain && typeof brain.module === 'string' && typeof env.loadBrain === 'function') {
+            talkFreely(person, brain);
+            return;
+        }
         show(open.source.start());
     };
 
@@ -927,7 +1151,14 @@ export const createCharacters = (THREE, env) => {
         }
         if (e.key === 'Escape') {
             e.preventDefault();
+            if (open.free) {
+                open.free.stopListening();
+            }
             closeBubble();
+            return;
+        }
+        if (e.target === saybox) {
+            // Typing a line: its digits are words, not replies.
             return;
         }
         const n = Number(e.key);

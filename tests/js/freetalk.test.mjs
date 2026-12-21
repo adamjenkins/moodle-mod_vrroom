@@ -1,0 +1,210 @@
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * Tests of a free conversation with a character a character brain runs (vrroomruntime_builtin/freetalk): turns are
+ * checked before they are shown, a line is trimmed and cut at 1000 characters, and any failure (no module, no
+ * createSource, a start or a say that throws or takes too long) ends in one onFail, so the bubble runs the script.
+ *
+ * Run from the repository root: node --import ./tests/js/support/amd-names.mjs --test tests/js/freetalk.test.mjs
+ *
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createFreeTalk, normaliseTurn, cleanLine, MAX_SAY} from '../../runtime/builtin/amd/src/freetalk.js';
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+const settle = async() => {
+    for (let i = 0; i < 10; i++) {
+        await tick();
+    }
+};
+
+/**
+ * A conversation over a source, with what it reported.
+ *
+ * @param {Object} source The source createSource gives (or a module, with module: true).
+ * @param {Object} [extra] More options.
+ * @returns {Object} {talk, turns, fails, busy, contexts}
+ */
+const conversation = (source, extra = {}) => {
+    const seen = {turns: [], fails: [], busy: [], contexts: []};
+    const module = extra.module || {createSource: (config, context) => {
+        seen.contexts.push({config, context});
+        return source;
+    }};
+    seen.talk = createFreeTalk(Object.assign({
+        load: () => Promise.resolve(module),
+        config: {opening: 'Next.'},
+        context: {cmid: 5, attemptid: 7, characterid: 'c-officer', sceneid: 's1', name: 'Officer', preview: false},
+        onTurn: (turn) => seen.turns.push(turn),
+        onFail: (error, stage) => seen.fails.push(stage),
+        onBusy: (busy) => seen.busy.push(busy),
+    }, extra.options || {}));
+    return seen;
+};
+
+test('a turn is checked: plain text kept, progress clamped, unknown gesture and done dropped', () => {
+    assert.deepEqual(normaliseTurn({text: '<b>Hi</b>', gesture: 'wave', mood: 'happy', progress: 2, done: false}),
+        {text: '<b>Hi</b>', gesture: 'wave', mood: 'happy', progress: 1, done: false, listen: true});
+    assert.deepEqual(normaliseTurn({text: 'Go on', gesture: 'dab', mood: 'evil', progress: -1, done: 'completed',
+        listen: false}), {text: 'Go on', gesture: '', mood: '', progress: 0, done: false, listen: false});
+    assert.equal(normaliseTurn({text: 'Well done', progress: 0.9, done: 'goal'}).listen, false);
+    assert.equal(normaliseTurn({text: 'Good effort', progress: 'x', done: 'effort'}).progress, 0);
+    assert.throws(() => normaliseTurn({reply: 'no text'}));
+    assert.throws(() => normaliseTurn(null));
+});
+
+test('a line is trimmed and cut at MAX_SAY whole characters', () => {
+    assert.equal(cleanLine('  hello  '), 'hello');
+    assert.equal(cleanLine(null), '');
+    assert.equal(Array.from(cleanLine('😀'.repeat(MAX_SAY + 5))).length, MAX_SAY);
+});
+
+test('start, say and the goal: turns in order, the context and config given, nothing after done', async() => {
+    const said = [];
+    const source = {
+        start: () => Promise.resolve({text: 'Laptops out, please.', progress: 0}),
+        say: (text) => {
+            said.push(text);
+            return Promise.resolve({text: 'Thank you.', progress: 1, done: 'goal', gesture: 'nod'});
+        },
+        close: () => {
+            said.push('closed');
+        },
+    };
+    const c = conversation(source);
+    c.talk.begin();
+    await settle();
+    assert.deepEqual(c.contexts[0].config, {opening: 'Next.'});
+    assert.equal(c.contexts[0].context.characterid, 'c-officer');
+    assert.equal(c.turns.length, 1);
+    assert.equal(c.turns[0].text, 'Laptops out, please.');
+    assert.equal(c.talk.say('   '), false, 'an empty line is not sent');
+    assert.equal(c.talk.say('  Here it is  '), true);
+    assert.equal(c.talk.isBusy(), true);
+    assert.equal(c.talk.say('again'), false, 'one line at a time');
+    await settle();
+    assert.deepEqual(said, ['Here it is']);
+    assert.equal(c.turns[1].done, 'goal');
+    assert.equal(c.talk.isDone(), true);
+    assert.equal(c.talk.say('more'), false, 'nothing after the end');
+    assert.deepEqual(c.fails, []);
+    c.talk.close();
+    assert.deepEqual(said, ['Here it is', 'closed']);
+});
+
+test('no module, no createSource, no source: one onFail at start', async() => {
+    let c = conversation(null, {options: {load: () => Promise.reject(new Error('404'))}});
+    c.talk.begin();
+    await settle();
+    assert.deepEqual(c.fails, ['start']);
+
+    c = conversation(null, {module: {}});
+    c.talk.begin();
+    await settle();
+    assert.deepEqual(c.fails, ['start']);
+
+    c = conversation({start: () => null});
+    c.talk.begin();
+    await settle();
+    assert.deepEqual(c.fails, ['start'], 'a source without say() is no source');
+    assert.equal(c.turns.length, 0);
+});
+
+test('a start that throws or gives no turn, and a say that fails: onFail once, the source closed', async() => {
+    let closed = 0;
+    let c = conversation({start: () => {
+        throw new Error('no provider');
+    }, say: () => null, close: () => closed++});
+    c.talk.begin();
+    await settle();
+    assert.deepEqual(c.fails, ['start']);
+    assert.equal(closed, 1);
+
+    c = conversation({start: () => ({nothing: true}), say: () => null});
+    c.talk.begin();
+    await settle();
+    assert.deepEqual(c.fails, ['start']);
+
+    c = conversation({start: () => ({text: 'Hi'}), say: () => Promise.reject(new Error('rate limited'))});
+    c.talk.begin();
+    await settle();
+    c.talk.say('hello');
+    await settle();
+    assert.deepEqual(c.fails, ['say']);
+    assert.equal(c.talk.say('hello again'), false, 'nothing after a failure');
+    assert.equal(c.busy.at(-1), false);
+});
+
+test('a start that takes too long fails; a late turn is not shown', async() => {
+    const timers = [];
+    const fake = {setTimeout: (fn) => timers.push(fn), clearTimeout: () => undefined};
+    let answer = null;
+    const c = conversation({start: () => new Promise((resolve) => {
+        answer = resolve;
+    }), say: () => null}, {options: {timers: fake}});
+    c.talk.begin();
+    await settle();
+    // Every pending timeout fires: the load and the source are done; the start's runs out.
+    timers.forEach((fn) => fn());
+    await settle();
+    assert.deepEqual(c.fails, ['start']);
+    answer({text: 'too late'});
+    await settle();
+    assert.equal(c.turns.length, 0);
+});
+
+test('closed while the brain thinks: no turn, no failure, the source closed', async() => {
+    let answer = null;
+    let closed = 0;
+    const c = conversation({start: () => new Promise((resolve) => {
+        answer = resolve;
+    }), say: () => null, close: () => closed++});
+    c.talk.begin();
+    await settle();
+    c.talk.close();
+    answer({text: 'Hello?'});
+    await settle();
+    assert.equal(c.turns.length, 0);
+    assert.deepEqual(c.fails, []);
+    assert.equal(closed, 1);
+});
+
+test('listening: only a source with listen() can; what it heard comes back cleaned; speak is never waited on',
+        async() => {
+    let spoken = 0;
+    const c = conversation({start: () => ({text: 'Hi'}), say: () => ({text: 'Yes'}), listen: () => '  my laptop  ',
+        speak: () => {
+            spoken++;
+            return new Promise(() => undefined);
+        }});
+    c.talk.begin();
+    await settle();
+    assert.equal(c.talk.canListen(), true);
+    assert.equal(await c.talk.listen(), 'my laptop');
+    c.talk.speak(c.turns[0]);
+    assert.equal(spoken, 1);
+
+    const d = conversation({start: () => ({text: 'Hi'}), say: () => ({text: 'Yes'})});
+    d.talk.begin();
+    await settle();
+    assert.equal(d.talk.canListen(), false);
+    await assert.rejects(d.talk.listen());
+    d.talk.speak(d.turns[0]);
+});

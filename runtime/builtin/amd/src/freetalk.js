@@ -1,0 +1,223 @@
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * A free conversation with a room character run by a character brain (vrroomcharacter_*; dev-docs
+ * mavr/moodle-vrroomcharacter_ai/DESIGN.md, "The Turn and the free-talk source"), without the bubble's DOM:
+ * characters.js draws it.
+ *
+ * The brain's AMD module exports createSource(config, context), which gives a source {start() → Turn, say(text) → Turn,
+ * close(), listen()? → text, speak(turn)?}. Every call races a timeout; whatever fails (the module, createSource, a
+ * start or a say), onFail is called once and the bubble runs the character's scripted dialogue instead. A Turn is
+ * checked and normalised before it is shown: its text is plain text, its progress 0..1, its done false, 'goal' or
+ * 'effort' (the server records those endings; the browser never sends them).
+ *
+ * @module     vrroomruntime_builtin/freetalk
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+/** @var {number} How long (ms) the module, the source, a start or a say may take before the script takes over. */
+export const TIMEOUT = 45000;
+/** @var {number} How long (ms) a recording (listen()) may take. */
+export const LISTEN_TIMEOUT = 60000;
+/** @var {number} How long (ms) speaking a turn may take before it is let go. */
+export const SPEAK_TIMEOUT = 30000;
+/** @var {number} The most characters of a student's line sent (the web service takes at most 1000). */
+export const MAX_SAY = 1000;
+/** @var {string[]} The gestures a turn may ask for (scene_validator::GESTURES, the avatar's gesture()). */
+export const GESTURES = Object.freeze(['wave', 'point', 'nod', 'shake', 'shrug', 'beckon', 'handover']);
+/** @var {string[]} The moods a turn may carry. */
+export const MOODS = Object.freeze(['happy', 'sad', 'angry', 'surprised', 'neutral']);
+/** @var {Array} What a turn's done may be. */
+export const DONE = Object.freeze([false, 'goal', 'effort']);
+
+/**
+ * A value, or its rejection when it takes longer than ms.
+ *
+ * @param {*} value A value or a promise.
+ * @param {number} ms Milliseconds.
+ * @param {Object} [timers] {setTimeout, clearTimeout} (default the window's).
+ * @returns {Promise}
+ */
+export const withTimeout = (value, ms, timers = globalThis) => new Promise((resolve, reject) => {
+    const timer = timers.setTimeout(() => reject(new Error('timed out after ' + ms + ' ms')), ms);
+    Promise.resolve(value).then((result) => {
+        timers.clearTimeout(timer);
+        resolve(result);
+    }, (error) => {
+        timers.clearTimeout(timer);
+        reject(error);
+    });
+});
+
+/**
+ * A source's turn, checked: {text, gesture, mood, progress (0..1), done (false|'goal'|'effort'), listen}.
+ *
+ * @param {*} raw What the source gave.
+ * @returns {Object} The turn.
+ * @throws {Error} When it is not a turn (no text).
+ */
+export const normaliseTurn = (raw) => {
+    if (!raw || typeof raw !== 'object' || typeof raw.text !== 'string') {
+        throw new Error('Not a turn');
+    }
+    const progress = Number(raw.progress);
+    const done = DONE.includes(raw.done) ? raw.done : false;
+    return {
+        text: raw.text,
+        gesture: GESTURES.includes(raw.gesture) ? raw.gesture : '',
+        mood: MOODS.includes(raw.mood) ? raw.mood : '',
+        progress: Number.isFinite(progress) ? Math.min(1, Math.max(0, progress)) : 0,
+        done: done,
+        listen: !done && raw.listen !== false,
+    };
+};
+
+/**
+ * A student's line as sent: trimmed, at most MAX_SAY characters (whole characters, not halves of one), '' when empty.
+ *
+ * @param {*} text What was typed or heard.
+ * @returns {string}
+ */
+export const cleanLine = (text) => Array.from(String(text === null || text === undefined ? '' : text).trim())
+    .slice(0, MAX_SAY).join('').trim();
+
+/**
+ * A conversation with one brain's source.
+ *
+ * @param {Object} options {load() → Promise of the brain's AMD module, config (its launch config), context ({cmid,
+ *     attemptid, characterid, sceneid, name, preview}), onTurn(turn), onFail(error, stage ('start' or 'say')), onBusy(busy)
+ *     (optional), timers (optional, {setTimeout, clearTimeout}), timeout (optional ms)}
+ * @returns {Object} {begin(), say(text) → bool (sent), close(), canListen(), listen() → Promise<string>, stopListening(),
+ *     speak(turn), isBusy(), isDone()}
+ */
+export const createFreeTalk = (options) => {
+    const timers = options.timers || globalThis;
+    const timeout = Number(options.timeout) > 0 ? Number(options.timeout) : TIMEOUT;
+    let source = null;
+    let closed = false;
+    let busy = false;
+    let done = false;
+    let failed = false;
+
+    const setBusy = (on) => {
+        busy = on;
+        if (typeof options.onBusy === 'function' && !closed) {
+            options.onBusy(on);
+        }
+    };
+    const closeSource = () => {
+        if (source && typeof source.close === 'function') {
+            try {
+                source.close();
+            } catch (e) {
+                // A source that throws on close changes nothing: the conversation is over either way.
+            }
+        }
+    };
+    const fail = (error, stage) => {
+        setBusy(false);
+        if (closed || failed) {
+            return;
+        }
+        failed = true;
+        closeSource();
+        options.onFail(error, stage);
+    };
+    const take = (turn) => {
+        setBusy(false);
+        if (closed || failed) {
+            return;
+        }
+        done = turn.done !== false;
+        options.onTurn(turn);
+    };
+    const ask = (fn) => withTimeout(Promise.resolve().then(fn), timeout, timers).then(normaliseTurn);
+
+    return {
+        begin() {
+            setBusy(true);
+            withTimeout(Promise.resolve().then(() => options.load()), timeout, timers)
+                .then((module) => {
+                    if (!module || typeof module.createSource !== 'function') {
+                        throw new Error('The brain module has no createSource()');
+                    }
+                    return withTimeout(Promise.resolve().then(() => module.createSource(options.config || {},
+                        Object.assign({}, options.context || {}))), timeout, timers);
+                })
+                .then((made) => {
+                    if (!made || typeof made.start !== 'function' || typeof made.say !== 'function') {
+                        throw new Error('The brain gave no source');
+                    }
+                    source = made;
+                    if (closed) {
+                        closeSource();
+                        return null;
+                    }
+                    return ask(() => source.start());
+                })
+                .then((turn) => (turn ? take(turn) : null))
+                .catch((error) => fail(error, 'start'));
+        },
+        say(text) {
+            const line = cleanLine(text);
+            if (line === '' || busy || done || closed || failed || !source) {
+                return false;
+            }
+            setBusy(true);
+            ask(() => source.say(line)).then(take).catch((error) => fail(error, 'say'));
+            return true;
+        },
+        close() {
+            if (closed) {
+                return;
+            }
+            closed = true;
+            closeSource();
+        },
+        canListen() {
+            return !!source && typeof source.listen === 'function' && !closed && !failed;
+        },
+        listen() {
+            if (!this.canListen()) {
+                return Promise.reject(new Error('This character cannot listen'));
+            }
+            return withTimeout(Promise.resolve().then(() => source.listen()), LISTEN_TIMEOUT, timers).then(cleanLine);
+        },
+        stopListening() {
+            if (source && typeof source.listen === 'function' && typeof source.listen.stop === 'function') {
+                try {
+                    source.listen.stop();
+                } catch (e) {
+                    // Nothing to stop.
+                }
+            }
+        },
+        speak(turn) {
+            if (!source || typeof source.speak !== 'function' || closed || failed) {
+                return;
+            }
+            // Never waited on: a voice that hangs (Firefox speechSynthesis) must not hold the conversation.
+            withTimeout(Promise.resolve().then(() => source.speak(turn)), SPEAK_TIMEOUT, timers).catch(() => undefined);
+        },
+        isBusy() {
+            return busy;
+        },
+        isDone() {
+            return done;
+        },
+    };
+};

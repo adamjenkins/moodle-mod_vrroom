@@ -3070,3 +3070,26 @@ html.vrroom-noscroll body {
 .vrroom-role-held {
     font-weight: 600;
 }
+
+/* A free conversation with a character a character brain runs (characters.js talkFreely). */
+.vrroom-npc-free .vrroom-npc-progress {
+    height: 0.35rem;
+    margin-bottom: 0.35rem;
+}
+
+.vrroom-npc-free .vrroom-npc-status {
+    min-height: 1.2em;
+    margin-bottom: 0.25rem;
+    font-style: italic;
+}
+
+.vrroom-npc-free .vrroom-npc-say {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+}
+
+.vrroom-npc-free .vrroom-npc-saybox {
+    flex: 1 1 100%;
+    resize: vertical;
+}
