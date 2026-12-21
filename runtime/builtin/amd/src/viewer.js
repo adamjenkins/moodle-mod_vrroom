@@ -2117,6 +2117,11 @@ const run = (p) => { // eslint-disable-line complexity
         holding: () => carry.holdingInView(),
         onDragTurn: (dx, dy) => carry.dragTurn(dx, dy),
         onWheel: (e) => carry.wheel(e),
+        // A mouse or touch drag that starts on a rod lying on a table slides it there (carry.js); a click picks it up.
+        canSlide: (ndc) => carry.canSlide(ndc),
+        onSlideStart: (ndc) => carry.slideStart(ndc),
+        onSlide: (ndc) => carry.slideTo(ndc),
+        onSlideEnd: () => carry.slideEnd(),
         // A teleport (a seat, "Bring everyone here", a test hook) ends the opening sweep: the view shows the new place.
         onTeleport: () => director.cut(),
         // Scripted characters are posts (stationPosts); live peers are people the walker keeps clear of (peerFeet()).
@@ -4881,6 +4886,10 @@ const run = (p) => { // eslint-disable-line complexity
                     q: [q.x, q.y, q.z, q.w].map((v) => Math.round(v * 10000) / 10000)};
             })}),
         carryTake: (key) => carry.take(key),
+        // A drag sliding a rod, as the controls make one (points of the view, -1..1).
+        carrySlideStart: (ndc) => carry.slideStart(ndc),
+        carrySlideTo: (ndc) => carry.slideTo(ndc),
+        carrySlideEnd: () => carry.slideEnd(),
         // A piece several carry: its grips in the world now, and whose is which (heavy.js; the side-view walk).
         heavyGrips: (key) => {
             const taken = gripsTaken(key);

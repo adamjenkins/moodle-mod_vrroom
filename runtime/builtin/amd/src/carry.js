@@ -23,6 +23,12 @@
  * speed the view gave it (a quick flick throws). A right-button or Shift drag turns it freely; the wheel holds it
  * nearer or further, Shift and the wheel higher or lower. While something is held a bar of buttons does all of this
  * (touch, and the keyboard by Tab).
+ * Mouse and touch, sliding (2026-12-22): pressing on a calm thing lying free (a rod on the Rods table) and dragging slides
+ * it across the top it lies on, held by the point pressed: that point follows the pointer and the rest trails behind it
+ * (towPose()), so pulling an end sideways swings it round and pulling along it slides it straight. Walls, fixed things
+ * and the edge of the top stop it, other things are pushed (physics.slide()); the wheel, or J and L, turn it about the
+ * point dragged meanwhile. Letting go leaves it there, turned as it is, set against a thing or an edge near it as a put
+ * is. A press and release without moving (a click) still picks it up; a drag anywhere else still looks round.
  * Keyboard: X picks up the nearest carryable thing in view within reach, or puts what is held down on the surface
  * ahead; Backspace drops it; V pushes it away (Shift: harder); P (or the bar's Pour, shown for a container) pours it
  * into the container below or near it; J and L turn it left and right, I and K tilt it away and back, U and O roll it
@@ -77,6 +83,45 @@ const MOST_SPEED = 20;
 export const POUR_TILT = 100;
 /** @var {number} A tilted container pours again only after it has come back within this (degrees from upright). */
 const POUR_REARM = 60;
+
+/** @var {number} The most (m) a slid thing moves in one frame: it catches up with a quick drag over a few frames. */
+export const SLIDE_STEP = 0.02;
+/** @var {number} Grabbed nearer its middle than this (m, across the top), a slid thing goes along without turning. */
+export const SLIDE_MIDDLE = 0.005;
+
+/**
+ * Where a thing lying on a top goes when it is dragged by one point of it across the top, as a hand pulling it by that
+ * point would take it: the point goes to the target, and the rest trails behind it, so a pull along its length slides it
+ * straight, and a pull across it (at an end) swings it round. It turns about up only; its height is kept.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} p THREE.Vector3, where it is (its origin).
+ * @param {Object} q THREE.Quaternion, its turn.
+ * @param {Object} grip THREE.Vector3, the point dragged, in its own frame.
+ * @param {Object} target THREE.Vector3, where that point is dragged to (only x and z count).
+ * @returns {Object} {p: THREE.Vector3, q: THREE.Quaternion}
+ */
+export const towPose = (THREE, p, q, grip, target) => {
+    const g = grip.clone().applyQuaternion(q).add(p);
+    // From the grip to the origin, across the top.
+    const back = new THREE.Vector3(p.x - g.x, 0, p.z - g.z);
+    const length = back.length();
+    if (length < SLIDE_MIDDLE) {
+        return {p: new THREE.Vector3(p.x + target.x - g.x, p.y, p.z + target.z - g.z), q: q.clone()};
+    }
+    // The origin trails the grip: from the target towards where the origin was, as far as it was from the grip.
+    const trail = new THREE.Vector3(p.x - target.x, 0, p.z - target.z);
+    if (trail.lengthSq() < 1e-12) {
+        trail.copy(back);
+    }
+    trail.normalize();
+    const turn = Math.atan2(back.x, back.z) - Math.atan2(trail.x, trail.z);
+    const by = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -turn);
+    const nq = by.multiply(q).normalize();
+    // Whatever the grip's height in it, the grip comes to the target across the top.
+    const ng = grip.clone().applyQuaternion(nq);
+    return {p: new THREE.Vector3(target.x - ng.x, p.y, target.z - ng.z), q: nq};
+};
 
 /** @var {Object} The turns: the axis in the held frame (+Z ahead, +Y up) and the sign of a step. */
 export const TURNS = {
@@ -154,6 +199,10 @@ export const createCarry = (THREE, o) => {
     let hitpoint = null;
     // The bar of buttons shown while something is held in front of the view.
     let bar = null;
+    // A thing being slid across the top it lies on by a mouse or touch drag: {key, grip (the point dragged, in its own
+    // frame), height (world y of the plane the pointer drags that point on), target (the room's frame: where the point
+    // is wanted, or null before the first move), top (the top's height under it, from physics.slide())}.
+    let slid = null;
 
     /**
      * After the first thing held is let go of, the second (if any) is the one held.
@@ -520,6 +569,75 @@ export const createCarry = (THREE, o) => {
     };
 
     /**
+     * The thing under a point of the view that a drag would slide (a calm thing lying free, within reach, with nothing
+     * held in front of the view), or null.
+     *
+     * @param {Object} ndc {x, y}
+     * @returns {string|null} its key
+     */
+    const slidableAt = (ndc) => {
+        if (!physical() || (held && !held.hand) || slid) {
+            return null;
+        }
+        const key = carryableAt(ndc);
+        const body = key ? o.physics.get(key) : null;
+        return body && body.calm && body.carry && !body.holder && hitpoint && typeof o.physics.slide === 'function'
+            ? key : null;
+    };
+
+    /**
+     * Move what is slid one step (SLIDE_STEP at most) towards where it is dragged: towPose(), then physics.slide()
+     * (stopped by walls and the edge of the top).
+     */
+    const slideStep = () => {
+        const body = o.physics.get(slid.key);
+        if (!body || body.holder !== 'me' || !body.object) {
+            slid = null;
+            return;
+        }
+        // A heavy thing waits for more hands, slid or not (heavy.js).
+        if (!slid.target || (typeof o.mayMove === 'function' && !o.mayMove(slid.key))) {
+            return;
+        }
+        const p = body.object.position.clone();
+        const q = body.object.quaternion.clone();
+        const g = slid.grip.clone().applyQuaternion(q).add(p);
+        const to = new THREE.Vector3(slid.target.x - g.x, 0, slid.target.z - g.z);
+        const far = to.length();
+        if (far < 1e-4) {
+            return;
+        }
+        const target = g.clone().add(to.multiplyScalar(Math.min(1, SLIDE_STEP / far)));
+        const pose = towPose(THREE, p, q, slid.grip, target);
+        const went = o.physics.slide(slid.key, pose.p.toArray(), [pose.q.x, pose.q.y, pose.q.z, pose.q.w]);
+        if (went) {
+            slid.top = went.top;
+        }
+    };
+
+    /**
+     * Turn what is slid about up, about the point it is dragged by (the wheel, J and L during a drag).
+     *
+     * @param {number} degrees Anticlockwise seen from above.
+     */
+    const slideTurn = (degrees) => {
+        const body = o.physics.get(slid.key);
+        if (!body || body.holder !== 'me' || !body.object) {
+            return;
+        }
+        const p = body.object.position.clone();
+        const q = body.object.quaternion.clone();
+        const g = slid.grip.clone().applyQuaternion(q).add(p);
+        const by = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), degrees * Math.PI / 180);
+        const nq = by.clone().multiply(q).normalize();
+        const np = p.clone().sub(g).applyQuaternion(by).add(g);
+        const went = o.physics.slide(slid.key, np.toArray(), [nq.x, nq.y, nq.z, nq.w]);
+        if (went) {
+            slid.top = went.top;
+        }
+    };
+
+    /**
      * A click on the bar: the action of its [data-carry] button.
      *
      * @param {Event} e
@@ -634,6 +752,108 @@ export const createCarry = (THREE, o) => {
         holdingInView: () => !!held && !held.hand && physical(),
 
         /**
+         * Whether a drag from a point of the view would slide a thing (the controls then slide it instead of looking):
+         * a calm thing lying free under it, within reach, with nothing held in front of the view.
+         *
+         * @param {Object} ndc {x, y}
+         * @returns {boolean}
+         */
+        canSlide: (ndc) => !!slidableAt(ndc),
+
+        /**
+         * A drag begins on a thing (a press there and a move of more than a click): it is taken by the point under the
+         * press and slid across the top it lies on, on the level of that point. A press and release without moving is
+         * still a click (click(): pick it up).
+         *
+         * @param {Object} ndc {x, y} where the press was
+         * @returns {boolean} whether the drag is carrying's (a slide began, or someone else holds the thing)
+         */
+        slideStart(ndc) {
+            const key = slidableAt(ndc);
+            if (!key) {
+                return false;
+            }
+            const at = hitpoint.clone();
+            if (typeof o.onTake === 'function' && o.onTake(key) === false) {
+                return false;
+            }
+            if (!o.sync.take(key)) {
+                o.say('carryheld');
+                return true;
+            }
+            const body = o.physics.get(key);
+            const q = body.object.getWorldQuaternion(new THREE.Quaternion());
+            slid = {key: key, grip: at.clone().sub(body.object.getWorldPosition(new THREE.Vector3())).applyQuaternion(q.invert()),
+                height: at.y, target: null, top: null};
+            o.say('carrysliding');
+            return true;
+        },
+
+        /**
+         * The drag moves: the point it was taken by is wanted where the pointer meets the level it was taken at (reached
+         * no further than a hand reaches); update() takes it there.
+         *
+         * @param {Object} ndc {x, y}
+         * @returns {boolean} whether something is slid
+         */
+        slideTo(ndc) {
+            if (!slid) {
+                return false;
+            }
+            raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), o.camera);
+            const point = raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -slid.height),
+                new THREE.Vector3());
+            if (!point) {
+                return true;
+            }
+            const eye = o.camera.getWorldPosition(new THREE.Vector3());
+            const across = new THREE.Vector3(point.x - eye.x, 0, point.z - eye.z);
+            if (across.length() > reach()) {
+                point.set(eye.x, point.y, eye.z).add(across.setLength(reach()));
+            }
+            slid.target = local(point);
+            return true;
+        },
+
+        /**
+         * The drag ends (the button or finger comes up, or the drag is cancelled): what was slid is let go of where it
+         * is, turned as it is (not squared to the room), and set against a thing or an edge near it as a put is.
+         *
+         * @returns {boolean} whether something was slid
+         */
+        slideEnd() {
+            if (!slid) {
+                return false;
+            }
+            const key = slid.key;
+            const body = o.physics.get(key);
+            if (!body || body.holder !== 'me' || !body.object) {
+                slid = null;
+                return true;
+            }
+            if (slid.top === null) {
+                const p = body.object.position;
+                const q = body.object.quaternion;
+                const went = o.physics.slide(key, [p.x, p.y, p.z], [q.x, q.y, q.z, q.w]);
+                slid.top = went ? went.top : null;
+            }
+            const p = body.object.position;
+            const top = slid.top;
+            slid = null;
+            o.sync.release(key, top === null ? {velocity: [0, 0, 0]} : {put: [p.x, top, p.z], slid: true});
+            letGoOf(key);
+            o.say('carryput');
+            return true;
+        },
+
+        /**
+         * Whether something is being slid (by a drag).
+         *
+         * @returns {boolean}
+         */
+        sliding: () => !!slid,
+
+        /**
          * Hold it nearer or further, higher or lower.
          *
          * @param {number} further Steps further (negative: nearer).
@@ -654,6 +874,12 @@ export const createCarry = (THREE, o) => {
          * @returns {boolean} whether it was used
          */
         wheel(e) {
+            if (slid) {
+                // While a thing is slid, the wheel turns it about the point it is dragged by.
+                const notches = Math.max(-3, Math.min(3, -(Number(e.deltaY) || 0) / 100));
+                slideTurn(notches * TURN_STEP);
+                return true;
+            }
             if (!api.holdingInView()) {
                 return false;
             }
@@ -706,6 +932,7 @@ export const createCarry = (THREE, o) => {
         dispose() {
             held = null;
             other = null;
+            slid = null;
             showBar();
             unbindBar();
         },
@@ -719,6 +946,12 @@ export const createCarry = (THREE, o) => {
         key(e) {
             if (!physical()) {
                 return false;
+            }
+            if (slid && (e.code === 'KeyJ' || e.code === 'KeyL')) {
+                // During a drag J and L turn what is slid about the point it is dragged by.
+                slideTurn((e.code === 'KeyJ' ? 1 : -1) * (e.shiftKey ? 90 : TURN_STEP));
+                e.preventDefault();
+                return true;
             }
             if (held && !held.hand && TURN_KEYS[e.code]) {
                 api.turn(TURN_KEYS[e.code], e.shiftKey ? 90 : TURN_STEP);
@@ -902,6 +1135,9 @@ export const createCarry = (THREE, o) => {
          * @param {boolean} [quiet] Say nothing (the visitor helps to carry it instead, heavy.js).
          */
         lost(key, name, quiet = false) {
+            if (slid && slid.key === key) {
+                slid = null;
+            }
             if (other && other.key === key) {
                 other = null;
             }
@@ -935,6 +1171,9 @@ export const createCarry = (THREE, o) => {
                 held = nextHeld();
                 showBar();
             }
+            if (slid) {
+                slideStep();
+            }
         },
 
         /**
@@ -943,6 +1182,7 @@ export const createCarry = (THREE, o) => {
         reset() {
             held = null;
             other = null;
+            slid = null;
             showBar();
         },
     };

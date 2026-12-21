@@ -1258,3 +1258,22 @@ test('a put-down survives the driver handing the room over: the release is not l
     assert.equal(ps.a.get('log').holder, '', 'nobody holds it on a\'s page');
     assert.equal(ps.b.get('log').holder, '');
 });
+
+test('a put from the holder is kept as the holder worked it out, not squared to the room again by the driver', () => {
+    const clock = {t: 1e6};
+    const physics = fakePhysics(['rod']);
+    const o = {self: 'a', others: ['b'], clock: clock, joinedat: clock.t - 60000};
+    const w = sync(physics, fakeLive(o), clock);
+    settle(w, clock);
+    assert.equal(w.isAuthority(), true);
+    w.receive('b', {t: 'w', sc: 'room1', n: 1, i: [['grab', 'rod']]});
+    assert.equal(physics.get('rod').holder, 'b');
+    // Slid to 30 degrees and let go: b sends where it rests, turned so.
+    const s = Math.sin(Math.PI / 12);
+    const c = Math.cos(Math.PI / 12);
+    w.receive('b', {t: 'w', sc: 'room1', n: 2, i: [['put', 'rod', 1, 0.755, 3, 0, s, 0, c]]});
+    const last = physics.log[physics.log.length - 1];
+    assert.equal(last[0], 'release');
+    assert.deepEqual(last[2], {keep: true}, 'kept as it is: ' + JSON.stringify(last));
+    assert.deepEqual(physics.log[physics.log.length - 2], ['hold', 'rod', [1, 0.755, 3]]);
+});

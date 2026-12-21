@@ -1096,7 +1096,9 @@ export const createWorldSync = (o) => {
             if (chest) {
                 o.physics.hold(key, within(chest, intent.slice(2, 5), movereach), intent.slice(5, 9));
             }
-            o.physics.release(key, {});
+            // Where the holder worked out it rests (set against a rod at any angle, or slid there turned): kept as it is,
+            // not squared to the room again.
+            o.physics.release(key, {keep: true});
         } else if (verb === 'pour') {
             o.physics.pour(key);
         }

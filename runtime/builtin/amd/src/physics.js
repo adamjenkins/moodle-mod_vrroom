@@ -227,6 +227,21 @@ const EDGE_STEP = 0.005;
 const ON_TOP = 0.004;
 
 /**
+ * @var {number} A thing slid across a top (slide()) is tested for walls with its shape raised this much (m): a step no
+ *      higher than EDGE_STEP (a felt mat) is slid over, not stopped at, as a mat is not an edge.
+ */
+export const SLIDE_LIFT = EDGE_STEP + 0.001;
+
+/** @var {number} The shape a slid thing is tested with is this much (m) smaller each way: it slides along a side flush with it. */
+const SLIDE_SHRINK = 0.0008;
+
+/**
+ * @var {number} A slid thing goes no further than where something to rest on is under its middle within this much (m) of
+ *      its bottom: it stops at a table's edge rather than going off it into the air.
+ */
+export const SLIDE_DROP = 0.05;
+
+/**
  * The turn about up that lines a frame up with a thing lying or standing square: the yaw of whichever of its own axes
  * is the most level (its length when it lies, its width when it stands on end).
  *
@@ -864,6 +879,88 @@ export const createPhysics = (THREE, options = {}) => {
         return !!hit && Math.abs(hit.timeOfImpact - EDGE_TOP) <= EDGE_STEP;
     };
 
+    /**
+     * What a slid thing may not go into: the room's own colliders and fixed things (a tray's wall), not sensors, and not
+     * what moves (other things are pushed; people and doors are not tables). Their colliders are where they were made, so
+     * this holds on a visitor whose world never steps (a live room's follower).
+     *
+     * @returns {Object[]} Rapier colliders
+     */
+    const walls = () => {
+        const out = [];
+        world.colliders.forEach((c) => {
+            const parent = c.parent();
+            if (!c.isSensor() && (!parent || parent.isFixed())) {
+                out.push(c);
+            }
+        });
+        return out;
+    };
+
+    /**
+     * Whether a body at a pose, raised SLIDE_LIFT and SLIDE_SHRINK smaller, is clear of the walls.
+     *
+     * @param {Object} e Its entry.
+     * @param {Object} p THREE.Vector3
+     * @param {Object} q THREE.Quaternion
+     * @param {Object[]} list walls()
+     * @returns {boolean}
+     */
+    const slideClear = (e, p, q, list) => {
+        if (typeof R.Cuboid !== 'function') {
+            return true;
+        }
+        const half = e.box.getSize(new THREE.Vector3()).multiplyScalar(0.5).subScalar(SLIDE_SHRINK)
+            .max(new THREE.Vector3(0.001, 0.001, 0.001));
+        const centre = e.box.getCenter(new THREE.Vector3()).applyQuaternion(q).add(p);
+        centre.y += SLIDE_LIFT;
+        const shape = new R.Cuboid(half.x, half.y, half.z);
+        const at = {x: centre.x, y: centre.y, z: centre.z};
+        const turn = {x: q.x, y: q.y, z: q.z, w: q.w};
+        return !list.some((c) => c.intersectsShape(shape, at, turn));
+    };
+
+    /**
+     * The top under the middle of a body at a pose, within SLIDE_DROP below its bottom (or up to SLIDE_LIFT above it):
+     * the room, a fixed thing or another body lying there (by its drawn box: a follower's bodies are where they are drawn,
+     * not where its unstepped world has them). Null over nothing (beyond a table's edge).
+     *
+     * @param {Object} e Its entry.
+     * @param {Object} p THREE.Vector3
+     * @param {Object} q THREE.Quaternion
+     * @param {Object[]} list walls()
+     * @returns {number|null} the top's height
+     */
+    const topUnder = (e, p, q, list) => {
+        const middle = e.box.getCenter(new THREE.Vector3()).applyQuaternion(q).add(p);
+        const bottom = turnedBox(THREE, e.box, q).min.y + p.y;
+        const from = new THREE.Vector3(middle.x, bottom + SLIDE_LIFT, middle.z);
+        const far = SLIDE_LIFT + SLIDE_DROP;
+        let best = -Infinity;
+        list.forEach((c) => {
+            const toi = c.castRay(new R.Ray({x: from.x, y: from.y, z: from.z}, {x: 0, y: -1, z: 0}), far, true);
+            if (Number.isFinite(toi) && toi >= 0) {
+                best = Math.max(best, from.y - toi);
+            }
+        });
+        const down = new THREE.Vector3(0, -1, 0);
+        bodies.forEach((o) => {
+            if (o === e || o.holder || o.settings.body === 'fixed' || o.object.visible === false) {
+                return;
+            }
+            const inv = o.object.quaternion.clone().invert();
+            const ray = new THREE.Ray(from.clone().sub(o.object.position).applyQuaternion(inv), down.clone().applyQuaternion(inv));
+            const hit = ray.intersectBox(o.box, new THREE.Vector3());
+            if (hit) {
+                const y = hit.applyQuaternion(o.object.quaternion).add(o.object.position).y;
+                if (y <= from.y && from.y - y <= far) {
+                    best = Math.max(best, y);
+                }
+            }
+        });
+        return best === -Infinity ? null : best;
+    };
+
     const covered = (t) => frame.regions.some((r) => t.x >= r.min.x + EDGE && t.x <= r.max.x - EDGE
         && t.y >= r.min.y + EDGE && t.y <= r.max.y - EDGE && t.z >= r.min.z + EDGE && t.z <= r.max.z - EDGE);
 
@@ -1465,11 +1562,61 @@ export const createPhysics = (THREE, options = {}) => {
         },
 
         /**
+         * Slide a body this visitor holds across the top it lies on, towards a pose (carry.js, a mouse or touch drag): held
+         * there as hold() does (so what it meets is pushed, and a live room sees it move), but never into the room or a
+         * fixed thing (a tray's wall, a raised rim; tested raised SLIDE_LIFT, so a mat is slid over) and never beyond where
+         * there is a top under its middle (SLIDE_DROP): what is in the way stops it, or it slides along it. Already in a
+         * wall or over nothing where it lies, only the other test applies.
+         *
+         * @param {string} key
+         * @param {number[]} p [x, y, z] wanted (the room's frame)
+         * @param {number[]} q [x, y, z, w] wanted
+         * @returns {Object|null} {p: [x, y, z], q: [x, y, z, w], top: the top's height under it or null}, where it went;
+         *     null when it is not this visitor's
+         */
+        slide(key, p, q) {
+            const e = bodies.get(key);
+            if (!world || !e || e.holder !== 'me') {
+                return null;
+            }
+            const list = walls();
+            const fromp = e.object.position.clone();
+            const fromq = e.object.quaternion.clone();
+            const inwall = !slideClear(e, fromp, fromq, list);
+            const overnothing = topUnder(e, fromp, fromq, list) === null;
+            const ok = (tp, tq) => (inwall || slideClear(e, tp, tq, list)) && (overnothing || topUnder(e, tp, tq, list) !== null);
+            const wantp = new THREE.Vector3(p[0], p[1], p[2]);
+            const wantq = new THREE.Quaternion(q[0], q[1], q[2], q[3]).normalize();
+            // The whole move; else without the turn; else along one axis of the room (along a wall); else as far as it goes.
+            const tries = [[wantp, wantq], [wantp, fromq], [new THREE.Vector3(wantp.x, wantp.y, fromp.z), fromq],
+                [new THREE.Vector3(fromp.x, wantp.y, wantp.z), fromq]];
+            let found = tries.find(([tp, tq]) => ok(tp, tq));
+            if (!found) {
+                let lo = 0;
+                let hi = 1;
+                for (let i = 0; i < 6; i++) {
+                    const mid = (lo + hi) / 2;
+                    if (ok(fromp.clone().lerp(wantp, mid), fromq.clone().slerp(wantq, mid))) {
+                        lo = mid;
+                    } else {
+                        hi = mid;
+                    }
+                }
+                found = [fromp.clone().lerp(wantp, lo), fromq.clone().slerp(wantq, lo)];
+            }
+            const [tp, tq] = found;
+            api.hold(key, [tp.x, tp.y, tp.z], [tq.x, tq.y, tq.z, tq.w]);
+            return {p: [tp.x, tp.y, tp.z], q: [tq.x, tq.y, tq.z, tq.w], top: topUnder(e, tp, tq, list)};
+        },
+
+        /**
          * Let go of a body: it falls (with the hand's velocity), or is put down at a point on a surface.
          *
          * @param {string} key
          * @param {Object} [how] {velocity: [x, y, z], put: [x, y, z] a surface point to set it on, free: true to put it
-         *     exactly there (Alt), not against a calm thing near it}
+         *     exactly there (Alt), not against a calm thing near it, slid: true for one slid there across a top (it keeps
+         *     its turn: it is not squared to the room, only set against what is near as a put is), keep: true to leave it
+         *     exactly as it is held (a put a visitor already worked out, worldsync.js)}
          */
         release(key, how = {}) {
             const e = bodies.get(key);
@@ -1479,7 +1626,7 @@ export const createPhysics = (THREE, options = {}) => {
             e.holder = '';
             const asheld = e.object.quaternion.clone();
             const q = asheld.clone();
-            if (e.settings.calm) {
+            if (e.settings.calm && !how.slid && !how.keep) {
                 // Calm things (rods) go to the nearest square orientation: stood on end or laid flat, whichever is
                 // nearer to how they were held. Other things keep the orientation they were held in exactly.
                 q.copy(snapSquare(THREE, q, 180));

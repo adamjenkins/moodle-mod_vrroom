@@ -453,7 +453,10 @@ export const movementAllowed = (config) => {
  * hit something (no walking then); onActivate() (Enter); onKey(KeyboardEvent) → true when it used a key the
  * walker does not (carrying); holding() → whether something is carried in front of the view (a right-button or
  * Shift drag then calls onDragTurn(dx, dy) instead of looking); onWheel(WheelEvent) → true when it used the wheel
- * (carrying); onTouch() (first touch input seen); onTeleport() (at each teleport: the viewer ends an opening sweep);
+ * (carrying); canSlide(ndc) → whether a drag from there slides a thing (carrying: a rod lying on a table), and then
+ * onSlideStart(ndc of the press) → true when it began (no look round then), onSlide(ndc) as the pointer moves and
+ * onSlideEnd() when the button or finger comes up or the drag is cancelled (a press without moving stays a click);
+ * onTouch() (first touch input seen); onTeleport() (at each teleport: the viewer ends an opening sweep);
  * invertX, invertY (reverse the drag-to-look direction on that axis); lockY (dragging never tilts);
  * obstacles() → THREE.Mesh[] the walker may not pass through (walls, furniture), or none;
  * posts() → [{x, z, r, y0, y1}] upright round posts the walker stops at (station markers: the walker
@@ -3107,9 +3110,10 @@ export const attach = (camera, canvas, options = {}) => {
         if (e.pointerType === 'touch') {
             touches.set(e.pointerId, {x: e.clientX, y: e.clientY});
             if (!walk && touches.size === 2) {
-                // Two fingers: a pinch zooms; it is no drag and no tap.
+                // Two fingers: a pinch zooms; it is no drag and no tap (a slide by the first finger ends).
                 const [a, b] = Array.from(touches.values());
                 pinch = {distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y))};
+                endSlide();
                 drag = null;
                 return;
             }
@@ -3123,7 +3127,11 @@ export const attach = (camera, canvas, options = {}) => {
         if (drag || pinch) {
             return;
         }
-        drag = {id: e.pointerId, x: e.clientX, y: e.clientY, lastx: e.clientX, lasty: e.clientY, moved: 0, spin: spin};
+        // A press on a thing a drag would slide (options.canSlide): once it moves further than a click, it slides.
+        const slide = !spin && typeof options.canSlide === 'function' && options.canSlide(ndc(e.clientX, e.clientY))
+            ? 'maybe' : null;
+        drag = {id: e.pointerId, x: e.clientX, y: e.clientY, lastx: e.clientX, lasty: e.clientY, moved: 0, spin: spin,
+            slide: slide};
         try {
             canvas.setPointerCapture(e.pointerId);
         } catch (err) {
@@ -3173,6 +3181,27 @@ export const attach = (camera, canvas, options = {}) => {
             }
             return;
         }
+        if (drag.slide === 'maybe' && drag.moved >= CLICK) {
+            // The press was on a thing to slide: it slides from here (taken by the point pressed), the view stays.
+            const began = typeof options.onSlideStart === 'function' && options.onSlideStart(ndc(drag.x, drag.y));
+            drag.slide = began ? 'on' : null;
+            if (began) {
+                turning = null;
+                if (canvas.classList) {
+                    canvas.classList.add('vrroom-sliding');
+                }
+            }
+        }
+        if (drag.slide === 'on') {
+            if (typeof options.onSlide === 'function') {
+                options.onSlide(ndc(e.clientX, e.clientY));
+            }
+            return;
+        }
+        if (drag.slide === 'maybe') {
+            // Not yet a drag: neither a slide nor a look.
+            return;
+        }
         if (drag.moved >= CLICK) {
             turning = null;
             if (route) {
@@ -3191,6 +3220,20 @@ export const attach = (camera, canvas, options = {}) => {
             }
         }
     });
+    /**
+     * A slide by the drag (if any) ends: what was slid is let go of (options.onSlideEnd).
+     */
+    const endSlide = () => {
+        if (drag && drag.slide === 'on') {
+            drag.slide = null;
+            if (canvas.classList) {
+                canvas.classList.remove('vrroom-sliding');
+            }
+            if (typeof options.onSlideEnd === 'function') {
+                options.onSlideEnd();
+            }
+        }
+    };
     const endDrag = (e, cancelled) => {
         touches.delete(e.pointerId);
         if (pinch && touches.size < 2) {
@@ -3199,7 +3242,8 @@ export const attach = (camera, canvas, options = {}) => {
         if (!drag || e.pointerId !== drag.id) {
             return;
         }
-        const click = !cancelled && drag.moved < CLICK && !drag.spin;
+        const click = !cancelled && drag.moved < CLICK && !drag.spin && drag.slide !== 'on';
+        endSlide();
         drag = null;
         if (!click) {
             return;
