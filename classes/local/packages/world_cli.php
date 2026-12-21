@@ -30,11 +30,14 @@ use mod_vrroom\local\instance_manager;
 final class world_cli {
     /**
      * Import a world into an activity. By default its rooms and tasks are added after the activity's; replacing them
-     * (the activity's rooms, tasks and question links are discarded) must be asked for.
+     * (the activity's rooms, tasks and question links are discarded) must be asked for, and then the world's settings
+     * (settings.json: its description, live rooms, clock, time pressure, failing, completion by tasks) become the
+     * activity's too, as "Use in a course" of the story library makes them (story_library::use_in_course()). Adding
+     * never changes the activity's settings.
      *
      * @param int $cmid The activity's course module id.
      * @param string $file The world package.
-     * @param bool $replace Whether the world's rooms and tasks replace the activity's (--replace).
+     * @param bool $replace Whether the world's rooms, tasks and settings replace the activity's (--replace).
      * @param int $userid The user recorded as the rooms' uploader.
      * @return array {code: int, lines: string[]}
      */
@@ -43,7 +46,7 @@ final class world_cli {
         $cm = get_coursemodule_from_id('vrroom', $cmid, 0, false, MUST_EXIST);
         $vrroom = $DB->get_record('vrroom', ['id' => $cm->instance], '*', MUST_EXIST);
         $context = \context_module::instance($cm->id);
-        $result = world_importer::import($file, $vrroom, $context, $userid, $replace);
+        $result = world_importer::import($file, $vrroom, $context, $userid, $replace, applysettings: $replace);
         $lines = [];
         foreach ($result['errors'] as $error) {
             $lines[] = 'Refused: ' . self::where($error) . ': ' . $error['message'];

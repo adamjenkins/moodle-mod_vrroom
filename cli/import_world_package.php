@@ -22,7 +22,8 @@
  * Usage: php mod/vrroom/cli/import_world_package.php --cmid=12 --file=/tmp/world.vrpack [--replace] [--user=2]
  *
  * By default the world's rooms and tasks are added after the activity's. With --replace the activity's rooms, tasks
- * and question links are discarded and become the world's (refused once students have attempts).
+ * and question links are discarded and become the world's (refused once students have attempts), and the world's
+ * settings (settings.json: description, live rooms, clock, completion by tasks...) become the activity's.
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -56,8 +57,8 @@ if ($options['help'] || (int)$options['cmid'] <= 0 || $options['file'] === '' ||
     echo "Import a world package (.vrpack) into an activity.\n\n"
         . "  --cmid=N     the activity's course module id\n"
         . "  --file=FILE  the world package\n"
-        . "  --replace    discard the activity's rooms, tasks and question links and use the world's (default: add the\n"
-        . "               world's rooms and tasks after the activity's)\n"
+        . "  --replace    discard the activity's rooms, tasks and question links and use the world's, with its\n"
+        . "               settings (default: add the world's rooms and tasks after the activity's, settings kept)\n"
         . "  --user=N     the user recorded as the rooms' uploader (default: the main administrator)\n";
     exit($options['help'] ? 0 : 1);
 }

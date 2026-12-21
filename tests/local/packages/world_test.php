@@ -1152,6 +1152,34 @@ final class world_test extends \advanced_testcase {
     }
 
     /**
+     * The command line replacing an activity with a world applies the world's settings (settings.json: its description,
+     * completion by tasks), as "Use in a course" of the story library does; adding a world never does. Before, the
+     * script never passed applysettings, so worlds installed with it kept the blank activity's description and had
+     * completion by tasks off (VRRoom, 2026-12-22: cm 1652-1654, 1658, 1667, 1668 on next-release).
+     */
+    public function test_command_line_replace_applies_the_worlds_settings(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $settings = fn(\ZipArchive $zip) => $zip->addFromString('settings.json', json_encode([
+            'intro' => '<p>Find the counter in the annex.</p>', 'introformat' => FORMAT_HTML, 'completionobjectives' => 1]));
+
+        [$vrroom] = $this->activity();
+        $cmid = (int)get_coursemodule_from_instance('vrroom', $vrroom->id, 0, false, MUST_EXIST)->id;
+        $result = world_cli::import($cmid, $this->world($settings), false, 2);
+        $this->assertSame(0, $result['code'], implode("\n", $result['lines']));
+        $row = $DB->get_record('vrroom', ['id' => $vrroom->id], '*', MUST_EXIST);
+        $this->assertSame((int)$vrroom->completionobjectives, (int)$row->completionobjectives, 'adding: settings kept');
+        $this->assertSame($vrroom->intro, $row->intro, 'adding: description kept');
+
+        $result = world_cli::import($cmid, $this->world($settings), true, 2);
+        $this->assertSame(0, $result['code'], implode("\n", $result['lines']));
+        $row = $DB->get_record('vrroom', ['id' => $vrroom->id], '*', MUST_EXIST);
+        $this->assertSame(1, (int)$row->completionobjectives, 'completion by tasks from settings.json');
+        $this->assertSame('<p>Find the counter in the annex.</p>', $row->intro);
+    }
+
+    /**
      * A NEW activity made from a world on the activity form (the Empty room, a world file in the draft area), through
      * add_moduleinfo() and add_instance(): its rooms and tasks are the world's.
      */
