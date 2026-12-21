@@ -120,6 +120,8 @@ jobs:
 
       # The main plugin and each bundled sub-plugin must ship a version.php, its English language
       # file and a privacy provider; the repository a licence (LICENSE or COPYING.txt) and a README.
+      # character/ holds no bundled sub-plugin (the character brains come from their own repositories;
+      # the folder exists with a README.txt so the sub-plugin type is declared): it is not checked here.
       - name: Codebase completeness check
         if: ${{ !cancelled() }}
         working-directory: plugin
@@ -128,7 +130,7 @@ jobs:
           need() { if [ ! -f "$1" ]; then echo "::error file=$1::Missing $1"; missing=1; fi; }
           [ -f LICENSE ] || [ -f COPYING.txt ] || { echo "::error::Missing LICENSE or COPYING.txt"; missing=1; }
           need README.md
-          for dir in . runtime/* template/*; do
+          for dir in . runtime/* template/* sim/*; do
             [ -f "$dir/version.php" ] || { [ "$dir" = . ] && need version.php; continue; }
             component=$(grep -oP "\\\$plugin->component\s*=\s*'\K[a-z0-9_]+" "$dir/version.php")
             if [ -z "$component" ]; then
@@ -186,12 +188,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: moodle-plugin-ci phpunit --fail-on-warning
 
-      # moodle-plugin-ci phpunit runs mod_vrroom_testsuite only; the bundled sub-plugins have their own.
+      # moodle-plugin-ci phpunit runs mod_vrroom_testsuite only; the bundled sub-plugins have their own
+      # (every runtime/, template/ and sim/ plugin with tests).
       - name: PHPUnit tests (bundled sub-plugins)
         if: ${{ !cancelled() }}
         working-directory: moodle
         run: |
-          for suite in vrroomruntime_builtin vrroomtemplate_blank vrroomtemplate_escape vrroomtemplate_gallery; do
+          for suite in vrroomruntime_builtin vrroomtemplate_blank vrroomtemplate_escape vrroomtemplate_gallery \
+              vrroomtemplate_tour vrroomsim_orrery vrroomsim_particles; do
             vendor/bin/phpunit --fail-on-warning --testsuite "${suite}_testsuite"
           done
 
