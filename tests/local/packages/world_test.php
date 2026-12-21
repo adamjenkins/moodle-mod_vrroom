@@ -1162,7 +1162,7 @@ final class world_test extends \advanced_testcase {
         $this->resetAfterTest();
         $this->setAdminUser();
         $settings = fn(\ZipArchive $zip) => $zip->addFromString('settings.json', json_encode([
-            'intro' => '<p>Find the counter in the annex.</p>', 'introformat' => FORMAT_HTML, 'completionobjectives' => 1]));
+            'intro' => '<p>Find the counter in the annex.</p>', 'introformat' => (int)FORMAT_HTML, 'completionobjectives' => 1]));
 
         [$vrroom] = $this->activity();
         $cmid = (int)get_coursemodule_from_instance('vrroom', $vrroom->id, 0, false, MUST_EXIST)->id;
