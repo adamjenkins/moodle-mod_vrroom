@@ -62,7 +62,8 @@ const fixed = (id, size, position) => ({id: id, size: size, position: position, 
  *
  * @param {Object[]} things
  * @param {Object[]} [fixedprops]
- * @param {Object} [opts] {canStand(point), camera (THREE.PerspectiveCamera: the view clicked in)}
+ * @param {Object} [opts] {canStand(point), camera (THREE.PerspectiveCamera: the view clicked in), people() (as
+ *     physics takes them: [{id, feet, seated}])}
  * @returns {Promise<Object>} {physics, root, ride, controls, said}
  */
 const world = async(things, fixedprops = [], opts = {}) => {
@@ -88,7 +89,7 @@ const world = async(things, fixedprops = [], opts = {}) => {
     root.add(floor);
     root.updateMatrixWorld(true);
     const physics = createPhysics(THREE, {loadEngine: () => RAPIER, staticMeshes: () => [floor], walkmesh: () => false,
-        people: () => [], onPlate: () => null});
+        people: opts.people || (() => []), onPlate: () => null});
     assert.equal(await physics.load({root: root, items: items, props: props}, {id: 'r', interactables: things,
         props: fixedprops}), true);
     // Settled on the floor before anyone gets on.
@@ -332,6 +333,62 @@ test('getting off: no room beside it keeps the rider on, and says so; an off poi
     v.ride.getOff();
     assert.ok(Math.abs(v.controls.off[2] - (at.z - 1.2)) < 1e-3 && Math.abs(v.controls.off[0] - at.x) < 1e-3,
         'at its off point, behind: ' + v.controls.off);
+});
+
+test('getting off leaves the cart where it stopped: the rider\'s own body does not shove it', async() => {
+    // The viewer gives physics a capsule for the walker at their feet (viewer.js people(): controls.getPosition()), so
+    // people push things. Riding, the feet are under the seat, inside the cart; on getting off the cart was let go and
+    // the capsule swept from inside it to the set-down point beside it in the same step, throwing it 5.8 m (VR
+    // Companion, cm 1655 in a real browser, 2026-12-22).
+    const me = {feet: [0, 0, -3], seated: false};
+    const w = await world([cart({speed: 3, step: 0.1, seat: [0, 1.2, -0.2]})], [], {
+        people: () => [{id: 'me', feet: me.feet, seated: me.seated}]});
+    for (let t = 0; t < 0.5; t += DT) {
+        w.physics.step(DT);
+    }
+    assert.equal(w.ride.mount('cart'), true);
+    for (let t = 0; t < 1.5; t += DT) {
+        const out = w.controls.handler.drive({forward: 1, turn: 0}, DT);
+        me.feet = [out.eye.x, out.eye.y - 1.6, out.eye.z];
+        w.physics.step(DT);
+    }
+    // Coast to a stop, still on.
+    for (let t = 0; t < 1.5; t += DT) {
+        const out = w.controls.handler.drive({forward: 0, turn: 0}, DT);
+        me.feet = [out.eye.x, out.eye.y - 1.6, out.eye.z];
+        w.physics.step(DT);
+    }
+    const stopped = pos(w);
+    assert.equal(w.ride.getOff(), true);
+    me.feet = w.controls.off;
+    for (let t = 0; t < 2; t += DT) {
+        w.physics.step(DT);
+    }
+    const after = pos(w);
+    assert.ok(after.distanceTo(stopped) < 0.05, 'the cart moved ' + after.distanceTo(stopped).toFixed(3) + ' m: from '
+        + stopped.toArray().map((v) => v.toFixed(3)) + ' to ' + after.toArray().map((v) => v.toFixed(3)));
+});
+
+test('on a screen a Get off button shows while riding and gets off; the thing ridden is under the view', async() => {
+    // From the seat the cart is under the view (screenOf y 2273 on a 720 view, cm 1655, 2026-12-22): a click on it, the
+    // only way the room offered besides X, cannot be made. The bar (shell.mustache vrroom-ridebar) has a Get off button.
+    const w = await world([cart({speed: 3, step: 0.1, seat: [0, 1.2, -0.2]})]);
+    const classes = new Set(['d-none']);
+    const listeners = [];
+    const bar = {
+        classList: {toggle: (c, on) => (on ? classes.add(c) : classes.delete(c))},
+        addEventListener: (type, f) => listeners.push(f),
+        removeEventListener: () => null,
+    };
+    w.ride.bindBar(bar);
+    assert.ok(classes.has('d-none'), 'hidden before getting on');
+    assert.equal(w.ride.mount('cart'), true);
+    assert.ok(!classes.has('d-none'), 'shown while riding');
+    const button = {closest: (selector) => (selector === '[data-ride="off"]' ? button : null)};
+    listeners.forEach((f) => f({target: button}));
+    assert.equal(w.ride.riding(), null, 'the button got off');
+    assert.ok(w.controls.off, 'set down beside it');
+    assert.ok(classes.has('d-none'), 'hidden again');
 });
 
 test('a teleport (the controls let go) gets off without setting the rider down again', async() => {

@@ -3663,6 +3663,8 @@ const run = (p) => { // eslint-disable-line complexity
     };
     // The buttons for a carried thing (touch, and the keyboard by Tab).
     carry.bindBar(region(root, 'vrroom-carrybar'));
+    // The Get off button while riding: on a screen the thing ridden is under the view, beyond a click.
+    ride.bindBar(region(root, 'vrroom-ridebar'));
     // Frames this slow in a row make a driving browser give up driving (its things would crawl for everyone).
     // Whether this browser's frames are too slow to drive a shared room well (live/driver, with hysteresis).
     const slowmeter = createSlowMeter();

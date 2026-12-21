@@ -668,6 +668,8 @@ export const createPhysics = (THREE, options = {}) => {
     const sources = [];
     const doors = new Map();
     const people = new Map();
+    // People whose capsule is off (seated, riding): put, not swept, where they are when it is back on.
+    const peopleoff = new Set();
     // Plates pressed so far in this room (a plate's first press records 'interacted').
     const pressedonce = new Set();
     // Things used up (remove()): key => when (ms), so a state that does not name one yet leaves a fresh one hidden.
@@ -1246,6 +1248,29 @@ export const createPhysics = (THREE, options = {}) => {
     };
 
     /**
+     * Whether a person's feet are on a thing being ridden (held, with a ride block): under its seat, inside its box (with
+     * a capsule's width round it).
+     *
+     * @param {number[]} feet
+     * @returns {boolean}
+     */
+    const onARide = (feet) => {
+        for (const e of bodies.values()) {
+            if (!e.settings.ride || !e.holder || e.object.visible === false) {
+                continue;
+            }
+            const inv = new THREE.Matrix4().compose(e.object.getWorldPosition(new THREE.Vector3()),
+                e.object.getWorldQuaternion(new THREE.Quaternion()), new THREE.Vector3(1, 1, 1)).invert();
+            const local = new THREE.Vector3(...feet).applyMatrix4(inv);
+            if (local.x >= e.box.min.x - 0.3 && local.x <= e.box.max.x + 0.3 && local.z >= e.box.min.z - 0.3
+                    && local.z <= e.box.max.z + 0.3 && local.y >= e.box.min.y - 1 && local.y <= e.box.max.y + 1) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    /**
      * Keep one kinematic capsule per person (the authority's world only), so people push things.
      */
     const placePeople = () => {
@@ -1262,14 +1287,26 @@ export const createPhysics = (THREE, options = {}) => {
                 world.createCollider(R.ColliderDesc.capsule(0.55, 0.25).setTranslation(0, 0.85, 0), body);
                 people.set(person.id, body);
             }
-            // A seated person reaches over the table: their body does not sweep it.
-            body.setEnabled(!person.seated);
-            body.setNextKinematicTranslation({x: person.feet[0], y: person.feet[1], z: person.feet[2]});
+            // A seated person reaches over the table, and a rider's feet are inside what they ride: their body does
+            // not sweep it.
+            const off = !!person.seated || onARide(person.feet);
+            const to = {x: person.feet[0], y: person.feet[1], z: person.feet[2]};
+            if (!off && peopleoff.has(person.id)) {
+                // Back on (stood up, got off): put where they now are, not swept there from the seat through what they
+                // sat at or rode (a cart let go a moment before was thrown metres).
+                body.setTranslation(to, true);
+                peopleoff.delete(person.id);
+            } else if (off) {
+                peopleoff.add(person.id);
+            }
+            body.setEnabled(!off);
+            body.setNextKinematicTranslation(to);
         });
         people.forEach((body, id) => {
             if (!seen.has(id)) {
                 world.removeRigidBody(body);
                 people.delete(id);
+                peopleoff.delete(id);
             }
         });
     };
@@ -2117,6 +2154,7 @@ export const createPhysics = (THREE, options = {}) => {
         plates.clear();
         doors.clear();
         people.clear();
+        peopleoff.clear();
         sources.length = 0;
         pressedonce.clear();
         if (world) {

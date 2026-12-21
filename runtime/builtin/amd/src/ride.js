@@ -19,8 +19,9 @@
  * back) go and brake or reverse, A/D (or the stick sideways) steer, and the rider's eyes ride at its seat point. It is
  * held as a carried thing is (physics.take), and moved by physics.slide() with its step, so walls, fixed things and
  * other things lying free stop it, it goes up and down a kerb no higher than its step and never off an edge; in a
- * live room the holds the world sync sends every HOLD_MS carry it to the others. X, a click on it, or teleporting
- * gets off, beside it where a person fits.
+ * live room the holds the world sync sends every HOLD_MS carry it to the others. X, the Get off button shown while
+ * riding (on a screen the thing is under the view, out of reach of a click), a click on it when it can be seen,
+ * teleporting, or in a headset the trigger (viewer.js) gets off, beside it where a person fits.
  *
  * @module     vrroomruntime_builtin/ride
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -104,6 +105,21 @@ export const createRide = (THREE, o) => {
     const raycaster = new THREE.Raycaster();
     // What is ridden: {key, ride, v (m/s)}, or null.
     let riding = null;
+    // The Get off bar (shell.mustache vrroom-ridebar), shown while riding.
+    let bar = null;
+
+    const showBar = () => {
+        if (bar) {
+            bar.classList.toggle('d-none', !riding);
+        }
+    };
+
+    const onBarClick = (e) => {
+        const button = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-ride="off"]') : null;
+        if (button && riding) {
+            api.getOff();
+        }
+    };
 
     const toWorld = (v) => {
         const root = typeof o.root === 'function' ? o.root() : null;
@@ -258,6 +274,7 @@ export const createRide = (THREE, o) => {
                 return true;
             }
             riding = {key: key, ride: body.ride, v: 0};
+            showBar();
             const eye = eyesAt(body.ride, body.object.position, body.object.quaternion);
             o.controls.mount({
                 eye: eye,
@@ -293,6 +310,7 @@ export const createRide = (THREE, o) => {
                 return false;
             }
             riding = null;
+            showBar();
             o.sync.release(key, {velocity: [0, 0, 0]});
             if (!already) {
                 o.controls.unmount(point);
@@ -329,6 +347,7 @@ export const createRide = (THREE, o) => {
                 const body = o.physics.get(key);
                 const point = body && body.object ? offPoint(body, riding.ride) : null;
                 riding = null;
+                showBar();
                 o.controls.unmount(point);
             }
         },
@@ -339,6 +358,7 @@ export const createRide = (THREE, o) => {
         reset() {
             if (riding) {
                 riding = null;
+                showBar();
                 o.controls.unmount(null);
             }
         },
@@ -352,8 +372,26 @@ export const createRide = (THREE, o) => {
             return riding ? {key: riding.key, speed: riding.v} : null;
         },
 
+        /**
+         * The Get off bar: shown while riding, its button gets off.
+         *
+         * @param {HTMLElement|null} element
+         */
+        bindBar(element) {
+            if (bar) {
+                bar.removeEventListener('click', onBarClick);
+            }
+            bar = element || null;
+            if (bar) {
+                bar.addEventListener('click', onBarClick);
+            }
+            showBar();
+        },
+
         dispose() {
             riding = null;
+            showBar();
+            api.bindBar(null);
         },
     };
     return api;
