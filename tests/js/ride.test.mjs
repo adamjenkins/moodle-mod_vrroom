@@ -369,6 +369,44 @@ test('getting off leaves the cart where it stopped: the rider\'s own body does n
         + stopped.toArray().map((v) => v.toFixed(3)) + ' to ' + after.toArray().map((v) => v.toFixed(3)));
 });
 
+test('getting off as in the room: turned, steered, at rest, the rider glided off over SIT_TIME; the cart stays put', async() => {
+    // VR Assign's live check (cm 1655, 2026-12-22, mod_vrroom 0c851ea7): the cart (yaw 180) driven 0.35 m with a turn
+    // to the left, at rest 3 s, then Get off; 3 s later it had moved 0.157 m, mostly sideways. Unlike the test above the
+    // viewer's controls do not jump the walker to the off point: unmount() glides them there from the seat over
+    // SIT_TIME (0.6 s, controls.js rideAlong), so their feet pass the cart's side; and the browser drew about 10 frames a
+    // second there (a software renderer), so each frame moved the capsule several substeps' worth at once. Traced live:
+    // the cart jumped 4.7 cm at the release and 7 cm more as the walker glided out.
+    const me = {feet: [0, 0, 3]};
+    const w = await world([cart({speed: 3, turn: 60, step: 0.1, seat: [0, 1.2, -0.2]}, [0, 0.25, 0])], [], {
+        people: () => [{id: 'me', feet: me.feet, seated: false}]});
+    w.physics.get('cart').object.quaternion.setFromAxisAngle(UP, Math.PI);
+    assert.equal(w.ride.mount('cart'), true);
+    const ride = (input, seconds) => {
+        for (let t = 0; t < seconds - 1e-9; t += DT) {
+            const out = w.controls.handler.drive(input, DT);
+            me.feet = [out.eye.x, out.eye.y - 1.6, out.eye.z];
+            w.physics.step(DT);
+        }
+    };
+    ride({forward: 1, turn: 0}, 0.4);
+    ride({forward: 1, turn: 1}, 0.3);
+    ride({forward: 0, turn: 0}, 3);
+    const stopped = pos(w);
+    const from = me.feet.slice();
+    assert.equal(w.ride.getOff(), true);
+    const to = w.controls.off;
+    assert.ok(Array.isArray(to), 'set down somewhere');
+    const FRAME = 0.1;
+    for (let t = FRAME; t < 3 + 1e-9; t += FRAME) {
+        const k = Math.min(1, t / 0.6);
+        me.feet = from.map((v, i) => v + (to[i] - v) * k);
+        w.physics.step(FRAME);
+    }
+    const after = pos(w);
+    assert.ok(after.distanceTo(stopped) < 0.03, 'the cart moved ' + after.distanceTo(stopped).toFixed(3) + ' m: from '
+        + stopped.toArray().map((v) => v.toFixed(3)) + ' to ' + after.toArray().map((v) => v.toFixed(3)));
+});
+
 test('on a screen a Get off button shows while riding and gets off; the thing ridden is under the view', async() => {
     // From the seat the cart is under the view (screenOf y 2273 on a 720 view, cm 1655, 2026-12-22): a click on it, the
     // only way the room offered besides X, cannot be made. The bar (shell.mustache vrroom-ridebar) has a Get off button.

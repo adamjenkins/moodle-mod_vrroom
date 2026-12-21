@@ -668,8 +668,9 @@ export const createPhysics = (THREE, options = {}) => {
     const sources = [];
     const doors = new Map();
     const people = new Map();
-    // People whose capsule is off (seated, riding): put, not swept, where they are when it is back on.
-    const peopleoff = new Set();
+    // People whose capsule is off (seated, riding): id => the key of the thing ridden ('' seated). Off until they are
+    // clear of it, then put, not swept, where they are.
+    const peopleoff = new Map();
     // Plates pressed so far in this room (a plate's first press records 'interacted').
     const pressedonce = new Set();
     // Things used up (remove()): key => when (ms), so a state that does not name one yet leaves a fresh one hidden.
@@ -1248,26 +1249,41 @@ export const createPhysics = (THREE, options = {}) => {
     };
 
     /**
-     * Whether a person's feet are on a thing being ridden (held, with a ride block): under its seat, inside its box (with
-     * a capsule's width round it).
+     * Whether a person's feet are within a thing's box, with a capsule's width round it.
      *
+     * @param {Object} e A body entry.
      * @param {number[]} feet
      * @returns {boolean}
      */
-    const onARide = (feet) => {
-        for (const e of bodies.values()) {
-            if (!e.settings.ride || !e.holder || e.object.visible === false) {
-                continue;
-            }
-            const inv = new THREE.Matrix4().compose(e.object.getWorldPosition(new THREE.Vector3()),
-                e.object.getWorldQuaternion(new THREE.Quaternion()), new THREE.Vector3(1, 1, 1)).invert();
-            const local = new THREE.Vector3(...feet).applyMatrix4(inv);
-            if (local.x >= e.box.min.x - 0.3 && local.x <= e.box.max.x + 0.3 && local.z >= e.box.min.z - 0.3
-                    && local.z <= e.box.max.z + 0.3 && local.y >= e.box.min.y - 1 && local.y <= e.box.max.y + 1) {
-                return true;
+    const feetIn = (e, feet) => {
+        const inv = new THREE.Matrix4().compose(e.object.getWorldPosition(new THREE.Vector3()),
+            e.object.getWorldQuaternion(new THREE.Quaternion()), new THREE.Vector3(1, 1, 1)).invert();
+        const local = new THREE.Vector3(...feet).applyMatrix4(inv);
+        return local.x >= e.box.min.x - 0.3 && local.x <= e.box.max.x + 0.3 && local.z >= e.box.min.z - 0.3
+            && local.z <= e.box.max.z + 0.3 && local.y >= e.box.min.y - 1 && local.y <= e.box.max.y + 1;
+    };
+
+    /**
+     * The thing a person rides or has just got off: a thing being ridden (held, with a ride block) their feet are on,
+     * or the one they rode while their feet are still within it (getting off glides them out over SIT_TIME, and a
+     * capsule back on inside it shoved it, VR Assign's live check 2026-12-22).
+     *
+     * @param {string|number} id The person.
+     * @param {number[]} feet
+     * @returns {string|null} its key
+     */
+    const riddenBy = (id, feet) => {
+        const was = peopleoff.get(id);
+        const rode = was ? bodies.get(was) : null;
+        if (rode && rode.object.visible !== false && feetIn(rode, feet)) {
+            return was;
+        }
+        for (const [key, e] of bodies) {
+            if (e.settings.ride && e.holder && e.object.visible !== false && feetIn(e, feet)) {
+                return key;
             }
         }
-        return false;
+        return null;
     };
 
     /**
@@ -1289,15 +1305,16 @@ export const createPhysics = (THREE, options = {}) => {
             }
             // A seated person reaches over the table, and a rider's feet are inside what they ride: their body does
             // not sweep it.
-            const off = !!person.seated || onARide(person.feet);
+            const ridden = riddenBy(person.id, person.feet);
+            const off = !!person.seated || ridden !== null;
             const to = {x: person.feet[0], y: person.feet[1], z: person.feet[2]};
             if (!off && peopleoff.has(person.id)) {
-                // Back on (stood up, got off): put where they now are, not swept there from the seat through what they
-                // sat at or rode (a cart let go a moment before was thrown metres).
+                // Back on (stood up, clear of what they rode): put where they now are, not swept there from the seat
+                // through what they sat at or rode (a cart let go a moment before was thrown metres).
                 body.setTranslation(to, true);
                 peopleoff.delete(person.id);
             } else if (off) {
-                peopleoff.add(person.id);
+                peopleoff.set(person.id, ridden || '');
             }
             body.setEnabled(!off);
             body.setNextKinematicTranslation(to);
