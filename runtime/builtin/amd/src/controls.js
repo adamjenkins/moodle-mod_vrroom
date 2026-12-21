@@ -72,6 +72,7 @@ import {WALK_STEP} from 'vrroomruntime_builtin/environment';
 import {createNav} from 'vrroomruntime_builtin/nav';
 import {playThud} from 'vrroomruntime_builtin/sound';
 import {roomStairs, stairAt, stairTarget} from 'vrroomruntime_builtin/stairs';
+import {isDecal} from 'vrroomruntime_builtin/util';
 
 /** Walking speed in metres per second. */
 const WALK = 2.5;
@@ -538,7 +539,22 @@ export const attach = (camera, canvas, options = {}) => {
     let stickpointer = null;
     const raycaster = new THREE.Raycaster();
     const floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-    const obstacles = typeof options.obstacles === 'function' ? options.obstacles : () => [];
+    // What the walker cannot pass through, less the decals (util isDecal: the room kit's shadow strips and pools of
+    // light are pictures, not things). A skirting strip drawn across a doorway hid every floor point beyond it from a
+    // click (the linked-rooms street's post office, 2026-12-22). Filtered once per list the caller gives: the viewer
+    // keeps one list until the room or its things change, and the path grid rebuilds only when the list does.
+    const given = typeof options.obstacles === 'function' ? options.obstacles : () => [];
+    let solidcache = {from: null, list: []};
+    const obstacles = () => {
+        const list = given();
+        if (!Array.isArray(list)) {
+            return list;
+        }
+        if (solidcache.from !== list) {
+            solidcache = {from: list, list: list.filter((mesh) => !isDecal(mesh))};
+        }
+        return solidcache.list;
+    };
     const posts = typeof options.posts === 'function' ? options.posts : () => [];
     const ray = new THREE.Raycaster();
     const origin = new THREE.Vector3();
