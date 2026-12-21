@@ -613,7 +613,8 @@ final class checker {
      * Walk every order of story steps, breadth first, and report what goes wrong on the way.
      */
     private function walk(): void {
-        $start = $this->settle(['facts' => [], 'hidden' => $this->initial_hidden(), 'clock' => 0, 'end' => null], null);
+        $start = $this->settle(['facts' => [], 'hidden' => $this->initial_hidden(), 'items' => [], 'clock' => 0,
+            'end' => null], null);
         $states = [self::key($start) => $start];
         $parent = [self::key($start) => null];
         $children = [];
@@ -730,6 +731,7 @@ final class checker {
         }
         ksort($state['facts']);
         ksort($state['hidden']);
+        ksort($state['items']);
         return $state;
     }
 
@@ -793,13 +795,20 @@ final class checker {
                     continue;
                 }
                 $do = $action['do'] ?? '';
-                $target = is_string($action['object'] ?? null) ? $action['object'] : null;
+                // Show and hide name their thing in "target", remove_object in "object" (evaluator::run_action()).
+                $target = is_string($action['target'] ?? null) ? $action['target'] : null;
+                $object = is_string($action['object'] ?? null) ? $action['object'] : null;
+                $item = is_string($action['item'] ?? null) ? $action['item'] : null;
                 if ($do === 'hide' && $target !== null) {
                     $state['hidden'][$target] = true;
                 } else if ($do === 'show' && $target !== null) {
                     unset($state['hidden'][$target]);
-                } else if ($do === 'remove_object' && $target !== null && $target !== 'carried') {
-                    $state['hidden'][$target] = true;
+                } else if ($do === 'give' && $item !== null) {
+                    $state['items'][$item] = true;
+                } else if ($do === 'take' && $item !== null) {
+                    unset($state['items'][$item]);
+                } else if ($do === 'remove_object' && $object !== null && $object !== 'carried') {
+                    $state['hidden'][$object] = true;
                 } else if ($do === 'unlock' && is_string($action['objective'] ?? null)) {
                     $state['facts']['k:' . $action['objective']] = true;
                 } else if ($do === 'fail_attempt') {
@@ -949,6 +958,7 @@ final class checker {
      */
     private function facts(array $state): array {
         $facts = ['used' => [], 'objectives' => [], 'activities' => [], 'cleared' => [], 'rules' => [],
+            'items' => array_keys($state['items'] ?? []),
             'times' => $this->times + array_fill_keys($this->deadlines, null), 'now' => 0.0];
         foreach (array_keys($state['facts']) as $fact) {
             if (str_starts_with($fact, 'u:')) {
@@ -1558,7 +1568,7 @@ final class checker {
      */
     private static function key(array $state): string {
         return implode(',', array_keys($state['facts'])) . '|' . implode(',', array_keys($state['hidden'])) . '|'
-            . $state['clock'] . '|' . ($state['end'] ?? '');
+            . implode(',', array_keys($state['items'])) . '|' . $state['clock'] . '|' . ($state['end'] ?? '');
     }
 
     /**

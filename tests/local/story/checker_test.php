@@ -349,6 +349,50 @@ final class checker_test extends \basic_testcase {
      * Bug: a collect task counts the pieces of a set of carried things (the campground's six logs), not one per set.
      * Before, "Stack two logs on the fire" (two of the set "logs") was reported as impossible.
      */
+    /**
+     * A thing a rule shows, and an item a rule gives, are there for the rest of the walk, as the evaluator has them
+     * (evaluator::run_action(): show and hide name their thing in "target"; give and take an item). Before, the checker
+     * read show and hide from "object" and never held an item, so a note shown when a task was done could never be found
+     * and every task after it, and each opening "while carrying the note", was reported impossible ("The Song That Got
+     * Lost", cm 1677 on the 5.3 test site, 2026-12-22).
+     */
+    public function test_shown_things_and_given_items_count(): void {
+        $talk = fn(string $id, string $name, array $start, array $lines): array => ['id' => $id, 'name' => $name,
+            'place' => ['position' => [1, 0, 1]], 'ai' => ['enabled' => false],
+            'dialogue' => ['start' => $start, 'lines' => $lines]];
+        $bye = fn(string $text, string $end): array => ['text' => $text, 'replies' => [['text' => 'Bye', 'end' => $end]]];
+        $scene = ['schema' => 'vrroom-scene/1', 'spawn' => [['id' => 's', 'position' => [0, 0, 0], 'yaw' => 0]],
+            'items' => [['id' => 'note', 'name' => 'The note']],
+            'interactables' => [['id' => 'h-note', 'kind' => 'hotspot', 'name' => 'A note', 'position' => [2, 1, 2]]],
+            'characters' => [
+                $talk('c-guide', 'Guide', [
+                    ['when' => ['has' => 'note'], 'line' => 'gotit'],
+                    ['when' => ['objective' => 'meet'], 'line' => 'look'],
+                    ['line' => 'hello'],
+                ], ['hello' => $bye('Hello', 'Met'), 'look' => $bye('Look for the note', 'Look'),
+                    'gotit' => $bye('You found it!', 'Thanks')]),
+            ]];
+        $graph = ['schema' => 'vrroom-graph/1', 'hidden' => ['h-note'], 'objectives' => [
+            ['id' => 'meet', 'type' => 'interact', 'title' => 'Meet the guide', 'target' => 'c-guide-Met', 'required' => true],
+            ['id' => 'find', 'type' => 'interact', 'title' => 'Find the note', 'target' => 'h-note', 'required' => true,
+                'unlock' => ['after' => ['meet']]],
+            ['id' => 'thank', 'type' => 'interact', 'title' => 'Show the guide the note', 'target' => 'c-guide-Thanks',
+                'required' => true, 'unlock' => ['after' => ['find']]],
+        ], 'rules' => [
+            ['id' => 'r-meet', 'on' => ['on' => 'objective_completed', 'objective' => 'meet'],
+                'actions' => [['do' => 'show', 'target' => 'h-note']]],
+            ['id' => 'r-note', 'on' => ['on' => 'event', 'verb' => 'interacted', 'type' => 'object', 'id' => 'h-note'],
+                'actions' => [['do' => 'give', 'item' => 'note'], ['do' => 'hide', 'target' => 'h-note']]],
+            ['id' => 'r-end', 'on' => ['on' => 'objective_completed', 'objective' => 'thank'],
+                'actions' => [['do' => 'finish']]],
+        ]];
+        $this->assertSame([], self::found(['scenes' => [$scene], 'graph' => $graph]));
+        // An item taken back before it is asked about: that opening really never applies.
+        $graph['rules'][1]['actions'][] = ['do' => 'take', 'item' => 'note'];
+        $this->assertContains('warning start_never person:c-guide,line:c-guide/gotit',
+            self::found(['scenes' => [$scene], 'graph' => $graph]));
+    }
+
     public function test_a_set_counts_each_piece(): void {
         $this->assertSame([], self::found(self::showcase(1321)));
         // A piece named on its own (logs#3) is one of them.
