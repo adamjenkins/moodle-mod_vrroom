@@ -920,7 +920,15 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
                 'maxmark' => round((float)$slot->maxmark, 7),
             ];
         }
-        $problems = \mod_vrroom\local\editor\editor_manager::cross_check($scenes, $graph, $bindings);
+        // The activity's id: its own exhibit packages give the parts a task may name (without it only the site library's
+        // were looked at, and a task on a part of the activity's exhibit rebuilt the room from its template, 2026-12-16).
+        $problems = array_column(\mod_vrroom\local\editor\editor_manager::cross_check_details(
+            $scenes,
+            $graph,
+            $bindings,
+            $context,
+            (int)$vrroom->id
+        ), 'debug');
         $fs = get_file_storage();
         foreach (\mod_vrroom\local\editor\editor_manager::file_refs($scenes) as $ref) {
             $file = $fs->get_file(

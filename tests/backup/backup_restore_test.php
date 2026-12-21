@@ -551,6 +551,43 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
+     * Bug (2026-12-16, the showcase course's Science lab): a task naming a part of the activity's own exhibit package
+     * ("look at the outlet valve", x-1-part-outletvalve) made the restore's cross-check fail, and the room was rebuilt
+     * from its template with no tasks. The exhibit, its package and the task come across as they were.
+     */
+    public function test_backup_restore_exhibit_part_task(): void {
+        global $CFG, $DB, $USER;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$course, $vrroom, $cm] = $this->create_setup();
+        $pump = make_request_directory() . '/pump.vrpack';
+        copy($CFG->dirroot . '/mod/vrroom/tests/fixtures/test-pump-0.3.0.vrpack', $pump);
+        $context = \context_module::instance((int)$cm->id);
+        $upload = \mod_vrroom\local\packages\package_store::upload($pump, (int)$vrroom->id, (int)$USER->id, $context);
+        $this->assertTrue($upload['ok'], json_encode($upload['errors'] ?? []));
+        $scenes = instance_manager::get_scenes((int)$vrroom->id);
+        $scenes[0]['interactables'][] = ['id' => 'x-1', 'kind' => 'exhibit', 'name' => 'Pump', 'position' => [2, 0, 6],
+            'package' => 'pkg' . $upload['id']];
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $vrroom->id, 'idnumber' => $scenes[0]['id']], '*', MUST_EXIST);
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scenes[0]), ['id' => $row->id]);
+        $graph = instance_manager::get_graph((int)$vrroom->id);
+        $graph['objectives'][] = ['id' => 'look', 'type' => 'interact', 'title' => 'Look at the outlet valve',
+            'target' => 'x-1-part-outletvalve'];
+        $DB->set_field('vrroom', 'graphjson', json_encode($graph), ['id' => $vrroom->id]);
+        $DB->set_field('vrroom_graphs', 'graphjson', json_encode($graph), ['vrroomid' => $vrroom->id]);
+
+        $newcourseid = $this->backup_and_restore($course, $cm, false);
+        [$new] = $this->get_restored($newcourseid);
+        $restored = instance_manager::get_graph((int)$new->id);
+        $this->assertSame(array_column($graph['objectives'], 'id'), array_column($restored['objectives'], 'id'),
+            'the tasks are kept, not replaced by the template\'s');
+        $this->assertSame('x-1-part-outletvalve', array_column($restored['objectives'], null, 'id')['look']['target']);
+        $package = $DB->get_record('vrroom_packages', ['vrroomid' => $new->id, 'kind' => 'exhibit'], '*', MUST_EXIST);
+        $things = array_column(instance_manager::get_scenes((int)$new->id)[0]['interactables'], null, 'id');
+        $this->assertSame('pkg' . $package->id, $things['x-1']['package'] ?? null, 'the exhibit names the restored package');
+    }
+
+    /**
      * A "press the plate" task survives a backup and restore (the restore's cross-check takes the plate as an object,
      * so the room is not rebuilt from its template), and so does the flying setting.
      */
