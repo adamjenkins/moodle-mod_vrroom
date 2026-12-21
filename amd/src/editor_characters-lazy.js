@@ -49,7 +49,9 @@ import {registerAtoms as registerItemAtoms, replyControls} from 'mod_vrroom/edit
 registerItemAtoms(registerAtom);
 
 /** @var {string[]} Lang strings (mod_vrroom). */
-const STRINGS = ['editorcharacterlook', 'editorcharacterlookdefault', 'editorcharactercrowded', 'editorpositionx',
+const STRINGS = ['editorcharacterai', 'editorcharacterai_help', 'editorcharactergoal', 'editorcharactergoal_help',
+    'editorcharacterpersona', 'editorcharacterpersona_help',
+    'editorcharacterlook', 'editorcharacterlookdefault', 'editorcharactercrowded', 'editorpositionx',
     'editorpositiony', 'editorpositionz', 'editoryaw',
     'editorcharacters', 'editorcharacters_help', 'editorcharacteradd', 'editorcharactername',
     'editorcharactercostume', 'editorcharacterplace', 'editorcharacterhere', 'editorcharacterline', 'editorcharacterremove',
@@ -285,6 +287,8 @@ export const init = (region, model, context, deps) => {
     const opened = new Set();
     // People whose "Look" is open: it stays open while its parts are changed (the list is redrawn on each change).
     const lookopen = new Set();
+    // People whose AI card is open (the same).
+    const aiopen = new Set();
     const previewat = new Map();
 
     const sceneNow = () => model.getActiveScene();
@@ -455,6 +459,18 @@ export const init = (region, model, context, deps) => {
                 c.dialogue.lines[normalise(c.dialogue).start].text = value;
             } else if (['routine', 'addpoint', 'pointat', 'pointcoord', 'removepoint', 'pause'].includes(field)) {
                 return editRoutine(c, field, value);
+            } else if (field === 'persona' || field === 'goal') {
+                // A character brain's conversation (DESIGN vrroomcharacter_ai): never shown to students.
+                if (value === '') {
+                    delete c[field];
+                } else {
+                    c[field] = value;
+                }
+            } else if (field === 'brain') {
+                // A brain's own field, stored under its key; the card's first change stores every default with it.
+                const own = c[value.key] && typeof c[value.key] === 'object' && !Array.isArray(c[value.key])
+                    ? c[value.key] : {};
+                c[value.key] = Object.assign({}, value.defaults, own, {[value.name]: value.value});
             } else if (field === 'place') {
                 const spot = spotsOf(sceneNow()).find((s) => s.spot === value);
                 if (spot) {
@@ -1015,6 +1031,117 @@ export const init = (region, model, context, deps) => {
         return wrap;
     };
 
+    /**
+     * A person's AI card: persona and goal, and each enabled character brain's own fields (context.info.brains, from
+     * brain::editor_fields()). Shown only while a brain is enabled; the scripted conversation stays as the fallback.
+     *
+     * @param {Object} c The person.
+     * @returns {HTMLElement|null}
+     */
+    const aiCardOf = (c) => {
+        const brains = (context.info && Array.isArray(context.info.brains)) ? context.info.brains : [];
+        if (!brains.length) {
+            return null;
+        }
+        const max = Number(context.info.personamax) || 1000;
+        const card = document.createElement('details');
+        card.className = 'w-100 mt-1 vrroom-character-ai';
+        card.dataset.region = 'vrroom-character-ai';
+        card.open = aiopen.has(c.id);
+        card.addEventListener('toggle', () => (card.open ? aiopen.add(c.id) : aiopen.delete(c.id)));
+        const summary = document.createElement('summary');
+        summary.className = 'small';
+        summary.textContent = str.editorcharacterai;
+        const help = document.createElement('p');
+        help.className = 'small text-body-secondary mb-1';
+        help.textContent = str.editorcharacterai_help;
+        card.append(summary, help);
+        const area = (key, label, hint) => {
+            const box = document.createElement('textarea');
+            box.className = 'form-control form-control-sm';
+            box.rows = 3;
+            box.maxLength = max;
+            box.value = typeof c[key] === 'string' ? c[key] : '';
+            box.dataset.key = `${c.id}|${key}`;
+            box.addEventListener('change', () => edit(c.id, key, box.value.trim()));
+            const wrap = field(label, box);
+            wrap.classList.add('w-100');
+            const note = document.createElement('span');
+            note.className = 'text-body-secondary';
+            note.textContent = hint;
+            wrap.append(note);
+            return wrap;
+        };
+        card.append(area('persona', str.editorcharacterpersona, str.editorcharacterpersona_help),
+            area('goal', str.editorcharactergoal, str.editorcharactergoal_help));
+        brains.forEach((brain) => {
+            const own = c[brain.key] && typeof c[brain.key] === 'object' ? c[brain.key] : {};
+            const defaults = {};
+            brain.fields.forEach((f) => {
+                defaults[f.name] = f.default;
+            });
+            const group = document.createElement('fieldset');
+            group.className = 'd-flex flex-wrap align-items-end border-top pt-1';
+            group.dataset.brain = brain.key;
+            const legend = document.createElement('legend');
+            legend.className = 'small fw-bold mb-1';
+            legend.textContent = brain.label;
+            group.append(legend);
+            brain.fields.forEach((f) => {
+                const now = Object.prototype.hasOwnProperty.call(own, f.name) ? own[f.name] : f.default;
+                const store = (value) => edit(c.id, 'brain', {key: brain.key, name: f.name, value: value, defaults: defaults});
+                let input;
+                if (f.type === 'checkbox') {
+                    input = document.createElement('input');
+                    input.type = 'checkbox';
+                    input.className = 'form-check-input';
+                    input.checked = !!now;
+                    input.addEventListener('change', () => store(input.checked));
+                } else if (f.type === 'select') {
+                    input = document.createElement('select');
+                    input.className = 'form-select form-select-sm';
+                    f.options.forEach((o) => input.add(new Option(o.label, o.value, false, String(now) === o.value)));
+                    input.addEventListener('change', () => store(input.value));
+                } else if (f.type === 'number') {
+                    input = document.createElement('input');
+                    input.type = 'number';
+                    input.className = 'form-control form-control-sm';
+                    input.style.width = '7rem';
+                    ['min', 'max'].forEach((bound) => {
+                        if (f[bound] !== undefined) {
+                            input[bound] = String(f[bound]);
+                        }
+                    });
+                    input.value = String(Number(now) || 0);
+                    input.addEventListener('change', () => store(Number(input.value) || 0));
+                } else {
+                    input = document.createElement(f.type === 'textarea' ? 'textarea' : 'input');
+                    input.className = 'form-control form-control-sm';
+                    input.maxLength = Number(f.maxlength) || 1000;
+                    if (f.type === 'textarea') {
+                        input.rows = 2;
+                    }
+                    input.value = now === null || now === undefined ? '' : String(now);
+                    input.addEventListener('change', () => store(input.value.trim()));
+                }
+                input.dataset.key = `${c.id}|${brain.key}|${f.name}`;
+                const wrap = field(f.label, input);
+                if (f.type === 'textarea') {
+                    wrap.classList.add('w-100');
+                }
+                if (f.help) {
+                    const note = document.createElement('span');
+                    note.className = 'text-body-secondary';
+                    note.textContent = f.help;
+                    wrap.append(note);
+                }
+                group.append(wrap);
+            });
+            card.append(group);
+        });
+        return card;
+    };
+
     const field = (labeltext, input) => {
         const wrap = document.createElement('label');
         wrap.className = 'd-flex flex-column small me-2 mb-1';
@@ -1120,6 +1247,10 @@ export const init = (region, model, context, deps) => {
             li.append(routineOf(c));
             li.append(...placeNotes(c, spots, seated));
             li.append(conversation(c));
+            const ai = aiCardOf(c);
+            if (ai) {
+                li.append(ai);
+            }
             list.appendChild(li);
         });
         // A crowd is allowed, but every person is drawn and animated on every visitor's device.

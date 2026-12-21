@@ -407,4 +407,40 @@ final class host_test extends \advanced_testcase {
         \mod_vrroom\local\attempt\event_store::delete_for_attempts([123456789]);
         $this->assertTrue(interface_exists(\mod_vrroom\privacy\vrroomcharacter_provider::class));
     }
+
+    /**
+     * The editor's AI cards: one per enabled brain with fields, each field checked; a field that cannot be drawn is
+     * left out, and a brain switched off or with no fields gives no card.
+     *
+     * @return void
+     */
+    public function test_editor_cards(): void {
+        $this->resetAfterTest();
+        $this->assertSame([], host::editor_cards(), 'no fields, no card');
+        test_brain::$fields = [
+            ['name' => 'enabled', 'type' => 'checkbox', 'label' => 'Talks freely', 'default' => 1],
+            ['name' => 'effort', 'type' => 'number', 'label' => 'Turns', 'min' => 0, 'max' => 50],
+            ['name' => 'voice', 'type' => 'select', 'label' => 'Voice', 'options' => ['a' => 'Alto', 'b' => 'Bass'],
+                'default' => 'b'],
+            ['name' => 'opening', 'type' => 'textarea', 'label' => '<b>Opening</b>'],
+            ['name' => 'Bad Name', 'type' => 'text'],
+            ['name' => 'colour', 'type' => 'colour'],
+            ['name' => 'empty', 'type' => 'select', 'options' => []],
+        ];
+        $cards = host::editor_cards();
+        $this->assertCount(1, $cards);
+        $this->assertSame('test', $cards[0]['key']);
+        $this->assertSame(['enabled', 'effort', 'voice', 'opening'], array_column($cards[0]['fields'], 'name'));
+        [$enabled, $effort, $voice, $opening] = $cards[0]['fields'];
+        $this->assertTrue($enabled['default']);
+        $this->assertSame(0, $effort['default']);
+        $this->assertSame(50, $effort['max']);
+        $this->assertSame('b', $voice['default']);
+        $this->assertSame([['value' => 'a', 'label' => 'Alto'], ['value' => 'b', 'label' => 'Bass']], $voice['options']);
+        $this->assertSame('Opening', $opening['label']);
+        $this->assertSame(1000, $opening['maxlength']);
+
+        host::set_brains_for_testing(['test' => [new test_brain(), false]]);
+        $this->assertSame([], host::editor_cards(), 'switched off, no card');
+    }
 }

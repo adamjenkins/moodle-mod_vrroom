@@ -268,6 +268,93 @@ final class host {
         \mod_vrroom\local\attempt\event_store::store_claim_verdicts((int)$attempt->id, $result->claims);
     }
 
+    /** @var string[] Field types a brain's editor card may use (brain::editor_fields()). */
+    public const FIELD_TYPES = ['checkbox', 'number', 'text', 'textarea', 'select'];
+
+    /**
+     * The AI cards of the room editor's character panel: one per enabled brain, its fields checked (DESIGN
+     * vrroomcharacter_ai, "Editor"). A brain whose fields are not usable is left out, not shown broken.
+     *
+     * @return array[] [['key' => the brain's key, 'label' => its name, 'fields' => [...]]]
+     */
+    public static function editor_cards(): array {
+        $cards = [];
+        foreach (self::enabled() as $name => $brain) {
+            try {
+                $fields = $brain->editor_fields();
+            } catch (\Throwable $e) {
+                debugging("vrroomcharacter_{$name} editor_fields() failed: " . $e->getMessage(), DEBUG_DEVELOPER);
+                continue;
+            }
+            $clean = [];
+            foreach (is_array($fields) ? $fields : [] as $field) {
+                $field = is_array($field) ? self::clean_field($field) : null;
+                if ($field !== null) {
+                    $clean[] = $field;
+                }
+            }
+            if (!$clean) {
+                continue;
+            }
+            $component = 'vrroomcharacter_' . $name;
+            $label = get_string_manager()->string_exists('pluginname', $component)
+                ? get_string('pluginname', $component) : $component;
+            $cards[] = ['key' => (string)$name, 'label' => $label, 'fields' => $clean];
+        }
+        return $cards;
+    }
+
+    /**
+     * One field of a brain's editor card, checked: null when it cannot be drawn.
+     *
+     * @param array $field the field as the brain gave it
+     * @return array|null
+     */
+    private static function clean_field(array $field): ?array {
+        $name = $field['name'] ?? null;
+        $type = $field['type'] ?? null;
+        if (!is_string($name) || !preg_match('/^[a-z][a-z0-9_]{0,39}$/', $name) || !in_array($type, self::FIELD_TYPES, true)) {
+            return null;
+        }
+        $out = [
+            'name' => $name,
+            'type' => $type,
+            'label' => clean_param((string)($field['label'] ?? $name), PARAM_TEXT),
+            'help' => clean_param((string)($field['help'] ?? ''), PARAM_TEXT),
+        ];
+        $default = $field['default'] ?? null;
+        switch ($type) {
+            case 'checkbox':
+                $out['default'] = !empty($default);
+                break;
+            case 'number':
+                foreach (['min', 'max'] as $bound) {
+                    if (isset($field[$bound]) && is_numeric($field[$bound])) {
+                        $out[$bound] = $field[$bound] + 0;
+                    }
+                }
+                $out['default'] = is_numeric($default) ? $default + 0 : ($out['min'] ?? 0);
+                break;
+            case 'select':
+                $options = [];
+                foreach (is_array($field['options'] ?? null) ? $field['options'] : [] as $value => $label) {
+                    $options[] = ['value' => (string)$value, 'label' => clean_param((string)$label, PARAM_TEXT)];
+                }
+                if (!$options) {
+                    return null;
+                }
+                $out['options'] = $options;
+                $values = array_column($options, 'value');
+                $out['default'] = in_array((string)$default, $values, true) ? (string)$default : $values[0];
+                break;
+            default:
+                $max = (int)($field['maxlength'] ?? 0);
+                $out['maxlength'] = $max > 0 ? min($max, 10000) : 1000;
+                $out['default'] = is_scalar($default) ? (string)$default : '';
+        }
+        return $out;
+    }
+
     /**
      * Tell every installed brain whose privacy provider keeps per-attempt data that these attempts are gone
      * (vrroomcharacter_provider::delete_attempts_data()). A brain that throws is logged and the others still run:

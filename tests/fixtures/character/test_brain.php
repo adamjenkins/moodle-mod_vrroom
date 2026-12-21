@@ -38,6 +38,9 @@ class brain extends \mod_vrroom\local\character\brain {
     /** @var string What amd_module() returns. */
     public static string $module = 'vrroomcharacter_test/source';
 
+    /** @var array[] What editor_fields() returns. */
+    public static array $fields = [];
+
     /** @var array[] The calls to launch_config(): [character id, attempt id or null]. */
     public static array $calls = [];
 
@@ -52,6 +55,7 @@ class brain extends \mod_vrroom\local\character\brain {
         self::$throws = false;
         self::$module = 'vrroomcharacter_test/source';
         self::$calls = [];
+        self::$fields = [];
     }
 
     /**
@@ -90,5 +94,14 @@ class brain extends \mod_vrroom\local\character\brain {
      */
     public function amd_module(): string {
         return self::$module;
+    }
+
+    /**
+     * The fields set in $fields.
+     *
+     * @return array[]
+     */
+    public function editor_fields(): array {
+        return self::$fields;
     }
 }

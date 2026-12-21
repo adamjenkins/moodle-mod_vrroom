@@ -202,6 +202,10 @@ final class editor_manager {
                 array_map(fn($row) => self::client_exhibit($row), package_store::exhibits((int)$vrroom->id)),
                 self::builtin_exhibits()
             ),
+            // A person's AI card (character brains, vrroomcharacter_*): persona and goal, and each enabled brain's own
+            // fields; none while no brain is enabled.
+            'brains' => \mod_vrroom\local\character\host::editor_cards(),
+            'personamax' => \mod_vrroom\local\scene\scene_validator::MAX_LINE_TEXT,
             // The story checker's warnings this teacher has dismissed here (the Story tab; a preference per activity).
             'storydismissed' => \mod_vrroom\local\story\dismissals::of((int)$cm->id),
             // The way back, always on the toolbar (mod_vrroom/editor_app asks to save unsaved changes first).
