@@ -16,6 +16,7 @@
 
 namespace mod_vrroom\local\story;
 
+use mod_vrroom\local\graph\evaluator;
 use mod_vrroom\local\scene\conditions;
 use mod_vrroom\local\scene\environment_registry;
 use mod_vrroom\local\scene\room_characters;
@@ -200,7 +201,11 @@ final class checker {
                     'name' => self::text($character['name'] ?? $character['id']),
                     'start' => $character['dialogue']['start'] ?? null, 'lines' => $lines,
                     // Talks with a character brain (vrroomcharacter_ai): the server records its goal and effort endings.
-                    'ai' => is_array($character['ai'] ?? null) && !empty($character['ai']['enabled'])];
+                    'ai' => is_array($character['ai'] ?? null) && !empty($character['ai']['enabled']),
+                    // The ways the scripted dialogue reaches each ending (null: it uses no conditions), which the
+                    // evaluator holds the AI's endings to as well (evaluator::refused_ending()).
+                    'paths' => is_array($character['dialogue'] ?? null)
+                        ? evaluator::dialogue_paths($character['dialogue']) : null];
                 foreach ($lines as $lineid => $line) {
                     foreach (self::listof(is_array($line) ? ($line['replies'] ?? []) : []) as $reply) {
                         if (is_array($reply) && is_string($reply['end'] ?? null) && $reply['end'] !== '') {
@@ -825,9 +830,14 @@ final class checker {
                 $made[] = 'u:' . $id . '-' . $end;
             }
             if ($character['ai']) {
-                // The AI conversation reaches its goal or a good effort whatever the scripted one offers.
-                $made[] = 'u:' . $id . '-' . self::AI_GOAL;
-                $made[] = 'u:' . $id . '-' . self::AI_EFFORT;
+                // The AI conversation reaches its goal or a good effort whatever the scripted one offers, but the
+                // evaluator counts that ending only when a way of the scripted dialogue to it holds (a start by
+                // condition: the airport officer talks only after check-in).
+                foreach ([self::AI_GOAL, self::AI_EFFORT] as $end) {
+                    if ($this->ai_can_end($character, $end, $facts)) {
+                        $made[] = 'u:' . $id . '-' . $end;
+                    }
+                }
             }
         }
         foreach ($this->things as $id => $thing) {
@@ -882,6 +892,29 @@ final class checker {
                 // Questions, meters and sequences are taken to be possible once unlocked.
                 return true;
         }
+    }
+
+    /**
+     * Whether an AI character's conversation can end in an ending now, as the evaluator decides
+     * (evaluator::refused_ending()): always when the scripted dialogue uses no conditions or has no way to that ending;
+     * else when the conditions of one of its ways to it (its start entry's when, its replies' when and show) hold.
+     *
+     * @param array $character
+     * @param string $end goal or effort
+     * @param array $facts
+     * @return bool
+     */
+    private function ai_can_end(array $character, string $end, array $facts): bool {
+        $paths = $character['paths'];
+        if ($paths === null || !array_key_exists($end, $paths['endings'])) {
+            return true;
+        }
+        foreach ($paths['endings'][$end] as $way) {
+            if ($way === null || conditions::holds($way, $facts)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

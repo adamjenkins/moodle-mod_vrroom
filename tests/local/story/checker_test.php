@@ -282,6 +282,42 @@ final class checker_test extends \basic_testcase {
         $this->assertNotContains('warning ai_no_goal person:c-a', $plain);
     }
 
+    /**
+     * An AI character whose conversation opens by condition reaches its goal only from the start that leads to it, as
+     * the evaluator counts it (evaluator::refused_ending()). The airport's security officer made an AI character, its
+     * "let through" ending the AI's goal: the officer talks only after check-in. Before, the checker took the goal as
+     * reachable from the start, so the student was let through security before checking in, closed out of the hall with
+     * the check-in desk, and the story was a false dead end (VR Assign, 2026-12-22).
+     */
+    public function test_an_ai_characters_goal_only_from_the_starts_that_open(): void {
+        $story = self::showcase(1146);
+        $officer = &self::person($story, 'c-airport-security-officer');
+        $officer['ai'] = ['enabled' => true];
+        foreach ($officer['dialogue']['lines']['through']['replies'] as &$reply) {
+            if (($reply['end'] ?? null) === 'Through_security') {
+                $reply['end'] = 'goal';
+            }
+        }
+        unset($reply, $officer);
+        foreach (self::houserule($story, 'hr-security')['until'] as $k => $until) {
+            if (($until['ending'] ?? null) === 'c-airport-security-officer-Through_security') {
+                self::houserule($story, 'hr-security')['until'][$k]['ending'] = 'c-airport-security-officer-goal';
+            }
+        }
+        foreach ($story['graph']['objectives'] as &$objective) {
+            if (($objective['target'] ?? null) === 'c-airport-security-officer-Through_security') {
+                $objective['target'] = 'c-airport-security-officer-goal';
+            }
+        }
+        unset($objective);
+        $this->assertNotContains(
+            'dead_end',
+            array_column(checker::check($story['scenes'], $story['graph']), 'code'),
+            'the goal taken as reachable before check-in'
+        );
+        $this->assertSame(self::AIRPORT, self::found($story));
+    }
+
     public function test_too_many_orders_says_so(): void {
         // Twenty people whose openings each depend on another's ending: every order differs, far past the cap.
         $characters = [];
