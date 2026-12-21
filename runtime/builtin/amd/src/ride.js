@@ -111,7 +111,9 @@ export const createRide = (THREE, o) => {
     };
 
     /**
-     * The rideable thing under a point of the view, within reach, or null.
+     * The rideable thing under a point of the view, within reach, or null. The reach is from the eyes to the nearest
+     * point of the thing, not along the click: a cart whose near edge is 2.6 m away is in reach wherever on it the click
+     * lands (its top, the most of it seen from behind, is 3.2 m along the click).
      *
      * @param {Object} ndc {x, y}
      * @returns {string|null}
@@ -121,9 +123,15 @@ export const createRide = (THREE, o) => {
             return null;
         }
         raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), o.camera);
-        raycaster.far = RIDE_REACH;
+        raycaster.far = Infinity;
         const hit = raycaster.intersectObjects(o.physics.rideables(), true)[0];
-        return hit ? o.physics.keyOf(hit.object) : null;
+        const key = hit ? o.physics.keyOf(hit.object) : null;
+        const body = key ? o.physics.get(key) : null;
+        if (!body) {
+            return null;
+        }
+        const eyes = o.camera.getWorldPosition(new THREE.Vector3());
+        return new THREE.Box3().setFromObject(body.object).distanceToPoint(eyes) <= RIDE_REACH ? key : null;
     };
 
     /**

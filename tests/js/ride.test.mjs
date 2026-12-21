@@ -62,7 +62,7 @@ const fixed = (id, size, position) => ({id: id, size: size, position: position, 
  *
  * @param {Object[]} things
  * @param {Object[]} [fixedprops]
- * @param {Object} [opts] {canStand(point)}
+ * @param {Object} [opts] {canStand(point), camera (THREE.PerspectiveCamera: the view clicked in)}
  * @returns {Promise<Object>} {physics, root, ride, controls, said}
  */
 const world = async(things, fixedprops = [], opts = {}) => {
@@ -111,7 +111,7 @@ const world = async(things, fixedprops = [], opts = {}) => {
         canStand: opts.canStand || (() => true),
     };
     const sync = {take: (key) => physics.take(key, 'me'), release: (key, how) => physics.release(key, how)};
-    const ride = createRide(THREE, {camera: new THREE.PerspectiveCamera(), physics: physics, sync: sync,
+    const ride = createRide(THREE, {camera: opts.camera || new THREE.PerspectiveCamera(), physics: physics, sync: sync,
         controls: controls, root: () => root, say: (key) => said.push(key)});
     return {physics, root, ride, controls, said};
 };
@@ -193,6 +193,53 @@ test('nextSpeed() and nextTurn(): it speeds up at ACCEL to its speed, steers onl
     assert.ok(Math.abs(nextTurn(3, 1, r, 1) - Math.PI / 3) < 1e-9, 'rolling, at its turn rate');
     assert.ok(nextTurn(-3, 1, r, 1) < 0, 'backwards, the other way round');
     assert.ok(Math.abs(nextTurn(0, 1, rideOf({turn: 60, spin: true}), 1) - Math.PI / 3) < 1e-9, 'one that spins turns');
+});
+
+/**
+ * A camera at a walker's eyes (1.6 m) on the floor at z, looking along -Z, as the viewer's 1280 × 720 view.
+ *
+ * @param {number} z
+ * @returns {Object} THREE.PerspectiveCamera
+ */
+const eyesAt = (z) => {
+    const camera = new THREE.PerspectiveCamera(70, 1280 / 720, 0.05, 500);
+    camera.position.set(0, 1.6, z);
+    camera.lookAt(0, 1.6, z - 1);
+    camera.updateMatrixWorld(true);
+    return camera;
+};
+
+/**
+ * Where a point of the room is on the view, as a click there gives it (normalised device coordinates).
+ *
+ * @param {Object} camera
+ * @param {number[]} point
+ * @returns {Object} {x, y}
+ */
+const ndcOf = (camera, point) => {
+    const v = new THREE.Vector3(...point).project(camera);
+    return {x: v.x, y: v.y};
+};
+
+test('a click on the cart gets on when the cart is within reach, wherever on it the click lands', async() => {
+    // A student arrives 3 m behind the cart (cm 1655: start point z 23, the cart at z 20) and clicks the middle of its
+    // top, the most of it they see: 3.2 m along the click, though the cart's near edge is 2.6 m from their eyes. Before,
+    // the reach was measured along the click (raycaster.far) and the click did nothing (VR Companion, real browser,
+    // 2026-12-22); a click on its front face got on.
+    const camera = eyesAt(3);
+    const w = await world([cart()], [], {camera: camera});
+    const top = [0, 0.5, 0];
+    assert.ok(camera.position.distanceTo(new THREE.Vector3(...top)) > 3, 'the top is beyond 3 m along the click');
+    assert.equal(w.ride.click(ndcOf(camera, top)), true, 'the click is the ride\'s');
+    assert.ok(w.ride.riding(), 'got on');
+});
+
+test('a click on a cart out of reach does not get on, however near the point clicked looks', async() => {
+    const camera = eyesAt(4);
+    const w = await world([cart()], [], {camera: camera});
+    // Its near edge is 3.6 m from the eyes.
+    assert.equal(w.ride.click(ndcOf(camera, [0, 0.25, 0.6])), false);
+    assert.equal(w.ride.riding(), null);
 });
 
 test('getting on: the eyes go to its seat; W drives it forward along its front at its speed', async() => {
