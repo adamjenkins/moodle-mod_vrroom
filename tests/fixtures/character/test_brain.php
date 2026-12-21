@@ -41,6 +41,9 @@ class brain extends \mod_vrroom\local\character\brain {
     /** @var array[] What editor_fields() returns. */
     public static array $fields = [];
 
+    /** @var array[] What navigation_nodes() returns. */
+    public static array $nodes = [];
+
     /** @var array[] The calls to launch_config(): [character id, attempt id or null]. */
     public static array $calls = [];
 
@@ -56,6 +59,7 @@ class brain extends \mod_vrroom\local\character\brain {
         self::$module = 'vrroomcharacter_test/source';
         self::$calls = [];
         self::$fields = [];
+        self::$nodes = [];
     }
 
     /**
@@ -103,5 +107,18 @@ class brain extends \mod_vrroom\local\character\brain {
      */
     public function editor_fields(): array {
         return self::$fields;
+    }
+
+    /**
+     * The links set in $nodes.
+     *
+     * @param \cm_info $cm the activity
+     * @return array[]
+     */
+    public function navigation_nodes(\cm_info $cm): array {
+        if (self::$throws) {
+            throw new \coding_exception('test brain fails');
+        }
+        return self::$nodes;
     }
 }

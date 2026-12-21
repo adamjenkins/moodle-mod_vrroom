@@ -107,4 +107,20 @@ abstract class brain {
     public function editor_fields(): array {
         return [];
     }
+
+    /**
+     * Links the brain adds to the activity's navigation (the "More" menu of an activity page), after Reports
+     * (DESIGN vrroomcharacter_ai "Navigation nodes"): core runs no navigation hook on a module's pages, so a
+     * sub-plugin can add one only through this. The brain checks capabilities and its own switches itself and returns
+     * only what the current user may open.
+     *
+     * Each entry: ['key' => node key starting with the sub-plugin's component, 'text' => plain text,
+     * 'url' => \moodle_url, 'icon' => \pix_icon or null].
+     *
+     * @param \cm_info $cm the activity
+     * @return array[] the links; empty = none (the default)
+     */
+    public function navigation_nodes(\cm_info $cm): array {
+        return [];
+    }
 }

@@ -452,6 +452,43 @@ final class host {
     }
 
     /**
+     * The links the enabled brains add to an activity's navigation (brain::navigation_nodes()), in brain order. A brain
+     * that throws, or an entry without a key, text or URL, is skipped with a debugging message: one sub-plugin cannot
+     * break the activity's navigation.
+     *
+     * @param \cm_info $cm the activity
+     * @return array[] ['key' => string, 'text' => string, 'url' => \moodle_url, 'icon' => \pix_icon|null]
+     */
+    public static function navigation_nodes(\cm_info $cm): array {
+        $nodes = [];
+        foreach (self::enabled() as $name => $brain) {
+            try {
+                $found = $brain->navigation_nodes($cm);
+            } catch (\Throwable $e) {
+                debugging("vrroomcharacter_{$name} navigation_nodes() failed: " . $e->getMessage(), DEBUG_DEVELOPER);
+                continue;
+            }
+            foreach (is_array($found) ? $found : [] as $node) {
+                $icon = $node['icon'] ?? null;
+                if (
+                    !is_array($node) || !is_string($node['key'] ?? null) || $node['key'] === ''
+                        || !is_string($node['text'] ?? null) || $node['text'] === ''
+                        || !($node['url'] ?? null) instanceof \moodle_url
+                        || ($icon !== null && !$icon instanceof \pix_icon)
+                ) {
+                    debugging(
+                        "vrroomcharacter_{$name} navigation_nodes(): an entry without a key, text or URL skipped",
+                        DEBUG_DEVELOPER
+                    );
+                    continue;
+                }
+                $nodes[] = ['key' => $node['key'], 'text' => $node['text'], 'url' => $node['url'], 'icon' => $icon];
+            }
+        }
+        return $nodes;
+    }
+
+    /**
      * Use these brains in place of the installed ones (PHPUnit only); null goes back to the installed ones.
      *
      * @param array|null $brains name => brain (enabled), or name => [brain, bool enabled]

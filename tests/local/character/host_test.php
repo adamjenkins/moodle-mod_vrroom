@@ -471,4 +471,56 @@ final class host_test extends \advanced_testcase {
         host::set_brains_for_testing(['test' => [new test_brain(), false]]);
         $this->assertSame([], host::editor_cards(), 'switched off, no card');
     }
+    /**
+     * A brain's links go into the activity's navigation after Reports (vrroom_extend_settings_navigation(); DESIGN
+     * vrroomcharacter_ai "Navigation nodes": core runs no navigation hook on a module's pages, so the AI transcripts
+     * link never showed). A switched-off brain adds none; a brain that throws is skipped with a debugging message and the
+     * others' links still show.
+     */
+    public function test_navigation_nodes(): void {
+        global $CFG, $PAGE;
+        require_once($CFG->dirroot . '/mod/vrroom/lib.php');
+        $fixture = $this->setup_activity(self::character());
+        $url = new \moodle_url('/mod/vrroom/character/test/page.php', ['id' => $fixture->cm->id]);
+        test_brain::$nodes = [
+            ['key' => 'vrroomcharacter_test_page', 'text' => 'Test conversations', 'url' => $url,
+                'icon' => new \pix_icon('i/report', '')],
+            ['key' => '', 'text' => 'No key', 'url' => $url],
+        ];
+        $failing = new class extends test_brain {
+            /**
+             * Always fails.
+             *
+             * @param \cm_info $cm the activity
+             * @return array[]
+             */
+            public function navigation_nodes(\cm_info $cm): array {
+                throw new \coding_exception('navigation fails');
+            }
+        };
+        $navigation = function () use ($fixture, &$PAGE): \navigation_node {
+            $PAGE = new \moodle_page();
+            $PAGE->set_cm($fixture->cm);
+            $PAGE->set_url('/mod/vrroom/view.php', ['id' => $fixture->cm->id]);
+            $node = \navigation_node::create('Activity');
+            vrroom_extend_settings_navigation(new \settings_navigation($PAGE), $node);
+            return $node;
+        };
+
+        host::set_brains_for_testing(['failing' => $failing, 'test' => new test_brain()]);
+        $node = $navigation();
+        $this->assertDebuggingCalledCount(2);
+        $found = $node->find('vrroomcharacter_test_page', \navigation_node::TYPE_SETTING);
+        $this->assertNotFalse($found);
+        $this->assertSame('Test conversations', $found->text);
+        $this->assertSame($url->out(false), $found->action->out(false));
+        $this->assertSame('i/report', $found->icon->pix);
+        $keys = $node->get_children_key_list();
+        $this->assertSame(array_search('mod_vrroom_reports', $keys) + 1, array_search('vrroomcharacter_test_page', $keys),
+            'right after Reports');
+        $this->assertCount(1, array_filter($keys, fn($key) => str_starts_with((string)$key, 'vrroomcharacter_')));
+
+        host::set_brains_for_testing(['test' => [new test_brain(), false]]);
+        $this->assertFalse($navigation()->find('vrroomcharacter_test_page', \navigation_node::TYPE_SETTING), 'switched off');
+    }
 }

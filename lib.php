@@ -436,6 +436,18 @@ function vrroom_extend_settings_navigation(settings_navigation $settings, naviga
             new pix_icon('i/report', '')
         ));
     }
+    // The links of the character brains (an AI character's conversations): core runs no navigation hook on a module's
+    // pages, so the sub-plugins add theirs here (DESIGN vrroomcharacter_ai "Navigation nodes").
+    foreach (\mod_vrroom\local\character\host::navigation_nodes($cm) as $brainnode) {
+        $node->add_node(navigation_node::create(
+            $brainnode['text'],
+            $brainnode['url'],
+            navigation_node::TYPE_SETTING,
+            null,
+            $brainnode['key'],
+            $brainnode['icon']
+        ));
+    }
     // Students' own settings in place of the activity's (user overrides, as a quiz's).
     if (has_capability('mod/vrroom:manageoverrides', $cm->context)) {
         $node->add_node(navigation_node::create(
