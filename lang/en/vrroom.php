@@ -2465,6 +2465,7 @@ $string['state_inprogress'] = 'In progress';
 $string['status_available'] = 'Available';
 $string['status_completed'] = 'Completed';
 $string['status_locked'] = 'Locked';
+$string['story_ai_no_goal'] = '{$a->person} talks with the AI, but their scripted conversation, which runs whenever the AI can\'t, has no reply that ends in goal. Give it one: then a task on {$a->person}\'s goal can be met either way.';
 $string['story_arrival_closed'] = 'Out of use for a while: {$a->what} inside {$a->zone}, which {$a->rule} closes. Until the rule lets a student in, using it from outside is refused with the rule\'s warning.';
 $string['story_arrival_pad'] = 'a teleport pad lands';
 $string['story_arrival_pads'] = '{$a} teleport pads land';

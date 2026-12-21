@@ -41,6 +41,12 @@ use mod_vrroom\local\scene\room_labels;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 final class checker {
+    /** @var string The ending an AI character's conversation records when its goal is met (host::SERVER_ENDINGS). */
+    private const AI_GOAL = 'goal';
+
+    /** @var string The ending an AI character's conversation records for a good effort. */
+    private const AI_EFFORT = 'effort';
+
     /** @var string The checker's version: a change of what it reports changes this (cached results are keyed by it). */
     const VERSION = '2026121501';
 
@@ -192,7 +198,9 @@ final class checker {
                     'position' => self::vector($character['place']['position'] ?? null)
                         ? $character['place']['position'] : null,
                     'name' => self::text($character['name'] ?? $character['id']),
-                    'start' => $character['dialogue']['start'] ?? null, 'lines' => $lines];
+                    'start' => $character['dialogue']['start'] ?? null, 'lines' => $lines,
+                    // Talks with a character brain (vrroomcharacter_ai): the server records its goal and effort endings.
+                    'ai' => is_array($character['ai'] ?? null) && !empty($character['ai']['enabled'])];
                 foreach ($lines as $lineid => $line) {
                     foreach (self::listof(is_array($line) ? ($line['replies'] ?? []) : []) as $reply) {
                         if (is_array($reply) && is_string($reply['end'] ?? null) && $reply['end'] !== '') {
@@ -324,6 +332,12 @@ final class checker {
             $character = $this->characters[$ending['character']];
             if (is_array($character['start']) || $inside($character['scene'], $character['position'])) {
                 $this->risky['u:' . $id] = true;
+            }
+        }
+        foreach ($this->characters as $id => $character) {
+            if ($character['ai'] && $inside($character['scene'], $character['position'])) {
+                $this->risky['u:' . $id . '-' . self::AI_GOAL] = true;
+                $this->risky['u:' . $id . '-' . self::AI_EFFORT] = true;
             }
         }
         foreach ($this->things as $id => $thing) {
@@ -561,6 +575,13 @@ final class checker {
                 if (is_array($entry)) {
                     $this->atoms($entry['when'] ?? [], false);
                 }
+            }
+        }
+        foreach ($this->characters as $id => $character) {
+            // An AI character's scripted conversation runs whenever the AI cannot: without a goal ending there, a task
+            // on its goal can only be met through the AI.
+            if ($character['ai'] && !isset($this->endings[$id . '-' . self::AI_GOAL])) {
+                $this->problem('ai_no_goal', 'warning', ['person' => $character['name']], [['person', $id]]);
             }
         }
         foreach ($this->endings as $id => $ending) {
@@ -802,6 +823,11 @@ final class checker {
             }
             foreach (self::endings_from($character['lines'], [$this->opening_line($character, $facts)]) as $end) {
                 $made[] = 'u:' . $id . '-' . $end;
+            }
+            if ($character['ai']) {
+                // The AI conversation reaches its goal or a good effort whatever the scripted one offers.
+                $made[] = 'u:' . $id . '-' . self::AI_GOAL;
+                $made[] = 'u:' . $id . '-' . self::AI_EFFORT;
             }
         }
         foreach ($this->things as $id => $thing) {

@@ -255,6 +255,33 @@ final class checker_test extends \basic_testcase {
         ], self::found(['scenes' => [$scene], 'graph' => $graph], true));
     }
 
+    /**
+     * An AI character (ai.enabled) reaches its goal and effort endings through the AI conversation, so a required task on
+     * them is not flagged; the checker warns when its scripted conversation (the fallback) has no goal ending.
+     */
+    public function test_an_ai_character_reaches_its_goal(): void {
+        $story = function (bool $ai, string $end): array {
+            $scene = ['schema' => 'vrroom-scene/1', 'spawn' => [['id' => 's', 'position' => [0, 0, 0], 'yaw' => 0]],
+                'characters' => [['id' => 'c-a', 'name' => 'Ann', 'place' => ['position' => [1, 0, 1]],
+                    'ai' => ['enabled' => $ai, 'effort' => 5], 'dialogue' => ['start' => 'hello', 'lines' => [
+                        'hello' => ['text' => 'Hi', 'replies' => [['text' => 'Bye', 'end' => $end]]],
+                    ]]]]];
+            $graph = ['schema' => 'vrroom-graph/1', 'rules' => [], 'objectives' => [
+                ['id' => 'talk', 'type' => 'interact', 'title' => 'Persuade Ann', 'target' => 'c-a-goal', 'required' => true],
+                ['id' => 'try', 'type' => 'interact', 'title' => 'Try hard', 'target' => 'c-a-effort', 'required' => true],
+            ]];
+            return ['scenes' => [$scene], 'graph' => $graph];
+        };
+        // The scripted conversation ends in "Done": only the warning, the tasks can be met.
+        $this->assertSame(['warning ai_no_goal person:c-a'], self::found($story(true, 'Done')));
+        // With a goal reply in the script: nothing to say.
+        $this->assertSame([], self::found($story(true, 'goal')));
+        // Without the AI the same tasks can't be met, and there is no AI warning.
+        $plain = self::found($story(false, 'Done'));
+        $this->assertNotEmpty($plain);
+        $this->assertNotContains('warning ai_no_goal person:c-a', $plain);
+    }
+
     public function test_too_many_orders_says_so(): void {
         // Twenty people whose openings each depend on another's ending: every order differs, far past the cap.
         $characters = [];
