@@ -82,7 +82,7 @@ import {createSelfView} from 'vrroomruntime_builtin/selfview';
 import {createPointer} from 'vrroomruntime_builtin/pointer';
 import {createStations} from 'vrroomruntime_builtin/stations';
 import {layoutKey, spreadOffset} from 'vrroomruntime_builtin/spawn';
-import {region, plainText, announce, clearMessage, startScene, showStageNotice, closeStageNotice}
+import {region, plainText, announce, clearMessage, startScene, showStageNotice, closeStageNotice, zoneContains}
     from 'vrroomruntime_builtin/util';
 import {showLoading, previewUrlOf} from 'vrroomruntime_builtin/loading';
 import {createSlowMeter} from 'vrroomruntime_builtin/live/driver';
@@ -3870,12 +3870,6 @@ const run = (p) => { // eslint-disable-line complexity
             return [head.x, xrmode === 'vr' ? rig.position.y : 0, head.z];
         }
         return null;
-    };
-    const zoneContains = (zone, p) => {
-        const c = vec3(zone.center, [0, 0, 0]);
-        const s = vec3(zone.size, [0, 0, 0]);
-        return Math.abs(p[0] - c[0]) <= s[0] / 2 && Math.abs(p[2] - c[2]) <= s[2] / 2 &&
-            p[1] >= c[1] - s[1] / 2 && p[1] <= c[1] + s[1] / 2;
     };
 
     // The visitor moved themselves (see markPlaced): the room's placement no longer excuses them, and a closed

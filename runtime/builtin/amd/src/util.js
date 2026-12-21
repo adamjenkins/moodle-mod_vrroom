@@ -305,3 +305,33 @@ export const isDecal = (mesh) => {
     const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     return list.length > 0 && list.every((m) => !!m && typeof m.name === 'string' && m.name.startsWith('decal-'));
 };
+
+/**
+ * A zone's box as numbers: center and size [x, y, z], 0 for anything missing or not a number.
+ *
+ * @param {*} value The zone's center or size.
+ * @returns {number[]}
+ */
+const triple = (value) => (Array.isArray(value) && value.length === 3
+    ? value.map((v) => (Number.isFinite(Number(v)) ? Number(v) : 0)) : [0, 0, 0]);
+
+/**
+ * @var {number} How far the feet may be below a zone's floor or above its top and still be in it (m). A zone stands on
+ * its floor, and center - size / 2 lands a rounding error above it (0.6000000000000001), while the feet stand on a
+ * walk mesh's float32 heights (2.5999999046325684): without slack a visitor standing in the zone was not in it.
+ */
+const ZONE_SLACK = 0.01;
+
+/**
+ * Whether a point (the visitor's feet) is inside a scene zone's box, give or take ZONE_SLACK up and down.
+ *
+ * @param {Object} zone The zone: {center: [x, y, z], size: [x, y, z]}.
+ * @param {number[]} p The point [x, y, z].
+ * @returns {boolean}
+ */
+export const zoneContains = (zone, p) => {
+    const c = triple(zone.center);
+    const s = triple(zone.size);
+    return Math.abs(p[0] - c[0]) <= s[0] / 2 && Math.abs(p[2] - c[2]) <= s[2] / 2 &&
+        p[1] >= c[1] - s[1] / 2 - ZONE_SLACK && p[1] <= c[1] + s[1] / 2 + ZONE_SLACK;
+};
