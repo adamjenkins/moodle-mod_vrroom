@@ -119,6 +119,35 @@ export const hasPhysics = (doc) => {
  */
 const num = (v, fallback) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : fallback);
 
+/** @var {Object} A ridden thing's defaults and limits (ride.js; DESIGN-vehicles-2026-12-22.md, "What a pack author writes"). */
+export const RIDE = Object.freeze({speed: 3, most: 30, turn: 60, step: 0.1, mostStep: 0.4, seat: [0, 1.2, 0]});
+
+/**
+ * A thing's ride block (physics.ride), checked: {seat: [x, y, z] the rider's eyes in its own frame (front +Z), speed and
+ * reverse (m/s), turn (degrees a second at most), spin (turns on the spot), step (m it drives up or down), off ([x, y, z]
+ * where one gets off, in its own frame, or null: beside it)}; null when there is none.
+ *
+ * @param {*} r
+ * @returns {Object|null}
+ */
+export const rideOf = (r) => {
+    if (!r || typeof r !== 'object') {
+        return null;
+    }
+    const triple = (v, fallback) => (Array.isArray(v) && v.length === 3 && v.every((c) => Number.isFinite(Number(c)))
+        ? v.map(Number) : fallback);
+    const speed = Math.min(RIDE.most, Math.max(0.1, num(r.speed, RIDE.speed)));
+    return {
+        seat: triple(r.seat, RIDE.seat.slice()),
+        speed: speed,
+        reverse: Math.min(speed, Math.max(0, num(r.reverse, speed / 3))),
+        turn: Math.min(360, Math.max(1, num(r.turn, RIDE.turn))),
+        spin: r.spin === true,
+        step: Math.min(RIDE.mostStep, Math.max(0, num(r.step, RIDE.step))),
+        off: triple(r.off, null),
+    };
+};
+
 /**
  * The physical settings of an item or prop, with every default filled in.
  *
@@ -143,6 +172,7 @@ export const settingsOf = (thing, scene = {}) => { // eslint-disable-line comple
         weight: Math.max(0, num(p.plate.weight, 1)),
         opens: Array.isArray(p.plate.opens) ? p.plate.opens.filter((id) => typeof id === 'string') : [],
     } : null;
+    const ride = body === 'dynamic' ? rideOf(p.ride) : null;
     return {
         body: body,
         mass: Math.max(0.001, num(p.mass, 1)),
@@ -154,7 +184,9 @@ export const settingsOf = (thing, scene = {}) => { // eslint-disable-line comple
         // a fixed thing (a tray's wall), flush and parallel beside it (placeAgainst()); off unless the item asks (the
         // editor's Rods preset does).
         snap: calm && p.snap === true,
-        carry: body === 'dynamic' && p.carry !== false,
+        // A thing ridden is got on by a click, not picked up (ride.js).
+        carry: body === 'dynamic' && p.carry !== false && !ride,
+        ride: ride,
         set: set,
         container: container,
         source: typeof p.source === 'string' && p.source ? p.source : null,
@@ -918,16 +950,17 @@ export const createPhysics = (THREE, options = {}) => {
      * @param {Object} q THREE.Quaternion
      * @param {Object[]} list walls()
      * @param {boolean|string} [others] Test the other things lying free, not the walls ('start': where it starts).
+     * @param {number} [lift] How far (m) it is raised for the test (what it may go up over: a vehicle's kerb).
      * @returns {boolean}
      */
-    const slideClear = (e, p, q, list, others = false) => {
+    const slideClear = (e, p, q, list, others = false, lift = SLIDE_LIFT) => {
         if (typeof R.Cuboid !== 'function') {
             return true;
         }
         const half = e.box.getSize(new THREE.Vector3()).multiplyScalar(0.5).subScalar(SLIDE_SHRINK)
             .max(new THREE.Vector3(0.001, 0.001, 0.001));
         const centre = e.box.getCenter(new THREE.Vector3()).applyQuaternion(q).add(p);
-        centre.y += SLIDE_LIFT;
+        centre.y += lift;
         const shape = new R.Cuboid(half.x, half.y, half.z);
         const at = {x: centre.x, y: centre.y, z: centre.z};
         const turn = {x: q.x, y: q.y, z: q.z, w: q.w};
@@ -962,13 +995,15 @@ export const createPhysics = (THREE, options = {}) => {
      * @param {Object} p THREE.Vector3
      * @param {Object} q THREE.Quaternion
      * @param {Object[]} list walls()
+     * @param {number} [lift] How far (m) above its bottom a top may be (a step up).
+     * @param {number} [drop] How far (m) below its bottom a top may be (a step down).
      * @returns {number|null} the top's height
      */
-    const topUnder = (e, p, q, list) => {
+    const topUnder = (e, p, q, list, lift = SLIDE_LIFT, drop = SLIDE_DROP) => {
         const middle = e.box.getCenter(new THREE.Vector3()).applyQuaternion(q).add(p);
         const bottom = turnedBox(THREE, e.box, q).min.y + p.y;
-        const from = new THREE.Vector3(middle.x, bottom + SLIDE_LIFT, middle.z);
-        const far = SLIDE_LIFT + SLIDE_DROP;
+        const from = new THREE.Vector3(middle.x, bottom + lift, middle.z);
+        const far = lift + drop;
         let best = -Infinity;
         list.forEach((c) => {
             const toi = c.castRay(new R.Ray({x: from.x, y: from.y, z: from.z}, {x: 0, y: -1, z: 0}), far, true);
@@ -1533,6 +1568,15 @@ export const createPhysics = (THREE, options = {}) => {
         },
 
         /**
+         * The objects that can be ridden (ride.js: a click gets on).
+         *
+         * @returns {Object[]} Object3D[]
+         */
+        rideables() {
+            return Array.from(bodies.values()).filter((e) => e.settings.ride && e.object.visible !== false).map((e) => e.object);
+        },
+
+        /**
          * A body's state.
          *
          * @param {string} key
@@ -1542,7 +1586,7 @@ export const createPhysics = (THREE, options = {}) => {
             const e = bodies.get(key);
             return e ? {key: e.key, id: e.id, object: e.object, holder: e.holder, fills: e.fills,
                 container: e.settings.container, calm: e.settings.calm, snap: e.settings.snap, carry: e.settings.carry,
-                box: e.box} : null;
+                ride: e.settings.ride, box: e.box} : null;
         },
 
         /**
@@ -1555,7 +1599,7 @@ export const createPhysics = (THREE, options = {}) => {
         take(key, who) {
             const e = bodies.get(key);
             // A thing used up (remove(), hidden) cannot be taken until it is back.
-            if (!e || !e.settings.carry || e.object.visible === false || (e.holder && e.holder !== who)) {
+            if (!e || !(e.settings.carry || e.settings.ride) || e.object.visible === false || (e.holder && e.holder !== who)) {
                 return false;
             }
             e.holder = String(who);
@@ -1605,10 +1649,13 @@ export const createPhysics = (THREE, options = {}) => {
          * @param {string} key
          * @param {number[]} p [x, y, z] wanted (the room's frame)
          * @param {number[]} q [x, y, z, w] wanted
+         * @param {Object} [how] {step: m it may go up or down (a vehicle's kerb, ride.js; default SLIDE_LIFT up and
+         *     SLIDE_DROP down), follow: true to set it on the top under it (a vehicle up a kerb or down a slope; a rod keeps
+         *     its height)}
          * @returns {Object|null} {p: [x, y, z], q: [x, y, z, w], top: the top's height under it or null}, where it went;
          *     null when it is not this visitor's
          */
-        slide(key, p, q) {
+        slide(key, p, q, how = {}) {
             const e = bodies.get(key);
             if (!world || !e || e.holder !== 'me') {
                 return null;
@@ -1617,17 +1664,25 @@ export const createPhysics = (THREE, options = {}) => {
             const fromp = e.object.position.clone();
             const fromq = e.object.quaternion.clone();
             // Already in a wall, or in another thing, or over nothing where it lies: that test is left out (it gets out).
-            const inwall = !slideClear(e, fromp, fromq, list);
-            const inother = !slideClear(e, fromp, fromq, list, 'start');
-            const overnothing = topUnder(e, fromp, fromq, list) === null;
-            const ok = (tp, tq) => (inwall || slideClear(e, tp, tq, list)) && (inother || slideClear(e, tp, tq, list, true))
-                && (overnothing || topUnder(e, tp, tq, list) !== null);
+            // A vehicle goes up and down its step; a rod over a mat's thickness and off nothing higher than SLIDE_DROP.
+            const stepped = Number.isFinite(how.step) && how.step >= 0;
+            const lift = stepped ? Math.max(how.step, SLIDE_LIFT) : SLIDE_LIFT;
+            const drop = stepped ? lift : SLIDE_DROP;
+            const under = (tp, tq) => topUnder(e, tp, tq, list, lift, drop);
+            const inwall = !slideClear(e, fromp, fromq, list, false, lift);
+            const inother = !slideClear(e, fromp, fromq, list, 'start', lift);
+            const overnothing = under(fromp, fromq) === null;
+            const ok = (tp, tq) => (inwall || slideClear(e, tp, tq, list, false, lift))
+                && (inother || slideClear(e, tp, tq, list, true, lift)) && (overnothing || under(tp, tq) !== null);
+            // A big thing is tested every half its least thickness (a wall thinner than that cannot be passed between two).
+            const substep = stepped ? Math.max(SLIDE_SUBSTEP,
+                Math.min(...e.box.getSize(new THREE.Vector3()).toArray()) / 2) : SLIDE_SUBSTEP;
             const wantp = new THREE.Vector3(p[0], p[1], p[2]);
             const wantq = new THREE.Quaternion(q[0], q[1], q[2], q[3]).normalize();
             // Clear all the way there, not only where it ends: tested every SLIDE_SUBSTEP and SLIDE_SUBTURN, so a long move
             // does not jump a thin wall (a tray's wall is 1 cm; a drag moves up to 2 cm a frame).
             const clear = (tp, tq) => {
-                const n = Math.min(60, Math.max(1, Math.ceil(Math.max(tp.distanceTo(fromp) / SLIDE_SUBSTEP,
+                const n = Math.min(60, Math.max(1, Math.ceil(Math.max(tp.distanceTo(fromp) / substep,
                     fromq.angleTo(tq) / SLIDE_SUBTURN))));
                 for (let k = 1; k <= n; k++) {
                     if (!ok(fromp.clone().lerp(tp, k / n), fromq.clone().slerp(tq, k / n))) {
@@ -1666,8 +1721,13 @@ export const createPhysics = (THREE, options = {}) => {
                 }
             });
             const [tp, tq] = found;
+            const top = under(tp, tq);
+            if (how.follow && top !== null) {
+                // On the top under it, CONTACT_GAP above (up a kerb, down a slope).
+                tp.y += top + CONTACT_GAP - (turnedBox(THREE, e.box, tq).min.y + tp.y);
+            }
             api.hold(key, [tp.x, tp.y, tp.z], [tq.x, tq.y, tq.z, tq.w]);
-            return {p: [tp.x, tp.y, tp.z], q: [tq.x, tq.y, tq.z, tq.w], top: topUnder(e, tp, tq, list)};
+            return {p: [tp.x, tp.y, tp.z], q: [tq.x, tq.y, tq.z, tq.w], top: top};
         },
 
         /**

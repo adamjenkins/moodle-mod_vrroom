@@ -1,0 +1,299 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * Riding things (runtime/builtin ride.js, physics.js rideOf() and slide(..., {step, follow})), stage 1 of
+ * DESIGN-vehicles-2026-12-22.md: a cart with a ride block is got on, not picked up; W drives it forward along its
+ * front at its speed, walls stop it, it climbs a kerb no higher than its step and not a higher one, it steers as it
+ * rolls (on the spot only when it spins), and getting off sets the rider down beside it and lets go of it.
+ *
+ * Run from the repository root:
+ * node --import ./tests/js/support/amd-names.mjs --test tests/js/ride.test.mjs
+ *
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+
+const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
+const {createPhysics, settingsOf, rideOf, RIDE, CONTACT_GAP} = await import('../../runtime/builtin/amd/src/physics.js');
+const {createRide, nextSpeed, nextTurn, ACCEL} = await import('../../runtime/builtin/amd/src/ride.js');
+const RAPIER = (await import('../../runtime/builtin/amd/src/rapier-lazy.js')).default;
+
+const UP = new THREE.Vector3(0, 1, 0);
+const DT = 1 / 60;
+
+/**
+ * A cart 60 cm wide, 50 cm high and 1.2 m long (front +Z), standing on the floor.
+ *
+ * @param {Object} [ride] Its ride block.
+ * @param {number[]} [position]
+ * @returns {Object} an interactable
+ */
+const cart = (ride = {speed: 3, step: 0.1}, position = [0, 0.25, 0]) => ({id: 'cart', kind: 'grabbable', shape: 'box',
+    size: [0.6, 0.5, 1.2], position: position, yaw: 0, physics: {mass: 20, ride: ride}});
+
+/**
+ * A fixed prop (a wall, a kerb).
+ *
+ * @param {string} id
+ * @param {number[]} size
+ * @param {number[]} position
+ * @returns {Object}
+ */
+const fixed = (id, size, position) => ({id: id, size: size, position: position, yaw: 0, physics: {body: 'fixed'}});
+
+/**
+ * A floor, the given things and fixed props, their physics, and a ride with stub controls and sync.
+ *
+ * @param {Object[]} things
+ * @param {Object[]} [fixedprops]
+ * @param {Object} [opts] {canStand(point)}
+ * @returns {Promise<Object>} {physics, root, ride, controls, said}
+ */
+const world = async(things, fixedprops = [], opts = {}) => {
+    const root = new THREE.Group();
+    const items = new Map();
+    const props = new Map();
+    fixedprops.forEach((prop) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(...prop.size), new THREE.MeshBasicMaterial());
+        mesh.position.set(...prop.position);
+        root.add(mesh);
+        props.set(prop.id, {prop: prop, mesh: mesh});
+    });
+    things.forEach((item) => {
+        const group = new THREE.Group();
+        group.position.set(...item.position);
+        group.quaternion.setFromAxisAngle(UP, (item.yaw || 0) * Math.PI / 180);
+        group.add(new THREE.Mesh(new THREE.BoxGeometry(...item.size), new THREE.MeshBasicMaterial()));
+        root.add(group);
+        items.set(item.id, {item: item, kind: item.kind, group: group});
+    });
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(40, 0.2, 40), new THREE.MeshBasicMaterial());
+    floor.position.set(0, -0.1, 0);
+    root.add(floor);
+    root.updateMatrixWorld(true);
+    const physics = createPhysics(THREE, {loadEngine: () => RAPIER, staticMeshes: () => [floor], walkmesh: () => false,
+        people: () => [], onPlate: () => null});
+    assert.equal(await physics.load({root: root, items: items, props: props}, {id: 'r', interactables: things,
+        props: fixedprops}), true);
+    // Settled on the floor before anyone gets on.
+    for (let t = 0; t < 0.5; t += DT) {
+        physics.step(DT);
+    }
+    const said = [];
+    const controls = {
+        handler: null,
+        off: undefined,
+        mount(h) {
+            this.handler = h;
+            return true;
+        },
+        unmount(point) {
+            this.handler = null;
+            this.off = point;
+            return true;
+        },
+        canStand: opts.canStand || (() => true),
+    };
+    const sync = {take: (key) => physics.take(key, 'me'), release: (key, how) => physics.release(key, how)};
+    const ride = createRide(THREE, {camera: new THREE.PerspectiveCamera(), physics: physics, sync: sync,
+        controls: controls, root: () => root, say: (key) => said.push(key)});
+    return {physics, root, ride, controls, said};
+};
+
+/**
+ * Drive for a while, the physics stepped each frame as the viewer does.
+ *
+ * @param {Object} w world()
+ * @param {Object} input {forward, turn}
+ * @param {number} seconds
+ * @returns {Object|null} the last drive() result
+ */
+const drive = (w, input, seconds) => {
+    let out = null;
+    for (let t = 0; t < seconds - 1e-9; t += DT) {
+        out = w.controls.handler.drive(input, DT);
+        w.physics.step(DT);
+    }
+    return out;
+};
+
+const pos = (w) => w.physics.get('cart').object.position.clone();
+
+/**
+ * The yaw (degrees) of the cart's front (+Z), from the room's +Z, turning left positive.
+ *
+ * @param {Object} w
+ * @returns {number}
+ */
+const heading = (w) => {
+    const f = new THREE.Vector3(0, 0, 1).applyQuaternion(w.physics.get('cart').object.quaternion);
+    return Math.atan2(f.x, f.z) * 180 / Math.PI;
+};
+
+test('rideOf(): defaults, limits, and nothing without a block', () => {
+    assert.equal(rideOf(undefined), null);
+    assert.equal(rideOf('yes'), null);
+    const d = rideOf({});
+    assert.deepEqual(d.seat, RIDE.seat);
+    assert.equal(d.speed, RIDE.speed);
+    assert.equal(d.reverse, RIDE.speed / 3);
+    assert.equal(d.turn, RIDE.turn);
+    assert.equal(d.spin, false);
+    assert.equal(d.step, RIDE.step);
+    assert.equal(d.off, null);
+    const big = rideOf({speed: 500, reverse: 900, turn: 9999, step: 3, seat: [0, 'x', 1], off: [1, 0, 0], spin: true});
+    assert.equal(big.speed, RIDE.most);
+    assert.equal(big.reverse, RIDE.most, 'never faster backwards than forwards');
+    assert.equal(big.turn, 360);
+    assert.equal(big.step, RIDE.mostStep);
+    assert.deepEqual(big.seat, RIDE.seat, 'a seat that is not three numbers is the default');
+    assert.deepEqual(big.off, [1, 0, 0]);
+    assert.equal(big.spin, true);
+});
+
+test('settingsOf(): a thing with a ride block is ridden, not carried; a fixed one is neither', () => {
+    const s = settingsOf(cart());
+    assert.ok(s.ride);
+    assert.equal(s.carry, false);
+    const f = settingsOf({id: 'x', physics: {body: 'fixed', ride: {}}});
+    assert.equal(f.ride, null);
+});
+
+test('physics: rideables() lists the cart and carryables() does not; it can be taken (to be ridden)', async() => {
+    const w = await world([cart()]);
+    assert.equal(w.physics.rideables().length, 1);
+    assert.equal(w.physics.carryables().length, 0);
+    assert.ok(w.physics.get('cart').ride);
+    assert.equal(w.physics.take('cart', 'me'), true);
+});
+
+test('nextSpeed() and nextTurn(): it speeds up at ACCEL to its speed, steers only as it rolls, unless it spins', () => {
+    const r = rideOf({speed: 3, turn: 60});
+    assert.ok(Math.abs(nextSpeed(0, 1, r, 0.1) - ACCEL * 0.1) < 1e-9);
+    assert.equal(nextSpeed(2.99, 1, r, 0.1), 3);
+    assert.ok(nextSpeed(0, -1, r, 10) === -1, 'backwards at its reverse speed');
+    assert.equal(nextSpeed(1, 0, r, 10), 0, 'no key: it stops');
+    assert.equal(nextTurn(0, 1, r, 1), 0, 'standing still, a bicycle does not turn');
+    assert.ok(Math.abs(nextTurn(3, 1, r, 1) - Math.PI / 3) < 1e-9, 'rolling, at its turn rate');
+    assert.ok(nextTurn(-3, 1, r, 1) < 0, 'backwards, the other way round');
+    assert.ok(Math.abs(nextTurn(0, 1, rideOf({turn: 60, spin: true}), 1) - Math.PI / 3) < 1e-9, 'one that spins turns');
+});
+
+test('getting on: the eyes go to its seat; W drives it forward along its front at its speed', async() => {
+    const w = await world([cart({speed: 3, step: 0.1, seat: [0, 1.2, -0.2]})]);
+    const before = pos(w);
+    assert.equal(w.ride.mount('cart'), true);
+    assert.ok(w.controls.handler, 'the controls are handed the drive');
+    assert.ok(w.said.includes('rideon'));
+    assert.ok(Math.abs(w.controls.handler.eye.y - (before.y + 1.2)) < 1e-6, 'eyes at the seat');
+    assert.ok(Math.abs(w.controls.handler.yaw) < 1e-6, 'facing its front');
+    const out = drive(w, {forward: 1, turn: 0}, 2);
+    const after = pos(w);
+    // 1.2 s speeding up to 3 m/s (1.8 m), then 0.8 s at 3 m/s (2.4 m).
+    assert.ok(after.z - before.z > 3.8 && after.z - before.z < 4.4, 'went 4.2 m: ' + (after.z - before.z));
+    assert.ok(Math.abs(after.x - before.x) < 1e-3, 'straight');
+    assert.ok(Math.abs(w.ride.riding().speed - 3) < 1e-6);
+    assert.ok(Math.abs(out.eye.z - (after.z - 0.2)) < 1e-6 && Math.abs(out.eye.y - (after.y + 1.2)) < 1e-6,
+        'the eyes ride along at the seat: ' + out.eye.toArray());
+    assert.equal(w.physics.get('cart').holder, 'me');
+});
+
+test('a wall stops it, short of the wall, and its speed drops to nothing', async() => {
+    const w = await world([cart()], [fixed('wall', [4, 1, 0.2], [0, 0.5, 3])]);
+    w.ride.mount('cart');
+    drive(w, {forward: 1, turn: 0}, 4);
+    const front = pos(w).z + 0.6;
+    assert.ok(front <= 2.9 + 1e-3, 'not into the wall: front at ' + front);
+    assert.ok(front > 2.7, 'up to it: front at ' + front);
+    assert.ok(Math.abs(w.ride.riding().speed) < 0.5, 'stopped: ' + w.ride.riding().speed);
+});
+
+test('a kerb lower than its step is driven up onto; a higher one stops it', async() => {
+    const low = await world([cart()], [fixed('kerb', [4, 0.08, 20], [0, 0.04, 11.5])]);
+    low.ride.mount('cart');
+    drive(low, {forward: 1, turn: 0}, 3);
+    const bottom = pos(low).y - 0.25;
+    assert.ok(pos(low).z > 2, 'over the kerb: ' + pos(low).z);
+    assert.ok(Math.abs(bottom - (0.08 + CONTACT_GAP)) < 2e-3, 'on top of it: bottom at ' + bottom);
+    const high = await world([cart()], [fixed('kerb', [4, 0.3, 4], [0, 0.15, 3.5])]);
+    high.ride.mount('cart');
+    drive(high, {forward: 1, turn: 0}, 3);
+    assert.ok(pos(high).z + 0.6 <= 1.5 + 1e-3, 'stopped at the high kerb: front at ' + (pos(high).z + 0.6));
+    assert.ok(pos(high).y < 0.3, 'not up it');
+});
+
+test('steering: A turns it left as it rolls; standing still it does not turn, unless it spins', async() => {
+    const w = await world([cart({speed: 3, turn: 60})]);
+    w.ride.mount('cart');
+    const out = drive(w, {forward: 0, turn: 1}, 1);
+    assert.ok(Math.abs(heading(w)) < 0.01, 'standing still: ' + heading(w));
+    assert.equal(out.turned, 0);
+    drive(w, {forward: 1, turn: 1}, 2);
+    assert.ok(heading(w) > 30, 'turned left as it rolled: ' + heading(w));
+    assert.ok(pos(w).x > 0.3, 'and went off to the left (+X): ' + pos(w).x);
+    const s = await world([cart({speed: 3, turn: 60, spin: true})]);
+    s.ride.mount('cart');
+    let turned = 0;
+    for (let t = 0; t < 1 - 1e-9; t += DT) {
+        turned += s.controls.handler.drive({forward: 0, turn: 1}, DT).turned;
+        s.physics.step(DT);
+    }
+    assert.ok(Math.abs(heading(s) - 60) < 1, 'one that spins turns on the spot: ' + heading(s));
+    assert.ok(Math.abs(turned * 180 / Math.PI - 60) < 1, 'and says how far, for the view: ' + turned);
+});
+
+test('getting off: X sets the rider down beside it, where a person fits, and lets go of it', async() => {
+    const w = await world([cart()]);
+    w.ride.mount('cart');
+    drive(w, {forward: 1, turn: 0}, 1);
+    const at = pos(w);
+    assert.equal(w.ride.key({code: 'KeyX', repeat: false, preventDefault: () => null}), true);
+    assert.equal(w.ride.riding(), null);
+    assert.ok(Array.isArray(w.controls.off), 'set down at a point');
+    assert.ok(Math.abs(Math.abs(w.controls.off[0] - at.x) - 0.75) < 1e-3, 'beside it: ' + w.controls.off);
+    assert.ok(Math.abs(w.controls.off[1]) < 0.01, 'on the floor: ' + w.controls.off);
+    assert.ok(!w.physics.get('cart').holder, 'let go');
+    assert.ok(w.said.includes('rideoff'));
+    assert.equal(w.ride.key({code: 'KeyX', repeat: false, preventDefault: () => null}), false, 'X is the carrying\'s again');
+});
+
+test('getting off: no room beside it keeps the rider on, and says so; an off point is used when it fits', async() => {
+    const w = await world([cart({speed: 3, off: [0, 0, -1.2]})], [], {canStand: () => false});
+    w.ride.mount('cart');
+    assert.equal(w.ride.getOff(), false);
+    assert.ok(w.ride.riding());
+    assert.ok(w.said.includes('ridenoroom'));
+    const v = await world([cart({speed: 3, off: [0, 0, -1.2]})]);
+    v.ride.mount('cart');
+    const at = pos(v);
+    v.ride.getOff();
+    assert.ok(Math.abs(v.controls.off[2] - (at.z - 1.2)) < 1e-3 && Math.abs(v.controls.off[0] - at.x) < 1e-3,
+        'at its off point, behind: ' + v.controls.off);
+});
+
+test('a teleport (the controls let go) gets off without setting the rider down again', async() => {
+    const w = await world([cart()]);
+    w.ride.mount('cart');
+    const h = w.controls.handler;
+    w.controls.handler = null;
+    h.onLeave('teleport');
+    assert.equal(w.ride.riding(), null);
+    assert.equal(w.controls.off, undefined, 'not put anywhere by the ride');
+    assert.ok(!w.physics.get('cart').holder);
+});

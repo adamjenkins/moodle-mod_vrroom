@@ -72,6 +72,7 @@ import {createCutScene, registerScene} from 'vrroomruntime_builtin/cutscene';
 import {createCreatures} from 'vrroomruntime_builtin/creatures';
 import {createPhysics} from 'vrroomruntime_builtin/physics';
 import {createCarry} from 'vrroomruntime_builtin/carry';
+import {createRide} from 'vrroomruntime_builtin/ride';
 import {createDeliveries} from 'vrroomruntime_builtin/deliveries';
 import {keepClear} from 'vrroomruntime_builtin/hudlayout';
 import {releaseRenderer, startRenderer} from 'vrroomruntime_builtin/glcontext';
@@ -117,7 +118,7 @@ const MESSAGE_TIME = 4000;
 /** The carrying notices shown as well as said (carry.js say()): what a sighted visitor would otherwise not know. */
 const SHOWN_CARRY = ['carryheld', 'carrysomeonehas', 'carrynothing', 'carryempty', 'carryspilt', 'carryheavy', 'carryhelping',
     'carryhelpoff', 'carryputheavy', 'carrywaiting', 'carryfarend', 'carrymovedwith',
-    'carrymovedwithsomeone'];
+    'carrymovedwithsomeone', 'rideheld', 'ridenoroom'];
 
 /** How often the wrist panel is refreshed (s). */
 const WRIST_INTERVAL = 0.5;
@@ -2112,7 +2113,8 @@ const run = (p) => { // eslint-disable-line complexity
     const controls = attach(camera, canvas, {
         obstacles: obstacleMeshes,
         // X, Backspace, P, V, the turn and hold keys carry things (carry.js); only on the canvas, never in a field.
-        onKey: (e) => letGoHelp(e) || carry.key(e) || (!!pointer && pointer.key(e)) || (!!inventory && inventory.key(e)),
+        onKey: (e) => letGoHelp(e) || ride.key(e) || carry.key(e) || (!!pointer && pointer.key(e))
+            || (!!inventory && inventory.key(e)),
         // While a thing is held: a right-button or Shift drag turns it, the wheel holds it nearer or further.
         holding: () => carry.holdingInView(),
         onDragTurn: (dx, dy) => carry.dragTurn(dx, dy),
@@ -2148,8 +2150,9 @@ const run = (p) => { // eslint-disable-line complexity
                 .catch((e) => Log.debug(e));
         },
         onClick: (ndc) => {
-            // Picking up, putting down (physics): before the room's things, so a carried thing goes where clicked.
-            if (carry.click(ndc)) {
+            // Getting on or off a thing ridden (ride.js), then picking up, putting down (physics): before the room's
+            // things, so a carried thing goes where clicked.
+            if (ride.click(ndc) || carry.click(ndc)) {
                 return true;
             }
             // A poke on another person's seated avatar comes before the characters (who talk first: characters.js).
@@ -3515,6 +3518,7 @@ const run = (p) => { // eslint-disable-line complexity
             const how = afterLostTake({needs: thingNeeds(key), live: !!(p.live && p.live.isJoined()), holder: holder,
                 distance: at ? helpDistance(me, at) : Infinity});
             heavyholds.delete(key);
+            ride.lost(key);
             carry.lost(key, holder ? peerName(holder) : '', how === 'help');
             if (how === 'help') {
                 startHelping(key);
@@ -3530,6 +3534,7 @@ const run = (p) => { // eslint-disable-line complexity
         },
         // Reset: everything back where it stood when the room was built, for everyone here (each is told).
         onReset: () => {
+            ride.reset();
             carry.reset();
             physics.load(current.handle, current.doc, {restart: true}).then((on) => {
                 obstacleversion++;
@@ -3596,6 +3601,28 @@ const run = (p) => { // eslint-disable-line complexity
         mayMove: (key) => heavyMayMove(key),
         carryPose: (key) => carryPose(key),
     });
+    // Things ridden (physics.ride: a bicycle, a cart; ride.js): got on like a seat, driven with the move keys or the stick.
+    const ride = createRide(THREE, {
+        camera: camera,
+        physics: physics,
+        sync: worldsync,
+        controls: controls,
+        root: () => current.handle.root,
+        say: sayCarry,
+        // Getting on counts as using it (a "ride the bicycle" task); a locked one stays put.
+        onMount: (key) => {
+            const id = key.split('#')[0];
+            if (!grabbed.has(id)) {
+                const status = session.record('interacted', 'object', id, sceneid());
+                if (status === 'locked') {
+                    showLocked();
+                    return false;
+                }
+                grabbed.add(id);
+            }
+            return true;
+        },
+    });
     // Carried pieces: took and carried, and the pieces the room's rules use up (remove_object) and bring back.
     const deliveries = createDeliveries({
         record: (verb, type, id, piece) => session.record(verb, type, id, sceneid(), piece),
@@ -3644,6 +3671,7 @@ const run = (p) => { // eslint-disable-line complexity
      */
     const leaveWorld = () => {
         worldsync.leaveRoom();
+        ride.reset();
         carry.reset();
         if (myhelp) {
             stopHelping(false);
@@ -3657,6 +3685,7 @@ const run = (p) => { // eslint-disable-line complexity
         if (stopped || handle !== current.handle) {
             return;
         }
+        ride.reset();
         carry.reset();
         worldsync.enterRoom();
         physics.load(handle, current.doc).then((on) => {
@@ -4890,6 +4919,9 @@ const run = (p) => { // eslint-disable-line complexity
         carryTake: (key) => carry.take(key),
         // A drag sliding a rod, as the controls make one (points of the view, -1..1).
         carrySlideStart: (ndc) => carry.slideStart(ndc),
+        rideOn: (key) => ride.mount(key),
+        rideOff: () => ride.getOff(),
+        riding: () => ride.riding(),
         carrySlideTo: (ndc) => carry.slideTo(ndc),
         carrySlideEnd: () => carry.slideEnd(),
         // A piece several carry: its grips in the world now, and whose is which (heavy.js; the side-view walk).
@@ -5262,6 +5294,7 @@ const run = (p) => { // eslint-disable-line complexity
             }
             // The carry bar's listener (the bar outlives this run), and the physics for good (a load still waiting for
             // the engine builds nothing).
+            ride.dispose();
             carry.dispose();
             physics.close();
             timer.dispose();

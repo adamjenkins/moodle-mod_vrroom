@@ -506,6 +506,9 @@ export const attach = (camera, canvas, options = {}) => {
     let ride = null;
     // Sitting on a seat ({onLeave(reason)}): the walker stays put, looking about; a move asks to stand up.
     let seated = null;
+    // Riding a thing (ride.js: {drive(input, dt), onLeave(reason)}): the move and turn keys and the stick drive it, the
+    // eyes go where it says.
+    let mounted = null;
     let routeid = 0;
     let queued = null;
     // The turn towards a point at the end of a route: {from, to, time} (radians), or null.
@@ -2979,7 +2982,7 @@ export const attach = (camera, canvas, options = {}) => {
         queued = null;
         turning = null;
         const handled = options.onClick ? options.onClick(point) : false;
-        if (!handled && walk && movement === 'walk') {
+        if (!handled && walk && movement === 'walk' && !mounted) {
             walkToFloor(point);
         }
     };
@@ -3487,6 +3490,21 @@ export const attach = (camera, canvas, options = {}) => {
                 apply();
                 return;
             }
+            if (mounted) {
+                // Riding: forward and back go and brake, the turn keys and the stick steer (the mouse still looks about).
+                const keysnow = readKeys();
+                const out = mounted.drive({forward: keysnow.forward - stickinput.y, turn: keysnow.turn - stickinput.x}, step);
+                if (out) {
+                    position.set(out.eye.x, out.eye.y - eye, out.eye.z);
+                    // The eyes ride with it, up a kerb too: no floor lag.
+                    showny = position.y;
+                    yaw += out.turned;
+                } else {
+                    mounted = null;
+                }
+                apply();
+                return;
+            }
             const input = readKeys();
             if (input.turn !== 0 && route) {
                 // A turn key during a walk: the visitor's look wins until the walk ends.
@@ -3525,6 +3543,13 @@ export const attach = (camera, canvas, options = {}) => {
             settle = null;
             ride = null;
             leaveSeat('teleport');
+            if (mounted) {
+                const was = mounted;
+                mounted = null;
+                if (typeof was.onLeave === 'function') {
+                    was.onLeave('teleport');
+                }
+            }
             if (movement !== 'walk' && !flyonly) {
                 setMovement('walk', false);
             }
@@ -3873,6 +3898,9 @@ export const attach = (camera, canvas, options = {}) => {
          * @returns {boolean} Whether the sitting began.
          */
         sit(point, seatyaw, onLeave, via, lookpitch = 0) {
+            if (mounted) {
+                return false;
+            }
             const from = [position.x, position.y, position.z];
             const to = point.map(Number);
             const path = [from];
@@ -3928,6 +3956,61 @@ export const attach = (camera, canvas, options = {}) => {
          */
         getLook() {
             return {yaw: yaw, pitch: pitch};
+        },
+
+        /**
+         * Get on a thing that is ridden (ride.js): the eyes go to its seat, facing its front, and from now on update()
+         * hands the move and turn input to handler.drive(input, dt), which returns where the eyes are and how far it
+         * turned ({eye: world THREE.Vector3, turned: radians}) or null (got off).
+         *
+         * @param {Object} handler {eye: THREE.Vector3, yaw: its front's yaw (radians, atan2(x, z)), drive, onLeave(reason)}
+         * @returns {boolean}
+         */
+        mount(handler) {
+            if (!handler || typeof handler.drive !== 'function') {
+                return false;
+            }
+            leaveSeat('ride');
+            seated = null;
+            route = null;
+            queued = null;
+            turning = null;
+            ride = null;
+            settle = null;
+            mounted = handler;
+            position.set(handler.eye.x, handler.eye.y - eye, handler.eye.z);
+            showny = position.y;
+            // Yaw θ looks toward (−sin θ, 0, −cos θ); its front is (sin ψ, 0, cos ψ): θ = ψ + π.
+            yaw = Number(handler.yaw) + Math.PI;
+            pitch = 0;
+            apply();
+            return true;
+        },
+
+        /**
+         * Get off (ride.js): a short ride to a floor point beside it, or stay where one is (null).
+         *
+         * @param {number[]|null} point [x, y, z] floor.
+         * @returns {boolean}
+         */
+        unmount(point) {
+            if (!mounted) {
+                return false;
+            }
+            mounted = null;
+            if (!Array.isArray(point)) {
+                return true;
+            }
+            return this.rideAlong([[position.x, position.y, position.z], point.map(Number)], SIT_TIME, null, {seat: true});
+        },
+
+        /**
+         * Whether the walker rides a thing.
+         *
+         * @returns {boolean}
+         */
+        isMounted() {
+            return mounted !== null;
         },
 
         /**
