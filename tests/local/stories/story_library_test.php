@@ -302,6 +302,36 @@ final class story_library_test extends \advanced_testcase {
         $this->assertSame('counter', $objectives['visit-counter']['zone']);
     }
 
+    /**
+     * The airport story's roles (owner, 2026-12-22: "if your role is to be the security guard, then suddenly you're
+     * wearing the security guard's outfit"): the staff roles wear what the story's people in those jobs wear, the
+     * passenger their own clothes, and each staff role is taken on the staff side of its role-play place.
+     */
+    public function test_the_airport_story_dresses_its_staff_roles_as_its_people(): void {
+        global $CFG;
+        $zip = new \ZipArchive();
+        $this->assertTrue($zip->open($CFG->dirroot . '/mod/vrroom/stories/airport.vrpack') === true);
+        $graph = json_decode($zip->getFromName('graph.json'), true);
+        $scene = json_decode($zip->getFromName('scenes/airport.json'), true);
+        $zip->close();
+        $this->assertSame([], \mod_vrroom\local\graph\graph_validator::validate($graph));
+        $roles = array_column($graph['roles'], null, 'id');
+        $outfit = fn(string $id) => array_column($scene['characters'], null, 'id')[$id]['look']['avatar']['outfit'];
+        $this->assertSame('security', $roles['security-officer']['costume']);
+        $this->assertSame($outfit('c-airport-security-officer'), $roles['security-officer']['costume']);
+        $this->assertSame($outfit('c-airport-security-officer-2'), $roles['security-officer']['costume']);
+        $this->assertSame($outfit('c-airport-checkin-agent'), $roles['checkin-agent']['costume']);
+        $this->assertSame($outfit('c-airport-gate-agent'), $roles['gate-agent']['costume']);
+        $this->assertSame($outfit('c-airport-cafe-server'), $roles['cafe-assistant']['costume']);
+        $this->assertArrayNotHasKey('costume', $roles['passenger']);
+        $this->assertSame(['security#b', 'checkin#b', 'gate#b', 'cafe#b'], [$roles['security-officer']['spot'],
+            $roles['checkin-agent']['spot'], $roles['gate-agent']['spot'], $roles['cafe-assistant']['spot']]);
+        // No task is for some roles only: every student still has the whole story, whatever they wear.
+        foreach ($graph['objectives'] as $objective) {
+            $this->assertArrayNotHasKey('roles', $objective, $objective['id']);
+        }
+    }
+
     public function test_the_stories_that_come_with_the_plugin_make_working_rooms(): void {
         global $DB;
         $this->resetAfterTest();
