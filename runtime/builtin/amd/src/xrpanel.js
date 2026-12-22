@@ -903,6 +903,32 @@ class XrPanels extends XrCard {
 }
 
 /**
+ * Open things on a headset's panels, which take a moment to make: at once when they are there, else as soon as they are (the last
+ * thing chosen in the meantime), and a word when they cannot be made. A click there must never do nothing.
+ *
+ * @param {Object} env {panels() → the panels or null, make() → a promise of them (null: it failed), wanted() → whether the headset
+ *     is still on, failed()}
+ * @returns {Function} (open: Function given the panels)
+ */
+export const openWhenReady = (env) => {
+    let latest = 0;
+    return (open) => {
+        const mine = ++latest;
+        const made = env.panels();
+        if (made) {
+            open(made);
+            return;
+        }
+        env.make().then((panels) => {
+            if (mine !== latest || !env.wanted()) {
+                return undefined;
+            }
+            return panels ? open(panels) : env.failed();
+        }).catch((error) => Log.debug(error));
+    };
+};
+
+/**
  * Create the in-world panels of an XR session.
  *
  * @param {Object} THREE The three.js module.

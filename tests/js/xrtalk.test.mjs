@@ -38,6 +38,7 @@ window.getComputedStyle = () => ({backgroundColor: '#fff', color: '#111', border
 
 const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
 const {createCharacters} = await import('../../runtime/builtin/amd/src/characters.js');
+const {openWhenReady} = await import('../../runtime/builtin/amd/src/xrpanel.js');
 const {createXrTalk, placeTalk} = await import('../../runtime/builtin/amd/src/xrtalk.js');
 
 const LONG = Array.from({length: 120}, (one, i) => 'word' + i).join(' ');
@@ -156,6 +157,46 @@ test('An AI person talks by the script there', async() => {
     r.c.selectRay(r.point([0, 1.2, -2]));
     r.run(0.2);
     assert.deepEqual(r.actions(), ['close', 'choice:0', 'choice:1']);
+});
+
+test('What the room says is a strip in the view for its time, before a line in passing', async() => {
+    const r = await room([person('anna', [0, 0, -2])]);
+    r.talk.say('This is locked.', 1);
+    r.run(0.2);
+    assert.equal(r.talk.state().passing, 'This is locked.');
+    assert.ok(drawn.includes('This is locked.'));
+    r.run(1.2);
+    assert.equal(r.talk.state().passing, '');
+});
+
+test('A question chosen before the panels are there opens when they are, the last one chosen; none in the page; a failure is said', async() => {
+    let made = null;
+    let ready = null;
+    let there = true;
+    const opened = [];
+    const failed = [];
+    const open = openWhenReady({panels: () => made, make: () => new Promise((resolve) => {
+        ready = resolve;
+    }), wanted: () => there, failed: () => failed.push('said')});
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    open((panel) => opened.push(panel + ' first'));
+    open((panel) => opened.push(panel + ' second'));
+    ready('panel');
+    await settle();
+    assert.deepEqual([opened, failed], [['panel second'], []]);
+    open((panel) => opened.push(panel + ' off'));
+    there = false;
+    ready('panel');
+    await settle();
+    assert.equal(opened.length, 1, 'the headset is off');
+    there = true;
+    open(() => opened.push('never'));
+    ready(null);
+    await settle();
+    assert.deepEqual([opened.length, failed], [1, ['said']]);
+    made = 'panel';
+    open((panel) => opened.push(panel + ' at once'));
+    assert.equal(opened[1], 'panel at once');
 });
 
 const SIZE = {width: 0.6, height: 0.5};

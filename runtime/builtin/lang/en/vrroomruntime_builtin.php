@@ -863,6 +863,7 @@ $string['weatherstarts_winter'] = 'Winter comes: snow lies on the ground.';
 $string['webglunavailable'] = 'Your browser cannot show 3D content. Use the list view instead.';
 $string['worldnotshared'] = 'This live room\'s server is older: things you move and plates you press are not shared with the others.';
 $string['xranswered'] = 'Answered';
+$string['xrcannotopen'] = 'This could not be opened. Point at it and try again.';
 $string['xrchoosemany'] = 'Choose one or more answers.';
 $string['xrchooseone'] = 'Choose one answer.';
 $string['xrclose'] = 'Close';

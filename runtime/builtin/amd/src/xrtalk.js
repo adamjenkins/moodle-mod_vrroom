@@ -178,7 +178,7 @@ const coloursOf = (bubble) => {
  * @param {Object} env {parent: Object3D the panels are added to, camera: the XR camera, floor() (y under the visitor),
  *     talk() → {bubble, head: [x, y, z] (the speaker's, in the world), unasked} or null, passing() → the element of a line
  *     in passing or null, clear(from, to), reducedMotion()}
- * @returns {Object} {update(dt), getTargets(), select(object), isOpen(), state(), dispose()}
+ * @returns {Object} {update(dt), getTargets(), select(object), isOpen(), say(text, seconds), state(), dispose()}
  */
 export const createXrTalk = (THREE, env) => {
     const panel = new XrCard(THREE, PANEL);
@@ -195,6 +195,8 @@ export const createXrTalk = (THREE, env) => {
     let page = 0;
     let place = null;
     let stripped = '';
+    // What the room itself says there: {text, left (seconds)}.
+    let notice = null;
     let stripyaw = null;
     let wait = 0;
     let pulse = 0;
@@ -318,16 +320,16 @@ export const createXrTalk = (THREE, env) => {
     };
 
     const showPassing = () => {
-        const element = env.passing();
+        const element = notice ? null : env.passing();
         const parts = element && isShown(element, element) ? Array.from(element.children).map((one) => one.textContent.trim()) : [];
-        const text = parts.filter((part) => part).join(': ');
+        const text = notice ? notice.text : parts.filter((part) => part).join(': ');
         if (text !== stripped) {
             stripped = text;
             strip.clearMeshes();
             strip.group.visible = !!text;
             stripyaw = null;
             if (text) {
-                strip.colours = coloursOf(element);
+                strip.colours = element ? coloursOf(element) : panel.colours;
                 strip.build({paragraphs: [{text: text, style: 'body'}]});
             }
         }
@@ -383,6 +385,9 @@ export const createXrTalk = (THREE, env) => {
         update(dt) {
             const seconds = Number(dt) || 0;
             wait -= seconds;
+            if (notice && (notice.left -= seconds) <= 0) {
+                notice = null;
+            }
             if (wait <= 0) {
                 wait = LOOK;
                 showTalk();
@@ -392,6 +397,17 @@ export const createXrTalk = (THREE, env) => {
                 pulse = Math.max(0, pulse - seconds);
                 panel.group.scale.setScalar(1 + 0.05 * Math.sin(Math.PI * pulse / PULSE));
             }
+        },
+
+        /**
+         * Something the room says, low in the view for its time.
+         *
+         * @param {string} text The words.
+         * @param {number} seconds How long.
+         */
+        say(text, seconds) {
+            notice = {text: text, left: seconds};
+            wait = 0;
         },
 
         /** @returns {Object} {said, buttons: [{action, at: [x, y, z] in the world}], passing (the strip's text)}, for tests. */

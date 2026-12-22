@@ -46,7 +46,7 @@ import {restartRoom, startSpot} from 'vrroomruntime_builtin/previewstate';
 import {createPanels, nextObjective, createInventory} from 'vrroomruntime_builtin/panels';
 import {detect, createXr, createWristPanel} from 'vrroomruntime_builtin/xr';
 import {createXrInput} from 'vrroomruntime_builtin/xrinput';
-import {createXrPanels} from 'vrroomruntime_builtin/xrpanel';
+import {createXrPanels, openWhenReady} from 'vrroomruntime_builtin/xrpanel';
 import {createXrTalk} from 'vrroomruntime_builtin/xrtalk';
 import {briefOf as liveFallbackBrief} from 'vrroomruntime_builtin/live/fallback';
 import {createStagebar, isStageFullscreen} from 'vrroomruntime_builtin/stagebar';
@@ -373,9 +373,9 @@ const showMissingRoom = (root, doc, strings) => {
  */
 const prepareRoom = (base, values) => {
     const {root, session, config, live, stage, canvas, scenes} = base;
-    const [loading, modelfailed, locked, entervr, enterar, entermr, exitxr, xrinsecure, xrfailed, xrplace,
+    const [loading, modelfailed, locked, entervr, enterar, entermr, exitxr, xrinsecure, xrfailed, xrplace, xrcannotopen,
         panoramafailed, closelabel, roomfailed, roomfailedreason, roommissing] = values;
-    const strings = {loading, modelfailed, locked, entervr, enterar, entermr, exitxr, xrinsecure, xrfailed, xrplace,
+    const strings = {loading, modelfailed, locked, entervr, enterar, entermr, exitxr, xrinsecure, xrfailed, xrplace, xrcannotopen,
         panoramafailed, closelabel, roomfailed, roomfailedreason, roommissing};
     // Teachers (preview, or the prototype's test aids) see why a room's model failed.
     const explain = !!config.preview;
@@ -475,6 +475,7 @@ export const start = (root, session, config, options = {}) => {
         {key: 'xrinsecure', component: 'vrroomruntime_builtin'},
         {key: 'xrfailed', component: 'vrroomruntime_builtin'},
         {key: 'xrplace', component: 'vrroomruntime_builtin'},
+        {key: 'xrcannotopen', component: 'vrroomruntime_builtin'},
         {key: 'panoramaloadfailed', component: 'vrroomruntime_builtin'},
         {key: 'closebuttontitle', component: 'core'},
         {key: 'roommodelfailed', component: 'vrroomruntime_builtin'},
@@ -1031,6 +1032,8 @@ const run = (p) => { // eslint-disable-line complexity
         if (xrmode && worldPanels()) {
             if (xrpanels) {
                 xrpanels.showMessage(text);
+            } else if (xrtalk) {
+                xrtalk.say(text, MESSAGE_TIME / 1000);
             }
             return;
         }
@@ -1067,11 +1070,12 @@ const run = (p) => { // eslint-disable-line complexity
         notify(lockedsaid, 'warning');
     };
 
+    const openInHeadset = openWhenReady({panels: () => xrpanels, make: () => ensureXrPanels(), wanted: () => worldPanels(),
+        failed: () => notify(strings.xrcannotopen, 'warning')});
+
     const openHotspot = (hotspot) => {
         if (worldPanels()) {
-            if (xrpanels) {
-                xrpanels.openInteractable(hotspot);
-            }
+            openInHeadset((made) => made.openInteractable(hotspot));
         } else {
             panels.openInteractable(hotspot);
         }
@@ -1079,9 +1083,7 @@ const run = (p) => { // eslint-disable-line complexity
 
     const openQuestion = (slot) => {
         if (worldPanels()) {
-            if (xrpanels) {
-                xrpanels.openQuestion(Number(slot));
-            }
+            openInHeadset((made) => made.openQuestion(Number(slot)));
         } else {
             panels.openQuestion(Number(slot));
         }
