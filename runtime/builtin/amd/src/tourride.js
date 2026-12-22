@@ -15,7 +15,7 @@
 
 /**
  * Carried behind a guide (tour.js): the visitor's eyes go along the way the guide went, BEHIND it, to a viewing place at each
- * stop. Kept by distance along that way, on a clock of its own, so that a slow computer is not left behind. They look and turn
+ * stop. Kept by distance along that way, so that a slow computer is not left behind, and never leaping. They look and turn
  * as they like; until they do, the view eases along the way and to what is shown. With reduced motion nothing glides: a fade to
  * each stop.
  *
@@ -32,9 +32,15 @@ import {tourPlaces} from 'vrroomruntime_builtin/tourplaces';
 /**
  * How it goes. behind: how far along the way behind the guide (m); most: the fastest it goes (m/s), and hurry when it is
  * more than far (m) behind that; push: how long (s) a push of the keys or the stick must last to step off; turn: how
- * fast the view eases round.
+ * fast the view eases round, never faster than spin (radians a second).
  */
-export const RIDE = Object.freeze({behind: 2, most: 3, far: 4, hurry: 6, push: 0.3, turn: 1.8});
+export const RIDE = Object.freeze({behind: 2, most: 3, far: 4, hurry: 6, push: 0.3, turn: 1.8, spin: 0.9});
+
+/** The most of one frame's time that counts (s). */
+const FRAME = 0.1;
+
+/** How long (ms) the search for viewing places may take of a frame. */
+const BUDGET = 3;
 
 /** Height of the eyes over the floor (m), as controls.js takes it back off. */
 const EYE = 1.6;
@@ -107,10 +113,130 @@ const turnTo = (from, to) => ((((to - from) % (2 * Math.PI)) + 3 * Math.PI) % (2
 const lookTo = (from, to) => Math.atan2(-(to[0] - from[0]), -(to[2] - from[2]));
 
 /**
+ * How something is shown: the guide beside it, the visitor before it, neither in the other's way (m, degrees): the visitor's
+ * distance, tried in this order; how far off and how far round to one side the guide stands.
+ */
+const SHOW = Object.freeze({view: [2.3, 1.9, 2.8, 1.5], beside: [1.5, 1.8, 1.25], round: [50, 62, 40, 75]});
+
+/**
+ * Look for where a guide and a visitor stand to look at a thing, a step of the search at a time: every spot tried costs a
+ * dozen looks through the room.
+ *
+ * @param {number[]} shows The thing.
+ * @param {number[]} from Where the guide comes from.
+ * @param {Object} room As createShowing().
+ * @param {number} near How far before it (m) the look at it ends: a picture is seen from its front only when that is little,
+ *     and a statue, whose own body is in the way, when it is more.
+ * @yields {undefined}
+ * @returns {Object|null} As createShowing() of().
+ */
+const search = function* (shows, from, room, near) {
+    const seen = (angle, radius) => {
+        const x = shows[0] + Math.sin(angle) * radius;
+        const z = shows[2] + Math.cos(angle) * radius;
+        const y = room.floor(x, z, shows[1] - EYE);
+        if (y === null || y === undefined || Math.abs(shows[1] - EYE - y) > 1.5) {
+            return null;
+        }
+        const front = [shows[0] + Math.sin(angle) * near, Math.max(shows[1], y + 1.2), shows[2] + Math.cos(angle) * near];
+        return room.sight([x, y + EYE, z], front) ? [x, y, z] : null;
+    };
+    const open = [];
+    for (let i = 0; i < 16; i++) {
+        if (seen(i * Math.PI / 8, 1.7)) {
+            open.push(i * Math.PI / 8);
+        }
+        yield;
+    }
+    if (!open.length) {
+        return null;
+    }
+    const mean = [0, 1].map((axis) => open.reduce((sum, a) => sum + (axis ? Math.cos(a) : Math.sin(a)), 0) / open.length);
+    // Open all round (a statue): from the side the guide comes from.
+    const way = Math.hypot(...mean) > 0.25 ? Math.atan2(...mean) : Math.atan2(from[0] - shows[0], from[2] - shows[2]);
+    const first = function* (tries) {
+        for (const [angle, radius] of tries) {
+            const spot = seen(angle, radius);
+            if (spot && room.canStand(spot)) {
+                return spot;
+            }
+            yield;
+        }
+        return null;
+    };
+    const visitor = yield* first(SHOW.view.flatMap((radius) => [0, 0.2, -0.2].map((off) => [way + off, radius])));
+    if (!visitor) {
+        return null;
+    }
+    const sides = [1, -1].map((side) => [side, far([shows[0] + Math.sin(way + side) * 1.5, from[1],
+        shows[2] + Math.cos(way + side) * 1.5], from)]).sort((a, b) => a[1] - b[1]).map(([side]) => side);
+    const guide = yield* first(SHOW.round.flatMap((round) => sides.flatMap((side) =>
+        SHOW.beside.map((radius) => [way + side * round * Math.PI / 180, radius]))));
+    // The visitor's view comes first: with no room beside the thing the guide stands where it fits.
+    return {guide: guide && far(visitor, guide) > 0.9 ? guide : null, visitor: visitor};
+};
+
+/**
+ * Where a guide and a visitor stand to look at a thing: found from the room itself, as nothing says which way a thing faces.
+ * Its open side is where it is seen from. The search runs a little each frame (tick()), long before the place is needed.
+ *
+ * @param {Object} room {canStand(point), sight(from, to), floor(x, z, near) → the floor's height there, or null, now() (ms)}
+ * @returns {Object} {prepare(shows, from), ready(shows) → whether its search is over, of(shows, from) → {visitor: [x, y, z],
+ *     guide: [x, y, z] or null (no room beside it)} or null (nobody can stand before it), tick(), forget()}
+ */
+export const createShowing = (room) => {
+    const found = new Map();
+    const searches = new Map();
+    const both = function* (shows, from) {
+        return (yield* search(shows, from, room, 0.08)) || (yield* search(shows, from, room, 0.4));
+    };
+    const advance = (key) => {
+        const {done, value} = searches.get(key).next();
+        if (done) {
+            searches.delete(key);
+            found.set(key, value);
+        }
+        return done;
+    };
+    return {
+        prepare(shows, from) {
+            const key = String(shows);
+            if (!found.has(key) && !searches.has(key)) {
+                searches.set(key, both(shows, from));
+            }
+        },
+        ready: (shows) => !searches.has(String(shows)),
+        of(shows, from) {
+            const key = String(shows);
+            this.prepare(shows, from);
+            while (searches.has(key)) {
+                advance(key);
+            }
+            return found.get(key);
+        },
+        tick() {
+            const start = room.now();
+            // One spot at least, and no more than a small part of a frame.
+            while (searches.size) {
+                advance(searches.keys().next().value);
+                if (room.now() - start > BUDGET) {
+                    return;
+                }
+            }
+        },
+        forget() {
+            found.clear();
+            searches.clear();
+        },
+    };
+};
+
+/**
  * The ride of one visitor.
  *
  * @param {Object} env {controls, vector(x, y, z) → THREE.Vector3, findPath(from, to), canStand(point), sight(from, to) → whether
- *     nothing solid is between, reduced() → whether nothing may glide, fade(move) → whether it began (fades to black, moves,
+ *     nothing solid is between, showing (createShowing()), reduced() → whether nothing may glide, fade(move) → whether it
+ *     began (fades to black, moves,
  *     fades in), now() (ms)}
  * @returns {Object} {board({at() (the guide's feet), stays, off()}) → whether they are carried now, leave() (the guide sets
  *     off), arrive(guide, shows, place) (it is at a stop: the place-th viewing place), hold(on), setDown(), riding()}
@@ -179,6 +305,7 @@ export const createTourRide = (env) => {
         let turned = 0;
         if (!ride.theirs && goal && far(goal, ride.feet) > 0.3) {
             turned = turnTo(now, lookTo(ride.feet, goal)) * (1 - Math.exp(-RIDE.turn * seconds));
+            turned = Math.max(-RIDE.spin * seconds, Math.min(RIDE.spin * seconds, turned));
         }
         ride.yaw = now + turned;
         return turned;
@@ -216,7 +343,8 @@ export const createTourRide = (env) => {
         passenger: true,
         drive(input) {
             const now = env.now();
-            const seconds = Math.min(1, Math.max(0, (now - ride.clock) / 1000));
+            // A frame that came late is no reason to leap: the guide and the walker count no more than this of one either.
+            const seconds = Math.min(FRAME, Math.max(0, (now - ride.clock) / 1000));
             ride.clock = now;
             const pushed = Math.max(Math.abs(input.forward), Math.abs(input.right)) > 0.3;
             ride.pushed = pushed ? ride.pushed + seconds : 0;
@@ -231,6 +359,7 @@ export const createTourRide = (env) => {
                 doJump();
             } else if (!ride.held && !ride.fades) {
                 there = goOn(seconds);
+                ride.settled = there && !ride.behind;
             }
             return {eye: eyeAt(ride.feet), turned: easeView(seconds, there)};
         },
@@ -291,8 +420,10 @@ export const createTourRide = (env) => {
             if (!ride) {
                 return;
             }
+            // One visitor stands right before what is shown; a group shares the room round the guide.
+            const best = place === 0 && shows ? env.showing.of(shows, guide) : null;
             const chest = (p) => [p[0], p[1] + 1.4, p[2]];
-            const spots = tourPlaces({guide: guide, shows: shows, faces: 0}, place + 1,
+            const spots = best ? [{at: best.visitor, look: shows}] : tourPlaces({guide: guide, shows: shows, faces: 0}, place + 1,
                 {canStand: env.canStand, reaches: (p) => env.sight(chest(p), chest(guide))});
             const spot = spots[place] || spots[spots.length - 1];
             ride.look = spot ? spot.look : (shows || guide);
@@ -306,6 +437,7 @@ export const createTourRide = (env) => {
                 ride.gone = 0;
             }
             ride.behind = false;
+            ride.settled = false;
         },
 
         hold(on) {
@@ -323,6 +455,9 @@ export const createTourRide = (env) => {
                 env.controls.stepOff(good);
             }
         },
+
+        // At its viewing place, or on no way at all.
+        settled: () => !ride || (ride.fades ? !ride.jump : !!ride.settled),
 
         riding: () => !!ride,
     };

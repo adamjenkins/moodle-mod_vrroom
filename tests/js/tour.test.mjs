@@ -36,8 +36,9 @@ const {attach} = await import('../../runtime/builtin/amd/src/controls.js');
 const {createWalk} = await import('../../runtime/builtin/amd/src/environment.js');
 const {createCharacters} = await import('../../runtime/builtin/amd/src/characters.js');
 const {createOpenBetween} = await import('../../runtime/builtin/amd/src/portals.js');
-const {createTourRide, createRail} = await import('../../runtime/builtin/amd/src/tourride.js');
+const {createShowing, createTourRide, createRail} = await import('../../runtime/builtin/amd/src/tourride.js');
 const {barButtons} = await import('../../runtime/builtin/amd/src/tourbar.js');
+const {passes} = await import('../../runtime/builtin/amd/src/tourplaces.js');
 const {nextTourStep, readingTime, startsTour, tourOf} = await import('../../runtime/builtin/amd/src/tour.js');
 
 const ROOT = new URL('../../environments/builtin/', import.meta.url);
@@ -104,9 +105,12 @@ const room = async(change = {}) => {
     let bar = null;
     let fades = 0;
     const busy = {on: false};
+    const sight = createOpenBetween(THREE, () => solids, () => []);
+    const showing = createShowing({canStand: (q) => controls.canStand(q), sight: sight,
+        floor: (x, z, near) => controls.floorAt(x, z, near), now: () => performance.now()});
     const ride = createTourRide({controls: controls, vector: (x, y, z) => new THREE.Vector3(x, y, z),
         findPath: (from, to) => controls.findPathBetween(from, to), canStand: (q) => controls.canStand(q),
-        sight: createOpenBetween(THREE, () => solids, () => []), reduced: () => !!change.reduced, now: () => now,
+        sight: sight, showing: showing, reduced: () => !!change.reduced, now: () => now,
         fade: (move) => {
             fades++;
             move();
@@ -122,7 +126,7 @@ const room = async(change = {}) => {
         findPath: (from, to) => controls.findPathBetween(from, to), canStand: (q) => controls.canStand(q),
         loadModel: () => Promise.resolve({createAvatar: () => avatar}),
         guidance: () => ({scenes: [], graph: {}, done: () => false, gone: () => false}),
-        tour: {may: () => true, busy: () => busy.on, ride: ride, question: change.question || (() => null), ask: change.ask || noop,
+        tour: {may: () => true, busy: () => busy.on, ride: ride, showing: showing, question: change.question || (() => null), ask: change.ask || noop,
             onChange: (state) => {
                 bar = state;
             }}});
@@ -142,6 +146,12 @@ const room = async(change = {}) => {
         },
         key: (code, on = true) => (on ? canvas.fire('keydown', {code: code, repeat: false, preventDefault: noop})
             : canvas.fire('blur', {})),
+        // The page stands still for so long, then goes on.
+        stall: (seconds) => {
+            now += seconds * 1000;
+            controls.update(seconds);
+            c.update(seconds, now);
+        },
         run: (seconds, until = () => false, fps = 30) => {
             for (let i = 0; i < seconds * fps && !until(); i++) {
                 now += 1000 / fps;
@@ -174,12 +184,17 @@ const away = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
     };
     for (const [stop, height] of [['s1', 0], ['s2', 0], ['s3', 3.6], ['s4', 3.6]]) {
         assert.ok(r.run(900, () => step() || (r.tour() || {}).step === 'say' && r.tour().line === stop, fps), 'at ' + stop);
-        r.run(5, step, fps);
+        assert.ok(r.run(120, () => step() || r.ride.settled(), fps), 'there: ' + stop);
+        assert.equal(r.tour().line, stop, 'she has not gone on before one could look');
         const me = r.controls.getPosition();
         seen.push(me);
         assert.ok(Math.abs(me[1] - height) < 0.3, `${stop}: at height ${me[1]}`);
         assert.ok(away(me, r.guide().at) < 4, `${stop}: ${away(me, r.guide().at)} m from her`);
         assert.ok(r.controls.canStand(me), stop + ': where one can stand');
+        const [, shown] = PICTURES.map((one) => [one.id, one.position]).find(([id]) => id === LINES[stop].point);
+        const seenpast = passes(me, shown, r.guide().at);
+        assert.ok(seenpast > 0.6, `${stop}: she hides the picture: ${seenpast} m beside the view of it`);
+        assert.ok(Math.hypot(me[0] - shown[0], me[2] - shown[2]) < 3.2, stop + ': near enough to see it');
         if (stop === 's2') {
             r.run(20, step, fps);
             assert.equal(r.tour().line, 's2', 'a line with a choice waits');
@@ -199,6 +214,44 @@ const away = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
     r.run(300, () => !r.guide().lead, fps);
     assert.ok(away(r.guide().at, GUIDE.place.position) < 0.3, 'and home');
 }));
+
+test('The view never jumps nor whips round: not at a stop, on the stairs, at a corner, or after the page stood still', async() => {
+    const r = await room();
+    r.start();
+    let was = {at: r.controls.getPosition(), yaw: r.controls.getLook().yaw};
+    const worst = {step: 0, turn: 0, climb: 0};
+    const look = () => {
+        const at = r.controls.getPosition();
+        const {yaw} = r.controls.getLook();
+        const turn = Math.abs(((yaw - was.yaw + 3 * Math.PI) % (2 * Math.PI)) - Math.PI) * 180 / Math.PI;
+        worst.step = Math.max(worst.step, Math.hypot(at[0] - was.at[0], at[2] - was.at[2]));
+        worst.climb = Math.max(worst.climb, Math.abs(at[1] - was.at[1]));
+        worst.turn = Math.max(worst.turn, turn);
+        was = {at: at, yaw: yaw};
+    };
+    let frames = 0;
+    let longest = 0;
+    let began = performance.now();
+    r.run(400, () => {
+        longest = Math.max(longest, performance.now() - began);
+        began = performance.now();
+        look();
+        frames++;
+        if (frames % 97 === 0) {
+            r.stall(1);
+            look();
+        }
+        if (r.tour() && r.tour().line === 's2' && r.tour().step === 'say' && r.labels().includes('A suitcase.')) {
+            r.choose('A suitcase.');
+        }
+        return !r.tour();
+    });
+    assert.equal(r.tour(), null, 'to the end');
+    process.stdout.write(`# longest frame ${Math.round(longest)} ms\n`);
+    assert.ok(worst.step < 0.45, `a step of ${worst.step} m in one frame`);
+    assert.ok(worst.climb < 0.25, `up ${worst.climb} m in one frame`);
+    assert.ok(worst.turn < 8, `a turn of ${worst.turn} degrees in one frame`);
+});
 
 test('A push steps off, looking and turning do not; Follow is offered again, and carries on from there', async() => {
     const r = await room();
@@ -296,6 +349,16 @@ test('A visitor who walks behind her at an ordinary pace has her a few steps ahe
     assert.ok(r.run(120, come));
     assert.ok(most < 4.5, 'at most ' + most + ' m apart');
     assert.equal(r.did.filter((what) => what === 'beckon').length, 0);
+});
+
+test('Begun at a stop from the editor, it goes there first, once its guide is in the room', async() => {
+    const r = await room();
+    const [data] = [{...GUIDE}];
+    assert.equal(r.c.tour.begin(data, 'gone'), false);
+    assert.equal(r.c.tour.begin(data, 's2'), true);
+    r.run(0.1);
+    assert.deepEqual([r.tour().stop, r.tour().line, r.tour().aboard], [1, 's2', true]);
+    assert.ok(r.run(120, () => r.tour().step === 'say'));
 });
 
 test('Leave ends it at once: on one\'s feet, nothing recorded, the guide goes home', async() => {

@@ -142,16 +142,20 @@ export const nextTourStep = (state, now) => {
  *
  * @param {Object} env {guide(id) → its walker (characters.js guideOf()) or null, feet() (the visitor's), facts() (condition
  *     facts), offered(replies) → those that can be chosen now, busy() (a panel, a film, a hidden page: everything holds), ride
- *     (tourride.js createTourRide()) or null, may() (whether tours run here), follow(id), stopFollow(), follows(id),
+ *     (tourride.js createTourRide()) or null, showing (createShowing()) or null, may() (whether tours run here), follow(id),
+ *     stopFollow(), follows(id),
  *     question(objective) → {answered, locked} or null (not a
  *     question), ask(objective) (open it), onChange(state or null) (the bar), announce(text)}
- * @returns {Object} {takes(data, to, from) → whether a reply starts a tour (and starts it), running() → character id or '',
- *     update(dt), pause(), goOn(), leave(), back() (on again), reply(index), show() (its line again), headset() (one is put
- *     on), holds() (whether the visitor may not go off by themselves), stepOff(), changed(), end(), state()}
+ * @returns {Object} {takes(data, to, from) → whether a reply starts a tour (and starts it), begin(data, line),
+ *     running() → character id or '', update(dt), pause(), goOn(), leave(), back() (on again), reply(index), show() (its
+ *     line again), headset() (one is put on), holds() (whether the visitor may not go off by themselves), stepOff(),
+ *     changed(), end(), state()}
  */
 export const createTour = (env) => {
     // {id, data, tour, guide, stop, step, read, line, way, paused, aboard, handed (went on past a condition), closed}
     let run = null;
+    // A tour to begin at one of its lines as soon as its guide is in the room (begin()): {data, line}.
+    let wanted = null;
 
     const lineOf = (id) => (run ? run.data.dialogue.lines[id] || {} : {});
     const repliesOf = (id) => listOf(lineOf(id).replies);
@@ -219,8 +223,8 @@ export const createTour = (env) => {
         Object.assign(run, {stop: index, step: 'go', read: 0, line: stop.line, handed: false, stood: 0, tried: false,
             stuck: false});
         run.guide.hush();
-        run.way = run.guide.wayTo(stop.at || lineOf(stop.line).point);
-        run.stuck = !run.way;
+        run.way = null;
+        run.sought = false;
         if (!run.ride && run.tour.along === 'stay' && index > 0) {
             // The room had put them somewhere else: on again.
             board();
@@ -258,12 +262,50 @@ export const createTour = (env) => {
     };
 
     /**
+     * Find the way to the stop, once it is known where to stand there.
+     *
+     * @returns {boolean} false while that is still being looked for
+     */
+    const seek = () => {
+        const stop = run.tour.stops[run.stop];
+        const shows = stop.at ? null : run.guide.target(lineOf(stop.line).point);
+        if (shows && env.showing && !env.showing.ready(shows)) {
+            return false;
+        }
+        run.sought = true;
+        run.way = run.guide.wayTo(stop.at || lineOf(stop.line).point);
+        run.stuck = !run.way;
+        tell();
+        return true;
+    };
+
+    /**
+     * While the guide stands: its line stays up to date, and opens again when the visitor comes back.
+     *
+     * @param {number} dt Seconds.
+     */
+    const attend = (dt) => {
+        run.guide.stand(dt);
+        const list = buttons();
+        const same = run.shown && list.length === run.shown.length
+            && list.every((b, i) => b.reply === run.shown[i].reply && b.answer === run.shown[i].answer);
+        const near = run.aboard || run.guide.sees(null, dt).gap <= TOUR.reopen;
+        if ((!same && !run.closed) || (run.closed === 'far' && near)) {
+            show();
+        }
+    };
+
+    /**
      * Walk on for a frame.
      *
      * @param {number} dt Seconds.
      * @returns {boolean} Whether it is there, or as near as it gets.
      */
     const walk = (dt) => {
+        if (!run.sought && !seek()) {
+            run.guide.stand(dt);
+            return false;
+        }
         if (!run.way) {
             return true;
         }
@@ -301,25 +343,74 @@ export const createTour = (env) => {
         show();
     };
 
-    const api = {
-        takes(data, to, from) {
-            const guide = !run && env.may() && startsTour(data, to, from) ? env.guide(String(data.id)) : null;
-            if (!guide) {
-                return false;
+    /**
+     * Begin to look for where to stand at each stop from one on.
+     *
+     * @param {number} first
+     */
+    const prepare = (first) => {
+        if (!env.showing) {
+            return;
+        }
+        env.showing.forget();
+        let from = run.guide.at();
+        run.tour.stops.slice(first).filter((stop) => !stop.at).forEach((stop) => {
+            const shows = run.guide.target(lineOf(stop.line).point);
+            if (shows) {
+                env.showing.prepare(shows, from);
+                from = shows;
             }
-            run = {id: String(data.id), data: data, tour: tourOf(data), guide: guide, paused: false, aboard: false, ride: null,
-                waits: false};
-            guide.start();
-            board();
-            goTo(0);
-            return true;
+        });
+    };
+
+    /**
+     * Start a tour.
+     *
+     * @param {Object} data The character.
+     * @param {number} stop The stop it begins at.
+     * @returns {boolean} false when it cannot now
+     */
+    const start = (data, stop) => {
+        const guide = !run && env.may() ? env.guide(String(data.id)) : null;
+        if (!guide) {
+            return false;
+        }
+        run = {id: String(data.id), data: data, tour: tourOf(data), guide: guide, paused: false, aboard: false, ride: null,
+            waits: false};
+        guide.start();
+        prepare(stop);
+        board();
+        goTo(stop);
+        return true;
+    };
+
+    const api = {
+        takes: (data, to, from) => startsTour(data, to, from) && start(data, 0),
+
+        /**
+         * Begin a tour at one of its stops ("Try the tour" in the room editor).
+         *
+         * @param {Object} data The character.
+         * @param {string} line The stop's line.
+         * @returns {boolean} false when it has no such stop
+         */
+        begin(data, line) {
+            const tour = tourOf(data);
+            wanted = tour && tour.stops.some((stop) => stop.line === line) ? {data: data, line: line} : null;
+            return !!wanted;
         },
 
         running: () => (run ? run.id : ''),
 
         update(dt) {
+            if (wanted && start(wanted.data, tourOf(wanted.data).stops.findIndex((stop) => stop.line === wanted.line))) {
+                wanted = null;
+            }
             if (!run) {
                 return;
+            }
+            if (env.showing) {
+                env.showing.tick();
             }
             if (!run.guide.here()) {
                 // Another room.
@@ -334,7 +425,9 @@ export const createTour = (env) => {
             const arrived = run.step !== 'go' || walk(dt);
             const line = lineOf(run.line);
             const hold = run.step === 'go' ? {held: false} : holdOf();
-            const did = nextTourStep(run, {dt: dt * 1000, arrived: arrived, held: hold.held,
+            // It is read from where it is seen: not before the ride is there.
+            const reads = !run.ride || run.ride.settled();
+            const did = nextTourStep(run, {dt: reads ? dt * 1000 : 0, arrived: arrived, held: hold.held,
                 timed: repliesOf(run.line).length === 1 && !run.talking,
                 reading: readingTime(line.text, line.gesture === 'point')});
             if (did === 'say') {
@@ -342,16 +435,7 @@ export const createTour = (env) => {
             } else if (did === 'next') {
                 api.next();
             } else if (run.step !== 'go') {
-                run.guide.stand(dt);
-                const list = buttons();
-                const same = run.shown && list.length === run.shown.length
-                    && list.every((b, i) => b.reply === run.shown[i].reply && b.answer === run.shown[i].answer);
-                const near = run.aboard || run.guide.sees(null, dt).gap <= TOUR.reopen;
-                if (!same && !run.closed) {
-                    show();
-                } else if (run.closed === 'far' && near) {
-                    show();
-                }
+                attend(dt);
             }
         },
 
@@ -506,6 +590,7 @@ export const createTour = (env) => {
 
         /** The room is left. */
         end() {
+            wanted = null;
             if (run) {
                 const ride = run.ride;
                 run = null;

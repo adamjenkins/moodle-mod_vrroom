@@ -460,6 +460,25 @@ export class Controller {
     }
 
     /**
+     * Put the visitor where a preview starts, and begin the tour it is of ("Try the tour"), once they stand there.
+     *
+     * @param {Object} plan The start the Story tab or a person's Tour left: {place, tour ([guide, line])}.
+     * @returns {Promise}
+     */
+    placeStart(plan) {
+        if (!this.view || typeof this.view.previewStartAt !== 'function') {
+            return Promise.resolve(false);
+        }
+        const [guide, line] = Array.isArray(plan.tour) ? plan.tour.map(String) : [];
+        return this.view.previewStartAt(plan.place).then((placed) => {
+            if (guide && typeof this.view.previewTour === 'function') {
+                this.view.previewTour(guide, line);
+            }
+            return placed;
+        });
+    }
+
+    /**
      * The Story tab's "Preview from here": once the preview runs, the steps before the item done and the clock at its
      * time (previewstate applyStart(), in this page's preview session only), the visitor at its place, and a note of it.
      *
@@ -477,8 +496,7 @@ export class Controller {
             const result = module.applyStart(this.session, start.plan);
             const unmet = Array.isArray(start.plan.unmet) ? start.plan.unmet.length : 0;
             const left = result.refused.length + unmet;
-            const placing = this.view && typeof this.view.previewStartAt === 'function'
-                ? this.view.previewStartAt(start.plan.place) : Promise.resolve(false);
+            const placing = this.placeStart(start.plan);
             // Whether the draft is what is shown (a run mode that cannot preview one shows what is saved).
             const drafted = this.config.previewdraft === true;
             // A string each for none, one and any other number (previewstate countKey(); no English plural made here).

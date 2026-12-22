@@ -67,7 +67,7 @@ import {createFadeVeil} from 'vrroomruntime_builtin/fadeveil';
 import {createExhibits, insideSceneId, insideEventId} from 'vrroomruntime_builtin/exhibit';
 import {createInside} from 'vrroomruntime_builtin/exhibitinside';
 import {createLeadFollow} from 'vrroomruntime_builtin/lead';
-import {createTourRide} from 'vrroomruntime_builtin/tourride';
+import {createShowing, createTourRide} from 'vrroomruntime_builtin/tourride';
 import {createTourBar} from 'vrroomruntime_builtin/tourbar';
 import {createCharacters, attentionOf} from 'vrroomruntime_builtin/characters';
 import {createHouseRules, rulesOf, tapeLine} from 'vrroomruntime_builtin/houserules';
@@ -2977,10 +2977,13 @@ const run = (p) => { // eslint-disable-line complexity
     // Whether the cut scene's camera sees someone (cutscene.js blocked()).
     const sightray = new THREE.Raycaster();
     // Guided tours (tour.js): the ride behind the guide, and the bar.
+    // Past walls, not past people: the guide itself is one.
+    const seesPast = createOpenBetween(THREE, () => obstacleMeshes(), () => []);
+    const showing = createShowing({canStand: (point) => controls.canStand(point), sight: seesPast,
+        floor: (x, z, near) => controls.floorAt(x, z, near), now: () => performance.now()});
     const tourride = createTourRide({controls: controls, vector: (x, y, z) => new THREE.Vector3(x, y, z),
         findPath: (from, to) => controls.findPathBetween(from, to), canStand: (point) => controls.canStand(point),
-        // Past walls, not past people: the guide itself is one.
-        sight: createOpenBetween(THREE, () => obstacleMeshes(), () => []), reduced: () => reducedMotion(),
+        sight: seesPast, showing: showing, reduced: () => reducedMotion(),
         now: () => performance.now(),
         fade: (move) => {
             if (fade) {
@@ -3020,6 +3023,7 @@ const run = (p) => { // eslint-disable-line complexity
             busy: () => panels.isOpen() || cutscene.playing() || document.hidden || !!switching
                 || !!document.querySelector('.modal.show'),
             ride: tourride,
+            showing: showing,
             follow: (id) => leadfollow.start(id), stopFollow: () => leadfollow.stop(),
             follows: (id) => leadfollow.following() === id,
             question: questionOf,
@@ -5477,6 +5481,18 @@ const run = (p) => { // eslint-disable-line complexity
                 worldsync.reset();
             }
             return goHome();
+        },
+
+        /**
+         * Begin a character's guided tour at one of its stops ("Try the tour" in the room editor).
+         *
+         * @param {string} id The character.
+         * @param {string} line The stop's line.
+         * @returns {boolean} false when the room shown has no such tour
+         */
+        previewTour: (id, line) => {
+            const guide = (Array.isArray(current.doc.characters) ? current.doc.characters : []).find((c) => String(c.id) === id);
+            return !stopped && !!config.preview && !!guide && characters.tour.begin(guide, line);
         },
 
         /**

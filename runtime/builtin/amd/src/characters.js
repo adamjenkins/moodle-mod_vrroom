@@ -711,7 +711,8 @@ const showTag = (person, shown) => {
  *     condition facts now, for a conversation that starts by condition), fill(text) (optional: the room clock's
  *     {time:name} written out), showItem(itemid) (optional: a reply that shows an item was chosen; records "showed
  *     item <id>"), item(itemid) (optional: {name, text, icon} of an item, for its card beside the bubble), canLead()
- *     (optional: whether characters may lead someone in this room now), canStand(point) (optional), follow(id) (optional:
+ *     (optional: whether characters may lead someone in this room now), canStand(point) (optional),
+ *     follow(id) (optional:
  *     the visitor chose to follow the character that leads them), tour (optional: what a guided tour needs of the room,
  *     tour.js createTour(): may(), busy(), ride, follows(id), follow(id), stopFollow(), question(id), ask(id), onChange(state))}
  * @returns {Object} {setRoom(root, doc, environment), click(ndc), activate(), posts(), seats(), close(),
@@ -1869,6 +1870,13 @@ export const createCharacters = (THREE, env) => {
                     return there ? {path: []} : openWay(person, path, '');
                 }
                 const about = placeById(goal);
+                // Beside a thing, out of the visitor's view of it.
+                const best = about && !about.size && env.tour && env.tour.showing
+                    ? env.tour.showing.of(about.target, person.at) : null;
+                const beside = best && best.guide ? this.wayTo(best.guide) : null;
+                if (beside) {
+                    return beside;
+                }
                 return about ? openWay(person, wayTo(person.at, about, env.findPath, env.canStand || (() => true)), goal) : null;
             },
             walk(way, dt, speed) {
