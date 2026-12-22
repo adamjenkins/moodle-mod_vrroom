@@ -30,11 +30,15 @@
 
 import {XrCard, STYLES, fontOf, wrapLines} from 'vrroomruntime_builtin/xrcard';
 
-/** The panel: its width in metres and in pixels, and canvas pixels to each of these. */
-const PANEL = {metres: 0.6, width: 640, density: 2, bodylines: 12, choicelines: 4};
+/**
+ * The panel: its width in metres (at FAR; nearer it is drawn smaller, so that it looks the same size) and in pixels, and canvas
+ * pixels to each of these. Its letters are 1.65 degrees high in the view: advice for reading at ease in a headset starts at about
+ * 1.2 to 1.4 degrees, and learners read here.
+ */
+const PANEL = {metres: 0.76, width: 640, density: 2, bodylines: 12, choicelines: 4};
 
-/** The strip for a line in passing. */
-const STRIP = {metres: 0.7, width: 760, density: 2, bodylines: 5};
+/** The strip for a line in passing, its letters as high in the view as the panel's. */
+const STRIP = {metres: 0.95, width: 760, density: 2, bodylines: 5};
 
 /** Lines of a text shown at a time; the rest is on the next page. */
 const PAGE_LINES = 8;
@@ -44,7 +48,7 @@ const ONE_COLUMN = 4;
 
 /** How near and how far from the eyes the panel stands (m): no nearer than eyes like, no further than letters can be read. */
 const NEAR = 0.8;
-const FAR = 1.5;
+const FAR = 1.4;
 
 /** Half of what is kept free for the speaker's head (m). */
 const HEAD_ROOM = 0.22;
@@ -130,10 +134,10 @@ export const readBubble = (bubble) => {
  *
  * @param {Object} from {eye: [x, y, z], yaw (radians: the way the visitor looks, 0 along -z, to the left positive),
  *     head: [x, y, z] the speaker's, floor (y under the visitor), unasked}
- * @param {Object} size {width, height} of the panel (m).
+ * @param {Object} size {width, height} of the panel (m) at FAR.
  * @param {Function} [clear] (from, to) → whether nothing of the room is between.
  * @param {number} [side] The side it stood on: 1 right, -1 left (0: none yet).
- * @returns {Object} {at: [x, y, z], side}
+ * @returns {Object} {at: [x, y, z], side, scale (of the panel, for its distance)}
  */
 export const placeTalk = (from, size, clear = () => true, side = 0) => {
     const {eye, head} = from;
@@ -142,17 +146,19 @@ export const placeTalk = (from, size, clear = () => true, side = 0) => {
     const away = Math.max(NEAR, Math.min(FAR, apart));
     const toward = Math.atan2(-dx, -dz);
     const aside = Math.atan2(Math.sin(toward - from.yaw), Math.cos(toward - from.yaw));
-    const half = Math.atan2(size.width / 2, away);
-    const y = Math.max(eye[1] - BELOW, from.floor + FOOT + size.height / 2);
-    const spot = (angle, d = away) => [eye[0] - Math.sin(angle) * d, y, eye[2] - Math.cos(angle) * d];
+    // As wide in the view at every distance.
+    const half = Math.atan2(size.width / 2, FAR);
+    const height = (d) => Math.max(eye[1] - BELOW, from.floor + FOOT + size.height * d / FAR / 2);
+    const spot = (angle, d = away) => [eye[0] - Math.sin(angle) * d, height(d), eye[2] - Math.cos(angle) * d];
     if (from.unasked && Math.abs(aside) > OUTSIDE) {
-        return {at: spot(from.yaw + Math.sign(aside) * (half + 0.1)), side: 0};
+        return {at: spot(from.yaw + Math.sign(aside) * (half + 0.1)), side: 0, scale: away / FAR};
     }
     const beside = Math.atan2(HEAD_ROOM, apart) + BESIDE + half;
     const sides = side ? [side, -side] : [1, -1];
     const free = sides.find((one) => clear(eye, spot(toward - one * beside)));
     // No room on either side: near the visitor, before what is in the way.
-    return {at: spot(toward - (free || sides[0]) * beside, free ? away : NEAR), side: free || sides[0]};
+    const distance = free ? away : NEAR;
+    return {at: spot(toward - (free || sides[0]) * beside, distance), side: free || sides[0], scale: distance / FAR};
 };
 
 /**
@@ -283,8 +289,9 @@ export const createXrTalk = (THREE, env) => {
         const between = moved ? {eye: eye.toArray(), yaw: yaw, head: talk.head.slice()} : place;
         const from = {eye: between.eye, yaw: between.yaw, head: between.head, floor: env.floor(), unasked: talk.unasked};
         const size = {width: panel.metres, height: panel.panelheight * panel.px};
-        const {at, side} = placeTalk(from, size, env.clear, place ? place.side : 0);
-        place = Object.assign(from, {side: side});
+        const {at, side, scale} = placeTalk(from, size, env.clear, place ? place.side : 0);
+        place = Object.assign(from, {side: side, scale: scale});
+        panel.group.scale.setScalar(scale);
         put(panel, at);
     };
 
@@ -395,7 +402,7 @@ export const createXrTalk = (THREE, env) => {
             }
             if (pulse > 0) {
                 pulse = Math.max(0, pulse - seconds);
-                panel.group.scale.setScalar(1 + 0.05 * Math.sin(Math.PI * pulse / PULSE));
+                panel.group.scale.setScalar((place ? place.scale : 1) * (1 + 0.05 * Math.sin(Math.PI * pulse / PULSE)));
             }
         },
 

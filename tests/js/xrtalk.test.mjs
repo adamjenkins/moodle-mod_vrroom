@@ -203,19 +203,34 @@ const SIZE = {width: 0.6, height: 0.5};
 const EYE = [0, 1.6, 0];
 const at = (more) => ({eye: EYE, yaw: 0, floor: 0, unasked: false, ...more});
 /** How far a panel's nearer edge stands from the head, seen from the eyes (radians), and how far away it is (m). */
-const seen = (put, head) => {
+const seen = (put, head, scale = 1) => {
     const [a, b] = [Math.atan2(put[0], -put[2]), Math.atan2(head[0], -head[2])];
     const far = Math.hypot(put[0], put[2]);
-    return {gap: Math.abs(a - b) - Math.atan2(0.3, far) - Math.atan2(0.15, Math.hypot(head[0], head[2])), far: far, right: a > b};
+    return {gap: Math.abs(a - b) - Math.atan2(SIZE.width / 2 * scale, far) - Math.atan2(0.15, Math.hypot(head[0], head[2])), far: far, right: a > b};
 };
 
 test('The panel stands beside the head, never over the face, never nearer than 0.8 m nor too far to read', () => {
     [[0, 1.5, -0.6], [0, 1.5, -1.2], [1, 1.2, -2], [0, 1.6, -4.4], [2, 1.5, 0.5]].forEach((head) => {
         const put = placeTalk(at({head: head}), SIZE);
-        const {gap, far, right} = seen(put.at, head);
-        assert.ok(gap > 0 && far >= 0.8 - 1e-9 && far <= 1.5 + 1e-9, `${head}: gap ${gap}, ${far} m`);
+        const {gap, far, right} = seen(put.at, head, put.scale);
+        assert.ok(gap > 0 && far >= 0.8 - 1e-9 && far <= 1.4 + 1e-9, `${head}: gap ${gap}, ${far} m`);
+        assert.ok(Math.abs(put.scale * SIZE.width / far - SIZE.width / 1.4) < 1e-9, 'as wide in the view from near as from far');
         assert.ok(right || head[2] > 0, 'on the right when there is room');
     });
+});
+
+test('The letters of a talk and of a line in passing are at least 1.6 degrees high in the view', async() => {
+    const r = await room([person('anna', [0, 0, -4])]);
+    r.c.selectRay(r.point([0, 1.2, -4]));
+    r.talk.say('This is locked.', 5);
+    r.run(0.2);
+    const letters = (name, width) => {
+        const card = r.world.children.find((group) => group.name === name);
+        const {parameters} = card.children[0].geometry;
+        return 34 * parameters.width / width * card.scale.x / card.position.distanceTo(new THREE.Vector3(...EYE)) * 180 / Math.PI;
+    };
+    assert.ok(letters('vrroom-xr-talk', 640) >= 1.6, String(letters('vrroom-xr-talk', 640)));
+    assert.ok(letters('vrroom-xr-passing', 760) >= 1.6, String(letters('vrroom-xr-passing', 760)));
 });
 
 test('A wall on the right: on the left; walls on both sides: near; and it stays on its side', () => {
