@@ -54,3 +54,25 @@ Feature: A student completes a gallery walk in the 3D room
     And the VR room room is ready
     And I click the VR room object "Vase"
     Then I should see "Vase" in the "[data-region='vrroom-panel']" "css_element"
+
+  Scenario: Walking through a door with no way back asks first
+    Given the VR room "Museum walk" has only a door to a second room "The garden" without a way back
+    And I am on the "Museum walk" "vrroom activity" page logged in as "student1"
+    And I press "Enter the 3D room"
+    And the VR room room is ready
+    When I start walking forward in the VR room
+    Then I should see "You can't come back to The hall after this. Are you ready to go on to The garden?" in the "Leave The hall?" "dialogue"
+    And I click on "Stay here" "button" in the "Leave The hall?" "dialogue"
+    And I should be in the first room of the VR room
+    And I click the VR room object "Door"
+    And I click on "Go on" "button" in the "Leave The hall?" "dialogue"
+    And I should be in the second room of the VR room
+
+  Scenario: Walking through a door with a way back goes straight through
+    Given the VR room "Museum walk" has only a door to a second room "The garden" with a way back
+    And I am on the "Museum walk" "vrroom activity" page logged in as "student1"
+    And I press "Enter the 3D room"
+    And the VR room room is ready
+    When I start walking forward in the VR room
+    Then I should be in the second room of the VR room
+    And "Leave The hall?" "dialogue" should not exist

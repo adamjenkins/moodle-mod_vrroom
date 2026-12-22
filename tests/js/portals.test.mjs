@@ -25,7 +25,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createPortalWalk, isOneWay, tasksLeftIn} from '../../runtime/builtin/amd/src/portals.js';
+import {createPortalWalk, crosses, isOneWay, tasksLeftIn} from '../../runtime/builtin/amd/src/portals.js';
 
 const door = (to, id = 'to-' + to) => ({id: id, kind: 'portal', target: {scene: to, spawn: 's-' + to}});
 const room = (id, items = [], more = {}) => ({id: id, name: id, spawn: [{id: 's-' + id}], interactables: items, ...more});
@@ -67,6 +67,38 @@ test('A rule that moves the visitor is a way from the room it fires in', () => {
     assert.equal(isOneWay(scenes, {rules: [move({on: 'time_reached', at: 60}, 'a')]}, 'a', 'b'), false);
 });
 
+test('A rule that has moved the visitor once and does so no more is no way back', () => {
+    const scenes = [room('a', [door('b')]), room('b', [], {zones: [{id: 'z-b'}]})];
+    const on = {on: 'event', verb: 'entered', type: 'zone', id: 'z-b'};
+    assert.equal(isOneWay(scenes, {rules: [move(on, 'a')]}, 'a', 'b', new Set(['r'])), true);
+    assert.equal(isOneWay(scenes, {rules: [{...move(on, 'a'), once: false}]}, 'a', 'b', new Set(['r'])), false);
+});
+
+test('A rule on a question, a sequence or the start is a way only from where that is', () => {
+    const scenes = [room('a', [{id: 'h', kind: 'hotspot', content: {question: 1}}]), room('b', [door('c')]), room('c')];
+    const objectives = [{id: 'q', type: 'answer_question', slot: 1}, {id: 's', type: 'sequence', steps: ['q']}];
+    ['q', 's'].forEach((id) => assert.equal(isOneWay(scenes, {objectives: objectives,
+        rules: [move({on: 'objective_completed', objective: id}, 'b')]}, 'b', 'c'), true, id));
+    assert.equal(isOneWay(scenes, {rules: [move({on: 'start'}, 'b')]}, 'b', 'c'), true);
+});
+
+test('A door back that a rule closes for good, or that nothing ever shows, is no way back', () => {
+    const scenes = [room('a', [door('b')]), room('b', [door('a', 'back')])];
+    assert.equal(isOneWay(scenes, {hidden: ['back']}, 'a', 'b'), true);
+    assert.equal(isOneWay(scenes, {rules: [{id: 'r', on: {on: 'start'}, actions: [{'do': 'hide', target: 'back'}]}]}, 'a', 'b'), true);
+});
+
+test('Tasks the visitor is not shown, and things already collected here, are not counted', () => {
+    const scene = room('a', [{id: 'k1', kind: 'grabbable'}, {id: 'k3', kind: 'grabbable'}]);
+    const graph = {objectives: [{id: 'keys', type: 'collect', targets: ['k1', 'k2']}, {id: 'secret', target: 'k3'}]};
+    const state = graph.objectives.map((o) => ({id: o.id, required: true, status: 'available', target: o.target || null, slot: null}));
+    const count = (hidden, collected) => tasksLeftIn(state, graph, scene, 'p',
+        {hidden: new Set(hidden), collected: new Set(collected)});
+    assert.equal(count([], []), 2);
+    assert.equal(count(['secret'], []), 1);
+    assert.equal(count(['secret'], ['k1']), 0);
+});
+
 test('The required tasks still open in the room are counted, the door itself not', () => {
     const scene = room('a', [door('b'), {id: 'h', kind: 'hotspot', content: {question: 2}}], {zones: [{id: 'z'}]});
     const defs = [{id: 'o1', zone: 'z'}, {id: 'o2', target: 'to-b'}, {id: 'o3', slot: 2}, {id: 'o4', target: 'elsewhere'},
@@ -79,10 +111,9 @@ test('The required tasks still open in the room are counted, the door itself not
 /**
  * A visitor on a floor with one portal at the origin, 1.4 m wide, its opening across z = 0.
  *
- * @param {Object} [change] canStand, blocked.
  * @returns {Object} {walk, to(x, z) in steps of 5 cm, put(x, z), jump(x, z), gone: the times gone through, at}
  */
-const visitor = (change = {}) => {
+const visitor = () => {
     const me = {at: null, gone: [], shown: true, blocked: false};
     const portal = {id: 'p', item: {id: 'p', width: 1.4, height: 2.4}};
     me.walk = createPortalWalk({
@@ -91,7 +122,8 @@ const visitor = (change = {}) => {
         feet: () => [me.at[0], 0, me.at[1]],
         toLocal: (one, point) => point,
         toWorld: (one, point) => point,
-        canStand: change.canStand || (() => true),
+        want: () => null,
+        open: () => true,
         blocked: () => me.blocked,
         through: (one, back) => me.gone.push(back),
     });
@@ -158,20 +190,24 @@ test('A portal that appears around the visitor waits too', () => {
     assert.equal(me.gone.length, 0);
 });
 
-test('"Stay here" asks again only after stepping away', () => {
+test('Moved back by "Stay here", the next walk into it asks again; left in the opening, only after stepping away', () => {
     const me = visitor();
     me.put(0, 3);
     me.to(0, -0.1);
     const back = me.gone[0];
-    me.put(back[0], back[2]);
-    me.walk.stay('p');
-    me.to(0, -0.2);
-    me.to(0, 1.2);
-    me.to(0, -0.2);
-    assert.equal(me.gone.length, 1);
-    me.to(0, 2);
-    me.to(0, -0.2);
+    me.at = [back[0], back[2]];
+    me.walk.stay('p', true);
+    me.walk.update();
+    assert.equal(me.gone.length, 1, 'not by itself');
+    me.to(0, -0.1);
     assert.equal(me.gone.length, 2);
+    me.walk.stay('p', false);
+    me.to(0, 0.5);
+    me.to(0, -0.5);
+    assert.equal(me.gone.length, 2);
+    me.to(0, -1.2);
+    me.to(0, 0.5);
+    assert.equal(me.gone.length, 3);
 });
 
 test('Nothing happens while seated, in a cut scene or with a dialog open, nor when carried a long way', () => {
@@ -185,18 +221,6 @@ test('Nothing happens while seated, in a cut scene or with a dialog open, nor wh
     assert.equal(me.gone.length, 0);
 });
 
-test('A portal against a wall is gone through on reaching the wall in its opening', () => {
-    const me = visitor({canStand: (point) => point[2] >= 0.35});
-    me.put(0, 3);
-    me.to(0, 0.36);
-    assert.equal(me.gone.length, 1);
-    // Along the wall, past it.
-    const passer = visitor({canStand: (point) => point[2] >= 0.35});
-    passer.put(3, 0.36);
-    passer.to(-3, 0.36);
-    assert.equal(passer.gone.length, 0);
-});
-
 test('A jump through it or into its opening goes through; one beside it does not', () => {
     const me = visitor();
     me.put(0, 3);
@@ -208,4 +232,29 @@ test('A jump through it or into its opening goes through; one beside it does not
     me.put(3, 3);
     me.jump(3, -3);
     assert.equal(me.gone.length, 2);
+});
+
+test('A jump away from a portal one arrived beside is no way through it, on the screen or in a headset', () => {
+    [true, false].forEach((placed) => {
+        const me = visitor();
+        me.put(0, 0.5);
+        const from = me.at;
+        me.at = [0, -0.3];
+        if (placed) {
+            me.walk.placed();
+        }
+        me.walk.jumped([from[0], 1, from[1]], [from[0], 0, from[1]]);
+        assert.equal(me.gone.length, 0);
+        me.walk.update();
+        me.to(0, -3);
+        me.to(0, 1);
+        assert.equal(me.gone.length, 1, 'it works again once left');
+    });
+});
+
+test('A flier whose eyes go through the foot of the opening goes through', () => {
+    const size = {width: 1.4, height: 2.4};
+    assert.equal(crosses([0, -0.5, 1], [0, -0.5, -1], size), true);
+    assert.equal(crosses([0, -0.8, 1], [0, -0.8, -1], size), false);
+    assert.equal(crosses([0, 2.6, 1], [0, 2.6, -1], size), false);
 });

@@ -1142,6 +1142,7 @@ export const attach = (camera, canvas, options = {}) => {
      * @returns {boolean} Whether the walker moved at all.
      */
     const moveBy = (wantx, wantz) => {
+        wanted = [wantx, wantz];
         const [dx, dz] = keepApart(wantx, wantz);
         const length = Math.hypot(dx, dz);
         if (length < 1e-6) {
@@ -1170,6 +1171,11 @@ export const attach = (camera, canvas, options = {}) => {
         }
         return moved;
     };
+
+    // The keys down when the controls were last stopped (setEnabled()).
+    let heldkeys = new Set();
+    // The step last asked for, before what is in the way (takeWanted()).
+    let wanted = null;
 
     // Start spots: probes of their own, so a search never disturbs the walking rays.
     const probe = new THREE.Raycaster();
@@ -3081,6 +3087,13 @@ export const attach = (camera, canvas, options = {}) => {
     };
 
     // Keyboard (only while the canvas has focus).
+    // Whether a key is down since before the controls were last stopped: only pressed anew it counts.
+    const stillHeld = (e) => {
+        if (!e.repeat) {
+            heldkeys.delete(e.code);
+        }
+        return heldkeys.has(e.code);
+    };
     listen(canvas, 'keydown', (e) => {
         if (!enabled || e.altKey || e.ctrlKey || e.metaKey) {
             return;
@@ -3092,7 +3105,9 @@ export const attach = (camera, canvas, options = {}) => {
             queued = null;
             turning = null;
         }
-        if (MOVES[e.code] || TURNS[e.code] || (RISES[e.code] && movement !== 'walk')) {
+        if (stillHeld(e)) {
+            e.preventDefault();
+        } else if (MOVES[e.code] || TURNS[e.code] || (RISES[e.code] && movement !== 'walk')) {
             keys.add(e.code);
             e.preventDefault();
         } else if (paceKey(e) || (typeof options.onKey === 'function' && options.onKey(e)) || zoomKey(e)) {
@@ -3112,6 +3127,7 @@ export const attach = (camera, canvas, options = {}) => {
     listen(window, 'keyup', (e) => {
         shift = e.shiftKey;
         keys.delete(e.code);
+        heldkeys.delete(e.code);
     });
     listen(canvas, 'blur', () => {
         keys.clear();
@@ -3651,6 +3667,23 @@ export const attach = (camera, canvas, options = {}) => {
         },
 
         /**
+         * Back to where the feet were a moment ago, at the same pace and height: a flier goes on flying, a rider stays on.
+         *
+         * @param {number[]} pos [x, y, z] of the feet, a place the visitor has just been.
+         * @returns {boolean} Whether they were moved: a rider goes where the thing ridden is.
+         */
+        stepBack(pos) {
+            if (mounted) {
+                return false;
+            }
+            position.set(pos[0], pos[1], pos[2]);
+            route = null;
+            queued = null;
+            apply();
+            return true;
+        },
+
+        /**
          * Find where a person fits nearest to a start point (see findStart), without moving there.
          *
          * @param {number[]} pos Start [x, y, z].
@@ -4183,6 +4216,17 @@ export const attach = (camera, canvas, options = {}) => {
         isCarried: () => carried,
 
         /**
+         * The level step the visitor asked for since this was last read, whatever stopped it (a wall pushed against).
+         *
+         * @returns {number[]|null} [x, z] in metres, or null for none
+         */
+        takeWanted() {
+            const step = wanted;
+            wanted = null;
+            return step;
+        },
+
+        /**
          * Whether a click could walk now (the coach's "Click the floor to walk there" shows only then).
          *
          * @returns {boolean}
@@ -4265,6 +4309,9 @@ export const attach = (camera, canvas, options = {}) => {
          */
         setEnabled(on) {
             enabled = !!on;
+            if (!enabled) {
+                heldkeys = new Set(keys);
+            }
             keys.clear();
             route = null;
             queued = null;

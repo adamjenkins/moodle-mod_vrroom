@@ -48,15 +48,25 @@ test('Selecting "Go on" is a yes and closes the panel', async() => {
     assert.equal(panel.isOpen(), false);
 });
 
-test('"Stay here", closing the panel, and another panel in its place are a no', async() => {
+test('"Stay here" is a no; a panel closed or replaced is no answer', async() => {
     const panel = await panels();
     let answer = panel.ask(TEXTS);
     panel.select(button(panel, 'close'));
     assert.equal(await answer, false);
     answer = panel.ask(TEXTS);
     panel.close();
-    assert.equal(await answer, false);
+    assert.equal(await answer, null);
     answer = panel.ask(TEXTS);
-    panel.showMessage('Locked');
+    panel.openInteractable({name: 'Vase', content: {html: ''}});
+    assert.equal(await answer, null);
+});
+
+test('What the room says while it asks is shown after the answer', async() => {
+    const panel = await panels();
+    const answer = panel.ask(TEXTS);
+    panel.showMessage('The train is late');
+    assert.ok(button(panel, 'yes'), 'the question is still there');
+    panel.select(button(panel, 'close'));
     assert.equal(await answer, false);
+    assert.equal(panel.isMessage(), true);
 });

@@ -16,13 +16,13 @@
 /**
  * Portals: walking through one, and the question before a way of no return.
  *
- * - isOneWay(scenes, graph, from, to): whether nothing leads back from a room: every portal and every rule that moves the
- *   visitor is followed from the room beyond, hidden and locked ones included (a door that appears after a task is a way
- *   back).
+ * - isOneWay(scenes, graph, from, to, used): whether nothing leads back from a room: every portal and every rule that moves
+ *   the visitor is followed from the room beyond, locked ones and doors a rule shows later included. What is not certain
+ *   to lead back does not count: better a question too many than a way back that is none.
  * - tasksLeftIn(objectives, graph, scene, except): the required tasks still open in a room.
  * - createPortalWalk(options): each frame, whether the visitor's body has just crossed a portal's opening. Only a crossing
  *   counts, not standing near or passing beside; a portal one is put down in or right in front of does nothing until one
- *   has stepped away from it. A portal against a wall, whose opening nobody can get to, is crossed on reaching the wall.
+ *   has stepped away from it. A portal against a wall, which nobody can cross, is gone through by pushing straight at it.
  * - askToLeave(texts): the question as a Moodle dialog (a headset has xrpanel.js ask()).
  *
  * @module     vrroomruntime_builtin/portals
@@ -32,6 +32,7 @@
 
 import ModalEvents from 'core/modal_events';
 import ModalSaveCancel from 'core/modal_save_cancel';
+import {isDecal} from 'vrroomruntime_builtin/util';
 
 /** Width of a portal with none of its own, and its height (m), as scenebuilder.js draws it. */
 const SIZE = {width: 1.2, height: 2.2};
@@ -39,20 +40,29 @@ const SIZE = {width: 1.2, height: 2.2};
 /** Put down this near a portal's opening (in front or behind, and to the side of it), one is in it (m). */
 const NEAR = {depth: 0.8, side: 0.3};
 
-/** Further than this from it, one has left it (m): after being put down there, and after "Stay here". */
-const LEFT = {placed: 1, stayed: 1.5};
+/** Further than this from it, one has left it (m). */
+const LEFT = 1;
 
 /** A jump that lands this near the opening goes through (m). */
-const LANDING = 0.4;
+const LANDING = 0.5;
+
+/** The chest may pass this much under the opening's foot (m): a flier's eyes still go through it. */
+const UNDER = 0.6;
 
 /** A longer way in one frame is no walking (m): something else moved the visitor. */
 const LONGEST = 3;
 
 /**
- * How a portal against a wall is found: from this far in front, in steps of this size, the reach past the last one, and
- * the furthest a wall stops a person from it: further off it is something else in the way (m).
+ * A portal nobody can cross, a wall behind it: gone through by one who pushes straight at it (this share of the step asked
+ * for) this near (m) and gets hardly any further (this share of it).
  */
-const WALL = {from: 1.2, step: 0.1, reach: 0.1, most: 0.7};
+const PUSH = {straight: 0.8, reach: 0.8, stopped: 0.25};
+
+/** Nothing solid may be between the body and an opening at these heights from the chest (m). */
+const BODY = [-0.75, -0.35, 0.3];
+
+/** A portal set this deep in a wall's face is still in front of it (m). */
+const SKIN = 0.05;
 
 const listOf = (value) => (Array.isArray(value) ? value : []);
 
@@ -94,15 +104,63 @@ const holdsAny = (scene, ids) => {
 };
 
 /**
- * The ids a task is about.
+ * The rooms where a task can be done: by the things it names, the hotspot of its question, or the tasks of its sequence.
  *
+ * @param {Object[]} scenes The rooms to look in.
  * @param {Object} graph The activity's graph.
  * @param {string} id The task.
- * @returns {Set}
+ * @param {string[]} [above] The sequences it was reached by.
+ * @returns {Object[]}
  */
-const idsOfTask = (graph, id) => {
+const roomsOfTask = (scenes, graph, id, above = []) => {
     const task = listOf(graph && graph.objectives).find((o) => String(o.id) === String(id));
-    return task ? idsIn(task, new Set(), WORDS.concat('type')) : new Set();
+    if (!task || above.includes(String(id))) {
+        return [];
+    }
+    const ids = idsIn(task, new Set(), WORDS.concat('type'));
+    const slot = task.slot;
+    const steps = Array.from(ids).flatMap((one) => roomsOfTask(scenes, graph, one, above.concat(String(id))));
+    return scenes.filter((scene) => steps.includes(scene) || holdsAny(scene, ids)
+        || (slot !== null && slot !== undefined && listOf(scene.interactables).some((item) => item.content
+            && item.content.question !== null && item.content.question !== undefined
+            && Number(item.content.question) === Number(slot))));
+};
+
+/** Triggers that come in whatever room the visitor is. */
+const ANYWHERE = ['time_reached', 'meter', 'all_required_completed'];
+
+/**
+ * The rooms a rule can fire in. None for the start of an attempt, and for one that names nothing known: a way back that
+ * is not certain is none, so the visitor is asked.
+ *
+ * @param {Object[]} scenes The activity's rooms.
+ * @param {Object} graph Its graph.
+ * @param {Object} rule The rule.
+ * @returns {Object[]}
+ */
+const roomsOfRule = (scenes, graph, rule) => {
+    const on = rule.on || {};
+    if (ANYWHERE.includes(on.on)) {
+        return scenes;
+    }
+    if (on.objective !== undefined) {
+        return roomsOfTask(scenes, graph, on.objective);
+    }
+    const ids = idsIn(on, new Set());
+    return on.on === 'start' ? [] : scenes.filter((scene) => holdsAny(scene, ids));
+};
+
+/**
+ * Whether a portal can be there at all: not one hidden from the start, or closed by a rule, that no rule shows.
+ *
+ * @param {Object} graph The activity's graph.
+ * @param {string} id The portal.
+ * @returns {boolean}
+ */
+const canOpen = (graph, id) => {
+    const does = (what) => listOf(graph && graph.rules).some((rule) => listOf(rule && rule.actions)
+        .some((action) => action && action.do === what && String(action.target) === String(id)));
+    return does('show') || !(listOf(graph && graph.hidden).map(String).includes(String(id)) || does('hide'));
 };
 
 /**
@@ -110,30 +168,25 @@ const idsOfTask = (graph, id) => {
  *
  * @param {Object[]} scenes The activity's rooms.
  * @param {Object} graph Its graph.
+ * @param {Set} [used] The rules that have moved the visitor already in this attempt: once only, unless they say otherwise.
  * @returns {Map} room id → Set of room ids
  */
-export const waysBetween = (scenes, graph) => {
+export const waysBetween = (scenes, graph, used = new Set()) => {
     const ways = new Map(listOf(scenes).map((scene) => [String(scene.id), new Set()]));
     listOf(scenes).forEach((scene) => listOf(scene.interactables).forEach((item) => {
-        if (item && item.kind === 'portal' && item.target && item.target.scene) {
+        if (item && item.kind === 'portal' && item.target && item.target.scene && canOpen(graph, item.id)) {
             ways.get(String(scene.id)).add(String(item.target.scene));
         }
     }));
-    listOf(graph && graph.rules).forEach((rule) => {
-        const goals = listOf(rule && rule.actions).filter((action) => action && action.do === 'teleport')
+    listOf(graph && graph.rules).filter((rule) => rule && (rule.once === false || !used.has(String(rule.id)))).forEach((rule) => {
+        const goals = listOf(rule.actions).filter((action) => action && action.do === 'teleport')
             .map((action) => listOf(scenes).find((s) => listOf(s.spawn).some((sp) => String(sp.id) === String(action.target))))
             .filter((scene) => !!scene);
-        if (!goals.length) {
-            return;
+        if (goals.length) {
+            roomsOfRule(scenes, graph, rule).forEach((scene) => goals.forEach((goal) => {
+                ways.get(String(scene.id)).add(String(goal.id));
+            }));
         }
-        // The rule fires in the room of what it waits for (a task: what the task is about); in any room when that is
-        // nowhere in particular (a time, a meter).
-        const ids = idsIn(rule.on, new Set());
-        Array.from(ids).forEach((id) => idsOfTask(graph, id).forEach((one) => ids.add(one)));
-        const rooms = listOf(scenes).filter((scene) => holdsAny(scene, ids));
-        (rooms.length ? rooms : scenes).forEach((scene) => goals.forEach((goal) => {
-            ways.get(String(scene.id)).add(String(goal.id));
-        }));
     });
     return ways;
 };
@@ -145,10 +198,11 @@ export const waysBetween = (scenes, graph) => {
  * @param {Object} graph Its graph.
  * @param {string} from The room left.
  * @param {string} to The room gone to.
+ * @param {Set} [used] The rules used up (waysBetween).
  * @returns {boolean} False for the same room, and for a room the activity does not have.
  */
-export const isOneWay = (scenes, graph, from, to) => {
-    const ways = waysBetween(scenes, graph);
+export const isOneWay = (scenes, graph, from, to, used) => {
+    const ways = waysBetween(scenes, graph, used);
     const start = String(to);
     if (String(from) === start || !ways.has(String(from)) || !ways.has(start)) {
         return false;
@@ -176,17 +230,19 @@ export const isOneWay = (scenes, graph, from, to) => {
  * @param {Object} graph The activity's graph (what each task is about).
  * @param {Object} scene The room.
  * @param {string} except The portal gone through: a task that is just that is no reason to stay.
+ * @param {Object} [seen] {hidden: Set of ids the visitor is not shown, collected: Set of things used or picked up}
  * @returns {number}
  */
-export const tasksLeftIn = (objectives, graph, scene, except) => listOf(objectives).filter((o) => {
-    if (!o.required || o.status === 'completed' || (o.target && String(o.target) === String(except))) {
+export const tasksLeftIn = (objectives, graph, scene, except, seen = {}) => listOf(objectives).filter((o) => {
+    if (!o.required || o.status === 'completed' || (o.target && String(o.target) === String(except))
+            || (seen.hidden && seen.hidden.has(o.id))) {
         return false;
     }
-    const ids = idsOfTask(graph, o.id);
-    const asks = o.slot !== null && o.slot !== undefined && listOf(scene.interactables).some((item) => item.content
-        && item.content.question !== null && item.content.question !== undefined
-        && Number(item.content.question) === Number(o.slot));
-    return asks || holdsAny(scene, ids);
+    const task = listOf(graph && graph.objectives).find((one) => String(one.id) === String(o.id)) || {};
+    if (task.type === 'collect' && seen.collected && Array.isArray(task.targets)) {
+        return holdsAny(scene, new Set(task.targets.map(String).filter((id) => !seen.collected.has(id))));
+    }
+    return roomsOfTask([scene], graph, o.id).length > 0;
 }).length;
 
 const sizeOf = (item) => ({
@@ -212,7 +268,41 @@ export const crosses = (from, to, size, at = 0) => {
     const t = a / (a - b);
     const x = from[0] + (to[0] - from[0]) * t;
     const y = from[1] + (to[1] - from[1]) * t;
-    return Math.abs(x) <= size.width / 2 && y >= 0 && y <= size.height;
+    return Math.abs(x) <= size.width / 2 && y >= -UNDER && y <= size.height;
+};
+
+/**
+ * Whether nothing solid, and nobody of the room, is between two points: looked at from both ends, as a room's walls may
+ * have one side only.
+ *
+ * @param {Object} THREE The three.js module.
+ * @param {Function} obstacles () → the meshes nobody walks through.
+ * @param {Function} posts () → [{x, z, r, y0, y1}] who and what stands in the way.
+ * @returns {Function} (from, to) → boolean; points are [x, y, z] in the world
+ */
+export const createOpenBetween = (THREE, obstacles, posts) => {
+    const ray = new THREE.Raycaster();
+    return (from, to) => {
+        const start = new THREE.Vector3(...from);
+        const way = new THREE.Vector3(...to).sub(start);
+        const far = way.length() - SKIN;
+        if (far <= 0) {
+            return true;
+        }
+        way.normalize();
+        const solids = obstacles().filter((mesh) => !isDecal(mesh));
+        const hits = (point, direction) => {
+            ray.set(point, direction);
+            ray.far = far;
+            return ray.intersectObjects(solids, false).length > 0;
+        };
+        return !hits(start, way) && !hits(start.clone().addScaledVector(way, far), way.clone().negate())
+            && !posts().some((post) => {
+                const along = Math.max(0, Math.min(far, (post.x - from[0]) * way.x + (post.z - from[2]) * way.z));
+                return from[1] > post.y0 && from[1] < post.y1
+                    && Math.hypot(from[0] + way.x * along - post.x, from[2] + way.z * along - post.z) < post.r;
+            });
+    };
 };
 
 /**
@@ -220,7 +310,8 @@ export const crosses = (from, to, size, at = 0) => {
  *
  * @param {Object} options portals() → [{id, item, ...}] the ones shown; body() → [x, y, z] the visitor's chest in the
  *     world, or null when there is nobody to walk; feet() → [x, y, z]; toLocal(portal, point) → [x, y, z] in the portal's
- *     own axes; toWorld(portal, point) → [x, y, z]; canStand(point) → whether a person fits there; blocked() → whether
+ *     own axes; toWorld(portal, point) → [x, y, z]; want() → [x, z] the step asked for since
+ *     the last frame, or null; open(from, to) → whether nothing solid is between two points; blocked() → whether
  *     nothing may happen now (seated, a cut scene, a dialog); through(portal, back): one was gone through; back is where
  *     the feet last were clear of it, or null.
  * @returns {Object} {update(), placed(), jumped(from), stay(portal)}
@@ -231,95 +322,89 @@ export const createPortalWalk = (options) => {
     let clear = null;
     // Put down by the room since the last frame.
     let fresh = true;
-    // Portal id → how far one must be from it before it works again (m).
-    const waiting = new Map();
+    // The portals that work again only once the visitor has left them.
+    let waiting = new Set();
+    // The same as it was before the room put the visitor somewhere: a jump of their own is made that way on the screen.
+    let before = null;
     let shown = new Set();
-    let walls = new Map();
 
     const isNear = (portal, at) => {
         const size = sizeOf(portal.item);
         return Math.abs(at[2]) <= NEAR.depth && Math.abs(at[0]) <= size.width / 2 + NEAR.side
-            && at[1] >= 0 && at[1] <= size.height + 1;
+            && at[1] >= -UNDER && at[1] <= size.height + 1;
     };
-    const hasLeft = (portal, at, distance) => {
+    const hasLeft = (portal, at) => {
         const size = sizeOf(portal.item);
-        return Math.abs(at[2]) > distance || Math.abs(at[0]) > size.width / 2 + distance / 2
-            || at[1] < 0 || at[1] > size.height + 1;
+        return Math.abs(at[2]) > LEFT || Math.abs(at[0]) > size.width / 2 + LEFT / 2
+            || at[1] < -UNDER || at[1] > size.height + 1;
     };
 
     /**
-     * How far in front of a portal the walls stop a person on one side of it: 0 when one can stand in its opening.
+     * Whether nothing solid is between the body and the portal's opening right in front of it.
      *
      * @param {Object} portal The portal.
-     * @param {number} side 1 or -1.
-     * @returns {number}
-     */
-    const wallAt = (portal, side) => {
-        const key = portal.id + '/' + side;
-        if (!walls.has(key)) {
-            let reached = null;
-            for (let z = WALL.from; z > -WALL.step * 2; z -= WALL.step) {
-                if (options.canStand(options.toWorld(portal, [0, 0, z * side]))) {
-                    reached = z;
-                } else if (reached !== null) {
-                    break;
-                }
-            }
-            walls.set(key, reached === null || reached <= WALL.step || reached > WALL.most ? 0
-                : reached + WALL.reach);
-        }
-        return walls.get(key);
-    };
-
-    /**
-     * Whether a step goes through a portal.
-     *
-     * @param {Object} portal The portal.
-     * @param {number[]} from In its axes.
-     * @param {number[]} to In its axes.
+     * @param {number[]} now The chest in the world.
+     * @param {number[]} at The chest in the portal's axes.
      * @returns {boolean}
      */
-    const goesThrough = (portal, from, to) => {
+    const reaches = (portal, now, at) => BODY.every((up) => options.open([now[0], now[1] + up, now[2]],
+        options.toWorld(portal, [at[0], at[1] + up, 0])));
+
+    /**
+     * Whether the visitor pushes straight at an opening that something behind it keeps them from crossing.
+     *
+     * @param {Object} portal The portal.
+     * @param {number[]} from Where the chest was, in its axes.
+     * @param {number[]} at Where it is, in its axes.
+     * @param {number[]} now Where it is, in the world.
+     * @param {number[]|null} want The step asked for, [x, z] in the world.
+     * @returns {boolean}
+     */
+    const pushes = (portal, from, at, now, want) => {
         const size = sizeOf(portal.item);
-        if (crosses(from, to, size)) {
-            return true;
-        }
-        const side = from[2] >= 0 ? 1 : -1;
-        const inwards = (from[2] - to[2]) * side;
-        if (inwards <= 0 || Math.abs(to[2]) > WALL.from + WALL.reach || inwards < Math.abs(to[0] - from[0])) {
+        if (!want || Math.abs(at[2]) > PUSH.reach || Math.abs(at[0]) > size.width / 2 || at[1] < -UNDER || at[1] > size.height) {
             return false;
         }
-        const wall = wallAt(portal, side);
-        return wall > 0 && crosses(from, to, size, wall * side);
+        const goal = options.toLocal(portal, [now[0] + want[0], now[1], now[2] + want[1]]);
+        const side = at[2] >= 0 ? 1 : -1;
+        const inwards = (at[2] - goal[2]) * side;
+        const asked = Math.hypot(goal[0] - at[0], goal[2] - at[2]);
+        return asked > 1e-4 && inwards >= PUSH.straight * asked && (from[2] - at[2]) * side <= PUSH.stopped * inwards
+            && reaches(portal, now, at);
     };
+
+    const goesThrough = (portal, from, at, now, want) => crosses(from, at, sizeOf(portal.item))
+        || pushes(portal, from, at, now, want);
 
     return {
         /** Each frame. */
         update() {
             const now = options.body();
+            const want = options.want();
             if (!now) {
                 last = null;
                 return;
             }
             const portals = options.portals();
-            const before = last;
+            const from = last;
+            before = null;
             last = now;
             let near = false;
             let found = null;
-            const walked = before && !fresh && !options.blocked()
-                && Math.hypot(now[0] - before[0], now[1] - before[1], now[2] - before[2]) <= LONGEST;
+            const walked = from && !fresh && !options.blocked()
+                && Math.hypot(now[0] - from[0], now[1] - from[1], now[2] - from[2]) <= LONGEST;
             portals.forEach((portal) => {
                 const at = options.toLocal(portal, now);
                 const isnear = isNear(portal, at);
                 near = near || isnear;
                 if (isnear && (fresh || !shown.has(portal.id))) {
-                    waiting.set(portal.id, LEFT.placed);
+                    waiting.add(portal.id);
                 }
                 if (waiting.has(portal.id)) {
-                    if (hasLeft(portal, at, waiting.get(portal.id))) {
+                    if (hasLeft(portal, at)) {
                         waiting.delete(portal.id);
                     }
-                } else if (walked && !found && goesThrough(portal, options.toLocal(portal, before), at)) {
+                } else if (walked && !found && goesThrough(portal, options.toLocal(portal, from), at, now, want)) {
                     found = portal;
                 }
             });
@@ -337,8 +422,8 @@ export const createPortalWalk = (options) => {
             fresh = true;
             last = null;
             clear = null;
-            waiting.clear();
-            walls = new Map();
+            before = before || waiting;
+            waiting = new Set();
         },
 
         /**
@@ -353,14 +438,29 @@ export const createPortalWalk = (options) => {
             fresh = false;
             last = now;
             clear = feet;
+            waiting = before || waiting;
+            before = null;
             if (!from || !now || options.blocked()) {
                 return;
             }
             const portal = options.portals().find((one) => {
                 const size = sizeOf(one.item);
                 const at = options.toLocal(one, now);
-                return crosses(options.toLocal(one, from), at, size) || (Math.abs(at[0]) <= size.width / 2 && at[1] >= 0
-                    && at[1] <= size.height && Math.abs(at[2]) <= Math.max(LANDING, wallAt(one, at[2] >= 0 ? 1 : -1)));
+                if (waiting.has(one.id)) {
+                    // One they were put down in, or stayed at: this jump is how they leave it.
+                    if (hasLeft(one, at)) {
+                        waiting.delete(one.id);
+                    }
+                    return false;
+                }
+                const start = options.toLocal(one, from);
+                if (crosses(start, at, size)) {
+                    const share = start[2] / (start[2] - at[2]);
+                    const middle = options.toWorld(one, [0, 1, 2].map((i) => start[i] + (at[i] - start[i]) * share));
+                    return options.open(from, middle) && options.open(now, middle);
+                }
+                return Math.abs(at[0]) <= size.width / 2 && at[1] >= -UNDER && at[1] <= size.height
+                    && Math.abs(at[2]) <= LANDING && reaches(one, now, at);
             });
             if (portal) {
                 options.through(portal, feet);
@@ -368,13 +468,17 @@ export const createPortalWalk = (options) => {
         },
 
         /**
-         * "Stay here": the portal does nothing until the visitor has stepped away from it.
+         * "Stay here": moved back in front of the portal, the visitor is asked again on walking into it again; left where
+         * they are, once they have stepped away from it.
          *
          * @param {string} id The portal.
+         * @param {boolean} moved Whether they were moved back.
          */
-        stay(id) {
-            waiting.set(id, LEFT.stayed);
-            fresh = false;
+        stay(id, moved) {
+            last = null;
+            if (!moved) {
+                waiting.add(id);
+            }
         },
     };
 };
@@ -384,9 +488,10 @@ export const createPortalWalk = (options) => {
  *
  * @param {Object} texts {title, lines, yes, no} plain texts.
  * @param {HTMLElement} [focus] What has the focus once the dialog has closed.
+ * @param {Function} [onopen] Called once it is open.
  * @returns {Object} {answer: Promise<boolean>, close()}
  */
-export const askToLeave = (texts, focus) => {
+export const askToLeave = (texts, focus, onopen = () => undefined) => {
     const escaped = (text) => {
         const span = document.createElement('span');
         span.textContent = text;
@@ -402,6 +507,12 @@ export const askToLeave = (texts, focus) => {
         returnElement: focus,
     }).then((modal) => new Promise((resolve) => {
         dialog = modal;
+        // The room lets go of the keyboard, and the filled window closes, on an Escape nobody has used: this one is used.
+        modal.getRoot()[0].addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+            }
+        }, true);
         modal.getRoot().on(ModalEvents.save, () => resolve(true));
         modal.getRoot().on(ModalEvents.hidden, () => resolve(false));
         if (closed) {
@@ -410,7 +521,18 @@ export const askToLeave = (texts, focus) => {
             return;
         }
         modal.show();
+        onopen();
     }));
+    // The browser takes Escape for itself in full screen: leaving full screen is a no as well.
+    const left = () => {
+        if (!document.fullscreenElement && !document.webkitFullscreenElement && dialog) {
+            dialog.hide();
+        }
+    };
+    const events = ['fullscreenchange', 'webkitfullscreenchange'];
+    events.forEach((name) => document.addEventListener(name, left));
+    const over = () => events.forEach((name) => document.removeEventListener(name, left));
+    answer.then(over, over).catch(over);
     return {
         answer: answer,
         close: () => {

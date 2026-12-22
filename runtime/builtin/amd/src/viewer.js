@@ -89,7 +89,7 @@ import {createSlowMeter} from 'vrroomruntime_builtin/live/driver';
 import {configureRenderer, createRenderPipeline} from 'vrroomruntime_builtin/render';
 import {createDirector, startAtView, reducedMotion} from 'vrroomruntime_builtin/arrival';
 import {guidanceOf} from 'vrroomruntime_builtin/places';
-import {askToLeave, createPortalWalk, isOneWay, tasksLeftIn} from 'vrroomruntime_builtin/portals';
+import {askToLeave, createOpenBetween, createPortalWalk, isOneWay, tasksLeftIn} from 'vrroomruntime_builtin/portals';
 import {createPersonView} from 'vrroomruntime_builtin/personview';
 import {createMeterHud, createMeterLooks, meterLine, shownMeters} from 'vrroomruntime_builtin/meterview';
 import {createDaylight, weatherOf} from 'vrroomruntime_builtin/daylight';
@@ -1588,7 +1588,15 @@ const run = (p) => { // eslint-disable-line complexity
      * @returns {boolean}
      */
     const leavesForGood = (item) => !!item.target && !session.closed && !session.isObjectLocked(item.id)
-        && isOneWay(scenes, session.graph, sceneid(), item.target.scene);
+        && isOneWay(scenes, session.graph, sceneid(), item.target.scene,
+            new Set((session.evaluateLocal().effects || []).filter((e) => e.do === 'teleport').map((e) => String(e.rule))));
+    const moveBack = (feet) => {
+        if (xrmode === 'vr' && xrinput) {
+            xrinput.moveHeadTo(feet, null);
+            return true;
+        }
+        return !xrmode && controls.stepBack(feet);
+    };
     const askInHeadset = (texts) => ensureXrPanels().then((created) => (created ? created.ask(texts) : false));
     /**
      * Ask whether to leave this room for good, and go through the portal on a yes.
@@ -1602,11 +1610,15 @@ const run = (p) => { // eslint-disable-line complexity
         }
         const handle = current.handle;
         const pending = new Pending('vrroomruntime_builtin/viewer:portal');
-        const mine = {close: () => undefined};
+        // Overtaken: the room or a teacher has put the visitor somewhere else meanwhile (markPlaced).
+        const mine = {close: () => undefined, overtaken: false};
         asking = mine;
+        const kept = !!keycapture && keycapture.captured();
         const names = {from: plainText(current.doc.name || ''),
             to: plainText((scenes.find((s) => s.id === item.target.scene) || {}).name || '')};
-        const left = tasksLeftIn(session.getState().objectives, session.graph, current.doc, item.id);
+        const state = session.getState();
+        const left = tasksLeftIn(state.objectives, session.graph, current.doc, item.id, {hidden: state.hidden,
+            collected: new Set(session.allEvents().filter((e) => e.verb === 'interacted').map((e) => String(e.id)))});
         if (!xrmode) {
             // The keys held and the walk under way end here: the dialog has the keyboard now.
             controls.setEnabled(false);
@@ -1615,14 +1627,16 @@ const run = (p) => { // eslint-disable-line complexity
         getStrings([text('portalleavetitle', names.from), text('portalleavetext', names), text('portalleavego'),
             text('portalleavestay'), text('portalleavetasks', left)]).then(([title, question, yes, no, tasks]) => {
             const texts = {title: title, lines: left ? [question, tasks] : [question], yes: yes, no: no};
-            if (stopped || handle !== current.handle) {
+            if (stopped || mine.overtaken || handle !== current.handle) {
                 return false;
             }
             if (xrmode) {
                 // The page, its dialogs with it, cannot be seen in a headset.
+                mine.close = () => (xrpanels ? xrpanels.close() : undefined);
                 return askInHeadset(texts);
             }
-            const dialog = askToLeave(texts, canvas);
+            // Open, it waits for the visitor, not for the page.
+            const dialog = askToLeave(texts, canvas, () => pending.resolve());
             mine.close = dialog.close;
             return dialog.answer;
         }).catch((error) => {
@@ -1637,24 +1651,29 @@ const run = (p) => { // eslint-disable-line complexity
             if (!xrmode) {
                 controls.setEnabled(true);
                 canvas.focus({preventScroll: true});
+                if (kept && !keycapture.captured()) {
+                    // A click on the dialog, outside the room, let go of the keyboard.
+                    keycapture.capture();
+                }
             }
-            if (handle !== current.handle) {
+            if (mine.overtaken || handle !== current.handle) {
                 return undefined;
             }
             if (yes) {
                 activate(item, true);
-            } else if (back) {
-                if (xrmode === 'vr' && xrinput) {
-                    xrinput.moveHeadTo(back, null);
-                    markPlaced(back);
-                } else if (!xrmode) {
-                    controls.teleport(back, controls.getYaw());
-                }
-                portalwalk.stay(item.id);
+            } else if (yes === null) {
+                // No answer (a headset's panel closed, or another opened): the visitor stays where they are now.
+                portalwalk.stay(item.id, false);
+            } else {
+                portalwalk.stay(item.id, !!back && moveBack(back));
             }
             return undefined;
         }).catch((error) => Log.debug(error));
     };
+
+    // The question's words are here before they are needed: one that cannot be fetched then would be a door that does nothing.
+    getStrings(['portalleavetitle', 'portalleavetext', 'portalleavego', 'portalleavestay', 'portalleavetasks']
+        .map((key) => ({key: key, component: 'vrroomruntime_builtin'}))).catch((error) => Log.debug(error));
 
     // Activate an interactable: interacted statement, then its panel, room change or media (sure: a portal has asked).
     // eslint-disable-next-line complexity
@@ -2200,8 +2219,11 @@ const run = (p) => { // eslint-disable-line complexity
         const head = camera.getWorldPosition(new THREE.Vector3());
         return [head.x, head.y - (EYE - CHEST), head.z];
     };
-    // "Take me there" walks past a portal on its way, not through it.
+    // A walk the room or its things start (to a seat, a station, a person followed, "Take me there") goes past a portal on
+    // its way, not through it; the visitor's own keys, stick, and clicks on the floor go through. True while one is started
+    // and until it ends: a walk with no way there is a jump made at once.
     let ledwalk = false;
+    const isOpenBetween = createOpenBetween(THREE, () => obstacleMeshes(), () => stationPosts());
     const portalwalk = createPortalWalk({
         portals: () => (isPanorama() ? [] : Array.from(current.handle.items.values())
             .filter((record) => record.kind === 'portal' && isShown(record.group))
@@ -2216,11 +2238,11 @@ const run = (p) => { // eslint-disable-line complexity
             portal.group.updateWorldMatrix(true, false);
             return portal.group.localToWorld(new THREE.Vector3(...point)).toArray();
         },
-        canStand: (point) => controls.canStand(point),
+        want: () => controls.takeWanted(),
+        open: isOpenBetween,
         blocked: () => {
-            ledwalk = ledwalk && controls.isWalking();
-            return !!switching || !!asking || !!fade || !!followed || ledwalk || !!approaching || seats.current() > 0
-                || cutscene.playing() || panels.isOpen() || !!(xrmode && xrpanels && xrpanels.isOpen())
+            return !!switching || !!asking || !!fade || !!followed || ledwalk || seats.current() > 0
+                || cutscene.playing() || panels.isOpen() || !!(xrmode && xrpanels && xrpanels.isOpen() && !xrpanels.isMessage())
                 || !!document.querySelector('.modal.show');
         },
         through: (portal, back) => {
@@ -2234,6 +2256,10 @@ const run = (p) => { // eslint-disable-line complexity
     });
     const markPlaced = (position) => {
         portalwalk.placed();
+        if (asking) {
+            asking.overtaken = true;
+            asking.close();
+        }
         roomplaced = Array.isArray(position) && position.length >= 3
             ? [Number(position[0]), Number(position[1]), Number(position[2])] : null;
     };
@@ -2301,6 +2327,8 @@ const run = (p) => { // eslint-disable-line complexity
                 .catch((e) => Log.debug(e));
         },
         onClick: (ndc) => {
+            // Whatever walk was under way, the next one is the visitor's own.
+            ledwalk = false;
             // Getting on or off a thing ridden (ride.js), then picking up, putting down (physics): before the room's
             // things, so a carried thing goes where clicked.
             if (ride.click(ndc) || carry.click(ndc)) {
@@ -2354,6 +2382,15 @@ const run = (p) => { // eslint-disable-line complexity
         onPaceChosen: (pace) => rememberPace(pace),
         flyUp: stage.querySelector('[data-action="vrroom-fly-up"]'),
         flyDown: stage.querySelector('[data-action="vrroom-fly-down"]'),
+    });
+    ['walkToGoal', 'walkToView'].forEach((name) => {
+        const walkBy = controls[name];
+        controls[name] = (...how) => {
+            ledwalk = true;
+            const started = walkBy(...how);
+            ledwalk = controls.isWalking();
+            return started;
+        };
     });
     const teleportBy = controls.teleport;
     controls.teleport = (position, yaw) => {
@@ -4039,6 +4076,12 @@ const run = (p) => { // eslint-disable-line complexity
         });
     };
 
+    // Portals, each frame: the last step of a led walk is still led.
+    const watchPortals = () => {
+        portalwalk.update();
+        ledwalk = ledwalk && controls.isWalking();
+    };
+
     // Zones, each frame.
     const testZones = () => {
         const p = zonePoint();
@@ -4935,7 +4978,7 @@ const run = (p) => { // eslint-disable-line complexity
         updateTapes();
         updateRoomClock(false);
         testZones();
-        portalwalk.update();
+        watchPortals();
         stations.update(dt, awaiting);
         checkApproach();
         spreadIfJoined(dt);
@@ -5409,7 +5452,6 @@ const run = (p) => { // eslint-disable-line complexity
             if (!guide.takeMeThere(place)) {
                 return false;
             }
-            ledwalk = true;
             canvas.focus({preventScroll: true});
             getString('walkingto', 'vrroomruntime_builtin', plainText(task.title || '')).then((text) => {
                 announce(root, text);

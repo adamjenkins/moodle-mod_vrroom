@@ -109,6 +109,46 @@ class behat_mod_vrroom extends behat_base {
         \mod_vrroom\local\editor\editor_manager::save($cm, $context, $vrroom, json_encode($document));
     }
 
+    /**
+     * Give a VR room activity a first room with nothing in it but a door right ahead of the start point, and a second room
+     * behind the door, saved through the room editor's own save as the admin, as a teacher's edit is.
+     *
+     * @Given /^the VR room "([^"]*)" has only a door to a second room "([^"]*)" (with|without) a way back$/
+     * @param string $name activity name
+     * @param string $second the second room's name
+     * @param string $back with or without
+     */
+    public function the_vrroom_has_only_a_door(string $name, string $second, string $back): void {
+        global $DB;
+        $cm = $this->get_cm_by_activity_name('vrroom', $name);
+        $context = \context_module::instance($cm->id);
+        \core\session\manager::set_user(get_admin());
+        $vrroom = $DB->get_record('vrroom', ['id' => $cm->instance], '*', MUST_EXIST);
+        $loaded = \mod_vrroom\local\editor\editor_manager::load($cm, $context, $vrroom);
+        $document = json_decode($loaded['documentjson'], true, 512, JSON_THROW_ON_ERROR);
+        $first = $document['scenes'][0];
+        foreach (['zones', 'props', 'interactables'] as $key) {
+            $first[$key] = [];
+        }
+        $first['name'] = 'The hall';
+        $first['spawn'] = [['id' => 'hall-start', 'position' => [0, 0, 2], 'yaw' => 0]];
+        $next = $first;
+        $next['id'] = 'second-room';
+        $next['name'] = $second;
+        $next['spawn'] = [['id' => 'second-start', 'position' => [0, 0, 2], 'yaw' => 0]];
+        $door = fn(string $id, string $scene, string $spawn): array => ['id' => $id, 'kind' => 'portal', 'name' => 'Door',
+            'position' => [0, 0, 0.5], 'rotation' => [0, 0, 0], 'width' => 1.4, 'height' => 2.4,
+            'target' => ['scene' => $scene, 'spawn' => $spawn]];
+        $first['interactables'] = [$door('door-on', 'second-room', 'second-start')];
+        if ($back === 'with') {
+            $next['interactables'] = [$door('door-back', $first['id'], 'hall-start')];
+        }
+        $document['scenes'] = [$first, $next];
+        $document['graph']['objectives'] = [];
+        $document['graph']['rules'] = [];
+        \mod_vrroom\local\editor\editor_manager::save($cm, $context, $vrroom, json_encode($document));
+    }
+
     /** @var string CSS selector of a started room. */
     private const READY_SELECTOR = '[data-region="vrroom-root"][data-vrroom-ready]';
 
@@ -228,6 +268,39 @@ class behat_mod_vrroom extends behat_base {
      */
     public function i_click_the_vrroom_object(string $name): void {
         $this->call_test_hook('clickObject', $name);
+    }
+
+    /**
+     * Start walking straight ahead in the 3D room, as with the W key held down.
+     *
+     * @When /^I start walking forward in the VR room$/
+     */
+    public function i_start_walking_forward(): void {
+        $this->the_vrroom_room_is_ready();
+        $selector = json_encode(self::READY_SELECTOR . ' canvas');
+        $this->execute_script("(function() {
+            var canvas = document.querySelector({$selector});
+            canvas.focus();
+            canvas.dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyW', key: 'w', bubbles: true, cancelable: true}));
+        })()");
+    }
+
+    /**
+     * Check which room of the activity the 3D view shows, waiting for a change of room under way.
+     *
+     * @Then /^I should be in the (first|second) room of the VR room$/
+     * @param string $which first or second
+     */
+    public function i_should_be_in_the_room(string $which): void {
+        $this->the_vrroom_room_is_ready();
+        $selector = json_encode(self::READY_SELECTOR);
+        $this->spin(function () use ($selector, $which): bool {
+            $script = "document.querySelector({$selector}).vrroomTest.currentScene()";
+            if (($this->evaluate_script($script) === 'second-room') === ($which === 'second')) {
+                return true;
+            }
+            throw new ExpectationException("The {$which} room is not the one shown.", $this->getSession());
+        }, [], self::get_extended_timeout());
     }
 
     /**

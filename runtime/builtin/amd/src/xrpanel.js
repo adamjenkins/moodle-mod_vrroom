@@ -330,6 +330,7 @@ class XrPanels {
         this.mediaelement = null;
         this.mediaplane = null;
         this.asked = null;
+        this.later = null;
         this.unsubscribe = this.session.on((message) => this.onSessionChange(message));
     }
 
@@ -375,7 +376,7 @@ class XrPanels {
         // A video is shown (and played) first; otherwise the first picture is shown.
         const visual = media.find((m) => m.isvideo) || media.find((m) => m.isimage) || null;
         const playable = media.find((m) => m.isvideo) || media.find((m) => m.isaudio) || null;
-        this.reply(false);
+        this.reply(null);
         this.releaseMedia();
         const buttons = [];
         if (slot !== null) {
@@ -526,7 +527,7 @@ class XrPanels {
      */
     openQuestion(slot) {
         const n = Number(slot);
-        this.reply(false);
+        this.reply(null);
         this.releaseMedia();
         const generation = ++this.generation;
         const objective = this.session.getObjectiveForSlot(n);
@@ -553,7 +554,11 @@ class XrPanels {
      * @param {string} text Plain text.
      */
     showMessage(text) {
-        this.reply(false);
+        if (this.context && this.context.kind === 'ask') {
+            // A question waits for its answer: what the room says meanwhile is shown after it.
+            this.later = String(text || '');
+            return;
+        }
         this.releaseMedia();
         this.generation++;
         this.context = {kind: 'message'};
@@ -561,16 +566,17 @@ class XrPanels {
     }
 
     /**
-     * Ask a yes or no question. Closing the panel, or another panel in its place, is a no.
+     * Ask a yes or no question.
      *
      * @param {Object} texts {title, lines, yes, no} plain texts.
-     * @returns {Promise<boolean>}
+     * @returns {Promise<boolean|null>} null when it went without an answer: closed, or another panel in its place.
      */
     ask(texts) {
-        this.reply(false);
+        this.reply(null);
         this.releaseMedia();
         this.generation++;
         this.context = {kind: 'ask'};
+        this.later = null;
         this.show({
             title: texts.title,
             paragraphs: texts.lines.map((line) => ({text: line, style: 'body'})),
@@ -584,7 +590,7 @@ class XrPanels {
     /**
      * Answer the question asked, if one is open.
      *
-     * @param {boolean} yes The answer.
+     * @param {boolean|null} yes The answer.
      */
     reply(yes) {
         const asked = this.asked;
@@ -595,10 +601,19 @@ class XrPanels {
     }
 
     /**
+     * Whether what is open is only something the room said.
+     *
+     * @returns {boolean}
+     */
+    isMessage() {
+        return !!this.context && this.context.kind === 'message';
+    }
+
+    /**
      * Close the panel.
      */
     close() {
-        this.reply(false);
+        this.reply(null);
         this.releaseMedia();
         this.generation++;
         this.card = null;
@@ -861,12 +876,16 @@ class XrPanels {
     // eslint-disable-next-line complexity
     act(action) {
         const context = this.context;
-        if (action === 'close') {
+        if (context && context.kind === 'ask' && (action === 'yes' || action === 'close')) {
+            const later = this.later;
+            this.reply(action === 'yes');
             this.close();
+            if (later) {
+                this.showMessage(later);
+            }
             return;
         }
-        if (action === 'yes') {
-            this.reply(true);
+        if (action === 'close') {
             this.close();
             return;
         }
