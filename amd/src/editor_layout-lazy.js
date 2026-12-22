@@ -147,7 +147,7 @@ export const clampPoint = (point, bounds, inset) => {
  */
 export const isInside = (kind, object, bounds) => {
     const p = object ? object[positionKey(kind)] : null;
-    if (!bounds || !isVector(p)) {
+    if (!bounds || !isVector(p) || object.kind === 'paint') {
         return true;
     }
     return !clampPoint(p, bounds, insetFor(kind)).clamped;
@@ -163,7 +163,8 @@ export const isInside = (kind, object, bounds) => {
  */
 export const keepInside = (kind, object, bounds) => {
     const key = positionKey(kind);
-    if (!bounds || !object || !isVector(object[key])) {
+    // A painting stays on the wall it is painted on, wherever that is.
+    if (!bounds || !object || !isVector(object[key]) || object.kind === 'paint') {
         return false;
     }
     const result = clampPoint(object[key], bounds, insetFor(kind));

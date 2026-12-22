@@ -37,8 +37,9 @@
 
 import Log from 'core/log';
 import {getString} from 'core/str';
-import {buildEnvironment, buildPanoramaPlaceholder} from 'vrroomruntime_builtin/environment';
+import {buildEnvironment, buildPanoramaPlaceholder, isPhone} from 'vrroomruntime_builtin/environment';
 import {buildPortalMarker} from 'vrroomruntime_builtin/markers';
+import {paintMesh} from 'vrroomruntime_builtin/paint';
 import {placementTransform} from 'vrroomruntime_builtin/placement';
 import {plainText} from 'vrroomruntime_builtin/util';
 
@@ -1620,6 +1621,14 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
     // Visibility, hidden dimming and lock dimming of one interactable.
     const refreshItem = (record) => {
         const ishidden = hidden.has(record.item.id);
+        if (record.unpainted && (editor || !ishidden)) {
+            record.unpainted = false;
+            const small = !!options.headset || (typeof options.phone === 'boolean' ? options.phone : isPhone());
+            const mesh = paintMesh(THREE, record.item, {small: small, pickable: editor});
+            if (mesh) {
+                record.group.add(mesh);
+            }
+        }
         if (editor) {
             record.group.visible = true;
             setOpacity(record.group, ishidden ? DIMMED : 1);
@@ -1714,6 +1723,10 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
                 break;
             case 'orb':
                 buildOrb(record);
+                break;
+            case 'paint':
+                // Drawn when it is first seen (refreshItem()): a hidden clue costs nothing until a rule shows it.
+                record.unpainted = true;
                 break;
             default:
                 break;

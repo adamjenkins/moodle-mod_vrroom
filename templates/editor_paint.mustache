@@ -1,0 +1,64 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template mod_vrroom/editor_paint
+
+    The bar of the painting mode, over the bottom of the room editor's 3D view: tools, colours, thickness, drawing,
+    rubbing out and looking round, undo and redo, done. Hidden until painting begins.
+
+    Data attributes required for JS (mod_vrroom/editor_paint-lazy):
+    * data-region="vrroom-editor-paint": the bar
+    * data-paint-tool, data-paint-colour, data-paint-size (0, 1, 2), data-paint-mode (draw, rub, look): what a button chooses
+    * data-paint-do: undo, redo or done
+    * data-region="vrroom-editor-paint-own": any other colour
+
+    Example context (json):
+    {}
+}}
+<div class="vrroom-paint d-none" data-region="vrroom-editor-paint" role="toolbar" aria-label="{{#str}}editoraddpaint, mod_vrroom{{/str}}">
+    <div class="vrroom-paint-group" role="group" aria-label="{{#str}}editorpainttool, mod_vrroom{{/str}}">
+        <button type="button" class="vrroom-paint-button" data-paint-tool="spray" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="7" y="9" width="8" height="12" rx="1"/><path d="M9 9V6h4v3"/><path d="M5 5h.01M3 3h.01M3 7h.01M6 2.5h.01"/></svg><span>{{#str}}editorpaintspray, mod_vrroom{{/str}}</span></button>
+        <button type="button" class="vrroom-paint-button" data-paint-tool="chalk" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 15 15 5l4 4L9 19z"/><path d="m8 12 4 4"/></svg><span>{{#str}}editorpaintchalk, mod_vrroom{{/str}}</span></button>
+        <button type="button" class="vrroom-paint-button" data-paint-tool="brush" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m20 4-8 9"/><path d="M12 13c-2-1-4 0-4.5 2S6 19 4 19.5c3 1.5 7 1 8.5-1.5.8-1.5.5-3.5-.5-5z"/></svg><span>{{#str}}editorpaintbrush, mod_vrroom{{/str}}</span></button>
+        <button type="button" class="vrroom-paint-button" data-paint-tool="marker" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20l1-5L16 4l4 4L9 19z"/><path d="m13 7 4 4"/></svg><span>{{#str}}editorpaintmarker, mod_vrroom{{/str}}</span></button>
+    </div>
+    <div class="vrroom-paint-group" role="group" aria-label="{{#str}}editorcolour, mod_vrroom{{/str}}">
+        <button type="button" class="vrroom-paint-colour" data-paint-colour="#d3202f" aria-pressed="true" style="background-color: #d3202f" title="{{#str}}editorpaintred, mod_vrroom{{/str}}" aria-label="{{#str}}editorpaintred, mod_vrroom{{/str}}"></button>
+        <button type="button" class="vrroom-paint-colour" data-paint-colour="#ffd21f" aria-pressed="false" style="background-color: #ffd21f" title="{{#str}}editorpaintyellow, mod_vrroom{{/str}}" aria-label="{{#str}}editorpaintyellow, mod_vrroom{{/str}}"></button>
+        <button type="button" class="vrroom-paint-colour" data-paint-colour="#1f8f4a" aria-pressed="false" style="background-color: #1f8f4a" title="{{#str}}editorpaintgreen, mod_vrroom{{/str}}" aria-label="{{#str}}editorpaintgreen, mod_vrroom{{/str}}"></button>
+        <button type="button" class="vrroom-paint-colour" data-paint-colour="#1b57c9" aria-pressed="false" style="background-color: #1b57c9" title="{{#str}}editorpaintblue, mod_vrroom{{/str}}" aria-label="{{#str}}editorpaintblue, mod_vrroom{{/str}}"></button>
+        <button type="button" class="vrroom-paint-colour" data-paint-colour="#7a2bb8" aria-pressed="false" style="background-color: #7a2bb8" title="{{#str}}editorpaintpurple, mod_vrroom{{/str}}" aria-label="{{#str}}editorpaintpurple, mod_vrroom{{/str}}"></button>
+        <button type="button" class="vrroom-paint-colour" data-paint-colour="#f4f4ef" aria-pressed="false" style="background-color: #f4f4ef" title="{{#str}}editorpaintwhite, mod_vrroom{{/str}}" aria-label="{{#str}}editorpaintwhite, mod_vrroom{{/str}}"></button>
+        <button type="button" class="vrroom-paint-colour" data-paint-colour="#141414" aria-pressed="false" style="background-color: #141414" title="{{#str}}editorpaintblack, mod_vrroom{{/str}}" aria-label="{{#str}}editorpaintblack, mod_vrroom{{/str}}"></button>
+        <label class="vrroom-paint-own" title="{{#str}}editorpaintanycolour, mod_vrroom{{/str}}"><span class="visually-hidden">{{#str}}editorpaintanycolour, mod_vrroom{{/str}}</span><input type="color" value="#ff7a00" data-region="vrroom-editor-paint-own"></label>
+    </div>
+    <div class="vrroom-paint-group" role="group" aria-label="{{#str}}editorpaintthickness, mod_vrroom{{/str}}">
+        <button type="button" class="vrroom-paint-size" data-paint-size="0" aria-pressed="false" title="{{#str}}editorpaintthin, mod_vrroom{{/str}}" aria-label="{{#str}}editorpaintthin, mod_vrroom{{/str}}"><span></span></button>
+        <button type="button" class="vrroom-paint-size" data-paint-size="1" aria-pressed="true" title="{{#str}}editorpaintmedium, mod_vrroom{{/str}}" aria-label="{{#str}}editorpaintmedium, mod_vrroom{{/str}}"><span></span></button>
+        <button type="button" class="vrroom-paint-size" data-paint-size="2" aria-pressed="false" title="{{#str}}editorpaintthick, mod_vrroom{{/str}}" aria-label="{{#str}}editorpaintthick, mod_vrroom{{/str}}"><span></span></button>
+    </div>
+    <div class="vrroom-paint-group" role="group" aria-label="{{#str}}editoraddpaint, mod_vrroom{{/str}}">
+        <button type="button" class="vrroom-paint-button" data-paint-mode="draw" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 15c3-9 6-9 8-3s5 6 10-4"/></svg><span>{{#str}}editorpaintdraw, mod_vrroom{{/str}}</span></button>
+        <button type="button" class="vrroom-paint-button" data-paint-mode="rub" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m8 20-5-5L14 4l6 6-10 10z"/><path d="m8.5 9.5 6 6M8 20h12"/></svg><span>{{#str}}editorchange_rubout, mod_vrroom{{/str}}</span></button>
+        <button type="button" class="vrroom-paint-button" data-paint-mode="look" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v18M3 12h18M12 3 9.5 5.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/></svg><span>{{#str}}editorpaintlook, mod_vrroom{{/str}}</span></button>
+    </div>
+    <div class="vrroom-paint-group vrroom-paint-last">
+        <button type="button" class="vrroom-paint-button" data-paint-do="undo" disabled><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 5 4 10l5 5"/><path d="M4 10h10a5 5 0 0 1 0 10h-3"/></svg><span>{{#str}}editorundo, mod_vrroom{{/str}}</span></button>
+        <button type="button" class="vrroom-paint-button" data-paint-do="redo" disabled><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m15 5 5 5-5 5"/><path d="M20 10H10a5 5 0 0 0 0 10h3"/></svg><span>{{#str}}editorredo, mod_vrroom{{/str}}</span></button>
+        <button type="button" class="vrroom-paint-button" data-paint-do="done"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m4 13 5 5L20 6"/></svg><span>{{#str}}editordone, mod_vrroom{{/str}}</span></button>
+    </div>
+</div>

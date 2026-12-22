@@ -1,0 +1,136 @@
+<?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+namespace mod_vrroom\local\scene;
+
+/**
+ * Tests for paintings on the walls of a room.
+ *
+ * @package    mod_vrroom
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+#[\PHPUnit\Framework\Attributes\CoversClass(room_paint::class)]
+final class room_paint_test extends \advanced_testcase {
+    /**
+     * A painting as the editor makes it.
+     *
+     * @param array $line Changes to its line.
+     * @param array $item Changes to the painting.
+     * @return array
+     */
+    private static function painting(array $line = [], array $item = []): array {
+        return array_merge([
+            'id' => 'pa-1', 'kind' => 'paint', 'name' => 'Paint 1', 'position' => [2, 1.5, -14.6], 'rotation' => [0, 12.345, 0],
+            'light' => 0.35, 'unlit' => false,
+            'lines' => [array_merge(['tool' => 'spray', 'colour' => '#d3202f', 'size' => 80, 'seed' => 12345,
+                'points' => [0, 0, 900, -40]], $line)],
+        ], $item);
+    }
+
+    /**
+     * What the scene validator says of a room with these things more.
+     *
+     * @param array[] $items The things.
+     * @return string
+     */
+    private static function verdict(array $items): string {
+        require_once(__DIR__ . '/scene_validator_test.php');
+        $scene = scene_validator_test::valid_scene();
+        $scene['interactables'] = array_merge($scene['interactables'], $items);
+        return implode("\n", scene_validator::validate($scene));
+    }
+
+    /**
+     * Paintings the editor makes are taken: each tool, a dot, the limits themselves, no light given.
+     */
+    public function test_good(): void {
+        $this->assertSame('', self::verdict([self::painting()]));
+        foreach (room_paint::TOOLS as $tool) {
+            $this->assertSame('', self::verdict([self::painting(['tool' => $tool, 'points' => [0, 0]])]), $tool);
+        }
+        $this->assertSame('', self::verdict([self::painting(['size' => room_paint::MAX_SIZE, 'seed' => room_paint::MAX_SEED,
+            'points' => [-room_paint::MAX_REACH, room_paint::MAX_REACH]], ['alt' => 'An arrow to the door'])]));
+        $plain = self::painting();
+        unset($plain['light'], $plain['unlit']);
+        $this->assertSame('', self::verdict([$plain]));
+    }
+
+    /**
+     * A line that is none is refused, and says where it is.
+     *
+     * @param array $line What is wrong with it.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('bad_line_provider')]
+    public function test_bad_line(array $line): void {
+        $this->assertStringContainsString('.lines[0] must be a line', self::verdict([self::painting($line)]));
+    }
+
+    /**
+     * Lines that are none.
+     *
+     * @return array[]
+     */
+    public static function bad_line_provider(): array {
+        return [
+            'a tool nobody has' => [['tool' => 'laser']],
+            'a colour with more in it' => [['colour' => '#d3202f;x']],
+            'a colour and a new line' => [['colour' => "#d3202f\n"]],
+            'too thick' => [['size' => 401]],
+            'too thin' => [['size' => 1]],
+            'a broken thickness' => [['size' => 80.5]],
+            'no seed' => [['seed' => 0]],
+            'a seed as text' => [['seed' => '12']],
+            'half a point' => [['points' => [0, 0, 5]]],
+            'no point' => [['points' => []]],
+            'a point that is not whole' => [['points' => [0, 0.5]]],
+            'a point too far off' => [['points' => [0, 8001]]],
+            'points by name' => [['points' => ['x' => 1, 'y' => 2]]],
+            'something more' => [['onload' => 'x']],
+        ];
+    }
+
+    /**
+     * A painting's own values, and how much of it there may be.
+     */
+    public function test_bad_painting(): void {
+        foreach ([0, -1, 1.5, '1', null] as $light) {
+            $this->assertStringContainsString('.light must be', self::verdict([self::painting([], ['light' => $light])]));
+        }
+        $this->assertStringContainsString('.unlit must be', self::verdict([self::painting([], ['unlit' => 1])]));
+        $this->assertStringContainsString('.alt', self::verdict([self::painting([], ['alt' => ['x']])]));
+        $line = self::painting()['lines'][0];
+        $many = array_fill(0, room_paint::MAX_LINES + 1, $line);
+        foreach ([[], null, 'x', ['a' => $line], $many] as $lines) {
+            $this->assertStringContainsString('.lines must be a list', self::verdict([self::painting([], ['lines' => $lines])]));
+        }
+        $long = array_fill(0, room_paint::MAX_POINTS * 2 + 2, 0);
+        $this->assertStringContainsString('too many points', self::verdict([self::painting(['points' => $long])]));
+    }
+
+    /**
+     * As many paintings in a room as are allowed, and one more.
+     */
+    public function test_many(): void {
+        $items = [];
+        for ($i = 0; $i < room_paint::MAX_PAINTINGS; $i++) {
+            $items[] = self::painting([], ['id' => "pa-{$i}"]);
+        }
+        $this->assertSame('', self::verdict($items));
+        $items[] = self::painting([], ['id' => 'pa-more']);
+        $this->assertStringContainsString('at most 60 paintings', self::verdict($items));
+    }
+}

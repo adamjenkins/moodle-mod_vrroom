@@ -90,7 +90,7 @@ final class scene_validator {
     /** @var int Most house rules in a room (a let-through names at most this many: live/codec.js MAX_RULES). */
     public const MAX_HOUSERULES = 8;
     /** @var string[] Interactable kinds. */
-    public const KINDS = ['hotspot', 'model', 'image', 'text', 'portal', 'grabbable', 'media', 'exhibit', 'orb'];
+    public const KINDS = ['hotspot', 'model', 'image', 'text', 'portal', 'grabbable', 'media', 'exhibit', 'orb', 'paint'];
 
     /** @var int The most characters in a group talk orb's label. */
     public const MAX_ORB_LABEL = 40;
@@ -565,6 +565,9 @@ final class scene_validator {
                         $errors[] = get_string('scenecheck_colour_rrggbb_colour', 'mod_vrroom', $where);
                     }
                     break;
+                case 'paint':
+                    room_paint::check($item, $where, $errors);
+                    break;
                 case 'text':
                     if (!isset($item['text']) || !is_string($item['text'])) {
                         $errors[] = get_string('scenecheck_text_string', 'mod_vrroom', $where);
@@ -581,6 +584,8 @@ final class scene_validator {
                     break;
             }
         }
+
+        room_paint::check_room($items, $errors);
 
         // The room clock (DESIGN-airport-round §2): the times conditions and screens of this room may name. Without a
         // clock no time may be named; with a broken one (reported here) the names are not checked.

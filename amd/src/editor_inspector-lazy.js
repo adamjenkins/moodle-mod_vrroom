@@ -47,7 +47,7 @@ const STRINGKEYS = [
     'editorname', 'editorpositionx', 'editorpositiony', 'editorpositionz', 'editorrotationx', 'editorrotationy',
     'editorrotationz', 'editorscalex', 'editorscaley', 'editorscalez', 'editorcentrex', 'editorcentrey', 'editorcentrez',
     'editorsizex', 'editorsizey', 'editorsizez', 'editoryaw', 'editortitle', 'editortext', 'editortextformat',
-    'editororblabel', 'editororbhelp', 'editoraddroomlabel', 'editorroomlabelhelp', 'editorroomlabelsize',
+    'editororblabel', 'editororbhelp', 'editoraddpaint', 'editoraddroomlabel', 'editorroomlabelhelp', 'editorroomlabelsize',
     'editorroomlabeltext',
     'editorquestion', 'editornoquestion', 'editorzone', 'editornozone', 'editoropens', 'editornothing', 'editorfile',
     'editorroomprop',
@@ -487,7 +487,7 @@ const start = (container, model, context, str) => {
         roleplace: str.editorroleplace,
         hotspot: str.editoraddhotspot, model: str.editoraddmodel, image: str.editoraddimage, text: str.editoraddtext,
         portal: str.editoraddportal, grabbable: str.editoraddgrabbable, media: str.editoraddmedia,
-        exhibit: str.editoraddexhibit, roomlabel: str.editoraddroomlabel,
+        exhibit: str.editoraddexhibit, roomlabel: str.editoraddroomlabel, paint: str.editoraddpaint,
     };
 
     /**
@@ -994,6 +994,8 @@ const start = (container, model, context, str) => {
             fields.push(field('alt', str.editorpicturealt, 'alt', 'textarea', Object.assign({value: alt},
                 alt.length > 1000 ? {hint: str.editorpicturealtlong, hintid: 'vrroom-insp-alt-hint'} : {})));
             fields.push(opensField());
+        } else if (kind === 'paint') {
+            fields.push(field('alt', str.editorpicturealt, 'alt', 'textarea', {value: object.alt || ''}));
         } else if (kind === 'orb') {
             // A group talk orb: its label names the group; its colour rings its members (scene_validator orb).
             fields.push(field('orblabel', str.editororblabel, 'label', 'text', {value: object.label || '', maxlength: 40,

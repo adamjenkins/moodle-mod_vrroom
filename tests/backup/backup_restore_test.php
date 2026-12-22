@@ -346,6 +346,32 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
+     * A painting comes back line by line as it was.
+     */
+    public function test_backup_restore_paint(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $module = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
+        $cm = get_coursemodule_from_instance('vrroom', $module->id, 0, false, MUST_EXIST);
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $module->id], '*', MUST_EXIST);
+        $scene = json_decode($row->scenejson, true);
+        $paint = ['id' => 'pa-1', 'kind' => 'paint', 'name' => 'Paint 1', 'alt' => 'An arrow to the door',
+            'position' => [1, 1.2, 0], 'rotation' => [0, 90, 0], 'light' => 0.4, 'unlit' => false,
+            'lines' => [['tool' => 'spray', 'colour' => '#d3202f', 'size' => 80, 'seed' => 12345, 'points' => [0, 0, 900, -40]]]];
+        $scene['interactables'][] = $paint;
+        $this->assertSame([], scene_validator::validate($scene));
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+
+        $newcourseid = $this->backup_and_restore($course, $cm, false);
+        [$new] = $this->get_restored($newcourseid);
+        $restored = json_decode($DB->get_field('vrroom_scenes', 'scenejson', ['vrroomid' => $new->id], MUST_EXIST), true);
+        $paints = array_values(array_filter($restored['interactables'], fn($item) => ($item['kind'] ?? '') === 'paint'));
+        $this->assertSame([$paint], $paints);
+    }
+
+    /**
      * A house rule that waits on a course activity waits, in the restored course, on the restored copy of it; an id the
      * backup does not hold stays as it was (never met there: the rule keeps stopping students until a teacher unticks it).
      */

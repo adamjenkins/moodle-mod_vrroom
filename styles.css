@@ -408,6 +408,168 @@
     cursor: grab;
 }
 
+/* The painting mode's bar, over the bottom of the 3D view (editor_paint). */
+.vrroom-editor .vrroom-paint {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 3;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem 1rem;
+    padding: 0.4rem 0.5rem;
+    border-radius: 0 0 0.25rem 0.25rem;
+    background-color: rgba(29, 33, 37, 0.94);
+    color: #fff;
+}
+
+.vrroom-editor .vrroom-paint-group {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.vrroom-editor .vrroom-paint button {
+    border: 2px solid transparent;
+    color: #fff;
+}
+
+.vrroom-editor .vrroom-paint-button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.1rem;
+    min-width: 3.4rem;
+    min-height: 3rem;
+    padding: 0.2rem 0.3rem;
+    border-radius: 0.4rem;
+    background-color: #343a40;
+    font-size: 0.75rem;
+    line-height: 1.1;
+}
+
+.vrroom-editor .vrroom-paint-button svg {
+    width: 1.5rem;
+    height: 1.5rem;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.vrroom-editor .vrroom-paint-button:disabled {
+    opacity: 0.45;
+}
+
+.vrroom-editor .vrroom-paint-button[aria-pressed="true"],
+.vrroom-editor .vrroom-paint-size[aria-pressed="true"] {
+    border-color: #fff;
+    background-color: #0f6cbf;
+}
+
+.vrroom-editor .vrroom-paint-colour,
+.vrroom-editor .vrroom-paint-own {
+    width: 2.25rem;
+    height: 2.25rem;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    border-radius: 50%;
+}
+
+.vrroom-editor .vrroom-paint .vrroom-paint-colour {
+    border: 2px solid #868e96;
+}
+
+.vrroom-editor .vrroom-paint .vrroom-paint-colour[aria-pressed="true"],
+.vrroom-editor .vrroom-paint-own.vrroom-paint-chosen {
+    border-color: #fff;
+    box-shadow: 0 0 0 3px #0f6cbf;
+}
+
+.vrroom-editor .vrroom-paint-own {
+    position: relative;
+    border: 2px solid #868e96;
+    background: conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+    cursor: pointer;
+}
+
+.vrroom-editor .vrroom-paint-own input {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+}
+
+.vrroom-editor .vrroom-paint-own:focus-within {
+    outline: 3px solid #fff;
+    outline-offset: 2px;
+}
+
+.vrroom-editor .vrroom-paint-size {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    padding: 0;
+    border-radius: 0.4rem;
+    background-color: #343a40;
+}
+
+.vrroom-editor .vrroom-paint-size span {
+    width: 0.4rem;
+    height: 0.4rem;
+    border-radius: 50%;
+    background-color: #fff;
+}
+
+.vrroom-editor .vrroom-paint-size[data-paint-size="1"] span {
+    width: 0.8rem;
+    height: 0.8rem;
+}
+
+.vrroom-editor .vrroom-paint-size[data-paint-size="2"] span {
+    width: 1.3rem;
+    height: 1.3rem;
+}
+
+.vrroom-editor .vrroom-paint button:focus-visible {
+    outline: 3px solid #fff;
+    outline-offset: 2px;
+}
+
+.vrroom-editor .vrroom-editor-stage canvas.vrroom-editor-painting {
+    cursor: crosshair;
+}
+
+/* The hint and the "?" give way to the bar. */
+.vrroom-editor .vrroom-editor-paintopen .vrroom-editor-viewhint,
+.vrroom-editor .vrroom-editor-paintopen .vrroom-editor-viewhelpbutton {
+    display: none;
+}
+
+/* On a phone the bar is one line that scrolls, so the wall stays in view. */
+@media (max-width: 767.98px) {
+    .vrroom-editor .vrroom-paint {
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        overflow-x: auto;
+    }
+
+    .vrroom-editor .vrroom-paint > .vrroom-paint-group {
+        flex: 0 0 auto;
+    }
+}
+
 /* The larger preview: the whole editor fills the window, over the page's header and its sticky footer. */
 
 .vrroom-editor.vrroom-editor-large {

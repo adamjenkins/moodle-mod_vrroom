@@ -85,12 +85,13 @@ const KINDLABELS = {
     hotspot: 'editoraddhotspot', model: 'editoraddmodel', image: 'editoraddimage', text: 'editoraddtext',
     zone: 'editoraddzone', spawn: 'editoraddspawn', portal: 'editoraddportal', grabbable: 'editoraddgrabbable',
     media: 'editoraddmedia', prop: 'editoraddprop', exhibit: 'editoraddexhibit', orb: 'editoraddorb',
+    paint: 'editoraddpaint',
 };
 
 /** Kind => id prefix of new objects. */
 const PREFIXES = {
     hotspot: 'h', model: 'm', image: 'i', text: 't', zone: 'z', spawn: 's', portal: 'pt', grabbable: 'g', media: 'a', prop: 'p',
-    exhibit: 'x', orb: 'o',
+    exhibit: 'x', orb: 'o', paint: 'pa',
 };
 
 /**
@@ -117,7 +118,7 @@ const PHYSICAL = Object.freeze({
 });
 
 /** Interactable kinds. */
-const INTERACTABLES = ['hotspot', 'model', 'image', 'text', 'portal', 'grabbable', 'media', 'exhibit', 'orb'];
+const INTERACTABLES = ['hotspot', 'model', 'image', 'text', 'portal', 'grabbable', 'media', 'exhibit', 'orb', 'paint'];
 
 /** Kind of list => the editor info key of its most items per room. */
 const LIMITS = {interactable: 'maxinteractables', zone: 'maxzones'};
@@ -1043,6 +1044,14 @@ const start = (root, api, response, strings) => {
         }
     };
 
+    /** Paint on the walls and the floor: the view's painting mode (editor_paint-lazy). */
+    const startPainting = () => {
+        const scene = model.getActiveScene();
+        if (scene && view && hasRoomFor(scene, 'interactable')) {
+            view.startPainting();
+        }
+    };
+
     /**
      * Add a room label (DESIGN-room-labels §5): "Label 1", "Label 2", ... two metres over the floor where the next thing
      * would go; then a click in the 3D view places it, as an object is placed, and its text field takes the keyboard.
@@ -1226,7 +1235,7 @@ const start = (root, api, response, strings) => {
      */
     const addObject = (kind, media, trigger, presetname, roomprop) => { // eslint-disable-line complexity
         // A role-play pair and a "No entry until..." block are added their own way.
-        const special = {roleplay: addRolePair, barrier: addBarrier, roomlabel: addRoomLabel}[kind];
+        const special = {roleplay: addRolePair, barrier: addBarrier, roomlabel: addRoomLabel, paint: startPainting}[kind];
         if (special) {
             special();
             return;

@@ -361,7 +361,8 @@ const itemContext = (item, scene, hidden, usable) => {
         title: title,
         html: item.kind === 'hotspot' ? (content.html || '') : '',
         contentmedia: item.kind === 'hotspot' ? mediaItems(content, title) : [],
-        text: item.kind === 'text' ? plainText(item.text || '') : '',
+        // A painting: what its description says (the list shows no paint).
+        text: plainText((item.kind === 'text' && item.text) || (item.kind === 'paint' && item.alt) || ''),
         imageurl: fileUrl(item, 'image'),
         // A picture's own description when the teacher wrote one, else its title.
         alt: plainText(item.kind === 'image' && item.alt ? item.alt : title),

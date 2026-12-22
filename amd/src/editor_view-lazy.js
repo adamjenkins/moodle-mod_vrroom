@@ -37,6 +37,8 @@ import * as THREE from 'vrroomruntime_builtin/three-lazy';
 import {GLTFLoader, OrbitControls, TransformControls} from 'vrroomruntime_builtin/three-lazy';
 import {buildScene, readTransform} from 'vrroomruntime_builtin/scenebuilder';
 import {viewDistance} from 'vrroomruntime_builtin/environment';
+import {GAP as PAINTGAP, scalePaint} from 'vrroomruntime_builtin/paint';
+import {isDecal} from 'vrroomruntime_builtin/util';
 import {boardPlaces, boardsBlocked} from 'vrroomruntime_builtin/exhibitreadouts';
 import {placesFor} from 'vrroomruntime_builtin/exhibitplaces';
 import {register as registerMozLightmap} from 'vrroomruntime_builtin/mozlightmap';
@@ -50,6 +52,7 @@ import {boundsOf, keepInside, moveStation} from 'mod_vrroom/editor_layout-lazy';
 import {EYE, directionToAngles, isPhotoScene, placementOf, setPlacement} from 'mod_vrroom/editor_photo-lazy';
 import {createPeopleLayer, personOfHit} from 'mod_vrroom/editor_people-lazy';
 import {createNavigator} from 'mod_vrroom/editor_navigate-lazy';
+import {init as initPaint, rotationOn} from 'mod_vrroom/editor_paint-lazy';
 import {KIND as ROOMLABEL, clampPosition, drawnKey, labelIdOf, labelObject, labelsOf, positionsOf}
     from 'mod_vrroom/editor_roomlabels-lazy';
 
@@ -76,7 +79,7 @@ const MODES = Object.freeze({
 });
 
 /** Things that hang on a wall when placed on one (a picture, a text board, a video screen). */
-const WALLKINDS = ['image', 'text', 'media'];
+const WALLKINDS = ['image', 'text', 'media', 'paint'];
 
 /** How far in front of a wall a hung thing is put (m). */
 const WALLGAP = 0.03;
@@ -149,6 +152,14 @@ export const isWebGLAvailable = () => {
 const r3 = (value) => Math.round(value * 1000) / 1000;
 
 /**
+ * An object's rotation in degrees, as it is (readTransform() rounds it; writeTransform() rounds it as its kind needs).
+ *
+ * @param {Object} object3d THREE.Object3D
+ * @returns {number[]}
+ */
+const exactRotation = (object3d) => [object3d.rotation.x, object3d.rotation.y, object3d.rotation.z].map((v) => v * 180 / Math.PI);
+
+/**
  * A vector of three finite numbers, or a default.
  *
  * @param {*} value Value.
@@ -185,7 +196,9 @@ const writeTransform = (draft, ref, t, mode, report) => { // eslint-disable-line
         report.clamped = keepInside(ROOMLABEL, object, bounds);
         return true;
     }
-    const rotation = t.rotation.map((v) => Math.round(v * 10) / 10);
+    // A painting lies on its wall: a tenth of a degree would lift its far end off it or into it.
+    const fine = object.kind === 'paint' ? 1000 : 10;
+    const rotation = t.rotation.map((v) => Math.round(v * fine) / fine);
     const scale = t.scale.map((v) => Math.max(0.01, Math.abs(v)));
     if (ref.kind === 'zone') {
         const before = vec3(object.center, position);
@@ -238,6 +251,10 @@ const writeTransform = (draft, ref, t, mode, report) => { // eslint-disable-line
             object.width = Math.max(0.01, r3((Number(object.width) > 0 ? Number(object.width) : 1.2) * scale[0]));
             object.height = Math.max(0.01, r3((Number(object.height) > 0 ? Number(object.height) : 2.2) * scale[1]));
             break;
+        case 'paint':
+            // As far as the arrows were pulled the most, both ways alike.
+            scalePaint(object, scale.slice(0, 2).reduce((a, b) => (Math.abs(Math.log(b)) > Math.abs(Math.log(a)) ? b : a)));
+            break;
         case 'image':
         case 'text':
         case 'media': {
@@ -257,7 +274,7 @@ const writeTransform = (draft, ref, t, mode, report) => { // eslint-disable-line
  * @param {Object} context Editor context ({assets, actions: {deleteSelection, onMode, showMessage, keptInside,
  *     onClearance, openPerson(id, point)}}).
  * @returns {Object} {setMode(mode), getMode(), getPlacement(), getLookDirection(), isPhotoMode(), frame(), goTo(),
- *     goStart(), putHere(), startPlacing(), pickPoint(), getView(), setView(view), setSlots(slots), destroy()}
+ *     goStart(), putHere(), startPlacing(), startPainting(), pickPoint(), getView(), setView(view), setSlots(slots), destroy()}
  */
 export const init = (stage, model, context) => {
     const canvas = stage.querySelector('[data-region="vrroom-editor-canvas"]');
@@ -309,6 +326,8 @@ export const init = (stage, model, context) => {
     slotgroup.name = 'vrroom-editor-slots';
     scene3.add(slotgroup);
     let droptarget = null;
+    // The painting mode (editor_paint-lazy), set below with the pointer's listeners.
+    let painter = null;
     let queue = Promise.resolve();
     // Whether the drawn room is a photo room (camera at the centre, no gizmo).
     let photomode = false;
@@ -991,6 +1010,7 @@ export const init = (stage, model, context) => {
             return;
         }
         const t = readTransform(object);
+        t.rotation = exactRotation(object);
         if (ref.kind === ROOMLABEL) {
             t.position = roomPoint(object);
         }
@@ -1093,9 +1113,11 @@ export const init = (stage, model, context) => {
      *
      * @param {Object} ndc THREE.Vector2
      * @param {Object|null} except THREE.Object3D not to hit (the thing being moved).
-     * @returns {Object|null} {point: THREE.Vector3, normal: THREE.Vector3 (towards the camera)}
+     * @param {boolean} paintable Not the room's own decals (a shadow, a sign's print), which lie before the wall.
+     * @returns {Object|null} {point: THREE.Vector3, normal: THREE.Vector3 (towards the camera), and what the ray hit: object,
+     *     face, barycoord}
      */
-    const surfaceHit = (ndc, except) => {
+    const surfaceHit = (ndc, except, paintable = false) => {
         if (!handle) {
             return null;
         }
@@ -1109,7 +1131,8 @@ export const init = (stage, model, context) => {
                 targets.push(record.mesh);
             }
         });
-        const hit = raycaster.intersectObjects(targets, true).find((h) => h.face && !within(h.object, except) && drawn(h));
+        const hit = raycaster.intersectObjects(targets, true).find((h) => h.face && !within(h.object, except) && drawn(h)
+            && !(paintable && isDecal(h.object)));
         if (!hit) {
             return null;
         }
@@ -1117,7 +1140,7 @@ export const init = (stage, model, context) => {
         if (normal.dot(raycaster.ray.direction) > 0) {
             normal.negate();
         }
-        return {point: hit.point.clone(), normal: normal};
+        return {point: hit.point.clone(), normal: normal, object: hit.object, face: hit.face, barycoord: hit.barycoord};
     };
 
     /**
@@ -1167,6 +1190,12 @@ export const init = (stage, model, context) => {
     const targetFor = (ref, object3d, hit, height) => {
         const item = findRef(model.getDocument(), ref);
         const wall = Math.abs(hit.normal.y) < 0.5;
+        if (item && item.kind === 'paint') {
+            // A painting lies on whatever is under the pointer, a floor too.
+            const ahead = new THREE.Vector3();
+            camera.getWorldDirection(ahead);
+            return {position: hit.point.clone(), yaw: null, rotation: rotationOn(THREE, hit.normal, ahead)};
+        }
         if (wall && ref.kind === 'interactable' && item && WALLKINDS.includes(item.kind)) {
             return {position: hit.point.clone().addScaledVector(hit.normal, WALLGAP),
                 yaw: Math.atan2(hit.normal.x, hit.normal.z)};
@@ -1194,6 +1223,9 @@ export const init = (stage, model, context) => {
         if (target.yaw !== null && target.yaw !== undefined) {
             object3d.rotation.set(0, target.yaw, 0);
         }
+        if (target.rotation) {
+            object3d.rotation.set(...target.rotation.map((v) => v * Math.PI / 180));
+        }
         object3d.updateMatrixWorld(true);
     };
 
@@ -1205,6 +1237,7 @@ export const init = (stage, model, context) => {
      */
     const commitPlace = (ref, object3d) => {
         const t = readTransform(object3d);
+        t.rotation = exactRotation(object3d);
         if (ref.kind === ROOMLABEL) {
             t.position = roomPoint(object3d);
         }
@@ -1408,6 +1441,38 @@ export const init = (stage, model, context) => {
             model.select(null);
         }
     };
+    // Painting on the walls and the floor: it hears the pointer before the listeners below do.
+    painter = initPaint({
+        THREE: THREE,
+        stage: stage,
+        canvas: canvas,
+        camera: camera,
+        model: model,
+        scene3: scene3,
+        surface: (ndc) => (photomode ? null : surfaceHit(ndc, null, true)),
+        ray: (ndc) => {
+            raycaster.setFromCamera(ndc, camera);
+            return raycaster.ray;
+        },
+        paintAt: (ndc) => {
+            raycaster.setFromCamera(ndc, camera);
+            const sheets = [];
+            (handle ? handle.items : new Map()).forEach((record) => {
+                if (record.kind === 'paint') {
+                    sheets.push(record.group);
+                }
+            });
+            const wall = surfaceHit(ndc, null, true);
+            const hit = raycaster.intersectObjects(sheets, true).find((h) => drawn(h) &&
+                (!wall || h.distance < wall.point.distanceTo(raycaster.ray.origin) + PAINTGAP * 5));
+            const picked = hit ? handle.findPickable(hit.object) : null;
+            return picked ? {id: picked.id, point: hit.point} : null;
+        },
+        ndcOf: (x, y) => ndcOf(x, y),
+        settled: () => queue,
+        onChange: () => attachGizmo(),
+        showMessage: (message) => context.actions.showMessage(message),
+    });
     canvas.addEventListener('pointerdown', onPointerDown);
     canvas.addEventListener('pointerup', onPointerUp);
 
@@ -1986,6 +2051,12 @@ export const init = (stage, model, context) => {
         goStart: goStart,
         putHere: putHere,
         startPlacing: startPlacing,
+        startPainting: () => {
+            if (!photomode) {
+                stopPlacing();
+                painter.start();
+            }
+        },
         pickPoint: pickPoint,
         getView: () => mover.getView(),
         setView: (v) => mover.setView(v),
@@ -2015,6 +2086,7 @@ export const init = (stage, model, context) => {
         destroy: () => {
             destroyed = true;
             endPick(undefined);
+            painter.destroy();
             people.dispose();
             unsubscribers.forEach((u) => u());
             renderer.setAnimationLoop(null);
