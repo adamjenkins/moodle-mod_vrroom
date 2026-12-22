@@ -1355,27 +1355,6 @@ const hangingCloth = (kit, material, spec) => {
 };
 
 /**
- * Epaulettes: a flat board on top of each shoulder.
- *
- * @param {Object} kit The avatar's kit.
- * @param {Object} material Material.
- * @param {Object} body {radius, length}.
- * @returns {Object} THREE.Mesh
- */
-const epaulettes = (kit, material, body) => {
-    const THREE = kit.THREE;
-    const half = body.length / 2 + body.radius;
-    const parts = [-1, 1].map((side) => {
-        const g = new THREE.BoxGeometry(0.05, 0.008, 0.11, 1, 1, 1);
-        g.translate(0, 0, 0);
-        g.rotateZ(side * 0.32);
-        g.translate(side * body.radius * 0.62, half * 0.86, 0);
-        return g;
-    });
-    return new THREE.Mesh(kit.bg(kit.mergeGeometries(parts)), material);
-};
-
-/**
  * A belt round the waist with a buckle.
  *
  * @param {Object} kit The avatar's kit.
@@ -1614,6 +1593,9 @@ const NECK_GUESS = 0.058;
 /** How far a collar keeps from the neck at least (m; neckBand()): 3 mm and more are clear of depth-buffer flicker. */
 const COLLAR_CLEAR = 0.006;
 
+/** How far the lower edge of a band round the neck stands off the shoulders at most (m, sideways). */
+const BAND_EDGE = 0.006;
+
 /**
  * A band round the neck (a stand collar, a turned-down collar, a scarf's roll): rings from the
  * neck down onto the shoulders, open at the front by gap radians each side.
@@ -1623,7 +1605,8 @@ const COLLAR_CLEAR = 0.006;
  * @param {Object} spec {top (t), bottom (t), ease (m, how far its top stands off the neck: it follows the kit's neck
  *     radius, so a wider or narrower neck takes its collars with it; until 2026-12-15 a fixed radius on the body's
  *     thickness, which a wider neck went through when seated), off (m off the torso at the bottom), gap (radians), drop (t
- *     further down at the front edges: collar points), cols, rows, bulge (m)}
+ *     further down at the front edges: collar points), cols, rows, bulge (m), edge (m its lower edge stands off,
+ *     default BAND_EDGE: more over another collar)}
  * @returns {Object} THREE.BufferGeometry
  */
 const neckBand = (kit, f, spec) => {
@@ -1633,53 +1616,112 @@ const neckBand = (kit, f, spec) => {
     const neck = kit.neckRadius ? kit.neckRadius() : NECK_GUESS * f.thick;
     const least = neck + COLLAR_CLEAR;
     const rtop = Math.max(neck + spec.ease, least);
-    return grid(kit, spec.cols || 24, spec.rows || 3, (a, b) => {
+    // Rows enough to bend with the shoulders, and the last one closes on to them (it stood off them by its thickness).
+    const rows = Math.max(6, spec.rows || 3);
+    return grid(kit, spec.cols || 24, rows, (a, b) => {
         const phi = Math.PI + gap + (TAU - 2 * gap) * a;
+        const out = b > 0.99 ? Math.min(spec.off, spec.edge || BAND_EDGE) : spec.off;
         // How near the front edge this column is (1 at the edge).
         const edge = gap ? Math.pow(Math.abs(Math.cos(phi / 2)), 6) : 0;
         const t = spec.top + (spec.bottom - (spec.drop || 0) * edge - spec.top) * b;
         const y = t * f.half;
         const torso = kit.torsoRadius(y);
-        const r = Math.max(rtop * (1 - b) + (torso + spec.off) * b, rtop, torso + spec.off * 0.6) +
+        const r = Math.max(rtop * (1 - b) + (torso + out) * b, rtop, torso + out * 0.6) +
             (spec.bulge || 0) * Math.sin(Math.PI * b);
         return [r * Math.sin(phi), y, Math.cos(phi) * Math.max(r * (0.86 + 0.1 * (1 - b)), Math.min(r, least))];
     });
 };
 
+/** Heights the torso's outline is looked up at (outline()): from the top this far down (half heights), in this many steps. */
+const OUTLINE = Object.freeze({down: 1.9, steps: 200});
+
+/** The outlines already looked up: kit → [r, y, nr, ny] each, from the top down (outline()). */
+const outlines = new WeakMap();
+
 /**
- * A ribbon through points on the body (a strap, a sash, a lanyard, a braid), lying flat on it.
+ * The torso's outline from the top down, with the direction out of it at each point: straight up at the neck, sideways
+ * at the chest, aslant on the shoulders.
  *
  * @param {Object} kit The avatar's kit.
+ * @param {Object} f sizes() of the body.
+ * @returns {number[][]} [radius, height, out (sideways), out (up)] each (m, m, unit)
+ */
+const outline = (kit, f) => {
+    if (!outlines.has(kit)) {
+        const at = [];
+        for (let k = 0; k <= OUTLINE.steps; k++) {
+            // Closer together near the top, where it is nearly level.
+            const t = 1 - OUTLINE.down * Math.pow(k / OUTLINE.steps, 2);
+            at.push([k ? kit.torsoRadius(t * f.half) : 0, t * f.half]);
+        }
+        outlines.set(kit, at.map((p, k) => {
+            const [a, b] = [at[Math.max(0, k - 1)], at[Math.min(OUTLINE.steps, k + 1)]];
+            const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+            return [...p, (a[1] - b[1]) / l, (b[0] - a[0]) / l];
+        }));
+    }
+    return outlines.get(kit);
+};
+
+/**
+ * The place on the torso nearest a point.
+ *
+ * @param {Object} kit The avatar's kit.
+ * @param {Object} f sizes() of the body.
+ * @param {number[]} p [x, y, z].
+ * @returns {Object} {at ([x, y, z] on the torso), out (unit direction out of it there), off (m the point is out from it)}
+ */
+const nearest = (kit, f, p) => {
+    const line = outline(kit, f);
+    const round = Math.hypot(p[0], p[2] / DEPTH);
+    let best = null;
+    for (let k = 1; k < line.length; k++) {
+        const [a, b] = [line[k - 1], line[k]];
+        const [dr, dy] = [b[0] - a[0], b[1] - a[1]];
+        const g = Math.max(0, Math.min(1, ((round - a[0]) * dr + (p[1] - a[1]) * dy) / (dr * dr + dy * dy || 1)));
+        const far = Math.hypot(round - a[0] - dr * g, p[1] - a[1] - dy * g);
+        if (!best || far < best.far) {
+            best = {far: far, on: a.map((v, i) => v + (b[i] - v) * g)};
+        }
+    }
+    const [r, y, nr, ny] = best.on;
+    const [across, ahead] = round ? [p[0] / round, p[2] / DEPTH / round] : [0, -1];
+    const at = [r * across, y, DEPTH * r * ahead];
+    const out = [nr * across, ny, nr * ahead / DEPTH];
+    const l = Math.hypot(...out) || 1;
+    const unit = out.map((v) => v / l);
+    return {at: at, out: unit, off: p.reduce((sum, v, i) => sum + (v - at[i]) * unit[i], 0)};
+};
+
+/**
+ * A ribbon through points on the body (a strap, a sash, a lanyard, a braid), lying flat on it over its whole width:
+ * over a shoulder too, where it stood on edge while "out" was only ever sideways (2026-12-22).
+ *
+ * @param {Object} kit The avatar's kit.
+ * @param {Object} f sizes() of the body.
  * @param {number[][]} points [x, y, z] along its middle.
  * @param {number} width Its width (m).
+ * @param {number} aside How far beside the points its middle is (m: an edging of a wider ribbon).
  * @returns {Object} THREE.BufferGeometry
  */
-const ribbon = (kit, points, width) => {
+const ribbon = (kit, f, points, width, aside = 0) => {
     const n = points.length - 1;
-    /**
-     * Out from the body at a point.
-     *
-     * @param {number[]} p [x, y, z]
-     * @returns {number[]} Unit direction.
-     */
-    const outward = (p) => {
-        const l = Math.hypot(p[0], p[2] / (DEPTH * DEPTH)) || 1;
-        return [p[0] / l, 0, p[2] / (DEPTH * DEPTH) / l];
-    };
-    return grid(kit, 1, n, (a, b) => {
+    const middle = points.map((p) => nearest(kit, f, p));
+    return grid(kit, Math.max(1, Math.ceil(width / 0.02)), n, (a, b) => {
         const i = Math.round(b * n);
         const p = points[i];
         const q = points[Math.min(n, i + 1)];
         const o = points[Math.max(0, i - 1)];
         const tangent = [q[0] - o[0], q[1] - o[1], q[2] - o[2]];
-        const out = outward(p);
+        const {out, off} = middle[i];
         // Across: tangent × outward.
-        let side = [tangent[1] * out[2] - tangent[2] * out[1], tangent[2] * out[0] - tangent[0] * out[2],
+        const side = [tangent[1] * out[2] - tangent[2] * out[1], tangent[2] * out[0] - tangent[0] * out[2],
             tangent[0] * out[1] - tangent[1] * out[0]];
-        const l = Math.hypot(side[0], side[1], side[2]) || 1;
-        side = side.map((v) => v / l * width * (a - 0.5));
-        return [p[0] + side[0], p[1] + side[1], p[2] + side[2]];
-    }, outward);
+        const l = Math.hypot(...side) || 1;
+        // Each point across it as far out from the body as its middle.
+        const there = nearest(kit, f, p.map((v, k) => v + side[k] / l * (width * (a - 0.5) + aside)));
+        return there.at.map((v, k) => v + there.out[k] * off);
+    }, (p) => nearest(kit, f, p).out);
 };
 
 /**
@@ -1726,6 +1768,25 @@ const onBody = (kit, f, path, off, steps = 6) => {
     const last = path[path.length - 1];
     list.push(around(kit, f.half, last[0], last[1], off));
     return list;
+};
+
+/**
+ * Points of a sash or a bag's strap: up the chest, over a shoulder and down the back, in one piece.
+ *
+ * @param {Object} kit The avatar's kit.
+ * @param {Object} f sizes() of the body.
+ * @param {number} x Where it crosses the shoulder (m, + the avatar's right).
+ * @param {number[]} front [phi, t] Its front end (lathe angle, height).
+ * @param {number[]} back [phi, t] Its back end.
+ * @param {number} off Out from the surface (m).
+ * @returns {number[][]} [x, y, z] each
+ */
+const sashPoints = (kit, f, x, front, back, off) => {
+    // Where it comes on to the shoulder, right below the place it crosses.
+    const t = 0.74;
+    const phi = Math.asin(x / kit.torsoRadius(t * f.half));
+    const over = overShoulder(kit, f, x, 0, Math.PI, off, 24).filter((p) => p[1] > (t + 0.03) * f.half);
+    return [...onBody(kit, f, [front, [Math.PI - phi, t]], off, 14), ...over, ...onBody(kit, f, [[phi, t], back], off, 14)];
 };
 
 /**
@@ -2394,7 +2455,7 @@ const lanyard = (kit, f, low, off = 0.008, width = 0.011, size = 1) => {
             points.push(castOut(kit, [s * (0.052 * (1 - g) + 0.008 * g), f.half * (0.95 + (low - 0.95) * g), 0], [0, 0, -1],
                 off + 0.002 * (1 - g)));
         }
-        return ribbon(kit, points, width);
+        return ribbon(kit, f, points, width);
     });
     const card = stick(kit, new kit.THREE.BoxGeometry(0.048 * size, 0.068 * size, 0.004), 0, f.half * low - 0.036 * size,
         off + 0.003);
@@ -2434,20 +2495,59 @@ const neckerchief = (kit, f, side = -1, size = 1) => {
     return [roll, knot, ...ends];
 };
 
+/** Shoulder boards: from beside the collar to the end of the shoulder (body radii), and how wide (m). */
+const BOARD = Object.freeze({from: 0.55, to: 0.88, wide: 0.046});
+
 /**
- * Epaulettes: a board on top of each shoulder.
+ * A flat piece on each shoulder that follows its slope.
+ *
+ * @param {Object} kit The avatar's kit.
+ * @param {Object} f sizes() of the body.
+ * @param {Object} spec {from, to (body radii out from the middle), wide (m front to back), low, high (m out from the
+ *     shoulder: its underside and its top)}
+ * @returns {Object[]} THREE.BufferGeometry each
+ */
+const onShoulders = (kit, f, spec) => [-1, 1].map((s) => {
+    const g = new kit.THREE.BoxGeometry(1, 1, 1, Math.max(1, Math.round((spec.to - spec.from) * 18)), 1, 2);
+    const pos = g.attributes.position;
+    const line = outline(kit, f);
+    for (let i = 0; i < pos.count; i++) {
+        const x = s * f.radius * (spec.from + (spec.to - spec.from) * (0.5 + s * pos.getX(i)));
+        const z = pos.getZ(i) * spec.wide;
+        // The shoulder's height there: the outline from the top down, as far as it is wide enough.
+        const round = Math.hypot(x, z / DEPTH);
+        const [, y] = line.find(([r]) => r >= round) || line[0];
+        const {at, out} = nearest(kit, f, [x, y, z]);
+        const off = pos.getY(i) > 0 ? spec.high : spec.low;
+        pos.setXYZ(i, ...at.map((v, k) => v + out[k] * off));
+    }
+    g.computeVertexNormals();
+    return g;
+});
+
+/**
+ * Epaulettes: a board on top of each shoulder, from the collar outwards.
  *
  * @param {Object} kit The avatar's kit.
  * @param {Object} f sizes() of the body.
  * @param {number} lift Thickness (m).
  * @returns {Object[]} THREE.BufferGeometry each
  */
-const shoulderBoards = (kit, f, lift = 0.008) => [-1, 1].map((s) => {
-    const g = new kit.THREE.BoxGeometry(0.05, lift, 0.11);
-    g.rotateZ(s * 0.32);
-    g.translate(s * f.radius * 0.62, f.half * 0.86, 0);
-    return g;
-});
+const shoulderBoards = (kit, f, lift = 0.008) => onShoulders(kit, f, {from: BOARD.from, to: BOARD.to, wide: BOARD.wide, low: 0,
+    high: lift});
+
+/**
+ * Stripes across the shoulder boards, near their outer ends.
+ *
+ * @param {Object} kit The avatar's kit.
+ * @param {Object} f sizes() of the body.
+ * @param {number} count How many.
+ * @param {number} lift The boards' thickness (m).
+ * @returns {Object[]} THREE.BufferGeometry each
+ */
+const boardStripes = (kit, f, count, lift = 0.008) => Array.from({length: count}, (v, k) => onShoulders(kit, f, {
+    from: BOARD.to - 0.06 - k * 0.075, to: BOARD.to - 0.025 - k * 0.075, wide: BOARD.wide + 0.002, low: lift - 0.002,
+    high: lift + 0.003})).flat();
 
 /**
  * Build a costume.
@@ -2517,16 +2617,15 @@ const MAKERS = {
         const black = kit.bm(new kit.THREE.MeshStandardMaterial({color: '#15151a', roughness: 0.3, metalness: 0.1}));
         const white = cloth(kit, '#f2f2ee');
         const half = body.length / 2 + body.radius;
+        const f = sizes(body);
         const parts = [
             lapels(kit, cloth(kit, '#2c4170'), body, -0.02),
             shirtCollar(kit, white, body, 0.03),
-            epaulettes(kit, cloth(kit, navy), body),
+            new kit.THREE.Mesh(kit.bg(kit.mergeGeometries(shoulderBoards(kit, f))), cloth(kit, navy)),
+            // Gold stripes on the epaulettes.
+            new kit.THREE.Mesh(kit.bg(kit.mergeGeometries(boardStripes(kit, f, 3))), goldm),
             badge(kit, goldm, -body.radius * 0.5, half * 0.42, 0.06, 0.014),
         ];
-        // Gold stripes on the epaulettes.
-        const stripes = epaulettes(kit, goldm, body);
-        stripes.scale.set(1.02, 1.6, 0.5);
-        parts.push(stripes);
         return {
             torso: {body: jacket, hips: trousers}, rings: false, parts: parts,
             arms: {upper: cloth(kit, navy), fore: cloth(kit, navy), cuff: goldm},
@@ -2722,9 +2821,8 @@ const MAKERS = {
         w.part(o.accent, [waistBand(kit, f, -0.3, 0.06, 0.016), ...[0, 1].map((k) => pressed(kit, [[-0.08 - k * 0.02,
             -f.half * 0.3], [-0.04 - k * 0.02, -f.half * 0.3], [-0.06 - k * 0.03, -f.half * 0.75],
             [-0.1 - k * 0.03, -f.half * 0.72]], 0.006, 0.022 + k * 0.004))]);
-        w.part('#3a2416', ribbon(kit, onBody(kit, f, [[Math.PI + 1.1, -0.36], [Math.PI - 0.4, 0.84]], 0.018, 12), 0.045));
-        w.part('#3a2416', ribbon(kit, overShoulder(kit, f, f.radius * 0.5, 0.45, Math.PI - 0.45, 0.012), 0.045));
-        w.part('#3a2416', ribbon(kit, onBody(kit, f, [[0.45, 0.84], [-1.1, -0.36]], 0.014, 12), 0.045));
+        w.part('#3a2416', ribbon(kit, f, sashPoints(kit, f, f.radius * 0.5, [Math.PI + 1.1, -0.36], [-1.1, -0.36], 0.018),
+            0.045));
         const goldm = w.metal(gold, 0.75, 0.3);
         w.add(goldm, [...buttons(kit, [0.5, 0.3, 0.1, -0.1].flatMap((t) => [[-f.radius * 0.36, f.half * t],
             [f.radius * 0.36, f.half * t]]), 0.011), stick(kit, new kit.THREE.BoxGeometry(0.05, 0.05, 0.008), f.radius * 0.1,
@@ -2829,8 +2927,8 @@ const MAKERS = {
             p.line(inner, band, 12);
             p.shade(0.1);
         });
-        w.part(band, [ribbon(kit, onBody(kit, f, outer.slice(0, 3).map(([u, t]) => [u * TAU, t]), 0.006, 8), 0.028),
-            ribbon(kit, onBody(kit, f, inner.map(([u, t]) => [u * TAU, t]), 0.004, 8), 0.026),
+        w.part(band, [ribbon(kit, f, onBody(kit, f, outer.slice(0, 3).map(([u, t]) => [u * TAU, t]), 0.006, 8), 0.028),
+            ribbon(kit, f, onBody(kit, f, inner.map(([u, t]) => [u * TAU, t]), 0.004, 8), 0.026),
             neckBand(kit, f, {top: 1.0, bottom: 0.92, ease: 0.01, off: 0.004, gap: 0.5, rows: 1, cols: 16})]);
         w.part(o.accent, waistBand(kit, f, -0.12, 0.1, 0.014));
         w.part(mix(o.accent, '#ffffff', 0.55), waistBand(kit, f, -0.12, 0.012, 0.022));
@@ -2867,7 +2965,7 @@ const MAKERS = {
             p.band(-1, 0.42, o.colour);
             p.shade(0.1);
         });
-        w.part(ribbonc, ribbon(kit, onBody(kit, f, outer.map(([u, t]) => [u * TAU, t]), 0.006, 8), 0.03));
+        w.part(ribbonc, ribbon(kit, f, onBody(kit, f, outer.map(([u, t]) => [u * TAU, t]), 0.006, 8), 0.03));
         // The goreum: a knot on the wearer's right chest and two long ribbons over the skirt.
         const knot = [0.055, f.half * 0.5];
         w.part(ribbonc, [stick(kit, new kit.THREE.SphereGeometry(0.016, 8, 6), knot[0], knot[1], 0.012),
@@ -2878,7 +2976,7 @@ const MAKERS = {
                     points.push(castOut(kit, [knot[0] + (x - knot[0]) * k / 8, knot[1] - d, 0], [0, 0, -1],
                         0.014 + Math.max(0, d - 0.02) * 0.32));
                 }
-                return ribbon(kit, points, 0.03);
+                return ribbon(kit, f, points, 0.03);
             })]);
         return w.done({
             arms: w.sleeves('long', w.cloth(jacket), w.cloth(ribbonc)),
@@ -2916,9 +3014,9 @@ const MAKERS = {
             p.shade(0.08);
         });
         // Its inner edge clear of the neck (at -0.6 of the radius it lay 2 mm off it, where the two flicker).
-        w.part(base, ribbon(kit, overShoulder(kit, f, -f.radius * 0.66, 0.35, Math.PI - 0.35, 0.012), 0.1));
-        w.part(gold, [-1, 1].map((s) => ribbon(kit, overShoulder(kit, f, -f.radius * 0.66 + s * 0.048, 0.35, Math.PI - 0.35,
-            0.014), 0.012)));
+        w.part(base, ribbon(kit, f, overShoulder(kit, f, -f.radius * 0.66, 0.8, Math.PI - 0.8, 0.008), 0.1));
+        w.part(gold, [-1, 1].map((s) => ribbon(kit, f, overShoulder(kit, f, -f.radius * 0.66, 0.8, Math.PI - 0.8, 0.01), 0.012,
+            s * 0.044)));
         const fabric = w.fabric(1, base, 0.5);
         return w.done({
             arms: w.sleeves('short', w.cloth(blouse)),
@@ -3176,9 +3274,11 @@ const MAKERS = {
         w.part('#5a3a22', waistBand(kit, f, -0.3, 0.035, 0.018));
         w.add(steel, [neckBand(kit, f, {top: 1.04, bottom: 0.86, ease: 0.018, off: 0.02, rows: 2, cols: 24}),
             ...[-1, 1].map((s) => {
-                const g = new kit.THREE.SphereGeometry(0.072 * f.thick, 14, 6, 0, TAU, 0, 1.05);
-                g.scale(1, 0.75, 1);
-                g.translate(s * f.radius * 0.86, f.half * 0.8 + 0.012, 0);
+                // Shoulder plates: a cap over the shoulder's joint (avatarbody SHOULDER), tipped out along the slope.
+                const g = new kit.THREE.SphereGeometry(0.063 * f.thick, 16, 8, 0, TAU, 0, 1.45);
+                g.scale(1, 0.8, 1.05);
+                g.rotateZ(-s * 0.7);
+                g.translate(s * f.radius * 0.86, f.half * 0.8 - 0.006, 0);
                 return g;
             }),
             stick(kit, new kit.THREE.BoxGeometry(0.045, 0.03, 0.008), 0, -f.half * 0.3, 0.022)]);
@@ -3409,7 +3509,7 @@ const MAKERS = {
         });
         w.raised(layer(kit, f.half, {from: Math.PI + 0.06, to: Math.PI * 3 - 0.06, t0: -0.42, t1: edge, off: 0.011, cols: 46,
             rows: 10}));
-        w.part(mix(knit, '#000000', 0.15), [-1, 1].map((s) => ribbon(kit, [0, 1, 2, 3, 4, 5, 6, 7, 8].map((k) => {
+        w.part(mix(knit, '#000000', 0.15), [-1, 1].map((s) => ribbon(kit, f, [0, 1, 2, 3, 4, 5, 6, 7, 8].map((k) => {
             const t = -0.42 + (edge(Math.PI + s * 0.09) - 0.02 + 0.42) * k / 8;
             return around(kit, f.half, Math.PI + s * 0.075, t, 0.013);
         }), 0.016)));
@@ -3601,13 +3701,10 @@ const MAKERS = {
             p.shade(0.1);
         });
         w.part(shirt, collarParts(kit, f, 0.042));
-        const strap = [
-            ribbon(kit, onBody(kit, f, [[Math.PI + 1.05, -0.36], [Math.PI - 0.45, 0.8]], 0.01, 12), 0.04),
-            ribbon(kit, overShoulder(kit, f, f.radius * 0.5, 0.45, Math.PI - 0.45, 0.01), 0.04),
-            ribbon(kit, onBody(kit, f, [[0.45, 0.8], [-0.55, -0.3]], 0.01, 12), 0.04)];
+        const strap = ribbon(kit, f, sashPoints(kit, f, f.radius * 0.5, [Math.PI + 1.05, -0.36], [-0.55, -0.3], 0.01), 0.04);
         const bag = stick(kit, new kit.THREE.BoxGeometry(0.17, 0.15, 0.06), -f.radius * 0.5, -f.half * 0.48, 0.03, true);
         const flap = stick(kit, new kit.THREE.BoxGeometry(0.175, 0.08, 0.008), -f.radius * 0.5, -f.half * 0.33, 0.062, true);
-        w.part(leather, [...strap, bag]);
+        w.part(leather, [strap, bag]);
         w.part(mix(leather, '#000000', 0.25), flap);
         w.add(w.metal('#c9a24a'), stick(kit, new kit.THREE.BoxGeometry(0.02, 0.014, 0.006), -f.radius * 0.5, -f.half * 0.42, 0.066,
             true));
@@ -3672,7 +3769,7 @@ const MAKERS = {
          */
         const quilt = (t) => 0.014 + 0.007 * Math.abs(Math.sin((t - 0.86) / 0.16 * Math.PI));
         w.raised(layer(kit, f.half, {from: 0, to: TAU, t0: -0.4, t1: edge, off: quilt, cols: 44, rows: 20}));
-        w.part(gilet, neckBand(kit, f, {top: 1.05, bottom: 0.9, ease: 0.016, off: 0.02, gap: 0.05, rows: 2,
+        w.part(gilet, neckBand(kit, f, {top: 1.05, bottom: 0.9, ease: 0.016, off: 0.02, edge: 0.02, gap: 0.05, rows: 2,
             cols: 22}));
         w.part(check, collarParts(kit, f, 0.03, 0.2, 1.0).slice(1));
         w.part('#2a2a2c', [waistBand(kit, f, -0.33, 0.02, 0.022),
@@ -3945,8 +4042,8 @@ const MAKERS = {
         });
         w.raised(layer(kit, f.half, {from: 0, to: TAU, t0: -0.35, t1: edge, off: 0.012, cols: 44, rows: 10}));
         [-1, 1].forEach((s) => {
-            w.part(orange, ribbon(kit, overShoulder(kit, f, s * f.radius * 0.5, 0.42, Math.PI - 0.45, 0.012), 0.055));
-            w.part('#cfd3d8', ribbon(kit, overShoulder(kit, f, s * f.radius * 0.5, 0.42, Math.PI - 0.45, 0.014), 0.022));
+            w.part(orange, ribbon(kit, f, overShoulder(kit, f, s * f.radius * 0.5, 0, Math.PI - 0.15, 0.014, 18), 0.055));
+            w.part('#cfd3d8', ribbon(kit, f, overShoulder(kit, f, s * f.radius * 0.5, 0, Math.PI - 0.15, 0.017, 18), 0.022));
         });
         w.part(tee, neckBand(kit, f, {top: 1.0, bottom: 0.94, ease: 0.008, off: 0.004, rows: 1, cols: 20}));
         w.part(leather, [waistBand(kit, f, -0.4, 0.05, 0.018), ...[-1, 1].map((s) => stick(kit,
@@ -3982,8 +4079,9 @@ const MAKERS = {
             rows: 8});
         w.part(denim, [bib, waistBand(kit, f, -0.33, 0.05, 0.009),
             stick(kit, new kit.THREE.BoxGeometry(0.09, 0.08, 0.006), 0, f.half * 0.2, 0.013)]);
-        [-1, 1].forEach((s) => w.part(denim, [ribbon(kit, overShoulder(kit, f, s * f.radius * 0.45, 0.2, Math.PI - 0.15, 0.011),
-            0.04), ribbon(kit, onBody(kit, f, [[s * 0.55, 0.62], [-s * 0.35, -0.3]], 0.011, 10), 0.04)]));
+        [-1, 1].forEach((s) => w.part(denim, [ribbon(kit, f, overShoulder(kit, f, s * f.radius * 0.45, -0.15,
+            Math.PI - 0.15, 0.013, 18),
+            0.04), ribbon(kit, f, onBody(kit, f, [[s * 0.55, 0.62], [-s * 0.35, -0.3]], 0.011, 10), 0.04)]));
         w.part(check, collarParts(kit, f, 0.04, 0.22));
         w.add(w.metal('#c9a24a'), buttons(kit, [[-f.radius * 0.45, f.half * 0.47], [f.radius * 0.45, f.half * 0.47]], 0.011));
         return w.done({
@@ -4081,7 +4179,7 @@ const MAKERS = {
             p.shade(0.1);
         });
         w.part(black, layer(kit, f.half, {from: 0, to: TAU, t0: -0.33, t1: edge, off: 0.013, cols: 40, rows: 8}));
-        [-1, 1].forEach((s) => w.part(black, ribbon(kit, overShoulder(kit, f, s * f.radius * 0.52, 0.25, Math.PI - 0.3, 0.013),
+        [-1, 1].forEach((s) => w.part(black, ribbon(kit, f, overShoulder(kit, f, s * f.radius * 0.52, 0, Math.PI - 0.1, 0.015, 18),
             0.05)));
         w.part(black, [...shoulderBoards(kit, f), ...ownTie(o, () => tieShape(kit, f, 0.5, 0.018)),
             ...[-1, 1].map((s) => stick(kit, new kit.THREE.BoxGeometry(0.055, 0.06, 0.018), s * f.radius * 0.42, -f.half * 0.08,
@@ -4093,7 +4191,7 @@ const MAKERS = {
         w.add(silver, [stick(kit, new kit.THREE.BoxGeometry(0.046, 0.034, 0.006), 0, -f.half * 0.36, 0.018),
             pressed(kit, [[-0.02, 0.022], [0.02, 0.022], [0.02, 0.0], [0, -0.022], [-0.02, 0]].map(([x, y]) =>
                 [x + f.radius * 0.42, y + f.half * 0.35]), 0.004, 0.015),
-            ...shoulderBoards(kit, f, 0.004).map((g) => g.scale(1.02, 1, 0.25) && g.translate(0, 0.004, 0))]);
+            ...boardStripes(kit, f, 1)]);
         return w.done({
             arms: w.sleeves('long', w.cloth(shirt)),
             legs: w.legwear('trousers', w.cloth(black)),
@@ -4120,7 +4218,7 @@ const MAKERS = {
             p.shade(0.08);
         });
         w.raised(layer(kit, f.half, {from: 0, to: TAU, t0: -0.37, t1: edge, off: 0.013, cols: 44, rows: 10}));
-        [-1, 1].forEach((s) => w.part(yellow, ribbon(kit, overShoulder(kit, f, s * f.radius * 0.5, 0.35, Math.PI - 0.4, 0.013),
+        [-1, 1].forEach((s) => w.part(yellow, ribbon(kit, f, overShoulder(kit, f, s * f.radius * 0.5, 0, Math.PI - 0.15, 0.015, 18),
             0.052)));
         w.part(navy, [...collarParts(kit, f, 0.042), ...shoulderBoards(kit, f)]);
         w.part('#18191c', [waistBand(kit, f, -0.42, 0.045, 0.018),
@@ -4270,7 +4368,7 @@ const MAKERS = {
                 points.push(castOut(kit, [s * (f.radius * 0.55 * (1 - g) + 0.05 * g), f.half * (0.5 + 0.46 * g), 0],
                     [0, 0, -1], 0.012));
             }
-            return ribbon(kit, points, 0.018);
+            return ribbon(kit, f, points, 0.018);
         }));
         w.add(w.metal('#b98a3a'), buttons(kit, [[-f.radius * 0.55, f.half * 0.48], [f.radius * 0.55, f.half * 0.48]], 0.008));
         return w.done({
