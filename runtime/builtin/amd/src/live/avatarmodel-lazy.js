@@ -5526,7 +5526,9 @@ export const createAvatar = (THREE, appearance, options) => {
             const aim = MOTION.lookAngles(from, yaw, p.target);
             to.yaw += (aim.yaw - to.yaw) * p.head;
             to.pitch += (aim.pitch - to.pitch) * p.head;
-            to.shoulders = MOTION.shouldersFor(to.shoulders + (aim.shoulders - to.shoulders) * p.arm, to.yaw);
+            // Telling someone, the chest stays square to the body: turned to the target it took the arm out of their sight.
+            const shoulders = p.listener ? 0 : aim.shoulders;
+            to.shoulders = MOTION.shouldersFor(to.shoulders + (shoulders - to.shoulders) * p.arm, to.yaw);
         });
         yaw += to.shoulders * level;
         turn.yaw += to.yaw;

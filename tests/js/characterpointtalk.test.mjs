@@ -15,7 +15,7 @@
 
 /**
  * Tests of a character pointing something out to the visitor it talks to (vrroomruntime_builtin/characters): the body
- * stays half turned while the arm is out, the look follows the visitor, and the point ends early when another line
+ * stays turned while the arm is out, the look follows the visitor, and the point ends early when another line
  * starts, the bubble closes or the visitor goes round behind (the owner, 2026-12-22: "turn his face back towards the
  * user while he's still pointing").
  *
@@ -113,16 +113,16 @@ const asked = async() => {
 };
 const facing = (room) => room.c.facingOf('doorman');
 
-test('he stays half turned to the post office while the arm is out, looking at the visitor wherever they walk', async() => {
+test('he stays turned a little to the post office while the arm is out, looking at the visitor wherever they walk', async() => {
     const room = await asked();
     assert.equal(room.told.gesture.options.listener, true);
     room.frames(1500);
-    assert.ok(Math.abs(facing(room) - 45) < 1, `half way to the door: ${facing(room)}°`);
+    assert.ok(Math.abs(facing(room) - 25) < 1, `a little to the door: ${facing(room)}°`);
     room.visitor[0] = -1;
     room.frames(100);
     assert.equal(room.told.look[0], -1, 'the look follows the visitor');
     room.frames(POINT_OUT.look + POINT_OUT.back);
-    assert.ok(Math.abs(facing(room) - 45) < 1, 'still turned as he looks back');
+    assert.ok(Math.abs(facing(room) - 25) < 1, 'still turned as he looks back');
     room.frames(5000);
     assert.ok(Math.abs(facing(room) - Math.atan2(-1, 2) * 180 / Math.PI) < 2, `then back to the visitor: ${facing(room)}°`);
 });
@@ -134,7 +134,7 @@ test('asked for the next place while he still points, he turns to that one from 
     assert.deepEqual(room.told.gesture.options.target, [-20, 1.4, 0]);
     assert.equal(room.told.gesture.options.side, 1, 'the arm on the café\'s side');
     room.frames(1000);
-    assert.ok(Math.abs(facing(room) + 45) < 1, `half way to the café from the visitor: ${facing(room)}°`);
+    assert.ok(Math.abs(facing(room) + 25) < 1, `a little to the café from the visitor: ${facing(room)}°`);
 });
 
 test('a line with no point, a closed bubble and a visitor gone round behind each end the point', async() => {

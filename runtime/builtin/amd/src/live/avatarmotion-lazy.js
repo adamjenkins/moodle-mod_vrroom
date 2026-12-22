@@ -81,6 +81,12 @@ export const gestureWeight = (elapsed, duration) => {
 };
 
 /**
+ * How far behind the side of the body a pointing arm goes (the direction's share backwards: 30°), and how much it is raised
+ * there (the direction's share upwards), so that it shows over the shoulder.
+ */
+const POINT_BACK = Object.freeze({most: 0.5, raise: 0.16});
+
+/**
  * How long a gesture lasts.
  *
  * @param {string} name Gesture name (GESTURES).
@@ -154,8 +160,11 @@ const pointFrame = (frame, options) => {
     const d = [target[0] - shoulder[0], target[1] - shoulder[1], target[2] - shoulder[2]];
     const l = Math.hypot(d[0], d[1], d[2]) || 1;
     // Not behind the body: a target behind is pointed at from the side, the arm out as far as it is held back.
-    const dir = [d[0] / l, d[1] / l, Math.min(0.2, d[2] / l)];
-    if (d[2] / l > 0.2) {
+    const dir = [d[0] / l, d[1] / l, Math.min(POINT_BACK.most, d[2] / l)];
+    if (dir[2] > 0) {
+        dir[1] = Math.min(0.7, dir[1] + POINT_BACK.raise * dir[2] / POINT_BACK.most);
+    }
+    if (d[2] / l > POINT_BACK.most) {
         dir[0] = (side === 0 ? -1 : 1) * Math.sqrt(Math.max(0, 1 - dir[1] * dir[1] - dir[2] * dir[2]));
     }
     const k = Math.hypot(dir[0], dir[1], dir[2]) || 1;

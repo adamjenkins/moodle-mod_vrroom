@@ -71,12 +71,13 @@ const SHOULDER = [0.15, 0.25, 0];
 /**
  * How the character points as it says a turn, for a visitor standing somewhere: the turn's point options (none before;
  * the facing it talks from is the visitor's bearing), the body turned to their facing (else still to the visitor), the
- * arm of the gesture at its full weight. Returns where the arm aims as a bearing in the room, and the hand and the
- * visitor in the body's frame (forward is -z): the visitor sees the hand when both are on the same side of the body.
+ * arm of the gesture at its full weight. Returns where the arm aims as a bearing in the room, and how far to the side of
+ * the body's middle the visitor sees the shoulder and the hand (m, to the target's side): the body itself takes 0.18 m.
  *
  * @param {Object} turn The turn the dialogue gives.
  * @param {number[]} visitor The visitor's feet.
- * @returns {Object} {bearing (degrees), facing (degrees), wrist [x, y, z], visitor [x, y, z], side (0 left, 1 right)}
+ * @returns {Object} {bearing (degrees), facing (degrees), shoulder, hand (m), towards (m the arm
+ *     comes towards the visitor; less than 0: away from them), side (0 left, 1 right)}
  */
 const pointing = (turn, visitor) => {
     const facingvisitor = bearing(DOORMAN.at, visitor);
@@ -106,7 +107,12 @@ const pointing = (turn, visitor) => {
     // Body frame to room (the inverse of toBody's turn).
     const rx = bx * Math.cos(yaw) + bz * Math.sin(yaw);
     const rz = -bx * Math.sin(yaw) + bz * Math.cos(yaw);
-    return {bearing: Math.atan2(rx, rz) * 180 / Math.PI, facing: facing, wrist: wrist, visitor: body(visitor), side: side};
+    // To the visitor's right or left as they look at him, towards the target's side.
+    const v = body(visitor);
+    const l = Math.hypot(v[0], v[2]);
+    const across = (p) => (p[0] * -v[2] + p[2] * v[0]) / l * (side === 0 ? -1 : 1);
+    return {bearing: Math.atan2(rx, rz) * 180 / Math.PI, facing: facing, shoulder: across(shoulder), hand: across(wrist),
+        towards: ((wrist[0] - shoulder[0]) * v[0] + (wrist[2] - shoulder[2]) * v[2]) / l, side: side};
 };
 
 /**
@@ -142,9 +148,9 @@ test('asked for the Post Office, he points the other way, at the post office doo
         `pointed at ${pointed.toFixed(0)}°, the post office door is at ${post.toFixed(0)}°`);
 });
 
-test('the visitor sees the pointing hand: it ends on the visitor\'s side of his body, aimed at the door', () => {
+test('the visitor sees the whole pointing arm out at his side, aimed at the door', () => {
     // VR Assign's browser check of the first fix (2026-12-22): from a visitor at 50°, the doorman turned right round to
-    // the café door (-101°) and his pointing arm was hidden behind his body.
+    // the café door (-101°) and his pointing arm was hidden behind his body; turned half way, only the hand showed.
     const at50 = [DOORMAN.at[0] + 2 * Math.sin(50 * Math.PI / 180), 0, DOORMAN.at[2] + 2 * Math.cos(50 * Math.PI / 180)];
     const asks = [
         ['cafe', 0, at50], ['cafe', 0, [-10.2, 0, -0.1]], ['cafe', 0, [-13, 0, 1.6]], ['cafe', 0, [-10.8, 0, 4]],
@@ -157,9 +163,9 @@ test('the visitor sees the pointing hand: it ends on the visitor\'s side of his 
         const p = pointing(turn, visitor);
         const where = `asked for ${door} by a visitor at ${bearing(DOORMAN.at, visitor).toFixed(0)}°, he faces `
             + `${p.facing.toFixed(0)}°`;
-        const seen = (p.visitor[2] < 0) === (p.wrist[2] < 0) && Math.abs(p.wrist[2]) > 0.05;
-        assert.ok(seen, `${where}: the visitor is ${p.visitor[2] < 0 ? 'in front of' : 'behind'} him and the pointing `
-            + `hand ${p.wrist[2] < 0 ? 'in front' : 'behind'} (z ${p.wrist[2].toFixed(2)} m): hidden from the visitor`);
+        // An arm that comes towards the visitor is in front of him; one that goes away shows only beside his body.
+        assert.ok(p.towards > 0 || (p.shoulder > 0.12 && p.hand > 0.28), `${where}: the visitor sees the shoulder ${p.shoulder.toFixed(2)} m `
+            + `and the hand ${p.hand.toFixed(2)} m to the side: the arm is behind his body`);
         const target = bearing(DOORMAN.at, STREET.zones[door === 'cafe' ? 0 : 3].center);
         assert.ok(Math.abs(off(p.bearing, target)) < 15,
             `${where}: pointed at ${p.bearing.toFixed(0)}°, the door is at ${target.toFixed(0)}°`);

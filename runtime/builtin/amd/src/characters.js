@@ -252,6 +252,14 @@ export const scriptedSource = (dialogue, options = {}) => {
 /** @var {number} How fast (degrees a second) a character turns to what it points at. */
 const POINT_TURN = 360;
 
+/**
+ * How far (degrees) a character turns from the visitor it tells to what it points at: half way, at most `half`, so that the
+ * visitor sees the whole arm out at its side; something further behind than an arm reaches (`reach` from the front) takes
+ * more, at most `most`, and for something straight behind the arm points past the shoulder. Turned half way to the café,
+ * 150° round, the doorman's arm went away behind his body and only the hand showed (renders, 2026-12-22).
+ */
+const POINT_FACE = Object.freeze({half: 25, reach: 120, most: 35});
+
 /** @var {number} How far (degrees) from the way a pointing character faces its listener may go before it stops pointing. */
 const POINT_BEHIND = 110;
 
@@ -260,9 +268,8 @@ const POINT_HEIGHT = 1.2;
 
 /**
  * Where a character points as it says a line: the room point that line's point names, the facing it turns to and the arm
- * it points with. Talking to someone (from, the way it faces them), it turns half way to the target, so the target is to
- * one side and the visitor to the other, both in front of the body, and points with the arm on the target's side: the
- * hand ends in front of the body, where the visitor sees it. Turned right round to the target, its arm was hidden from a
+ * it points with. Talking to someone (from, the way it faces them), it turns a little to the target (POINT_FACE) and points
+ * with the arm on the target's side, where the visitor sees all of it. Turned right round to the target, its arm was hidden from a
  * visitor behind it (VR Assign's browser check, 2026-12-22). With no from it turns to face the target. A line
  * names a zone of the scene (a street's doors are zones), a thing (an interactable: a portal, a hotspot), or a room
  * position [x, y, z]; a zone is pointed at at its centre, a thing or a position on the floor at POINT_HEIGHT.
@@ -306,7 +313,9 @@ export const pointOptions = (turn, at, doc, from) => {
     }
     // How far round the target is from the visitor, -180..180 (positive: to the character's left).
     const delta = ((((towards - Number(from)) % 360) + 540) % 360) - 180;
-    return {target: target, facing: Number(from) + delta / 2, side: delta > 0 ? 0 : 1};
+    const wide = Math.abs(delta);
+    const by = Math.min(POINT_FACE.most, Math.max(Math.min(wide / 2, POINT_FACE.half), wide - POINT_FACE.reach));
+    return {target: target, facing: Number(from) + Math.sign(delta) * by, side: delta > 0 ? 0 : 1};
 };
 
 /**
@@ -917,7 +926,7 @@ export const createCharacters = (THREE, env) => {
         }
     };
     /**
-     * Keep a character that holds its arm out (the avatar times it) turned half way to what it points at, and its look on
+     * Keep a character that holds its arm out (the avatar times it) turned a little to what it points at, and its look on
      * the visitor it tells, wherever they walk: the avatar takes the head to the target and back to them. A visitor who
      * goes round behind it has walked off, and the point ends. Seated, the body stays in its chair.
      *
@@ -1035,7 +1044,7 @@ export const createCharacters = (THREE, env) => {
         const from = listener && !person.seated ? bearingTo(person, feet()) : person.facing;
         const aim = pointOptions(turn, person.at, scene, from);
         person.avatar.gesture(turn.gesture, aim.target ? {target: aim.target, side: aim.side, listener: listener} : {});
-        // Turned half way to what it points at while the arm is out (update()), then back to the visitor.
+        // Turned a little to what it points at while the arm is out (update()), then back to the visitor.
         person.pointing = aim.target ? {facing: aim.facing, listener: listener} : null;
         if (typeof env.onGesture === 'function') {
             // The others see the gesture (not the line); the numbered word comes back from the driver.

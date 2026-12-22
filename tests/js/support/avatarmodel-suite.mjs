@@ -3947,6 +3947,31 @@ test('pointing something out to a listener: a look at it, the head back on them 
                 a.dispose();
             });
         });
+        // At things all round (behind, the arm goes out to the side and up over the shoulder): the elbow never doubles back.
+        for (let target = 0; target < 360; target += 30) {
+            [false, true].forEach((seated) => {
+                const {a, pose} = stand(seated, 0, 0);
+                a.gesture('point', {target: place(target, 30), listener: true});
+                const frames = [];
+                for (const end = at + 7000; at < end;) {
+                    frames.push(step(a, pose, 16.7));
+                }
+                const tag = `${seated ? 'seated' : 'standing'}, target ${target}° from the front:`;
+                smooth(frames, tag);
+                ['leftelbow', 'rightelbow', 'lefthand', 'righthand'].forEach((joint) => {
+                    let reversals = 0;
+                    for (let n = 2; n < frames.length; n++) {
+                        const d1 = frames[n].points[joint].clone().sub(frames[n - 1].points[joint]);
+                        const d0 = frames[n - 1].points[joint].clone().sub(frames[n - 2].points[joint]);
+                        reversals = d1.dot(d0) < 0 && d1.length() > 0.00005 && d0.length() > 0.00005 ? reversals + 1 : 0;
+                        if (reversals === 2) {
+                            wrong.push(`${tag} ${joint} reverses frame after frame`);
+                        }
+                    }
+                });
+                a.dispose();
+            });
+        }
         // Ended early, from every step: the bubble closes (the talk and the look end too), a plain line, another gesture.
         const ends = {
             close: (a) => {
