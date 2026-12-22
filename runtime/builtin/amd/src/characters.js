@@ -119,6 +119,8 @@ export const COME_TO = 1.3;
 const WITHIN = 4.2;
 /** @var {number} Longest (s) it takes to come to them: blocked, or they walk off, and it talks from where it is. */
 const COME_MAX = 8;
+/** @var {number} How long (s) of that it goes on looking for a way when there is none at first. */
+const LOOK_AGAIN = 3;
 /** @var {number} Longest (s) one frame counts towards a talker's quiet: a stalled frame is not a talker's silence. */
 const QUIET_STEP = 1;
 /** @var {number} How long (ms) this visitor must have had the character before it is said: two who asked at once settle first. */
@@ -1094,6 +1096,21 @@ export const createCharacters = (THREE, env) => {
     });
 
     /**
+     * The way up to someone who waited, or none ([]) when the way round would take the character out of their reach first (a
+     * long counter between them): it talks from where it is.
+     *
+     * @param {Object} person The character.
+     * @param {number[]} to Their feet.
+     * @param {number} far How far off they are (m).
+     * @returns {number[][]|null} The points to walk, or null: no way found
+     */
+    const wayTowards = (person, to, far) => {
+        const found = typeof env.findPath === 'function' ? env.findPath(person.at, to) : null;
+        const points = found && Array.isArray(found.points) ? found.points.slice(1) : null;
+        return points && points.some((q) => Math.hypot(to[0] - q[0], to[2] - q[2]) > Math.max(WITHIN, far)) ? [] : points;
+    };
+
+    /**
      * Walk up to the person who waited for a patrolling character, for one frame: round the furniture, to COME_TO from
      * them, or as near as it can without going away from others who wait. With no way there it stays where it is.
      *
@@ -1112,12 +1129,13 @@ export const createCharacters = (THREE, env) => {
         const far = to ? Math.hypot(to[0] - person.at[0], to[2] - person.at[2]) : 0;
         way.left -= dt;
         if (to && (!way.path || Math.hypot(to[0] - way.to[0], to[2] - way.to[2]) > 0.5)) {
-            const found = typeof env.findPath === 'function' ? env.findPath(person.at, to) : null;
-            way.path = found && Array.isArray(found.points) ? found.points.slice(1) : [];
-            if (way.path.some((q) => Math.hypot(to[0] - q[0], to[2] - q[2]) > Math.max(WITHIN, far))) {
-                // The way round would take it out of their reach first (a long counter between them): it talks from here.
-                way.path = [];
+            way.path = wayTowards(person, to, far);
+            if (!way.path && way.left > COME_MAX - LOOK_AGAIN) {
+                // No way yet: the room's grid may still be made anew, now that it stands here. It turns to them meanwhile.
+                t.state = STATES.still;
+                return true;
             }
+            way.path = way.path || [];
             way.to = to.slice();
         }
         if (far <= COME_TO + 0.01 || way.left <= 0 || !way.path.length || Math.abs(to[1] - person.at[1]) > 1.5) {

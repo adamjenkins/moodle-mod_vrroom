@@ -85,6 +85,8 @@ const MAXLEVELS = 4;
 const SLICE = 8;
 /** @var {number} How far from a wanted point a free node may be found (m). */
 const SNAP = 1.5;
+/** @var {number} How far (m) from its post in the grid a character may have gone by now (without()). */
+const OWN = 0.7;
 /** @var {number} A snapped node is on the wanted point's level when its floor is this close (m). */
 const SNAPLEVEL = 0.8;
 /** @var {number} Bounds are shrunk by this margin, as in controls.js (m). */
@@ -553,8 +555,12 @@ export const createNav = (THREE, options) => {
                 break;
             }
         }
-        // Station posts: upright cylinders.
+        // Station posts: upright cylinders. What each one alone closes is kept (postnodes): a character is a post itself, and
+        // not in its own way (findPath()'s own).
+        const postnodes = [];
         (k.postlist || []).forEach((post) => {
+            const closes = [];
+            postnodes.push({x: Number(post.x), z: Number(post.z), closes: closes});
             const reach = Number(post.r) + radius;
             if (!Number.isFinite(reach)) {
                 return;
@@ -572,8 +578,10 @@ export const createNav = (THREE, options) => {
                     }
                     const column = iz * nx + ix;
                     for (let n = start[column]; n < start[column + 1]; n++) {
-                        if (inWay(post.y0, post.y1, nodey[n])) {
-                            blocked[n] = 1;
+                        if (inWay(post.y0, post.y1, nodey[n]) && blocked[n] !== 1) {
+                            // 2: closed by a post, not by the room.
+                            blocked[n] = 2;
+                            closes.push(n);
                         }
                     }
                 }
@@ -581,7 +589,7 @@ export const createNav = (THREE, options) => {
         });
         return {
             key: k, minx: minx, minz: minz, cell: cell, nx: nx, nz: nz, start: start, nodey: nodey,
-            nodecolumn: nodecolumn, blocked: blocked, near: near, nodes: nodes,
+            nodecolumn: nodecolumn, blocked: blocked, near: near, nodes: nodes, postnodes: postnodes,
             g: new Float32Array(nodes), parent: new Int32Array(nodes), seen: new Uint32Array(nodes),
             closed: new Uint32Array(nodes), stamp: 0,
         };
@@ -1146,6 +1154,78 @@ export const createNav = (THREE, options) => {
         return out;
     };
 
+    /**
+     * The way findPath() gives, on a grid.
+     *
+     * @param {Object} gr Grid.
+     * @param {number[]} from [x, y, z]
+     * @param {number[]} to [x, y, z]
+     * @param {Object} opts As findPath().
+     * @returns {Object|null}
+     */
+    const route = (gr, from, to, opts) => {
+        // The first cell must be one the walker can walk to straight on the walk mesh.
+        const start = snap(gr, from[0], from[1], from[2], null, from);
+        const goal = snap(gr, to[0], to[1], to[2], opts.box || null);
+        if (start < 0 || goal < 0) {
+            return null;
+        }
+        const nodes = search(gr, start, goal);
+        if (!nodes) {
+            return null;
+        }
+        // Node centres, those between the ends settled off the walk floor's edge (the ends stay: the start is
+        // replaced by the walker's own spot, and the last one decides whether the goal itself is reached).
+        const points = nodes.map((n, i) => (i > 0 && i < nodes.length - 1 ? settle(gr, centre(gr, n)) : centre(gr, n)));
+        const end = points[points.length - 1];
+        // End on the goal itself when it is (next to) a free node, else on the free node found.
+        const exact = Math.hypot(end[0] - to[0], end[2] - to[2]) <= gr.cell;
+        points[0] = [from[0], from[1], from[2]];
+        if (exact) {
+            points[points.length - 1] = [to[0], end[1], to[2]];
+        }
+        if (points.length === 1) {
+            points.push(exact ? [to[0], end[1], to[2]] : end);
+        }
+        const way = straighten(gr, points);
+        let length = 0;
+        for (let i = 1; i < way.length; i++) {
+            length += Math.hypot(way[i][0] - way[i - 1][0], way[i][2] - way[i - 1][2], way[i][1] - way[i - 1][1]);
+        }
+        return {points: way, length: length};
+    };
+
+    /**
+     * Run something with the post that stands at a point left out: a character's own, for its own way. The nearest within OWN
+     * of the point, as the grid may still have it where it was half a second ago.
+     *
+     * @param {Object} gr Grid.
+     * @param {number[]} at [x, y, z]
+     * @param {Function} run
+     * @returns {*} What it returns.
+     */
+    const without = (gr, at, run) => {
+        const off = (post) => Math.hypot(post.x - at[0], post.z - at[2]);
+        const own = gr.postnodes.filter((post) => off(post) <= OWN).sort((a, b) => off(a) - off(b))[0];
+        if (!own) {
+            return run();
+        }
+        // Worked out with every post in place, once for the grid.
+        edgesOf(gr);
+        const others = new Set(gr.postnodes.filter((post) => post !== own).flatMap((post) => post.closes));
+        const open = own.closes.filter((n) => !others.has(n));
+        open.forEach((n) => {
+            gr.blocked[n] = 0;
+        });
+        try {
+            return run();
+        } finally {
+            open.forEach((n) => {
+                gr.blocked[n] = 2;
+            });
+        }
+    };
+
     return {
         /**
          * Start building the grid of the room as it is now, unless it is built or on its way (cheap
@@ -1184,7 +1264,7 @@ export const createNav = (THREE, options) => {
          * A walking path round the obstacles.
          *
          * Options: box {minx, maxx, minz, maxz} — prefer ending inside it (a zone) when the goal itself
-         * is blocked.
+         * is blocked; own true — the post standing at from is the one that walks (a character), not in its way.
          *
          * @param {number[]} from Walker's feet [x, y, z].
          * @param {number[]} to Goal [x, y, z] (y: the goal's floor).
@@ -1197,35 +1277,7 @@ export const createNav = (THREE, options) => {
             if (!gr) {
                 return null;
             }
-            // The first cell must be one the walker can walk to straight on the walk mesh.
-            const start = snap(gr, from[0], from[1], from[2], null, from);
-            const goal = snap(gr, to[0], to[1], to[2], opts.box || null);
-            if (start < 0 || goal < 0) {
-                return null;
-            }
-            const nodes = search(gr, start, goal);
-            if (!nodes) {
-                return null;
-            }
-            // Node centres, those between the ends settled off the walk floor's edge (the ends stay: the start is
-            // replaced by the walker's own spot, and the last one decides whether the goal itself is reached).
-            const points = nodes.map((n, i) => (i > 0 && i < nodes.length - 1 ? settle(gr, centre(gr, n)) : centre(gr, n)));
-            const end = points[points.length - 1];
-            // End on the goal itself when it is (next to) a free node, else on the free node found.
-            const exact = Math.hypot(end[0] - to[0], end[2] - to[2]) <= gr.cell;
-            points[0] = [from[0], from[1], from[2]];
-            if (exact) {
-                points[points.length - 1] = [to[0], end[1], to[2]];
-            }
-            if (points.length === 1) {
-                points.push(exact ? [to[0], end[1], to[2]] : end);
-            }
-            const route = straighten(gr, points);
-            let length = 0;
-            for (let i = 1; i < route.length; i++) {
-                length += Math.hypot(route[i][0] - route[i - 1][0], route[i][2] - route[i - 1][2], route[i][1] - route[i - 1][1]);
-            }
-            return {points: route, length: length};
+            return opts.own ? without(gr, from, () => route(gr, from, to, opts)) : route(gr, from, to, opts);
         },
 
         /**

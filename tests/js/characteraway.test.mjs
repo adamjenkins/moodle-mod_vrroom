@@ -106,7 +106,8 @@ const hall = async(o = {}) => {
         r.pages.ann.activate();
         let farthest = 0;
         let apart = 0;
-        r.run(60, () => {
+        // A guide's step in one frame is short (LEAD_STEP): at 2 frames a second the same walk takes minutes.
+        r.run(fps > 10 ? 60 : 400, () => {
             farthest = Math.max(farthest, off(r.at('bob').at));
             apart = Math.max(apart, Math.hypot(r.at('bob').at[0] - r.at('ann').at[0], r.at('bob').at[2] - r.at('ann').at[2]));
         });
