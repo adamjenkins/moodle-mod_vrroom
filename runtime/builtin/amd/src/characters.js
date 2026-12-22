@@ -880,7 +880,8 @@ export const bubbleCovers = (at, size, box) => box.right > box.left && box.botto
  *     item <id>"), item(itemid) (optional: {name, text, icon} of an item, for its card beside the bubble), canLead()
  *     (optional: whether characters may lead someone in this room now), canStand(point) (optional),
  *     follow(id) (optional:
- *     the visitor chose to follow the character that leads them), tour (optional: what a guided tour needs of the room,
+ *     the visitor chose to follow the character that leads them), ruleHolds(id) (optional: whether a house
+ *     rule holds for this visitor now; without it every one does), tour (optional: what a guided tour needs of the room,
  *     tour.js createTour(): may(), busy(), ride, follows(id), follow(id), stopFollow(), question(id), ask(id), onChange(state)),
  *     foldRole(on, fresh) (optional: the bubble cannot clear the role-play prompt card, which folds to its badge; off once
  *     the bubble closes; fresh: a new talk begins)}
@@ -1663,7 +1664,7 @@ export const createCharacters = (THREE, env) => {
         const found = id === undefined ? null
             : placeOfId(Object.assign({scene: scene, people: whereabouts()}, env.guidance()), id);
         const points = found ? wayTo(person.at, found, env.findPath, env.canStand || (() => true)) : null;
-        return points && !crosses([person.at].concat(points), closedZones(id)) ? {place: found, points: points} : null;
+        return points && !crosses([person.at].concat(points), closedZones(id, true)) ? {place: found, points: points} : null;
     };
 
     /**
@@ -1792,20 +1793,23 @@ export const createCharacters = (THREE, env) => {
     };
 
     /**
-     * The zones nobody is led through on the way to somewhere else: the doors to other rooms, and those of house rules.
+     * The zones this visitor is not led through on the way to somewhere else: the doors to other rooms, those of the house rules
+     * that hold for them now, and those not there for them yet.
      *
      * @param {string} id The place gone to.
-     * @param {boolean} [group] For a whole group only the doors: each visitor's own browser keeps them out of a zone closed to
-     *     them (tourride.js), and the others go on.
+     * @param {boolean} [others] For somebody else, or a whole group, only the doors: what holds for this visitor says nothing of
+     *     them. Who asks to be led has looked in their own browser; a group's are kept out by theirs (tourride.js).
      * @returns {Object[]} The scene's zones.
      */
-    const closedZones = (id, group = false) => {
+    const closedZones = (id, others = false) => {
         const about = typeof env.guidance === 'function' ? env.guidance() : null;
         const doors = about ? doorsOf(about.graph, about.scenes) : new Map();
-        const ruled = new Set((Array.isArray(scene.houserules) ? scene.houserules : []).map((rule) => String(rule.zone)));
+        const holds = (rule) => typeof env.ruleHolds !== 'function' || env.ruleHolds(String(rule.id));
+        const ruled = new Set((others || !Array.isArray(scene.houserules) ? [] : scene.houserules).filter(holds)
+            .map((rule) => String(rule.zone)));
         return (Array.isArray(scene.zones) ? scene.zones : []).filter((zone) => String(zone.id) !== id
             && (doors.has(String(zone.id))
-                || (!group && (ruled.has(String(zone.id)) || (about && about.gone(String(zone.id)))))));
+                || (!others && (ruled.has(String(zone.id)) || (about && about.gone(String(zone.id)))))));
     };
 
     /**
@@ -2914,6 +2918,10 @@ export const createCharacters = (THREE, env) => {
         }
         open.unasked = true;
         open.leads = true;
+        if (person.lead && typeof env.onTalk === 'function') {
+            // Under way (as keepAsking()): no talk holds it back, in this browser or in one that walks it after this one.
+            env.onTalk(person.data.id, false);
+        }
         if (typeof env.follow === 'function' && !(env.isXr && env.isXr())) {
             const button = document.createElement('button');
             button.type = 'button';

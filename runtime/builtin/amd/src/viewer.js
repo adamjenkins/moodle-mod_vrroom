@@ -3106,6 +3106,7 @@ const run = (p) => { // eslint-disable-line complexity
         // In a live room only where everyone sees the same walk: a shared world, and the actors on the poses.
         canLead: () => (!p.live || !p.live.isJoined() || (worldsync.isShared() && p.live.sharesActors())) && !isPanorama(),
         askLead: (id, place) => worldsync.askLead(id, place),
+        ruleHolds: (id) => houserules.inForce(id),
         canStand: (point) => controls.canStand(point),
         // A click on someone far off walks up to them first.
         walkTo: (goal, face) => !xrmode && !isPanorama() && !tourride.riding() && !cutscene.playing()
@@ -5076,8 +5077,8 @@ const run = (p) => { // eslint-disable-line complexity
     };
 
     // Following a character that leads the way, for as long as the visitor wants: any move of their own ends it.
-    // Following the guide of a tour on foot: not into a place closed to this visitor, though others go in. Looked at along the
-    // way they walk, which may bend round a door.
+    // Following a guide on foot, of a tour or one's own: not into a place closed to this visitor, though others go in. Looked at
+    // along the way they walk, which may bend round a door.
     const stopsBefore = () => {
         const route = controls.getRoute();
         const rail = route ? createRail(route.points) : null;
@@ -5093,7 +5094,7 @@ const run = (p) => { // eslint-disable-line complexity
     };
     const leadfollow = createLeadFollow({controls: controls, placeOf: (id) => characters.placeOf(id),
         leads: (id) => !xrmode && !cutscene.playing() && seats.current() === 0
-            && (characters.leadsMe(id) || (characters.tour.running() === id && !stopsBefore())),
+            && (characters.leadsMe(id) || characters.tour.running() === id) && !stopsBefore(),
         onEnd: () => characters.tour.changed()});
     const walksAlone = () => {
         leadfollow.stop();

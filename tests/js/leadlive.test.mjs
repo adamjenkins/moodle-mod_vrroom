@@ -78,7 +78,7 @@ const off = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
  * there.
  *
  * @param {Object} [o] {driver, walks (ann goes along), old (browsers that know no lead), step (s, a frame), hidden (a place only
- *     this browser's visitor may not be told of)}
+ *     this browser's visitor may not be told of), ruled (the doorman stands behind a house rule, which only these have met)}
  * @returns {Promise<Object>}
  */
 const yard = async(o = {}) => {
@@ -117,6 +117,7 @@ const yard = async(o = {}) => {
             where: (peer) => (others().includes(peer) ? r.feet[peer] : null),
             everyone: () => others().map((id) => ({id: id, feet: r.feet[id]})),
             people: () => [r.feet[me]].concat(others().map((id) => r.feet[id])),
+            ruleHolds: () => !(o.ruled || []).includes(me),
             guidance: () => ({scenes: [], graph: {}, done: () => false, gone: (id) => me === o.hidden && id === 'cafe'}),
             publish: (list) => {
                 page.actors = list;
@@ -137,7 +138,8 @@ const yard = async(o = {}) => {
         if ((o.old || []).includes(me)) {
             page.c.lead = undefined;
         }
-        page.c.setRoom(new THREE.Group(), SCENE);
+        page.c.setRoom(new THREE.Group(), o.ruled ? {...SCENE, houserules: [{id: 'security', zone: 'airside'}],
+            zones: SCENE.zones.concat({id: 'airside', name: 'Airside', center: [8, 1.2, 0], size: [6, 2.4, 6]})} : SCENE);
         r.pages[me] = page;
     });
     posts = () => r.pages[r.driver].c.posts();
@@ -437,4 +439,37 @@ test('on his way home there is nobody to keep pace with: a slow browser walks hi
         r.end();
     }
     assert.ok(took[1] <= took[0] * 1.5 + 1, `${took} s`);
+});
+
+['ann', 'bob'].forEach((driver) => test(`a guide behind a house rule leads ann, who has met it, for all to see (${driver} drives)`, async() => {
+    const r = await yard({driver: driver, ruled: ['ann']});
+    r.ask();
+    await r.run(6);
+    ['ann', 'bob', 'cat'].forEach((me) => {
+        assert.ok(off(r.at(me).at, POST) > 3, `${me} sees him go: ${r.at(me).at}`);
+        assert.ok(off(r.at(me).at, r.at(driver).at) < 0.8, me);
+    });
+    // Another browser, whose visitor has not met it either, walks him on.
+    r.driver = 'cat';
+    await r.run(35);
+    assert.ok(off(r.feet.ann, [-12, 0, -6]) < 6, `ann is at the café: ${r.feet.ann}`);
+    r.end();
+}));
+
+test('a guide behind a house rule leads nobody who has not met it, whoever drives and has', async() => {
+    const r = await yard({ruled: ['bob']});
+    r.ask();
+    await r.run(6);
+    ['ann', 'bob', 'cat'].forEach((me) => assert.ok(off(r.at(me).at, POST) < 0.1, `${me}: ${r.at(me).at}`));
+    r.end();
+});
+
+test('bug: ann\'s own browser walked him, and another takes over: he goes on, and does not wait for ever for her talk', async() => {
+    const r = await yard({driver: 'ann'});
+    r.ask();
+    await r.run(6);
+    r.driver = 'cat';
+    await r.run(35);
+    assert.ok(off(r.feet.ann, [-12, 0, -6]) < 6, `ann is at the café: ${r.feet.ann}`);
+    r.end();
 });

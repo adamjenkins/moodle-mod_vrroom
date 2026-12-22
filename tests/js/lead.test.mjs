@@ -84,11 +84,12 @@ const DOORMAN = {id: 'doorman', name: 'Doorman', place: {position: [8, 0, 0], ya
 /**
  * A yard 40 m long with a wall across it, open at one end, a doorman on one side and a café door on the other.
  *
- * @param {Object} [change] More or other keys of the doorman; scene: more of the room; can: whether characters may lead here.
+ * @param {Object} [change] More or other keys of the doorman; scene: more of the room; can: whether characters may lead here;
+ *     met: the house rules this visitor has met.
  * @returns {Promise<Object>}
  */
 const yard = async(change = {}) => {
-    const {can = true, scene = {}, ...keys} = change;
+    const {can = true, scene = {}, met = [], ...keys} = change;
     const wall = new THREE.Mesh(new THREE.BoxGeometry(0.3, 3, 9), new THREE.MeshBasicMaterial());
     wall.position.set(0, 1.5, -3.5);
     wall.updateMatrixWorld(true);
@@ -124,6 +125,7 @@ const yard = async(change = {}) => {
             posts = c.posts();
         },
         findPath: (from, to) => controls.findPathBetween(from, to), canStand: (p) => controls.canStand(p), canLead: () => can,
+        ruleHolds: (id) => !met.includes(id),
         loadModel: () => Promise.resolve({createAvatar: () => avatar}),
         guidance: () => ({scenes: [], graph: {}, done: () => false, gone: () => false}),
         follow: (id) => follow.start(id)});
@@ -300,6 +302,24 @@ test('Nobody is led through another room\'s door, or where a house rule keeps pe
         y.choose('Where is…?');
         y.choose('The Corner Café');
         assert.equal(y.labels().includes('Can you take me there?'), !more.houserules);
+    }
+});
+
+test('bug: one who stands behind a house rule leads those who have met it, and nobody else (the gate agent of the airport, '
+    + '2026-12-23)', async() => {
+    const airside = {id: 'airside', name: 'Airside', center: [8, 1.2, 0], size: [6, 2.4, 6]};
+    const scene = {zones: [DOOR, airside], houserules: [{id: 'security', zone: 'airside'}, {id: 'checkin', zone: 'airside'}]};
+    for (const [met, may] of [[['security', 'checkin'], true], [['checkin'], false], [[], false]]) {
+        const y = await yard({scene: scene, met: met});
+        y.c.activate();
+        y.choose('Where is…?');
+        y.choose('The Corner Café');
+        assert.equal(y.labels().includes('Can you take me there?'), may, `met: ${met}`);
+        if (may) {
+            y.choose('Can you take me there?');
+            y.run(3);
+            assert.ok(away(y.person().at, [8, 0, 0]) > 1, 'and off they go');
+        }
     }
 });
 
