@@ -89,6 +89,7 @@ import {createSlowMeter} from 'vrroomruntime_builtin/live/driver';
 import {configureRenderer, createRenderPipeline} from 'vrroomruntime_builtin/render';
 import {createDirector, startAtView, reducedMotion} from 'vrroomruntime_builtin/arrival';
 import {guidanceOf} from 'vrroomruntime_builtin/places';
+import {askToLeave, createPortalWalk, isOneWay, tasksLeftIn} from 'vrroomruntime_builtin/portals';
 import {createPersonView} from 'vrroomruntime_builtin/personview';
 import {createMeterHud, createMeterLooks, meterLine, shownMeters} from 'vrroomruntime_builtin/meterview';
 import {createDaylight, weatherOf} from 'vrroomruntime_builtin/daylight';
@@ -106,6 +107,9 @@ const REACH = 6;
 
 /** Eye height of the desktop camera (m). */
 const EYE = 1.6;
+
+/** Height of a visitor's chest above their feet (m): what goes through a portal (portals.js). */
+const CHEST = 1;
 
 /** A peer whose head is this near (m, level) a seat someone sits on is the one sitting there. */
 const SEATED_NEAR = 0.4;
@@ -1487,6 +1491,10 @@ const run = (p) => { // eslint-disable-line complexity
             return switching || Promise.resolve();
         }
         const pending = new Pending('vrroomruntime_builtin/viewer:room');
+        if (asking) {
+            // A rule moves the visitor on while a portal asks: its question goes with the room.
+            asking.close();
+        }
         leaveZones();
         panels.close();
         if (xrpanels) {
@@ -1571,10 +1579,91 @@ const run = (p) => { // eslint-disable-line complexity
         }
     };
 
-    // Activate an interactable: interacted statement, then its panel, room change or media.
+    // A portal into a room with no way back to this one asks first (portals.js), clicked or walked through.
+    let asking = null;
+    /**
+     * Whether a portal is to ask before it is used: one that is locked, or in a closed attempt, only says so.
+     *
+     * @param {Object} item The portal.
+     * @returns {boolean}
+     */
+    const leavesForGood = (item) => !!item.target && !session.closed && !session.isObjectLocked(item.id)
+        && isOneWay(scenes, session.graph, sceneid(), item.target.scene);
+    const askInHeadset = (texts) => ensureXrPanels().then((created) => (created ? created.ask(texts) : false));
+    /**
+     * Ask whether to leave this room for good, and go through the portal on a yes.
+     *
+     * @param {Object} item The portal.
+     * @param {number[]|null} back Where "Stay here" puts the visitor (the feet, in front of the portal); null: where they are.
+     */
+    const askPortal = (item, back) => {
+        if (asking) {
+            return;
+        }
+        const handle = current.handle;
+        const pending = new Pending('vrroomruntime_builtin/viewer:portal');
+        const mine = {close: () => undefined};
+        asking = mine;
+        const names = {from: plainText(current.doc.name || ''),
+            to: plainText((scenes.find((s) => s.id === item.target.scene) || {}).name || '')};
+        const left = tasksLeftIn(session.getState().objectives, session.graph, current.doc, item.id);
+        if (!xrmode) {
+            // The keys held and the walk under way end here: the dialog has the keyboard now.
+            controls.setEnabled(false);
+        }
+        const text = (key, param) => ({key: key, component: 'vrroomruntime_builtin', param: param});
+        getStrings([text('portalleavetitle', names.from), text('portalleavetext', names), text('portalleavego'),
+            text('portalleavestay'), text('portalleavetasks', left)]).then(([title, question, yes, no, tasks]) => {
+            const texts = {title: title, lines: left ? [question, tasks] : [question], yes: yes, no: no};
+            if (stopped || handle !== current.handle) {
+                return false;
+            }
+            if (xrmode) {
+                // The page, its dialogs with it, cannot be seen in a headset.
+                return askInHeadset(texts);
+            }
+            const dialog = askToLeave(texts, canvas);
+            mine.close = dialog.close;
+            return dialog.answer;
+        }).catch((error) => {
+            Log.debug(error);
+            return false;
+        }).then((yes) => {
+            asking = null;
+            pending.resolve();
+            if (stopped) {
+                return undefined;
+            }
+            if (!xrmode) {
+                controls.setEnabled(true);
+                canvas.focus({preventScroll: true});
+            }
+            if (handle !== current.handle) {
+                return undefined;
+            }
+            if (yes) {
+                activate(item, true);
+            } else if (back) {
+                if (xrmode === 'vr' && xrinput) {
+                    xrinput.moveHeadTo(back, null);
+                    markPlaced(back);
+                } else if (!xrmode) {
+                    controls.teleport(back, controls.getYaw());
+                }
+                portalwalk.stay(item.id);
+            }
+            return undefined;
+        }).catch((error) => Log.debug(error));
+    };
+
+    // Activate an interactable: interacted statement, then its panel, room change or media (sure: a portal has asked).
     // eslint-disable-next-line complexity
-    const activate = (item) => {
+    const activate = (item, sure = false) => {
         if (!item || switching) {
+            return;
+        }
+        if (item.kind === 'portal' && !sure && leavesForGood(item)) {
+            askPortal(item, null);
             return;
         }
         if (item.kind === 'orb') {
@@ -1773,14 +1862,19 @@ const run = (p) => { // eslint-disable-line complexity
             // On the screen the camera glides there when the way is clear on one floor, else it fades
             // out and in (arrival.js travel); in a headset it fades.
             director.travel(() => {
+                const chest = walkerChest();
+                const feet = walkerFeet();
                 controls.teleport(position, yaw);
                 if (own) {
                     ownMoved();
+                    portalwalk.jumped(chest, feet);
                 }
             }, travelOptions);
             return;
         }
         fadeAround(() => {
+            const chest = walkerChest();
+            const feet = walkerFeet();
             if (xrmode === 'vr' && xrinput) {
                 xrinput.moveHeadTo(position, yaw);
                 markPlaced(position);
@@ -1789,6 +1883,7 @@ const run = (p) => { // eslint-disable-line complexity
             }
             if (own) {
                 ownMoved();
+                portalwalk.jumped(chest, feet);
             }
         });
     };
@@ -2086,7 +2181,59 @@ const run = (p) => { // eslint-disable-line complexity
     // clicked floor out of walking reach, the pointer teleport in a headset, a jump while following someone) is their
     // own: ownMoved() ends the excuse and counts a closed zone they stand in as walked into. A new array for each move.
     let roomplaced = null;
+    // Walking through a portal (portals.js), as clicking it.
+    const walkerFeet = () => {
+        if (xrmode) {
+            const head = camera.getWorldPosition(new THREE.Vector3());
+            return [head.x, rig.position.y, head.z];
+        }
+        return controls.getPosition();
+    };
+    const walkerChest = () => {
+        if (!xrmode) {
+            const feet = controls.getPosition();
+            return [feet[0], feet[1] + CHEST, feet[2]];
+        }
+        if (xrmode !== 'vr' && !(xrmode === 'mr' && placed)) {
+            return null;
+        }
+        const head = camera.getWorldPosition(new THREE.Vector3());
+        return [head.x, head.y - (EYE - CHEST), head.z];
+    };
+    // "Take me there" walks past a portal on its way, not through it.
+    let ledwalk = false;
+    const portalwalk = createPortalWalk({
+        portals: () => (isPanorama() ? [] : Array.from(current.handle.items.values())
+            .filter((record) => record.kind === 'portal' && isShown(record.group))
+            .map((record) => ({id: record.item.id, item: record.item, group: record.group}))),
+        body: walkerChest,
+        feet: walkerFeet,
+        toLocal: (portal, point) => {
+            portal.group.updateWorldMatrix(true, false);
+            return portal.group.worldToLocal(new THREE.Vector3(...point)).toArray();
+        },
+        toWorld: (portal, point) => {
+            portal.group.updateWorldMatrix(true, false);
+            return portal.group.localToWorld(new THREE.Vector3(...point)).toArray();
+        },
+        canStand: (point) => controls.canStand(point),
+        blocked: () => {
+            ledwalk = ledwalk && controls.isWalking();
+            return !!switching || !!asking || !!fade || !!followed || ledwalk || !!approaching || seats.current() > 0
+                || cutscene.playing() || panels.isOpen() || !!(xrmode && xrpanels && xrpanels.isOpen())
+                || !!document.querySelector('.modal.show');
+        },
+        through: (portal, back) => {
+            const item = findItem(portal.id);
+            if (item && leavesForGood(item)) {
+                askPortal(item, back);
+            } else {
+                activate(item, true);
+            }
+        },
+    });
     const markPlaced = (position) => {
+        portalwalk.placed();
         roomplaced = Array.isArray(position) && position.length >= 3
             ? [Number(position[0]), Number(position[1]), Number(position[2])] : null;
     };
@@ -4027,8 +4174,11 @@ const run = (p) => { // eslint-disable-line complexity
             onSelect: (object) => onXrSelect(object),
             // The landing point of the teleport arc: on the walk mesh (any level) or the floor at y = 0.
             onTeleport: (point) => {
+                const chest = walkerChest();
+                const feet = walkerFeet();
                 xrinput.moveHeadTo([point.x, point.y, point.z], null);
                 ownMoved();
+                portalwalk.jumped(chest, feet);
             },
             // Pointing at a staircase offers the landing at its far end.
             retargetLanding: (point) => {
@@ -4156,6 +4306,8 @@ const run = (p) => { // eslint-disable-line complexity
                 return;
             }
             xrmode = mode;
+            // The head is somewhere of its own from now on: no step from where the visitor stood on the screen.
+            portalwalk.placed();
             placed = mode === 'vr';
             placement = null;
             lasthit = null;
@@ -4783,6 +4935,7 @@ const run = (p) => { // eslint-disable-line complexity
         updateTapes();
         updateRoomClock(false);
         testZones();
+        portalwalk.update();
         stations.update(dt, awaiting);
         checkApproach();
         spreadIfJoined(dt);
@@ -5256,6 +5409,7 @@ const run = (p) => { // eslint-disable-line complexity
             if (!guide.takeMeThere(place)) {
                 return false;
             }
+            ledwalk = true;
             canvas.focus({preventScroll: true});
             getString('walkingto', 'vrroomruntime_builtin', plainText(task.title || '')).then((text) => {
                 announce(root, text);
@@ -5290,6 +5444,9 @@ const run = (p) => { // eslint-disable-line complexity
                 keycapture.dispose();
             }
             p.setStopped();
+            if (asking) {
+                asking.close();
+            }
             if (xr.mode) {
                 xr.exit();
             }

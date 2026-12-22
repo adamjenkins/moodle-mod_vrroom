@@ -19,7 +19,7 @@
  *
  * A panel is a plane with a canvas texture (text drawn with fillText, so no markup is ever
  * interpreted); every button is a separate plane in front of it whose userData.vrroomPanelAction
- * names its action (close, question, choice:<i>, submit, retry, hint). The XR input module
+ * names its action (close, yes, question, choice:<i>, submit, retry, hint). The XR input module
  * raycasts against getTargets() and passes a hit to select().
  *
  * Questions come from mod_vrroom_get_question_view (plain text, field names and values, never the
@@ -329,6 +329,7 @@ class XrPanels {
         this.panelheight = 0;
         this.mediaelement = null;
         this.mediaplane = null;
+        this.asked = null;
         this.unsubscribe = this.session.on((message) => this.onSessionChange(message));
     }
 
@@ -374,6 +375,7 @@ class XrPanels {
         // A video is shown (and played) first; otherwise the first picture is shown.
         const visual = media.find((m) => m.isvideo) || media.find((m) => m.isimage) || null;
         const playable = media.find((m) => m.isvideo) || media.find((m) => m.isaudio) || null;
+        this.reply(false);
         this.releaseMedia();
         const buttons = [];
         if (slot !== null) {
@@ -524,6 +526,7 @@ class XrPanels {
      */
     openQuestion(slot) {
         const n = Number(slot);
+        this.reply(false);
         this.releaseMedia();
         const generation = ++this.generation;
         const objective = this.session.getObjectiveForSlot(n);
@@ -550,6 +553,7 @@ class XrPanels {
      * @param {string} text Plain text.
      */
     showMessage(text) {
+        this.reply(false);
         this.releaseMedia();
         this.generation++;
         this.context = {kind: 'message'};
@@ -557,9 +561,44 @@ class XrPanels {
     }
 
     /**
+     * Ask a yes or no question. Closing the panel, or another panel in its place, is a no.
+     *
+     * @param {Object} texts {title, lines, yes, no} plain texts.
+     * @returns {Promise<boolean>}
+     */
+    ask(texts) {
+        this.reply(false);
+        this.releaseMedia();
+        this.generation++;
+        this.context = {kind: 'ask'};
+        this.show({
+            title: texts.title,
+            paragraphs: texts.lines.map((line) => ({text: line, style: 'body'})),
+            buttons: [{action: 'yes', label: texts.yes, look: 'primary'}, {action: 'close', label: texts.no, look: 'secondary'}],
+        });
+        return new Promise((resolve) => {
+            this.asked = resolve;
+        });
+    }
+
+    /**
+     * Answer the question asked, if one is open.
+     *
+     * @param {boolean} yes The answer.
+     */
+    reply(yes) {
+        const asked = this.asked;
+        this.asked = null;
+        if (asked) {
+            asked(yes);
+        }
+    }
+
+    /**
      * Close the panel.
      */
     close() {
+        this.reply(false);
         this.releaseMedia();
         this.generation++;
         this.card = null;
@@ -823,6 +862,11 @@ class XrPanels {
     act(action) {
         const context = this.context;
         if (action === 'close') {
+            this.close();
+            return;
+        }
+        if (action === 'yes') {
+            this.reply(true);
             this.close();
             return;
         }
