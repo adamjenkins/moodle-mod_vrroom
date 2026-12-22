@@ -1693,6 +1693,9 @@ const nearest = (kit, f, p) => {
     return {at: at, out: unit, off: p.reduce((sum, v, i) => sum + (v - at[i]) * unit[i], 0)};
 };
 
+/** How far the sides of a strap go into the body (m: the torso's flat facets lie a little inside its outline). */
+const STRAP_IN = 0.0012;
+
 /**
  * A ribbon through points on the body (a strap, a sash, a lanyard, a braid), lying flat on it over its whole width:
  * over a shoulder too, where it stood on edge while "out" was only ever sideways (2026-12-22).
@@ -1702,12 +1705,22 @@ const nearest = (kit, f, p) => {
  * @param {number[][]} points [x, y, z] along its middle.
  * @param {number} width Its width (m).
  * @param {number} aside How far beside the points its middle is (m: an edging of a wider ribbon).
+ * @param {boolean} sides With sides down into the body (strap()).
  * @returns {Object} THREE.BufferGeometry
  */
-const ribbon = (kit, f, points, width, aside = 0) => {
+const ribbon = (kit, f, points, width, aside = 0, sides = false) => {
     const n = points.length - 1;
     const middle = points.map((p) => nearest(kit, f, p));
-    return grid(kit, Math.max(1, Math.ceil(width / 0.02)), n, (a, b) => {
+    const flat = Math.max(1, Math.ceil(width / 0.02));
+    // The columns of points across it: how far across, and whether in the body. With sides, each edge is there three
+    // times (in the body, and twice on top, so that the flat top is not shaded round into the sides).
+    const across = Array.from({length: flat + 1}, (v, k) => [k / flat, false]);
+    if (sides) {
+        across.unshift([0, true], [0, false]);
+        across.push([1, false], [1, true]);
+    }
+    return grid(kit, across.length - 1, n, (column, b) => {
+        const [a, inside] = across[Math.round(column * (across.length - 1))];
         const i = Math.round(b * n);
         const p = points[i];
         const q = points[Math.min(n, i + 1)];
@@ -1720,9 +1733,21 @@ const ribbon = (kit, f, points, width, aside = 0) => {
         const l = Math.hypot(...side) || 1;
         // Each point across it as far out from the body as its middle.
         const there = nearest(kit, f, p.map((v, k) => v + side[k] / l * (width * (a - 0.5) + aside)));
-        return there.at.map((v, k) => v + there.out[k] * off);
+        return there.at.map((v, k) => v + there.out[k] * (inside ? -STRAP_IN : off));
     }, (p) => nearest(kit, f, p).out);
 };
+
+/**
+ * A strap over the shoulder: a ribbon with sides down to the body. It lies as far out as the vest or bib it holds, and
+ * without them daylight showed under it from the side (2026-12-22).
+ *
+ * @param {Object} kit The avatar's kit.
+ * @param {Object} f sizes() of the body.
+ * @param {number[][]} points [x, y, z] along its middle.
+ * @param {number} width Its width (m).
+ * @returns {Object} THREE.BufferGeometry
+ */
+const strap = (kit, f, points, width) => ribbon(kit, f, points, width, 0, true);
 
 /**
  * Points over a shoulder: in the upright plane at x, from the front (angle 0) over the top to the
@@ -1901,7 +1926,7 @@ const pressed = (kit, outline, depth, off, back = false, fine = false) => {
 };
 
 /**
- * A shirt collar: two flat points either side of the neck, lying on the chest.
+ * A shirt collar: a band round the neck and two broad points turned down over the lapels.
  *
  * @param {Object} kit The avatar's kit.
  * @param {Object} material Material.
@@ -1910,18 +1935,33 @@ const pressed = (kit, outline, depth, off, back = false, fine = false) => {
  * @returns {Object} THREE.Mesh
  */
 const shirtCollar = (kit, material, body, spread = 0.045) => {
-    const THREE = kit.THREE;
-    const half = body.length / 2 + body.radius;
-    // The points lie on the chest below the neck, over the lapels.
-    const parts = [-1, 1].map((side) => pressed(kit, [[side * 0.012, half * 0.955], [side * (0.014 + spread), half * 0.83],
-        [side * 0.02, half * 0.86]], 0.004, 0.0105, false, true));
-    // The band round the neck.
-    const band = new THREE.CylinderGeometry(0.066, 0.07, 0.03, 16, 1, true);
-    band.translate(0, half * 0.97, 0);
-    parts.push(band);
-    return new THREE.Mesh(kit.bg(kit.mergeGeometries(parts)), material);
+    const f = sizes(body);
+    // The band follows the kit's neck: of one size for every body, it was inside the broad body's neck, and only its
+    // corners came through, as a row of white teeth (2026-12-22).
+    const parts = [neckBand(kit, f, {top: 1.04, bottom: 0.94, ease: 0.008, off: 0.004, gap: 0.1, cols: 20})];
+    [-1, 1].forEach((side) => parts.push(pressed(kit, [[side * 0.007, f.half * 0.955], [side * (0.014 + spread), f.half * 0.93],
+        [side * (0.018 + spread), f.half * 0.8], [side * 0.014, f.half * 0.885]], 0.004, 0.0125, false, true)));
+    return new kit.THREE.Mesh(kit.bg(kit.mergeGeometries(parts)), material);
 };
 
+/**
+ * The painted front of an open jacket or coat (the shirt in its V): no wider at the top than lapels() cover, on every
+ * body. Of one share of the way round for all, it came out beyond the lapels as ragged wings (2026-12-22).
+ *
+ * @param {Object} kit The avatar's kit.
+ * @param {Object} body {radius, length}.
+ * @param {number} low Where it ends (t).
+ * @param {number} wide Half its width there (share of the way round).
+ * @returns {number[][]} [u, t] corners, for the painter's poly()
+ */
+const openFront = (kit, body, low, wide) => {
+    const half = body.length / 2 + body.radius;
+    // Half its width at a height, from metres to a share of the way round.
+    const share = (x, t) => Math.asin(Math.min(1, x / kit.torsoRadius(t * half))) / TAU;
+    const side = [[share(0.026, 0.95), 1], ...[[0.026, 0.95], [0.026, 0.88], [0.024, 0.8]].map(([x, t]) => [share(x, t), t])];
+    side.push([wide, low]);
+    return [...side.map(([u, t]) => [0.5 - u, t]), ...side.reverse().map(([u, t]) => [0.5 + u, t])];
+};
 
 /**
  * Lapels: two long wedges from the shoulders to a button at the waist, standing a little off the chest.
@@ -2600,11 +2640,8 @@ const MAKERS = {
         const body = o.body;
         const map = paintTexture(kit, (p) => {
             p.fill(navy);
-            // Shirt and tie in the V of the jacket.
-            p.poly([[0.53, 1], [0.47, 1], [0.44, 0.9], [0.485, 0.0], [0.515, 0.0], [0.56, 0.9]], '#f2f2ee');
-            if (o.tie !== false) {
-                p.poly([[0.5, 0.86], [0.49, 0.8], [0.494, 0.12], [0.5, 0.06], [0.506, 0.12], [0.51, 0.8]], '#141820');
-            }
+            // The shirt in the V of the jacket.
+            p.poly(openFront(kit, body, 0, 0.015), '#f2f2ee');
             // Pockets, a seam down the front, buttons.
             p.line([[0.5, -0.02], [0.5, -0.9]], '#0f1626', 2);
             [-0.1, -0.35].forEach((t) => p.dot(0.512, t, 4.5, gold, '#8a6a1e'));
@@ -2621,6 +2658,7 @@ const MAKERS = {
         const parts = [
             lapels(kit, cloth(kit, '#2c4170'), body, -0.02),
             shirtCollar(kit, white, body, 0.03),
+            ...ownTie(o, () => new kit.THREE.Mesh(kit.bg(kit.mergeGeometries(tieShape(kit, f, 0.06))), cloth(kit, '#141820'))),
             new kit.THREE.Mesh(kit.bg(kit.mergeGeometries(shoulderBoards(kit, f))), cloth(kit, navy)),
             // Gold stripes on the epaulettes.
             new kit.THREE.Mesh(kit.bg(kit.mergeGeometries(boardStripes(kit, f, 3))), goldm),
@@ -2642,7 +2680,7 @@ const MAKERS = {
         const map = paintTexture(kit, (p) => {
             p.fill(white);
             // The open front: the shirt in the person's colour.
-            p.poly([[0.5, 0.98], [0.44, 0.88], [0.455, -1], [0.545, -1], [0.56, 0.88]], o.colour);
+            p.poly(openFront(kit, body, -1, 0.045), o.colour);
             p.line([[0.5, 0.9], [0.5, -0.3]], mix(o.colour, '#000000', 0.3), 2);
             // Breast pocket with a pen, and seams.
             p.rect(0.4, 0.32, 0.05, 0.13, '#e9ebe7', '#c9ccc6');
@@ -2821,7 +2859,7 @@ const MAKERS = {
         w.part(o.accent, [waistBand(kit, f, -0.3, 0.06, 0.016), ...[0, 1].map((k) => pressed(kit, [[-0.08 - k * 0.02,
             -f.half * 0.3], [-0.04 - k * 0.02, -f.half * 0.3], [-0.06 - k * 0.03, -f.half * 0.75],
             [-0.1 - k * 0.03, -f.half * 0.72]], 0.006, 0.022 + k * 0.004))]);
-        w.part('#3a2416', ribbon(kit, f, sashPoints(kit, f, f.radius * 0.5, [Math.PI + 1.1, -0.36], [-1.1, -0.36], 0.018),
+        w.part('#3a2416', strap(kit, f, sashPoints(kit, f, f.radius * 0.5, [Math.PI + 1.1, -0.36], [-1.1, -0.36], 0.018),
             0.045));
         const goldm = w.metal(gold, 0.75, 0.3);
         w.add(goldm, [...buttons(kit, [0.5, 0.3, 0.1, -0.1].flatMap((t) => [[-f.radius * 0.36, f.half * t],
@@ -3701,10 +3739,10 @@ const MAKERS = {
             p.shade(0.1);
         });
         w.part(shirt, collarParts(kit, f, 0.042));
-        const strap = ribbon(kit, f, sashPoints(kit, f, f.radius * 0.5, [Math.PI + 1.05, -0.36], [-0.55, -0.3], 0.01), 0.04);
+        const bagstrap = strap(kit, f, sashPoints(kit, f, f.radius * 0.5, [Math.PI + 1.05, -0.36], [-0.55, -0.3], 0.01), 0.04);
         const bag = stick(kit, new kit.THREE.BoxGeometry(0.17, 0.15, 0.06), -f.radius * 0.5, -f.half * 0.48, 0.03, true);
         const flap = stick(kit, new kit.THREE.BoxGeometry(0.175, 0.08, 0.008), -f.radius * 0.5, -f.half * 0.33, 0.062, true);
-        w.part(leather, [strap, bag]);
+        w.part(leather, [bagstrap, bag]);
         w.part(mix(leather, '#000000', 0.25), flap);
         w.add(w.metal('#c9a24a'), stick(kit, new kit.THREE.BoxGeometry(0.02, 0.014, 0.006), -f.radius * 0.5, -f.half * 0.42, 0.066,
             true));
@@ -4042,7 +4080,7 @@ const MAKERS = {
         });
         w.raised(layer(kit, f.half, {from: 0, to: TAU, t0: -0.35, t1: edge, off: 0.012, cols: 44, rows: 10}));
         [-1, 1].forEach((s) => {
-            w.part(orange, ribbon(kit, f, overShoulder(kit, f, s * f.radius * 0.5, 0, Math.PI - 0.15, 0.014, 18), 0.055));
+            w.part(orange, strap(kit, f, overShoulder(kit, f, s * f.radius * 0.5, 0, Math.PI - 0.15, 0.014, 18), 0.055));
             w.part('#cfd3d8', ribbon(kit, f, overShoulder(kit, f, s * f.radius * 0.5, 0, Math.PI - 0.15, 0.017, 18), 0.022));
         });
         w.part(tee, neckBand(kit, f, {top: 1.0, bottom: 0.94, ease: 0.008, off: 0.004, rows: 1, cols: 20}));
@@ -4079,9 +4117,9 @@ const MAKERS = {
             rows: 8});
         w.part(denim, [bib, waistBand(kit, f, -0.33, 0.05, 0.009),
             stick(kit, new kit.THREE.BoxGeometry(0.09, 0.08, 0.006), 0, f.half * 0.2, 0.013)]);
-        [-1, 1].forEach((s) => w.part(denim, [ribbon(kit, f, overShoulder(kit, f, s * f.radius * 0.45, -0.15,
+        [-1, 1].forEach((s) => w.part(denim, [strap(kit, f, overShoulder(kit, f, s * f.radius * 0.45, -0.15,
             Math.PI - 0.15, 0.013, 18),
-            0.04), ribbon(kit, f, onBody(kit, f, [[s * 0.55, 0.62], [-s * 0.35, -0.3]], 0.011, 10), 0.04)]));
+            0.04), strap(kit, f, onBody(kit, f, [[s * 0.55, 0.62], [-s * 0.35, -0.3]], 0.011, 10), 0.04)]));
         w.part(check, collarParts(kit, f, 0.04, 0.22));
         w.add(w.metal('#c9a24a'), buttons(kit, [[-f.radius * 0.45, f.half * 0.47], [f.radius * 0.45, f.half * 0.47]], 0.011));
         return w.done({
@@ -4179,7 +4217,7 @@ const MAKERS = {
             p.shade(0.1);
         });
         w.part(black, layer(kit, f.half, {from: 0, to: TAU, t0: -0.33, t1: edge, off: 0.013, cols: 40, rows: 8}));
-        [-1, 1].forEach((s) => w.part(black, ribbon(kit, f, overShoulder(kit, f, s * f.radius * 0.52, 0, Math.PI - 0.1, 0.015, 18),
+        [-1, 1].forEach((s) => w.part(black, strap(kit, f, overShoulder(kit, f, s * f.radius * 0.52, 0, Math.PI - 0.1, 0.015, 18),
             0.05)));
         w.part(black, [...shoulderBoards(kit, f), ...ownTie(o, () => tieShape(kit, f, 0.5, 0.018)),
             ...[-1, 1].map((s) => stick(kit, new kit.THREE.BoxGeometry(0.055, 0.06, 0.018), s * f.radius * 0.42, -f.half * 0.08,
@@ -4218,7 +4256,7 @@ const MAKERS = {
             p.shade(0.08);
         });
         w.raised(layer(kit, f.half, {from: 0, to: TAU, t0: -0.37, t1: edge, off: 0.013, cols: 44, rows: 10}));
-        [-1, 1].forEach((s) => w.part(yellow, ribbon(kit, f, overShoulder(kit, f, s * f.radius * 0.5, 0, Math.PI - 0.15, 0.015, 18),
+        [-1, 1].forEach((s) => w.part(yellow, strap(kit, f, overShoulder(kit, f, s * f.radius * 0.5, 0, Math.PI - 0.15, 0.015, 18),
             0.052)));
         w.part(navy, [...collarParts(kit, f, 0.042), ...shoulderBoards(kit, f)]);
         w.part('#18191c', [waistBand(kit, f, -0.42, 0.045, 0.018),
