@@ -131,8 +131,10 @@ const MAX_TURNS = 30;
 const LEAD_AFTER = 900;
 /** @var {number} How fast (degrees a second) a character that leads turns to whom it waits for, and to its post. */
 const LEAD_TURN = 240;
-/** @var {number} The longest step (s) a leading character takes in one frame: a stalled page does not throw it ahead. */
-const LEAD_STEP = 0.25;
+/** @var {number} How far (m) a character that leads steps aside, and on, round someone in its way. */
+const LEAD_ASIDE = 0.8;
+/** @var {number} The longest step (s) a leading character takes in one frame: the visitor's own (controls.js update()). */
+const LEAD_STEP = 0.1;
 /** @var {number[]} Actor states sent to followers: standing still, walking, pausing at a point. */
 export const STATES = {still: 0, walking: 1, pausing: 2};
 
@@ -1279,8 +1281,8 @@ export const createCharacters = (THREE, env) => {
             }
             // Round them: to its right, else its left, then on.
             const yaw = bearingTo(person, next) * Math.PI / 180;
-            const beside = [-1, 1].map((s) => [person.at[0] + (Math.cos(yaw) * s + Math.sin(yaw)) * ASIDE, person.at[1],
-                person.at[2] + (-Math.sin(yaw) * s + Math.cos(yaw)) * ASIDE]).find((q) => !env.canStand || env.canStand(q));
+            const beside = [-1, 1].map((s) => [person.at[0] + (Math.cos(yaw) * s + Math.sin(yaw)) * LEAD_ASIDE, person.at[1],
+                person.at[2] + (-Math.sin(yaw) * s + Math.cos(yaw)) * LEAD_ASIDE]).find((q) => !env.canStand || env.canStand(q));
             if (beside && lead.path[0] !== lead.beside) {
                 lead.beside = beside;
                 lead.path = [beside].concat(lead.path);
@@ -1311,7 +1313,7 @@ export const createCharacters = (THREE, env) => {
         const lead = person.lead;
         const p = whereIs(lead.who);
         if (p && lead.last && seconds > 0) {
-            const speed = Math.hypot(p[0] - lead.last[0], p[2] - lead.last[2]) / seconds;
+            const speed = Math.hypot(p[0] - lead.last[0], p[2] - lead.last[2]) / Math.min(LEAD_STEP, seconds);
             lead.theirs += (Math.min(LEAD.fast, speed) - lead.theirs) * Math.min(1, seconds * 2);
         }
         lead.last = p ? p.slice() : null;
@@ -1323,13 +1325,13 @@ export const createCharacters = (THREE, env) => {
 
     /** What a guide does at each step (lead.js nextStep()): (person, dt, sees) with sees from seesLed(). */
     const STEPS = {
-        go: (person, dt, {ahead}) => {
+        go: (person, dt, {gap, ahead}) => {
             const lead = person.lead;
             if (lead.fresh) {
                 // On again after a wait: somebody may stand in the old way.
                 lead.path = (leadWay(person, lead.place.id) || {points: lead.path}).points;
             }
-            lead.pace += (paceWith(lead.theirs, ahead) - lead.pace) * Math.min(1, dt * 3);
+            lead.pace += (paceWith(lead.theirs, gap, ahead) - lead.pace) * Math.min(1, dt * 3);
             leadOn(person, dt, lead.pace);
         },
         wait: (person, dt, {p}) => {

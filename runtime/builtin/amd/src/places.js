@@ -303,7 +303,9 @@ export const withDirections = (source, places, words, takes = () => false) => {
         line = turn;
         listed = null;
         own = [];
-        told = said.point && takes(said.point) ? said.point : '';
+        // A place just told, or one the line itself points at.
+        const shown = said.point || (turn && turn.gesture === 'point' && typeof turn.point === 'string' ? turn.point : '');
+        told = shown && takes(shown) ? shown : '';
         // One who sets off with the visitor answers nothing more.
         if (!turn || turn.ending || !places().length || (turn.lead && takes(turn.point))) {
             return Object.assign({}, turn, said);

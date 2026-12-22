@@ -138,12 +138,12 @@ const yard = async(change = {}) => {
             assert.ok(button, label + ' among ' + api.labels().join(' | '));
             button.click();
         },
-        run: (seconds, each = noop) => {
-            for (let i = 0; i < seconds * 30; i++) {
-                now += 1000 / 30;
+        run: (seconds, each = noop, fps = 30) => {
+            for (let i = 0; i < seconds * fps; i++) {
+                now += 1000 / fps;
                 follow.tick(now);
-                controls.update(1 / 30);
-                c.update(1 / 30, now);
+                controls.update(1 / fps);
+                c.update(1 / fps, now);
                 each(api);
             }
         },
@@ -214,6 +214,33 @@ test('A key of the visitor ends the following, and the character still leads', a
     assert.ok(y.person().lead);
 });
 
+test('Walking behind it, followed or by oneself, on a fast computer or a slow one, does not make it stop and start', async() => {
+    for (const fps of [60, 4]) {
+        const y = await yard();
+        y.ask();
+        y.choose('Follow Doorman');
+        let waits = 0;
+        let was = '';
+        y.run(80, () => {
+            const step = (y.person().lead || {}).step || '';
+            waits += step === 'wait' && was !== 'wait' ? 1 : 0;
+            was = step;
+        }, fps);
+        assert.ok(waits <= 1, fps + ' frames a second: waited ' + waits + ' times');
+    }
+});
+
+test('A line of the character\'s own that points at a place offers to take the visitor there too', async() => {
+    const y = await yard({dialogue: {start: 'a', lines: {a: {text: 'Hello.', replies: [{text: 'Where is the café?', next: 'cafe'}]},
+        cafe: {text: 'Just along there.', gesture: 'point', point: 'door-cafe', replies: [{text: 'Thank you!', end: 'Bye'}]}}}});
+    y.c.activate();
+    y.choose('Where is the café?');
+    assert.deepEqual(y.labels(), ['Thank you!', 'Can you take me there?', 'Where is…?']);
+    y.choose('Can you take me there?');
+    y.run(4);
+    assert.ok(away(y.person().at, [8, 0, 0]) > 1);
+});
+
 test('One who is nearer the place than the character is not waited for', async() => {
     const y = await yard();
     y.ask();
@@ -274,10 +301,10 @@ test('A film has the character from its post, and gives it back there', async() 
 });
 
 test('Its pace is the visitor\'s and a little more, from a stroll to a brisk walk', () => {
-    assert.equal(paceWith(0), LEAD.slow);
-    assert.ok(paceWith(2) > 2 && paceWith(2) < 2.3);
-    assert.equal(paceWith(5), LEAD.fast);
-    assert.equal(paceWith(0, true), LEAD.after);
+    assert.equal(paceWith(0, LEAD.apart), LEAD.slow);
+    assert.ok(paceWith(2, 3) > 2 && paceWith(2, 4) < 2);
+    assert.equal(paceWith(5, 2), LEAD.fast);
+    assert.equal(paceWith(0, 9, true), LEAD.after);
     assert.ok(LEAD.fast > 2.5, 'ahead of one who walks (controls.js WALK)');
 });
 

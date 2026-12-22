@@ -32,12 +32,12 @@
 import {createFollower} from 'vrroomruntime_builtin/follow';
 
 /**
- * How it leads. Its pace is slow to fast (m/s; a visitor walks at 2.5), quicker than the one led by that factor, at least
- * after when they are ahead of it. It waits for
+ * How it leads. Its pace is slow to fast (m/s; a visitor walks at 2.5), down to least while they are further than apart (m)
+ * behind, and at least after when they are ahead of it. It waits for
  * one further than behind (m) from it, until they are within near, for patience seconds as long as they come no closer (by
  * CLOSER); further off than lost, they are not led any more.
  */
-export const LEAD = Object.freeze({slow: 1.1, after: 2, fast: 2.7, quicker: 1.08, behind: 5, near: 3.5, patience: 20, lost: 25});
+export const LEAD = Object.freeze({slow: 1.1, least: 0.6, after: 2, fast: 2.7, apart: 3.4, behind: 5, near: 3.5, patience: 20, lost: 25});
 
 /** Coming this much closer (m) counts as coming. */
 const CLOSER = 0.5;
@@ -141,14 +141,12 @@ export const wayTo = (from, place, findPath, canStand) => {
     const dz = place.target[2] - last[2];
     const length = Math.hypot(dx, dz) || 1;
     // The side it comes from first: the one led comes from there too, and it does not cross in front of them.
-    const side = [1, -1].map((s) => [last[0] - dz / length * STOP.aside * s, last[1], last[2] + dx / length * STOP.aside * s])
-        .sort((a, b) => flat(b, points[0]) - flat(a, points[0]))
-        .find((at) => canStand(at) && (() => {
-            const on = findPath(last, at);
-            return !!on && Array.isArray(on.points) && Number(on.length) < STOP.aside * 1.6;
-        })());
+    const beside = (s, off) => [last[0] - dz / length * off * s, last[1], last[2] + dx / length * off * s];
+    const side = [1, -1].sort((s, t) => flat(beside(t, 1), points[0]) - flat(beside(s, 1), points[0]))
+        .flatMap((s) => [STOP.aside, STOP.aside * 0.75].map((off) => [s, off]))
+        .find(([s, off]) => canStand(beside(s, off)) && canStand(beside(s, off / 2)));
     if (side) {
-        way = way.concat([side]);
+        way = way.concat([beside(...side)]);
     }
     return way.slice(1);
 };
@@ -199,14 +197,16 @@ export const nextStep = (lead, now) => {
 };
 
 /**
- * How fast it walks with someone.
+ * How fast it walks with someone: as they do, a little faster when they are close behind and slower as they fall back, so that
+ * it stays about LEAD.apart ahead without stopping for them.
  *
  * @param {number} theirs How fast they walk (m/s).
+ * @param {number} gap How far behind they are (m).
  * @param {boolean} [ahead] Whether they are ahead of it, perhaps there already: it does not dawdle.
  * @returns {number} m/s
  */
-export const paceWith = (theirs, ahead = false) => Math.max(ahead ? LEAD.after : LEAD.slow,
-    Math.min(LEAD.fast, theirs * LEAD.quicker));
+export const paceWith = (theirs, gap, ahead = false) => (ahead ? Math.max(LEAD.after, Math.min(LEAD.fast, theirs))
+    : Math.max(gap > LEAD.apart ? LEAD.least : LEAD.slow, Math.min(LEAD.fast, theirs + (LEAD.apart - gap))));
 
 /**
  * Walk after a character that leads the way, as one follows a person: only because the visitor chose to.
