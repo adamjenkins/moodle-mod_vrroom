@@ -443,7 +443,8 @@ const skinHex = (kit, look) => {
     if (look.skin === 'match') {
         return (kit.colours || {})[look.color] || null;
     }
-    return (kit.skintones || {})[look.skin] || null;
+    // A skin tone's colour, or a custom colour ("#rrggbb").
+    return (kit.skintones || {})[look.skin] || (typeof kit.skinhex === 'function' ? kit.skinhex(look.skin) : '') || null;
 };
 
 /**

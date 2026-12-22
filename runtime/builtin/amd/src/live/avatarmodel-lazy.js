@@ -178,6 +178,28 @@ export const SKIN_TONES = Object.freeze({
     deep: '#472a19',
 });
 
+/**
+ * A skin of the person's own colour, "#rrggbb" in lower case (local_vravatar's "Custom colour"; the owner, 2026-12-22:
+ * "if I want to have purple skin, I should be able to have purple skin").
+ */
+export const CUSTOM_SKIN = /^#[0-9a-f]{6}$/;
+
+/**
+ * The colour of a skin: a skin tone's, or a custom colour; '' for "match" (the body colour) or anything else.
+ *
+ * @param {*} skin The appearance's skin.
+ * @returns {string} '#rrggbb' or ''
+ */
+export const skinHex = (skin) => {
+    if (typeof skin !== 'string') {
+        return '';
+    }
+    if (Object.prototype.hasOwnProperty.call(SKIN_TONES, skin)) {
+        return SKIN_TONES[skin];
+    }
+    return CUSTOM_SKIN.test(skin) ? skin : '';
+};
+
 /** Hand styles of the appearance ("hands"; live/avatarhands-lazy). */
 export const HAND_STYLES = HANDS.HAND_STYLES;
 
@@ -957,6 +979,10 @@ export const cleanAppearance = (input) => {
         } else {
             const allowed = CHOICES[key];
             clean[key] = typeof value[key] === 'string' && allowed.indexOf(value[key]) >= 0 ? value[key] : DEFAULT_APPEARANCE[key];
+            if (key === 'skin' && typeof value.skin === 'string' && CUSTOM_SKIN.test(value.skin.toLowerCase())) {
+                // A skin of the person's own colour.
+                clean.skin = value.skin.toLowerCase();
+            }
         }
     });
     // Items retired for our own (2026-11-27): the third-party pirates and pirate hat become ours, the
@@ -3984,7 +4010,7 @@ export const createAvatar = (THREE, appearance, options) => {
         torsoRadius: (y) => torsoRadiusAt(BODIES[bodyshape] || BODIES.capsule, y),
         neckRadius: () => neckOuterRadius((BODIES[bodyshape] || BODIES.capsule).radius),
         lastGeometry: (size, base, back) => lastGeometry(THREE, size, base, back),
-        mixHex: mixHex, rgba: rgba, colours: COLOURS, haircolours: HAIR_COLOURS, skintones: SKIN_TONES,
+        mixHex: mixHex, rgba: rgba, colours: COLOURS, haircolours: HAIR_COLOURS, skintones: SKIN_TONES, skinhex: skinHex,
         consts: Object.assign({HEAD_RADIUS: HEAD_RADIUS, HEAD_HALF: HEAD_HALF, EYE_X: EYE_X, EYE_Y: EYE_Y, NOSE_Y: NOSE_Y,
             MOUSTACHE_Y: MOUSTACHE_Y, MOUTH_Y: MOUTH_Y, SCREEN_WIDTH: SCREEN_WIDTH, SCREEN_HEIGHT: SCREEN_HEIGHT,
             SCREEN_Y: SCREEN_Y, EAR_CUT: EAR_CUT, EAR_PHIS: EAR_PHIS, EAR_COLUMNS: EAR_COLUMNS, BUZZ_TAPER: BUZZ_TAPER,
@@ -4736,7 +4762,7 @@ export const createAvatar = (THREE, appearance, options) => {
      * @returns {Object} {tone: '#rrggbb' or '', skin: material}
      */
     const skinOf = (bodymaterial) => {
-        const tone = look && Object.prototype.hasOwnProperty.call(SKIN_TONES, look.skin) ? SKIN_TONES[look.skin] : '';
+        const tone = look ? skinHex(look.skin) : '';
         if (!tone) {
             return {tone: '', skin: bodymaterial};
         }
