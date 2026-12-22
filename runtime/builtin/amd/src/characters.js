@@ -1117,8 +1117,9 @@ export const createCharacters = (THREE, env) => {
      *
      * @param {string} id The character's id.
      * @param {string} gesture The numbered gesture word ('wave-3', 'point_12-4').
+     * @param {string} [who] The peer it is made to; else whom the character faces.
      */
-    const showGesture = (id, gesture) => {
+    const showGesture = (id, gesture, who = '') => {
         const person = people.find((q) => q.data.id === id && !q.patrol);
         const word = gesture.replace(/-[0-9]+$/, '');
         if (!person || seengesture.get(id) === gesture) {
@@ -1126,7 +1127,7 @@ export const createCharacters = (THREE, env) => {
         }
         seengesture.set(id, gesture);
         if (person.avatar && person.avatar.gesture && word) {
-            gestureTo(person, wordTurn(scene, word), () => whereIs(talkers.get(id) || faces.get(id) || ''));
+            gestureTo(person, wordTurn(scene, word), () => whereIs(who || talkers.get(id) || faces.get(id) || ''));
         }
     };
 

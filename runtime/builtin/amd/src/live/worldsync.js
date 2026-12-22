@@ -335,7 +335,7 @@ export const stateFromKeys = (s) => {
  *
  * Options: physics (physics.js API or null; a room without physical things has none loaded); characters
  * (characters.js API: sharedState(), applyShared(list, self), setTalker(id, who, on),
- * showGesture(id, word), knows(id), talkable(id), placeOf(id),
+ * showGesture(id, word, who), knows(id), talkable(id), placeOf(id),
  * talkerOf(id), keepTalkers(keep)); live() → the live controller or null (isJoined(), sharesWorld(),
  * worldDriver(sceneid), selfId(), selfKind(), peerKind(peerid), sendWorld(message), peersIn(sceneid),
  * peerIdsIn(sceneid), unlinkedPeerIdsIn(sceneid), joinedAt(), setNotReady(on)); sceneid() → the room; whereIs(peerid)
@@ -989,9 +989,32 @@ export const createWorldSync = (o) => {
                 && chars('knows') && o.characters.knows(id) && chars('talkerOf') && o.characters.talkerOf(id) === peerid) {
             gestures.set(id, value);
             if (chars('showGesture')) {
-                o.characters.showGesture(id, value);
+                o.characters.showGesture(id, value, peerid);
             }
         }
+    };
+
+    /**
+     * Show the gestures in a message sent while the driver changes hands, which nobody takes as the driver: the sender does
+     * not know it, or another browser, drives. Two slow browsers can differ for seconds (3.7 s in VR Assign's log,
+     * 2026-12-22). Only a gesture made to the sender; whoever has seen it already does not see it again.
+     *
+     * @param {string} peerid The sender.
+     * @param {Object} m The message.
+     */
+    const showStray = (peerid, m) => {
+        if (!chars('showGesture') || !chars('knows')) {
+            return;
+        }
+        const said = (m.c || []).filter((c) => c[2] === peerid).map((c) => [c[0], c[3]])
+            .concat((m.i || []).filter((i) => i[0] === 'set' && String(i[1]).startsWith('gesture:'))
+                .map((i) => [i[1].slice(8), i[2]]));
+        said.forEach(([id, word]) => {
+            const talker = chars('talkerOf') ? o.characters.talkerOf(id) : '';
+            if (typeof word === 'string' && GESTURE_WORD.test(word) && o.characters.knows(id) && (!talker || talker === peerid)) {
+                o.characters.showGesture(id, word, peerid);
+            }
+        });
     };
 
     /**
@@ -1500,6 +1523,10 @@ export const createWorldSync = (o) => {
             }
             if (Array.isArray(m.i)) {
                 if (!isAuthority()) {
+                    // From the browser this one takes for the driver: it does not drive, or it would not ask.
+                    if (l.worldDriver(o.sceneid()) === peerid && intentAllowed(peerid)) {
+                        showStray(peerid, m);
+                    }
                     return;
                 }
                 m.i.forEach((intent) => {
@@ -1511,6 +1538,8 @@ export const createWorldSync = (o) => {
             }
             // The authority's messages count only from the room's authority by the shared rule.
             if (m.aw === 1 || l.worldDriver(o.sceneid()) !== peerid || isAuthority()) {
+                // From a browser that takes itself for the driver.
+                showStray(peerid, m);
                 return;
             }
             applyAuthority(m);
