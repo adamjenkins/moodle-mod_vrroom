@@ -1,0 +1,345 @@
+{
+  "name": "laid_wrong",
+  "intent": "A thing with a goal of its own (a carried_into rule's zone, or a collect task's into) let go in the goal of another thing: laid_wrong, in any goal or in one. Lifted and laid in the same wrong goal within min_interval (5 s) it does not fire again, nor when it was not taken again. A thing without a goal (the basket), a zone that is nobody's goal (the porch) and the right goal fire nothing. The task's count and the events' status are untouched.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "meters": [
+      {
+        "id": "right",
+        "name": "right",
+        "start": 0,
+        "min": 0,
+        "max": 20,
+        "decay": 0,
+        "thresholds": []
+      },
+      {
+        "id": "wrong",
+        "name": "wrong",
+        "start": 0,
+        "min": 0,
+        "max": 20,
+        "decay": 0,
+        "thresholds": []
+      },
+      {
+        "id": "side",
+        "name": "side",
+        "start": 0,
+        "min": 0,
+        "max": 20,
+        "decay": 0,
+        "thresholds": []
+      }
+    ],
+    "objectives": [
+      {
+        "id": "stack",
+        "type": "collect",
+        "title": "Put two logs on the fire",
+        "targets": [
+          "wood"
+        ],
+        "count": 2,
+        "into": "pit",
+        "points": 1,
+        "required": true
+      }
+    ],
+    "rules": [
+      {
+        "id": "corner-in",
+        "on": {
+          "on": "carried_into",
+          "object": "corner",
+          "zone": "spot-corner"
+        },
+        "actions": [
+          {
+            "do": "meter_add",
+            "meter": "right",
+            "amount": 1
+          }
+        ]
+      },
+      {
+        "id": "side-in",
+        "on": {
+          "on": "carried_into",
+          "object": "side",
+          "zone": "spot-side"
+        },
+        "actions": [
+          {
+            "do": "meter_add",
+            "meter": "right",
+            "amount": 1
+          }
+        ]
+      },
+      {
+        "id": "anywhere",
+        "once": false,
+        "on": {
+          "on": "laid_wrong"
+        },
+        "actions": [
+          {
+            "do": "meter_add",
+            "meter": "wrong",
+            "amount": 1
+          }
+        ]
+      },
+      {
+        "id": "at-side",
+        "on": {
+          "on": "laid_wrong",
+          "zone": "spot-side"
+        },
+        "actions": [
+          {
+            "do": "meter_add",
+            "meter": "side",
+            "amount": 1
+          }
+        ]
+      },
+      {
+        "id": "home",
+        "once": false,
+        "on": {
+          "on": "laid_wrong",
+          "zone": "pit",
+          "min_interval": 0
+        },
+        "actions": [
+          {
+            "do": "remove_object",
+            "object": "carried"
+          }
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "corner",
+      "scene": null,
+      "fraction": null,
+      "t": 1,
+      "related": "corner"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "spot-side",
+      "scene": null,
+      "fraction": null,
+      "t": 2,
+      "related": "corner"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "corner",
+      "scene": null,
+      "fraction": null,
+      "t": 3,
+      "related": "corner"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "spot-side",
+      "scene": null,
+      "fraction": null,
+      "t": 4,
+      "related": "corner"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "corner",
+      "scene": null,
+      "fraction": null,
+      "t": 8,
+      "related": "corner"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "spot-side",
+      "scene": null,
+      "fraction": null,
+      "t": 9,
+      "related": "corner"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "basket",
+      "scene": null,
+      "fraction": null,
+      "t": 10,
+      "related": "basket"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "spot-side",
+      "scene": null,
+      "fraction": null,
+      "t": 11,
+      "related": "basket"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "corner",
+      "scene": null,
+      "fraction": null,
+      "t": 12,
+      "related": "corner"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "porch",
+      "scene": null,
+      "fraction": null,
+      "t": 13,
+      "related": "corner"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "corner",
+      "scene": null,
+      "fraction": null,
+      "t": 14,
+      "related": "corner"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "spot-corner",
+      "scene": null,
+      "fraction": null,
+      "t": 15,
+      "related": "corner"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "wood",
+      "scene": null,
+      "fraction": null,
+      "t": 16,
+      "related": "wood#2"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "spot-corner",
+      "scene": null,
+      "fraction": null,
+      "t": 17,
+      "related": "wood#2"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "side",
+      "scene": null,
+      "fraction": null,
+      "t": 18,
+      "related": "side"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "pit",
+      "scene": null,
+      "fraction": null,
+      "t": 19,
+      "related": "side"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "wood",
+      "scene": null,
+      "fraction": null,
+      "t": 20,
+      "related": "wood#2"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "pit",
+      "scene": null,
+      "fraction": null,
+      "t": 21,
+      "related": "wood#2"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "pit",
+      "scene": null,
+      "fraction": null,
+      "t": 40,
+      "related": "side"
+    }
+  ],
+  "options": {
+    "now": 40
+  },
+  "expect": {
+    "eventstatus": [
+      "ignored",
+      "ignored",
+      "ignored",
+      "ignored",
+      "ignored",
+      "ignored",
+      "ignored",
+      "ignored",
+      "ignored",
+      "ignored",
+      "ignored",
+      "ignored",
+      "ignored",
+      "ignored",
+      "ignored",
+      "ignored",
+      "ignored",
+      "applied",
+      "ignored"
+    ],
+    "objectives": {
+      "stack": {
+        "status": "available",
+        "earned": 0
+      }
+    },
+    "score": 0,
+    "meters": {
+      "right": 1,
+      "wrong": 4,
+      "side": 1
+    },
+    "failed": null,
+    "effects": [
+      {
+        "event": 15,
+        "rule": "home",
+        "do": "remove_object",
+        "target": "side"
+      }
+    ]
+  }
+}

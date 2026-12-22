@@ -86,6 +86,6 @@
     "rules[0].on.object is not a valid id",
     "rules[0].on.zone is not a valid id",
     "rules[0].actions[0].object is not a valid id",
-    "rules[1].actions[0].object \"carried\" needs a carried_into trigger"
+    "rules[1].actions[0].object \"carried\" needs a carried_into or laid_wrong trigger"
   ]
 }

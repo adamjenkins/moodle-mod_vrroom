@@ -1,0 +1,59 @@
+{
+  "name": "laid_wrong",
+  "intent": "laid_wrong names a zone or none and may have min_interval; what was carried can be used up. A zone that is no id and a min_interval below 0 are refused.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [],
+    "rules": [
+      {
+        "id": "any",
+        "once": false,
+        "on": {
+          "on": "laid_wrong"
+        },
+        "actions": [
+          {
+            "do": "say",
+            "text": "Not there."
+          },
+          {
+            "do": "remove_object",
+            "object": "carried"
+          }
+        ]
+      },
+      {
+        "id": "one",
+        "on": {
+          "on": "laid_wrong",
+          "zone": "spot",
+          "min_interval": 2
+        },
+        "actions": [
+          {
+            "do": "say",
+            "text": "Not there."
+          }
+        ]
+      },
+      {
+        "id": "bad",
+        "on": {
+          "on": "laid_wrong",
+          "zone": "the spot",
+          "min_interval": -1
+        },
+        "actions": [
+          {
+            "do": "say",
+            "text": "Not there."
+          }
+        ]
+      }
+    ]
+  },
+  "errors": [
+    "rules[2].on.zone is not a valid id",
+    "rules[2].on.min_interval must be a number from 0 to 3600"
+  ]
+}

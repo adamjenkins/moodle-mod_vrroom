@@ -535,6 +535,38 @@ final class evaluator_shared_test extends \basic_testcase {
     }
 
     /**
+     * A log laid in the bucket's goal: said once, in the run of the one who laid it; for the others it only counts on the
+     * room's meter, once each time it was taken and laid there.
+     */
+    public function test_laid_wrong_said_once_in_a_room(): void {
+        $graph = self::graph();
+        $graph['rules'] = [
+            ['id' => 'log', 'on' => ['on' => 'carried_into', 'object' => 'log', 'zone' => 'pit'],
+                'actions' => [['do' => 'say', 'text' => 'Good']]],
+            ['id' => 'bucket', 'on' => ['on' => 'carried_into', 'object' => 'bucket', 'zone' => 'well'],
+                'actions' => [['do' => 'say', 'text' => 'Good']]],
+            ['id' => 'wrong', 'once' => false, 'on' => ['on' => 'laid_wrong'],
+                'actions' => [['do' => 'say', 'text' => 'Not there'], ['do' => 'meter_add', 'meter' => 'fire', 'amount' => 20]]],
+        ];
+        $this->assertSame([], graph_validator::validate($graph));
+        $lay = fn(float $t, ?string $by) => array_map(
+            fn(array $event): array => $event['verb'] === 'carried' ? ['id' => 'well'] + $event : $event,
+            self::deliver($t, 'log#1', $by)
+        );
+        $run = fn(array $own, array $others) => (new evaluator($graph, ['timepressure' => 0.0, 'now' => 10.0,
+            'shared' => ['meters' => ['fire'], 'objectives' => ['build'], 'present' => [[0, 100]], 'sessions' => [[0, 100]],
+                'others' => $others, 'pressure' => []]]))->evaluate($own);
+        $said = fn($result): array => array_column(array_filter($result->effects, fn($e) => $e['do'] === 'say'), 'text');
+
+        $mine = $run($lay(2, null), []);
+        $this->assertSame(['Not there'], $said($mine));
+        $theirs = $run([], array_merge($lay(2, 'a2'), $lay(4, 'a2')));
+        $this->assertSame([], $said($theirs));
+        $this->assertEqualsWithDelta($mine->shared['room']['fire'], $theirs->shared['room']['fire'], 0.001);
+        $this->assertGreaterThan($run([], [])->shared['room']['fire'], $theirs->shared['room']['fire']);
+    }
+
+    /**
      * min_interval is kept per other attempt: B's second log 2 s after its first is refused, C's log at the same second
      * counts, and B's third, 5 s after its first counted one, counts.
      */

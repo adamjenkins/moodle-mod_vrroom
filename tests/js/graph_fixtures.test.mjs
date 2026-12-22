@@ -93,7 +93,7 @@ test('the fixture set is complete', () => {
         'counted_replies', 'empty_graph', 'escape_chain',
         'finish_on_all_required', 'gallery_ordered', 'hide_keeps_done', 'hint_locked_completed', 'hint_penalty',
         'house_rule_cleared', 'house_rule_reset',
-        'interacted_zone_counts', 'items_after_end', 'items_give_take', 'items_reset_clears', 'items_showed',
+        'interacted_zone_counts', 'items_after_end', 'items_give_take', 'items_reset_clears', 'items_showed', 'laid_wrong',
         'locked_until_after', 'meter_effects', 'meter_kept_going', 'meter_max_rate', 'meter_runs_out',
         'meter_time_pressure', 'move_and_size_times',
         'pass_fraction_retry', 'question_once_mode',
@@ -107,7 +107,7 @@ test('the fixture set is complete', () => {
 test('the validator fixture set is complete', () => {
     assert.deepEqual(validatefiles.map((f) => f.replace(/\.json$/, '')), [
         'carry_invalid', 'carry_valid', 'digit_objective_id', 'duplicate_hint_id', 'effects_invalid', 'effects_valid',
-        'hints_invalid', 'hints_on_sequence', 'items_invalid',
+        'hints_invalid', 'hints_on_sequence', 'items_invalid', 'laid_wrong',
         'meters_invalid', 'meters_valid', 'pass_fraction_invalid', 'timelimit_invalid', 'valid_extensions', 'weather_invalid',
     ]);
 });

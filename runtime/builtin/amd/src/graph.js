@@ -66,7 +66,7 @@ const SCHEMA = 'vrroom-graph/1';
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const OBJECTIVE_TYPES = ['visit_zone', 'interact', 'answer_question', 'collect', 'sequence', 'meter_reached', 'together'];
 const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked', 'all_required_completed', 'meter', 'carried_into',
-    'time_reached', 'together'];
+    'laid_wrong', 'time_reached', 'together'];
 /** @var {RegExp} The name of a time on a scene's room clock (time_reached; scene_validator WORD). */
 const TIME_NAME_PATTERN = /^[a-z][a-z0-9_]{0,23}$/;
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
@@ -255,6 +255,20 @@ const normaliseEvent = (event) => {
 const groupOf = (piece) => {
     const hash = piece.indexOf('#');
     return hash === -1 ? piece : piece.slice(0, hash);
+};
+
+/**
+ * Whether a zone is the wrong goal for a piece: it is the goal of other things, and the piece has one elsewhere. A piece
+ * without a goal, and a zone that is nobody's, are never wrong.
+ *
+ * @param {Map<string, Set<string>>} goals zone => the things and pieces that belong there
+ * @param {string} piece
+ * @param {string} zone
+ * @returns {boolean}
+ */
+const isWrongGoal = (goals, piece, zone) => {
+    const owns = (things) => things.has(piece) || things.has(groupOf(piece));
+    return goals.has(zone) && !owns(goals.get(zone)) && Array.from(goals.values()).some(owns);
 };
 
 /**
@@ -472,7 +486,13 @@ const compile = (graph) => {
             roles.set(str(raw.id), {max: Number.isInteger(raw.max) && raw.max >= 0 ? raw.max : 1});
         }
     });
-    return {objectives, index, rules, hidden, meters, roles, rolesAlone: g.roles_alone === 'one' ? 'one' : 'all', together};
+    // Whose goal a zone is: zone => the things and pieces that belong there (carried_into rules, collect tasks with into).
+    const goals = new Map();
+    const belongs = (zone, thing) => goals.set(zone, (goals.get(zone) || new Set()).add(thing));
+    rules.filter((rule) => rule.on.on === 'carried_into').forEach((rule) => belongs(str(rule.on.zone), str(rule.on.object)));
+    objectives.filter((o) => o.type === 'collect' && o.into !== '')
+        .forEach((o) => Array.from(o.targets).forEach((target) => belongs(o.into, target)));
+    return {objectives, index, rules, hidden, meters, goals, roles, rolesAlone: g.roles_alone === 'one' ? 'one' : 'all', together};
 };
 
 /**
@@ -573,6 +593,9 @@ class Run {
         // Deliveries: piece => index of the event that last took it; "scope|piece|zone" => {i, t} last counted.
         this.tookAt = new Map();
         this.delivered = new Map();
+        // Things laid wrong: rule, piece and zone => {i, t} of the last time it fired.
+        this.laidWrong = new Map();
+        this.goals = compiled.goals;
         this.deliveryCounted = false;
         this.deliveryRefused = false;
         this.carriedPiece = null;
@@ -668,6 +691,9 @@ class Run {
         this.queue.push({on: 'event', event});
         if (delivery) {
             this.queue.push({on: 'carried_into', piece: event.related, zone: event.id, t: event.t, i});
+            if (isWrongGoal(this.goals, event.related, event.id)) {
+                this.queue.push({on: 'laid_wrong', piece: event.related, zone: event.id, t: event.t, i});
+            }
         }
         // Together tasks and triggers (stage 4): this visitor's own part (the browser has no others').
         this.togetherSeen('', event);
@@ -860,6 +886,29 @@ class Run {
             this.deliveryCounted = true;
         } else {
             this.deliveryRefused = true;
+        }
+        return ok;
+    }
+
+    /**
+     * Whether a thing laid wrong fires a laid_wrong rule: paced as a delivery is (taken since it last fired it there, and
+     * min_interval seconds since), but kept apart from the deliveries: it neither counts nor refuses one.
+     *
+     * @param {number} rpos the rule's position
+     * @param {Object} on the rule's trigger
+     * @param {Object} trigger the queued trigger (piece, zone, t, i)
+     * @returns {boolean}
+     */
+    laidWrongAgain(rpos, on, trigger) {
+        const given = interval(on.min_interval);
+        const wait = given === null ? DEFAULT_MIN_INTERVAL : given;
+        const key = `${rpos}|${trigger.piece}|${trigger.zone}`;
+        const took = this.tookAt.has(trigger.piece) ? this.tookAt.get(trigger.piece) : null;
+        const last = this.laidWrong.has(key) ? this.laidWrong.get(key) : null;
+        const ok = took !== null && (last === null || (took > last.i
+            && (trigger.t === null || last.t === null || trigger.t - last.t >= wait - 1e-9)));
+        if (ok) {
+            this.laidWrong.set(key, {i: trigger.i, t: trigger.t});
         }
         return ok;
     }
@@ -1125,8 +1174,11 @@ class Run {
                         return;
                     }
                 }
+                if (trigger.on === 'laid_wrong' && !this.laidWrongAgain(rpos, rule.on, trigger)) {
+                    return;
+                }
                 this.fired[rpos] = true;
-                this.carriedPiece = trigger.on === 'carried_into' ? trigger.piece : null;
+                this.carriedPiece = trigger.on === 'carried_into' || trigger.on === 'laid_wrong' ? trigger.piece : null;
                 rule.actions.forEach((action) => {
                     if (!this.stopped()) {
                         this.runTimed(i, rule.id, action);
@@ -1996,6 +2048,8 @@ const triggerMatches = (trigger, on) => {
             const object = str(on.object);
             return str(on.zone) === trigger.zone && (object === trigger.piece || object === groupOf(trigger.piece));
         }
+        case 'laid_wrong':
+            return !has(on, 'zone') || on.zone === null || str(on.zone) === trigger.zone;
         case 'time_reached':
             return str(on.time) === trigger.time;
         case 'together':
@@ -2174,6 +2228,13 @@ const validateTrigger = (on, where, types, meters, errors) => {
             break;
         case 'carried_into':
             validateCarriedInto(on, where, errors);
+            break;
+        case 'laid_wrong':
+            // A thing let go in the goal of another: in one zone, or (none named) in any.
+            if (has(on, 'zone') && on.zone !== null && !isId(on.zone)) {
+                errors.push({key: 'graphcheck_notid', a: `${where}.zone`});
+            }
+            validateMinInterval(on, where, errors);
             break;
         case 'time_reached':
             if (typeof on.time !== 'string' || !TIME_NAME_PATTERN.test(on.time)) {
@@ -3064,7 +3125,7 @@ export const validate = (graph) => {
             errors.push({key: 'graphcheck_nonemptyarray', a: `${where}.actions`});
             return;
         }
-        const carried = isObject(rule.on) && rule.on.on === 'carried_into';
+        const carried = isObject(rule.on) && ['carried_into', 'laid_wrong'].includes(rule.on.on);
         actions.forEach((action, a) => {
             validateAction(action, `${where}.actions[${a}]`, types, slots, meters, errors);
             if (isObject(action) && action.do === 'remove_object') {

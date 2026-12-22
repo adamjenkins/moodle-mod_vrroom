@@ -59,7 +59,7 @@ final class graph_validator {
 
     /** @var string[] Rule trigger kinds. */
     public const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked', 'all_required_completed',
-        'meter', 'carried_into', 'time_reached', 'together'];
+        'meter', 'carried_into', 'laid_wrong', 'time_reached', 'together'];
 
     /** @var string[] Rule action kinds. */
     public const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add',
@@ -445,7 +445,8 @@ final class graph_validator {
                 $errors[] = get_string('graphcheck_nonemptyarray', 'mod_vrroom', "{$where}.actions");
                 continue;
             }
-            $carried = self::is_object($rule['on'] ?? null) && ($rule['on']['on'] ?? null) === 'carried_into';
+            $carried = self::is_object($rule['on'] ?? null)
+                && in_array($rule['on']['on'] ?? null, ['carried_into', 'laid_wrong'], true);
             foreach ($actions as $a => $action) {
                 self::validate_action($action, "{$where}.actions[{$a}]", $types, $slots, $meters, $errors);
                 if (self::is_object($action) && ($action['do'] ?? null) === 'remove_object') {
@@ -600,6 +601,13 @@ final class graph_validator {
                         (object)['where' => "{$where}.label", 'max' => self::MAX_CARRY_LABEL]
                     );
                 }
+                break;
+            case 'laid_wrong':
+                // A thing let go in the goal of another: in one zone, or (none named) in any.
+                if (isset($on['zone']) && !self::is_id($on['zone'])) {
+                    $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.zone");
+                }
+                self::validate_min_interval($on, $where, $errors);
                 break;
             case 'together':
                 self::validate_together($on, $where, $errors);

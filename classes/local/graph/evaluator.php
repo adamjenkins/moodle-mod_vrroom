@@ -156,7 +156,13 @@ final class evaluator {
     /** @var bool Run state: whether the event being processed is a delivery that something refused. */
     private bool $deliveryrefused = false;
 
-    /** @var string|null Run state: the piece of the carried_into trigger whose rule is running, or null. */
+    /** @var array Whose goal a zone is: zone id => [thing or piece => true] (carried_into rules, collect tasks with into). */
+    private array $goals = [];
+
+    /** @var array Run state: "scope|piece|zone" => ['i' => event index, 't' => ?float] a thing last laid wrong there. */
+    private array $laidwrong = [];
+
+    /** @var string|null Run state: the piece of the carried_into or laid_wrong trigger whose rule is running, or null. */
     private ?string $carriedpiece = null;
 
     /** @var float Option: how fast meters decay (the activity's time pressure, a student's own: 0 off, 0.5, 1). */
@@ -385,12 +391,22 @@ final class evaluator {
                 $on['_key'] = 'r:' . count($this->rules);
                 $this->together[$on['_key']] = self::together_def($on);
             }
+            if (($on['on'] ?? null) === 'carried_into') {
+                $this->goals[self::str($on['zone'] ?? '')][self::str($on['object'] ?? '')] = true;
+            }
             $this->rules[] = [
                 'id' => self::str($raw['id'] ?? ''),
                 'on' => $on,
                 'once' => !array_key_exists('once', $raw) || $raw['once'] !== false,
                 'actions' => array_values(array_filter(self::as_list($raw['actions'] ?? []), 'is_array')),
             ];
+        }
+        foreach ($this->objectives as $objective) {
+            if ($objective['type'] === 'collect' && $objective['into'] !== '') {
+                foreach ($objective['targets'] as $target) {
+                    $this->goals[$objective['into']][$target] = true;
+                }
+            }
         }
         foreach (self::as_list($graph['hidden'] ?? []) as $id) {
             $this->initialhidden[] = self::str($id);
@@ -888,6 +904,7 @@ final class evaluator {
         $this->failed = null;
         $this->tookat = [];
         $this->delivered = [];
+        $this->laidwrong = [];
         $this->used = [];
         $this->countedon = [];
         $this->items = [];
@@ -1006,6 +1023,9 @@ final class evaluator {
         if ($delivery) {
             $this->queue[] = ['on' => 'carried_into', 'piece' => $event['related'], 'zone' => $event['id'],
                 't' => $event['t'], 'i' => $i];
+            if ($this->is_wrong_goal($event['related'], $event['id'])) {
+                $this->queue[] = ['on' => 'laid_wrong'] + end($this->queue);
+            }
         }
         // Together tasks and triggers (stage 4): this attempt's own part.
         $this->together_seen('', $event);
@@ -1110,6 +1130,43 @@ final class evaluator {
             $this->deliverycounted = true;
         } else {
             $this->deliveryrefused = true;
+        }
+        return $ok;
+    }
+
+    /**
+     * Whether a zone is the wrong goal for a piece: it is the goal of other things, and the piece has one elsewhere. A
+     * piece without a goal, and a zone that is nobody's, are never wrong.
+     *
+     * @param string $piece
+     * @param string $zone
+     * @return bool
+     */
+    private function is_wrong_goal(string $piece, string $zone): bool {
+        $owns = fn(array $things): bool => isset($things[$piece]) || isset($things[self::group_of($piece)]);
+        return isset($this->goals[$zone]) && !$owns($this->goals[$zone])
+            && count(array_filter($this->goals, $owns)) > 0;
+    }
+
+    /**
+     * Whether a thing laid wrong fires a laid_wrong rule: paced as a delivery is (taken since it last fired it there, and
+     * min_interval seconds since), but kept apart from the deliveries: it neither counts nor refuses one.
+     *
+     * @param int $rpos the rule's position
+     * @param array $on the rule's trigger
+     * @param array $trigger the queued trigger (piece, zone, t, i)
+     * @return bool
+     */
+    private function laid_wrong_again(int $rpos, array $on, array $trigger): bool {
+        $interval = self::interval($on['min_interval'] ?? null) ?? self::DEFAULT_MIN_INTERVAL;
+        $key = $rpos . '|' . $trigger['piece'] . '|' . $trigger['zone'];
+        $took = $this->tookat[$trigger['piece']] ?? null;
+        $last = $this->laidwrong[$key] ?? null;
+        $ok = $took !== null && ($last === null || ($took > $last['i']
+            && ($trigger['t'] === null || $last['t'] === null || $trigger['t'] - $last['t'] >= $interval - 1e-9)))
+            && $this->heavy_enough('', $trigger['piece']);
+        if ($ok) {
+            $this->laidwrong[$key] = ['i' => $trigger['i'], 't' => $trigger['t']];
         }
         return $ok;
     }
@@ -1830,8 +1887,11 @@ final class evaluator {
                         continue;
                     }
                 }
+                if ($trigger['on'] === 'laid_wrong' && !$this->laid_wrong_again($rpos, $rule['on'], $trigger)) {
+                    continue;
+                }
                 $this->fired[$rpos] = true;
-                $this->carriedpiece = $trigger['on'] === 'carried_into' ? $trigger['piece'] : null;
+                $this->carriedpiece = in_array($trigger['on'], ['carried_into', 'laid_wrong'], true) ? $trigger['piece'] : null;
                 foreach ($rule['actions'] as $action) {
                     if (!$this->stopped()) {
                         $this->run_timed($i, $rule['id'], $action);
@@ -1876,6 +1936,8 @@ final class evaluator {
                 $object = self::str($on['object'] ?? '');
                 return self::str($on['zone'] ?? '') === $trigger['zone']
                     && ($object === $trigger['piece'] || $object === self::group_of($trigger['piece']));
+            case 'laid_wrong':
+                return !isset($on['zone']) || self::str($on['zone']) === $trigger['zone'];
             case 'time_reached':
                 return self::str($on['time'] ?? '') === $trigger['time'];
             case 'together':
@@ -2436,6 +2498,9 @@ final class evaluator {
         if ($event['verb'] === 'carried' && $event['type'] === 'zone' && $event['related'] !== '') {
             $triggers[] = ['on' => 'carried_into', 'piece' => $event['related'], 'zone' => $event['id'],
                 't' => $event['t'], 'i' => $seq];
+            if ($this->is_wrong_goal($event['related'], $event['id'])) {
+                $triggers[] = ['on' => 'laid_wrong'] + end($triggers);
+            }
             $this->other_task_deliveries($by, $event, $seq);
         }
         foreach ($triggers as $trigger) {
@@ -2447,7 +2512,7 @@ final class evaluator {
                 if ($rule['once'] && isset($this->otherfired[$firedkey])) {
                     continue;
                 }
-                if ($trigger['on'] === 'carried_into') {
+                if (in_array($trigger['on'], ['carried_into', 'laid_wrong'], true)) {
                     $interval = self::interval($rule['on']['min_interval'] ?? null) ?? self::DEFAULT_MIN_INTERVAL;
                     if (!$this->other_delivery_counts($by, $rpos, $trigger, $interval)) {
                         continue;

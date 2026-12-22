@@ -57,7 +57,7 @@ final class evaluator_test extends \advanced_testcase {
             'counted_replies', 'empty_graph', 'escape_chain',
             'finish_on_all_required', 'gallery_ordered', 'hide_keeps_done', 'hint_locked_completed', 'hint_penalty',
             'house_rule_cleared', 'house_rule_reset',
-            'interacted_zone_counts', 'items_after_end', 'items_give_take', 'items_reset_clears', 'items_showed',
+            'interacted_zone_counts', 'items_after_end', 'items_give_take', 'items_reset_clears', 'items_showed', 'laid_wrong',
             'locked_until_after', 'meter_effects', 'meter_kept_going', 'meter_max_rate', 'meter_runs_out',
             'meter_time_pressure',
             'move_and_size_times',

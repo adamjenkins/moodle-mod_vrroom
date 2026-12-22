@@ -44,7 +44,7 @@ const TYPES = ['visit_zone', 'interact', 'answer_question', 'collect', 'sequence
 
 /** Rule triggers, in menu order. */
 const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked', 'all_required_completed', 'meter',
-    'carried_into', 'showed_item', 'time_reached', 'together'];
+    'carried_into', 'laid_wrong', 'showed_item', 'time_reached', 'together'];
 
 /** Rule actions, in menu order. */
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
@@ -90,7 +90,7 @@ const FIELD_STRINGS = ['logicweather', 'logicfade', ...WEATHERS.map((w) => `weat
     'logicmeter', 'logicthreshold', 'logicthing', 'logicinto', 'logicmininterval', 'logicbuttonlabel',
     'logicobjects', 'logiczones', 'logicdelay', 'logicobjectives', 'logicover', 'logicwithin', 'logicpeople', 'logicpeopledefault',
     'logicamount', 'logicvalue', 'logicrate', 'logicreason', 'logiccarried', 'logicobject', 'logicfixedsize', 'logicsize',
-    'logiccolor', 'logicperson', 'logicnotice', 'logictext', 'logicmedia', 'logicloop', 'logicanywhere',
+    'logiccolor', 'logicperson', 'logicnotice', 'logictext', 'logicmedia', 'logicloop', 'logicanywhere', 'logicanygoal',
     'mechanicscollectroom', 'logicitem', 'logictime', 'logicfrom', 'logicfromnone', 'logicfrompa', 'logicfor',
     'logicfor_everyone', 'logicfor_roles', 'logicforrole'];
 
@@ -524,7 +524,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
     };
 
     /**
-     * The fields of a meter or carried_into trigger, a mechanics action or a collect or meter_reached task.
+     * The fields of a meter, carried_into or laid_wrong trigger, a mechanics action or a collect or meter_reached task.
      *
      * @param {Object} doc The document.
      * @param {string} where trigger, action or objective
@@ -548,6 +548,12 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                     f('min_interval', str.logicmininterval, {number: num('min_interval'), min: 0, placeholder: 5,
                         col: 'col-6 col-md-4'}),
                     f('label', str.logicbuttonlabel, {text: v('label'), maxlength: 100, col: 'col-12 col-md-8'})];
+            case 'laid_wrong':
+                // A thing let go in the goal of another thing: in any goal, or in one.
+                return [f('zone', str.logicinto, {select: [{label: '', options: [{value: '', label: str.logicanygoal,
+                    selected: !v('zone')}]}].concat(groups(doc, zonesOf, v('zone') || null, false))}),
+                    f('min_interval', str.logicmininterval, {number: num('min_interval'), min: 0, placeholder: 5,
+                        col: 'col-6 col-md-4'})];
             case 'together': {
                 // Several people at once (DESIGN-shared-state stage 4): using these things or carrying them into these
                 // zones, within so many seconds of each other.
@@ -906,7 +912,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             triggeroptions: TRIGGERS.map((t) => ({value: t, label: str[`logictrigger_${t}`], selected: t === kind})),
             isevent: kind === 'event',
             isobjectivetrigger: kind === 'objective_completed' || kind === 'objective_unlocked',
-            triggerfields: ['meter', 'carried_into', 'showed_item', 'time_reached', 'together'].includes(kind)
+            triggerfields: ['meter', 'carried_into', 'laid_wrong', 'showed_item', 'time_reached', 'together'].includes(kind)
                 ? mechanicsFields(doc, 'trigger', `vrroom-logic-${uid}-r${index}`, kind, on) : [],
             actions: list(rule.actions).map((a, i) => actionContext(doc, a, i, index)),
         };
@@ -1334,6 +1340,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                     } else if (value === 'carried_into') {
                         rule.on.object = firstOf(draft, thingsOf);
                         rule.on.zone = firstOf(draft, zonesOf);
+                        rule.once = false;
+                    } else if (value === 'laid_wrong') {
                         rule.once = false;
                     } else if (value === 'time_reached') {
                         // Story editor: the first time of the room clock (none yet: chosen once the clock has one).
