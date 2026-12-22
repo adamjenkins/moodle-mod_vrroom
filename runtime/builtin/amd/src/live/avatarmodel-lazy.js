@@ -356,6 +356,25 @@ const HOLDING_ACTIONS = Object.freeze(['armhold', 'shove']);
 /** The gestures made with the head alone (they play while a hand is raised; the others do not). */
 const HEAD_GESTURES = Object.freeze(['nod', 'shake']);
 
+/**
+ * The accessories a look has chosen that are not drawn, and what covers each: 'costume', 'clothes' (the plain ones),
+ * 'hat', 'hair' or 'hands' (the designer says so beside the choice). A model costume brings its own body and covers all.
+ *
+ * @param {Object} look Appearance.
+ * @returns {Object} {key: what}
+ */
+export const coveredItems = (look) => {
+    const clean = cleanAppearance(look) || {};
+    const model = clean.outfit && clean.outfit !== 'none' && WARDROBE.COSTUMES.indexOf(clean.outfit) < 0;
+    const covered = ACC.coveredItems(clean, hairCoversEars);
+    Object.keys(ACC.APPEARANCE).forEach((key) => {
+        if (model && clean[key] !== 'none' && key !== 'metal' && key !== 'fabric') {
+            covered[key] = 'costume';
+        }
+    });
+    return covered;
+};
+
 /** The hat a costume brings when nothing else is on the head (avatarwardrobe), for the designer. */
 export const COSTUME_HATS = WARDROBE.COSTUME_HATS;
 
@@ -4889,7 +4908,8 @@ export const createAvatar = (THREE, appearance, options) => {
         // when its model is missing or fails to load).
         garment = look ? WARDROBE.buildCostume(kit(), WARDROBE.COSTUMES.indexOf(look.outfit) >= 0 ? look.outfit : 'plain', {
             colour: '#' + colour.getHexString(), accent: accentcss,
-            skin: skinhex, skinmaterial: skin, body: BODIES[bodyshape] || BODIES.capsule}) : null;
+            skin: skinhex, skinmaterial: skin, body: BODIES[bodyshape] || BODIES.capsule,
+            tie: !ACC.replacesTie(look)}) : null;
         if (garment) {
             if (torso) {
                 torso.setMaterials({body: garment.torso.body || bodymaterial, hips: garment.torso.hips || legmaterials.legs});

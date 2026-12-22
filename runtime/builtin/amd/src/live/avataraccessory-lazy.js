@@ -21,6 +21,7 @@
  * Contract with live/avatarmodel-lazy (it imports this module; this module imports nothing):
  * - APPEARANCE: {key: {values, default, groups}}, new keys only; every default is 'none' (metal
  *   'gold', fabric 'accent'), so a design saved before accessories existed wears none.
+ * - replacesTie(look): the costume is made without its own tie (buildCostume()'s tie option).
  * - hiddenSlots(look) → the slots ('tie', 'neck', 'chest', 'ears', 'flower', 'wrists', 'ankles') the
  *   costume, the hat, the hair or the hands hide (COSTUME_HIDES, ANKLES_SHOW, HAT_HIDES; trousers
  *   to the shoe and boots cover the ankles, so anklets show only under a costume that bares them).
@@ -129,40 +130,65 @@ export const APPEARANCE = Object.freeze({
     ], 'accent'),
 });
 
-/** Neckwear worn at the collar (another tie, a cravat or a scarf there hides it). */
+/** Neckwear worn at the collar. */
 const TIES = Object.freeze(['bowtie', 'necktie', 'bolo']);
 
 /**
- * What each costume made in parts (live/avatarwardrobe-lazy) hides: 'tie' (bow tie, necktie, bolo: the
- * costume has its own neckwear), 'neck' (all neckwear: a stand or high collar, a scarf, a helmet ring, a
- * stethoscope), 'chest' (its own badge, wings, strap or cloth on the left of the chest), 'wrists' (its own
- * gauntlets or wrist rings). A costume left out hides nothing of these.
+ * The costumes with a tie of their own (live/avatarwardrobe-lazy). A bow tie, necktie or bolo chosen takes its place
+ * (the owner, 2026-12-22: "I just don't see anything when it comes to bow tie or necktie"); without one the costume
+ * keeps its own. How the chosen one is worn: lift, how much further out than on a bare top it lies (m: over the shirt's
+ * collar, the lapels or a waistcoat), low, how far down a necktie reaches (half body heights: to where the jacket or the
+ * waistcoat closes), and collar, that it is worn with a shirt's collar.
+ */
+export const COSTUME_TIES = Object.freeze({
+    pilot: {lift: 0.008, low: 0.04, collar: true},
+    gown: {lift: 0.008, low: 0.14, collar: true},
+    suit: {lift: 0.008, low: 0.06, collar: true},
+    tailcoat: {lift: 0.008, low: 0.2, collar: true},
+    librarian: {lift: 0.008, low: 0.3, collar: true},
+    groundstaff: {lift: 0.008, low: 0.16, collar: true},
+    security: {lift: 0.008, low: 0.5, collar: true},
+    waiter: {lift: 0.008, low: 0.04, collar: true},
+    receptionist: {lift: 0.008, low: 0.1, collar: true},
+});
+
+/** How a tie is worn on everything else. */
+const TIE_PLAIN = Object.freeze({lift: 0, low: -0.12, collar: false});
+
+/**
+ * Whether a look's chosen tie takes the place of its costume's own.
+ *
+ * @param {Object} look Clean appearance.
+ * @returns {boolean}
+ */
+export const replacesTie = (look) => !!look && TIES.indexOf(look.neckwear) >= 0 &&
+    Object.prototype.hasOwnProperty.call(COSTUME_TIES, look.outfit);
+
+/**
+ * What each costume made in parts (live/avatarwardrobe-lazy) hides: 'neck' (all neckwear, ties too: a stand or high
+ * collar, a scarf, a helmet ring, a stethoscope), 'chest' (its own badge, wings, strap or cloth on the left of the
+ * chest), 'wrists' (its own gauntlets or wrist rings). A costume left out hides nothing of these.
  */
 export const COSTUME_HIDES = Object.freeze({
-    pilot: ['tie', 'chest'],
+    pilot: ['chest'],
     cabincrew: ['neck', 'chest'],
-    groundstaff: ['tie', 'chest'],
-    security: ['tie'],
+    groundstaff: ['chest'],
     police: ['chest'],
     firefighter: ['neck', 'chest'],
     farmer: ['chest'],
-    waiter: ['tie'],
     chef: ['neck'],
     barista: ['chest'],
-    receptionist: ['tie', 'chest'],
+    receptionist: ['chest'],
     porter: ['neck', 'chest'],
     postal: ['chest'],
     shop: ['chest'],
     guide: ['neck', 'chest'],
     doctor: ['neck', 'chest'],
     nurse: ['neck'],
-    gown: ['tie'],
     wintercoat: ['neck'],
-    suit: ['tie'],
-    tailcoat: ['tie'],
     yukata: ['neck'],
     hanbok: ['neck', 'chest'],
-    sari: ['tie', 'chest'],
+    sari: ['chest'],
     kurta: ['neck'],
     dashiki: ['neck'],
     qipao: ['neck'],
@@ -203,34 +229,70 @@ export const ITEM_TRIANGLES_MAX = 1700;
 export const TRIANGLES_MAX = 6000;
 
 /**
+ * The slots a look hides, and what hides each: 'costume', 'clothes' (the plain ones), 'hat', 'hair' or 'hands'.
+ *
+ * @param {Object} look Clean appearance.
+ * @param {Function|null} coversEars hairCoversEars(style) of avatarmodel, or null for the first styles.
+ * @returns {Object} {slot: what}
+ */
+export const hiddenBy = (look, coversEars = null) => {
+    const hidden = {};
+    const hide = (slot, by) => {
+        hidden[slot] = hidden[slot] || by;
+    };
+    if (!look) {
+        return hidden;
+    }
+    const outfit = typeof look.outfit === 'string' ? look.outfit : 'none';
+    (COSTUME_HIDES[outfit] || []).forEach((slot) => hide(slot, 'costume'));
+    if (ANKLES_SHOW.indexOf(outfit) < 0) {
+        hide('ankles', outfit === 'none' ? 'clothes' : 'costume');
+    }
+    (HAT_HIDES[look.hat] || []).forEach((slot) => hide(slot, 'hat'));
+    const covers = typeof coversEars === 'function' ? coversEars(look.hair) : COVERING.indexOf(look.hair) >= 0;
+    if (covers) {
+        hide('ears', 'hair');
+    }
+    if (HAND_HIDES.indexOf(look.hands) >= 0) {
+        hide('wrists', 'hands');
+    }
+    if (hidden.neck) {
+        hide('tie', hidden.neck);
+    }
+    return hidden;
+};
+
+/**
  * The slots a look's costume, hat, hair and hands hide.
  *
  * @param {Object} look Clean appearance.
  * @param {Function|null} coversEars hairCoversEars(style) of avatarmodel, or null for the first styles.
  * @returns {string[]}
  */
-export const hiddenSlots = (look, coversEars = null) => {
-    const hidden = new Set();
-    if (!look) {
-        return [];
-    }
-    const outfit = typeof look.outfit === 'string' ? look.outfit : 'none';
-    (COSTUME_HIDES[outfit] || []).forEach((slot) => hidden.add(slot));
-    if (ANKLES_SHOW.indexOf(outfit) < 0) {
-        hidden.add('ankles');
-    }
-    (HAT_HIDES[look.hat] || []).forEach((slot) => hidden.add(slot));
-    const covers = typeof coversEars === 'function' ? coversEars(look.hair) : COVERING.indexOf(look.hair) >= 0;
-    if (covers) {
-        hidden.add('ears');
-    }
-    if (HAND_HIDES.indexOf(look.hands) >= 0) {
-        hidden.add('wrists');
-    }
-    if (hidden.has('neck')) {
-        hidden.add('tie');
-    }
-    return [...hidden];
+export const hiddenSlots = (look, coversEars = null) => Object.keys(hiddenBy(look, coversEars));
+
+/** The slot each key's item is worn in (a tie's is 'tie'). */
+const SLOTS = Object.freeze({neckwear: 'neck', chest: 'chest', earrings: 'ears', hairflower: 'flower', wristleft: 'wrists',
+    wristright: 'wrists', ankleleft: 'ankles', ankleright: 'ankles'});
+
+/**
+ * The items a look has chosen that are not drawn, because something else it wears covers them.
+ *
+ * @param {Object} look Clean appearance.
+ * @param {Function|null} coversEars hairCoversEars(style) of avatarmodel, or null for the first styles.
+ * @returns {Object} {key: what covers it, as hiddenBy()}
+ */
+export const coveredItems = (look, coversEars = null) => {
+    const hidden = hiddenBy(look, coversEars);
+    const covered = {};
+    Object.keys(SLOTS).forEach((key) => {
+        const value = look ? look[key] : null;
+        const slot = key === 'neckwear' && TIES.indexOf(value) >= 0 ? 'tie' : SLOTS[key];
+        if (value && value !== 'none' && hidden[slot]) {
+            covered[key] = hidden[slot];
+        }
+    });
+    return covered;
 };
 
 /* ---------------------------------------------------------------------------------------------- */
@@ -917,6 +979,22 @@ const buildPendant = (b, style, T, C, swing) => {
 };
 
 /**
+ * Where a bow tie sits at the front of the neck: standing nearly upright, not lying back on the slope of the shoulders
+ * (from the front it was seen edge on, a thin bar).
+ *
+ * @param {Object} P The torso's outline.
+ * @param {number} s Arc length from the neck.
+ * @param {number} off Out from the surface (m).
+ * @returns {Object} {o, X, Y, Z}
+ */
+const bowFrame = (P, s, off) => {
+    const F = surfaceFrame(P, 0, s, off);
+    const Z = norm(add(mul(F.Z, 0.25), [0, 0, -0.75]));
+    const Y = norm(sub(F.Y, mul(Z, dot(F.Y, Z))));
+    return {o: F.o, X: F.X, Y: Y, Z: Z};
+};
+
+/**
  * The still neckwear (in the torso's frame), and the parts that swing, as builders of their own.
  *
  * @param {Object} b Builder of the torso mesh.
@@ -924,13 +1002,14 @@ const buildPendant = (b, style, T, C, swing) => {
  * @param {Object} T torsoContext().
  * @param {Object} C palette().
  * @param {Function} swing (hinge frame, build(b)) adds a part that swings from a hinge.
+ * @param {Object} fit How a tie is worn: {lift, low, collar} (COSTUME_TIES).
  */
 // One plain branch per item reads better than a table of small builders.
-const buildNeck = (b, style, T, C, swing) => {
+const buildNeck = (b, style, T, C, swing, fit) => {
     const P = T.P;
     const s0 = T.s0;
     if (style === 'bowtie') {
-        const F = surfaceFrame(P, 0, s0 + 0.024, 0.013);
+        const F = bowFrame(P, fit.collar ? P.sAtY(0.915 * P.half) : s0 + 0.024, 0.013 + fit.lift);
         [-1, 1].forEach((side) => {
             const points = [];
             for (let k = 0; k <= 8; k++) {
@@ -945,26 +1024,45 @@ const buildNeck = (b, style, T, C, swing) => {
         ellipsoid(b, at(F.o, F.X, F.Y, F.Z, 0, 0, 0.003), mul(F.X, 0.011), mul(F.Y, 0.013), mul(F.Z, 0.009),
             C.fabricdark, CLOTH, 8, 5);
     } else if (style === 'necktie') {
-        const K = surfaceFrame(P, 0, s0 + 0.013, 0.011);
+        // With a shirt's collar the knot sits between its points; the blade is slimmer and of one colour there.
+        const knot = fit.collar ? P.sAtY(0.925 * P.half) : s0 + 0.013;
+        const K = surfaceFrame(P, 0, knot, 0.011 + fit.lift);
         ellipsoid(b, K.o, mul(K.X, 0.012), mul(K.Y, 0.013), mul(K.Z, 0.008), C.fabricdark, CLOTH, 8, 5);
         const points = [];
         const ups = [];
         const steps = 14;
-        const length = P.sAtY(-0.12 * P.half) - s0 - 0.03;
+        const length = P.sAtY(fit.low * P.half) - knot - 0.017;
         for (let k = 0; k <= steps; k++) {
-            const here = surface(P, 0, s0 + 0.024 + length * k / steps, 0.009);
+            const here = surface(P, 0, knot + 0.011 + length * k / steps, 0.009 + fit.lift);
             points.push(here.p);
             ups.push(here.n);
         }
         sweep(b, points, ups, (i) => {
             const u = i / steps;
-            const w = 0.011 + 0.021 * Math.min(1, u / 0.88);
+            const w = 0.011 + (fit.collar ? 0.012 : 0.021) * Math.min(1, u / 0.88);
             return [u > 0.93 ? w * (1 - (u - 0.93) / 0.07) * 0.9 + 0.001 : w, 0.003];
-        }, {seg: 6, colour: (i, j) => ((i + Math.round(j / 2)) % 4 === 0 ? C.fabriclight : C.fabric), finish: CLOTH});
+        }, {seg: 6, colour: (i, j) => (!fit.collar && (i + Math.round(j / 2)) % 4 === 0 ? C.fabriclight : C.fabric),
+            finish: CLOTH});
     } else if (style === 'bolo') {
         const drop = T.to(0.76);
-        neckRibbon(b, T, drop, 3, 0.0019, 0.0019, C.leather, CLOTH);
-        const S = surfaceFrame(P, 0, s0 + drop + 0.004, 0.009);
+        if (fit.collar) {
+            // The cord comes out from under the collar's points and meets at the slide.
+            [-1, 1].forEach((side) => {
+                const points = [];
+                const ups = [];
+                const from = P.sAtY(0.89 * P.half);
+                for (let k = 0; k <= 6; k++) {
+                    const here = surface(P, side * (0.3 - 0.27 * k / 6), from + (s0 + drop - from) * k / 6,
+                        0.004 + (0.004 + fit.lift) * Math.min(1, k / 3));
+                    points.push(here.p);
+                    ups.push(here.n);
+                }
+                sweep(b, points, ups, () => [0.0022, 0.0022], {seg: 6, colour: C.leather, finish: CLOTH});
+            });
+        } else {
+            neckRibbon(b, T, drop, 3, 0.0019, 0.0019, C.leather, CLOTH);
+        }
+        const S = surfaceFrame(P, 0, s0 + drop + 0.004, 0.009 + fit.lift);
         prism(b, S.o, circle(14, 0.019, 0.023), S.X, S.Y, S.Z, 0.006, C.metal, C.metaldark, METAL);
         prism(b, at(S.o, S.X, S.Y, S.Z, 0, 0, 0.0035), circle(10, 0.011, 0.014), S.X, S.Y, S.Z, 0.002,
             C.rgb('#3aa7a0'), C.rgb('#2b7c76'), GLOSS);
@@ -972,12 +1070,12 @@ const buildNeck = (b, style, T, C, swing) => {
             const points = [];
             const ups = [];
             for (let k = 0; k <= 6; k++) {
-                const here = surface(P, side * 0.035, s0 + drop + 0.02 + 0.12 * k / 6, 0.006);
+                const here = surface(P, side * 0.035, s0 + drop + 0.02 + 0.12 * k / 6, 0.006 + fit.lift);
                 points.push(here.p);
                 ups.push(here.n);
             }
             sweep(b, points, ups, () => [0.0019, 0.0019], {seg: 4, colour: C.leather, finish: CLOTH});
-            const tip = surfaceFrame(P, side * 0.035, s0 + drop + 0.15, 0.006);
+            const tip = surfaceFrame(P, side * 0.035, s0 + drop + 0.15, 0.006 + fit.lift);
             ellipsoid(b, tip.o, mul(tip.X, 0.003), mul(tip.Y, 0.009), mul(tip.Z, 0.003), C.metal, METAL, 5, 4);
         });
     } else if (style === 'scarf' || style === 'bandana') {
@@ -1489,7 +1587,7 @@ export const buildAccessories = (kit, look, options) => {
         buildNeck(still, wear.neck, T, C, (F, unused, make) => {
             // A part hanging from the front of the loop: built in the hinge's frame (X across, Y up, Z out).
             moveItem('swing', 0, (m) => make(m, [1, 0, 0], [0, 1, 0], [0, 0, 1]), F);
-        });
+        }, replacesTie(look) ? COSTUME_TIES[look.outfit] : TIE_PLAIN);
     }
     if (wear.chest !== 'none') {
         buildChest(still, wear.chest, T, C);

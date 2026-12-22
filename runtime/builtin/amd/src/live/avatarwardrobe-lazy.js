@@ -2306,11 +2306,20 @@ const collarParts = (kit, f, spread = 0.045, gap = 0.14, height = 1.04) => {
  * @param {Object} f sizes() of the body.
  * @param {number} low Its tip (t).
  * @param {number} wide Half its width at the bottom (m).
- * @returns {Object} THREE.BufferGeometry
+ * @returns {Object[]} THREE.BufferGeometry each
  */
-const tieShape = (kit, f, low, wide = 0.021) => pressed(kit, [[-0.012, f.half * 0.94], [0.012, f.half * 0.94],
-    [0.008, f.half * 0.86], [wide, f.half * low + 0.035], [0, f.half * low], [-wide, f.half * low + 0.035],
-    [-0.008, f.half * 0.86]], 0.006, 0.006);
+const tieShape = (kit, f, low, wide = 0.021) => {
+    // Short pieces one below the other, so that it bends with the chest (one long piece went inside it).
+    const top = f.half * 0.86;
+    const bottom = f.half * low + 0.035;
+    const rows = [[0.012, f.half * 0.94], [0.008, top]];
+    for (let k = 1; k <= 8; k++) {
+        rows.push([0.008 + (wide - 0.008) * k / 8, top + (bottom - top) * k / 8]);
+    }
+    rows.push([0.001, f.half * low]);
+    return rows.slice(1).map(([x, y], k) => pressed(kit, [[-rows[k][0], rows[k][1]], [rows[k][0], rows[k][1]], [x, y], [-x, y]],
+        0.006, 0.006));
+};
 
 /**
  * A bow tie at the collar: two wings and a knot.
@@ -2331,6 +2340,15 @@ const bowTie = (kit, f, size = 0.042) => {
     list.push(stick(kit, new kit.THREE.SphereGeometry(0.009, 8, 6), 0, f.half * 0.915, 0.016));
     return list;
 };
+
+/**
+ * A costume's own tie, or nothing when another is worn in its place.
+ *
+ * @param {Object} o The costume's options ({tie}).
+ * @param {Function} make () => THREE.BufferGeometry, or a list of them.
+ * @returns {Object[]} THREE.BufferGeometry each
+ */
+const ownTie = (o, make) => (o.tie === false ? [] : [make()].flat());
 
 /**
  * A lanyard: two strands from the sides of the neck down the front to a card.
@@ -2411,7 +2429,8 @@ const shoulderBoards = (kit, f, lift = 0.008) => [-1, 1].map((s) => {
  *
  * @param {Object} kit The avatar's kit (THREE, bg, bm, bt, mergeGeometries, torsoRadius(y)).
  * @param {string} id Costume id.
- * @param {Object} options {colour, accent, skin ('#rrggbb'), skinmaterial, body: {radius, length}}
+ * @param {Object} options {colour, accent, skin ('#rrggbb'), skinmaterial, body: {radius, length}, tie (false: without
+ *     the costume's own tie, for another worn in its place)}
  * @returns {Object|null} The dressing, or null.
  */
 export const buildCostume = (kit, id, options) => {
@@ -2458,7 +2477,9 @@ const MAKERS = {
             p.fill(navy);
             // Shirt and tie in the V of the jacket.
             p.poly([[0.5, 0.98], [0.44, 0.9], [0.485, 0.0], [0.515, 0.0], [0.56, 0.9]], '#f2f2ee');
-            p.poly([[0.5, 0.86], [0.49, 0.8], [0.494, 0.12], [0.5, 0.06], [0.506, 0.12], [0.51, 0.8]], '#141820');
+            if (o.tie !== false) {
+                p.poly([[0.5, 0.86], [0.49, 0.8], [0.494, 0.12], [0.5, 0.06], [0.506, 0.12], [0.51, 0.8]], '#141820');
+            }
             // Pockets, a seam down the front, buttons.
             p.line([[0.5, -0.02], [0.5, -0.9]], '#0f1626', 2);
             [-0.1, -0.35].forEach((t) => p.dot(0.512, t, 4.5, gold, '#8a6a1e'));
@@ -2730,7 +2751,9 @@ const MAKERS = {
         w.paint((p) => {
             p.fill(black);
             p.poly([[0.5, 0.97], [0.45, 0.9], [0.46, -0.32], [0.54, -0.32], [0.55, 0.9]], '#f4f4f1');
-            p.poly([[0.5, 0.88], [0.493, 0.82], [0.496, 0.2], [0.5, 0.14], [0.504, 0.2], [0.507, 0.82]], '#2a2d36');
+            if (o.tie !== false) {
+                p.poly([[0.5, 0.88], [0.493, 0.82], [0.496, 0.2], [0.5, 0.14], [0.504, 0.2], [0.507, 0.82]], '#2a2d36');
+            }
             p.poly([[0.46, -0.32], [0.54, -0.32], [0.54, -1], [0.46, -1]], '#2c2d31');
             p.line([[0.445, 0.9], [0.455, -1]], lining, 10);
             p.line([[0.555, 0.9], [0.545, -1]], lining, 10);
@@ -3244,7 +3267,8 @@ const MAKERS = {
         });
         w.part(mix(cloth2, '#ffffff', 0.06), lapelPair(kit, f, 0.06, 0.54));
         w.part('#f6f6f4', collarParts(kit, f, 0.034));
-        w.part(o.accent, [tieShape(kit, f, 0.06), pressed(kit, [[-0.018, 0], [0.018, 0], [0.008, 0.02], [0, 0.012],
+        w.part(o.accent, [...ownTie(o, () => tieShape(kit, f, 0.06)),
+            pressed(kit, [[-0.018, 0], [0.018, 0], [0.008, 0.02], [0, 0.012],
             [-0.01, 0.022]].map(([x, y]) => [x - f.radius * 0.47, y + f.half * 0.43]), 0.004, 0.004)]);
         w.add(w.metal(mix(cloth2, '#000000', 0.4), 0.1, 0.35), buttons(kit, [[0.004, -f.half * 0.02],
             [0.004, -f.half * 0.2]], 0.0085));
@@ -3272,7 +3296,7 @@ const MAKERS = {
             p.shade(0.08);
         });
         w.part('#2a2a30', lapelPair(kit, f, 0.12, 0.5, 0));
-        w.part(white, [...collarParts(kit, f, 0.03, 0.1, 1.06), ...bowTie(kit, f, 0.04)]);
+        w.part(white, [...collarParts(kit, f, 0.03, 0.1, 1.06), ...ownTie(o, () => bowTie(kit, f, 0.04))]);
         const coat = w.cloth(black);
         return w.done({
             arms: w.sleeves('long', coat, w.cloth(white)),
@@ -3866,7 +3890,7 @@ const MAKERS = {
         });
         w.raised(layer(kit, f.half, {from: 0, to: TAU, t0: -0.36, t1: edge, off: 0.01, cols: 44, rows: 10}));
         w.part(shirt, collarParts(kit, f, 0.042));
-        w.part(mix(o.accent, '#000000', 0.25), tieShape(kit, f, 0.3, 0.019));
+        w.part(mix(o.accent, '#000000', 0.25), ownTie(o, () => tieShape(kit, f, 0.3, 0.019)));
         return w.done({
             arms: w.sleeves('long', w.cloth(shirt)),
             legs: w.legwear('trousers', w.cloth(cord2, 0.95)),
@@ -4001,7 +4025,7 @@ const MAKERS = {
         });
         w.raised(layer(kit, f.half, {from: 0, to: TAU, t0: -0.4, t1: edge, off: 0.012, cols: 44, rows: 10}));
         w.part(shirt, collarParts(kit, f, 0.04));
-        w.part(o.accent, tieShape(kit, f, 0.18));
+        w.part(o.accent, ownTie(o, () => tieShape(kit, f, 0.18)));
         const tag = lanyard(kit, f, 0.36, 0.016);
         w.part(o.accent, tag.strands);
         w.part('#ffffff', tag.card);
@@ -4032,7 +4056,7 @@ const MAKERS = {
         w.part(black, layer(kit, f.half, {from: 0, to: TAU, t0: -0.33, t1: edge, off: 0.013, cols: 40, rows: 8}));
         [-1, 1].forEach((s) => w.part(black, ribbon(kit, overShoulder(kit, f, s * f.radius * 0.52, 0.25, Math.PI - 0.3, 0.013),
             0.05)));
-        w.part(black, [...shoulderBoards(kit, f), tieShape(kit, f, 0.5, 0.018),
+        w.part(black, [...shoulderBoards(kit, f), ...ownTie(o, () => tieShape(kit, f, 0.5, 0.018)),
             ...[-1, 1].map((s) => stick(kit, new kit.THREE.BoxGeometry(0.055, 0.06, 0.018), s * f.radius * 0.42, -f.half * 0.08,
                 0.02)), waistBand(kit, f, -0.36, 0.042, 0.016)]);
         w.part(shirt, collarParts(kit, f, 0.04));
@@ -4149,7 +4173,7 @@ const MAKERS = {
         });
         w.raised(layer(kit, f.half, {from: 0, to: TAU, t0: -0.4, t1: edge, off: 0.012, cols: 44, rows: 10}));
         w.part(shirt, collarParts(kit, f, 0.03, 0.12, 1.05));
-        w.part(black, [...bowTie(kit, f), waistBand(kit, f, -0.36, 0.022, 0.016)]);
+        w.part(black, [...ownTie(o, () => bowTie(kit, f)), waistBand(kit, f, -0.36, 0.022, 0.016)]);
         return w.done({
             arms: w.sleeves('long', w.cloth(shirt)),
             legs: w.legwear('trousers', w.cloth(black)),
@@ -4249,7 +4273,8 @@ const MAKERS = {
         });
         w.part(mix(blazer, '#000000', 0.15), lapelPair(kit, f, 0.1, 0.52));
         w.part('#f4f4f1', collarParts(kit, f, 0.032));
-        w.part(o.accent, [tieShape(kit, f, 0.1), pressed(kit, [[-0.018, 0], [0.018, 0], [0.006, 0.02], [-0.004, 0.012],
+        w.part(o.accent, [...ownTie(o, () => tieShape(kit, f, 0.1)),
+            pressed(kit, [[-0.018, 0], [0.018, 0], [0.006, 0.02], [-0.004, 0.012],
             [-0.012, 0.022]].map(([x, y]) => [x - f.radius * 0.46, y + f.half * 0.43]), 0.004, 0.004)]);
         w.add(w.metal('#d2a63c'), [stick(kit, new kit.THREE.BoxGeometry(0.056, 0.016, 0.003), f.radius * 0.46, f.half * 0.42,
             0.004), ...buttons(kit, [[0.004, f.half * 0.04], [0.004, -f.half * 0.18]], 0.0085)]);

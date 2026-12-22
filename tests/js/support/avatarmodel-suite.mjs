@@ -4385,7 +4385,9 @@ test('accessories: the most dressed avatar stays within 6000 triangles and 3 dra
 
 test('accessories: the costume, hat, hair and hand rules hide what they cover', () => {
     const hidden = (look) => ACC.hiddenSlots(design(look), hairCoversEars);
-    assert.equal(hidden({outfit: 'suit'}).includes('tie'), true);
+    // A tie takes the place of the suit's own; a spacesuit's ring covers the neck, ties too.
+    assert.equal(hidden({outfit: 'suit'}).includes('tie'), false);
+    assert.equal(hidden({outfit: 'astronaut'}).includes('tie'), true);
     assert.equal(hidden({outfit: 'suit'}).includes('neck'), false);
     assert.equal(hidden({outfit: 'astronaut'}).includes('wrists'), true);
     assert.equal(hidden({outfit: 'none'}).includes('ankles'), true);
@@ -4394,11 +4396,14 @@ test('accessories: the costume, hat, hair and hand rules hide what they cover', 
     assert.equal(hidden({hair: 'long'}).includes('ears'), true);
     assert.equal(hidden({hands: 'glove'}).includes('wrists'), true);
     // Every costume named in the rules exists.
-    Object.keys(ACC.COSTUME_HIDES).concat(ACC.ANKLES_SHOW).forEach((id) =>
+    Object.keys(ACC.COSTUME_HIDES).concat(ACC.ANKLES_SHOW, Object.keys(ACC.COSTUME_TIES)).forEach((id) =>
         assert.equal(WARDROBE.COSTUMES.includes(id), true, id));
-    // A necktie under the suit's own tie is not built; a chain is.
-    const suit = createAvatar(THREE, design({outfit: 'suit', neckwear: 'necktie'}), {name: 'Suit', seed: 's'});
+    // A scarf under a spacesuit is not built; a necktie on a suit is (in place of its own), and a chain.
+    const suit = createAvatar(THREE, design({outfit: 'astronaut', neckwear: 'scarf'}), {name: 'Suit', seed: 's'});
     assert.equal(accessoryCost(suit).draws, 0);
+    suit.setAppearance(design({outfit: 'suit', neckwear: 'necktie'}), '');
+    poseFrames(suit);
+    assert.equal(accessoryCost(suit).draws, 1);
     suit.setAppearance(design({outfit: 'suit', neckwear: 'chain'}), '');
     poseFrames(suit);
     assert.equal(accessoryCost(suit).draws, 1);
