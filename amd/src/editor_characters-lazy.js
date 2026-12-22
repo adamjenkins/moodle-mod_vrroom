@@ -76,7 +76,8 @@ const STRINGS = ['editorcharacterai', 'editorcharacterai_help', 'editorcharacter
     'editorroutine', 'editorroutine_stand', 'editorroutine_patrol', 'editorpatrolpoint', 'editorpatroladd', 'editorpatrolremove',
     'editorpatrolpause', 'editorpatrolpick', 'editorpatrolpickadd', 'editorpatrolpicked', 'editorpatrolpickhint',
     'editorpatroltwo', 'storyopeningadd', 'storyopeningfirst', 'storyopeningif', 'storyopeningotherwise',
-    'storyopeningremove', 'storyopenings', 'storyopeningshelp', 'storyopeningsays', 'editorcharacterleads', 'editorgesture_lead',
+    'storyopeningremove', 'storyopenings', 'storyopeningshelp', 'storyopeningsays', 'editorcharacterleads', 'editorcharacternametag',
+    'editorgesture_lead',
     'editortour', 'editortour_own', 'editortour_stay', 'editortour_taken', 'editortouradd', 'editortourauto', 'editortourdown',
     'editortourending', 'editortourfull', 'editortournext', 'editortourpick', 'editortourplace', 'editortourremove',
     'editortoursays', 'editortourstands', 'editortourstart', 'editortourstop', 'editortourtask', 'editortourtasktitle',
@@ -486,6 +487,13 @@ export const init = (region, model, context, deps) => {
                 return editRoutine(c, field, value);
             } else if (field === 'directions' || field === 'leads') {
                 c[field] = value === true;
+            } else if (field === 'nametag') {
+                // Shown unless the teacher takes it away: nothing is stored for a name tag that shows.
+                if (value === true) {
+                    delete c.nametag;
+                } else {
+                    c.nametag = false;
+                }
             } else if (field === 'persona' || field === 'goal') {
                 // A character brain's conversation (DESIGN vrroomcharacter_ai): never shown to students.
                 if (value === '') {
@@ -1756,8 +1764,14 @@ export const init = (region, model, context, deps) => {
             leads.checked = c.leads === true;
             leads.dataset.key = `${c.id}|leads`;
             leads.addEventListener('change', () => edit(c.id, 'leads', leads.checked));
+            const nametag = document.createElement('input');
+            nametag.type = 'checkbox';
+            nametag.className = 'form-check-input';
+            nametag.checked = c.nametag !== false;
+            nametag.dataset.key = `${c.id}|nametag`;
+            nametag.addEventListener('change', () => edit(c.id, 'nametag', nametag.checked));
             li.append(field(str.editorcharacterline, line), field(str.editorcharacterdirections, directions),
-                field(str.editorcharacterleads, leads), del);
+                field(str.editorcharacterleads, leads), field(str.editorcharacternametag, nametag), del);
             const near = crowdedWith(scene.characters || [], c);
             if (near.length) {
                 const warn = document.createElement('p');

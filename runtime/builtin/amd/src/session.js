@@ -34,6 +34,7 @@ import {clockTimes, fillTimes} from 'vrroomruntime_builtin/conditions';
 import {rulesOf, ruleStatus} from 'vrroomruntime_builtin/houserules';
 import {createQueue, buildStatement} from 'vrroomruntime_builtin/statements';
 import {createPreviewClock} from 'vrroomruntime_builtin/previewstate';
+import {createLate} from 'vrroomruntime_builtin/late';
 import {ASK_AGAIN} from 'vrroomruntime_builtin/glitch';
 import {plainText, isClosedError} from 'vrroomruntime_builtin/util';
 import {heldItems, itemsOf, itemName, heldList, showSceneOf} from 'vrroomruntime_builtin/inventory';
@@ -340,6 +341,8 @@ class Session {
         this.sharedpresent = [];
         this.sharedsent = new Set();
         this.loadNeverText();
+        // What rules do some seconds later (their actions' delay): kept back here, on the page alone.
+        this.late = createLate((effects) => this.update(true, effects));
         this.local = this.evaluateLocal();
         this.effectsseen = this.local.effects.length;
         this.view = this.buildView();
@@ -544,9 +547,9 @@ class Session {
             allrequiredcompleted: requiredtotal > 0 && requireddone === requiredtotal,
             finished: !!local.finished || !!(server && server.finished),
             ended: !!local.ended || !!(server && server.ended),
-            hidden: new Set(hidden),
+            hidden: new Set(this.late.before('hidden', hidden)),
             // The items held (DESIGN-carry-and-show): the server's while it is fresh, as hidden; sorted ids.
-            items: heldItems(local, server, this.serverfresh),
+            items: this.late.before('items', heldItems(local, server, this.serverfresh)).sort(),
             // The weather the rules set last (clear, a weather or a season), null while none has: weatherNow().
             weather: weatherNow(local, server, this.serverfresh),
         };
@@ -920,15 +923,17 @@ class Session {
      * Re-evaluate and notify listeners about what changed.
      *
      * @param {boolean} fireeffects Whether new effects are passed to listeners.
+     * @param {Object[]} [due] Effects kept back until now (late.js).
      */
-    update(fireeffects) {
+    update(fireeffects, due = []) {
         const previous = this.view;
         this.local = this.evaluateLocal();
         this.relayShared(this.local);
         let effects = [];
         if (fireeffects && this.local.effects.length > this.effectsseen) {
-            effects = this.local.effects.slice(this.effectsseen);
+            effects = this.late.keep(this.local.effects.slice(this.effectsseen), previous);
         }
+        effects = due.concat(effects);
         this.effectsseen = this.local.effects.length;
         this.view = this.buildView();
         const unlocked = [];
@@ -966,6 +971,20 @@ class Session {
      */
     getState() {
         return this.view;
+    }
+
+    /**
+     * A line with the name of the one who says it in front, as a notice shows it ("Ms Okada: Look at the screen.").
+     *
+     * @param {string|null} id The person's id ('' or null: nobody says it).
+     * @param {string} line The line.
+     * @returns {string}
+     */
+    saidBy(id, line) {
+        const person = id ? this.scenes.flatMap((s) => (Array.isArray(s.characters) ? s.characters : []))
+            .find((c) => c && String(c.id) === String(id)) : null;
+        const name = person ? plainText(person.name || '') : '';
+        return name ? name + ': ' + line : line;
     }
 
     /**
@@ -1153,6 +1172,10 @@ class Session {
         }
         this.pendingevents.push({event: event, statementid: statementid});
         this.serverfresh = false;
+        if (type === 'rule' && verb === 'reset') {
+            // The room starts again: what was still to come belongs to what is over.
+            this.late.forget();
+        }
         if (verb === 'took_role') {
             this.claimpending = true;
         }
@@ -1229,6 +1252,7 @@ class Session {
         if (this.closed) {
             return;
         }
+        this.late.now();
         this.closed = true;
         this.active = false;
         this.destroy();
@@ -2010,6 +2034,7 @@ class Session {
         if (!this.preview || this.closed) {
             return;
         }
+        this.late.forget();
         this.confirmed = [];
         this.pendingevents = [];
         this.createdat = Date.now();

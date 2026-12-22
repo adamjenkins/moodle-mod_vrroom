@@ -45,7 +45,6 @@ import {createGuide, placeOf as placeOfObjective, stationView, viewNear} from 'v
 import {restartRoom, startSpot} from 'vrroomruntime_builtin/previewstate';
 import {createPanels, nextObjective, createInventory} from 'vrroomruntime_builtin/panels';
 import {detect, createXr, createWristPanel} from 'vrroomruntime_builtin/xr';
-import {createMoves} from 'vrroomruntime_builtin/moves';
 import {createXrInput} from 'vrroomruntime_builtin/xrinput';
 import {createXrPanels} from 'vrroomruntime_builtin/xrpanel';
 import {briefOf as liveFallbackBrief} from 'vrroomruntime_builtin/live/fallback';
@@ -1486,18 +1485,17 @@ const run = (p) => { // eslint-disable-line complexity
 
     // Change room (portal or teleport effect), then go to a start point; after(handle), when given, runs once the room
     // shows (an exhibit's inside, or the way back out of it, places the visitor itself).
-    // The moves of rules that wait a few seconds first (moves.js), made below with goToSpawn().
-    let moves = null;
     const goTo = (targetscene, spawnid, after = null) => {
         if (!targetscene || targetscene === sceneid()) {
             placeAtSpawn(spawnid);
             director.arrive();
             return Promise.resolve();
         }
-        if (moves && moves.waiting()) {
-            // Leaving the room while a rule's move waits its seconds: the move is made now. Its rule may fire only once,
-            // so dropping it could leave the visitor behind for good.
-            moves.now();
+        // Leaving the room while something waits its seconds (late.js): it is done now. A move among it is the way to go: its
+        // rule may fire only once, so dropping it could leave the visitor behind for good.
+        const move = session.late.move();
+        session.late.now();
+        if (move !== null) {
             return switching || Promise.resolve();
         }
         const doc = scenes.find((s) => s.id === targetscene) || insideDocs.get(targetscene);
@@ -1592,8 +1590,6 @@ const run = (p) => { // eslint-disable-line complexity
             goTo(target.id, spawnid);
         }
     };
-
-    moves = createMoves(goToSpawn);
 
     // A portal into a room with no way back to this one asks first (portals.js), clicked or walked through.
     let asking = null;
@@ -3311,7 +3307,7 @@ const run = (p) => { // eslint-disable-line complexity
         warn: (rule, text, enforcer) => {
             const line = session.fill(text || hrwords.warning || '');
             if (!enforcer || !characters.warn(enforcer, line)) {
-                notify(line, 'warning');
+                notify(session.saidBy(enforcer, line), 'warning');
             }
         },
         // Stepped back behind a fade, then turned in view to the enforcer who said the warning (in a headset at once,
@@ -4772,7 +4768,8 @@ const run = (p) => { // eslint-disable-line complexity
             // Said to screen readers there, with the speaker's name.
             return;
         }
-        notify(text, 'info');
+        // Too far off for a speech bubble, or in another room: the notice says who speaks.
+        notify(session.saidBy(effect.target, text), 'info');
     };
 
     const unsubscribe = session.on((message) => {
@@ -4829,7 +4826,7 @@ const run = (p) => { // eslint-disable-line complexity
         deliveries.effects(message.effects);
         message.effects.forEach((effect) => {
             if (effect.do === 'teleport') {
-                moves.ask(effect.target, effect.delay);
+                goToSpawn(effect.target);
             } else if (effect.do === 'open_question') {
                 openQuestion(Number(effect.target));
             } else if (effect.do === 'play_media') {
@@ -5216,7 +5213,7 @@ const run = (p) => { // eslint-disable-line complexity
     // The layout key ties the saved position to the room's surroundings and start point (see prepareRoom).
     // While a rule's move waits, the place to come back to is the one it leads to: its rule does not fire again.
     const here = () => {
-        const due = moves.waiting();
+        const due = session.late.move();
         const goal = due ? scenes.find((s) => spawnsOf(s).some((sp) => sp.id === due)) : null;
         const spot = goal ? spawnsOf(goal).find((sp) => sp.id === due) : null;
         return goal ? {scene: goal.id, position: spot.position.map(Number), yaw: Number(spot.yaw) || 0, key: layoutKey(goal)}
@@ -5225,12 +5222,11 @@ const run = (p) => { // eslint-disable-line complexity
     // A place an exhibit's follow view carried the visitor to is not a place to come back to.
     // This view stops: where the visitor stands is remembered for the next one (not a place in a headset's own room).
     const rememberPlace = () => {
-        if (!xrmode || moves.waiting()) {
+        if (!xrmode || session.late.move() !== null) {
             lastplaces.set(session, here());
         }
-        moves.dispose();
     };
-    session.startResume(() => ((xrmode || followed) && !moves.waiting() ? null : here()));
+    session.startResume(() => ((xrmode || followed) && session.late.move() === null ? null : here()));
     if (p.loadbar) {
         p.loadbar.done();
     }

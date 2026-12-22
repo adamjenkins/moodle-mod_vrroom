@@ -1439,7 +1439,7 @@ export const start = (root, session, config) => {
                     }
                     if (effect.do === 'say' && effect.text) {
                         // The room's line, as a message (the list has no speech bubbles), the room clock's times written.
-                        const line = session.fill(String(effect.text));
+                        const line = session.saidBy(effect.target, session.fill(String(effect.text)));
                         showMessage(root, line, 'info');
                         announce(root, line);
                         return;

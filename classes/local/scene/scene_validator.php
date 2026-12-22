@@ -1269,6 +1269,10 @@ final class scene_validator {
                 // Whether they walk someone to a place ("Lead the way"); missing: no, they point.
                 $errors[] = get_string('scenecheck_leads', 'mod_vrroom', $where);
             }
+            if (array_key_exists('nametag', $c) && !is_bool($c['nametag'])) {
+                // Whether their name stands over their head; missing: yes.
+                $errors[] = get_string('scenecheck_nametag', 'mod_vrroom', $where);
+            }
             foreach (['persona', 'goal'] as $key) {
                 if (array_key_exists($key, $c) && !$text($c[$key])) {
                     $errors[] = get_string(

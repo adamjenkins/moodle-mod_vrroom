@@ -526,7 +526,10 @@ final class graph_validator_test extends \advanced_testcase {
         $errors = fn(array $action): int => count(graph_validator::validate(['schema' => 'vrroom-graph/1', 'objectives' => [],
             'rules' => [['id' => 'r', 'on' => ['on' => 'start'], 'actions' => [$action]]]]));
         foreach ([[0, 0], [2.5, 0], [10, 0], [-1, 1], [11, 1], ['3', 1], [null, 1]] as [$seconds, $expected]) {
-            $this->assertSame($expected, $errors(['do' => 'teleport', 'target' => 's', 'delay' => $seconds]));
+            $waits = [['do' => 'teleport', 'target' => 's'], ['do' => 'show', 'target' => 's'], ['do' => 'say', 'text' => 'x']];
+            foreach ($waits as $action) {
+                $this->assertSame($expected, $errors($action + ['delay' => $seconds]), $action['do']);
+            }
             $this->assertSame($expected, $errors(['do' => 'scale', 'object' => 'o', 'value' => 1, 'over' => $seconds]));
         }
     }

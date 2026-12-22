@@ -54,6 +54,10 @@ const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', '
 const FIELD_ACTIONS = ['meter_add', 'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say',
     'sound', 'give', 'take', 'weather'];
 
+// What a rule can do some seconds later (graph_validator::DELAYED): what a student sees, hears or is told.
+export const DELAYED = ['show', 'hide', 'give', 'take', 'teleport', 'play_media', 'open_question', 'say', 'sound', 'light',
+    'scale'];
+
 /** @var {string[]} The task types and rule triggers the editor offers, for the tests. */
 export const TASK_TYPES = TYPES;
 export const TRIGGER_TYPES = TRIGGERS;
@@ -579,8 +583,6 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                     .map((t) => ({value: t, label: t, selected: t === current}));
                 return [f('time', str.logictime, {select: [{label: '', options: options}]})];
             }
-            case 'teleport':
-                return [f('delay', str.logicdelay, {number: num('delay'), min: 0, placeholder: 0, col: 'col-6 col-md-3'})];
             case 'fail_attempt':
                 return [f('reason', str.logicreason, {text: v('reason'), maxlength: 255, col: 'col-12'})];
             case 'remove_object':
@@ -855,8 +857,11 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             dooptions: ACTIONS.map((a) => ({value: a, label: str[`logicaction_${a}`], selected: a === what})),
             hastarget: what !== 'finish' && what !== 'end_attempt' && what !== '' && !FIELD_ACTIONS.includes(what),
             targetgroups: [],
-            fields: FIELD_ACTIONS.includes(what) || what === 'teleport'
-                ? mechanicsFields(doc, 'action', `vrroom-logic-${uid}-r${ruleindex}-a${index}`, what, action) : [],
+            fields: (FIELD_ACTIONS.includes(what)
+                ? mechanicsFields(doc, 'action', `vrroom-logic-${uid}-r${ruleindex}-a${index}`, what, action) : [])
+                .concat(DELAYED.includes(what) ? [fieldOf('action', `vrroom-logic-${uid}-r${ruleindex}-a${index}`, 'delay',
+                    str.logicdelay, {number: Number.isFinite(action.delay) ? action.delay : '', min: 0, placeholder: 0,
+                        col: 'col-6 col-md-3'})] : []),
         };
         ctx.hasfields = ctx.fields.length > 0;
         switch (what) {

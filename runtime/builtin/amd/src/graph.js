@@ -108,8 +108,12 @@ export const WEATHER_TO = ['clear', 'rain', 'snow', 'autumn', 'winter', 'spring'
 /** @var {number} Longest fade of a weather action, in seconds (graph_validator::MAX_WEATHER_FADE). */
 export const MAX_WEATHER_FADE = 120;
 
-/** @var {number} Longest a teleport action waits, in seconds (graph_validator::MAX_MOVE_DELAY). */
-export const MAX_MOVE_DELAY = 10;
+/** @var {number} Longest the page keeps an action back, in seconds (graph_validator::MAX_DELAY). */
+export const MAX_DELAY = 10;
+
+/** @var {string[]} The actions the page can keep back for some seconds (graph_validator::DELAYED). */
+export const DELAYED = ['show', 'hide', 'give', 'take', 'teleport', 'play_media', 'open_question', 'say', 'sound', 'light',
+    'scale'];
 
 /** @var {number} Longest a scale action takes to reach its size, in seconds (graph_validator::MAX_SCALE_TIME). */
 export const MAX_SCALE_TIME = 10;
@@ -286,7 +290,7 @@ const interval = (value) => (isNum(value) && value >= 0 ? value : null);
 const num = (value, fallback) => (isNum(value) && Number.isFinite(value) ? value : fallback);
 
 /**
- * An action's seconds that only the page waits or takes (moves.js, meterview.js); the rule itself is done at once.
+ * An action's seconds that only the page waits or takes (session.js, meterview.js); the rule itself is done at once.
  *
  * @param {Object} action the action
  * @param {string} key its property: delay or over
@@ -1125,13 +1129,36 @@ class Run {
                 this.carriedPiece = trigger.on === 'carried_into' ? trigger.piece : null;
                 rule.actions.forEach((action) => {
                     if (!this.stopped()) {
-                        this.runAction(i, rule.id, action);
+                        this.runTimed(i, rule.id, action);
                     }
                 });
                 this.carriedPiece = null;
             });
         }
         this.queue = [];
+    }
+
+    /**
+     * Run one rule action. Its delay is the page's alone: the state changes at once, and the effect tells how many seconds
+     * to keep it back (session.js). Showing, hiding, giving and taking are effects only then.
+     *
+     * @param {number} i event index
+     * @param {string} ruleId rule id
+     * @param {Object} action action definition
+     */
+    runTimed(i, ruleId, action) {
+        const before = this.effects.length;
+        this.runAction(i, ruleId, action);
+        const wait = secondsOf(action, 'delay');
+        if (wait.delay === undefined) {
+            return;
+        }
+        const what = str(action.do);
+        if (['show', 'hide', 'give', 'take'].includes(what)) {
+            this.effects.push({event: i, rule: ruleId, 'do': what,
+                target: str(what === 'show' || what === 'hide' ? action.target : action.item)});
+        }
+        this.effects.slice(before).filter((effect) => DELAYED.includes(effect.do)).forEach((effect) => Object.assign(effect, wait));
     }
 
     /**
@@ -1168,8 +1195,7 @@ class Run {
                 break;
             case 'teleport':
             case 'play_media':
-                this.effects.push({event: i, rule: ruleId, 'do': what, target: str(action.target),
-                    ...secondsOf(what === 'teleport' ? action : {}, 'delay')});
+                this.effects.push({event: i, rule: ruleId, 'do': what, target: str(action.target)});
                 break;
             case 'open_question':
                 this.effects.push({event: i, rule: ruleId, 'do': what, target: slotString(action.slot)});
@@ -2490,6 +2516,7 @@ const validateAction = (action, where, types, slots, meters, errors) => {
         errors.push({key: 'graphcheck_unknownaction', a: `${where}.do`});
         return;
     }
+    validateSeconds(DELAYED.includes(what) ? action : {}, 'delay', where, MAX_DELAY, errors);
     switch (what) {
         case 'show':
         case 'hide':
@@ -2498,7 +2525,6 @@ const validateAction = (action, where, types, slots, meters, errors) => {
             if (!isId(action.target)) {
                 errors.push({key: 'graphcheck_notid', a: `${where}.target`});
             }
-            validateSeconds(what === 'teleport' ? action : {}, 'delay', where, MAX_MOVE_DELAY, errors);
             break;
         case 'unlock':
             validateObjectiveRef(action.objective, where, types, errors);

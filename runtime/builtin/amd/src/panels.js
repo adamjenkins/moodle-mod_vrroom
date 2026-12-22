@@ -301,6 +301,19 @@ const objectiveContext = (o, session, labels, options = {}) => {
  * @returns {Promise<Object>} {refresh(), destroy()}
  */
 /**
+ * The points the student is told of: a hidden task's are left out until a rule shows it, or the total would give it away.
+ *
+ * @param {Object} state The session's state.
+ * @returns {Object} {earned, max}
+ */
+export const shownPoints = (state) => {
+    const secret = state.objectives.filter((o) => state.hidden.has(o.id));
+    const without = (total, of) => Math.round((total - secret.reduce((sum, o) => sum + of(o), 0)) * 1e7) / 1e7;
+    return {earned: without(state.earnedpoints, (o) => (o.status === 'completed' ? o.earned : 0)),
+        max: without(state.maxpoints, (o) => o.points)};
+};
+
+/**
  * The objective the student is pointed to next (the task pill and the Next badge).
  *
  * The first required one still to do; else the first optional one (an optional task listed first is not
@@ -396,9 +409,10 @@ const buildProgress = (host, session, options, strings) => {
         let scoretext = '';
         // Behat (and anything else waiting for the page to settle) waits until the new list is in.
         const pending = new Pending('vrroomruntime_builtin/panels:progress');
+        const points = shownPoints(state);
         return getString('scoreprogress', 'vrroomruntime_builtin', {
-            earned: formatPoints(state.earnedpoints),
-            max: formatPoints(state.maxpoints),
+            earned: formatPoints(points.earned),
+            max: formatPoints(points.max),
         }).then((text) => {
             scoretext = text;
             return Promise.all(state.objectives

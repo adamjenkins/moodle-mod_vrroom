@@ -806,15 +806,16 @@ export const tailSide = (head, box) => {
 };
 
 /**
- * Show or hide a character's name tag (hidden while its speech bubble is open: the bubble's title names them).
+ * Show or hide a character's name tag (hidden while its speech bubble is open: the bubble's title names them; and always
+ * for one the teacher gave none, nametag: false: the bubble and the list view name them still).
  *
  * @param {Object} person The character.
  * @param {boolean} shown Whether to draw it.
  */
-const showTag = (person, shown) => {
+export const showTag = (person, shown) => {
     const label = person && person.avatar && person.avatar.group ? person.avatar.group.getObjectByName('label') : null;
     if (label) {
-        label.visible = shown;
+        label.visible = shown && !(person.data && person.data.nametag === false);
     }
 };
 
@@ -3436,6 +3437,7 @@ export const createCharacters = (THREE, env) => {
                     }
                     person.avatar.group.userData.vrroomCharacter = person.data.id;
                     root.add(person.avatar.group);
+                    showTag(person, true);
                     pose(person);
                 });
                 return null;

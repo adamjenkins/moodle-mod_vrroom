@@ -22,7 +22,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {nextObjective} from 'vrroomruntime_builtin/panels';
+import {nextObjective, shownPoints} from 'vrroomruntime_builtin/panels';
 
 // The airport after check-in (2026-12-14): the optional "meeting someone" task stood first and was named Next for
 // the rest of the walk, while going through security was still to do.
@@ -46,4 +46,12 @@ test('a locked required task is not next; nothing still to do leaves no next', (
     assert.equal(nextObjective([{id: 'a', status: 'locked', required: true},
         {id: 'b', status: 'available', required: false}]).id, 'b');
     assert.equal(nextObjective([{id: 'a', status: 'completed', required: true}]), undefined);
+});
+
+test('the points total leaves a hidden task out until it is shown', () => {
+    const task = (id, status, points) => ({id: id, status: status, points: points, earned: status === 'completed' ? points : 0});
+    const state = {objectives: [task('a', 'completed', 1), task('b', 'available', 2), task('c', 'completed', 0.3)],
+        earnedpoints: 1.3, maxpoints: 3.3, hidden: new Set(['c'])};
+    assert.deepEqual(shownPoints(state), {earned: 1, max: 3});
+    assert.deepEqual(shownPoints({...state, hidden: new Set()}), {earned: 1.3, max: 3.3});
 });

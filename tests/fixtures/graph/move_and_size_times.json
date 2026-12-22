@@ -1,6 +1,6 @@
 {
   "name": "move_and_size_times",
-  "intent": "A move that waits (delay) and a size that takes its time (over) are done at once for the grader; the effect carries the seconds for the page, and carries none when they are 0 or left out.",
+  "intent": "Actions with a delay (kept back by the page alone) and a size that takes its time (over) are done at once for the grader; the effect carries the seconds, and none when they are 0 or left out. Showing, hiding, giving and taking are effects only when they have a delay.",
   "graph": {
     "schema": "vrroom-graph/1",
     "objectives": [
@@ -48,9 +48,26 @@
             "do": "teleport",
             "target": "croton",
             "delay": 4.5
+          },
+          {
+            "do": "show",
+            "target": "note",
+            "delay": 2
+          },
+          {
+            "do": "hide",
+            "target": "cup"
+          },
+          {
+            "do": "say",
+            "text": "Now!",
+            "delay": 1
           }
         ]
       }
+    ],
+    "hidden": [
+      "note"
     ]
   },
   "events": [
@@ -108,7 +125,26 @@
         "do": "teleport",
         "target": "croton",
         "delay": 4.5
+      },
+      {
+        "event": 0,
+        "rule": "fire",
+        "do": "show",
+        "target": "note",
+        "delay": 2
+      },
+      {
+        "event": 0,
+        "rule": "fire",
+        "do": "say",
+        "target": "",
+        "text": "Now!",
+        "from": "",
+        "delay": 1
       }
+    ],
+    "hidden": [
+      "cup"
     ]
   }
 }

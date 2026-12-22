@@ -1834,7 +1834,7 @@ final class evaluator {
                 $this->carriedpiece = $trigger['on'] === 'carried_into' ? $trigger['piece'] : null;
                 foreach ($rule['actions'] as $action) {
                     if (!$this->stopped()) {
-                        $this->run_action($i, $rule['id'], $action);
+                        $this->run_timed($i, $rule['id'], $action);
                     }
                 }
                 $this->carriedpiece = null;
@@ -1888,6 +1888,34 @@ final class evaluator {
     }
 
     /**
+     * Run one rule action. Its delay is the page's alone: here it is done at once, and the effect tells the page how many
+     * seconds to keep it back. Showing, hiding, giving and taking are effects only then (else the page reads the state).
+     *
+     * @param int $i event index
+     * @param string $ruleid rule id
+     * @param array $action action definition
+     */
+    private function run_timed(int $i, string $ruleid, array $action): void {
+        $before = count($this->effects);
+        $this->run_action($i, $ruleid, $action);
+        $delay = self::num($action['delay'] ?? 0, 0.0);
+        if ($delay <= 0) {
+            return;
+        }
+        $do = self::str($action['do'] ?? '');
+        if (in_array($do, ['show', 'hide'], true)) {
+            $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do, 'target' => self::str($action['target'] ?? '')];
+        } else if (in_array($do, ['give', 'take'], true)) {
+            $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do, 'target' => self::str($action['item'] ?? '')];
+        }
+        for ($k = $before; $k < count($this->effects); $k++) {
+            if (in_array($this->effects[$k]['do'], graph_validator::DELAYED, true)) {
+                $this->effects[$k]['delay'] = $delay;
+            }
+        }
+    }
+
+    /**
      * Run one rule action.
      *
      * @param int $i event index
@@ -1923,12 +1951,8 @@ final class evaluator {
                 break;
             case 'teleport':
             case 'play_media':
-                $effect = ['event' => $i, 'rule' => $ruleid, 'do' => $do, 'target' => self::str($action['target'] ?? '')];
-                if ($do === 'teleport' && self::num($action['delay'] ?? 0, 0.0) > 0) {
-                    // Only the page waits: here the rule is done at once.
-                    $effect['delay'] = self::num($action['delay'], 0.0);
-                }
-                $this->effects[] = $effect;
+                $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do,
+                    'target' => self::str($action['target'] ?? '')];
                 break;
             case 'open_question':
                 $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do,

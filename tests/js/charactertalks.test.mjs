@@ -28,7 +28,7 @@ import assert from 'node:assert/strict';
 import {El} from './support/bubblepage.mjs';
 
 const THREE = await import('../../runtime/builtin/amd/src/three.js');
-const {createCharacters, tailSide} = await import('../../runtime/builtin/amd/src/characters.js');
+const {createCharacters, showTag, tailSide} = await import('../../runtime/builtin/amd/src/characters.js');
 
 const noop = () => undefined;
 const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
@@ -422,4 +422,19 @@ test('two lines set off by the same ending are both seen, by one person too; one
     room.c.warn('mika', 'Are you coming?', '');
     room.frames(100);
     assert.deepEqual([room.line(), room.aside()], ['Are you coming?', '']);
+});
+
+test('a person without a name tag has none over the head, also after a talk', () => {
+    const tagged = (data) => {
+        const label = {visible: true};
+        const one = {data: data, avatar: {group: {getObjectByName: (name) => (name === 'label' ? label : null)}}};
+        return (shown) => {
+            showTag(one, shown);
+            return label.visible;
+        };
+    };
+    const plain = tagged({id: 'a'});
+    assert.deepEqual([plain(true), plain(false), plain(true)], [true, false, true]);
+    const silent = tagged({id: 'b', nametag: false});
+    assert.deepEqual([silent(true), silent(false), silent(true)], [false, false, false]);
 });

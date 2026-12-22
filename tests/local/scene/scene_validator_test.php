@@ -456,6 +456,13 @@ JSON
             $scene['characters'] = [$character + ['directions' => $on]];
             $this->assertSame([], scene_validator::validate($scene));
         }
+        // Whether their name stands over their head.
+        foreach ([true, false] as $on) {
+            $scene['characters'] = [$character + ['nametag' => $on]];
+            $this->assertSame([], scene_validator::validate($scene));
+        }
+        $scene['characters'] = [$character + ['nametag' => 'no']];
+        $this->assertSame([get_string('scenecheck_nametag', 'mod_vrroom', 'characters[0]')], scene_validator::validate($scene));
         $scene['characters'] = [$character + ['directions' => 'yes']];
         $this->assertSame(
             [get_string('scenecheck_directions', 'mod_vrroom', 'characters[0]')],

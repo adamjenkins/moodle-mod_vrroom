@@ -72,8 +72,12 @@ final class graph_validator {
     /** @var int Longest fade of a weather action, in seconds. */
     public const MAX_WEATHER_FADE = 120;
 
-    /** @var int Longest a teleport action waits before it moves the student, in seconds. */
-    public const MAX_MOVE_DELAY = 10;
+    /** @var int Longest the page keeps an action back (its delay), in seconds. */
+    public const MAX_DELAY = 10;
+
+    /** @var string[] The actions the page can keep back for some seconds: what a student sees, hears or is told. */
+    public const DELAYED = ['show', 'hide', 'give', 'take', 'teleport', 'play_media', 'open_question', 'say', 'sound', 'light',
+        'scale'];
 
     /** @var int Longest a scale action takes to reach its size, in seconds. */
     public const MAX_SCALE_TIME = 10;
@@ -959,6 +963,16 @@ final class graph_validator {
             $errors[] = get_string('graphcheck_unknownaction', 'mod_vrroom', "{$where}.do");
             return;
         }
+        if (
+            in_array($do, self::DELAYED, true) && array_key_exists('delay', $action) && (!self::is_number($action['delay'])
+                || $action['delay'] < 0 || $action['delay'] > self::MAX_DELAY)
+        ) {
+            $errors[] = get_string(
+                'graphcheck_weatherfade',
+                'mod_vrroom',
+                (object)['where' => "{$where}.delay", 'max' => self::MAX_DELAY]
+            );
+        }
         switch ($do) {
             case 'show':
             case 'hide':
@@ -966,16 +980,6 @@ final class graph_validator {
             case 'play_media':
                 if (!self::is_id($action['target'] ?? null)) {
                     $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.target");
-                }
-                if (
-                    $do === 'teleport' && array_key_exists('delay', $action) && (!self::is_number($action['delay'])
-                        || $action['delay'] < 0 || $action['delay'] > self::MAX_MOVE_DELAY)
-                ) {
-                    $errors[] = get_string(
-                        'graphcheck_weatherfade',
-                        'mod_vrroom',
-                        (object)['where' => "{$where}.delay", 'max' => self::MAX_MOVE_DELAY]
-                    );
                 }
                 break;
             case 'unlock':
