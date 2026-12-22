@@ -3098,6 +3098,24 @@ html.vrroom-noscroll body {
     min-height: 1.5em;
 }
 
+/* Folded with Hide: one small bar, without the room kept for what it says and lists. */
+.vrroom-preview.vrroom-preview-folded > .card-body {
+    padding: .375rem .75rem;
+}
+
+.vrroom-preview.vrroom-preview-folded .vrroom-preview-head {
+    margin-bottom: 0;
+}
+
+.vrroom-preview.vrroom-preview-folded .vrroom-preview-status:empty {
+    min-height: 0;
+    margin: 0 !important; /* stylelint-disable-line declaration-no-important */
+}
+
+.vrroom-preview.vrroom-preview-docked.vrroom-preview-folded {
+    width: auto;
+}
+
 /* Things a student carries and shows (DESIGN-carry-and-show §4; panels.js createInventory, characters.js). */
 .vrroom-stage .vrroom-inventory {
     position: absolute;

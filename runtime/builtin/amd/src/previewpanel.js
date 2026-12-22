@@ -372,6 +372,11 @@ const build = (root, session, hooks, words) => {
     toggle.addEventListener('click', () => {
         open = !open;
         content.classList.toggle('d-none', !open);
+        panel.classList.toggle('vrroom-preview-folded', !open);
+        if (!open) {
+            // Said already; an old line would keep the folded bar tall.
+            say('');
+        }
         toggle.textContent = open ? words.panelhide : words.panelshow;
         toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
         if (open) {
