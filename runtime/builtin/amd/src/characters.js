@@ -582,9 +582,10 @@ export const postOf = (person) => {
 
 /**
  * What a speech bubble keeps clear of: the room's toolbar, the task chip, and a role-play's badge and prompt card (the
- * part a visitor reads while talking to someone). Hidden ones measure empty and are skipped.
+ * part a visitor reads while talking to someone), and a teacher's docked Preview controls. Hidden ones measure empty and are
+ * skipped.
  */
-const KEEP_CLEAR = '.vrroom-hud-buttons, .vrroom-progress, .vrroom-rolebadge, .vrroom-rolecard';
+const KEEP_CLEAR = '.vrroom-hud-buttons, .vrroom-progress, .vrroom-rolebadge, .vrroom-rolecard, .vrroom-preview-docked';
 
 /** The sign of waiting for a character: an hourglass, a line icon as the items' (inventory.js). */
 const HOURGLASS = '<svg class="vrroom-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
@@ -593,6 +594,38 @@ const HOURGLASS = '<svg class="vrroom-icon" width="18" height="18" viewBox="0 0 
 
 /** The gap (px) a speech bubble keeps from the room's edges and from what it keeps clear of. */
 const BUBBLE_GAP = 8;
+
+/**
+ * The boxes a speech bubble keeps clear of now, in the coordinates of the box it is positioned in: anywhere in the room's
+ * viewport, as the docked Preview controls are beside the stage, not in it (previewpanel.js).
+ *
+ * @param {HTMLElement|null} holder What the bubble is positioned in.
+ * @param {Object} origin {left, top} of that box on the page.
+ * @returns {Object[]} [{left, top, right, bottom}]
+ */
+export const clearOf = (holder, origin) => {
+    const room = (holder && typeof holder.closest === 'function' && holder.closest('.vrroom-viewport')) || holder;
+    return room ? Array.from(room.querySelectorAll(KEEP_CLEAR)).map((element) => {
+        const r = element.getBoundingClientRect();
+        return {left: r.left - origin.left, top: r.top - origin.top, right: r.right - origin.left, bottom: r.bottom - origin.top};
+    }).filter((r) => r.right > r.left && r.bottom > r.top) : [];
+};
+
+/**
+ * The width a speech bubble has beside what is too tall to go above or below (a panel docked at one side).
+ *
+ * @param {number} w The bubble's width.
+ * @param {number} h Its height.
+ * @param {Object} stage {width, height} of the box it is positioned in.
+ * @param {Object[]} avoid As placeBubble().
+ * @returns {number[]} [from, to]: the whole width when what is left would be too narrow
+ */
+const widthBeside = (w, h, stage, avoid) => {
+    const needs = h + 2 * BUBBLE_GAP;
+    const free = avoid.filter((r) => r.top < needs && stage.height - r.bottom < needs).reduce(([from, to], r) =>
+        (r.left - from >= to - r.right ? [from, Math.min(to, r.left)] : [Math.max(from, r.right), to]), [0, stage.width]);
+    return free[1] - free[0] >= w + 2 * BUBBLE_GAP ? free : [0, stage.width];
+};
 
 /**
  * Where a speech bubble goes, in the coordinates of the box it is positioned in: over the head, wholly inside that
@@ -612,7 +645,8 @@ export const placeBubble = (anchor, size, stage, avoid = [], head = null) => {
     const w = Math.max(0, Number(size.width) || 0);
     const h = Math.max(0, Number(size.height) || 0);
     const clamp = (value, least, most) => (most < least ? (least + most) / 2 : Math.max(least, Math.min(most, value)));
-    const clampx = (value) => clamp(value, w / 2 + BUBBLE_GAP, stage.width - w / 2 - BUBBLE_GAP);
+    const [from, to] = widthBeside(w, h, stage, avoid);
+    const clampx = (value) => clamp(value, from + w / 2 + BUBBLE_GAP, to - w / 2 - BUBBLE_GAP);
     const clampy = (value) => clamp(value, h + BUBBLE_GAP, stage.height - BUBBLE_GAP);
     let left = clampx(anchor.x);
     let top = clampy(anchor.behind ? stage.height / 3 : anchor.y);
@@ -628,16 +662,16 @@ export const placeBubble = (anchor, size, stage, avoid = [], head = null) => {
             return;
         }
         // No room below: beside it, on the side with more room.
-        left = clampx(r.left > stage.width - r.right ? r.left - BUBBLE_GAP - w / 2 : r.right + BUBBLE_GAP + w / 2);
+        left = clampx(r.left - from > to - r.right ? r.left - BUBBLE_GAP - w / 2 : r.right + BUBBLE_GAP + w / 2);
     });
     if (!head || !hits(head)) {
         return {left: left, top: top};
     }
-    const roomleft = head.left - BUBBLE_GAP;
-    const roomright = stage.width - head.right - BUBBLE_GAP;
+    const roomleft = Math.min(head.left, to) - from - BUBBLE_GAP;
+    const roomright = to - Math.max(head.right, from) - BUBBLE_GAP;
     if (Math.max(roomleft, roomright) >= w + BUBBLE_GAP) {
         // Beside the head, level with it, then below anything there it would cover (still beside the head).
-        left = roomleft >= roomright ? head.left - BUBBLE_GAP - w / 2 : head.right + BUBBLE_GAP + w / 2;
+        left = clampx(roomleft >= roomright ? head.left - BUBBLE_GAP - w / 2 : head.right + BUBBLE_GAP + w / 2);
         top = clampy((head.top + head.bottom) / 2 + h / 2);
         avoid.forEach((r) => {
             if (hits(r)) {
@@ -3129,11 +3163,7 @@ export const createCharacters = (THREE, env) => {
                 const y = rect.top - stage.top + (1 - head.y) / 2 * rect.height;
                 // The toolbar, the task chip and the role card stay readable: the bubble steps out of their way.
                 const holder = bubble.offsetParent || env.stage;
-                const avoid = holder ? Array.from(holder.querySelectorAll(KEEP_CLEAR)).map((element) => {
-                    const r = element.getBoundingClientRect();
-                    return {left: r.left - stage.left, top: r.top - stage.top, right: r.right - stage.left,
-                        bottom: r.bottom - stage.top};
-                }).filter((r) => r.right > r.left && r.bottom > r.top) : [];
+                const avoid = clearOf(holder, stage);
                 // The speaker's head as seen (a box 0.3 m across round it): the bubble never covers it.
                 let face = null;
                 if (head.z <= 1) {

@@ -26,7 +26,9 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {placeBubble} from '../../runtime/builtin/amd/src/characters.js';
+import * as characters from '../../runtime/builtin/amd/src/characters.js';
+
+const {placeBubble, clearOf} = characters;
 
 // The screenshot's page: 1440 x 900 at 1.5x, the room 1298 css px wide; the toolbar at the top right.
 const STAGE = {width: 1298, height: 730};
@@ -100,4 +102,47 @@ test('on a phone, with no room beside the head, the bubble goes below it', () =>
 test('a bubble already clear of the head stays where it was', () => {
     const head = {left: 600, top: 400, right: 660, bottom: 460};
     assert.deepEqual(placeBubble({x: 630, y: 380}, BUBBLE, STAGE, [], head), placeBubble({x: 630, y: 380}, BUBBLE, STAGE, []));
+});
+
+// The teacher's Preview controls, docked at the right of a fullscreen room (cm 1651, 2026-12-22, a page of 1000 x 620): too
+// tall to go below, so the bubble has only the room beside them.
+const PREVIEW = {left: 576, top: 8, right: 992, bottom: 546};
+const PAGE = {width: 1000, height: 620};
+const BAR = {left: 296, top: 12, right: 988, bottom: 62};
+const CHIP = {left: 12, top: 68, right: 487, bottom: 107};
+const SAID = {width: 352, height: 167};
+
+test('the bubble keeps clear of the docked Preview controls, wherever the speaker is', () => {
+    for (const x of [100, 497, 620, 800, 990]) {
+        for (const y of [90, 240, 400]) {
+            const head = {left: x - 35, top: y + 20, right: x + 35, bottom: y + 90};
+            const drawn = box(placeBubble({x: x, y: y, behind: false}, SAID, PAGE, [BAR, CHIP, PREVIEW], head), SAID);
+            assert.ok(!overlaps(drawn, PREVIEW), `speaker at ${x}, ${y}: ${JSON.stringify(drawn)}`);
+            assert.ok(drawn.left >= 0 && drawn.top >= 0 && drawn.bottom <= PAGE.height, `inside: ${JSON.stringify(drawn)}`);
+            assert.ok(!overlaps(drawn, BAR), `clear of the toolbar too: ${JSON.stringify(drawn)}`);
+        }
+    }
+});
+
+test('a page too narrow for both keeps the bubble in the room, as without the controls', () => {
+    const page = {width: 390, height: 780};
+    const panel = {left: 206, top: 8, right: 382, bottom: 700};
+    const drawn = box(placeBubble({x: 195, y: 300, behind: false}, SAID, page, [panel]), SAID);
+    assert.ok(drawn.left >= 0 && drawn.right <= page.width, JSON.stringify(drawn));
+});
+
+test('what the bubble keeps clear of is looked for in the whole room, the docked controls beside its stage too', () => {
+    const asked = [];
+    const element = (name, found) => ({name: name, querySelectorAll: (what) => {
+        asked.push([name, what]);
+        return found;
+    }, closest: () => null});
+    const at = (left, top, right, bottom) => ({getBoundingClientRect: () => ({left: left, top: top, right: right, bottom: bottom})});
+    const viewport = element('viewport', [at(676, 58, 1092, 596), at(0, 0, 0, 0)]);
+    const stage = Object.assign(element('stage', []), {closest: (what) => (what === '.vrroom-viewport' ? viewport : null)});
+    // In the coordinates of the box the bubble is in; one that is not shown is left out.
+    assert.deepEqual(clearOf(stage, {left: 100, top: 50}), [PREVIEW]);
+    assert.equal(asked[0][0], 'viewport');
+    assert.ok(asked[0][1].includes('.vrroom-preview-docked'), asked[0][1]);
+    assert.deepEqual(clearOf(null, {left: 0, top: 0}), []);
 });
