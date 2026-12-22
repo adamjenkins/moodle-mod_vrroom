@@ -213,6 +213,20 @@ export const placesOf = (about) => {
 };
 
 /**
+ * One place of a room by its id, whatever anyone may be told of it: for the browser that walks a character to where someone
+ * else asked to go. What may be offered is theirs to know (placesOf(), by their own tasks), not this visitor's.
+ *
+ * @param {Object} about {scene, scenes, graph, people}
+ * @param {string} id
+ * @returns {Object|null} {id, name, target, size, floor}
+ */
+export const placeOfId = (about, id) => {
+    const place = candidates(about).find((one) => one.id === String(id));
+    return place ? {id: place.id, name: String(place.name || ''), target: place.target, size: place.size,
+        floor: place.floor} : null;
+};
+
+/**
  * The names of everything in a room that can be pointed at, for the room editor: as placesOf() names them, with nothing
  * left out but what has no name.
  *
@@ -357,7 +371,7 @@ export const withDirections = (source, places, words, takes = () => false) => {
  * @param {Object} scene The room.
  * @returns {string[]} Ids of its zones, things and people.
  */
-const pointable = (scene) => ['zones', 'interactables', 'characters'].flatMap((key) => listOf(scene && scene[key])
+export const pointable = (scene) => ['zones', 'interactables', 'characters'].flatMap((key) => listOf(scene && scene[key])
     .map((v) => String(v.id)));
 
 /**

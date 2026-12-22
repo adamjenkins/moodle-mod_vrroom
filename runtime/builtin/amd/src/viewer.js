@@ -3054,7 +3054,9 @@ const run = (p) => { // eslint-disable-line complexity
         drives: () => !p.live || !p.live.isJoined() || p.live.drivesActors(sceneid()),
         publish: (actors) => publishActors('characters', actors),
         // Leading the way (lead.js): in a live room not yet, there they point.
-        canLead: () => (!p.live || !p.live.isJoined()) && !isPanorama(),
+        // In a live room only where everyone sees the same walk: a shared world, and the actors on the poses.
+        canLead: () => (!p.live || !p.live.isJoined() || (worldsync.isShared() && p.live.sharesActors())) && !isPanorama(),
+        askLead: (id, place) => worldsync.askLead(id, place),
         canStand: (point) => controls.canStand(point),
         filming: () => cutscene.playing(),
         follow: (id) => {

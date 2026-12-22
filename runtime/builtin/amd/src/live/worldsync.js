@@ -338,7 +338,7 @@ export const stateFromKeys = (s) => {
  * Options: physics (physics.js API or null; a room without physical things has none loaded); characters
  * (characters.js API: sharedState(), applyShared(list, self), setTalker(id, who, on),
  * showGesture(id, word, who), knows(id), talkable(id), placeOf(id),
- * talkerOf(id), keepTalkers(keep), turnKeys(), applyTurns(state, self)); live() → the live controller or null
+ * talkerOf(id), keepTalkers(keep), turnKeys(), applyTurns(state, self), lead(id, who, place)); live() → the live controller or null
  * (isJoined(), sharesWorld(),
  * worldDriver(sceneid), selfId(), selfKind(), peerKind(peerid), sendWorld(message), peersIn(sceneid),
  * peerIdsIn(sceneid), unlinkedPeerIdsIn(sceneid), joinedAt(), setNotReady(on)); sceneid() → the room; whereIs(peerid)
@@ -1027,6 +1027,11 @@ export const createWorldSync = (o) => {
     const applyGesture = (peerid, intent) => {
         const [, key, value] = intent;
         const id = key.indexOf('gesture:') === 0 ? key.slice(8) : '';
+        const led = chars('ledTo') && id ? o.characters.ledTo(id) : '';
+        if (led && led !== peerid) {
+            // On its way with someone else.
+            return;
+        }
         // A gesture word, of a character of this room, from the one talking to it.
         if (id && typeof value === 'string' && GESTURE_WORD.test(value) && /-[0-9]{1,3}$/.test(value)
                 && chars('knows') && o.characters.knows(id) && chars('talkerOf') && o.characters.talkerOf(id) === peerid) {
@@ -1107,7 +1112,25 @@ export const createWorldSync = (o) => {
     };
 
     /**
-     * A set or talk intent: someone's claim on the room's day (room:dayclaim), a piece used up (use:), a contribution
+     * Someone asks a character to lead the way (lead:<character>, the place's number in the room: places.js pointable()): the
+     * authority walks it, if it is with nobody else and they stand within TALK_REACH.
+     *
+     * @param {string} peerid
+     * @param {string} id
+     * @param {*} place
+     */
+    const takeLead = (peerid, id, place) => {
+        const chest = chestOf(peerid);
+        const at = talkPlace(id);
+        if (chars('lead') && Number.isInteger(place) && chest && at
+                && Math.hypot(at[0] - chest[0], at[2] - chest[2]) <= TALK_REACH) {
+            o.characters.lead(id, peerid, place);
+        }
+    };
+
+    /**
+     * A set or talk intent: someone's claim on the room's day (room:dayclaim), a piece used up (use:), a character asked to
+     * lead the way (lead:), a contribution
      * to the room's shared values (onShared: madd:, mset:, mdec:, tadd:, tp:), else a character's.
      *
      * @param {string} peerid
@@ -1118,6 +1141,8 @@ export const createWorldSync = (o) => {
             takeDayClaim(intent[2]);
         } else if (intent[1].startsWith('use:')) {
             takeUseUp(peerid, intent[1].slice(4), intent[2]);
+        } else if (intent[1].startsWith('lead:')) {
+            takeLead(peerid, intent[1].slice(5), intent[2]);
         } else if (typeof o.onShared === 'function' && SHARED_INTENT.test(intent[1])) {
             o.onShared(peerid, intent[1], intent[2]);
         } else {
@@ -1726,6 +1751,19 @@ export const createWorldSync = (o) => {
                 talkdriver = l ? l.worldDriver(o.sceneid()) : '';
                 talksent = now();
                 send({i: [['talk', id, on ? 1 : 0]]});
+            }
+        },
+
+        /**
+         * This visitor asks a character to lead the way, when another browser walks it. Asked again until the room's state
+         * names them (characters.js): the driver may be changing hands.
+         *
+         * @param {string} id
+         * @param {number} place Its number in the room (places.js pointable()).
+         */
+        askLead(id, place) {
+            if (sharing() && !isAuthority()) {
+                send({i: [['set', 'lead:' + id, place]]});
             }
         },
 
