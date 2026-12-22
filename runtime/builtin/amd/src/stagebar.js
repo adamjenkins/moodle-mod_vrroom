@@ -105,15 +105,38 @@ const fullscreenElement = () => document.fullscreenElement || document.webkitFul
 const canFullscreen = (element) => !!(document.fullscreenEnabled || document.webkitFullscreenEnabled)
     && !!(element.requestFullscreen || element.webkitRequestFullscreen);
 
+/** @var {number} How long a fullscreen request that gives no promise may go unanswered (ms). */
+const FULLSCREEN_WAIT = 1000;
+
 /**
  * Enter fullscreen on an element.
  *
  * @param {HTMLElement} element The element.
- * @returns {Promise}
+ * @returns {Promise} Rejected when the browser refuses, or does not answer.
  */
-const enterFullscreen = (element) => Promise.resolve(
-    element.requestFullscreen ? element.requestFullscreen() : element.webkitRequestFullscreen()
-);
+const enterFullscreen = (element) => new Promise((resolve, reject) => {
+    if (element.requestFullscreen) {
+        resolve(element.requestFullscreen());
+        return;
+    }
+    // Safari's older prefixed call gives no promise: its events tell, and no event at all counts as a refusal, or the
+    // button would do nothing.
+    let timer = null;
+    const answered = () => {
+        clearTimeout(timer);
+        document.removeEventListener('webkitfullscreenchange', answered);
+        document.removeEventListener('webkitfullscreenerror', answered);
+        if (fullscreenElement() === element) {
+            resolve();
+        } else {
+            reject(new Error('fullscreen refused'));
+        }
+    };
+    document.addEventListener('webkitfullscreenchange', answered);
+    document.addEventListener('webkitfullscreenerror', answered);
+    timer = setTimeout(answered, FULLSCREEN_WAIT);
+    element.webkitRequestFullscreen();
+});
 
 /**
  * Leave fullscreen.

@@ -2821,6 +2821,19 @@ html.vrroom-noscroll body {
     transition: opacity 0.6s;
 }
 
+/* Beside the joystick on a phone held sideways (hudlayout.js) there may be less room than its words take. */
+.vrroom-keycapture > span {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.vrroom-keycapture > .btn {
+    flex: none;
+    white-space: nowrap;
+}
+
 .vrroom-keycapture[hidden] {
     display: none;
 }

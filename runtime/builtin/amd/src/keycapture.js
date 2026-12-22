@@ -26,6 +26,9 @@
  * fullscreen: any handler that uses it calls preventDefault()); an Escape nothing used releases the keyboard, as does
  * the "Leave keyboard control" button in the hint, or a click outside the room. After a release the next Tab starts
  * at the top of the page (its skip link, then the navigation). WCAG 2.1.2: there is always a stated way out.
+ * A finger (or a pen) captures too, but brings no hint: a phone has no keyboard to leave, and the hint would only cover
+ * the room. The first key pressed in the room, outside its form fields (a phone's own keyboard types there), brings it;
+ * the next touch takes it away again.
  *
  * The decisions are in keyAction() (dependency-free, so node --test loads it); createKeyCapture() wires the page.
  *
@@ -43,6 +46,9 @@ export const HINT_MS = 4000;
 
 /** @var {number} BACKDROP_MS How long Boost takes to close a drawer and take its backdrop away. */
 export const BACKDROP_MS = 400;
+
+/** @var {string[]} TOUCHES The pointers of a screen one touches (PointerEvent.pointerType). */
+const TOUCHES = ['touch', 'pen'];
 
 /** @var {string} What a form field is: these keep their keys. */
 const FIELDS = 'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="textbox"]';
@@ -197,13 +203,34 @@ export const createKeyCapture = (env) => {
         clearTimeout(fader);
         fader = setTimeout(() => hint.classList.add('vrroom-keycapture-faded'), HINT_MS);
     };
-    const capture = () => {
+    // How to leave is told once the keyboard is in use: at once for a mouse or a key, not for a finger.
+    const tell = () => {
+        if (hint.hidden) {
+            show();
+            env.announce(env.strings.on);
+        }
+    };
+    // A key pressed in the room, outside its form fields: a keyboard after all, on a device touched until now.
+    const tellOnKey = (action, where) => {
+        if (captured && action !== 'escape' && where !== 'field' && where !== 'page') {
+            tell();
+        }
+    };
+    const capture = (touch = false) => {
+        if (touch) {
+            clearTimeout(fader);
+            hint.hidden = true;
+        }
         if (captured) {
+            if (!touch) {
+                tell();
+            }
             return;
         }
         captured = true;
-        show();
-        env.announce(env.strings.on);
+        if (!touch) {
+            tell();
+        }
         if (typeof env.onCapture === 'function') {
             env.onCapture();
         }
@@ -239,8 +266,10 @@ export const createKeyCapture = (env) => {
                 inScroller(pointed)) {
             return;
         }
-        const action = keyAction({captured: captured, where: whereOf(e.target), key: e.key,
+        const where = whereOf(e.target);
+        const action = keyAction({captured: captured, where: where, key: e.key,
             modified: e.ctrlKey || e.altKey || e.metaKey});
+        tellOnKey(action, where);
         if (action === 'capture') {
             e.preventDefault();
             capture();
@@ -283,7 +312,7 @@ export const createKeyCapture = (env) => {
         pointed = env.root.contains(e.target) ? e.target : null;
         if (pointed) {
             if (!leave.contains(e.target)) {
-                capture();
+                capture(TOUCHES.includes(e.pointerType));
             }
             // A click on the room's picture gives it the focus (dragging to look keeps the page's focus otherwise).
             if (e.target === env.canvas) {
@@ -314,7 +343,7 @@ export const createKeyCapture = (env) => {
                 if (!under) {
                     return;
                 }
-                capture();
+                capture(TOUCHES.includes(e.pointerType));
                 pointed = under;
                 const control = under === env.canvas ? null
                     : under.closest('button, input, select, a[href], label, [role="button"]');
@@ -333,8 +362,8 @@ export const createKeyCapture = (env) => {
         e.preventDefault();
         release();
     };
-    const onHover = () => {
-        if (captured) {
+    const onHover = (e) => {
+        if (captured && !TOUCHES.includes(e.pointerType)) {
             show();
         }
     };
@@ -345,7 +374,7 @@ export const createKeyCapture = (env) => {
 
     return {
         captured: () => captured,
-        capture: capture,
+        capture: () => capture(),
         release: release,
         dispose() {
             clearTimeout(fader);

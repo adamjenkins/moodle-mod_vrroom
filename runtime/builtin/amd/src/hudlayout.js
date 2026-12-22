@@ -20,9 +20,11 @@
  * chip (keycapture.js, bottom left) rises above the seated bar (Stand up, Point, Raise hand) or the lectern's bar
  * when it would meet them (a seat at 1280 px, a phone). The stage gets
  * --vrroom-bar-below and --vrroom-pill-below, where the popovers under the bar and under the pill open (0.2.7).
- * At the foot, in one order: the bars (Stand up, the lectern's) stay, the keyboard chip clears them, and the room's
- * notices (bottom centre) clear both, so a notice is never under the Stand up bar. While it runs, the stage carries
- * data-vrroom-hudlayout and keycapture.js does not place the chip itself (one placer, 2026-12-15).
+ * At the foot, in one order: the bars (Stand up, the lectern's) and the coached tip stay, the keyboard chip clears
+ * them, and the room's notices (bottom centre) clear both, so a notice is never under the Stand up bar. While it runs,
+ * the stage carries data-vrroom-hudlayout and keycapture.js does not place the chip itself (one placer, 2026-12-15).
+ * On a touch screen none of the things placed here covers the joystick or the fly buttons beside it: one that would (a
+ * phone held sideways, where the room is low) moves to their right (2026-12-22).
  *
  * @module     vrroomruntime_builtin/hudlayout
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -75,6 +77,23 @@ export const chipBottom = (o) => {
 export const noticesBottom = (o) => (o.atTop ? null : chipBottom({chipBottom: o.noticesBottom, chip: o.notices,
     bars: o.bars, stageBottom: o.stageBottom}));
 
+/**
+ * Where a thing that would cover the joystick or the fly buttons goes instead: to their right.
+ *
+ * @param {Object} o {box: DOMRect of the thing at its own place, keep: DOMRect[] (the joystick, the fly buttons; an empty
+ *     rectangle for one not shown), stage: DOMRect}
+ * @returns {Object|null} {left, width (the most it may take)} in pixels from the stage's left, or null when it covers none
+ */
+export const beside = (o) => {
+    const keep = o.keep.filter((r) => r.width > 0 && r.height > 0);
+    const covers = (r) => across(o.box, r) && o.box.height > 0 && o.box.top < r.bottom && r.top < o.box.bottom;
+    if (!keep.some(covers)) {
+        return null;
+    }
+    const left = Math.max(...keep.map((r) => r.right)) - o.stage.left + GAP;
+    return {left: left, width: Math.max(0, o.stage.width - left - GAP)};
+};
+
 /** @var {string} The stylesheet's phone layout (styles.css), where the notices go under the buttons at the top. */
 const PHONE = '(max-width: 575.98px), (pointer: coarse) and (max-height: 500px)';
 
@@ -87,6 +106,34 @@ const PHONE = '(max-width: 575.98px), (pointer: coarse) and (max-height: 500px)'
 export const belowPx = (edge) => (edge > 0 ? Math.round(edge + GAP) + 'px' : '');
 
 /**
+ * Put a thing back at the stylesheet's place across the room, before it is measured.
+ *
+ * @param {HTMLElement} el
+ */
+const resetAcross = (el) => {
+    el.style.left = '';
+    el.style.maxWidth = '';
+    el.style.transform = '';
+};
+
+/**
+ * Move a thing off the joystick and the fly buttons, when it covers one.
+ *
+ * @param {HTMLElement} stage The room's stage.
+ * @param {HTMLElement} el The thing, at its place up and down.
+ */
+const clearStick = (stage, el) => {
+    const keep = ['.vrroom-stick', '[data-region="vrroom-fly-pad"]'].map((selector) => stage.querySelector(selector))
+        .filter((part) => part).map((part) => part.getBoundingClientRect());
+    const place = beside({box: el.getBoundingClientRect(), keep: keep, stage: stage.getBoundingClientRect()});
+    if (place) {
+        el.style.left = Math.round(place.left) + 'px';
+        el.style.maxWidth = Math.floor(place.width) + 'px';
+        el.style.transform = 'none';
+    }
+};
+
+/**
  * Keep the corners clear while the room is shown.
  *
  * @param {HTMLElement} stage The room's stage.
@@ -96,7 +143,8 @@ export const keepClear = (stage) => {
     const bar = stage.querySelector('.vrroom-hud-buttons');
     const corner = stage.querySelector('.vrroom-hud-topleft');
     const carry = stage.querySelector('[data-region="vrroom-carrybar"]');
-    const feet = ['.vrroom-standup', '.vrroom-lecternbar'];
+    const flypad = stage.querySelector('[data-region="vrroom-fly-pad"]');
+    const feet = ['.vrroom-standup', '.vrroom-lecternbar', '.vrroom-coach'];
     const notices = stage.querySelector('[data-region="vrroom-notices"]');
     if (!bar || !corner || typeof window.ResizeObserver !== 'function') {
         return () => null;
@@ -121,7 +169,9 @@ export const keepClear = (stage) => {
         }
         const lowest = Math.max(barrect.bottom, corner.getBoundingClientRect().bottom) - stagetop;
         if (carry) {
+            resetAcross(carry);
             carry.style.top = (lowest + GAP) + 'px';
+            clearStick(stage, carry);
         }
         // The popovers that open under the bar (More, People, settings, dances...) and under the pill (progress) take
         // their tops from these, so a bar on two rows (a phone in a live room) is not covered by them.
@@ -131,6 +181,7 @@ export const keepClear = (stage) => {
         const chip = stage.querySelector('[data-region="vrroom-keycapture"]');
         if (chip) {
             chip.style.bottom = '';
+            resetAcross(chip);
             if (!chip.hidden) {
                 const own = parseFloat(window.getComputedStyle(chip).bottom) || 0;
                 const bars = feet.map((selector) => stage.querySelector(selector)).filter((el) => el)
@@ -140,11 +191,13 @@ export const keepClear = (stage) => {
                 if (bottom !== own) {
                     chip.style.bottom = Math.round(bottom) + 'px';
                 }
+                clearStick(stage, chip);
             }
         }
         // The notices (a house rule's warning nobody near says, a say effect, a locked station): last, clear of both.
         if (notices) {
             notices.style.bottom = '';
+            resetAcross(notices);
             const own = parseFloat(window.getComputedStyle(notices).bottom) || 0;
             const bars = feet.map((selector) => stage.querySelector(selector)).filter((el) => el);
             if (chip && !chip.hidden) {
@@ -156,12 +209,14 @@ export const keepClear = (stage) => {
             if (bottom !== null && bottom !== own) {
                 notices.style.bottom = Math.round(bottom) + 'px';
             }
+            clearStick(stage, notices);
         }
         busy = false;
     };
     const resize = new window.ResizeObserver(() => window.requestAnimationFrame(layout));
     // The notices grow as one comes (layout() moves them, which no observer sees).
-    [stage, bar, corner, notices].filter((el) => el).forEach((el) => resize.observe(el));
+    // The carried thing's buttons and the fly buttons have a size only while they show.
+    [stage, bar, corner, notices, carry, flypad].filter((el) => el).forEach((el) => resize.observe(el));
     // The bars at the foot change size as their buttons come and go (sitting down, a lectern).
     feet.map((selector) => stage.querySelector(selector)).filter((el) => el).forEach((el) => resize.observe(el));
     // The pill's text changes with the next task.
