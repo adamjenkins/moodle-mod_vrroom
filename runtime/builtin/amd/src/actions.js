@@ -20,8 +20,9 @@
  * sort of like the pointing"). How each one moves is in live/avatarmotion-lazy. How to add one: dev-docs
  * mavr/moodle-mod_vrroom/HOWTO-add-an-action.md.
  *
- * Three kinds: a gesture (what someone does while speaking), a move (a dance or flourish of the whole body) and an act
- * (what one person does to another in a scene).
+ * Four kinds: a gesture (what someone does while speaking), a move (a dance or flourish of the whole body), an act (what
+ * one person does to another in a scene) and a walk (a character goes somewhere: a line that points asks for it with
+ * lead: true, so a site without it still points; cut scenes and avatars do not know it).
  *
  * @module     vrroomruntime_builtin/actions
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -101,11 +102,20 @@ export const ACTS = Object.freeze({
     stumble: Object.freeze({duration: 2000, hold: true, travel: 1.0, lurch: 850}),
 });
 
+/**
+ * The walks: "Lead the way" (lead.js) takes the one spoken to to the place the line points at. says: the gesture made with
+ * the line. A character that cannot (no way there on foot, seated, kept in place by its author) makes the line's own gesture.
+ */
+const walks = {
+    lead: Object.freeze({needs: Object.freeze(['target']), says: 'beckon'}),
+};
+
 /** The library: kind => Map(id => entry). */
 const library = {
     gesture: new Map(Object.entries(gestures)),
     move: new Map(Object.entries(MOVES)),
     act: new Map(Object.entries(ACTS)),
+    walk: new Map(Object.entries(walks)),
 };
 
 /**
@@ -128,7 +138,7 @@ export const register = (id, entry) => {
 /**
  * An action of the library.
  *
- * @param {string} kind gesture, move or act.
+ * @param {string} kind gesture, move, act or walk.
  * @param {string} id
  * @returns {Object|null} Its entry, or null: the library has none by that name.
  */
@@ -137,7 +147,7 @@ export const entryOf = (kind, id) => library[kind].get(id) || null;
 /**
  * The names of a kind's actions, in the order a list shows them.
  *
- * @param {string} kind gesture, move or act.
+ * @param {string} kind gesture, move, act or walk.
  * @returns {string[]}
  */
 export const idsOf = (kind) => Array.from(library[kind].keys());

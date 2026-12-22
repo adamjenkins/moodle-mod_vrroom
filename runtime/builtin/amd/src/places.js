@@ -118,7 +118,8 @@ const candidates = (about) => {
         const portal = t.kind === 'portal';
         const to = portal ? listOf(scenes).find((s) => String(s.id) === String((t.target || {}).scene)) : null;
         return {id: String(t.id), name: elsewhere(to) || t.name, target: t.position.map(Number), rank: portal ? 0 : 3,
-            landmark: true, low: Number(t.position[1]), high: Number(t.position[1]) + TALL};
+            landmark: true, low: Number(t.position[1]), high: Number(t.position[1]) + TALL,
+            size: null, floor: Number(t.position[1])};
     });
     const zones = listOf(scene.zones).filter((z) => isPoint(z.center)).map((z) => {
         const to = elsewhere(doors.get(String(z.id)));
@@ -126,11 +127,12 @@ const candidates = (about) => {
         // A task's zone may carry the task's own words ("Go into the café and up to the counter"): no name of a place.
         return {id: String(z.id), name: to || (tasks.has(sameName(z.name)) ? '' : z.name), target: z.center.map(Number),
             rank: to ? 0 : 1, landmark: !!to || !(waited.has(String(z.id)) || stands(z)),
-            low: Number(z.center[1]) - tall / 2, high: Number(z.center[1]) + tall / 2};
+            low: Number(z.center[1]) - tall / 2, high: Number(z.center[1]) + tall / 2,
+            size: Array.isArray(z.size) ? z.size.map(Number) : null, floor: Number(z.center[1]) - tall / 2};
     });
     const others = listOf(people).filter((q) => isPoint(q.at)).map((q) => ({id: String(q.id), name: q.name,
         target: [Number(q.at[0]), Number(q.at[1]) + 1.4, Number(q.at[2])], rank: 2,
-        low: Number(q.at[1]), high: Number(q.at[1]) + TALL}));
+        low: Number(q.at[1]), high: Number(q.at[1]) + TALL, size: null, floor: Number(q.at[1])}));
     return things.concat(zones, others);
 };
 
@@ -190,7 +192,7 @@ export const wordsFor = (place, places, at, visitor, words) => {
  * @param {Object} about {scene, scenes, graph, people ([{id, name, at}], the room's characters now), self (the
  *     character's id), at (its feet), visitor (the visitor's feet), words (as wordsFor()), done(objectiveid),
  *     gone(id) (hidden, locked or taken)}
- * @returns {Object[]} [{id, name, target: [x, y, z], words}]
+ * @returns {Object[]} [{id, name, target: [x, y, z], size (a zone's, else null), floor (m, under it), words}]
  */
 export const placesOf = (about) => {
     const own = new Map(listOf(about.scene.places).map((p) => [String(p.id), p]));
@@ -207,7 +209,7 @@ export const placesOf = (about) => {
         .filter((place) => !names.has(sameName(place.name)) && !!names.add(sameName(place.name)))
         .slice(0, LIMITS.places);
     return places.map((place) => ({id: place.id, name: place.name, target: place.target,
-        words: wordsFor(place, places, about.at, about.visitor, about.words)}));
+        size: place.size, floor: place.floor, words: wordsFor(place, places, about.at, about.visitor, about.words)}));
 };
 
 /**
@@ -252,7 +254,7 @@ export const guidanceOf = (session, config, taken = []) => {
  */
 export const loadWords = (getStrings) => {
     const keys = WORD_KEYS.concat('placenextto', 'placeup', 'placedown', 'directions', 'directionsask', 'directionsnone',
-        'directionsanswer');
+        'directionsanswer', 'directionstake', 'directionsway');
     return getStrings(keys.map((key) => ({key: key, component: 'vrroomruntime_builtin',
         param: {name: '{name}', words: '{words}', where: '{where}', place: '{place}'}})))
         .then((texts) => Object.fromEntries(keys.map((key, i) => [key, texts[i]])));
@@ -286,19 +288,24 @@ export const placeNamed = (text, places) => {
  * @param {Object} source characters.js scriptedSource().
  * @param {Function} places () => placesOf() now.
  * @param {Object} words {directions ("Where is...?"), directionsask, directionsnone, directionsanswer (with {name} and
- *     {words})}
+ *     {words}), directionstake ("Can you take me there?"), directionsway ("This way.")}
+ * @param {Function} [takes] (place id) → whether the character can walk the visitor there now ("Lead the way").
  * @returns {Object} The same {start, choose}.
  */
-export const withDirections = (source, places, words) => {
+export const withDirections = (source, places, words, takes = () => false) => {
     let line = null;
     let listed = null;
+    // The place just told, when the character can take the visitor there.
+    let told = '';
     const offer = (turn, said = {}) => {
         line = turn;
         listed = null;
-        if (!turn || turn.ending || !places().length) {
+        told = said.point && takes(said.point) ? said.point : '';
+        // One who sets off with the visitor answers nothing more.
+        if (!turn || turn.ending || !places().length || (turn.lead && takes(turn.point))) {
             return Object.assign({}, turn, said);
         }
-        return Object.assign({}, turn, {replies: turn.replies.concat(words.directions)}, said);
+        return Object.assign({}, turn, {replies: turn.replies.concat(told ? words.directionstake : [], words.directions)}, said);
     };
     return {
         start: () => offer(source.start()),
@@ -317,6 +324,9 @@ export const withDirections = (source, places, words) => {
             }
             if (index < line.replies.length) {
                 return offer(source.choose(index));
+            }
+            if (told && index === line.replies.length) {
+                return {text: words.directionsway, gesture: 'point', point: told, lead: true, ending: '', replies: []};
             }
             listed = places().slice(0, LIMITS.offered);
             return {text: words.directionsask, gesture: '', ending: '',

@@ -1261,6 +1261,10 @@ final class scene_validator {
                 // Whether they give directions ("Where is...?"); missing: no.
                 $errors[] = get_string('scenecheck_directions', 'mod_vrroom', $where);
             }
+            if (array_key_exists('leads', $c) && !is_bool($c['leads'])) {
+                // Whether they walk someone to a place ("Lead the way"); missing: no, they point.
+                $errors[] = get_string('scenecheck_leads', 'mod_vrroom', $where);
+            }
             foreach (['persona', 'goal'] as $key) {
                 if (array_key_exists($key, $c) && !$text($c[$key])) {
                     $errors[] = get_string(
@@ -1317,6 +1321,13 @@ final class scene_validator {
                 if (array_key_exists('point', $line) && !self::pointable($line['point'], $context['pointable'] ?? [])) {
                     // What the line's point gesture points at (characters.js pointOptions()).
                     $errors[] = get_string('scenecheck_line_point', 'mod_vrroom', $at);
+                }
+                if (
+                    array_key_exists('lead', $line)
+                    && ($line['lead'] !== true || ($line['gesture'] ?? null) !== 'point' || !is_string($line['point'] ?? null))
+                ) {
+                    // Leading the way: they walk the visitor to what the line points at (a site without it just points).
+                    $errors[] = get_string('scenecheck_line_lead', 'mod_vrroom', $at);
                 }
                 $replies = $line['replies'] ?? [];
                 if (!is_array($replies) || !array_is_list($replies) || count($replies) > self::MAX_REPLIES) {

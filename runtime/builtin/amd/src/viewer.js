@@ -66,6 +66,7 @@ import {createTextScreens} from 'vrroomruntime_builtin/textscreens';
 import {createFadeVeil} from 'vrroomruntime_builtin/fadeveil';
 import {createExhibits, insideSceneId, insideEventId} from 'vrroomruntime_builtin/exhibit';
 import {createInside} from 'vrroomruntime_builtin/exhibitinside';
+import {createLeadFollow} from 'vrroomruntime_builtin/lead';
 import {createCharacters, attentionOf} from 'vrroomruntime_builtin/characters';
 import {createHouseRules, rulesOf, tapeLine} from 'vrroomruntime_builtin/houserules';
 import {createCutScene, registerScene} from 'vrroomruntime_builtin/cutscene';
@@ -2329,6 +2330,7 @@ const run = (p) => { // eslint-disable-line complexity
         onClick: (ndc) => {
             // Whatever walk was under way, the next one is the visitor's own.
             ledwalk = false;
+            leadfollow.stop();
             // Getting on or off a thing ridden (ride.js), then picking up, putting down (physics): before the room's
             // things, so a carried thing goes where clicked.
             if (ride.click(ndc) || carry.click(ndc)) {
@@ -2982,6 +2984,14 @@ const run = (p) => { // eslint-disable-line complexity
         findPath: (from, to) => controls.findPathBetween(from, to),
         drives: () => !p.live || !p.live.isJoined() || p.live.drivesActors(sceneid()),
         publish: (actors) => publishActors('characters', actors),
+        // Leading the way (lead.js): in a live room not yet, there they point.
+        canLead: () => (!p.live || !p.live.isJoined()) && !isPanorama(),
+        canStand: (point) => controls.canStand(point),
+        filming: () => cutscene.playing(),
+        follow: (id) => {
+            leadfollow.start(id);
+            canvas.focus({preventScroll: true});
+        },
         // One state for everyone (live "world1"): whom each faces and its gestures; the lines stay private.
         shared: () => worldsync.isShared(),
         where: (peerid) => (peerfeet.get(peerid) || {}).feet || null,
@@ -3106,7 +3116,7 @@ const run = (p) => { // eslint-disable-line complexity
             script: (id, at, yaw) => characters.script(id, at, yaw),
             release: (id) => characters.release(id),
             avatarOf: (id) => characters.avatarOf(id),
-            placeOf: (id) => characters.placeOf(id),
+            placeOf: (id) => characters.postPlaceOf(id),
             facingOf: (id) => characters.facingOf(id),
         },
         say: (text, at, who) => characters.say(who ? personName(who)
@@ -4919,6 +4929,23 @@ const run = (p) => { // eslint-disable-line complexity
         canvas.focus({preventScroll: true});
     };
 
+    // Following a character that leads the way, for as long as the visitor wants: any move of their own ends it.
+    const leadfollow = createLeadFollow({controls: controls, placeOf: (id) => characters.placeOf(id),
+        leads: (id) => !xrmode && !cutscene.playing() && seats.current() === 0 && characters.leadsMe(id)});
+    const walksAlone = () => {
+        leadfollow.stop();
+        characters.walked();
+    };
+    canvas.addEventListener('keydown', (e) => {
+        if (/^(Arrow(Up|Down|Left|Right)|Key[WASDQE])$/.test(e.code) && !e.altKey && !e.ctrlKey && !e.metaKey) {
+            walksAlone();
+        }
+    }, {signal: pagelisteners.signal});
+    const stickregion = region(root, 'vrroom-stick');
+    if (stickregion) {
+        stickregion.addEventListener('pointerdown', walksAlone, {signal: pagelisteners.signal});
+    }
+
     // Frame loop. THREE.Timer (not the deprecated THREE.Clock) skips the time a hidden tab was away.
     const timer = new THREE.Timer();
     timer.connect(document);
@@ -4939,6 +4966,7 @@ const run = (p) => { // eslint-disable-line complexity
      */
     const updateFrame = (dt, frame) => {
         tickPeople();
+        leadfollow.tick(Date.now());
         if (!xrmode) {
             // A cut scene holds the visitor still.
             if (!cutscene.playing()) {

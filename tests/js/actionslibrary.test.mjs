@@ -44,6 +44,7 @@ test('every action has its words in the room editor; a point is "Point the way" 
         assert.ok(STRINGS['editorgesture_' + id], 'editorgesture_' + id);
         assert.ok(STRINGS['editorcutscenegesture_' + id], 'editorcutscenegesture_' + id);
     });
+    idsOf('walk').forEach((id) => assert.ok(STRINGS['editorgesture_' + id], id));
     idsOf('act').forEach((id) => assert.ok(STRINGS['editorcutsceneact_' + id], id));
     idsOf('move').forEach((id) => assert.ok(STRINGS['editorcutscenedance_' + id], id));
     assert.equal(STRINGS.editorgesture_point, 'Point the way');

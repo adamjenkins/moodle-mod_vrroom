@@ -58,6 +58,10 @@ export const normalise = (dialogue, first = '') => {
             // What a pointing line points at (a door zone, a thing, or [x, y, z]): kept, so saving here never drops it.
             lines[id].point = JSON.parse(JSON.stringify(line.point));
         }
+        if (line.lead === true && line.gesture === 'point' && typeof line.point === 'string') {
+            // "Lead the way" there, not only a point at it.
+            lines[id].lead = true;
+        }
         if (Array.isArray(line.replies) && line.replies.length) {
             lines[id].replies = line.replies.map((r) => {
                 const reply = r.end !== undefined ? {text: String(r.text || ''), end: String(r.end)}

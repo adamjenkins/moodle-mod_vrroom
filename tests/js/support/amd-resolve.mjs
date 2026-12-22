@@ -37,8 +37,8 @@ export const setUserPreference = () => Promise.resolve();
 export default new Proxy({}, {get: () => none});
 export const getString = strings;
 export const get_string = strings;
-export const getStrings = (list) => Promise.resolve(list.map(() => ''));
-export const get_strings = (list) => Promise.resolve(list.map(() => ''));`;
+export const getStrings = (list) => Promise.resolve(list.map((one) => (globalThis.vrroomTestStrings || {})[one.key] || ''));
+export const get_strings = (list) => Promise.resolve(list.map((one) => (globalThis.vrroomTestStrings || {})[one.key] || ''));`;
 
 /**
  * Map a Moodle module name of this plugin to its source file.

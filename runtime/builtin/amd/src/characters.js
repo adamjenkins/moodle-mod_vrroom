@@ -51,6 +51,10 @@
  * turns the character to that same person. The dialogue itself stays private: the others see the character turn to
  * the person talking and make its gestures, never its lines or the replies.
  *
+ * Leading the way (lead.js; a character with leads: true): asked to, by a line of its dialogue or after "Where is...?", it
+ * walks the visitor to a place, waits for one who falls behind, points the place out and goes back to its post or its
+ * round. The visitor walks after it, or follows it by choice (env.follow).
+ *
  * Taking turns: several people may have a character's dialogue open at once, but it faces, stays for and gestures to one
  * of them; the others wait in the order they came. When that one stops, leaves or goes quiet (TALK_QUIET), the one who has
  * waited longest has it at once, and a patrolling character walks up to them. Whoever waits sees a small hourglass in the
@@ -69,8 +73,9 @@ import {isRepeat} from 'vrroomruntime_builtin/poke';
 import {firstHolding} from 'vrroomruntime_builtin/conditions';
 import {offeredReplies, createItemIcon} from 'vrroomruntime_builtin/inventory';
 import {createFreeTalk, MAX_SAY} from 'vrroomruntime_builtin/freetalk';
-import {needsTarget} from 'vrroomruntime_builtin/actions';
-import {loadWords, placesOf, placeNamed, withDirections, pointWord, wordTurn} from 'vrroomruntime_builtin/places';
+import {entryOf, needsTarget} from 'vrroomruntime_builtin/actions';
+import {LEAD, crosses, lengthOf, nextStep, paceWith, wayTo} from 'vrroomruntime_builtin/lead';
+import {loadWords, placesOf, placeNamed, withDirections, pointWord, wordTurn, doorsOf} from 'vrroomruntime_builtin/places';
 
 /** @var {number} How near (m) a visitor must come for a character to turn to them. */
 const NEAR = 3;
@@ -119,6 +124,12 @@ const YOURS_AFTER = 400;
 const GONE_FOR = 1000;
 /** @var {number} Most people of one character's list whose order the driver sends. */
 const MAX_TURNS = 30;
+/** @var {number} How long (ms) a character that is to lead the way says so before it sets off. */
+const LEAD_AFTER = 900;
+/** @var {number} How fast (degrees a second) a character that leads turns to whom it waits for, and to its post. */
+const LEAD_TURN = 240;
+/** @var {number} The longest step (s) a leading character takes in one frame: a stalled page does not throw it ahead. */
+const LEAD_STEP = 0.25;
 /** @var {number[]} Actor states sent to followers: standing still, walking, pausing at a point. */
 export const STATES = {still: 0, walking: 1, pausing: 2};
 
@@ -246,6 +257,9 @@ export const scriptedSource = (dialogue, options = {}) => {
         if (line.point !== undefined && line.point !== null && line.point !== '') {
             // What a pointing line points at (pointOptions()).
             out.point = line.point;
+        }
+        if (line.lead === true) {
+            out.lead = true;
         }
         return withItems(out, shown);
     };
@@ -610,7 +624,9 @@ const showTag = (person, shown) => {
  *     the room is drawn from now, when not camera: a cut scene's, the follow view's), facts() (optional: the
  *     condition facts now, for a conversation that starts by condition), fill(text) (optional: the room clock's
  *     {time:name} written out), showItem(itemid) (optional: a reply that shows an item was chosen; records "showed
- *     item <id>"), item(itemid) (optional: {name, text, icon} of an item, for its card beside the bubble)}
+ *     item <id>"), item(itemid) (optional: {name, text, icon} of an item, for its card beside the bubble), canLead()
+ *     (optional: whether characters may lead someone in this room now), canStand(point) (optional), follow(id) (optional:
+ *     the visitor chose to follow the character that leads them)}
  * @returns {Object} {setRoom(root, doc, environment), click(ndc), activate(), posts(), seats(), close(),
  *     update(dt, nowms), applyRemote(list), state(), testBubble(), warn(id, line), say(name, line, at), hush(), dispose()}
  */
@@ -703,7 +719,11 @@ export const createCharacters = (THREE, env) => {
         })
         .catch((e) => Log.debug(e));
     // Waiting for a character, and having it: {name} is filled in when it is said.
-    const turnwords = {waiting: '', yours: ''};
+    const turnwords = {waiting: '', yours: '', follow: ''};
+    getString('personfollow', 'vrroomruntime_builtin', '{name}').then((word) => {
+        turnwords.follow = word;
+        return undefined;
+    }).catch((e) => Log.debug(e));
     ['waiting', 'yours'].forEach((key) => getString('characterturn' + key, 'vrroomruntime_builtin', '{name}').then((word) => {
         turnwords[key] = word;
         return undefined;
@@ -996,7 +1016,7 @@ export const createCharacters = (THREE, env) => {
         if (!t.path) {
             t.path = pathTo(person.at, t.points[t.index]);
         }
-        if (everyone().some((q) => ahead(q, YIELD))) {
+        if (everyone().concat(people.filter((q) => q.lead && q !== person).map((q) => q.at)).some((q) => ahead(q, YIELD))) {
             t.blocked += dt;
             t.state = STATES.still;
             if (t.blocked >= YIELD_AFTER) {
@@ -1087,6 +1107,266 @@ export const createCharacters = (THREE, env) => {
         t.state = STATES.walking;
         pose(person);
         return true;
+    };
+
+    /**
+     * Whether something else moves and turns a character now: a cut scene (script()), its way with someone (guide()), or
+     * its round.
+     *
+     * @param {Object} person The character.
+     * @returns {boolean}
+     */
+    const isMoved = (person) => !!person.scripted || !!person.lead
+        || (!!person.patrol && person.patrol.state === STATES.walking);
+
+    /**
+     * The posts the walker stops at move with the characters that walk (at most twice a second).
+     *
+     * @param {number} nowms Milliseconds.
+     */
+    const movePosts = (nowms) => {
+        if (nowms - postsat > 500 && env.onPosts) {
+            postsat = nowms;
+            env.onPosts();
+        }
+    };
+
+    /**
+     * Whether a character can lead the visitor somewhere now: one that leads, on its feet, with nobody else to lead, in a
+     * room of one's own (step 1: in a live room it points).
+     *
+     * @param {Object} person The character.
+     * @returns {boolean}
+     */
+    const canLead = (person) => person.data.leads === true && !person.seated && !person.scripted && !!person.avatar
+        && (typeof env.canLead !== 'function' || env.canLead());
+
+    /**
+     * The way a character would lead the visitor to a place.
+     *
+     * @param {Object} person The character.
+     * @param {string} id The place.
+     * @returns {Object|null} {place, points}, or null: it cannot, or there is no way on foot
+     */
+    const leadWay = (person, id) => {
+        const place = canLead(person) ? placesNow(person).find((p) => p.id === id) : null;
+        const points = place && typeof env.findPath === 'function'
+            ? wayTo(person.at, place, env.findPath, env.canStand || (() => true)) : null;
+        return points && !crosses([person.at].concat(points), closedZones(id)) ? {place: place, points: points} : null;
+    };
+
+    /**
+     * The zones nobody is led through on the way to somewhere else: the doors to other rooms, and those of house rules.
+     *
+     * @param {string} id The place gone to.
+     * @returns {Object[]} The scene's zones.
+     */
+    const closedZones = (id) => {
+        const about = typeof env.guidance === 'function' ? env.guidance() : null;
+        const doors = about ? doorsOf(about.graph, about.scenes) : new Map();
+        const ruled = new Set((Array.isArray(scene.houserules) ? scene.houserules : []).map((rule) => String(rule.zone)));
+        return (Array.isArray(scene.zones) ? scene.zones : []).filter((zone) => String(zone.id) !== id
+            && (doors.has(String(zone.id)) || ruled.has(String(zone.id))));
+    };
+
+    /**
+     * Whether the one led is nearer the place than their guide, by the ways on foot (looked up twice a second).
+     *
+     * @param {Object} person The character.
+     * @param {number[]} p Their feet.
+     * @param {number} dt Seconds.
+     * @returns {boolean}
+     */
+    const isAhead = (person, p, dt) => {
+        const lead = person.lead;
+        lead.looked -= dt;
+        if (lead.looked <= 0) {
+            lead.looked = 0.5;
+            const end = lead.path[lead.path.length - 1] || person.at;
+            const way = env.findPath(p, end);
+            const theirs = way ? Number(way.length) : Infinity;
+            lead.ahead = theirs < lengthOf([person.at].concat(lead.path)) + 0.5;
+        }
+        return lead.ahead;
+    };
+
+    /**
+     * Send a character off with someone. A place asked for on the way takes the place of the last one.
+     *
+     * @param {Object} person The character.
+     * @param {Object} way leadWay().
+     * @param {string} who 'me' or a peer id.
+     */
+    const setOff = (person, way, who) => {
+        const was = person.lead;
+        person.lead = {who: who, place: way.place, path: way.points, looked: 0, ahead: false,
+            step: 'go', waited: 0, closest: null, fresh: false,
+            after: LEAD_AFTER, blocked: 0, pace: LEAD.slow, theirs: 0, last: null, walks: false,
+            home: was ? was.home : {at: person.at.slice(), facing: person.patrol ? person.facing : person.yaw}};
+    };
+
+    /**
+     * Turn a character towards a yaw.
+     *
+     * @param {Object} person The character.
+     * @param {number} want Degrees.
+     * @param {number} dt Seconds.
+     * @returns {boolean} Whether it faces that way.
+     */
+    const turnTowards = (person, want, dt) => {
+        const delta = ((want - person.facing + 540) % 360) - 180;
+        const step = Math.max(-LEAD_TURN * dt, Math.min(LEAD_TURN * dt, delta));
+        person.facing += step;
+        pose(person);
+        return Math.abs(delta - step) < 1;
+    };
+
+    /**
+     * Walk a leading character on along its path for one frame: it waits for someone in its way, then steps round them.
+     *
+     * @param {Object} person The character.
+     * @param {number} dt Seconds.
+     * @param {number} pace m/s.
+     * @returns {boolean} Whether its way is walked.
+     */
+    const leadOn = (person, dt, pace) => {
+        const lead = person.lead;
+        lead.walks = false;
+        if (!lead.path.length) {
+            return true;
+        }
+        const next = lead.path.find((q) => Math.hypot(q[0] - person.at[0], q[2] - person.at[2]) > 0.05) || lead.path[0];
+        const others = everyone().concat(people.filter((q) => q !== person).map((q) => q.at));
+        if (others.some((q) => Math.abs(q[1] - person.at[1]) < 1.5 && inFront(person, q, YIELD, bearingTo(person, next)))) {
+            lead.blocked += dt;
+            if (lead.blocked < 1) {
+                return false;
+            }
+            // Round them: to its right, else its left, then on.
+            const yaw = bearingTo(person, next) * Math.PI / 180;
+            const beside = [-1, 1].map((s) => [person.at[0] + (Math.cos(yaw) * s + Math.sin(yaw)) * ASIDE, person.at[1],
+                person.at[2] + (-Math.sin(yaw) * s + Math.cos(yaw)) * ASIDE]).find((q) => !env.canStand || env.canStand(q));
+            if (beside && lead.path[0] !== lead.beside) {
+                lead.beside = beside;
+                lead.path = [beside].concat(lead.path);
+            }
+        }
+        lead.blocked = 0;
+        const moved = walkAlong(lead.path, person.at, pace * dt);
+        person.at = moved.at;
+        lead.path = moved.points;
+        lead.walks = true;
+        if (moved.heading !== null) {
+            const want = moved.heading * 180 / Math.PI;
+            turnTowards(person, want, dt * 2);
+        }
+        pose(person);
+        return moved.arrived;
+    };
+
+    /**
+     * What a guide sees of the one it leads: where they are, how far off, whether they are ahead of it; and how fast they walk
+     * (lead.theirs), evened out over about half a second.
+     *
+     * @param {Object} person The character (person.lead).
+     * @param {number} seconds Since the last frame.
+     * @returns {Object} {p (their feet, or null), gap (m, or null), ahead}
+     */
+    const seesLed = (person, seconds) => {
+        const lead = person.lead;
+        const p = whereIs(lead.who);
+        if (p && lead.last && seconds > 0) {
+            const speed = Math.hypot(p[0] - lead.last[0], p[2] - lead.last[2]) / seconds;
+            lead.theirs += (Math.min(LEAD.fast, speed) - lead.theirs) * Math.min(1, seconds * 2);
+        }
+        lead.last = p ? p.slice() : null;
+        return {p: p,
+            // Up or down a floor is further than it looks.
+            gap: p ? Math.hypot(p[0] - person.at[0], p[2] - person.at[2], (p[1] - person.at[1]) * 3) : null,
+            ahead: !!p && (lead.step === 'go' || lead.step === 'wait') && isAhead(person, p, seconds)};
+    };
+
+    /** What a guide does at each step (lead.js nextStep()): (person, dt, sees) with sees from seesLed(). */
+    const STEPS = {
+        go: (person, dt, {ahead}) => {
+            const lead = person.lead;
+            if (lead.fresh) {
+                // On again after a wait: somebody may stand in the old way.
+                lead.path = (leadWay(person, lead.place.id) || {points: lead.path}).points;
+            }
+            lead.pace += (paceWith(lead.theirs, ahead) - lead.pace) * Math.min(1, dt * 3);
+            leadOn(person, dt, lead.pace);
+        },
+        wait: (person, dt, {p}) => {
+            person.lead.walks = false;
+            person.avatar.lookAt([p[0], p[1] + HEAD, p[2]]);
+            turnTowards(person, bearingTo(person, p), dt);
+            if (person.lead.fresh) {
+                person.avatar.gesture('beckon', {});
+            }
+        },
+        show: (person, dt) => {
+            const lead = person.lead;
+            lead.walks = false;
+            if (lead.fresh) {
+                person.avatar.lookAt(null);
+                gestureTo(person, {gesture: 'point', point: lead.place.id}, () => whereIs(lead.who));
+            }
+            turnToPoint(person, dt);
+        },
+        home: (person, dt) => goHome(person, dt),
+    };
+
+    /**
+     * One frame of a character that leads the way.
+     *
+     * @param {Object} person The character (person.lead).
+     * @param {number} seconds Since the last frame.
+     */
+    const guide = (person, seconds) => {
+        const lead = person.lead;
+        const dt = Math.min(LEAD_STEP, seconds);
+        const sees = seesLed(person, seconds);
+        lead.after -= seconds * 1000;
+        if (typeof env.filming === 'function' && env.filming()) {
+            // A film, or a reset's: it goes back to its post.
+            Object.assign(lead, {fresh: lead.step !== 'home', step: 'home'});
+            goHome(person, dt);
+            return;
+        }
+        if (lead.after > 0 || (open && open.person === person && !open.unasked)) {
+            // Still saying so, or someone talks to it on the way.
+            lead.walks = false;
+            if (sees.p) {
+                turnTowards(person, bearingTo(person, sees.p), dt);
+            }
+            return;
+        }
+        STEPS[nextStep(lead, {gap: sees.gap, dt: dt, arrived: !lead.path.length, ahead: sees.ahead,
+            shown: !person.pointing})](person, dt, sees);
+    };
+
+    /**
+     * Take a character that has led someone back to its post and the way it stood there, or to its round.
+     *
+     * @param {Object} person The character.
+     * @param {number} dt Seconds.
+     */
+    const goHome = (person, dt) => {
+        const lead = person.lead;
+        if (lead.fresh) {
+            person.avatar.lookAt(null);
+            if (person.patrol) {
+                person.patrol.path = null;
+                person.patrol.resume = true;
+                person.lead = null;
+                return;
+            }
+            lead.path = pathTo(person.at, lead.home.at);
+        }
+        if (leadOn(person, dt, LEAD.slow) && turnTowards(person, lead.home.facing, dt)) {
+            person.lead = null;
+        }
     };
 
     /**
@@ -1384,9 +1664,16 @@ export const createCharacters = (THREE, env) => {
      * ends the last one's point.
      *
      * @param {Object} person The character.
-     * @param {Object} turn {text, gesture, point}
+     * @param {Object} turn {text, gesture, point, lead}
      */
     const gestureLine = (person, turn) => {
+        const way = turn.lead && typeof turn.point === 'string' ? leadWay(person, turn.point) : null;
+        if (way) {
+            stopPointing(person);
+            person.avatar.gesture(entryOf('walk', 'lead').says, {});
+            setOff(person, way, 'me');
+            return;
+        }
         if (!turn.gesture || !person.avatar.gesture) {
             stopPointing(person);
             return;
@@ -1448,11 +1735,42 @@ export const createCharacters = (THREE, env) => {
                 person.avatar.setTalking(true);
             }
         }
+        if (person.lead && turn.lead) {
+            offerFollow(person);
+        }
         showWaiting(person.name + ': ' + turn.text);
         // A talk the student opened takes the keyboard (its replies, else its close button). A warning or a line nobody
         // asked for leaves it with the room, so the arrow keys still walk (Escape still closes it: the canvas's onKey).
         if (!open.unasked) {
             (replies.querySelector('button') || close).focus({preventScroll: true});
+        }
+    };
+
+    /**
+     * Under the line of a character that sets off: the choice to follow it. The keyboard goes back to the room at once, to
+     * walk after it (1 still chooses); a line's own replies come first, and it goes once they are done.
+     *
+     * @param {Object} person The character.
+     */
+    const offerFollow = (person) => {
+        if (replies.querySelector('button')) {
+            return;
+        }
+        open.unasked = true;
+        open.leads = true;
+        if (typeof env.follow === 'function' && !(env.isXr && env.isXr())) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'btn btn-sm btn-primary vrroom-npc-reply';
+            button.textContent = '1. ' + turnwords.follow.replace('{name}', () => person.name);
+            button.addEventListener('click', () => {
+                closeBubble();
+                env.follow(person.data.id);
+            });
+            replies.appendChild(button);
+        }
+        if (env.canvas) {
+            env.canvas.focus({preventScroll: true});
         }
     };
 
@@ -1632,7 +1950,7 @@ export const createCharacters = (THREE, env) => {
         }
         const script = scriptedSource(person.data.dialogue, {facts: env.facts, fill: env.fill, show: env.showItem});
         open = {person: person, source: person.data.directions === true && placewords.directions ?
-            withDirections(script, () => placesNow(person), placewords) : script};
+            withDirections(script, () => placesNow(person), placewords, (id) => !!leadWay(person, id)) : script};
         showTag(person, false);
         if (typeof env.onTalk === 'function') {
             env.onTalk(person.data.id, true);
@@ -1923,7 +2241,7 @@ export const createCharacters = (THREE, env) => {
             }
             open = {person: person, unasked: true, source: {start: () => null, choose: () => null}};
             // They turn to the visitor while they say it, and back to their post after (update(): warnFacing()).
-            if (!person.seated) {
+            if (!person.seated && !person.lead) {
                 person.warned = person.warned || {home: person.facing};
             }
             showTag(person, false);
@@ -1948,6 +2266,22 @@ export const createCharacters = (THREE, env) => {
             show({text: String(line), gesture: '', replies: [], ending: ''});
         },
 
+        /**
+         * Whether a character is on the way somewhere with this visitor (not once it is there).
+         *
+         * @param {string} id The character's id.
+         * @returns {boolean}
+         */
+        leadsMe: (id) => people.some((q) => String(q.data.id) === String(id) && !!q.lead && q.lead.who === 'me'
+            && (q.lead.step === 'go' || q.lead.step === 'wait')),
+
+        /** The visitor walks by themselves: the bubble of one who leads them has nothing more to offer. */
+        walked() {
+            if (open && open.leads) {
+                closeBubble();
+            }
+        },
+
         /** Close the speech bubble, if one is open. */
         hush() {
             if (open) {
@@ -1968,6 +2302,10 @@ export const createCharacters = (THREE, env) => {
             const person = people.find((p) => p.avatar && String(p.data.id) === String(id));
             if (!person) {
                 return false;
+            }
+            if (person.lead) {
+                // The scene has it from its post, and gives it back there.
+                Object.assign(person, {at: person.lead.home.at, facing: person.lead.home.facing, lead: null});
             }
             if (!person.scripted) {
                 person.scripted = {at: person.at.slice(), facing: person.facing};
@@ -2014,8 +2352,10 @@ export const createCharacters = (THREE, env) => {
                 }
             }
             const driving = typeof env.drives !== 'function' || env.drives();
+            const guides = people.filter((person) => person.lead && !person.scripted && person.avatar);
+            guides.forEach((person) => guide(person, dt));
             const walkers = people.filter((person) => person.patrol && !person.scripted);
-            walkers.forEach((person) => (driving ? drive(person, dt, nowms) : follow(person, dt)));
+            walkers.filter((person) => !person.lead).forEach((person) => (driving ? drive(person, dt, nowms) : follow(person, dt)));
             if (walkers.length) {
                 if (typeof env.publish === 'function') {
                     // Only the driving browser sends where they are; a browser that stops driving stops sending at once
@@ -2023,22 +2363,15 @@ export const createCharacters = (THREE, env) => {
                     env.publish(driving ? walkers.map((w) => [w.key, w.at[0], w.at[1], w.at[2],
                         Math.round(((w.facing + 540) % 360) - 180), w.patrol.state]) : null);
                 }
-                // The walker's posts move with them (at most twice a second).
-                if (nowms - postsat > 500 && env.onPosts) {
-                    postsat = nowms;
-                    env.onPosts();
-                }
+            }
+            if (walkers.length || guides.length) {
+                movePosts(nowms);
             }
             people.forEach((person) => {
                 if (!person.avatar) {
                     return;
                 }
-                if (person.scripted) {
-                    // A cut scene moves it (script()).
-                    person.avatar.update(nowms);
-                    return;
-                }
-                if (person.patrol && person.patrol.state === STATES.walking) {
+                if (isMoved(person)) {
                     person.avatar.update(nowms);
                     return;
                 }
@@ -2281,6 +2614,17 @@ export const createCharacters = (THREE, env) => {
         },
 
         /**
+         * Where a character's post is: where it stands, or stood before it led someone away.
+         *
+         * @param {string} id
+         * @returns {number[]|null}
+         */
+        postPlaceOf: (id) => {
+            const person = people.find((q) => q.data.id === id);
+            return person ? (person.lead ? person.lead.home.at : person.at).slice(0, 3) : null;
+        },
+
+        /**
          * Where a character stands for those who talk to it: during a cut scene, where it was before (they keep their place).
          *
          * @param {string} id
@@ -2339,6 +2683,7 @@ export const createCharacters = (THREE, env) => {
          */
         state: () => people.map((q) => ({id: q.data.id, name: q.name, at: q.at.map((v) => Math.round(v * 100) / 100),
             facing: Math.round(q.facing), patrol: q.patrol ? {state: q.patrol.state, next: q.patrol.index} : null,
+            lead: q.lead ? {step: q.lead.step, who: q.lead.who, place: q.lead.place.id} : null,
             t: Date.now()})),
 
         /**

@@ -376,6 +376,43 @@ JSON
     }
 
     /**
+     * Whether a person leads people to places is true or false, and a line that does names a thing of the room by its id
+     * and points at it, which is what a site without "Lead the way" does.
+     */
+    public function test_leading_the_way(): void {
+        $scene = self::valid_scene();
+        $line = ['text' => 'This way.', 'gesture' => 'point', 'point' => 'z-1', 'lead' => true];
+        $person = fn(array $line, array $more = []): array => [['id' => 'c-guide', 'name' => 'Guide',
+            'place' => ['position' => [0, 0, 5], 'yaw' => 180], 'dialogue' => ['start' => 'a', 'lines' => ['a' => $line]]] + $more];
+        foreach ([true, false] as $on) {
+            $scene['characters'] = $person($line, ['leads' => $on]);
+            $this->assertSame([], scene_validator::validate($scene));
+        }
+        $scene['characters'] = $person($line, ['leads' => 1]);
+        $this->assertSame([get_string('scenecheck_leads', 'mod_vrroom', 'characters[0]')], scene_validator::validate($scene));
+        $wrong = [
+            'to a spot' => ['point' => [1, 0, 1]] + $line,
+            'to nothing' => array_diff_key($line, ['point' => 1]),
+            'with a wave' => ['gesture' => 'wave'] + $line,
+            'not yes' => ['lead' => 'yes'] + $line,
+        ];
+        foreach ($wrong as $case => $bad) {
+            $scene['characters'] = $person($bad);
+            $this->assertSame(
+                [get_string('scenecheck_line_lead', 'mod_vrroom', 'characters[0].dialogue.lines.a')],
+                scene_validator::validate($scene),
+                $case
+            );
+        }
+        // A place of another room is none of this one's.
+        $scene['characters'] = $person(['point' => 'elsewhere'] + $line);
+        $this->assertSame(
+            [get_string('scenecheck_line_point', 'mod_vrroom', 'characters[0].dialogue.lines.a')],
+            scene_validator::validate($scene)
+        );
+    }
+
+    /**
      * Whether a person gives directions is true or false, and the scene's own word on its places names what it has
      * (DESIGN-directions).
      */
