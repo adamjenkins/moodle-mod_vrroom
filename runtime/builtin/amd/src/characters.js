@@ -3961,7 +3961,7 @@ export const createCharacters = (THREE, env) => {
          * @returns {Object[]} THREE.Mesh each
          */
         rayTargets() {
-            return people.filter((person) => person.avatar && distance(person) <= EARSHOT).map((person) => {
+            return people.filter((person) => person.avatar && !person.hidden && distance(person) <= EARSHOT).map((person) => {
                 if (!person.raybody) {
                     person.raybody = new THREE.Mesh(new THREE.CylinderGeometry(BODY, BODY, 1, 8),
                         new THREE.MeshBasicMaterial({visible: false}));
@@ -3985,7 +3985,7 @@ export const createCharacters = (THREE, env) => {
          * @returns {boolean} Whether it was one of the characters.
          */
         selectRay(object) {
-            const person = object ? people.find((one) => one.raybody === object) : null;
+            const person = object ? people.find((one) => one.raybody === object && !one.hidden) : null;
             if (person) {
                 talk(person);
             }
@@ -3998,7 +3998,7 @@ export const createCharacters = (THREE, env) => {
          * @returns {Object|null} {bubble, head: [x, y, z] the speaker's in the world, unasked}
          */
         speaking() {
-            if (!open) {
+            if (!open || open.person.hidden) {
                 return null;
             }
             const {at, seated} = open.person;

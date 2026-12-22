@@ -152,6 +152,34 @@ test('A headset taken off in a talk: it goes on in the bubble; put on again, on 
     assert.deepEqual(r.actions(), ['close', 'next']);
 });
 
+test('Somebody a rule has hidden is no aim for the ray, and cannot be talked to; shown again, they are', async() => {
+    const r = await room([person('anna', [0, 0, -2]), person('bob', [0, 0, -3.5])]);
+    const [anna] = r.c.rayTargets();
+    r.c.setState(new Set(['anna']), {});
+    r.run(0.1);
+    assert.equal(r.c.rayTargets().length, 1, 'only Bob is there');
+    // The ray had met her in the frame before.
+    assert.equal(r.c.selectRay(anna), false);
+    r.run(0.2);
+    assert.deepEqual([r.recorded, r.talk.isOpen()], [[], false]);
+    assert.ok(r.c.selectRay(r.point([0, 1.2, -2])), 'Bob, who stands behind her');
+    r.run(0.2);
+    assert.deepEqual(r.recorded, ['bob']);
+    r.c.setState(new Set([]), {});
+    assert.equal(r.c.rayTargets().length, 2);
+});
+
+test('Somebody who is hidden in the middle of a talk takes the panel with them', async() => {
+    const r = await room([person('anna', [0, 0, -2])]);
+    r.c.selectRay(r.point([0, 1.2, -2]));
+    r.run(0.2);
+    assert.ok(r.talk.isOpen());
+    r.c.setState(new Set(['anna']), {});
+    r.run(0.2);
+    assert.equal(r.talk.isOpen(), false);
+    assert.equal(r.c.speaking(), null);
+});
+
 test('An AI person talks by the script there', async() => {
     const r = await room([person('anna', [0, 0, -2], {brain: {module: 'vrroomcharacter_ai/brain'}})]);
     r.c.selectRay(r.point([0, 1.2, -2]));
