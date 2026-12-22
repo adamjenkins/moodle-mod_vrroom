@@ -765,6 +765,9 @@ const SCREEN_Y = -0.028;
 const SCREEN_ROUND = HEAD_RADIUS + 0.007;
 const SCREEN_SQUARE = HEAD_HALF + 0.008;
 
+/** A wave looks at its viewer up to this far round from the front, and no more at one this far round (radians). */
+const WAVE_BEHIND = Object.freeze([1.75, 2.27]);
+
 /** Face canvas size (px). */
 const FACE_WIDTH = 192;
 /**
@@ -3609,7 +3612,19 @@ export const createAvatar = (THREE, appearance, options) => {
             drawFace();
         }
     };
-    facescreen.onBeforeRender = () => animateFace(now());
+    // Where whoever looks at this avatar stands ([x, y, z], the avatar group's frame): the camera its face was last drawn
+    // for. Each viewer's own page knows only its own, so everyone sees a wave made at them.
+    let viewer = null;
+    const seenFrom = (camera) => {
+        if (camera && camera.matrixWorld) {
+            viewer = group.worldToLocal(new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld)).toArray();
+        }
+    };
+    facescreen.onBeforeRender = (renderer, scene, camera) => {
+        seenFrom(camera);
+        animateFace(now());
+    };
+    videoscreen.onBeforeRender = (renderer, scene, camera) => seenFrom(camera);
 
     /**
      * Draw the eyes of the designed face.
@@ -5532,6 +5547,34 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
+     * How much the avatar looks at its viewer now: while it waves (a move or a gesture, a person's or a character's), easing
+     * in and out with the wave (the owner, 2026-12-22: "Just look at the camera and wave"). Not at someone behind it, and
+     * not in a headset, where the head is the person's own.
+     *
+     * @param {number[]} h Head pose.
+     * @param {number} at Now (ms).
+     * @returns {number} 0..1
+     */
+    function waveLook(h, at) {
+        if (!viewer || lastmode === 'vr' || lastmode === 'mr' || lastmode === 'ar') {
+            return 0;
+        }
+        const waves = gesturesNow(at).filter((g) => g.gesture.name === 'wave').map((g) =>
+            MOTION.gestureFrame(g.gesture.name, g.elapsed, g.gesture.options).weight * g.left);
+        if (dance && dance.name === 'wave' && danceframe) {
+            waves.push(danceframe.weight);
+        }
+        const most = Math.max(0, ...waves);
+        if (!most) {
+            return 0;
+        }
+        const turn = Math.atan2(-(viewer[0] - h[0]), -(viewer[2] - h[2])) - yaw;
+        const aside = Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn)));
+        const k = Math.max(0, Math.min(1, (WAVE_BEHIND[1] - aside) / (WAVE_BEHIND[1] - WAVE_BEHIND[0])));
+        return most * k * k * (3 - 2 * k);
+    }
+
+    /**
      * Turn the head to the point looked at (lookAt()); pointing at something, to that, and back when the point says
      * (MOTION.targetSteps()). The shoulders turn a little too, but only for a look (the pointing arm hangs on them), and
      * stay on what is pointed at while the arm is out. Changes yaw (the body's).
@@ -5553,6 +5596,16 @@ export const createAvatar = (THREE, appearance, options) => {
             const shoulders = p.listener ? 0 : aim.shoulders;
             to.shoulders = MOTION.shouldersFor(to.shoulders + (shoulders - to.shoulders) * p.arm, to.yaw);
         });
+        const wave = waveLook(h, at);
+        if (wave > 0) {
+            const aim = MOTION.lookAngles(from, yaw, viewer);
+            // The head alone, as far as the neck goes: the arm that waves hangs on the shoulders. The head's sway in the wave
+            // and its idle look round give way to it.
+            turn.yaw *= 1 - wave;
+            turn.pitch *= 1 - wave;
+            to.yaw += (aim.yaw - to.yaw) * wave;
+            to.pitch += (aim.pitch - to.pitch) * wave;
+        }
         yaw += to.shoulders * level;
         turn.yaw += to.yaw;
         turn.pitch += to.pitch;
@@ -5667,6 +5720,13 @@ export const createAvatar = (THREE, appearance, options) => {
             pitch += (to.pitch - pitch) * p.eyes;
             weight += (1 - weight) * p.eyes;
         });
+        const wave = waveLook(h, at);
+        if (wave > 0) {
+            const to = eyeAngles(h, viewer);
+            yaw += (to.yaw - yaw) * wave;
+            pitch += (to.pitch - pitch) * wave;
+            weight += (1 - weight) * wave;
+        }
         if (looking > 0 && weight < 1) {
             const idle = MOTION.idleEyes(idleTime(at), motionseed);
             yaw += idle.yaw * looking * (1 - weight);
