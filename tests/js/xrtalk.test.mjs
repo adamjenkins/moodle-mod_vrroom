@@ -299,3 +299,27 @@ test('Somebody behind the visitor who says a line unasked is read at the edge of
     assert.ok(put.at[2] < 0 && put.at[0] > 0, String(put.at));
     assert.ok(placeTalk(at({eye: [0, 1, 0], head: [0, 1, -2]}), {width: 0.6, height: 1.4}).at[1] - 0.7 >= 0.35 - 1e-9);
 });
+
+test('The reply a ray points at is lit up, that one only, and not once the ray has gone', async() => {
+    const r = await room([person('anna', [0, 0, -2])]);
+    r.c.selectRay(r.point([0, 1.2, -2]));
+    r.run(0.2);
+    const button = (action) => r.talk.getTargets().find((mesh) => mesh.userData.vrroomPanelAction === action);
+    const lit = () => {
+        const found = [];
+        r.world.traverse((mesh) => mesh.visible && mesh.userData.vrroomPanelLit && found.push(mesh.userData.vrroomPanelLit));
+        return found;
+    };
+    const aim = (...meshes) => r.talk.point && r.talk.point(meshes);
+    assert.deepEqual(lit(), []);
+    aim(button('choice:1'));
+    assert.deepEqual(lit(), ['choice:1']);
+    assert.ok(!r.talk.getTargets().some((mesh) => mesh.userData.vrroomPanelLit), 'the light itself is no aim');
+    aim(button('choice:0'), new THREE.Object3D());
+    assert.deepEqual(lit(), ['choice:0']);
+    aim(button('panel'));
+    assert.deepEqual(lit(), [], 'the text is not to be pressed');
+    aim(button('choice:0'));
+    r.press('choice:0');
+    assert.deepEqual(lit(), [], 'nothing of the last line stays lit');
+});

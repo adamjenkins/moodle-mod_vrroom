@@ -365,6 +365,9 @@ export const createXrTalk = (THREE, env) => {
 
         getTargets: () => (said ? panel.targets.slice() : []),
 
+        /** @param {Object[]} objects What the rays point at: the reply among them is lit up. */
+        point: (objects) => panel.point(objects),
+
         /**
          * A controller's select.
          *

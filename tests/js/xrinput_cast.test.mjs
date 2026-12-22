@@ -115,3 +115,32 @@ test('each frame the rays test the pick targets, never the room model; select te
     assert.equal(selected.length, 1);
     input.dispose();
 });
+
+test('The dot has a dark rim, so it shows on a white panel too, and the room is told what each ray points at', () => {
+    const renderer = fakeRenderer();
+    const rig = new THREE.Group();
+    const button = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.1), new THREE.MeshBasicMaterial());
+    button.position.set(0, 1, -2);
+    button.updateMatrixWorld(true);
+    let pointed = null;
+    const input = createXrInput(THREE, renderer, rig, {getTargets: () => [button], getBlockers: () => [],
+        teleportAllowed: () => false, onPoint: (objects) => {
+            pointed = objects;
+        }});
+    const right = renderer.controllers[0];
+    right.position.set(0, 1, 0);
+    right.dispatchEvent({type: 'connected', data: {targetRayMode: 'tracked-pointer', handedness: 'right'}});
+    input.update(1 / 72);
+    const dot = right.getObjectByName('vrroom-xr-reticle');
+    assert.ok(dot.visible);
+    const luma = (mesh) => mesh.material.color.r + mesh.material.color.g + mesh.material.color.b;
+    const rim = dot.children.find((mesh) => mesh.isMesh && luma(mesh) < 0.3);
+    assert.ok(rim, 'a dark ring round the white one');
+    const wide = (mesh) => mesh.geometry.parameters.outerRadius;
+    assert.ok(wide(rim) > wide(dot) && rim.renderOrder > 1001 && rim.renderOrder < dot.renderOrder);
+    assert.deepEqual(pointed, [button]);
+    right.rotation.set(0, Math.PI, 0);
+    input.update(1 / 72);
+    assert.deepEqual(pointed, []);
+    input.dispose();
+});

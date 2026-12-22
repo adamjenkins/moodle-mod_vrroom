@@ -159,6 +159,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
     const arcringgeometry = new THREE.RingGeometry(0.22, 0.28, 32).rotateX(-Math.PI / 2);
     const linegeometry = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]);
     const reticlegeometry = new THREE.RingGeometry(0.012, 0.022, 24);
+    const rimgeometry = new THREE.RingGeometry(0.008, 0.027, 24);
     const gripgeometry = new THREE.BoxGeometry(0.035, 0.035, 0.12);
     const entries = [];
     const removers = [];
@@ -429,6 +430,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
      * points at nothing and teleporting is allowed.
      *
      * @param {Object} entry The controller entry.
+     * @returns {Object|null} What it points at.
      */
     const aimEntry = (entry) => {
         const hit = cast(entry, reach());
@@ -449,6 +451,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             entry.reticle.visible = false;
             drawArc(entry, null);
         }
+        return hit ? hit.object : null;
     };
 
     /**
@@ -571,6 +574,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
                 return;
             }
             followFloor(dt);
+            const pointed = [];
             entries.forEach((entry) => {
                 readPinch(entry);
                 if (!entry.source || !entry.pointer) {
@@ -578,9 +582,15 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
                     drawArc(entry, null);
                     return;
                 }
-                aimEntry(entry);
+                const object = aimEntry(entry);
+                if (object) {
+                    pointed.push(object);
+                }
                 readSticks(entry, dt);
             });
+            if (options.onPoint) {
+                options.onPoint(pointed);
+            }
         },
 
         /** Remove the controllers, grips and hands from the rig and release everything. */
@@ -612,10 +622,12 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
                 });
                 entry.line.material.dispose();
                 entry.reticle.material.dispose();
+                entry.reticle.children.forEach((rim) => rim.material.dispose());
                 entry.gripmesh.material.dispose();
             });
             linegeometry.dispose();
             reticlegeometry.dispose();
+            rimgeometry.dispose();
             gripgeometry.dispose();
             arcringgeometry.dispose();
             entries.length = 0;
@@ -753,6 +765,13 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         reticle.name = 'vrroom-xr-reticle';
         // Over the panels and their buttons (xrcard.js: 1000 and 1001): there it shows which reply is meant.
         reticle.renderOrder = 1002;
+        // Dark on both sides of the white: on a white panel the dot was not to be seen.
+        const rim = new THREE.Mesh(rimgeometry, new THREE.MeshBasicMaterial({
+            color: 0x1d2125, side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthTest: false,
+        }));
+        rim.name = 'vrroom-xr-reticle-rim';
+        rim.renderOrder = 1001.5;
+        reticle.add(rim);
         reticle.visible = false;
         controller.add(reticle);
 

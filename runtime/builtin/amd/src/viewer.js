@@ -4427,6 +4427,8 @@ const run = (p) => { // eslint-disable-line complexity
             movement: () => controls.getMovement(),
             onFlyToggle: () => vrFlyToggle(),
             onSelect: (object) => onXrSelect(object),
+            // A button that is pointed at shows it.
+            onPoint: (objects) => [xrtalk, xrpanels].forEach((shown) => shown && shown.point(objects)),
             // The landing point of the teleport arc: on the walk mesh (any level) or the floor at y = 0.
             onTeleport: (point) => {
                 const chest = walkerChest();

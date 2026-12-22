@@ -69,6 +69,9 @@ export const LINE = 1.3;
 /** Width and height of the button in the card's corner (px). */
 const CORNER = 64;
 
+/** How far the rim of a button that is pointed at stands out round it (px). */
+const RIM = 11;
+
 /** The colours of a card that is given none. */
 const COLOURS = {back: 'rgba(248, 249, 250, 0.97)', border: '#495057', text: '', looks: {}};
 
@@ -456,6 +459,53 @@ export class XrCard {
         const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w * this.px, h * this.px), material);
         mesh.renderOrder = order;
         return mesh;
+    }
+
+    /**
+     * Light up the buttons that are pointed at, and no other: a rim round them, dark and yellow as the page's focus.
+     *
+     * @param {Object[]} objects What the rays hit.
+     */
+    point(objects) {
+        const actions = objects.map((object) => this.actionOf(object)).filter((action) => action && action !== 'panel');
+        this.targets.forEach((mesh) => {
+            const action = mesh.userData.vrroomPanelAction;
+            const lit = actions.includes(action);
+            if (lit && !mesh.userData.vrroomPanelRim) {
+                mesh.userData.vrroomPanelRim = this.buildRim(mesh, action);
+            }
+            if (mesh.userData.vrroomPanelRim) {
+                mesh.userData.vrroomPanelRim.visible = lit;
+            }
+        });
+    }
+
+    /**
+     * The rim of a button, behind it.
+     *
+     * @param {Object} button Its mesh.
+     * @param {string} action Its action.
+     * @returns {Object} THREE.Mesh
+     */
+    buildRim(button, action) {
+        const {width, height} = button.geometry.parameters;
+        const wide = Math.round(width / this.px) + 2 * RIM;
+        const high = Math.round(height / this.px) + 2 * RIM;
+        const canvas = document.createElement('canvas');
+        const ctx = this.canvasFor(canvas, wide, high);
+        roundRect(ctx, 0, 0, wide, high, 16 + RIM);
+        ctx.fillStyle = '#1d2125';
+        ctx.fill();
+        roundRect(ctx, 5, 5, wide - 10, high - 10, 16 + RIM - 5);
+        ctx.fillStyle = '#ffc107';
+        ctx.fill();
+        const rim = this.planeMesh(canvas, wide, high, 1000.5);
+        rim.position.copy(button.position);
+        rim.position.z -= 0.002;
+        rim.userData.vrroomPanelLit = action;
+        this.group.add(rim);
+        this.meshes.push(rim);
+        return rim;
     }
 
     /**
