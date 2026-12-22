@@ -887,7 +887,8 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         const eye = new THREE.Vector3();
         const capshare = roomLabelCapShare(fontsize);
         sprite.onBeforeRender = (renderer, scene, camera) => {
-            camera.getWorldPosition(eye);
+            // Read, never asked with getWorldPosition(): that would move an eye's camera in a headset (its matrix is set by hand).
+            eye.setFromMatrixPosition(camera.matrixWorld);
             if (sprite.parent) {
                 sprite.parent.worldToLocal(eye);
             }

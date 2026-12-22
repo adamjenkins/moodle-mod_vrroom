@@ -3021,7 +3021,8 @@ export const createAvatar = (THREE, appearance, options) => {
     const markviewer = new THREE.Vector3();
     const growMarks = (renderer, scene, camera) => {
         markgroup.getWorldPosition(markat);
-        camera.getWorldPosition(markviewer);
+        // Read, never asked with getWorldPosition(): that would move an eye's camera in a headset (its matrix is set by hand).
+        markviewer.setFromMatrixPosition(camera.matrixWorld);
         const grow = Math.min(MARKS.most, Math.max(1, markat.distanceTo(markviewer) / MARKS.near));
         if (Math.abs(grow - markgrow) < 0.005) {
             return;
@@ -3069,7 +3070,7 @@ export const createAvatar = (THREE, appearance, options) => {
     const ringAboveLabel = () => label.position.y + RING_HEIGHT - LABEL_HEIGHT + LABEL_TALL * (labelgrow - 1);
     label.onBeforeRender = (renderer, scene, camera) => {
         label.getWorldPosition(labelat);
-        camera.getWorldPosition(viewerat);
+        viewerat.setFromMatrixPosition(camera.matrixWorld);
         const distance = labelat.distanceTo(viewerat);
         // Names fade with distance: full up close, gone across a big hall, so a crowd stays calm.
         labelmaterial.opacity = labelOpacity(distance);
