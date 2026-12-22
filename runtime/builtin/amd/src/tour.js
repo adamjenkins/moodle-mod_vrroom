@@ -38,9 +38,10 @@ import {POINT_OUT, lengthOf} from 'vrroomruntime_builtin/actions';
 /**
  * How a tour goes: its pace when it carries (m/s); a line is read in base plus a second for so many characters (fewer in
  * Japanese, Chinese or Korean); a guide that is stopped on its way for this long (s) looks for another way, once, and then
- * speaks from where it is; a line closed because the visitor walked off opens again within reopen (m).
+ * speaks from where it is; a line closed because the visitor walked off opens again within reopen (m); it stands still at most
+ * look (s) while where to stand at the next stop is still being worked out: a busy computer gets little of that done a frame.
  */
-export const TOUR = Object.freeze({pace: 1.35, base: 3, letters: 12, signs: 4, stuck: 8, reopen: 3});
+export const TOUR = Object.freeze({pace: 1.35, base: 3, letters: 12, signs: 4, stuck: 8, reopen: 3, look: 1});
 
 const listOf = (value) => (Array.isArray(value) ? value : []);
 
@@ -225,6 +226,7 @@ export const createTour = (env) => {
         run.guide.hush();
         run.way = null;
         run.sought = false;
+        run.looked = 0;
         if (!run.ride && run.tour.along === 'stay' && index > 0) {
             // The room had put them somewhere else: on again.
             board();
@@ -262,14 +264,16 @@ export const createTour = (env) => {
     };
 
     /**
-     * Find the way to the stop, once it is known where to stand there.
+     * Find the way to the stop, once it is known where to stand there; after TOUR.look that is worked out at once.
      *
+     * @param {number} dt Seconds.
      * @returns {boolean} false while that is still being looked for
      */
-    const seek = () => {
+    const seek = (dt) => {
         const stop = run.tour.stops[run.stop];
         const shows = stop.at ? null : run.guide.target(lineOf(stop.line).point);
-        if (shows && env.showing && !env.showing.ready(shows)) {
+        run.looked += dt;
+        if (shows && env.showing && run.looked < TOUR.look && !env.showing.ready(shows)) {
             return false;
         }
         run.sought = true;
@@ -302,7 +306,7 @@ export const createTour = (env) => {
      * @returns {boolean} Whether it is there, or as near as it gets.
      */
     const walk = (dt) => {
-        if (!run.sought && !seek()) {
+        if (!run.sought && !seek(dt)) {
             run.guide.stand(dt);
             return false;
         }
@@ -410,7 +414,7 @@ export const createTour = (env) => {
                 return;
             }
             if (env.showing) {
-                env.showing.tick();
+                env.showing.tick(dt);
             }
             if (!run.guide.here()) {
                 // Another room.

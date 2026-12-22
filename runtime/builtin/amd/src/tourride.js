@@ -42,8 +42,9 @@ const FRAME = 0.1;
 /** How long (ms) a way to the guide is asked for before a fade. */
 const SEEK = 3000;
 
-/** How long (ms) the search for viewing places may take of a frame. */
+/** How long the search for viewing places may take of a frame: so many ms, or this share of a slow page's long one. */
 const BUDGET = 3;
+const BUDGET_SHARE = 0.1;
 
 /** Height of the eyes over the floor (m), as controls.js takes it back off. */
 const EYE = 1.6;
@@ -185,7 +186,8 @@ const search = function* (shows, from, room, near) {
  *
  * @param {Object} room {canStand(point), sight(from, to), floor(x, z, near) → the floor's height there, or null, now() (ms)}
  * @returns {Object} {prepare(shows, from), ready(shows) → whether its search is over, of(shows, from) → {visitor: [x, y, z],
- *     guide: [x, y, z] or null (no room beside it)} or null (nobody can stand before it), tick(), forget()}
+ *     guide: [x, y, z] or null (no room beside it)} or null (nobody can stand before it), tick(dt) (a frame, in s),
+ *     forget()}
  */
 export const createShowing = (room) => {
     const found = new Map();
@@ -217,12 +219,13 @@ export const createShowing = (room) => {
             }
             return found.get(key);
         },
-        tick() {
+        tick(dt = 0) {
             const start = room.now();
+            const most = Math.max(BUDGET, dt * 1000 * BUDGET_SHARE);
             // One spot at least, and no more than a small part of a frame.
             while (searches.size) {
                 advance(searches.keys().next().value);
-                if (room.now() - start > BUDGET) {
+                if (room.now() - start > most) {
                     return;
                 }
             }

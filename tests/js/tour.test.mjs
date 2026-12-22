@@ -550,3 +550,19 @@ test('The bar says what one can do', () => {
     const rail = createRail([[0, 0, 0], [2, 0, 0], [2, 0, 2]]);
     assert.deepEqual([rail.length(), rail.at(3)], [4, [2, 0, 1]]);
 });
+
+[30, 3].forEach((fps) => test(`On a busy computer the guide sets off as soon as on a quick one (${fps} frames a second)`, async() => {
+    // Every look at the clock finds it far on: the search for where to stand gets one spot done a frame.
+    let ms = 0;
+    const r = await room({clock: () => {
+        ms += 50;
+        return ms;
+    }});
+    r.start();
+    const from = r.guide().at;
+    assert.ok(r.run(3, () => away(r.guide().at, from) > 0.3, fps), 'on her way within 3 s');
+    assert.ok(r.run(400, () => r.tour().step === 'say', fps), 'and there');
+    assert.ok(r.run(60, () => r.ride.settled(), fps));
+    const [me, shown] = [r.controls.getPosition(), PICTURES[0].position];
+    assert.ok(Math.hypot(me[0] - shown[0], me[2] - shown[2]) < 5, 'before the picture');
+}));
