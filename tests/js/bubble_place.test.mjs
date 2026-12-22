@@ -180,3 +180,19 @@ test('on a phone a long bubble is held to the room under the role badge, so the 
     assert.equal(bubbleHeight(stage, 344, null), null, 'no badge');
     assert.equal(bubbleHeight({width: 1458, height: 675}, 352, {left: 614, right: 844, bottom: 105}), null, 'room beside it');
 });
+
+test('the task chip is the button with the next task, not only the list it opens', () => {
+    // The doorman on Market Street (cm 1651, 2026-12-22): "Next: Go into th..." with the rest under the bubble.
+    const asked = [];
+    clearOf({querySelectorAll: (what) => {
+        asked.push(what);
+        return [];
+    }}, {left: 0, top: 0});
+    assert.ok(asked[0].includes('[data-action="vrroom-toggle-progress"]'), asked[0]);
+    const page = {width: 900, height: 560};
+    const chip = {left: 12, top: 68, right: 488, bottom: 107};
+    const bar = {left: 195, top: 12, right: 888, bottom: 62};
+    const size = {width: 352, height: 116};
+    const drawn = box(placeBubble({x: 338, y: 120, behind: false}, size, page, [chip, bar]), size);
+    [chip, bar].forEach((r) => assert.ok(!overlaps(drawn, r), `${JSON.stringify(drawn)} over ${JSON.stringify(r)}`));
+});

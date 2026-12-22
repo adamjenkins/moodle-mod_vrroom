@@ -159,7 +159,7 @@ const LEAD_TURN = 240;
 const LEAD_STEP = 0.1;
 /** @var {string[]} The steps of a lead as they travel in the shared state, by number. */
 const LEAD_STEPS = ['go', 'wait', 'show', 'home'];
-/** @var {number} The longest frame (s) a character walks out in full for someone whose own browser may be quicker. */
+/** @var {number} The longest frame (s) a character walks out in full: for someone whose own browser may be quicker, and home. */
 const LEAD_FRAME = 0.5;
 /** @var {number} How often (ms) a visitor's browser asks for a lead again until the driver's state names them. */
 const ASK_AGAIN = 1000;
@@ -622,11 +622,12 @@ export const postOf = (person) => {
 };
 
 /**
- * What a speech bubble keeps clear of: the room's toolbar, the task chip, and a role-play's badge and prompt card (the
- * part a visitor reads while talking to someone), and a teacher's docked Preview controls. Hidden ones measure empty and are
- * skipped.
+ * What a speech bubble keeps clear of: the room's toolbar, the task chip and the list it opens, a role-play's badge and
+ * prompt card (the part a visitor reads while talking to someone), and a teacher's docked Preview controls. Hidden ones
+ * measure empty and are skipped.
  */
-const KEEP_CLEAR = '.vrroom-hud-buttons, .vrroom-progress, .vrroom-rolebadge, .vrroom-rolecard, .vrroom-preview-docked';
+const KEEP_CLEAR = '.vrroom-hud-buttons, [data-action="vrroom-toggle-progress"], .vrroom-progress, .vrroom-rolebadge, ' +
+    '.vrroom-rolecard, .vrroom-preview-docked';
 
 /**
  * Move a bubble off the thing it is about, when it covers it: to where it covers least of that, of the speaker's face and of
@@ -1974,7 +1975,8 @@ export const createCharacters = (THREE, env) => {
      */
     const guide = (person, seconds) => {
         const lead = person.lead;
-        const dt = Math.min(lead.who === 'me' ? LEAD_STEP : LEAD_FRAME, seconds);
+        // With this visitor in short steps, as their own are in a slow browser; with nobody to keep pace with, in full.
+        const dt = Math.min(lead.who === 'me' && lead.step !== 'home' ? LEAD_STEP : LEAD_FRAME, seconds);
         const sees = seesLed(person, seconds);
         lead.after -= seconds * 1000;
         if (lead.who === 'me' && typeof env.filming === 'function' && env.filming()) {

@@ -409,3 +409,32 @@ test('a slow browser drives: he walks as fast for the one he leads as in a quick
     }
     assert.ok(took[1] <= took[0] * 1.5, `${took} s`);
 });
+
+test('on his way home there is nobody to keep pace with: a slow browser walks him there as fast, and a stalled one no jump', async() => {
+    const took = [];
+    for (const step of [1 / 20, 1 / 3]) {
+        // The one led is this browser's own visitor, whose steps are short in a slow one (controls.js).
+        const r = await yard({driver: 'ann', step: step, walks: false});
+        r.ask();
+        await r.run(7);
+        r.feet.ann = [18, 0, -7];
+        let seconds = 0;
+        let jump = 0;
+        let last = null;
+        while (seconds < 120 && r.at('ann').lead) {
+            await r.run(1, () => {
+                const {at, lead} = r.at('ann');
+                if (lead && lead.step === 'home') {
+                    jump = last ? Math.max(jump, off(at, last)) : 0;
+                    last = at;
+                }
+            });
+            seconds += last ? 1 : 0;
+        }
+        took.push(seconds);
+        assert.ok(jump < 0.6, `${jump} m in a frame`);
+        assert.ok(off(r.at('ann').at, POST) < 0.1, 'home');
+        r.end();
+    }
+    assert.ok(took[1] <= took[0] * 1.5 + 1, `${took} s`);
+});
