@@ -103,7 +103,7 @@ final class room_places {
 
     /**
      * What a character may point at in its scene: not itself, nothing the scene leaves out, hides or has in a find-it task
-     * not done yet (a person may be pointed at even then).
+     * not done yet (a person may be pointed at even then), nor a house rule's zone the scene gives no name as a place.
      *
      * @param array $scene The scene document.
      * @param array $graph The task graph.
@@ -117,9 +117,20 @@ final class room_places {
         $out = array_diff_key(self::find_targets($graph, $completed), $people);
         $out += array_fill_keys(array_map('strval', $hidden), true);
         $out[$characterid] = true;
+        $named = [];
         foreach (is_array($scene['places'] ?? null) ? $scene['places'] : [] as $place) {
-            if (is_array($place) && is_string($place['id'] ?? null) && ($place['hide'] ?? false) === true) {
+            if (!is_array($place) || !is_string($place['id'] ?? null)) {
+                continue;
+            }
+            if (($place['hide'] ?? false) === true) {
                 $out[$place['id']] = true;
+            } else if (($place['name'] ?? '') !== '') {
+                $named[$place['id']] = true;
+            }
+        }
+        foreach (is_array($scene['houserules'] ?? null) ? $scene['houserules'] : [] as $rule) {
+            if (is_array($rule) && is_string($rule['zone'] ?? null) && !isset($named[$rule['zone']])) {
+                $out[$rule['zone']] = true;
             }
         }
         return array_map('strval', array_keys(array_diff_key(self::pointable($scene), $out)));

@@ -380,7 +380,12 @@ final class host_test extends \advanced_testcase {
         $thing = fn(string $id): array => ['id' => $id, 'kind' => 'hotspot', 'name' => $id, 'position' => [0, 1, 0]];
         array_push($scene['interactables'], $thing('t-vase'), $thing('t-lamp'), $thing('t-coin'), $thing('t-ghost'));
         $scene['characters'][] = array_merge(self::character(), ['id' => 'c-other']);
-        $scene['places'] = [['id' => 't-lamp', 'hide' => true]];
+        // Two zones of house rules: one the scene gives a name as a place, one it does not.
+        foreach (['z-bay', 'z-gate'] as $zone) {
+            $scene['zones'][] = ['id' => $zone, 'name' => 'A rule', 'center' => [0, 1, 0], 'size' => [1, 1, 1]];
+            $scene['houserules'][] = ['id' => 'hr-' . $zone, 'zone' => $zone];
+        }
+        $scene['places'] = [['id' => 't-lamp', 'hide' => true], ['id' => 'z-gate', 'name' => 'The gate']];
         $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
         $graph = instance_manager::get_graph((int)$fx->vrroom->id);
         $graph['hidden'][] = 't-ghost';
@@ -398,8 +403,9 @@ final class host_test extends \advanced_testcase {
         foreach (['an attempt' => $attempt, 'a preview' => null] as $case => $who) {
             $ids = host::place_ids($fx->cm, 'c-officer', $who);
             $this->assertContains('z-door', $ids, $case);
+            $this->assertContains('z-gate', $ids, $case);
             $this->assertContains('c-other', $ids, $case);
-            foreach (['c-officer', 't-vase', 't-coin', 't-lamp', 't-ghost'] as $id) {
+            foreach (['c-officer', 't-vase', 't-coin', 't-lamp', 't-ghost', 'z-bay'] as $id) {
                 $this->assertNotContains($id, $ids, "{$case}: {$id}");
             }
         }

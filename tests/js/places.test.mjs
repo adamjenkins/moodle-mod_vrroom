@@ -32,7 +32,7 @@ import {scriptedSource} from '../../runtime/builtin/amd/src/characters.js';
 
 const WORDS = {placeahead: 'ahead', placebehind: 'behind you', placeleft: 'on your left', placeright: 'on your right',
     placeaheadclose: 'just ahead', placebehindclose: 'just behind you', placeleftclose: 'close on your left',
-    placerightclose: 'close on your right', placenextto: '{where}, next to {place}', directions: 'Where is…?',
+    placerightclose: 'close on your right', placenextto: '{where}, next to {place}', placeup: 'upstairs, {where}', placedown: 'downstairs, {where}', directions: 'Where is…?',
     directionsask: 'What are you looking for?', directionsnone: 'Never mind.', directionsanswer: '{name}: {words}.'};
 
 // Market Street (cm 1651, 2026-12-22): doors that are zones with a rule into the next room, two people, and a thing.
@@ -109,6 +109,35 @@ test('the words are the visitor\'s side, facing him, wherever they stand', () =>
     const near = asked({scene: {zones: STREET.zones.concat({id: 'bank', name: 'Bank', center: [22, 1, -4]})}});
     assert.match(near.find((p) => p.id === 'door-post').words, /, next to Bank$/);
     near.forEach((p) => assert.ok(p.words && p.words.length <= LIMITS.words));
+});
+
+test('a place on another floor is upstairs or downstairs, and is never next to one on this floor', () => {
+    // VR CharacterAI's live check, 2026-12-22: the gallery's mezzanine, 3.8 m up, was "just ahead of you" from under it.
+    const zones = [{id: 'room-104', name: 'Room 104', center: [-10, 4.2, -2], size: [2, 2.4, 2]},
+        {id: 'stairs', name: 'The stairs', center: [-10, 0, -3], size: [2, 3, 2]}];
+    const scene = {zones: zones, interactables: [], characters: STREET.characters.concat(
+        {id: 'friend', name: 'Friend', place: {position: [-8, 3.8, 0]}})};
+    const words = (visitor) => Object.fromEntries(asked({scene: scene, visitor: visitor}).map((p) => [p.id, p.words]));
+    const below = words([-10.8, 0, 4]);
+    assert.match(below['room-104'], /^upstairs, /);
+    assert.match(below.friend, /^upstairs, /);
+    assert.doesNotMatch(below.stairs, /stairs,/, 'a zone that dips under the floor is on this one');
+    assert.doesNotMatch(below.stairs, /next to/);
+    assert.doesNotMatch(below['room-104'], /next to/);
+    assert.match(below.friend, /next to Room 104$/, 'they are on the same floor');
+    const above = words([-10.8, 3.8, 4]);
+    assert.match(above.stairs, /^downstairs, /);
+    assert.match(above.postie, /^downstairs, /);
+    assert.doesNotMatch(above.friend, /stairs,/);
+});
+
+test('a house rule\'s zone is no place to send anyone, unless the scene names it', () => {
+    // cm 1675: asked for the helmet (to be found), the crew manager pointed at the rule's zone "Helmet in the engine bay".
+    const bay = {zones: STREET.zones.concat({id: 'engine_bay', name: 'Helmet in the engine bay', center: [2, 1, 2]}),
+        houserules: [{id: 'hr', zone: 'engine_bay'}]};
+    assert.ok(!asked({scene: bay}).some((p) => p.id === 'engine_bay'));
+    const named = Object.assign({places: [{id: 'engine_bay', name: 'Engine bay'}]}, bay);
+    assert.ok(names(asked({scene: named})).includes('Engine bay'));
 });
 
 test('a line that names a place finds it; one that names none finds nothing', () => {

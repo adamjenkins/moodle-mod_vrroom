@@ -35,6 +35,12 @@ const CLOSE = 6;
 /** @var {number} A place this near (m) another is next to it. */
 const BESIDE = 7;
 
+/** @var {number} How high (m) a thing or a person reaches above its own position, for which floor it is on. */
+const TALL = 1.6;
+
+/** @var {number} A place that starts higher than this (m) above the visitor's feet is on a floor above. */
+const ABOVE = 2.4;
+
 /** @var {string[]} The strings the words are made of (vrroomruntime_builtin), each a whole phrase. */
 export const WORD_KEYS = Object.freeze(['placeahead', 'placebehind', 'placeleft', 'placeright', 'placeaheadclose',
     'placebehindclose', 'placeleftclose', 'placerightclose']);
@@ -87,7 +93,8 @@ export const doorsOf = (graph, scenes) => {
 };
 
 /**
- * Every place of a room by its kind, before anything is left out: {id, name, target, rank}.
+ * Every place of a room by its kind, before anything is left out: {id, name, target, rank, low, high (m, the heights it
+ * takes up)}.
  *
  * @param {Object} about As placesOf().
  * @returns {Object[]}
@@ -100,29 +107,33 @@ const candidates = (about) => {
     const things = listOf(scene.interactables).filter((t) => isPoint(t.position)).map((t) => {
         const portal = t.kind === 'portal';
         const to = portal ? listOf(scenes).find((s) => String(s.id) === String((t.target || {}).scene)) : null;
-        return {id: String(t.id), name: elsewhere(to) || t.name, target: t.position.map(Number), rank: portal ? 0 : 3};
+        return {id: String(t.id), name: elsewhere(to) || t.name, target: t.position.map(Number), rank: portal ? 0 : 3,
+            low: Number(t.position[1]), high: Number(t.position[1]) + TALL};
     });
     const zones = listOf(scene.zones).filter((z) => isPoint(z.center)).map((z) => {
         const to = elsewhere(doors.get(String(z.id)));
+        const tall = (Array.isArray(z.size) && Number(z.size[1])) || ABOVE;
         // A task's zone may carry the task's own words ("Go into the café and up to the counter"): no name of a place.
         return {id: String(z.id), name: to || (tasks.has(sameName(z.name)) ? '' : z.name), target: z.center.map(Number),
-            rank: to ? 0 : 1};
+            rank: to ? 0 : 1, low: Number(z.center[1]) - tall / 2, high: Number(z.center[1]) + tall / 2};
     });
     const others = listOf(people).filter((q) => isPoint(q.at)).map((q) => ({id: String(q.id), name: q.name,
-        target: [Number(q.at[0]), Number(q.at[1]) + 1.4, Number(q.at[2])], rank: 2}));
+        target: [Number(q.at[0]), Number(q.at[1]) + 1.4, Number(q.at[2])], rank: 2,
+        low: Number(q.at[1]), high: Number(q.at[1]) + TALL}));
     return things.concat(zones, others);
 };
 
 /**
  * Where a place is from a visitor who faces the character that tells them: ahead, behind, left or right of them, close by
- * or not, and next to another place when one stands beside it. The words of the visitor's side stay true as the
- * character turns.
+ * or not, up or down the stairs, and next to another place when one stands beside it on the same floor. The words of the
+ * visitor's side stay true as the character turns.
  *
- * @param {Object} place {id, target}.
+ * @param {Object} place {id, target, low, high}.
  * @param {Object[]} places The places that may be named (never one left out: its name would give it away).
  * @param {number[]} at The character's feet.
  * @param {number[]} visitor The visitor's feet.
- * @param {Object} words The strings by key (WORD_KEYS, placenextto with {where} and {place}).
+ * @param {Object} words The strings by key (WORD_KEYS, placeup and placedown with {where}, placenextto with
+ *     {where} and {place}).
  * @returns {string}
  */
 export const wordsFor = (place, places, at, visitor, words) => {
@@ -135,8 +146,16 @@ export const wordsFor = (place, places, at, visitor, words) => {
     } else if (Math.abs(round) >= 145) {
         side = 'behind';
     }
-    const where = String(words['place' + side + (apart(visitor, place.target) < CLOSE ? 'close' : '')] || '');
-    const beside = places.filter((o) => o.id !== place.id && o.rank !== 2 && apart(o.target, place.target) <= BESIDE)
+    let where = String(words['place' + side + (apart(visitor, place.target) < CLOSE ? 'close' : '')] || '');
+    // Which floor: by the heights the place takes up, as a zone's box may dip under its own floor.
+    if (place.low > visitor[1] + ABOVE) {
+        where = String(words.placeup || '{where}').replace('{where}', () => where);
+    } else if (place.high < visitor[1] + 0.3) {
+        where = String(words.placedown || '{where}').replace('{where}', () => where);
+    }
+    const samefloor = (o) => o.low < place.high && place.low < o.high;
+    const beside = places.filter((o) => o.id !== place.id && o.rank !== 2 && samefloor(o)
+        && apart(o.target, place.target) <= BESIDE)
         .sort((a, b) => apart(a.target, place.target) - apart(b.target, place.target))[0];
     if (!beside || !words.placenextto) {
         return cut(where, LIMITS.words);
@@ -148,7 +167,8 @@ export const wordsFor = (place, places, at, visitor, words) => {
 /**
  * The places of a room a character can direct a visitor to, the most useful first: doors, named zones, people, things;
  * the nearest of each first. Left out: the character itself, what is hidden, locked or taken, the targets of unfinished
- * find-it tasks, and what the scene leaves out (scene.places: [{id, hide: true} or {id, name}]). A name is listed once.
+ * find-it tasks, the zones of house rules (named for the rule, not the place) unless the scene names them, and what the
+ * scene leaves out (scene.places: [{id, hide: true} or {id, name}]). A name is listed once.
  *
  * @param {Object} about {scene, scenes, graph, people ([{id, name, at}], the room's characters now), self (the
  *     character's id), at (its feet), visitor (the visitor's feet), words (as wordsFor()), done(objectiveid),
@@ -158,10 +178,11 @@ export const wordsFor = (place, places, at, visitor, words) => {
 export const placesOf = (about) => {
     const own = new Map(listOf(about.scene.places).map((p) => [String(p.id), p]));
     const secret = findTargets(about.graph, about.done);
+    const ruled = new Set(listOf(about.scene.houserules).map((r) => String(r.zone)));
     const names = new Set();
     const places = candidates(about).map((place) => {
         const set = own.get(place.id) || {};
-        const name = set.hide === true ? '' : set.name || place.name;
+        const name = set.hide === true ? '' : set.name || (ruled.has(place.id) ? '' : place.name);
         return Object.assign(place, {name: cut(name, LIMITS.name)});
     }).filter((place) => place.name && place.id !== String(about.self) && !(secret.has(place.id) && place.rank !== 2)
         && !about.gone(place.id))
@@ -213,7 +234,8 @@ export const guidanceOf = (session, config, taken = []) => {
  * @returns {Promise<Object>} By key.
  */
 export const loadWords = (getStrings) => {
-    const keys = WORD_KEYS.concat('placenextto', 'directions', 'directionsask', 'directionsnone', 'directionsanswer');
+    const keys = WORD_KEYS.concat('placenextto', 'placeup', 'placedown', 'directions', 'directionsask', 'directionsnone',
+        'directionsanswer');
     return getStrings(keys.map((key) => ({key: key, component: 'vrroomruntime_builtin',
         param: {name: '{name}', words: '{words}', where: '{where}', place: '{place}'}})))
         .then((texts) => Object.fromEntries(keys.map((key, i) => [key, texts[i]])));
