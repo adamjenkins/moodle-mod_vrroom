@@ -124,3 +124,16 @@ test('a task hidden at the start is told of only once a rule shows it', () => {
     assert.deepEqual(change.revealed.map((o) => o.id), ['q']);
     assert.ok(!session.getState().hidden.has('q'));
 });
+
+test('a locked question says what comes first, by its name; never a hidden task', () => {
+    const task = (id, slot, after, more = {}) => ({id: id, type: 'answer_question', title: id.toUpperCase(), slot: slot,
+        ...(after ? {unlock: {after: after}} : {}), ...more});
+    const {session} = clocked({schema: 'vrroom-graph/1', hidden: ['d'], rules: [], objectives: [task('a', 1), task('b', 2, ['a']),
+        task('c', 3, ['b']), task('d', 4), task('e', 5, ['d']), {id: 'v', type: 'visit_zone', title: 'V', zone: 'hall', unlock: {after: ['c']}}]});
+    session.lockedwords = {comesfirst: 'First: {first}', questionlocked: 'Not open.', stationlocked: 'Closed.'};
+    assert.equal(session.lockedText({slot: 2}), 'First: A');
+    assert.equal(session.lockedText({slot: 3}), 'First: A', 'the first open one on the way');
+    assert.equal(session.lockedText({id: 'hall'}), 'First: A');
+    assert.equal(session.lockedText({slot: 5}), 'Not open.', 'a hidden task is not named');
+    assert.equal(session.lockedText({id: 'nowhere'}), 'Closed.');
+});

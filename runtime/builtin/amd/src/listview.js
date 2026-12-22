@@ -1092,17 +1092,20 @@ export const start = (root, session, config) => {
             Templates.replaceNodeContents(host, html, js);
             host.classList.remove('d-none');
 
-            const showLocked = (station) => {
+            let lockedsaid = '';
+            const showLocked = (station, id) => {
+                lockedsaid = session.lockedText({id: id}) || stationlocked;
                 const note = station ? station.querySelector('[data-region="vrroom-station-locked"]') : null;
                 if (note) {
+                    note.textContent = lockedsaid;
                     note.hidden = false;
                 }
-                showMessage(root, stationlocked, 'warning');
-                announce(root, stationlocked);
+                showMessage(root, lockedsaid, 'warning');
+                announce(root, lockedsaid);
                 if (lockedtimer) {
                     window.clearTimeout(lockedtimer);
                 }
-                lockedtimer = window.setTimeout(() => clearMessage(root, stationlocked), 4000);
+                lockedtimer = window.setTimeout(() => clearMessage(root, lockedsaid), 4000);
             };
 
             const renderQuestions = (container) => {
@@ -1321,7 +1324,7 @@ export const start = (root, session, config) => {
                     return;
                 }
                 if (session.isZoneLocked(zoneid)) {
-                    showLocked(station);
+                    showLocked(station, zoneid);
                     return;
                 }
                 station.querySelector('[data-region="vrroom-station-locked"]').hidden = true;
@@ -1349,7 +1352,7 @@ export const start = (root, session, config) => {
                     return;
                 }
                 if (session.isObjectLocked(button.dataset.item)) {
-                    showLocked(null);
+                    showLocked(null, button.dataset.item);
                     return;
                 }
                 body.hidden = false;
@@ -1363,7 +1366,7 @@ export const start = (root, session, config) => {
             const useItem = (button) => {
                 const itemid = button.dataset.item;
                 if (session.isObjectLocked(itemid)) {
-                    showLocked(button.closest('[data-region="vrroom-station"]'));
+                    showLocked(button.closest('[data-region="vrroom-station"]'), itemid);
                     return;
                 }
                 session.setScene(button.dataset.scene);
@@ -1423,8 +1426,8 @@ export const start = (root, session, config) => {
             const update = (message) => {
                 const current = message.state;
                 if (message.unlocked.length) {
-                    // A station may be open now: "Visit the previous station first." goes.
-                    clearMessage(root, stationlocked);
+                    // A station may be open now: the message what comes first goes.
+                    clearMessage(root, lockedsaid);
                 }
                 listview.querySelectorAll('[data-region="vrroom-station"]').forEach((station) => {
                     const zoneid = station.dataset.zone;

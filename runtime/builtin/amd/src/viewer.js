@@ -1031,7 +1031,12 @@ const run = (p) => { // eslint-disable-line complexity
         }, MESSAGE_TIME);
     };
 
-    const showLocked = () => notify(strings.locked, 'warning');
+    // What the last locked thing said (lockedText()): taken away once something opens.
+    let lockedsaid = '';
+    const showLocked = (id) => {
+        lockedsaid = session.lockedText({id: id}) || strings.locked;
+        notify(lockedsaid, 'warning');
+    };
 
     const openHotspot = (hotspot) => {
         if (worldPanels()) {
@@ -1191,7 +1196,7 @@ const run = (p) => { // eslint-disable-line complexity
 
     const enterZone = (zone) => {
         if (session.isZoneLocked(zone.id)) {
-            showLocked();
+            showLocked(zone.id);
             return;
         }
         enteredrecorded.add(zone.id);
@@ -1713,12 +1718,12 @@ const run = (p) => { // eslint-disable-line complexity
         }
         const eventid = item.opens ? item.opens : item.id;
         if (hotspot && hotspot.zone && session.isZoneLocked(hotspot.zone)) {
-            showLocked();
+            showLocked(hotspot.zone);
             return;
         }
         const status = session.record('interacted', 'object', eventid, sceneid());
         if (status === 'locked') {
-            showLocked();
+            showLocked(eventid);
             return;
         }
         if (status === 'closed') {
@@ -3890,7 +3895,7 @@ const run = (p) => { // eslint-disable-line complexity
             if (!grabbed.has(id)) {
                 const status = session.record('interacted', 'object', id, sceneid());
                 if (status === 'locked') {
-                    showLocked();
+                    showLocked(id);
                     return false;
                 }
                 grabbed.add(id);
@@ -3920,7 +3925,7 @@ const run = (p) => { // eslint-disable-line complexity
             if (!grabbed.has(id)) {
                 const status = session.record('interacted', 'object', id, sceneid());
                 if (status === 'locked') {
-                    showLocked();
+                    showLocked(id);
                     return false;
                 }
                 grabbed.add(id);
@@ -4222,11 +4227,11 @@ const run = (p) => { // eslint-disable-line complexity
     // A tap on a zone box in AR counts as visiting it (the list view rule).
     const tapZone = (zoneid) => {
         if (session.isZoneLocked(zoneid)) {
-            showLocked();
+            showLocked(zoneid);
             return;
         }
         if (session.record('interacted', 'zone', zoneid, sceneid()) === 'locked') {
-            showLocked();
+            showLocked(zoneid);
         }
     };
 
@@ -4358,7 +4363,7 @@ const run = (p) => { // eslint-disable-line complexity
                 }
                 const status = session.record('interacted', 'object', itemid, sceneid());
                 if (status === 'locked') {
-                    showLocked();
+                    showLocked(itemid);
                     return false;
                 }
                 grabbed.add(itemid);
@@ -4828,9 +4833,9 @@ const run = (p) => { // eslint-disable-line complexity
             playChime();
         }
         if (message.unlocked.length) {
-            // Whatever was locked may be open now: the "visit the previous station" message goes.
-            unnotify(strings.locked);
-            if (xrstatus && xrstatus.textContent === strings.locked) {
+            // Whatever was locked may be open now: the message what comes first goes.
+            unnotify(lockedsaid);
+            if (xrstatus && lockedsaid && xrstatus.textContent === lockedsaid) {
                 xrstatus.textContent = '';
                 xrstatus.classList.add('d-none');
             }

@@ -341,6 +341,9 @@ class Session {
         this.sharedpresent = [];
         this.sharedsent = new Set();
         this.loadNeverText();
+        // What a locked station, thing or question says (lockedText()), once loaded.
+        this.lockedwords = {};
+        this.loadLockedWords();
         // What rules do some seconds later (their actions' delay): kept back here, on the page alone.
         this.late = createLate((effects) => this.update(true, effects));
         this.local = this.evaluateLocal();
@@ -652,6 +655,61 @@ class Session {
     fill(text) {
         const s = String(text === null || text === undefined ? '' : text);
         return s.indexOf('{time:') < 0 ? s : fillTimes(s, this.clock());
+    }
+
+    /**
+     * Load what a locked thing says.
+     */
+    loadLockedWords() {
+        const load = (key, param) => getString(key, 'vrroomruntime_builtin', param).then((text) => {
+            this.lockedwords[key] = String(text || '');
+            return null;
+        }).catch((error) => Log.debug(error));
+        load('stationlocked');
+        load('questionlocked');
+        load('comesfirst', '{first}');
+    }
+
+    /**
+     * The task that must be done before others, by its title: the first one open now on the way to them. A task the student
+     * is not shown is not named.
+     *
+     * @param {Object[]} tasks The locked tasks (definitions).
+     * @returns {string} '' when none can be named (a score, a rule or a hidden task opens them).
+     */
+    firstFor(tasks) {
+        const seen = new Set();
+        const next = tasks.slice();
+        while (next.length) {
+            const def = next.shift();
+            const after = def.unlock && Array.isArray(def.unlock.after) ? def.unlock.after.map(String) : [];
+            for (const id of after.filter((one) => !seen.has(one))) {
+                seen.add(id);
+                const task = this.view.byid[id];
+                if (task && task.status === 'available' && !this.view.hidden.has(id)) {
+                    return task.title;
+                }
+                if (task && task.status === 'locked') {
+                    next.push(...this.objectivedefs.filter((other) => String(other.id) === id));
+                }
+            }
+        }
+        return '';
+    }
+
+    /**
+     * What is said of something that is not open yet: what comes first, by its name, or only that it is not open.
+     *
+     * @param {Object} about {id} of a zone or a thing, or {slot} of a question.
+     * @returns {string}
+     */
+    lockedText(about) {
+        const names = (def) => (about.slot !== undefined ? Number(def.slot) === Number(about.slot)
+            : [def.zone, def.target, def.into].concat(def.targets || []).some((id) => id && String(id) === String(about.id)));
+        const first = this.firstFor(this.objectivedefs.filter((def) => names(def) && this.view.byid[def.id]
+            && this.view.byid[def.id].status === 'locked'));
+        return first && this.lockedwords.comesfirst ? this.lockedwords.comesfirst.replace('{first}', () => first)
+            : this.lockedwords[about.slot !== undefined ? 'questionlocked' : 'stationlocked'] || '';
     }
 
     /**

@@ -47,6 +47,17 @@ const place = (host, context, javascript) => Templates.renderForPromise('vrroomr
     });
 
 /**
+ * Show a notice in words instead of the question.
+ *
+ * @param {HTMLElement} host The question region.
+ * @param {number} slot Slot.
+ * @param {string} text The words.
+ * @returns {Promise}
+ */
+const say = (host, slot, text) =>
+    place(host, {slot: slot, html: '', answered: true, locked: true, lockedmessage: text, retry: false}, '');
+
+/**
  * Show a plain notice instead of the question.
  *
  * @param {HTMLElement} host The question region.
@@ -54,8 +65,7 @@ const place = (host, context, javascript) => Templates.renderForPromise('vrroomr
  * @param {string} key String key in vrroomruntime_builtin.
  * @returns {Promise}
  */
-const notice = (host, slot, key) => getString(key, 'vrroomruntime_builtin')
-    .then((text) => place(host, {slot: slot, html: '', answered: true, locked: true, lockedmessage: text, retry: false}, ''));
+const notice = (host, slot, key) => getString(key, 'vrroomruntime_builtin').then((text) => say(host, slot, text));
 
 /**
  * Wire the Try again button shown after an answer that fell short.
@@ -209,7 +219,7 @@ export const renderQuestion = (host, session, slot) => {
         promise = notice(host, n, 'questionpreview');
     } else if (!session.isSlotAvailable(n)) {
         host.dataset.vrroomQuestionState = 'locked';
-        promise = notice(host, n, 'questionlocked');
+        promise = say(host, n, session.lockedText({slot: n}));
     } else {
         host.dataset.vrroomQuestionState = 'loading';
         promise = session.getQuestion(n)
@@ -217,7 +227,7 @@ export const renderQuestion = (host, session, slot) => {
             .catch((error) => {
                 if (error && error.errorcode === 'errorquestionlocked') {
                     host.dataset.vrroomQuestionState = 'locked';
-                    return notice(host, n, 'questionlocked');
+                    return say(host, n, session.lockedText({slot: n}));
                 }
                 host.dataset.vrroomQuestionState = 'error';
                 return session.reportError(error);

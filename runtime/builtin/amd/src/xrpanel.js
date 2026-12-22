@@ -541,7 +541,7 @@ class XrPanels {
         }
         if (!this.session.isSlotAvailable(n)) {
             this.context.locked = true;
-            this.showNotice(title, this.str('questionlocked'));
+            this.showNotice(title, this.session.lockedText({slot: n}));
             return Promise.resolve();
         }
         this.showNotice(title, this.str('xrloading'), false);
@@ -773,7 +773,7 @@ class XrPanels {
             if (this.context) {
                 this.context.locked = true;
             }
-            this.showNotice(title, this.str('questionlocked'));
+            this.showNotice(title, this.session.lockedText({slot: this.context ? this.context.slot : 0}));
             return;
         }
         if (error && error.errorcode === 'errornomorehints') {
