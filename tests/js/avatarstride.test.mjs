@@ -47,7 +47,7 @@ globalThis.performance.now = () => clock;
 const CELL = 0.012;
 
 /** Costumes that hang closed all round, and what of a leg may show (cells of CELL in one view). */
-const CLOSED = ['yukata', 'hanbok', 'sari', 'kilt', 'skirt', 'dress'];
+const CLOSED = ['yukata', 'hanbok', 'sari', 'kilt', 'skirt', 'dress', 'greekstudent', 'greekdress', 'greekteacher'];
 const MOST = 2;
 
 /**
@@ -73,20 +73,30 @@ const walking = (outfit, body, ms) => {
 };
 
 /**
+ * Whether a mesh is hanging cloth.
+ *
+ * @param {Object} o THREE.Mesh.
+ * @returns {boolean}
+ */
+const isCloth = (o) => o.name === 'costumecloth' || o.parent?.name === 'costumecloth';
+
+/**
  * How many cells show a leg in front of cloth, seen level from a direction: a depth buffer of the legs and one of the
  * cloth, where the leg is nearer than cloth that is there too, below the cloth's top and above its hem.
  *
  * @param {Object} a The avatar.
  * @param {number} turn The direction (radians; 0 from in front).
+ * @param {Function} under (mesh) → whether it is what must not show (default a leg).
+ * @param {Function} over (mesh) → whether it is what covers it (default cloth).
  * @returns {number}
  */
-const showing = (a, turn) => {
+const showing = (a, turn, under = (o) => ['leftleg', 'rightleg'].includes(o.name), over = isCloth) => {
     const buffers = {leg: new Map(), cloth: new Map()};
     const [c, s] = [Math.cos(turn), Math.sin(turn)];
     const at = new THREE.Vector3();
     a.group.traverse((o) => {
-        const cloth = o.isMesh && (o.name === 'costumecloth' || o.parent?.name === 'costumecloth');
-        const leg = o.isMesh && ['leftleg', 'rightleg'].includes(o.name);
+        const cloth = o.isMesh && over(o);
+        const leg = o.isMesh && under(o);
         if (!(cloth || leg) || !o.visible) {
             return;
         }
@@ -102,7 +112,7 @@ const showing = (a, turn) => {
             const [p0, p1, p2] = [seen[index[k]], seen[index[k + 1]], seen[index[k + 2]]];
             const area = (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p2[0] - p0[0]) * (p1[1] - p0[1]);
             // Of the cloth its near side only: under a lifted hem a leg is seen before its far side, as it should be.
-            const far = cloth && (p0[2] + p1[2] + p2[2]) / 3 > middle;
+            const far = (cloth || isCloth(o)) && (p0[2] + p1[2] + p2[2]) / 3 > middle;
             if (far || Math.abs(area) < 1e-9) {
                 continue;
             }
@@ -150,4 +160,35 @@ const showing = (a, turn) => {
         });
         assert.deepEqual(wrong, []);
     });
+});
+
+test('Standing and walking, a Greek teacher\'s tunic never comes through the mantle over it', () => {
+    const wrong = [];
+    ['capsule', 'slim', 'broad'].forEach((body) => {
+        [33, 2200, 2400, 2600, 2800, 3000].forEach((ms) => {
+            const a = walking('greekteacher', body, ms);
+            const [tunic, mantle] = a.group.getObjectByName('costumecloth').children;
+            const most = Math.max(...[0, 0.5, -0.5, 1.57, -1.57, 3.14].map((turn) => showing(a, turn, (o) => o === tunic,
+                (o) => o === mantle)));
+            a.dispose();
+            if (most > MOST) {
+                wrong.push(`${body} at ${ms} ms: ${most} cells`);
+            }
+        });
+    });
+    assert.deepEqual(wrong, []);
+});
+
+test('A Greek teacher\'s mantle covers the left shoulder and arm and leaves the right in the tunic; others have both alike', () => {
+    const sleeves = (outfit) => {
+        const a = walking(outfit, 'capsule', 33);
+        const colours = ['leftarm', 'rightarm'].map((name) => [].concat(a.group.getObjectByName(name).material).slice(0, 2)
+            .map((m) => m.color.getHexString()));
+        a.dispose();
+        return colours;
+    };
+    const [left, right] = sleeves('greekteacher');
+    assert.notDeepEqual(left, right);
+    const [one, other] = sleeves('greekstudent');
+    assert.deepEqual(one, other);
 });

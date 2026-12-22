@@ -1613,7 +1613,7 @@ const neckBender = (THREE, neck) => {
  * @param {Object} THREE three.js namespace.
  * @param {Object} materials {sleeve, skin, accent} MeshStandardMaterial, the caller's; optional per-part
  *     slots override them: neck (default skin), shoulder, upper, elbow, fore (each default sleeve)
- *     and cuff (default accent).
+ *     and cuff (default accent); left: the same slots for the left arm only, where it is dressed otherwise.
  * @returns {Object} {group, joints, setMaterials(materials), update(state), setVisible(bool), dispose()}
  */
 export const createUpperBody = (THREE, materials) => {
@@ -1667,16 +1667,17 @@ export const createUpperBody = (THREE, materials) => {
     const apply = () => {
         neck.material = mats.neck || mats.skin;
         arms.forEach((arm) => {
-            const cuff = mats.cuff || mats.accent;
-            arm.sweep.setMaterials([mats.shoulder || mats.upper || mats.sleeve, mats.upper || mats.sleeve,
-                mats.elbow || mats.fore || mats.sleeve, mats.fore || mats.sleeve, cuff, arm.wrist || cuff]);
+            const m = arm.side === 0 && mats.left ? Object.assign({}, mats, mats.left) : mats;
+            const cuff = m.cuff || m.accent;
+            arm.sweep.setMaterials([m.shoulder || m.upper || m.sleeve, m.upper || m.sleeve,
+                m.elbow || m.fore || m.sleeve, m.fore || m.sleeve, cuff, arm.wrist || cuff]);
         });
     };
     const setMaterials = (next) => {
         // The base slots are kept; the per-part ones are replaced each time (a costume taken off).
         const n = next || {};
         mats = {sleeve: n.sleeve || mats.sleeve, skin: n.skin || mats.skin, accent: n.accent || mats.accent,
-            neck: n.neck, shoulder: n.shoulder, upper: n.upper, elbow: n.elbow, fore: n.fore, cuff: n.cuff};
+            neck: n.neck, shoulder: n.shoulder, upper: n.upper, elbow: n.elbow, fore: n.fore, cuff: n.cuff, left: n.left};
         apply();
     };
     setMaterials(materials);

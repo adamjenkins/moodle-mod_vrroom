@@ -29,7 +29,8 @@
  * - COSTUMES: the ids in the designer's order; GROUPS: {id: group}.
  * - buildCostume(kit, id, options) → a dressing, or null for an id this module does not make.
  *   options: {colour, accent, skin ('#rrggbb'), skinmaterial, body: {radius, length}}.
- *   The dressing: {torso: {body, hips} materials, arms: {shoulder, upper, elbow, fore, cuff},
+ *   The dressing: {torso: {body, hips} materials, arms: {shoulder, upper, elbow, fore, cuff, left (the same slots,
+ *   for the left arm only: a mantle over that shoulder)},
  *   legs: {hip, thigh, knee, shin, ankle, legs, hem}, shoe: {shoe, sole, collar} materials,
  *   shoegeometry: {upper, collar, sole} geometries for setShoe() or null, parts: [Object3D in the
  *   torso's frame], cloth: hanging cloth or null (its mesh, or a group of several, goes in the
@@ -63,7 +64,7 @@ export const COSTUMES = Object.freeze([
     'teacher', 'librarian', 'gown',
     'summer', 'hoodie', 'cardigan', 'wintercoat', 'dress', 'skirt',
     'office', 'suit', 'tailcoat',
-    'kilt', 'yukata', 'hanbok', 'sari', 'kurta', 'dashiki', 'qipao',
+    'kilt', 'yukata', 'hanbok', 'sari', 'kurta', 'dashiki', 'qipao', 'greekteacher', 'greekstudent', 'greekdress',
     'athlete', 'tracksuit',
     'astronaut', 'knight', 'wizard', 'detective', 'explorer', 'superhero', 'captain', 'deckhand',
 ]);
@@ -80,7 +81,8 @@ export const GROUPS = Object.freeze({
     summer: 'everyday', hoodie: 'everyday', cardigan: 'everyday', wintercoat: 'everyday', dress: 'everyday', skirt: 'everyday',
     office: 'formal', suit: 'formal', tailcoat: 'formal',
     kilt: 'traditional', yukata: 'traditional', hanbok: 'traditional', sari: 'traditional', kurta: 'traditional',
-    dashiki: 'traditional', qipao: 'traditional',
+    dashiki: 'traditional', qipao: 'traditional', greekteacher: 'traditional', greekstudent: 'traditional',
+    greekdress: 'traditional',
     athlete: 'sport', tracksuit: 'sport',
     astronaut: 'fun', knight: 'fun', wizard: 'fun', detective: 'fun', explorer: 'fun', superhero: 'fun', captain: 'fun',
     deckhand: 'fun',
@@ -1071,6 +1073,42 @@ const overSeat = (chair, dx, dz, radius, shift, length, front) => {
     return {out: radius + edge * fade, down: stops ? 0 : (length - edge) * fade};
 };
 
+/** How far a cloth keeps outside the one it lies over (m; keepOutside()). */
+const OVER_CLOTH = 0.01;
+
+/**
+ * Bring a cloth outside another it lies over, column by column at each height (a mantle over a long tunic: apart, each
+ * takes its own way round a bent knee, and the tunic showed through the mantle beside it).
+ *
+ * @param {Float32Array} positions The outer cloth's points [x, y, z], ring by ring from the top, changed in place.
+ * @param {Float32Array} inner The inner cloth's, with the same columns.
+ * @param {Object[]} cols The columns: {dx, dz} each.
+ * @param {number[]} shift [x, z] of the ring's middle.
+ * @param {number} share How much of it (0 seated, 1 on foot).
+ */
+const keepOutside = (positions, inner, cols, shift, share) => {
+    const count = cols.length;
+    const out = (list, k, {dx, dz}) => (list[k] - shift[0]) * dx + (list[k + 2] - shift[1]) * dz;
+    cols.forEach((col, i) => {
+        for (let k = i * 3; k < positions.length; k += count * 3) {
+            const y = positions[k + 1];
+            let least = 0;
+            for (let a = i * 3, b = a + count * 3; b < inner.length; a = b, b += count * 3) {
+                if (inner[a + 1] >= y && inner[b + 1] < y) {
+                    const g = (inner[a + 1] - y) / (inner[a + 1] - inner[b + 1]);
+                    const [upper, lower] = [out(inner, a, col), out(inner, b, col)];
+                    least = Math.max(least, upper + (lower - upper) * g + OVER_CLOTH);
+                }
+            }
+            const more = (least - out(positions, k, col)) * share;
+            if (more > 0) {
+                positions[k] += col.dx * more;
+                positions[k + 2] += col.dz * more;
+            }
+        }
+    });
+};
+
 /**
  * Hanging cloth (a skirt, a kilt, a coat's tails) from the waist: a ring of columns, each as long
  * as the cloth. A column goes from the waist straight to the outermost part of the legs in its
@@ -1086,7 +1124,11 @@ const overSeat = (chair, dx, dz, radius, shift, length, front) => {
  *     (count, 0 for none); optional: arc ([from, to] radians, 0 the front middle growing towards the
  *     avatar's left, π the back: only that part of the ring, e.g. an apron or a cape, in place of
  *     opening), segments (columns), hug (the top fits the torso at its height: cloth that starts
- *     above the waist), gap (m further out: one cloth over another)}
+ *     above the waist), gap (m further out: one cloth over another), over (m further out over the legs too), outside
+ *     (the hangingCloth() this one lies over, with as many columns, shaped before it: on foot it keeps outside it),
+ *     gathered (its pleats begin at nothing under a belt and grow to the hem), hemline (a function of the angle giving the
+ *     share of the length there: a mantle hanging lower on one side), hemband (the share of its picture's height
+ *     that the last ring shows: a woven border drawn sharp at the hem)}
  * @returns {Object} {mesh, update(state)}
  */
 const hangingCloth = (kit, material, spec) => {
@@ -1105,7 +1147,8 @@ const hangingCloth = (kit, material, spec) => {
     for (let r = 0; r <= rings; r++) {
         for (let i = 0; i < columns; i++) {
             uvs[(r * columns + i) * 2] = i / segments;
-            uvs[(r * columns + i) * 2 + 1] = 1 - r / rings;
+            uvs[(r * columns + i) * 2 + 1] = spec.hemband && r < rings ? 1 - r / (rings - 1) * (1 - spec.hemband) :
+                1 - r / rings;
             if (r < rings && i < segments) {
                 const a = r * columns + i;
                 const b = a + columns;
@@ -1242,11 +1285,11 @@ const hangingCloth = (kit, material, spec) => {
                 let reach = 0;
                 let lap = waist;
                 samples.forEach(([sx, sy, sz, sr, onthigh]) => {
-                    const out = sx * dx + sz * dz + sr + CLOTH_GAP;
+                    const out = sx * dx + sz * dz + sr + CLOTH_GAP + (spec.over || 0);
                     if (!snug && out > reach &&
                         (seated > 0 ? onthigh && (tents || sy < waist) : sy < waist)) {
                         reach = out;
-                        lap = sy + sr + CLOTH_GAP;
+                        lap = sy + sr + CLOTH_GAP + (spec.over || 0);
                     }
                 });
                 // A short open front (a jacket's: a long coat lies over the thighs below the waist, and drapes from them)
@@ -1255,7 +1298,9 @@ const hangingCloth = (kit, material, spec) => {
                 // stood up the raised thighs in flat blades. In front only (a shin swept back under the hips getting up
                 // would lift one column behind alone).
                 const rests = seated > 0 && open > 0 && spec.length <= CLOTH.hem && dz < 0 && reach > 0 && lap >= waist;
-                return {dx: dx, dz: dz, still: still || rests, rests: rests, pleat: pleat, flat: flat, r0: r0, waist: waist,
+                const hang = spec.hemline ? length * spec.hemline(angle) : length;
+                return {hang: hang, dx: dx, dz: dz,
+                    still: still || rests, rests: rests, pleat: pleat, flat: flat, r0: r0, waist: waist,
                     reach: rests ? 0 : reach, lap: rests ? waist : lap};
             });
             if (seated > 0 && tents) {
@@ -1264,11 +1309,11 @@ const hangingCloth = (kit, material, spec) => {
             // How far out the legs hold each point (seated, below the lap), the least smoothBehind() may bring it in to.
             const legfloor = new Float32Array((rings + 1) * columns).fill(-Infinity);
             for (let i = 0; i < columns; i++) {
-                const {dx, dz, pleat, flat, r0, waist, reach, lap, rests} = cols[i];
+                const {hang, dx, dz, pleat, flat, r0, waist, reach, lap, rests} = cols[i];
                 const across = reach > r0 + 0.01 ? Math.hypot(reach - r0, waist - lap) : 0;
                 for (let r = 0; r <= rings; r++) {
                     const f = r / rings;
-                    const d = length * f;
+                    const d = hang * f;
                     let radius;
                     let y;
                     if (across > 0 && d <= across) {
@@ -1296,7 +1341,7 @@ const hangingCloth = (kit, material, spec) => {
                             // hung before falling back: judged from where it fell back to, a shin going forwards was wholly
                             // in front of it and let through (the hanbok's shins came 82 mm out through its front, read as
                             // flaps; MAVR Overseer, 2026-12-15).
-                            const legs = legsOut(samples, lap, y - length / rings, dx, dz, hung, chairseat ? segments : 0);
+                            const legs = legsOut(samples, lap, y - hang / rings, dx, dz, hung, chairseat ? segments : 0);
                             radius = Math.max(radius, legs);
                             legfloor[r * columns + i] = legs;
                         }
@@ -1304,14 +1349,15 @@ const hangingCloth = (kit, material, spec) => {
                     // Its own flare and pleats, fading out where the cloth lies out over a leg (a seated shirt's hem would
                     // stand out from the lap like a brim), and never inside the hips.
                     const over = across > 0 ? Math.min(1, d / across) : 0;
-                    radius = Math.max(radius, (r0 + flare * Math.pow(f, 0.85) * (1 - over)) * pleat);
+                    radius = Math.max(radius, (r0 + flare * Math.pow(f, 0.85) * (1 - over)) *
+                        (spec.gathered ? 1 + (pleat - 1) * f : pleat));
                     if (seated < 1 && !snug) {
                         // On foot, clear of the legs at each height: from the waist straight to their outermost part the
                         // cloth cut the bent knee of a stride above it (2026-12-22).
-                        const step = Math.max(LEG_STEP, length / rings);
+                        const step = Math.max(LEG_STEP, hang / rings);
                         const legs = legsOut(samples, Math.min(y + step, waist), y - step, dx, dz, Math.max(radius, reach),
                             LEG_COLUMNS);
-                        radius = Math.max(radius, legs ? radius + (legs - radius) * (1 - seated) : 0);
+                        radius = Math.max(radius, legs ? radius + (legs + (spec.over || 0) - radius) * (1 - seated) : 0);
                     }
                     if (state.body.radiusAt) {
                         // The leaning torso's axis is off the upright one by -y sin(lean) front to back.
@@ -1359,6 +1405,9 @@ const hangingCloth = (kit, material, spec) => {
                 }
                 noPoints(positions, cols, rings, !spec.opening && !spec.arc,
                     chair && spec.length <= STEP_LENGTH ? STEP_MOST : Infinity);
+            }
+            if (spec.outside && seated < 1) {
+                keepOutside(positions, spec.outside.mesh.geometry.attributes.position.array, cols, shift, 1 - seated);
             }
             geometry.attributes.position.needsUpdate = true;
             geometry.computeVertexNormals();
@@ -2227,15 +2276,16 @@ const workshop = (kit, o) => {
          * @param {number} across Repeats round.
          * @param {string} fallback '#rrggbb' without a texture.
          * @param {number} shift Turn of the picture (u): 0.5 puts the torso's front at a hanging cloth's front.
+         * @param {Object} band {v0, v1} Which part of the picture (a costume of two cloths halves the hips band).
          * @returns {Object} MeshStandardMaterial
          */
-        fabric(across, fallback, shift = 0) {
+        fabric(across, fallback, shift = 0, band = BAND) {
             if (!w.map) {
                 return w.cloth(fallback);
             }
             const t = kit.bt(w.map.clone());
-            t.offset.set(shift, BAND.v0);
-            t.repeat.set(across, BAND.v1 - BAND.v0);
+            t.offset.set(shift, band.v0);
+            t.repeat.set(across, band.v1 - band.v0);
             return cloth(kit, null, t);
         },
         /**
@@ -2618,6 +2668,146 @@ export const buildCostume = (kit, id, options) => {
         return null;
     }
     return maker(kit, options);
+};
+
+/**
+ * The two cloths of a Greek costume in the torso's picture, below what the torso shows: the tunic's fabric and the
+ * mantle's (the texture's v), and the share of each that is the woven border at the hem (hangingCloth() hemband).
+ */
+const GREEK = Object.freeze({tunic: {v0: 0.02, v1: 0.17}, mantle: {v0: 0.19, v1: 0.34}, hem: 0.5, wool: '#f1eadb',
+    mantlewool: '#e2d5ba'});
+
+/**
+ * A colour as plant dyes gave it: a little earthier.
+ *
+ * @param {string} colour '#rrggbb'
+ * @returns {string}
+ */
+const greekDye = (colour) => mix(colour, '#5a4632', 0.2);
+
+/**
+ * Paint one cloth of a Greek costume in its part of the picture: undyed wool with soft folds down it and a woven border
+ * at its lower edge (a band of the colour, plain or with a key pattern left in it, and a thin line above).
+ *
+ * @param {Object} p Painter.
+ * @param {Object} band {v0, v1} of GREEK.
+ * @param {Object} look {wool, border, line ('#rrggbb' each), key (boolean: the key pattern), folds (count), slant (how far
+ *     round the folds run on their way down, u)}
+ */
+const greekCloth = (p, band, look) => {
+    const t0 = band.v0 * 2 - 1;
+    const high = (band.v1 - band.v0) * 2;
+    const at = (share) => t0 + high * share;
+    p.band(t0 - 0.012, t0 + high + 0.012, look.wool);
+    for (let k = 0; k < look.folds; k++) {
+        // Uneven, the same every time.
+        const u = (k + 0.35 * Math.sin(k * 2.4)) / look.folds;
+        p.back((d) => {
+            const low = u - (look.slant || 0) + d;
+            p.line([[low, at(0)], [u + d, at(1)]], mix(look.wool, '#5b4a30', 0.2 + 0.1 * Math.sin(k * 1.7)), 2.5);
+            p.line([[low + 0.007, at(0)], [u + d + 0.007, at(1)]], mix(look.wool, '#ffffff', 0.4), 2);
+        });
+    }
+    p.band(t0 - 0.012, at(GREEK.hem * 0.62), look.border);
+    p.band(at(GREEK.hem * 0.78), at(GREEK.hem * 0.9), look.line);
+    if (look.key) {
+        // A running key: up, across, down, across.
+        const count = 32;
+        const [low, top] = [at(GREEK.hem * 0.14), at(GREEK.hem * 0.48)];
+        const path = [];
+        for (let k = 0; k < count; k++) {
+            path.push([k / count, low], [k / count, top], [(k + 0.5) / count, top], [(k + 0.5) / count, low]);
+        }
+        p.line([...path, [1, low]], look.wool, 2.6);
+    }
+};
+
+/**
+ * Sandals: the bare foot on a leather sole, held by two straps over it, one round the ankle behind and one from between
+ * the toes. The straps follow the foot's own outline.
+ *
+ * @param {Object} kit The avatar's kit.
+ * @returns {Object} Geometries {upper (the foot), collar (its ankle), sole (the sole and the straps)}
+ */
+const sandals = (kit) => {
+    const made = footwear(kit, {height: 0.62, sole: 0.8});
+    const p = made.upper.attributes.position;
+    const low = -FOOT.ankle + FOOT.sole * 0.8;
+    /**
+     * The foot's half width and height at a place along it.
+     *
+     * @param {number} z Along the foot (m).
+     * @returns {number[]} [half width, height] (m)
+     */
+    const section = (z) => {
+        let [w, h] = [0.01, 0.01];
+        for (let k = 0; k < p.count; k++) {
+            if (Math.abs(p.getZ(k) - z) < 0.012) {
+                w = Math.max(w, Math.abs(p.getX(k)));
+                h = Math.max(h, p.getY(k) - low);
+            }
+        }
+        return [w, h];
+    };
+    const strapOver = (z, width) => {
+        const ends = [z - width / 2, z + width / 2].map((at) => [at, ...section(at)]);
+        return grid(kit, 12, 1, (a, b) => {
+            const [at, w, h] = ends[Math.round(b)];
+            const angle = Math.PI * a;
+            const c = Math.cos(angle);
+            // The last's own cross-section (avatarbody lastGeometry()), 2.5 mm out.
+            return [Math.sign(c) * Math.pow(Math.abs(c), 0.7) * (w + 0.0025),
+                low + Math.pow(Math.sin(angle), 0.8) * (h + 0.0025), at];
+        }, (q) => [q[0], q[1] - low, 0]);
+    };
+    const thong = grid(kit, 1, 6, (a, b) => {
+        const z = -0.075 - 0.065 * b;
+        return [(a - 0.5) * 0.009, low + section(z)[1] + 0.003, z];
+    }, () => [0, 1, 0]);
+    const sole = join(kit, [made.sole.clone(), strapOver(-0.075, 0.02), strapOver(0.005, 0.016), thong]);
+    sole.userData.costume = true;
+    return {upper: made.upper, collar: made.collar, sole: sole};
+};
+
+/**
+ * The upper edge of a mantle worn over the left shoulder and under the right arm: where a slanting plane cuts the
+ * torso, and round the neck where the plane is over the shoulder.
+ *
+ * @param {Object} kit The avatar's kit.
+ * @param {Object} f sizes() of the body.
+ * @returns {Function} (phi, the lathe angle) → t
+ */
+const mantleEdge = (kit, f) => {
+    const neck = kit.neckRadius ? kit.neckRadius() : NECK_GUESS * f.thick;
+    // As near the neck as cloth lies there.
+    let top = 0.99;
+    while (top > 0.8 && kit.torsoRadius(top * f.half) < neck + 0.012) {
+        top -= 0.004;
+    }
+    const [x0, y0] = [f.radius, 0.22 * f.half];
+    const [x1, y1] = [-neck * 0.8, top * f.half];
+    // Asked for again and again at the same angles.
+    const found = new Map();
+    const find = (phi) => {
+        let lo = -0.3;
+        let hi = top;
+        for (let k = 0; k < 20; k++) {
+            const t = (lo + hi) / 2;
+            const x = kit.torsoRadius(t * f.half) * Math.sin(phi);
+            if (t * f.half < y0 + (x - x0) * (y1 - y0) / (x1 - x0)) {
+                lo = t;
+            } else {
+                hi = t;
+            }
+        }
+        return lo;
+    };
+    return (phi) => {
+        if (!found.has(phi)) {
+            found.set(phi, find(phi));
+        }
+        return found.get(phi);
+    };
 };
 
 /** The costume makers: id → function(kit, options) → dressing ('plain' is what a designed avatar wears without a costume). */
@@ -3220,6 +3410,142 @@ const MAKERS = {
                     pleats: 0}),
                 hangingCloth(kit, fabric, {top: -0.3, length: 0.6, flare: 0.025, arc: [Math.PI - 1.32, Math.PI + 1.32],
                     segments: 16, opening: 0, pleats: 0})]),
+        });
+    },
+    // Greek teacher (about 520 BC): a long tunic (chiton) of undyed wool to the ankle, and a mantle (himation) of
+    // thicker, darker wool over the left shoulder and under the right arm, its end thrown down the back; woven borders
+    // in the person's colour, a line in the accent colour; sandals. Not a toga: it is a straight-edged cloth that
+    // leaves the right shoulder free and hangs to mid-calf over the tunic.
+    greekteacher: (kit, o) => {
+        const w = workshop(kit, o);
+        const f = w.f;
+        const [wool, mantle] = [GREEK.wool, GREEK.mantlewool];
+        const [border, accent] = [greekDye(o.colour), greekDye(o.accent)];
+        const edge = mantleEdge(kit, f);
+        w.paint((p) => {
+            p.fill(wool);
+            for (let k = 0; k < 44; k++) {
+                p.line([[k / 44, 0.95], [(k + 0.3 * Math.sin(k * 2.1)) / 44, -0.3]], mix(wool, '#5b4a30', 0.16), 2);
+            }
+            p.band(0.945, 1, o.skin);
+            p.band(0.885, 0.945, border);
+            p.shade(0.08);
+            p.columns(-1, edge, mantle);
+            // Its folds run up with its edge to the shoulder.
+            for (let k = 1; k < 12; k++) {
+                const fold = (d) => Array.from({length: 49}, (_, i) => [i / 48,
+                    edge(i / 48 * TAU) * (1 - k * 0.055) - k * 0.075 + d]);
+                p.line(fold(0), mix(mantle, '#4a3a20', k % 3 ? 0.2 : 0.32), k % 3 ? 2 : 3);
+                p.line(fold(0.018), mix(mantle, '#ffffff', 0.35), 2);
+            }
+            greekCloth(p, GREEK.mantle, {wool: mantle, border: border, line: accent, folds: 22, slant: 0.14});
+            greekCloth(p, GREEK.tunic, {wool: wool, border: border, line: wool, folds: 44});
+        });
+        w.raised(layer(kit, f.half, {from: 0, to: TAU, t0: -0.36, t1: edge, cols: 40, rows: 14,
+            off: (t, phi) => 0.012 + 0.0035 * Math.sin((edge(phi) - t) * 16)}));
+        const round = Array.from({length: 49}, (_, k) => {
+            const phi = Math.PI * 1.5 + k / 48 * TAU;
+            return around(kit, f.half, phi, edge(phi) - 0.02, 0.017);
+        });
+        w.part(border, strap(kit, f, round, 0.026));
+        const over = w.fabric(1, mantle, 0.5, GREEK.mantle);
+        const upper = w.cloth(wool);
+        const cover = w.cloth(mantle);
+        const tunic = hangingCloth(kit, w.fabric(1, wool, 0.5, GREEK.tunic), {top: -0.3, length: 0.84, flare: 0.05,
+            over: 0.012, opening: 0, pleats: 13, gathered: true, segments: 40, hemband: GREEK.hem});
+        return w.done({
+            arms: Object.assign(w.sleeves('short', upper), {left: {shoulder: cover, upper: cover, elbow: cover}}),
+            legs: w.legwear('bare', null),
+            shoe: {shoe: o.skinmaterial, sole: w.metal('#6b4526', 0, 0.75), collar: o.skinmaterial},
+            shoegeometry: sandals(kit),
+            cloth: layered(kit, [
+                tunic,
+                hangingCloth(kit, over, {top: -0.28, hug: true, length: 0.62, flare: 0.085, gap: 0.019, over: 0.034,
+                    outside: tunic, opening: 0, pleats: 0, segments: 40, hemband: GREEK.hem,
+                    hemline: (angle) => 1 + 0.1 * Math.sin(angle)}),
+                // The end over the shoulder, down the back.
+                hangingCloth(kit, over, {top: 0.8, hug: true, length: 0.7, flare: 0.12, gap: 0.022, over: 0.054, segments: 10,
+                    opening: 0, arc: [Math.PI - 1.15, Math.PI - 0.15], pleats: 9, hemband: GREEK.hem})]),
+        });
+    },
+    // Greek student, short: a tunic (chitoniskos) of undyed wool to the knee, bloused over a belt in the accent
+    // colour, short sleeves, borders in the person's colour; sandals.
+    greekstudent: (kit, o) => {
+        const w = workshop(kit, o);
+        const f = w.f;
+        const wool = GREEK.wool;
+        const [border, accent] = [greekDye(o.colour), greekDye(o.accent)];
+        w.paint((p) => {
+            p.fill(wool);
+            for (let k = 0; k < 36; k++) {
+                p.line([[k / 36, 0.92], [(k + 0.4 * Math.sin(k * 2.1)) / 36, -0.36]], mix(wool, '#5b4a30', 0.2), 2.5);
+            }
+            p.band(0.945, 1, o.skin);
+            p.band(0.87, 0.945, border);
+            p.shade(0.1);
+            greekCloth(p, GREEK.tunic, {wool: wool, border: border, line: accent, folds: 36});
+        });
+        // Bloused over the belt.
+        w.raised(layer(kit, f.half, {from: 0, to: TAU, t0: -0.29, t1: 0.02, cols: 36, rows: 6,
+            off: (t, phi) => 0.002 + (0.02 + 0.004 * Math.cos(phi * 12)) *
+                Math.sin(Math.PI * Math.pow(Math.max(0, 0.02 - t) / 0.31, 0.8))}));
+        w.part(accent, waistBand(kit, f, -0.31, 0.03, 0.018));
+        return w.done({
+            arms: w.sleeves('short', w.cloth(wool)),
+            legs: w.legwear('bare', null),
+            shoe: {shoe: o.skinmaterial, sole: w.metal('#6b4526', 0, 0.75), collar: o.skinmaterial},
+            shoegeometry: sandals(kit),
+            cloth: hangingCloth(kit, w.fabric(1, wool, 0.5, GREEK.tunic), {top: -0.31, length: 0.45, flare: 0.06, gap: 0.004,
+                over: 0.012, opening: 0, pleats: 12, gathered: true, segments: 48, hemband: GREEK.hem}),
+        });
+    },
+    // Greek student, long: a wool dress (peplos) to the ankle, its top folded down to the waist all round and pinned on
+    // the shoulders, a belt with hanging cords, a key-pattern border on the fold and the hem and a band down the front
+    // in the person's colour (after the painted Peplos Kore, about 530 BC); sandals.
+    greekdress: (kit, o) => {
+        const w = workshop(kit, o);
+        const f = w.f;
+        const wool = GREEK.wool;
+        const [border, accent] = [greekDye(o.colour), greekDye(o.accent)];
+        w.paint((p) => {
+            p.fill(wool);
+            p.band(0.945, 1, o.skin);
+            p.band(0.9, 0.945, border);
+            p.shade(0.1);
+            for (let k = 0; k < 18; k++) {
+                p.line([[k / 18, 0.88], [(k + 0.4 * Math.sin(k * 2.1)) / 18, 0.05]], mix(wool, '#5b4a30', 0.14), 2.5);
+            }
+            // The fold's border.
+            p.band(-0.12, 0, border);
+            p.band(0.025, 0.045, accent);
+            const path = [];
+            for (let k = 0; k < 24; k++) {
+                path.push([k / 24, -0.09], [k / 24, -0.03], [(k + 0.5) / 24, -0.03], [(k + 0.5) / 24, -0.09]);
+            }
+            p.line([...path, [1, -0.09]], wool, 3);
+            greekCloth(p, GREEK.tunic, {wool: wool, border: border, line: accent, key: true, folds: 14});
+            const [low, high] = [GREEK.tunic.v0 * 2 - 1, GREEK.tunic.v1 * 2 - 1];
+            p.rect(0.485, high, 0.03, high - low, border);
+            p.line([[0.5, low], [0.5, high]], wool, 3);
+            // The belt's ends hang down the front (painted: they go with the skirt over the lap).
+            [[0.474, 0.22], [0.526, 0.27]].forEach(([u, drop]) => p.line([[u, high], [u, high - (high - low) * drop]],
+                accent, 2.5));
+        });
+        w.raised(layer(kit, f.half, {from: 0, to: TAU, t0: -0.12, t1: 0.86, cols: 40, rows: 10,
+            off: (t, phi) => 0.002 + (0.024 + 0.004 * Math.cos(phi * 10)) * Math.pow(Math.max(0, 0.86 - t) / 0.98, 2.2)}));
+        w.part(accent, waistBand(kit, f, -0.28, 0.028, 0.017));
+        w.add(w.metal('#b08a3e', 0.7, 0.35), [-1, 1].map((s) => {
+            const pin = new kit.THREE.SphereGeometry(0.012, 10, 6);
+            pin.translate(...castOut(kit, [s * f.radius * 0.6, f.half * 0.55, 0], [0, 0.96, -0.28], 0.003));
+            return pin;
+        }));
+        return w.done({
+            arms: w.sleeves('short', w.cloth(wool)),
+            legs: w.legwear('bare', null),
+            shoe: {shoe: o.skinmaterial, sole: w.metal('#6b4526', 0, 0.75), collar: o.skinmaterial},
+            shoegeometry: sandals(kit),
+            cloth: hangingCloth(kit, w.fabric(1, wool, 0.5, GREEK.tunic), {top: -0.28, length: 0.86, flare: 0.06, gap: 0.004,
+                over: 0.012, opening: 0, pleats: 0, hemband: GREEK.hem}),
         });
     },
     // Astronaut: a white spacesuit with a chest control box, a mission patch in the accent colour,

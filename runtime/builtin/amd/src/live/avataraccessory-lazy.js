@@ -193,6 +193,7 @@ export const COSTUME_HIDES = Object.freeze({
     kurta: ['neck'],
     dashiki: ['neck'],
     qipao: ['neck'],
+    greekteacher: ['chest'],
     tracksuit: ['neck'],
     astronaut: ['neck', 'chest', 'wrists'],
     knight: ['neck', 'wrists'],
@@ -207,7 +208,7 @@ export const COSTUME_HIDES = Object.freeze({
  * with low shoes). Everything else (trousers to the shoe, boots, robes to the floor, and the plain
  * clothes' trousers) covers them, and the anklets are not drawn.
  */
-export const ANKLES_SHOW = Object.freeze(['summer', 'athlete', 'deckhand', 'dress', 'qipao']);
+export const ANKLES_SHOW = Object.freeze(['summer', 'athlete', 'deckhand', 'dress', 'qipao', 'greekstudent']);
 
 /** Hats that hide the earrings ('ears') or the flower behind the ear ('flower'). */
 export const HAT_HIDES = Object.freeze({

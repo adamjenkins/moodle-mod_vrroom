@@ -99,7 +99,8 @@ const ADVISED_PEOPLE = 20;
 /** @var {string[]} Costumes offered (the avatar wardrobe's working clothes first). */
 export const COSTUMES = ['groundstaff', 'security', 'cabincrew', 'pilot', 'police', 'firefighter', 'waiter', 'chef',
     'barista', 'receptionist', 'porter', 'postal', 'shop', 'market', 'guide', 'doctor', 'nurse', 'scrubs', 'labcoat',
-    'teacher', 'librarian', 'builder', 'farmer', 'office', 'suit', 'summer', 'hoodie', 'cardigan', 'dress'];
+    'teacher', 'librarian', 'builder', 'farmer', 'office', 'suit', 'summer', 'hoodie', 'cardigan', 'dress',
+    'greekteacher', 'greekstudent', 'greekdress'];
 
 /**
  * Change a person's clothes, keeping their avatar: a person with an avatar design wears the costume as its outfit; a
