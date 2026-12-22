@@ -277,6 +277,46 @@ html.vrroom-noscroll body {
     display: none;
 }
 
+/* A guided tour's bar, at the foot of the room: where one is in it, Pause, Follow, Leave. */
+.vrroom-carrybar.vrroom-tourbar {
+    top: auto;
+    bottom: 0.75rem;
+    align-items: center;
+    background-color: rgba(0, 0, 0, 0.6);
+}
+
+.vrroom-tourbar .vrroom-tourbar-btn {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+}
+
+.vrroom-tourbar .vrroom-tourbar-dots {
+    display: inline-flex;
+    gap: 0.375rem;
+    padding: 0 0.5rem;
+}
+
+.vrroom-tourbar .vrroom-tourbar-dot {
+    width: 0.625rem;
+    height: 0.625rem;
+    border: 2px solid #fff;
+    border-radius: 50%;
+}
+
+.vrroom-tourbar .vrroom-tourbar-done {
+    background-color: rgba(255, 255, 255, 0.55);
+}
+
+.vrroom-tourbar .vrroom-tourbar-now {
+    background-color: #fff;
+    transform: scale(1.35);
+}
+
+/* Taken along to the end: the stick does nothing, so it is not there. */
+.vrroom-touring-held .vrroom-stick {
+    display: none;
+}
+
 .vrroom-carrybar .vrroom-carrybtn {
     display: inline-flex;
     align-items: center;

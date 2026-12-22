@@ -1,0 +1,100 @@
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * The bar of a guided tour (tour.js) at the foot of the room: where one is in it, Pause or Go on, Follow or back on when one
+ * walks by oneself, and the way out.
+ *
+ * @module     vrroomruntime_builtin/tourbar
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+/**
+ * Which buttons the bar has now. One who must stay with the guide has the room's own Exit for a way out, and the bar's only
+ * when the guide can get no further.
+ *
+ * @param {Object} state tour.js state for the bar {along, paused, aboard, stuck, follows}
+ * @returns {string[]} Of 'pause', 'goon', 'follow', 'leave'
+ */
+export const barButtons = (state) => [state.paused ? 'goon' : 'pause']
+    .concat(state.aboard || state.follows || (state.along === 'stay' && state.paused) ? [] : ['follow'])
+    .concat(state.along !== 'stay' || state.stuck ? ['leave'] : []);
+
+/**
+ * The bar.
+ *
+ * @param {Object} env {stage (the element it goes in), words() → {bar, stop ({n}, {of}), pause, goon, follow ({name}), leave},
+ *     press(button), announce(text)}
+ * @returns {Object} {show(state or null), dispose()}
+ */
+export const createTourBar = (env) => {
+    const bar = document.createElement('div');
+    bar.className = 'vrroom-carrybar vrroom-tourbar d-none';
+    bar.dataset.region = 'vrroom-tourbar';
+    bar.setAttribute('role', 'toolbar');
+    const dots = document.createElement('span');
+    dots.className = 'vrroom-tourbar-dots';
+    dots.setAttribute('role', 'img');
+    bar.appendChild(dots);
+    const buttons = {};
+    ['pause', 'goon', 'follow', 'leave'].forEach((name) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-sm btn-light vrroom-tourbar-btn d-none';
+        button.dataset.tour = name;
+        button.addEventListener('click', () => env.press(name));
+        bar.appendChild(button);
+        buttons[name] = button;
+    });
+    if (env.stage) {
+        env.stage.appendChild(bar);
+    }
+    let at = '';
+    return {
+        show(state) {
+            bar.classList.toggle('d-none', !state);
+            if (!state) {
+                at = '';
+                return;
+            }
+            const words = env.words();
+            const place = words.stop.replace('{n}', () => state.stop + 1).replace('{of}', () => state.of);
+            bar.setAttribute('aria-label', words.bar);
+            dots.setAttribute('aria-label', place);
+            dots.replaceChildren(...Array.from({length: state.of}, (one, i) => {
+                const dot = document.createElement('span');
+                dot.className = 'vrroom-tourbar-dot' + (i < state.stop ? ' vrroom-tourbar-done' : '')
+                    + (i === state.stop ? ' vrroom-tourbar-now' : '');
+                return dot;
+            }));
+            const now = barButtons(state);
+            const had = Object.keys(buttons).find((name) => buttons[name] === document.activeElement);
+            Object.keys(buttons).forEach((name) => {
+                buttons[name].textContent = words[name].replace('{name}', () => state.name);
+                buttons[name].classList.toggle('d-none', !now.includes(name));
+            });
+            if (had && !now.includes(had)) {
+                // Pause and Go on take each other's place.
+                buttons[now[0]].focus({preventScroll: true});
+            }
+            if (place !== at) {
+                at = place;
+                env.announce(place);
+            }
+        },
+        dispose: () => bar.remove(),
+    };
+};

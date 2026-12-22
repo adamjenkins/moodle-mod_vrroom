@@ -75,6 +75,7 @@ import {offeredReplies, createItemIcon} from 'vrroomruntime_builtin/inventory';
 import {refreshReplies, replyKey} from 'vrroomruntime_builtin/replies';
 import {createFreeTalk, MAX_SAY} from 'vrroomruntime_builtin/freetalk';
 import {entryOf, needsTarget} from 'vrroomruntime_builtin/actions';
+import {createTour} from 'vrroomruntime_builtin/tour';
 import {LEAD, crosses, lengthOf, nextStep, paceWith, roundThem, wayTo} from 'vrroomruntime_builtin/lead';
 import {loadWords, placesOf, placeNamed, withDirections, pointWord, wordTurn, doorsOf} from 'vrroomruntime_builtin/places';
 
@@ -228,8 +229,8 @@ export const startLineOf = (dialogue, facts) => {
  *
  * @param {Object} dialogue {start, lines}
  * @param {Object} [options] {facts() (the condition facts now, for a start chosen by condition and the replies offered),
- *     fill(text) (the room clock's {time:name} written out), show(itemid) (a reply that shows an item was chosen)}; all
- *     optional
+ *     fill(text) (the room clock's {time:name} written out), show(itemid) (a reply that shows an item was chosen),
+ *     takes(line id, from line id) (whether something else goes on with that line: a tour)}; all optional
  * @returns {Object} {start() → turn, choose(index) → turn}; a turn is {text, gesture, replies: [text], ending}, with
  *     shows: [item id or ''] (the item each reply shows) when a reply offered shows one, and shown (the item the reply
  *     chosen showed) when it did; choose() takes the place of a reply in the turn's replies; refresh() → {replies, shows}
@@ -261,7 +262,9 @@ export const scriptedSource = (dialogue, options = {}) => {
         }
         return out;
     };
+    let currentid = '';
     const turn = (id, shown = '') => {
+        currentid = id;
         const line = lines[id];
         current = line || null;
         written.clear();
@@ -296,6 +299,10 @@ export const scriptedSource = (dialogue, options = {}) => {
                 current = null;
                 offered = [];
                 return withItems({text: '', gesture: '', replies: [], ending: reply.end}, shown);
+            }
+            if (typeof options.takes === 'function' && options.takes(reply.next, currentid)) {
+                // It starts a tour (tour.js), which says the line at its first stop.
+                return withItems({text: '', gesture: '', replies: [], ending: '', taken: true}, shown);
             }
             return turn(reply.next, shown);
         },
@@ -655,7 +662,8 @@ const showTag = (person, shown) => {
  *     {time:name} written out), showItem(itemid) (optional: a reply that shows an item was chosen; records "showed
  *     item <id>"), item(itemid) (optional: {name, text, icon} of an item, for its card beside the bubble), canLead()
  *     (optional: whether characters may lead someone in this room now), canStand(point) (optional), follow(id) (optional:
- *     the visitor chose to follow the character that leads them)}
+ *     the visitor chose to follow the character that leads them), tour (optional: what a guided tour needs of the room,
+ *     tour.js createTour(): may(), busy(), ride, follows(id), follow(id), stopFollow(), question(id), ask(id), onChange(state))}
  * @returns {Object} {setRoom(root, doc, environment), click(ndc), activate(), posts(), seats(), close(),
  *     update(dt, nowms), applyRemote(list), state(), testBubble(), warn(id, line), say(name, line, at), hush(), dispose()}
  */
@@ -753,7 +761,11 @@ export const createCharacters = (THREE, env) => {
         })
         .catch((e) => Log.debug(e));
     // Waiting for a character, and having it: {name} is filled in when it is said.
-    const turnwords = {waiting: '', yours: '', follow: ''};
+    const turnwords = {waiting: '', yours: '', follow: '', answer: ''};
+    getString('touranswer', 'vrroomruntime_builtin').then((word) => {
+        turnwords.answer = word;
+        return undefined;
+    }).catch((e) => Log.debug(e));
     getString('personfollow', 'vrroomruntime_builtin', '{name}').then((word) => {
         turnwords.follow = word;
         return undefined;
@@ -1219,6 +1231,17 @@ export const createCharacters = (THREE, env) => {
     };
 
     /**
+     * The way back to a character's post, as the last step of leading someone.
+     *
+     * @param {Object} person The character.
+     * @param {Object} home {at, facing}
+     * @returns {Object} person.lead
+     */
+    const homeward = (person, home) => ({who: '', place: {id: ''}, path: pathTo(person.at, home.at), looked: 0, ahead: false,
+        step: 'home', waited: 0, closest: null, fresh: false, after: 0, blocked: 0, pace: LEAD.slow, theirs: 0, last: null,
+        walks: false, home: home});
+
+    /**
      * The driving changed hands: what this browser walked, the next one walks now, and what it has shown away from its post, it
      * takes home, unless the outing goes on (whoever knows of it has set person.lead or person.tour by then).
      *
@@ -1231,9 +1254,7 @@ export const createCharacters = (THREE, env) => {
             return;
         }
         if (!outing(q)) {
-            q.lead = {who: '', place: {id: ''}, path: pathTo(q.at, q.away.home.at), looked: 0, ahead: false, step: 'home',
-                waited: 0, closest: null, fresh: false, after: 0, blocked: 0, pace: LEAD.slow, theirs: 0, last: null, walks: false,
-                home: q.away.home};
+            q.lead = homeward(q, q.away.home);
         }
         Object.assign(q, {away: null, remote: null});
     });
@@ -1295,7 +1316,7 @@ export const createCharacters = (THREE, env) => {
         const doors = about ? doorsOf(about.graph, about.scenes) : new Map();
         const ruled = new Set((Array.isArray(scene.houserules) ? scene.houserules : []).map((rule) => String(rule.zone)));
         return (Array.isArray(scene.zones) ? scene.zones : []).filter((zone) => String(zone.id) !== id
-            && (doors.has(String(zone.id)) || ruled.has(String(zone.id))));
+            && (doors.has(String(zone.id)) || ruled.has(String(zone.id)) || (about && about.gone(String(zone.id)))));
     };
 
     /**
@@ -1359,7 +1380,7 @@ export const createCharacters = (THREE, env) => {
      * @returns {boolean} Whether its way is walked.
      */
     const leadOn = (person, dt, pace) => {
-        const lead = person.lead;
+        const lead = outing(person);
         lead.walks = false;
         if (!lead.path.length) {
             return true;
@@ -1491,6 +1512,170 @@ export const createCharacters = (THREE, env) => {
             person.lead = null;
         }
     };
+
+    /**
+     * A character as the guide of a tour (tour.js): its walk, its turns and gestures, and its line in the bubble.
+     *
+     * @param {string} id The character's id.
+     * @returns {Object|null} null for one that cannot walk now
+     */
+    const guideOf = (id) => {
+        const person = people.find((q) => String(q.data.id) === id);
+        if (!person || !person.avatar || person.seated || outing(person) || person.away || person.scripted) {
+            return null;
+        }
+        let last = null;
+        let pace = LEAD.slow;
+        let looked = 0;
+        let ahead = false;
+        return {
+            here: () => people.includes(person) && !!person.tour,
+            at: () => person.at.slice(0, 3),
+            target: (ref) => pointedAt(ref, person.at, Object.assign({}, scene, {people: whereabouts()})),
+            start() {
+                if (open) {
+                    closeBubble();
+                }
+                person.tour = {home: {at: person.at.slice(), facing: person.patrol ? person.facing : person.yaw}, walks: false,
+                    path: [], blocked: 0};
+            },
+            wayTo(goal) {
+                if (Array.isArray(goal)) {
+                    const found = env.findPath(person.at, goal);
+                    const path = found && Array.isArray(found.points) ? found.points.slice(1) : null;
+                    const there = Math.hypot(goal[0] - person.at[0], goal[2] - person.at[2]) < 0.3;
+                    return there ? {path: []} : openWay(person, path, '');
+                }
+                const about = placeById(goal);
+                return about ? openWay(person, wayTo(person.at, about, env.findPath, env.canStand || (() => true)), goal) : null;
+            },
+            walk(way, dt, speed) {
+                person.tour.path = way.path;
+                pace += (speed - pace) * Math.min(1, dt * 3);
+                const there = leadOn(person, Math.min(LEAD_STEP, dt), pace);
+                way.path = person.tour.path;
+                return there;
+            },
+            sees(way, dt) {
+                const p = feet();
+                const speed = last && dt > 0 ? Math.hypot(p[0] - last[0], p[2] - last[2]) / Math.min(LEAD_STEP, dt) : 0;
+                last = p.slice();
+                person.tour.theirs = (person.tour.theirs || 0) + (Math.min(LEAD.fast, speed) - (person.tour.theirs || 0))
+                    * Math.min(1, dt * 2);
+                looked -= dt;
+                if (way && way.path.length && looked <= 0) {
+                    looked = 0.5;
+                    const theirs = env.findPath(p, way.path[way.path.length - 1]);
+                    ahead = !!theirs && Number(theirs.length) < lengthOf([person.at].concat(way.path)) + 0.5;
+                }
+                return {gap: Math.hypot(p[0] - person.at[0], p[2] - person.at[2], (p[1] - person.at[1]) * 3), ahead: ahead,
+                    pace: person.tour.theirs};
+            },
+            wait(fresh, dt) {
+                person.tour.walks = false;
+                faceVisitor(person, dt);
+                if (fresh) {
+                    person.avatar.gesture('beckon', {});
+                }
+            },
+            stand(dt) {
+                person.tour.walks = false;
+                if (!turnToPoint(person, dt)) {
+                    faceVisitor(person, dt);
+                }
+            },
+            rest(dt) {
+                person.tour.walks = false;
+                turnToPoint(person, dt);
+            },
+            point(line) {
+                person.avatar.lookAt(null);
+                stopPointing(person);
+                if (line.gesture) {
+                    gestureTo(person, {gesture: line.gesture, point: line.point}, feet);
+                }
+            },
+            say(line) {
+                if (open && open.person !== person) {
+                    closeBubble();
+                }
+                open = {person: person, unasked: true, tour: line, source: {choose: (index) => {
+                    line.choose(index);
+                    return {taken: true};
+                }}};
+                showTag(person, false);
+                const fill = typeof env.fill === 'function' ? env.fill : (t) => t;
+                show({text: fill(String(line.text || '')), gesture: '', ending: '',
+                    replies: line.buttons.map((b) => (b.answer ? turnwords.answer : fill(String(b.text || ''))))});
+            },
+            hush() {
+                if (open && open.person === person) {
+                    open.tour = null;
+                    open.said = true;
+                    closeBubble();
+                }
+            },
+            finish(ending) {
+                if (env.record) {
+                    env.record(person.data.id + '-' + ending);
+                }
+            },
+            goHome() {
+                const home = person.tour.home;
+                person.avatar.lookAt(null);
+                stopPointing(person);
+                person.tour = null;
+                if (person.patrol) {
+                    Object.assign(person.patrol, {path: null, resume: true});
+                } else {
+                    person.lead = homeward(person, home);
+                }
+            },
+        };
+    };
+
+    /**
+     * A thing, a zone or a person of the room as a place to walk to, by its id.
+     *
+     * @param {string} id
+     * @returns {Object|null} {target, size, floor}
+     */
+    const placeById = (id) => {
+        const zone = (Array.isArray(scene.zones) ? scene.zones : []).find((z) => String(z.id) === id && Array.isArray(z.center));
+        if (zone) {
+            const size = Array.isArray(zone.size) ? zone.size.map(Number) : [0, 0, 0];
+            return {target: zone.center.map(Number), size: size, floor: Number(zone.center[1]) - size[1] / 2};
+        }
+        const target = pointedAt(id, [0, -Infinity, 0], Object.assign({}, scene, {people: whereabouts()}));
+        return target ? {target: target, size: null, floor: target[1]} : null;
+    };
+
+    /**
+     * A way a tour may take: not one through another room's door, a house rule's zone or one that is locked.
+     *
+     * @param {Object} person The character.
+     * @param {number[][]|null} path
+     * @param {string} goal The place it goes to.
+     * @returns {Object|null} {path}
+     */
+    const openWay = (person, path, goal) => (path && !crosses([person.at].concat(path), closedZones(goal)) ? {path: path} : null);
+
+    /**
+     * Turn a guide to the visitor it stands with.
+     *
+     * @param {Object} person The character.
+     * @param {number} dt Seconds.
+     */
+    const faceVisitor = (person, dt) => {
+        const p = feet();
+        person.avatar.lookAt([p[0], p[1] + HEAD, p[2]]);
+        turnTowards(person, bearingTo(person, p), Math.min(LEAD_STEP, dt));
+    };
+
+    const tour = createTour(Object.assign({guide: guideOf, feet: feet, ride: null, busy: () => false, follows: () => false,
+        follow: () => null, stopFollow: () => null, question: () => null, ask: () => null, may: () => false,
+        offered: (list) => offeredReplies(list, typeof env.facts === 'function' ? env.facts() || {} : {}).map((e) => e.reply)},
+    env.tour || {}));
 
     /**
      * Whether a person (or the visitor) stands in front of a character, within a distance.
@@ -1709,7 +1894,7 @@ export const createCharacters = (THREE, env) => {
         person.avatar.setPose({h: [person.at[0], y, person.at[2], q.x, q.y, q.z, q.w], l: null, r: null}, '3d');
     };
 
-    const closeBubble = () => {
+    const closeBubble = (why) => {
         if (open && open.free) {
             open.free.close();
             open.free = null;
@@ -1722,16 +1907,20 @@ export const createCharacters = (THREE, env) => {
         if (open) {
             stopPointing(open.person);
         }
-        if (open && !open.said && typeof env.onTalk === 'function') {
+        if (open && !open.said && !open.tour && typeof env.onTalk === 'function') {
             env.onTalk(open.person.data.id, false);
         }
         if (open) {
             showTag(open.person, true);
         }
+        const closed = open && open.tour ? open.tour.closed : null;
         open = null;
         bubble.classList.add('d-none');
         if (env.canvas) {
             env.canvas.focus({preventScroll: true});
+        }
+        if (closed) {
+            closed(typeof why === 'string' ? why : 'asked');
         }
     };
 
@@ -1888,7 +2077,7 @@ export const createCharacters = (THREE, env) => {
      * @param {Object} turn {text, gesture, replies, ending}
      */
     const show = (turn) => {
-        if (!open) {
+        if (!open || (turn && turn.taken)) {
             return;
         }
         const person = open.person;
@@ -1912,7 +2101,9 @@ export const createCharacters = (THREE, env) => {
         turn.replies.forEach((label, index) => replies.appendChild(replyButton(turn, index)));
         bubble.classList.remove('d-none');
         if (person.avatar) {
-            gestureLine(person, turn);
+            if (!open.tour) {
+                gestureLine(person, turn);
+            }
             if (person.avatar.setTalking) {
                 person.avatar.setTalking(true);
             }
@@ -2123,6 +2314,11 @@ export const createCharacters = (THREE, env) => {
         if (open && open.person === person) {
             return;
         }
+        if (person.tour) {
+            // On a tour: its line again.
+            tour.show();
+            return;
+        }
         if (open && typeof env.onTalk === 'function') {
             env.onTalk(open.person.data.id, false);
         }
@@ -2130,7 +2326,8 @@ export const createCharacters = (THREE, env) => {
             showTag(open.person, true);
             stopPointing(open.person);
         }
-        const script = scriptedSource(person.data.dialogue, {facts: env.facts, fill: env.fill, show: env.showItem});
+        const script = scriptedSource(person.data.dialogue, {facts: env.facts, fill: env.fill, show: env.showItem,
+            takes: (id, from) => tour.takes(person.data, id, from)});
         open = {person: person, source: person.data.directions === true && placewords.directions ?
             withDirections(script, () => placesNow(person), placewords, (id) => !!leadWay(person, id)) : script};
         showTag(person, false);
@@ -2149,7 +2346,7 @@ export const createCharacters = (THREE, env) => {
         show(open.source.start());
     };
 
-    close.addEventListener('click', closeBubble);
+    close.addEventListener('click', () => closeBubble());
     const onKey = (e) => {
         if (!open) {
             return;
@@ -2180,6 +2377,7 @@ export const createCharacters = (THREE, env) => {
 
     const clear = () => {
         token++;
+        tour.end();
         closeBubble();
         people.forEach((person) => {
             if (person.avatar) {
@@ -2458,6 +2656,9 @@ export const createCharacters = (THREE, env) => {
         leadsMe: (id) => people.some((q) => String(q.data.id) === String(id) && !!q.lead && q.lead.who === 'me'
             && (q.lead.step === 'go' || q.lead.step === 'wait')),
 
+        /** The room's guided tour (tour.js): its bar, a headset put on, "Try the tour" and the room's own moves ask it. */
+        tour: tour,
+
         /** The visitor walks by themselves: the bubble of one who leads them has nothing more to offer. */
         walked() {
             if (open && open.leads) {
@@ -2532,6 +2733,7 @@ export const createCharacters = (THREE, env) => {
             }
             const driving = typeof env.drives !== 'function' || env.drives();
             handOver(driving);
+            tour.update(dt);
             const guides = people.filter((person) => person.lead && !person.scripted && person.avatar);
             guides.forEach((person) => guide(person, dt));
             const walkers = people.filter((person) => person.patrol && !person.scripted);
@@ -2540,7 +2742,7 @@ export const createCharacters = (THREE, env) => {
             const shown = people.filter((person) => person.away && !person.scripted);
             shown.forEach((person) => followAway(person, dt));
             publishAway(driving);
-            if (walkers.length || guides.length || shown.length) {
+            if (walkers.length || guides.length || shown.length || tour.running()) {
                 movePosts(nowms);
             }
             people.forEach((person) => {
@@ -2595,8 +2797,8 @@ export const createCharacters = (THREE, env) => {
                 person.avatar.update(nowms);
             });
             if (open) {
-                if (!open.said && distance(open.person) > AWAY) {
-                    closeBubble();
+                if (!open.said && distance(open.person) > AWAY && !(open.tour && open.tour.stays())) {
+                    closeBubble('far');
                     return;
                 }
                 // Keep the bubble over the head.

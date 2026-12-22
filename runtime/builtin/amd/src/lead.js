@@ -91,6 +91,16 @@ export const crosses = (points, zones) => zones.some((zone) => points.slice(1).s
 }));
 
 /**
+ * Whether a floor is the one a place is reached from: a zone stands on its floor; a thing may hang on a wall or stand on a
+ * table.
+ *
+ * @param {number} y The floor's height.
+ * @param {Object} place {size, floor}
+ * @returns {boolean}
+ */
+const servesFrom = (y, place) => (place.size ? Math.abs(y - place.floor) < 1.5 : y > place.floor - 2.6 && y < place.floor + 1.2);
+
+/**
  * The way to a place, up to where its guide stops: in front of it, and to one side when there is room, never in a doorway.
  *
  * @param {number[]} from The character's feet.
@@ -101,7 +111,7 @@ export const crosses = (points, zones) => zones.some((zone) => points.slice(1).s
  */
 export const wayTo = (from, place, findPath, canStand) => {
     const stop = place.size ? STOP.zone : STOP.thing;
-    if (gapTo(from, place) <= stop && Math.abs(from[1] - place.floor) < 1.5) {
+    if (gapTo(from, place) <= stop && servesFrom(from[1], place)) {
         return [];
     }
     const goal = [place.target[0], place.floor, place.target[2]];
@@ -113,8 +123,10 @@ export const wayTo = (from, place, findPath, canStand) => {
     let points = null;
     [goal].concat(round).some((to) => {
         const found = findPath(from, to);
-        points = found && Array.isArray(found.points) && found.points.length > 1 ? found.points : null;
-        return !!points && Math.abs(points[points.length - 1][1] - place.floor) < 1.5;
+        const some = found && Array.isArray(found.points) && found.points.length > 1 ? found.points : null;
+        // Not one that ends on the floor below.
+        points = some && servesFrom(some[some.length - 1][1], place) ? some : null;
+        return !!points;
     });
     if (!points) {
         return null;

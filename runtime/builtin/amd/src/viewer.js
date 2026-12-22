@@ -67,6 +67,8 @@ import {createFadeVeil} from 'vrroomruntime_builtin/fadeveil';
 import {createExhibits, insideSceneId, insideEventId} from 'vrroomruntime_builtin/exhibit';
 import {createInside} from 'vrroomruntime_builtin/exhibitinside';
 import {createLeadFollow} from 'vrroomruntime_builtin/lead';
+import {createTourRide} from 'vrroomruntime_builtin/tourride';
+import {createTourBar} from 'vrroomruntime_builtin/tourbar';
 import {createCharacters, attentionOf} from 'vrroomruntime_builtin/characters';
 import {createHouseRules, rulesOf, tapeLine} from 'vrroomruntime_builtin/houserules';
 import {createCutScene, registerScene} from 'vrroomruntime_builtin/cutscene';
@@ -2068,7 +2070,8 @@ const run = (p) => { // eslint-disable-line complexity
     const approach = (item) => {
         const station = stationOfItem(item);
         const record = station ? current.handle.items.get(station.id) : null;
-        if (!station || !record || !record.sphere || isPanorama() || xrmode || controls.getMovement() !== 'walk') {
+        if (!station || !record || !record.sphere || isPanorama() || xrmode || tourride.riding()
+                || controls.getMovement() !== 'walk') {
             activate(item);
             return;
         }
@@ -2243,7 +2246,7 @@ const run = (p) => { // eslint-disable-line complexity
         want: () => controls.takeWanted(),
         open: isOpenBetween,
         blocked: () => {
-            return !!switching || !!asking || !!fade || !!followed || ledwalk || seats.current() > 0
+            return !!switching || !!asking || !!fade || !!followed || ledwalk || tourride.riding() || seats.current() > 0
                 || cutscene.playing() || panels.isOpen() || !!(xrmode && xrpanels && xrpanels.isOpen() && !xrpanels.isMessage())
                 || !!document.querySelector('.modal.show');
         },
@@ -2334,7 +2337,7 @@ const run = (p) => { // eslint-disable-line complexity
             leadfollow.stop();
             // Getting on or off a thing ridden (ride.js), then picking up, putting down (physics): before the room's
             // things, so a carried thing goes where clicked.
-            if (ride.click(ndc) || carry.click(ndc)) {
+            if ((!tourride.riding() && ride.click(ndc)) || carry.click(ndc)) {
                 return true;
             }
             // A poke on another person's seated avatar comes before the characters (who talk first: characters.js).
@@ -2342,7 +2345,7 @@ const run = (p) => { // eslint-disable-line complexity
                     || (poke && poke.click(ndc)) || characters.click(ndc)) {
                 return true;
             }
-            const pad = pickPad(ndc);
+            const pad = tourride.riding() ? null : pickPad(ndc);
             if (pad) {
                 usePad(pad);
                 return true;
@@ -2353,7 +2356,7 @@ const run = (p) => { // eslint-disable-line complexity
                 return true;
             }
             // A seat (after the room's things, so a station next to a chair stays the station).
-            return seats.click(ndc);
+            return !tourride.riding() && seats.click(ndc);
         },
         onActivate: () => {
             if (slides.click({x: 0, y: 0}) || screens.click({x: 0, y: 0})) {
@@ -2389,6 +2392,10 @@ const run = (p) => { // eslint-disable-line complexity
     ['walkToGoal', 'walkToView'].forEach((name) => {
         const walkBy = controls[name];
         controls[name] = (...how) => {
+            if (tourride.riding()) {
+                // Carried by a guide: what is clicked opens where one is.
+                return false;
+            }
             ledwalk = true;
             const started = walkBy(...how);
             ledwalk = controls.isWalking();
@@ -2558,7 +2565,7 @@ const run = (p) => { // eslint-disable-line complexity
     }
     /** Back to the start point of the room, walking (Home, the API, or nowhere to land after flight). */
     const goHome = () => {
-        if (switching || (xrmode && xrmode !== 'vr')) {
+        if (switching || (xrmode && xrmode !== 'vr') || !characters.tour.stepOff()) {
             return;
         }
         if (controls.getMovement() !== 'walk') {
@@ -2969,7 +2976,66 @@ const run = (p) => { // eslint-disable-line complexity
     };
     // Whether the cut scene's camera sees someone (cutscene.js blocked()).
     const sightray = new THREE.Raycaster();
+    // Guided tours (tour.js): the ride behind the guide, and the bar.
+    const tourride = createTourRide({controls: controls, vector: (x, y, z) => new THREE.Vector3(x, y, z),
+        findPath: (from, to) => controls.findPathBetween(from, to), canStand: (point) => controls.canStand(point),
+        // Past walls, not past people: the guide itself is one.
+        sight: createOpenBetween(THREE, () => obstacleMeshes(), () => []), reduced: () => reducedMotion(),
+        now: () => performance.now(),
+        fade: (move) => {
+            if (fade) {
+                return false;
+            }
+            fadeAround(move);
+            return true;
+        }});
+    const tourwords = {bar: '', stop: '', pause: '', goon: '', follow: '', leave: ''};
+    getStrings([['tourbar'], ['tourstop', {n: '{n}', of: '{of}'}], ['tourpause'], ['tourgoon'], ['personfollow', '{name}'],
+        ['tourleave']]
+        .map(([key, param]) => ({key: key, component: 'vrroomruntime_builtin', param: param}))).then((loaded) => {
+        Object.keys(tourwords).forEach((key, i) => {
+            tourwords[key] = loaded[i];
+        });
+        return undefined;
+    }).catch((error) => Log.debug(error));
+    const tourbar = createTourBar({stage: stage, words: () => tourwords, announce: (text) => announce(root, text),
+        press: (button) => {
+            const {tour} = characters;
+            ({pause: tour.pause, goon: tour.goOn, follow: tour.back, leave: tour.leave})[button]();
+            canvas.focus({preventScroll: true});
+        }});
+    // A task's question, for a stop that waits for its answer.
+    const questionOf = (id) => {
+        const task = session.getState().byid[id];
+        if (!task || task.slot === null) {
+            return null;
+        }
+        return {locked: !config.preview && task.status === 'locked', answered: session.allEvents()
+            .some((e) => e.verb === 'answered' && Number(e.id) === task.slot)};
+    };
     const characters = createCharacters(THREE, {
+        tour: {
+            // In a live room not yet: there the guide only talks.
+            may: () => (!p.live || !p.live.isJoined()) && !isPanorama() && !xrmode,
+            busy: () => panels.isOpen() || cutscene.playing() || document.hidden || !!switching
+                || !!document.querySelector('.modal.show'),
+            ride: tourride,
+            follow: (id) => leadfollow.start(id), stopFollow: () => leadfollow.stop(),
+            follows: (id) => leadfollow.following() === id,
+            question: questionOf,
+            ask: (id) => {
+                if (config.preview) {
+                    // Nobody can answer in a preview: the author goes on as if they had.
+                    session.previewRecord('objective', id, null);
+                } else {
+                    openQuestion(session.getState().byid[id].slot);
+                }
+            },
+            onChange: (state) => {
+                tourbar.show(state);
+                stage.classList.toggle('vrroom-touring-held', !!state && state.aboard && state.along === 'stay');
+            },
+        },
         camera: camera, canvas: canvas, stage: stage,
         // Quick clicks on a character whose bubble is open poke it (poke.js); false: they talk as before.
         poke: (id, avatar, point, direction) => !!poke && poke.pokeCharacter(id, avatar, point, direction),
@@ -4364,6 +4430,7 @@ const run = (p) => { // eslint-disable-line complexity
             xrmode = mode;
             // The head is somewhere of its own from now on: no step from where the visitor stood on the screen.
             portalwalk.placed();
+            characters.tour.headset();
             placed = mode === 'vr';
             placement = null;
             lasthit = null;
@@ -4934,7 +5001,9 @@ const run = (p) => { // eslint-disable-line complexity
 
     // Following a character that leads the way, for as long as the visitor wants: any move of their own ends it.
     const leadfollow = createLeadFollow({controls: controls, placeOf: (id) => characters.placeOf(id),
-        leads: (id) => !xrmode && !cutscene.playing() && seats.current() === 0 && characters.leadsMe(id)});
+        leads: (id) => !xrmode && !cutscene.playing() && seats.current() === 0
+            && (characters.leadsMe(id) || characters.tour.running() === id),
+        onEnd: () => characters.tour.changed()});
     const walksAlone = () => {
         leadfollow.stop();
         characters.walked();
@@ -5292,6 +5361,7 @@ const run = (p) => { // eslint-disable-line complexity
         dance: () => (dance ? dance.state() : null),
         // The characters: where each is and what its patrol is doing (G3).
         characters: () => characters.state(),
+        tour: () => characters.tour.state(),
         bubble: () => characters.testBubble(),
         danceAct: (what) => (dance ? dance.act(what) : null),
         // Send a dance record as it is, a name no browser knows included (tests: what receivers ignore).
@@ -5568,6 +5638,7 @@ const run = (p) => { // eslint-disable-line complexity
             document.removeEventListener('visibilitychange', onVisibility);
             creatures.dispose();
             cutscene.dispose();
+            tourbar.dispose();
             selfview.dispose();
             pointer.dispose();
             if (personview) {

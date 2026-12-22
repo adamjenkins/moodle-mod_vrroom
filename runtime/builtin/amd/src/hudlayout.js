@@ -144,7 +144,7 @@ export const keepClear = (stage) => {
     const corner = stage.querySelector('.vrroom-hud-topleft');
     const carry = stage.querySelector('[data-region="vrroom-carrybar"]');
     const flypad = stage.querySelector('[data-region="vrroom-fly-pad"]');
-    const feet = ['.vrroom-standup', '.vrroom-lecternbar', '.vrroom-coach'];
+    const feet = ['.vrroom-standup', '.vrroom-lecternbar', '.vrroom-tourbar', '.vrroom-coach'];
     const notices = stage.querySelector('[data-region="vrroom-notices"]');
     if (!bar || !corner || typeof window.ResizeObserver !== 'function') {
         return () => null;

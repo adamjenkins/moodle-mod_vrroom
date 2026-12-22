@@ -3004,6 +3004,9 @@ export const attach = (camera, canvas, options = {}) => {
         queued = null;
         turning = null;
         const handled = options.onClick ? options.onClick(point) : false;
+        if (!handled && mounted && typeof mounted.onFloor === 'function' && mounted.onFloor()) {
+            mounted = null;
+        }
         if (!handled && walk && movement === 'walk' && !mounted) {
             walkToFloor(point);
         }
@@ -3586,7 +3589,14 @@ export const attach = (camera, canvas, options = {}) => {
             if (mounted) {
                 // Riding: forward and back go and brake, the turn keys and the stick steer (the mouse still looks about).
                 const keysnow = readKeys();
-                const out = mounted.drive({forward: keysnow.forward - stickinput.y, turn: keysnow.turn - stickinput.x}, step);
+                const {passenger} = mounted;
+                if (passenger) {
+                    turnBy(keysnow.turn, step);
+                    followDevice();
+                }
+                const out = mounted.drive(passenger ? {forward: keysnow.forward - stickinput.y,
+                    right: keysnow.right + stickinput.x}
+                    : {forward: keysnow.forward - stickinput.y, turn: keysnow.turn - stickinput.x}, step);
                 if (out) {
                     position.set(out.eye.x, out.eye.y - eye, out.eye.z);
                     // The eyes ride with it, up a kerb too: no floor lag.
@@ -4051,12 +4061,20 @@ export const attach = (camera, canvas, options = {}) => {
          * hands the move and turn input to handler.drive(input, dt), which returns where the eyes are and how far it
          * turned ({eye: world THREE.Vector3, turned: radians}) or null (got off).
          *
-         * @param {Object} handler {eye: THREE.Vector3, yaw: its front's yaw (radians, atan2(x, z)), drive, onLeave(reason)}
+         * @param {Object} handler {eye: THREE.Vector3, yaw: its front's yaw (radians, atan2(x, z)), drive, onLeave(reason)}; a
+         *     passenger ({passenger: true, drive, onLeave, onFloor()}) steers nothing: the turn keys, the mouse and a turned
+         *     phone keep turning the view, drive() gets {forward, right}, and onFloor() says whether a click on the floor
+         *     may walk there
          * @returns {boolean}
          */
         mount(handler) {
             if (!handler || typeof handler.drive !== 'function') {
                 return false;
+            }
+            if (mounted && mounted !== handler && typeof mounted.onLeave === 'function') {
+                const was = mounted;
+                mounted = null;
+                was.onLeave('ride');
             }
             leaveSeat('ride');
             seated = null;
@@ -4066,6 +4084,14 @@ export const attach = (camera, canvas, options = {}) => {
             ride = null;
             settle = null;
             mounted = handler;
+            if (handler.passenger) {
+                // Carried from where one stands, looking the way one does.
+                if (movement !== 'walk' && !flyonly) {
+                    setMovement('walk', false);
+                }
+                apply();
+                return true;
+            }
             position.set(handler.eye.x, handler.eye.y - eye, handler.eye.z);
             showny = position.y;
             // Yaw θ looks toward (−sin θ, 0, −cos θ); its front is (sin ψ, 0, cos ψ): θ = ψ + π.
@@ -4090,6 +4116,18 @@ export const attach = (camera, canvas, options = {}) => {
                 return true;
             }
             return this.rideAlong([[position.x, position.y, position.z], point.map(Number)], SIT_TIME, null, {seat: true});
+        },
+
+        /**
+         * A passenger who steps off: on their own feet at a place they have just been carried through.
+         *
+         * @param {number[]} feet [x, y, z]
+         */
+        stepOff(feet) {
+            mounted = null;
+            position.set(feet[0], feet[1], feet[2]);
+            showny = position.y;
+            apply();
         },
 
         /**
