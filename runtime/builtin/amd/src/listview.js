@@ -30,7 +30,7 @@ import Notification from 'core/notification';
 import Pending from 'core/pending';
 import Templates from 'core/templates';
 import {placeOf, scriptedSource, startLineOf} from 'vrroomruntime_builtin/characters';
-import {loadBrain} from 'vrroomruntime_builtin/freetalk';
+import {brainTalks, loadBrain} from 'vrroomruntime_builtin/freetalk';
 import {createListFree} from 'vrroomruntime_builtin/listfree';
 import {refreshReplies, replyKey} from 'vrroomruntime_builtin/replies';
 import {guidanceOf, loadWords, placesOf, withDirections} from 'vrroomruntime_builtin/places';
@@ -1175,6 +1175,7 @@ export const start = (root, session, config) => {
                     config: brain.config || {},
                     context: {cmid: Number(config.cmid) || 0, attemptid: Number(config.attemptid) || 0,
                         preview: !!config.preview, sceneid: sceneid, characterid: id, name: name,
+                        opening: startLineOf(dialogues.get(id), session.conditionFacts()),
                         places: () => (placesFor(id, sceneid) || (() => []))()
                             .map(({id: place, name: called, words}) => ({id: place, name: called, words: words}))},
                     onEnd: (ending) => {
@@ -1197,7 +1198,8 @@ export const start = (root, session, config) => {
                 const sceneid = person.dataset.scene;
                 const box = person.querySelector('[data-region="vrroom-list-talk"]');
                 let turn;
-                if (button.dataset.action === 'vrroom-list-talk' && brains.has(id) && !scripted) {
+                if (button.dataset.action === 'vrroom-list-talk' && brains.has(id) && !scripted
+                        && brainTalks(dialogues.get(id), startLineOf(dialogues.get(id), session.conditionFacts()))) {
                     talkFreely(button, box, id, sceneid);
                     return;
                 }

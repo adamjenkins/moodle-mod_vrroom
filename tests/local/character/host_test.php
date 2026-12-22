@@ -529,6 +529,42 @@ final class host_test extends \advanced_testcase {
     }
 
     /**
+     * Two tasks met by the same person's goal, the second open only after another: refused before the opening that leads
+     * to it holds, then each of two goals counts for its own task.
+     *
+     * @return void
+     */
+    public function test_the_same_goal_twice(): void {
+        global $DB;
+        $character = self::character(['test' => ['enabled' => true]]);
+        $character['dialogue']['start'] = [['when' => ['objective' => 'arrived'], 'line' => 'hello'], ['line' => 'early']];
+        $character['dialogue']['lines']['early'] = ['text' => 'Not now.', 'replies' => [['text' => 'Oh.', 'end' => 'Bye']]];
+        $fx = $this->setup_activity($character);
+        $graph = instance_manager::get_graph((int)$fx->vrroom->id);
+        $task = fn(string $id, string $target, array $more = []) => ['id' => $id, 'type' => 'interact', 'title' => $id,
+            'target' => $target, 'points' => 1] + $more;
+        $graph['objectives'] = [$task('arrived', 'c-officer-Bye'),
+            $task('first', 'c-officer-goal', ['unlock' => ['after' => ['arrived']]]),
+            $task('second', 'c-officer-goal', ['unlock' => ['after' => ['first']]])];
+        $DB->set_field('vrroom', 'graphjson', json_encode($graph), ['id' => $fx->vrroom->id]);
+        $DB->set_field('vrroom_graphs', 'graphjson', json_encode($graph), ['vrroomid' => $fx->vrroom->id]);
+        [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id);
+        $done = fn() => array_keys(array_filter(
+            array_column(attempt_manager::get_state($attempt)['objectives'], 'status', 'id'),
+            fn($status) => $status === 'completed'
+        ));
+
+        host::record_ending($attempt, 'c-officer', 'goal');
+        $this->assertSame([], $done(), 'too early');
+        host::record_ending($attempt, 'c-officer', 'Bye');
+        $this->assertSame(['arrived'], $done());
+        host::record_ending($attempt, 'c-officer', 'goal');
+        $this->assertSame(['arrived', 'first'], $done());
+        host::record_ending($attempt, 'c-officer', 'goal');
+        $this->assertSame(['arrived', 'first', 'second'], $done());
+    }
+
+    /**
      * The teacher's switch for the whole room: scripted, no character talks through its brain and the script's goal is the
      * browser's to report; the cards stay as they are, so switching back brings the brains back.
      *

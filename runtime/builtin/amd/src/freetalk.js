@@ -182,6 +182,36 @@ const countedIn = (result) => (result && typeof result.counted === 'string' && C
     ? result.counted : '');
 
 /**
+ * Whether a character's brain talks now, or its script though it has a brain. A talk may open differently as the story
+ * goes on (a start by condition), and only some openings lead to the script's "goal": the server takes that goal, the
+ * brain's too, only at those times. At another time a talk with the brain would lead nowhere, or count too early, so the
+ * script says what it has to say then.
+ *
+ * @param {Object|null} dialogue The character's script {start, lines}.
+ * @param {string} line The line it opens with now (characters.js startLineOf()).
+ * @returns {boolean} True also when no opening of the script leads to "goal", or it has only one.
+ */
+export const brainTalks = (dialogue, line) => {
+    const lines = (dialogue && dialogue.lines) || {};
+    const starts = dialogue && Array.isArray(dialogue.start) ? dialogue.start.map((entry) => entry && entry.line) : [];
+    const leads = (from) => {
+        const seen = new Set();
+        const next = [from];
+        while (next.length) {
+            const id = next.pop();
+            const replies = seen.has(id) || !lines[id] || !Array.isArray(lines[id].replies) ? [] : lines[id].replies;
+            seen.add(id);
+            if (replies.some((reply) => reply.end === 'goal')) {
+                return true;
+            }
+            next.push(...replies.map((reply) => reply.next).filter((to) => typeof to === 'string'));
+        }
+        return false;
+    };
+    return !starts.length || leads(line) || !starts.some(leads);
+};
+
+/**
  * A source's turn, checked: {text, gesture, mood, progress (0..1), done (false|'goal'|'effort'), listen, point (a place's
  * id, only with a gesture made at something: point), glitch ({kind, text, lang}, only when it has one: glitch.js)}.
  * A point at nothing, or at a place it was not offered, is no gesture.

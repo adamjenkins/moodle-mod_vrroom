@@ -26,7 +26,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createFreeTalk, normaliseTurn, cleanLine, MAX_SAY} from '../../runtime/builtin/amd/src/freetalk.js';
+import {brainTalks, createFreeTalk, normaliseTurn, cleanLine, MAX_SAY} from '../../runtime/builtin/amd/src/freetalk.js';
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const settle = async() => {
@@ -68,6 +68,23 @@ test('a turn is checked: plain text kept, progress clamped, unknown gesture and 
     assert.equal(normaliseTurn({text: 'Good effort', progress: 'x', done: 'effort'}).progress, 0);
     assert.throws(() => normaliseTurn({reply: 'no text'}));
     assert.throws(() => normaliseTurn(null));
+});
+
+test('a brain talks only when the opening that holds now can lead to the goal', () => {
+    // As Lykon of a story course: a greeting, the talk that counts, a line between, and one after it.
+    const dialogue = {start: [{when: {objective: 'told'}, line: 'after'}, {when: {objective: 'found'}, line: 'waiting'},
+        {when: {objective: 'arrived'}, line: 'tiles'}, {line: 'hello'}],
+    lines: {hello: {text: 'Oh.', replies: [{text: 'Bye', end: 'Bye'}, {text: 'What?', next: 'busy'}]},
+        busy: {text: 'Busy.', replies: [{text: 'Oh', next: 'hello'}]},
+        tiles: {text: 'This tile...', replies: [{text: 'Yes?', next: 'question'}]},
+        question: {text: 'How?', replies: [{text: 'I will ask.', end: 'goal'}]},
+        waiting: {text: 'Did you?', replies: [{text: 'Not yet', end: 'Bye'}]}, after: {text: 'Look.'}}};
+    assert.deepEqual(['hello', 'tiles', 'waiting', 'after'].map((line) => brainTalks(dialogue, line)),
+        [false, true, false, false]);
+    // One opening only, a script that has no goal, or no script at all: the brain talks, as ever.
+    assert.equal(brainTalks({...dialogue, start: 'hello'}, 'hello'), true);
+    assert.equal(brainTalks({start: [{when: {}, line: 'a'}, {line: 'b'}], lines: {a: {}, b: {}}}, 'b'), true);
+    assert.equal(brainTalks(null, ''), true);
 });
 
 test('a line is trimmed and cut at MAX_SAY whole characters', () => {

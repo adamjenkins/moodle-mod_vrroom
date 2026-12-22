@@ -28,7 +28,8 @@ import assert from 'node:assert/strict';
 import {El} from './support/bubblepage.mjs';
 
 const THREE = await import('../../runtime/builtin/amd/src/three.js');
-const {createCharacters, showTag, tailSide} = await import('../../runtime/builtin/amd/src/characters.js');
+const {createCharacters, showTag, startLineOf, tailSide} = await import('../../runtime/builtin/amd/src/characters.js');
+const {brainTalks} = await import('../../runtime/builtin/amd/src/freetalk.js');
 const {createListFree} = await import('../../runtime/builtin/amd/src/listfree.js');
 const {glitchWords} = await import('../../runtime/builtin/amd/src/glitch.js');
 
@@ -503,6 +504,54 @@ test('an AI person\'s reply that comes through wrong is held back, voice and all
     assert.equal(room.line(), 'The lamp is on.');
     assert.equal(room.bubble.querySelector('textarea').value, 'I like lamps.');
     assert.deepEqual(ai.asked.slice(-1), ['repair I like lamps.']);
+});
+
+test('an AI person whose goal cannot count yet talks from the script; when it can, the AI opens with the line that holds', async() => {
+    const opened = [];
+    const facts = {objectives: new Set()};
+    const dialogue = {start: [{when: {objective: 'arrived'}, line: 'tiles'}, {line: 'hello'}], lines: {
+        hello: {text: 'I am working.', replies: [{text: 'Bye', end: 'Bye'}]},
+        tiles: {text: 'This tile...', replies: [{text: 'I will ask.', end: 'goal'}]}}};
+    const room = await roomOf([person('lykon', [0, 0, -2], {dialogue: dialogue,
+        brain: {name: 'ai', module: 'ai/source', config: {}}})], {facts: () => facts,
+        loadBrain: () => Promise.resolve({createSource: (config, context) => {
+            opened.push(context.opening);
+            return {start: () => Promise.resolve({text: 'From the AI.', progress: 0}), say: noop, close: noop};
+        }})});
+    room.c.click(MIDDLE);
+    await settled();
+    assert.equal(room.line(), 'I am working.');
+    assert.deepEqual(opened, []);
+    room.replies()[0].click();
+    facts.objectives.add('arrived');
+    room.c.click(MIDDLE);
+    await settled();
+    assert.equal(room.line(), 'From the AI.');
+    assert.deepEqual(opened, ['tiles']);
+});
+
+test('through a story the brain talks each time the goal counts, and at no other time', () => {
+    const says = (end) => ({text: 'x', replies: [{text: 'y', end: end}]});
+    const at = (dialogue, ...done) => {
+        const line = startLineOf(dialogue, {used: new Set(), objectives: new Set(done), activities: new Set(),
+            rules: new Set(), items: new Set(), times: {}, now: 0});
+        return [line, brainTalks(dialogue, line)];
+    };
+    // Two tasks end with this person's goal, the second after somebody else has been asked.
+    const twice = {start: [{when: {objective: 'told'}, line: 'after'}, {when: {objective: 'asked'}, line: 'may-ask'},
+        {when: {objective: 'found'}, line: 'waiting'}, {when: {objective: 'arrived'}, line: 'tiles'}, {line: 'hello'}],
+    lines: {hello: says('Bye'), tiles: says('goal'), waiting: says('Bye'), 'may-ask': says('goal'), after: says('Bye')}};
+    assert.deepEqual(at(twice), ['hello', false], 'too early');
+    assert.deepEqual(at(twice, 'arrived'), ['tiles', true]);
+    assert.deepEqual(at(twice, 'arrived', 'found'), ['waiting', false]);
+    assert.deepEqual(at(twice, 'arrived', 'found', 'asked'), ['may-ask', true], 'the second talk');
+    assert.deepEqual(at(twice, 'arrived', 'found', 'asked', 'told'), ['after', false]);
+    // One whose usual opening leads to the goal, which the server would take at any time, held back until the way home.
+    const home = {start: [{when: {objective: 'home'}, line: 'bye'}, {when: {not: {objective: 'seen'}}, line: 'not-now'},
+        {line: 'back'}], lines: {bye: says('Bye'), 'not-now': says('Bye'), back: says('goal')}};
+    assert.deepEqual(at(home), ['not-now', false], 'before the trip');
+    assert.deepEqual(at(home, 'seen'), ['back', true], 'after it');
+    assert.deepEqual(at(home, 'seen', 'home'), ['bye', false]);
 });
 
 test('the same in the list view', async() => {

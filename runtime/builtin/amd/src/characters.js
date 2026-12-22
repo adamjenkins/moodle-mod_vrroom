@@ -78,7 +78,7 @@ import {isRepeat} from 'vrroomruntime_builtin/poke';
 import {firstHolding} from 'vrroomruntime_builtin/conditions';
 import {offeredReplies, createItemIcon} from 'vrroomruntime_builtin/inventory';
 import {refreshReplies, replyKey} from 'vrroomruntime_builtin/replies';
-import {createFreeTalk, cleanLine, MAX_SAY} from 'vrroomruntime_builtin/freetalk';
+import {brainTalks, createFreeTalk, cleanLine, MAX_SAY} from 'vrroomruntime_builtin/freetalk';
 import {entryOf, needsTarget} from 'vrroomruntime_builtin/actions';
 import {createTour, readingTime} from 'vrroomruntime_builtin/tour';
 import {createAside} from 'vrroomruntime_builtin/aside';
@@ -2994,12 +2994,13 @@ export const createCharacters = (THREE, env) => {
      *
      * @param {Object} person The character.
      * @param {Object} brain Its launch config {name, module, config}.
+     * @param {string} opening The line its script opens with now.
      */
-    const talkFreely = (person, brain) => {
+    const talkFreely = (person, brain, opening) => {
         const convo = open;
         let sent = new Set();
         const context = Object.assign({}, typeof env.brainContext === 'function' ? env.brainContext() : {},
-            {characterid: String(person.data.id), name: person.name, places: () => {
+            {characterid: String(person.data.id), name: person.name, opening: opening, places: () => {
                 // Read by the source as each line is sent; the turn may point only at one of these.
                 const places = person.data.directions === true ? placesNow(person) : [];
                 sent = new Set(places.map((place) => place.id));
@@ -3100,6 +3101,21 @@ export const createCharacters = (THREE, env) => {
     });
     continuebutton.addEventListener('click', () => closeBubble());
 
+    /**
+     * The line a character's script opens with now, when its brain is to talk now (freetalk.js brainTalks()).
+     *
+     * @param {Object} person The character.
+     * @returns {string|null} Null: the script talks.
+     */
+    const brainOpening = (person) => {
+        const brain = person.data.brain;
+        if (!brain || typeof brain.module !== 'string' || typeof env.loadBrain !== 'function') {
+            return null;
+        }
+        const opening = startLineOf(person.data.dialogue || null, typeof env.facts === 'function' ? env.facts() : {});
+        return brainTalks(person.data.dialogue, opening) ? opening : null;
+    };
+
     const talk = (person) => {
         if (walkup && walkup.person !== person) {
             endWalkUp();
@@ -3142,10 +3158,10 @@ export const createCharacters = (THREE, env) => {
             // Talking to them set off somebody's line: that one stands.
             return;
         }
-        const brain = person.data.brain;
-        if (brain && typeof brain.module === 'string' && typeof env.loadBrain === 'function') {
+        const opening = brainOpening(person);
+        if (opening !== null) {
             showWaiting();
-            talkFreely(person, brain);
+            talkFreely(person, person.data.brain, opening);
             return;
         }
         show(open.source.start());
