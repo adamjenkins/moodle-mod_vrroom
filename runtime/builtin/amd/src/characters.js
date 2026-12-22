@@ -85,7 +85,7 @@ import {brainTalks, createFreeTalk, cleanLine, MAX_SAY} from 'vrroomruntime_buil
 import {entryOf, needsTarget} from 'vrroomruntime_builtin/actions';
 import {createTour, readingTime} from 'vrroomruntime_builtin/tour';
 import {createAside} from 'vrroomruntime_builtin/aside';
-import {fadePerson} from 'vrroomruntime_builtin/personfade';
+import {fadePerson, prepareFade} from 'vrroomruntime_builtin/personfade';
 import {ASK_AGAIN as ASKED_AGAIN, cleanGlitch, glitchWords, writeGlitch} from 'vrroomruntime_builtin/glitch';
 import {LEAD, crosses, lengthOf, nextStep, paceWith, roundThem, wayTo} from 'vrroomruntime_builtin/lead';
 import {loadWords, placesOf, placeNamed, withDirections, pointWord, wordTurn, doorsOf, pointable,
@@ -899,7 +899,8 @@ export const bubbleCovers = (at, size, box) => box.right > box.left && box.botto
  *     announce(text), record(objectid) (an 'interacted' statement), isXr(), onPosts() (the posts changed),
  *     loadModel() → Promise of live/avatarmodel-lazy, findPath(from, to) → {points} or null (the walker's paths),
  *     drives() (this browser runs the patrols), publish(actors or null), people() → [[x, y, z]] (everyone's feet,
- *     the visitor's first), seatHeld(name) (whether a visitor sits on that seat of the room now), view() (the camera
+ *     the visitor's first), fades(id) (whether a rule shows or hides that person slowly), compile(group) (builds the shaders of
+ *     what a group wears), seatHeld(name) (whether a visitor sits on that seat of the room now), view() (the camera
  *     the room is drawn from now, when not camera: a cut scene's, the follow view's), facts() (optional: the
  *     condition facts now, for a conversation that starts by condition), fill(text) (optional: the room clock's
  *     {time:name} written out), showItem(itemid) (optional: a reply that shows an item was chosen; records "showed
@@ -3401,6 +3402,9 @@ export const createCharacters = (THREE, env) => {
                 }
                 person.avatar.dispose();
             }
+            if (person.ready) {
+                person.ready.dispose();
+            }
         });
         people = [];
         if (typeof env.publish === 'function') {
@@ -3907,6 +3911,9 @@ export const createCharacters = (THREE, env) => {
                     root.add(person.avatar.group);
                     showTag(person, true);
                     pose(person);
+                    if (typeof env.fades === 'function' && env.fades(String(person.data.id))) {
+                        person.ready = prepareFade(person.avatar.group, env.compile);
+                    }
                 });
                 return null;
             }).catch((e) => Log.debug(e));

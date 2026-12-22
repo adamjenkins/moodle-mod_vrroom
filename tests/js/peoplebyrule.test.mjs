@@ -306,3 +306,27 @@ test('the list view: who is hidden is out of the list, their talk over; directio
     assert.deepEqual(whereaboutsOf(scene, {hidden: hide('ada'), people: {kai: 'z'}}).map((q) => [q.id, q.at]),
         [['kai', [9, 0, 9]], ['mika', [1, 0, -2]]]);
 });
+
+test('whoever a rule lets go slowly is made ready for it as the room loads, not in the frame in which it starts', async() => {
+    const built = [];
+    const own = new THREE.MeshStandardMaterial();
+    own.onBeforeCompile = () => 'evening';
+    const bodies = {};
+    const load = () => Promise.resolve({createAvatar: (three, look, {seed}) => {
+        const group = new THREE.Group();
+        group.add(bodies[seed] = new THREE.Mesh(new THREE.BoxGeometry(), own));
+        return {group: group, setPose: noop, update: noop, lookAt: noop, dispose: noop, setTalking: noop};
+    }});
+    const room = await roomOf([person('kai', [0, 0, -2]), person('mika', [1, 0, -2])], {loadModel: load, fades: (id) => id === 'kai',
+        compile: (group) => group.traverse((node) => node.material && built.push(node.material))});
+    assert.equal(built.length, 1, 'only his');
+    assert.ok(built[0] !== own && built[0].alphaHash && built[0].onBeforeCompile === own.onBeforeCompile);
+    assert.equal(bodies.kai.material, own, 'he looks as before');
+    let gone = 0;
+    built[0].addEventListener('dispose', () => gone++);
+    room.c.setState(hide('kai'), {}, {kai: 1});
+    room.frames(2000);
+    assert.equal(gone, 0, 'kept while he is in the room');
+    room.c.setRoom(room.root, room.doc);
+    assert.equal(gone, 1);
+});

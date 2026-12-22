@@ -23,6 +23,51 @@
  */
 
 /**
+ * A copy of a material that can thin out.
+ *
+ * @param {Object} material THREE.Material
+ * @param {Object} node What wears it.
+ * @returns {Object} THREE.Material
+ */
+const thinning = (material, node) => {
+    const copy = material.clone();
+    // What is see-through already (a shadow, a name) just pales.
+    copy.alphaHash = !material.transparent && !node.isSprite;
+    // What clone() leaves out: what the room adds to its materials' shaders (the evening's light).
+    copy.onBeforeCompile = material.onBeforeCompile;
+    copy.customProgramCacheKey = material.customProgramCacheKey;
+    return copy;
+};
+
+/**
+ * Make ready what a fade draws with, before it is needed: its shaders are built now, not in the frame in which it starts. They
+ * stay built for as long as the copies made here are kept.
+ *
+ * @param {Object} group THREE.Group, the avatar's.
+ * @param {Function} compile compile(group): builds the shaders of the materials the group wears.
+ * @returns {Object} {dispose()}
+ */
+export const prepareFade = (group, compile) => {
+    const worn = [];
+    group.traverse((node) => {
+        if (node.material) {
+            const own = node.material;
+            const copies = [own].flat().map((material) => thinning(material, node));
+            node.material = Array.isArray(own) ? copies : copies[0];
+            worn.push({node: node, own: own, copies: copies});
+        }
+    });
+    try {
+        compile(group);
+    } finally {
+        worn.forEach(({node, own}) => {
+            node.material = own;
+        });
+    }
+    return {dispose: () => worn.forEach(({copies}) => copies.forEach((copy) => copy.dispose()))};
+};
+
+/**
  * A fade of one avatar.
  *
  * @param {Object} group THREE.Group, the avatar's.
@@ -42,10 +87,8 @@ export const fadePerson = (group, comes, seconds) => {
         const own = one.node.material;
         one.own = own;
         one.copies = [own].flat().map((material) => {
-            const copy = material.clone();
-            // What is see-through already (a shadow, a name) just pales.
-            copy.alphaHash = !material.transparent && !one.node.isSprite;
-            return {copy: copy, opacity: Number.isFinite(material.opacity) ? material.opacity : 1, cut: material.alphaTest || 0};
+            const opacity = Number.isFinite(material.opacity) ? material.opacity : 1;
+            return {copy: thinning(material, one.node), opacity: opacity, cut: material.alphaTest || 0};
         });
         one.node.material = Array.isArray(own) ? one.copies.map((c) => c.copy) : one.copies[0].copy;
     };
