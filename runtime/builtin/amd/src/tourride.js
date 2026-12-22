@@ -39,6 +39,9 @@ export const RIDE = Object.freeze({behind: 2, most: 3, far: 4, hurry: 6, push: 0
 /** The most of one frame's time that counts (s). */
 const FRAME = 0.1;
 
+/** How long (ms) a way to the guide is asked for before a fade. */
+const SEEK = 3000;
+
 /** How long (ms) the search for viewing places may take of a frame. */
 const BUDGET = 3;
 
@@ -259,6 +262,52 @@ export const createTourRide = (env) => {
     };
 
     /**
+     * The way from where the visitor is to the guide. Looked for from the guide's end: who stands on a spot is in the way of
+     * everybody but themselves.
+     *
+     * @returns {number[][]|null}
+     */
+    const wayToGuide = () => {
+        const found = env.findPath(ride.guide(), ride.feet);
+        return found && Array.isArray(found.points) && found.points.length > 1
+            ? [ride.feet].concat(found.points.slice().reverse().slice(1)) : wayTo(ride.guide());
+    };
+
+    /**
+     * Find the way to the guide. The paths are worked out anew while people walk, and there is none for a moment then: asked
+     * again a few times a second, and only after SEEK is the visitor put beside the guide, in a fade.
+     *
+     * @returns {boolean} false while it is not known
+     */
+    const seek = () => {
+        const now = env.now();
+        if (now - ride.seeks.tried < 200) {
+            return false;
+        }
+        ride.seeks.tried = now;
+        const way = far(ride.guide(), ride.feet) > 0.3 ? wayToGuide() : [ride.feet];
+        if (way) {
+            ride.rail = createRail(way);
+            ride.gone = 0;
+        } else if (now - ride.seeks.since > SEEK) {
+            jump(beside(ride.guide()), ride.guide());
+        } else {
+            return false;
+        }
+        ride.seeks = null;
+        return true;
+    };
+
+    /**
+     * A place beside someone.
+     *
+     * @param {number[]} at Their feet.
+     * @returns {number[]}
+     */
+    const beside = (at) => Array.from({length: 8}, (one, i) => [at[0] + Math.sin(i * Math.PI / 4) * 1.2, at[1],
+        at[2] + Math.cos(i * Math.PI / 4) * 1.2]).find((spot) => env.canStand(spot)) || at;
+
+    /**
      * Put the visitor somewhere at once, in a fade; tried again each frame until a fade that runs already is over.
      *
      * @param {number[]} spot Their feet.
@@ -301,7 +350,8 @@ export const createTourRide = (env) => {
         if (!ride.theirs && ride.yaw !== null && Math.abs(turnTo(ride.yaw, now)) > TOUCHED) {
             ride.theirs = true;
         }
-        const goal = there ? ride.look : ride.rail.at(ride.gone + 1.5);
+        // On the last bit to a viewing place already to what is shown.
+        const goal = there || !ride.behind ? ride.look : ride.rail.at(ride.gone + 1.5);
         let turned = 0;
         if (!ride.theirs && goal && far(goal, ride.feet) > 0.3) {
             turned = turnTo(now, lookTo(ride.feet, goal)) * (1 - Math.exp(-RIDE.turn * seconds));
@@ -318,6 +368,10 @@ export const createTourRide = (env) => {
      * @returns {boolean} Whether there is nowhere further to go now.
      */
     const goOn = (seconds) => {
+        if (ride.seeks && !seek()) {
+            ride.speed = 0;
+            return false;
+        }
         if (ride.behind) {
             ride.rail.add(ride.guide());
         }
@@ -397,11 +451,8 @@ export const createTourRide = (env) => {
                 return false;
             }
             ride.feet = feetNow();
-            const way = far(at(), feet) > RIDE.behind ? wayTo(at()) : [feet];
-            if (way) {
-                ride.rail = createRail(way);
-            } else if (!ride.fades) {
-                jump(at(), null);
+            if (!ride.fades && far(at(), feet) > RIDE.behind) {
+                ride.seeks = {since: ride.clock, tried: -Infinity};
             }
             return true;
         },
@@ -410,10 +461,8 @@ export const createTourRide = (env) => {
             if (!ride || ride.fades) {
                 return;
             }
-            const guide = ride.guide();
-            const way = far(guide, ride.feet) > 0.3 ? wayTo(guide) : [ride.feet];
-            ride.rail = createRail(way || [ride.feet, guide]);
-            Object.assign(ride, {gone: 0, behind: true, look: null});
+            Object.assign(ride, {rail: createRail([ride.feet]), gone: 0, behind: true, look: null,
+                seeks: {since: env.now(), tried: -Infinity}});
         },
 
         arrive(guide, shows, place = 0) {
@@ -427,6 +476,7 @@ export const createTourRide = (env) => {
                 {canStand: env.canStand, reaches: (p) => env.sight(chest(p), chest(guide))});
             const spot = spots[place] || spots[spots.length - 1];
             ride.look = spot ? spot.look : (shows || guide);
+            ride.seeks = null;
             if (ride.fades) {
                 jump(spot ? spot.at : guide, ride.look);
                 return;

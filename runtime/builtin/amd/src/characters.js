@@ -628,6 +628,35 @@ export const postOf = (person) => {
  */
 const KEEP_CLEAR = '.vrroom-hud-buttons, .vrroom-progress, .vrroom-rolebadge, .vrroom-rolecard, .vrroom-preview-docked';
 
+/**
+ * Move a bubble off the thing it is about, when it covers it: to where it covers least of that, of the speaker's face and of
+ * what else is to stay clear, the nearest such place.
+ *
+ * @param {Object} at {left, top}: its middle and its foot, as placeBubble() gives them.
+ * @param {Object} size {width, height}
+ * @param {Object} stage {width, height}
+ * @param {Object} thing The thing as seen {left, top, right, bottom}.
+ * @param {Object[]} others Boxes to keep clear of as well.
+ * @returns {Object} {left, top}
+ */
+export const offThing = (at, size, stage, thing, others) => {
+    const covered = (spot, box) => Math.max(0, Math.min(spot.left + size.width / 2, box.right)
+            - Math.max(spot.left - size.width / 2, box.left))
+        * Math.max(0, Math.min(spot.top, box.bottom) - Math.max(spot.top - size.height, box.top));
+    if (!covered(at, thing)) {
+        return at;
+    }
+    const inx = (x) => Math.max(size.width / 2 + BUBBLE_GAP, Math.min(stage.width - size.width / 2 - BUBBLE_GAP, x));
+    const iny = (y) => Math.max(size.height + BUBBLE_GAP, Math.min(stage.height - BUBBLE_GAP, y));
+    const boxes = [thing, ...others];
+    const xs = [at.left].concat(boxes.flatMap((box) => [box.left - BUBBLE_GAP - size.width / 2,
+        box.right + BUBBLE_GAP + size.width / 2])).map(inx);
+    const ys = [at.top].concat(boxes.flatMap((box) => [box.top - BUBBLE_GAP, box.bottom + BUBBLE_GAP + size.height])).map(iny);
+    const cost = (spot) => boxes.reduce((sum, box) => sum + covered(spot, box), 0) * 1000
+        + Math.hypot(spot.left - at.left, spot.top - at.top);
+    return xs.flatMap((x) => ys.map((y) => ({left: x, top: y}))).reduce((best, spot) => (cost(spot) < cost(best) ? spot : best));
+};
+
 /** The sign of waiting for a character: an hourglass, a line icon as the items' (inventory.js). */
 const HOURGLASS = '<svg class="vrroom-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
     'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
@@ -2075,6 +2104,9 @@ export const createCharacters = (THREE, env) => {
             point(line) {
                 person.avatar.lookAt(null);
                 stopPointing(person);
+                if (line.point !== undefined) {
+                    person.tour.shows = this.target(line.point);
+                }
                 if (line.gesture) {
                     gestureTo(person, {gesture: line.gesture, point: line.point}, feet);
                 }
@@ -2083,14 +2115,16 @@ export const createCharacters = (THREE, env) => {
                 if (open && open.person !== person) {
                     closeBubble();
                 }
-                open = {person: person, unasked: true, tour: line, source: {choose: (index) => {
+                const choose = (index) => {
                     const chosen = line.buttons[index];
                     if (chosen && chosen.reply && chosen.reply.counts && env.count) {
                         env.count(String(person.data.id), chosen.reply.counts, line.id);
                     }
                     line.choose(index);
                     return {taken: true};
-                }}};
+                };
+                open = {person: person, unasked: true, tour: Object.assign({shows: person.tour.shows}, line),
+                    source: {choose: choose}};
                 showTag(person, false);
                 const fill = typeof env.fill === 'function' ? env.fill : (t) => t;
                 show({text: fill(String(line.text || '')), gesture: '', ending: '',
@@ -2415,6 +2449,32 @@ export const createCharacters = (THREE, env) => {
         if (!withOther(person)) {
             stopPointing(person);
         }
+    };
+
+    /**
+     * A thing of the room as it is seen now: the box round it on the page, half a metre to three quarters each way.
+     *
+     * @param {number[]} thing [x, y, z]
+     * @param {DOMRect} rect The canvas's box.
+     * @param {DOMRect} stage What the bubble is positioned in.
+     * @returns {Object|null} {left, top, right, bottom}, or null when it is not before the visitor
+     */
+    const seenBox = (thing, rect, stage) => {
+        const eye = viewing();
+        corner.set(...thing).project(eye);
+        if (corner.z > 1) {
+            return null;
+        }
+        const box = {left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity};
+        const across = new THREE.Vector3().setFromMatrixColumn(eye.matrixWorld, 0);
+        [-0.75, 0.75].forEach((side) => [-0.5, 0.5].forEach((up) => {
+            corner.set(thing[0] + across.x * side, thing[1] + up, thing[2] + across.z * side).project(eye);
+            const x = rect.left - stage.left + (corner.x + 1) / 2 * rect.width;
+            const y = rect.top - stage.top + (1 - corner.y) / 2 * rect.height;
+            Object.assign(box, {left: Math.min(box.left, x), right: Math.max(box.right, x), top: Math.min(box.top, y),
+                bottom: Math.max(box.bottom, y)});
+        }));
+        return box;
     };
 
     /** The open talk's own sounds and movements end: an AI's voice and recording, the talking, an arm that points. */
@@ -3237,6 +3297,11 @@ export const createCharacters = (THREE, env) => {
             // No room for both: the card folds to its badge until the bubble closes (rolecard.js).
             env.foldRole(true);
             at = place();
+        }
+        const shown = element === bubble && open.tour && open.tour.shows ? seenBox(open.tour.shows, rect, stage) : null;
+        if (shown) {
+            // A guide's line keeps off what the guide shows.
+            at = offThing(at, size, stage, shown, clearOf(holder, stage).concat(face || []));
         }
         element.style.left = at.left + 'px';
         element.style.top = at.top + 'px';

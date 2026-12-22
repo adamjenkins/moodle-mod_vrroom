@@ -34,7 +34,7 @@ globalThis.vrroomTestStrings = {touranswer: 'Answer'};
 const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
 const {attach} = await import('../../runtime/builtin/amd/src/controls.js');
 const {createWalk} = await import('../../runtime/builtin/amd/src/environment.js');
-const {createCharacters} = await import('../../runtime/builtin/amd/src/characters.js');
+const {createCharacters, offThing} = await import('../../runtime/builtin/amd/src/characters.js');
 const {createOpenBetween} = await import('../../runtime/builtin/amd/src/portals.js');
 const {createShowing, createTourRide, createRail} = await import('../../runtime/builtin/amd/src/tourride.js');
 const {barButtons} = await import('../../runtime/builtin/amd/src/tourbar.js');
@@ -72,7 +72,8 @@ const GUIDE = {id: 'anna', name: 'Anna', place: {position: [-9.2, 0, 2.7], yaw: 
 /**
  * The gallery with a guide and one visitor before her.
  *
- * @param {Object} [change] along, lines (more or other lines), reduced, question (as the viewer's), stops.
+ * @param {Object} [change] along, lines (more or other lines), reduced, question (as the viewer's), stops, clock (what the
+ *     search for places to stand measures its time by: a busy computer's runs away).
  * @returns {Promise<Object>}
  */
 const room = async(change = {}) => {
@@ -105,11 +106,13 @@ const room = async(change = {}) => {
     let bar = null;
     let fades = 0;
     const busy = {on: false};
+    const lost = {on: false};
+    const findPath = (from, to) => (lost.on ? null : controls.findPathBetween(from, to));
     const sight = createOpenBetween(THREE, () => solids, () => []);
     const showing = createShowing({canStand: (q) => controls.canStand(q), sight: sight,
-        floor: (x, z, near) => controls.floorAt(x, z, near), now: () => performance.now()});
+        floor: (x, z, near) => controls.floorAt(x, z, near), now: change.clock || (() => now)});
     const ride = createTourRide({controls: controls, vector: (x, y, z) => new THREE.Vector3(x, y, z),
-        findPath: (from, to) => controls.findPathBetween(from, to), canStand: (q) => controls.canStand(q),
+        findPath: findPath, canStand: (q) => controls.canStand(q),
         sight: sight, showing: showing, reduced: () => !!change.reduced, now: () => now,
         fade: (move) => {
             fades++;
@@ -137,7 +140,7 @@ const room = async(change = {}) => {
         characters: [{...GUIDE, dialogue: {start: 'hello', lines: lines},
             tour: {along: change.along || 'taken', stops: change.stops || GUIDE.tour.stops}}].concat(change.others || [])});
     await new Promise((resolve) => setTimeout(resolve, 0));
-    const api = {c, controls, did, ride, recorded, facts, busy, canvas, bar: () => bar, fades: () => fades,
+    const api = {c, lost, controls, did, ride, recorded, facts, busy, canvas, bar: () => bar, fades: () => fades,
         guide: () => c.state()[0], tour: () => c.tour.state(),
         labels: () => replies.children.map((b) => b.textContent.replace(/^\d+\. /, '')),
         choose: (label) => {
@@ -287,6 +290,36 @@ test('A push steps off, looking and turning do not; Follow is offered again, and
     assert.equal(r.tour().aboard, true);
 });
 
+test('On again while she climbs the stairs, the visitor is carried up to her, not put there', async() => {
+    const r = await room();
+    r.start();
+    assert.ok(r.run(200, () => {
+        if (r.tour().line === 's2' && r.tour().step === 'say' && r.labels().includes('A suitcase.')) {
+            r.choose('A suitcase.');
+        }
+        return r.tour().stop === 2 && r.guide().at[1] < 0.1 && r.controls.getPosition()[2] > 3.5;
+    }));
+    r.c.tour.stepOff();
+    assert.ok(r.run(30, () => r.guide().at[1] > 1));
+    // The paths are being worked out anew for a second, as they are while she walks.
+    r.lost.on = true;
+    r.c.tour.back();
+    let was = r.controls.getPosition();
+    let seconds = 0;
+    let most = 0;
+    r.run(8, () => {
+        const at = r.controls.getPosition();
+        most = Math.max(most, away(at, was));
+        was = at;
+        seconds += 1 / 30;
+        r.lost.on = seconds < 1;
+        return false;
+    });
+    assert.equal(r.fades(), 0);
+    assert.ok(most < 0.45, `a step of ${most} m in one frame`);
+    assert.ok(was[1] > 0.5, 'up the stairs');
+});
+
 test('One who must stay stays: a push, Home and a floor click do nothing; Pause does', async() => {
     const r = await room({along: 'stay'});
     r.start();
@@ -307,8 +340,9 @@ test('One who must stay stays: a push, Home and a floor click do nothing; Pause 
     assert.ok(away(me, r.controls.getPosition()) < 0.01 && away(her, r.guide().at) < 0.01, 'nothing moves');
     assert.deepEqual(barButtons(r.bar()), ['goon']);
     r.c.tour.goOn();
-    r.run(3);
-    assert.ok(away(her, r.guide().at) > 1);
+    // About a metre is left of her way, more or less by when she set off: on she goes, and gets there.
+    assert.ok(r.run(5, () => r.tour().step === 'say'), 'on to the picture');
+    assert.ok(away(her, r.guide().at) > 0.3, 'she walked there');
 });
 
 test('The room moves the visitor: the ride is over, and one who must stay is on it again at the next stop', async() => {
@@ -398,6 +432,20 @@ test('A reply that counts does so on a tour too', async() => {
     r.choose('Slower, please.');
     assert.equal(r.tour().line, 'slow');
     assert.deepEqual(r.recorded, ['anna', 'anna slower s1']);
+});
+
+test('The bubble keeps off the picture it is about', () => {
+    const stage = {width: 900, height: 640};
+    const size = {width: 340, height: 160};
+    const picture = {left: 320, top: 190, right: 640, bottom: 450};
+    const face = {left: 700, top: 250, right: 790, bottom: 340};
+    const at = offThing({left: 600, top: 330}, size, stage, picture, [face]);
+    const box = {left: at.left - 170, right: at.left + 170, top: at.top - 160, bottom: at.top};
+    const meets = (q) => box.left < q.right && q.left < box.right && box.top < q.bottom && q.top < box.bottom;
+    assert.ok(!meets(picture) && !meets(face), JSON.stringify(box));
+    assert.ok(box.left >= 0 && box.right <= 900 && box.top >= 0 && box.bottom <= 640);
+    const clear = {left: 170, top: 180};
+    assert.deepEqual(offThing(clear, size, stage, picture, []), clear, 'one that is off it stays');
 });
 
 test('Leave ends it at once: on one\'s feet, nothing recorded, the guide goes home', async() => {
