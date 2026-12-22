@@ -62,8 +62,8 @@ const EDITOR = await import('../../amd/src/editor_paint-lazy.js');
 const MARKS = await import('../../runtime/builtin/amd/src/paintmarks.js');
 
 /** Every thickness the editor gives a mark or a word. */
-const thicknesses = () => PAINT.TOOLS.flatMap((tool) => Object.values(PAINT.HIGH).flat()
-    .map((high) => Math.round(high * PAINT.THICK[tool])));
+const thicknesses = () => PAINT.TOOLS.flatMap((tool) => Object.entries(PAINT.HIGH).flatMap(([sort, highs]) =>
+    highs.map((high) => Math.round(high * PAINT.THICK[sort][tool]))));
 
 const {textOf} = await import('../../runtime/builtin/amd/src/listview.js');
 const {messageText} = await import('../../amd/src/editor_labels-lazy.js');

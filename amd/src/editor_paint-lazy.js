@@ -682,10 +682,11 @@ export const init = (env) => {
         if (word && !text) {
             return null;
         }
-        const high = HIGH[word ? 'text' : 'mark'][state.size];
+        const sort = word ? 'text' : 'mark';
+        const high = HIGH[sort][state.size];
         return Object.assign({kind: 'paint', position: hit.point.toArray().map((v) => Math.round(v * 1000) / 1000 + 0),
             rotation: rotationOn(THREE, hit.normal, lookingWay())}, lightAt(THREE, hit), word ? {text: text} : {mark: state.mark},
-        {tool: state.tool, colour: state.colour, size: Math.round(high * THICK[state.tool]), seed: seed, high: high});
+        {tool: state.tool, colour: state.colour, size: Math.round(high * THICK[sort][state.tool]), seed: seed, high: high});
     };
 
     /** Take away the mark that shows where the next would go. */

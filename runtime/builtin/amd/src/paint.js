@@ -59,8 +59,11 @@ export const WIDE = Object.freeze([500, 1000, 2000]);
 /** How high the editor puts down a mark and a word's capitals (mm), for each thickness. */
 export const HIGH = Object.freeze({mark: Object.freeze([300, 600, 1200]), text: Object.freeze([120, 250, 500])});
 
-/** A mark's or a word's thickness as a share of its height, for each tool. */
-export const THICK = Object.freeze({spray: 0.1, chalk: 0.075, brush: 0.12, marker: 0.07});
+/** A mark's and a word's thickness as a share of its height, for each tool: a word is read from across the street. */
+export const THICK = Object.freeze({
+    mark: Object.freeze({spray: 0.1, chalk: 0.075, brush: 0.12, marker: 0.07}),
+    text: Object.freeze({spray: 0.15, chalk: 0.13, brush: 0.16, marker: 0.12}),
+});
 
 /** The device's own letters, for a word that has no strokes here. */
 const FONT = '600 100px sans-serif';
@@ -79,7 +82,7 @@ const SPREAD = Object.freeze({spray: 1.6, chalk: 0.9, brush: 0.65, marker: 0.5})
 const DRIP = 3.6;
 
 /** What share of the wall's grain shows through chalk and through a dry brush. */
-const GRAIN = Object.freeze({chalk: 0.42, brush: 0.24});
+const GRAIN = Object.freeze({chalk: 0.36, brush: 0.24});
 
 /** Side of the grain's picture (px). */
 const GRAINSIDE = 256;
