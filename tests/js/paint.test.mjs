@@ -140,6 +140,15 @@ test('a painting faces out of any wall, upright; on a floor its top is the way o
     assert.ok(EDITOR.rotationOn(THREE, V(0, 1, 0), V(0, -1, 0)).every(Number.isFinite));
 });
 
+test('one paints in the room and near it, not on the sky or the hills round it', () => {
+    // The fire station's bounds, and where its sky took an arrow.
+    const bounds = {min: [-9, 0, -9], max: [14, 3.6, 14]};
+    assert.equal(EDITOR.canPaintAt(V(1, 3.2, 6.3), bounds), true, 'its front wall');
+    assert.equal(EDITOR.canPaintAt(V(-25, 1, 30), bounds), true, 'a fence across the yard');
+    assert.equal(EDITOR.canPaintAt(V(-174.25, 51.95, -162.39), bounds), false, 'the sky');
+    assert.equal(EDITOR.canPaintAt(V(0, 1, 900), null), true, 'a room without bounds');
+});
+
 test('a line goes on the painting begun on that wall; another wall, a step in it or a full painting begins one', () => {
     const item = {kind: 'paint', position: [2, 1.5, -3], rotation: [0, 0, 0], lines: [spray([0, 0, 100, 0])]};
     const on = (point, normal = V(0, 0, 1)) => EDITOR.goesOn(THREE, item, {point, normal});

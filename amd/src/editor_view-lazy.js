@@ -52,7 +52,7 @@ import {boundsOf, keepInside, moveStation} from 'mod_vrroom/editor_layout-lazy';
 import {EYE, directionToAngles, isPhotoScene, placementOf, setPlacement} from 'mod_vrroom/editor_photo-lazy';
 import {createPeopleLayer, personOfHit} from 'mod_vrroom/editor_people-lazy';
 import {createNavigator} from 'mod_vrroom/editor_navigate-lazy';
-import {init as initPaint, rotationOn} from 'mod_vrroom/editor_paint-lazy';
+import {canPaintAt, init as initPaint, rotationOn} from 'mod_vrroom/editor_paint-lazy';
 import {KIND as ROOMLABEL, clampPosition, drawnKey, labelIdOf, labelObject, labelsOf, positionsOf}
     from 'mod_vrroom/editor_roomlabels-lazy';
 
@@ -1449,7 +1449,10 @@ export const init = (stage, model, context) => {
         camera: camera,
         model: model,
         scene3: scene3,
-        surface: (ndc) => (photomode ? null : surfaceHit(ndc, null, true)),
+        surface: (ndc) => {
+            const hit = photomode ? null : surfaceHit(ndc, null, true);
+            return hit && canPaintAt(hit.point, handle.environment.bounds) ? hit : null;
+        },
         ray: (ndc) => {
             raycaster.setFromCamera(ndc, camera);
             return raycaster.ray;

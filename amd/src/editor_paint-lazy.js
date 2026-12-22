@@ -43,6 +43,9 @@ const SAMEPLANE = 0.03;
 /** How far from the painted plane the room's surface may be under the pointer (m): beyond it there is no wall there. */
 const OFFPLANE = 0.12;
 
+/** How far outside the room's bounds one can still paint (m): the yard's fence, not the sky or the hills round it. */
+const OUTSIDE = 30;
+
 /** Farthest a new line's points may be from a painting's middle for the line to go on it (mm). */
 const NEAR = 6000;
 
@@ -122,6 +125,17 @@ export const frameOf = (THREE, item) => new THREE.Matrix4().compose(
     new THREE.Vector3(...item.position.map(Number)),
     new THREE.Quaternion().setFromEuler(new THREE.Euler(...item.rotation.map((v) => Number(v) * DEG), 'XYZ')),
     new THREE.Vector3(1, 1, 1));
+
+/**
+ * Whether a point is where one can paint: in the room or near it. The sky and the far scenery are surfaces too, and paint
+ * there was a speck nobody could find again (the first real use, 2026-12-23: an arrow 240 m off).
+ *
+ * @param {Object} point {x, z} in the room (m).
+ * @param {Object|null} bounds The room's {min, max}, [x, y, z] each; null or none: anywhere
+ * @returns {boolean}
+ */
+export const canPaintAt = (point, bounds) => !bounds || !Array.isArray(bounds.min) || !Array.isArray(bounds.max) ||
+    [[point.x, 0], [point.z, 2]].every(([v, axis]) => v >= bounds.min[axis] - OUTSIDE && v <= bounds.max[axis] + OUTSIDE);
 
 /**
  * Whether a line begun at a surface point can go on a painting: the same surface, near enough, and room left on it.
