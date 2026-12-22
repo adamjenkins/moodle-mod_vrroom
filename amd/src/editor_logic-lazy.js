@@ -549,8 +549,10 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                         col: 'col-6 col-md-4'}),
                     f('label', str.logicbuttonlabel, {text: v('label'), maxlength: 100, col: 'col-12 col-md-8'})];
             case 'laid_wrong':
-                // A thing let go in the goal of another thing: in any goal, or in one.
-                return [f('zone', str.logicinto, {select: [{label: '', options: [{value: '', label: str.logicanygoal,
+                // A thing let go in the goal of another thing: any thing or one, in any goal or in one.
+                return [f('object', str.logicthing, {select: [{label: '', options: [{value: '', label: str.logicanything,
+                    selected: !v('object')}]}].concat(groups(doc, thingsOf, v('object') || null, false))}),
+                    f('zone', str.logicinto, {select: [{label: '', options: [{value: '', label: str.logicanygoal,
                     selected: !v('zone')}]}].concat(groups(doc, zonesOf, v('zone') || null, false))}),
                     f('min_interval', str.logicmininterval, {number: num('min_interval'), min: 0, placeholder: 5,
                         col: 'col-6 col-md-4'})];

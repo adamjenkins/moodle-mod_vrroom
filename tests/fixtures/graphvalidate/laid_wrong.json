@@ -1,6 +1,6 @@
 {
   "name": "laid_wrong",
-  "intent": "laid_wrong names a zone or none and may have min_interval; what was carried can be used up. A zone that is no id and a min_interval below 0 are refused.",
+  "intent": "laid_wrong names a thing, a zone, both or none and may have min_interval; what was carried can be used up. A thing or zone that is no id and a min_interval below 0 are refused.",
   "graph": {
     "schema": "vrroom-graph/1",
     "objectives": [],
@@ -27,7 +27,8 @@
         "on": {
           "on": "laid_wrong",
           "zone": "spot",
-          "min_interval": 2
+          "min_interval": 2,
+          "object": "wood#2"
         },
         "actions": [
           {
@@ -41,7 +42,8 @@
         "on": {
           "on": "laid_wrong",
           "zone": "the spot",
-          "min_interval": -1
+          "min_interval": -1,
+          "object": "wood##"
         },
         "actions": [
           {
@@ -53,6 +55,7 @@
     ]
   },
   "errors": [
+    "rules[2].on.object is not a valid id",
     "rules[2].on.zone is not a valid id",
     "rules[2].on.min_interval must be a number from 0 to 3600"
   ]

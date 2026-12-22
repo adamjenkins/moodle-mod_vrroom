@@ -1149,6 +1149,19 @@ final class evaluator {
     }
 
     /**
+     * Whether a laid_wrong rule's thing and zone, where it names them, are the ones of a thing laid wrong.
+     *
+     * @param array $on the rule's trigger
+     * @param array $trigger the queued trigger (piece, zone)
+     * @return bool
+     */
+    private static function names_wrong(array $on, array $trigger): bool {
+        return (!isset($on['zone']) || self::str($on['zone']) === $trigger['zone'])
+            && (!isset($on['object'])
+                || in_array(self::str($on['object']), [$trigger['piece'], self::group_of($trigger['piece'])], true));
+    }
+
+    /**
      * Whether a thing laid wrong fires a laid_wrong rule: paced as a delivery is (taken since it last fired it there, and
      * min_interval seconds since), but kept apart from the deliveries: it neither counts nor refuses one.
      *
@@ -1937,7 +1950,12 @@ final class evaluator {
                 return self::str($on['zone'] ?? '') === $trigger['zone']
                     && ($object === $trigger['piece'] || $object === self::group_of($trigger['piece']));
             case 'laid_wrong':
-                return !isset($on['zone']) || self::str($on['zone']) === $trigger['zone'];
+                // A rule that names the thing answers for it instead of the ones that name none.
+                return self::names_wrong($on, $trigger) && (isset($on['object']) || !array_filter(
+                    $this->rules,
+                    fn(array $rule): bool => ($rule['on']['on'] ?? null) === 'laid_wrong' && isset($rule['on']['object'])
+                        && self::names_wrong($rule['on'], $trigger)
+                ));
             case 'time_reached':
                 return self::str($on['time'] ?? '') === $trigger['time'];
             case 'together':

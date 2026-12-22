@@ -1,6 +1,6 @@
 {
   "name": "laid_wrong",
-  "intent": "A thing with a goal of its own (a carried_into rule's zone, or a collect task's into) let go in the goal of another thing: laid_wrong, in any goal or in one. Lifted and laid in the same wrong goal within min_interval (5 s) it does not fire again, nor when it was not taken again. A thing without a goal (the basket), a zone that is nobody's goal (the porch) and the right goal fire nothing. The task's count and the events' status are untouched.",
+  "intent": "A thing with a goal of its own (a carried_into rule's zone, or a collect task's into) let go in the goal of another thing: laid_wrong, in any goal or in one. Lifted and laid in the same wrong goal within min_interval (5 s) it does not fire again, nor when it was not taken again. A thing without a goal (the basket), a zone that is nobody's goal (the porch) and the right goal fire nothing. The task's count and the events' status are untouched. A rule that names the thing answers for it alone (the log), where its zone fits; elsewhere the general rules still do (the corner).",
   "graph": {
     "schema": "vrroom-graph/1",
     "meters": [
@@ -25,6 +25,15 @@
       {
         "id": "side",
         "name": "side",
+        "start": 0,
+        "min": 0,
+        "max": 20,
+        "decay": 0,
+        "thresholds": []
+      },
+      {
+        "id": "named",
+        "name": "named",
         "start": 0,
         "min": 0,
         "max": 20,
@@ -117,6 +126,37 @@
           {
             "do": "remove_object",
             "object": "carried"
+          }
+        ]
+      },
+      {
+        "id": "wood-wrong",
+        "once": false,
+        "on": {
+          "on": "laid_wrong",
+          "object": "wood"
+        },
+        "actions": [
+          {
+            "do": "meter_add",
+            "meter": "named",
+            "amount": 1
+          }
+        ]
+      },
+      {
+        "id": "corner-pit",
+        "once": false,
+        "on": {
+          "on": "laid_wrong",
+          "object": "corner",
+          "zone": "pit"
+        },
+        "actions": [
+          {
+            "do": "meter_add",
+            "meter": "named",
+            "amount": 10
           }
         ]
       }
@@ -329,8 +369,9 @@
     "score": 0,
     "meters": {
       "right": 1,
-      "wrong": 4,
-      "side": 1
+      "wrong": 3,
+      "side": 1,
+      "named": 1
     },
     "failed": null,
     "effects": [

@@ -603,7 +603,10 @@ final class graph_validator {
                 }
                 break;
             case 'laid_wrong':
-                // A thing let go in the goal of another: in one zone, or (none named) in any.
+                // A thing let go in the goal of another: one thing or any, in one zone or in any.
+                if (isset($on['object']) && (!is_string($on['object']) || !preg_match(self::PIECE_PATTERN, $on['object']))) {
+                    $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.object");
+                }
                 if (isset($on['zone']) && !self::is_id($on['zone'])) {
                     $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.zone");
                 }

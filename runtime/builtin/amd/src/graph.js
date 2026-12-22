@@ -258,6 +258,24 @@ const groupOf = (piece) => {
 };
 
 /**
+ * Whether a trigger's field is given.
+ *
+ * @param {*} value
+ * @returns {boolean}
+ */
+const isGiven = (value) => value !== undefined && value !== null;
+
+/**
+ * Whether a laid_wrong rule's thing and zone, where it names them, are the ones of a thing laid wrong.
+ *
+ * @param {Object} on the rule's trigger
+ * @param {Object} trigger the queued trigger (piece, zone)
+ * @returns {boolean}
+ */
+const namesWrong = (on, trigger) => (!isGiven(on.zone) || str(on.zone) === trigger.zone)
+    && (!isGiven(on.object) || [trigger.piece, groupOf(trigger.piece)].includes(str(on.object)));
+
+/**
  * Whether a zone is the wrong goal for a piece: it is the goal of other things, and the piece has one elsewhere. A piece
  * without a goal, and a zone that is nobody's, are never wrong.
  *
@@ -485,6 +503,11 @@ const compile = (graph) => {
         if (isObject(raw) && raw.id !== undefined && raw.id !== null && !roles.has(str(raw.id))) {
             roles.set(str(raw.id), {max: Number.isInteger(raw.max) && raw.max >= 0 ? raw.max : 1});
         }
+    });
+    // A laid_wrong rule that names no thing leaves the things the others name to them.
+    const named = rules.map((rule) => rule.on).filter((on) => on.on === 'laid_wrong' && isGiven(on.object));
+    rules.filter((rule) => rule.on.on === 'laid_wrong' && !isGiven(rule.on.object)).forEach((rule) => {
+        rule.on = {...rule.on, _named: named};
     });
     // Whose goal a zone is: zone => the things and pieces that belong there (carried_into rules, collect tasks with into).
     const goals = new Map();
@@ -2049,7 +2072,8 @@ const triggerMatches = (trigger, on) => {
             return str(on.zone) === trigger.zone && (object === trigger.piece || object === groupOf(trigger.piece));
         }
         case 'laid_wrong':
-            return !has(on, 'zone') || on.zone === null || str(on.zone) === trigger.zone;
+            // A rule that names the thing answers for it instead of the ones that name none (compile(): _named).
+            return namesWrong(on, trigger) && !asList(on._named).some((other) => namesWrong(other, trigger));
         case 'time_reached':
             return str(on.time) === trigger.time;
         case 'together':
@@ -2230,8 +2254,11 @@ const validateTrigger = (on, where, types, meters, errors) => {
             validateCarriedInto(on, where, errors);
             break;
         case 'laid_wrong':
-            // A thing let go in the goal of another: in one zone, or (none named) in any.
-            if (has(on, 'zone') && on.zone !== null && !isId(on.zone)) {
+            // A thing let go in the goal of another: one thing or any, in one zone or in any.
+            if (isGiven(on.object) && (typeof on.object !== 'string' || !PIECE_PATTERN.test(on.object))) {
+                errors.push({key: 'graphcheck_notid', a: `${where}.object`});
+            }
+            if (isGiven(on.zone) && !isId(on.zone)) {
                 errors.push({key: 'graphcheck_notid', a: `${where}.zone`});
             }
             validateMinInterval(on, where, errors);
