@@ -1,0 +1,112 @@
+{
+  "name": "hide_keeps_done_late",
+  "intent": "A hide with keepdone that leaves a finished task where it is tells the page nothing, also when another action shows the task again after a delay: else the page would hide it until then. An open one goes, and comes back after the delay.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [
+      {
+        "id": "a",
+        "type": "interact",
+        "title": "A",
+        "target": "x",
+        "points": 0
+      },
+      {
+        "id": "b",
+        "type": "interact",
+        "title": "B",
+        "target": "y",
+        "points": 0
+      }
+    ],
+    "rules": [
+      {
+        "id": "home",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "door"
+        },
+        "actions": [
+          {
+            "do": "hide",
+            "target": "a",
+            "keepdone": true
+          },
+          {
+            "do": "show",
+            "target": "a",
+            "delay": 5
+          },
+          {
+            "do": "hide",
+            "target": "b",
+            "keepdone": true
+          },
+          {
+            "do": "show",
+            "target": "b",
+            "delay": 5
+          }
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "x",
+      "scene": null,
+      "fraction": null,
+      "t": 1
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "door",
+      "scene": null,
+      "fraction": null,
+      "t": 2
+    }
+  ],
+  "options": {
+    "now": 5
+  },
+  "expect": {
+    "objectives": {
+      "a": {
+        "status": "completed",
+        "earned": 0
+      },
+      "b": {
+        "status": "available",
+        "earned": 0
+      }
+    },
+    "hidden": [],
+    "effects": [
+      {
+        "event": 1,
+        "rule": "home",
+        "do": "show",
+        "target": "a",
+        "delay": 5
+      },
+      {
+        "event": 1,
+        "rule": "home",
+        "do": "hide",
+        "target": "b"
+      },
+      {
+        "event": 1,
+        "rule": "home",
+        "do": "show",
+        "target": "b",
+        "delay": 5
+      }
+    ]
+  }
+}

@@ -2014,6 +2014,10 @@ final class evaluator {
         if ($delay <= 0 && $over <= 0 && !isset($this->delayed[self::changed_by($action)])) {
             return;
         }
+        if ($do === 'hide' && !isset($this->hidden[self::str($action['target'] ?? '')])) {
+            // It left a finished task in the list (keepdone): nothing for the page to do.
+            return;
+        }
         if ($changes) {
             $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do, 'target' => self::str($action['target'] ?? '')]
                 + ($over > 0 ? ['over' => $over] : []);

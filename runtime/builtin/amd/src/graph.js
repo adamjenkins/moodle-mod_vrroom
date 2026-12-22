@@ -1268,6 +1268,10 @@ class Run {
         if (wait.delay === undefined && over.over === undefined && !this.delayed.has(changedBy(action))) {
             return;
         }
+        if (what === 'hide' && !this.hidden.has(str(action.target))) {
+            // It left a finished task in the list (keepdone): nothing for the page to do.
+            return;
+        }
         if (changes || what === 'give' || what === 'take') {
             this.effects.push({event: i, rule: ruleId, 'do': what, target: str(changes ? action.target : action.item), ...over});
         }

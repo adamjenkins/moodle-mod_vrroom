@@ -91,8 +91,8 @@ test('the fixture set is complete', () => {
     assert.deepEqual(files.map((f) => f.replace(/\.json$/, '')), [
         'answer_while_locked', 'carry_deliveries', 'carry_forged_burst', 'collect_keys_lock', 'collect_n_of_set',
         'counted_replies', 'empty_graph', 'escape_chain',
-        'finish_on_all_required', 'gallery_ordered', 'hide_keeps_done', 'hint_locked_completed', 'hint_penalty',
-        'house_rule_cleared', 'house_rule_reset',
+        'finish_on_all_required', 'gallery_ordered', 'hide_keeps_done', 'hide_keeps_done_late', 'hint_locked_completed',
+        'hint_penalty', 'house_rule_cleared', 'house_rule_reset',
         'interacted_zone_counts', 'items_after_end', 'items_give_take', 'items_reset_clears', 'items_showed', 'laid_wrong',
         'locked_until_after', 'meter_effects', 'meter_kept_going', 'meter_max_rate', 'meter_runs_out',
         'meter_time_pressure', 'move_and_size_times',
