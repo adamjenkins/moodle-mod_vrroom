@@ -751,6 +751,7 @@ test('bug: two whose browsers do not see each other as the group arrives end up 
     await r.run(1);
     assert.ok(r.tour('ann') && r.tour('bob'), 'nobody is off the tour');
     assert.ok(p.bar, 'the bar stays');
+    assert.ok(p.c.speaking(), 'and a headset still shows the guide\'s line');
     assert.ok(await r.run(120, () => r.stop('ann') === 1 && r.stop('bob') === 1 && r.tour(who).step === 'wait'), 'on to the next stop');
     assert.ok(off(r.feet(who), r.at('tea').at) < 5, 'taken along');
     await r.run(3);

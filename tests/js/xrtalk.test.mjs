@@ -70,12 +70,13 @@ const room = async(people) => {
         position: () => [camera.position.x, 0, camera.position.z], record: (id) => recorded.push(id), isXr: () => xr.on,
         facts: () => ({objectives: {}, objective: () => false}), loadModel: () => Promise.resolve({createAvatar: avatar}),
         loadBrain: () => assert.fail('no AI where nobody can type')});
-    c.setRoom(new THREE.Group(), {id: 'r', zones: [], interactables: [], characters: people});
+    const root = new THREE.Group();
+    c.setRoom(root, {id: 'r', zones: [], interactables: [], characters: people});
     await new Promise((resolve) => setTimeout(resolve, 0));
     const world = new THREE.Group();
     const wear = () => createXrTalk(THREE, {parent: world, camera: camera, floor: () => 0, talk: () => c.speaking(),
         passing: () => c.passing(), clear: () => true, reducedMotion: () => false});
-    const api = {c, world, xr, wear, recorded, head, talk: wear(), now: 1e6, bubble: stage.querySelector('.vrroom-npc-bubble'),
+    const api = {c, root, world, xr, wear, recorded, head, talk: wear(), now: 1e6, bubble: stage.querySelector('.vrroom-npc-bubble'),
         run: (seconds) => {
             for (let i = 0; i < seconds * 30; i++) {
                 api.now += 1000 / 30;
@@ -167,6 +168,13 @@ test('Somebody a rule has hidden is no aim for the ray, and cannot be talked to;
     assert.deepEqual(r.recorded, ['bob']);
     r.c.setState(new Set([]), {});
     assert.equal(r.c.rayTargets().length, 2);
+});
+
+test('What the ray meets is no part of the room: a seat behind somebody is still found by a click, also when they have gone', async() => {
+    const r = await room([person('anna', [0, 0, -2])]);
+    assert.ok(r.point([0, 1.2, -2]), 'the ray meets her');
+    const click = new THREE.Raycaster(new THREE.Vector3(0, 1.6, 0), new THREE.Vector3(0, -0.4, -2).normalize());
+    assert.deepEqual(click.intersectObject(r.root, true).map((hit) => hit.object.name), []);
 });
 
 test('Somebody who is hidden in the middle of a talk takes the panel with them', async() => {

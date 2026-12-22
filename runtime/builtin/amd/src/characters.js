@@ -3398,7 +3398,6 @@ export const createCharacters = (THREE, env) => {
                 person.fade.end();
             }
             if (person.raybody) {
-                person.raybody.removeFromParent();
                 person.raybody.geometry.dispose();
                 person.raybody.material.dispose();
             }
@@ -3961,19 +3960,26 @@ export const createCharacters = (THREE, env) => {
          * @returns {Object[]} THREE.Mesh each
          */
         rayTargets() {
+            // Where the ring is: the room's root.
+            const root = ring.mesh.parent;
+            if (root) {
+                root.updateWorldMatrix(true, false);
+            }
             return people.filter((person) => person.avatar && !person.hidden && distance(person) <= EARSHOT).map((person) => {
                 if (!person.raybody) {
                     person.raybody = new THREE.Mesh(new THREE.CylinderGeometry(BODY, BODY, 1, 8),
                         new THREE.MeshBasicMaterial({visible: false}));
                     person.raybody.name = 'vrroom-raybody';
-                    // Where the ring is: the room's root.
-                    ring.mesh.parent.add(person.raybody);
+                    // Not in the room, or a click on a seat behind it would meet it: only its matrix says where it is.
+                    person.raybody.matrixAutoUpdate = false;
+                    person.raybody.matrixWorldAutoUpdate = false;
                 }
                 const top = eyeOf(person.at, person.seated) + 0.2;
                 const floor = floorOf(person);
                 person.raybody.position.set(person.at[0], (floor + top) / 2, person.at[2]);
                 person.raybody.scale.set(1, Math.max(0.1, top - floor), 1);
-                person.raybody.updateWorldMatrix(true, false);
+                person.raybody.updateMatrix();
+                person.raybody.matrixWorld.multiplyMatrices(root.matrixWorld, person.raybody.matrix);
                 return person.raybody;
             });
         },
@@ -3998,7 +4004,8 @@ export const createCharacters = (THREE, env) => {
          * @returns {Object|null} {bubble, head: [x, y, z] the speaker's in the world, unasked}
          */
         speaking() {
-            if (!open || open.person.hidden) {
+            // The guide of a class's tour goes on speaking to a student from whom alone a rule hides them (endWith()).
+            if (!open || (open.person.hidden && !open.tour)) {
                 return null;
             }
             const {at, seated} = open.person;
