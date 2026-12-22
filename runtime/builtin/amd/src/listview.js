@@ -29,7 +29,7 @@ import Log from 'core/log';
 import Notification from 'core/notification';
 import Pending from 'core/pending';
 import Templates from 'core/templates';
-import {scriptedSource, startLineOf} from 'vrroomruntime_builtin/characters';
+import {placeOf, scriptedSource, startLineOf} from 'vrroomruntime_builtin/characters';
 import {guidanceOf, loadWords, placesOf, withDirections} from 'vrroomruntime_builtin/places';
 import {screensOf, chooseFields, screenLines} from 'vrroomruntime_builtin/textscreens';
 import {getString, getStrings} from 'core/str';
@@ -1076,10 +1076,12 @@ export const start = (root, session, config) => {
             // A person who gives directions says where things are as if the student stood in front of them.
             const directed = (source, id, sceneid) => {
                 const scene = scenes.find((s) => String(s.id) === sceneid);
-                const whereabouts = (scene && Array.isArray(scene.characters) ? scene.characters : []).filter((c) => c.place
-                    && Array.isArray(c.place.position)).map((c) => ({id: String(c.id), name: plainText(c.name || ''),
-                    at: c.place.position.map(Number), yaw: (Number(c.place.yaw) || 0) * Math.PI / 180,
-                    directions: c.directions === true}));
+                const whereabouts = (scene && Array.isArray(scene.characters) ? scene.characters : []).filter((c) => c.place)
+                    .map((c) => {
+                        const place = placeOf(c, scene.environment);
+                        return {id: String(c.id), name: plainText(c.name || ''), directions: c.directions === true,
+                            at: [place.position[0], place.floor, place.position[2]], yaw: place.yaw * Math.PI / 180};
+                    });
                 const own = whereabouts.find((c) => c.id === id);
                 if (!own || !own.directions || !placewords.directions) {
                     return source;

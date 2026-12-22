@@ -44,7 +44,9 @@ import {normalise, order, lineTitle, endingId, endingName, addLine, removeLine, 
 import {conditionPicker, registerAtom} from 'mod_vrroom/editor_conditions-lazy';
 import {forgetPerson} from 'mod_vrroom/editor_houserules-lazy';
 import {idsOf, needsTarget} from 'vrroomruntime_builtin/actions';
+import {placeOf} from 'vrroomruntime_builtin/characters';
 import {nameablePlaces} from 'vrroomruntime_builtin/places';
+import {placesOf} from 'mod_vrroom/editor_people-lazy';
 import {registerAtoms as registerItemAtoms, replyControls} from 'mod_vrroom/editor_items-lazy';
 
 // The condition "Has an item" (VR Assign's carry and show) for the pickers of openings and replies.
@@ -484,8 +486,10 @@ export const init = (region, model, context, deps) => {
                     c.place = {spot: spot.spot, position: spot.position.map(Number), yaw: Number(spot.yaw) || 0};
                 } else {
                     const p = deps.view && deps.view.getPlacement ? deps.view.getPlacement() : [0, 0, 0];
+                    // Facing as they stood: a role-play place's own yaw is a visitor's (characters.js placeOf()).
+                    const scene = sceneNow();
                     c.place = {position: [Number(p[0]) || 0, Number(p[1]) || 0, Number(p[2]) || 0],
-                        yaw: Number(c.place && c.place.yaw) || 0};
+                        yaw: placeOf(c, placesOf(scene, spotsOf(scene))).yaw};
                 }
             }
             return true;

@@ -340,6 +340,28 @@ export const pointOptions = (turn, at, doc, from) => {
 };
 
 /**
+ * Which way a person of the room faces at one side of a role-play place: to the other side. The place's yaw is a visitor's
+ * (0 looks along -Z), a person's an item's (0 faces +Z), so it is turned round; but some rooms' places are written as an
+ * item's already, so it stays as it is when that way faces the other side.
+ *
+ * @param {Object} side {position, yaw} The side they stand at.
+ * @param {Object|undefined} other The other side.
+ * @returns {number} Degrees, as an item's rotation y.
+ */
+const facingAcross = (side, other) => {
+    const yaw = Number(side.yaw) || 0;
+    if (other && Array.isArray(other.position)) {
+        const rad = yaw * Math.PI / 180;
+        const ahead = Math.sin(rad) * (other.position[0] - side.position[0])
+            + Math.cos(rad) * (other.position[2] - side.position[2]);
+        if (ahead > 1e-6) {
+            return yaw;
+        }
+    }
+    return yaw > 0 ? yaw - 180 : yaw + 180;
+};
+
+/**
  * Where a character stands and which way it faces: a spot of the room by name when the room has it, else its
  * own place.
  *
@@ -367,7 +389,7 @@ export const placeOf = (character, environment) => {
         const pair = (env.roleplay || []).find((r) => r.name === spot[1]);
         const side = pair ? pair[spot[2] === 'a' ? 'a' : 'b'] : null;
         if (side && Array.isArray(side.position)) {
-            return {position: side.position.map(Number), yaw: Number(side.yaw) || 0, seated: false,
+            return {position: side.position.map(Number), yaw: facingAcross(side, pair[spot[2] === 'a' ? 'b' : 'a']), seated: false,
                 floor: Number(side.position[1])};
         }
     }

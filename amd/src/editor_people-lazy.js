@@ -42,7 +42,7 @@ const LIFT = 0.04;
  * @param {Object[]} spots The room's spots.
  * @returns {Object} {seats, roleplay}
  */
-const placesOf = (scene, spots) => {
+export const placesOf = (scene, spots) => {
     const env = scene && scene.environment && typeof scene.environment === 'object' ? scene.environment : {};
     const seats = (Array.isArray(env.seats) ? env.seats : []).slice();
     const roleplay = (Array.isArray(env.roleplay) ? env.roleplay : []).slice();
