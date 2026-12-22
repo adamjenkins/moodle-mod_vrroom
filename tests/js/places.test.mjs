@@ -162,6 +162,29 @@ test('next to a door, a thing or a place of its own: never where someone stands 
     assert.match(kiosk({interactables: [{id: 'm', kind: 'model', name: 'Map', position: [11, 1, 1]}]}), /next to Map$/);
 });
 
+test('a place named in Japanese, Chinese or Korean, where nothing stands between the words', () => {
+    const places = [['eki', '駅'], ['byoin', '病院'], ['daigaku', '大学病院'], ['cafe', 'カフェ'], ['post', 'ゆうびんきょく']]
+        .map(([id, name]) => ({id: id, name: name}));
+    const named = (text) => placeNamed(text, places);
+    assert.equal(named('駅はあちらです。'), 'eki');
+    assert.equal(named('まっすぐ行くと駅があります。'), 'eki');
+    assert.equal(named('病院の隣です。'), 'byoin');
+    assert.equal(named('大学病院の隣です。'), 'daigaku', 'the longest');
+    assert.equal(named('あのカフェはおいしいよ！'), 'cafe');
+    assert.equal(named('ゆうびんきょくはどこですか'), 'post');
+    // A part of another word is not the place.
+    assert.equal(named('駅前で待っています。'), '');
+    assert.equal(named('駅前から駅まで歩きます。'), 'eki', 'the second one is');
+    assert.equal(named('カフェテリアは二階です。'), '');
+    assert.equal(placeNamed('駅前で待っています。', places.concat({id: 'mae', name: '駅前'})), 'mae');
+    // Chinese has no word ends to see; Korean puts particles after a name.
+    assert.equal(placeNamed('医院在山后面。', [{id: 'hill', name: '山'}]), 'hill');
+    assert.equal(placeNamed('저기 역에서 만나요.', [{id: 'yeok', name: '역'}]), 'yeok');
+    assert.equal(placeNamed('저는 역사를 좋아해요.', [{id: 'yeok', name: '역'}]), '');
+    // English as before: whole words, more than three letters.
+    assert.equal(placeNamed('The pub is a public house.', [{id: 'pub', name: 'Pub'}]), '');
+});
+
 test('a line that names a place finds it; one that names none finds nothing', () => {
     const places = asked();
     assert.equal(placeNamed('Hey, have you tried out the corner café? It\'s awesome!', places), places[1].id);

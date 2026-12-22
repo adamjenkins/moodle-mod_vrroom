@@ -29,6 +29,8 @@ import {El} from './support/bubblepage.mjs';
 
 const THREE = await import('../../runtime/builtin/amd/src/three.js');
 const {createCharacters, showTag, tailSide} = await import('../../runtime/builtin/amd/src/characters.js');
+const {createListFree} = await import('../../runtime/builtin/amd/src/listfree.js');
+const {glitchWords} = await import('../../runtime/builtin/amd/src/glitch.js');
 
 const noop = () => undefined;
 const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
@@ -437,4 +439,97 @@ test('a person without a name tag has none over the head, also after a talk', ()
     assert.deepEqual([plain(true), plain(false), plain(true)], [true, false, true]);
     const silent = tagged({id: 'b', nametag: false});
     assert.deepEqual([silent(true), silent(false), silent(true)], [false, false, false]);
+});
+
+/**
+ * An AI person's source whose second line comes through wrong, and what it was asked.
+ *
+ * @returns {Object} {asked: string[], spoken: string[], source}
+ */
+const glitching = () => {
+    const seen = {asked: [], spoken: []};
+    seen.source = {
+        start: () => Promise.resolve({text: 'Good evening.', progress: 0}),
+        say: (line) => {
+            seen.asked.push('say ' + line);
+            return Promise.resolve({text: 'The lamp is on.', progress: 0.5, gesture: 'nod',
+                glitch: {kind: 'static', text: 'Kzzt...', lang: ''}});
+        },
+        repair: (line) => {
+            seen.asked.push('repair ' + line);
+            return Promise.resolve({repair: !line || line.startsWith('Sorry'), counted: line ? '' : 'ask-again'});
+        },
+        speak: (turn) => {
+            seen.spoken.push(turn.text);
+            return Promise.resolve();
+        },
+        close: noop,
+    };
+    return seen;
+};
+
+test('an AI person\'s reply that comes through wrong is held back, voice and all, and shown at once when asked for', async() => {
+    globalThis.vrroomTestStrings = {glitchagain: 'Sorry, what was that?', glitchstatic: 'Static'};
+    const counted = [];
+    const ai = glitching();
+    const room = await roomOf([person('edison', [0, 0, -2], {brain: {name: 'ai', module: 'ai/source', config: {}}})],
+        {loadBrain: () => Promise.resolve({createSource: () => ai.source}), brainCounted: (...what) => counted.push(what)});
+    const say = async(line) => {
+        room.bubble.querySelector('textarea').value = line;
+        room.bubble.querySelector('form').dispatchEvent({type: 'submit', preventDefault: noop});
+        await settled();
+    };
+    room.c.click(MIDDLE);
+    await settled();
+    await say('Is it on?');
+    assert.equal(room.line(), ' Kzzt...');
+    assert.deepEqual(ai.spoken, ['Good evening.'], 'the voice does not give it away');
+    assert.equal(room.said.some((text) => text.includes('The lamp is on.')), false, 'nor the screen reader');
+    assert.equal(room.replies()[0].textContent, '1. Sorry, what was that?');
+    room.replies()[0].click();
+    assert.equal(room.line(), 'The lamp is on.', 'at once');
+    await settled();
+    assert.deepEqual(ai.asked, ['say Is it on?', 'repair '], 'the AI was not asked again');
+    assert.deepEqual(ai.spoken, ['Good evening.', 'The lamp is on.']);
+    assert.deepEqual(counted, [['edison', 'ask-again']]);
+
+    // In their own words, and something else altogether: the line shows all the same, and those words wait in the box.
+    await say('And now?');
+    await say('Sorry, what was that?');
+    assert.equal(room.line(), 'The lamp is on.');
+    assert.equal(room.bubble.querySelector('textarea').value, '');
+    await say('And then?');
+    await say('I like lamps.');
+    assert.equal(room.line(), 'The lamp is on.');
+    assert.equal(room.bubble.querySelector('textarea').value, 'I like lamps.');
+    assert.deepEqual(ai.asked.slice(-1), ['repair I like lamps.']);
+});
+
+test('the same in the list view', async() => {
+    globalThis.vrroomTestStrings = {glitchagain: 'Sorry, what was that?', glitchstatic: 'Static'};
+    const ai = glitching();
+    const counted = [];
+    const box = new El('div');
+    const words = glitchWords();
+    createListFree({box: box, load: () => Promise.resolve({createSource: () => ai.source}), config: {}, context: {},
+        words: {thinking: '', send: 'Send', saybox: 'What you say', progress: 'Progress'}, glitchwords: words,
+        onCounted: (name) => counted.push(name), onEnd: noop, onFail: assert.fail});
+    await settled();
+    const say = async(line) => {
+        box.querySelector('textarea').value = line;
+        box.querySelector('form').dispatchEvent({type: 'submit', preventDefault: noop});
+        await settled();
+    };
+    await say('Is it on?');
+    assert.equal(box.querySelector('p').textContent, ' Kzzt...');
+    const again = box.querySelectorAll('button').find((button) => button.textContent === 'Sorry, what was that?');
+    again.click();
+    assert.equal(box.querySelector('p').textContent, 'The lamp is on.');
+    await settled();
+    assert.deepEqual(counted, ['ask-again']);
+    assert.equal(box.querySelectorAll('button').length, 1, 'the button is gone');
+    await say('And now?');
+    await say('I like lamps.');
+    assert.equal(box.querySelector('textarea').value, 'I like lamps.');
+    assert.deepEqual(ai.asked, ['say Is it on?', 'repair ', 'say And now?', 'repair I like lamps.']);
 });

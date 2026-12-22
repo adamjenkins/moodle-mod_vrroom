@@ -274,9 +274,44 @@ export const loadWords = (getStrings) => {
         .then((texts) => Object.fromEntries(keys.map((key, i) => [key, texts[i]])));
 };
 
+/** @var {RegExp} A character of Japanese, Chinese or Korean writing, whose names may be one character long. */
+const EAST = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+/** @var {string} What may follow a Korean name within its word (particles: "역에서", at the station). */
+const PARTICLES = '에은는이가을를으로까의도와과';
+
+/**
+ * Whether a line names a place whose name is written in Japanese, Chinese or Korean. Those lines have no spaces to tell
+ * words by, so the name counts wherever it stands, but for where it is plainly a part of another word: a katakana name in a
+ * longer one (カフェ in カフェテリア), a name of one character in a longer word (駅 in 駅前, 역 in 역사). A line all in Chinese
+ * characters shows no word ends: there it counts anywhere.
+ *
+ * @param {string} line The line, as placeNamed() has it.
+ * @param {string} name The name, likewise.
+ * @returns {boolean}
+ */
+const namesEastern = (line, name) => {
+    const first = Array.from(name)[0];
+    const last = Array.from(name).pop();
+    const single = first === name;
+    const is = (script, c) => !!c && new RegExp(`\\p{Script_Extensions=${script}}`, 'u').test(c);
+    for (let at = line.indexOf(name); at !== -1; at = line.indexOf(name, at + 1)) {
+        const before = Array.from(line.slice(0, at)).pop();
+        const after = Array.from(line.slice(at + name.length))[0];
+        const inkatakana = (is('Katakana', first) && is('Katakana', before)) || (is('Katakana', last) && is('Katakana', after));
+        const inkanji = single && is('Han', first) && /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(line)
+            && (is('Han', before) || is('Han', after));
+        const inhangul = is('Hangul', first) && (is('Hangul', before)
+            || (single && is('Hangul', after) && !PARTICLES.includes(after)));
+        if (!inkatakana && !inkanji && !inhangul) {
+            return true;
+        }
+    }
+    return false;
+};
+
 /**
  * The place a line clearly names ("Have you tried the Corner Café?"): the longest name found whole in it, with or without
- * its own "The".
+ * its own "The". A name of three letters or fewer is not looked for, but for one in Japanese, Chinese or Korean.
  *
  * @param {string} text The line.
  * @param {Object[]} places placesOf().
@@ -284,10 +319,11 @@ export const loadWords = (getStrings) => {
  */
 export const placeNamed = (text, places) => {
     const line = ' ' + String(text || '').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() + ' ';
-    let best = {id: '', length: 3};
+    let best = {id: '', length: 0};
     places.forEach((place) => {
         const name = place.name.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/^the /, '');
-        if (name.length > best.length && line.includes(' ' + name + ' ')) {
+        const named = EAST.test(name) ? namesEastern(line, name) : name.length > 3 && line.includes(' ' + name + ' ');
+        if (name.length > best.length && named) {
             best = {id: place.id, length: name.length};
         }
     });

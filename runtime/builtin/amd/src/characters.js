@@ -78,7 +78,7 @@ import {isRepeat} from 'vrroomruntime_builtin/poke';
 import {firstHolding} from 'vrroomruntime_builtin/conditions';
 import {offeredReplies, createItemIcon} from 'vrroomruntime_builtin/inventory';
 import {refreshReplies, replyKey} from 'vrroomruntime_builtin/replies';
-import {createFreeTalk, MAX_SAY} from 'vrroomruntime_builtin/freetalk';
+import {createFreeTalk, cleanLine, MAX_SAY} from 'vrroomruntime_builtin/freetalk';
 import {entryOf, needsTarget} from 'vrroomruntime_builtin/actions';
 import {createTour, readingTime} from 'vrroomruntime_builtin/tour';
 import {createAside} from 'vrroomruntime_builtin/aside';
@@ -2851,6 +2851,42 @@ export const createCharacters = (THREE, env) => {
     };
 
     /**
+     * A turn of a free conversation that comes through wrong: the glitch in its place, the turn itself (its words, voice,
+     * gesture and progress) held until the student answers, with the button or in their own words.
+     *
+     * @param {Object} convo The conversation (open).
+     * @param {Object} turn A normalised turn with a glitch.
+     */
+    const holdBack = (convo, turn) => {
+        convo.held = turn;
+        free.classList.remove('d-none');
+        sayform.classList.remove('d-none');
+        continuebutton.classList.add('d-none');
+        micbutton.classList.toggle('d-none', !convo.free.canListen());
+        freeWaiting(false);
+        showGlitch(convo.person, turn.glitch, () => hearAgain(convo, ''));
+    };
+
+    /**
+     * The student answered a glitch: the turn held back shows at once, without the AI. What they said is theirs to send after
+     * reading it, unless it asked for the line again.
+     *
+     * @param {Object} convo The conversation (open).
+     * @param {string} said Their words; '' for the button.
+     */
+    const hearAgain = (convo, said) => {
+        const held = convo.held;
+        convo.held = null;
+        convo.free.repair(said).then((repair) => {
+            if (open === convo && said && !repair && !saybox.value) {
+                saybox.value = said;
+            }
+            return undefined;
+        }).catch((e) => Log.debug(e));
+        showFree(convo, Object.assign({}, held, {glitch: null}));
+    };
+
+    /**
      * Show a turn of a free conversation.
      *
      * @param {Object} convo The conversation (open).
@@ -2858,6 +2894,11 @@ export const createCharacters = (THREE, env) => {
      */
     const showFree = (convo, turn) => {
         const person = convo.person;
+        clearGlitch();
+        if (turn.glitch) {
+            holdBack(convo, turn);
+            return;
+        }
         heading.textContent = person.name;
         text.textContent = turn.text;
         const percent = Math.round(turn.progress * 100);
@@ -2925,6 +2966,11 @@ export const createCharacters = (THREE, env) => {
                     showFree(convo, turn);
                 }
             },
+            onCounted: (name) => {
+                if (typeof env.brainCounted === 'function') {
+                    Promise.resolve(env.brainCounted(String(person.data.id), name)).catch((e) => Log.debug(e));
+                }
+            },
             onFail: (error) => {
                 // The brain could not talk (no module, no AI, an error, too slow): the scripted dialogue instead.
                 window.console.warn('VR room: the character ' + person.data.id + ' talks from its script:', error);
@@ -2940,6 +2986,14 @@ export const createCharacters = (THREE, env) => {
 
     sayform.addEventListener('submit', (e) => {
         e.preventDefault();
+        if (open && open.held) {
+            const said = cleanLine(saybox.value);
+            if (said) {
+                saybox.value = '';
+                hearAgain(open, said);
+            }
+            return;
+        }
         if (open && open.free && open.free.say(saybox.value)) {
             saybox.value = '';
         }

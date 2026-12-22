@@ -47,6 +47,8 @@ export const SPEAK_TIMEOUT = 30000;
 export const MAX_SAY = 1000;
 /** @var {string[]} The moods a turn may carry. */
 export const MOODS = Object.freeze(['happy', 'sad', 'angry', 'surprised', 'neutral']);
+/** @var {RegExp} What the name of a counted strategy looks like (counted::PATTERN). */
+const COUNTED = /^[A-Za-z0-9_-]{1,40}$/;
 /** @var {Array} What a turn's done may be. */
 export const DONE = Object.freeze([false, 'goal', 'effort']);
 
@@ -171,6 +173,15 @@ export const loadBrain = (name) => new Promise((resolve, reject) => {
 });
 
 /**
+ * The name of a strategy a source counted, or ''.
+ *
+ * @param {Object|null} result A turn, or the answer to a glitch.
+ * @returns {string}
+ */
+const countedIn = (result) => (result && typeof result.counted === 'string' && COUNTED.test(result.counted)
+    ? result.counted : '');
+
+/**
  * A source's turn, checked: {text, gesture, mood, progress (0..1), done (false|'goal'|'effort'), listen, point (a place's
  * id, only with a gesture made at something: point), glitch ({kind, text, lang}, only when it has one: glitch.js)}.
  * A point at nothing, or at a place it was not offered, is no gesture.
@@ -191,7 +202,8 @@ export const normaliseTurn = (raw, places = new Set()) => {
     const gesture = known && (points || !needsTarget(raw.gesture)) ? raw.gesture : '';
     // A reply that comes through wrong first; text stays the reply itself. Never the last one, whose ending is recorded.
     const glitch = done ? null : cleanGlitch(raw.glitch);
-    return Object.assign(points ? {point: raw.point} : {}, glitch ? {glitch: glitch} : {}, {
+    const counted = countedIn(raw);
+    return Object.assign(points ? {point: raw.point} : {}, glitch ? {glitch: glitch} : {}, counted ? {counted: counted} : {}, {
         text: raw.text,
         gesture: gesture,
         mood: MOODS.includes(raw.mood) ? raw.mood : '',
@@ -256,6 +268,11 @@ export const createFreeTalk = (options) => {
         closeSource();
         options.onFail(error, stage);
     };
+    const tellCounted = (name) => {
+        if (name && typeof options.onCounted === 'function') {
+            options.onCounted(name);
+        }
+    };
     const take = (turn) => {
         setBusy(false);
         if (closed || failed) {
@@ -263,6 +280,7 @@ export const createFreeTalk = (options) => {
         }
         done = turn.done !== false;
         options.onTurn(turn);
+        tellCounted(turn.counted);
     };
     const ask = (fn) => timed(fn).then((turn) => normaliseTurn(turn,
         typeof options.pointable === 'function' ? options.pointable() : undefined));
@@ -300,6 +318,22 @@ export const createFreeTalk = (options) => {
             setBusy(true);
             ask(() => source.say(line)).then(take).catch((error) => fail(error, 'say'));
             return true;
+        },
+        /**
+         * The student's answer to a glitch: the brain says whether they asked for the line again, and counts it. Nothing
+         * waits for it: the caller has the line.
+         *
+         * @param {string} text What they said; '' for the button.
+         * @returns {Promise<boolean>} Whether they asked for the line again; false when it cannot be known.
+         */
+        repair(text) {
+            if (!source || typeof source.repair !== 'function') {
+                return Promise.resolve(text === '');
+            }
+            return withTimeout(Promise.resolve().then(() => source.repair(text)), timeout, timers).then((result) => {
+                tellCounted(countedIn(result));
+                return !!(result && result.repair);
+            }).catch(() => text === '');
         },
         close() {
             if (closed) {

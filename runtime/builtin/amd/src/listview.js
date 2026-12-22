@@ -50,6 +50,15 @@ import {createRoleChoice} from 'vrroomruntime_builtin/rolechoice';
 import {carryActions, carryOnce} from 'vrroomruntime_builtin/listcarry';
 
 /**
+ * Let something go on by itself: nobody waits for it, and a failure is only logged.
+ *
+ * @param {Promise} promise
+ */
+const quietly = (promise) => {
+    promise.catch((e) => Log.debug(e));
+};
+
+/**
  * Fill a labels object with this runtime's strings when they come (it is used at once with its defaults).
  *
  * @param {Object} labels name => default text
@@ -1159,6 +1168,8 @@ export const start = (root, session, config) => {
                 freetalks.set(id, createListFree({
                     box: box,
                     words: freewords,
+                    glitchwords: glitchwords,
+                    onCounted: (counted) => quietly(session.brainCounted(id, counted, sceneid)),
                     load: () => loadBrain(brain.module),
                     config: brain.config || {},
                     context: {cmid: Number(config.cmid) || 0, attemptid: Number(config.attemptid) || 0,
@@ -1168,7 +1179,7 @@ export const start = (root, session, config) => {
                     onEnd: (ending) => {
                         button.textContent = talkagain;
                         button.focus();
-                        session.brainEnded(`${id}-${ending}`, sceneid).catch((e) => Log.debug(e));
+                        quietly(session.brainEnded(`${id}-${ending}`, sceneid));
                     },
                     onFail: (error) => {
                         Log.debug(error);

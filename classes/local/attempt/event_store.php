@@ -159,12 +159,13 @@ final class event_store {
     }
 
     /**
-     * The endings of conversations the server recorded itself (host::record_ending()), in order, as get_events() gives
-     * them. The page did not report these, so it learns of them from the attempt's state and then does what the room's
-     * rules say about them, as for a scripted ending.
+     * What the server recorded itself of the conversations: endings (host::record_ending()) and communication strategies
+     * (host::record_strategy(), with the turn it was used on), in order, as get_events() gives them. The page
+     * did not report these, so it learns of them from the attempt's state and then does what the room's rules say about
+     * them, as for a scripted conversation.
      *
      * @param int $attemptid
-     * @return array[] each {id, scene, t}
+     * @return array[] each {id, scene, t, related}
      */
     public static function server_endings(int $attemptid): array {
         global $DB;
@@ -176,7 +177,8 @@ final class event_store {
         );
         return array_values(array_map(function ($row) use ($timestart) {
             $event = evaluator::event_from_record($row, $timestart);
-            return ['id' => $event['id'], 'scene' => (string)$event['scene'], 't' => $event['t']];
+            return ['id' => $event['id'], 'scene' => (string)$event['scene'], 't' => $event['t'],
+                'related' => $event['related'] ?? ''];
         }, $rows));
     }
 

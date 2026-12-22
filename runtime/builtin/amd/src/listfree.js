@@ -25,13 +25,15 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {createFreeTalk, MAX_SAY} from 'vrroomruntime_builtin/freetalk';
+import {createFreeTalk, cleanLine, MAX_SAY} from 'vrroomruntime_builtin/freetalk';
+import {writeGlitch} from 'vrroomruntime_builtin/glitch';
 
 /**
  * Start the conversation in a person's box of the list.
  *
  * @param {Object} options {box (the element to draw in, a live region), load() → Promise of the brain's module, config,
- *     context (freetalk.js), words {thinking, send, saybox, progress}, onEnd(ending) ('goal' or 'effort'),
+ *     context (freetalk.js), words {thinking, send, saybox, progress}, glitchwords (glitch.js glitchWords()),
+ *     onCounted(name) (a strategy the server counted), onEnd(ending) ('goal' or 'effort'),
  *     onFail(error) (the script takes over), timers (optional)}
  * @returns {Object} {close()}
  */
@@ -76,6 +78,21 @@ export const createListFree = (options) => {
     };
     showProgress(0);
 
+    const again = document.createElement('button');
+    again.type = 'button';
+    again.className = 'btn btn-primary btn-sm mb-1';
+    let held = null;
+    const showTurn = (turn) => {
+        said.textContent = turn.text;
+        showProgress(turn.progress);
+        if (turn.done !== false) {
+            form.remove();
+            options.onEnd(turn.done);
+            return;
+        }
+        taking(turn.listen);
+        saybox.focus();
+    };
     const talk = createFreeTalk({
         load: options.load,
         config: options.config,
@@ -85,21 +102,46 @@ export const createListFree = (options) => {
             status.textContent = busy ? words.thinking : '';
             taking(!busy);
         },
+        onCounted: options.onCounted,
         onTurn: (turn) => {
-            said.textContent = turn.text;
-            showProgress(turn.progress);
-            if (turn.done !== false) {
-                form.remove();
-                options.onEnd(turn.done);
+            if (turn.glitch) {
+                // It comes through wrong: held back until the student answers, as in the 3D bubble (without its pulse).
+                held = turn;
+                writeGlitch(said, turn.glitch, options.glitchwords);
+                again.textContent = options.glitchwords.again;
+                box.insertBefore(again, form);
+                taking(true);
+                again.focus();
                 return;
             }
-            taking(turn.listen);
-            saybox.focus();
+            showTurn(turn);
         },
         onFail: (error) => options.onFail(error),
     });
+    const hearAgain = (words) => {
+        const turn = held;
+        held = null;
+        again.remove();
+        talk.repair(words).then((repair) => {
+            if (words && !repair && !saybox.value) {
+                // Something else: theirs to send once they have read the line.
+                saybox.value = words;
+            }
+            return undefined;
+        }).catch(() => undefined);
+        showTurn(turn);
+    };
+    again.addEventListener('click', () => (held ? hearAgain('') : null));
     form.addEventListener('submit', (e) => {
         e.preventDefault();
+        if (held) {
+            const words = cleanLine(saybox.value);
+            if (words) {
+                saybox.value = '';
+                hearAgain(words);
+            }
+            return;
+        }
         if (talk.say(saybox.value)) {
             saybox.value = '';
         }

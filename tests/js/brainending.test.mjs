@@ -97,6 +97,24 @@ test('an ending waits while something of the page is still on its way', async() 
     assert.ok(effects.includes('say'));
 });
 
+test('a strategy the server counted moves its meter, once for each turn it was used on', async() => {
+    const graph = {...GRAPH, rules: [{id: 'r2', once: false,
+        on: {on: 'event', verb: 'interacted', type: 'object', id: 'c-sam-ask-again'},
+        actions: [{'do': 'meter_add', meter: 'bond', amount: 1}]}]};
+    const used = (related, t) => ({id: 'c-sam-ask-again', scene: 's1', t: t, related: related});
+    const {session} = sessionWith([{...STATE, serverendings: [used('t7', 5)]},
+        {...STATE, serverendings: [used('t7', 5), used('t9', 9)]}], {graph: graph});
+    await session.brainCounted('c-sam', 'ask-again', 's1');
+    assert.equal(session.getMeters()[0].value, 1);
+    await session.brainCounted('c-sam', 'ask-again', 's1');
+    assert.equal(session.getMeters()[0].value, 2);
+
+    const preview = sessionWith([null], {graph: graph, preview: true, attemptid: 0, state: null}).session;
+    await preview.brainCounted('c-sam', 'ask-again', 's1');
+    await preview.brainCounted('c-sam', 'ask-again', 's1');
+    assert.equal(preview.getMeters()[0].value, 2, 'a preview counts here');
+});
+
 test('in a preview the ending counts here, as a scripted one does', async() => {
     const {session, effects} = sessionWith([null], {preview: true, attemptid: 0, state: null});
     await session.brainEnded('c-sam-goal', 's1');

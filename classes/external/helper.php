@@ -105,11 +105,12 @@ final class helper {
             ),
             'serverendings' => new external_multiple_structure(
                 new external_single_structure([
-                    'id' => new external_value(PARAM_ALPHANUMEXT, 'Object id: <character>-<ending>'),
+                    'id' => new external_value(PARAM_ALPHANUMEXT, 'Object id: <character>-<ending or strategy>'),
                     'scene' => new external_value(PARAM_ALPHANUMEXT, 'Scene id'),
                     't' => new external_value(PARAM_FLOAT, 'Seconds into the attempt'),
+                    'related' => new external_value(PARAM_ALPHANUMEXT, 'Of a strategy: the turn it was used on; else empty'),
                 ]),
-                'The conversation endings the server recorded itself, in order; absent where the state is not re-read',
+                'The conversation endings and strategies the server recorded itself, in order; absent where not re-read',
                 VALUE_OPTIONAL
             ),
             'timedue' => new external_value(PARAM_INT, 'When the time of the attempt runs out; 0 = no limit'),

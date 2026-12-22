@@ -572,7 +572,13 @@ final class host_test extends \advanced_testcase {
         $this->assertCount(1, $state['serverendings']);
         $this->assertSame('c-officer-goal', $state['serverendings'][0]['id']);
         $this->assertSame($fx->sceneid, $state['serverendings'][0]['scene']);
-        $this->assertSame(1, count(\mod_vrroom\local\attempt\event_store::server_endings((int)$attempt->id)));
+        $this->assertSame('', $state['serverendings'][0]['related']);
+
+        // A strategy the server heard, with the turn it was used on.
+        host::record_strategy($attempt, 'c-officer', 'ask-again', 't7');
+        $endings = \mod_vrroom\local\attempt\event_store::server_endings((int)$attempt->id);
+        $this->assertSame(['c-officer-goal', 'c-officer-ask-again'], array_column($endings, 'id'));
+        $this->assertSame('t7', $endings[1]['related']);
     }
 
     /**

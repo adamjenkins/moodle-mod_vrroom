@@ -271,10 +271,10 @@ export const spotKey = (spot) => {
 };
 
 /**
- * The conversation endings the server recorded itself, from its state of the attempt ([] when it names none).
+ * The conversation endings and strategies the server recorded itself, from its state of the attempt ([] when it names none).
  *
  * @param {Object|null} state
- * @returns {Object[]} [{id, scene, t}]
+ * @returns {Object[]} [{id, scene, t, related}]
  */
 const endingsOf = (state) => (state && Array.isArray(state.serverendings) ? state.serverendings : []);
 
@@ -1368,7 +1368,7 @@ class Session {
             return false;
         }
         endings.slice(this.endingsseen).forEach((e) => this.confirmed.push(normaliseEvent({verb: 'interacted',
-            type: 'object', id: e.id, scene: e.scene, t: Number(e.t)})));
+            type: 'object', id: e.id, scene: e.scene, t: Number(e.t), related: e.related})));
         this.endingsseen = endings.length;
         return true;
     }
@@ -1385,6 +1385,23 @@ class Session {
     brainEnded(objectid, sceneid) {
         if (this.preview) {
             this.record('interacted', 'object', objectid, sceneid);
+            return Promise.resolve();
+        }
+        return this.flush().then(() => this.reconcile());
+    }
+
+    /**
+     * The server counted a communication strategy in a free conversation: ask for the state, so that what a rule does about
+     * it (a meter) shows at once. In a preview it counts here.
+     *
+     * @param {string} person The character's id.
+     * @param {string} name What was counted.
+     * @param {string} sceneid The character's room.
+     * @returns {Promise}
+     */
+    brainCounted(person, name, sceneid) {
+        if (this.preview) {
+            this.countReply(person, name, 't' + this.allEvents().length, sceneid);
             return Promise.resolve();
         }
         return this.flush().then(() => this.reconcile());
