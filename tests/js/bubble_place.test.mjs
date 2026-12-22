@@ -28,7 +28,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import * as characters from '../../runtime/builtin/amd/src/characters.js';
 
-const {placeBubble, clearOf, bubbleCovers, bubbleHeight} = characters;
+const {placeBubble, clearOf, bubbleCovers, bubbleHeight, roomAbove} = characters;
 
 // The screenshot's page: 1440 x 900 at 1.5x, the room 1298 css px wide; the toolbar at the top right.
 const STAGE = {width: 1298, height: 730};
@@ -195,4 +195,15 @@ test('the task chip is the button with the next task, not only the list it opens
     const size = {width: 352, height: 116};
     const drawn = box(placeBubble({x: 338, y: 120, behind: false}, size, page, [chip, bar]), size);
     [chip, bar].forEach((r) => assert.ok(!overlaps(drawn, r), `${JSON.stringify(drawn)} over ${JSON.stringify(r)}`));
+});
+
+test('the bubble keeps off the bar of a tour at the foot of the room', () => {
+    // The teacher's picture of cm 1149, 2026-12-23: a page of 900 x 560, the bar with "End the tour" from 496 down.
+    const stage = {width: 900, height: 560};
+    const size = {width: 351, height: 267};
+    const bar = {left: 282, top: 496, right: 620, bottom: 548};
+    const anchor = {x: 716, y: 552, behind: false};
+    assert.ok(placeBubble(anchor, size, stage).top > bar.top, 'over it before');
+    assert.ok(placeBubble(anchor, size, roomAbove(stage, bar)).top <= bar.top - 8);
+    assert.deepEqual(roomAbove(stage, undefined), stage);
 });

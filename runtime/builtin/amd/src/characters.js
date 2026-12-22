@@ -687,6 +687,16 @@ export const clearOf = (holder, origin) => {
 };
 
 /**
+ * The part of the stage above a bar at its foot.
+ *
+ * @param {Object} stage {width, height}
+ * @param {Object} [bar] {left, top, right, bottom} in it.
+ * @returns {Object} {width, height}
+ */
+export const roomAbove = (stage, bar) => ({width: stage.width,
+    height: bar && bar.top > stage.height / 2 ? bar.top : stage.height});
+
+/**
  * The width a speech bubble has beside what is too tall to go above or below (a panel docked at one side).
  *
  * @param {number} w The bubble's width.
@@ -1785,14 +1795,17 @@ export const createCharacters = (THREE, env) => {
      * The zones nobody is led through on the way to somewhere else: the doors to other rooms, and those of house rules.
      *
      * @param {string} id The place gone to.
+     * @param {boolean} [group] For a whole group only the doors: each visitor's own browser keeps them out of a zone closed to
+     *     them (tourride.js), and the others go on.
      * @returns {Object[]} The scene's zones.
      */
-    const closedZones = (id) => {
+    const closedZones = (id, group = false) => {
         const about = typeof env.guidance === 'function' ? env.guidance() : null;
         const doors = about ? doorsOf(about.graph, about.scenes) : new Map();
         const ruled = new Set((Array.isArray(scene.houserules) ? scene.houserules : []).map((rule) => String(rule.zone)));
         return (Array.isArray(scene.zones) ? scene.zones : []).filter((zone) => String(zone.id) !== id
-            && (doors.has(String(zone.id)) || ruled.has(String(zone.id)) || (about && about.gone(String(zone.id)))));
+            && (doors.has(String(zone.id))
+                || (!group && (ruled.has(String(zone.id)) || (about && about.gone(String(zone.id)))))));
     };
 
     /**
@@ -2099,7 +2112,7 @@ export const createCharacters = (THREE, env) => {
                 const here = person.lead ? person.lead.home
                     : {at: person.at.slice(), facing: person.patrol ? person.facing : person.yaw};
                 person.lead = null;
-                person.tour = {home: post || here, walks: false,
+                person.tour = {home: post || here, walks: false, group: !!group,
                     path: [], blocked: 0};
             },
             wayTo(goal) {
@@ -2235,14 +2248,16 @@ export const createCharacters = (THREE, env) => {
     };
 
     /**
-     * A way a tour may take: not one through another room's door, a house rule's zone or one that is locked.
+     * A way a tour may take: not one through another room's door, nor (a group's tour may) a house rule's zone or one that is
+     * locked.
      *
      * @param {Object} person The character.
      * @param {number[][]|null} path
      * @param {string} goal The place it goes to.
      * @returns {Object|null} {path}
      */
-    const openWay = (person, path, goal) => (path && !crosses([person.at].concat(path), closedZones(goal)) ? {path: path} : null);
+    const openWay = (person, path, goal) => (path && !crosses([person.at].concat(path),
+        closedZones(goal, !!person.tour && person.tour.group)) ? {path: path} : null);
 
     /**
      * Turn a guide to the visitor it stands with.
@@ -2259,7 +2274,9 @@ export const createCharacters = (THREE, env) => {
     const tour = createTour(Object.assign({guide: guideOf, feet: feet,
         data: (id) => (people.find((q) => String(q.data.id) === id) || {}).data || null,
         ride: null, busy: () => false, follows: () => false,
-        follow: () => null, stopFollow: () => null, question: () => null, ask: () => null, may: () => false,
+        follow: () => null, stopFollow: () => null, question: () => null, ask: () => null, title: () => '',
+        scene: () => scene.id, finish: (id, sceneid) => (env.record ? env.record(id, sceneid) : null),
+        facts: () => (typeof env.facts === 'function' ? env.facts() || {} : {}), may: () => false,
         offered: (list) => offeredReplies(list, typeof env.facts === 'function' ? env.facts() || {} : {}).map((e) => e.reply)},
     env.tour || {}));
 
@@ -3434,6 +3451,8 @@ export const createCharacters = (THREE, env) => {
                 bottom: r.bottom - stage.top};
         }).filter((r) => r.right > r.left && r.bottom > r.top);
         const boxes = (selector) => (holder ? boxesOf(Array.from(holder.querySelectorAll(selector))) : []);
+        // The bar of a tour at the foot of the room is no place for it: its buttons are needed while the line is up.
+        const room = roomAbove(stage, boxes('.vrroom-tourbar')[0]);
         const seen = (wide, low, high) => {
             const box = {left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity};
             [-wide, wide].forEach((dx) => [low, high].forEach((y3) => [-wide, wide].forEach((dz) => {
@@ -3452,14 +3471,14 @@ export const createCharacters = (THREE, env) => {
         const face = head.z <= 1 ? seen(0.15, eye - 0.15, eye + 0.15) : null;
         const body = head.z <= 1 ? seen(BODY, floorOf(person), eye + 0.15) : null;
         if (element === bubble) {
-            const most = bubbleHeight(stage, bubble.offsetWidth, boxes('.vrroom-rolebadge')[0] || null);
+            const most = bubbleHeight(room, bubble.offsetWidth, boxes('.vrroom-rolebadge')[0] || null);
             const held = most === null ? '' : most + 'px';
             if (bubble.style.maxHeight !== held) {
                 bubble.style.maxHeight = held;
             }
         }
         const size = {width: element.offsetWidth, height: element.offsetHeight};
-        const place = () => placeBubble({x: x, y: y, behind: head.z > 1}, size, stage,
+        const place = () => placeBubble({x: x, y: y, behind: head.z > 1}, size, room,
             clearOf(holder, stage).concat(boxesOf(clear), also), face);
         let at = place();
         if (element === bubble && typeof env.foldRole === 'function'
@@ -3471,7 +3490,7 @@ export const createCharacters = (THREE, env) => {
         const shown = element === bubble && open.tour && open.tour.shows ? seenBox(open.tour.shows, rect, stage) : null;
         if (shown) {
             // A guide's line keeps off what the guide shows.
-            at = offThing(at, size, stage, shown, clearOf(holder, stage).concat(face || []));
+            at = offThing(at, size, room, shown, clearOf(holder, stage).concat(face || []));
         }
         element.style.left = at.left + 'px';
         element.style.top = at.top + 'px';

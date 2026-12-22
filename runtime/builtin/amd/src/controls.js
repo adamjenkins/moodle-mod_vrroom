@@ -535,6 +535,8 @@ export const attach = (camera, canvas, options = {}) => {
     const keys = new Set();
     let shift = false;
     const stickinput = {x: 0, y: 0};
+    // Set down before a place closed to them (stepOff()): what they hold moves them only once it was let go.
+    let deaf = false;
     let drag = null;
     let stickpointer = null;
     const raycaster = new THREE.Raycaster();
@@ -3623,7 +3625,10 @@ export const attach = (camera, canvas, options = {}) => {
             if (!walk) {
                 tiltByKeys(input.forward, step);
             } else {
-                moveWalker(step, input.forward - stickinput.y, input.right + stickinput.x);
+                const forward = input.forward - stickinput.y;
+                const right = input.right + stickinput.x;
+                deaf = deaf && (forward !== 0 || right !== 0);
+                moveWalker(step, deaf ? 0 : forward, deaf ? 0 : right);
             }
             followFloor(step);
             apply();
@@ -4122,9 +4127,12 @@ export const attach = (camera, canvas, options = {}) => {
          * A passenger who steps off: on their own feet at a place they have just been carried through.
          *
          * @param {number[]} feet [x, y, z]
+         * @param {boolean} [stands] They stand until the keys and the stick have been let go once: they were set down before a
+         *     place they may not enter, and may be holding a key that did nothing while they were carried.
          */
-        stepOff(feet) {
+        stepOff(feet, stands = false) {
             mounted = null;
+            deaf = stands;
             position.set(feet[0], feet[1], feet[2]);
             showny = position.y;
             apply();

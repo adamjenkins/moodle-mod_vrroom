@@ -279,6 +279,7 @@ html.vrroom-noscroll body {
 
 /* A guided tour's bar, at the foot of the room: where one is in it, Pause, Follow, Leave. */
 .vrroom-carrybar.vrroom-tourbar {
+    width: max-content;
     top: auto;
     bottom: 0.75rem;
     align-items: center;
@@ -301,6 +302,12 @@ html.vrroom-noscroll body {
     font-variant-numeric: tabular-nums;
 }
 
+.vrroom-tourbar .vrroom-tourbar-owes {
+    max-width: 28rem;
+    padding: 0 0.5rem;
+    color: var(--a11y-text, #fff);
+}
+
 .vrroom-tourbar .vrroom-tourbar-dot {
     width: 0.625rem;
     height: 0.625rem;
@@ -315,6 +322,18 @@ html.vrroom-noscroll body {
 .vrroom-tourbar .vrroom-tourbar-now {
     background-color: var(--a11y-text, #fff);
     transform: scale(1.35);
+}
+
+/* On a phone the bar has the foot of the room to itself. */
+@media (max-width: 575.98px), (pointer: coarse) and (max-height: 500px) {
+    .vrroom-stage.vrroom-touring .vrroom-keycapture {
+        display: none;
+    }
+}
+
+/* On a tour one goes where the guide goes: a tip on walking to a station would only lie under the bar. */
+.vrroom-touring .vrroom-coach-live {
+    display: none;
 }
 
 /* Taken along to the end: the stick does nothing, so it is not there. */

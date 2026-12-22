@@ -55,7 +55,7 @@ const off = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
  * The hall, with Anna and her tour, and ann, bob, cat (students) and tea (a teacher), or some of them.
  *
  * @param {Object} [o] {names, driver, along, step (s, a frame), late (names not there yet), lines (more or other lines), more
- *     (more characters)}
+ *     (more characters), zones, houserules}
  * @returns {Promise<Object>}
  */
 const hall = async(o = {}) => {
@@ -69,7 +69,7 @@ const hall = async(o = {}) => {
     const wall = new THREE.Mesh(new THREE.BoxGeometry(40, 4, 0.3), new THREE.MeshBasicMaterial());
     wall.position.set(0, 2, -7.2);
     wall.updateMatrixWorld(true);
-    const scene = {id: 'hall', zones: [], interactables: PICTURES, characters: [{id: 'anna', name: 'Anna',
+    const scene = {id: 'hall', zones: o.zones || [], houserules: o.houserules || [], interactables: PICTURES, characters: [{id: 'anna', name: 'Anna',
         place: {position: POST, yaw: 90}, dialogue: {start: 'hello', lines: {...LINES, ...o.lines}},
         tour: {along: along, stops: [{line: 's1'}, {line: 's2'}, {line: 's3'}]}}].concat(o.more || [])};
     r.at = (me) => r.pages[me].c.state()[0];
@@ -78,9 +78,16 @@ const hall = async(o = {}) => {
         dom.reset();
         const others = () => names.filter((name) => name !== me && r.here.has(name));
         const camera = new THREE.PerspectiveCamera(70, 4 / 3, 0.05, 500);
-        const p = {did: [], recorded: [], answers: {}, bar: null, actors: null, until: 0, follows: '', posts: []};
+        const p = {rooms: [], tried: {}, closed: null, told: 0, asked: [], did: [], recorded: [], answers: {}, bar: null, actors: null, until: 0, follows: '', posts: []};
         r.pages[me] = p;
-        p.controls = attach(camera, element('canvas'), {obstacles: () => [wall], walkmesh: () => null, isRoom: () => true, eyeHeight: 1.6,
+        p.canvas = element('canvas');
+        const keyups = [];
+        window.addEventListener = (type, fn) => (type === 'keyup' ? keyups.push(fn) : 0);
+        p.key = (code, down) => {
+            const e = {code: code, key: 'w', preventDefault: noop, stopPropagation: noop};
+            return down ? p.canvas.fire('keydown', e) : keyups.forEach((fn) => fn(e));
+        };
+        p.controls = attach(camera, p.canvas, {obstacles: () => [wall], walkmesh: () => null, isRoom: () => true, eyeHeight: 1.6,
             posts: () => p.posts, bounds: {min: [-20, 0, -8], max: [20, 4, 10]}});
         p.controls.teleport(starts[me], 0);
         for (let i = 0; i < 600 && !p.controls.findPathBetween([-6, 0, 3], [12, 0, 3]); i++) {
@@ -94,7 +101,8 @@ const hall = async(o = {}) => {
             reduced: () => false, now: () => now, fade: (move) => {
                 move();
                 return true;
-            }});
+            },
+            closed: (point) => !!p.closed && p.closed(point), refused: () => p.told++});
         p.ride = ride;
         const avatar = {group: new THREE.Group(), setPose: noop, update: noop, setTalking: noop, lookAt: noop, dispose: noop,
             stopPointing: () => {
@@ -106,7 +114,10 @@ const hall = async(o = {}) => {
                 p.until = name === 'point' && options.target ? now + 5680 : 0;
             }};
         p.c = createCharacters(THREE, {camera: camera, canvas: element('canvas'), stage: element(), position: () => p.controls.getPosition(),
-            announce: noop, record: (id) => p.recorded.push(id), isXr: () => false,
+            announce: noop, record: (id, room) => {
+                p.recorded.push(id);
+                p.rooms.push(room);
+            }, isXr: () => false,
             onPosts: () => {
                 p.posts = p.c.posts();
             },
@@ -122,7 +133,8 @@ const hall = async(o = {}) => {
             },
             onTalk: (id, on) => p.sync.talk(id, on), onGesture: (id, word) => p.sync.gesture(id, word), askLead: noop,
             tour: {may: () => true, busy: () => false, ride: ride, showing: showing,
-                question: (id) => ({locked: false, answered: !!p.answers[id]}), ask: noop,
+                question: (id) => ({locked: false, answered: !!p.answers[id] || !!p.tried[id]}), title: (id) => 'Task ' + id,
+                ask: (id) => p.asked.push(id),
                 follow: (id) => {
                     p.follows = id;
                 },
@@ -134,7 +146,7 @@ const hall = async(o = {}) => {
                     p.bar = state;
                 },
                 group: {active: () => r.here.has(me) && !r.alone.has(me), drives: () => r.driver === me || r.alone.has(me), self: () => me, now: () => now,
-                    people: () => [me].concat(others()).map((id) => ({id: id, teacher: id === 'tea', feet: r.feet(id)})),
+                    people: () => [me].concat(r.blind ? others().filter((id) => id === 'tea') : others()).map((id) => ({id: id, teacher: id === 'tea', feet: r.feet(id)})),
                         send: (id, word) => p.sync.askTour(id, word), wearing: () => r.wearing === me}}});
         const {replies} = dom.bubble();
         p.replies = replies;
@@ -553,6 +565,23 @@ test('the end is recorded only for one who has nothing left to answer, at any st
     r.pages.tea.c.tour.skip();
     assert.ok(await r.run(120, () => !r.tour('ann') && !r.tour('bob')));
     assert.deepEqual([r.pages.ann.recorded, r.pages.bob.recorded], [['anna-Tour_done'], []]);
+    // Bob is told what for, and has it as soon as he answers.
+    assert.equal(r.pages.ann.bar, null);
+    assert.equal(r.pages.bob.bar.owes, 'Task q');
+    assert.deepEqual(barButtons(r.pages.bob.bar), ['answer', 'close']);
+    r.pages.bob.c.tour.answer();
+    assert.deepEqual(r.pages.bob.asked, ['q']);
+    // Into another room: the line goes with him, and still does what it says.
+    r.pages.bob.c.setRoom(new THREE.Group(), {id: 'yard', zones: [], interactables: [], characters: []});
+    assert.equal(r.pages.bob.bar.owes, 'Task q');
+    r.pages.bob.c.tour.answer();
+    assert.deepEqual(r.pages.bob.asked, ['q', 'q']);
+    r.pages.bob.c.tour.dismiss();
+    assert.equal(r.pages.bob.bar, null, 'out of the way');
+    r.pages.bob.answers.q = true;
+    await r.run(2);
+    assert.deepEqual(r.pages.bob.recorded, ['anna-Tour_done']);
+    assert.equal(r.pages.bob.rooms.at(-1), 'hall', 'in the room of the tour');
     r.end();
 });
 
@@ -584,5 +613,130 @@ test('the keyboard: an aside keeps it in the bubble; the group moving on does no
     r.pages.tea.c.tour.skip();
     await r.run(1);
     assert.equal(document.activeElement, field);
+    r.end();
+});
+
+test('a finish that is told twice is recorded once; another tour has its own', async() => {
+    const r = await hall();
+    ['ann', 'bob'].forEach((me) => r.pages[me].answers.q = true);
+    r.start('tea');
+    assert.ok(await r.run(120, () => r.stop('ann') === 2 && r.tour('ann').step === 'say' && r.pages.ann.ride.settled()));
+    // The driver as it stood at the last stop, told again after the end.
+    const was = r.pages.ann.c.tour.keys();
+    const {tour} = r.pages.bob.c;
+    assert.ok(await r.run(60, () => !r.tour('bob')));
+    assert.equal(r.pages.bob.recorded.length, 1);
+    tour.apply(was);
+    await r.run(0.05);
+    tour.apply({});
+    await r.run(3);
+    assert.equal(r.pages.bob.recorded.length, 1, 'once');
+    r.end();
+});
+
+['ann', 'bob', 'tea'].forEach((driver) => test(`a house rule holds for the one it is in force for (${driver} drives): let down before `
+    + 'its zone, the others go on in, and on again with them after', async() => {
+    const zone = {id: 'z', name: 'Market', center: [2.2, 1.5, 1], size: [5, 3, 22]};
+    const inside = (point) => Math.abs(point[0] - 2.2) <= 2.5;
+    const r = await hall({driver: driver, zones: [zone], houserules: [{id: 'hr', name: 'Not yet', zone: 'z', until: [{objective: 'x'}],
+        strikes: 3, warnings: ['Stop']}]});
+    ['ann', 'bob'].forEach((me) => r.pages[me].answers.q = true);
+    r.pages.ann.closed = inside;
+    r.start('tea');
+    let deepest = -Infinity;
+    const watch = (until) => () => {
+        deepest = Math.max(deepest, r.feet('ann')[0]);
+        return until();
+    };
+    assert.ok(await r.run(90, watch(() => r.stop('bob') === 1 && r.tour('bob').step !== 'go' && r.pages.bob.ride.settled())));
+    assert.ok(inside(r.feet('bob')), 'bob goes in');
+    assert.ok(deepest < -0.3 && deepest > -3, `ann is let down before it: ${deepest}`);
+    assert.equal(r.pages.ann.told, 1, 'and told why, once');
+    assert.equal(r.pages.ann.ride.riding(), false);
+    assert.ok(barButtons(r.pages.ann.bar).includes('follow'));
+    // Hers is lifted while they are in there.
+    r.pages.ann.closed = null;
+    assert.ok(await r.run(60, () => r.stop('ann') === 2 && r.tour('ann').step !== 'go' && r.pages.ann.ride.riding()
+        && r.pages.ann.ride.settled()), 'on with the others');
+    r.end();
+}));
+
+test('a wrong answer leaves Answer in the bar, and the next tour does not take the finish away', async() => {
+    const r = await hall();
+    r.start('tea');
+    assert.ok(await r.run(120, () => r.stop('bob') === 1 && r.tour('bob').step === 'wait'));
+    ['ann', 'bob'].forEach((me) => r.pages[me].tried.q = true);
+    assert.ok(await r.run(120, () => !r.tour('bob') && r.pages.bob.bar && typeof r.pages.bob.bar.owes === 'string'));
+    assert.deepEqual(barButtons(r.pages.bob.bar), ['answer', 'close'], 'another try');
+    await r.run(20);
+    r.start('tea');
+    assert.ok(await r.run(5, () => !!r.tour('bob')));
+    r.pages.tea.c.tour.leave();
+    await r.run(1);
+    assert.equal(r.pages.bob.bar.owes, 'Task q', 'there again');
+    r.pages.bob.answers.q = true;
+    await r.run(1);
+    assert.deepEqual(r.pages.bob.recorded, ['anna-Tour_done']);
+    r.end();
+});
+
+test('a finish waits for what stands on a line between two stops, too', async() => {
+    const r = await hall({lines: {s2: {text: 'The Market.', gesture: 'point', point: 'market', replies: [{text: 'Go on', next: 'm'}]},
+        m: {text: 'And now?', replies: [{text: 'Next', next: 's3', when: {objective: 'q'}}]}}});
+    r.start('tea');
+    assert.ok(await r.run(200, () => !r.tour('bob') && r.pages.bob.bar && typeof r.pages.bob.bar.owes === 'string'));
+    assert.deepEqual(r.pages.bob.recorded, [], 'the server would refuse it');
+    r.pages.bob.answers.q = true;
+    await r.run(1);
+    assert.deepEqual(r.pages.bob.recorded, ['anna-Tour_done']);
+    r.end();
+});
+
+test('left outside with a key held: they stay there, nobody waits for their answer, and they go on once it is open', async() => {
+    const r = await hall({along: 'stay', zones: [{id: 'z', name: 'Market', center: [2.2, 1.5, 1], size: [5, 3, 22]}],
+        houserules: [{id: 'hr', name: 'Not yet', zone: 'z', until: [{objective: 'x'}], strikes: 3, warnings: ['Stop']}]});
+    const {ann, bob} = r.pages;
+    ann.closed = (point) => Math.abs(point[0] - 2.2) <= 2.5;
+    r.start('tea');
+    assert.ok(await r.run(60, () => r.stop('ann') === 0 && r.tour('ann').step !== 'go'));
+    ann.key('KeyW', true);
+    assert.ok(await r.run(60, () => r.stop('bob') === 1 && r.tour('bob').step === 'wait'));
+    assert.equal(ann.closed(r.feet('ann')), false, `outside: ${r.feet('ann')}`);
+    ann.key('KeyW', false);
+    bob.answers.q = true;
+    assert.ok(await r.run(8, () => r.stop('bob') === 2), 'on, though ann has not answered');
+    ann.closed = null;
+    assert.ok(await r.run(10, () => ann.ride.riding()), 'open to her: on again');
+    r.end();
+});
+
+test('taken on again after a closed place, one may still go off by themselves (Home)', async() => {
+    const r = await hall({zones: [{id: 'z', name: 'Market', center: [2.2, 1.5, 1], size: [5, 3, 22]}],
+        houserules: [{id: 'hr', name: 'Not yet', zone: 'z', until: [{objective: 'x'}], strikes: 3, warnings: ['Stop']}]});
+    const {ann, bob} = r.pages;
+    [ann, bob].forEach((p) => p.answers.q = true);
+    ann.closed = (point) => Math.abs(point[0] - 2.2) <= 2.5;
+    r.start('tea');
+    assert.ok(await r.run(90, () => ann.told === 1));
+    ann.closed = null;
+    assert.ok(await r.run(20, () => ann.ride.riding()));
+    ann.c.tour.stepOff();
+    await r.run(3);
+    assert.equal(ann.ride.riding(), false);
+    r.end();
+});
+
+test('bug: two whose browsers do not see each other as the group arrives end up side by side, not in one another (cm 1149, '
+    + '2026-12-23)', async() => {
+    const r = await hall({driver: 'tea'});
+    r.start('tea');
+    assert.ok(await r.run(30, () => r.stop('ann') === 0));
+    r.blind = true;
+    assert.ok(await r.run(60, () => ['ann', 'bob'].every((me) => r.tour(me) && r.tour(me).step === 'say')));
+    await r.run(1);
+    r.blind = false;
+    await r.run(3);
+    assert.equal(r.stop('ann'), 0);
+    assert.ok(off(r.feet('ann'), r.feet('bob')) >= 0.45, `${off(r.feet('ann'), r.feet('bob'))} m apart`);
     r.end();
 });

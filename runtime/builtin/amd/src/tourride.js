@@ -32,9 +32,14 @@ import {tourPlaces} from 'vrroomruntime_builtin/tourplaces';
 /**
  * How it goes. behind: how far along the way behind the guide (m); most: the fastest it goes (m/s), and hurry when it is
  * more than far (m) behind that; push: how long (s) a push of the keys or the stick must last to step off; turn: how
- * fast the view eases round, never faster than spin (radians a second).
+ * fast the view eases round, never faster than spin (radians a second); before: how far (m) before a place closed to the
+ * visitor they are let down.
  */
-export const RIDE = Object.freeze({behind: 2, most: 3, far: 4, hurry: 6, push: 0.3, turn: 1.8, spin: 0.9});
+export const RIDE = Object.freeze({behind: 2, most: 3, far: 4, hurry: 6, push: 0.3, turn: 1.8, spin: 0.9,
+    before: 0.5});
+
+// So many places more are looked for, for one whose own is closed to them.
+const ELSEWHERE = 6;
 
 /** The most of one frame's time that counts (s). */
 const FRAME = 0.1;
@@ -241,7 +246,9 @@ export const createShowing = (room) => {
  * The ride of one visitor.
  *
  * @param {Object} env {controls, vector(x, y, z) → THREE.Vector3, findPath(from, to), canStand(point), sight(from, to) → whether
- *     nothing solid is between, showing (createShowing()), reduced() → whether nothing may glide, fade(move) → whether it
+ *     nothing solid is between, showing (createShowing()), reduced() → whether nothing may glide, closed(point) → whether
+ *     the visitor may not go there (a house rule of theirs in force, a zone still locked),
+ *     refused(point) (say why), fade(move) → whether it
  *     began (fades to black, moves,
  *     fades in), now() (ms)}
  * @returns {Object} {board({at() (the guide's feet), stays, off()}) → whether they are carried now, leave() (the guide sets
@@ -382,7 +389,13 @@ export const createTourRide = (env) => {
         const left = goal - ride.gone;
         const want = Math.min(left > RIDE.far ? RIDE.hurry : RIDE.most, left * 1.8);
         ride.speed += (want - ride.speed) * Math.min(1, seconds * 4);
-        ride.gone = Math.min(goal, ride.gone + ride.speed * seconds);
+        const on = Math.min(goal, ride.gone + ride.speed * seconds);
+        if (shut(ride.rail.smooth(on)) || shut(ride.rail.smooth(Math.min(goal, on + RIDE.before)))) {
+            // Everyone has their own rules: the guide may pass here, and others with her, and this visitor not. Down before it.
+            ride.barred = ride.rail.smooth(Math.min(goal, on + RIDE.before));
+            return false;
+        }
+        ride.gone = on;
         ride.feet = ride.rail.smooth(ride.gone);
         if (env.canStand(ride.feet)) {
             ride.good = ride.feet.slice();
@@ -390,10 +403,35 @@ export const createTourRide = (env) => {
         return left < 0.05;
     };
 
-    const over = () => {
+    /**
+     * Whether the visitor may not be carried to a place now (one they stand in already does not count, env.closed()).
+     *
+     * @param {number[]} point
+     * @returns {boolean}
+     */
+    const shut = (point) => !!env.closed && env.closed(point);
+
+    /**
+     * The ride ends where the visitor may still be: they stand there, are told why, and may follow by themselves.
+     *
+     * @param {number[]} point The place closed to them.
+     * @returns {null}
+     */
+    const letDown = (point) => {
+        const {good} = ride;
+        if (env.refused) {
+            env.refused(point);
+        }
+        over('barred', point);
+        // A key they hold must not walk them in.
+        env.controls.stepOff(good, true);
+        return null;
+    };
+
+    const over = (why = '', point = null) => {
         const was = ride;
         ride = null;
-        was.off();
+        was.off(why, point);
     };
 
     const passenger = {
@@ -412,10 +450,16 @@ export const createTourRide = (env) => {
                 return null;
             }
             let there = true;
+            if (ride.jump && shut(ride.jump.spot)) {
+                return letDown(ride.jump.spot);
+            }
             if (ride.jump) {
                 doJump();
             } else if (!ride.held && !ride.fades) {
                 there = goOn(seconds);
+                if (ride.barred) {
+                    return letDown(ride.barred);
+                }
                 ride.settled = there && !ride.behind;
             }
             return {eye: eyeAt(ride.feet), turned: easeView(seconds, there)};
@@ -468,19 +512,25 @@ export const createTourRide = (env) => {
                 seeks: {since: env.now(), tried: -Infinity}});
         },
 
-        arrive(guide, shows, place = 0, others = []) {
+        arrive(guide, shows, place = 0, others = [], of = 0) {
             if (!ride) {
                 return;
             }
             // One visitor stands right before what is shown; a group shares the room round the guide.
-            const best = place === 0 && shows ? env.showing.of(shows, guide) : null;
+            const alone = place === 0 && shows ? env.showing.of(shows, guide) : null;
+            const best = alone && !shut(alone.visitor) ? alone : null;
             const chest = (p) => [p[0], p[1] + 1.4, p[2]];
-            const count = place + 1 + others.length;
-            const spots = best ? [{at: best.visitor, look: shows}] : tourPlaces({guide: guide, shows: shows, faces: 0}, count,
+            // Every browser works out the same places, whatever is closed to its own visitor. Theirs is the first from their
+            // number on that nobody stands on (two may come in late, and count the same); one whose place is closed to them
+            // takes one after those of the others.
+            const placesFor = (count) => tourPlaces({guide: guide, shows: shows, faces: 0}, count,
                 {canStand: env.canStand, reaches: (p) => env.sight(chest(p), chest(guide))});
-            // The first from their number on that nobody stands on: two may come in late, and count the same.
+            const spots = best ? [{at: best.visitor, look: shows}] : placesFor(place + 1 + others.length);
             const free = (one) => others.every((q) => Math.hypot(q[0] - one.at[0], q[2] - one.at[2]) >= 0.5);
-            const spot = spots.slice(place).find(free) || spots[place] || spots[spots.length - 1];
+            const own = spots.slice(place).find(free) || spots[place] || spots[spots.length - 1];
+            const after = Math.max(2 * of, place) + 1;
+            const spot = own && shut(own.at)
+                ? placesFor(after + ELSEWHERE).slice(after).find((one) => free(one) && !shut(one.at)) : own;
             ride.look = spot ? spot.look : (shows || guide);
             ride.seeks = null;
             if (ride.fades) {
@@ -516,5 +566,8 @@ export const createTourRide = (env) => {
         settled: () => !ride || (ride.fades ? !ride.jump : !!ride.settled),
 
         riding: () => !!ride,
+
+        // Whether the visitor may be carried to a place now.
+        may: (point) => !env.closed || !env.closed(point),
     };
 };

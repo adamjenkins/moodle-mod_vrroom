@@ -29,10 +29,13 @@
  * In a live room whoever has the tour of the group moves it on and ends it for all; one who has left it may come back.
  *
  * @param {Object} state tour.js state for the bar {along, paused, aboard, stuck, follows, leads, left,
- *     goes (the guide is on her way)}
- * @returns {string[]} Of 'pause', 'goon', 'next', 'follow', 'leave', 'end'
+ *     goes (the guide is on her way)}, or after a tour whose finish waits for an answer {owes, asks (it can be answered now)}
+ * @returns {string[]} Of 'pause', 'goon', 'next', 'follow', 'leave', 'end', 'answer', 'close'
  */
 export const barButtons = (state) => {
+    if (typeof state.owes === 'string') {
+        return (state.asks ? ['answer'] : []).concat('close');
+    }
     if (state.left) {
         return ['follow'];
     }
@@ -49,7 +52,7 @@ export const barButtons = (state) => {
  * The bar.
  *
  * @param {Object} env {stage (the element it goes in), words() → {bar, stop ({n}, {of}), pause, goon, next, follow ({name}),
- *     leave, end, answers ({have}, {of})}, press(button), announce(text)}
+ *     leave, end, answers ({have}, {of}), owes ({task}), answer, close}, press(button), announce(text)}
  * @returns {Object} {show(state or null), dispose()}
  */
 export const createTourBar = (env) => {
@@ -65,8 +68,12 @@ export const createTourBar = (env) => {
     const answers = document.createElement('span');
     answers.className = 'vrroom-tourbar-answers d-none';
     bar.appendChild(answers);
+    // What the finish still waits for, by the task's name.
+    const owes = document.createElement('span');
+    owes.className = 'vrroom-tourbar-owes d-none';
+    bar.appendChild(owes);
     const buttons = {};
-    ['pause', 'goon', 'next', 'follow', 'leave', 'end'].forEach((name) => {
+    ['pause', 'goon', 'next', 'follow', 'leave', 'end', 'answer', 'close'].forEach((name) => {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'btn btn-sm btn-light vrroom-tourbar-btn d-none';
@@ -88,7 +95,12 @@ export const createTourBar = (env) => {
             }
             const words = env.words();
             const place = words.stop.replace('{n}', () => state.stop + 1).replace('{of}', () => state.of);
+            const waiting = typeof state.owes === 'string';
+            const line = waiting ? words.owes.replace('{task}', () => state.owes || place) : '';
             bar.setAttribute('aria-label', words.bar);
+            owes.textContent = line;
+            owes.classList.toggle('d-none', !waiting);
+            dots.classList.toggle('d-none', waiting);
             dots.setAttribute('aria-label', place);
             dots.replaceChildren(...Array.from({length: state.of}, (one, i) => {
                 const dot = document.createElement('span');
@@ -106,16 +118,16 @@ export const createTourBar = (env) => {
             const now = barButtons(state);
             const had = Object.keys(buttons).find((name) => buttons[name] === document.activeElement);
             Object.keys(buttons).forEach((name) => {
-                buttons[name].textContent = words[name].replace('{name}', () => state.name);
+                buttons[name].textContent = (words[name] || '').replace('{name}', () => state.name);
                 buttons[name].classList.toggle('d-none', !now.includes(name));
             });
             if (had && !now.includes(had)) {
                 // Pause and Go on take each other's place.
                 buttons[now[0]].focus({preventScroll: true});
             }
-            if (place !== at) {
-                at = place;
-                env.announce(place);
+            if ((line || place) !== at) {
+                at = line || place;
+                env.announce(at);
             }
         },
         dispose: () => bar.remove(),

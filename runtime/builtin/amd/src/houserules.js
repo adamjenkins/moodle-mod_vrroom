@@ -315,7 +315,8 @@ export const nearestEnforcer = (rule, placeOf, p) => {
  *     asks for a time or an item, needs them); optional placed() ([x, y, z] where the room itself last put the visitor,
  *     a new array for each move, or null).
  * @returns {Object} {update(), entered(zoneid) → boolean (a strike happened: the visit does not count), moved() (the
- *     visitor moved themselves: the room's placement no longer excuses them), refuses(position) → boolean (a seat, pole
+ *     visitor moved themselves: the room's placement no longer excuses them), closes(position) → boolean (as refuses(), without
+ *     a word), refuses(position) → boolean (a seat, pole
  *     or pad landing there is refused, with the rule's words), status(ruleid), inForce(ruleid)}
  */
 export const createHouseRules = (env) => {
@@ -377,6 +378,20 @@ export const createHouseRules = (env) => {
         // Until they are seen out of it: a step back the viewer could not do (its fade still running from the last one,
         // or from a jump that set them down here) is done again once nothing moves them (update()).
         steppedout = rule;
+    };
+
+    /**
+     * The rule in force whose zone a place lies in, unless the visitor stands in that zone now.
+     *
+     * @param {number[]} position [x, y, z]
+     * @returns {Object|undefined}
+     */
+    const ruleAt = (position) => {
+        const p = env.feet();
+        return env.rules().find((r) => {
+            const zone = env.zone(r.zone);
+            return zone && env.inside(zone, position) && !(p && env.inside(zone, p)) && forceOf(r);
+        });
     };
 
     return {
@@ -479,6 +494,15 @@ export const createHouseRules = (env) => {
         },
 
         /**
+         * Whether a place lies in the zone of a rule in force that the visitor does not stand in now: nothing is said or
+         * recorded. Whoever carries them asks this, and lets them down before it (tourride.js).
+         *
+         * @param {number[]} position [x, y, z]
+         * @returns {boolean}
+         */
+        closes: (position) => !!ruleAt(position),
+
+        /**
          * Whether a seat, a pole or a teleport pad may set the visitor down at a place: refused (true) when the place
          * lies in the zone of a rule in force that the visitor does not stand in now. The rule's warning for their
          * strikes so far is said (the last one once they are used up), by its nearest enforcer or as a notice; no
@@ -492,10 +516,7 @@ export const createHouseRules = (env) => {
                 return false;
             }
             const p = env.feet();
-            const rule = env.rules().find((r) => {
-                const zone = env.zone(r.zone);
-                return zone && env.inside(zone, position) && !(p && env.inside(zone, p)) && forceOf(r);
-            });
+            const rule = ruleAt(position);
             if (!rule) {
                 return false;
             }

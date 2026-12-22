@@ -836,6 +836,7 @@ $string['tourend'] = 'End the tour';
 $string['tourgoon'] = 'Go on';
 $string['tourleave'] = 'Leave the tour';
 $string['tournext'] = 'Next stop';
+$string['tourowes'] = 'To finish the tour, still to do: {$a}';
 $string['tourpause'] = 'Pause';
 $string['tourstop'] = 'Stop {$a->n} of {$a->of}';
 $string['tryagain'] = 'Try again';

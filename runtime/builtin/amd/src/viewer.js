@@ -67,7 +67,7 @@ import {createFadeVeil} from 'vrroomruntime_builtin/fadeveil';
 import {createExhibits, insideSceneId, insideEventId} from 'vrroomruntime_builtin/exhibit';
 import {createInside} from 'vrroomruntime_builtin/exhibitinside';
 import {createLeadFollow} from 'vrroomruntime_builtin/lead';
-import {createShowing, createTourRide} from 'vrroomruntime_builtin/tourride';
+import {createRail, createShowing, createTourRide} from 'vrroomruntime_builtin/tourride';
 import {createTourBar} from 'vrroomruntime_builtin/tourbar';
 import {createCharacters, attentionOf} from 'vrroomruntime_builtin/characters';
 import {loadBrain} from 'vrroomruntime_builtin/freetalk';
@@ -2991,6 +2991,10 @@ const run = (p) => { // eslint-disable-line complexity
     // Whether the cut scene's camera sees someone (cutscene.js blocked()).
     const sightray = new THREE.Raycaster();
     // Guided tours (tour.js): the ride behind the guide, and the bar.
+    // Where this visitor may not be taken now: a house rule of theirs is in force there, or the zone is still locked.
+    // A zone they stand in now does not count, each by itself.
+    const closedTo = (point) => houserules.closes(point) || zonesOf(current.doc).some((zone) => zoneContains(zone, point)
+        && !zoneContains(zone, controls.getPosition()) && session.isZoneLocked(zone.id));
     // Past walls, not past people: the guide itself is one.
     const seesPast = createOpenBetween(THREE, () => obstacleMeshes(), () => []);
     const showing = createShowing({canStand: (point) => controls.canStand(point), sight: seesPast,
@@ -3005,11 +3009,20 @@ const run = (p) => { // eslint-disable-line complexity
             }
             fadeAround(move);
             return true;
+        },
+        closed: (point) => closedTo(point),
+        refused: (point) => {
+            if (!houserules.refuses(point)) {
+                showLocked();
+            }
         }});
-    const tourwords = {bar: '', stop: '', pause: '', goon: '', follow: '', leave: '', next: '', end: '', answers: ''};
+    const tourwords = {bar: '', stop: '', pause: '', goon: '', follow: '', leave: '', next: '', end: '', answers: '', owes: '',
+        answer: '', close: ''};
     getStrings([['tourbar'], ['tourstop', {n: '{n}', of: '{of}'}], ['tourpause'], ['tourgoon'], ['personfollow', '{name}'],
-        ['tourleave'], ['tournext'], ['tourend'], ['touranswers', {have: '{have}', of: '{of}'}]]
-        .map(([key, param]) => ({key: key, component: 'vrroomruntime_builtin', param: param}))).then((loaded) => {
+        ['tourleave'], ['tournext'], ['tourend'], ['touranswers', {have: '{have}', of: '{of}'}],
+        ['tourowes', '{task}'], ['touranswer'], ['closebuttontitle', undefined, 'core']]
+        .map(([key, param, component = 'vrroomruntime_builtin']) => ({key: key, component: component, param: param}))
+    ).then((loaded) => {
         Object.keys(tourwords).forEach((key, i) => {
             tourwords[key] = loaded[i];
         });
@@ -3019,7 +3032,7 @@ const run = (p) => { // eslint-disable-line complexity
         press: (button) => {
             const {tour} = characters;
             ({pause: tour.pause, goon: tour.goOn, follow: tour.back, leave: tour.leave, next: tour.skip,
-                end: tour.leave})[button]();
+                end: tour.leave, answer: tour.answer, close: tour.dismiss})[button]();
             canvas.focus({preventScroll: true});
         }});
     // A task's question, for a stop that waits for its answer.
@@ -3045,14 +3058,16 @@ const run = (p) => { // eslint-disable-line complexity
                 self: () => p.live.selfId(),
                 now: () => performance.now(),
                 people: () => [{id: p.live.selfId(), teacher: config.canmoderate === true, feet: controls.getPosition()}]
-                    .concat(p.live.peerIdsIn(sceneid()).map((id) => ({id: id, teacher: p.live.isTeacher(id),
-                        feet: (peerfeet.get(id) || {}).feet || null}))),
+                    // Those whose link is down for a moment too: each has their number in the group.
+                    .concat(p.live.peerIdsIn(sceneid()).concat(p.live.unlinkedPeerIdsIn(sceneid())).map((id) => ({id: id,
+                        teacher: p.live.isTeacher(id), feet: (peerfeet.get(id) || {}).feet || null}))),
                 send: (id, word) => worldsync.askTour(id, word),
                 wearing: () => !!xrmode,
             },
             follow: (id) => leadfollow.start(id), stopFollow: () => leadfollow.stop(),
             follows: (id) => leadfollow.following() === id,
             question: questionOf,
+            title: (id) => (session.getState().byid[id] || {}).title || '',
             ask: (id) => {
                 if (config.preview) {
                     // Nobody can answer in a preview: the author goes on as if they had.
@@ -3063,6 +3078,7 @@ const run = (p) => { // eslint-disable-line complexity
             },
             onChange: (state) => {
                 tourbar.show(state);
+                stage.classList.toggle('vrroom-touring', !!state && typeof state.owes !== 'string');
                 stage.classList.toggle('vrroom-touring-held', !!state && state.aboard && state.along === 'stay');
             },
         },
@@ -3073,7 +3089,8 @@ const run = (p) => { // eslint-disable-line complexity
         poke: (id, avatar, point, direction) => !!poke && poke.pokeCharacter(id, avatar, point, direction),
         position: () => controls.getPosition(),
         announce: (text) => announce(root, text),
-        record: (objectid) => session.record('interacted', 'object', objectid, sceneid()),
+        // Of another room: what a tour's finish there still waited for was done here.
+        record: (objectid, room) => session.record('interacted', 'object', objectid, room || sceneid()),
         isXr: () => !!xrmode,
         onPosts: () => {
             obstacleversion++;
@@ -5059,9 +5076,24 @@ const run = (p) => { // eslint-disable-line complexity
     };
 
     // Following a character that leads the way, for as long as the visitor wants: any move of their own ends it.
+    // Following the guide of a tour on foot: not into a place closed to this visitor, though others go in. Looked at along the
+    // way they walk, which may bend round a door.
+    const stopsBefore = () => {
+        const route = controls.getRoute();
+        const rail = route ? createRail(route.points) : null;
+        const ahead = rail ? [0.3, 0.6, 0.9].map((more) => rail.at(route.walked + more)).find(closedTo) : null;
+        if (!ahead) {
+            return false;
+        }
+        controls.stopWalk();
+        if (!houserules.refuses(ahead)) {
+            showLocked();
+        }
+        return true;
+    };
     const leadfollow = createLeadFollow({controls: controls, placeOf: (id) => characters.placeOf(id),
         leads: (id) => !xrmode && !cutscene.playing() && seats.current() === 0
-            && (characters.leadsMe(id) || characters.tour.running() === id),
+            && (characters.leadsMe(id) || (characters.tour.running() === id && !stopsBefore())),
         onEnd: () => characters.tour.changed()});
     const walksAlone = () => {
         leadfollow.stop();

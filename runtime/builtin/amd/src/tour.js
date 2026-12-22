@@ -38,6 +38,7 @@
  */
 
 import {createTourCrew} from 'vrroomruntime_builtin/tourcrew';
+import {missingFor, taskIn} from 'vrroomruntime_builtin/tourfinish';
 import {lineOfStep, packTour, tourPeople, unpackTour} from 'vrroomruntime_builtin/tourgroup';
 import {createTourWalk, stopLines} from 'vrroomruntime_builtin/tourwalk';
 import {POINT_OUT, lengthOf} from 'vrroomruntime_builtin/actions';
@@ -47,6 +48,12 @@ import {POINT_OUT, lengthOf} from 'vrroomruntime_builtin/actions';
  * closed because the visitor walked off opens again within reopen (m). How the guide walks: tourwalk.js.
  */
 export const TOUR = Object.freeze({base: 3, letters: 12, signs: 4, reopen: 3});
+
+// Two of a group nearer than this (m) stand in one another; their places are 0.7 m apart.
+const CRAMPED = 0.45;
+
+// One finish of the same tour within this (ms) is one, however often it is told.
+const ONCE = 120000;
 
 /** How often (ms) something asked of the driver is asked again, and how long a start is. */
 const ASK_AGAIN = 1500;
@@ -174,14 +181,17 @@ export const nextTourStep = (state, now) => {
  *     (tourride.js createTourRide()) or null, showing (createShowing()) or null, may() (whether tours run here), follow(id),
  *     stopFollow(), follows(id),
  *     question(objective) → {answered, locked} or null (not a
- *     question), ask(objective) (open it), onChange(state or null) (the bar), announce(text), data(id) → the character,
+ *     question), ask(objective) (open it), title(objective) → its task's words, scene() → the room's id,
+ *     finish(ending's object id, scene) (record it), onChange(state or null)
+ *     (the bar), announce(text), data(id) → the character,
  *     group (optional: {active() → whether a tour is for the whole live room now, drives(), self() → this visitor's id,
  *     people() → [{id, teacher, feet}] with this visitor, send(id, word) (to the driver), now() (ms), wearing() → whether they
  *     have a headset on})}
  * @returns {Object} {takes(data, to, from) → whether a reply starts a tour (and starts it), begin(data, line),
  *     running() → character id or '', update(dt), pause(), goOn(), leave(), back() (on again), reply(index), show() (its
  *     line again), headset() (one is put on), holds() (whether the visitor may not go off by themselves), stepOff(),
- *     changed(), end(), state(), asked(id, who, word), keys(), apply(state), goesOn(id), takeOver(id, home)}
+ *     changed(), answer() and dismiss() (the bar's line of what is
+ *     still to answer for the finish), end(), state(), asked(id, who, word), keys(), apply(state), goesOn(id), takeOver(id, home)}
  */
 export const createTour = (env) => {
     // {id, data, tour, guide, stop, step, read, line, way, paused, aboard, handed (went on past a condition), closed}
@@ -195,6 +205,13 @@ export const createTour = (env) => {
     let starting = null;
     let answeredat = 0;
     let offat = 0;
+    let crampedat = 0;
+    // The finishes of a group's tours that wait for an answer, by their guide: {id, dialogue, key, ending, scene, firsts (what
+    // each stop's first reply waits for), hidden}. They outlast the room: the task may be in another one.
+    const owes = new Map();
+    // The last finish recorded: {key (guide and run), at (ms)}.
+    let done = {key: '', at: 0};
+    let lookedat = 0;
     // The stop whose line was last pointed out here (run.stop).
     let pointed = '';
     let told = '';
@@ -227,12 +244,81 @@ export const createTour = (env) => {
     const ownBar = () => (run ? {id: run.id, name: run.data.name, along: run.tour.along, stop: run.stop, of: run.tour.stops.length,
         paused: run.paused, aboard: run.aboard, stuck: run.stuck, follows: run.aboard || env.follows(run.id)} : null);
 
+    /**
+     * What the bar says a finish still waits for: a task by its name, else the stop.
+     *
+     * @param {Object} owed
+     * @returns {Object|null} {owes, stop, task}; null when there is nothing to name
+     */
+    const waitsFor = (owed) => {
+        const facts = env.facts();
+        const missing = missingFor(owed.dialogue, owed.ending, facts);
+        const task = missing.map((c) => taskIn(c, facts)).find((id) => id) || '';
+        const keys = missing.map((c) => JSON.stringify(c));
+        const stop = owed.firsts.findIndex((when) => keys.includes(JSON.stringify(when)));
+        const name = task ? env.title(task) : '';
+        // Nothing of a time that has passed: it comes no more.
+        return name || (stop >= 0 && !keys.some((key) => key.includes('"time"')))
+            ? {owes: name, stop: Math.max(0, stop), task: task} : null;
+    };
+
+    /** The bar after a tour that has no finish yet: what is still to do for it, in whatever room they do it. */
+    const owesBar = () => {
+        const owed = Array.from(owes.values()).filter((one) => !one.hidden).map((one) => ({one: one, waits: waitsFor(one)}))
+            .find(({waits}) => waits);
+        if (!owed) {
+            return null;
+        }
+        const question = owed.waits.task ? env.question(owed.waits.task) : null;
+        // Answered and still open is answered too low: another try.
+        return {id: owed.one.id, stop: owed.waits.stop, of: owed.one.firsts.length, owes: owed.waits.owes, task: owed.waits.task,
+            asks: !!question && !question.locked};
+    };
+
+    /** A finish that waited is recorded as soon as nothing is missing, in its own room. */
+    const settle = () => {
+        const now = env.group.now();
+        if (!owes.size || now - lookedat < 500) {
+            return;
+        }
+        lookedat = now;
+        owes.forEach((owed, id) => {
+            if (!missingFor(owed.dialogue, owed.ending, env.facts()).length) {
+                owes.delete(id);
+                record(owed);
+            }
+        });
+        tell();
+    };
+
+    /**
+     * Record a finish, once: the browser that drives may stand still for some seconds at the end, and tell the end again.
+     *
+     * @param {Object} finished {key, id, ending, scene}
+     */
+    const record = (finished) => {
+        const now = env.group.now();
+        if (finished.key !== done.key || now - done.at > ONCE) {
+            done = {key: finished.key, at: now};
+            env.finish(finished.id + '-' + finished.ending, finished.scene);
+        }
+    };
+
+    /** This visitor goes no further with the group; it goes on without them. */
+    const stepOut = () => {
+        if (run) {
+            say('off');
+            left = shared ? shared.state.run : 0;
+            endPart(false);
+        }
+    };
+
     /** Say how the tour stands (the bar). */
     const tell = () => {
         if (typeof env.onChange !== 'function') {
             return;
         }
-        env.onChange(shared || (run && run.shared) ? groupBar() : ownBar());
+        env.onChange((shared || (run && run.shared) ? groupBar() : ownBar()) || owesBar());
     };
 
     /**
@@ -318,11 +404,13 @@ export const createTour = (env) => {
             return;
         }
         run.ride = env.ride;
+        run.barred = null;
         run.aboard = run.ride.board({at: () => run.guide.at(), stays: run.tour.along === 'stay',
-            off: () => {
+            off: (why, point) => {
                 if (run) {
                     run.aboard = false;
                     run.ride = null;
+                    run.barred = why === 'barred' ? {stop: run.stop, point: point, inside: false} : null;
                     tell();
                 }
             }});
@@ -359,7 +447,8 @@ export const createTour = (env) => {
         if (run.ride) {
             run.ride.arrive(run.guide.at(), run.guide.target(lineOf(run.tour.stops[run.stop].line).point), run.place || 0,
                 run.late ? env.group.people().filter((one) => one.id !== env.group.self() && one.feet)
-                    .map((one) => one.feet) : []);
+                    .map((one) => one.feet) : [],
+                run.shared && shared ? tourPeople(env.group.people(), shared.starter).riders.length : 0);
         }
     };
 
@@ -387,6 +476,8 @@ export const createTour = (env) => {
             return false;
         }
         run = {id: String(data.id), data: data, tour: tourOf(data), guide: guide, paused: false, aboard: false, ride: null};
+        // This one has its own finish.
+        owes.delete(run.id);
         guide.start(null, false);
         walker.prepare(run, stop);
         board();
@@ -505,7 +596,7 @@ export const createTour = (env) => {
         guide.hushTalk();
         const late = shared.state.step !== 'go';
         run = {id: shared.id, data: data, tour: tourOf(data), guide: guide, paused: false, aboard: false, ride: null, shared: true,
-            number: shared.state.run, stop: -1, step: '', line: '', leads: false, stands: false, late: late};
+            number: shared.state.run, stop: -1, step: '', line: '', leads: false, stands: false, late: late, barred: null};
         board();
         return true;
     };
@@ -520,12 +611,14 @@ export const createTour = (env) => {
         const last = was.tour.stops.length - 1;
         if (through && was.stop === last && was.step !== 'go') {
             const {lines} = was.data.dialogue;
-            // Nothing left to answer, at any stop: else the server would refuse the ending, without a word to them.
-            const open = was.tour.stops.some((stop) => listOf(lines[stop.line].replies).slice(0, 1)
-                .some((first) => first.when && !env.offered([first]).length));
-            const ending = open ? '' : endingFrom(lines, was.tour.stops[last].line);
+            const ending = endingFrom(lines, was.tour.stops[last].line);
             if (ending) {
-                was.guide.finish(ending);
+                // Kept until nothing is missing, with a line in the bar that says what; or recorded now.
+                owes.set(was.id, {id: was.id, dialogue: was.data.dialogue, key: was.id + '.' + was.number, ending: ending,
+                    scene: env.scene(), firsts: was.tour.stops.map((stop) => (listOf(lines[stop.line].replies)[0] || {}).when),
+                    hidden: false});
+                lookedat = -Infinity;
+                settle();
             }
         }
         was.guide.hush();
@@ -557,6 +650,22 @@ export const createTour = (env) => {
         return riders.length < 2 ? 0 : 1 + mine + (run.late ? riders.length : 0);
     };
 
+    /**
+     * The guide went where this visitor may not: on they go with it once it is out again, at the next stop, or when it is open
+     * to them.
+     */
+    const onAgain = () => {
+        const {barred} = run;
+        if (!barred || run.ride || run.paused) {
+            return;
+        }
+        if (!env.ride.may(run.guide.at())) {
+            barred.inside = true;
+        } else if (barred.inside || barred.stop !== run.stop || env.ride.may(barred.point)) {
+            board();
+        }
+    };
+
     /** Bring this visitor's part to where the group is. */
     const followGroup = () => {
         const {state} = shared;
@@ -568,7 +677,7 @@ export const createTour = (env) => {
                 run.guide.hush();
                 if (run.ride && !run.paused) {
                     run.ride.leave();
-                } else if (!run.ride && run.tour.along === 'stay') {
+                } else if (!run.ride && run.tour.along === 'stay' && !run.barred) {
                     board();
                 }
             } else {
@@ -588,11 +697,36 @@ export const createTour = (env) => {
             show();
         }
         run.step = state.step;
+        if (goes) {
+            onAgain();
+        }
         if (run.stands !== state.paused) {
             run.stands = state.paused;
             if (run.ride) {
                 run.ride.hold(run.stands || run.paused);
             }
+        }
+    };
+
+    /**
+     * Two on one place: each browser counts the group by itself, and for a moment without a link counts fewer. The one with the
+     * later id finds another place, as one who comes in late.
+     */
+    const standApart = () => {
+        const now = env.group.now();
+        if (!run.ride || !run.ride.settled() || run.paused || run.stands || now - crampedat < 1000) {
+            return;
+        }
+        crampedat = now;
+        const self = env.group.self();
+        const people = env.group.people();
+        const mine = people.find((one) => one.id === self);
+        const {riders} = tourPeople(people, shared.starter);
+        if (people.some((one) => one.id < self && one.feet && riders.includes(one.id)
+                && Math.hypot(...one.feet.slice(0, 3).map((v, axis) => v - mine.feet[axis])) < CRAMPED)) {
+            run.late = true;
+            run.place = placeNow();
+            arrive();
         }
     };
 
@@ -605,7 +739,9 @@ export const createTour = (env) => {
         }
         const objective = typeof first.when.objective === 'string' ? first.when.objective : '';
         const question = objective ? env.question(objective) : null;
-        if (env.offered([first]).length || (question && (question.answered || question.locked))) {
+        // Left outside a place closed to them they cannot answer here: nobody waits, and their finish still does.
+        const outside = !!run.barred && !run.ride && run.guide.gap() > TOUR.reopen;
+        if (outside || env.offered([first]).length || (question && (question.answered || question.locked))) {
             answeredat = now;
             say('answered-' + run.stop);
         }
@@ -705,6 +841,7 @@ export const createTour = (env) => {
             followGroup();
             if (run.step !== 'go') {
                 attend(dt);
+                standApart();
             }
             sayAnswered();
         }
@@ -749,6 +886,9 @@ export const createTour = (env) => {
         running: () => (run ? run.id : ''),
 
         update(dt) {
+            if (env.group) {
+                settle();
+            }
             if (env.group && groupTurn(dt)) {
                 return;
             }
@@ -770,6 +910,9 @@ export const createTour = (env) => {
             if (run.paused || env.busy()) {
                 run.guide.rest(dt);
                 return;
+            }
+            if (run.step === 'go') {
+                onAgain();
             }
             const arrived = run.step !== 'go' || walk(dt);
             const line = lineOf(run.line);
@@ -932,10 +1075,8 @@ export const createTour = (env) => {
             if (shared) {
                 if (leadsIt()) {
                     say('end');
-                } else if (run) {
-                    say('off');
-                    left = shared.state.run;
-                    endPart(false);
+                } else {
+                    stepOut();
                 }
                 tell();
                 return;
@@ -949,9 +1090,7 @@ export const createTour = (env) => {
         /** A headset cannot show the bar or the lines yet: the tour waits, and the visitor is on their own feet. */
         headset() {
             if (run && run.shared) {
-                say('off');
-                left = shared ? shared.state.run : 0;
-                endPart(false);
+                stepOut();
                 tell();
                 return;
             }
@@ -975,6 +1114,10 @@ export const createTour = (env) => {
             if (api.holds()) {
                 return false;
             }
+            if (run) {
+                // By themselves now, and not taken on again unasked.
+                run.barred = null;
+            }
             if (run && run.ride) {
                 run.ride.setDown();
                 run.ride = null;
@@ -989,6 +1132,23 @@ export const createTour = (env) => {
 
         holds: () => !!run && run.aboard && run.tour.along === 'stay',
 
+        /** Answer what the finish waits for. */
+        answer() {
+            const bar = owesBar();
+            if (bar && bar.task) {
+                env.ask(bar.task);
+            }
+        },
+
+        /** Out of sight; the finish is recorded all the same once nothing is missing. */
+        dismiss() {
+            const bar = owesBar();
+            if (bar) {
+                owes.get(bar.id).hidden = true;
+                tell();
+            }
+        },
+
         /** The room is left. */
         end() {
             wanted = null;
@@ -1001,8 +1161,8 @@ export const createTour = (env) => {
                 if (ride) {
                     ride.setDown();
                 }
-                tell();
             }
+            tell();
         },
 
         /**

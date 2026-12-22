@@ -125,3 +125,17 @@ test('keepClear marks the stage while it places the foot, and takes the mark awa
     assert.equal(stage.dataset.vrroomHudlayout, undefined);
     keys.dispose();
 });
+
+test('a tour\'s bar stands above Raise hand, and the keyboard chip above both (cm 1149, 2026-12-23)', () => {
+    const {stage, keys, chip} = room();
+    const tour = el('tour', box(353, 666, 432, 42));
+    const {querySelector} = stage;
+    OWN.tour = '12px';
+    stage.querySelector = (selector) => (selector === '.vrroom-tourbar' ? tour : querySelector(selector));
+    keys.capture();
+    const stop = keepClear(stage);
+    assert.equal(tour.style.bottom, '60px');
+    assert.ok(chip.style.bottom);
+    stop();
+    keys.dispose();
+});

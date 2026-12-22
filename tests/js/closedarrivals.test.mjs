@@ -139,6 +139,8 @@ test('the house rules refuse a place inside a zone closed now, with the rule\'s 
         now: () => 0,
         busy: () => false,
     });
+    assert.equal(rules.closes([0.5, 0, 0.6]), true, 'closed, for whoever carries them');
+    assert.deepEqual(said, [], 'without a word');
     assert.equal(rules.refuses([0.5, 0, 0.6]), true, 'a seat in the closed hall');
     assert.deepEqual(said, [['hr-security', 'Through security first, please.']]);
     assert.deepEqual(events, [], 'no strike');
