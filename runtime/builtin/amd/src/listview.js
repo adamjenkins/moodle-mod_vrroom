@@ -30,6 +30,7 @@ import Notification from 'core/notification';
 import Pending from 'core/pending';
 import Templates from 'core/templates';
 import {scriptedSource, startLineOf} from 'vrroomruntime_builtin/characters';
+import {guidanceOf, loadWords, placesOf, withDirections} from 'vrroomruntime_builtin/places';
 import {screensOf, chooseFields, screenLines} from 'vrroomruntime_builtin/textscreens';
 import {getString, getStrings} from 'core/str';
 import {createProgress, fillItemList} from 'vrroomruntime_builtin/panels';
@@ -910,6 +911,10 @@ export const start = (root, session, config) => {
     let listcontext = null;
     let wire = null;
 
+    // The words directions are given with (places.js).
+    const placewords = {};
+    loadWords(getStrings).then((loaded) => Object.assign(placewords, loaded)).catch((e) => Log.debug(e));
+
     const stringrequests = [
         {key: 'objectivestatus_locked', component: 'vrroomruntime_builtin'},
         {key: 'objectivestatus_available', component: 'vrroomruntime_builtin'},
@@ -1068,6 +1073,21 @@ export const start = (root, session, config) => {
             // A person's conversation in the list, as in the 3D bubble: "Talk to" counts as talking to them; each
             // reply is a button; an ending is recorded as '<person>-<ending>' (a task can ask for it).
             const talks = new Map();
+            // A person who gives directions says where things are as if the student stood in front of them.
+            const directed = (source, id, sceneid) => {
+                const scene = scenes.find((s) => String(s.id) === sceneid);
+                const whereabouts = (scene && Array.isArray(scene.characters) ? scene.characters : []).filter((c) => c.place
+                    && Array.isArray(c.place.position)).map((c) => ({id: String(c.id), name: plainText(c.name || ''),
+                    at: c.place.position.map(Number), yaw: (Number(c.place.yaw) || 0) * Math.PI / 180,
+                    directions: c.directions === true}));
+                const own = whereabouts.find((c) => c.id === id);
+                if (!own || !own.directions || !placewords.directions) {
+                    return source;
+                }
+                const front = [own.at[0] + 1.5 * Math.sin(own.yaw), own.at[1], own.at[2] + 1.5 * Math.cos(own.yaw)];
+                return withDirections(source, () => placesOf(Object.assign({scene: scene, people: whereabouts, self: id,
+                    at: own.at, visitor: front, words: placewords}, guidanceOf(session, config))), placewords);
+            };
             const talkTo = (button) => {
                 const person = button.closest('[data-region="vrroom-list-person"]');
                 const id = person.dataset.person;
@@ -1075,10 +1095,10 @@ export const start = (root, session, config) => {
                 const box = person.querySelector('[data-region="vrroom-list-talk"]');
                 let turn;
                 if (button.dataset.action === 'vrroom-list-talk') {
-                    const source = scriptedSource(dialogues.get(id), {facts: () => session.conditionFacts(),
+                    const source = directed(scriptedSource(dialogues.get(id), {facts: () => session.conditionFacts(),
                         fill: (t) => session.fill(t),
                         // A reply that shows an item records "showed item <id>" (DESIGN-carry-and-show §4).
-                        show: (itemid) => session.showItem(itemid)});
+                        show: (itemid) => session.showItem(itemid)}), id, sceneid);
                     talks.set(id, source);
                     session.setScene(sceneid);
                     session.record('interacted', 'object', id, sceneid);

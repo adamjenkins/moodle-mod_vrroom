@@ -63,6 +63,7 @@ import {isRepeat} from 'vrroomruntime_builtin/poke';
 import {firstHolding} from 'vrroomruntime_builtin/conditions';
 import {offeredReplies, createItemIcon} from 'vrroomruntime_builtin/inventory';
 import {createFreeTalk, MAX_SAY} from 'vrroomruntime_builtin/freetalk';
+import {loadWords, placesOf, placeNamed, withDirections, pointWord, wordTurn} from 'vrroomruntime_builtin/places';
 
 /** @var {number} How near (m) a visitor must come for a character to turn to them. */
 const NEAR = 3;
@@ -266,6 +267,41 @@ const POINT_BEHIND = 110;
 /** @var {number} How high (m) above the floor a point on the floor is pointed at: about a door's handle. */
 const POINT_HEIGHT = 1.2;
 
+/** @var {number} How high (m) above their feet a person is pointed at. */
+const POINT_PERSON = 1.4;
+
+/**
+ * Where a room point a line names is: a zone's centre, a thing or a position on the floor at POINT_HEIGHT, a person at
+ * POINT_PERSON.
+ *
+ * @param {string|number[]} ref The id, or [x, y, z].
+ * @param {number[]} at The feet of the character that points.
+ * @param {Object} doc As pointOptions().
+ * @returns {number[]|null} [x, y, z] (room), or null: nothing the room has
+ */
+const pointedAt = (ref, at, doc) => {
+    const scene = doc && typeof doc === 'object' ? doc : {};
+    let target = null;
+    if (Array.isArray(ref) && ref.length === 3 && ref.every((v) => Number.isFinite(Number(v)))) {
+        target = ref.map(Number);
+        target[1] = Math.max(target[1], at[1] + POINT_HEIGHT * 0.5);
+    } else if (typeof ref === 'string') {
+        const zone = (Array.isArray(scene.zones) ? scene.zones : []).find((z) => z && z.id === ref && Array.isArray(z.center));
+        const thing = (Array.isArray(scene.interactables) ? scene.interactables : [])
+            .find((t) => t && t.id === ref && Array.isArray(t.position));
+        const someone = (Array.isArray(scene.people) ? scene.people : []).find((q) => q && q.id === ref);
+        if (someone) {
+            target = [someone.at[0], someone.at[1] + POINT_PERSON, someone.at[2]];
+        } else if (zone) {
+            target = zone.center.map(Number);
+        } else if (thing) {
+            target = thing.position.map(Number);
+            target[1] = Math.max(target[1], at[1] + POINT_HEIGHT);
+        }
+    }
+    return target;
+};
+
 /**
  * Where a character points as it says a line: the room point that line's point names, the facing it turns to and the arm
  * it points with. Talking to someone (from, the way it faces them), it turns a little to the target (POINT_FACE) and points
@@ -278,7 +314,7 @@ const POINT_HEIGHT = 1.2;
  *
  * @param {Object} turn The turn ({gesture, point}).
  * @param {number[]} at The character's feet.
- * @param {Object} doc The scene ({zones, interactables}).
+ * @param {Object} doc The scene ({zones, interactables, people: [{id, at}], where its characters are now}).
  * @param {number} from The way the character faces as it starts (degrees, as an item's rotation y): to the visitor.
  * @returns {Object} {target: [x, y, z] (room), facing (degrees, as an item's rotation y), side (0 left arm, 1 right; with
  *     from)}, or {} when the line points at nothing the room has (the arm then points ahead, as before)
@@ -287,23 +323,7 @@ export const pointOptions = (turn, at, doc, from) => {
     if (!turn || turn.gesture !== 'point' || turn.point === undefined || !Array.isArray(at)) {
         return {};
     }
-    const ref = turn.point;
-    const scene = doc && typeof doc === 'object' ? doc : {};
-    let target = null;
-    if (Array.isArray(ref) && ref.length === 3 && ref.every((v) => Number.isFinite(Number(v)))) {
-        target = ref.map(Number);
-        target[1] = Math.max(target[1], at[1] + POINT_HEIGHT * 0.5);
-    } else if (typeof ref === 'string') {
-        const zone = (Array.isArray(scene.zones) ? scene.zones : []).find((z) => z && z.id === ref && Array.isArray(z.center));
-        const thing = (Array.isArray(scene.interactables) ? scene.interactables : [])
-            .find((t) => t && t.id === ref && Array.isArray(t.position));
-        if (zone) {
-            target = zone.center.map(Number);
-        } else if (thing) {
-            target = thing.position.map(Number);
-            target[1] = Math.max(target[1], at[1] + POINT_HEIGHT);
-        }
-    }
+    const target = pointedAt(turn.point, at, doc);
     if (!target || target.some((v) => !Number.isFinite(v)) || Math.hypot(target[0] - at[0], target[2] - at[2]) < 0.05) {
         return {};
     }
@@ -610,6 +630,9 @@ export const createCharacters = (THREE, env) => {
     free.append(progress, status, sayform, continuebutton);
     bubble.append(close, heading, text, replies, free);
     const words = {thinking: '', listening: ''};
+    // Directions (places.js): the words for where a place is, and the "Where is...?" choice.
+    const placewords = {};
+    loadWords(getStrings).then((loaded) => Object.assign(placewords, loaded)).catch((e) => Log.debug(e));
     getStrings(['characterthinking', 'charactersend', 'charactermic', 'charactersaybox', 'charactercontinue',
         'characterprogress', 'characterlistening'].map((key) => ({key: key, component: 'vrroomruntime_builtin'})))
         .then(([thinking, send, mic, sayboxlabel, cont, progresslabel, listening]) => {
@@ -927,20 +950,20 @@ export const createCharacters = (THREE, env) => {
     };
     /**
      * Keep a character that holds its arm out (the avatar times it) turned a little to what it points at, and its look on
-     * the visitor it tells, wherever they walk: the avatar takes the head to the target and back to them. A visitor who
-     * goes round behind it has walked off, and the point ends. Seated, the body stays in its chair.
+     * whom it tells, wherever they walk: the avatar takes the head to the target and back to them. Someone who goes round
+     * behind it has walked off, and the point ends. Seated, the body stays in its chair.
      *
-     * @param {Object} person The character (person.pointing = {facing, listener}).
-     * @param {number[]} p The visitor's feet.
+     * @param {Object} person The character (person.pointing = {facing, told: () => the feet of whom it tells, or null}).
      * @param {number} dt Seconds.
      * @returns {boolean} Whether it is pointing now.
      */
-    const turnToPoint = (person, p, dt) => {
+    const turnToPoint = (person, dt) => {
         if (!person.pointing || typeof person.avatar.isPointing !== 'function' || !person.avatar.isPointing()) {
             person.pointing = null;
             return false;
         }
-        if (person.pointing.listener) {
+        const p = person.pointing.told();
+        if (p) {
             const away = Math.abs(((bearingTo(person, p) - person.pointing.facing + 540) % 360) - 180);
             if (!person.seated && away > POINT_BEHIND) {
                 stopPointing(person);
@@ -1029,26 +1052,61 @@ export const createCharacters = (THREE, env) => {
     };
 
     /**
-     * Make the gesture of a line, pointing at what the line points at; a line with none ends the last one's point.
+     * The places a character can direct this visitor to now (places.js), with where they are from the visitor.
+     *
+     * @param {Object} person The character.
+     * @returns {Object[]} [{id, name, target, words}]
+     */
+    const placesNow = (person) => {
+        const state = scene && typeof env.guidance === 'function' ? env.guidance() : null;
+        return state ? placesOf(Object.assign({scene: scene, people: whereabouts(), self: person.data.id, at: person.at,
+            visitor: feet(), words: placewords}, state)) : [];
+    };
+
+    /**
+     * Where the room's people are now.
+     *
+     * @returns {Object[]} [{id, name, at}]
+     */
+    const whereabouts = () => people.map((q) => ({id: String(q.data.id), name: q.name, at: q.at}));
+
+    /**
+     * Play a gesture as it is made to someone: every point at something runs the same way (avatarmotion POINT_OUT): out to
+     * it with a look, back to whom it tells, and down.
      *
      * @param {Object} person The character.
      * @param {Object} turn {gesture, point}
+     * @param {Function} told () => the feet of whom it is made to, or null.
+     */
+    const gestureTo = (person, turn, told) => {
+        // From them, not the way it faces now: it may still be turned to what its last line pointed at.
+        const p = told();
+        const from = p && !person.seated ? bearingTo(person, p) : person.facing;
+        const aim = pointOptions(turn, person.at, Object.assign({}, scene, {people: whereabouts()}), from);
+        person.avatar.gesture(turn.gesture, aim.target ? {target: aim.target, side: aim.side, listener: true} : {});
+        // Turned a little to what it points at while the arm is out (update()), then back to them.
+        person.pointing = aim.target ? {facing: aim.facing, told: told} : null;
+    };
+
+    /**
+     * Make the gesture of a line, pointing at what the line points at, else at a place it clearly names; a line with none
+     * ends the last one's point.
+     *
+     * @param {Object} person The character.
+     * @param {Object} turn {text, gesture, point}
      */
     const gestureLine = (person, turn) => {
         if (!turn.gesture || !person.avatar.gesture) {
             stopPointing(person);
             return;
         }
-        // From the visitor, not the way it faces now: it may still be turned to what its last line pointed at.
-        const listener = !open.said;
-        const from = listener && !person.seated ? bearingTo(person, feet()) : person.facing;
-        const aim = pointOptions(turn, person.at, scene, from);
-        person.avatar.gesture(turn.gesture, aim.target ? {target: aim.target, side: aim.side, listener: listener} : {});
-        // Turned a little to what it points at while the arm is out (update()), then back to the visitor.
-        person.pointing = aim.target ? {facing: aim.facing, listener: listener} : null;
+        const bare = turn.gesture === 'point' && (turn.point === undefined || turn.point === null || turn.point === '');
+        const point = bare ? placeNamed(turn.text, placesNow(person)) || undefined : turn.point;
+        gestureTo(person, {gesture: turn.gesture, point: point}, feet);
         if (typeof env.onGesture === 'function') {
             // The others see the gesture (not the line); the numbered word comes back from the driver.
-            seengesture.set(person.data.id, env.onGesture(person.data.id, turn.gesture));
+            seengesture.set(person.data.id, env.onGesture(person.data.id,
+                turn.gesture === 'point' ? pointWord(scene, point) : turn.gesture));
         }
     };
 
@@ -1113,16 +1171,11 @@ export const createCharacters = (THREE, env) => {
      * Make the character's gesture and mood, and say its line to screen readers.
      *
      * @param {Object} person The character.
-     * @param {Object} turn {text, gesture, mood}
+     * @param {Object} turn {text, gesture, point, mood}
      */
     const act = (person, turn) => {
         if (person.avatar) {
-            if (turn.gesture && person.avatar.gesture) {
-                person.avatar.gesture(turn.gesture, {});
-                if (typeof env.onGesture === 'function') {
-                    seengesture.set(person.data.id, env.onGesture(person.data.id, turn.gesture));
-                }
-            }
+            gestureLine(person, turn);
             if (turn.mood && typeof person.avatar.setMood === 'function') {
                 person.avatar.setMood(turn.mood);
             }
@@ -1187,8 +1240,14 @@ export const createCharacters = (THREE, env) => {
      */
     const talkFreely = (person, brain) => {
         const convo = open;
+        let sent = new Set();
         const context = Object.assign({}, typeof env.brainContext === 'function' ? env.brainContext() : {},
-            {characterid: String(person.data.id), name: person.name});
+            {characterid: String(person.data.id), name: person.name, places: () => {
+                // Read by the source as each line is sent; the turn may point only at one of these.
+                const places = person.data.directions === true ? placesNow(person) : [];
+                sent = new Set(places.map((place) => place.id));
+                return places.map(({id, name, words: where}) => ({id: id, name: name, words: where}));
+            }});
         heading.textContent = person.name;
         text.textContent = '';
         progressbar.style.width = '0%';
@@ -1206,6 +1265,7 @@ export const createCharacters = (THREE, env) => {
             load: () => env.loadBrain(brain.module),
             config: brain.config || {},
             context: context,
+            pointable: () => sent,
             onBusy: (busy) => {
                 if (open === convo) {
                     freeWaiting(busy);
@@ -1281,8 +1341,9 @@ export const createCharacters = (THREE, env) => {
             showTag(open.person, true);
             stopPointing(open.person);
         }
-        open = {person: person, source: scriptedSource(person.data.dialogue, {facts: env.facts, fill: env.fill,
-            show: env.showItem})};
+        const script = scriptedSource(person.data.dialogue, {facts: env.facts, fill: env.fill, show: env.showItem});
+        open = {person: person, source: person.data.directions === true && placewords.directions ?
+            withDirections(script, () => placesNow(person), placewords) : script};
         showTag(person, false);
         if (typeof env.onTalk === 'function') {
             env.onTalk(person.data.id, true);
@@ -1682,12 +1743,12 @@ export const createCharacters = (THREE, env) => {
                     person.avatar.update(nowms);
                     return;
                 }
-                if (person.warned) {
-                    turnForWarning(person, p, dt);
+                if (turnToPoint(person, dt)) {
                     person.avatar.update(nowms);
                     return;
                 }
-                if (turnToPoint(person, p, dt)) {
+                if (person.warned) {
+                    turnForWarning(person, p, dt);
                     person.avatar.update(nowms);
                     return;
                 }
@@ -1815,7 +1876,8 @@ export const createCharacters = (THREE, env) => {
                     seengesture.set(id, gesture);
                     const word = gesture.replace(/-[0-9]+$/, '');
                     if (person.avatar && person.avatar.gesture && word) {
-                        person.avatar.gesture(word, {});
+                        // The same movement as the one talked to sees, made to them.
+                        gestureTo(person, wordTurn(scene, word), () => whereIs(faces.get(id) || ''));
                     }
                 }
             });

@@ -366,6 +366,56 @@ final class host_test extends \advanced_testcase {
     }
 
     /**
+     * What a character may point at: its own scene's zones, things and people, not itself, not the thing of a find-it task
+     * until it is found, and nothing with directions off, for a character that is not there or another activity's attempt.
+     *
+     * @return void
+     */
+    public function test_place_ids(): void {
+        global $DB;
+        $fx = $this->setup_activity(self::character(['directions' => true]));
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $fx->vrroom->id], '*', IGNORE_MULTIPLE);
+        $scene = json_decode($row->scenejson, true);
+        $scene['zones'][] = ['id' => 'z-door', 'name' => 'Door', 'center' => [0, 1, 0], 'size' => [1, 1, 1]];
+        $thing = fn(string $id): array => ['id' => $id, 'kind' => 'hotspot', 'name' => $id, 'position' => [0, 1, 0]];
+        array_push($scene['interactables'], $thing('t-vase'), $thing('t-lamp'), $thing('t-coin'), $thing('t-ghost'));
+        $scene['characters'][] = array_merge(self::character(), ['id' => 'c-other']);
+        $scene['places'] = [['id' => 't-lamp', 'hide' => true]];
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+        $graph = instance_manager::get_graph((int)$fx->vrroom->id);
+        $graph['hidden'][] = 't-ghost';
+        array_push(
+            $graph['objectives'],
+            ['id' => 'o-vase', 'type' => 'interact', 'title' => 'Find the vase', 'target' => 't-vase', 'points' => 1],
+            ['id' => 'o-coin', 'type' => 'collect', 'title' => 'Find the coin', 'targets' => ['t-coin'], 'count' => 1,
+                'points' => 1],
+            ['id' => 'o-other', 'type' => 'interact', 'title' => 'Talk to them', 'target' => 'c-other', 'points' => 1]
+        );
+        $DB->set_field('vrroom', 'graphjson', json_encode($graph), ['id' => $fx->vrroom->id]);
+        $DB->set_field('vrroom_graphs', 'graphjson', json_encode($graph), ['vrroomid' => $fx->vrroom->id]);
+        [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id);
+
+        foreach (['an attempt' => $attempt, 'a preview' => null] as $case => $who) {
+            $ids = host::place_ids($fx->cm, 'c-officer', $who);
+            $this->assertContains('z-door', $ids, $case);
+            $this->assertContains('c-other', $ids, $case);
+            foreach (['c-officer', 't-vase', 't-coin', 't-lamp', 't-ghost'] as $id) {
+                $this->assertNotContains($id, $ids, "{$case}: {$id}");
+            }
+        }
+        // Found: it may be pointed at, for this student only.
+        $this->assertTrue($this->browser_says($fx, (int)$attempt->id, 't-vase'));
+        $this->assertContains('t-vase', host::place_ids($fx->cm, 'c-officer', $attempt));
+        $this->assertNotContains('t-coin', host::place_ids($fx->cm, 'c-officer', $attempt));
+        $this->assertNotContains('t-vase', host::place_ids($fx->cm, 'c-officer', null));
+
+        $this->assertSame([], host::place_ids($fx->cm, 'c-other', $attempt), 'directions off');
+        $this->assertSame([], host::place_ids($fx->cm, 'c-nobody', $attempt), 'not in the activity');
+        $elsewhere = $this->setup_activity(self::character(['directions' => true]));
+        $this->assertSame([], host::place_ids($elsewhere->cm, 'c-officer', $attempt), 'an attempt of another activity');
+    }
+
+    /**
      * record_ending() refuses a character that is not in the activity and an ending that is not an id, and records
      * nothing for an attempt that is not open.
      *

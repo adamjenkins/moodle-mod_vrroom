@@ -881,6 +881,34 @@ final class world_test extends \advanced_testcase {
      * In add mode, a kept id that starts with a renamed one ("lamp-shade" beside "lamp", renamed "lamp-2") is still that
      * thing for the tasks (M1): before, it became "lamp-2-shade" and the import was refused.
      */
+    /**
+     * What a line points at and the scene's own word on its places follow a zone and a person whose ids an import renames.
+     */
+    public function test_points_and_places_follow_renamed_ids(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$vrroom, $context] = $this->activity();
+        $annex = function (array $scene): array {
+            $line = fn(string $point): array => ['text' => 'There.', 'gesture' => 'point', 'point' => $point];
+            $scene['characters'] = [['id' => 'guide', 'name' => 'Guide', 'directions' => true,
+                'place' => ['position' => self::start(), 'yaw' => 0],
+                'dialogue' => ['start' => 'a', 'lines' => ['a' => $line('counter'), 'b' => $line('guide')]]]];
+            $scene['places'] = [['id' => 'counter', 'name' => 'The till']];
+            return $scene;
+        };
+        $this->assertTrue(world_importer::import($this->world(null, $annex), $vrroom, $context, 2, true)['ok']);
+        $result = world_importer::import($this->world(null, $annex), $vrroom, $context, 2, false);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+        $scene = instance_manager::get_scenes((int)$vrroom->id)[3];
+        $this->assertSame('counter-2', $scene['zones'][0]['id']);
+        $guide = $scene['characters'][0];
+        $this->assertNotSame('guide', $guide['id']);
+        $this->assertTrue($guide['directions']);
+        $this->assertSame('counter-2', $guide['dialogue']['lines']['a']['point']);
+        $this->assertSame($guide['id'], $guide['dialogue']['lines']['b']['point']);
+        $this->assertSame([['id' => 'counter-2', 'name' => 'The till']], $scene['places']);
+    }
+
     public function test_kept_id_beside_renamed_prefix(): void {
         $this->resetAfterTest();
         $this->setAdminUser();

@@ -70,7 +70,7 @@ final class room_characters {
                     'place' => ['spot' => 'roleplay:security:b', 'position' => [3.8, 0, 2.7], 'yaw' => -180],
                     'routine' => ['kind' => 'stand'],
                     'dialogue' => ['start' => 'a', 'lines' => [
-                        'a' => ['text' => 'npc_airport_security_a', 'gesture' => 'point', 'replies' => [
+                        'a' => ['text' => 'npc_airport_security_a', 'gesture' => 'point', 'point' => [6.4, 0.8, 5.7], 'replies' => [
                             ['text' => 'npc_airport_security_a_r1', 'next' => 'b'],
                             ['text' => 'npc_airport_security_a_r2', 'next' => 'c'],
                         ]],
@@ -94,7 +94,7 @@ final class room_characters {
                     'place' => ['position' => [2.5, 0, 2.9], 'yaw' => 180],
                     'routine' => ['kind' => 'stand'],
                     'dialogue' => ['start' => 'a', 'lines' => [
-                        'a' => ['text' => 'npc_airport_guard2_a', 'gesture' => 'point', 'replies' => [
+                        'a' => ['text' => 'npc_airport_guard2_a', 'gesture' => 'point', 'point' => [3.74, 1.3, 4.1], 'replies' => [
                             ['text' => 'npc_airport_guard2_a_r1', 'end' => 'Pointed_to_scanner'],
                         ]],
                     ]],
@@ -117,6 +117,8 @@ final class room_characters {
         $text = fn(string $key): string => get_string($key, 'mod_vrroom');
         foreach ($people as &$person) {
             $person['name'] = $text($person['name']);
+            // New people give directions ("Where is...?").
+            $person['directions'] = true;
             foreach ($person['dialogue']['lines'] as &$line) {
                 $line['text'] = $text($line['text']);
                 foreach ($line['replies'] as &$reply) {

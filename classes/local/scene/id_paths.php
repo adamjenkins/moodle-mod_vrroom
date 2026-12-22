@@ -28,8 +28,9 @@ namespace mod_vrroom\local\scene;
  *   character, farspawn (a start point of the scene the same portal leads to), scene (a scene id), objective, rule (a
  *   task graph rule), houserule, meter, activity (a course module id), item (a thing a student carries,
  *   DESIGN-carry-and-show), cutscene (one of the activity's own cut scenes, DESIGN-cutscene-editor), label (a name
- *   the room shows, DESIGN-room-labels), role (one of the graph's roles, DESIGN-shared-state). "condition" is a
- *   condition tree (conditions.php): its atoms carry the kinds of ATOM_KINDS (an ending: ending).
+ *   the room shows, DESIGN-room-labels), place (a zone, thing or person that can be pointed at,
+ *   DESIGN-directions), role (one of the graph's roles, DESIGN-shared-state). "condition" is a condition tree
+ *   (conditions.php): its atoms carry the kinds of ATOM_KINDS (an ending: ending).
  * - filter (optional): a function given the object holding the last key and its ancestors (root first, a list's entry
  *   after the list); the place counts only when it returns true (a trigger's id is a scene's only when its type is
  *   scene; a cut scene's "towards" is a person's id only when it is none of the script's marks).
@@ -120,6 +121,9 @@ final class id_paths {
             // Room labels (DESIGN-room-labels): nothing names a label yet; registered so an import renames them.
             ['labels[].id', 'label'],
             // What things name.
+            // What a line points at, and the scene's own word on its places (DESIGN-directions): a zone, thing or person.
+            ['characters[].dialogue.lines.*.point', 'place'],
+            ['places[].id', 'place'],
             ['interactables[].zone', 'zone'],
             ['interactables[].opens', 'object'],
             ['interactables[].physics.plate.opens[]', 'object'],

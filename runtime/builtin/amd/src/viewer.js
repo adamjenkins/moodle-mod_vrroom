@@ -88,6 +88,7 @@ import {showLoading, previewUrlOf} from 'vrroomruntime_builtin/loading';
 import {createSlowMeter} from 'vrroomruntime_builtin/live/driver';
 import {configureRenderer, createRenderPipeline} from 'vrroomruntime_builtin/render';
 import {createDirector, startAtView, reducedMotion} from 'vrroomruntime_builtin/arrival';
+import {guidanceOf} from 'vrroomruntime_builtin/places';
 import {createPersonView} from 'vrroomruntime_builtin/personview';
 import {createMeterHud, createMeterLooks, meterLine, shownMeters} from 'vrroomruntime_builtin/meterview';
 import {createDaylight, weatherOf} from 'vrroomruntime_builtin/daylight';
@@ -2829,6 +2830,8 @@ const run = (p) => { // eslint-disable-line complexity
         brainContext: () => ({cmid: Number(config.cmid) || 0, attemptid: Number(config.attemptid) || 0,
             preview: !!config.preview, sceneid: sceneid()}),
         reconcile: () => session.reconcile(),
+        // What a character that gives directions may point out (places.js): not what is hidden, locked, used up or in hand.
+        guidance: () => guidanceOf(session, config, usedUpPieces().concat(carry.holding() || [])),
     });
 
     // The room keeps the keyboard once clicked into (keycapture.js): Space and Tab stay in the room, Escape or the hint's

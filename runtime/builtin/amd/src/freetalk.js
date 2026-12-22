@@ -150,26 +150,30 @@ export const withHeldTimeout = (value, ms, timers, clock) => new Promise((resolv
 });
 
 /**
- * A source's turn, checked: {text, gesture, mood, progress (0..1), done (false|'goal'|'effort'), listen}.
+ * A source's turn, checked: {text, gesture, mood, progress (0..1), done (false|'goal'|'effort'), listen, point (a place's
+ * id, only with the gesture point)}. A point at nothing, or at a place it was not offered, is no gesture.
  *
  * @param {*} raw What the source gave.
+ * @param {Set<string>} [places] The ids of the places the source was offered for this turn.
  * @returns {Object} The turn.
  * @throws {Error} When it is not a turn (no text).
  */
-export const normaliseTurn = (raw) => {
+export const normaliseTurn = (raw, places = new Set()) => {
     if (!raw || typeof raw !== 'object' || typeof raw.text !== 'string') {
         throw new Error('Not a turn');
     }
     const progress = Number(raw.progress);
     const done = DONE.includes(raw.done) ? raw.done : false;
-    return {
+    const points = raw.gesture === 'point' && typeof raw.point === 'string' && places.has(raw.point);
+    const gesture = GESTURES.includes(raw.gesture) && (points || raw.gesture !== 'point') ? raw.gesture : '';
+    return Object.assign(points ? {point: raw.point} : {}, {
         text: raw.text,
-        gesture: GESTURES.includes(raw.gesture) ? raw.gesture : '',
+        gesture: gesture,
         mood: MOODS.includes(raw.mood) ? raw.mood : '',
         progress: Number.isFinite(progress) ? Math.min(1, Math.max(0, progress)) : 0,
         done: done,
         listen: !done && raw.listen !== false,
-    };
+    });
 };
 
 /**
@@ -185,7 +189,8 @@ export const cleanLine = (text) => Array.from(String(text === null || text === u
  * A conversation with one brain's source.
  *
  * @param {Object} options {load() → Promise of the brain's AMD module, config (its launch config), context ({cmid,
- *     attemptid, characterid, sceneid, name, preview}; the source gets it with hold(promise) added), onTurn(turn),
+ *     attemptid, characterid, sceneid, name, preview, places()}; the source gets it with hold(promise) added),
+ *     pointable() (the ids of the places offered for this turn), onTurn(turn),
  *     onFail(error, stage ('start' or 'say')), onBusy(busy) (optional), timers (optional, {setTimeout, clearTimeout}),
  *     timeout (optional ms)}
  * @returns {Object} {begin(), say(text) → bool (sent), close(), canListen(), listen() → Promise<string>, stopListening(),
@@ -234,7 +239,8 @@ export const createFreeTalk = (options) => {
         done = turn.done !== false;
         options.onTurn(turn);
     };
-    const ask = (fn) => timed(fn).then(normaliseTurn);
+    const ask = (fn) => timed(fn).then((turn) => normaliseTurn(turn,
+        typeof options.pointable === 'function' ? options.pointable() : undefined));
 
     return {
         begin() {

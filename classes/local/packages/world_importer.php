@@ -836,6 +836,7 @@ final class world_importer {
             'zone' => $exact,
             'spawn' => $exact,
             'character' => $exact,
+            'place' => $exact,
             // A thing, or a part of an exhibit ('<id>-<part>').
             'object' => fn($id) => is_string($id) ? self::prefixed($id, $this->roomids[$roomid]) : $id,
             'piece' => fn($id) => is_string($id) ? self::piece($id, fn($base) => self::prefixed($base, $this->roomids[$roomid]))

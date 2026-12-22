@@ -65,12 +65,14 @@ const DIALOGUE = {start: 'a', lines: {
 }};
 
 /**
- * A doorman at the origin asked for the post office (to +x) by a visitor two metres in front of him (+z), with an avatar
+ * A doorman at the origin (the post office to +x, the café to -x), a visitor two metres in front of him (+z), and an avatar
  * that keeps what it is told and times a point as the real one does.
  *
+ * @param {Object} [extra] More of the doorman.
+ * @param {Object} [env] More of what the characters are given.
  * @returns {Promise<Object>} {c, told, visitor, frames(ms), choose(label)}
  */
-const asked = async() => {
+const room = async(extra = {}, env = {}) => {
     buttons = [];
     let now = 0;
     const told = {gesture: null, start: 0, look: null, stops: 0};
@@ -94,11 +96,13 @@ const asked = async() => {
     camera.updateMatrixWorld(true);
     const c = createCharacters(THREE, {camera: camera, canvas: element('canvas'), stage: element(),
         position: () => visitor, announce: noop, record: noop, isXr: () => false, onPosts: noop,
-        loadModel: () => Promise.resolve({createAvatar: () => avatar}), findPath: () => null});
-    c.setRoom(new THREE.Group(), {zones: [{id: 'door-post', center: [20, 1.4, 0]}, {id: 'door-cafe', center: [-20, 1.4, 0]}],
-        characters: [{id: 'doorman', name: 'Doorman', place: {position: [0, 0, 0]}, dialogue: DIALOGUE}]});
+        loadModel: () => Promise.resolve({createAvatar: () => avatar}), findPath: () => null, ...env});
+    c.setRoom(new THREE.Group(), {zones: [{id: 'door-post', name: 'The Post Office', center: [20, 1.4, 0]},
+            {id: 'door-cafe', name: 'The Café', center: [-20, 1.4, 0]}],
+        characters: [{id: 'doorman', name: 'Doorman', place: {position: [0, 0, 0]}, dialogue: DIALOGUE,
+            ...extra}]});
     await new Promise((resolve) => setTimeout(resolve, 0));
-    const room = {c: c, told: told, visitor: visitor,
+    const made = {c: c, told: told, visitor: visitor,
         frames: (ms) => {
             for (const end = now + ms; now < end;) {
                 now += 50;
@@ -106,10 +110,20 @@ const asked = async() => {
             }
         },
         choose: (label) => buttons.filter((b) => b.textContent.endsWith(label)).pop().click()};
-    room.frames(2000);
-    assert.ok(c.click({x: 0, y: 0}), 'the click talks to him');
-    room.choose('The post office?');
-    return room;
+    made.frames(2000);
+    return made;
+};
+
+/**
+ * The doorman asked for the post office.
+ *
+ * @returns {Promise<Object>} room()
+ */
+const asked = async() => {
+    const made = await room();
+    assert.ok(made.c.click({x: 0, y: 0}), 'the click talks to him');
+    made.choose('The post office?');
+    return made;
 };
 const facing = (room) => room.c.facingOf('doorman');
 
@@ -154,4 +168,55 @@ test('a line with no point, a closed bubble and a visitor gone round behind each
         act(room);
         assert.equal(room.told.stops, 1, what + ': the arm comes down');
     }
+});
+
+test('every way a character speaks to someone makes the same point: looking there, back at them, then down', async() => {
+    const guidance = {guidance: () => ({scenes: [], graph: {}, done: () => false, gone: () => false})};
+    const says = (line) => ({dialogue: {start: 'a', lines: {a: line}}});
+    const brain = {brain: {module: 'x/y', config: {}}, directions: true};
+    const paths = {
+        'a line of a conversation': async() => asked(),
+        'a remark that names the place': async() => {
+            const made = await room(says({text: 'Have you tried out the post office?', gesture: 'point'}), guidance);
+            made.c.click({x: 0, y: 0});
+            return made;
+        },
+        'a house rule\'s warning': async() => {
+            const made = await room({}, guidance);
+            assert.ok(made.c.warn('doorman', 'Please go to the post office first.', 'point'));
+            return made;
+        },
+        'an AI turn': async() => {
+            const made = await room(brain, Object.assign({brainContext: () => ({}), loadBrain: () => Promise.resolve({
+                createSource: (config, context) => ({start: () => Promise.resolve({text: 'There.', gesture: 'point',
+                    point: context.places()[0].id}), say: noop})})}, guidance));
+            made.c.click({x: 0, y: 0});
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            return made;
+        },
+        'someone else\'s conversation in a live room': async() => {
+            const made = await room({}, {shared: () => true, drives: () => false, where: () => [0, 0, 2]});
+            made.c.applyShared([['doorman', 0, 'peer-1', 'point_0-7']], 'me');
+            return made;
+        },
+    };
+    for (const [what, speak] of Object.entries(paths)) {
+        const made = await speak();
+        const gesture = made.told.gesture;
+        assert.ok(gesture, what + ': points');
+        assert.equal(gesture.name, 'point', what);
+        assert.deepEqual(gesture.options.target, [20, 1.4, 0], what + ': at the post office');
+        assert.equal(gesture.options.listener, true, what + ': to someone');
+        assert.equal(gestureLength('point', gesture.options),
+            POINT_OUT.out + POINT_OUT.look + POINT_OUT.back + POINT_OUT.hold + POINT_OUT.down, what);
+        made.frames(1000);
+        assert.ok(Math.abs(facing(made) - 25) < 1, `${what}: turned to it (${facing(made)}°)`);
+        assert.deepEqual(made.told.look, [0, 1.6, 2], what + ': the look is on whom he tells');
+    }
+});
+
+test('a point at nothing the room has stays the plain one', async() => {
+    const made = await room({dialogue: {start: 'a', lines: {a: {text: 'Over there somewhere.', gesture: 'point'}}}});
+    made.c.click({x: 0, y: 0});
+    assert.deepEqual(made.told.gesture, {name: 'point', options: {}});
 });

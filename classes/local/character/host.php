@@ -285,6 +285,53 @@ final class host {
         \mod_vrroom\local\attempt\event_store::store_claim_verdicts((int)$attempt->id, $result->claims);
     }
 
+    /**
+     * What a character may point at now: ids of zones, things and people of its own scene in this activity. Empty for a
+     * character that does not give directions, is not in the activity, or for an attempt of another activity. The targets
+     * of find-it tasks not done yet are left out, as is what the attempt has hidden; with no attempt (a teacher's
+     * preview) no task is done.
+     *
+     * The caller (a brain's web service) has already checked the user, the capability and the attempt.
+     *
+     * @param \cm_info $cm the activity
+     * @param string $characterid the character's id
+     * @param \stdClass|null $attempt the attempt (vrroom_attempts row), or null in a preview
+     * @return string[]
+     */
+    public static function place_ids(\cm_info $cm, string $characterid, ?\stdClass $attempt): array {
+        global $DB;
+        $vrroomid = (int)$cm->instance;
+        if ($attempt !== null && (int)$attempt->vrroomid !== $vrroomid) {
+            return [];
+        }
+        foreach (\mod_vrroom\local\instance_manager::get_scenes($vrroomid) as $scene) {
+            foreach (\mod_vrroom\local\scene\room_characters::of($scene) as $character) {
+                if ((string)($character['id'] ?? '') !== $characterid) {
+                    continue;
+                }
+                if (($character['directions'] ?? false) !== true) {
+                    return [];
+                }
+                if ($attempt === null) {
+                    $version = (int)$DB->get_field('vrroom', 'graphversion', ['id' => $vrroomid], MUST_EXIST);
+                    $graph = \mod_vrroom\local\instance_manager::get_graph($vrroomid, $version);
+                    $hidden = is_array($graph['hidden'] ?? null) ? $graph['hidden'] : [];
+                    return \mod_vrroom\local\scene\room_places::ids_for($scene, $graph, $characterid, [], $hidden);
+                }
+                $graph = \mod_vrroom\local\instance_manager::get_graph($vrroomid, (int)$attempt->graphversion);
+                $result = \mod_vrroom\local\attempt\attempt_manager::evaluate($attempt);
+                return \mod_vrroom\local\scene\room_places::ids_for(
+                    $scene,
+                    $graph,
+                    $characterid,
+                    $result->completed_ids(),
+                    $result->hidden
+                );
+            }
+        }
+        return [];
+    }
+
     /** @var string[] Field types a brain's editor card may use (brain::editor_fields()). */
     public const FIELD_TYPES = ['checkbox', 'number', 'text', 'textarea', 'select'];
 

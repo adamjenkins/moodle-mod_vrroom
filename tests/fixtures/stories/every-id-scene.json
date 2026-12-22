@@ -175,6 +175,8 @@
         "lines": {
           "hello": {
             "text": "Hello",
+            "gesture": "point",
+            "point": "airside",
             "replies": [
               {
                 "text": "Here it is.",
@@ -213,6 +215,16 @@
           0
         ]
       }
+    }
+  ],
+  "places": [
+    {
+      "id": "gate",
+      "name": "The gate"
+    },
+    {
+      "id": "guard-2",
+      "hide": true
     }
   ],
   "clock": {

@@ -45,3 +45,15 @@ Feature: A student talks to a person in the room and the teacher sees the ending
     And I am on the "Airport check-in" "mod_vrroom > Report" page logged in as "teacher1"
     And I click on "View details" "link" in the "Student One" "table_row"
     And I should see "Check-in agent: Checked in" in the "[data-region='vrroom-report-statements']" "css_element"
+
+  Scenario: A person is asked where something is, and the conversation goes on
+    Given I am on the "Airport check-in" "vrroom activity" page logged in as "student1"
+    And I press "Open the list view"
+    And the VR room room is ready
+    When I click on "Talk to Check-in agent" "button"
+    And I click on "Where is…?" "button"
+    And I should see "What are you looking for?"
+    And I click on "Security officer" "button" in the "[data-person='c-airport-checkin']" "css_element"
+    Then I should see "Security officer: "
+    And I click on "To Paris." "button"
+    And I should see "May I see your passport and your booking, please?"

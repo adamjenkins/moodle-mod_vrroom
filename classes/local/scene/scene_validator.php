@@ -596,14 +596,10 @@ final class scene_validator {
             room_items::check($scene['items'], $errors);
             $items = array_fill_keys(array_column(room_items::of($scene), 'id'), true);
         }
-        // What a pointing line may point at: the scene's zones and things, by id.
-        $pointable = [];
-        foreach (['zones', 'interactables'] as $list) {
-            foreach (is_array($scene[$list] ?? null) ? $scene[$list] : [] as $entry) {
-                if (is_array($entry) && is_string($entry['id'] ?? null)) {
-                    $pointable[$entry['id']] = true;
-                }
-            }
+        // What a pointing line may point at: the scene's zones, things and people, by id.
+        $pointable = room_places::pointable($scene);
+        if (array_key_exists('places', $scene)) {
+            room_places::check($scene['places'], $pointable, $errors);
         }
         self::validate_characters(
             $scene['characters'] ?? [],
@@ -1260,6 +1256,10 @@ final class scene_validator {
                 if ($patrols === self::MAX_PATROLS + 1) {
                     $errors[] = get_string('scenecheck_most_characters_room_may', 'mod_vrroom', self::MAX_PATROLS);
                 }
+            }
+            if (array_key_exists('directions', $c) && !is_bool($c['directions'])) {
+                // Whether they give directions ("Where is...?"); missing: no.
+                $errors[] = get_string('scenecheck_directions', 'mod_vrroom', $where);
             }
             foreach (['persona', 'goal'] as $key) {
                 if (array_key_exists($key, $c) && !$text($c[$key])) {

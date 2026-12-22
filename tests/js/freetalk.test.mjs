@@ -257,3 +257,41 @@ test('a policy declined: the held promise rejects, the start fails, the script r
     assert.deepEqual(c.fails, ['start']);
     assert.equal(c.turns.length, 0);
 });
+
+test('a turn points only at a place it was offered; any other point is no gesture', () => {
+    const offered = new Set(['door-cafe']);
+    const turn = (raw) => normaliseTurn(Object.assign({text: 'That way.', gesture: 'point'}, raw), offered);
+    assert.equal(turn({point: 'door-cafe'}).point, 'door-cafe');
+    assert.equal(turn({point: 'door-cafe'}).gesture, 'point');
+    [{}, {point: 'vase'}, {point: ['door-cafe']}, {point: null}].forEach((raw) => {
+        assert.equal(turn(raw).gesture, '', JSON.stringify(raw));
+        assert.ok(!('point' in turn(raw)));
+    });
+    const waved = turn({gesture: 'wave', point: 'door-cafe'});
+    assert.equal(waved.gesture, 'wave');
+    assert.ok(!('point' in waved), 'a point goes only with the point gesture');
+});
+
+test('the source reads the places as each line is sent, and its turn is checked against those', async() => {
+    let now = [{id: 'a', name: 'A', words: 'ahead'}];
+    let sent = new Set();
+    const places = () => {
+        sent = new Set(now.map((p) => p.id));
+        return now;
+    };
+    let context = null;
+    const point = (id) => ({text: 'There.', gesture: 'point', point: id});
+    const module = {createSource: (config, given) => {
+        context = given;
+        return {start: () => Promise.resolve({text: 'Hello'}), say: () => Promise.resolve(point(context.places()[0].id))};
+    }};
+    const seen = conversation(null, {module, options: {context: {places}, pointable: () => sent}});
+    seen.talk.begin();
+    await settle();
+    seen.talk.say('Where is A?');
+    await settle();
+    now = [{id: 'b', name: 'B', words: 'behind you'}];
+    seen.talk.say('And B?');
+    await settle();
+    assert.deepEqual(seen.turns.map((t) => t.point), [undefined, 'a', 'b']);
+});

@@ -147,6 +147,13 @@ final class scene_formatter {
         }
         // Room labels (DESIGN-room-labels): text as plain text (the viewer draws it on a canvas and the list view sets
         // it as text), malformed entries and labels with no text left out, the size filled in.
+        if (is_array($scene['places'] ?? null)) {
+            foreach ($scene['places'] as $i => $place) {
+                if (is_array($place) && isset($place['name'])) {
+                    $scene['places'][$i]['name'] = self::plain((string)$place['name'], $context);
+                }
+            }
+        }
         if (array_key_exists('labels', $scene)) {
             $scene['labels'] = self::prepare_labels($scene, $context);
         }

@@ -357,7 +357,8 @@ JSON
         $line = ['text' => 'The vase is over there.', 'gesture' => 'point', 'replies' => [['text' => 'Thanks', 'end' => 'done']]];
         $character = ['id' => 'c-guide', 'name' => 'Guide', 'place' => ['position' => [0, 0, 5], 'yaw' => 180],
             'dialogue' => ['start' => 'hello', 'lines' => ['hello' => $line]]];
-        foreach (['a zone' => 'z-1', 'a thing' => 'h-1', 'a position' => [-3, 1.2, 9.5]] as $case => $point) {
+        $right = ['a zone' => 'z-1', 'a thing' => 'h-1', 'a person' => 'c-guide', 'a position' => [-3, 1.2, 9.5]];
+        foreach ($right as $case => $point) {
             $character['dialogue']['lines']['hello']['point'] = $point;
             $scene['characters'] = [$character];
             $this->assertSame([], scene_validator::validate($scene), $case);
@@ -368,6 +369,43 @@ JSON
             $scene['characters'] = [$character];
             $this->assertContains(
                 get_string('scenecheck_line_point', 'mod_vrroom', 'characters[0].dialogue.lines.hello'),
+                scene_validator::validate($scene),
+                $case
+            );
+        }
+    }
+
+    /**
+     * Whether a person gives directions is true or false, and the scene's own word on its places names what it has
+     * (DESIGN-directions).
+     */
+    public function test_directions_and_places(): void {
+        $scene = self::valid_scene();
+        $character = ['id' => 'c-guide', 'name' => 'Guide', 'place' => ['position' => [0, 0, 5], 'yaw' => 180],
+            'dialogue' => ['start' => 'a', 'lines' => ['a' => ['text' => 'Hello.']]]];
+        foreach ([true, false] as $on) {
+            $scene['characters'] = [$character + ['directions' => $on]];
+            $this->assertSame([], scene_validator::validate($scene));
+        }
+        $scene['characters'] = [$character + ['directions' => 'yes']];
+        $this->assertSame(
+            [get_string('scenecheck_directions', 'mod_vrroom', 'characters[0]')],
+            scene_validator::validate($scene)
+        );
+        $scene['characters'] = [$character];
+        $scene['places'] = [['id' => 'z-1', 'name' => 'The corner'], ['id' => 'c-guide', 'hide' => true]];
+        $this->assertSame([], scene_validator::validate($scene));
+        $wrong = [
+            'not a list' => ['z-1' => ['name' => 'x']],
+            'an id the room lacks' => [['id' => 'nowhere', 'name' => 'x']],
+            'one twice' => [['id' => 'z-1', 'name' => 'x'], ['id' => 'z-1', 'hide' => true]],
+            'too long' => [['id' => 'z-1', 'name' => str_repeat('x', room_places::MAX_NAME + 1)]],
+            'another key' => [['id' => 'z-1', 'target' => [0, 0, 0]]],
+        ];
+        foreach ($wrong as $case => $places) {
+            $scene['places'] = $places;
+            $this->assertSame(
+                [get_string('scenecheck_places', 'mod_vrroom', room_places::MAX_NAME)],
                 scene_validator::validate($scene),
                 $case
             );

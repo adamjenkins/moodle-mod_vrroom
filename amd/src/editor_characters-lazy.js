@@ -43,6 +43,7 @@ import {normalise, order, lineTitle, endingId, endingName, addLine, removeLine, 
     MAX_LINES, saved, openingsOf, setOpenings, MAX_OPENINGS, OPENING_ATOMS} from 'mod_vrroom/editor_dialogue-lazy';
 import {conditionPicker, registerAtom} from 'mod_vrroom/editor_conditions-lazy';
 import {forgetPerson} from 'mod_vrroom/editor_houserules-lazy';
+import {nameablePlaces} from 'vrroomruntime_builtin/places';
 import {registerAtoms as registerItemAtoms, replyControls} from 'mod_vrroom/editor_items-lazy';
 
 // The condition "Has an item" (VR Assign's carry and show) for the pickers of openings and replies.
@@ -57,6 +58,7 @@ const STRINGS = ['editorcharacterai', 'editorcharacterai_help', 'editorcharacter
     'editorcharactercostume', 'editorcharacterplace', 'editorcharacterhere', 'editorcharacterline', 'editorcharacterremove',
     'editorcharacterdefaultline', 'editorcharacterstaff', 'editorcats', 'editorcats_help', 'editorcatcount',
     'editorcatcoat', 'editorcatsurprise', 'editorcatn', 'editorconversation', 'editorconversationlines', 'editorlinetext',
+    'editorcharacterdirections', 'editorlinepoint', 'editorlinepointnone', 'editorlinepointposition',
     'editorlinegesture', 'editorgesturenone', 'editorlineremove', 'editorlineadd', 'editorreplytext', 'editorreplygoesto',
     'editorreplyends', 'editorendingname', 'editorreplyadd', 'editorreplyremove', 'editorlineunreached', 'editorproblem_text',
     'editorproblem_long', 'editorproblem_ending', 'editorproblem_next', 'editorbubblepreview', 'editorpreviewrestart',
@@ -266,6 +268,8 @@ export const newCharacter = (id, name, place, line) => ({
     look: {costume: 'groundstaff'},
     place: place,
     routine: {kind: 'stand'},
+    // People made from now on give directions ("Where is...?"); one made before does once it is ticked.
+    directions: true,
     dialogue: {start: 'a', lines: {a: {text: line}}},
 });
 
@@ -459,6 +463,8 @@ export const init = (region, model, context, deps) => {
                 c.dialogue.lines[normalise(c.dialogue).start].text = value;
             } else if (['routine', 'addpoint', 'pointat', 'pointcoord', 'removepoint', 'pause'].includes(field)) {
                 return editRoutine(c, field, value);
+            } else if (field === 'directions') {
+                c.directions = value === true;
             } else if (field === 'persona' || field === 'goal') {
                 // A character brain's conversation (DESIGN vrroomcharacter_ai): never shown to students.
                 if (value === '') {
@@ -529,6 +535,43 @@ export const init = (region, model, context, deps) => {
             c.dialogue = saved(d);
             return true;
         });
+    };
+
+    /**
+     * What a pointing line points at: the room's places by name (places.js), nothing in particular, or the spot of the
+     * room a line was given.
+     *
+     * @param {Object} c The person.
+     * @param {string} lineid The line's id.
+     * @param {Object} line The line.
+     * @returns {HTMLElement}
+     */
+    const pointsAt = (c, lineid, line) => {
+        const doc = model.getDocument();
+        const select = document.createElement('select');
+        select.className = 'form-select form-select-sm w-auto';
+        select.dataset.key = `${c.id}|${lineid}|point`;
+        select.add(new Option(str.editorlinepointnone, '', false, line.point === undefined));
+        if (Array.isArray(line.point)) {
+            select.add(new Option(str.editorlinepointposition, '@', false, true));
+        }
+        const places = nameablePlaces(sceneNow(), doc.scenes, doc.graph).filter((place) => place.id !== c.id);
+        if (typeof line.point === 'string' && !places.some((place) => place.id === line.point)) {
+            places.push({id: line.point, name: line.point});
+        }
+        places.forEach((place) => select.add(new Option(place.name, place.id, false, line.point === place.id)));
+        select.addEventListener('change', () => talk(c.id, (x) => {
+            if (select.value === '@') {
+                return false;
+            }
+            if (select.value) {
+                x.lines[lineid].point = select.value;
+            } else {
+                delete x.lines[lineid].point;
+            }
+            return true;
+        }));
+        return select;
     };
 
     /**
@@ -682,6 +725,9 @@ export const init = (region, model, context, deps) => {
                 } else {
                     delete x.lines[lineid].gesture;
                 }
+                if (gesture.value !== 'point') {
+                    delete x.lines[lineid].point;
+                }
             }));
             fieldset.append(legend, field(str.editorlinetext, text));
             issues.filter((i) => i.line === lineid && i.reply < 0).forEach((i) => say(fieldset, i.problem));
@@ -692,6 +738,9 @@ export const init = (region, model, context, deps) => {
                 fieldset.append(warn);
             }
             fieldset.append(field(str.editorlinegesture, gesture));
+            if (line.gesture === 'point') {
+                fieldset.append(field(str.editorlinepoint, pointsAt(c, lineid, line)));
+            }
             const replies = document.createElement('ol');
             replies.className = 'ps-3 mb-1';
             (line.replies || []).forEach((r, i) => {
@@ -1243,7 +1292,13 @@ export const init = (region, model, context, deps) => {
             if (!(c.place && c.place.spot)) {
                 addPosition(li, c);
             }
-            li.append(field(str.editorcharacterline, line), del);
+            const directions = document.createElement('input');
+            directions.type = 'checkbox';
+            directions.className = 'form-check-input';
+            directions.checked = c.directions === true;
+            directions.dataset.key = `${c.id}|directions`;
+            directions.addEventListener('change', () => edit(c.id, 'directions', directions.checked));
+            li.append(field(str.editorcharacterline, line), field(str.editorcharacterdirections, directions), del);
             const near = crowdedWith(scene.characters || [], c);
             if (near.length) {
                 const warn = document.createElement('p');
