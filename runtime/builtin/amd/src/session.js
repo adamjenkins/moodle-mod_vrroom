@@ -270,6 +270,14 @@ export const spotKey = (spot) => {
 };
 
 /**
+ * The conversation endings the server recorded itself, from its state of the attempt ([] when it names none).
+ *
+ * @param {Object|null} state
+ * @returns {Object[]} [{id, scene, t}]
+ */
+const endingsOf = (state) => (state && Array.isArray(state.serverendings) ? state.serverendings : []);
+
+/**
  * The client side of one attempt.
  */
 class Session {
@@ -290,6 +298,8 @@ class Session {
         this.pendingevents = [];
         // The lines that came through wrong already on this page, as "<person>\n<line>".
         this.glitched = new Set();
+        // How many of the conversation endings the server recorded itself are among those events (takeServerEndings()).
+        this.endingsseen = endingsOf(config.state).length;
         this.listeners = [];
         this.channel = 'builtin-3d';
         this.sceneid = null;
@@ -1283,6 +1293,42 @@ class Session {
     }
 
     /**
+     * Add the conversation endings the server recorded since (a character brain's goal) to this page's events, so that
+     * its conditions, meters and rules see them as they see a scripted ending. Only while no event of this page is on its
+     * way to the server: the events keep the server's order, and an answer comes after each batch.
+     *
+     * @param {Object} state The server's state.
+     * @returns {boolean} Whether there was a new one.
+     */
+    takeServerEndings(state) {
+        const endings = endingsOf(state);
+        if (this.pendingevents.length || endings.length <= this.endingsseen) {
+            return false;
+        }
+        endings.slice(this.endingsseen).forEach((e) => this.confirmed.push(normaliseEvent({verb: 'interacted',
+            type: 'object', id: e.id, scene: e.scene, t: Number(e.t)})));
+        this.endingsseen = endings.length;
+        return true;
+    }
+
+    /**
+     * A character brain's conversation is over with an ending. The server recorded it, so ask for the state once
+     * everything of this page is sent. In a teacher's preview nothing is recorded: the ending counts here, as a scripted
+     * one does.
+     *
+     * @param {string} objectid The ending, <character>-<ending>.
+     * @param {string} sceneid The character's room.
+     * @returns {Promise}
+     */
+    brainEnded(objectid, sceneid) {
+        if (this.preview) {
+            this.record('interacted', 'object', objectid, sceneid);
+            return Promise.resolve();
+        }
+        return this.flush().then(() => this.reconcile());
+    }
+
+    /**
      * Fetch the server state and merge it.
      *
      * @returns {Promise}
@@ -1302,7 +1348,8 @@ class Session {
                     return state;
                 }
                 this.setServerState(state, this.pendingevents.length === 0 && pendingbefore === 0);
-                this.update(false);
+                // What a new ending does in the room (a line, a sound, a way to another room, a meter) happens now, once.
+                this.update(this.takeServerEndings(state));
                 this.startTimer();
                 return state;
             })

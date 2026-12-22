@@ -3109,7 +3109,7 @@ const run = (p) => { // eslint-disable-line complexity
         }),
         brainContext: () => ({cmid: Number(config.cmid) || 0, attemptid: Number(config.attemptid) || 0,
             preview: !!config.preview, sceneid: sceneid()}),
-        reconcile: () => session.reconcile(),
+        brainEnded: (objectid) => session.brainEnded(objectid, sceneid()),
         // What a character that gives directions may point out (places.js): not what is hidden, locked, used up or in hand.
         guidance: () => guidanceOf(session, config, usedUpPieces().concat(carry.holding() || [])),
     });

@@ -47,7 +47,7 @@ use mod_vrroom\local\xapi\iri;
  * for an attempt whose time ran out is refused and the attempt is finished; a user who can no
  * longer see the activity or is no longer actively enrolled is refused, as validate_context would.
  * The goal and effort endings of a character a character brain runs are refused: the server records them
- * (\mod_vrroom\local\character\host::record_ending()).
+ * (\mod_vrroom\local\character\host::record_ending()), unless its script stands in for the brain (host::keeps_endings()).
  * Accepted statements are labelled client-asserted. Results sent by a client are ignored.
  *
  * @package    mod_vrroom
@@ -88,7 +88,7 @@ class handler extends \core_xapi\handler {
     /** @var array Per-request cache: "cmid:userid" => whether the user may still use the activity. */
     private array $access = [];
 
-    /** @var array Per-batch cache: "attemptid:sceneid:characterid" => whether a character brain runs the character. */
+    /** @var array Per-batch cache: "attemptid:sceneid:characterid" => whether the server keeps the character's endings. */
     private array $brains = [];
 
     /**
@@ -601,7 +601,7 @@ class handler extends \core_xapi\handler {
 
     /**
      * Whether an object is a character's ending that only the server records: <characterid>-goal or -effort of a
-     * character whose launch config comes from a character brain (host::brain_for(), as the launch data had it).
+     * character whose launch config comes from a character brain, while that brain can talk (host::keeps_endings()).
      *
      * @param array $activity the activity (get_activity())
      * @param \stdClass $attempt the attempt
@@ -624,7 +624,7 @@ class handler extends \core_xapi\handler {
         if (!array_key_exists($key, $this->brains)) {
             $cm = $activity['cm'];
             $cminfo = get_fast_modinfo((int)$cm->course, (int)$attempt->userid)->get_cm((int)$cm->id);
-            $this->brains[$key] = host::brain_for($cminfo, $character, $attempt) !== null;
+            $this->brains[$key] = host::keeps_endings($cminfo, $character, $attempt);
         }
         return $this->brains[$key];
     }

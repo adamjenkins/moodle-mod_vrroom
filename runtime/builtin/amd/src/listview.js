@@ -30,6 +30,7 @@ import Notification from 'core/notification';
 import Pending from 'core/pending';
 import Templates from 'core/templates';
 import {placeOf, scriptedSource, startLineOf} from 'vrroomruntime_builtin/characters';
+import {createListFree} from 'vrroomruntime_builtin/listfree';
 import {refreshReplies, replyKey} from 'vrroomruntime_builtin/replies';
 import {guidanceOf, loadWords, placesOf, withDirections} from 'vrroomruntime_builtin/places';
 import {screensOf, chooseFields, screenLines} from 'vrroomruntime_builtin/textscreens';
@@ -927,16 +928,25 @@ export const start = (root, session, config) => {
         {key: 'listtalkended', component: 'vrroomruntime_builtin'},
         {key: 'listtalkagain', component: 'vrroomruntime_builtin'},
         {key: 'characterreplygone', component: 'vrroomruntime_builtin', param: '{reply}'},
+        {key: 'characterthinking', component: 'vrroomruntime_builtin'},
+        {key: 'charactersend', component: 'vrroomruntime_builtin'},
+        {key: 'charactersaybox', component: 'vrroomruntime_builtin'},
+        {key: 'characterprogress', component: 'vrroomruntime_builtin'},
     ];
     // Each person's conversation by their id (played in the list by "Talk to").
     const dialogues = new Map();
+    // The people a character brain runs here (their launch config), and their free conversations (listfree.js).
+    const brains = new Map();
+    const freetalks = new Map();
+    const freewords = {thinking: '', send: '', saybox: '', progress: ''};
     scenes.forEach((scene) => {
         stringrequests.push({key: 'roomlabel', component: 'vrroomruntime_builtin', param: plainText(scene.name || '')});
     });
 
     return getStrings(stringrequests).then((strings) => {
         const [locked, available, completed, stationlocked, talk, talkended, talkagain, replygone] = strings;
-        const roomlabels = strings.slice(8);
+        [freewords.thinking, freewords.send, freewords.saybox, freewords.progress] = strings.slice(8, 12);
+        const roomlabels = strings.slice(12);
         const labels = {locked: locked, available: available, completed: completed};
         const state = session.getState();
         const usable = usableIds(session.graph);
@@ -1035,6 +1045,9 @@ export const start = (root, session, config) => {
                     text: wrong ? '' : plainText(session.fill(first.text || '')),
                     talk: talk.replace('{$a}', name)});
                 dialogues.set(String(c.id), c.dialogue || null);
+                if (c.brain && typeof c.brain.module === 'string') {
+                    brains.set(String(c.id), {brain: c.brain, name: name});
+                }
             });
         });
 
@@ -1113,7 +1126,7 @@ export const start = (root, session, config) => {
                 }
             });
             // A person who gives directions says where things are as if the student stood in front of them.
-            const directed = (source, id, sceneid) => {
+            const placesFor = (id, sceneid) => {
                 const scene = scenes.find((s) => String(s.id) === sceneid);
                 const whereabouts = (scene && Array.isArray(scene.characters) ? scene.characters : []).filter((c) => c.place)
                     .map((c) => {
@@ -1123,18 +1136,60 @@ export const start = (root, session, config) => {
                     });
                 const own = whereabouts.find((c) => c.id === id);
                 if (!own || !own.directions || !placewords.directions) {
-                    return source;
+                    return null;
                 }
                 const front = [own.at[0] + 1.5 * Math.sin(own.yaw), own.at[1], own.at[2] + 1.5 * Math.cos(own.yaw)];
-                return withDirections(source, () => placesOf(Object.assign({scene: scene, people: whereabouts, self: id,
-                    at: own.at, visitor: front, words: placewords}, guidanceOf(session, config))), placewords);
+                return () => placesOf(Object.assign({scene: scene, people: whereabouts, self: id,
+                    at: own.at, visitor: front, words: placewords}, guidanceOf(session, config)));
             };
-            const talkTo = (button) => {
+            const directed = (source, id, sceneid) => {
+                const places = placesFor(id, sceneid);
+                return places ? withDirections(source, places, placewords) : source;
+            };
+            // A person a character brain runs talks freely here too; on any failure the script takes over.
+            const talkFreely = (button, box, id, sceneid) => {
+                const {brain, name} = brains.get(id);
+                if (freetalks.has(id)) {
+                    freetalks.get(id).close();
+                }
+                talks.delete(id);
+                session.setScene(sceneid);
+                session.record('interacted', 'object', id, sceneid);
+                freetalks.set(id, createListFree({
+                    box: box,
+                    words: freewords,
+                    load: () => new Promise((resolve, reject) => {
+                        window.require([brain.module], resolve, reject);
+                    }),
+                    config: brain.config || {},
+                    context: {cmid: Number(config.cmid) || 0, attemptid: Number(config.attemptid) || 0,
+                        preview: !!config.preview, sceneid: sceneid, characterid: id, name: name,
+                        places: () => (placesFor(id, sceneid) || (() => []))()
+                            .map(({id: place, name: called, words}) => ({id: place, name: called, words: words}))},
+                    onEnd: (ending) => {
+                        button.textContent = talkagain;
+                        button.focus();
+                        session.brainEnded(`${id}-${ending}`, sceneid).catch((e) => Log.debug(e));
+                    },
+                    onFail: (error) => {
+                        Log.debug(error);
+                        freetalks.delete(id);
+                        if (!stopped) {
+                            talkTo(button, true);
+                        }
+                    },
+                }));
+            };
+            const talkTo = (button, scripted = false) => {
                 const person = button.closest('[data-region="vrroom-list-person"]');
                 const id = person.dataset.person;
                 const sceneid = person.dataset.scene;
                 const box = person.querySelector('[data-region="vrroom-list-talk"]');
                 let turn;
+                if (button.dataset.action === 'vrroom-list-talk' && brains.has(id) && !scripted) {
+                    talkFreely(button, box, id, sceneid);
+                    return;
+                }
                 if (button.dataset.action === 'vrroom-list-talk') {
                     const source = directed(scriptedSource(dialogues.get(id), {facts: () => session.conditionFacts(),
                         fill: (t) => session.fill(t),
@@ -1143,8 +1198,10 @@ export const start = (root, session, config) => {
                         count: (name, line) => session.countReply(id, name, line, sceneid),
                         glitch: (line) => session.takeGlitch(id, line)}), id, sceneid);
                     talks.set(id, source);
-                    session.setScene(sceneid);
-                    session.record('interacted', 'object', id, sceneid);
+                    if (!scripted) {
+                        session.setScene(sceneid);
+                        session.record('interacted', 'object', id, sceneid);
+                    }
                     turn = source.start();
                 } else {
                     const source = talks.get(id);
@@ -1489,6 +1546,7 @@ export const start = (root, session, config) => {
                     return;
                 }
                 stopped = true;
+                freetalks.forEach((talk) => talk.close());
                 unsubscribe();
                 stopclock();
                 stopholds();

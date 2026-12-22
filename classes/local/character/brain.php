@@ -93,6 +93,21 @@ abstract class brain {
     abstract public function amd_module(): string;
 
     /**
+     * Whether the character's scripted dialogue may reach the goal and effort endings itself now, though this brain runs
+     * the character here: the brain could not talk with this student and the script stands in for it. The browser reports
+     * a scripted ending, so the brain answers from what its own server side recorded or can check (a failed call, a limit
+     * reached, a policy not accepted), never from anything the browser said.
+     *
+     * @param \cm_info $cm the activity
+     * @param array $character the whole character as stored
+     * @param \stdClass $attempt the student's attempt (vrroom_attempts row)
+     * @return bool false = only the server records those endings (the default)
+     */
+    public function script_stands_in(\cm_info $cm, array $character, \stdClass $attempt): bool {
+        return false;
+    }
+
+    /**
      * The fields of the brain's card in the room editor's character panel (DESIGN.md "Editor"), which mod_vrroom
      * draws and stores under key() on the character. Persona and goal are drawn by mod_vrroom itself whenever a brain
      * is enabled, so they are not listed here.

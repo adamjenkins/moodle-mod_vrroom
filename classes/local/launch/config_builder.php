@@ -104,7 +104,7 @@ final class config_builder {
                 $result,
                 count($events),
                 (int)($attempt->timedue ?? 0)
-            );
+            ) + ['serverendings' => event_store::server_endings((int)$attempt->id)];
             $slotmap = json_decode((string)$attempt->slotmap, true) ?: [];
         }
 

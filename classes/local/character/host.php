@@ -160,6 +160,28 @@ final class host {
     }
 
     /**
+     * Whether the goal and effort endings of a character are the server's alone to record for this attempt: a brain runs
+     * it here (brain_for()) and its script does not stand in for the brain now (brain::script_stands_in()).
+     *
+     * @param \cm_info $cm the activity
+     * @param array $character the character as stored
+     * @param \stdClass $attempt the attempt
+     * @return bool
+     */
+    public static function keeps_endings(\cm_info $cm, array $character, \stdClass $attempt): bool {
+        $running = self::brain_for($cm, $character, $attempt);
+        if ($running === null) {
+            return false;
+        }
+        try {
+            return !self::enabled()[$running['name']]->script_stands_in($cm, $character, $attempt);
+        } catch (\Throwable $e) {
+            debugging("vrroomcharacter_{$running['name']} script_stands_in() failed: " . $e->getMessage(), DEBUG_DEVELOPER);
+            return true;
+        }
+    }
+
+    /**
      * Characters for the viewer: each installed brain's own key taken off (the viewer gets only the launch config),
      * and a character a brain runs here given its launch config under LAUNCH_KEY:
      * {name: plugin name, module: AMD module, config: the brain's config}.
@@ -202,7 +224,8 @@ final class host {
      * Record an ending a brain's conversation reached, server-side, as the scripted bubble's statement would:
      * "interacted" on <characterid>-<ending> in the character's scene, through the same event store and graph
      * evaluator, so objectives, grades and completion work unchanged. The browser may not claim the SERVER_ENDINGS
-     * for a character a brain runs (the xAPI handler refuses them), so this is their only way in.
+     * for a character a brain runs (the xAPI handler refuses them, keeps_endings()), so this is their only way in while
+     * the brain can talk.
      *
      * The caller (the brain's web service) has already checked the user, the attempt and the character's brain. Not
      * recorded, as a browser statement would not be: an attempt that is not open (an overdue one is finished

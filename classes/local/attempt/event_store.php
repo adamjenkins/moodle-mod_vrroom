@@ -159,6 +159,28 @@ final class event_store {
     }
 
     /**
+     * The endings of conversations the server recorded itself (host::record_ending()), in order, as get_events() gives
+     * them. The page did not report these, so it learns of them from the attempt's state and then does what the room's
+     * rules say about them, as for a scripted ending.
+     *
+     * @param int $attemptid
+     * @return array[] each {id, scene, t}
+     */
+    public static function server_endings(int $attemptid): array {
+        global $DB;
+        $timestart = (int)$DB->get_field('vrroom_attempts', 'timestart', ['id' => $attemptid]);
+        $rows = $DB->get_records(
+            'vrroom_events',
+            ['attemptid' => $attemptid, 'verb' => 'interacted', 'objecttype' => 'object', 'clientasserted' => 0],
+            'id ASC'
+        );
+        return array_values(array_map(function ($row) use ($timestart) {
+            $event = evaluator::event_from_record($row, $timestart);
+            return ['id' => $event['id'], 'scene' => (string)$event['scene'], 't' => $event['t']];
+        }, $rows));
+    }
+
+    /**
      * The rows get_events() replays, in its order: without derived verbs and the server's presence rows (those are read
      * by room_timeline, never replayed).
      *

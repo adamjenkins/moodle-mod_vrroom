@@ -511,6 +511,46 @@ final class host_test extends \advanced_testcase {
     }
 
     /**
+     * While the brain says its script stands in for it (it could not talk with this student), the scripted goal is the
+     * browser's to report, though the brain still runs the character; and no longer once it says so no more.
+     *
+     * @return void
+     */
+    public function test_script_standing_in_may_reach_the_goal(): void {
+        $fx = $this->setup_activity(self::character(['test' => ['enabled' => true]]));
+        [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id);
+        $id = (int)$attempt->id;
+        test_brain::$standsin = true;
+        $this->assertTrue($this->browser_says($fx, $id, 'c-officer-goal'));
+        $status = array_column(attempt_manager::get_state($attempt)['objectives'], 'status', 'id');
+        $this->assertSame('completed', $status['talk']);
+        test_brain::$standsin = false;
+        $this->assertFalse($this->browser_says($fx, $id, 'c-officer-goal'));
+    }
+
+    /**
+     * The attempt's state and the launch data name the endings the server recorded itself, and only those, so that the
+     * page can do what they do in the room.
+     *
+     * @return void
+     */
+    public function test_state_names_the_servers_endings(): void {
+        $fx = $this->setup_activity(self::character(['test' => ['enabled' => true]]));
+        [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id);
+        $this->assertTrue($this->browser_says($fx, (int)$attempt->id, 'c-officer-refused'));
+        host::record_ending($attempt, 'c-officer', 'goal');
+
+        $state = \core_external\external_api::clean_returnvalue(
+            \mod_vrroom\external\get_attempt_state::execute_returns(),
+            \mod_vrroom\external\get_attempt_state::execute((int)$attempt->id)
+        );
+        $this->assertCount(1, $state['serverendings']);
+        $this->assertSame('c-officer-goal', $state['serverendings'][0]['id']);
+        $this->assertSame($fx->sceneid, $state['serverendings'][0]['scene']);
+        $this->assertSame(1, count(\mod_vrroom\local\attempt\event_store::server_endings((int)$attempt->id)));
+    }
+
+    /**
      * mod_vrroom's privacy metadata names the brains' own data, and deleting attempts hands their ids to the brains
      * (none installed here: it does nothing and does not fail).
      *

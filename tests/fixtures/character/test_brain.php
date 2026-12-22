@@ -44,6 +44,9 @@ class brain extends \mod_vrroom\local\character\brain {
     /** @var array[] What navigation_nodes() returns. */
     public static array $nodes = [];
 
+    /** @var bool What script_stands_in() returns. */
+    public static bool $standsin = false;
+
     /** @var array[] The calls to launch_config(): [character id, attempt id or null]. */
     public static array $calls = [];
 
@@ -60,6 +63,19 @@ class brain extends \mod_vrroom\local\character\brain {
         self::$calls = [];
         self::$fields = [];
         self::$nodes = [];
+        self::$standsin = false;
+    }
+
+    /**
+     * What $standsin says.
+     *
+     * @param \cm_info $cm the activity
+     * @param array $character the character
+     * @param \stdClass $attempt the attempt
+     * @return bool
+     */
+    public function script_stands_in(\cm_info $cm, array $character, \stdClass $attempt): bool {
+        return self::$standsin;
     }
 
     /**

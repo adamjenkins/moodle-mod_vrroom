@@ -35,7 +35,7 @@
  * a character brain runs (its launch data carries brain: {name, module, config}) talks freely instead (freetalk.js):
  * the bubble shows a text box (and a microphone when the brain can listen), a progress bar and "Thinking..." while it
  * waits; any failure of the brain gives the scripted dialogue. The goal or effort ending of such a conversation is
- * recorded by the server; the bubble only asks for the attempt's state afterwards (env.reconcile()).
+ * recorded by the server; the bubble only asks for the attempt's state afterwards (env.brainEnded()).
  *
  * Routines: stand (at its place), sit (on its seat), or patrol: walk between two to six points of the room on the
  * walker's paths (round the furniture), at walking pace, pausing `pause` seconds at each. A patrolling character
@@ -2396,6 +2396,17 @@ export const createCharacters = (THREE, env) => {
     };
 
     /**
+     * A free conversation that reached an ending is over: the room catches up with what the server recorded.
+     *
+     * @param {string} ended <character>-<ending>, or '' for none.
+     */
+    const brainEnded = (ended) => {
+        if (ended && typeof env.brainEnded === 'function') {
+            Promise.resolve(env.brainEnded(ended)).catch((e) => Log.debug(e));
+        }
+    };
+
+    /**
      * This visitor's talk with a character is over: its arm comes down, unless it points something out to someone else.
      *
      * @param {Object} person The character.
@@ -2434,6 +2445,7 @@ export const createCharacters = (THREE, env) => {
         const closed = open && open.tour ? open.tour.closed : null;
         // The guide this talk was held instead of speaks up again after it (unless another talk follows).
         const guide = open && why !== 'other' ? open.guide : null;
+        const ended = open && open.ended ? open.ended : '';
         open = null;
         bubble.classList.add('d-none');
         tail.classList.add('d-none');
@@ -2449,6 +2461,7 @@ export const createCharacters = (THREE, env) => {
         if (guide) {
             guide('far');
         }
+        brainEnded(ended);
     };
 
     /**
@@ -2801,10 +2814,9 @@ export const createCharacters = (THREE, env) => {
         freeWaiting(false);
         saybox.disabled = !turn.listen;
         saybutton.disabled = !turn.listen;
-        if (ended && typeof env.reconcile === 'function') {
-            // The server recorded the ending: the tasks and the chip catch up.
-            Promise.resolve(env.reconcile()).catch((e) => Log.debug(e));
-        }
+        // The server recorded the ending. What it does in the room comes as the bubble closes, as after a script's: the
+        // student reads the last line first, and a line said by someone else then has the room.
+        convo.ended = ended ? String(person.data.id) + '-' + turn.done : '';
         (ended ? continuebutton : saybox).focus({preventScroll: true});
     };
 
