@@ -3861,6 +3861,126 @@ test('pointing at something, the head goes to it with the arm and back to the vi
     }
 });
 
+test('pointing something out to a listener: a look at it, the head back on them while the arm stays out, then the arm down', () => {
+    // The owner, 2026-12-22: "turn his face back towards the user while he's still pointing at the post office", "slowly
+    // bring his head back to the user, and then a few seconds after that, maybe lower his arm".
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const {out, look, back, hold, down} = MOTION.POINT_OUT;
+    const place = (deg, r) => [r * Math.sin(deg * Math.PI / 180), 1.6, r * Math.cos(deg * Math.PI / 180)];
+    const wrong = [];
+    // One frame: where the head faces (degrees), and the hands, elbows and head as points in the room.
+    const step = (a, pose, ms) => {
+        at += ms;
+        a.setPose(pose, '3d');
+        a.group.updateMatrixWorld(true);
+        const head = a.group.getObjectByName('head');
+        const ahead = new THREE.Vector3(0, 0, -1).applyQuaternion(head.getWorldQuaternion(new THREE.Quaternion()));
+        const points = {face: head.getWorldPosition(new THREE.Vector3()).addScaledVector(ahead, 0.2)};
+        ['left', 'right'].forEach((side) => {
+            points[side + 'hand'] = a.group.getObjectByName(side + 'hand').parent.getWorldPosition(new THREE.Vector3());
+            points[side + 'elbow'] = a.group.getObjectByName(side + 'elbow').getWorldPosition(new THREE.Vector3());
+        });
+        return {at: at, ms: ms, bearing: Math.atan2(ahead.x, ahead.z) * 180 / Math.PI, points: points};
+    };
+    // No joint accelerates past the limit of the gestures' own frame test below, 600 m/s².
+    const smooth = (frames, tag) => Object.keys(frames[0].points).forEach((joint) => {
+        for (let n = 2; n < frames.length; n++) {
+            const [a, b, c] = [n - 2, n - 1, n].map((i) => frames[i].points[joint]);
+            const v0 = b.clone().sub(a).divideScalar(frames[n - 1].ms / 1000);
+            const v1 = c.clone().sub(b).divideScalar(frames[n].ms / 1000);
+            const peak = v1.distanceTo(v0) / ((frames[n].ms + frames[n - 1].ms) / 2000);
+            if (peak > 600) {
+                wrong.push(`${tag} ${joint} ${peak.toFixed(0)} m/s² at ${(frames[n].at - frames[0].at).toFixed(0)} ms`);
+                return;
+            }
+        }
+    });
+    const stand = (seated, facing, visitor) => {
+        const yaw = facing * Math.PI / 180 + Math.PI;
+        const a = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: 'door', mode: 'npc'});
+        a.setGround(0);
+        if (seated) {
+            a.sit({position: [0, 0.45, 0], yaw: yaw, ground: 0});
+        }
+        const pose = {h: [0, seated ? 1.25 : 1.6, 0, 0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)], l: null, r: null};
+        a.lookAt(place(visitor, 2.6));
+        a.setTalking(true);
+        for (let i = 0; i < 120; i++) {
+            step(a, pose, 16.7);
+        }
+        return {a: a, pose: pose};
+    };
+    const UNEVEN = [16.7, 8.3, 33.3, 16.7, 11.1, 25];
+    try {
+        // The bearings of the visitor, the body (half way) and the target; the arm on the target's side.
+        [[50, 74, 99, 0], [50, -25, -101, 1]].forEach(([visitor, facing, target, side]) => {
+            [false, true].forEach((seated) => {
+                const tag = `${seated ? 'seated' : 'standing'}, facing ${facing}°, target ${target}°: `;
+                const {a, pose} = stand(seated, facing, visitor);
+                const hand = side === 0 ? 'lefthand' : 'righthand';
+                const frames = [step(a, pose, 16.7)];
+                const start = at;
+                const length = a.gesture('point', {target: place(target, 30), side: side, listener: true});
+                assert.equal(length, out + look + back + hold + down);
+                for (let i = 0; at < start + length + 800; i++) {
+                    frames.push(Object.assign(step(a, pose, UNEVEN[i % UNEVEN.length]), {held: a.isPointing()}));
+                }
+                const when = (ms) => frames.find((f) => f.at >= start + ms);
+                const from = when(1000);
+                assert.ok(Math.abs(from.bearing - target) < 25, tag + `at 1 s the head is at ${from.bearing.toFixed(0)}°`);
+                const half = when(out + look + back / 2).bearing;
+                assert.ok(Math.abs(half - target) > 12 && Math.abs(half - visitor) > 12, tag + `on its way: ${half.toFixed(0)}°`);
+                // On the visitor for all of the hold, the arm where it was, and not frozen.
+                const holding = frames.filter((f) => f.at > start + out + look + back && f.at < start + length - down);
+                assert.ok(holding.length > 100);
+                holding.forEach((f) => {
+                    assert.ok(Math.abs(f.bearing - visitor) < 30, tag + `the head is back on the visitor (${f.bearing.toFixed(0)}°)`);
+                    assert.ok(f.held && f.points[hand].distanceTo(from.points[hand]) < 0.12, tag + 'the arm is still out');
+                });
+                const turns = holding.map((f) => f.bearing);
+                assert.ok(Math.max(...turns) - Math.min(...turns) > 0.5, tag + 'the head still moves a little');
+                const last = frames[frames.length - 1];
+                assert.ok(!last.held && last.points[hand].distanceTo(from.points[hand]) > 0.2, tag + 'then the arm is down');
+                smooth(frames, tag);
+                a.dispose();
+            });
+        });
+        // Ended early, from every step: the bubble closes (the talk and the look end too), a plain line, another gesture.
+        const ends = {
+            close: (a) => {
+                a.stopPointing();
+                a.setTalking(false);
+                a.lookAt(null);
+            },
+            line: (a) => a.stopPointing(),
+            nod: (a) => a.gesture('nod'),
+            wave: (a) => a.gesture('wave'),
+            other: (a) => a.gesture('point', {target: place(10, 30), side: 1, listener: true}),
+        };
+        Object.keys(ends).forEach((what) => [150, 900, 1900, 3500].forEach((ms) => {
+            const {a, pose} = stand(false, 74, 50);
+            a.gesture('point', {target: place(99, 30), side: 0, listener: true});
+            const frames = [];
+            const start = at;
+            let ended = false;
+            while (at < start + ms + 1500) {
+                if (!ended && at >= start + ms) {
+                    ended = true;
+                    ends[what](a);
+                }
+                frames.push(step(a, pose, 16.7));
+            }
+            smooth(frames, `${what} after ${ms} ms:`);
+            a.dispose();
+        }));
+    } finally {
+        globalThis.performance.now = real;
+    }
+    assert.equal(wrong.length, 0, wrong.join(', '));
+});
+
 test('frame to frame, every gesture and the smooth moves: no flicker, no snap (the elbow turns with the weight)', () => {
     // Every gesture standing and seated, and the moves whose arms the elbow blend made smooth, at 60 fps and uneven frame
     // times: no hand, elbow, knee or foot reverses direction two frames running, and none accelerates past 600 m/s²

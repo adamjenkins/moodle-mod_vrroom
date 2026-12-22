@@ -40,6 +40,18 @@ export const GESTURES = Object.freeze({
 /** How long a gesture blends in and out (ms). */
 const BLEND_MS = 280;
 
+/**
+ * Pointing something out to a listener (a point with options.listener), step by step (ms): the arm goes out and the head
+ * and eyes go to the target with it (out), a look at the target (look), the head and eyes come slowly back to the
+ * listener, the eyes a little ahead (back, lead), the character looks at them, still pointing (hold), and the arm comes
+ * down (down; also how long a point takes to end early). The owner, 2026-12-22: "I'd like him to slowly bring his head
+ * back to the user, and then a few seconds after that, maybe lower his arm." To make a step longer, change it here.
+ */
+export const POINT_OUT = Object.freeze({out: BLEND_MS, look: 1000, back: 1200, hold: 2500, down: 700, lead: 150});
+
+/** How long a gesture given up for another, or a look let go, takes to fade (ms); a point takes POINT_OUT.down. */
+export const LET_GO_MS = 450;
+
 /** The furthest the head turns from the body to look at something (radians: yaw, up, down). */
 const LOOK = Object.freeze({yaw: 1.15, up: 0.45, down: 0.6, shoulders: 0.3});
 
@@ -66,6 +78,64 @@ export const gestureWeight = (elapsed, duration) => {
         return 0;
     }
     return Math.min(smooth(elapsed / BLEND_MS), smooth((duration - elapsed) / BLEND_MS));
+};
+
+/**
+ * How long a gesture lasts.
+ *
+ * @param {string} name Gesture name (GESTURES).
+ * @param {Object} options As gestureFrame().
+ * @returns {number} ms; 0 for an unknown name.
+ */
+export const gestureLength = (name, options = {}) => (name === 'point' && options.listener ?
+    POINT_OUT.out + POINT_OUT.look + POINT_OUT.back + POINT_OUT.hold + POINT_OUT.down : GESTURES[name] || 0);
+
+/**
+ * How far a point has the arm, the head and the eyes on its target at a time into it. To a listener they go their own
+ * ways (POINT_OUT); otherwise all three go and come back together.
+ *
+ * @param {number} elapsed ms since it started.
+ * @param {boolean} listener Whether it points something out to someone.
+ * @returns {Object} {arm, head, eyes} 0..1 each, held (whether the arm is still out, not coming down yet)
+ */
+export const pointSteps = (elapsed, listener) => {
+    const length = gestureLength('point', {listener: listener});
+    if (!listener) {
+        const weight = gestureWeight(elapsed, length);
+        return {arm: weight, head: weight, eyes: weight > 0.5 ? 1 : 0, held: elapsed < length};
+    }
+    if (!(elapsed >= 0) || elapsed >= length) {
+        return {arm: 0, head: 0, eyes: 0, held: false};
+    }
+    const out = smooth(elapsed / POINT_OUT.out);
+    const turn = POINT_OUT.out + POINT_OUT.look;
+    return {
+        arm: Math.min(out, smooth((length - elapsed) / POINT_OUT.down)),
+        head: out * (1 - smooth((elapsed - turn) / POINT_OUT.back)),
+        eyes: (out > 0.5 ? 1 : 0) * (1 - smooth((elapsed - turn + POINT_OUT.lead) / POINT_OUT.back)),
+        held: elapsed < length - POINT_OUT.down,
+    };
+};
+
+/**
+ * How much of a gesture given up, or a look let go, is left.
+ *
+ * @param {number} since ms since it was let go.
+ * @param {number} over ms it takes.
+ * @returns {number} 1..0
+ */
+export const letGoWeight = (since, over) => 1 - smooth(since / over);
+
+/**
+ * The small sway of the head of a character that holds still while someone looks at it (so it is alive, not frozen).
+ *
+ * @param {number} now ms.
+ * @param {number} seed 0..1.
+ * @returns {Object} {yaw, pitch} radians.
+ */
+export const listenSway = (now, seed = 0) => {
+    const s = now / 1000;
+    return {yaw: 0.035 * Math.sin(s * 0.9 + seed * 6), pitch: 0.02 * Math.sin(s * 1.3 + seed * 4)};
 };
 
 /**
@@ -101,13 +171,14 @@ const pointFrame = (frame, options) => {
  * @param {string} name Gesture name (GESTURES).
  * @param {number} elapsed ms since it started.
  * @param {Object} options {target: [x, y, z] in the body's frame (point), shoulder: [x, y, z] of the
- *     right shoulder in the body's frame, side: the arm that points (0 left, 1 right; else the target's side)}
+ *     right shoulder in the body's frame, side: the arm that points (0 left, 1 right; else the target's side),
+ *     listener: whether a point is made to someone (POINT_OUT)}
  * @returns {Object} {weight (0..1), hands: [left, right] each {wrist [x, y, z], up (fingers up 0..1),
  *     forward (fingers forward 0..1), grip (0..1), point (0..1)} or null, head: {yaw, pitch, roll}}
  */
 export const gestureFrame = (name, elapsed, options = {}) => {
-    const duration = GESTURES[name] || 0;
-    const weight = gestureWeight(elapsed, duration);
+    const weight = name === 'point' ? pointSteps(elapsed, !!options.listener).arm :
+        gestureWeight(elapsed, GESTURES[name] || 0);
     const s = elapsed / 1000;
     const frame = {weight: weight, hands: [null, null], head: {yaw: 0, pitch: 0, roll: 0}};
     if (!weight) {
@@ -229,6 +300,16 @@ export const idleHead = (now, seed = 0) => {
         pitch: 0.03 * Math.sin(s * 0.41 * b + seed * 4) - 0.02 + pitch,
     };
 };
+
+/**
+ * The shoulders' turn that lets the head turn as far as it wants: they stay as they are, and give way only when the head
+ * would turn further from them than a neck does (LOOK.yaw).
+ *
+ * @param {number} shoulders The shoulders' turn (radians).
+ * @param {number} head The head's.
+ * @returns {number}
+ */
+export const shouldersFor = (shoulders, head) => Math.max(head - LOOK.yaw, Math.min(head + LOOK.yaw, shoulders));
 
 /**
  * Where the head and the shoulders turn to look at a point, within natural limits.

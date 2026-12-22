@@ -252,6 +252,9 @@ export const scriptedSource = (dialogue, options = {}) => {
 /** @var {number} How fast (degrees a second) a character turns to what it points at. */
 const POINT_TURN = 360;
 
+/** @var {number} How far (degrees) from the way a pointing character faces its listener may go before it stops pointing. */
+const POINT_BEHIND = 110;
+
 /** @var {number} How high (m) above the floor a point on the floor is pointed at: about a door's handle. */
 const POINT_HEIGHT = 1.2;
 
@@ -895,17 +898,52 @@ export const createCharacters = (THREE, env) => {
         pose(person);
     };
     /**
-     * Turn a character that is pointing half way to what it points at, fast. The head goes to it with the arm and back to
-     * the visitor (the avatar's gesture does both; lookAt() stays on the visitor).
+     * The bearing from a character to the visitor.
      *
-     * @param {Object} person The character (person.pointing = {facing, until}).
+     * @param {Object} person The character.
+     * @param {number[]} p The visitor's feet.
+     * @returns {number} Degrees, as an item's rotation y.
+     */
+    const bearingTo = (person, p) => Math.atan2(p[0] - person.at[0], p[2] - person.at[2]) * 180 / Math.PI;
+    /**
+     * End a character's point now (the bubble closed, another line): the arm comes down from where it is.
+     *
+     * @param {Object} person The character.
+     */
+    const stopPointing = (person) => {
+        person.pointing = null;
+        if (person.avatar && typeof person.avatar.stopPointing === 'function') {
+            person.avatar.stopPointing();
+        }
+    };
+    /**
+     * Keep a character that holds its arm out (the avatar times it) turned half way to what it points at, and its look on
+     * the visitor it tells, wherever they walk: the avatar takes the head to the target and back to them. A visitor who
+     * goes round behind it has walked off, and the point ends. Seated, the body stays in its chair.
+     *
+     * @param {Object} person The character (person.pointing = {facing, listener}).
+     * @param {number[]} p The visitor's feet.
      * @param {number} dt Seconds.
      * @returns {boolean} Whether it is pointing now.
      */
-    const turnToPoint = (person, dt) => {
-        if (!person.pointing || Date.now() >= person.pointing.until || person.seated) {
+    const turnToPoint = (person, p, dt) => {
+        if (!person.pointing || typeof person.avatar.isPointing !== 'function' || !person.avatar.isPointing()) {
             person.pointing = null;
             return false;
+        }
+        if (person.pointing.listener) {
+            const away = Math.abs(((bearingTo(person, p) - person.pointing.facing + 540) % 360) - 180);
+            if (!person.seated && away > POINT_BEHIND) {
+                stopPointing(person);
+                return false;
+            }
+            person.near += dt;
+            if (person.avatar.lookAt) {
+                person.avatar.lookAt([p[0], p[1] + HEAD, p[2]]);
+            }
+        }
+        if (person.seated) {
+            return true;
         }
         let delta = ((person.pointing.facing - person.facing + 540) % 360) - 180;
         delta = Math.max(-POINT_TURN * dt, Math.min(POINT_TURN * dt, delta));
@@ -965,6 +1003,9 @@ export const createCharacters = (THREE, env) => {
         if (open && open.person.avatar && open.person.avatar.setTalking) {
             open.person.avatar.setTalking(false);
         }
+        if (open) {
+            stopPointing(open.person);
+        }
         if (open && !open.said && typeof env.onTalk === 'function') {
             env.onTalk(open.person.data.id, false);
         }
@@ -975,6 +1016,30 @@ export const createCharacters = (THREE, env) => {
         bubble.classList.add('d-none');
         if (env.canvas) {
             env.canvas.focus({preventScroll: true});
+        }
+    };
+
+    /**
+     * Make the gesture of a line, pointing at what the line points at; a line with none ends the last one's point.
+     *
+     * @param {Object} person The character.
+     * @param {Object} turn {gesture, point}
+     */
+    const gestureLine = (person, turn) => {
+        if (!turn.gesture || !person.avatar.gesture) {
+            stopPointing(person);
+            return;
+        }
+        // From the visitor, not the way it faces now: it may still be turned to what its last line pointed at.
+        const listener = !open.said;
+        const from = listener && !person.seated ? bearingTo(person, feet()) : person.facing;
+        const aim = pointOptions(turn, person.at, scene, from);
+        person.avatar.gesture(turn.gesture, aim.target ? {target: aim.target, side: aim.side, listener: listener} : {});
+        // Turned half way to what it points at while the arm is out (update()), then back to the visitor.
+        person.pointing = aim.target ? {facing: aim.facing, listener: listener} : null;
+        if (typeof env.onGesture === 'function') {
+            // The others see the gesture (not the line); the numbered word comes back from the driver.
+            seengesture.set(person.data.id, env.onGesture(person.data.id, turn.gesture));
         }
     };
 
@@ -1020,18 +1085,7 @@ export const createCharacters = (THREE, env) => {
         });
         bubble.classList.remove('d-none');
         if (person.avatar) {
-            if (turn.gesture && person.avatar.gesture) {
-                const aim = pointOptions(turn, person.at, scene, person.facing);
-                const ms = person.avatar.gesture(turn.gesture, aim.target ? {target: aim.target, side: aim.side} : {});
-                if (aim.target) {
-                    // Turned half way to what it points at while the arm is out (update()), then back to the visitor.
-                    person.pointing = {facing: aim.facing, until: Date.now() + (Number(ms) || 1800)};
-                }
-                if (typeof env.onGesture === 'function') {
-                    // The others see the gesture (not the line); the numbered word comes back from the driver.
-                    seengesture.set(person.data.id, env.onGesture(person.data.id, turn.gesture));
-                }
-            }
+            gestureLine(person, turn);
             if (person.avatar.setTalking) {
                 person.avatar.setTalking(true);
             }
@@ -1216,6 +1270,7 @@ export const createCharacters = (THREE, env) => {
         }
         if (open) {
             showTag(open.person, true);
+            stopPointing(open.person);
         }
         open = {person: person, source: scriptedSource(person.data.dialogue, {facts: env.facts, fill: env.fill,
             show: env.showItem})};
@@ -1623,7 +1678,7 @@ export const createCharacters = (THREE, env) => {
                     person.avatar.update(nowms);
                     return;
                 }
-                if (turnToPoint(person, dt)) {
+                if (turnToPoint(person, p, dt)) {
                     person.avatar.update(nowms);
                     return;
                 }

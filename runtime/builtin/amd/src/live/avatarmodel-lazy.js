@@ -3187,6 +3187,8 @@ export const createAvatar = (THREE, appearance, options) => {
     const npc = opts.mode === 'npc';
     const motionseed = MOTION.seedOf(seed);
     let gesture = null;
+    // The gestures given up for another, or ended early, still fading: as gesture, with left (when) and over (ms).
+    let leaving = [];
     // A move being played (avatarmotion MOVES) {name, start}, this frame of it, where it started
     // {x, z, yaw} and the elbow poles its (or a gesture's) hands ask for.
     let dance = null;
@@ -3231,8 +3233,12 @@ export const createAvatar = (THREE, appearance, options) => {
     // The top of the head (with its hat) where the pose put it last, in the group's frame, or null.
     let crownpoint = null;
     let talking = false;
+    // The talking hand's blend (talkAmount()): when talking last started or stopped, and how far it was then.
+    let talk = {changed: -Infinity, from: 0};
     let idling = npc;
     let lookpoint = null;
+    // The look's own blend (lookNow()): when it was last let go or taken up again, how far it was, and the last point.
+    let lookease = {at: -Infinity, from: 0, point: null};
     // A designed avatar's torso (live/avatarbody-lazy): shoulders, waist and a flared hem instead of the capsule.
     let torso = null;
     // The worn model hat: {url, top (m above the head centre, before fit), fit} or null.
@@ -5213,7 +5219,7 @@ export const createAvatar = (THREE, appearance, options) => {
      * @returns {Object|null} {curl, spread} (0..1) or null.
      */
     function restFingers(hand, onlap, at) {
-        const busy = dance || gesture || holds[hand.side].weight > 0 || raiseAmount(at) > 0;
+        const busy = dance || gesture || leaving.length > 0 || holds[hand.side].weight > 0 || raiseAmount(at) > 0;
         return onlap && !busy ? {curl: onlap.curl * seatweight, spread: onlap.spread * seatweight} : null;
     }
 
@@ -5404,57 +5410,127 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
-     * What the avatar points at now.
+     * What a gesture points at.
      *
+     * @param {Object|null} g The gesture.
      * @returns {number[]|null} [x, y, z] (room), or null: no point, or one with nothing to aim at.
      */
-    function pointTarget() {
-        const target = gesture && gesture.name === 'point' && gesture.options.target;
+    function pointTarget(g) {
+        const target = g && g.name === 'point' && g.options.target;
         return Array.isArray(target) && target.length === 3 ? target : null;
     }
 
     /**
-     * Add the gesture playing now to the head's turn, and end it when it is over.
-     *
-     * @param {Object} turn {yaw, pitch, roll} (changed).
-     * @param {number} at Now (ms).
-     * @returns {number} How far the avatar points at a target (0..1): lookHead() turns the head to it.
+     * Give up the gesture playing now: it fades from wherever it is (LET_GO_MS; a point lowers its arm over
+     * MOTION.POINT_OUT.down) under whatever comes next, never a snap.
      */
-    function gestureHead(turn, at) {
-        if (!gesture) {
-            return 0;
-        }
-        const frame = MOTION.gestureFrame(gesture.name, at - gesture.start, gesture.options);
-        if (!frame.weight && at - gesture.start > 0) {
+    function letGesture() {
+        if (gesture) {
+            leaving.push(Object.assign({}, gesture, {left: now(),
+                over: gesture.name === 'point' ? MOTION.POINT_OUT.down : MOTION.LET_GO_MS}));
             gesture = null;
-            return 0;
         }
-        if (pointTarget()) {
-            return frame.weight;
-        }
-        turn.yaw += frame.head.yaw * frame.weight;
-        turn.pitch += frame.head.pitch * frame.weight;
-        turn.roll += frame.head.roll * frame.weight;
-        return 0;
     }
 
     /**
-     * Turn the head to the point looked at (lookAt()); pointing at something, to that with the arm, and back with it. The
-     * shoulders turn a little too, but only for a look: the pointing arm hangs on them. Changes yaw (the body's).
+     * The gestures showing now: those given up, still fading, then the one playing; the ones that are over are dropped.
+     *
+     * @param {number} at Now (ms).
+     * @returns {Object[]} [{gesture, elapsed (ms), left (0..1, how much of it is left)}]
+     */
+    function gesturesNow(at) {
+        leaving = leaving.filter((g) => at - g.left < g.over && at - g.start < MOTION.gestureLength(g.name, g.options));
+        if (gesture && at - gesture.start >= MOTION.gestureLength(gesture.name, gesture.options)) {
+            gesture = null;
+        }
+        const showing = leaving.map((g) => ({gesture: g, elapsed: at - g.start, left: MOTION.letGoWeight(at - g.left, g.over)}));
+        return gesture ? showing.concat({gesture: gesture, elapsed: at - gesture.start, left: 1}) : showing;
+    }
+
+    /**
+     * How much of the avatar the gestures have now: it looks round by itself, and talks with its hands, the less.
+     *
+     * @param {number} at Now (ms).
+     * @returns {number} 0..1
+     */
+    function gestureAmount(at) {
+        return gesturesNow(at).reduce((most, g) => Math.max(most,
+            MOTION.gestureFrame(g.gesture.name, g.elapsed, g.gesture.options).weight * g.left), 0);
+    }
+
+    /**
+     * The points being made now at something, and how far each has the arm, the head and the eyes on it.
+     *
+     * @param {number} at Now (ms).
+     * @returns {Object[]} [{target ([x, y, z], room), listener, arm, head, eyes (0..1)}]
+     */
+    function pointsNow(at) {
+        return gesturesNow(at).filter((g) => pointTarget(g.gesture)).map((g) => {
+            const listener = !!g.gesture.options.listener;
+            const steps = MOTION.pointSteps(g.elapsed, listener);
+            return {target: pointTarget(g.gesture), listener: listener, arm: steps.arm * g.left, head: steps.head * g.left,
+                eyes: steps.eyes * g.left};
+        });
+    }
+
+    /**
+     * Add the gestures playing now to the head's turn (a nod, a shake). A point at something turns the head in
+     * lookHead(); while the head is back on the listener it sways a little.
+     *
+     * @param {Object} turn {yaw, pitch, roll} (changed).
+     * @param {number} at Now (ms).
+     */
+    function gestureHead(turn, at) {
+        gesturesNow(at).filter((g) => !pointTarget(g.gesture)).forEach((g) => {
+            const frame = MOTION.gestureFrame(g.gesture.name, g.elapsed, g.gesture.options);
+            turn.yaw += frame.head.yaw * frame.weight * g.left;
+            turn.pitch += frame.head.pitch * frame.weight * g.left;
+            turn.roll += frame.head.roll * frame.weight * g.left;
+        });
+        if (!reducedMotion()) {
+            const sway = MOTION.listenSway(idleTime(at), motionseed);
+            pointsNow(at).filter((p) => p.listener).forEach((p) => {
+                turn.yaw += sway.yaw * Math.max(0, p.arm - p.head);
+                turn.pitch += sway.pitch * Math.max(0, p.arm - p.head);
+            });
+        }
+    }
+
+    /**
+     * The point looked at (lookAt()) now and how far the head is on it: let go, the head comes back over LET_GO_MS.
+     *
+     * @param {number} at Now (ms).
+     * @returns {Object} {point ([x, y, z] or null), level (0..1)}
+     */
+    function lookNow(at) {
+        const k = reducedMotion() ? 1 : 1 - MOTION.letGoWeight(at - lookease.at, MOTION.LET_GO_MS);
+        const level = lookease.from + ((lookpoint ? 1 : 0) - lookease.from) * k;
+        return {point: level > 0 ? lookpoint || lookease.point : null, level: level};
+    }
+
+    /**
+     * Turn the head to the point looked at (lookAt()); pointing at something, to that, and back when the point says
+     * (MOTION.pointSteps()). The shoulders turn a little too, but only for a look (the pointing arm hangs on them), and
+     * stay on what is pointed at while the arm is out. Changes yaw (the body's).
      *
      * @param {number[]} h Head pose.
      * @param {Object} turn {yaw, pitch} (changed).
-     * @param {number} pointing 0..1 (gestureHead()).
+     * @param {number} at Now (ms).
      */
-    function lookHead(h, turn, pointing) {
+    function lookHead(h, turn, at) {
         const from = [h[0], h[1], h[2]];
-        const none = {yaw: 0, pitch: 0, shoulders: 0};
-        const look = lookpoint ? MOTION.lookAngles(from, yaw, lookpoint) : none;
-        const aim = pointing > 0 ? MOTION.lookAngles(from, yaw, pointTarget()) : none;
-        const towards = (key) => look[key] + (aim[key] - look[key]) * pointing;
-        yaw += lookpoint ? towards('shoulders') : 0;
-        turn.yaw += towards('yaw');
-        turn.pitch += towards('pitch');
+        const {point, level} = lookNow(at);
+        const look = point ? MOTION.lookAngles(from, yaw, point) : {yaw: 0, pitch: 0, shoulders: 0};
+        const to = {yaw: look.yaw * level, pitch: look.pitch * level, shoulders: look.shoulders};
+        pointsNow(at).forEach((p) => {
+            const aim = MOTION.lookAngles(from, yaw, p.target);
+            to.yaw += (aim.yaw - to.yaw) * p.head;
+            to.pitch += (aim.pitch - to.pitch) * p.head;
+            to.shoulders = MOTION.shouldersFor(to.shoulders + (aim.shoulders - to.shoulders) * p.arm, to.yaw);
+        });
+        yaw += to.shoulders * level;
+        turn.yaw += to.yaw;
+        turn.pitch += to.pitch;
     }
 
     /**
@@ -5483,7 +5559,8 @@ export const createAvatar = (THREE, appearance, options) => {
             }
         }
         headextra = turn.yaw;
-        const pointing = gestureHead(turn, at);
+        gestureHead(turn, at);
+        const pointing = pointsNow(at).reduce((most, p) => Math.max(most, p.head), 0);
         if (seatweight > 0 && lastmode !== 'vr' && lastmode !== 'mr' && lastmode !== 'ar') {
             // At ease in a chair the head rests a little to one side, turned and bowed (the way of sitting's).
             turn.roll += postureValue((p) => p.roll) * seatweight;
@@ -5504,13 +5581,26 @@ export const createAvatar = (THREE, appearance, options) => {
                 turn.roll += frame.head.roll * frame.weight;
             }
         });
-        lookHead(h, turn, pointing);
+        lookHead(h, turn, at);
         if (turn.yaw || turn.pitch || turn.roll) {
             // About the head's own up, side and front axes, after the pose's turn.
             head.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(yaxis, turn.yaw))
                 .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(turn.pitch, 0, turn.roll, 'XYZ')));
         }
         gaze = eyeGaze(h, at);
+    }
+
+    /**
+     * How far the eyes turn in the head, as just turned, to look at a point.
+     *
+     * @param {number[]} h Head pose.
+     * @param {number[]} point [x, y, z] (room).
+     * @returns {Object} {yaw, pitch} radians
+     */
+    function eyeAngles(h, point) {
+        const d = new THREE.Vector3(point[0] - h[0], point[1] - h[1], point[2] - h[2])
+            .applyQuaternion(head.quaternion.clone().invert());
+        return {yaw: Math.atan2(-d.x, -d.z), pitch: Math.atan2(d.y, Math.hypot(d.x, d.z))};
     }
 
     /**
@@ -5528,10 +5618,9 @@ export const createAvatar = (THREE, appearance, options) => {
             return [0, 0];
         }
         const looking = idleLooking(at);
-        // The eyes go to what is pointed at once the arm is half way there, and leave it as the arm comes down.
-        const aimed = pointTarget();
-        let target = aimed && MOTION.gestureFrame('point', at - gesture.start, {}).weight > 0.5 ? aimed : lookpoint;
-        let weight = target ? 1 : 0;
+        const look = lookNow(at);
+        let target = look.point;
+        let weight = target ? look.level : 0;
         if (!target && looking > 0) {
             const point = glancePoint(at, EYE_LEAD_MS);
             if (point) {
@@ -5542,11 +5631,17 @@ export const createAvatar = (THREE, appearance, options) => {
         let yaw = 0;
         let pitch = 0;
         if (target) {
-            const d = new THREE.Vector3(target[0] - h[0], target[1] - h[1], target[2] - h[2])
-                .applyQuaternion(head.quaternion.clone().invert());
-            yaw = Math.atan2(-d.x, -d.z) * weight;
-            pitch = Math.atan2(d.y, Math.hypot(d.x, d.z)) * weight;
+            const to = eyeAngles(h, target);
+            yaw = to.yaw * weight;
+            pitch = to.pitch * weight;
         }
+        // Pointing at something the eyes go to that, and back to the listener a little ahead of the head.
+        pointsNow(at).forEach((p) => {
+            const to = eyeAngles(h, p.target);
+            yaw += (to.yaw - yaw) * p.eyes;
+            pitch += (to.pitch - pitch) * p.eyes;
+            weight += (1 - weight) * p.eyes;
+        });
         if (looking > 0 && weight < 1) {
             const idle = MOTION.idleEyes(idleTime(at), motionseed);
             yaw += idle.yaw * looking * (1 - weight);
@@ -5558,38 +5653,49 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
-     * What a hand reaches for this frame, if anything: a move's, else a gesture's, else (the right hand) the talking
-     * loop's, else a fidget's (which goes round the shoulder: arc).
+     * How far the talking hand is up now: it eases in and out over LET_GO_MS.
+     *
+     * @param {number} at Now (ms).
+     * @returns {number} 0..1
+     */
+    function talkAmount(at) {
+        return talk.from + ((talking ? 1 : 0) - talk.from) * (1 - MOTION.letGoWeight(at - talk.changed, MOTION.LET_GO_MS));
+    }
+
+    /**
+     * What a hand reaches for this frame, one over the other (the last on top): a move's alone; else a fidget's (which
+     * goes round the shoulder: arc) or, the right hand, the talking loop's, then the gestures'.
      *
      * @param {Object} hand Hand entry.
      * @param {number} at Now (ms).
-     * @returns {Object} {target (or null), weight (0..1), arc (0..1)}
+     * @returns {Object[]} [{target, weight (0..1), arc (0..1)}]
      */
-    function handTarget(hand, at) {
+    function handTargets(hand, at) {
         if (actframe && actframe.hands[hand.side]) {
-            return {target: actframe.hands[hand.side], weight: actframe.weight, arc: 0};
+            return [{target: actframe.hands[hand.side], weight: actframe.weight, arc: 0}];
         }
         if (danceframe && danceframe.hands[hand.side]) {
-            return {target: danceframe.hands[hand.side], weight: danceframe.weight, arc: 0};
+            return [{target: danceframe.hands[hand.side], weight: danceframe.weight, arc: 0}];
         }
-        if (gesture) {
-            const spec = BODIES[bodyshape] || BODIES.capsule;
-            const shoulder = shoulderPoint(spec, 0);
-            const frame = MOTION.gestureFrame(gesture.name, at - gesture.start, Object.assign({
-                shoulder: [-shoulder[0], shoulder[1], 0]}, gesture.options, {target: gesture.options && gesture.options.target ?
-                toBody(gesture.options.target) : undefined}));
-            if (frame.hands[hand.side]) {
-                return {target: frame.hands[hand.side], weight: frame.weight, arc: 0};
-            }
-        }
-        if (talking && hand.side === 1 && !reducedMotion()) {
-            return {target: MOTION.talkFrame(at, motionseed).hand, weight: 0.8, arc: 0};
-        }
-        if (idleframe && idleframe.hands[hand.side]) {
+        const reaches = [];
+        const talks = hand.side === 1 && !reducedMotion() ? talkAmount(at) : 0;
+        if (talks < 1 && idleframe && idleframe.hands[hand.side]) {
             const target = idleframe.hands[hand.side];
-            return {target: target, weight: idleframe.weight, arc: Number(target.arc) || 0};
+            reaches.push({target: target, weight: idleframe.weight, arc: Number(target.arc) || 0});
         }
-        return {target: null, weight: 0, arc: 0};
+        if (talks > 0) {
+            reaches.push({target: MOTION.talkFrame(at, motionseed).hand, weight: 0.8 * talks, arc: 0});
+        }
+        const shoulder = shoulderPoint(BODIES[bodyshape] || BODIES.capsule, 0);
+        gesturesNow(at).forEach((g) => {
+            const options = g.gesture.options;
+            const frame = MOTION.gestureFrame(g.gesture.name, g.elapsed, Object.assign({
+                shoulder: [-shoulder[0], shoulder[1], 0]}, options, {target: options.target ? toBody(options.target) : undefined}));
+            if (frame.hands[hand.side]) {
+                reaches.push({target: frame.hands[hand.side], weight: frame.weight * g.left, arc: 0});
+            }
+        });
+        return reaches;
     }
 
     /**
@@ -5602,10 +5708,9 @@ export const createAvatar = (THREE, appearance, options) => {
     function gestureHand(hand, at, result) {
         armpoles[hand.side] = null;
         const raised = raiseAmount(at);
-        const {target, weight, arc} = handTarget(hand, at);
-        if (target && weight > 0) {
-            reachHand(hand, target, weight, result, arc);
-        }
+        const reaches = handTargets(hand, at);
+        reaches.filter((r) => r.weight > 0).forEach((r) => reachHand(hand, r.target, r.weight, result, r.arc));
+        const {target, weight} = reaches[reaches.length - 1] || {target: null, weight: 0};
         const hold = holds[hand.side];
         if (hand.phone) {
             // The phone shows while the phone fidget has it out and the hand is mostly there; never in a hand holding
@@ -5687,11 +5792,11 @@ export const createAvatar = (THREE, appearance, options) => {
      * @returns {number}
      */
     function idleLooking(at) {
-        if (!idling || reducedMotion() || lastmode === 'vr' || lastmode === 'mr' || lastmode === 'ar' || dance || gesture) {
+        if (!idling || reducedMotion() || lastmode === 'vr' || lastmode === 'mr' || lastmode === 'ar' || dance) {
             return 0;
         }
         const k = Math.min(1, Math.max(0, (at - headmoved - HEAD_STILL_MS) / 600));
-        return k * k * (3 - 2 * k);
+        return k * k * (3 - 2 * k) * (1 - gestureAmount(at));
     }
 
     /**
@@ -5803,7 +5908,7 @@ export const createAvatar = (THREE, appearance, options) => {
         const raised = raise.on || raiseAmount(at) > 0;
         // An action other than an arm hold has the body: a fidget caught halfway by it never jumps in when it ends.
         const acted = !!action && action.name !== 'armhold';
-        return !!(dance || gesture || talking || at - spokeat < SPOKE_MS || raised || seating || acted ||
+        return !!(dance || gesture || leaving.length || talking || at - spokeat < SPOKE_MS || raised || seating || acted ||
             (gait && gait.speed > 0.1));
     }
 
@@ -6159,7 +6264,7 @@ export const createAvatar = (THREE, appearance, options) => {
         const speed = hand.last && dt > 0 ? Math.min(FINGER_LIFE.top, p.distanceTo(hand.last) / dt) : 0;
         hand.last = (hand.last || new THREE.Vector3()).copy(p);
         hand.speed += (speed - hand.speed) * (dt > 0 ? 1 - Math.exp(-dt / FINGER_LIFE.ease) : 1);
-        if (immersive || reducedMotion() || (!dance && !gesture)) {
+        if (immersive || reducedMotion() || (!dance && !gesture && !leaving.length)) {
             return {curl: 0, spread: 0};
         }
         const waving = (gesture && gesture.name === 'wave') || (dance && dance.name === 'wave');
@@ -8189,7 +8294,8 @@ export const createAvatar = (THREE, appearance, options) => {
          * in and out; it overlays talking.
          *
          * @param {string} name Gesture.
-         * @param {Object} options {target: [x, y, z] (room) for point}
+         * @param {Object} options {target: [x, y, z] (room) for point, side (the arm: 0 left, 1 right), listener: whether it
+         *     points something out to whoever it looks at (lookAt()), step by step: MOTION.POINT_OUT}
          * @returns {number} How long it lasts (ms); 0 for an unknown name, or an arm gesture while a hand is raised.
          */
         gesture(name, options = {}) {
@@ -8200,12 +8306,31 @@ export const createAvatar = (THREE, appearance, options) => {
                 // The arms are busy holding a hand up: only a nod or a head shake.
                 return 0;
             }
+            letGesture();
             gesture = {name: name, start: now(), options: Object.assign({}, options)};
-            if (pointTarget() && gesture.options.side === undefined) {
+            if (pointTarget(gesture) && gesture.options.side === undefined) {
                 // The arm is chosen once: a body turning while it points must not change arms half way.
                 gesture.options.side = toBody(gesture.options.target)[0] < 0 ? 0 : 1;
             }
-            return MOTION.GESTURES[name];
+            return MOTION.gestureLength(name, gesture.options);
+        },
+
+        /**
+         * Whether the avatar holds its arm out, pointing at something (not once the arm comes down).
+         *
+         * @returns {boolean}
+         */
+        isPointing() {
+            return !!pointTarget(gesture) && MOTION.pointSteps(now() - gesture.start, !!gesture.options.listener).held;
+        },
+
+        /**
+         * End a point now, from wherever it is: the arm comes down and the head goes back to what it looks at.
+         */
+        stopPointing() {
+            if (gesture && gesture.name === 'point') {
+                letGesture();
+            }
         },
 
         /**
@@ -8284,6 +8409,7 @@ export const createAvatar = (THREE, appearance, options) => {
             }
             if (seat || seatweight > 0) {
                 // Seated, a move that allows it (the wave) is played with the arm alone: the room gesture.
+                letGesture();
                 gesture = {name: name, start: now() - ago, options: {}};
                 return MOTION.GESTURES[name] || duration;
             }
@@ -8520,6 +8646,9 @@ export const createAvatar = (THREE, appearance, options) => {
          * @param {boolean} value
          */
         setTalking(value) {
+            if (talking !== !!value) {
+                talk = {changed: now(), from: talkAmount(now())};
+            }
             talking = !!value;
             if (!talking) {
                 mouthlevel = 0;
@@ -8589,8 +8718,15 @@ export const createAvatar = (THREE, appearance, options) => {
          * @param {number[]|null} point [x, y, z] (room).
          */
         lookAt(point) {
-            lookpoint = Array.isArray(point) && point.length === 3 && point.every((v) => Number.isFinite(Number(v))) ?
+            const at = now();
+            const next = Array.isArray(point) && point.length === 3 && point.every((v) => Number.isFinite(Number(v))) ?
                 point.map(Number) : null;
+            if (!next !== !lookpoint) {
+                // Taken up at once, unless the head is still coming back from the last look.
+                const was = lookNow(at);
+                lookease = {at: at, from: next && !(was.level > 0) ? 1 : was.level, point: lookpoint || lookease.point};
+            }
+            lookpoint = next;
         },
 
         /**
