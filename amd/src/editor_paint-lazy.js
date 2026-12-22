@@ -478,14 +478,15 @@ export const init = (env) => {
         if (!lines.length) {
             return;
         }
-        work = work.then(() => {
+        let label = '';
+        work = work.then(() => getStrings(['editoraddpaint', 'editorchange_paint'].map((key) => ({key: key,
+            component: 'mod_vrroom'})))).then(([kind, change]) => {
+            label = change;
             const scene = findScene(model.getDocument(), sceneid);
             const count = (scene && Array.isArray(scene.interactables) ? scene.interactables : [])
                 .filter((i) => i && i.kind === 'paint').length;
-            return Promise.all([getString('editoraddpaint', 'mod_vrroom'), getString('editorchange_paint', 'mod_vrroom')])
-                .then(([kind, label]) => getString('editornewname', 'mod_vrroom', {kind: kind, number: count + 1})
-                    .then((name) => [name, label]));
-        }).then(([name, label]) => {
+            return getString('editornewname', 'mod_vrroom', {kind: kind, number: count + 1});
+        }).then((name) => {
             let id = done.item.id;
             const fresh = Object.assign({}, done.item, {id: id || model.newId('pa'), name: name});
             if (!id) {

@@ -337,6 +337,20 @@ export const wireSim = (list, how) => {
 };
 
 /**
+ * The words an item shows in the list: a text board's text; of a painting, whose paint the list does not show, what its
+ * description says, or its word.
+ *
+ * @param {Object} item Interactable.
+ * @returns {string} plain text, '' for any other kind
+ */
+export const textOf = (item) => {
+    if (item.kind === 'paint') {
+        return plainText(item.alt || item.text || '');
+    }
+    return item.kind === 'text' ? plainText(item.text || '') : '';
+};
+
+/**
  * Template context of one item (labels that need strings are filled in later).
  *
  * @param {Object} item Interactable.
@@ -361,8 +375,7 @@ const itemContext = (item, scene, hidden, usable) => {
         title: title,
         html: item.kind === 'hotspot' ? (content.html || '') : '',
         contentmedia: item.kind === 'hotspot' ? mediaItems(content, title) : [],
-        // A painting: what its description says, or its word (the list shows no paint).
-        text: plainText((item.kind === 'text' && item.text) || (item.kind === 'paint' && (item.alt || item.text)) || ''),
+        text: textOf(item),
         imageurl: fileUrl(item, 'image'),
         // A picture's own description when the teacher wrote one, else its title.
         alt: plainText(item.kind === 'image' && item.alt ? item.alt : title),

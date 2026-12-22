@@ -65,6 +65,7 @@ const MARKS = await import('../../runtime/builtin/amd/src/paintmarks.js');
 const thicknesses = () => PAINT.TOOLS.flatMap((tool) => Object.values(PAINT.HIGH).flat()
     .map((high) => Math.round(high * PAINT.THICK[tool])));
 
+const {textOf} = await import('../../runtime/builtin/amd/src/listview.js');
 const {messageText} = await import('../../amd/src/editor_labels-lazy.js');
 
 const V = (...p) => new THREE.Vector3(...p);
@@ -266,6 +267,14 @@ test('a click in the room goes past a painting; in the editor its paint is hit, 
     assert.equal(hits(true, 0.5, 0), 1);
     assert.equal(hits(true, 0.5, -0.25), 0);
     assert.equal(PAINT.paintMesh(THREE, {rotation: [0, 0, 0], lines: [{tool: 'laser'}]}), null, 'nothing it knows: no sheet');
+});
+
+test('the list view gives a painting its description, else its word; a text board its text; other things nothing', () => {
+    assert.equal(textOf({kind: 'paint', alt: 'An arrow to the door', text: 'Exit'}), 'An arrow to the door');
+    assert.equal(textOf({kind: 'paint', text: 'Exit'}), 'Exit');
+    assert.equal(textOf({kind: 'paint', mark: 'arrow'}), '');
+    assert.equal(textOf({kind: 'text', text: 'Welcome'}), 'Welcome');
+    assert.equal(textOf({kind: 'image', alt: 'A vase', text: 'x'}), '');
 });
 
 test('a room with the most paintings: the message says how many', async() => {
