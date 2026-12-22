@@ -389,8 +389,10 @@ final class checker_test extends \basic_testcase {
         $this->assertSame([], self::found(['scenes' => [$scene], 'graph' => $graph]));
         // An item taken back before it is asked about: that opening really never applies.
         $graph['rules'][1]['actions'][] = ['do' => 'take', 'item' => 'note'];
-        $this->assertContains('warning start_never person:c-guide,line:c-guide/gotit',
-            self::found(['scenes' => [$scene], 'graph' => $graph]));
+        $this->assertContains(
+            'warning start_never person:c-guide,line:c-guide/gotit',
+            self::found(['scenes' => [$scene], 'graph' => $graph])
+        );
     }
 
     public function test_a_set_counts_each_piece(): void {
