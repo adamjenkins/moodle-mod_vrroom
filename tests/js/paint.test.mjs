@@ -58,6 +58,12 @@ const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
 const PAINT = await import('../../runtime/builtin/amd/src/paint.js');
 const EDITOR = await import('../../amd/src/editor_paint-lazy.js');
 
+const MARKS = await import('../../runtime/builtin/amd/src/paintmarks.js');
+
+/** Every thickness the editor gives a mark or a word. */
+const thicknesses = () => PAINT.TOOLS.flatMap((tool) => Object.values(PAINT.HIGH).flat()
+    .map((high) => Math.round(high * PAINT.THICK[tool])));
+
 const V = (...p) => new THREE.Vector3(...p);
 const spray = (points, more = {}) => ({tool: 'spray', colour: '#d3202f', size: 80, seed: 1234, points, ...more});
 
@@ -180,6 +186,51 @@ test('the line under a point, the last drawn first', () => {
     assert.equal(PAINT.lineAt(lines, 100, 200), -1);
 });
 
+test('a mark and a word are lines of the hand; the same seed the same ones; unknown ones none', () => {
+    const made = (more) => ({kind: 'paint', tool: 'spray', colour: '#d3202f', size: 78, seed: 99, high: 600, ...more});
+    assert.equal(MARKS.MARKS[0], 'arrow', 'the arrow is offered first');
+    MARKS.MARKS.forEach((mark) => {
+        const lines = PAINT.linesOf(made({mark}));
+        assert.ok(lines.length > 0, mark);
+        const box = PAINT.sheetOf(lines.map((line) => ({...line, tool: 'marker', size: 1})), [0, 0]);
+        assert.ok(Math.max(box.right, -box.left, box.top, -box.bottom) < 340, `${mark} is about its height across`);
+    });
+    // An arrow's head is at its right: that is the way it is pulled.
+    const head = PAINT.linesOf(made({mark: 'arrow'}))[1].points;
+    assert.ok(head[2] > 280 && Math.abs(head[3]) < 30);
+    assert.deepEqual(PAINT.linesOf(made({text: 'Look up!'})), PAINT.linesOf(made({text: ' Look up! '})));
+    assert.notDeepEqual(PAINT.linesOf(made({text: 'Look'})), PAINT.linesOf(made({text: 'Look', seed: 5})));
+    assert.equal(MARKS.canLetter('Which way? 3 km (left)'), true);
+    // Letters without strokes: the whole word in one, with a box to be hit in.
+    const word = PAINT.linesOf(made({text: '左へ'}));
+    assert.deepEqual([word.length, word[0].text], [1, '左へ']);
+    assert.equal(PAINT.lineAt(word, 10, 10), 0);
+    assert.ok(PAINT.sheetOf(word, [0, -1]).right >= word[0].wide / 2);
+    [{mark: 'skull'}, {mark: 'toString'}, {text: '   '}, {}].forEach((more) => assert.deepEqual(PAINT.linesOf(made(more)), []));
+});
+
+test('an arrow turned on its wall still lies on it; a mark is put, sized and rubbed out as one', () => {
+    [V(0, 0, 1), V(1, 0, 0.2), V(0, 1, 0)].forEach((normal) => {
+        const flat = EDITOR.rotationOn(THREE, normal, V(0, 0, -1));
+        const frame = (rotation) => EDITOR.frameOf(THREE, {position: [0, 0, 0], rotation});
+        const axis = (rotation, i) => V().setFromMatrixColumn(frame(rotation), i);
+        const now = EDITOR.turned(THREE, flat, Math.PI / 3);
+        assert.ok(axis(now, 2).dot(axis(flat, 2)) > 0.999999);
+        assert.ok(Math.abs(axis(now, 0).dot(axis(flat, 0)) - 0.5) < 1e-4);
+    });
+    const scene = {};
+    const made = {id: 'pa-1', kind: 'paint', mark: 'arrow', tool: 'chalk', colour: '#f4f4ef', size: 30, seed: 4, high: 600};
+    assert.equal(EDITOR.addMade(scene, {...made}), true);
+    assert.equal(PAINT.scalePaint(scene.interactables[0], 1.5), true);
+    assert.deepEqual([scene.interactables[0].high, scene.interactables[0].size], [900, 45]);
+    assert.equal(PAINT.scalePaint(scene.interactables[0], 0.001), false);
+    // No hand-drawn line goes on it.
+    assert.equal(EDITOR.goesOn(THREE, {...made, position: [0, 0, 0], rotation: [0, 0, 0]}, {point: V(0, 0, 0), normal: V(0, 0, 1)}),
+        false);
+    assert.equal(EDITOR.rubOut(scene, 'pa-1', 0), true);
+    assert.equal(scene.interactables.length, 0);
+});
+
 test('sizing makes lines and thicknesses bigger together, never past the limits', () => {
     const item = {lines: [spray([0, 0, 1000, -500])]};
     assert.equal(PAINT.scalePaint(item, 2), true);
@@ -218,7 +269,10 @@ test('the limits and tools are the server\'s', () => {
     const php = readFileSync(new URL('../../classes/local/scene/room_paint.php', import.meta.url), 'utf8');
     const of = (name) => Number(php.match(new RegExp(`const ${name} = (\\d+)`))[1]);
     assert.deepEqual({...PAINT.LIMITS}, {paintings: of('MAX_PAINTINGS'), lines: of('MAX_LINES'), points: of('MAX_POINTS'),
-        reach: of('MAX_REACH'), minsize: of('MIN_SIZE'), maxsize: of('MAX_SIZE')});
+        reach: of('MAX_REACH'), minsize: of('MIN_SIZE'), maxsize: of('MAX_SIZE'),
+        minhigh: of('MIN_HIGH'), maxhigh: of('MAX_HIGH'), text: of('MAX_TEXT')});
+    assert.deepEqual(php.match(/const MARKS = \[([^\]]+)\]/)[1].match(/\w+/g), [...MARKS.MARKS]);
+    thicknesses().forEach((size) => assert.ok(size >= PAINT.LIMITS.minsize && size <= PAINT.LIMITS.maxsize, `${size} mm`));
     assert.deepEqual(php.match(/const TOOLS = \[([^\]]+)\]/)[1].match(/\w+/g), [...PAINT.TOOLS]);
     Object.values(PAINT.SIZES).flat().forEach((size) => assert.ok(size >= PAINT.LIMITS.minsize && size <= PAINT.LIMITS.maxsize));
 });

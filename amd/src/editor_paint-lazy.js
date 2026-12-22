@@ -18,7 +18,8 @@
  * Painting on the walls and the floor in the room editor's 3D view: the bar of tools (spray can, chalk, brush, marker),
  * colours and thicknesses, and what the pointer does while it is open. A line drawn becomes one undoable step; lines on
  * one surface go on one painting (a thing of kind "paint", vrroomruntime_builtin/paint) until Done, another surface, or
- * the painting is full.
+ * the painting is full. A ready-made mark or a word is put down with one press, each a painting of its own; an arrow is
+ * pulled the way it is to point.
  *
  * The view stays where the teacher put it: painting takes the first button and one finger only, and "Look round" gives
  * them back to the view.
@@ -29,9 +30,10 @@
  */
 
 import Notification from 'core/notification';
-import {getString} from 'core/str';
+import {getString, getStrings} from 'core/str';
 import {disposeTree} from 'vrroomruntime_builtin/scenebuilder';
-import {LIMITS, SIZES, TOOLS, lineAt, linesOf, paintMesh, pointCount, simplify} from 'vrroomruntime_builtin/paint';
+import {HIGH, LIMITS, SIZES, THICK, TOOLS, lineAt, linesOf, paintMesh, pointCount, simplify} from 'vrroomruntime_builtin/paint';
+import {MARKS, markStrokes} from 'vrroomruntime_builtin/paintmarks';
 import {findRef, findScene, getCollection} from 'mod_vrroom/editor_model-lazy';
 
 /** How far two surfaces' directions (cosine) and planes (m) may differ and still be one surface to paint on. */
@@ -47,6 +49,13 @@ const NEAR = 6000;
 /** The least light paint is drawn with: something of it shows in the darkest corner. */
 const LEASTLIGHT = 0.04;
 
+/** The marks that point somewhere: pressed and pulled, they turn that way; and how far they are pulled first (m). */
+const POINTING = ['arrow', 'footprints'];
+const PULL = 0.08;
+
+/** Which way a mark that points does so as it is made (radians: an arrow to the right, footprints up). */
+const POINTSTO = {arrow: 0, footprints: Math.PI / 2};
+
 /** Degrees to radians. */
 const DEG = Math.PI / 180;
 
@@ -59,6 +68,14 @@ const DEG = Math.PI / 180;
  * @returns {number}
  */
 const between = (value, least, most) => Math.min(most, Math.max(least, value));
+
+/**
+ * A rotation as a scene stores a painting's.
+ *
+ * @param {Object} e THREE.Euler
+ * @returns {number[]} degrees, 3 decimals
+ */
+const degrees = (e) => [e.x, e.y, e.z].map((v) => Math.round(v / DEG * 1000) / 1000 + 0);
 
 /**
  * How a painting lies on a surface: facing out of it, upright on a wall, the way the viewer looks on a floor or a ceiling.
@@ -77,8 +94,21 @@ export const rotationOn = (THREE, normal, ahead) => {
     }
     y.normalize();
     const x = new THREE.Vector3().crossVectors(y, z);
-    const e = new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z), 'XYZ');
-    return [e.x, e.y, e.z].map((v) => Math.round(v / DEG * 1000) / 1000 + 0);
+    return degrees(new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z), 'XYZ'));
+};
+
+/**
+ * A painting's rotation turned on its wall.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {number[]} rotation As rotationOn() gives.
+ * @param {number} angle Radians, anticlockwise as one looks at the wall.
+ * @returns {number[]}
+ */
+export const turned = (THREE, rotation, angle) => {
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...rotation.map((v) => v * DEG), 'XYZ'));
+    q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), angle));
+    return degrees(new THREE.Euler().setFromQuaternion(q, 'XYZ'));
 };
 
 /**
@@ -102,7 +132,8 @@ export const frameOf = (THREE, item) => new THREE.Matrix4().compose(
  * @returns {boolean}
  */
 export const goesOn = (THREE, item, hit) => {
-    if (!item || item.kind !== 'paint' || linesOf(item).length >= LIMITS.lines || pointCount(item) >= LIMITS.points * 0.9) {
+    if (!item || item.kind !== 'paint' || !Array.isArray(item.lines) || linesOf(item).length >= LIMITS.lines ||
+        pointCount(item) >= LIMITS.points * 0.9) {
         return false;
     }
     const frame = frameOf(THREE, item);
@@ -173,7 +204,23 @@ export const addLine = (scene, id, fresh, line) => {
 };
 
 /**
- * Rub out one line of a painting; the painting goes with its last line (changes the draft).
+ * Put a mark or a word in a room (changes the draft).
+ *
+ * @param {Object} scene The room (of a draft document).
+ * @param {Object} made The painting.
+ * @returns {boolean} false when the room has no room for another
+ */
+export const addMade = (scene, made) => {
+    const items = getCollection(scene, 'interactable');
+    if (items.filter((i) => i && i.kind === 'paint').length >= LIMITS.paintings) {
+        return false;
+    }
+    items.push(made);
+    return true;
+};
+
+/**
+ * Rub out one line of a painting; the painting goes with its last line, a mark or a word at once (changes the draft).
  *
  * @param {Object} scene The room (of a draft document).
  * @param {string} id The painting.
@@ -183,7 +230,11 @@ export const addLine = (scene, id, fresh, line) => {
 export const rubOut = (scene, id, index) => {
     const items = getCollection(scene, 'interactable');
     const at = items.findIndex((i) => i && i.id === id && i.kind === 'paint');
-    if (at < 0 || !Array.isArray(items[at].lines) || index < 0 || index >= items[at].lines.length) {
+    if (at >= 0 && !Array.isArray(items[at].lines)) {
+        items.splice(at, 1);
+        return true;
+    }
+    if (at < 0 || index < 0 || index >= items[at].lines.length) {
         return false;
     }
     items[at].lines.splice(index, 1);
@@ -248,6 +299,32 @@ export const lightAt = (THREE, hit) => {
 };
 
 /**
+ * The button of a mark, with the mark on it.
+ *
+ * @param {string} mark One of MARKS.
+ * @param {string} name What it is called.
+ * @returns {HTMLButtonElement}
+ */
+const markButton = (mark, name) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'vrroom-paint-size';
+    button.dataset.paintMark = mark;
+    button.title = name;
+    button.setAttribute('aria-label', name);
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '-0.6 -0.6 1.2 1.2');
+    svg.setAttribute('aria-hidden', 'true');
+    markStrokes(mark).forEach((stroke) => {
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', 'M' + stroke.map(([x, y]) => `${x.toFixed(3)} ${(-y).toFixed(3)}`).join('L'));
+        svg.append(path);
+    });
+    button.append(svg);
+    return button;
+};
+
+/**
  * Start the painting mode of a 3D view (closed until start()).
  *
  * @param {Object} env {THREE, stage, canvas, camera, model, scene3 (THREE.Scene the line being drawn is shown in),
@@ -259,9 +336,15 @@ export const lightAt = (THREE, hit) => {
 export const init = (env) => {
     const {THREE, stage, canvas, model} = env;
     const bar = stage.querySelector('[data-region="vrroom-editor-paint"]');
-    const state = {on: false, mode: 'draw', tool: 'spray', colour: '#d3202f', size: 1, item: null, scene: null};
+    const state = {on: false, mode: 'draw', tool: 'spray', colour: '#d3202f', size: 1, mark: MARKS[0], item: null, scene: null};
+    const wordfield = bar ? bar.querySelector('[data-region="vrroom-editor-paint-word"]') : null;
+    // The names of the marks, once they have come (a figure is its own name).
+    const names = Object.fromEntries(MARKS.map((mark) => [mark, mark.replace('figure', '')]));
     // The line being drawn: {id (pointer), hit, frame ({position, rotation}), light, plane, parts (lists of points)}.
     let line = null;
+    // The mark or word being put down: {pointer, item, hit, plane, flat (its rotation before it was turned)}.
+    let put = null;
+    let ghost = null;
     let waiting = false;
     let shown = [];
     let work = Promise.resolve();
@@ -285,6 +368,9 @@ export const init = (env) => {
         press('tool', state.tool);
         press('size', state.size);
         press('mode', state.mode);
+        press('mark', state.mark);
+        bar.querySelectorAll('[data-paint-for]').forEach((row) => row.classList.toggle('d-none',
+            row.dataset.paintFor !== state.mode));
         press('colour', state.colour);
         const own = bar.querySelector('[data-region="vrroom-editor-paint-own"]');
         const listed = !!bar.querySelector(`[data-paint-colour="${state.colour}"]`);
@@ -328,22 +414,24 @@ export const init = (env) => {
     const lineOn = (drawn, points, last) => ({tool: drawn.tool, colour: drawn.colour, size: drawn.size, seed: drawn.seed,
         points: pointsOn(THREE, drawn.item, points, last ? drawn.size : 0)});
 
-    /** Show the line being drawn, at most once a frame. */
+    /** Show the line being drawn, or the mark being put down or about to be, at most once a frame. */
     const show = () => {
         waiting = false;
-        if (!line) {
-            return;
-        }
-        const mesh = paintMesh(THREE, {rotation: line.item.rotation, light: line.item.light, unlit: line.item.unlit,
-            lines: line.parts.filter((part) => part.length).map((part) => lineOn(line, part, false))});
+        const item = line ? Object.assign({}, line.item, {lines: line.parts.filter((part) => part.length)
+            .map((part) => lineOn(line, part, false))}) : (put && put.item) || ghost;
+        const mesh = item ? paintMesh(THREE, item) : null;
         if (!mesh) {
             return;
         }
         shown.forEach((old) => {
             old.visible = false;
         });
+        if (!line && !put) {
+            // Where the next press would put it.
+            mesh.material.opacity = 0.5;
+        }
         const holder = new THREE.Group();
-        holder.applyMatrix4(frameOf(THREE, line.item));
+        holder.applyMatrix4(frameOf(THREE, item));
         holder.add(mesh);
         group.add(holder);
         shown.push(holder);
@@ -447,9 +535,105 @@ export const init = (env) => {
                 rotation: rotationOn(THREE, hit.normal, ahead)}, lightAt(THREE, hit));
         }
         line = {pointer: e.pointerId, scene: scene.id, item: item, tool: state.tool, colour: state.colour, size: sizeNow(),
-            seed: 1 + Math.floor(Math.random() * 2147483645), parts: [[hit.point.clone()]],
+            seed: newSeed(), parts: [[hit.point.clone()]],
             plane: new THREE.Plane().setFromNormalAndCoplanarPoint(hit.normal, hit.point)};
         showSoon();
+    };
+
+    /**
+     * The mark or the word chosen, at a place on a surface.
+     *
+     * @param {Object} hit env.surface().
+     * @param {number} seed Its speckles and drips.
+     * @returns {Object|null} The painting without an id and a name; null without a word
+     */
+    const madeAt = (hit, seed) => {
+        const word = state.mode === 'word';
+        const text = word && wordfield ? Array.from(wordfield.value.trim()).slice(0, LIMITS.text).join('') : '';
+        if (word && !text) {
+            return null;
+        }
+        const ahead = new THREE.Vector3();
+        env.camera.getWorldDirection(ahead);
+        const high = HIGH[word ? 'text' : 'mark'][state.size];
+        return Object.assign({kind: 'paint', position: hit.point.toArray().map((v) => Math.round(v * 1000) / 1000 + 0),
+            rotation: rotationOn(THREE, hit.normal, ahead)}, lightAt(THREE, hit), word ? {text: text} : {mark: state.mark},
+        {tool: state.tool, colour: state.colour, size: Math.round(high * THICK[state.tool]), seed: seed, high: high});
+    };
+
+    /** Take away the mark that shows where the next would go. */
+    const noGhost = () => {
+        if (ghost) {
+            ghost = null;
+            clearShown(0);
+        }
+    };
+
+    /**
+     * Turn the mark being put down the way it is pulled.
+     *
+     * @param {Object} ndc THREE.Vector2
+     */
+    const pull = (ndc) => {
+        const point = env.ray(ndc).intersectPlane(put.plane, new THREE.Vector3());
+        const p = point ? point.applyMatrix4(frameOf(THREE, {position: put.item.position, rotation: put.flat}).invert()) : null;
+        if (!p || !POINTING.includes(put.item.mark) || Math.hypot(p.x, p.y) < PULL) {
+            return;
+        }
+        put.item.rotation = turned(THREE, put.flat, Math.atan2(p.y, p.x) - POINTSTO[put.item.mark]);
+    };
+
+    /** Store the mark or the word put down, as one step to undo. */
+    const commitPut = () => {
+        const made = put.item;
+        const sceneid = put.scene;
+        put = null;
+        const name = made.text ? Array.from(made.text).slice(0, 40).join('') : names[made.mark];
+        const item = Object.assign({id: model.newId('pa'), name: name}, made);
+        work = work.then(() => getString('editorchange_add', 'mod_vrroom', name)).then((label) => {
+            let full = false;
+            model.transact(label, (draft) => {
+                const scene = findScene(draft, sceneid);
+                full = !!scene && !addMade(scene, item);
+                return !!scene && !full;
+            });
+            if (full) {
+                env.showMessage({key: 'editorpainttoomany', component: 'mod_vrroom', param: LIMITS.paintings});
+            } else {
+                state.item = item.id;
+                state.scene = sceneid;
+            }
+            return env.settled();
+        }).then(() => {
+            if (!line && !put) {
+                ghost = null;
+                clearShown(0);
+            }
+            return null;
+        }).catch(Notification.exception);
+    };
+
+    const newSeed = () => 1 + Math.floor(Math.random() * 2147483645);
+
+    /**
+     * Begin putting the chosen mark or word on a surface.
+     *
+     * @param {Object} hit env.surface().
+     * @param {number|null} pointer The pointer that holds it.
+     * @returns {boolean} false without a word to put down
+     */
+    const beginPut = (hit, pointer) => {
+        // The one shown under the pointer, as it was shown.
+        const item = madeAt(hit, ghost ? ghost.seed : newSeed());
+        if (!item) {
+            wordfield.focus();
+            return false;
+        }
+        ghost = null;
+        put = {pointer: pointer, scene: model.getActiveScene().id, item: item, flat: item.rotation,
+            plane: new THREE.Plane().setFromNormalAndCoplanarPoint(hit.normal, hit.point)};
+        showSoon();
+        return true;
     };
 
     /**
@@ -489,7 +673,7 @@ export const init = (env) => {
         e.stopImmediatePropagation();
         e.preventDefault();
         canvas.focus({preventScroll: true});
-        if (line) {
+        if (line || put) {
             return;
         }
         const ndc = env.ndcOf(e.clientX, e.clientY);
@@ -501,7 +685,11 @@ export const init = (env) => {
         if (!hit) {
             return;
         }
-        begin(e, hit);
+        if (state.mode === 'draw') {
+            begin(e, hit);
+        } else if (!beginPut(hit, e.pointerId)) {
+            return;
+        }
         try {
             canvas.setPointerCapture(e.pointerId);
         } catch (err) {
@@ -509,6 +697,23 @@ export const init = (env) => {
         }
     };
     const onMove = (e) => {
+        if (put && e.pointerId === put.pointer) {
+            e.stopImmediatePropagation();
+            pull(env.ndcOf(e.clientX, e.clientY));
+            showSoon();
+            return;
+        }
+        if (!line && !put && busy() && ['mark', 'word'].includes(state.mode) && e.pointerType === 'mouse' && !e.buttons) {
+            const hit = model.getActiveScene() ? env.surface(env.ndcOf(e.clientX, e.clientY)) : null;
+            const next = hit ? madeAt(hit, ghost ? ghost.seed : newSeed()) : null;
+            if (next) {
+                ghost = next;
+                showSoon();
+            } else {
+                noGhost();
+            }
+            return;
+        }
         if (!line || e.pointerId !== line.pointer) {
             return;
         }
@@ -520,6 +725,12 @@ export const init = (env) => {
         showSoon();
     };
     const onUp = (e) => {
+        if (put && e.pointerId === put.pointer) {
+            e.stopImmediatePropagation();
+            show();
+            commitPut();
+            return;
+        }
         if (!line || e.pointerId !== line.pointer) {
             return;
         }
@@ -563,6 +774,10 @@ export const init = (env) => {
         if (line) {
             commit();
         }
+        if (put) {
+            commitPut();
+        }
+        noGhost();
         state.on = false;
         refresh();
         env.onChange(false);
@@ -581,7 +796,19 @@ export const init = (env) => {
             e.stopImmediatePropagation();
             stop();
             canvas.focus({preventScroll: true});
+        } else if (busy() && e.key === 'Enter' && e.target === canvas && ['mark', 'word'].includes(state.mode) && !put) {
+            // By keyboard: in the middle of the view.
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            const hit = model.getActiveScene() ? env.surface(new THREE.Vector2(0, 0)) : null;
+            if (hit && beginPut(hit, null)) {
+                commitPut();
+            }
         }
+    };
+    // A tool, a colour or a thickness chosen while rubbing out or looking round: on with drawing.
+    const backToDrawing = () => {
+        state.mode = ['draw', 'mark', 'word'].includes(state.mode) ? state.mode : 'draw';
     };
     const onBar = (e) => {
         const button = e.target.closest('button');
@@ -591,15 +818,21 @@ export const init = (env) => {
         const data = button.dataset;
         if (data.paintTool && TOOLS.includes(data.paintTool)) {
             state.tool = data.paintTool;
-            state.mode = 'draw';
+            backToDrawing();
         } else if (data.paintColour) {
             state.colour = data.paintColour;
-            state.mode = 'draw';
+            backToDrawing();
         } else if (data.paintSize) {
             state.size = between(Number(data.paintSize) || 0, 0, 2);
-            state.mode = 'draw';
+            backToDrawing();
+        } else if (data.paintMark && MARKS.includes(data.paintMark)) {
+            state.mark = data.paintMark;
         } else if (data.paintMode) {
             state.mode = data.paintMode;
+            if (state.mode === 'word' && wordfield) {
+                refresh();
+                wordfield.focus();
+            }
         } else if (data.paintDo === 'undo') {
             model.undo();
         } else if (data.paintDo === 'redo') {
@@ -609,12 +842,16 @@ export const init = (env) => {
             canvas.focus({preventScroll: true});
             return;
         }
+        noGhost();
         refresh();
+    };
+    const onLeave = () => {
+        noGhost();
     };
     const onOwn = (e) => {
         if (e.target.matches('[data-region="vrroom-editor-paint-own"]') && /^#[0-9a-f]{6}$/i.test(e.target.value)) {
             state.colour = e.target.value.toLowerCase();
-            state.mode = 'draw';
+            backToDrawing();
             refresh();
         }
     };
@@ -622,6 +859,7 @@ export const init = (env) => {
     canvas.addEventListener('pointermove', onMove, true);
     canvas.addEventListener('pointerup', onUp, true);
     canvas.addEventListener('pointercancel', onUp, true);
+    canvas.addEventListener('pointerleave', onLeave);
     canvas.addEventListener('click', onClick, true);
     canvas.addEventListener('keydown', onKey, true);
     if (bar) {
@@ -641,6 +879,20 @@ export const init = (env) => {
             }
         }),
     ];
+    const row = bar ? bar.querySelector('[data-paint-for="mark"]') : null;
+    if (row) {
+        row.append(...MARKS.map((mark) => markButton(mark, names[mark])));
+        const named = MARKS.filter((mark) => !mark.startsWith('figure'));
+        getStrings(named.map((mark) => ({key: 'editorpaintmark_' + mark, component: 'mod_vrroom'}))).then((words) => {
+            named.forEach((mark, i) => {
+                names[mark] = words[i];
+                const button = row.querySelector(`[data-paint-mark="${mark}"]`);
+                button.title = words[i];
+                button.setAttribute('aria-label', words[i]);
+            });
+            return null;
+        }).catch(Notification.exception);
+    }
     refresh();
 
     return {
@@ -657,6 +909,7 @@ export const init = (env) => {
             canvas.removeEventListener('pointermove', onMove, true);
             canvas.removeEventListener('pointerup', onUp, true);
             canvas.removeEventListener('pointercancel', onUp, true);
+            canvas.removeEventListener('pointerleave', onLeave);
             canvas.removeEventListener('click', onClick, true);
             canvas.removeEventListener('keydown', onKey, true);
             if (bar) {

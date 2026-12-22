@@ -122,6 +122,36 @@ final class room_paint_test extends \advanced_testcase {
     }
 
     /**
+     * One mark, or one word in any writing.
+     */
+    public function test_made(): void {
+        $made = function (array $more, array $less = ['lines']): array {
+            return array_diff_key(array_merge(self::painting(), ['tool' => 'chalk', 'colour' => '#f4f4ef', 'size' => 30,
+                'seed' => 7, 'high' => 600], $more), array_flip($less));
+        };
+        foreach (room_paint::MARKS as $mark) {
+            $this->assertSame('', self::verdict([$made(['mark' => $mark])]), $mark);
+        }
+        foreach (['Look up!', '左へ', str_repeat('あ', room_paint::MAX_TEXT), '<b>x</b>'] as $text) {
+            $this->assertSame('', self::verdict([$made(['text' => $text])]), $text);
+        }
+        foreach (['skull', null, ['arrow']] as $mark) {
+            $this->assertStringContainsString('.mark is not', self::verdict([$made(['mark' => $mark])]));
+        }
+        foreach (['', '  ', null, 5, "two\nlines", str_repeat('a', room_paint::MAX_TEXT + 1)] as $text) {
+            $this->assertStringContainsString('.text must be', self::verdict([$made(['text' => $text])]));
+        }
+        $wrong = [['high' => 19], ['high' => 8001], ['high' => '600'], ['size' => 0], ['seed' => 0], ['tool' => 'laser'],
+            ['colour' => 'red']];
+        foreach ($wrong as $bad) {
+            $this->assertStringContainsString('must have a tool', self::verdict([$made(['mark' => 'arrow'] + $bad)]));
+        }
+        $this->assertStringContainsString('must have a tool', self::verdict([$made(['mark' => 'arrow'], ['lines', 'high'])]));
+        $this->assertStringContainsString('either lines', self::verdict([$made(['mark' => 'arrow', 'text' => 'x'])]));
+        $this->assertStringContainsString('either lines', self::verdict([$made(['mark' => 'arrow'], [])]));
+    }
+
+    /**
      * As many paintings in a room as are allowed, and one more.
      */
     public function test_many(): void {

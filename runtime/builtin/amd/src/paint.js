@@ -19,6 +19,10 @@
  * canvas once and shown on a see-through sheet just off the wall, one draw call however many lines it has. The same line
  * and seed give the same speckles and drips everywhere, so everybody sees one picture.
  *
+ * Instead of lines a painting may hold one ready-made mark ({mark, tool, colour, size, seed, high (mm)}) or a word ({text,
+ * tool, ...}); linesOf() gives the lines a hand would make of them. A word with letters that have no strokes here (é, 漢字)
+ * is one line with the word in it, drawn with the device's own letters.
+ *
  * Shared by the room (vrroomruntime_builtin/scenebuilder) and the room editor (mod_vrroom/editor_paint-lazy). The server's
  * limits are in mod_vrroom\local\scene\room_paint.
  *
@@ -26,6 +30,8 @@
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+
+import {MARKS, canLetter, markStrokes, wordStrokes} from 'vrroomruntime_builtin/paintmarks';
 
 /** The tools, in the editor's order. */
 export const TOOLS = Object.freeze(['spray', 'chalk', 'brush', 'marker']);
@@ -39,7 +45,17 @@ export const SIZES = Object.freeze({
 });
 
 /** Limits, as the server's (room_paint). */
-export const LIMITS = Object.freeze({paintings: 60, lines: 300, points: 6000, reach: 8000, minsize: 2, maxsize: 400});
+export const LIMITS = Object.freeze({paintings: 60, lines: 300, points: 6000, reach: 8000, minsize: 2, maxsize: 400,
+    minhigh: 20, maxhigh: 8000, text: 60});
+
+/** How high the editor puts down a mark and a word's capitals (mm), for each thickness. */
+export const HIGH = Object.freeze({mark: Object.freeze([300, 600, 1200]), text: Object.freeze([120, 250, 500])});
+
+/** A mark's or a word's thickness as a share of its height, for each tool. */
+export const THICK = Object.freeze({spray: 0.1, chalk: 0.075, brush: 0.12, marker: 0.07});
+
+/** The device's own letters, for a word that has no strokes here. */
+const FONT = '600 100px sans-serif';
 
 /** How far off the wall the sheet is (m). */
 export const GAP = 0.004;
@@ -105,13 +121,44 @@ export const pairs = (line) => {
 const drawable = (line) => !!line && typeof line === 'object' && TOOLS.includes(line.tool) && Number(line.size) > 0 &&
     /^#[0-9a-fA-F]{6}$/.test(line.colour || '') && Array.isArray(line.points) && line.points.length >= 2;
 
+/** One small canvas, to measure letters with. */
+let ruler = null;
+
 /**
- * The lines of a painting that can be drawn.
+ * The lines of a mark or a word, as a hand makes them.
+ *
+ * @param {Object} item The painting: mark or text, tool, colour, size, seed, high.
+ * @returns {Object[]}
+ */
+const madeLines = (item) => {
+    const text = typeof item.text === 'string' ? item.text.trim() : '';
+    const next = random(item.seed);
+    const line = {tool: item.tool, colour: item.colour, size: item.size, seed: item.seed};
+    if (text && !canLetter(text)) {
+        ruler = ruler || newCanvas(1, 1).getContext('2d');
+        ruler.font = FONT;
+        const width = Number(ruler.measureText(text).width) || 60 * text.length;
+        const wide = Math.min(2 * LIMITS.reach, width / 100 * item.high * 1.3);
+        return [Object.assign(line, {points: [0, 0], text: text, high: item.high, wide: wide})];
+    }
+    return (text ? wordStrokes(text, next) : markStrokes(item.mark, next)).map((stroke, i) => Object.assign({}, line, {
+        // Strokes with corners of their own: not rounded off.
+        sharp: true, seed: 1 + (item.seed + i * 7919) % 2147483645, points: stroke.flat().map((v) => v * item.high)}));
+};
+
+/**
+ * The lines of a painting that can be drawn: its own, or its mark's or word's.
  *
  * @param {Object} item The painting.
  * @returns {Object[]}
  */
-export const linesOf = (item) => (Array.isArray(item.lines) ? item.lines : []).filter(drawable);
+export const linesOf = (item) => {
+    if (Array.isArray(item.lines)) {
+        return item.lines.filter(drawable);
+    }
+    const made = Number(item.high) > 0 && (typeof item.text === 'string' || MARKS.includes(item.mark));
+    return made ? madeLines(item).filter(drawable) : [];
+};
 
 /**
  * How many points a painting holds.
@@ -149,7 +196,8 @@ export const sheetOf = (lines, down) => {
         const size = Number(line.size);
         const edge = size * SPREAD[line.tool] + 4;
         const drip = line.tool === 'spray' ? size * DRIP : 0;
-        pairs(line).forEach(([x, y]) => {
+        const ends = line.text ? [[-line.wide / 2, -line.high * 0.7], [line.wide / 2, line.high * 0.7]] : pairs(line);
+        ends.forEach(([x, y]) => {
             box = box || {left: x, right: x, bottom: y, top: y};
             box.left = Math.min(box.left, x - edge + Math.min(0, down[0] * drip));
             box.right = Math.max(box.right, x + edge + Math.max(0, down[0] * drip));
@@ -396,6 +444,32 @@ const STROKES = {
     },
 };
 
+/**
+ * A word in the device's own letters, with the tool's edges.
+ *
+ * @param {CanvasRenderingContext2D} ctx Context, its fill the line's colour.
+ * @param {Object} line The line: text, wide, tool.
+ * @param {number[]} at Its middle (px).
+ * @param {number} scale px a mm.
+ */
+const letterWord = (ctx, line, at, scale) => {
+    ctx.save();
+    ctx.translate(at[0], at[1]);
+    ctx.font = FONT;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const size = line.high * 1.3 / 100 * scale;
+    ctx.scale(size, size);
+    if (line.tool === 'spray') {
+        ctx.shadowColor = line.colour;
+        ctx.shadowBlur = line.high * 0.12 * scale;
+    }
+    for (let k = 0; k < (line.tool === 'spray' ? 3 : 1); k++) {
+        ctx.fillText(line.text, 0, 0);
+    }
+    ctx.restore();
+};
+
 /** How much of the wall each tool's paint hides. */
 const COVER = Object.freeze({spray: 0.95, chalk: 1, brush: 1, marker: 0.9});
 
@@ -424,9 +498,13 @@ export const drawLines = (lines, sheet, scale, down) => {
         on.strokeStyle = line.colour;
         const w = line.size * scale;
         // The canvas's y goes down.
-        const points = rounded(pairs(line)).map(([x, y]) => [(x - sheet.left) * scale - left,
+        const points = (line.sharp ? pairs(line) : rounded(pairs(line))).map(([x, y]) => [(x - sheet.left) * scale - left,
             (sheet.top - y) * scale - top]);
-        STROKES[line.tool](on, along(points, Math.max(1.5, w * 0.12)), w, random(line.seed), line, [down[0], -down[1]]);
+        if (line.text) {
+            letterWord(on, line, points[0], scale);
+        } else {
+            STROKES[line.tool](on, along(points, Math.max(1.5, w * 0.12)), w, random(line.seed), line, [down[0], -down[1]]);
+        }
         if (GRAIN[line.tool]) {
             on.globalAlpha = 1;
             on.globalCompositeOperation = 'destination-in';
@@ -450,6 +528,9 @@ export const drawLines = (lines, sheet, scale, down) => {
  */
 export const lineAt = (lines, x, y, slack = 0) => {
     for (let i = lines.length - 1; i >= 0; i--) {
+        if (lines[i].text && Math.abs(x) <= lines[i].wide / 2 + slack && Math.abs(y) <= lines[i].high * 0.7 + slack) {
+            return i;
+        }
         const reach = lines[i].size * 0.6 + slack;
         const points = pairs(lines[i]);
         const hit = points.some((b, k) => {
@@ -473,6 +554,15 @@ export const lineAt = (lines, x, y, slack = 0) => {
  * @returns {boolean} Whether it could be.
  */
 export const scalePaint = (item, factor) => {
+    if (!Array.isArray(item.lines)) {
+        const by = Math.min(Number(factor), LIMITS.maxhigh / item.high, LIMITS.maxsize / item.size);
+        if (!(by > 0) || item.high * by < LIMITS.minhigh || item.size * by < LIMITS.minsize) {
+            return false;
+        }
+        item.high = Math.round(item.high * by);
+        item.size = Math.round(item.size * by);
+        return true;
+    }
     const lines = linesOf(item);
     const most = Math.max(1, ...lines.flatMap((line) => line.points.map((v) => Math.abs(v))));
     const f = Math.min(Number(factor), LIMITS.reach / most, ...lines.map((line) => LIMITS.maxsize / line.size));

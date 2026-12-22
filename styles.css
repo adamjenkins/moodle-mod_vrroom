@@ -416,14 +416,20 @@
     left: 0;
     z-index: 3;
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: 0.25rem 1rem;
+    flex-direction: column;
+    gap: 0.4rem;
     padding: 0.4rem 0.5rem;
     border-radius: 0 0 0.25rem 0.25rem;
     background-color: rgba(29, 33, 37, 0.94);
     color: #fff;
+}
+
+.vrroom-editor .vrroom-paint-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem 1rem;
 }
 
 .vrroom-editor .vrroom-paint-group {
@@ -542,6 +548,26 @@
     height: 1.3rem;
 }
 
+.vrroom-editor .vrroom-paint-size svg {
+    width: 1.7rem;
+    height: 1.7rem;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 0.09;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+/* The marks, and the word: a row of their own above the tools. */
+.vrroom-editor .vrroom-paint-row {
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+.vrroom-editor .vrroom-paint-row input {
+    max-width: 24rem;
+}
+
 .vrroom-editor .vrroom-paint button:focus-visible {
     outline: 3px solid #fff;
     outline-offset: 2px;
@@ -557,15 +583,17 @@
     display: none;
 }
 
-/* On a phone the bar is one line that scrolls, so the wall stays in view. */
+/* On a phone the tools are one line that scrolls, and the marks another, so the wall stays in view. */
 @media (max-width: 767.98px) {
-    .vrroom-editor .vrroom-paint {
+    .vrroom-editor .vrroom-paint-tools,
+    .vrroom-editor .vrroom-paint-row {
         flex-wrap: nowrap;
         justify-content: flex-start;
         overflow-x: auto;
     }
 
-    .vrroom-editor .vrroom-paint > .vrroom-paint-group {
+    .vrroom-editor .vrroom-paint-group,
+    .vrroom-editor .vrroom-paint-row > button {
         flex: 0 0 auto;
     }
 }

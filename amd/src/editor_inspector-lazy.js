@@ -47,7 +47,8 @@ const STRINGKEYS = [
     'editorname', 'editorpositionx', 'editorpositiony', 'editorpositionz', 'editorrotationx', 'editorrotationy',
     'editorrotationz', 'editorscalex', 'editorscaley', 'editorscalez', 'editorcentrex', 'editorcentrey', 'editorcentrez',
     'editorsizex', 'editorsizey', 'editorsizez', 'editoryaw', 'editortitle', 'editortext', 'editortextformat',
-    'editororblabel', 'editororbhelp', 'editoraddpaint', 'editoraddroomlabel', 'editorroomlabelhelp', 'editorroomlabelsize',
+    'editororblabel', 'editororbhelp', 'editoraddpaint', 'editorpaintword',
+    'editoraddroomlabel', 'editorroomlabelhelp', 'editorroomlabelsize',
     'editorroomlabeltext',
     'editorquestion', 'editornoquestion', 'editorzone', 'editornozone', 'editoropens', 'editornothing', 'editorfile',
     'editorroomprop',
@@ -995,6 +996,12 @@ const start = (container, model, context, str) => {
                 alt.length > 1000 ? {hint: str.editorpicturealtlong, hintid: 'vrroom-insp-alt-hint'} : {})));
             fields.push(opensField());
         } else if (kind === 'paint') {
+            if (typeof object.text === 'string') {
+                fields.push(field('painttext', str.editorpaintword, 'text', 'text', {value: object.text, maxlength: 60}));
+            }
+            if (!Array.isArray(object.lines)) {
+                fields.push(field('paintcolour', str.editorcolour, 'colour', 'colour', {value: object.colour}));
+            }
             fields.push(field('alt', str.editorpicturealt, 'alt', 'textarea', {value: object.alt || ''}));
         } else if (kind === 'orb') {
             // A group talk orb: its label names the group; its colour rings its members (scene_validator orb).
@@ -1140,6 +1147,10 @@ const start = (container, model, context, str) => {
             case 'text':
             case 'textarea':
             case 'select':
+                if (target.kind === 'paint' && path === 'text' && !String(raw).trim()) {
+                    // A painted word has letters, or it is deleted.
+                    return false;
+                }
                 setPath(target, path, String(raw));
                 return true;
             case 'colour':

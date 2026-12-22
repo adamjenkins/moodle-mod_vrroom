@@ -24,6 +24,9 @@ namespace mod_vrroom\local\scene;
  * middle. The browser draws them (vrroomruntime_builtin/paint). light (above 0, at most 1) says how much of the room's
  * light the wall takes there; unlit that the wall is drawn without lights. A description (alt) as a picture's.
  *
+ * Instead of lines a painting may hold one ready-made mark (mark, one of MARKS) or one word (text), each with a tool,
+ * colour, size and seed as a line has, and high: how high it is, a word's capitals, in whole millimetres.
+ *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -31,6 +34,19 @@ namespace mod_vrroom\local\scene;
 final class room_paint {
     /** @var string[] What one paints with. */
     public const TOOLS = ['spray', 'chalk', 'brush', 'marker'];
+
+    /** @var string[] The ready-made marks. */
+    public const MARKS = ['arrow', 'cross', 'circle', 'tick', 'star', 'heart', 'question', 'footprints', 'figure0', 'figure1',
+        'figure2', 'figure3', 'figure4', 'figure5', 'figure6', 'figure7', 'figure8', 'figure9'];
+
+    /** @var int Most characters in a word. */
+    public const MAX_TEXT = 60;
+
+    /** @var int Lowest mark or word (mm). */
+    public const MIN_HIGH = 20;
+
+    /** @var int Highest mark or word (mm). */
+    public const MAX_HIGH = 8000;
 
     /** @var int Most paintings in a room. */
     public const MAX_PAINTINGS = 60;
@@ -76,6 +92,10 @@ final class room_paint {
         if (array_key_exists('unlit', $item) && !is_bool($item['unlit'])) {
             $errors[] = get_string('scenecheck_key_true_false', 'mod_vrroom', (object)['where' => $where, 'key' => 'unlit']);
         }
+        if (array_key_exists('mark', $item) || array_key_exists('text', $item)) {
+            self::check_made($item, $where, $errors);
+            return;
+        }
         $lines = $item['lines'] ?? null;
         if (!is_array($lines) || !array_is_list($lines) || !$lines || count($lines) > self::MAX_LINES) {
             $errors[] = get_string('scenecheck_paint_lines', 'mod_vrroom', (object)['where' => $where, 'max' => self::MAX_LINES]);
@@ -93,6 +113,46 @@ final class room_paint {
         if ($points > self::MAX_POINTS) {
             $errors[] = get_string('scenecheck_paint_points', 'mod_vrroom', (object)['where' => $where, 'max' => self::MAX_POINTS]);
         }
+    }
+
+    /**
+     * Check a painting that is one mark or one word.
+     *
+     * @param array $item The painting.
+     * @param string $where Where it is, for the messages.
+     * @param string[] $errors Errors, appended to.
+     */
+    private static function check_made(array $item, string $where, array &$errors): void {
+        if (count(array_intersect(['mark', 'text', 'lines'], array_keys($item))) > 1) {
+            $errors[] = get_string('scenecheck_paint_one', 'mod_vrroom', $where);
+        }
+        if (array_key_exists('mark', $item) && !in_array($item['mark'], self::MARKS, true)) {
+            $errors[] = get_string('scenecheck_paint_mark', 'mod_vrroom', $where);
+        }
+        if (array_key_exists('text', $item)) {
+            $text = $item['text'];
+            $ok = is_string($text) && trim($text) !== '' && \core_text::strlen($text) <= self::MAX_TEXT;
+            if (!$ok || preg_match('/[\x00-\x1f\x7f]/', $text)) {
+                $errors[] = get_string('scenecheck_paint_text', 'mod_vrroom', (object)['where' => $where, 'max' => self::MAX_TEXT]);
+            }
+        }
+        $ok = in_array($item['tool'] ?? null, self::TOOLS, true) && self::colour_ok($item['colour'] ?? null)
+            && self::whole($item['size'] ?? null, self::MIN_SIZE, self::MAX_SIZE)
+            && self::whole($item['seed'] ?? null, 1, self::MAX_SEED)
+            && self::whole($item['high'] ?? null, self::MIN_HIGH, self::MAX_HIGH);
+        if (!$ok) {
+            $errors[] = get_string('scenecheck_paint_made', 'mod_vrroom', $where);
+        }
+    }
+
+    /**
+     * Whether a value is a #rrggbb colour.
+     *
+     * @param mixed $value The value.
+     * @return bool
+     */
+    private static function colour_ok($value): bool {
+        return is_string($value) && preg_match('/^#[0-9a-f]{6}$/Di', $value) === 1;
     }
 
     /**
@@ -121,7 +181,7 @@ final class room_paint {
         if (!in_array($line['tool'] ?? null, self::TOOLS, true)) {
             return false;
         }
-        if (!is_string($line['colour'] ?? null) || preg_match('/^#[0-9a-f]{6}$/Di', $line['colour']) !== 1) {
+        if (!self::colour_ok($line['colour'] ?? null)) {
             return false;
         }
         if (!self::whole($line['size'] ?? null, self::MIN_SIZE, self::MAX_SIZE)) {

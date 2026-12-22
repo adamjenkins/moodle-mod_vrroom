@@ -115,7 +115,7 @@ final class scene_formatter {
                 if (isset($item['file']) && is_array($item['file'])) {
                     $item['file'] = self::resolve($item['file'], $fileurl)['ref'];
                 }
-                if (($item['kind'] ?? '') === 'text' && isset($item['text'])) {
+                if (in_array($item['kind'] ?? '', ['text', 'paint'], true) && isset($item['text'])) {
                     $item['text'] = self::plain((string)$item['text'], $context);
                 }
                 if (isset($item['content']) && is_array($item['content'])) {
