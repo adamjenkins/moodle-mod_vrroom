@@ -57,3 +57,16 @@ test('a place of the scene\'s own, two side by side: the visitor\'s yaw turned r
     assert.equal(placeOf({place: {spot: 'seat:chair'}}, env).yaw, 70);
     assert.equal(placeOf({place: {position: [0, 0, 0], yaw: 70}}, env).yaw, 70);
 });
+
+test('a visitor put at any role-play place of a built-in room looks towards the other side', () => {
+    const wrong = [];
+    Object.entries(rooms).forEach(([room, def]) => (def.roleplay || []).forEach((pair) => ['a', 'b'].forEach((side) => {
+        const place = pair[side];
+        // A visitor's yaw 0 looks along -Z: half a turn from an item's.
+        const away = off(place.yaw + 180, bearing(place.position, pair[side === 'a' ? 'b' : 'a'].position));
+        if (away > 45) {
+            wrong.push(`${room} ${pair.name}:${side} ${away.toFixed(0)}° off`);
+        }
+    })));
+    assert.equal(wrong.length, 0, `${wrong.length} look away: ${wrong.join(', ')}`);
+});
