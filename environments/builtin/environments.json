@@ -10144,7 +10144,7 @@
       "category": "home",
       "file": "rooms/hotel/room.glb",
       "preview": "rooms/hotel/preview.jpg",
-      "bytes": 2481216,
+      "bytes": 2970736,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -10419,8 +10419,8 @@
         }
       },
       "stats": {
-        "triangles": 32001,
-        "vertices": 40540,
+        "triangles": 37571,
+        "vertices": 51535,
         "textures": 24
       },
       "walkclear": 0.3,
@@ -10434,9 +10434,9 @@
           ],
           "yaw": 0.0,
           "approach": [
-            5.568,
+            4.87,
             -0.45,
-            8.772
+            9.93
           ]
         },
         {
@@ -10462,9 +10462,9 @@
           ],
           "yaw": 0.0,
           "approach": [
-            6.768,
+            7.324,
             -0.45,
-            8.772
+            9.594
           ]
         },
         {
@@ -10518,9 +10518,9 @@
           ],
           "yaw": -180.0,
           "approach": [
-            5.724,
+            5.744,
             0.0,
-            2.974
+            2.878
           ]
         },
         {
