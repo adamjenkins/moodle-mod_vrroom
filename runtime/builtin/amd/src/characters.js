@@ -3206,7 +3206,8 @@ export const createCharacters = (THREE, env) => {
      */
     const brainOpening = (person) => {
         const brain = person.data.brain;
-        if (!brain || typeof brain.module !== 'string' || typeof env.loadBrain !== 'function') {
+        // In a headset nobody can type: there the script talks, as where the AI doesn't answer.
+        if (!brain || typeof brain.module !== 'string' || typeof env.loadBrain !== 'function' || (env.isXr && env.isXr())) {
             return null;
         }
         const opening = startLineOf(person.data.dialogue || null, typeof env.facts === 'function' ? env.facts() : {});
@@ -3395,6 +3396,11 @@ export const createCharacters = (THREE, env) => {
         people.forEach((person) => {
             if (person.fade) {
                 person.fade.end();
+            }
+            if (person.raybody) {
+                person.raybody.removeFromParent();
+                person.raybody.geometry.dispose();
+                person.raybody.material.dispose();
             }
             if (person.avatar) {
                 if (person.avatar.group.parent) {
@@ -3947,6 +3953,63 @@ export const createCharacters = (THREE, env) => {
             }
             return true;
         },
+
+        /**
+         * What a headset's ray meets of the people near enough to talk to: a body for each that is never drawn, as an avatar's
+         * own takes no rays.
+         *
+         * @returns {Object[]} THREE.Mesh each
+         */
+        rayTargets() {
+            return people.filter((person) => person.avatar && distance(person) <= EARSHOT).map((person) => {
+                if (!person.raybody) {
+                    person.raybody = new THREE.Mesh(new THREE.CylinderGeometry(BODY, BODY, 1, 8),
+                        new THREE.MeshBasicMaterial({visible: false}));
+                    person.raybody.name = 'vrroom-raybody';
+                    // Where the ring is: the room's root.
+                    ring.mesh.parent.add(person.raybody);
+                }
+                const top = eyeOf(person.at, person.seated) + 0.2;
+                const floor = floorOf(person);
+                person.raybody.position.set(person.at[0], (floor + top) / 2, person.at[2]);
+                person.raybody.scale.set(1, Math.max(0.1, top - floor), 1);
+                person.raybody.updateWorldMatrix(true, false);
+                return person.raybody;
+            });
+        },
+
+        /**
+         * A headset's select on somebody: talk to them.
+         *
+         * @param {Object} object What the ray hit.
+         * @returns {boolean} Whether it was one of the characters.
+         */
+        selectRay(object) {
+            const person = object ? people.find((one) => one.raybody === object) : null;
+            if (person) {
+                talk(person);
+            }
+            return !!person;
+        },
+
+        /**
+         * The talk that is open, for a headset, which cannot show the page (xrtalk.js).
+         *
+         * @returns {Object|null} {bubble, head: [x, y, z] the speaker's in the world, unasked}
+         */
+        speaking() {
+            if (!open) {
+                return null;
+            }
+            const {at, seated} = open.person;
+            const root = ring.mesh.parent;
+            root.updateWorldMatrix(true, false);
+            return {bubble: bubble, unasked: !!open.unasked,
+                head: root.localToWorld(new THREE.Vector3(at[0], eyeOf(at, seated), at[2])).toArray()};
+        },
+
+        /** @returns {HTMLElement|null} The caption of a line in passing, while there is one. */
+        passing: () => (aside.speaker() ? aside.element : null),
 
         /**
          * How far along a ray the nearest character stands, by the click's own test (within BODY of its upright axis,

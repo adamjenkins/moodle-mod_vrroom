@@ -47,6 +47,7 @@ import {createPanels, nextObjective, createInventory} from 'vrroomruntime_builti
 import {detect, createXr, createWristPanel} from 'vrroomruntime_builtin/xr';
 import {createXrInput} from 'vrroomruntime_builtin/xrinput';
 import {createXrPanels} from 'vrroomruntime_builtin/xrpanel';
+import {createXrTalk} from 'vrroomruntime_builtin/xrtalk';
 import {briefOf as liveFallbackBrief} from 'vrroomruntime_builtin/live/fallback';
 import {createStagebar, isStageFullscreen} from 'vrroomruntime_builtin/stagebar';
 import {createKeyCapture} from 'vrroomruntime_builtin/keycapture';
@@ -679,6 +680,8 @@ const run = (p) => { // eslint-disable-line complexity
     let xrinput = null;
     let xrpanels = null;
     let xrpanelspromise = null;
+    // What the room's people say, in a headset (xrtalk.js).
+    let xrtalk = null;
     let wrist = null;
     let wristclock = 0;
     let xr = null;
@@ -965,6 +968,32 @@ const run = (p) => { // eslint-disable-line complexity
 
     // In-world panels are used in VR, mixed reality, and AR without a DOM overlay.
     const worldPanels = () => !!xrmode && !(xrmode === 'ar' && xr && xr.domOverlay);
+
+    /** The headset comes off: a talk goes on in the page's bubble. */
+    const endXrTalk = () => {
+        if (xrtalk) {
+            xrtalk.dispose();
+            xrtalk = null;
+        }
+    };
+
+    /**
+     * Whether nothing of the room model stands between two points (world).
+     *
+     * @param {number[]} from [x, y, z]
+     * @param {number[]} to [x, y, z]
+     * @returns {boolean}
+     */
+    const openBetween = (from, to) => {
+        const env = current.handle.environment;
+        if (!env || env.panorama || !env.group) {
+            return true;
+        }
+        const start = new THREE.Vector3(...from);
+        const way = new THREE.Vector3(...to).sub(start);
+        const far = way.length();
+        return !new THREE.Raycaster(start, way.normalize(), 0, far).intersectObject(env.group, true).length;
+    };
 
     const ensureXrPanels = () => {
         if (!xrpanelspromise) {
@@ -3064,6 +3093,9 @@ const run = (p) => { // eslint-disable-line complexity
         return {locked: !config.preview && task.status === 'locked', answered: session.allEvents()
             .some((e) => e.verb === 'answered' && Number(e.id) === task.slot)};
     };
+    /** @returns {number[]} Where the visitor is, on the screen or with a headset on: [x, y, z] of the feet. */
+    const visitorPosition = () => (xrmode && zonePoint()) || controls.getPosition();
+
     const characters = createCharacters(THREE, {
         tour: {
             // By oneself; in a live room there is one for everybody (group), where all see the same guide.
@@ -3107,7 +3139,8 @@ const run = (p) => { // eslint-disable-line complexity
         foldRole: (on, fresh) => roleplay.setFolded(on, fresh),
         // Quick clicks on a character whose bubble is open poke it (poke.js); false: they talk as before.
         poke: (id, avatar, point, direction) => !!poke && poke.pokeCharacter(id, avatar, point, direction),
-        position: () => controls.getPosition(),
+        // In a headset where the head is: the walker of the screen stands still there.
+        position: visitorPosition,
         announce: (text) => announce(root, text),
         // Of another room: what a tour's finish there still waited for was done here.
         record: (objectid, room) => session.record('interacted', 'object', objectid, room || sceneid()),
@@ -3147,7 +3180,7 @@ const run = (p) => { // eslint-disable-line complexity
         everyone: () => Array.from(peerfeet.entries()).map(([id, f]) => ({id: id, feet: f.feet})),
         onTalk: (id, on) => worldsync.talk(id, on),
         onGesture: (id, gesture) => worldsync.gesture(id, gesture),
-        people: () => [controls.getPosition()].concat(avatars
+        people: () => [visitorPosition()].concat(avatars
             ? avatars.getPeerPositions3D().map((pos) => [pos[0], pos[1] - EYE, pos[2]]) : []),
         // Somebody a rule lets come or go slowly: what that is drawn with is made ready as the room loads.
         fades: (id) => ((session.graph || {}).rules || []).some((rule) => (rule.actions || [])
@@ -4300,7 +4333,7 @@ const run = (p) => { // eslint-disable-line complexity
         if (!object) {
             return false;
         }
-        if (selectOverlay(object)) {
+        if (selectOverlay(object) || characters.selectRay(object)) {
             return true;
         }
         const pad = padOf(object);
@@ -4324,7 +4357,7 @@ const run = (p) => { // eslint-disable-line complexity
         if (personview && personview.selectXr(object)) {
             return true;
         }
-        if (xrpanels && xrpanels.select(object)) {
+        if ((xrpanels && xrpanels.select(object)) || (xrtalk && xrtalk.select(object))) {
             return true;
         }
         if (wrist && wrist.isExit(object)) {
@@ -4365,6 +4398,10 @@ const run = (p) => { // eslint-disable-line complexity
                 if (xrpanels && xrpanels.isOpen()) {
                     targets.push(...xrpanels.getTargets());
                 }
+                if (xrtalk) {
+                    targets.push(...xrtalk.getTargets());
+                }
+                targets.push(...characters.rayTargets());
                 if (wrist) {
                     targets.push(...wrist.getTargets());
                 }
@@ -4558,6 +4595,11 @@ const run = (p) => { // eslint-disable-line complexity
                 updateWrist();
             }
             applyLook();
+            if (worldPanels()) {
+                xrtalk = createXrTalk(THREE, {parent: scene3, camera: camera, floor: () => walkerFeet()[1],
+                    talk: () => characters.speaking(), passing: () => characters.passing(), clear: openBetween,
+                    reducedMotion: () => reducedMotion()});
+            }
             ensureXrPanels().then(() => {
                 if (xrmode && !placed) {
                     notify(strings.xrplace, 'info', true);
@@ -4579,6 +4621,7 @@ const run = (p) => { // eslint-disable-line complexity
             if (xrinput) {
                 xrinput.releaseAll();
             }
+            endXrTalk();
             if (xrpanels) {
                 xrpanels.close();
             }
@@ -5183,9 +5226,7 @@ const run = (p) => { // eslint-disable-line complexity
             if (xrinput) {
                 xrinput.update(dt);
             }
-            if (xrpanels) {
-                xrpanels.update(dt);
-            }
+            [xrtalk, xrpanels].forEach((shown) => shown && shown.update(dt));
             wristclock += dt;
             if (wristclock >= WRIST_INTERVAL) {
                 wristclock = 0;
@@ -5338,6 +5379,9 @@ const run = (p) => { // eslint-disable-line complexity
     const testHooks = () => ({
         // The person menu (personview.js): its state, an action as its button does it, a head's place in the page.
         people: () => (personview ? personview.testState() : null),
+        // A headset's talk (xrtalk.js): its buttons, and where a point of the room is for one who holds a controller.
+        xrTalk: () => (xrtalk ? xrtalk.state() : null),
+        xrReach: (point) => rig.worldToLocal(new THREE.Vector3(...point)).toArray(),
         // Stand at a floor position facing a yaw (degrees), as a start point does: for pictures from a set place.
         teleport: (position, yaw) => controls.teleport(position, yaw),
         // The shots the last cut scene chose, with their scores (cutscene.js shots()).
@@ -5820,6 +5864,7 @@ const run = (p) => { // eslint-disable-line complexity
                 xrinput.dispose();
                 xrinput = null;
             }
+            endXrTalk();
             if (xrpanels) {
                 xrpanels.dispose();
                 xrpanels = null;

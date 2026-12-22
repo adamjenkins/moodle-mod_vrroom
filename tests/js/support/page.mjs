@@ -39,6 +39,16 @@ export const element = (tag = 'div') => {
     const classes = new Set();
     const listeners = {};
     const one = {tag: tag, style: {}, dataset: {}, attributes: {}, textContent: '', children: [], offsetWidth: 100, offsetHeight: 50,
+        get className() {
+            return Array.from(classes).join(' ');
+        },
+        set className(names) {
+            classes.clear();
+            String(names).split(' ').filter((n) => n).forEach((n) => classes.add(n));
+        },
+        get parentElement() {
+            return one.parent || null;
+        },
         classList: {add: (...names) => names.forEach((n) => classes.add(n)),
             remove: (...names) => names.forEach((n) => classes.delete(n)),
             contains: (n) => classes.has(n), toggle: (n, on) => (on ? classes.add(n) : classes.delete(n))},
@@ -75,7 +85,10 @@ export const element = (tag = 'div') => {
         removeEventListener: noop, fire: (type, e) => (listeners[type] || []).forEach((fn) => fn(e)),
         click: () => one.fire('click', {preventDefault: noop}),
         querySelector: (what) => one.querySelectorAll(what)[0] || null,
-        querySelectorAll: (what) => one.children.filter((child) => child.tag === what),
+        // By tag among its children; by a class ('.a, .b') at any depth.
+        querySelectorAll: (what) => (what.startsWith('.') ? one.children.flatMap((child) => (what.split(', ')
+            .some((name) => child.classList.contains(name.slice(1))) ? [child] : []).concat(child.querySelectorAll(what)))
+            : one.children.filter((child) => child.tag === what)),
         focus: () => {
             document.activeElement = one;
         }, setPointerCapture: noop, releasePointerCapture: noop,

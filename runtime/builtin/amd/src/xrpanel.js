@@ -42,65 +42,19 @@ import Log from 'core/log';
 import {getStrings} from 'core/str';
 import {plainText, startScene} from 'vrroomruntime_builtin/util';
 import {mediaItems} from 'vrroomruntime_builtin/media';
-
-/** Canvas width of a panel in pixels. */
-const CANVAS_WIDTH = 1024;
+import {XrCard} from 'vrroomruntime_builtin/xrcard';
 
 /** Panel width in metres. */
 const PANEL_WIDTH = 0.9;
 
-/** Metres per canvas pixel. */
-const PX = PANEL_WIDTH / CANVAS_WIDTH;
+/** Most choices one panel can show; a question with more is answered outside VR. */
+const MAX_CHOICES = 8;
 
 /** Distance of the panel in front of the camera when it opens (m). */
 const DISTANCE = 1.2;
 
 /** A panel further than this from the camera is placed again in front of it (m). */
 const REPLACE_DISTANCE = 4;
-
-/** Inner padding of a panel (px). */
-const PAD = 40;
-
-/** Gap between elements (px). */
-const GAP = 20;
-
-/** Most lines of body text drawn on one panel. */
-const MAX_BODY_LINES = 16;
-
-/** Most lines of one choice label. */
-const MAX_CHOICE_LINES = 2;
-
-/** Most choices one panel can show; a question with more is answered outside VR. */
-const MAX_CHOICES = 8;
-
-/** Height of an action button (px). */
-const BUTTON_HEIGHT = 84;
-
-/** Font stack for canvas text. */
-const FONT = '"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
-
-/** Text styles: font size (px), weight, colour. */
-const STYLES = {
-    title: {size: 46, weight: 'bold', colour: '#1d2125'},
-    body: {size: 34, weight: 'normal', colour: '#1d2125'},
-    note: {size: 30, weight: 'normal', colour: '#495057'},
-    hint: {size: 30, weight: 'normal', colour: '#664d03'},
-    success: {size: 36, weight: 'bold', colour: '#0f5132'},
-    warning: {size: 36, weight: 'bold', colour: '#664d03'},
-    danger: {size: 36, weight: 'bold', colour: '#842029'},
-};
-
-/** Button looks. */
-const LOOKS = {
-    primary: {fill: '#0f6cbf', stroke: '#0f6cbf', text: '#ffffff'},
-    secondary: {fill: '#e9ecef', stroke: '#adb5bd', text: '#1d2125'},
-    choice: {fill: '#ffffff', stroke: '#adb5bd', text: '#1d2125'},
-    selected: {fill: '#cfe2ff', stroke: '#0f6cbf', text: '#052c65'},
-    disabled: {fill: '#e9ecef', stroke: '#dee2e6', text: '#6c757d'},
-};
-
-/** Line height factor. */
-const LINE = 1.3;
 
 /** Gap between the panel and its picture or video (m). */
 const MEDIA_GAP = 0.03;
@@ -127,21 +81,6 @@ const choiceLook = (context, index) => {
 };
 
 /**
- * Whether the page is written right to left.
- *
- * @returns {boolean}
- */
-const isRtl = () => document.documentElement.getAttribute('dir') === 'rtl';
-
-/**
- * Canvas font string of a style.
- *
- * @param {Object} style A STYLES entry.
- * @returns {string}
- */
-const fontOf = (style) => `${style.weight} ${style.size}px ${FONT}`;
-
-/**
  * Plain text of server-formatted HTML with paragraph breaks kept.
  *
  * DOMParser documents are inert: no script runs and no resource loads. The result is only drawn
@@ -166,103 +105,6 @@ const htmlToText = (html) => {
         .filter((line, index, lines) => line !== '' || (index > 0 && lines[index - 1] !== ''))
         .join('\n')
         .trim();
-};
-
-/**
- * Break text into lines that fit a width.
- *
- * Explicit line breaks are kept; a word wider than the width is split between characters.
- *
- * @param {CanvasRenderingContext2D} ctx Context with the font set.
- * @param {string} text Text.
- * @param {number} width Maximum line width (px).
- * @returns {string[]}
- */
-const wrapLines = (ctx, text, width) => {
-    const lines = [];
-    String(text).split('\n').forEach((paragraph) => {
-        const words = paragraph.split(' ').filter((w) => w !== '');
-        if (!words.length) {
-            lines.push('');
-            return;
-        }
-        let line = '';
-        words.forEach((word) => {
-            const candidate = line ? `${line} ${word}` : word;
-            if (ctx.measureText(candidate).width <= width) {
-                line = candidate;
-                return;
-            }
-            if (line) {
-                lines.push(line);
-                line = '';
-            }
-            if (ctx.measureText(word).width <= width) {
-                line = word;
-                return;
-            }
-            let part = '';
-            Array.from(word).forEach((char) => {
-                if (ctx.measureText(part + char).width > width && part) {
-                    lines.push(part);
-                    part = '';
-                }
-                part += char;
-            });
-            line = part;
-        });
-        if (line) {
-            lines.push(line);
-        }
-    });
-    return lines;
-};
-
-/**
- * Keep at most max lines, ending the last kept line with an ellipsis when lines were dropped.
- *
- * @param {CanvasRenderingContext2D} ctx Context with the font set.
- * @param {string[]} lines Lines.
- * @param {number} max Maximum number of lines.
- * @param {number} width Line width (px).
- * @returns {string[]}
- */
-const clampLines = (ctx, lines, max, width) => {
-    if (lines.length <= max) {
-        return lines;
-    }
-    const kept = lines.slice(0, max);
-    let last = kept[max - 1];
-    while (last && ctx.measureText(`${last}…`).width > width) {
-        last = last.slice(0, -1);
-    }
-    kept[max - 1] = `${last}…`;
-    return kept;
-};
-
-/**
- * Draw a rounded rectangle path.
- *
- * @param {CanvasRenderingContext2D} ctx Context.
- * @param {number} x Left.
- * @param {number} y Top.
- * @param {number} w Width.
- * @param {number} h Height.
- * @param {number} r Corner radius.
- */
-const roundRect = (ctx, x, y, w, h, r) => {
-    const radius = Math.min(r, w / 2, h / 2);
-    ctx.beginPath();
-    ctx.moveTo(x + radius, y);
-    ctx.lineTo(x + w - radius, y);
-    ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
-    ctx.lineTo(x + w, y + h - radius);
-    ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
-    ctx.lineTo(x + radius, y + h);
-    ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
-    ctx.lineTo(x, y + radius);
-    ctx.quadraticCurveTo(x, y, x + radius, y);
-    ctx.closePath();
 };
 
 /**
@@ -298,7 +140,7 @@ const resultOf = (state, fraction) => {
 /**
  * The in-world panels of one XR session.
  */
-class XrPanels {
+class XrPanels extends XrCard {
     /**
      * Constructor.
      *
@@ -307,26 +149,21 @@ class XrPanels {
      * @param {Object} strings Loaded strings by key.
      */
     constructor(THREE, options, strings) {
-        this.THREE = THREE;
+        super(THREE, {metres: PANEL_WIDTH});
         this.parent = options.parent;
         this.camera = options.camera;
         this.session = options.session;
         this.strings = strings;
-        this.group = new THREE.Group();
         this.group.name = 'vrroom-xr-panel';
         this.group.visible = false;
         this.group.userData.vrroomPanel = true;
         this.parent.add(this.group);
-        this.meshes = [];
-        this.targets = [];
         this.card = null;
         this.context = null;
         this.generation = 0;
         this.appear = 1;
-        this.measure = document.createElement('canvas').getContext('2d');
         this.camerapos = new THREE.Vector3();
         this.panelpos = new THREE.Vector3();
-        this.panelheight = 0;
         this.mediaelement = null;
         this.mediaplane = null;
         this.asked = null;
@@ -479,7 +316,7 @@ class XrPanels {
         const height = PANEL_WIDTH * Math.max(0.2, Math.min(2, aspect));
         plane.geometry.dispose();
         plane.geometry = new this.THREE.PlaneGeometry(PANEL_WIDTH, height);
-        plane.position.set(0, -(this.panelheight * PX) / 2 - MEDIA_GAP - height / 2, 0.002);
+        plane.position.set(0, -(this.panelheight * this.px) / 2 - MEDIA_GAP - height / 2, 0.002);
     }
 
     /**
@@ -632,23 +469,11 @@ class XrPanels {
         if (!this.card) {
             return false;
         }
-        let node = object3d;
-        let action = null;
-        let inside = false;
-        while (node) {
-            if (action === null && node.userData && typeof node.userData.vrroomPanelAction === 'string') {
-                action = node.userData.vrroomPanelAction;
-            }
-            if (node === this.group) {
-                inside = true;
-                break;
-            }
-            node = node.parent;
-        }
-        if (!inside) {
+        const action = this.actionOf(object3d);
+        if (action === null) {
             return false;
         }
-        if (action && action !== 'panel') {
+        if (action !== 'panel') {
             this.act(action);
         }
         return true;
@@ -1075,214 +900,6 @@ class XrPanels {
         }
     }
 
-    /**
-     * Lay out a card and create its meshes.
-     *
-     * @param {Object} card The card.
-     */
-    build(card) {
-        const ctx = this.measure;
-        const rtl = isRtl();
-        const inner = CANVAS_WIDTH - 2 * PAD;
-        const blocks = [];
-        let y = PAD;
-
-        if (card.title) {
-            ctx.font = fontOf(STYLES.title);
-            const lines = clampLines(ctx, wrapLines(ctx, card.title, inner), 2, inner);
-            blocks.push({style: STYLES.title, lines: lines, y: y});
-            y += lines.length * STYLES.title.size * LINE + GAP;
-        }
-        let budget = MAX_BODY_LINES;
-        (card.paragraphs || []).forEach((paragraph) => {
-            if (!paragraph.text || budget <= 0) {
-                return;
-            }
-            const style = STYLES[paragraph.style] || STYLES.body;
-            ctx.font = fontOf(style);
-            const lines = clampLines(ctx, wrapLines(ctx, paragraph.text, inner), budget, inner);
-            budget -= lines.length;
-            blocks.push({style: style, lines: lines, y: y});
-            y += lines.length * style.size * LINE + GAP;
-        });
-
-        const rects = [];
-        (card.choices || []).forEach((choice) => {
-            ctx.font = fontOf(STYLES.body);
-            const lines = clampLines(ctx, wrapLines(ctx, choice.label, inner - 2 * 28), MAX_CHOICE_LINES, inner - 2 * 28);
-            const height = Math.round(lines.length * STYLES.body.size * LINE + 2 * 18);
-            rects.push({button: choice, lines: lines, x: PAD, y: y, w: inner, h: height});
-            y += height + 12;
-        });
-        if (card.choices && card.choices.length) {
-            y += GAP - 12;
-        }
-
-        const buttons = card.buttons || [];
-        if (buttons.length) {
-            ctx.font = fontOf(STYLES.body);
-            let x = 0;
-            let row = [];
-            const flush = () => {
-                let left = rtl ? CANVAS_WIDTH - PAD : PAD;
-                row.forEach((r) => {
-                    r.x = rtl ? left - r.w : left;
-                    r.y = y;
-                    left += rtl ? -(r.w + GAP) : r.w + GAP;
-                    rects.push(r);
-                });
-                y += BUTTON_HEIGHT + GAP;
-                row = [];
-                x = 0;
-            };
-            buttons.forEach((button) => {
-                const lines = clampLines(ctx, wrapLines(ctx, button.label, inner - 2 * 30), 1, inner - 2 * 30);
-                const w = Math.min(inner, Math.ceil(ctx.measureText(lines[0] || '').width) + 2 * 30);
-                if (row.length && x + w > inner) {
-                    flush();
-                }
-                row.push({button: button, lines: lines, w: w, h: BUTTON_HEIGHT});
-                x += w + GAP;
-            });
-            flush();
-            y -= GAP;
-        }
-        const height = Math.max(160, Math.ceil(y + PAD));
-        this.panelheight = height;
-
-        this.buildBackground(blocks, height, rtl);
-        rects.forEach((rect) => this.buildButton(rect, height, rtl));
-    }
-
-    /**
-     * Create the panel plane with its text.
-     *
-     * @param {Object[]} blocks Text blocks {style, lines, y}.
-     * @param {number} height Canvas height (px).
-     * @param {boolean} rtl Right to left.
-     */
-    buildBackground(blocks, height, rtl) {
-        const canvas = document.createElement('canvas');
-        canvas.width = CANVAS_WIDTH;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx.direction = rtl ? 'rtl' : 'ltr';
-        roundRect(ctx, 2, 2, CANVAS_WIDTH - 4, height - 4, 28);
-        ctx.fillStyle = 'rgba(248, 249, 250, 0.97)';
-        ctx.fill();
-        ctx.lineWidth = 4;
-        ctx.strokeStyle = '#495057';
-        ctx.stroke();
-        ctx.textBaseline = 'top';
-        ctx.textAlign = rtl ? 'right' : 'left';
-        const x = rtl ? CANVAS_WIDTH - PAD : PAD;
-        blocks.forEach((block) => {
-            ctx.font = fontOf(block.style);
-            ctx.fillStyle = block.style.colour;
-            block.lines.forEach((line, index) => {
-                ctx.fillText(line, x, block.y + index * block.style.size * LINE);
-            });
-        });
-        const mesh = this.planeMesh(canvas, CANVAS_WIDTH, height, 1000);
-        mesh.userData.vrroomPanelAction = 'panel';
-        this.group.add(mesh);
-        this.meshes.push(mesh);
-        this.targets.push(mesh);
-    }
-
-    /**
-     * Create one button plane in front of the panel.
-     *
-     * @param {Object} rect {button: {action, label, look}, lines, x, y, w, h} in panel pixels.
-     * @param {number} height Panel canvas height (px).
-     * @param {boolean} rtl Right to left.
-     */
-    buildButton(rect, height, rtl) {
-        const look = LOOKS[rect.button.look] || LOOKS.secondary;
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(2, Math.round(rect.w));
-        canvas.height = Math.max(2, Math.round(rect.h));
-        const ctx = canvas.getContext('2d');
-        ctx.direction = rtl ? 'rtl' : 'ltr';
-        roundRect(ctx, 3, 3, canvas.width - 6, canvas.height - 6, 16);
-        ctx.fillStyle = look.fill;
-        ctx.fill();
-        ctx.lineWidth = rect.button.selected ? 6 : 3;
-        ctx.strokeStyle = look.stroke;
-        ctx.stroke();
-        ctx.font = fontOf(STYLES.body);
-        ctx.fillStyle = look.text;
-        ctx.textBaseline = 'middle';
-        const isChoice = rect.button.action.startsWith('choice:');
-        let x = canvas.width / 2;
-        if (isChoice) {
-            ctx.textAlign = rtl ? 'right' : 'left';
-            x = rtl ? canvas.width - 28 : 28;
-        } else {
-            ctx.textAlign = 'center';
-        }
-        const lineheight = STYLES.body.size * LINE;
-        const top = canvas.height / 2 - ((rect.lines.length - 1) * lineheight) / 2;
-        rect.lines.forEach((line, index) => {
-            ctx.fillText(line, x, top + index * lineheight);
-        });
-        const mesh = this.planeMesh(canvas, canvas.width, canvas.height, 1001);
-        mesh.position.set(
-            (rect.x + rect.w / 2 - CANVAS_WIDTH / 2) * PX,
-            (height / 2 - (rect.y + rect.h / 2)) * PX,
-            0.004
-        );
-        mesh.userData.vrroomPanelAction = rect.button.action;
-        mesh.name = `vrroom-xr-panel-${rect.button.action}`;
-        this.group.add(mesh);
-        this.meshes.push(mesh);
-        this.targets.push(mesh);
-    }
-
-    /**
-     * A plane showing a canvas, drawn over the room so walls never cut through the panel.
-     *
-     * @param {HTMLCanvasElement} canvas The canvas.
-     * @param {number} w Width (px).
-     * @param {number} h Height (px).
-     * @param {number} order Render order.
-     * @returns {Object} THREE.Mesh
-     */
-    planeMesh(canvas, w, h, order) {
-        const THREE = this.THREE;
-        const texture = new THREE.CanvasTexture(canvas);
-        texture.colorSpace = THREE.SRGBColorSpace;
-        const material = new THREE.MeshBasicMaterial({
-            map: texture,
-            transparent: true,
-            depthTest: false,
-            depthWrite: false,
-            toneMapped: false,
-        });
-        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w * PX, h * PX), material);
-        mesh.renderOrder = order;
-        return mesh;
-    }
-
-    /**
-     * Remove and dispose the current meshes.
-     */
-    clearMeshes() {
-        this.meshes.forEach((mesh) => {
-            this.group.remove(mesh);
-            if (mesh.material) {
-                if (mesh.material.map) {
-                    mesh.material.map.dispose();
-                }
-                mesh.material.dispose();
-            }
-            if (mesh.geometry) {
-                mesh.geometry.dispose();
-            }
-        });
-        this.meshes = [];
-        this.targets = [];
-    }
 }
 
 /**
