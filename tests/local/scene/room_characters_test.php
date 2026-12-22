@@ -43,7 +43,7 @@ final class room_characters_test extends \advanced_testcase {
         $this->assertSame(['c-airport-checkin', 'c-airport-security', 'c-airport-guard-2'], array_column($people, 'id'));
         $this->assertSame('Check-in agent', $people[0]['name']);
         $this->assertSame(get_string('npc_airport_checkin_a', 'mod_vrroom'), $people[0]['dialogue']['lines']['a']['text']);
-        $this->assertSame('To Paris.', $people[0]['dialogue']['lines']['a']['replies'][0]['text']);
+        $this->assertSame('To Edinburgh.', $people[0]['dialogue']['lines']['a']['replies'][0]['text']);
         $this->assertSame('roleplay:checkin:b', $people[0]['place']['spot']);
         $this->assertSame('roleplay:security:b', $people[1]['place']['spot']);
         $this->assertSame([], room_characters::examples_for(['type' => 'pack', 'pack' => 'vrroom', 'room' => 'cafe-bar']));
@@ -72,7 +72,8 @@ final class room_characters_test extends \advanced_testcase {
     }
 
     /**
-     * Every text the airport's people say or answer: the example people, and the people of the airport story.
+     * Every text the airport's people say or answer (the example people, and the people of the airport story), and what the
+     * airport's role-play cards ask of a student ('role-play/<string>').
      *
      * @return array Texts by 'person/line'.
      */
@@ -92,6 +93,11 @@ final class room_characters_test extends \advanced_testcase {
                         $texts["{$from}/{$person['id']}/{$id}/{$n}"] = $text;
                     }
                 }
+            }
+        }
+        foreach (get_string_manager()->load_component_strings('mod_vrroom', 'en') as $key => $text) {
+            if (preg_match('/^roleplay_airport_.+_prompt$/', $key)) {
+                $texts["role-play/{$key}"] = $text;
             }
         }
         return $texts;
@@ -168,11 +174,34 @@ final class room_characters_test extends \advanced_testcase {
                 }
             }
         }
-        // The check-in example: "To Paris." is answered with that flight's gate.
+        // The check-in example: "To Edinburgh." is answered with that flight's gate.
         $pass = get_string('npc_airport_checkin_c', 'mod_vrroom');
-        if (!str_contains($pass, "gate {$boards['departures']['Paris']['gate']},")) {
-            $wrong[] = "example: Paris is gate {$boards['departures']['Paris']['gate']}: {$pass}";
+        if (!str_contains($pass, "gate {$boards['departures']['Edinburgh']['gate']},")) {
+            $wrong[] = "example: Edinburgh is gate {$boards['departures']['Edinburgh']['gate']}: {$pass}";
         }
         $this->assertSame([], $wrong);
+    }
+
+    /**
+     * A role-play card sends a student only to a city that the people at that desk can be told: the example agent, and the
+     * airport story's (VR Assign, 2026-12-22: the card said Edinburgh, and the example agent could only be told "To Paris.").
+     */
+    public function test_the_airports_role_play_cards_agree_with_its_people(): void {
+        $boards = json_decode(file_get_contents(__DIR__ . '/../../fixtures/airport-boards.json'), true);
+        $texts = self::airport_texts();
+        $of = fn(string $from): array => array_filter($texts, fn($where) => str_starts_with($where, $from), ARRAY_FILTER_USE_KEY);
+        $cities = fn(string $text): array => array_values(array_filter(
+            array_keys($boards['departures']),
+            fn($city) => str_contains($text, $city)
+        ));
+        $cards = $of('role-play/');
+        $this->assertCount(8, $cards);
+        $this->assertSame(['Edinburgh'], $cities($cards['role-play/roleplay_airport_checkin_a_prompt']));
+        foreach (['example/c-airport-checkin/', 'story/c-airport-checkin-agent/'] as $agent) {
+            $said = $cities(implode(' ', $of($agent)));
+            foreach ($cards as $where => $text) {
+                $this->assertSame([], array_values(array_diff($cities($text), $said)), "{$where}, {$agent}");
+            }
+        }
     }
 }
