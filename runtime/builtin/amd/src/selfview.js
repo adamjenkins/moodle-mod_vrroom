@@ -98,9 +98,10 @@ const FOLLOW = Object.freeze({back: 1.3, side: 0.42, rise: 0.18, ahead: 6, lift:
  * @var {Object} The follow view over a shoulder on a portrait screen (aspect under 1; phone pass 2026-12-15 at 390x844:
  * FOLLOW's step left the avatar big and low, the touch joystick, 25% up on the left, on its body): further back, higher
  * and looking down at the ground ahead (ahead, lift), and less aside, so the avatar, a fifth of the height, stands above
- * and to the right of the joystick (tests/js/followportrait.test.mjs).
+ * and to the right of the joystick, on a phone 360 px wide too (tests/js/followportrait.test.mjs). With a wall close
+ * behind there is no room for it: FOLLOW's own then, and between the two by the room there is (followRoom()).
  */
-const FOLLOW_PORTRAIT = Object.freeze(Object.assign({}, FOLLOW, {back: 2.6, side: 0.2, rise: 0.6, ahead: 4, lift: -1.6}));
+const FOLLOW_PORTRAIT = Object.freeze(Object.assign({}, FOLLOW, {back: 2.6, side: 0.15, rise: 0.6, ahead: 4, lift: -1.6}));
 /**
  * @var {Object} The follow view's whole-avatar level, m and radians: the camera at least distance from the middle of the
  * avatar (further when the view is too narrow to show it all), rise above level, looking at that middle; height: a
@@ -205,6 +206,8 @@ export const createSelfView = (THREE, env) => {
     // when it was last placed (ms).
     let followat = null;
     let followwas = null;
+    /** How much of the portrait step the look has now (followRoom(), eased); null: none yet. */
+    let followroom = null;
     let followms = 0;
     // Walls faded in the way of the follow camera, flying through walls: mesh → {material (its own), faded (the
     // see-through copies), seen (in the way this frame)}.
@@ -586,6 +589,7 @@ export const createSelfView = (THREE, env) => {
         selfopacity = 1;
         followat = null;
         followwas = null;
+        followroom = null;
         if (!following) {
             return;
         }
@@ -643,11 +647,32 @@ export const createSelfView = (THREE, env) => {
     };
 
     /**
-     * The follow view's step over a shoulder: FOLLOW, or FOLLOW_PORTRAIT on a portrait screen.
+     * The follow view's step over a shoulder: FOLLOW; on a portrait screen FOLLOW_PORTRAIT, or between the two.
      *
+     * @param {number} room How much of the portrait step there is room for, 0 (FOLLOW) to 1.
      * @returns {Object}
      */
-    const followStep = () => (Number(env.camera.aspect) < 1 ? FOLLOW_PORTRAIT : FOLLOW);
+    const followStep = (room) => {
+        if (!(Number(env.camera.aspect) < 1)) {
+            return FOLLOW;
+        }
+        const step = {};
+        ['back', 'side', 'rise', 'ahead', 'lift'].forEach((key) => {
+            step[key] = FOLLOW[key] + (FOLLOW_PORTRAIT[key] - FOLLOW[key]) * room;
+        });
+        return step;
+    };
+
+    /**
+     * How much of the portrait step the walls leave room for: 1 the whole of it, 0 no more than FOLLOW's own step back.
+     * Pulled in by a wall and still looking down, the portrait camera showed the own back large, faded, over the whole
+     * view (the rods room's start, a wall 0.7 m behind; frames of 2026-12-22).
+     *
+     * @param {Object} best What followPlace() found for the whole portrait step.
+     * @returns {number}
+     */
+    const followRoom = (best) => Math.max(0, Math.min(1, (best.reach / best.length * FOLLOW_PORTRAIT.back - FOLLOW.back)
+        / (FOLLOW_PORTRAIT.back - FOLLOW.back)));
 
     /**
      * Where the follow camera should be: over the chosen shoulder (the look's right, yaw θ: (cos θ, 0, −sin θ), or its
@@ -658,12 +683,12 @@ export const createSelfView = (THREE, env) => {
      * @param {Object} ahead THREE.Vector3 the look (unit).
      * @param {number} yaw The look's yaw (radians).
      * @param {boolean} ghost Flying through walls.
+     * @param {Object} step The step over the shoulder (followStep()).
      * @returns {Object} {aside (THREE.Vector3), way (unit, from the head), length (m, a full step), reach (m, what the
      *     walls leave), hits (what is in the way), point (THREE.Vector3, where the camera goes: a full shoulder aside when
      *     pulled in)}
      */
-    const followPlace = (head, ahead, yaw, ghost) => {
-        const step = followStep();
+    const followPlace = (head, ahead, yaw, ghost, step) => {
         const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
         const own = avatar.group;
         const mine = (h) => !isIn(h.object, own);
@@ -699,6 +724,42 @@ export const createSelfView = (THREE, env) => {
             }
         }
         return best;
+    };
+
+    /**
+     * What followPlace() finds for this screen: on a portrait one the portrait step, or as much of it as the walls leave room for.
+     *
+     * @param {Object} head THREE.Vector3 the own avatar's head.
+     * @param {Object} ahead THREE.Vector3 the look (unit).
+     * @param {number} yaw The look's yaw (radians).
+     * @param {boolean} ghost Flying through walls.
+     * @returns {Object} {best (followPlace()'s), room (0 to 1, followStep()'s)}
+     */
+    const followFit = (head, ahead, yaw, ghost) => {
+        const step = followStep(1);
+        const best = followPlace(head, ahead, yaw, ghost, step);
+        const room = step === FOLLOW ? 1 : followRoom(best);
+        return {best: room < 1 ? followPlace(head, ahead, yaw, ghost, followStep(room)) : best, room: room};
+    };
+
+    /**
+     * The point the follow camera looks at, eased as its place is: a pillar passed behind tilts the view gently.
+     *
+     * @param {Object} head THREE.Vector3 the own avatar's head.
+     * @param {Object} ahead THREE.Vector3 the look (unit).
+     * @param {Object} aside THREE.Vector3 the shoulder's offset.
+     * @param {number} room How much of the portrait step there is room for now.
+     * @param {number} dt Seconds since the last frame (0: at once).
+     * @returns {Object} THREE.Vector3
+     */
+    const followLook = (head, ahead, aside, room, dt) => {
+        const reduced = typeof env.reduced === 'function' && !!env.reduced();
+        followroom = followroom === null || reduced || !dt ? room
+            : followroom + (room - followroom) * (1 - Math.exp(-dt / FOLLOW.ease));
+        const step = followStep(followroom);
+        const towards = head.clone().addScaledVector(ahead, step.ahead).add(aside);
+        towards.y += step.lift;
+        return towards;
     };
 
     /**
@@ -738,7 +799,7 @@ export const createSelfView = (THREE, env) => {
         }
         const ahead = new THREE.Vector3(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
         const ghost = typeof env.movement === 'function' && env.movement() === 'noclip';
-        const best = followPlace(head, ahead, yaw, ghost);
+        const {best, room} = followFit(head, ahead, yaw, ghost);
         const {aside, length, reach, point} = best;
         fadeWalls(ghost ? best.hits.filter((h) => h.distance <= length) : []);
         const before = followms;
@@ -748,9 +809,7 @@ export const createSelfView = (THREE, env) => {
         view.aspect = env.camera.aspect;
         view.fov = env.camera.fov;
         view.updateProjectionMatrix();
-        const towards = head.clone().addScaledVector(ahead, followStep().ahead).add(aside);
-        towards.y += followStep().lift;
-        view.lookAt(towards);
+        view.lookAt(followLook(head, ahead, aside, room, before ? Math.max(0, (nowms - before) / 1000) : 0));
         view.updateMatrixWorld(true);
     };
 

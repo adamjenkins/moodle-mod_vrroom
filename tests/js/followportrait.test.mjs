@@ -41,12 +41,18 @@ const wait = () => new Promise((resolve) => setTimeout(resolve, 0));
 /** The phone of the pass: 390x844 CSS px; the viewer widens a portrait view to MAX_FOV 110 (viewer.js:135, :4075). */
 const PHONE = {width: 390, height: 844, fov: 110};
 
+/** A narrower phone, as wide a view. */
+const NARROW = {width: 360, height: 740, fov: 110};
+
 /**
  * The joystick on that screen, in normalised device coordinates: 120 px square, 1rem from the left, its bottom 25% up
  * (styles.css .vrroom-stick).
+ *
+ * @param {Object} phone {width, height}
+ * @returns {Object} {left, right, bottom, top}
  */
-const STICK = {left: 16 / PHONE.width * 2 - 1, right: 136 / PHONE.width * 2 - 1,
-    bottom: 0.25 * 2 - 1, top: (0.25 * PHONE.height + 120) / PHONE.height * 2 - 1};
+const stickOn = (phone) => ({left: 16 / phone.width * 2 - 1, right: 136 / phone.width * 2 - 1,
+    bottom: 0.25 * 2 - 1, top: (0.25 * phone.height + 120) / phone.height * 2 - 1});
 
 /** An element that keeps its listeners and attributes. */
 const element = () => ({addEventListener: noop, removeEventListener: noop, setAttribute: noop,
@@ -57,13 +63,21 @@ const element = () => ({addEventListener: noop, removeEventListener: noop, setAt
  *
  * @param {number} level 1 right shoulder, 2 left.
  * @param {Object} camera The viewer's camera (its fov and aspect).
+ * @param {number|null} wall Metres to a wall behind the visitor, null for open floor.
  * @returns {Promise<Object>} The follow camera.
  */
-const followCamera = async(level, camera) => {
+const followCamera = async(level, camera, wall = null) => {
+    const walls = [];
+    if (wall !== null) {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(20, 6, 0.2), new THREE.MeshBasicMaterial());
+        mesh.position.set(0, 3, wall + 0.1);
+        mesh.updateMatrixWorld(true);
+        walls.push(mesh);
+    }
     const avatar = {group: new THREE.Group(), setGround: noop, sit: noop, stand: noop, update: noop, dispose: noop,
         setPose: noop, setLabelShown: noop};
     const view = createSelfView(THREE, {camera: camera, canvas: element(), stage: element(), followbutton: element(),
-        scene: {add: noop}, seatOf: () => null, look: () => ({yaw: 0, pitch: 0}), obstacles: () => [], isXr: () => false,
+        scene: {add: noop}, seatOf: () => null, look: () => ({yaw: 0, pitch: 0}), obstacles: () => walls, isXr: () => false,
         standing: () => ({position: [0, 0, 0], yaw: 0}), flying: () => false, movement: () => 'walk', reduced: () => true,
         loadModel: () => Promise.resolve({createAvatar: () => avatar}), selflook: {}, name: 'Me', follow: level,
         saveFollow: noop, announce: noop, strings: {}});
@@ -89,17 +103,55 @@ const avatarBox = (camera) => {
         hip: new THREE.Vector3(0, 0.95, 0).project(camera).y};
 };
 
-[1, 2].forEach((level) => {
-    test(`portrait phone, follow level ${level}: the avatar clear of the joystick, a fair size, its body above it`, async() => {
-        const camera = await followCamera(level, new THREE.PerspectiveCamera(PHONE.fov, PHONE.width / PHONE.height,
-            0.05, 100));
-        const box = avatarBox(camera);
-        const overlaps = box.left < STICK.right && box.right > STICK.left && box.bottom < STICK.top && box.top > STICK.bottom;
-        assert.ok(!overlaps, `the avatar ${JSON.stringify(box)} off the joystick ${JSON.stringify(STICK)}`);
-        assert.ok(box.hip > STICK.top, `its body (from the hips up) above the joystick: hips ${box.hip}, stick top ${STICK.top}`);
+/**
+ * A phone's own camera.
+ *
+ * @param {Object} phone {width, height, fov}
+ * @returns {Object}
+ */
+const phoneCamera = (phone) => new THREE.PerspectiveCamera(phone.fov, phone.width / phone.height, 0.05, 100);
+
+[PHONE, NARROW].forEach((phone) => [1, 2].forEach((level) => {
+    test(`portrait phone ${phone.width}, follow level ${level}: the avatar clear of the joystick, a fair size`, async() => {
+        const box = avatarBox(await followCamera(level, phoneCamera(phone)));
+        const stick = stickOn(phone);
+        const overlaps = box.left < stick.right && box.right > stick.left && box.bottom < stick.top && box.top > stick.bottom;
+        assert.ok(!overlaps, `the avatar ${JSON.stringify(box)} off the joystick ${JSON.stringify(stick)}`);
+        assert.ok(box.hip > stick.top, `its body (from the hips up) above the joystick: hips ${box.hip}, stick top ${stick.top}`);
         assert.ok(box.top - box.bottom > 0.3, `still a fair size: ${((box.top - box.bottom) / 2 * 100).toFixed(0)}% of the height`);
         assert.ok(box.top < 0.5 && box.bottom > -0.9, `on the screen, under the toolbar: ${box.bottom}..${box.top}`);
     });
+}));
+
+/**
+ * How far below level a camera looks, in degrees.
+ *
+ * @param {Object} camera
+ * @returns {number}
+ */
+const down = (camera) => -Math.asin(camera.getWorldDirection(new THREE.Vector3()).y) * 180 / Math.PI;
+
+test('portrait phone, a wall close behind: over the shoulder looking ahead, not down onto the own back', async() => {
+    for (const wall of [0.5, 0.7, 1, 1.3]) {
+        const camera = await followCamera(1, phoneCamera(PHONE), wall);
+        assert.ok(camera.position.z < wall, `in front of the wall at ${wall} m: ${camera.position.z}`);
+        assert.ok(down(camera) < 5, `a wall ${wall} m behind: it looks ${down(camera).toFixed(1)} degrees down`);
+        const middle = new THREE.Vector3(0, 1.6, 0).project(camera).x;
+        assert.ok(middle < -0.3, `a wall ${wall} m behind: the head beside the middle of the view, at ${middle.toFixed(2)}`);
+    }
+});
+
+test('portrait phone, walking away from a wall: the view changes little by little, no jump', async() => {
+    let before = null;
+    for (let wall = 0.6; wall < 3.6; wall += 0.1) {
+        const now = await followCamera(1, phoneCamera(PHONE), wall);
+        if (before) {
+            assert.ok(Math.abs(down(now) - down(before)) < 3, `at ${wall.toFixed(1)} m: ${down(before)} to ${down(now)} degrees`);
+            assert.ok(now.position.distanceTo(before.position) < 0.25, `at ${wall.toFixed(1)} m: the camera jumped`);
+        }
+        before = now;
+    }
+    assert.ok(down(before) > 10, 'and far from it the portrait framing: ' + down(before));
 });
 
 test('a landscape screen keeps the follow view\'s framing: a step behind, over the shoulder, a little above', async() => {
