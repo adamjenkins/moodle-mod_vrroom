@@ -33,6 +33,12 @@ use mod_vrroom\local\story\checker;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class check_story extends external_api {
+    /** @var float The longest a check walks a story's orders for a page or the editor (s). */
+    const SECONDS = 2.0;
+
+    /** @var float And on a command line (s). */
+    const SECONDS_CLI = 60.0;
+
     /**
      * Parameters.
      *
@@ -72,7 +78,16 @@ class check_story extends external_api {
         }
         // The checker reads each room's seats, poles and pads: only rooms this activity may use.
         \mod_vrroom\local\editor\editor_manager::refuse_foreign_rooms($document['scenes'], (int)$cm->instance);
-        return ['problems' => checker::check($document['scenes'], $document['graph'])];
+        return ['problems' => checker::check($document['scenes'], $document['graph'], checker::MAX_STATES, self::seconds())];
+    }
+
+    /**
+     * How long a check may take: somebody waits for a page or for the editor; a command line has more time.
+     *
+     * @return float seconds
+     */
+    private static function seconds(): float {
+        return CLI_SCRIPT && !PHPUNIT_TEST ? self::SECONDS_CLI : self::SECONDS;
     }
 
     /**
@@ -84,13 +99,14 @@ class check_story extends external_api {
     public static function problems_of(int $vrroomid): array {
         $scenes = instance_manager::get_scenes($vrroomid);
         $graph = instance_manager::get_graph($vrroomid);
-        // A walk can take a second for a story of the airport's size: kept by what the story is (and the checker's
-        // version and the language), so the activity page asks again only after a change.
+        // A walk can take a second for a story of the airport's size, two at most for any: kept by what the story is (and
+        // the checker's version and the language), so the activity page asks again only after a change.
         $cache = \cache::make_from_params(\cache_store::MODE_APPLICATION, 'mod_vrroom', 'storycheck');
         $key = sha1(checker::VERSION . '|' . current_language() . '|' . json_encode($scenes) . '|' . json_encode($graph));
         $problems = $cache->get($key);
         if (!is_array($problems)) {
-            $problems = checker::check($scenes, $graph);
+            // Kept too when its time stopped it, saying that not every order was checked: a page never pays twice.
+            $problems = checker::check($scenes, $graph, checker::MAX_STATES, self::seconds());
             $cache->set($key, $problems);
         }
         return $problems;

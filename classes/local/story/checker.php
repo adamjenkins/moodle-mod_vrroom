@@ -97,6 +97,12 @@ final class checker {
     private int $maxstates = self::MAX_STATES;
     /** @var bool Whether a clock time that fails or ends the attempt is ignored (to tell a deadline from a dead end). */
     private bool $nodeadline = false;
+    /** @var float When the walk stops (microtime), 0 without a limit. */
+    private float $until = 0.0;
+    /** @var int The memory in use at which the walk stops (bytes). */
+    private int $mostmemory = PHP_INT_MAX;
+    /** @var bool Whether the last walk stopped before every order was walked: nothing is claimed about the rest. */
+    private bool $cut = false;
     /** @var string[] Required tasks done in some order of the last walk. */
     private array $ever = [];
     /** @var array<string,bool> Every ending id something refers to. */
@@ -113,11 +119,20 @@ final class checker {
      * @param array $scenes the activity's scene documents, start room first (instance_manager::get_scenes())
      * @param array $graph the activity's graph (instance_manager::get_graph())
      * @param int $maxstates most story states to walk (tests use fewer)
+     * @param float $seconds the time after which the walk of the orders stops, 0 without a limit (what needs no walk is
+     *     always found)
      * @return array[] the problems, errors first
      */
-    public static function check(array $scenes, array $graph, int $maxstates = self::MAX_STATES): array {
+    public static function check(
+        array $scenes,
+        array $graph,
+        int $maxstates = self::MAX_STATES,
+        float $seconds = 0.0
+    ): array {
         $checker = new self();
         $checker->maxstates = max(1, $maxstates);
+        $checker->until = $seconds > 0 ? microtime(true) + $seconds : 0.0;
+        $checker->mostmemory = self::memory_to_use(memory_get_usage(), (string)ini_get('memory_limit'));
         $checker->read(array_values(array_filter($scenes, 'is_array')), $graph);
         $checker->check_places();
         $checker->check_labels();
@@ -131,6 +146,27 @@ final class checker {
         $problems = $checker->problems;
         usort($problems, fn($a, $b) => $order[$a['severity']] <=> $order[$b['severity']]);
         return $problems;
+    }
+
+    /**
+     * The memory in use at which a walk stops: half of what PHP still allows, as the page around it needs some too.
+     *
+     * @param int $used bytes in use now
+     * @param string $limit PHP's memory_limit ('256M', '-1')
+     * @return int bytes
+     */
+    public static function memory_to_use(int $used, string $limit): int {
+        $most = (int)get_real_size($limit);
+        return $most > 0 ? $used + intdiv(max(0, $most - $used), 2) : PHP_INT_MAX;
+    }
+
+    /**
+     * Whether the time or the memory for walking the story's orders is used up.
+     *
+     * @return bool
+     */
+    private function used_up(): bool {
+        return ($this->until > 0 && microtime(true) >= $this->until) || memory_get_usage() >= $this->mostmemory;
     }
 
     /**
@@ -711,21 +747,22 @@ final class checker {
     // The walk.
 
     /**
-     * Walk every order of story steps, breadth first, and report what goes wrong on the way.
+     * Walk every order of story steps, breadth first, and report what goes wrong on the way. It stops at the most states, or
+     * when its time or memory is used up, and says so.
      */
     private function walk(): void {
         $start = $this->settle(['facts' => [], 'hidden' => $this->initial_hidden(), 'items' => [], 'clock' => 0,
             'end' => null], null);
-        $states = [self::key($start) => $start];
-        $parent = [self::key($start) => null];
+        // The states by number, in the order they are found, which is the order they are walked in.
+        $states = [$start];
+        $numbers = [self::key($start) => 0];
+        $parent = [null];
         $children = [];
-        $queue = [self::key($start)];
         $starts = [];
         $boxed = [];
         $this->check_boxed($start, null, null, $boxed);
-        $capped = 0;
-        while ($queue) {
-            $key = array_shift($queue);
+        $this->cut = false;
+        for ($key = 0; $key < count($states); $key++) {
             $state = $states[$key];
             $children[$key] = [];
             if ($state['end'] !== null) {
@@ -735,25 +772,39 @@ final class checker {
             foreach ($this->steps($state) as $step) {
                 $next = $this->settle($this->apply($state, $step), $step);
                 $nextkey = self::key($next);
-                $children[$key][] = $nextkey;
-                if (isset($states[$nextkey])) {
+                if (isset($numbers[$nextkey])) {
+                    $children[$key][] = $numbers[$nextkey];
                     continue;
                 }
-                if (count($states) >= $this->maxstates) {
-                    $capped++;
-                    continue;
+                if (count($states) >= $this->maxstates || $this->used_up()) {
+                    // Nothing more is claimed from here on, so going on would only cost.
+                    $this->cut = true;
+                    break 2;
                 }
-                $states[$nextkey] = $next;
-                $parent[$nextkey] = [$key, $step];
-                $queue[] = $nextkey;
+                $number = count($states);
+                $states[] = $next;
+                $numbers[$nextkey] = $number;
+                $children[$key][] = $number;
+                $parent[] = [$key, $step];
                 $this->check_boxed($next, $state, $step, $boxed);
             }
         }
-        if ($capped) {
-            $this->problem('too_big', 'notice', ['states' => count($states), 'left' => $capped], []);
+        if ($this->cut) {
+            $this->too_big(count($states), count($states) - $key);
         }
-        $this->report_starts($starts, $capped > 0);
-        $this->report_ends($states, $parent, $children, $capped > 0);
+        unset($numbers);
+        $this->report_starts($starts, $this->cut);
+        $this->report_ends($states, $parent, $children, $this->cut);
+    }
+
+    /**
+     * Say that not every order was checked.
+     *
+     * @param int $states the states checked
+     * @param int $left the states whose further orders were not (at least)
+     */
+    private function too_big(int $states, int $left): void {
+        $this->problem('too_big', 'notice', ['states' => $states, 'left' => $left], []);
     }
 
     /**
@@ -1390,9 +1441,9 @@ final class checker {
     /**
      * Report what the walk found about the end of the story: tasks never done, dead ends, a deadline first.
      *
-     * @param array $states
-     * @param array $parent
-     * @param array $children
+     * @param array[] $states by number
+     * @param array $parent state => [the state it came from, the step], null for the first
+     * @param array[] $children state => the states that follow it
      * @param bool $capped
      */
     private function report_ends(array $states, array $parent, array $children, bool $capped): void {
@@ -1409,6 +1460,7 @@ final class checker {
         $missing = array_values(array_filter($this->required, fn($id) => empty($ever[$id])));
         if ($missing && !$capped) {
             $late = [];
+            $cut = false;
             if (!$this->nodeadline && $this->times) {
                 // Walk again with the clock's endings ignored: a task done then is one the deadline cuts off.
                 $again = clone $this;
@@ -1418,6 +1470,7 @@ final class checker {
                 $again->times = array_diff_key($this->times, array_flip($this->deadlines));
                 $again->walk();
                 $late = array_values(array_intersect($missing, $again->ever));
+                $cut = $again->cut;
             }
             if ($late) {
                 $this->problem(
@@ -1426,6 +1479,11 @@ final class checker {
                     ['tasks' => implode('; ', array_map([$this, 'task_name'], $late))],
                     array_map(fn($id) => ['objective', $id], $late)
                 );
+            }
+            if ($cut) {
+                // Whether the deadline or something else keeps the other tasks from being done was not found out.
+                $this->too_big(count($states), 1);
+                return;
             }
             foreach (array_diff($missing, $late) as $id) {
                 $this->problem('task_unreachable', 'error', ['task' => $this->task_name($id)], [['objective', $id]]);
@@ -1442,17 +1500,23 @@ final class checker {
                 $good[$key] = true;
             }
         }
-        do {
-            $more = false;
-            foreach ($children as $key => $next) {
-                if (empty($good[$key]) && array_filter($next, fn($k) => !empty($good[$k]))) {
-                    $good[$key] = true;
-                    $more = true;
+        $before = [];
+        foreach ($children as $key => $next) {
+            foreach ($next as $k) {
+                $before[$k][] = $key;
+            }
+        }
+        $todo = array_keys($good);
+        while ($todo) {
+            foreach ($before[array_pop($todo)] ?? [] as $k) {
+                if (empty($good[$k])) {
+                    $good[$k] = true;
+                    $todo[] = $k;
                 }
             }
-        } while ($more);
-        $startkey = array_key_first($states);
-        if (empty($good[$startkey])) {
+        }
+        unset($before);
+        if (empty($good[0])) {
             $deadline = false;
             foreach ($states as $state) {
                 $deadline = $deadline || $state['end'] === 'failed';
@@ -1467,6 +1531,10 @@ final class checker {
         foreach ($states as $key => $state) {
             if (!empty($good[$key]) || $state['end'] !== null || !$parent[$key] || empty($good[$parent[$key][0]])) {
                 continue;
+            }
+            if ($this->used_up()) {
+                $this->too_big(count($states), count($states) - $key);
+                return;
             }
             $lost = $this->lost_tasks($key, $states, $children);
             $group = implode(',', $lost);
@@ -1491,12 +1559,12 @@ final class checker {
     /**
      * The required tasks that no state after this one ever completes.
      *
-     * @param string $key
-     * @param array $states
-     * @param array $children
+     * @param int $key
+     * @param array[] $states
+     * @param array[] $children
      * @return string[]
      */
-    private function lost_tasks(string $key, array $states, array $children): array {
+    private function lost_tasks(int $key, array $states, array $children): array {
         $seen = [$key => true];
         $todo = [$key];
         $done = [];

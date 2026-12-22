@@ -522,4 +522,58 @@ final class checker_test extends \basic_testcase {
         $message = self::problem($story(['objective' => 'q2']), 'tour_wait_locked')['message'];
         $this->assertStringContainsString('Question 1', $message);
     }
+
+    /**
+     * A story of things to use in any order, each of which closes something: every one doubles the number of orders.
+     *
+     * @param int $things how many
+     * @return array ['scenes' => array, 'graph' => array]
+     */
+    private static function in_any_order(int $things): array {
+        $props = [];
+        $objectives = [];
+        $rules = [];
+        for ($n = 1; $n <= $things; $n++) {
+            // Ids as long as the editor's.
+            $id = 'h-7c0b7a52-9f3e-4c1e-8f5d-00000000000' . $n;
+            $props[] = ['id' => $id, 'kind' => 'hotspot', 'name' => "Tile $n", 'position' => [$n, 1, 0]];
+            $objectives[] = ['id' => "o-$n", 'type' => 'interact', 'target' => $id, 'title' => "Tile $n", 'required' => true];
+            $rules[] = ['id' => "r-$n", 'on' => ['on' => 'event', 'verb' => 'interacted', 'id' => $id],
+                'actions' => [['do' => 'hide', 'target' => "x-$n"]]];
+        }
+        $scene = ['schema' => 'vrroom-scene/1', 'id' => 's', 'name' => 'Croton', 'interactables' => $props];
+        return ['scenes' => [$scene], 'graph' => ['schema' => 'vrroom-graph/1', 'objectives' => $objectives, 'rules' => $rules]];
+    }
+
+    public function test_a_story_with_too_many_orders_costs_little(): void {
+        $story = self::in_any_order(20);
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+        $codes = array_column(checker::check($story['scenes'], $story['graph']), 'code');
+        $this->assertContains('too_big', $codes);
+        $this->assertLessThan(80, round((memory_get_peak_usage() - $before) / 1e6), 'MB for ' . checker::MAX_STATES . ' states');
+    }
+
+    public function test_a_check_stops_by_its_time_and_still_finds_what_needs_no_walk(): void {
+        $story = self::in_any_order(20);
+        $story['scenes'][0]['labels'] = [['id' => 'l-1', 'text' => '', 'position' => [0, 2, 0]]];
+        $all = checker::check($story['scenes'], $story['graph'], 500);
+        $problems = checker::check($story['scenes'], $story['graph'], checker::MAX_STATES, 0.000001);
+        $this->assertSame(array_column($all, 'code'), array_column($problems, 'code'));
+        $this->assertGreaterThan(1, count($problems), 'the label without a text, too');
+        $big = array_values(array_filter($problems, fn($p) => $p['code'] === 'too_big'))[0];
+        $this->assertStringContainsString(': 1 story states were checked', $big['message']);
+    }
+
+    public function test_a_check_leaves_the_page_half_of_the_memory_left(): void {
+        $this->assertSame(156 * 1048576, checker::memory_to_use(56 * 1048576, '256M'));
+        $this->assertSame(PHP_INT_MAX, checker::memory_to_use(56 * 1048576, '-1'));
+        $this->assertSame(300, checker::memory_to_use(300, '200'), 'nothing left');
+    }
+
+    public function test_every_order_is_walked_when_there_is_room(): void {
+        // 2 to the 10th states: all of them, and no word of a limit.
+        $story = self::in_any_order(10);
+        $this->assertSame([], self::found($story, true));
+    }
 }
