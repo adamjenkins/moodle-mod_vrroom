@@ -32,6 +32,7 @@ import {createCutScene, registerScene, validateScript, THROWN_OUT, doorwayPlan, 
     from '../../runtime/builtin/amd/src/cutscene.js';
 import {SCENARIOS, STEP, trace} from './support/cutscene-trace.mjs';
 import {english} from './support/lang-en.mjs';
+import {register} from '../../runtime/builtin/amd/src/actions.js';
 
 /** @var {number} How far off a figure may face from what its move asks (degrees). */
 const TOLERANCE = 10;
@@ -286,4 +287,19 @@ test('a scene with no doors: everyone faces the way each move asks, the person t
     assert.deepEqual(first.look.map((v) => Math.round(v * 100) / 100), [-4, 1.2, 0]);
     assert.deepEqual(at(7000).camera, [-8, 1.8, 9]);
     assert.deepEqual(at(7000).look, [-7, 1, 5]);
+});
+
+test('an action added to the library plays from a cut scene; one the library lacks is refused', async() => {
+    const salute = Object.assign({}, HELMET, {cues: HELMET.cues.map((c) => (c.gesture === 'point' ?
+        Object.assign({}, c, {gesture: 'salute'}) : c))});
+    const context = {characters: ['c-officer']};
+    assert.ok(english(validateScript(salute, context)).some((e) => e.startsWith('cues[0]')), 'not known yet');
+    const remove = register('salute', {ms: 900, needs: ['target'], motion: () => undefined});
+    try {
+        assert.deepEqual(english(validateScript(salute, context)), english(validateScript(HELMET, context)));
+        const {events} = await play(salute);
+        assert.ok(JSON.stringify(events).includes('salute'), JSON.stringify(events));
+    } finally {
+        remove();
+    }
 });

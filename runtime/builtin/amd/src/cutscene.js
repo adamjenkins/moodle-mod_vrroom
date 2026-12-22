@@ -34,6 +34,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {entryOf} from 'vrroomruntime_builtin/actions';
+
 /** @var {number} The scene can be skipped after this long (ms). */
 export const SKIP_AFTER = 1000;
 
@@ -136,16 +138,6 @@ export const sceneOf = (name) => SCENES.get(String(name)) || null;
 export const BEATS = Object.freeze({
     grab: 1500, hall: 3300, shove: 5300, back: 6300, inside: 7500, shut: 7600, standup: 9000, line: 9800, end: 11200,
 });
-
-/** @var {string[]} The poses a cue can ask for (VR Avatar's act(): ACTIONS). */
-export const ACTS = Object.freeze(['armhold', 'push', 'fall', 'standup', 'heldwalk', 'shove', 'stumble']);
-
-/** @var {string[]} The gestures a cue can ask for (the avatar's gesture(): GESTURES). */
-export const GESTURES = Object.freeze(['wave', 'point', 'nod', 'shake', 'shrug', 'beckon', 'handover']);
-
-/** @var {string[]} The dances and moves a cue can ask for (the avatar's move(): MOVES). */
-export const DANCES = Object.freeze(['wave', 'hattip', 'dab', 'horseride', 'macarena', 'letters', 'chicken', 'zombie',
-    'moonwalk', 'twist', 'runningman', 'charleston', 'cancan', 'sprinkler', 'robot', 'disco', 'shuffle', 'spin', 'jump']);
 
 /** @var {string[]} The doorway shots a script can name (they need the room's doors). */
 const SHOTS = ['grab', 'walk', 'outside', 'shove'];
@@ -280,16 +272,16 @@ const needsProblems = (script, errors) => {
  * @returns {{key: string, a: *}|null} a problem (a mod_vrroom lang id and its value)
  */
 const motionProblem = (c, where, k) => {
-    if (c.act !== undefined && (!ACTS.includes(c.act) || !k.figure(c.who) || (c.target !== undefined && !k.one(c.target)))) {
+    if (c.act !== undefined && (!entryOf('act', c.act) || !k.figure(c.who) || (c.target !== undefined && !k.one(c.target)))) {
         return {key: 'cutcheck_act_cue', a: where};
     }
-    if (c.gesture !== undefined && (!GESTURES.includes(c.gesture) || !k.figure(c.who))) {
+    if (c.gesture !== undefined && (!entryOf('gesture', c.gesture) || !k.figure(c.who))) {
         return {key: 'cutcheck_gesture_cue', a: where};
     }
     if (c.gesture !== undefined && c.target !== undefined && !(k.marks.has(c.target) || k.one(c.target))) {
         return {key: 'cutcheck_target_names_mark_person', a: where};
     }
-    if (c.dance !== undefined && (!DANCES.includes(c.dance) || !k.figure(c.who))) {
+    if (c.dance !== undefined && (!entryOf('move', c.dance) || !k.figure(c.who))) {
         return {key: 'cutcheck_dance_cue', a: where};
     }
     return null;

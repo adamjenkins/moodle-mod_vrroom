@@ -124,6 +124,7 @@ import * as HAIR from 'vrroomruntime_builtin/live/avatarhair-lazy';
 import * as WEAR from 'vrroomruntime_builtin/live/avatarheadwear-lazy';
 import * as WARDROBE from 'vrroomruntime_builtin/live/avatarwardrobe-lazy';
 import * as MOTION from 'vrroomruntime_builtin/live/avatarmotion-lazy';
+import {entryOf, needsTarget} from 'vrroomruntime_builtin/actions';
 import * as HANDS from 'vrroomruntime_builtin/live/avatarhands-lazy';
 import * as ACC from 'vrroomruntime_builtin/live/avataraccessory-lazy';
 import {torsoRadiusAt, limbThickness, TORSO_DEPTH, WAIST, restPole, lastGeometry} from 'vrroomruntime_builtin/live/avatarbody-lazy';
@@ -352,9 +353,6 @@ const BACK_DEPTH = 0.1;
 
 /** The actions whose hands hold another person (the hands on their arm or back, read every frame). */
 const HOLDING_ACTIONS = Object.freeze(['armhold', 'shove']);
-
-/** The gestures made with the head alone (they play while a hand is raised; the others do not). */
-const HEAD_GESTURES = Object.freeze(['nod', 'shake']);
 
 /**
  * The accessories a look has chosen that are not drawn, and what covers each: 'costume', 'clothes' (the plain ones),
@@ -5419,7 +5417,7 @@ export const createAvatar = (THREE, appearance, options) => {
      * @returns {number[]|null} [x, y, z] (room), or null: no point, or one with nothing to aim at.
      */
     function pointTarget(g) {
-        const target = g && g.name === 'point' && g.options.target;
+        const target = g && needsTarget(g.name) && g.options.target;
         return Array.isArray(target) && target.length === 3 ? target : null;
     }
 
@@ -5430,7 +5428,7 @@ export const createAvatar = (THREE, appearance, options) => {
     function letGesture() {
         if (gesture) {
             leaving.push(Object.assign({}, gesture, {left: now(),
-                over: gesture.name === 'point' ? MOTION.POINT_OUT.down : MOTION.LET_GO_MS}));
+                over: (entryOf('gesture', gesture.name).steps || {down: MOTION.LET_GO_MS}).down}));
             gesture = null;
         }
     }
@@ -5470,7 +5468,7 @@ export const createAvatar = (THREE, appearance, options) => {
     function pointsNow(at) {
         return gesturesNow(at).filter((g) => pointTarget(g.gesture)).map((g) => {
             const listener = !!g.gesture.options.listener;
-            const steps = MOTION.pointSteps(g.elapsed, listener);
+            const steps = MOTION.targetSteps(g.gesture.name, g.elapsed, listener);
             return {target: pointTarget(g.gesture), listener: listener, arm: steps.arm * g.left, head: steps.head * g.left,
                 eyes: steps.eyes * g.left};
         });
@@ -5513,7 +5511,7 @@ export const createAvatar = (THREE, appearance, options) => {
 
     /**
      * Turn the head to the point looked at (lookAt()); pointing at something, to that, and back when the point says
-     * (MOTION.pointSteps()). The shoulders turn a little too, but only for a look (the pointing arm hangs on them), and
+     * (MOTION.targetSteps()). The shoulders turn a little too, but only for a look (the pointing arm hangs on them), and
      * stay on what is pointed at while the arm is out. Changes yaw (the body's).
      *
      * @param {number[]} h Head pose.
@@ -8295,19 +8293,21 @@ export const createAvatar = (THREE, appearance, options) => {
         },
 
         /**
-         * Play a named gesture (MOTION.GESTURES: wave, point, nod, shake, shrug, beckon, handover), blending
+         * Play a named gesture (actions.js: wave, point, nod, shake, shrug, beckon, handover), blending
          * in and out; it overlays talking.
          *
          * @param {string} name Gesture.
          * @param {Object} options {target: [x, y, z] (room) for point, side (the arm: 0 left, 1 right), listener: whether it
-         *     points something out to whoever it looks at (lookAt()), step by step: MOTION.POINT_OUT}
+         *     points something out to whoever it looks at (lookAt()), step by step (its steps in actions.js)}
          * @returns {number} How long it lasts (ms); 0 for an unknown name, or an arm gesture while a hand is raised.
          */
         gesture(name, options = {}) {
-            if (!Object.prototype.hasOwnProperty.call(MOTION.GESTURES, name)) {
+            const entry = entryOf('gesture', name);
+            const playing = gesture && now() - gesture.start < MOTION.gestureLength(gesture.name, gesture.options);
+            if (!entry || (playing && entryOf('gesture', gesture.name).interrupt === false)) {
                 return 0;
             }
-            if (raise.on && HEAD_GESTURES.indexOf(name) < 0) {
+            if (raise.on && !entry.head) {
                 // The arms are busy holding a hand up: only a nod or a head shake.
                 return 0;
             }
@@ -8326,14 +8326,15 @@ export const createAvatar = (THREE, appearance, options) => {
          * @returns {boolean}
          */
         isPointing() {
-            return !!pointTarget(gesture) && MOTION.pointSteps(now() - gesture.start, !!gesture.options.listener).held;
+            return !!pointTarget(gesture) && MOTION.targetSteps(gesture.name, now() - gesture.start,
+                !!gesture.options.listener).held;
         },
 
         /**
          * End a point now, from wherever it is: the arm comes down and the head goes back to what it looks at.
          */
         stopPointing() {
-            if (gesture && gesture.name === 'point') {
+            if (gesture && needsTarget(gesture.name)) {
                 letGesture();
             }
         },
@@ -8365,7 +8366,7 @@ export const createAvatar = (THREE, appearance, options) => {
             if (up) {
                 // A move, or a gesture that uses the arms, stops; a nod or a head shake carries on.
                 dance = null;
-                if (gesture && HEAD_GESTURES.indexOf(gesture.name) < 0) {
+                if (gesture && !entryOf('gesture', gesture.name).head) {
                     gesture = null;
                 }
             }

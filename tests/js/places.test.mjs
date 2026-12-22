@@ -152,10 +152,11 @@ test('the editor lists every place by name, and a point travels to the others as
     assert.deepEqual(nameablePlaces(STREET, SCENES, GRAPH).map((p) => p.id).slice(0, 4),
         ['door-cafe', 'to-cafe', 'door-hotel', 'door-post'].sort((a, b) => ['to-cafe', 'door-cafe', 'door-hotel', 'door-post']
             .indexOf(a) - ['to-cafe', 'door-cafe', 'door-hotel', 'door-post'].indexOf(b)));
-    const word = pointWord(STREET, 'postie');
+    const word = pointWord(STREET, 'point', 'postie');
     assert.match(word, /^[a-z][a-z0-9_]{0,17}$/);
     assert.deepEqual(wordTurn(STREET, word), {gesture: 'point', point: 'postie'});
+    assert.equal(pointWord(STREET, 'wave'), 'wave');
     assert.deepEqual(wordTurn(STREET, 'wave'), {gesture: 'wave'});
     assert.deepEqual(wordTurn(STREET, 'point_999'), {gesture: 'point'});
-    assert.equal(pointWord(STREET, [1, 2, 3]), 'point');
+    assert.equal(pointWord(STREET, 'point', [1, 2, 3]), 'point');
 });

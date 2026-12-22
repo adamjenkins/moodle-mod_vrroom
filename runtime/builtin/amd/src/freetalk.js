@@ -34,6 +34,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {entryOf, needsTarget} from 'vrroomruntime_builtin/actions';
+
 /** @var {number} How long (ms) the module, the source, a start or a say may take before the script takes over. */
 export const TIMEOUT = 45000;
 /** @var {number} How long (ms) a recording (listen()) may take. */
@@ -42,8 +44,6 @@ export const LISTEN_TIMEOUT = 60000;
 export const SPEAK_TIMEOUT = 30000;
 /** @var {number} The most characters of a student's line sent (the web service takes at most 1000). */
 export const MAX_SAY = 1000;
-/** @var {string[]} The gestures a turn may ask for (scene_validator::GESTURES, the avatar's gesture()). */
-export const GESTURES = Object.freeze(['wave', 'point', 'nod', 'shake', 'shrug', 'beckon', 'handover']);
 /** @var {string[]} The moods a turn may carry. */
 export const MOODS = Object.freeze(['happy', 'sad', 'angry', 'surprised', 'neutral']);
 /** @var {Array} What a turn's done may be. */
@@ -151,7 +151,7 @@ export const withHeldTimeout = (value, ms, timers, clock) => new Promise((resolv
 
 /**
  * A source's turn, checked: {text, gesture, mood, progress (0..1), done (false|'goal'|'effort'), listen, point (a place's
- * id, only with the gesture point)}. A point at nothing, or at a place it was not offered, is no gesture.
+ * id, only with a gesture made at something: point)}. A point at nothing, or at a place it was not offered, is no gesture.
  *
  * @param {*} raw What the source gave.
  * @param {Set<string>} [places] The ids of the places the source was offered for this turn.
@@ -164,8 +164,9 @@ export const normaliseTurn = (raw, places = new Set()) => {
     }
     const progress = Number(raw.progress);
     const done = DONE.includes(raw.done) ? raw.done : false;
-    const points = raw.gesture === 'point' && typeof raw.point === 'string' && places.has(raw.point);
-    const gesture = GESTURES.includes(raw.gesture) && (points || raw.gesture !== 'point') ? raw.gesture : '';
+    const known = typeof raw.gesture === 'string' && !!entryOf('gesture', raw.gesture);
+    const points = known && needsTarget(raw.gesture) && typeof raw.point === 'string' && places.has(raw.point);
+    const gesture = known && (points || !needsTarget(raw.gesture)) ? raw.gesture : '';
     return Object.assign(points ? {point: raw.point} : {}, {
         text: raw.text,
         gesture: gesture,

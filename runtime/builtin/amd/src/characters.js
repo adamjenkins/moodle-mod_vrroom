@@ -63,6 +63,7 @@ import {isRepeat} from 'vrroomruntime_builtin/poke';
 import {firstHolding} from 'vrroomruntime_builtin/conditions';
 import {offeredReplies, createItemIcon} from 'vrroomruntime_builtin/inventory';
 import {createFreeTalk, MAX_SAY} from 'vrroomruntime_builtin/freetalk';
+import {needsTarget} from 'vrroomruntime_builtin/actions';
 import {loadWords, placesOf, placeNamed, withDirections, pointWord, wordTurn} from 'vrroomruntime_builtin/places';
 
 /** @var {number} How near (m) a visitor must come for a character to turn to them. */
@@ -320,7 +321,7 @@ const pointedAt = (ref, at, doc) => {
  *     from)}, or {} when the line points at nothing the room has (the arm then points ahead, as before)
  */
 export const pointOptions = (turn, at, doc, from) => {
-    if (!turn || turn.gesture !== 'point' || turn.point === undefined || !Array.isArray(at)) {
+    if (!turn || !needsTarget(turn.gesture) || turn.point === undefined || !Array.isArray(at)) {
         return {};
     }
     const target = pointedAt(turn.point, at, doc);
@@ -1071,7 +1072,7 @@ export const createCharacters = (THREE, env) => {
     const whereabouts = () => people.map((q) => ({id: String(q.data.id), name: q.name, at: q.at}));
 
     /**
-     * Play a gesture as it is made to someone: every point at something runs the same way (avatarmotion POINT_OUT): out to
+     * Play a gesture as it is made to someone: one made at something runs its steps (actions.js; a point: POINT_OUT): out to
      * it with a look, back to whom it tells, and down.
      *
      * @param {Object} person The character.
@@ -1100,13 +1101,13 @@ export const createCharacters = (THREE, env) => {
             stopPointing(person);
             return;
         }
-        const bare = turn.gesture === 'point' && (turn.point === undefined || turn.point === null || turn.point === '');
+        const bare = needsTarget(turn.gesture) && (turn.point === undefined || turn.point === null || turn.point === '');
         const point = bare ? placeNamed(turn.text, placesNow(person)) || undefined : turn.point;
         gestureTo(person, {gesture: turn.gesture, point: point}, feet);
         if (typeof env.onGesture === 'function') {
             // The others see the gesture (not the line); the numbered word comes back from the driver.
             seengesture.set(person.data.id, env.onGesture(person.data.id,
-                turn.gesture === 'point' ? pointWord(scene, point) : turn.gesture));
+                pointWord(scene, turn.gesture, needsTarget(turn.gesture) ? point : undefined)));
         }
     };
 

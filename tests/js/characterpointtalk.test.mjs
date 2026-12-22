@@ -53,8 +53,9 @@ globalThis.document = globalThis.document || {addEventListener: noop, removeEven
 document.createElement = element;
 
 const THREE = await import('../../runtime/builtin/amd/src/three.js');
+const {register} = await import('../../runtime/builtin/amd/src/actions.js');
 const {createCharacters} = await import('../../runtime/builtin/amd/src/characters.js');
-const {gestureLength, pointSteps, POINT_OUT} = await import('../../runtime/builtin/amd/src/live/avatarmotion-lazy.js');
+const {gestureLength, targetSteps, POINT_OUT} = await import('../../runtime/builtin/amd/src/live/avatarmotion-lazy.js');
 
 const DIALOGUE = {start: 'a', lines: {
     a: {text: 'Yes?', replies: [{text: 'The post office?', next: 'post'}]},
@@ -85,7 +86,8 @@ const room = async(extra = {}, env = {}) => {
             told.start = now;
             return gestureLength(name, options);
         },
-        isPointing: () => !!told.gesture && pointSteps(now - told.start, !!told.gesture.options.listener).held,
+        isPointing: () => !!told.gesture && targetSteps(told.gesture.name, now - told.start,
+            !!told.gesture.options.listener).held,
         stopPointing: () => {
             told.stops += told.gesture ? 1 : 0;
             told.gesture = null;
@@ -219,4 +221,28 @@ test('a point at nothing the room has stays the plain one', async() => {
     const made = await room({dialogue: {start: 'a', lines: {a: {text: 'Over there somewhere.', gesture: 'point'}}}});
     made.c.click({x: 0, y: 0});
     assert.deepEqual(made.told.gesture, {name: 'point', options: {}});
+});
+
+test('an action added to the library plays from a line and from an AI turn, with its own steps and its target', async() => {
+    const steps = {out: 100, look: 200, back: 300, hold: 400, down: 500, lead: 50};
+    const remove = register('salute', {ms: 900, steps: steps, needs: ['target'], motion: () => undefined});
+    try {
+        const line = await room({dialogue: {start: 'a', lines: {a: {text: 'There!', gesture: 'salute', point: 'door-post'}}}});
+        line.c.click({x: 0, y: 0});
+        const brain = await room({brain: {module: 'x/y', config: {}}, directions: true}, {brainContext: () => ({}),
+            guidance: () => ({scenes: [], graph: {}, done: () => false, gone: () => false}),
+            loadBrain: () => Promise.resolve({createSource: (config, context) => ({say: noop, start: () => Promise.resolve(
+                {text: 'There!', gesture: 'salute', point: context.places()[0].id})})})});
+        brain.c.click({x: 0, y: 0});
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        for (const made of [line, brain]) {
+            assert.equal(made.told.gesture.name, 'salute');
+            assert.deepEqual(made.told.gesture.options.target, [20, 1.4, 0]);
+            assert.equal(gestureLength('salute', made.told.gesture.options), 1500);
+            made.frames(500);
+            assert.ok(Math.abs(facing(made) - 25) < 1, 'turned to it as for a point');
+        }
+    } finally {
+        remove();
+    }
 });

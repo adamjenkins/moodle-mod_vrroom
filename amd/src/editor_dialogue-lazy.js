@@ -32,9 +32,6 @@ export const MAX_LINES = 30;
 export const MAX_REPLIES = 4;
 export const MAX_TEXT = 1000;
 
-/** @var {string[]} The gestures a line may play (scene_validator GESTURES; VR Avatar's set). */
-export const GESTURES = ['wave', 'point', 'nod', 'shake', 'shrug', 'beckon', 'handover'];
-
 /** @var {RegExp} An id of a line or an ending (scene_validator ID_PATTERN). */
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 

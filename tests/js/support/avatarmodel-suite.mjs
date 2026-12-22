@@ -4006,6 +4006,38 @@ test('pointing something out to a listener: a look at it, the head back on them 
     assert.equal(wrong.length, 0, wrong.join(', '));
 });
 
+test('an action added to the library plays on an avatar; one that may not be interrupted keeps the next waiting', async() => {
+    const {register} = await import('vrroomruntime_builtin/actions');
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const remove = register('salute', {ms: 900, interrupt: false, motion: (frame) => {
+        frame.hands[1] = {wrist: [0.25, 0.45, -0.15], up: 1, forward: 0, grip: 0, point: 0};
+    }});
+    const a = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: 'door', mode: 'npc'});
+    try {
+        a.setGround(0);
+        const pose = {h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: null};
+        const hand = () => {
+            a.setPose(pose, '3d');
+            a.group.updateMatrixWorld(true);
+            return a.group.getObjectByName('righthand').parent.getWorldPosition(new THREE.Vector3()).y;
+        };
+        const rest = hand();
+        assert.equal(a.gesture('salute'), 900);
+        at += 450;
+        assert.ok(hand() > rest + 0.4, 'the hand is up');
+        assert.equal(a.gesture('wave'), 0, 'not before it is over');
+        at += 500;
+        assert.ok(a.gesture('wave') > 0, 'then the next');
+    } finally {
+        a.dispose();
+        remove();
+        globalThis.performance.now = real;
+    }
+    assert.equal(a.gesture('salute'), 0, 'unknown again');
+});
+
 test('frame to frame, every gesture and the smooth moves: no flicker, no snap (the elbow turns with the weight)', () => {
     // Every gesture standing and seated, and the moves whose arms the elbow blend made smooth, at 60 fps and uneven frame
     // times: no hand, elbow, knee or foot reverses direction two frames running, and none accelerates past 600 m/s²

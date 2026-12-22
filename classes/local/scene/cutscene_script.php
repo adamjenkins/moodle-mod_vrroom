@@ -61,12 +61,11 @@ final class cutscene_script {
     /** @var string[] The kinds of place a mark may name. */
     public const PLACE_KINDS = ['spawn', 'spot', 'anchor', 'roleplay', 'zone'];
     /** @var string[] The poses of a cue's act (VR Avatar avatarmotion ACTIONS). */
-    public const ACTIONS = ['armhold', 'push', 'fall', 'standup', 'heldwalk', 'shove', 'stumble'];
+    public const ACTIONS = actions::ACTS;
     /** @var string[] The gestures of a cue's gesture (avatarmotion GESTURES). */
-    public const GESTURES = scene_validator::GESTURES;
+    public const GESTURES = actions::GESTURES;
     /** @var string[] The moves of a cue's dance (avatarmotion MOVES). */
-    public const MOVES = ['wave', 'hattip', 'dab', 'horseride', 'macarena', 'letters', 'chicken', 'zombie', 'moonwalk',
-        'twist', 'runningman', 'charleston', 'cancan', 'sprinkler', 'robot', 'disco', 'shuffle', 'spin', 'jump'];
+    public const MOVES = actions::MOVES;
     /** @var string[] The doorway shots (they need the room's doors). */
     public const SHOTS = ['grab', 'walk', 'outside', 'shove'];
     /** @var string[] What a door cue does. */

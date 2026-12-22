@@ -32,7 +32,8 @@
 
 import {getStrings} from 'core/str';
 import {findScene} from 'mod_vrroom/editor_model-lazy';
-import {ACTS, DANCES, GESTURES, PROBLEM_KEYS, sceneOf, validateScript} from 'vrroomruntime_builtin/cutscene';
+import {idsOf} from 'vrroomruntime_builtin/actions';
+import {PROBLEM_KEYS, sceneOf, validateScript} from 'vrroomruntime_builtin/cutscene';
 import {text as problemText} from 'vrroomruntime_builtin/problems';
 
 /** @var {string[]} The built-in cut scenes, by name (cutscene.js registry). */
@@ -827,12 +828,6 @@ export const roomOf = (def, scene) => {
     return {places: places, cameras: cameras, doors: of('doors').length};
 };
 
-/** @var {string[]} The pose, gesture and dance names that have words in the lang file. */
-const ACT_WORDS = ['armhold', 'push', 'fall', 'standup', 'heldwalk', 'shove', 'stumble'];
-const GESTURE_WORDS = ['wave', 'point', 'nod', 'shake', 'shrug', 'beckon', 'handover'];
-const DANCE_WORDS = ['wave', 'hattip', 'dab', 'horseride', 'macarena', 'letters', 'chicken', 'zombie', 'moonwalk',
-    'twist', 'runningman', 'charleston', 'cancan', 'sprinkler', 'robot', 'disco', 'shuffle', 'spin', 'jump'];
-
 /** @var {string[]} The words of the list view (editorcutsceneword_<key>). */
 const WORD_KEYS = Object.keys(DEFAULT_WORDS);
 
@@ -856,9 +851,9 @@ const STRINGS = ['editorcutscenes', 'editorcutscenes_help', 'editorcutscenechoos
     'editorcutsceneproblems', 'editorcutsceneok', 'editorcutscenepreview', 'editorcutscenepreview_help',
     'editorcutscenepreviewnone', 'editorcutscenecopyof']
     .concat(WORD_KEYS.map((k) => `editorcutsceneword_${k}`))
-    .concat(ACT_WORDS.map((k) => `editorcutsceneact_${k}`))
-    .concat(GESTURE_WORDS.map((k) => `editorcutscenegesture_${k}`))
-    .concat(DANCE_WORDS.map((k) => `editorcutscenedance_${k}`))
+    .concat(idsOf('act').map((k) => `editorcutsceneact_${k}`))
+    .concat(idsOf('gesture').map((k) => `editorcutscenegesture_${k}`))
+    .concat(idsOf('move').map((k) => `editorcutscenedance_${k}`))
     .concat(PROBLEM_KEYS);
 
 /** @var {Object} The built-ins' lang strings. */
@@ -1055,7 +1050,7 @@ export const init = (region, model, context, deps) => {
             w[k] = str[`editorcutsceneword_${k}`];
         });
         const poses = {};
-        ACTS.concat(GESTURES, DANCES).forEach((n) => {
+        idsOf('act').concat(idsOf('gesture'), idsOf('move')).forEach((n) => {
             poses[n] = poseWords(n);
         });
         return {who: who, places: places, placewords: placewords, words: w, poses: poses};
@@ -1317,7 +1312,7 @@ export const init = (region, model, context, deps) => {
     // The add form's pose, gesture, dance or door, whom or what at, and the words said.
     const detailFields = (form, {ed, who, names, kind, k, named}) => {
         if (kind === 'act' || kind === 'gesture' || kind === 'dance' || kind === 'door') {
-            const source = ({act: ACTS, gesture: GESTURES, dance: DANCES})[kind] || ['open', 'close', 'closenow', 'shut'];
+            const source = kind === 'door' ? ['open', 'close', 'closenow', 'shut'] : idsOf(kind === 'dance' ? 'move' : kind);
             const opts = kind === 'door' ? source.map((n) => [n, names.words[`doors${n}`]])
                 : source.map((n) => [n, poseWords(n, kind)]);
             form.append(field(str.editorcutscenewhat, named(select(k('what'), opts, ''), 'what')));

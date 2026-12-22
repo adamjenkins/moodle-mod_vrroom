@@ -26,28 +26,13 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-/** The gestures a character can play, and how long each lasts (ms). */
-export const GESTURES = Object.freeze({
-    wave: 2000,
-    point: 1800,
-    nod: 1100,
-    shake: 1300,
-    shrug: 1300,
-    beckon: 2000,
-    handover: 1800,
-});
+import {GESTURES, MOVES, ACTS as ACTIONS, POINT_OUT, entryOf, lengthOf} from 'vrroomruntime_builtin/actions';
+
+// The library of actions (actions.js) under the names this module has always given them.
+export {GESTURES, MOVES, ACTIONS, POINT_OUT};
 
 /** How long a gesture blends in and out (ms). */
 const BLEND_MS = 280;
-
-/**
- * Pointing something out to a listener (a point with options.listener), step by step (ms): the arm goes out and the head
- * and eyes go to the target with it (out), a look at the target (look), the head and eyes come slowly back to the
- * listener, the eyes a little ahead (back, lead), the character looks at them, still pointing (hold), and the arm comes
- * down (down; also how long a point takes to end early). The owner, 2026-12-22: "I'd like him to slowly bring his head
- * back to the user, and then a few seconds after that, maybe lower his arm." To make a step longer, change it here.
- */
-export const POINT_OUT = Object.freeze({out: BLEND_MS, look: 1000, back: 1200, hold: 2500, down: 700, lead: 150});
 
 /** How long a gesture given up for another, or a look let go, takes to fade (ms); a point takes POINT_OUT.down. */
 export const LET_GO_MS = 450;
@@ -86,40 +71,35 @@ export const gestureWeight = (elapsed, duration) => {
  */
 const POINT_BACK = Object.freeze({most: 0.5, raise: 0.16});
 
-/**
- * How long a gesture lasts.
- *
- * @param {string} name Gesture name (GESTURES).
- * @param {Object} options As gestureFrame().
- * @returns {number} ms; 0 for an unknown name.
- */
-export const gestureLength = (name, options = {}) => (name === 'point' && options.listener ?
-    POINT_OUT.out + POINT_OUT.look + POINT_OUT.back + POINT_OUT.hold + POINT_OUT.down : GESTURES[name] || 0);
+/** How long a gesture lasts (actions.js lengthOf()). */
+export const gestureLength = lengthOf;
 
 /**
- * How far a point has the arm, the head and the eyes on its target at a time into it. To a listener they go their own
- * ways (POINT_OUT); otherwise all three go and come back together.
+ * How far an action made at a target (a point) has the arm, the head and the eyes on it at a time into it. To a listener
+ * they go their own ways, by the action's steps; otherwise all three go and come back together.
  *
+ * @param {string} name The action.
  * @param {number} elapsed ms since it started.
- * @param {boolean} listener Whether it points something out to someone.
+ * @param {boolean} listener Whether it is made to someone.
  * @returns {Object} {arm, head, eyes} 0..1 each, held (whether the arm is still out, not coming down yet)
  */
-export const pointSteps = (elapsed, listener) => {
-    const length = gestureLength('point', {listener: listener});
-    if (!listener) {
+export const targetSteps = (name, elapsed, listener) => {
+    const length = lengthOf(name, {listener: listener});
+    const steps = (entryOf('gesture', name) || {}).steps;
+    if (!listener || !steps) {
         const weight = gestureWeight(elapsed, length);
         return {arm: weight, head: weight, eyes: weight > 0.5 ? 1 : 0, held: elapsed < length};
     }
     if (!(elapsed >= 0) || elapsed >= length) {
         return {arm: 0, head: 0, eyes: 0, held: false};
     }
-    const out = smooth(elapsed / POINT_OUT.out);
-    const turn = POINT_OUT.out + POINT_OUT.look;
+    const out = smooth(elapsed / steps.out);
+    const turn = steps.out + steps.look;
     return {
-        arm: Math.min(out, smooth((length - elapsed) / POINT_OUT.down)),
-        head: out * (1 - smooth((elapsed - turn) / POINT_OUT.back)),
-        eyes: (out > 0.5 ? 1 : 0) * (1 - smooth((elapsed - turn + POINT_OUT.lead) / POINT_OUT.back)),
-        held: elapsed < length - POINT_OUT.down,
+        arm: Math.min(out, smooth((length - elapsed) / steps.down)),
+        head: out * (1 - smooth((elapsed - turn) / steps.back)),
+        eyes: (out > 0.5 ? 1 : 0) * (1 - smooth((elapsed - turn + steps.lead) / steps.back)),
+        held: elapsed < length - steps.down,
     };
 };
 
@@ -186,8 +166,7 @@ const pointFrame = (frame, options) => {
  *     forward (fingers forward 0..1), grip (0..1), point (0..1)} or null, head: {yaw, pitch, roll}}
  */
 export const gestureFrame = (name, elapsed, options = {}) => {
-    const weight = name === 'point' ? pointSteps(elapsed, !!options.listener).arm :
-        gestureWeight(elapsed, GESTURES[name] || 0);
+    const weight = targetSteps(name, elapsed, !!options.listener).arm;
     const s = elapsed / 1000;
     const frame = {weight: weight, hands: [null, null], head: {yaw: 0, pitch: 0, roll: 0}};
     if (!weight) {
@@ -222,6 +201,12 @@ export const gestureFrame = (name, elapsed, options = {}) => {
             frame.hands[side] = {wrist: [sign * 0.1, 0.04, -0.4], up: 0, forward: 1, grip: 0.15, point: 0};
         });
         frame.head.pitch = 0.1;
+    } else {
+        // An action registered with a motion of its own (actions.js register()).
+        const entry = entryOf('gesture', name);
+        if (entry && entry.motion) {
+            entry.motion(frame, elapsed, options);
+        }
     }
     return frame;
 };
@@ -366,33 +351,6 @@ export const seedOf = (text) => {
 /** Arm lengths of the avatar builder's skeleton (live/avatarbody-lazy ARM: upper arm, forearm), m. */
 const UPPER = 0.27;
 const FORE = 0.245;
-
-/**
- * The moves an avatar can play, in the order a menu shows them, how long each lasts (ms) and what it
- * needs: hat (only with a hat on); seated: it can be played seated too (the wave: the arm alone). A move
- * stopped before its end fades out over STOP_MS. The cat (live/creature-lazy) has its own: CAT_MOVES.
- */
-export const MOVES = Object.freeze({
-    wave: Object.freeze({duration: 2200, seated: true}),
-    hattip: Object.freeze({duration: 1800, hat: true}),
-    dab: Object.freeze({duration: 3000}),
-    horseride: Object.freeze({duration: 4900}),
-    macarena: Object.freeze({duration: 7200}),
-    letters: Object.freeze({duration: 3600}),
-    chicken: Object.freeze({duration: 5400}),
-    zombie: Object.freeze({duration: 3000}),
-    moonwalk: Object.freeze({duration: 5000}),
-    twist: Object.freeze({duration: 3900}),
-    runningman: Object.freeze({duration: 3900}),
-    charleston: Object.freeze({duration: 3300}),
-    cancan: Object.freeze({duration: 3500}),
-    sprinkler: Object.freeze({duration: 3700}),
-    robot: Object.freeze({duration: 3300}),
-    disco: Object.freeze({duration: 2800}),
-    shuffle: Object.freeze({duration: 2700}),
-    spin: Object.freeze({duration: 2400}),
-    jump: Object.freeze({duration: 1900}),
-});
 
 /** How long a move stopped before its end takes to fade out (ms). */
 export const STOP_MS = 250;
@@ -1759,24 +1717,6 @@ export const moveFrame = (name, elapsed, body = {}) => {
 // arm and pushes them, and they fall on their backside and stand up again; two guards walk someone out by the arms
 // (forwards, or pulled backwards), shove them, and they stumble forwards into the fall. Unlike a move, an action never moves the
 // avatar across the floor (the scene moves the people) and one that holds stays at its last frame until it is ended.
-
-/**
- * The actions an avatar can play (the avatar builder's act()): how long each takes (ms); hold: it stays at its last
- * frame until it is ended (armhold holds a person's arm; fall and stumble stay sitting on the floor; heldwalk is held
- * by the arms); after: it plays only from one of those actions' held frame (standup only after a fall or a stumble);
- * beside: how far to each side of the person held a guard walks (m, heldwalk); contact: when a shove starts moving
- * the person shoved (ms: start their stumble then); travel, lurch: the scene moves a stumbling person this far
- * forwards (m) over this long (ms, actionTravel()), and the fall follows where they stop.
- */
-export const ACTIONS = Object.freeze({
-    armhold: Object.freeze({duration: 300, hold: true}),
-    push: Object.freeze({duration: 900}),
-    fall: Object.freeze({duration: 1300, hold: true}),
-    standup: Object.freeze({duration: 1600, after: Object.freeze(['fall', 'stumble'])}),
-    heldwalk: Object.freeze({duration: 300, hold: true, beside: 0.5}),
-    shove: Object.freeze({duration: 1100, contact: 300}),
-    stumble: Object.freeze({duration: 2000, hold: true, travel: 1.0, lurch: 850}),
-});
 
 /** How long an action ended before its end (or a held one) takes to fade out (ms). */
 export const ACT_STOP_MS = 250;

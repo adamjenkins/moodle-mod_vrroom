@@ -300,12 +300,13 @@ const pointable = (scene) => ['zones', 'interactables', 'characters'].flatMap((k
  * A point as a gesture word for the others in a live room ("point_12"): which thing of the room it is made at.
  *
  * @param {Object} scene The room.
- * @param {string|Array} ref What is pointed at: an id, or a position (which has no word of its own: "point").
+ * @param {string} gesture The action.
+ * @param {string|Array} ref What is pointed at: an id, or a position (which has no word of its own: "point"), or nothing.
  * @returns {string}
  */
-export const pointWord = (scene, ref) => {
+export const pointWord = (scene, gesture, ref) => {
     const n = typeof ref === 'string' ? pointable(scene).indexOf(ref) : -1;
-    return n < 0 ? 'point' : 'point_' + n;
+    return n < 0 ? gesture : gesture + '_' + n;
 };
 
 /**
@@ -316,10 +317,10 @@ export const pointWord = (scene, ref) => {
  * @returns {Object} {gesture, point (an id, only when the word names one)}
  */
 export const wordTurn = (scene, word) => {
-    const found = /^point_([0-9]+)$/.exec(word);
+    const found = /^([a-z][a-z0-9]*)_([0-9]+)$/.exec(word);
     if (!found) {
         return {gesture: word};
     }
-    const id = pointable(scene)[Number(found[1])];
-    return id === undefined ? {gesture: 'point'} : {gesture: 'point', point: id};
+    const id = pointable(scene)[Number(found[2])];
+    return id === undefined ? {gesture: found[1]} : {gesture: found[1], point: id};
 };

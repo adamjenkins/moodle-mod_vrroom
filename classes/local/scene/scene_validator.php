@@ -53,7 +53,7 @@ final class scene_validator {
     /** @var int Longest text of a line, a reply, a persona or a goal, in characters. */
     public const MAX_LINE_TEXT = 1000;
     /** @var string[] Gestures a line may play (the avatar's named set). */
-    public const GESTURES = ['wave', 'point', 'nod', 'shake', 'shrug', 'beckon', 'handover'];
+    public const GESTURES = actions::GESTURES;
     /** @var string A costume id of the avatar wardrobe. */
     public const COSTUME_PATTERN = '/^[a-z0-9]+(?:-[a-z0-9]+)*$/';
 

@@ -39,10 +39,11 @@
 import Notification from 'core/notification';
 import {getString, getStrings} from 'core/str';
 import {findScene} from 'mod_vrroom/editor_model-lazy';
-import {normalise, order, lineTitle, endingId, endingName, addLine, removeLine, unreachable, problems, GESTURES, MAX_REPLIES,
+import {normalise, order, lineTitle, endingId, endingName, addLine, removeLine, unreachable, problems, MAX_REPLIES,
     MAX_LINES, saved, openingsOf, setOpenings, MAX_OPENINGS, OPENING_ATOMS} from 'mod_vrroom/editor_dialogue-lazy';
 import {conditionPicker, registerAtom} from 'mod_vrroom/editor_conditions-lazy';
 import {forgetPerson} from 'mod_vrroom/editor_houserules-lazy';
+import {idsOf, needsTarget} from 'vrroomruntime_builtin/actions';
 import {nameablePlaces} from 'vrroomruntime_builtin/places';
 import {registerAtoms as registerItemAtoms, replyControls} from 'mod_vrroom/editor_items-lazy';
 
@@ -68,7 +69,7 @@ const STRINGS = ['editorcharacterai', 'editorcharacterai_help', 'editorcharacter
     'editorpatrolpause', 'editorpatrolpick', 'editorpatrolpickadd', 'editorpatrolpicked', 'editorpatrolpickhint',
     'editorpatroltwo', 'storyopeningadd', 'storyopeningfirst', 'storyopeningif', 'storyopeningotherwise',
     'storyopeningremove', 'storyopenings', 'storyopeningshelp', 'storyopeningsays']
-    .concat(GESTURES.map((g) => `editorgesture_${g}`));
+    .concat(idsOf('gesture').map((g) => `editorgesture_${g}`));
 
 /** @var {string[]} Cat coats (VR Avatar's live/creature-lazy.js). */
 const CAT_COATS = ['tabby', 'black', 'ginger', 'tuxedo', 'calico', 'grey', 'siamese'];
@@ -718,14 +719,14 @@ export const init = (region, model, context, deps) => {
             gesture.className = 'form-select form-select-sm w-auto';
             gesture.dataset.key = `${c.id}|${lineid}|gesture`;
             gesture.add(new Option(str.editorgesturenone, '', false, !line.gesture));
-            GESTURES.forEach((g) => gesture.add(new Option(str[`editorgesture_${g}`] || g, g, false, line.gesture === g)));
+            idsOf('gesture').forEach((g) => gesture.add(new Option(str[`editorgesture_${g}`] || g, g, false, line.gesture === g)));
             gesture.addEventListener('change', () => talk(c.id, (x) => {
                 if (gesture.value) {
                     x.lines[lineid].gesture = gesture.value;
                 } else {
                     delete x.lines[lineid].gesture;
                 }
-                if (gesture.value !== 'point') {
+                if (!needsTarget(gesture.value)) {
                     delete x.lines[lineid].point;
                 }
             }));
@@ -738,7 +739,7 @@ export const init = (region, model, context, deps) => {
                 fieldset.append(warn);
             }
             fieldset.append(field(str.editorlinegesture, gesture));
-            if (line.gesture === 'point') {
+            if (needsTarget(line.gesture)) {
                 fieldset.append(field(str.editorlinepoint, pointsAt(c, lineid, line)));
             }
             const replies = document.createElement('ol');
