@@ -25,7 +25,12 @@ namespace mod_vrroom\local\scene;
  * light the wall takes there; unlit that the wall is drawn without lights. A description (alt) as a picture's.
  *
  * Instead of lines a painting may hold one ready-made mark (mark, one of MARKS) or one word (text), each with a tool,
- * colour, size and seed as a line has, and high: how high it is, a word's capitals, in whole millimetres.
+ * colour, size and seed as a line has, and high: how high it is, a word's capitals, in whole millimetres. Or a picture of
+ * the activity's files (file, checked by the scene validator) with a tool, wide (whole mm) and cutout (without its plain
+ * background).
+ *
+ * relief, on an uneven wall: {cols, rows (2 to 17), box: [left, bottom, right, top] in mm, z: whole mm out from the
+ * painting's plane, row by row, NO_WALL where there is none}.
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -47,6 +52,21 @@ final class room_paint {
 
     /** @var int Highest mark or word (mm). */
     public const MAX_HIGH = 8000;
+
+    /** @var int Narrowest picture (mm). */
+    public const MIN_WIDE = 50;
+
+    /** @var int Widest picture (mm). */
+    public const MAX_WIDE = 16000;
+
+    /** @var int Most points of a relief along a side. */
+    public const MAX_RELIEF = 17;
+
+    /** @var int How far out of a painting's plane its wall may be (mm). */
+    public const MAX_DEEP = 300;
+
+    /** @var int A relief's number where there is no wall. */
+    public const NO_WALL = 999;
 
     /** @var int Most paintings in a room. */
     public const MAX_PAINTINGS = 60;
@@ -92,6 +112,20 @@ final class room_paint {
         if (array_key_exists('unlit', $item) && !is_bool($item['unlit'])) {
             $errors[] = get_string('scenecheck_key_true_false', 'mod_vrroom', (object)['where' => $where, 'key' => 'unlit']);
         }
+        if (array_key_exists('relief', $item) && !self::relief_ok($item['relief'])) {
+            $errors[] = get_string('scenecheck_paint_relief', 'mod_vrroom', $where);
+        }
+        if (count(array_intersect(['file', 'mark', 'text', 'lines'], array_keys($item))) > 1) {
+            $errors[] = get_string('scenecheck_paint_one', 'mod_vrroom', $where);
+        }
+        if (array_key_exists('file', $item)) {
+            $ok = in_array($item['tool'] ?? null, self::TOOLS, true) && is_bool($item['cutout'] ?? true)
+                && self::whole($item['wide'] ?? null, self::MIN_WIDE, self::MAX_WIDE);
+            if (!$ok) {
+                $errors[] = get_string('scenecheck_paint_picture', 'mod_vrroom', $where);
+            }
+            return;
+        }
         if (array_key_exists('mark', $item) || array_key_exists('text', $item)) {
             self::check_made($item, $where, $errors);
             return;
@@ -123,9 +157,6 @@ final class room_paint {
      * @param string[] $errors Errors, appended to.
      */
     private static function check_made(array $item, string $where, array &$errors): void {
-        if (count(array_intersect(['mark', 'text', 'lines'], array_keys($item))) > 1) {
-            $errors[] = get_string('scenecheck_paint_one', 'mod_vrroom', $where);
-        }
         if (array_key_exists('mark', $item) && !in_array($item['mark'], self::MARKS, true)) {
             $errors[] = get_string('scenecheck_paint_mark', 'mod_vrroom', $where);
         }
@@ -143,6 +174,44 @@ final class room_paint {
         if (!$ok) {
             $errors[] = get_string('scenecheck_paint_made', 'mod_vrroom', $where);
         }
+    }
+
+    /**
+     * Whether a relief is one: its sizes, a box with a width and a height, and as many numbers as it says.
+     *
+     * @param mixed $relief The relief.
+     * @return bool
+     */
+    private static function relief_ok($relief): bool {
+        if (!is_array($relief) || array_diff(array_keys($relief), ['cols', 'rows', 'box', 'z'])) {
+            return false;
+        }
+        [$cols, $rows, $box, $z] = [$relief['cols'] ?? null, $relief['rows'] ?? null, $relief['box'] ?? null, $relief['z'] ?? null];
+        if (!self::whole($cols, 2, self::MAX_RELIEF) || !self::whole($rows, 2, self::MAX_RELIEF)) {
+            return false;
+        }
+        // A sheet reaches past its lines by what the thickest spray needs.
+        $reach = self::MAX_REACH * 2 + self::MAX_SIZE * 4;
+        if (!is_array($box) || !array_is_list($box) || count($box) !== 4) {
+            return false;
+        }
+        foreach ($box as $value) {
+            if (!self::whole($value, -$reach, $reach)) {
+                return false;
+            }
+        }
+        if ($box[2] <= $box[0] || $box[3] <= $box[1]) {
+            return false;
+        }
+        if (!is_array($z) || !array_is_list($z) || count($z) !== $cols * $rows) {
+            return false;
+        }
+        foreach ($z as $value) {
+            if ($value !== self::NO_WALL && !self::whole($value, -self::MAX_DEEP, self::MAX_DEEP)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

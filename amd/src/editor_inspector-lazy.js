@@ -47,7 +47,7 @@ const STRINGKEYS = [
     'editorname', 'editorpositionx', 'editorpositiony', 'editorpositionz', 'editorrotationx', 'editorrotationy',
     'editorrotationz', 'editorscalex', 'editorscaley', 'editorscalez', 'editorcentrex', 'editorcentrey', 'editorcentrez',
     'editorsizex', 'editorsizey', 'editorsizez', 'editoryaw', 'editortitle', 'editortext', 'editortextformat',
-    'editororblabel', 'editororbhelp', 'editoraddpaint', 'editorpaintword',
+    'editororblabel', 'editororbhelp', 'editoraddpaint', 'editorpaintword', 'editorpaintbackground',
     'editoraddroomlabel', 'editorroomlabelhelp', 'editorroomlabelsize',
     'editorroomlabeltext',
     'editorquestion', 'editornoquestion', 'editorzone', 'editornozone', 'editoropens', 'editornothing', 'editorfile',
@@ -999,7 +999,10 @@ const start = (container, model, context, str) => {
             if (typeof object.text === 'string') {
                 fields.push(field('painttext', str.editorpaintword, 'text', 'text', {value: object.text, maxlength: 60}));
             }
-            if (!Array.isArray(object.lines)) {
+            if (object.file) {
+                fields.push(field('paintcutout', str.editorpaintbackground, 'cutout', 'checkbox',
+                    {checked: object.cutout !== false}));
+            } else if (!Array.isArray(object.lines)) {
                 fields.push(field('paintcolour', str.editorcolour, 'colour', 'colour', {value: object.colour}));
             }
             fields.push(field('alt', str.editorpicturealt, 'alt', 'textarea', {value: object.alt || ''}));
@@ -1098,6 +1101,10 @@ const start = (container, model, context, str) => {
                     return false;
                 }
                 const fallback = path.startsWith('scale') || path.startsWith('size') ? [1, 1, 1] : [0, 0, 0];
+                if (target.kind === 'paint') {
+                    // Its relief was of the wall where it lay.
+                    delete target.relief;
+                }
                 const before = ref.kind === 'zone' && Array.isArray(target.center) ? target.center.map(Number) : null;
                 setPath(target, path, Math.round(value * 1000) / 1000, getPath(target, path.split('.')[0]) || fallback);
                 if (/^(position|center)\.\d$/.test(path)) {

@@ -152,6 +152,46 @@ final class room_paint_test extends \advanced_testcase {
     }
 
     /**
+     * A picture of the activity's files, painted.
+     */
+    public function test_picture(): void {
+        $file = ['area' => 'assets', 'itemid' => 3, 'filepath' => '/', 'filename' => 'logo.png'];
+        $picture = function (array $more = []) use ($file): array {
+            $item = array_merge(self::painting(), ['file' => $file, 'tool' => 'spray', 'wide' => 1000, 'cutout' => true], $more);
+            unset($item['lines']);
+            return $item;
+        };
+        $this->assertSame('', self::verdict([$picture()]));
+        $plain = $picture(['tool' => 'marker', 'wide' => room_paint::MAX_WIDE]);
+        unset($plain['cutout']);
+        $this->assertSame('', self::verdict([$plain]));
+        foreach ([['wide' => 49], ['wide' => 1000.5], ['wide' => null], ['tool' => 'laser'], ['cutout' => 1]] as $bad) {
+            $this->assertStringContainsString('must have a tool and a width', self::verdict([$picture($bad)]));
+        }
+        $this->assertStringContainsString('.file', self::verdict([$picture(['file' => ['area' => 'models'] + $file])]));
+        $this->assertStringContainsString('.file', self::verdict([$picture(['file' => 'https://example.com/x.png'])]));
+        $this->assertStringContainsString('either lines', self::verdict([$picture(['mark' => 'arrow'])]));
+    }
+
+    /**
+     * The relief of an uneven wall.
+     */
+    public function test_relief(): void {
+        $relief = ['cols' => 3, 'rows' => 2, 'box' => [-500, -200, 500, 200], 'z' => [0, -40, room_paint::NO_WALL, 300, -300, 0]];
+        $this->assertSame('', self::verdict([self::painting([], ['relief' => $relief])]));
+        $wrong = [
+            ['cols' => 18], ['rows' => 1], ['cols' => 4], ['box' => [500, -200, -500, 200]], ['box' => [0, 0, 1]],
+            ['box' => [0, 0, 1, 99999]], ['z' => [0, 0, 0, 0, 0, 301]], ['z' => [0, 0, 0, 0, 0, 0.5]], ['z' => ['a' => 0]],
+            ['more' => 1],
+        ];
+        foreach ($wrong as $bad) {
+            $changed = self::painting([], ['relief' => $bad + $relief]);
+            $this->assertStringContainsString('.relief must be', self::verdict([$changed]));
+        }
+        $this->assertStringContainsString('.relief must be', self::verdict([self::painting([], ['relief' => null])]));
+    }
+
+    /**
      * As many paintings in a room as are allowed, and one more.
      */
     public function test_many(): void {

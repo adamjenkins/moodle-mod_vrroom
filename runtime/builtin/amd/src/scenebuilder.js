@@ -1625,9 +1625,25 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         if (record.unpainted && (editor || !ishidden)) {
             record.unpainted = false;
             const small = !!options.headset || (typeof options.phone === 'boolean' ? options.phone : isPhone());
-            const mesh = paintMesh(THREE, record.item, {small: small, pickable: editor});
-            if (mesh) {
-                record.group.add(mesh);
+            const paint = (image) => {
+                const mesh = paintMesh(THREE, record.item, {small: small, pickable: editor, image: image});
+                if (mesh) {
+                    record.group.add(mesh);
+                }
+            };
+            const url = record.item.file ? resolveUrl(record.item.file) : null;
+            if (url) {
+                // A picture of one's own: painted once it has come.
+                track(textureloader.loadAsync(url).then((texture) => {
+                    if (!disposed && !record.disposed) {
+                        paint(texture.image);
+                        refreshItem(record);
+                    }
+                    texture.dispose();
+                    return;
+                }), record.item);
+            } else {
+                paint(null);
             }
         }
         if (editor) {

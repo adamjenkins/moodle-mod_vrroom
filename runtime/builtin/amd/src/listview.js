@@ -128,6 +128,14 @@ const orderedScenes = (config) => {
 const fileUrl = (item, kind) => (item.kind === kind && item.file && item.file.url ? item.file.url : '');
 
 /**
+ * The picture an item shows: a picture's, or one painted on a wall.
+ *
+ * @param {Object} item Interactable.
+ * @returns {string} '' for none
+ */
+const pictureUrl = (item) => fileUrl(item, 'image') || fileUrl(item, 'paint');
+
+/**
  * The question slot a hotspot opens.
  *
  * @param {Object} item Interactable.
@@ -377,7 +385,7 @@ const itemContext = (item, scene, hidden, usable) => {
         html: item.kind === 'hotspot' ? (content.html || '') : '',
         contentmedia: item.kind === 'hotspot' ? mediaItems(content, title) : [],
         text: textOf(item),
-        imageurl: fileUrl(item, 'image'),
+        imageurl: pictureUrl(item),
         // A picture's own description when the teacher wrote one, else its title.
         alt: plainText(item.kind === 'image' && item.alt ? item.alt : title),
         ismodel: item.kind === 'model',

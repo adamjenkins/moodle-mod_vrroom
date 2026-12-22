@@ -52,7 +52,7 @@ import {boundsOf, keepInside, moveStation} from 'mod_vrroom/editor_layout-lazy';
 import {EYE, directionToAngles, isPhotoScene, placementOf, setPlacement} from 'mod_vrroom/editor_photo-lazy';
 import {createPeopleLayer, personOfHit} from 'mod_vrroom/editor_people-lazy';
 import {createNavigator} from 'mod_vrroom/editor_navigate-lazy';
-import {canPaintAt, init as initPaint, rotationOn} from 'mod_vrroom/editor_paint-lazy';
+import {canPaintAt, init as initPaint, layOn, rotationOn} from 'mod_vrroom/editor_paint-lazy';
 import {KIND as ROOMLABEL, clampPosition, drawnKey, labelIdOf, labelObject, labelsOf, positionsOf}
     from 'mod_vrroom/editor_roomlabels-lazy';
 
@@ -1018,7 +1018,7 @@ export const init = (stage, model, context) => {
         const target = findRef(model.getDocument(), ref);
         const report = {clamped: false};
         getString('editorchange_move', 'mod_vrroom', displayName(target)).then((label) => {
-            const changed = model.transact(label, (draft) => writeTransform(draft, ref, t, gizmomode, report));
+            const changed = model.transact(label, (draft) => writeTransform(draft, ref, t, gizmomode, report) && relay(draft, ref));
             if (!changed) {
                 // Nothing moved after all: redraw the object where the document has it.
                 built.objects.delete(`${ref.kind}:${ref.id}`);
@@ -1107,6 +1107,48 @@ export const init = (stage, model, context) => {
      * @returns {boolean}
      */
     const drawn = (hit) => (renderer.clippingPlanes || []).every((plane) => plane.distanceToPoint(hit.point) >= -1e-3);
+
+    /** How far before a painting's plane the wall under it is looked for, and as far behind it (m). */
+    const PROBEFROM = 0.32;
+    /**
+     * How far out from a point the room's surface is, in the direction a painting there faces.
+     *
+     * @param {Object} point THREE.Vector3 on the painting.
+     * @param {Object} out THREE.Vector3 the way it faces.
+     * @returns {number|null} m, or null where there is none near
+     */
+    const probe = (point, out) => {
+        if (!handle || !handle.environment || handle.environment.panorama) {
+            return null;
+        }
+        const targets = [handle.environment.group];
+        handle.props.forEach((record) => {
+            if (record.mesh.visible) {
+                targets.push(record.mesh);
+            }
+        });
+        const ray = new THREE.Raycaster(point.clone().addScaledVector(out, PROBEFROM), out.clone().negate(), 0, PROBEFROM * 2);
+        const hit = ray.intersectObjects(targets, true).find((h) => h.face && !isDecal(h.object));
+        return hit ? PROBEFROM - hit.distance : null;
+    };
+
+    /**
+     * Give a moved, turned or sized painting its new wall's relief (editor_paint-lazy layOn()).
+     *
+     * @param {Object} draft Draft document.
+     * @param {Object} ref Selection.
+     * @returns {boolean} true
+     */
+    const relay = (draft, ref) => {
+        const item = ref.kind === 'interactable' ? findRef(draft, ref) : null;
+        if (item && item.kind === 'paint') {
+            const record = handle ? handle.items.get(item.id) : null;
+            const sheet = record ? record.group.children.find((o) => o.userData.vrroomPaint) : null;
+            // A picture's shape, as its sheet has it.
+            layOn(THREE, item, item.file && sheet ? sheet.geometry.parameters : null, probe);
+        }
+        return true;
+    };
 
     /**
      * The surface of the room (its own model or a block) under a point of the view, never a given thing.
@@ -1244,7 +1286,8 @@ export const init = (stage, model, context) => {
         const target = findRef(model.getDocument(), ref);
         const report = {clamped: false};
         getString('editorchange_move', 'mod_vrroom', displayName(target)).then((label) => {
-            const changed = model.transact(label, (draft) => writeTransform(draft, ref, t, 'translate', report));
+            const changed = model.transact(label, (draft) => writeTransform(draft, ref, t, 'translate', report) &&
+                relay(draft, ref));
             if (!changed) {
                 built.objects.delete(`${ref.kind}:${ref.id}`);
                 scheduleUpdate();
@@ -1473,6 +1516,8 @@ export const init = (stage, model, context) => {
         },
         ndcOf: (x, y) => ndcOf(x, y),
         settled: () => queue,
+        probe: probe,
+        choosePicture: (button) => context.actions.choosePicture(button),
         onChange: () => attachGizmo(),
         showMessage: (message) => context.actions.showMessage(message),
     });

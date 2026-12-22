@@ -19,7 +19,8 @@
  * colours and thicknesses, and what the pointer does while it is open. A line drawn becomes one undoable step; lines on
  * one surface go on one painting (a thing of kind "paint", vrroomruntime_builtin/paint) until Done, another surface, or
  * the painting is full. A ready-made mark or a word is put down with one press, each a painting of its own; an arrow is
- * pulled the way it is to point.
+ * pulled the way it is to point. A picture of the teacher's own is put down as a mark is. On an uneven wall a painting takes
+ * the wall's relief (reliefOf()).
  *
  * The view stays where the teacher put it: painting takes the first button and one finger only, and "Look round" gives
  * them back to the view.
@@ -32,7 +33,8 @@
 import Notification from 'core/notification';
 import {getString, getStrings} from 'core/str';
 import {disposeTree} from 'vrroomruntime_builtin/scenebuilder';
-import {HIGH, LIMITS, SIZES, THICK, TOOLS, lineAt, linesOf, paintMesh, pointCount, simplify} from 'vrroomruntime_builtin/paint';
+import {HIGH, LIMITS, SIZES, THICK, TOOLS, WIDE, downOn, lineAt, linesOf, paintMesh, pictureSheet, pointCount, sheetOf, simplify}
+    from 'vrroomruntime_builtin/paint';
 import {MARKS, markStrokes} from 'vrroomruntime_builtin/paintmarks';
 import {findRef, findScene, getCollection} from 'mod_vrroom/editor_model-lazy';
 
@@ -46,11 +48,23 @@ const OFFPLANE = 0.12;
 /** How far outside the room's bounds one can still paint (m): the yard's fence, not the sky or the hills round it. */
 const OUTSIDE = 30;
 
+/** The same on an uneven wall, for a painting that has its relief. */
+const UNEVEN = Object.freeze({way: 0.6, plane: 0.3, off: 0.3});
+
+/** A wall is even when this share of it lies this near its painting's plane (mm): a poster on it does not make it uneven. */
+const EVEN = Object.freeze({share: 0.7, near: 8});
+
+/** How far apart a relief's points are about (mm). */
+const RELIEFSTEP = 130;
+
 /** Farthest a new line's points may be from a painting's middle for the line to go on it (mm). */
 const NEAR = 6000;
 
 /** The least light paint is drawn with: something of it shows in the darkest corner. */
 const LEASTLIGHT = 0.04;
+
+/** The modes that put something down with one press. */
+const PUTTING = ['mark', 'word', 'picture'];
 
 /** The marks that point somewhere: pressed and pulled, they turn that way; and how far they are pulled first (m). */
 const POINTING = ['arrow', 'footprints'];
@@ -81,7 +95,8 @@ const between = (value, least, most) => Math.min(most, Math.max(least, value));
 const degrees = (e) => [e.x, e.y, e.z].map((v) => Math.round(v / DEG * 1000) / 1000 + 0);
 
 /**
- * How a painting lies on a surface: facing out of it, upright on a wall, the way the viewer looks on a floor or a ceiling.
+ * How a painting lies on a surface: facing out of it, upright on a wall; on a floor its top is away from the viewer, on a
+ * ceiling, which one sees with its near side up, towards them.
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} normal THREE.Vector3 out of the surface.
@@ -90,7 +105,7 @@ const degrees = (e) => [e.x, e.y, e.z].map((v) => Math.round(v / DEG * 1000) / 1
  */
 export const rotationOn = (THREE, normal, ahead) => {
     const z = normal.clone().normalize();
-    const up = Math.abs(z.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : ahead.clone();
+    const up = Math.abs(z.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : ahead.clone().multiplyScalar(Math.sign(z.y));
     let y = up.addScaledVector(z, -up.dot(z));
     if (y.lengthSq() < 1e-6) {
         y = new THREE.Vector3(0, 0, -1).addScaledVector(z, z.z);
@@ -153,7 +168,81 @@ export const goesOn = (THREE, item, hit) => {
     const frame = frameOf(THREE, item);
     const out = new THREE.Vector3().setFromMatrixColumn(frame, 2);
     const p = hit.point.clone().applyMatrix4(frame.clone().invert());
-    return out.dot(hit.normal) > SAMEWAY && Math.abs(p.z) < SAMEPLANE && Math.hypot(p.x, p.y) * 1000 < NEAR;
+    const [way, plane] = item.relief ? [UNEVEN.way, UNEVEN.plane] : [SAMEWAY, SAMEPLANE];
+    return out.dot(hit.normal) > way && Math.abs(p.z) < plane && Math.hypot(p.x, p.y) * 1000 < NEAR;
+};
+
+/**
+ * How far out of a painting's plane its wall is, point by point.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} item {position, rotation}
+ * @param {Object} box {left, right, bottom, top} (mm on the painting)
+ * @param {number} cols Points across.
+ * @param {number} rows Points down.
+ * @param {Function} probe (point, out) → how far out along the direction out from the point (THREE.Vector3 each, in the
+ *     room) the wall is (m), or null where there is none near
+ * @returns {number[]} whole mm, row by row from the top; LIMITS.nowall for none
+ */
+const measured = (THREE, item, box, cols, rows, probe) => {
+    const frame = frameOf(THREE, item);
+    const out = new THREE.Vector3().setFromMatrixColumn(frame, 2);
+    return Array.from({length: cols * rows}, (_, k) => {
+        const x = box.left + (box.right - box.left) * (k % cols) / (cols - 1);
+        const y = box.top + (box.bottom - box.top) * Math.floor(k / cols) / (rows - 1);
+        const off = probe(new THREE.Vector3(x / 1000, y / 1000, 0).applyMatrix4(frame), out);
+        const mm = off === null ? LIMITS.nowall : Math.round(off * 1000) + 0;
+        return Math.abs(mm) > LIMITS.reliefdeep ? LIMITS.nowall : mm;
+    });
+};
+
+/**
+ * Whether a wall is even, by points measured on it.
+ *
+ * @param {number[]} z measured().
+ * @returns {boolean}
+ */
+const even = (z) => z.filter((v) => Math.abs(v) <= EVEN.near).length >= z.length * EVEN.share;
+
+/**
+ * The relief of the wall under a painting.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} item The painting.
+ * @param {Object|null} image Its picture, or {width, height} as it has them, for a painting that is one.
+ * @param {Function} probe As measured() takes it.
+ * @returns {Object|null} {cols, rows, box, z}, or null on an even wall or on something much smaller than it
+ */
+export const reliefOf = (THREE, item, image, probe) => {
+    const sheet = image ? pictureSheet(item, image) : sheetOf(linesOf(item), downOn(item.rotation));
+    if (!sheet || even(measured(THREE, item, sheet, 5, 5, probe))) {
+        return null;
+    }
+    const box = {left: Math.floor(sheet.left), bottom: Math.floor(sheet.bottom), right: Math.ceil(sheet.right),
+        top: Math.ceil(sheet.top)};
+    const count = (size) => between(Math.round(size / RELIEFSTEP) + 1, 3, LIMITS.reliefside);
+    const [cols, rows] = [count(box.right - box.left), count(box.top - box.bottom)];
+    const z = measured(THREE, item, box, cols, rows, probe);
+    // On something small (a crystal, a rail) hardly any of it has a wall: flat it is seen, laid on that it would be gone.
+    return z.filter((v) => v !== LIMITS.nowall).length < z.length / 2 ? null :
+        {cols: cols, rows: rows, box: [box.left, box.bottom, box.right, box.top], z: z};
+};
+
+/**
+ * Give a painting the relief of the wall it is on, or take it away on an even one (changes it).
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} item The painting.
+ * @param {Object|null} image As reliefOf() takes it.
+ * @param {Function} probe As measured() takes it.
+ */
+export const layOn = (THREE, item, image, probe) => {
+    const relief = reliefOf(THREE, item, image, probe);
+    if (relief) {
+        item.relief = relief;
+    } else {
+        delete item.relief;
+    }
 };
 
 /**
@@ -343,14 +432,16 @@ const markButton = (mark, name) => {
  *
  * @param {Object} env {THREE, stage, canvas, camera, model, scene3 (THREE.Scene the line being drawn is shown in),
  *     surface(ndc) → an intersection with a world normal ({point, normal, object, face, ...}) or null, ray(ndc) → THREE.Ray,
- *     paintAt(ndc) → {id, point (THREE.Vector3)} or null, ndcOf(x, y), settled() → a promise of the document drawn,
+ *     paintAt(ndc) → {id, point (THREE.Vector3)} or null, probe(point, out) as measured() takes it, choosePicture(button) →
+ *     a promise of {file, url, name} or null, ndcOf(x, y), settled() → a promise of the document drawn,
  *     onChange(on), showMessage({key, component, param})}
  * @returns {Object} {start(), stop(), isOn(), destroy()}
  */
 export const init = (env) => {
     const {THREE, stage, canvas, model} = env;
     const bar = stage.querySelector('[data-region="vrroom-editor-paint"]');
-    const state = {on: false, mode: 'draw', tool: 'spray', colour: '#d3202f', size: 1, mark: MARKS[0], item: null, scene: null};
+    const state = {on: false, mode: 'draw', tool: 'spray', colour: '#d3202f', size: 1, mark: MARKS[0], picture: null, folded: false,
+        item: null, scene: null};
     const wordfield = bar ? bar.querySelector('[data-region="vrroom-editor-paint-word"]') : null;
     // The names of the marks, once they have come (a figure is its own name).
     const names = Object.fromEntries(MARKS.map((mark) => [mark, mark.replace('figure', '')]));
@@ -384,7 +475,7 @@ export const init = (env) => {
         press('mode', state.mode);
         press('mark', state.mark);
         bar.querySelectorAll('[data-paint-for]').forEach((row) => row.classList.toggle('d-none',
-            row.dataset.paintFor !== state.mode));
+            row.dataset.paintFor !== state.mode || (state.folded && row.dataset.paintFor === 'mark')));
         press('colour', state.colour);
         const own = bar.querySelector('[data-region="vrroom-editor-paint-own"]');
         const listed = !!bar.querySelector(`[data-paint-colour="${state.colour}"]`);
@@ -433,9 +524,13 @@ export const init = (env) => {
         waiting = false;
         const item = line ? Object.assign({}, line.item, {lines: line.parts.filter((part) => part.length)
             .map((part) => lineOn(line, part, false))}) : (put && put.item) || ghost;
-        const mesh = item ? paintMesh(THREE, item) : null;
+        const mesh = item ? paintMesh(THREE, item, {image: item.file && state.picture ? state.picture.image : null}) : null;
         if (!mesh) {
             return;
+        }
+        if (line && line.uneven) {
+            // Its relief is measured when it is done: until then the wall's humps must not hide it.
+            mesh.material.depthTest = false;
         }
         shown.forEach((old) => {
             old.visible = false;
@@ -469,7 +564,7 @@ export const init = (env) => {
         const point = ray.intersectPlane(line.plane, new THREE.Vector3());
         const part = line.parts[line.parts.length - 1];
         const under = point ? env.surface(ndc) : null;
-        if (!under || Math.abs(line.plane.distanceToPoint(under.point)) > OFFPLANE) {
+        if (!under || Math.abs(line.plane.distanceToPoint(under.point)) > (line.uneven ? UNEVEN.off : OFFPLANE)) {
             // Off the wall's edge, or something stands before it: the line goes on where the wall does.
             if (part.length) {
                 line.parts.push([]);
@@ -516,6 +611,10 @@ export const init = (env) => {
                     id = addLine(scene, id, fresh, one);
                     full = full || id === null;
                 });
+                const painted = full ? null : scene.interactables.find((i) => i.id === id);
+                if (painted) {
+                    layOn(THREE, painted, null, env.probe);
+                }
                 return !full;
             });
             if (full) {
@@ -549,30 +648,43 @@ export const init = (env) => {
             item = Object.assign({id: null, position: hit.point.toArray().map((v) => Math.round(v * 1000) / 1000 + 0),
                 rotation: rotationOn(THREE, hit.normal, ahead)}, lightAt(THREE, hit));
         }
-        line = {pointer: e.pointerId, scene: scene.id, item: item, tool: state.tool, colour: state.colour, size: sizeNow(),
+        const about = {left: -250, right: 250, bottom: -250, top: 250};
+        const here = {position: hit.point.toArray(), rotation: item.rotation};
+        line = {uneven: !!item.relief || !even(measured(THREE, here, about, 3, 3, env.probe)),
+            pointer: e.pointerId, scene: scene.id, item: item, tool: state.tool, colour: state.colour, size: sizeNow(),
             seed: newSeed(), parts: [[hit.point.clone()]],
             plane: new THREE.Plane().setFromNormalAndCoplanarPoint(hit.normal, hit.point)};
         showSoon();
     };
 
+    const lookingWay = () => {
+        const ahead = new THREE.Vector3();
+        env.camera.getWorldDirection(ahead);
+        return ahead;
+    };
+
     /**
-     * The mark or the word chosen, at a place on a surface.
+     * The mark, the word or the picture chosen, at a place on a surface.
      *
      * @param {Object} hit env.surface().
      * @param {number} seed Its speckles and drips.
-     * @returns {Object|null} The painting without an id and a name; null without a word
+     * @returns {Object|null} The painting without an id and a name; null without a word or a picture
      */
     const madeAt = (hit, seed) => {
+        if (state.mode === 'picture') {
+            return state.picture ? Object.assign({kind: 'paint', position: hit.point.toArray()
+                .map((v) => Math.round(v * 1000) / 1000 + 0), rotation: rotationOn(THREE, hit.normal, lookingWay())},
+            lightAt(THREE, hit), {file: state.picture.file, tool: state.tool, wide: WIDE[state.size], cutout: true,
+                seed: seed}) : null;
+        }
         const word = state.mode === 'word';
         const text = word && wordfield ? Array.from(wordfield.value.trim()).slice(0, LIMITS.text).join('') : '';
         if (word && !text) {
             return null;
         }
-        const ahead = new THREE.Vector3();
-        env.camera.getWorldDirection(ahead);
         const high = HIGH[word ? 'text' : 'mark'][state.size];
         return Object.assign({kind: 'paint', position: hit.point.toArray().map((v) => Math.round(v * 1000) / 1000 + 0),
-            rotation: rotationOn(THREE, hit.normal, ahead)}, lightAt(THREE, hit), word ? {text: text} : {mark: state.mark},
+            rotation: rotationOn(THREE, hit.normal, lookingWay())}, lightAt(THREE, hit), word ? {text: text} : {mark: state.mark},
         {tool: state.tool, colour: state.colour, size: Math.round(high * THICK[state.tool]), seed: seed, high: high});
     };
 
@@ -603,8 +715,14 @@ export const init = (env) => {
         const made = put.item;
         const sceneid = put.scene;
         put = null;
-        const name = made.text ? Array.from(made.text).slice(0, 40).join('') : names[made.mark];
+        const picture = made.file ? state.picture : null;
+        const name = Array.from(made.text || (picture && picture.name) || names[made.mark] || '').slice(0, 40).join('');
         const item = Object.assign({id: model.newId('pa'), name: name}, made);
+        // The seed only keeps a picture's half-shown place the same as its last: nothing of it is drawn by chance.
+        if (picture) {
+            delete item.seed;
+        }
+        layOn(THREE, item, picture ? picture.image : null, env.probe);
         work = work.then(() => getString('editorchange_add', 'mod_vrroom', name)).then((label) => {
             let full = false;
             model.transact(label, (draft) => {
@@ -641,7 +759,9 @@ export const init = (env) => {
         // The one shown under the pointer, as it was shown.
         const item = madeAt(hit, ghost ? ghost.seed : newSeed());
         if (!item) {
-            wordfield.focus();
+            if (state.mode === 'word') {
+                wordfield.focus();
+            }
             return false;
         }
         ghost = null;
@@ -718,7 +838,7 @@ export const init = (env) => {
             showSoon();
             return;
         }
-        if (!line && !put && busy() && ['mark', 'word'].includes(state.mode) && e.pointerType === 'mouse' && !e.buttons) {
+        if (!line && !put && busy() && PUTTING.includes(state.mode) && e.pointerType === 'mouse' && !e.buttons) {
             const hit = model.getActiveScene() ? env.surface(env.ndcOf(e.clientX, e.clientY)) : null;
             const next = hit ? madeAt(hit, ghost ? ghost.seed : newSeed()) : null;
             if (next) {
@@ -811,7 +931,7 @@ export const init = (env) => {
             e.stopImmediatePropagation();
             stop();
             canvas.focus({preventScroll: true});
-        } else if (busy() && e.key === 'Enter' && e.target === canvas && ['mark', 'word'].includes(state.mode) && !put) {
+        } else if (busy() && e.key === 'Enter' && e.target === canvas && PUTTING.includes(state.mode) && !put) {
             // By keyboard: in the middle of the view.
             e.preventDefault();
             e.stopImmediatePropagation();
@@ -823,8 +943,34 @@ export const init = (env) => {
     };
     // A tool, a colour or a thickness chosen while rubbing out or looking round: on with drawing.
     const backToDrawing = () => {
-        state.mode = ['draw', 'mark', 'word'].includes(state.mode) ? state.mode : 'draw';
+        state.mode = [...PUTTING, 'draw'].includes(state.mode) ? state.mode : 'draw';
     };
+
+    /**
+     * Choose the picture to paint, one of the activity's or a new one; the mode is Picture once it has come.
+     *
+     * @param {HTMLElement} button The Picture button.
+     */
+    const choosePicture = (button) => {
+        noGhost();
+        const chosen = {};
+        env.choosePicture(button).then((picture) => {
+            if (!picture || !picture.url) {
+                return null;
+            }
+            Object.assign(chosen, picture, {image: new Image()});
+            chosen.image.src = picture.url;
+            return chosen.image.decode();
+        }).then(() => {
+            if (chosen.image && state.on) {
+                state.picture = chosen;
+                state.mode = 'picture';
+                refresh();
+            }
+            return null;
+        }).catch(Notification.exception);
+    };
+
     const onBar = (e) => {
         const button = e.target.closest('button');
         if (!button || button.disabled) {
@@ -842,7 +988,13 @@ export const init = (env) => {
             backToDrawing();
         } else if (data.paintMark && MARKS.includes(data.paintMark)) {
             state.mark = data.paintMark;
+            // Chosen: the row gives the picture its room back, and the Marks button brings it out again.
+            state.folded = !stage.closest('.vrroom-editor-large');
+        } else if (data.paintMode === 'picture') {
+            choosePicture(button);
+            return;
         } else if (data.paintMode) {
+            state.folded = state.mode === 'mark' && data.paintMode === 'mark' ? !state.folded : false;
             state.mode = data.paintMode;
             if (state.mode === 'word' && wordfield) {
                 refresh();

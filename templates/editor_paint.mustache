@@ -22,8 +22,8 @@
 
     Data attributes required for JS (mod_vrroom/editor_paint-lazy):
     * data-region="vrroom-editor-paint": the bar
-    * data-paint-tool, data-paint-colour, data-paint-size (0, 1, 2), data-paint-mode (draw, mark, word, rub,
-      look), data-paint-mark (its buttons are made by the module): what a button chooses
+    * data-paint-tool, data-paint-colour, data-paint-size (0, 1, 2), data-paint-mode (draw, mark, word, picture,
+      rub, look), data-paint-mark (its buttons are made by the module): what a button chooses
     * data-paint-for: a row shown in one mode only; data-region="vrroom-editor-paint-word": the word to paint
     * data-paint-do: undo, redo or done
     * data-region="vrroom-editor-paint-own": any other colour
@@ -62,6 +62,7 @@
             <button type="button" class="vrroom-paint-button" data-paint-mode="draw" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 15c3-9 6-9 8-3s5 6 10-4"/></svg><span>{{#str}}editorpaintdraw, mod_vrroom{{/str}}</span></button>
             <button type="button" class="vrroom-paint-button" data-paint-mode="mark" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 12h11M9 7l5 5-5 5M17 4l5 5M22 4l-5 5M17 18l2 2 3-5"/></svg><span>{{#str}}editorpaintmarks, mod_vrroom{{/str}}</span></button>
             <button type="button" class="vrroom-paint-button" data-paint-mode="word" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 19 7.5 5 13 19M4 14h7M22 19v-8M22 15a3.5 4 0 1 1-7 0 3.5 4 0 1 1 7 0"/></svg><span>{{#str}}editorpaintword, mod_vrroom{{/str}}</span></button>
+            <button type="button" class="vrroom-paint-button" data-paint-mode="picture" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 5h18v14H3zM6 16l4-6 3 4 2.5-3 3 5M16 8.5h.01"/></svg><span>{{#str}}editorpaintpicture, mod_vrroom{{/str}}</span></button>
             <button type="button" class="vrroom-paint-button" data-paint-mode="rub" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m8 20-5-5L14 4l6 6-10 10z"/><path d="m8.5 9.5 6 6M8 20h12"/></svg><span>{{#str}}editorchange_rubout, mod_vrroom{{/str}}</span></button>
             <button type="button" class="vrroom-paint-button" data-paint-mode="look" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v18M3 12h18M12 3 9.5 5.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/></svg><span>{{#str}}editorpaintlook, mod_vrroom{{/str}}</span></button>
         </div>

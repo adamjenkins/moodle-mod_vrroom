@@ -1712,6 +1712,9 @@ const start = (root, api, response, strings) => {
         deleteScene: deleteScene,
         moveScene: moveScene,
         upload: (kind, returnfocus) => upload(api.form, kind, context.assets, returnfocus),
+        // A picture to paint on a wall: resolves {file, url, name} or null.
+        choosePicture: (returnfocus) => chooseAsset('image', ['media', 'assets'], returnfocus).then((asset) => (asset
+            ? {file: toRef(asset), url: asset.url, name: String(asset.filename || '').replace(/\.[^.]*$/, '')} : null)),
         // "Upload a room file (.vrpack)": the room is kept as the activity's own; resolves {key, room} or null.
         // A world file (several rooms) reloads the editor on its rooms: unsaved changes are saved first, and if that
         // save fails nothing is uploaded.

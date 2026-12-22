@@ -566,6 +566,9 @@ final class scene_validator {
                     }
                     break;
                 case 'paint':
+                    if (array_key_exists('file', $item)) {
+                        self::check_file($item['file'], ['media', 'assets'], "{$where}.file", $errors);
+                    }
                     room_paint::check($item, $where, $errors);
                     break;
                 case 'text':

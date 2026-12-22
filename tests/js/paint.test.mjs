@@ -136,6 +136,8 @@ test('a painting faces out of any wall, upright; on a floor its top is the way o
     });
     const [, top, out] = axes(EDITOR.rotationOn(THREE, V(0, 1, 0), V(1, -0.4, 0)));
     assert.ok(out.y > 0.99999 && top.x > 0.99999);
+    const [, near, below] = axes(EDITOR.rotationOn(THREE, V(0, -1, 0), V(1, 0.4, 0)));
+    assert.ok(below.y < -0.99999 && near.x < -0.99999, 'on a ceiling the near side is up');
     // Looking straight down there is still a way up.
     assert.ok(EDITOR.rotationOn(THREE, V(0, 1, 0), V(0, -1, 0)).every(Number.isFinite));
 });
@@ -244,6 +246,67 @@ test('an arrow turned on its wall still lies on it; a mark is put, sized and rub
     assert.equal(scene.interactables.length, 0);
 });
 
+/** A wall that is a round pillar of radius 0.4 m, seen from a painting on its front (z 0 there), 1.5 m wide at most. */
+const pillar = (point, out) => (out.z > 0.99 && Math.abs(point.x) < 0.4 ?
+    Math.sqrt(0.16 - point.x * point.x) - 0.4 - point.z : null);
+
+test('an even wall gives no relief, a poster on it none either; a pillar does, with nothing beside it', () => {
+    const item = {kind: 'paint', position: [0, 1, 0], rotation: [0, 0, 0], lines: [spray([-450, 0, 450, 0])]};
+    assert.equal(EDITOR.reliefOf(THREE, item, null, () => 0), null);
+    assert.equal(EDITOR.reliefOf(THREE, item, null, (p) => (Math.abs(p.x) < 0.1 ? 0.03 : 0)), null, 'a poster');
+    const relief = EDITOR.reliefOf(THREE, item, null, pillar);
+    assert.equal(relief.z.length, relief.cols * relief.rows);
+    assert.ok(relief.cols <= PAINT.LIMITS.reliefside && relief.rows >= 3);
+    assert.ok(Math.abs(PAINT.reliefAt(relief, 0, 0)) < 12, 'on the pillar\'s front');
+    const side = PAINT.reliefAt(relief, 250, 0);
+    assert.ok(side < -60 && side > -110, `round its side: ${side}`);
+    assert.equal(PAINT.reliefAt(relief, 560, 0), null, 'past it there is no wall');
+    // On something small, a rail: flat, or nothing of it would be seen.
+    assert.equal(EDITOR.reliefOf(THREE, item, null, (p) => (Math.abs(p.y - 1) < 0.02 ? -0.02 : null)), null);
+    // Laid on, and taken off again on an even wall.
+    EDITOR.layOn(THREE, item, null, pillar);
+    assert.deepEqual(item.relief, relief);
+    EDITOR.layOn(THREE, item, null, () => 0.001);
+    assert.equal('relief' in item, false);
+});
+
+test('the sheet lies on the relief and leaves out what has no wall', () => {
+    const item = {rotation: [0, 0, 0], lines: [spray([-450, 0, 450, 0])]};
+    const flat = PAINT.paintMesh(THREE, item).geometry;
+    item.relief = EDITOR.reliefOf(THREE, {...item, position: [0, 0, 0]}, null, pillar);
+    const laid = PAINT.paintMesh(THREE, item).geometry;
+    const p = laid.attributes.position;
+    const depths = Array.from({length: p.count}, (_, i) => p.getZ(i));
+    assert.ok(Math.min(...depths) < -0.15 && Math.max(...depths) < 0.001);
+    assert.ok(laid.index.count < (item.relief.cols - 1) * (item.relief.rows - 1) * 6, 'some of it is bare');
+    assert.equal(flat.index.count, 6);
+    // A relief that is none is not used.
+    assert.equal(PAINT.paintMesh(THREE, {...item, relief: {cols: 3, rows: 3, box: [0, 0, 1, 1], z: [1]}}).geometry.index.count, 6);
+});
+
+test('a picture: its plain background goes, and only a plain one; as wide as it says, in its own shape', () => {
+    // 3 by 3: a red dot on nearly white paper.
+    const dots = (corner) => new Uint8ClampedArray(Array.from({length: 9}, (_, i) => {
+        if (i === 0 && corner) {
+            return corner;
+        }
+        const paper = i % 2 ? [250, 252, 249, 255] : [255, 255, 255, 255];
+        return i === 4 ? [200, 20, 20, 255] : paper;
+    }).flat());
+    const white = dots(null);
+    assert.equal(PAINT.cutOut(white, 3, 3), true);
+    assert.deepEqual([white[3], white[7], white[4 * 4 + 3]], [0, 0, 255]);
+    const photo = dots([20, 60, 200, 255]);
+    assert.equal(PAINT.cutOut(photo, 3, 3), false, 'a photo keeps all of itself');
+    assert.equal(photo[7], 255);
+    assert.equal(PAINT.cutOut(dots([255, 255, 255, 0]), 3, 3), false, 'see-through already');
+    assert.deepEqual(PAINT.pictureSheet({wide: 1000}, {width: 400, height: 200}), {left: -500, right: 500, bottom: -250, top: 250});
+    const item = {file: {}, wide: 1000, tool: 'spray'};
+    assert.equal(PAINT.scalePaint(item, 1.5), true);
+    assert.equal(item.wide, 1500);
+    assert.equal(PAINT.scalePaint(item, 0.01), false);
+});
+
 test('sizing makes lines and thicknesses bigger together, never past the limits', () => {
     const item = {lines: [spray([0, 0, 1000, -500])]};
     assert.equal(PAINT.scalePaint(item, 2), true);
@@ -300,7 +363,8 @@ test('the limits and tools are the server\'s', () => {
     const of = (name) => Number(php.match(new RegExp(`const ${name} = (\\d+)`))[1]);
     assert.deepEqual({...PAINT.LIMITS}, {paintings: of('MAX_PAINTINGS'), lines: of('MAX_LINES'), points: of('MAX_POINTS'),
         reach: of('MAX_REACH'), minsize: of('MIN_SIZE'), maxsize: of('MAX_SIZE'),
-        minhigh: of('MIN_HIGH'), maxhigh: of('MAX_HIGH'), text: of('MAX_TEXT')});
+        minhigh: of('MIN_HIGH'), maxhigh: of('MAX_HIGH'), text: of('MAX_TEXT'), minwide: of('MIN_WIDE'),
+        maxwide: of('MAX_WIDE'), reliefside: of('MAX_RELIEF'), reliefdeep: of('MAX_DEEP'), nowall: of('NO_WALL')});
     assert.deepEqual(php.match(/const MARKS = \[([^\]]+)\]/)[1].match(/\w+/g), [...MARKS.MARKS]);
     thicknesses().forEach((size) => assert.ok(size >= PAINT.LIMITS.minsize && size <= PAINT.LIMITS.maxsize, `${size} mm`));
     assert.deepEqual(php.match(/const TOOLS = \[([^\]]+)\]/)[1].match(/\w+/g), [...PAINT.TOOLS]);

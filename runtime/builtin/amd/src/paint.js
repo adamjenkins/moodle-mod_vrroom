@@ -21,7 +21,11 @@
  *
  * Instead of lines a painting may hold one ready-made mark ({mark, tool, colour, size, seed, high (mm)}) or a word ({text,
  * tool, ...}); linesOf() gives the lines a hand would make of them. A word with letters that have no strokes here (é, 漢字)
- * is one line with the word in it, drawn with the device's own letters.
+ * is one line with the word in it, drawn with the device's own letters. Or a picture of one's own ({file, tool, wide (mm),
+ * cutout}): it takes the tool's grain, and without its plain background it looks painted, not hung (paintedPicture()).
+ *
+ * On an uneven wall a painting has a relief ({cols, rows, box: [left, bottom, right, top] (mm), z: whole mm out from its
+ * plane, row by row from the top}), measured in the editor: its sheet lies on the wall as cloth would.
  *
  * Shared by the room (vrroomruntime_builtin/scenebuilder) and the room editor (mod_vrroom/editor_paint-lazy). The server's
  * limits are in mod_vrroom\local\scene\room_paint.
@@ -46,7 +50,11 @@ export const SIZES = Object.freeze({
 
 /** Limits, as the server's (room_paint). */
 export const LIMITS = Object.freeze({paintings: 60, lines: 300, points: 6000, reach: 8000, minsize: 2, maxsize: 400,
-    minhigh: 20, maxhigh: 8000, text: 60});
+    minhigh: 20, maxhigh: 8000, text: 60,
+    minwide: 50, maxwide: 16000, reliefside: 17, reliefdeep: 300, nowall: 999});
+
+/** How wide the editor puts down a picture (mm), for each thickness. */
+export const WIDE = Object.freeze([500, 1000, 2000]);
 
 /** How high the editor puts down a mark and a word's capitals (mm), for each thickness. */
 export const HIGH = Object.freeze({mark: Object.freeze([300, 600, 1200]), text: Object.freeze([120, 250, 500])});
@@ -554,6 +562,14 @@ export const lineAt = (lines, x, y, slack = 0) => {
  * @returns {boolean} Whether it could be.
  */
 export const scalePaint = (item, factor) => {
+    if (item.file) {
+        const wide = Math.round((Number(item.wide) || WIDE[1]) * Number(factor));
+        if (!(wide >= LIMITS.minwide)) {
+            return false;
+        }
+        item.wide = Math.min(LIMITS.maxwide, wide);
+        return true;
+    }
     if (!Array.isArray(item.lines)) {
         const by = Math.min(Number(factor), LIMITS.maxhigh / item.high, LIMITS.maxsize / item.size);
         if (!(by > 0) || item.high * by < LIMITS.minhigh || item.size * by < LIMITS.minsize) {
@@ -576,6 +592,144 @@ export const scalePaint = (item, factor) => {
     return true;
 };
 
+/** How far a picture's plain background may be from its corners' colour, of 255 a channel: all of it, and none of it. */
+const PLAIN = Object.freeze({all: 26, none: 60});
+
+/** How alike a picture's corners are for it to have a plain background (of 255 a channel). */
+const ALIKE = 24;
+
+/**
+ * A picture as if painted: without its plain background (when all its corners are of one colour and nothing of it is
+ * see-through already) and with the tool's grain.
+ *
+ * @param {HTMLImageElement} image The picture.
+ * @param {string} tool One of TOOLS.
+ * @param {boolean} cutout Whether to take a plain background away.
+ * @param {number} most The most dots along a side.
+ * @returns {HTMLCanvasElement}
+ */
+export const paintedPicture = (image, tool, cutout, most) => {
+    const [w, h] = [image.naturalWidth || image.width || 1, image.naturalHeight || image.height || 1];
+    const scale = Math.min(1, most / Math.max(w, h));
+    const canvas = newCanvas(w * scale, h * scale);
+    const ctx = canvas.getContext('2d', {willReadFrequently: true});
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    if (cutout) {
+        const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        if (cutOut(data.data, canvas.width, canvas.height)) {
+            ctx.putImageData(data, 0, 0);
+        }
+    }
+    if (tool !== 'marker') {
+        ctx.globalCompositeOperation = 'destination-in';
+        ctx.fillStyle = ctx.createPattern(grainOf(tool === 'chalk' ? 'chalk' : 'brush'), 'repeat');
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.globalCompositeOperation = 'source-over';
+    }
+    return canvas;
+};
+
+/**
+ * Take a picture's plain background away (changes its dots).
+ *
+ * @param {Uint8ClampedArray} data Its dots, r g b a each.
+ * @param {number} width px
+ * @param {number} height px
+ * @returns {boolean} false when it has none: its corners differ, or it is see-through somewhere there already
+ */
+export const cutOut = (data, width, height) => {
+    const corners = [0, width - 1, (height - 1) * width, height * width - 1].map((i) => Array.from(data.slice(i * 4, i * 4 + 4)));
+    const first = corners[0];
+    if (corners.some((c) => c[3] < 250 || [0, 1, 2].some((k) => Math.abs(c[k] - first[k]) > ALIKE))) {
+        return false;
+    }
+    const plain = [0, 1, 2].map((k) => corners.reduce((sum, c) => sum + c[k], 0) / 4);
+    for (let i = 0; i < data.length; i += 4) {
+        const off = Math.max(Math.abs(data[i] - plain[0]), Math.abs(data[i + 1] - plain[1]), Math.abs(data[i + 2] - plain[2]));
+        data[i + 3] = Math.round(data[i + 3] * Math.max(0, Math.min(1, (off - PLAIN.all) / (PLAIN.none - PLAIN.all))));
+    }
+    return true;
+};
+
+/**
+ * The sheet of a painting that is a picture.
+ *
+ * @param {Object} item The painting: wide (mm).
+ * @param {Object} image Its picture.
+ * @returns {Object} {left, right, bottom, top} (mm)
+ */
+export const pictureSheet = (item, image) => {
+    const wide = Number(item.wide) > 0 ? Number(item.wide) : WIDE[1];
+    const high = wide * (image.naturalHeight || image.height || 1) / (image.naturalWidth || image.width || 1);
+    return {left: -wide / 2, right: wide / 2, bottom: -high / 2, top: high / 2};
+};
+
+/**
+ * Whether a relief can be used: as many numbers as it says, for a sheet with a size.
+ *
+ * @param {*} relief The painting's relief.
+ * @returns {boolean}
+ */
+const usable = (relief) => !!relief && Array.isArray(relief.z) && Array.isArray(relief.box) && relief.cols > 1 && relief.rows > 1 &&
+    relief.z.length === relief.cols * relief.rows && relief.box[2] > relief.box[0] && relief.box[3] > relief.box[1];
+
+/**
+ * How far out of its plane a painting's wall is at a point.
+ *
+ * @param {Object} relief A usable relief.
+ * @param {number} x mm on the painting.
+ * @param {number} y mm on the painting.
+ * @returns {number|null} mm, or null where there is no wall
+ */
+export const reliefAt = (relief, x, y) => {
+    const {cols, rows, box, z} = relief;
+    const along = (v, count) => Math.max(0, Math.min(count - 1, v * (count - 1)));
+    const u = along((x - box[0]) / (box[2] - box[0]), cols);
+    const v = along((box[3] - y) / (box[3] - box[1]), rows);
+    const [i, j] = [Math.min(cols - 2, Math.floor(u)), Math.min(rows - 2, Math.floor(v))];
+    const at = [z[j * cols + i], z[j * cols + i + 1], z[(j + 1) * cols + i], z[(j + 1) * cols + i + 1]];
+    if (at.some((one) => one === LIMITS.nowall)) {
+        return null;
+    }
+    const [f, g] = [u - i, v - j];
+    return (at[0] * (1 - f) + at[1] * f) * (1 - g) + (at[2] * (1 - f) + at[3] * f) * g;
+};
+
+/**
+ * A painting's sheet, flat or on its wall's relief; none of it where there is no wall.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} sheet {left, right, bottom, top} (mm)
+ * @param {Object|null} relief The painting's relief.
+ * @returns {Object} THREE.PlaneGeometry (m), its middle the sheet's
+ */
+const sheetGeometry = (THREE, sheet, relief) => {
+    const [width, height] = [sheet.right - sheet.left, sheet.top - sheet.bottom];
+    if (!usable(relief)) {
+        return new THREE.PlaneGeometry(width / 1000, height / 1000);
+    }
+    const geometry = new THREE.PlaneGeometry(width / 1000, height / 1000, relief.cols - 1, relief.rows - 1);
+    const p = geometry.attributes.position;
+    const bare = new Set();
+    for (let k = 0; k < p.count; k++) {
+        const out = reliefAt(relief, p.getX(k) * 1000 + (sheet.left + sheet.right) / 2, p.getY(k) * 1000 +
+            (sheet.bottom + sheet.top) / 2);
+        if (out === null) {
+            bare.add(k);
+        }
+        p.setZ(k, (out || 0) / 1000);
+    }
+    if (bare.size) {
+        const index = Array.from(geometry.index.array);
+        geometry.setIndex(index.filter((v, i) => {
+            const from = i - i % 3;
+            return ![from, from + 1, from + 2].some((n) => bare.has(index[n]));
+        }));
+    }
+    geometry.computeVertexNormals();
+    return geometry;
+};
+
 /** Shader: the picture's colours come multiplied by their see-throughness, so soft edges have no dark rim. */
 const UNMIX = `
 #ifdef USE_MAP
@@ -591,19 +745,21 @@ const UNMIX = `
  * @param {Object} THREE three.js namespace.
  * @param {Object} item The painting: lines, rotation, light (0..1: how much of the room's light the wall takes there,
  *     default 1), unlit (whether the wall is drawn without lights: its light is all in light).
- * @param {Object} options {small (a phone or a headset), pickable (the editor: clicks on its paint choose it)}
+ * @param {Object} options {small (a phone or a headset), pickable (the editor: clicks on its paint choose it), image (the
+ *     picture of a painting that is one, loaded)}
  * @returns {Object|null} THREE.Mesh, or null when there is nothing to draw
  */
 export const paintMesh = (THREE, item, options = {}) => {
     const lines = linesOf(item);
     const down = downOn(item.rotation);
-    const sheet = sheetOf(lines, down);
+    const sheet = options.image ? pictureSheet(item, options.image) : sheetOf(lines, down);
     if (!sheet) {
         return null;
     }
-    const [width, height] = [sheet.right - sheet.left, sheet.top - sheet.bottom];
-    const scale = Math.min(DENSITY / 1000, (options.small ? SIDE.small : SIDE.large) / Math.max(width, height));
-    const texture = new THREE.CanvasTexture(drawLines(lines, sheet, scale, down));
+    const side = options.small ? SIDE.small : SIDE.large;
+    const scale = Math.min(DENSITY / 1000, side / Math.max(sheet.right - sheet.left, sheet.top - sheet.bottom));
+    const texture = new THREE.CanvasTexture(options.image ? paintedPicture(options.image, item.tool, item.cutout !== false, side) :
+        drawLines(lines, sheet, scale, down));
     texture.colorSpace = THREE.NoColorSpace;
     texture.premultiplyAlpha = true;
     texture.anisotropy = 4;
@@ -622,7 +778,7 @@ export const paintMesh = (THREE, item, options = {}) => {
         shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', UNMIX);
     };
     material.customProgramCacheKey = () => 'vrroom-paint';
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width / 1000, height / 1000), material);
+    const mesh = new THREE.Mesh(sheetGeometry(THREE, sheet, item.relief), material);
     mesh.position.set((sheet.left + sheet.right) / 2000, (sheet.bottom + sheet.top) / 2000, GAP);
     mesh.name = 'vrroom-paint';
     mesh.userData.vrroomPaint = true;
@@ -634,7 +790,7 @@ export const paintMesh = (THREE, item, options = {}) => {
         hits(raycaster, list);
         list.filter((hit) => {
             const p = mesh.parent ? mesh.parent.worldToLocal(hit.point.clone()) : hit.point;
-            return lineAt(lines, p.x * 1000, p.y * 1000, 25) >= 0;
+            return !!options.image || lineAt(lines, p.x * 1000, p.y * 1000, 25) >= 0;
         }).forEach((hit) => found.push(hit));
     } : () => undefined;
     return mesh;
