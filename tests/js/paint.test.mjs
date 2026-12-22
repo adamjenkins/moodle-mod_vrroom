@@ -270,6 +270,29 @@ test('an even wall gives no relief, a poster on it none either; a pillar does, w
     assert.equal('relief' in item, false);
 });
 
+test('a word or a picture over a deep step stays in one plane, in front; over small steps and round a pillar it follows', () => {
+    const word = {kind: 'paint', text: 'Well done!', tool: 'spray', colour: '#f4f4ef', size: 38, seed: 4, high: 250,
+        position: [0, 1, 0], rotation: [0, 0, 0]};
+    const depths = (item, probe, image = null) => {
+        const relief = EDITOR.reliefOf(THREE, item, image, probe);
+        return relief ? [...new Set(relief.z)].sort((a, b) => a - b) : [0];
+    };
+    // A window 12 cm deep in the wall: painted on the wall, and painted on the glass.
+    assert.deepEqual(depths(word, (p) => (p.x > 0.05 ? -0.12 : 0)), [0]);
+    assert.deepEqual(depths(word, (p) => (p.x > -0.05 ? 0 : 0.12)), [120]);
+    // One above the other counts too.
+    assert.deepEqual(depths(word, (p) => (p.y > 1 ? -0.12 : 0)), [0]);
+    const picture = {kind: 'paint', file: {}, tool: 'brush', wide: 1000, position: [0, 1, 0], rotation: [0, 0, 0]};
+    assert.deepEqual(depths(picture, (p) => (p.x > 0.05 ? -0.12 : 0), {width: 200, height: 100}), [0]);
+    // Frames and logs: small steps are followed.
+    assert.deepEqual(depths(word, (p) => (p.x > 0.05 ? -0.03 : 0)), [-30, 0]);
+    // A pillar goes back as far, but not in a step.
+    assert.ok(depths({...word, text: 'Go'}, pillar).length > 3);
+    // A line drawn by hand goes where the hand went.
+    const drawn = {kind: 'paint', lines: [spray([-450, 0, 450, 0])], position: [0, 1, 0], rotation: [0, 0, 0]};
+    assert.deepEqual(depths(drawn, (p) => (p.x > 0.05 ? -0.12 : 0)), [-120, 0]);
+});
+
 test('the sheet lies on the relief and leaves out what has no wall', () => {
     const item = {rotation: [0, 0, 0], lines: [spray([-450, 0, 450, 0])]};
     const flat = PAINT.paintMesh(THREE, item).geometry;

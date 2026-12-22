@@ -57,6 +57,9 @@ const EVEN = Object.freeze({share: 0.7, near: 8});
 /** How far apart a relief's points are about (mm). */
 const RELIEFSTEP = 130;
 
+/** A step in the wall deeper than this (mm) tears what is read as one, a word or a picture: that stays in one plane there. */
+const DEEPSTEP = 50;
+
 /** Farthest a new line's points may be from a painting's middle for the line to go on it (mm). */
 const NEAR = 6000;
 
@@ -205,7 +208,35 @@ const measured = (THREE, item, box, cols, rows, probe) => {
 const even = (z) => z.filter((v) => Math.abs(v) <= EVEN.near).length >= z.length * EVEN.share;
 
 /**
- * The relief of the wall under a painting.
+ * Whether the wall goes back or comes out in one deep step under a painting (a window's recess), not bit by bit (a pillar).
+ *
+ * @param {Object} relief {cols, rows, box, z}, as reliefOf() makes it.
+ * @param {Function} depth (x, y) (mm on the painting) → how far out the wall is there (mm), LIMITS.nowall for none
+ * @returns {boolean}
+ */
+const deepStep = ({cols, rows, box, z}, depth) => {
+    const at = (k) => [box[0] + (box[2] - box[0]) * (k % cols) / (cols - 1),
+        box[3] + (box[1] - box[3]) * Math.floor(k / cols) / (rows - 1), z[k]];
+    const deep = (a, b) => a[2] !== LIMITS.nowall && b[2] !== LIMITS.nowall && Math.abs(a[2] - b[2]) > DEEPSTEP;
+    const step = (a, b) => {
+        // Nearer and nearer to where it goes deep: on a slope the two ends come together, at a step they do not.
+        let [from, to] = [a, b];
+        for (let k = 0; k < 4 && deep(from, to); k++) {
+            const [x, y] = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
+            const middle = [x, y, depth(x, y)];
+            if (middle[2] === LIMITS.nowall) {
+                return false;
+            }
+            [from, to] = Math.abs(from[2] - middle[2]) > Math.abs(middle[2] - to[2]) ? [from, middle] : [middle, to];
+        }
+        return deep(from, to);
+    };
+    return z.some((v, k) => (k % cols < cols - 1 && step(at(k), at(k + 1))) || (k + cols < z.length && step(at(k), at(k + cols))));
+};
+
+/**
+ * The relief of the wall under a painting. What is read as one (a mark, a word, a picture) stays in one plane over a deep
+ * step, in front of all of it; lines drawn by hand go where the hand went.
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} item The painting.
@@ -223,9 +254,18 @@ export const reliefOf = (THREE, item, image, probe) => {
     const count = (size) => between(Math.round(size / RELIEFSTEP) + 1, 3, LIMITS.reliefside);
     const [cols, rows] = [count(box.right - box.left), count(box.top - box.bottom)];
     const z = measured(THREE, item, box, cols, rows, probe);
+    const walls = z.filter((v) => v !== LIMITS.nowall);
     // On something small (a crystal, a rail) hardly any of it has a wall: flat it is seen, laid on that it would be gone.
-    return z.filter((v) => v !== LIMITS.nowall).length < z.length / 2 ? null :
-        {cols: cols, rows: rows, box: [box.left, box.bottom, box.right, box.top], z: z};
+    if (walls.length < z.length / 2) {
+        return null;
+    }
+    const relief = {cols: cols, rows: rows, box: [box.left, box.bottom, box.right, box.top], z: z};
+    if (!Array.isArray(item.lines) && deepStep(relief, (x, y) => measured(THREE, item, {left: x, right: x, bottom: y, top: y},
+        2, 2, probe)[0])) {
+        const front = Math.max(...walls);
+        relief.z = z.map((v) => (v === LIMITS.nowall ? v : front));
+    }
+    return relief;
 };
 
 /**
