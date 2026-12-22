@@ -2061,11 +2061,11 @@ export const actionFrame = (name, elapsed, body = {}, options = {}) => {
 
 /**
  * Small things people do while idle (an avatar no one is moving): name → {duration (ms), seated, standing (whether it
- * is done in a chair, standing), needs ('hat' or 'glasses': only when worn), not ('audience': never there, the fidget
- * context's flag)}.
+ * is done in a chair, standing), needs ('hat' or 'glasses': only when worn), not (flags of the fidget's context: never
+ * with one of them; 'audience' there, 'nophone' and 'nowatch' in the clothes of a time without them)}.
  */
 export const FIDGETS = Object.freeze({
-    wrist: Object.freeze({duration: 2400, seated: true, standing: true}),
+    wrist: Object.freeze({duration: 2400, seated: true, standing: true, not: ['nowatch']}),
     scratch: Object.freeze({duration: 2200, seated: true, standing: true}),
     hat: Object.freeze({duration: 1700, seated: true, standing: true, needs: 'hat'}),
     glasses: Object.freeze({duration: 1300, seated: true, standing: true, needs: 'glasses'}),
@@ -2076,7 +2076,7 @@ export const FIDGETS = Object.freeze({
     ankles: Object.freeze({duration: 7000, seated: true}),
     elbow: Object.freeze({duration: 5000, seated: true}),
     // Checking a phone (owner, 2026-12-04): seated only, and never in audience seating (a lecture hall, a theatre).
-    phone: Object.freeze({duration: 6400, seated: true, not: 'audience'}),
+    phone: Object.freeze({duration: 6400, seated: true, not: ['audience', 'nophone']}),
 });
 
 /**
@@ -2130,7 +2130,8 @@ const hash01 = (a, b) => {
  *
  * @param {number} seed 0..1 (seedOf()).
  * @param {number} now Time (ms).
- * @param {Object} ctx {seated, hat, glasses, audience (seated in audience seating)} (booleans).
+ * @param {Object} ctx {seated, hat, glasses, audience (seated in audience seating), nophone, nowatch (clothes of a time without a
+ *     phone, a wristwatch)} (booleans).
  * @returns {Object|null} {name, start (ms)}
  */
 export const fidgetAt = (seed, now, ctx = {}) => {
@@ -2139,7 +2140,7 @@ export const fidgetAt = (seed, now, ctx = {}) => {
     }
     const names = Object.keys(FIDGETS).filter((n) => {
         const f = FIDGETS[n];
-        return (ctx.seated ? f.seated : f.standing) && (!f.needs || !!ctx[f.needs]) && !(f.not && ctx[f.not]);
+        return (ctx.seated ? f.seated : f.standing) && (!f.needs || !!ctx[f.needs]) && !(f.not || []).some((flag) => ctx[flag]);
     });
     if (!names.length) {
         return null;
@@ -2470,7 +2471,7 @@ const phoneCheck = (frame, t, end, b) => {
  * @param {string} name A FIDGETS name.
  * @param {number} elapsed ms since it started.
  * @param {Object} body As moveFrame()'s, plus seatlean (the way of sitting's lean now, radians; - back) and prop
- *     ('watch': the phone fidget takes out a pocket watch instead, worn with a tailcoat).
+ *     ('watch': the phone fidget takes out a pocket watch instead, worn with a tailcoat or an old waistcoat).
  * @returns {Object} {weight, tilt, lean, head, hands (each also arc: 1 to go round the shoulder on the way), cross, phone
  *     (0..1: a phone shows in the right hand at 1), watch (0..1: a pocket watch shows in the right hand at 1)}
  */

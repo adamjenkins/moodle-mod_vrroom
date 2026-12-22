@@ -88,6 +88,20 @@ export const COSTUMES = Object.freeze([
 export const SKIRTS = Object.freeze(['dress', 'skirt', 'housekeeper', 'eveningdress', 'workdress', 'dress1940', 'kappogi',
     'coat1940']);
 
+/** The costumes of times with wristwatches but no mobile phones. */
+const MIDCENTURY = ['suit1940', 'dress1940', 'tweed', 'coat1940', 'cookapron', 'kappogi', 'workjacket', 'showaschool'];
+
+/** The costumes of times before wristwatches: nobody in them looks at one. */
+export const BEFORE_WATCHES = Object.freeze(['greekteacher', 'greekstudent', 'greekdress', 'renaissancetunic', 'apprentice',
+    'scholargown', 'oldgown', 'ridingcoat', 'housekeeper', 'frockcoat', 'eveningdress', 'workdress', 'shirtsleeves', 'workapron',
+    'workcoat', 'oldsuit', 'olduniform', 'labapron', 'overcoat', 'knight', 'captain', 'deckhand']);
+
+/** The costumes of times before mobile phones: nobody in them takes one out, in any room. */
+export const BEFORE_PHONES = Object.freeze([...BEFORE_WATCHES, ...MIDCENTURY]);
+
+/** The costumes with a waistcoat a pocket watch comes out of, instead of a phone. */
+export const POCKET_WATCHES = Object.freeze(['tailcoat', 'frockcoat', 'shirtsleeves', 'workcoat', 'oldsuit']);
+
 /** The designer's group of each costume. */
 export const GROUPS = Object.freeze({
     pilot: 'travel', cabincrew: 'travel', groundstaff: 'travel',

@@ -2554,9 +2554,6 @@ const makePhone = (THREE, geometries, materials) => {
  * at: its middle, the case's back on the middle of the cupped palm (2.5 cm out beyond the fingers until 2026-12-15);
  * a chain from the bow to the waistcoat's middle (chain: its radius, and how long it is, for its sag).
  */
-/** The outfit (WARDROBE) with which the phone fidget takes out a pocket watch: the owner's "coat tails costume". */
-const WATCH_OUTFIT = 'tailcoat';
-
 export const WATCH = Object.freeze({radius: 0.021, depth: 0.008, dial: 0.0175, at: [0, -0.016, 0.008], bow: 0.0045,
     chain: {radius: 0.0016, length: 0.34, points: 14, sides: 6, anchor: [-0.015, -0.03]}});
 
@@ -3178,7 +3175,8 @@ export const createAvatar = (THREE, appearance, options) => {
     let posture = null;
     // The ways of sitting as somebody in a skirt sits (skirtWay()), and whether this person wears one.
     const skirtways = new Map();
-    const wearsSkirt = () => !!look && WARDROBE.SKIRTS.indexOf(look.outfit) >= 0;
+    const wears = (costumes) => !!look && costumes.indexOf(look.outfit) >= 0;
+    const wearsSkirt = () => wears(WARDROBE.SKIRTS);
     // Watching themselves (See yourself, setSelfView()): the idle time it opened at, or NaN.
     let selfsince = NaN;
     // The small moves within a way of sitting while watching themselves (MOTION.seatSettleAt()), set at each placement.
@@ -6009,13 +6007,15 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
-     * What the fidgets may use: seated or standing, a hat, glasses, and whether the seat is audience seating.
+     * What the fidgets may use: seated or standing, a hat, glasses, whether the seat is audience seating, and whether the
+     * clothes are of a time without phones (and without a pocket watch to take out instead) or wristwatches.
      *
-     * @returns {Object} {seated, hat, glasses, audience}
+     * @returns {Object} {seated, hat, glasses, audience, nophone, nowatch}
      */
     function fidgetContext() {
         const glasses = !!look && ((look.eyewear && look.eyewear !== 'none') || look.glasses === true);
-        return {seated: !!seat, hat: !!(builthat || modelhat), glasses: glasses, audience: !!(seat && seat.audience)};
+        return {seated: !!seat, hat: !!(builthat || modelhat), glasses: glasses, audience: !!(seat && seat.audience),
+            nophone: wears(WARDROBE.BEFORE_PHONES) && !wears(WARDROBE.POCKET_WATCHES), nowatch: wears(WARDROBE.BEFORE_WATCHES)};
     }
 
     /**
@@ -6098,7 +6098,7 @@ export const createAvatar = (THREE, appearance, options) => {
         const hatbox = hatBox();
         const frame = MOTION.fidgetFrame(pick.name, t - pick.start, {shoulder: [-sp[0], sp[1], 0], hipx: hipPoint(spec)[0],
             head: [0, bodydrop + grown.lift, 0], radius: spec.radius, hat: hatbox,
-            seatlean: postureValue((p) => p.lean), prop: look && look.outfit === WATCH_OUTFIT ? 'watch' : 'phone'});
+            seatlean: postureValue((p) => p.lean), prop: wears(WARDROBE.POCKET_WATCHES) ? 'watch' : 'phone'});
         return frame.weight > 0 ? frame : null;
     }
 
