@@ -84,7 +84,7 @@ export const weathersOf = (doc, presets) => {
 
 const FIELD_STRINGS = ['logicweather', 'logicfade', ...WEATHERS.map((w) => `weather_${w}`),
     'logicmeter', 'logicthreshold', 'logicthing', 'logicinto', 'logicmininterval', 'logicbuttonlabel',
-    'logicobjects', 'logiczones', 'logicwithin', 'logicpeople', 'logicpeopledefault',
+    'logicobjects', 'logiczones', 'logicdelay', 'logicobjectives', 'logicover', 'logicwithin', 'logicpeople', 'logicpeopledefault',
     'logicamount', 'logicvalue', 'logicrate', 'logicreason', 'logiccarried', 'logicobject', 'logicfixedsize', 'logicsize',
     'logiccolor', 'logicperson', 'logicnotice', 'logictext', 'logicmedia', 'logicloop', 'logicanywhere',
     'mechanicscollectroom', 'logicitem', 'logictime', 'logicfrom', 'logicfromnone', 'logicfrompa', 'logicfor',
@@ -291,13 +291,17 @@ const removeSlot = (draft, slot) => {
 };
 
 /**
- * Remove every reference to an objective: unlock.after entries, sequence steps, unlock actions
- * and rules triggered by it.
+ * Remove every reference to an objective: unlock.after entries, sequence steps, unlock, show and hide actions, its
+ * place among what is hidden at the start, and rules triggered by it.
  *
  * @param {Object} graph The draft graph.
  * @param {string} id Objective id.
+ * @param {Set<string>} [things] The ids of the rooms' things: one with the objective's id keeps what names it.
  */
-export const removeObjectiveRefs = (graph, id) => {
+export const removeObjectiveRefs = (graph, id, things = new Set()) => {
+    if (Array.isArray(graph.hidden) && !things.has(id)) {
+        graph.hidden = graph.hidden.filter((ref) => ref !== id);
+    }
     graph.objectives.forEach((o) => {
         if (!isObject(o)) {
             return;
@@ -324,7 +328,8 @@ export const removeObjectiveRefs = (graph, id) => {
             return false;
         }
         const actions = list(rule.actions);
-        const kept = actions.filter((a) => !(isObject(a) && a.do === 'unlock' && a.objective === id));
+        const kept = actions.filter((a) => !(isObject(a) && ((a.do === 'unlock' && a.objective === id)
+            || ((a.do === 'show' || a.do === 'hide') && a.target === id && !things.has(id)))));
         rule.actions = kept;
         return kept.length > 0 || actions.length === 0;
     });
@@ -394,9 +399,10 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
      * @param {Function} pick (scene) => [{value, label}]
      * @param {Set<string>|string|null} selected Selected value(s).
      * @param {boolean} placeholder Whether a "None" option comes first (single selects).
+     * @param {Object[]} [more] More options after the rooms' things, {value, label}: the tasks.
      * @returns {Object[]}
      */
-    const groups = (doc, pick, selected, placeholder) => {
+    const groups = (doc, pick, selected, placeholder, more = []) => {
         const isSelected = (value) => (selected instanceof Set ? selected.has(value) : selected === value);
         const result = [];
         const known = new Set();
@@ -409,6 +415,12 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 result.push({label: roomLabel(doc, scene, i), options: options});
             }
         });
+        const rest = more.filter((o) => !known.has(o.value));
+        if (rest.length > 0) {
+            rest.forEach((o) => known.add(o.value));
+            result.push({label: str.logicobjectives,
+                options: rest.map((o) => ({value: o.value, label: o.label, selected: isSelected(o.value)}))});
+        }
         const extra = [];
         if (placeholder) {
             extra.push({value: '', label: str.logicnone, selected: !selected});
@@ -567,6 +579,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                     .map((t) => ({value: t, label: t, selected: t === current}));
                 return [f('time', str.logictime, {select: [{label: '', options: options}]})];
             }
+            case 'teleport':
+                return [f('delay', str.logicdelay, {number: num('delay'), min: 0, placeholder: 0, col: 'col-6 col-md-3'})];
             case 'fail_attempt':
                 return [f('reason', str.logicreason, {text: v('reason'), maxlength: 255, col: 'col-12'})];
             case 'remove_object':
@@ -580,6 +594,9 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                         {select: meterGroups(doc, v('meter'), kind === 'scale' ? str.logicfixedsize : null)})];
                 if (kind === 'scale' && !v('meter')) {
                     fields.push(f('value', str.logicsize, {number: num('value'), min: 0, col: 'col-6 col-md-3'}));
+                }
+                if (kind === 'scale') {
+                    fields.push(f('over', str.logicover, {number: num('over'), min: 0, placeholder: 0, col: 'col-6 col-md-3'}));
                 }
                 if (kind === 'light') {
                     fields.push(f('color', str.logiccolor, {color: v('color') || '#ffa040', col: 'col-6 col-md-3'}));
@@ -666,6 +683,9 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
     };
 
     const objectivesOf = (doc) => list(doc.graph && doc.graph.objectives).filter(isObject);
+    // What can be hidden at the start, shown or hidden by a rule: the rooms' things, and the tasks (out of the student's list).
+    const hideableGroups = (doc, selected, placeholder) => groups(doc, hideablesOf, selected, placeholder,
+        objectivesOf(doc).map((o, i) => ({value: String(o.id), label: objectiveLabel(o, i)})));
 
     const slotOptions = (doc, selected) => {
         const objectives = objectivesOf(doc);
@@ -835,14 +855,14 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             dooptions: ACTIONS.map((a) => ({value: a, label: str[`logicaction_${a}`], selected: a === what})),
             hastarget: what !== 'finish' && what !== 'end_attempt' && what !== '' && !FIELD_ACTIONS.includes(what),
             targetgroups: [],
-            fields: FIELD_ACTIONS.includes(what)
+            fields: FIELD_ACTIONS.includes(what) || what === 'teleport'
                 ? mechanicsFields(doc, 'action', `vrroom-logic-${uid}-r${ruleindex}-a${index}`, what, action) : [],
         };
         ctx.hasfields = ctx.fields.length > 0;
         switch (what) {
             case 'show':
             case 'hide':
-                ctx.targetgroups = groups(doc, hideablesOf, action.target ? String(action.target) : null, true);
+                ctx.targetgroups = hideableGroups(doc, action.target ? String(action.target) : null, true);
                 break;
             case 'teleport':
                 ctx.targetgroups = groups(doc, spawnsOf, action.target ? String(action.target) : null, true);
@@ -959,7 +979,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             hasproblems: problems.length > 0,
             problems: problems,
             timelimit: Math.round((timelimit / 60) * 100) / 100,
-            hiddengroups: groups(doc, hideablesOf, new Set(list(graph.hidden).map(String)), false),
+            hiddengroups: hideableGroups(doc, new Set(list(graph.hidden).map(String)), false),
             hasobjectives: objectives.length > 0,
             objectives: objectives.map((o, i) => objectiveContext(doc, o, i, objectives.length)),
             hasrules: rules.length > 0,
@@ -1526,7 +1546,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                         removeSlot(draft, o.slot);
                     }
                     if (typeof o.id === 'string') {
-                        removeObjectiveRefs(graph, o.id);
+                        removeObjectiveRefs(graph, o.id, new Set(scenesOf(draft).flatMap(hideablesOf).map((t) => t.value)));
                         // No stop of a tour waits for it any more.
                         forgetTask(draft.scenes, o.id);
                     }

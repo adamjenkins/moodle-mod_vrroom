@@ -1170,6 +1170,19 @@ final class world_importer {
                 $world['meters'][$k]['id'] = $this->meterids[(string)$meter['id']] ?? $meter['id'];
             }
         }
+        // A task hidden at the start, shown or hidden by a rule is named by its own id, not by a thing's.
+        $task = fn($id) => is_string($id) && !isset($this->global[$id]) && !isset($this->keptworld[$id])
+            ? ($this->objectiveids[$id] ?? null) : null;
+        $hiddentasks = array_filter(array_map($task, is_array($world['hidden'] ?? null) ? $world['hidden'] : []));
+        $shownrules = [];
+        foreach (is_array($world['rules'] ?? null) ? $world['rules'] : [] as $k => $rule) {
+            foreach (is_array($rule['actions'] ?? null) ? $rule['actions'] : [] as $a => $action) {
+                $new = in_array($action['do'] ?? null, ['show', 'hide'], true) ? $task($action['target'] ?? null) : null;
+                if ($new !== null) {
+                    $shownrules[] = [$k, $a, $new];
+                }
+            }
+        }
         $thing = fn($id) => $this->graph_id($id);
         $world = id_paths::map($world, id_paths::GRAPH, [
             'zone' => $thing,
@@ -1182,7 +1195,10 @@ final class world_importer {
             'rule' => fn($id) => is_string($id) ? ($this->ruleids[$id] ?? $id) : $id,
             'meter' => fn($id) => is_string($id) ? ($this->meterids[$id] ?? $id) : $id,
         ]);
-        $world['hidden'] = is_array($world['hidden'] ?? null) ? $world['hidden'] : [];
+        $world['hidden'] = array_replace(is_array($world['hidden'] ?? null) ? $world['hidden'] : [], $hiddentasks);
+        foreach ($shownrules as [$k, $a, $new]) {
+            $world['rules'][$k]['actions'][$a]['target'] = $new;
+        }
         return $world;
     }
 

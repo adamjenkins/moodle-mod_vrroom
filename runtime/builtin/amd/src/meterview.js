@@ -295,12 +295,37 @@ const glowTo = (mesh, share) => {
  * a real light only as far as the time of day lets it (partLight).
  *
  * @param {Object} THREE three.js.
- * @param {Object} [options] {partOf(name) → {nodes, glow, light, full, holder}|null, partLight() → 0..1}
- * @returns {Object} {apply(effect), frame(meters, objectOf), dispose()}
+ * A size may take some seconds to come (a scale action's over): glide() moves it on, once a frame.
+ *
+ * @param {Object} [options] {partOf(name) → {nodes, glow, light, full, holder}|null, partLight() → 0..1, reduced() →
+ *     whether the visitor wants less motion (a size is there at once), now() → ms}
+ * @returns {Object} {apply(effect, glide), frame(meters, objectOf), glide(meters, objectOf), dispose()}
  */
 export const createMeterLooks = (THREE, options = {}) => {
     const partOf = typeof options.partOf === 'function' ? options.partOf : () => null;
     const partLight = typeof options.partLight === 'function' ? options.partLight : () => 1;
+    const now = typeof options.now === 'function' ? options.now : () => window.performance.now();
+    const reduced = typeof options.reduced === 'function' ? options.reduced : () => false;
+    /**
+     * The size to draw a look at: the one asked for, or on the way to it from the size it had.
+     *
+     * @param {Object} look The look.
+     * @param {number} goal The size asked for.
+     * @returns {number}
+     */
+    const sizeNow = (look, goal) => {
+        const way = look.scale.way;
+        let factor = goal;
+        if (way) {
+            const t = Math.min(1, Math.max(0, (now() - way.since) / (way.over * 1000)));
+            factor = way.from + (goal - way.from) * t * t * (3 - 2 * t);
+            if (t >= 1) {
+                look.scale.way = null;
+            }
+        }
+        look.size = factor;
+        return factor;
+    };
     /**
      * Size and light a room part.
      *
@@ -313,7 +338,7 @@ export const createMeterLooks = (THREE, options = {}) => {
             const meter = look.scale.meter ? byid.get(look.scale.meter) : null;
             const share = meter ? fraction(meter) : null;
             const rest = look.scale.value === null ? 1 : look.scale.value;
-            const factor = share === null ? rest : Math.max(MIN_SCALE, share * (part.full || 1));
+            const factor = sizeNow(look, share === null ? rest : Math.max(MIN_SCALE, share * (part.full || 1)));
             part.nodes.forEach((node) => sizeOnPivot(node, factor));
             if (part.glow) {
                 glowTo(part.glow, share === null ? 1 : share);
@@ -339,7 +364,7 @@ export const createMeterLooks = (THREE, options = {}) => {
     const looks = new Map();
     const lookOf = (id) => {
         if (!looks.has(id)) {
-            looks.set(id, {scale: null, light: null});
+            looks.set(id, {scale: null, light: null, size: 1});
         }
         return looks.get(id);
     };
@@ -348,15 +373,18 @@ export const createMeterLooks = (THREE, options = {}) => {
         /**
          * Take a scale or light effect: from now on the object follows it.
          *
-         * @param {Object} effect {do: scale|light, target, meter, value, color}
+         * @param {Object} effect {do: scale|light, target, meter, value, color, over}
+         * @param {boolean} [glide] Whether a size may take its seconds (not when a room is shown as it already stood).
          */
-        apply(effect) {
+        apply(effect, glide = false) {
             if (!effect.target) {
                 return;
             }
             const look = lookOf(effect.target);
             if (effect.do === 'scale') {
-                look.scale = {meter: effect.meter || '', value: effect.value === null ? null : Number(effect.value)};
+                look.scale = {meter: effect.meter || '', value: effect.value === null ? null : Number(effect.value),
+                    way: glide && Number(effect.over) > 0 && !reduced()
+                        ? {from: look.size, since: now(), over: Number(effect.over)} : null};
             } else if (effect.do === 'light') {
                 if (look.light && look.light.lamp) {
                     look.light.lamp.removeFromParent();
@@ -393,7 +421,7 @@ export const createMeterLooks = (THREE, options = {}) => {
                     if (meter) {
                         factor = Math.max(MIN_SCALE, fraction(meter));
                     }
-                    sizeFromBase(THREE, object, factor);
+                    sizeFromBase(THREE, object, sizeNow(look, factor));
                 }
                 if (look.light) {
                     if (!look.light.lamp || look.light.lamp.parent !== object) {
@@ -408,6 +436,18 @@ export const createMeterLooks = (THREE, options = {}) => {
                     look.light.lamp.intensity = meter ? LIGHT_INTENSITY * fraction(meter) : 0;
                 }
             });
+        },
+
+        /**
+         * Move the sizes that are on their way: called once a frame, cheap while none is.
+         *
+         * @param {Object[]} meters session getMeters()
+         * @param {Function} objectOf fn(id) → the object's Object3D, or null
+         */
+        glide(meters, objectOf) {
+            if (Array.from(looks.values()).some((look) => look.scale && look.scale.way)) {
+                this.frame(meters, objectOf);
+            }
         },
 
         /** Take the lights away and forget the looks. */

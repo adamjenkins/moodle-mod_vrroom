@@ -125,6 +125,7 @@ final class checker {
         $checker->check_weathers($scenes);
         $checker->check_groups();
         $checker->check_tours();
+        $checker->check_hidden_tasks();
         $checker->walk();
         $order = ['error' => 0, 'warning' => 1, 'notice' => 2];
         $problems = $checker->problems;
@@ -1324,6 +1325,38 @@ final class checker {
     }
 
     /**
+     * Required tasks a student is not told of: hidden at the start (graph hidden).
+     */
+    private function check_hidden_tasks(): void {
+        foreach (array_intersect($this->required, $this->hidden) as $id) {
+            $this->problem('task_hidden', 'warning', ['task' => $this->task_name($id)], [['objective', $id]]);
+        }
+    }
+
+    /**
+     * Whether a condition waits for something the walk does not follow: another activity, a role-play clearance, or a task
+     * done by a number or a question. Such a condition is never the reason for an alarm.
+     *
+     * @param mixed $condition a condition or a list of them
+     * @return bool
+     */
+    private function not_followed($condition): bool {
+        foreach (is_array($condition) ? $condition : [] as $key => $value) {
+            if ($key === 'activity' || $key === 'cleared') {
+                return true;
+            }
+            if ($key === 'objective' && is_string($value)) {
+                if (in_array($this->objectives[$value]['type'] ?? '', ['meter_reached', 'answer_question'], true)) {
+                    return true;
+                }
+            } else if (is_array($value) && $this->not_followed($value)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Report the conversation starts whose condition never held.
      *
      * @param array $starts
@@ -1338,7 +1371,10 @@ final class checker {
                 continue;
             }
             foreach (array_values($character['start']) as $n => $entry) {
-                if (is_array($entry) && isset($entry['when']) && empty($starts[$id . '/' . $n])) {
+                if (
+                    is_array($entry) && isset($entry['when']) && empty($starts[$id . '/' . $n])
+                        && !$this->not_followed($entry['when'])
+                ) {
                     $line = (string)($entry['line'] ?? '');
                     $this->problem(
                         'start_never',

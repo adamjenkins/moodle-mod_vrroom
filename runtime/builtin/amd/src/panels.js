@@ -557,7 +557,8 @@ const buildProgress = (host, session, options, strings) => {
             return;
         }
         if (message.type === 'change') {
-            const done = message.completed || [];
+            // A task the student is not shown is done in silence.
+            const done = (message.completed || []).filter((o) => !message.state.hidden.has(o.id));
             if (done.length && options.pill) {
                 // The visited moment: "✓ Visited <task> · 1 of 7" on the pill, then back to the next task.
                 if (flash && flash.timer) {

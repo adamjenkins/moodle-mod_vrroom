@@ -377,6 +377,29 @@ final class world_test extends \advanced_testcase {
             . pack('VV', strlen($bin), 0x004E4942) . $bin;
     }
 
+    /**
+     * A task hidden at the start and shown by a rule stays that task when a world is added beside one with the same ids.
+     */
+    public function test_added_world_keeps_its_hidden_task(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$vrroom, $context] = $this->activity();
+        $world = fn() => $this->world(tasks: function (array $graph): array {
+            $graph['hidden'][] = 'visit-counter';
+            $graph['rules'][] = ['id' => 'reveals', 'on' => ['on' => 'start'],
+                'actions' => [['do' => 'show', 'target' => 'visit-counter']]];
+            return $graph;
+        });
+        foreach ([true, false] as $replace) {
+            $result = world_importer::import($world(), $vrroom, $context, 2, $replace);
+            $this->assertTrue($result['ok'], json_encode($result['errors']));
+        }
+        $graph = instance_manager::get_graph((int)$vrroom->id);
+        $rules = array_column($graph['rules'], null, 'id');
+        $this->assertContains('visit-counter-2', $graph['hidden']);
+        $this->assertSame('visit-counter-2', $rules['reveals-2']['actions'][0]['target']);
+    }
+
     public function test_added_world_gets_new_ids(): void {
         $this->resetAfterTest();
         $this->setAdminUser();

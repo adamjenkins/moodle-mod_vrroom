@@ -432,6 +432,27 @@ final class checker_test extends \basic_testcase {
         );
     }
 
+    /**
+     * An opening that waits for what the checker does not follow (another activity, a number) is no alarm; a required task
+     * hidden at the start is named.
+     */
+    public function test_not_followed_and_hidden_tasks(): void {
+        $lines = ['hello' => ['text' => 'Hello.'], 'back' => ['text' => 'You are back.'], 'good' => ['text' => 'You listen well.']];
+        $scene = ['id' => 'r', 'name' => 'Room', 'spawn' => [['id' => 's', 'position' => [0, 0, 0]]],
+            'characters' => [['id' => 'kai', 'name' => 'Kai', 'position' => [1, 0, 1], 'dialogue' => ['start' => [
+                ['when' => ['activity' => 12], 'line' => 'back'], ['when' => ['objective' => 'listener'], 'line' => 'good'],
+                ['line' => 'hello']], 'lines' => $lines]]]];
+        $graph = ['schema' => 'vrroom-graph/1', 'meters' => [['id' => 'c', 'name' => 'C', 'start' => 0, 'thresholds' => [
+            ['id' => 'at-3', 'at' => 3, 'direction' => 'up']]]], 'objectives' => [
+                ['id' => 'listener', 'type' => 'meter_reached', 'title' => 'A good listener', 'meter' => 'c',
+                    'threshold' => 'at-3', 'required' => false]], 'rules' => []];
+        $this->assertSame([], self::found(['scenes' => [$scene], 'graph' => $graph]));
+        $graph['hidden'] = ['listener'];
+        $this->assertSame([], self::found(['scenes' => [$scene], 'graph' => $graph]));
+        $graph['objectives'][0]['required'] = true;
+        $this->assertContains('warning task_hidden objective:listener', self::found(['scenes' => [$scene], 'graph' => $graph]));
+    }
+
     public function test_a_set_counts_each_piece(): void {
         $this->assertSame([], self::found(self::showcase(1321)));
         // A piece named on its own (logs#3) is one of them.

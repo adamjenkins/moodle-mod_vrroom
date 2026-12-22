@@ -113,3 +113,14 @@ test('a room without meters has no meter clock and nothing to show', () => {
     assert.equal(session.hasMeters(), false);
     assert.deepEqual(messages, []);
 });
+
+test('a task hidden at the start is told of only once a rule shows it', () => {
+    const {session, messages} = clocked({schema: 'vrroom-graph/1', hidden: ['q'],
+        objectives: [{id: 'a', type: 'interact', title: 'A', target: 'bell'}, {id: 'q', type: 'interact', title: 'Q', target: 'cup'}],
+        rules: [{id: 'r', on: {on: 'objective_completed', objective: 'a'}, actions: [{do: 'show', target: 'q'}]}]});
+    assert.ok(session.getState().hidden.has('q'));
+    session.record('interacted', 'object', 'bell', 'room');
+    const change = messages.filter((m) => m.type === 'change').pop();
+    assert.deepEqual(change.revealed.map((o) => o.id), ['q']);
+    assert.ok(!session.getState().hidden.has('q'));
+});

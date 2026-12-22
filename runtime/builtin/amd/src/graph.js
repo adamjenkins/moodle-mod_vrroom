@@ -108,6 +108,12 @@ export const WEATHER_TO = ['clear', 'rain', 'snow', 'autumn', 'winter', 'spring'
 /** @var {number} Longest fade of a weather action, in seconds (graph_validator::MAX_WEATHER_FADE). */
 export const MAX_WEATHER_FADE = 120;
 
+/** @var {number} Longest a teleport action waits, in seconds (graph_validator::MAX_MOVE_DELAY). */
+export const MAX_MOVE_DELAY = 10;
+
+/** @var {number} Longest a scale action takes to reach its size, in seconds (graph_validator::MAX_SCALE_TIME). */
+export const MAX_SCALE_TIME = 10;
+
 /** @var {RegExp} A thing that can be carried: an id, or one piece of a set, <id>#<n> (physics.set). */
 const PIECE_PATTERN = /^[A-Za-z0-9_-]{1,64}(#[1-9][0-9]{0,4})?$/;
 
@@ -278,6 +284,15 @@ const interval = (value) => (isNum(value) && value >= 0 ? value : null);
  * @returns {number}
  */
 const num = (value, fallback) => (isNum(value) && Number.isFinite(value) ? value : fallback);
+
+/**
+ * An action's seconds that only the page waits or takes (moves.js, meterview.js); the rule itself is done at once.
+ *
+ * @param {Object} action the action
+ * @param {string} key its property: delay or over
+ * @returns {Object} {[key]: seconds}, or {} when it has none
+ */
+const secondsOf = (action, key) => (num(action[key], 0) > 0 ? {[key]: num(action[key], 0)} : {});
 
 /**
  * A together task's or trigger's definition (evaluator.php together_def()), clamped as validated.
@@ -1153,7 +1168,8 @@ class Run {
                 break;
             case 'teleport':
             case 'play_media':
-                this.effects.push({event: i, rule: ruleId, 'do': what, target: str(action.target)});
+                this.effects.push({event: i, rule: ruleId, 'do': what, target: str(action.target),
+                    ...secondsOf(what === 'teleport' ? action : {}, 'delay')});
                 break;
             case 'open_question':
                 this.effects.push({event: i, rule: ruleId, 'do': what, target: slotString(action.slot)});
@@ -1217,7 +1233,7 @@ class Run {
         const effect = {event: i, rule: ruleId, 'do': what};
         if (what === 'scale') {
             Object.assign(effect, {target: str(action.object), meter: str(action.meter),
-                value: Object.hasOwn(action, 'meter') ? null : num(action.value, 1)});
+                value: Object.hasOwn(action, 'meter') ? null : num(action.value, 1), ...secondsOf(action, 'over')});
         } else if (what === 'light') {
             Object.assign(effect, {target: str(action.object), meter: str(action.meter),
                 color: str(action.color ?? DEFAULT_LIGHT_COLOR).toLowerCase()});
@@ -2440,6 +2456,21 @@ const validateMeter = (meter, where, errors) => {
 const orDefault = (value, fallback) => (value === undefined || value === null ? fallback : value);
 
 /**
+ * Validate an action's optional seconds: a teleport's delay, a scale's over.
+ *
+ * @param {Object} action the action
+ * @param {string} key its property
+ * @param {string} where path for messages
+ * @param {number} max the most seconds
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
+ */
+const validateSeconds = (action, key, where, max, errors) => {
+    if (Object.hasOwn(action, key) && (!isFiniteNumber(action[key]) || action[key] < 0 || action[key] > max)) {
+        errors.push({key: 'graphcheck_weatherfade', a: {where: `${where}.${key}`, max: max}});
+    }
+};
+
+/**
  * Validate a rule action.
  *
  * @param {*} action action definition
@@ -2467,6 +2498,7 @@ const validateAction = (action, where, types, slots, meters, errors) => {
             if (!isId(action.target)) {
                 errors.push({key: 'graphcheck_notid', a: `${where}.target`});
             }
+            validateSeconds(what === 'teleport' ? action : {}, 'delay', where, MAX_MOVE_DELAY, errors);
             break;
         case 'unlock':
             validateObjectiveRef(action.objective, where, types, errors);
@@ -2507,6 +2539,7 @@ const validateLook = (action, what, where, meters, errors) => {
         errors.push({key: 'graphcheck_notid', a: `${where}.object`});
         return;
     }
+    validateSeconds(what === 'scale' ? action : {}, 'over', where, MAX_SCALE_TIME, errors);
     if (what === 'scale' && has('meter') === has('value')) {
         errors.push({key: 'graphcheck_meterorvalue', a: where});
     } else if (what === 'scale' && has('value')) {

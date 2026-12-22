@@ -1423,7 +1423,8 @@ export const start = (root, session, config) => {
                 });
                 listview.querySelectorAll('[data-region="vrroom-station-body"]:not([hidden]),' +
                     '[data-region="vrroom-item-body"]:not([hidden])').forEach((body) => renderQuestions(body));
-                message.completed.concat(message.unlocked).forEach((objective) => {
+                message.completed.concat(message.unlocked, message.revealed || []).filter((o) => !current.hidden.has(o.id))
+                    .forEach((objective) => {
                     announceStatus(root, objective.title, labels[objective.status]);
                 });
                 message.effects.forEach((effect) => {

@@ -855,9 +855,13 @@ final class editor_manager {
             }
         }
 
-        // Hidden objects and show/hide targets.
+        // Hidden objects and tasks, and show/hide targets: a task hidden is out of the student's list until a rule shows it.
+        $tasks = [];
+        foreach ($objectives as $objective) {
+            $tasks[(string)($objective['id'] ?? '')] = true;
+        }
         foreach ($graph['hidden'] ?? [] as $k => $id) {
-            if (!isset($interactables[(string)$id]) && !isset($props[(string)$id])) {
+            if (!isset($interactables[(string)$id]) && !isset($props[(string)$id]) && !isset($tasks[(string)$id])) {
                 $add("hidden[{$k}] \"{$id}\" is not an object or block in any room", 'erroreditorhiddenmissing', null, (string)$id);
             }
         }
@@ -865,7 +869,10 @@ final class editor_manager {
             foreach ($rule['actions'] ?? [] as $a => $action) {
                 $do = $action['do'] ?? null;
                 $target = (string)($action['target'] ?? '');
-                if (($do === 'show' || $do === 'hide') && !isset($interactables[$target]) && !isset($props[$target])) {
+                if (
+                    ($do === 'show' || $do === 'hide') && !isset($interactables[$target]) && !isset($props[$target])
+                        && !isset($tasks[$target])
+                ) {
                     $add(
                         "rules[{$k}].actions[{$a}].target \"{$target}\" is not an object or block in any room",
                         'erroreditorruleobject',

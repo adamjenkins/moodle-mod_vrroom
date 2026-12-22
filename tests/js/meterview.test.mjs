@@ -176,3 +176,32 @@ test('a bar shows as low at the meter\'s own "low" threshold, else below a quart
     assert.equal(isLow(fire(30, out)), false);
     assert.equal(isLow(fire(24, out)), true);
 });
+
+test('a size may take some seconds to come; with less motion, or in a room shown again, it is there at once', () => {
+    const THREE = fakeThree();
+    let ms = 0;
+    let reduced = false;
+    const light = new THREE.Obj();
+    const of = () => light;
+    const looks = createMeterLooks(THREE, {now: () => ms, reduced: () => reduced});
+    looks.apply({do: 'scale', target: 'light', meter: '', value: 0.01});
+    looks.frame([], of);
+    assert.equal(light.scale.x, 0.01);
+    looks.apply({do: 'scale', target: 'light', meter: '', value: 1, over: 4}, true);
+    looks.frame([], of);
+    assert.equal(light.scale.x, 0.01);
+    ms = 2000;
+    looks.glide([], of);
+    assert.ok(Math.abs(light.scale.x - 0.505) < 1e-9);
+    ms = 4000;
+    looks.glide([], of);
+    assert.equal(light.scale.x, 1);
+    // Not gliding: as it stood when the page was loaded again, and for a visitor who wants less motion.
+    looks.apply({do: 'scale', target: 'light', meter: '', value: 0.5, over: 4});
+    looks.frame([], of);
+    assert.equal(light.scale.x, 0.5);
+    reduced = true;
+    looks.apply({do: 'scale', target: 'light', meter: '', value: 1, over: 4}, true);
+    looks.frame([], of);
+    assert.equal(light.scale.x, 1);
+});

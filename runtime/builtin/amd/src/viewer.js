@@ -45,6 +45,7 @@ import {createGuide, placeOf as placeOfObjective, stationView, viewNear} from 'v
 import {restartRoom, startSpot} from 'vrroomruntime_builtin/previewstate';
 import {createPanels, nextObjective, createInventory} from 'vrroomruntime_builtin/panels';
 import {detect, createXr, createWristPanel} from 'vrroomruntime_builtin/xr';
+import {createMoves} from 'vrroomruntime_builtin/moves';
 import {createXrInput} from 'vrroomruntime_builtin/xrinput';
 import {createXrPanels} from 'vrroomruntime_builtin/xrpanel';
 import {briefOf as liveFallbackBrief} from 'vrroomruntime_builtin/live/fallback';
@@ -1485,11 +1486,19 @@ const run = (p) => { // eslint-disable-line complexity
 
     // Change room (portal or teleport effect), then go to a start point; after(handle), when given, runs once the room
     // shows (an exhibit's inside, or the way back out of it, places the visitor itself).
+    // The moves of rules that wait a few seconds first (moves.js), made below with goToSpawn().
+    let moves = null;
     const goTo = (targetscene, spawnid, after = null) => {
         if (!targetscene || targetscene === sceneid()) {
             placeAtSpawn(spawnid);
             director.arrive();
             return Promise.resolve();
+        }
+        if (moves && moves.waiting()) {
+            // Leaving the room while a rule's move waits its seconds: the move is made now. Its rule may fire only once,
+            // so dropping it could leave the visitor behind for good.
+            moves.now();
+            return switching || Promise.resolve();
         }
         const doc = scenes.find((s) => s.id === targetscene) || insideDocs.get(targetscene);
         if (!doc || switching) {
@@ -1583,6 +1592,8 @@ const run = (p) => { // eslint-disable-line complexity
             goTo(target.id, spawnid);
         }
     };
+
+    moves = createMoves(goToSpawn);
 
     // A portal into a room with no way back to this one asks first (portals.js), clicked or walked through.
     let asking = null;
@@ -4366,8 +4377,10 @@ const run = (p) => { // eslint-disable-line complexity
         const state = session.getState();
         const timeleft = session.getTimeLeft();
         const requests = [];
-        if (state.requiredtotal > 0) {
-            requests.push(getString('xrprogress', 'vrroomruntime_builtin', {done: state.requireddone, total: state.requiredtotal}));
+        const required = state.objectives.filter((o) => o.required && !state.hidden.has(o.id));
+        if (required.length) {
+            requests.push(getString('xrprogress', 'vrroomruntime_builtin',
+                {done: required.filter((o) => o.status === 'completed').length, total: required.length}));
         }
         if (timeleft !== null && timeleft !== undefined) {
             requests.push(getString('timeleft', 'vrroomruntime_builtin', clockText(timeleft)));
@@ -4636,7 +4649,7 @@ const run = (p) => { // eslint-disable-line complexity
     const meterhud = createMeterHud(root.querySelector('[data-region="vrroom-hud-pills"]'),
         (meter, threshold) => getString('meterat', 'vrroomruntime_builtin',
             {name: meter.name, value: Math.round(meter.value), max: meter.max, threshold: threshold.id}), meterlabels);
-    const looks = createMeterLooks(THREE, {partOf: (name) => roomparts.get(name) || null,
+    const looks = createMeterLooks(THREE, {reduced: () => reducedMotion(), partOf: (name) => roomparts.get(name) || null,
         partLight: () => (daylight ? daylight.partLight() : 1)});
     const objectOf = (id) => (current.handle && typeof current.handle.objectOf === 'function' ? current.handle.objectOf(id)
         : null);
@@ -4785,7 +4798,7 @@ const run = (p) => { // eslint-disable-line complexity
         showRoles();
         sayItemChanges(message);
         updateWrist();
-        if (message.completed.length) {
+        if (message.completed.some((o) => !message.state.hidden.has(o.id))) {
             // The visited moment: a soft chime (the marker pops in scenebuilder, the pill says it).
             playChime();
         }
@@ -4816,7 +4829,7 @@ const run = (p) => { // eslint-disable-line complexity
         deliveries.effects(message.effects);
         message.effects.forEach((effect) => {
             if (effect.do === 'teleport') {
-                goToSpawn(effect.target);
+                moves.ask(effect.target, effect.delay);
             } else if (effect.do === 'open_question') {
                 openQuestion(Number(effect.target));
             } else if (effect.do === 'play_media') {
@@ -4833,7 +4846,7 @@ const run = (p) => { // eslint-disable-line complexity
             } else if (effect.do === 'say') {
                 sayEffect(effect);
             } else if (effect.do === 'scale' || effect.do === 'light') {
-                looks.apply(effect);
+                looks.apply(effect, true);
             }
         });
         // The weather in effect (the session's, the server's once it says): faded in over its action's fade.
@@ -5093,6 +5106,7 @@ const run = (p) => { // eslint-disable-line complexity
         houserules.update();
         updateTapes();
         updateRoomClock(false);
+        looks.glide(session.getMeters(), objectOf);
         testZones();
         watchPortals();
         stations.update(dt, awaiting);
@@ -5200,9 +5214,23 @@ const run = (p) => { // eslint-disable-line complexity
 
     session.start('builtin-3d', sceneid());
     // The layout key ties the saved position to the room's surroundings and start point (see prepareRoom).
-    const here = () => ({scene: sceneid(), position: controls.getPosition(), yaw: controls.getYaw(), key: layoutKey(current.doc)});
+    // While a rule's move waits, the place to come back to is the one it leads to: its rule does not fire again.
+    const here = () => {
+        const due = moves.waiting();
+        const goal = due ? scenes.find((s) => spawnsOf(s).some((sp) => sp.id === due)) : null;
+        const spot = goal ? spawnsOf(goal).find((sp) => sp.id === due) : null;
+        return goal ? {scene: goal.id, position: spot.position.map(Number), yaw: Number(spot.yaw) || 0, key: layoutKey(goal)}
+            : {scene: sceneid(), position: controls.getPosition(), yaw: controls.getYaw(), key: layoutKey(current.doc)};
+    };
     // A place an exhibit's follow view carried the visitor to is not a place to come back to.
-    session.startResume(() => (xrmode || followed ? null : here()));
+    // This view stops: where the visitor stands is remembered for the next one (not a place in a headset's own room).
+    const rememberPlace = () => {
+        if (!xrmode || moves.waiting()) {
+            lastplaces.set(session, here());
+        }
+        moves.dispose();
+    };
+    session.startResume(() => ((xrmode || followed) && !moves.waiting() ? null : here()));
     if (p.loadbar) {
         p.loadbar.done();
     }
@@ -5603,9 +5631,7 @@ const run = (p) => { // eslint-disable-line complexity
                 return;
             }
             pagelisteners.abort();
-            if (!xrmode) {
-                lastplaces.set(session, here());
-            }
+            rememberPlace();
             // A driver leaving says so, as on a room change, while the live room is still there to tell; and no longer
             // says what it holds.
             clearInterval(keepalive);

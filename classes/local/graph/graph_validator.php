@@ -72,6 +72,12 @@ final class graph_validator {
     /** @var int Longest fade of a weather action, in seconds. */
     public const MAX_WEATHER_FADE = 120;
 
+    /** @var int Longest a teleport action waits before it moves the student, in seconds. */
+    public const MAX_MOVE_DELAY = 10;
+
+    /** @var int Longest a scale action takes to reach its size, in seconds. */
+    public const MAX_SCALE_TIME = 10;
+
     /** @var int Most meters in a graph. */
     public const MAX_METERS = 8;
 
@@ -961,6 +967,16 @@ final class graph_validator {
                 if (!self::is_id($action['target'] ?? null)) {
                     $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.target");
                 }
+                if (
+                    $do === 'teleport' && array_key_exists('delay', $action) && (!self::is_number($action['delay'])
+                        || $action['delay'] < 0 || $action['delay'] > self::MAX_MOVE_DELAY)
+                ) {
+                    $errors[] = get_string(
+                        'graphcheck_weatherfade',
+                        'mod_vrroom',
+                        (object)['where' => "{$where}.delay", 'max' => self::MAX_MOVE_DELAY]
+                    );
+                }
                 break;
             case 'unlock':
                 $ref = $action['objective'] ?? null;
@@ -1045,6 +1061,16 @@ final class graph_validator {
                 if (!self::is_id($action['object'] ?? null)) {
                     $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.object");
                     break;
+                }
+                if (
+                    $do === 'scale' && array_key_exists('over', $action) && (!self::is_number($action['over'])
+                        || $action['over'] < 0 || $action['over'] > self::MAX_SCALE_TIME)
+                ) {
+                    $errors[] = get_string(
+                        'graphcheck_weatherfade',
+                        'mod_vrroom',
+                        (object)['where' => "{$where}.over", 'max' => self::MAX_SCALE_TIME]
+                    );
                 }
                 if ($do === 'scale' && array_key_exists('meter', $action) === array_key_exists('value', $action)) {
                     $errors[] = get_string('graphcheck_meterorvalue', 'mod_vrroom', $where);

@@ -410,9 +410,11 @@ class Session {
     /**
      * Subscribe to session changes.
      *
-     * Listeners receive {type: 'change', state, previous, unlocked, completed, effects},
-     * {type: 'failure', failing}, {type: 'refused', name} when the ending of a talk was not counted (name '' once the
-     * student talks to that character again), once {type: 'timeup'} when the attempt's time has run out, and once
+     * Listeners receive {type: 'change', state, previous, unlocked, completed, revealed, effects} (unlocked and completed
+     * hold tasks hidden from the student too: whoever tells the student leaves out state.hidden; revealed are the tasks a
+     * rule has just taken out of hiding), {type: 'failure', failing}, {type: 'refused', name} when the ending of a talk was
+     * not counted (name '' once the student talks to that character again), once {type: 'timeup'} when the attempt's time
+     * has run out, and once
      * {type: 'closed', failed} when the server says the attempt can no longer be worked on in this page
      * (finished elsewhere, deleted, the activity hidden, the session expired; failed: the room's reason when its meters
      * failed it, else null). In a room with meters, {type: 'meters', meters} every half second (getMeters()).
@@ -931,6 +933,7 @@ class Session {
         this.view = this.buildView();
         const unlocked = [];
         const completed = [];
+        const revealed = [];
         this.view.objectives.forEach((o) => {
             const before = previous.byid[o.id];
             const beforestatus = before ? before.status : 'locked';
@@ -940,6 +943,10 @@ class Session {
             if (beforestatus !== 'completed' && o.status === 'completed') {
                 completed.push(o);
             }
+            if (previous.hidden.has(o.id) && !this.view.hidden.has(o.id) && o.status !== 'locked'
+                    && !unlocked.includes(o) && !completed.includes(o)) {
+                revealed.push(o);
+            }
         });
         this.emit({
             type: 'change',
@@ -947,6 +954,7 @@ class Session {
             previous: previous,
             unlocked: unlocked,
             completed: completed,
+            revealed: revealed,
             effects: effects,
         });
     }

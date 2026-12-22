@@ -1923,8 +1923,12 @@ final class evaluator {
                 break;
             case 'teleport':
             case 'play_media':
-                $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do,
-                    'target' => self::str($action['target'] ?? '')];
+                $effect = ['event' => $i, 'rule' => $ruleid, 'do' => $do, 'target' => self::str($action['target'] ?? '')];
+                if ($do === 'teleport' && self::num($action['delay'] ?? 0, 0.0) > 0) {
+                    // Only the page waits: here the rule is done at once.
+                    $effect['delay'] = self::num($action['delay'], 0.0);
+                }
+                $this->effects[] = $effect;
                 break;
             case 'open_question':
                 $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do,
@@ -1974,9 +1978,14 @@ final class evaluator {
                 }
                 break;
             case 'scale':
-                $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do,
+                $effect = ['event' => $i, 'rule' => $ruleid, 'do' => $do,
                     'target' => self::str($action['object'] ?? ''), 'meter' => self::str($action['meter'] ?? ''),
                     'value' => array_key_exists('meter', $action) ? null : self::num($action['value'] ?? 1, 1.0)];
+                if (self::num($action['over'] ?? 0, 0.0) > 0) {
+                    // Only the page takes the time.
+                    $effect['over'] = self::num($action['over'], 0.0);
+                }
+                $this->effects[] = $effect;
                 break;
             case 'light':
                 $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do,

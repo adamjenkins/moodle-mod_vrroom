@@ -856,10 +856,12 @@ final class editor_manager_test extends \advanced_testcase {
             'scenes[0].interactables[0].content.question names slot 3, which no objective answers',
         ], $errors);
 
-        $graph = ['schema' => 'vrroom-graph/1', 'hidden' => ['g-1'], 'objectives' => [
+        // A task may be hidden too, and shown by a rule: it is out of the student's list until then.
+        $graph = ['schema' => 'vrroom-graph/1', 'hidden' => ['g-1', 'v-1'], 'objectives' => [
             ['id' => 'v-1', 'type' => 'visit_zone', 'zone' => 'z-1', 'scene' => 'room-1'],
             ['id' => 'q-3', 'type' => 'answer_question', 'slot' => 3],
-        ], 'rules' => [['id' => 'r-1', 'on' => ['on' => 'start'], 'actions' => [['do' => 'play_media', 'target' => 'a-1']]]]];
+        ], 'rules' => [['id' => 'r-1', 'on' => ['on' => 'start'], 'actions' => [['do' => 'play_media', 'target' => 'a-1'],
+            ['do' => 'show', 'target' => 'v-1']]]]];
         $this->assertSame([], editor_manager::cross_check([$scene], $graph, [['slot' => 3]]));
     }
 

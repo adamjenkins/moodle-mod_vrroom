@@ -201,3 +201,16 @@ test('bug: the group tasks notice names what each number is (2 people at once, 2
     assert.equal(groupTasksLine(groupTasksOf(graph, scenes), str),
         'Lift a log onto the fire together: 2 people at once; chorus: 3 people at once; Log: 2 people to carry');
 });
+
+test('a task taken out is forgotten where it was hidden, shown or hidden too; a thing of the same name is not', async() => {
+    const {removeObjectiveRefs} = await import('mod_vrroom/editor_logic-lazy');
+    const graph = () => ({hidden: ['q', 'cup'], objectives: [], rules: [
+        {id: 'r', on: {on: 'start'}, actions: [{do: 'show', target: 'q'}, {do: 'show', target: 'cup'}]}]});
+    const task = graph();
+    removeObjectiveRefs(task, 'q');
+    assert.deepEqual(task.hidden, ['cup']);
+    assert.deepEqual(task.rules[0].actions, [{do: 'show', target: 'cup'}]);
+    const thing = graph();
+    removeObjectiveRefs(thing, 'cup', new Set(['cup']));
+    assert.deepEqual(thing, graph());
+});

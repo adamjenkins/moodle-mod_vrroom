@@ -60,6 +60,7 @@ final class evaluator_test extends \advanced_testcase {
             'interacted_zone_counts', 'items_after_end', 'items_give_take', 'items_reset_clears', 'items_showed',
             'locked_until_after', 'meter_effects', 'meter_kept_going', 'meter_max_rate', 'meter_runs_out',
             'meter_time_pressure',
+            'move_and_size_times',
             'pass_fraction_retry', 'question_once_mode',
             'question_retry_mode', 'roles_weather', 'rules_show_hide', 'score_at_least',
             'sequence_strict', 'single_visit', 'unlock_action_cascade', 'visit_then_question', 'weather_reset_clears',

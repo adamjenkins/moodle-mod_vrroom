@@ -518,4 +518,16 @@ final class graph_validator_test extends \advanced_testcase {
         unset($o, $r);
         return $graph;
     }
+
+    /**
+     * A move's delay and a size's time are 0 to 10 seconds.
+     */
+    public function test_move_delay_and_scale_time(): void {
+        $errors = fn(array $action): int => count(graph_validator::validate(['schema' => 'vrroom-graph/1', 'objectives' => [],
+            'rules' => [['id' => 'r', 'on' => ['on' => 'start'], 'actions' => [$action]]]]));
+        foreach ([[0, 0], [2.5, 0], [10, 0], [-1, 1], [11, 1], ['3', 1], [null, 1]] as [$seconds, $expected]) {
+            $this->assertSame($expected, $errors(['do' => 'teleport', 'target' => 's', 'delay' => $seconds]));
+            $this->assertSame($expected, $errors(['do' => 'scale', 'object' => 'o', 'value' => 1, 'over' => $seconds]));
+        }
+    }
 }
