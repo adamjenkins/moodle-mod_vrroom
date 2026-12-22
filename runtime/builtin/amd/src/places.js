@@ -32,6 +32,9 @@ export const LIMITS = Object.freeze({places: 40, offered: 6, name: 60, words: 12
 /** @var {number} Nearer than this (m) to the visitor a place is close by. */
 const CLOSE = 6;
 
+/** @var {number} Further than this (m) from the visitor a place is a bit further on. */
+const FAR = 15;
+
 /** @var {number} A place this near (m) another is next to it. */
 const BESIDE = 7;
 
@@ -43,7 +46,7 @@ const ABOVE = 2.4;
 
 /** @var {string[]} The strings the words are made of (vrroomruntime_builtin), each a whole phrase. */
 export const WORD_KEYS = Object.freeze(['placeahead', 'placebehind', 'placeleft', 'placeright', 'placeaheadclose',
-    'placebehindclose', 'placeleftclose', 'placerightclose']);
+    'placebehindclose', 'placeleftclose', 'placerightclose', 'placeaheadfar', 'placebehindfar', 'placeleftfar', 'placerightfar']);
 
 const listOf = (value) => (Array.isArray(value) ? value.filter((v) => v && typeof v === 'object') : []);
 const isPoint = (p) => Array.isArray(p) && p.length === 3 && p.every((v) => Number.isFinite(Number(v)));
@@ -94,7 +97,7 @@ export const doorsOf = (graph, scenes) => {
 
 /**
  * Every place of a room by its kind, before anything is left out: {id, name, target, rank, low, high (m, the heights it
- * takes up)}.
+ * takes up), landmark (whether another may be told to be next to it)}.
  *
  * @param {Object} about As placesOf().
  * @returns {Object[]}
@@ -103,19 +106,27 @@ const candidates = (about) => {
     const {scene, scenes, graph, people} = about;
     const doors = doorsOf(graph, scenes);
     const tasks = new Set(listOf(graph && graph.objectives).map((o) => sameName(o.title)));
+    // The zones a task or a rule waits on, and those someone stands in: named for that ("Outside room 104"), so nothing is
+    // told to be next to one.
+    const waited = new Set(listOf(graph && graph.objectives).flatMap((o) => [o.zone, o.into])
+        .concat(listOf(graph && graph.rules).map((r) => r.on || {}).flatMap((on) => [on.zone, on.type === 'zone' ? on.id : null]))
+        .filter((id) => id !== undefined && id !== null).map(String));
+    const stands = (z) => listOf(people).some((q) => isPoint(q.at) && [0, 2].every((axis) =>
+        Math.abs(q.at[axis] - z.center[axis]) <= ((Array.isArray(z.size) && Number(z.size[axis])) || 0) / 2));
     const elsewhere = (room) => (room && String(room.id) !== String(scene.id) ? String(room.name || '') : '');
     const things = listOf(scene.interactables).filter((t) => isPoint(t.position)).map((t) => {
         const portal = t.kind === 'portal';
         const to = portal ? listOf(scenes).find((s) => String(s.id) === String((t.target || {}).scene)) : null;
         return {id: String(t.id), name: elsewhere(to) || t.name, target: t.position.map(Number), rank: portal ? 0 : 3,
-            low: Number(t.position[1]), high: Number(t.position[1]) + TALL};
+            landmark: true, low: Number(t.position[1]), high: Number(t.position[1]) + TALL};
     });
     const zones = listOf(scene.zones).filter((z) => isPoint(z.center)).map((z) => {
         const to = elsewhere(doors.get(String(z.id)));
         const tall = (Array.isArray(z.size) && Number(z.size[1])) || ABOVE;
         // A task's zone may carry the task's own words ("Go into the café and up to the counter"): no name of a place.
         return {id: String(z.id), name: to || (tasks.has(sameName(z.name)) ? '' : z.name), target: z.center.map(Number),
-            rank: to ? 0 : 1, low: Number(z.center[1]) - tall / 2, high: Number(z.center[1]) + tall / 2};
+            rank: to ? 0 : 1, landmark: !!to || !(waited.has(String(z.id)) || stands(z)),
+            low: Number(z.center[1]) - tall / 2, high: Number(z.center[1]) + tall / 2};
     });
     const others = listOf(people).filter((q) => isPoint(q.at)).map((q) => ({id: String(q.id), name: q.name,
         target: [Number(q.at[0]), Number(q.at[1]) + 1.4, Number(q.at[2])], rank: 2,
@@ -146,15 +157,21 @@ export const wordsFor = (place, places, at, visitor, words) => {
     } else if (Math.abs(round) >= 145) {
         side = 'behind';
     }
-    let where = String(words['place' + side + (apart(visitor, place.target) < CLOSE ? 'close' : '')] || '');
+    const distance = apart(visitor, place.target);
+    let how = distance < CLOSE ? 'close' : '';
+    if (distance > FAR) {
+        how = 'far';
+    }
+    let where = String(words['place' + side + how] || '');
     // Which floor: by the heights the place takes up, as a zone's box may dip under its own floor.
     if (place.low > visitor[1] + ABOVE) {
         where = String(words.placeup || '{where}').replace('{where}', () => where);
     } else if (place.high < visitor[1] + 0.3) {
         where = String(words.placedown || '{where}').replace('{where}', () => where);
     }
+    // A door, a thing or a zone that is a place of its own (candidates()), on the same floor.
     const samefloor = (o) => o.low < place.high && place.low < o.high;
-    const beside = places.filter((o) => o.id !== place.id && o.rank !== 2 && samefloor(o)
+    const beside = places.filter((o) => o.id !== place.id && o.landmark && samefloor(o)
         && apart(o.target, place.target) <= BESIDE)
         .sort((a, b) => apart(a.target, place.target) - apart(b.target, place.target))[0];
     if (!beside || !words.placenextto) {

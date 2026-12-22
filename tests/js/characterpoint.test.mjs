@@ -171,3 +171,9 @@ test('the visitor sees the whole pointing arm out at his side, aimed at the door
             `${where}: pointed at ${p.bearing.toFixed(0)}°, the door is at ${target.toFixed(0)}°`);
     }
 });
+
+test('the arm rises to a place upstairs and dips to one downstairs', () => {
+    const wrist = (y) => gestureFrame('point', 900, {shoulder: SHOULDER, target: [1, y, -5], side: 1}).hands[1].wrist[1];
+    assert.ok(wrist(3) > wrist(0) + 0.15, `${wrist(3)} m against ${wrist(0)} m`);
+    assert.ok(wrist(-3) < wrist(0) - 0.15, `${wrist(-3)} m against ${wrist(0)} m`);
+});

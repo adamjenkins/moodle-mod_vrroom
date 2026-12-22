@@ -31,7 +31,8 @@ import {LIMITS, placesOf, placeNamed, withDirections, nameablePlaces, pointWord,
 import {scriptedSource} from '../../runtime/builtin/amd/src/characters.js';
 
 const WORDS = {placeahead: 'ahead', placebehind: 'behind you', placeleft: 'on your left', placeright: 'on your right',
-    placeaheadclose: 'just ahead', placebehindclose: 'just behind you', placeleftclose: 'close on your left',
+    placeaheadfar: 'ahead, far', placebehindfar: 'behind you, far', placeleftfar: 'on your left, far',
+    placerightfar: 'on your right, far', placeaheadclose: 'just ahead', placebehindclose: 'just behind you', placeleftclose: 'close on your left',
     placerightclose: 'close on your right', placenextto: '{where}, next to {place}', placeup: 'upstairs, {where}', placedown: 'downstairs, {where}', directions: 'Where is…?',
     directionsask: 'What are you looking for?', directionsnone: 'Never mind.', directionsanswer: '{name}: {words}.'};
 
@@ -138,6 +139,27 @@ test('a house rule\'s zone is no place to send anyone, unless the scene names it
     assert.ok(!asked({scene: bay}).some((p) => p.id === 'engine_bay'));
     const named = Object.assign({places: [{id: 'engine_bay', name: 'Engine bay'}]}, bay);
     assert.ok(names(asked({scene: named})).includes('Engine bay'));
+});
+
+test('near, a walk away and far are told apart', () => {
+    // By the doorman the hotel (9 m) and the café (26 m) got the same words (VR Assign, 2026-12-22).
+    const words = Object.fromEntries(asked().map((p) => [p.name, p.words]));
+    assert.match(words['The Park View Hotel'], /^ahead(?!, far)/);
+    assert.match(words['The Corner Café'], /, far/);
+    assert.match(words['The Post Office'], /, far/);
+});
+
+test('next to a door, a thing or a place of its own: never where someone stands or what a task or rule waits on', () => {
+    const at = (x, z) => ({center: [x, 1, z], size: [2, 2, 2]});
+    const zones = [{id: 'kiosk', name: 'Kiosk', ...at(10, 0)}, {id: 'outside-104', name: 'Outside room 104', ...at(12, 0)},
+        {id: 'desk', name: 'At the desk', ...at(8, 0)}, {id: 'bell', name: 'Ring the bell', ...at(10, 2)}];
+    const characters = STREET.characters.concat({id: 'clerk', name: 'Clerk', place: {position: [8, 0, 0]}});
+    const graph = {objectives: [{id: 'o', type: 'visit_zone', title: 'Go up', zone: 'outside-104'}],
+        rules: [{id: 'r', on: {on: 'event', verb: 'entered', type: 'zone', id: 'bell'}, actions: [{'do': 'say'}]}]};
+    const kiosk = (extra) => asked({graph: graph, scene: Object.assign({zones: zones, interactables: [], characters: characters},
+        extra)}).find((p) => p.id === 'kiosk').words;
+    assert.doesNotMatch(kiosk(), /next to/);
+    assert.match(kiosk({interactables: [{id: 'm', kind: 'model', name: 'Map', position: [11, 1, 1]}]}), /next to Map$/);
 });
 
 test('a line that names a place finds it; one that names none finds nothing', () => {
