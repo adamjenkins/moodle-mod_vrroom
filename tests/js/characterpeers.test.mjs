@@ -64,21 +64,22 @@ characters: [{id: 'c-doorman', name: 'Doorman', place: {position: [0, 0, 0]}, di
     a: {text: 'Yes?', gesture: 'wave', replies: [{text: 'The post office?', next: 'post'}]},
     post: {text: 'That way.', gesture: 'point', point: 'door-post', replies: [{text: 'And the café?', next: 'cafe'}]},
     cafe: {text: 'Over there.', gesture: 'point', point: 'door-cafe', replies: [{text: 'Thanks', end: 'Bye'}]}}}}]};
-const FEET = {asker: [0, 0, 2], watcher: [1.5, 0, 2.5]};
+const FEET = {asker: [0, 0, 2], watcher: [1.5, 0, 2.5], second: [-1.5, 0, 2.5]};
 
 /**
- * Two browsers in one live room, at two frames a second as in the check: the asker's and the watcher's.
+ * Browsers in one live room, at two frames a second as in the check: the asker's and the watcher's, and more if named.
  *
- * @param {string} driver Who drives the room: 'asker' or 'watcher'.
- * @returns {Promise<Object>} {asker, watcher: {c, played: [{name, options}]}, frames(ms), choose(label)}
+ * @param {string} driver Who drives the room, by name.
+ * @param {string[]} [names] Everyone there (of FEET).
+ * @returns {Promise<Object>} {<name>: {c, played: [{name, options}]}, frames(ms), choose(label)}
  */
-const liveRoom = async(driver) => {
+const liveRoom = async(driver, names = ['asker', 'watcher']) => {
     buttons = [];
     let now = 1e6;
     const pages = {};
     const queue = [];
-    ['asker', 'watcher'].forEach((me) => {
-        const other = me === 'asker' ? 'watcher' : 'asker';
+    names.forEach((me, i) => {
+        const others = names.filter((name) => name !== me);
         const page = {played: [], start: 0};
         const avatar = {group: new THREE.Group(), setPose: noop, update: noop, setTalking: noop, lookAt: noop,
             gesture: (name, options) => {
@@ -98,14 +99,20 @@ const liveRoom = async(driver) => {
         page.c = createCharacters(THREE, {camera: camera, canvas: element('canvas'), stage: element(),
             position: () => FEET[me], announce: noop, record: noop, isXr: () => false, onPosts: noop, findPath: () => null,
             loadModel: () => Promise.resolve({createAvatar: () => avatar}), shared: () => true, drives: () => driver === me,
-            where: (peer) => (peer === other ? FEET[other] : null), everyone: () => [{id: other, feet: FEET[other]}],
+            where: (peer) => (others.includes(peer) ? FEET[peer] : null),
+            everyone: () => others.map((id) => ({id: id, feet: FEET[id]})),
             onTalk: (id, on) => page.sync.talk(id, on), onGesture: (id, word) => page.sync.gesture(id, word)});
         const live = {isJoined: () => true, sharesWorld: () => true, selfId: () => me, selfKind: () => 'attempt',
-            joinedAt: () => 0, peerIdsIn: () => [other], unlinkedPeerIdsIn: () => [], peersIn: () => 1,
+            joinedAt: () => 0, peerIdsIn: () => others, unlinkedPeerIdsIn: () => [],
+            peersIn: () => others.length,
             peerKind: () => 'attempt', setNotReady: noop, worldDriver: () => driver,
-            sendWorld: (m) => queue.push([other, me, decode('state', encode('state', m))])};
+            sendWorld: (m) => others.forEach((to) => queue.push([to, me, decode('state', encode('state', m))]))};
+        // Each browser picks its own number to count its gestures from; a fixed one here, so no test is left to luck.
+        const real = Math.random;
+        Math.random = () => (i + 1) / 10;
         page.sync = createWorldSync({physics: null, characters: page.c, live: () => live, sceneid: () => 'street',
             now: () => now, whereIs: (peer) => FEET[peer]});
+        Math.random = real;
         page.c.setRoom(new THREE.Group(), SCENE);
         pages[me] = page;
     });
@@ -114,7 +121,7 @@ const liveRoom = async(driver) => {
         frames: (ms) => {
             for (const end = now + ms; now < end;) {
                 now += 500;
-                ['asker', 'watcher'].forEach((me) => {
+                names.forEach((me) => {
                     queue.splice(0).forEach(([to, from, m]) => pages[to].sync.receive(from, m));
                     pages[me].c.update(0.5, now);
                     pages[me].sync.update();
@@ -146,3 +153,16 @@ const liveRoom = async(driver) => {
         assert.deepEqual(room.asker.played.map((g) => g.name), ['wave', 'point', 'point'], 'and once each for the asker');
         assert.equal(room.watcher.played.length, 3, 'once each for the watcher');
     }));
+
+['asker', 'watcher'].forEach((driver) => test(`one student's first gesture, then another's: a third person sees both, the ${driver}'s `
+    + 'browser driving', async() => {
+    const room = await liveRoom(driver, ['asker', 'second', 'watcher']);
+    assert.ok(room.asker.c.click({x: 0, y: 0}));
+    room.frames(2000);
+    assert.deepEqual(room.watcher.played.map((g) => g.name), ['wave'], 'the first one\'s wave');
+    room.asker.c.close();
+    room.frames(2000);
+    assert.ok(room.second.c.click({x: 0, y: 0}));
+    room.frames(2000);
+    assert.deepEqual(room.watcher.played.map((g) => g.name), ['wave', 'wave'], 'and the second one\'s');
+}));

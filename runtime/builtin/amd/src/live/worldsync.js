@@ -426,7 +426,9 @@ export const createWorldSync = (o) => {
     const intentcount = new Map();
     let intentsecond = 0;
     // Gestures played by characters here, numbered so a repeat is a new one.
-    let gesturecount = 0;
+    // From a number of this browser's own: counted from 0 by everyone, two people's first gestures had the same word, and who
+    // had just seen the one took the other for it.
+    let gesturecount = Math.floor(Math.random() * 1000);
     const gestures = new Map();
 
     const live = () => (typeof o.live === 'function' ? o.live() : null);
