@@ -28,6 +28,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {STRINGS} from './support/lang-en.mjs';
 
 globalThis.window = globalThis.window || globalThis;
 
@@ -63,6 +64,8 @@ const MARKS = await import('../../runtime/builtin/amd/src/paintmarks.js');
 /** Every thickness the editor gives a mark or a word. */
 const thicknesses = () => PAINT.TOOLS.flatMap((tool) => Object.values(PAINT.HIGH).flat()
     .map((high) => Math.round(high * PAINT.THICK[tool])));
+
+const {messageText} = await import('../../amd/src/editor_labels-lazy.js');
 
 const V = (...p) => new THREE.Vector3(...p);
 const spray = (points, more = {}) => ({tool: 'spray', colour: '#d3202f', size: 80, seed: 1234, points, ...more});
@@ -263,6 +266,15 @@ test('a click in the room goes past a painting; in the editor its paint is hit, 
     assert.equal(hits(true, 0.5, 0), 1);
     assert.equal(hits(true, 0.5, -0.25), 0);
     assert.equal(PAINT.paintMesh(THREE, {rotation: [0, 0, 0], lines: [{tool: 'laser'}]}), null, 'nothing it knows: no sheet');
+});
+
+test('a room with the most paintings: the message says how many', async() => {
+    globalThis.vrroomTestStrings = STRINGS;
+    const words = await messageText({key: 'editorpainttoomany', component: 'mod_vrroom', param: PAINT.LIMITS.paintings});
+    assert.equal(words, 'This room already has the most paintings allowed (60). Delete one before adding another.');
+    // The editor shows it through that.
+    const app = readFileSync(new URL('../../amd/src/editor_app-lazy.js', import.meta.url), 'utf8');
+    assert.match(app, /showMessage: \(message\) => \{\s*messageText\(message\)\.then\(showMessage\)/);
 });
 
 test('the limits and tools are the server\'s', () => {

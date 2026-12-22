@@ -153,3 +153,11 @@ export const applyLabels = (container) => {
         }
     });
 };
+
+/**
+ * The words of a message a part of the editor asks to have shown.
+ *
+ * @param {Object} message {key, component, param (what the string's {$a} is, if it has one)}
+ * @returns {Promise<string>}
+ */
+export const messageText = (message) => getString(message.key, message.component, message.param);

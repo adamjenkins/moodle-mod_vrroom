@@ -76,7 +76,7 @@ import {init as initMechanics} from 'mod_vrroom/editor_mechanics-lazy';
 import {init as initStory, registerPreview as registerStoryPreview} from 'mod_vrroom/editor_story-lazy';
 import {init as initStoryPreview, tourTrier} from 'mod_vrroom/editor_storypreview-lazy';
 import {init as initKeyboard} from 'mod_vrroom/editor_keyboard-lazy';
-import {applyLabels, getLabelHTML, labelOf, setLabels} from 'mod_vrroom/editor_labels-lazy';
+import {applyLabels, getLabelHTML, labelOf, messageText, setLabels} from 'mod_vrroom/editor_labels-lazy';
 import {KIND as ROOMLABEL, MAX_LABELS, NEW_HEIGHT, addLabel, bind as bindRoomLabels, duplicateLabel, labelsOf,
     removeLabel, open as openRoomLabel} from 'mod_vrroom/editor_roomlabels-lazy';
 
@@ -1718,8 +1718,8 @@ const start = (root, api, response, strings) => {
         uploadPackage: (returnfocus, kind = 'room') => (kind === 'room' && model.isDirty()
             ? save().then(() => (model.isDirty() ? null : openPackageUpload(returnfocus, kind)))
             : openPackageUpload(returnfocus, kind)),
-        showMessage: ({key, component}) => {
-            getString(key, component).then(showMessage).catch(Notification.exception);
+        showMessage: (message) => {
+            messageText(message).then(showMessage).catch(Notification.exception);
         },
         keptInside: (names) => {
             // An unnamed start point arrives as its id: name it as the outline does.
