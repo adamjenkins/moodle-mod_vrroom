@@ -3039,7 +3039,7 @@ const run = (p) => { // eslint-disable-line complexity
                 drives: () => worldsync.isAuthority(),
                 self: () => p.live.selfId(),
                 now: () => performance.now(),
-                people: () => [{id: p.live.selfId(), teacher: config.live.canmoderate === true, feet: controls.getPosition()}]
+                people: () => [{id: p.live.selfId(), teacher: config.canmoderate === true, feet: controls.getPosition()}]
                     .concat(p.live.peerIdsIn(sceneid()).map((id) => ({id: id, teacher: p.live.isTeacher(id),
                         feet: (peerfeet.get(id) || {}).feet || null}))),
                 send: (id, word) => worldsync.askTour(id, word),
