@@ -751,7 +751,8 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthTest: false,
         }));
         reticle.name = 'vrroom-xr-reticle';
-        reticle.renderOrder = 20;
+        // Over the panels and their buttons (xrcard.js: 1000 and 1001): there it shows which reply is meant.
+        reticle.renderOrder = 1002;
         reticle.visible = false;
         controller.add(reticle);
 
