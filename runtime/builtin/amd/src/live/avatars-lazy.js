@@ -51,7 +51,7 @@ import Log from 'core/log';
 import {createInterpolator} from 'vrroomruntime_builtin/live/interpolation';
 import {createPoseSource} from 'vrroomruntime_builtin/live/posesource';
 import {HELD, holdPoints, heldItems, gripInRoom, createAvatar, parseAppearance, parseAssets, cleanPictureUrl, hasLiveVideo,
-    FADE_MS, COLOURS, hueOf, STANDING_HEAD_HEIGHT, dressedAppearance} from 'vrroomruntime_builtin/live/avatarmodel-lazy';
+    FADE_MS, COLOURS, colourHex, hueOf, STANDING_HEAD_HEIGHT, dressedAppearance} from 'vrroomruntime_builtin/live/avatarmodel-lazy';
 import {createSpawnFlash, prefersReducedMotion, timeline as flashTimeline} from 'vrroomruntime_builtin/live/spawnflash';
 import {ringPose} from 'vrroomruntime_builtin/live/ring';
 import {MOVES} from 'vrroomruntime_builtin/live/avatarmotion-lazy';
@@ -648,8 +648,9 @@ export const createAvatarLayer = (THREE, options) => {
     // The "beam in" light where an avatar appears (spawnflash.js), in the person's accent colour.
     const flashColour = (entry) => {
         const appearance = parseAppearance(entry.look ? entry.look.appearance : '');
-        if (appearance && COLOURS[appearance.accent]) {
-            return COLOURS[appearance.accent];
+        const accent = appearance ? colourHex(COLOURS, appearance.accent) : '';
+        if (accent) {
+            return accent;
         }
         return `hsl(${hueOf(entry.peerid || '')}, 70%, 65%)`;
     };

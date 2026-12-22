@@ -26,7 +26,24 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {cleanAppearance as clean, skinHex, SKIN_TONES, SCHEMA} from '../../runtime/builtin/amd/src/live/avatarmodel-lazy.js';
+
+// A stand-in 2D context that keeps the fill and line colours it was given.
+const inks = new Set();
+const anything = () => new Proxy(function() {
+    return undefined;
+}, {get: (t, k) => (k in t ? t[k] : ({width: 10, data: []})[k] ?? anything()), apply: () => anything(),
+    set: (t, k, v) => {
+        if ((k === 'fillStyle' || k === 'strokeStyle') && typeof v === 'string') {
+            inks.add(v);
+        }
+        t[k] = v;
+        return true;
+    }});
+globalThis.document = {createElement: () => ({width: 0, height: 0, getContext: () => anything(), toJSON: () => ({})})};
+
+const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
+const {cleanAppearance: clean, createAvatar, skinHex, colourHex, COLOUR_KEYS, COLOURS, SKIN_TONES, SCHEMA, CHOICES,
+    DEFAULT_APPEARANCE} = await import('../../runtime/builtin/amd/src/live/avatarmodel-lazy.js');
 
 /**
  * The clean appearance of a document with these keys.
@@ -56,4 +73,80 @@ test('the colour of a skin: a tone, a custom colour, or none for the body colour
     assert.equal(skinHex('#7b4bb5'), '#7b4bb5');
     assert.equal(skinHex('match'), '');
     assert.equal(skinHex(undefined), '');
+});
+
+test('every colour may be the person\'s own, and nothing else that is no name', () => {
+    COLOUR_KEYS.forEach((key) => {
+        assert.equal(cleanAppearance({[key]: '#12AB9F'})[key], '#12ab9f', key);
+        ['#12ab9', 'url(x)', '#12ab9f ', 'javascript:1'].forEach((bad) =>
+            assert.equal(cleanAppearance({[key]: bad})[key], DEFAULT_APPEARANCE[key], `${key}: ${bad}`));
+        // The names stay as they were.
+        CHOICES[key].forEach((name) => assert.equal(cleanAppearance({[key]: name})[key], name));
+    });
+    // The other keys take no colour.
+    assert.equal(cleanAppearance({metal: '#12ab9f'}).metal, DEFAULT_APPEARANCE.metal);
+    assert.equal(cleanAppearance({hair: '#12ab9f'}).hair, DEFAULT_APPEARANCE.hair);
+    assert.equal(colourHex(COLOURS, 'teal'), COLOURS.teal);
+    assert.equal(colourHex(COLOURS, 'toString'), '');
+});
+
+/**
+ * The colours an avatar is built with: its materials, and the vertices of the parts coloured by vertex.
+ *
+ * @param {Object} look The look.
+ * @returns {Object[]} THREE.Color
+ */
+const coloursOf = (look) => {
+    const a = createAvatar(THREE, cleanAppearance({face: 'drawn', hands: 'natural', ...look}), {seed: 'own'});
+    a.setPose({h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: null}, '3d');
+    const found = [];
+    a.group.traverse((o) => {
+        if (!o.isMesh) {
+            return;
+        }
+        [o.material].flat().forEach((m) => m && m.color && found.push(m.color.clone()));
+        const c = o.geometry.attributes.color;
+        for (let i = 0; c && i < c.count; i++) {
+            found.push(new THREE.Color(c.getX(i), c.getY(i), c.getZ(i)));
+        }
+    });
+    a.dispose();
+    return found;
+};
+
+test('a colour of one\'s own is worn: hair, beard, body, accent, hands, frame and fabric', () => {
+    // A green none of the palettes has: a point is of it when green is much its strongest part.
+    const own = '#10e020';
+    const green = (list) => list.filter((c) => c.g > 0.12 && c.g > 6 * c.r && c.g > 6 * c.b).length;
+    const base = {skin: 'light', hair: 'none', color: 'red', accent: 'red', haircolor: 'black'};
+    const looks = {haircolor: {hair: 'long'}, beardcolor: {beard: 'full'}, color: {}, accent: {hat: 'cap'},
+        handcolor: {}, eyewearcolor: {eyewear: 'classic'}, fabric: {neckwear: 'scarf'}};
+    Object.entries(looks).forEach(([key, look]) => {
+        assert.equal(green(coloursOf({...base, ...look})), 0, `${key}: none before`);
+        assert.ok(green(coloursOf({...base, ...look, [key]: own})) > 0, `${key}: worn`);
+    });
+    // "Same as hair" follows a hair colour of one's own, and grey mixes into it.
+    assert.ok(green(coloursOf({...base, beard: 'full', beardcolor: 'hair', haircolor: own})) > 0, 'a beard of the hair');
+    // (Greying hair is still greener than it is red, and less purely green.)
+    const greenish = (list) => list.filter((c) => c.g > 0.12 && c.g > 1.15 * c.r && c.g > 1.15 * c.b).length;
+    const plain = coloursOf({...base, hair: 'long', haircolor: own});
+    const salt = coloursOf({...base, hair: 'long', haircolor: own, hairgrey: 'salt'});
+    assert.ok(greenish(salt) > 100 && green(salt) < green(plain), `greying: ${greenish(salt)} points greenish, `
+        + `${green(salt)} pure of ${green(plain)}`);
+});
+
+test('a colour of one\'s own is drawn on the face: eyes, eyebrows and lips', () => {
+    const drawn = (look) => {
+        inks.clear();
+        coloursOf({eyes: 'soft', brows: 'thick', mouth: 'full', haircolor: 'black', ...look});
+        return new Set(inks);
+    };
+    const base = drawn({});
+    ['eyecolor', 'browcolor', 'lips'].forEach((key) => {
+        const one = drawn({[key]: '#10e020'});
+        const two = drawn({[key]: '#e01040'});
+        const fresh = [...one].filter((ink) => !base.has(ink));
+        assert.ok(fresh.length > 0, `${key}: new inks`);
+        assert.ok(fresh.some((ink) => !two.has(ink)), `${key}: of the colour chosen`);
+    });
 });

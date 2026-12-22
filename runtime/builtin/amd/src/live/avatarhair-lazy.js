@@ -430,6 +430,17 @@ const mergeColoured = (THREE, parts) => {
 };
 
 /**
+ * A colour by its name in a palette, or a colour of the person's own (avatarmodel's colourHex()).
+ *
+ * @param {Object} kit The avatarmodel kit.
+ * @param {Object} palette name → '#rrggbb'.
+ * @param {string} value Name or '#rrggbb'.
+ * @returns {string} '' for neither.
+ */
+const hexOf = (kit, palette, value) => (typeof kit.colourHex === 'function' ? kit.colourHex(palette || {}, value) :
+    (palette || {})[value]) || '';
+
+/**
  * The colour of a look's skin, '#rrggbb', or null.
  *
  * @param {Object} kit The avatarmodel kit.
@@ -441,7 +452,7 @@ const skinHex = (kit, look) => {
         return null;
     }
     if (look.skin === 'match') {
-        return (kit.colours || {})[look.color] || null;
+        return hexOf(kit, kit.colours, look.color) || null;
     }
     // A skin tone's colour, or a custom colour ("#rrggbb").
     return (kit.skintones || {})[look.skin] || (typeof kit.skinhex === 'function' ? kit.skinhex(look.skin) : '') || null;
@@ -2140,9 +2151,9 @@ export const buildBeard = (kit, style, shape, options) => {
     const plate = look.face !== 'drawn';
     const screen = screenPlace(kit, shape);
     const hairs = kit.haircolours || {};
-    const hairhex = hairs[look.haircolor] || hairs.brown || '#5d3a1a';
+    const hairhex = hexOf(kit, hairs, look.haircolor) || hairs.brown || '#5d3a1a';
     const choice = look.beardcolor || 'hair';
-    const colour = new THREE.Color(choice === 'hair' || choice === 'greying' ? hairhex : hairs[choice] || hairhex);
+    const colour = new THREE.Color(choice === 'hair' || choice === 'greying' ? hairhex : hexOf(kit, hairs, choice) || hairhex);
     const grey = new THREE.Color(GREY);
     const skin = options && options.skin && options.skin.color ? options.skin.color.clone() :
         new THREE.Color(skinHex(kit, look) || '#c99266');

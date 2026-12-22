@@ -792,7 +792,8 @@ const palette = (kit, look, accent) => {
     };
     const mix = (a, b, t) => (typeof kit.mixHex === 'function' ? kit.mixHex(a, b, t) : a);
     const colours = kit.colours || {};
-    const fabric = look.fabric && look.fabric !== 'accent' && colours[look.fabric] ? colours[look.fabric] : accent || '#757575';
+    const own = typeof kit.colourHex === 'function' ? kit.colourHex(colours, look.fabric) : colours[look.fabric];
+    const fabric = own || accent || '#757575';
     const metal = METALS[look.metal] || METALS.gold;
     return {
         rgb: rgb,

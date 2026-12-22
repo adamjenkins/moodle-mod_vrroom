@@ -186,20 +186,36 @@ export const SKIN_TONES = Object.freeze({
 export const CUSTOM_SKIN = /^#[0-9a-f]{6}$/;
 
 /**
+ * The colours of an appearance that may be any colour ("#rrggbb", as a custom skin; the owner, 2026-12-22, on the hair:
+ * "should be able to have any color. Why would we limit it?"). The metal of the jewellery is not one: it is a finish.
+ */
+export const COLOUR_KEYS = Object.freeze(['skin', 'color', 'accent', 'haircolor', 'beardcolor', 'browcolor', 'eyecolor', 'lips',
+    'handcolor', 'eyewearcolor', 'fabric']);
+
+/**
+ * A colour by its name in a palette, or a colour of the person's own as it is.
+ *
+ * @param {Object} palette name → '#rrggbb'.
+ * @param {*} value A name of the palette, or '#rrggbb'.
+ * @returns {string} '#rrggbb', or '' for anything else.
+ */
+export const colourHex = (palette, value) => {
+    if (typeof value !== 'string') {
+        return '';
+    }
+    if (Object.prototype.hasOwnProperty.call(palette, value)) {
+        return palette[value];
+    }
+    return CUSTOM_SKIN.test(value) ? value : '';
+};
+
+/**
  * The colour of a skin: a skin tone's, or a custom colour; '' for "match" (the body colour) or anything else.
  *
  * @param {*} skin The appearance's skin.
  * @returns {string} '#rrggbb' or ''
  */
-export const skinHex = (skin) => {
-    if (typeof skin !== 'string') {
-        return '';
-    }
-    if (Object.prototype.hasOwnProperty.call(SKIN_TONES, skin)) {
-        return SKIN_TONES[skin];
-    }
-    return CUSTOM_SKIN.test(skin) ? skin : '';
-};
+export const skinHex = (skin) => colourHex(SKIN_TONES, skin);
 
 /** Hand styles of the appearance ("hands"; live/avatarhands-lazy). */
 export const HAND_STYLES = HANDS.HAND_STYLES;
@@ -996,9 +1012,9 @@ export const cleanAppearance = (input) => {
         } else {
             const allowed = CHOICES[key];
             clean[key] = typeof value[key] === 'string' && allowed.indexOf(value[key]) >= 0 ? value[key] : DEFAULT_APPEARANCE[key];
-            if (key === 'skin' && typeof value.skin === 'string' && CUSTOM_SKIN.test(value.skin.toLowerCase())) {
-                // A skin of the person's own colour.
-                clean.skin = value.skin.toLowerCase();
+            if (COLOUR_KEYS.indexOf(key) >= 0 && typeof value[key] === 'string' && CUSTOM_SKIN.test(value[key].toLowerCase())) {
+                // A colour of the person's own.
+                clean[key] = value[key].toLowerCase();
             }
         }
     });
@@ -3403,12 +3419,14 @@ export const createAvatar = (THREE, appearance, options) => {
         const env = {px: facePixel, eye: {x: EYE_X, y: placed.EYE_Y}, noseY: placed.NOSE_Y, mouthY: placed.MOUTH_Y,
             gaze: gazeshown,
             feature: FEATURE, drawn: drawn, inks: inks, skin: faceskin,
-            hair: HAIR_COLOURS[style.haircolor] || HAIR_COLOURS.brown, look: style, width: FACE_WIDTH, height: FACE_HEIGHT};
+            hair: colourHex(HAIR_COLOURS, style.haircolor) || HAIR_COLOURS.brown,
+            look: style, width: FACE_WIDTH, height: FACE_HEIGHT};
         FACE.drawSkin(ctx, env);
         // Stubble is 3D when the hair module draws beards; the first version's shadow otherwise.
         if (!FACE.drawStubble(ctx, env) && style.beard === 'stubble' && !(HAIR.APPEARANCE.beard &&
                 HAIR.APPEARANCE.beard.values.indexOf('stubble') >= 0)) {
-            drawStubble(ctx, drawn ? HAIR_COLOURS[style.haircolor] : mixHex(HAIR_COLOURS[style.haircolor], inks.ink, 0.4));
+            const stubble = colourHex(HAIR_COLOURS, style.haircolor);
+            drawStubble(ctx, drawn ? stubble : mixHex(stubble, inks.ink, 0.4));
         }
         if (eyesclosed) {
             if (!FACE.drawClosedEyes(ctx, env)) {
@@ -4038,6 +4056,7 @@ export const createAvatar = (THREE, appearance, options) => {
         neckRadius: () => neckOuterRadius((BODIES[bodyshape] || BODIES.capsule).radius),
         lastGeometry: (size, base, back) => lastGeometry(THREE, size, base, back),
         mixHex: mixHex, rgba: rgba, colours: COLOURS, haircolours: HAIR_COLOURS, skintones: SKIN_TONES, skinhex: skinHex,
+        colourHex: colourHex,
         consts: Object.assign({HEAD_RADIUS: HEAD_RADIUS, HEAD_HALF: HEAD_HALF, EYE_X: EYE_X, EYE_Y: EYE_Y, NOSE_Y: NOSE_Y,
             MOUSTACHE_Y: MOUSTACHE_Y, MOUTH_Y: MOUTH_Y, SCREEN_WIDTH: SCREEN_WIDTH, SCREEN_HEIGHT: SCREEN_HEIGHT,
             SCREEN_Y: SCREEN_Y, EAR_CUT: EAR_CUT, EAR_PHIS: EAR_PHIS, EAR_COLUMNS: EAR_COLUMNS, BUZZ_TAPER: BUZZ_TAPER,
@@ -4460,7 +4479,7 @@ export const createAvatar = (THREE, appearance, options) => {
             const geometry = bg(new THREE.CapsuleGeometry(0.0055, 0.02, 2, 6));
             // A light rim round it in a pale tint of the hair colour, so that it shows on the dark
             // screen in every hair colour (black too).
-            const rim = bm(new THREE.MeshBasicMaterial({color: new THREE.Color(mixHex(HAIR_COLOURS[style.haircolor] ||
+            const rim = bm(new THREE.MeshBasicMaterial({color: new THREE.Color(mixHex(colourHex(HAIR_COLOURS, style.haircolor) ||
                 HAIR_COLOURS.brown, '#ffffff', 0.55)), toneMapped: false}));
             [-1, 1].forEach((side) => {
                 const half = new THREE.Mesh(geometry, hairmaterial);
@@ -4832,7 +4851,7 @@ export const createAvatar = (THREE, appearance, options) => {
         headparts.add(skull);
         const accent = bm(new THREE.MeshStandardMaterial({color: new THREE.Color(accentcss), roughness: 0.7,
             metalness: 0, side: doubleside}));
-        const hair = bm(new THREE.MeshStandardMaterial({color: new THREE.Color(HAIR_COLOURS[look.haircolor]),
+        const hair = bm(new THREE.MeshStandardMaterial({color: new THREE.Color(colourHex(HAIR_COLOURS, look.haircolor)),
             roughness: 0.9, metalness: 0, side: doubleside}));
         // A model hat counts as a hat for the hair while it loads and once it is there; without
         // its model (none given, or it failed) the hair is as without a hat.
@@ -4881,9 +4900,9 @@ export const createAvatar = (THREE, appearance, options) => {
         undress();
         clearParts();
         const shape = look ? look.head : 'round';
-        const colour = look ? new THREE.Color(COLOURS[look.color]) :
+        const colour = look ? new THREE.Color(colourHex(COLOURS, look.color)) :
             new THREE.Color().setHSL(hueOf(seed) / 360, 0.55, 0.55);
-        accentcss = look ? COLOURS[look.accent] : COLOURS.grey;
+        accentcss = look ? colourHex(COLOURS, look.accent) : COLOURS.grey;
         const bodymaterial = bm(new THREE.MeshStandardMaterial({color: colour, roughness: 0.6, metalness: 0}));
         // The head and hands: the skin tone, or the body colour ("match", and today's look).
         const {tone, skin} = skinOf(bodymaterial);
@@ -4891,8 +4910,9 @@ export const createAvatar = (THREE, appearance, options) => {
         const handstyle = HANDS.knownHandStyle(look ? look.hands : null);
         const skinhex = tone || '#' + colour.getHexString();
         faceskin = skinhex;
-        const useskin = !look || !COLOURS[look.handcolor];
-        dressHands(handstyle, useskin ? skinhex : COLOURS[look.handcolor], useskin ? skin : null, accentcss);
+        const handhex = look ? colourHex(COLOURS, look.handcolor) : '';
+        const useskin = !handhex;
+        dressHands(handstyle, useskin ? skinhex : handhex, useskin ? skin : null, accentcss);
         if (look) {
             buildDressed(shape, skin, bodymaterial);
         } else {

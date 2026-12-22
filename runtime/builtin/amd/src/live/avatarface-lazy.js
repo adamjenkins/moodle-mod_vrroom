@@ -555,6 +555,22 @@ const pick = (env, key) => {
     return APPEARANCE[key].values.indexOf(value) >= 0 ? value : APPEARANCE[key].default;
 };
 
+/** A colour of the person's own (avatarmodel's CUSTOM_SKIN). */
+const OWN_COLOUR = /^#[0-9a-f]{6}$/;
+
+/**
+ * A colour key of the look: its colour in a palette, or the person's own; '' for the names with none ("hair", "none").
+ *
+ * @param {Object} env FaceEnv.
+ * @param {string} key APPEARANCE key.
+ * @param {Object} colours name → '#rrggbb'.
+ * @returns {string}
+ */
+const pickColour = (env, key, colours) => {
+    const value = env.look ? env.look[key] : undefined;
+    return typeof value === 'string' && OWN_COLOUR.test(value) ? value : colours[pick(env, key)] || '';
+};
+
 /**
  * Canvas pixels per pixel of the first face canvas.
  *
@@ -853,7 +869,7 @@ const irisColour = (env, side) => {
     if (name === 'odd') {
         return ODD_EYES[side < 0 ? 0 : 1];
     }
-    return EYE_COLOURS[name] || '';
+    return pickColour(env, 'eyecolor', EYE_COLOURS);
 };
 
 /**
@@ -1105,7 +1121,7 @@ const OLD_IRIS = Object.freeze({round: 8, almond: 7, sleepy: 6.5});
  */
 const eyeInks = (env, c) => {
     const white = mix('#fbf8f3', c.skin, 0.1);
-    const lash = mix('#1b1311', HAIR_HEX[pick(env, 'browcolor')] || env.hair || '#3b2a20', 0.15);
+    const lash = mix('#1b1311', pickColour(env, 'browcolor', HAIR_HEX) || env.hair || '#3b2a20', 0.15);
     return {
         white: white,
         shade: mix(white, c.skin, 0.55),
@@ -1445,8 +1461,7 @@ export const drawClosedEyes = (ctx, env) => {
  * @returns {string}
  */
 const browColour = (env, c) => {
-    const name = pick(env, 'browcolor');
-    const hair = HAIR_HEX[name] || env.hair || '#5d3a1a';
+    const hair = pickColour(env, 'browcolor', HAIR_HEX) || env.hair || '#5d3a1a';
     return env.drawn ? mix(hair, '#1a1210', 0.18) : c.ink;
 };
 
@@ -2005,7 +2020,7 @@ export const mouthReach = (look) => {
         return {...reach, half: 11, low: 16};
     }
     const line = mouthLine(style);
-    const lips = look && LIP_COLOURS[look.lips] ? 7 : 5.8;
+    const lips = look && (LIP_COLOURS[look.lips] || OWN_COLOUR.test(look.lips)) ? 7 : 5.8;
     return {...reach, half: Math.max(...line.map((p) => Math.abs(p[0]))) + 2,
         // (A tongue hangs over the beard.)
         low: Math.max(...line.map((p) => p[1])) + lips};
@@ -2028,7 +2043,7 @@ export const drawMouth = (ctx, env, open) => {
     const lipname = pick(env, 'lips');
     const gloss = lipname === 'gloss';
     // Lip colour: the chosen one; full lips and a pout in a natural shade of the skin.
-    let lip = LIP_COLOURS[lipname] || '';
+    let lip = pickColour(env, 'lips', LIP_COLOURS);
     if (!lip && (gloss || spec.kind === 'lips') && env.drawn) {
         lip = mix(c.skin, '#9c3f4a', lightness(c.skin) > 0.45 ? 0.38 : 0.3);
     }

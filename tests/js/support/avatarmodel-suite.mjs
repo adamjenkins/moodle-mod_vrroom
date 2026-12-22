@@ -270,7 +270,8 @@ test('unknown keys are dropped and unknown values become the defaults', () => {
         schema: SCHEMA,
         body: 'huge',
         head: 'square',
-        color: '#ff0000',
+        // (A colour of one's own is "#rrggbb": not this.)
+        color: '#ff000g',
         accent: 'pink',
         hair: ['short'],
         haircolor: 'green',
