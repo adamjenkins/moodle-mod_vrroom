@@ -69,6 +69,33 @@ export const gestureWeight = (elapsed, duration) => {
 };
 
 /**
+ * The point gesture's arm and head, at full weight.
+ *
+ * @param {Object} frame The gesture's frame (changed).
+ * @param {Object} options As gestureFrame().
+ */
+const pointFrame = (frame, options) => {
+    // The arm on the target's side out towards it, the index finger pointing: the hand stays clear of the body.
+    const target = options.target || [0.4, 0.25, -1];
+    const near = target[0] < 0 ? 0 : 1;
+    const side = options.side === 0 || options.side === 1 ? options.side : near;
+    const right = options.shoulder || [0.15, 0.25, 0];
+    const shoulder = side === 0 ? [-Math.abs(right[0]), right[1], right[2]] : right;
+    const d = [target[0] - shoulder[0], target[1] - shoulder[1], target[2] - shoulder[2]];
+    const l = Math.hypot(d[0], d[1], d[2]) || 1;
+    // Not behind the body: a target behind is pointed at from the side, the arm out as far as it is held back.
+    const dir = [d[0] / l, d[1] / l, Math.min(0.2, d[2] / l)];
+    if (d[2] / l > 0.2) {
+        dir[0] = (side === 0 ? -1 : 1) * Math.sqrt(Math.max(0, 1 - dir[1] * dir[1] - dir[2] * dir[2]));
+    }
+    const k = Math.hypot(dir[0], dir[1], dir[2]) || 1;
+    const reach = 0.46 / k;
+    frame.hands[side] = {wrist: [shoulder[0] + dir[0] * reach, shoulder[1] + dir[1] * reach, shoulder[2] + dir[2] * reach],
+        up: 0, forward: 1, grip: 0, point: 1};
+    frame.head.yaw = Math.atan2(-dir[0], -dir[2]) * 0.6;
+};
+
+/**
  * A frame of a gesture.
  *
  * @param {string} name Gesture name (GESTURES).
@@ -91,20 +118,7 @@ export const gestureFrame = (name, elapsed, options = {}) => {
         frame.hands[1] = waveArm(options.shoulder || [0.15, 0.28, 0], s);
         frame.head.roll = -0.07;
     } else if (name === 'point') {
-        // The arm on the target's side out towards it, the index finger pointing: the hand stays clear of the body.
-        const target = options.target || [0.4, 0.25, -1];
-        const side = options.side === 0 || options.side === 1 ? options.side : (target[0] < 0 ? 0 : 1);
-        const right = options.shoulder || [0.15, 0.25, 0];
-        const shoulder = side === 0 ? [-Math.abs(right[0]), right[1], right[2]] : right;
-        const d = [target[0] - shoulder[0], target[1] - shoulder[1], target[2] - shoulder[2]];
-        const l = Math.hypot(d[0], d[1], d[2]) || 1;
-        // Not behind the body: a target behind is pointed at from the side.
-        const dir = [d[0] / l, d[1] / l, Math.min(0.2, d[2] / l)];
-        const k = Math.hypot(dir[0], dir[1], dir[2]) || 1;
-        const reach = 0.46 / k;
-        frame.hands[side] = {wrist: [shoulder[0] + dir[0] * reach, shoulder[1] + dir[1] * reach, shoulder[2] + dir[2] * reach],
-            up: 0, forward: 1, grip: 0, point: 1};
-        frame.head.yaw = Math.atan2(-dir[0], -dir[2]) * 0.6;
+        pointFrame(frame, options);
     } else if (name === 'nod') {
         frame.head.pitch = -0.22 * Math.abs(Math.sin(s * Math.PI * 2.4));
     } else if (name === 'shake') {

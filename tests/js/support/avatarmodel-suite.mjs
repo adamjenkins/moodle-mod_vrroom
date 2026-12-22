@@ -3788,6 +3788,50 @@ test('fidgets: every one happens, moves smoothly frame to frame (no flicker), st
 
 nextPart();
 
+test('pointing at something, the head goes to it with the arm and back to the visitor, standing and seated', () => {
+    // Market Street's doorman, pointing at the Post Office for a visitor at 50°, kept his head on the visitor: the
+    // gesture turned the head by the target's room position as if it were in the body's frame (2026-12-22).
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const bearing = (d) => Math.atan2(d.x, d.z) * 180 / Math.PI;
+    const place = (deg, r) => [r * Math.sin(deg * Math.PI / 180), 1.6, r * Math.cos(deg * Math.PI / 180)];
+    try {
+        // The bearings of the visitor, the body and the target.
+        [[50, 74, 99], [50, -25, -101], [50, 50, 10]].forEach(([visitor, facing, target]) => {
+            [false, true].forEach((seated) => {
+                const yaw = facing * Math.PI / 180 + Math.PI;
+                const a = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: 'door'});
+                a.setGround(0);
+                if (seated) {
+                    a.sit({position: [0, 0.45, 0], yaw: yaw, ground: 0});
+                }
+                const pose = {h: [0, seated ? 1.25 : 1.6, 0, 0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)], l: null, r: null};
+                const run = (ms) => {
+                    for (const end = at + ms; at < end;) {
+                        at += 16.7;
+                        a.setPose(pose, '3d');
+                    }
+                    a.group.updateMatrixWorld(true);
+                    return bearing(new THREE.Vector3(0, 0, -1).applyQuaternion(
+                        a.group.getObjectByName('head').getWorldQuaternion(new THREE.Quaternion())));
+                };
+                const tag = `${seated ? 'seated' : 'standing'}, facing ${facing}°, target ${target}°: `;
+                a.lookAt(place(visitor, 2.6));
+                const before = run(1000);
+                a.gesture('point', {target: place(target, 30)});
+                const during = run(900);
+                assert.ok(Math.abs(during - target) < 25, tag + `the head is at ${during.toFixed(0)}° as it points`);
+                const after = run(1500);
+                assert.ok(Math.abs(after - before) < 8, tag + `the head goes back (${before.toFixed(0)}° → ${after.toFixed(0)}°)`);
+                a.dispose();
+            });
+        });
+    } finally {
+        globalThis.performance.now = real;
+    }
+});
+
 test('frame to frame, every gesture and the smooth moves: no flicker, no snap (the elbow turns with the weight)', () => {
     // Every gesture standing and seated, and the moves whose arms the elbow blend made smooth, at 60 fps and uneven frame
     // times: no hand, elbow, knee or foot reverses direction two frames running, and none accelerates past 600 m/s²

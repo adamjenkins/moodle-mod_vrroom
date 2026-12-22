@@ -5387,6 +5387,60 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
+     * What the avatar points at now.
+     *
+     * @returns {number[]|null} [x, y, z] (room), or null: no point, or one with nothing to aim at.
+     */
+    function pointTarget() {
+        const target = gesture && gesture.name === 'point' && gesture.options.target;
+        return Array.isArray(target) && target.length === 3 ? target : null;
+    }
+
+    /**
+     * Add the gesture playing now to the head's turn, and end it when it is over.
+     *
+     * @param {Object} turn {yaw, pitch, roll} (changed).
+     * @param {number} at Now (ms).
+     * @returns {number} How far the avatar points at a target (0..1): lookHead() turns the head to it.
+     */
+    function gestureHead(turn, at) {
+        if (!gesture) {
+            return 0;
+        }
+        const frame = MOTION.gestureFrame(gesture.name, at - gesture.start, gesture.options);
+        if (!frame.weight && at - gesture.start > 0) {
+            gesture = null;
+            return 0;
+        }
+        if (pointTarget()) {
+            return frame.weight;
+        }
+        turn.yaw += frame.head.yaw * frame.weight;
+        turn.pitch += frame.head.pitch * frame.weight;
+        turn.roll += frame.head.roll * frame.weight;
+        return 0;
+    }
+
+    /**
+     * Turn the head to the point looked at (lookAt()); pointing at something, to that with the arm, and back with it. The
+     * shoulders turn a little too, but only for a look: the pointing arm hangs on them. Changes yaw (the body's).
+     *
+     * @param {number[]} h Head pose.
+     * @param {Object} turn {yaw, pitch} (changed).
+     * @param {number} pointing 0..1 (gestureHead()).
+     */
+    function lookHead(h, turn, pointing) {
+        const from = [h[0], h[1], h[2]];
+        const none = {yaw: 0, pitch: 0, shoulders: 0};
+        const look = lookpoint ? MOTION.lookAngles(from, yaw, lookpoint) : none;
+        const aim = pointing > 0 ? MOTION.lookAngles(from, yaw, pointTarget()) : none;
+        const towards = (key) => look[key] + (aim[key] - look[key]) * pointing;
+        yaw += lookpoint ? towards('shoulders') : 0;
+        turn.yaw += towards('yaw');
+        turn.pitch += towards('pitch');
+    }
+
+    /**
      * A character's head: its idle look round, a gesture's nod or shake, and turning to look at a
      * point (the shoulders turn a little with it). Changes yaw (the body's) and the head's turn.
      *
@@ -5412,10 +5466,12 @@ export const createAvatar = (THREE, appearance, options) => {
             }
         }
         headextra = turn.yaw;
+        const pointing = gestureHead(turn, at);
         if (seatweight > 0 && lastmode !== 'vr' && lastmode !== 'mr' && lastmode !== 'ar') {
             // At ease in a chair the head rests a little to one side, turned and bowed (the way of sitting's).
             turn.roll += postureValue((p) => p.roll) * seatweight;
-            turn.yaw += postureValue((p) => p.look) * seatweight;
+            // (Not while it points: the head goes to the target.)
+            turn.yaw += postureValue((p) => p.look) * seatweight * (1 - pointing);
             // (A look's pitch is + up; nod is + down.)
             turn.pitch -= postureValue((p) => p.nod) * seatweight;
         }
@@ -5424,16 +5480,6 @@ export const createAvatar = (THREE, appearance, options) => {
             turn.pitch += idleframe.head.pitch * idleframe.weight;
             turn.roll += idleframe.head.roll * idleframe.weight;
         }
-        if (gesture) {
-            const frame = MOTION.gestureFrame(gesture.name, at - gesture.start, gesture.options);
-            if (!frame.weight && at - gesture.start > 0) {
-                gesture = null;
-            } else {
-                turn.yaw += frame.head.yaw * frame.weight;
-                turn.pitch += frame.head.pitch * frame.weight;
-                turn.roll += frame.head.roll * frame.weight;
-            }
-        }
         [danceframe, actframe].forEach((frame) => {
             if (frame) {
                 turn.yaw += frame.head.yaw * frame.weight;
@@ -5441,12 +5487,7 @@ export const createAvatar = (THREE, appearance, options) => {
                 turn.roll += frame.head.roll * frame.weight;
             }
         });
-        if (lookpoint) {
-            const look = MOTION.lookAngles([h[0], h[1], h[2]], yaw, lookpoint);
-            yaw += look.shoulders;
-            turn.yaw += look.yaw;
-            turn.pitch += look.pitch;
-        }
+        lookHead(h, turn, pointing);
         if (turn.yaw || turn.pitch || turn.roll) {
             // About the head's own up, side and front axes, after the pose's turn.
             head.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(yaxis, turn.yaw))
@@ -5470,8 +5511,10 @@ export const createAvatar = (THREE, appearance, options) => {
             return [0, 0];
         }
         const looking = idleLooking(at);
-        let target = lookpoint;
-        let weight = lookpoint ? 1 : 0;
+        // The eyes go to what is pointed at once the arm is half way there, and leave it as the arm comes down.
+        const aimed = pointTarget();
+        let target = aimed && MOTION.gestureFrame('point', at - gesture.start, {}).weight > 0.5 ? aimed : lookpoint;
+        let weight = target ? 1 : 0;
         if (!target && looking > 0) {
             const point = glancePoint(at, EYE_LEAD_MS);
             if (point) {
@@ -8140,7 +8183,11 @@ export const createAvatar = (THREE, appearance, options) => {
                 // The arms are busy holding a hand up: only a nod or a head shake.
                 return 0;
             }
-            gesture = {name: name, start: now(), options: options || {}};
+            gesture = {name: name, start: now(), options: Object.assign({}, options)};
+            if (pointTarget() && gesture.options.side === undefined) {
+                // The arm is chosen once: a body turning while it points must not change arms half way.
+                gesture.options.side = toBody(gesture.options.target)[0] < 0 ? 0 : 1;
+            }
             return MOTION.GESTURES[name];
         },
 

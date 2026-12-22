@@ -895,6 +895,27 @@ export const createCharacters = (THREE, env) => {
         pose(person);
     };
     /**
+     * Turn a character that is pointing half way to what it points at, fast. The head goes to it with the arm and back to
+     * the visitor (the avatar's gesture does both; lookAt() stays on the visitor).
+     *
+     * @param {Object} person The character (person.pointing = {facing, until}).
+     * @param {number} dt Seconds.
+     * @returns {boolean} Whether it is pointing now.
+     */
+    const turnToPoint = (person, dt) => {
+        if (!person.pointing || Date.now() >= person.pointing.until || person.seated) {
+            person.pointing = null;
+            return false;
+        }
+        let delta = ((person.pointing.facing - person.facing + 540) % 360) - 180;
+        delta = Math.max(-POINT_TURN * dt, Math.min(POINT_TURN * dt, delta));
+        if (Math.abs(delta) > 0.01) {
+            person.facing += delta;
+            pose(person);
+        }
+        return true;
+    };
+    /**
      * Turn an enforcer to the visitor for a house rule's warning, and back to their post once the bubble closes.
      *
      * @param {Object} person The character (person.warned = {home}).
@@ -1004,7 +1025,7 @@ export const createCharacters = (THREE, env) => {
                 const ms = person.avatar.gesture(turn.gesture, aim.target ? {target: aim.target, side: aim.side} : {});
                 if (aim.target) {
                     // Turned half way to what it points at while the arm is out (update()), then back to the visitor.
-                    person.pointing = {facing: aim.facing, target: aim.target, until: Date.now() + (Number(ms) || 1800)};
+                    person.pointing = {facing: aim.facing, until: Date.now() + (Number(ms) || 1800)};
                 }
                 if (typeof env.onGesture === 'function') {
                     // The others see the gesture (not the line); the numbered word comes back from the driver.
@@ -1182,7 +1203,7 @@ export const createCharacters = (THREE, env) => {
                 saybox.focus({preventScroll: true});
             }
             return undefined;
-        });
+        }).catch((e) => Log.debug(e));
     });
     continuebutton.addEventListener('click', () => closeBubble());
 
@@ -1602,22 +1623,10 @@ export const createCharacters = (THREE, env) => {
                     person.avatar.update(nowms);
                     return;
                 }
-                if (person.pointing && Date.now() < person.pointing.until && !person.seated) {
-                    // Pointing: the body turns half way to what it points at, fast, the head to it.
-                    const t = person.pointing;
-                    let delta = ((t.facing - person.facing + 540) % 360) - 180;
-                    delta = Math.max(-POINT_TURN * dt, Math.min(POINT_TURN * dt, delta));
-                    if (Math.abs(delta) > 0.01) {
-                        person.facing += delta;
-                        pose(person);
-                    }
-                    if (person.avatar.lookAt) {
-                        person.avatar.lookAt(t.target.slice());
-                    }
+                if (turnToPoint(person, dt)) {
                     person.avatar.update(nowms);
                     return;
                 }
-                person.pointing = null;
                 // Whom it faces: in a shared world, the person the driver chose; else this visitor when near.
                 let target = null;
                 if (sharedFacing()) {
