@@ -49,7 +49,7 @@ final class checker {
     private const AI_EFFORT = 'effort';
 
     /** @var string The checker's version: a change of what it reports changes this (cached results are keyed by it). */
-    const VERSION = '2026121501';
+    const VERSION = '2026122201';
 
     /** @var int Most story states walked before the checker stops and says so. */
     const MAX_STATES = 20000;
@@ -119,6 +119,7 @@ final class checker {
         $checker->check_endings();
         $checker->check_weathers($scenes);
         $checker->check_groups();
+        $checker->check_tours();
         $checker->walk();
         $order = ['error' => 0, 'warning' => 1, 'notice' => 2];
         $problems = $checker->problems;
@@ -200,6 +201,10 @@ final class checker {
                         ? $character['place']['position'] : null,
                     'name' => self::text($character['name'] ?? $character['id']),
                     'start' => $character['dialogue']['start'] ?? null, 'lines' => $lines,
+                    'tour' => is_array($character['tour'] ?? null) ? $character['tour'] : null,
+                    // A seat is the place's spot; the routine of a seated person may say stand (characters.js placeOf()).
+                    'stands' => ($character['routine']['kind'] ?? 'stand') === 'stand'
+                        && !str_starts_with((string)($character['place']['spot'] ?? ''), 'seat:'),
                     // Talks with a character brain (vrroomcharacter_ai): the server records its goal and effort endings.
                     'ai' => is_array($character['ai'] ?? null) && !empty($character['ai']['enabled']),
                     // The ways the scripted dialogue reaches each ending (null: it uses no conditions), which the
@@ -545,6 +550,61 @@ final class checker {
                     ['rule' => $this->rule_name($id), 'weather' => get_string('weather_' . $to, 'mod_vrroom')],
                     [['rule', $id]]
                 );
+            }
+        }
+    }
+
+    /**
+     * Guided tours (DESIGN-guided-tour-2026-12-22): a guide who has a seat or a round of their own, and a stop that waits for
+     * a question that is gone, for a task that is no question, or for a question that may still be locked when the guide
+     * gets there: by another task (anything but a question an earlier stop waited for) or by a score.
+     */
+    private function check_tours(): void {
+        foreach ($this->characters as $id => $character) {
+            if ($character['tour'] === null) {
+                continue;
+            }
+            if (!$character['stands']) {
+                $this->problem('tour_guide_busy', 'warning', ['person' => $character['name']], [['person', $id]]);
+            }
+            $asked = [];
+            foreach (self::listof($character['tour']['stops'] ?? []) as $n => $stop) {
+                $line = is_array($stop) && is_string($stop['line'] ?? null) ? $stop['line'] : '';
+                $condition = $character['lines'][$line]['replies'][0]['when'] ?? null;
+                if (!is_array($condition)) {
+                    continue;
+                }
+                $a = ['person' => $character['name'], 'stop' => $n + 1];
+                $refs = [['line', $id . '/' . $line], ['person', $id]];
+                $task = is_string($condition['objective'] ?? null) ? $condition['objective'] : null;
+                if ($task !== null && !isset($this->objectives[$task])) {
+                    $this->problem('tour_wait_gone', 'warning', $a, $refs);
+                    continue;
+                }
+                if ($task === null || ($this->objectives[$task]['type'] ?? '') !== 'answer_question') {
+                    $this->problem('tour_wait_other', 'warning', $a, $refs);
+                    continue;
+                }
+                $before = array_diff(self::listof($this->objectives[$task]['unlock']['after'] ?? []), $asked);
+                if ($before) {
+                    $names = array_map(fn($other) => $this->task_name((string)$other), $before);
+                    $this->problem(
+                        'tour_wait_locked',
+                        'warning',
+                        $a + ['task' => $this->task_name($task), 'before' => implode(', ', $names)],
+                        array_merge([['objective', $task]], $refs)
+                    );
+                }
+                $score = $this->objectives[$task]['unlock']['score_at_least'] ?? 0;
+                if (is_numeric($score) && $score > 0) {
+                    $this->problem(
+                        'tour_wait_score',
+                        'warning',
+                        $a + ['task' => $this->task_name($task), 'score' => format_float((float)$score, -1)],
+                        array_merge([['objective', $task]], $refs)
+                    );
+                }
+                $asked[] = $task;
             }
         }
     }

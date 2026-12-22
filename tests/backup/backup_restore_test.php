@@ -796,4 +796,34 @@ final class backup_restore_test extends \advanced_testcase {
         $encoded = \backup_vrroom_activity_task::encode_content_links($content);
         $this->assertSame('$@VRROOMVIEWBYID*12@$ and $@VRROOMINDEX*3@$', $encoded);
     }
+
+    /**
+     * A guide's tour is backed up and restored as it was; one that does not match the conversation is left out and the room
+     * kept (not rebuilt from the template).
+     */
+    public function test_backup_restore_guided_tour(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$course, $vrroom, $cm] = $this->create_setup();
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $vrroom->id], '*', IGNORE_MULTIPLE);
+        $scene = json_decode($row->scenejson, true);
+        $scene['name'] = 'As the teacher made it';
+        $scene['characters'] = [['id' => 'guide', 'name' => 'Guide', 'place' => ['position' => [0, 0, 0], 'yaw' => 0],
+            'tour' => ['along' => 'stay', 'stops' => [['line' => 's1', 'at' => [1, 0, 1]]]],
+            'dialogue' => ['start' => 'a', 'lines' => [
+                'a' => ['text' => 'Welcome.', 'replies' => [['text' => 'Show me round', 'next' => 's1']]],
+                's1' => ['text' => 'This is it.', 'replies' => [['text' => 'Thank you', 'end' => 'Tour_done']]],
+            ]]]];
+        $guide = $scene['characters'][0];
+        foreach (['s1' => $guide['tour'], 'gone' => null] as $line => $expected) {
+            $scene['characters'][0]['tour']['stops'][0]['line'] = $line;
+            $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+            [$restored] = $this->get_restored($this->backup_and_restore($course, $cm, false));
+            $after = instance_manager::get_scenes((int)$restored->id)[0];
+            $this->assertSame('As the teacher made it', $after['name'], $line);
+            $this->assertSame($expected, $after['characters'][0]['tour'] ?? null, $line);
+            $this->assertSame($guide['dialogue'], $after['characters'][0]['dialogue'], $line);
+        }
+    }
 }

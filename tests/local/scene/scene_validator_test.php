@@ -1064,4 +1064,106 @@ JSON
         $preset['screens']['gate99'] = [['text' => 'Closed']];
         $this->assertSame([], scene_validator::validate($preset));
     }
+
+    /**
+     * A person who gives a tour of the scene: two stops, a line said between them, a question waited for.
+     *
+     * @return array the character
+     */
+    private static function guide(): array {
+        return ['id' => 'c-guide', 'name' => 'Guide', 'place' => ['position' => [0, 0, 5], 'yaw' => 180],
+            'tour' => ['along' => 'taken', 'stops' => [['line' => 's1'], ['line' => 's2', 'at' => [-3.2, 0, -4.5]]]],
+            'dialogue' => ['start' => 'hello', 'lines' => [
+                'hello' => ['text' => 'Welcome.', 'replies' => [['text' => 'Show me round', 'next' => 's1']]],
+                's1' => ['text' => 'What do you see?', 'gesture' => 'point', 'point' => 'z-1', 'replies' => [
+                    ['text' => 'A suitcase.', 'next' => 'yes', 'when' => ['objective' => 'q1']],
+                    ['text' => 'A bed.', 'next' => 'no']]],
+                'yes' => ['text' => 'Yes!', 'replies' => [['text' => 'Next', 'next' => 's2']]],
+                'no' => ['text' => 'Look again.', 'replies' => [['text' => 'OK', 'next' => 's1']]],
+                's2' => ['text' => 'That is all.', 'replies' => [['text' => 'Thank you', 'end' => 'Tour_done']]],
+            ]]];
+    }
+
+    /**
+     * A guided tour (tours) holds together on saving: a known way to go along, 1 to 12 stops, each a line of the guide's own
+     * that no other stop uses, each leading to the next by its first replies and the last one to an ending.
+     */
+    public function test_a_guided_tour(): void {
+        $scene = self::valid_scene();
+        $scene['characters'] = [self::guide()];
+        $this->assertSame([], scene_validator::validate($scene));
+
+        $where = 'characters[0]';
+        $error = fn(string $key, array $a): string => get_string(
+            'scenecheck_tour_' . $key,
+            'mod_vrroom',
+            (object)(['where' => $where] + $a)
+        );
+        $along = $error('along', ['list' => 'own, taken, stay']);
+        $stops = $error('stops', ['max' => 12]);
+        $next = $error('stop_next', ['line' => 's1', 'next' => 's2', 'max' => 3]);
+        $end = $error('stop_end', ['line' => 's2', 'max' => 3]);
+        $second = $error('stop_line', ['stop' => 1]);
+        $place = $error('stop_at', ['stop' => 1]);
+        $cases = [
+            'no way to go along' => [fn(&$c) => $c['tour']['along'] = null, [$along]],
+            'an unknown way' => [fn(&$c) => $c['tour']['along'] = 'carried', [$along]],
+            'no stops' => [fn(&$c) => $c['tour']['stops'] = [], [$stops]],
+            'stops by name' => [fn(&$c) => $c['tour']['stops'] = ['a' => ['line' => 's1']], [$stops]],
+            'too many stops' => [fn(&$c) => $c['tour']['stops'] = array_fill(0, 13, ['line' => 's1']), [$stops]],
+            'a line that is not there' => [fn(&$c) => $c['tour']['stops'][1]['line'] = 'gone', [$second]],
+            'a line used twice' => [fn(&$c) => $c['tour']['stops'][1]['line'] = 's1', null],
+            'a bad place' => [fn(&$c) => $c['tour']['stops'][1]['at'] = [1, 'x', 2], [$place]],
+            'a place far away' => [fn(&$c) => $c['tour']['stops'][1]['at'] = [1, 0, 2000], [$place]],
+            'the first reply leads elsewhere' => [
+                fn(&$c) => $c['dialogue']['lines']['s1']['replies'] = array_reverse($c['dialogue']['lines']['s1']['replies']),
+                [$next],
+            ],
+            'a stop with no reply' => [function (&$c) {
+                unset($c['dialogue']['lines']['s2']['replies']);
+            }, [$end]],
+            'the last stop leads on' => [
+                fn(&$c) => $c['dialogue']['lines']['s2']['replies'][0] = ['text' => 'Again', 'next' => 's1'], [$end]],
+        ];
+        foreach ($cases as $case => [$change, $expected]) {
+            $guide = self::guide();
+            $change($guide);
+            $scene['characters'] = [$guide];
+            $errors = scene_validator::validate($scene);
+            if ($expected === null) {
+                $this->assertNotEmpty($errors, $case);
+            } else {
+                $this->assertSame($expected, $errors, $case);
+            }
+        }
+
+        // At most 3 lines between two stops.
+        foreach ([3 => [], 4 => [$next]] as $between => $expected) {
+            $guide = self::guide();
+            for ($n = 2; $n <= $between; $n++) {
+                $guide['dialogue']['lines']['yes' . $n] = ['text' => 'And.', 'replies' => [
+                    ['text' => 'Next', 'next' => $n === $between ? 's2' : 'yes' . ($n + 1)]]];
+            }
+            $guide['dialogue']['lines']['yes']['replies'][0]['next'] = 'yes2';
+            $scene['characters'] = [$guide];
+            $this->assertSame($expected, scene_validator::validate($scene), "{$between} lines between");
+        }
+    }
+
+    /**
+     * Another person's line is no stop: a tour runs through the guide's own conversation only.
+     */
+    public function test_a_tour_of_another_persons_line(): void {
+        $scene = self::valid_scene();
+        $guide = self::guide();
+        $guide['tour']['stops'][1]['line'] = 'theirs';
+        $guide['dialogue']['lines']['yes']['replies'][0]['next'] = 's2';
+        $scene['characters'] = [$guide, ['id' => 'c-other', 'name' => 'Other', 'place' => ['position' => [2, 0, 5]],
+            'dialogue' => ['start' => 'theirs', 'lines' => ['theirs' => ['text' => 'Hi.', 'replies' => [
+                ['text' => 'Bye', 'end' => 'done']]]]]]];
+        $this->assertContains(
+            get_string('scenecheck_tour_stop_line', 'mod_vrroom', (object)['where' => 'characters[0]', 'stop' => 1]),
+            scene_validator::validate($scene)
+        );
+    }
 }

@@ -950,6 +950,72 @@ final class world_test extends \advanced_testcase {
         $this->assertSame([500, 2000], array_column($cues, 'at'));
     }
 
+    /**
+     * A guide's tour comes in with the world, its waited-for question under the name the import gives it. One whose visitors
+     * go along in a way of a newer version lets them walk; one that no longer matches the conversation (edited on an older
+     * site) is left out with a warning, and the guide keeps the conversation.
+     */
+    public function test_a_guided_tour_comes_in(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $annex = fn(array $tour): \Closure => function (array $scene) use ($tour): array {
+            $scene['characters'] = [['id' => 'guide', 'name' => 'Anna', 'place' => ['position' => self::start(), 'yaw' => 0],
+                'tour' => $tour, 'dialogue' => ['start' => 'a', 'lines' => [
+                    'a' => ['text' => 'Welcome.', 'replies' => [['text' => 'Show me round', 'next' => 's1']]],
+                    's1' => ['text' => 'The till.', 'gesture' => 'point', 'point' => 'counter', 'replies' => [
+                        ['text' => 'Next', 'next' => 's2']]],
+                    's2' => ['text' => 'Goodbye.', 'replies' => [['text' => 'Thank you', 'end' => 'Tour_done']]],
+                ]]]];
+            return $scene;
+        };
+        $stops = [['line' => 's1'], ['line' => 's2', 'at' => [1, 0, 1]]];
+        $guide = function (array $tour) use ($annex): array {
+            [$vrroom, $context] = $this->activity();
+            $result = world_importer::import($this->world(null, $annex($tour)), $vrroom, $context, 2, true);
+            $this->assertTrue($result['ok'], json_encode($result['errors']));
+            $warnings = array_filter($result['warnings'], fn($warning) => $warning['file'] === 'scenes/annex.json');
+            return [instance_manager::get_scenes((int)$vrroom->id)[1]['characters'][0], array_column($warnings, 'message')];
+        };
+
+        [$person, $warnings] = $guide(['along' => 'stay', 'stops' => $stops]);
+        $this->assertSame(['along' => 'stay', 'stops' => $stops], $person['tour']);
+        $this->assertSame([], $warnings);
+
+        [$person, $warnings] = $guide(['along' => 'carried', 'stops' => $stops]);
+        $this->assertSame(['along' => 'own', 'stops' => $stops], $person['tour']);
+        $this->assertSame([get_string('worldread_actionsunknown', 'mod_vrroom', 'carried')], $warnings);
+
+        [$person, $warnings] = $guide(['along' => 'taken', 'stops' => array_reverse($stops)]);
+        $this->assertArrayNotHasKey('tour', $person);
+        $this->assertCount(3, $person['dialogue']['lines']);
+        $this->assertSame([get_string('worldread_toursleftout', 'mod_vrroom', 'Anna')], $warnings);
+    }
+
+    /**
+     * A guide renamed on import keeps the tour, its stops pointing at the renamed things.
+     */
+    public function test_a_guided_tour_follows_renamed_ids(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$vrroom, $context] = $this->activity();
+        $annex = function (array $scene): array {
+            $scene['characters'] = [['id' => 'guide', 'name' => 'Anna', 'place' => ['position' => self::start(), 'yaw' => 0],
+                'tour' => ['along' => 'taken', 'stops' => [['line' => 's1']]], 'dialogue' => ['start' => 'a', 'lines' => [
+                    'a' => ['text' => 'Welcome.', 'replies' => [['text' => 'Show me round', 'next' => 's1']]],
+                    's1' => ['text' => 'The till.', 'gesture' => 'point', 'point' => 'counter', 'replies' => [
+                        ['text' => 'Thank you', 'end' => 'Tour_done']]],
+                ]]]];
+            return $scene;
+        };
+        $this->assertTrue(world_importer::import($this->world(null, $annex), $vrroom, $context, 2, true)['ok']);
+        $result = world_importer::import($this->world(null, $annex), $vrroom, $context, 2, false);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+        $guide = instance_manager::get_scenes((int)$vrroom->id)[3]['characters'][0];
+        $this->assertNotSame('guide', $guide['id']);
+        $this->assertSame(['along' => 'taken', 'stops' => [['line' => 's1']]], $guide['tour']);
+        $this->assertSame('counter-2', $guide['dialogue']['lines']['s1']['point']);
+    }
+
     public function test_kept_id_beside_renamed_prefix(): void {
         $this->resetAfterTest();
         $this->setAdminUser();

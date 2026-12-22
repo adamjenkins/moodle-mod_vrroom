@@ -755,6 +755,12 @@ final class world_reader {
             $this->warnings[] = ['file' => $name, 'key' => '',
                 'message' => get_string('worldread_actionsunknown', 'mod_vrroom', implode(', ', $unknown))];
         }
+        // So is a tour that does not hold together: its guide keeps the conversation.
+        [$scene, $tourless] = \mod_vrroom\local\scene\tours::drop_broken($scene);
+        if ($tourless) {
+            $this->warnings[] = ['file' => $name, 'key' => '',
+                'message' => get_string('worldread_toursleftout', 'mod_vrroom', implode(', ', $tourless))];
+        }
         $errors = scene_validator::validate($scene);
         foreach ($errors as $error) {
             $this->fail($name, '', $error);

@@ -201,13 +201,21 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
         }
         // Actions of a newer version are left out: the validator would refuse them, and every room be rebuilt.
         [$known, $unknown] = \mod_vrroom\local\scene\actions::drop_unknown($scene);
-        if ($unknown) {
+        // So is a tour that does not hold together: its guide keeps the conversation.
+        [$known, $tourless] = \mod_vrroom\local\scene\tours::drop_broken($known);
+        if ($unknown || $tourless) {
             $data->scenejson = json_encode(
                 \mod_vrroom\local\instance_manager::physics_objects($known),
                 \mod_vrroom\local\instance_manager::JSON_FLAGS
             );
+        }
+        if ($unknown) {
             $this->log('VR room scene ' . $oldid . ' asks for actions this version does not know: ' .
                 implode(', ', $unknown) . '. Leaving them out', backup::LOG_WARNING);
+        }
+        if ($tourless) {
+            $this->log('VR room scene ' . $oldid . ' has a guided tour that does not match the conversation of: ' .
+                implode(', ', $tourless) . '. Leaving the tour out', backup::LOG_WARNING);
         }
         $data->idnumber = $sceneid;
         $data->name = core_text::substr(is_string($scene['name'] ?? null) ? $scene['name'] : (string)($data->name ?? ''), 0, 255);

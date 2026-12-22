@@ -420,4 +420,48 @@ final class checker_test extends \basic_testcase {
         $this->assertStringContainsString('2 people', $messages['group_together']);
         $this->assertStringContainsString('2 people', $messages['group_heavy']);
     }
+
+    /**
+     * A guide's tour: a guide who has a seat or a round, and a stop that waits for a question that is gone, for something
+     * else than a question, or for one another task still locks.
+     */
+    public function test_guided_tours(): void {
+        $story = function (?array $when, string $routine = 'stand', array $first = []): array {
+            $line = fn(string $text, array $reply): array => ['text' => $text, 'replies' => [$reply]];
+            $scene = ['schema' => 'vrroom-scene/1', 'spawn' => [['id' => 's', 'position' => [0, 0, 0], 'yaw' => 0]],
+                'zones' => [['id' => 'z', 'name' => 'Hall', 'center' => [0, 1, 0], 'size' => [2, 2, 2]]],
+                'characters' => [['id' => 'c-a', 'name' => 'Anna', 'place' => ['position' => [1, 0, 1]],
+                    'routine' => ['kind' => $routine],
+                    'tour' => ['along' => 'taken', 'stops' => [['line' => 's1'], ['line' => 's2']]],
+                    'dialogue' => ['start' => 'a', 'lines' => [
+                        'a' => $line('Hello.', ['text' => 'Show me round', 'next' => 's1']),
+                        's1' => $line('One.', ['text' => 'Next', 'next' => 's2'] + $first),
+                        's2' => $line('Two.', ['text' => 'Thank you', 'end' => 'Tour_done'] + ($when ? ['when' => $when] : [])),
+                    ]]]]];
+            $question = fn(string $id, int $slot, array $more = []): array => ['id' => $id, 'type' => 'answer_question',
+                'title' => 'Question ' . $slot, 'slot' => $slot] + $more;
+            $graph = ['schema' => 'vrroom-graph/1', 'rules' => [], 'objectives' => [$question('q1', 1),
+                $question('q2', 2, ['unlock' => ['after' => ['q1']]]),
+                ['id' => 'visit', 'type' => 'visit_zone', 'title' => 'Hall', 'zone' => 'z']]];
+            return ['scenes' => [$scene], 'graph' => $graph];
+        };
+        $this->assertSame([], self::found($story(null)));
+        $this->assertSame([], self::found($story(['objective' => 'q1'])));
+        $this->assertSame(['warning tour_guide_busy person:c-a'], self::found($story(null, 'patrol')));
+        $seated = $story(null);
+        $seated['scenes'][0]['characters'][0]['place']['spot'] = 'seat:chair_1';
+        $this->assertSame(['warning tour_guide_busy person:c-a'], self::found($seated), 'on a seat');
+        $refs = 'line:c-a/s2,person:c-a';
+        $scored = $story(['objective' => 'q1']);
+        $scored['graph']['objectives'][0]['unlock'] = ['score_at_least' => 5];
+        $this->assertContains("warning tour_wait_score objective:q1,{$refs}", self::found($scored));
+        $this->assertContains("warning tour_wait_gone {$refs}", self::found($story(['objective' => 'gone'])));
+        $this->assertSame(["warning tour_wait_other {$refs}"], self::found($story(['objective' => 'visit'])));
+        $this->assertSame(["warning tour_wait_locked objective:q2,{$refs}"], self::found($story(['objective' => 'q2'])));
+        // The first stop waited for the question that opens it.
+        $first = ['when' => ['objective' => 'q1']];
+        $this->assertSame([], self::found($story(['objective' => 'q2'], 'stand', $first)));
+        $message = self::problem($story(['objective' => 'q2']), 'tour_wait_locked')['message'];
+        $this->assertStringContainsString('Question 1', $message);
+    }
 }

@@ -1181,7 +1181,7 @@ final class scene_validator {
      * Check a scene's characters (scripted people): id, name, look (a costume id or an avatar design), place (a
      * position and yaw, or a spot of the room by name), routine, a dialogue (lines by id: text, optional gesture,
      * up to MAX_REPLIES replies each leading to another line or an ending), persona and goal (for a character brain's
-     * conversation; stored, unused by the scripted dialogue), and each installed brain's own key (host).
+     * conversation; stored, unused by the scripted dialogue), each installed brain's own key (host), and a tour (tours).
      *
      * @param mixed $characters the scene's characters
      * @param callable $checkid checks an id is valid and unique in the scene
@@ -1374,6 +1374,10 @@ final class scene_validator {
                     'mod_vrroom',
                     (object)['where' => $where, 'max' => \mod_vrroom\local\graph\evaluator::MAX_PATHS]
                 );
+            }
+            if (array_key_exists('tour', $c)) {
+                // A guided tour through lines of this conversation (tours).
+                array_push($errors, ...tours::check($c['tour'], $lines, $where));
             }
         }
     }

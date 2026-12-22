@@ -38,8 +38,9 @@ final class actions {
 
     /**
      * A scene without the actions this version does not know, for one that comes in from a site with a newer version (a
-     * world package, a course restore): a line keeps its words and loses the gesture, a cut scene loses the cue. Saving in
-     * the room editor still refuses them (scene_validator).
+     * world package, a course restore): a line keeps its words and loses the gesture, a cut scene loses the cue, and a tour
+     * whose visitors go along in a way of a newer version lets them walk on their own. Saving in the room editor still
+     * refuses them (scene_validator).
      *
      * @param array $scene The scene document.
      * @return array [the scene, the unknown names (string[], each once)]
@@ -55,6 +56,9 @@ final class actions {
             return false;
         };
         foreach (is_array($scene['characters'] ?? null) ? $scene['characters'] : [] as $i => $character) {
+            if (is_array($character) && !$known($character['tour']['along'] ?? null, tours::ALONG)) {
+                $scene['characters'][$i]['tour']['along'] = 'own';
+            }
             $lines = is_array($character) ? ($character['dialogue']['lines'] ?? null) : null;
             foreach (is_array($lines) ? $lines : [] as $id => $line) {
                 if (is_array($line) && !$known($line['gesture'] ?? null, self::GESTURES)) {
