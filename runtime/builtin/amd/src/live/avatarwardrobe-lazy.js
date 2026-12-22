@@ -628,6 +628,12 @@ const legsTop = (samples, dx, dz, radius) => {
     return top;
 };
 
+/** On foot, how far above and below a point of cloth a leg is in its way (m, at least: the legs' samples are 7 cm apart). */
+const LEG_STEP = 0.045;
+
+/** On foot, how many columns round the legs' own roundness is widened by half of (legsOut()): a full robe's. */
+const LEG_COLUMNS = 40;
+
 /** Seated, how much of a column's lie over a leg the next column takes (and so on round, less each time). */
 const LAP_SPREAD = 0.7;
 /**
@@ -1299,6 +1305,14 @@ const hangingCloth = (kit, material, spec) => {
                     // stand out from the lap like a brim), and never inside the hips.
                     const over = across > 0 ? Math.min(1, d / across) : 0;
                     radius = Math.max(radius, (r0 + flare * Math.pow(f, 0.85) * (1 - over)) * pleat);
+                    if (seated < 1 && !snug) {
+                        // On foot, clear of the legs at each height: from the waist straight to their outermost part the
+                        // cloth cut the bent knee of a stride above it (2026-12-22).
+                        const step = Math.max(LEG_STEP, length / rings);
+                        const legs = legsOut(samples, Math.min(y + step, waist), y - step, dx, dz, Math.max(radius, reach),
+                            LEG_COLUMNS);
+                        radius = Math.max(radius, legs ? radius + (legs - radius) * (1 - seated) : 0);
+                    }
                     if (state.body.radiusAt) {
                         // The leaning torso's axis is off the upright one by -y sin(lean) front to back.
                         // Lower, the leaning body's middle is further off the waist's (shift); a seated snug hem follows
