@@ -70,4 +70,109 @@ final class room_characters_test extends \advanced_testcase {
         $this->assertSame(['Through_security'], $security);
         $this->assertSame([], \mod_vrroom\local\editor\editor_manager::dialogue_endings(null));
     }
+
+    /**
+     * Every text the airport's people say or answer: the example people, and the people of the airport story.
+     *
+     * @return array Texts by 'person/line'.
+     */
+    private static function airport_texts(): array {
+        global $CFG;
+        $zip = new \ZipArchive();
+        self::assertTrue($zip->open($CFG->dirroot . '/mod/vrroom/stories/airport.vrpack') === true);
+        $scene = json_decode($zip->getFromName('scenes/airport.json'), true);
+        $zip->close();
+        $examples = room_characters::examples_for(['type' => 'pack', 'pack' => 'vrroom', 'room' => 'airport']);
+        $texts = [];
+        foreach (['example' => $examples, 'story' => room_characters::of($scene)] as $from => $people) {
+            foreach ($people as $person) {
+                foreach ($person['dialogue']['lines'] ?? [] as $id => $line) {
+                    $said = array_merge([$line['text']], array_column($line['replies'] ?? [], 'text'));
+                    foreach ($said as $n => $text) {
+                        $texts["{$from}/{$person['id']}/{$id}/{$n}"] = $text;
+                    }
+                }
+            }
+        }
+        return $texts;
+    }
+
+    /**
+     * The sums of money in a text, in pounds: "£3.50", "fifty pounds", "three pounds fifty", "thirty pence".
+     *
+     * @param string $text
+     * @return string[] As written on a board without the sign ("50", "3.50").
+     */
+    private static function sums(string $text): array {
+        $units = array_flip(['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven',
+            'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen']);
+        $tens = ['twenty' => 20, 'thirty' => 30, 'forty' => 40, 'fifty' => 50, 'sixty' => 60, 'seventy' => 70, 'eighty' => 80,
+            'ninety' => 90];
+        $words = $units + $tens;
+        $value = fn(string $said): int => (int)array_sum(array_map(fn($w) => $words[$w], preg_split('/[ -]/', trim($said))));
+        $number = '(?:' . implode('|', array_reverse(array_keys($words))) . ')';
+        $said = "{$number}(?:[ -]{$number})?";
+        $text = strtolower($text);
+        $format = fn(int $pounds, int $pence): string => $pence ? sprintf('%d.%02d', $pounds, $pence) : (string)$pounds;
+        $sums = [];
+        preg_match_all('/£(\d+)(?:\.(\d\d))?/', $text, $found, PREG_SET_ORDER);
+        foreach ($found as $sum) {
+            $sums[] = $format((int)$sum[1], (int)($sum[2] ?? 0));
+        }
+        preg_match_all("/\\b({$said}) pounds?(?: ({$said})\\b)?/", $text, $found, PREG_SET_ORDER);
+        foreach ($found as $sum) {
+            $sums[] = $format($value($sum[1]), empty($sum[2]) ? 0 : $value($sum[2]));
+        }
+        preg_match_all("/\\b({$said}) pence/", $text, $found, PREG_SET_ORDER);
+        foreach ($found as $sum) {
+            $sums[] = $format(0, $value($sum[1]));
+        }
+        return $sums;
+    }
+
+    /**
+     * What the airport's people say agrees with the airport's own signs (Overseer, 2026-12-22: the lines named prices,
+     * gates, desks and drinks that no board has): each sum of money, drink, desk, flight and gate is on a board.
+     */
+    public function test_the_airports_people_agree_with_its_signs(): void {
+        $this->assertSame(['3.50', '50', '3.50', '0.85'], self::sums('£3.50, fifty pounds, three pounds fifty, eighty-five pence'));
+        $boards = json_decode(file_get_contents(__DIR__ . '/../../fixtures/airport-boards.json'), true);
+        $flights = array_column($boards['departures'], 'flight');
+        $wrong = [];
+        foreach (self::airport_texts() as $where => $text) {
+            if (preg_match('/euro|€|dollar|\$/i', $text)) {
+                $wrong[] = "{$where}: the boards are in pounds: {$text}";
+            }
+            foreach (array_diff(self::sums($text), $boards['prices']) as $sum) {
+                $wrong[] = "{$where}: £{$sum} is on no board: {$text}";
+            }
+            $coffees = '/flat white|black coffee|white coffee|mocha|macchiato|espresso|americano|cappuccino|latte/i';
+            preg_match_all($coffees, $text, $drinks);
+            foreach (array_diff(array_map('strtolower', $drinks[0]), $boards['drinks']) as $drink) {
+                $wrong[] = "{$where}: no {$drink} on the menu: {$text}";
+            }
+            preg_match_all('/\bdesk (\d+)/i', $text, $desks);
+            if ($desks[1] && max($desks[1]) > $boards['desks']) {
+                $wrong[] = "{$where}: no such desk: {$text}";
+            }
+            preg_match_all('/\bVR (\d+)/', $text, $named);
+            foreach (array_diff($named[1], $flights) as $flight) {
+                $wrong[] = "{$where}: VR {$flight} is on no board: {$text}";
+            }
+            foreach (preg_split('/(?<=[.!?])\s+/', $text) as $sentence) {
+                foreach ($boards['departures'] as $city => $departure) {
+                    $named = str_contains($sentence, $city) && preg_match('/\bgate (\d+)/', $sentence, $gate);
+                    if ($named && (int)$gate[1] !== $departure['gate']) {
+                        $wrong[] = "{$where}: {$city} is gate {$departure['gate']}: {$text}";
+                    }
+                }
+            }
+        }
+        // The check-in example: "To Paris." is answered with that flight's gate.
+        $pass = get_string('npc_airport_checkin_c', 'mod_vrroom');
+        if (!str_contains($pass, "gate {$boards['departures']['Paris']['gate']},")) {
+            $wrong[] = "example: Paris is gate {$boards['departures']['Paris']['gate']}: {$pass}";
+        }
+        $this->assertSame([], $wrong);
+    }
 }

@@ -32,7 +32,7 @@ Feature: A student talks to a person in the room and the teacher sees the ending
     When I press "Open the list view"
     And the VR room room is ready
     Then I should see "People in the room"
-    And I should see "Good morning! Where are you flying to today?"
+    And I should see "Good afternoon! Where are you flying to today?"
     And I click on "Talk to Check-in agent" "button"
     And I click on "To Paris." "button"
     And I should see "May I see your passport and your booking, please?"

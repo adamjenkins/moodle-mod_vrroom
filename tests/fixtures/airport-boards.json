@@ -1,0 +1,12 @@
+{
+    "about": "What the airport room's own signs say (they are pictures in room.glb): departures boards, desk notices, café menus. Change it with the room.",
+    "desks": 4,
+    "departures": {
+        "Dublin": {"flight": 102, "gate": 2}, "Edinburgh": {"flight": 214, "gate": 7}, "Amsterdam": {"flight": 538, "gate": 3},
+        "Paris": {"flight": 721, "gate": 5}, "Barcelona": {"flight": 846, "gate": 9}, "Rome": {"flight": 317, "gate": 11},
+        "Berlin": {"flight": 460, "gate": 4}, "Lisbon": {"flight": 693, "gate": 8}, "Oslo": {"flight": 275, "gate": 12},
+        "Manchester": {"flight": 129, "gate": 1}
+    },
+    "prices": ["35", "50", "2.40", "2.90", "3.40", "3.50", "2.60", "3.60", "2.80", "5.90", "5.50", "2.20", "3.10", "3.20", "3.80"],
+    "drinks": ["espresso", "americano", "cappuccino", "latte", "tea", "hot chocolate", "water", "orange juice"]
+}
