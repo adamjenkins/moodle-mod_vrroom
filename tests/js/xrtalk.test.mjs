@@ -167,6 +167,12 @@ test('What the room says is a strip in the view for its time, before a line in p
     assert.ok(drawn.includes('This is locked.'));
     r.run(1.2);
     assert.equal(r.talk.state().passing, '');
+    // Left to itself: as long as it takes to read.
+    r.talk.say('Ms Okada: Look at the screen, everyone. This man changed how we build things.');
+    r.run(3.8);
+    assert.ok(r.talk.state().passing, 'still there after 3.8 s');
+    r.run(12);
+    assert.equal(r.talk.state().passing, '');
 });
 
 test('A question chosen before the panels are there opens when they are, the last one chosen; none in the page; a failure is said', async() => {

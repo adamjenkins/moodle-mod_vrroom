@@ -1030,10 +1030,11 @@ const run = (p) => { // eslint-disable-line complexity
     const notify = (text, level = 'warning', sticky = false) => {
         announce(root, text);
         if (xrmode && worldPanels()) {
-            if (xrpanels) {
+            // What is only said is a strip low in the view and goes by itself; what must stay is a panel to close.
+            if (xrtalk && !(sticky && xrpanels)) {
+                xrtalk.say(text);
+            } else if (xrpanels) {
                 xrpanels.showMessage(text);
-            } else if (xrtalk) {
-                xrtalk.say(text, MESSAGE_TIME / 1000);
             }
             return;
         }

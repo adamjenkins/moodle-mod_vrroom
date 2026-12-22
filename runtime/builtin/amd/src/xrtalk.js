@@ -28,6 +28,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {readingTime} from 'vrroomruntime_builtin/tour';
 import {XrCard, STYLES, fontOf, wrapLines} from 'vrroomruntime_builtin/xrcard';
 
 /**
@@ -70,6 +71,9 @@ const OUTSIDE = 0.75;
 
 /** Seconds between two looks at the bubble. */
 const LOOK = 0.1;
+
+/** The least time something the room says stays (s). */
+const LEAST = 4;
 
 /** Seconds of the one pulse a line makes that comes through wrong. */
 const PULSE = 0.5;
@@ -407,12 +411,12 @@ export const createXrTalk = (THREE, env) => {
         },
 
         /**
-         * Something the room says, low in the view for its time.
+         * Something the room says, low in the view for as long as it takes to read.
          *
          * @param {string} text The words.
-         * @param {number} seconds How long.
+         * @param {number} [seconds] How long.
          */
-        say(text, seconds) {
+        say(text, seconds = Math.max(LEAST, readingTime(text, false) / 1000)) {
             notice = {text: text, left: seconds};
             wait = 0;
         },
