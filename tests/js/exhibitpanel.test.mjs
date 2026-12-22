@@ -249,5 +249,20 @@ test('The panel\'s scrolling body is reachable from the keyboard, named by the p
     assert.equal(attrs['aria-label'], undefined);
     keyboardScroll(null, 'x');
     const css = readFileSync(new URL('../../runtime/builtin/styles.css', import.meta.url), 'utf8');
-    assert.match(css, /\.vrroom-exhibit-body:focus-visible \{\s*outline: 3px solid #ffc107;/);
+    assert.match(css, /\.vrroom-exhibit-body:focus-visible \{\s*outline: 3px solid var\(--vrroom-glass-focus\);/);
+    // In a panel that is the page's accent (styles.css :root), not the glass's amber, which cannot be seen on white.
+    const panels = css.match(/\n\.vrroom-progress,\n[^{]*\.vrroom-exhibit,[^{]*\{([^}]*)\}/)[1];
+    assert.match(panels, /--vrroom-glass-focus: var\(--vrroom-page-accent\);/);
+    // WCAG 1.4.11: 3:1 for a focus ring. The colours a site without Moodle's or the plugin's gives; those two see to theirs.
+    const root = css.match(/\n:root \{([^}]*)\}/)[1];
+    const plain = (name) => root.match(new RegExp('--vrroom-page-' + name + ':[^;]*(#[0-9a-f]{3,6})\\)+;'))[1];
+    const light = (hex) => {
+        const full = hex.length === 4 ? hex.replace(/[0-9a-f]/g, '$&$&') : hex;
+        const [r, g, b] = [1, 3, 5].map((i) => parseInt(full.slice(i, i + 2), 16) / 255)
+            .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const [ring, panel] = [light(plain('accent')), light(plain('bg'))];
+    const ratio = (Math.max(ring, panel) + 0.05) / (Math.min(ring, panel) + 0.05);
+    assert.ok(ratio >= 3, 'the ring on the panel: ' + ratio.toFixed(2) + ':1');
 });
