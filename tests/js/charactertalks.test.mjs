@@ -62,6 +62,7 @@ const roomOf = async(characters, more = {}) => {
             ({group: new THREE.Group(), setPose: noop, update: noop, lookAt: (at) => (room.looks[seed] = at), dispose: noop,
                 setTalking: (on) => (room.talking[seed] = on)})}), ...(typeof more === 'function' ? more(room) : more)});
     room.c = c;
+    room.stage = stage;
     room.look([0, 0, -5]);
     c.setRoom(new THREE.Group(), {characters: characters});
     await settled();
@@ -410,21 +411,85 @@ test('a long way round to somebody who stays is not given up; somebody another b
     assert.deepEqual([walk.far, walk.talks], [['Mika'], []]);
 });
 
-test('two lines set off by the same ending are both seen, by one person too; one read long ago gives way', async() => {
+test('two lines set off by the same ending are both seen: somebody else\'s beside the first', async() => {
     const room = await roomOf([person('tesla', [0, 0, -2]), person('mika', [1, 0, -2])], (r) => ({record: (id) => {
         if (id === 'tesla-Bye') {
             r.c.warn('mika', 'Quick, this way!', '');
-            r.c.warn('mika', 'You have the clue.', '');
+            r.c.warn('tesla', 'Good luck.', '');
         }
     }}));
     room.c.click(MIDDLE);
     room.replies()[0].click();
     room.frames(100);
-    assert.deepEqual([room.line(), room.aside()], ['Quick, this way!', 'MikaYou have the clue.']);
+    assert.deepEqual([room.line(), room.aside()], ['Quick, this way!', 'TeslaGood luck.']);
+});
+
+test('bug: the second line of the same person comes in their own bubble, once the first is read, not as a caption over them '
+    + '(week 1 of the Inventors\' Timeline, 2026-12-23: Kuba said two at once)', async() => {
+    const room = await roomOf([person('kuba', [0, 0, -2])]);
+    room.c.warn('kuba', 'Sir! In a right triangle, a squared plus b squared equals c squared!', '');
+    room.frames(1000);
+    room.c.warn('kuba', 'It\'s right!', '');
+    room.c.warn('kuba', 'And the door is still open.', '');
+    room.frames(500);
+    assert.deepEqual([room.line().slice(0, 4), room.aside()], ['Sir!', ''], 'the first keeps its reading time');
+    assert.equal(room.said.length, 1, 'and nothing of the next is said yet');
+    const lines = [];
+    for (let i = 0; i < 80; i++) {
+        room.frames(500);
+        if (lines[lines.length - 1] !== room.line()) {
+            lines.push(room.line());
+        }
+    }
+    assert.deepEqual(lines.slice(1), ['It\'s right!', 'And the door is still open.']);
+    assert.equal(room.who(), 'Kuba', 'the last one stays, as before');
+    room.c.warn('kuba', 'Are you coming?', '');
+    assert.equal(room.line(), 'Are you coming?', 'one read long ago gives way at once');
+    assert.equal(room.aside(), '');
+});
+
+test('what waits to be said ends with the bubble, and when the visitor talks to them', async() => {
+    const room = await roomOf([person('kuba', [0, 0, -2])]);
+    room.c.warn('kuba', 'One.', '');
+    room.c.warn('kuba', 'Two.', '');
+    room.c.close();
     room.frames(30000);
-    room.c.warn('mika', 'Are you coming?', '');
+    assert.equal(room.who(), '');
+    room.c.warn('kuba', 'One.', '');
+    room.c.warn('kuba', 'Two.', '');
+    room.c.click(MIDDLE);
+    room.frames(30000);
+    assert.equal(room.line(), 'Yes?');
+});
+
+test('notices make way for somebody who speaks in the middle of the picture, until the bubble closes', async() => {
+    const room = await roomOf([person('kuba', [0.2, 0, -2]), person('ada', [3, 0, -2.4])]);
+    const wide = () => ({left: 0, top: 0, width: 1200, height: 600, right: 1200, bottom: 600});
+    room.stage.getBoundingClientRect = wide;
+    const side = () => Array.from(room.stage.classes).filter((c) => c.startsWith('vrroom-notices'));
+    room.c.warn('kuba', 'Sir!', '');
     room.frames(100);
-    assert.deepEqual([room.line(), room.aside()], ['Are you coming?', '']);
+    assert.equal(side().length, 1);
+    room.c.close();
+    assert.deepEqual(side(), []);
+    // On a phone there is no side to go to.
+    room.stage.getBoundingClientRect = () => ({...wide(), width: 390, right: 390});
+    room.c.warn('kuba', 'Sir!', '');
+    room.frames(100);
+    assert.deepEqual(side(), []);
+});
+
+test('a caption leaves the one who is talked to uncovered, from head to foot', async() => {
+    const room = await roomOf([person('tesla', [0, 0, -2.2]), person('mika', [0.25, 0, -4])]);
+    room.c.click(MIDDLE);
+    // The bubble over his head, where it is in a real room.
+    room.bubble.getBoundingClientRect = () => ({left: 320, top: 150, right: 480, bottom: 250, width: 160, height: 100});
+    room.c.warn('mika', 'We should hurry.', '');
+    room.frames(100);
+    const caption = room.stage.querySelector('.vrroom-npc-aside');
+    const x = parseFloat(caption.style.left);
+    // He stands in the middle of the 800 px, about 90 px wide.
+    assert.ok(Math.abs(x - 400) - caption.offsetWidth / 2 >= 45, 'beside him: ' + x);
 });
 
 test('a person without a name tag has none over the head, also after a talk', () => {

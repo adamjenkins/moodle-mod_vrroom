@@ -399,6 +399,23 @@ html.vrroom-noscroll body {
     pointer-events: none;
 }
 
+/* While somebody in the middle of the picture speaks (characters.js makeWay()): beside them, over the keyboard chip. */
+.vrroom-stage.vrroom-notices-left .vrroom-notices,
+.vrroom-stage.vrroom-notices-right .vrroom-notices {
+    bottom: 4rem;
+    max-width: calc(50% - 7rem);
+    transform: none;
+}
+
+.vrroom-stage.vrroom-notices-left .vrroom-notices {
+    left: 0.75rem;
+}
+
+.vrroom-stage.vrroom-notices-right .vrroom-notices {
+    right: 0.75rem;
+    left: auto;
+}
+
 /* The colours of the room's interface. Set on <html>, where Moodle's dark mode (data-bs-theme) and the accessibility plugin's
    colour schemes (--a11y-*) are, so a change of either is taken up at once, in full screen too.
    What is read (talks, notices, panels) looks as the page does: --vrroom-page-*, a scheme's colours first, else Moodle's design

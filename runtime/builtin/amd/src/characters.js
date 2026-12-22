@@ -108,6 +108,8 @@ const WALK_AGAIN = 0.5;
 const IN_VIEW = 40;
 /** @var {number} How far a bystander turns the head to look at the one who is talked to (degrees). */
 const HEAD_TURN = 70;
+/** @var {number} How wide the room's notices are at most (px; styles.css .vrroom-notices). */
+const NOTICES = 480;
 /** @var {number} The bubble's point keeps this far from its corners (px). */
 const TAIL_IN = 20;
 /** @var {number} Seconds a visitor must stay near before the character turns its body to them. */
@@ -2575,6 +2577,9 @@ export const createCharacters = (THREE, env) => {
         open = null;
         bubble.classList.add('d-none');
         tail.classList.add('d-none');
+        if (env.stage) {
+            env.stage.classList.remove('vrroom-notices-left', 'vrroom-notices-right');
+        }
         if (typeof env.foldRole === 'function') {
             env.foldRole(false);
         }
@@ -2729,11 +2734,35 @@ export const createCharacters = (THREE, env) => {
         }});
 
     /**
+     * Open the bubble with a line nobody asked for.
+     *
+     * @param {Object} person Who says it.
+     * @param {string} line
+     * @param {string} gesture Their gesture as they say it ('' for none).
+     * @param {Object[]} [next] What they say after it: [{line, gesture}].
+     */
+    const sayUnasked = (person, line, gesture, next = []) => {
+        if (open) {
+            closeBubble();
+        }
+        open = {person: person, unasked: true, line: true, text: line, until: moment + readingTime(line, false), next: next,
+            source: {start: () => null, choose: () => null}};
+        turnToSay(person);
+        showTag(person, false);
+        show({text: line, gesture: String(gesture || ''), replies: [], ending: ''});
+    };
+
+    /**
      * Keep the open conversation up to date, every frame: its replies, and whether this visitor waits for the character.
      *
      * @param {number} nowms Milliseconds.
      */
     const watchTalk = (nowms) => {
+        if (open.line && open.next.length && nowms >= open.until) {
+            const [{line, gesture}, ...next] = open.next;
+            sayUnasked(open.person, line, gesture, next);
+            return;
+        }
         if (nowms - (open.checkedat || 0) >= REFRESH) {
             open.checkedat = nowms;
             updateReplies();
@@ -3385,7 +3414,8 @@ export const createCharacters = (THREE, env) => {
      * @param {Object} person Whose.
      * @param {HTMLElement[]} [clear] What else it leaves uncovered.
      * @param {Object[]} [also] And these places {left, top, right, bottom} (in what the bubble is positioned in).
-     * @returns {Object} {at: {left, top} (its middle and its foot), face (the head as seen, or null: behind the view)}
+     * @returns {Object} {at: {left, top} (its middle and its foot), face (the head as seen), body (from head to foot; both
+     *     null: behind the view)}
      */
     const putBy = (element, person, clear = [], also = []) => {
         // Keep the bubble over the head.
@@ -3404,21 +3434,23 @@ export const createCharacters = (THREE, env) => {
                 bottom: r.bottom - stage.top};
         }).filter((r) => r.right > r.left && r.bottom > r.top);
         const boxes = (selector) => (holder ? boxesOf(Array.from(holder.querySelectorAll(selector))) : []);
-        // The speaker's head as seen (a box 0.3 m across round it): the bubble never covers it.
-        let face = null;
-        if (head.z <= 1) {
-            face = {left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity};
-            const eye = eyeOf(person.at, person.seated);
-            [-0.15, 0.15].forEach((dx) => [-0.15, 0.15].forEach((dy) => [-0.15, 0.15].forEach((dz) => {
-                corner.set(person.at[0] + dx, eye + dy, person.at[2] + dz).project(viewing());
+        const seen = (wide, low, high) => {
+            const box = {left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity};
+            [-wide, wide].forEach((dx) => [low, high].forEach((y3) => [-wide, wide].forEach((dz) => {
+                corner.set(person.at[0] + dx, y3, person.at[2] + dz).project(viewing());
                 const cx = rect.left - stage.left + (corner.x + 1) / 2 * rect.width;
                 const cy = rect.top - stage.top + (1 - corner.y) / 2 * rect.height;
-                face.left = Math.min(face.left, cx);
-                face.right = Math.max(face.right, cx);
-                face.top = Math.min(face.top, cy);
-                face.bottom = Math.max(face.bottom, cy);
+                box.left = Math.min(box.left, cx);
+                box.right = Math.max(box.right, cx);
+                box.top = Math.min(box.top, cy);
+                box.bottom = Math.max(box.bottom, cy);
             })));
-        }
+            return box;
+        };
+        // The speaker's head as seen (a box 0.3 m across round it): the bubble never covers it. And all of them.
+        const eye = eyeOf(person.at, person.seated);
+        const face = head.z <= 1 ? seen(0.15, eye - 0.15, eye + 0.15) : null;
+        const body = head.z <= 1 ? seen(BODY, floorOf(person), eye + 0.15) : null;
         if (element === bubble) {
             const most = bubbleHeight(stage, bubble.offsetWidth, boxes('.vrroom-rolebadge')[0] || null);
             const held = most === null ? '' : most + 'px';
@@ -3443,7 +3475,26 @@ export const createCharacters = (THREE, env) => {
         }
         element.style.left = at.left + 'px';
         element.style.top = at.top + 'px';
-        return {at: at, face: face};
+        return {at: at, face: face, body: body};
+    };
+
+    /**
+     * The room's notices, at the foot of the picture, make way for the one who speaks: to the side with more room, for as long
+     * as the bubble is open. On a narrow stage there is no side; they stay.
+     *
+     * @param {Object|null} body The speaker as seen {left, right, bottom} (px in the stage), or null.
+     */
+    const makeWay = (body) => {
+        if (open.madeway || !body) {
+            return;
+        }
+        open.madeway = true;
+        const {width, height} = env.stage.getBoundingClientRect();
+        const half = NOTICES / 2;
+        if (width < 2 * NOTICES || body.bottom < height * 0.6 || body.right < width / 2 - half || body.left > width / 2 + half) {
+            return;
+        }
+        env.stage.classList.add(body.left > width - body.right ? 'vrroom-notices-left' : 'vrroom-notices-right');
     };
 
     /**
@@ -3704,19 +3755,17 @@ export const createCharacters = (THREE, env) => {
                 return false;
             }
             const unread = !!open && open.line && open.text !== String(line) && moment < open.until;
+            if (unread && open.person === person) {
+                // Their own next line: in the same bubble, once this one is read (watchTalk()).
+                open.next.push({line: String(line), gesture: gesture});
+                return true;
+            }
             if (unread || (open && !open.line && !open.said)) {
                 // The visitor talks to somebody, or has only just been told something else: that stays, and this shows beside it.
                 aside.say(person, String(line), gesture);
                 return true;
             }
-            if (open) {
-                closeBubble();
-            }
-            open = {person: person, unasked: true, line: true, text: String(line), until: moment + readingTime(line, false),
-                source: {start: () => null, choose: () => null}};
-            turnToSay(person);
-            showTag(person, false);
-            show({text: String(line), gesture: String(gesture || ''), replies: [], ending: ''});
+            sayUnasked(person, String(line), gesture);
             return true;
         },
 
@@ -3847,7 +3896,7 @@ export const createCharacters = (THREE, env) => {
             const walkers = people.filter((person) => person.patrol && !person.scripted);
             walkers.filter((person) => !outing(person))
                 .forEach((person) => (driving ? drive(person, dt, nowms) : follow(person, dt)));
-            let talkface = [];
+            let talkbody = [];
             const listener = listenerNow();
             ring.show(open && open.waits ? null : listener);
             const shown = people.filter((person) => person.away && !person.scripted);
@@ -3917,13 +3966,15 @@ export const createCharacters = (THREE, env) => {
                     return;
                 }
                 const put = putBy(bubble, open.person);
-                talkface = put.face ? [put.face] : [];
+                talkbody = put.body ? [put.body] : [];
+                makeWay(put.body);
                 pointTail(put);
             }
             aside.tick(nowms);
             if (aside.speaker()) {
-                // Beside the talk: over neither its bubble nor the face of the one who is talked to.
-                putBy(aside.element, aside.speaker(), open ? [bubble] : [], talkface);
+                // Beside the talk: over neither its bubble nor the one who is talked to.
+                const notices = Array.from(env.stage.querySelectorAll('.vrroom-notice'));
+                putBy(aside.element, aside.speaker(), (open ? [bubble] : []).concat(notices), talkbody);
             }
         },
 
