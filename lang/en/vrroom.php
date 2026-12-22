@@ -60,6 +60,13 @@ $string['catcoat_grey'] = 'Grey';
 $string['catcoat_siamese'] = 'Siamese';
 $string['catcoat_tabby'] = 'Tabby';
 $string['catcoat_tuxedo'] = 'Black and white';
+$string['characterai'] = 'Characters';
+$string['characterai_help'] = 'One switch for every character in this activity.
+
+* AI: each character with its AI card switched on talks freely; the others keep to their script.
+* Scripted: every character keeps to its script. The AI cards are kept, so you can switch back at any time.';
+$string['characterai_off'] = 'Scripted';
+$string['characterai_on'] = 'AI, where a character is set up for it';
 $string['characterbrain_check_failed'] = 'The character brain could not check this character.';
 $string['choosetemplatebutton'] = 'Show this template\'s settings';
 $string['completiondetail:objectives'] = 'Complete all required objectives';

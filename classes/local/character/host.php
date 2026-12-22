@@ -120,8 +120,21 @@ final class host {
     }
 
     /**
+     * Whether the activity lets its characters talk through their brains: the teacher's switch for the whole room
+     * ("Characters: AI or scripted"), over the switch on each character.
+     *
+     * @param int $vrroomid the activity's id
+     * @return bool
+     */
+    public static function room_allows(int $vrroomid): bool {
+        global $DB;
+        return (bool)$DB->get_field('vrroom', 'characterai', ['id' => $vrroomid]);
+    }
+
+    /**
      * The brain that runs one character here, with its launch config: the first enabled brain whose key the character
-     * carries and which gives a config. Null = the character runs its scripted dialogue.
+     * carries and which gives a config. Null = the character runs its scripted dialogue, as all do
+     * in a room whose switch says so (room_allows()).
      *
      * @param \cm_info $cm the activity
      * @param array $character the character as stored (with persona and goal)
@@ -129,10 +142,11 @@ final class host {
      * @return array|null ['name' => string, 'module' => string, 'config' => array]
      */
     public static function brain_for(\cm_info $cm, array $character, ?\stdClass $attempt): ?array {
-        foreach (self::enabled() as $name => $brain) {
-            if (!array_key_exists($name, $character)) {
-                continue;
-            }
+        $brains = array_intersect_key(self::enabled(), $character);
+        if (!$brains || !self::room_allows((int)$cm->instance)) {
+            return null;
+        }
+        foreach ($brains as $name => $brain) {
             try {
                 $config = $brain->launch_config($cm, $character, $attempt);
                 $module = $config === null ? '' : $brain->amd_module();

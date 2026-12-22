@@ -260,6 +260,15 @@ class mod_vrroom_mod_form extends moodleform_mod {
         $mform->addElement('select', 'weather', get_string('weather', 'vrroom'), weather::options());
         $mform->setDefault('weather', '');
         $mform->addHelpButton('weather', 'weather', 'vrroom');
+        // The room's switch over its characters' brains; not offered where no brain is installed (the choice is kept).
+        if (\mod_vrroom\local\character\host::enabled()) {
+            $mform->addElement('select', 'characterai', get_string('characterai', 'vrroom'), [
+                1 => get_string('characterai_on', 'vrroom'),
+                0 => get_string('characterai_off', 'vrroom'),
+            ]);
+            $mform->setDefault('characterai', 1);
+            $mform->addHelpButton('characterai', 'characterai', 'vrroom');
+        }
 
         $this->standard_grading_coursemodule_elements();
 

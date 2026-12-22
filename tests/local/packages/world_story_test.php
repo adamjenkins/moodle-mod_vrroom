@@ -316,7 +316,7 @@ final class world_story_test extends \advanced_testcase {
         $DB->update_record('vrroom', (object)['id' => $first->id, 'intro' => '<p>Carry the crate &amp; build the fire.</p>',
             'introformat' => FORMAT_HTML, 'livemode' => 1, 'liverooms' => 3, 'livedance' => 0, 'startmood' => 'dusk',
             'daycycle' => 10, 'weather' => 'rain', 'timepressure' => 50, 'failgrade' => 1, 'failretry' => 0,
-            'completionobjectives' => 1,
+            'completionobjectives' => 1, 'characterai' => 0,
             'grade' => 42]);
         $out = make_request_directory() . '/story.vrpack';
         $export = world_exporter::export((int)$first->id, $out);
@@ -355,6 +355,7 @@ final class world_story_test extends \advanced_testcase {
         $this->assertSame('rain', $row->weather);
         $this->assertSame(10, (int)$row->daycycle);
         $this->assertSame(1, (int)$row->completionobjectives);
+        $this->assertSame(0, (int)$row->characterai);
         $this->assertSame('<p>Carry the crate &amp; build the fire.</p>', $row->intro);
         $this->assertSame((int)$second->grade, (int)$row->grade);
         // Never in add mode.

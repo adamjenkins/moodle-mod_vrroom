@@ -334,5 +334,15 @@ function xmldb_vrroom_upgrade(int $oldversion): bool {
         upgrade_mod_savepoint(true, 2026121500, 'vrroom');
     }
 
+    if ($oldversion < 2026122200) {
+        // The room's switch over its characters' brains: on, as each character's own card says until now.
+        $table = new xmldb_table('vrroom');
+        $field = new xmldb_field('characterai', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '1', 'weather');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_mod_savepoint(true, 2026122200, 'vrroom');
+    }
+
     return true;
 }

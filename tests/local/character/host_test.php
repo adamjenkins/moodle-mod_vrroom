@@ -529,6 +529,31 @@ final class host_test extends \advanced_testcase {
     }
 
     /**
+     * The teacher's switch for the whole room: scripted, no character talks through its brain and the script's goal is the
+     * browser's to report; the cards stay as they are, so switching back brings the brains back.
+     *
+     * @return void
+     */
+    public function test_room_switch_keeps_every_character_scripted(): void {
+        global $DB;
+        $character = self::character(['test' => ['enabled' => true]]);
+        $fx = $this->setup_activity($character);
+        [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id);
+        $this->assertNotNull(host::brain_for($fx->cm, $character, $attempt), 'on unless switched off');
+
+        // A room edited by hand, which saving the activity's settings leaves as it is.
+        $DB->set_field('vrroom', 'customised', 1, ['id' => $fx->vrroom->id]);
+        $data = (object)['instance' => $fx->vrroom->id, 'coursemodule' => $fx->cm->id, 'characterai' => 0];
+        instance_manager::update_instance((object)((array)$data + ['customised' => 1] + (array)$fx->vrroom));
+        $this->assertEquals(0, $DB->get_field('vrroom', 'characterai', ['id' => $fx->vrroom->id]));
+        $this->assertNull(host::brain_for($fx->cm, $character, $attempt));
+        $this->assertTrue($this->browser_says($fx, (int)$attempt->id, 'c-officer-goal'));
+
+        $DB->set_field('vrroom', 'characterai', 1, ['id' => $fx->vrroom->id]);
+        $this->assertNotNull(host::brain_for($fx->cm, $character, $attempt));
+    }
+
+    /**
      * The attempt's state and the launch data name the endings the server recorded itself, and only those, so that the
      * page can do what they do in the room.
      *

@@ -96,6 +96,23 @@ final class upgrade_test extends \advanced_testcase {
     }
 
     /**
+     * 2026122200 adds the room's switch over its characters' brains: on in an activity made before it.
+     */
+    public function test_characters_switch_added_on(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $vrroom = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
+        $DB->get_manager()->drop_field(new \xmldb_table('vrroom'), new \xmldb_field('characterai'));
+        set_config('version', 2026122100, 'mod_vrroom');
+
+        $this->assertTrue(xmldb_vrroom_upgrade(2026122100));
+
+        $this->assertEquals(1, $DB->get_field('vrroom', 'characterai', ['id' => $vrroom->id]));
+        $this->assertGreaterThanOrEqual(2026122200, (int)get_config('mod_vrroom', 'version'));
+    }
+
+    /**
      * 2026121301 adds the piece a statement is about (relatedid) to the stored statements; rows stored before it keep
      * theirs, with none.
      */

@@ -697,7 +697,7 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
-     * The weather and the starting mood survive a backup and restore.
+     * The weather, the starting mood and the characters' switch survive a backup and restore.
      */
     public function test_backup_restore_weather_and_mood(): void {
         global $DB;
@@ -706,12 +706,13 @@ final class backup_restore_test extends \advanced_testcase {
         [$course, $vrroom, $cm] = $this->create_setup();
 
         $DB->update_record('vrroom', (object)['id' => $vrroom->id, 'weather' => 'snow', 'startmood' => 'night',
-            'daycycle' => 10]);
+            'daycycle' => 10, 'characterai' => 0]);
         $newcourseid = $this->backup_and_restore($course, $cm, false);
         [$new] = $this->get_restored($newcourseid);
         $this->assertSame('snow', $new->weather);
         $this->assertSame('night', $new->startmood);
         $this->assertEquals(10, $new->daycycle);
+        $this->assertEquals(0, $new->characterai);
     }
 
     /**
