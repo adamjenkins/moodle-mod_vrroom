@@ -758,7 +758,7 @@ const FACE_WIDTH = 192;
  * below the mouth to the top, so the face fills the screen and the brows are not cut (the picture
  * reaches further below the mouth since the face layouts of 2026-11-28).
  */
-const DEVICE_FACE_BAND = Object.freeze([(-0.078 - (SCREEN_Y - SCREEN_HEIGHT / 2)) / SCREEN_HEIGHT,
+const DEVICE_FACE_BAND = Object.freeze([(-0.084 - (SCREEN_Y - SCREEN_HEIGHT / 2)) / SCREEN_HEIGHT,
     1]);
 const FACE_HEIGHT = Math.round(FACE_WIDTH * SCREEN_HEIGHT / SCREEN_WIDTH);
 
@@ -1322,20 +1322,23 @@ const DEVICE_SCREEN_GAP = 0.003;
  * @param {number} aspect Aspect ratio (width / height) of the picture shown on it.
  * @param {number[]} band The part of the picture to show: [bottom, top] height shares (default all of it).
  * @returns {Object} {position [x, y, z] (a little in front of the screen), normal, width, height, crop}
- *     where crop is the coverCrop() of the picture onto the screen.
+ *     where crop is the texture's repeat and offset that show all of that part, as big as it goes, in the middle: past
+ *     the picture's edges (a repeat above 1) the clamped texture is clear. Cropped to cover a wide screen instead, the
+ *     face lost its mouth (the laptop, 2026-12-22).
  */
 export const fitScreen = (screen, neck, aspect, band = [0, 1]) => {
     const n = screen.normal;
-    // Cover the screen with the band of the picture (its height share from the bottom), not the whole picture.
     const share = Math.max(0.05, band[1] - band[0]);
-    const crop = coverCrop(aspect / share, screen.size[0] / screen.size[1]);
+    // How much wider the screen is than the part shown (below 1: narrower).
+    const wider = screen.size[0] / screen.size[1] / (aspect / share);
+    const repeatx = Math.max(1, wider);
+    const repeaty = share * Math.max(1, 1 / wider);
     return {
         position: [0, 1, 2].map((i) => screen.center[i] - neck[i] + n[i] * DEVICE_SCREEN_GAP),
         normal: n.slice(),
         width: screen.size[0],
         height: screen.size[1],
-        crop: {repeatx: crop.repeatx, offsetx: crop.offsetx, repeaty: crop.repeaty * share,
-            offsety: band[0] + crop.offsety * share},
+        crop: {repeatx, offsetx: (1 - repeatx) / 2, repeaty, offsety: (band[0] + band[1] - repeaty) / 2},
     };
 };
 
@@ -3494,6 +3497,7 @@ export const createAvatar = (THREE, appearance, options) => {
         if (facescreen.material !== (lit ? facelit : facematerial)) {
             facescreen.material = lit ? facelit : facematerial;
         }
+        fitFace();
         facetexture.needsUpdate = true;
     };
 
@@ -4719,16 +4723,29 @@ export const createAvatar = (THREE, appearance, options) => {
                 mesh.quaternion.copy(turn);
             });
             facescreen.visible = true;
-            facetexture.repeat.set(fit.crop.repeatx, fit.crop.repeaty);
-            facetexture.offset.set(fit.crop.offsetx, fit.crop.offsety);
-            screen = {width: fit.width, height: fit.height};
+            screen = {width: fit.width, height: fit.height, extras: extras};
             head.visible = false;
         }
         body.visible = false;
         outfit = {url: url, layout: layout, value: value, screen: screen, lights: lights, still: reducedMotion(),
             top: value.top - extras.neck[1], resources: resources};
+        fitFace();
         pulseLights(now());
     };
+
+    /**
+     * Fit the face's picture to the screen of the device worn: the face from below the mouth up, or all of the round
+     * profile picture.
+     */
+    function fitFace() {
+        const extras = outfit && outfit.screen ? outfit.screen.extras : null;
+        if (!extras) {
+            return;
+        }
+        const {crop} = fitScreen(extras.screen, extras.neck, FACE_WIDTH / FACE_HEIGHT, picture ? [0, 1] : DEVICE_FACE_BAND);
+        facetexture.repeat.set(crop.repeatx, crop.repeaty);
+        facetexture.offset.set(crop.offsetx, crop.offsety);
+    }
 
     /**
      * The soft round texture of the lamps' halos, made once per avatar (white, alpha falling off

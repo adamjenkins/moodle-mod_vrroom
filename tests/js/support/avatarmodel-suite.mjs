@@ -1572,21 +1572,23 @@ test('tint: only the materials named in the extras, each once', () => {
     assert.deepEqual(selectTintMaterials([{name: 'Suit'}], ['suit']), [], 'names match exactly');
 });
 
-test('the face fits a device screen: in front of it, and cropped to fill it', () => {
+test('the face fits a device screen: in front of it, all of it in view', () => {
     const screen = {center: [0, 1.6, -0.12], size: [0.45, 0.25], normal: [0, 0, -1]};
     const fit = fitScreen(screen, [0, 1.6, 0], 192 / 141);
     assert.ok(Math.abs(fit.position[0]) < DELTA && Math.abs(fit.position[1]) < DELTA);
     assert.ok(fit.position[2] < -0.12 && fit.position[2] > -0.13, 'a few mm in front of the screen');
     assert.equal(fit.width, 0.45);
     assert.equal(fit.height, 0.25);
-    assert.deepEqual(fit.crop, coverCrop(192 / 141, 0.45 / 0.25));
-    assert.ok(fit.crop.repeatx === 1 && fit.crop.repeaty < 1, 'a wide screen crops the top and bottom');
+    assert.ok(fit.crop.repeaty === 1 && fit.crop.offsety === 0, 'all its height on a wide screen');
+    assert.ok(Math.abs(fit.crop.repeatx - (0.45 / 0.25) / (192 / 141)) < 1e-9, 'with room at the sides');
+    assert.ok(Math.abs(fit.crop.offsetx + (fit.crop.repeatx - 1) / 2) < 1e-9, 'in the middle');
     // Relative to the neck point, wherever the screen is.
     const robot = fitScreen({center: [0, 1.589, -0.24], size: [0.6, 0.288], normal: [0, 0, -1]}, [0, 1.599, 0.066], 4 / 3);
     assert.ok(Math.abs(robot.position[1] + 0.01) < 1e-6);
     assert.ok(Math.abs(robot.position[2] + 0.306 + 0.003) < 1e-6);
-    // A tall screen crops the sides.
-    assert.ok(fitScreen({center: [0, 0, 0], size: [0.2, 0.4], normal: [0, 0, -1]}, [0, 0, 0], 4 / 3).crop.repeatx < 1);
+    // A tall screen shows all its width, with room above and below.
+    const tall = fitScreen({center: [0, 0, 0], size: [0.2, 0.4], normal: [0, 0, -1]}, [0, 0, 0], 4 / 3).crop;
+    assert.ok(tall.repeatx === 1 && tall.repeaty > 1);
 });
 
 test('a device tilts with half the head pitch, never more than 0.3 rad', () => {
@@ -1801,9 +1803,9 @@ test('a device replaces the head and the body and shows the face on its screen',
     // Facing -Z (towards whoever looks at the front of the device).
     const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(face.quaternion);
     assert.ok(normal.z < -0.999);
-    // The face is cropped to fill the wide screen.
+    // The face from below its mouth up, with room at the sides of the wide screen.
     const map = face.material.map;
-    assert.ok(map.repeat.y < 1 && map.repeat.x === 1);
+    assert.ok(map.repeat.y < 1 && map.repeat.x > 1);
     // The head does not grow for the webcam, and the video is cropped to the screen.
     avatar.setPose(turned(0, 0.5), '3d');
     avatar.setVideo(playingVideo());
@@ -1820,6 +1822,33 @@ test('a device replaces the head and the body and shows the face on its screen',
     const label = g.getObjectByName('label');
     assert.ok(label.position.y - 1.5 >= 0.3 - 1e-9);
     avatar.dispose();
+});
+
+test('a device shows all of the face: the mouth and the brows of every face layout, on every costume\'s screen', async() => {
+    // The laptop's screen cut the mouth off at the bottom (2026-12-22). Width and height of the costumes' screens (m).
+    const screens = {laptop: [0.45, 0.2507], monitor: [0.45, 0.2773], computer: [0.45, 0.3725], tv: [0.45, 0.3919]};
+    for (const [name, size] of Object.entries(screens)) {
+        const url = `https://example.org/costumes/${name}-size.glb`;
+        MODELS[url] = model({kind: 'device', neck: [0, 1.6, 0], screen: {center: [0, 1.6, -0.12], size, normal: [0, 0, -1]}},
+            [['case', [0.5, 0.45, 0.02], [0, 1.6, -0.11]]]);
+        for (const facelayout of CHOICES.facelayout) {
+            clearCostumes();
+            const avatar = await dressed({outfit: 'screen-test', face: 'drawn', facelayout}, {outfit: url});
+            const map = avatar.group.getObjectByName('facescreen').material.map;
+            // The face's picture is 0.136 m high, round 0.028 m under the head's middle.
+            const low = -0.028 - 0.068 + 0.136 * map.offset.y;
+            const high = low + 0.136 * map.repeat.y;
+            const at = faceHeights(design({facelayout}));
+            assert.ok(low <= at.MOUTH_Y - 0.016, `${name}, ${facelayout}: the screen begins at ${low.toFixed(3)} m, `
+                + `the mouth's middle is at ${at.MOUTH_Y.toFixed(3)} m`);
+            assert.ok(high >= at.EYE_Y + 0.03, `${name}, ${facelayout}: the brows are in it`);
+            assert.ok(map.repeat.x >= 0.8, `${name}: both eyes with room beside them`);
+            // Not stretched.
+            const stretch = (0.15 * map.repeat.x / size[0]) / (0.136 * map.repeat.y / size[1]);
+            assert.ok(Math.abs(stretch - 1) < 0.02, `${name}: in proportion`);
+            avatar.dispose();
+        }
+    }
 });
 
 test('a standing device is worn like a body, with the face on its screen and no tilt', async() => {

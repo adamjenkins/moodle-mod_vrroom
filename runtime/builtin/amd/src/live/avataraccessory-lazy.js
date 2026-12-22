@@ -995,17 +995,15 @@ const bowFrame = (P, s, off) => {
 };
 
 /**
- * The still neckwear (in the torso's frame), and the parts that swing, as builders of their own.
+ * A bow tie, a necktie or a bolo, in the torso's frame.
  *
  * @param {Object} b Builder of the torso mesh.
- * @param {string} style Neckwear.
+ * @param {string} style One of TIES.
  * @param {Object} T torsoContext().
  * @param {Object} C palette().
- * @param {Function} swing (hinge frame, build(b)) adds a part that swings from a hinge.
- * @param {Object} fit How a tie is worn: {lift, low, collar} (COSTUME_TIES).
+ * @param {Object} fit How it is worn: {lift, low, collar} (COSTUME_TIES).
  */
-// One plain branch per item reads better than a table of small builders.
-const buildNeck = (b, style, T, C, swing, fit) => {
+const buildTie = (b, style, T, C, fit) => {
     const P = T.P;
     const s0 = T.s0;
     if (style === 'bowtie') {
@@ -1043,7 +1041,7 @@ const buildNeck = (b, style, T, C, swing, fit) => {
             return [u > 0.93 ? w * (1 - (u - 0.93) / 0.07) * 0.9 + 0.001 : w, 0.003];
         }, {seg: 6, colour: (i, j) => (!fit.collar && (i + Math.round(j / 2)) % 4 === 0 ? C.fabriclight : C.fabric),
             finish: CLOTH});
-    } else if (style === 'bolo') {
+    } else {
         const drop = T.to(0.76);
         if (fit.collar) {
             // The cord comes out from under the collar's points and meets at the slide.
@@ -1078,6 +1076,25 @@ const buildNeck = (b, style, T, C, swing, fit) => {
             const tip = surfaceFrame(P, side * 0.035, s0 + drop + 0.15, 0.006 + fit.lift);
             ellipsoid(b, tip.o, mul(tip.X, 0.003), mul(tip.Y, 0.009), mul(tip.Z, 0.003), C.metal, METAL, 5, 4);
         });
+    }
+};
+
+/**
+ * The still neckwear (in the torso's frame), and the parts that swing, as builders of their own.
+ *
+ * @param {Object} b Builder of the torso mesh.
+ * @param {string} style Neckwear.
+ * @param {Object} T torsoContext().
+ * @param {Object} C palette().
+ * @param {Function} swing (hinge frame, build(b)) adds a part that swings from a hinge.
+ * @param {Object} fit How a tie is worn: {lift, low, collar} (COSTUME_TIES).
+ */
+// One plain branch per item reads better than a table of small builders.
+const buildNeck = (b, style, T, C, swing, fit) => {
+    const P = T.P;
+    const s0 = T.s0;
+    if (TIES.indexOf(style) >= 0) {
+        buildTie(b, style, T, C, fit);
     } else if (style === 'scarf' || style === 'bandana') {
         const scarf = style === 'scarf';
         const roll = scarf ? 0.017 : 0.009;
