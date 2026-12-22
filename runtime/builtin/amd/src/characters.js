@@ -145,6 +145,13 @@ const LEAD_FRAME = 0.5;
 const ASK_AGAIN = 1000;
 /** @var {number} How long (ms) it goes on asking: then the character points there instead. */
 export const ASK_FOR = 3000;
+/**
+ * @var {number} The fastest (m/s) a character is carried on between two poses: a little over a lead's own pace. A slow page
+ *     takes several poses at once, and by the time between those a walk looked like 20 m/s (cm 1651, 2026-12-22).
+ */
+const REMOTE_FAST = 3;
+/** @var {number} How old (ms) the last position from another browser may be for one that takes over to go on from it. */
+const REMOTE_FRESH = 5000;
 /** @var {number} How long (ms) the driver's poses are without a character before it is taken to be back at its post. */
 export const BACK_AFTER = 500;
 /** @var {number[]} Actor states sent to followers: standing still, walking, pausing at a point. */
@@ -1300,7 +1307,35 @@ export const createCharacters = (THREE, env) => {
      *
      * @param {boolean} driving
      */
-    const handOver = (driving) => people.filter((q) => (driving ? q.away || leads.has(String(q.data.id)) : outing(q))
+    const handOver = (driving) => {
+        if (driving) {
+            catchUp();
+        }
+        changeHands(driving);
+    };
+
+    /**
+     * Before this browser walks what another one has walked until now: stand where that one last said it is, even if this page
+     * has not come to show it there yet (it came in a moment ago, or draws slowly).
+     */
+    const catchUp = () => people.filter((q) => q.remote && !q.scripted).forEach((q) => {
+        const {position, yaw, at} = q.remote;
+        if (Date.now() - at < REMOTE_FRESH && Math.hypot(position[0] - q.at[0], position[2] - q.at[2]) > 1) {
+            Object.assign(q, {at: position.slice(), facing: yaw});
+            if (q.patrol) {
+                Object.assign(q.patrol, {path: null, resume: true});
+            }
+            pose(q);
+        }
+        q.remote = null;
+    });
+
+    /**
+     * What changes hands with the driving (handOver()).
+     *
+     * @param {boolean} driving
+     */
+    const changeHands = (driving) => people.filter((q) => (driving ? q.away || leads.has(String(q.data.id)) : outing(q))
         && !q.scripted).forEach((q) => {
         if (!driving) {
             if (q.lead) {
@@ -3146,7 +3181,8 @@ export const createCharacters = (THREE, env) => {
                     const moved = last && span > 0.05 && span < 1 && (last.position[0] !== x || last.position[2] !== z);
                     let velocity = last && st === STATES.walking ? last.velocity : null;
                     if (moved) {
-                        velocity = [(x - last.position[0]) / span, (y - last.position[1]) / span, (z - last.position[2]) / span];
+                        const slower = Math.min(1, REMOTE_FAST * span / Math.hypot(x - last.position[0], z - last.position[2]));
+                        velocity = [x, y, z].map((v, axis) => (v - last.position[axis]) / span * slower);
                     }
                     person.remote = {position: [x, y, z], yaw: yaw, st: st, at: now, velocity: velocity};
                 }

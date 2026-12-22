@@ -192,3 +192,57 @@ test('a pose missing now and then does not send it home', async() => {
     assert.ok(off(r.at('bob').at) > 1.5, 'still away');
     r.end();
 });
+
+/**
+ * Bob's page alone, shown the cook's round by the poses of a driver.
+ *
+ * @returns {Promise<Object>} {c, clock, state, drive(on), pose(x)}
+ */
+const watching = async() => {
+    const clock = {now: 1e6, real: Date.now};
+    Date.now = () => clock.now;
+    let drives = false;
+    const avatar = {group: new THREE.Group(), setPose: noop, update: noop, setTalking: noop, lookAt: noop, dispose: noop};
+    const c = createCharacters(THREE, {camera: new THREE.PerspectiveCamera(), canvas: element(), stage: element(),
+        position: () => [40, 0, 40], announce: noop, record: noop, isXr: () => false, onPosts: noop, people: () => [],
+        findPath: (from, to) => ({points: [from, to]}), loadModel: () => Promise.resolve({createAvatar: () => avatar}),
+        drives: () => drives});
+    c.setRoom(new THREE.Group(), SCENE);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return {c: c, clock: clock, x: () => c.state().find((q) => q.id === 'cook').at[0],
+        drive: (on) => {
+            drives = on;
+        },
+        pose: (x, st = STATES.walking) => c.applyRemote([['np0', x, 0, 9, 90, st]])};
+};
+
+test('poses that come in a bunch (a slow page) do not throw a walking character metres ahead', async() => {
+    const w = await watching();
+    let most = 0;
+    // Both pages slow, as on the test site: the driver's poses are most of a metre apart, and come together.
+    for (let i = 0; i < 40; i++) {
+        const at = i * 1.1;
+        [0.7, 0].forEach((ago, k) => {
+            w.clock.now += k ? 60 : 0;
+            w.pose(at - ago * 1.1);
+        });
+        // Its next frame comes a while after them.
+        w.clock.now += 300;
+        w.c.update(1, w.clock.now);
+        most = Math.max(most, Math.abs(w.x() - at));
+        w.clock.now += 640;
+    }
+    Date.now = w.clock.real;
+    assert.ok(most < 1.2, `${most} m from where it is`);
+});
+
+test('a browser that takes over at once, before it has shown where the others see it, goes on from there', async() => {
+    const w = await watching();
+    w.c.update(0.1, w.clock.now);
+    w.pose(4);
+    w.drive(true);
+    w.clock.now += 100;
+    w.c.update(0.1, w.clock.now);
+    Date.now = w.clock.real;
+    assert.ok(Math.abs(w.x() - 4) < 0.3, `at ${w.x()}, not at the start of its round`);
+});
