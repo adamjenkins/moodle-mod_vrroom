@@ -47,7 +47,8 @@ globalThis.performance.now = () => clock;
 const CELL = 0.012;
 
 /** Costumes that hang closed all round, and what of a leg may show (cells of CELL in one view). */
-const CLOSED = ['yukata', 'hanbok', 'sari', 'kilt', 'skirt', 'dress', 'greekstudent', 'greekdress', 'greekteacher'];
+const CLOSED = ['yukata', 'hanbok', 'sari', 'kilt', 'skirt', 'dress', 'greekstudent', 'greekdress', 'greekteacher',
+    'renaissancetunic', 'scholargown', 'housekeeper', 'eveningdress', 'workdress', 'dress1940', 'kappogi', 'coat1940'];
 const MOST = 2;
 
 /**

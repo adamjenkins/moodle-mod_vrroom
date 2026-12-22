@@ -175,6 +175,7 @@ export const APPEARANCE = Object.freeze({
         ['smart', ['fedora', 'bowler', 'tophat', 'cowboy']],
         ['tradition', ['hijab', 'turban', 'pagri', 'kufi', 'fez', 'kippah', 'headwrap']],
         ['work', ['hardhat', 'firehelmet', 'pilotcap', 'policecap', 'security', 'chef', 'scrubcap', 'porter']],
+        ['history', ['linencap', 'peakedcap', 'smallhat', 'schoolcap', 'towel']],
         ['celebration', ['graduation', 'party', 'crown', 'flowercrown']],
         ['costume', ['wizard', 'tricorne', 'piratehat', 'pirate']],
     ], 'none'),
@@ -200,7 +201,8 @@ export const COVER = Object.freeze({
     hijab: 'full', turban: 'full', pagri: 'full', kufi: 'crown', kippah: 'crown', headwrap: 'full', hardhat: 'crown',
     firehelmet: 'crown', pilotcap: 'crown', policecap: 'crown', security: 'crown', chef: 'crown', scrubcap: 'full',
     porter: 'crown', graduation: 'crown', party: 'crown', crown: 'crown', flowercrown: 'crown', wizard: 'crown',
-    tricorne: 'crown', piratehat: 'crown', fez: 'crown',
+    tricorne: 'crown', piratehat: 'crown', fez: 'crown', linencap: 'crown', peakedcap: 'crown', smallhat: 'crown',
+    schoolcap: 'crown', towel: 'band',
 });
 
 /** The finishes a hat or eyewear part may have: material settings (with vertex colours). */
@@ -1105,6 +1107,39 @@ const swing = (C, mesh, o) => {
 };
 
 /**
+ * The rows of a low crown, stretched upwards where the head (with the hair pressed in under the hat) is taller than it.
+ *
+ * @param {Object} C Context.
+ * @param {Object[]} rows crown() rows.
+ * @param {number} spare How far the lowest part of the top lies under the last row (m).
+ * @returns {Object[]} The rows.
+ */
+const overHead = (C, rows, spare) => {
+    const high = rows[rows.length - 1].y - C.Y - spare;
+    const f = Math.max(1, (C.ext.top * 1.09 + 0.004 - C.Y) / high);
+    return rows.map((row) => Object.assign({}, row, {y: C.Y + (row.y - C.Y) * f}));
+};
+
+/**
+ * A plain cap of cloth with a short shiny peak, a strap over it and a button at each end of the strap.
+ *
+ * @param {Object} C Context.
+ * @param {Object} o {rows (crown() rows), band (colour of the first two rows), cloth (colour), leather (peak and strap),
+ *     button (colour), w (peak width), drop (peak slope), lift (how much the front of the top stands up)}
+ */
+const clothCap = (C, o) => {
+    const Y = C.Y;
+    crown(C, overHead(C, o.rows, o.lift), {n: 40, yf: (a, j, row) => (j >= 3 ? o.lift * Math.cos(a) * row.k : 0),
+        colour: (a, j) => (j <= 1 ? o.band : shade(o.cloth, j === 2 ? 0.8 : 1))});
+    peak(C, {w: o.w, colour: o.leather, under: shade(o.leather, 0.8), drop: o.drop, span: 1.1, kind: 'shiny', y: Y - 0.002,
+        s: 1.11, th: 0.005});
+    add(C, tube(C, steps(15, -1.1, 1.1).map((a) => C.ringAt(a, Y + 0.004, 1.125)), {r: 0.0024, sides: 4}), o.leather,
+        'shiny');
+    [-1.1, 1.1].forEach((a) => add(C, placed(C, new C.THREE.SphereGeometry(0.005, 6, 4), C.ringAt(a, Y + 0.004, 1.13)),
+        o.button, 'shiny'));
+};
+
+/**
  * The hats: id → builder (C, colours) that adds its parts to the context, and may return material tweaks.
  */
 const HATS = {
@@ -1684,6 +1719,135 @@ const HATS = {
         }), {closed: true, r: 0.003, sides: 4}), gold, 'shiny'));
         const top = tiltPoint([0, Y + 0.094, 0], Y, tilt);
         add(C, placed(C, new C.THREE.SphereGeometry(0.008, 8, 4), top, null, [1, 0.6, 1]), gold, 'shiny');
+    },
+
+    // Linen cap: a white cap of the 17th to 19th centuries, gathered into a soft crown, with a narrow frill.
+    /**
+     * Linen cap: over the top of the ears at the sides and above the nape at the back, so that a low bun shows under it.
+     *
+     * @param {Object} C Context.
+     */
+    linencap: (C) => {
+        const white = rgb(C, '#f5f2ea');
+        const edge = (a) => C.Y + 0.018 - 0.074 * smooth(0.45, 1.5, Math.abs(a)) + 0.016 * smooth(1.9, 2.7, Math.abs(a));
+        const fold = (a) => Math.cos(20 * a);
+        dome(C, {n: 80, m: 11, edge: edge, s: 1.12,
+            // The cloth swells out just above the edge, more at the back, and its gathers fade towards the top.
+            mod: (p, a, th, t) => {
+                const swell = smooth(1, 0.72, t);
+                const k = 1 + swell * (0.12 + 0.018 * fold(a) * smooth(0.1, 0.6, t));
+                return [p[0] * k, p[1] * k, p[2] * k + 0.03 * swell * smooth(0, 0.5, t) * Math.max(0, -Math.cos(a))];
+            },
+            colour: (a, t) => shade(white, t > 0.97 ? 0.74 : 0.92 + 0.08 * fold(a) * smooth(0.1, 0.6, t))});
+        surface(C, steps(192, -PI, PI, true), [0, 0.4, 1], (a, t) => {
+            const p = C.ringAt(a, edge(a), 1.122);
+            const r = 1 + (0.016 * t + 0.004 * t * Math.sin(32 * a)) / Math.hypot(p[0], p[2]);
+            return [p[0] * r, p[1] + 0.001 - 0.024 * t, p[2] * r];
+        }, {wrap: true, colour: (a, t) => shade(white, 0.88 + 0.08 * t + 0.07 * t * Math.sin(32 * a))});
+    },
+
+    // Peaked cap: the plain dark cap of a porter or a driver about 1890, with an accent band and a leather peak.
+    /**
+     * Peaked cap: a low, nearly straight crown with a flat top; no badge.
+     *
+     * @param {Object} C Context.
+     * @param {Object} col Colours.
+     */
+    peakedcap: (C, col) => {
+        const Y = C.Y;
+        clothCap(C, {cloth: rgb(C, '#1f2636'), band: col.accent, leather: rgb(C, '#15130f'),
+            button: rgb(C, '#8a7a55'), w: 0.046, drop: 0.4, lift: 0.004,
+            rows: [{k: 1.0, y: Y - 0.004}, {k: 1.0, y: Y + 0.03}, {k: 1.012, y: Y + 0.032},
+                {k: 1.05, y: Y + 0.05, r: 0.5}, {k: 1.07, y: Y + 0.068, r: 1}, {k: 1.03, y: Y + 0.077, r: 1},
+                {k: 0.7, y: Y + 0.082, r: 1}, {k: 0, y: Y + 0.083, r: 1}]});
+    },
+
+    // Small hat: a woman's small felt hat of the 1940s, worn a little to one side, with a narrow ribbon.
+    /**
+     * Small hat: a low creased crown and a narrow brim turned up on the higher side; the ribbon is a darker accent.
+     *
+     * @param {Object} C Context.
+     * @param {Object} col Colours.
+     */
+    smallhat: (C, col) => {
+        const felt = col.accent;
+        const dark = shade(felt, 0.36);
+        const Y = C.Y;
+        const first = C.parts.length;
+        crown(C, overHead(C, [{k: 1.0, y: Y}, {k: 0.96, y: Y + 0.028}, {k: 0.87, y: Y + 0.052, r: 0.6},
+            {k: 0.75, y: Y + 0.067, r: 1}, {k: 0.6, y: Y + 0.075, r: 1}, {k: 0.4, y: Y + 0.079, r: 1},
+            {k: 0.2, y: Y + 0.08, r: 1}, {k: 0, y: Y + 0.08, r: 1}], 0.007),
+        {n: 40, yf: (a, j, row, x) => (j >= 3 ? -0.004 * Math.exp(-((x / 0.024) ** 2)) : 0),
+            colour: (a, j, p) => shade(felt, j >= 4 ? 0.9 + 0.1 * Math.min(1, Math.abs(p[0]) / 0.03) : 1)});
+        ribbon(C, Y + 0.002, Y + 0.021, 1.01, dark, {n: 40});
+        brim(C, {n: 40, w: (a) => 0.019 + 0.012 * Math.max(0, Math.cos(a)), th: 0.005,
+            curl: (a, t) => 0.022 * t * t * Math.max(0, Math.sin(a)) + 0.008 * t * t * Math.max(0, -Math.cos(a)) -
+                0.006 * t * Math.max(0, Math.cos(a)),
+            colour: (a, side) => shade(felt, side === 'bottom' ? 0.78 : 1)});
+        const bow = C.ringAt(-0.6, Y + 0.016, 1.14);
+        const out = V.norm([bow[0], 0, bow[2]]);
+        const along = [-out[2], 0, out[0]];
+        [-1, 1].forEach((s) => add(C, placed(C, new C.THREE.SphereGeometry(0.019, 8, 5),
+            V.add(bow, V.add(V.mul(along, s * 0.018), [0, 0.005, 0])), V.add(V.mul(along, s), [0, 0.35, 0]),
+            [0.6, 1, 0.6]), dark));
+        add(C, placed(C, new C.THREE.SphereGeometry(0.006, 6, 4), V.add(bow, V.mul(out, 0.003))), shade(dark, 0.8));
+        // The whole hat leans to one side; it is lifted so that the low side stays above the pressed-in hair's edge.
+        const lean = new C.THREE.Matrix4().makeTranslation(0, Y + 0.016, 0)
+            .multiply(new C.THREE.Matrix4().makeRotationZ(0.15))
+            .multiply(new C.THREE.Matrix4().makeTranslation(0, -Y, 0));
+        C.parts.slice(first).forEach((part) => part.geometry.applyMatrix4(lean));
+    },
+
+    // School cap: a Japanese schoolboy's round black cap of the 1950s, with a short shiny peak and a plain button.
+    /**
+     * School cap: an upright band and a wide, round, soft top; no crest.
+     *
+     * @param {Object} C Context.
+     */
+    schoolcap: (C) => {
+        const Y = C.Y;
+        const cloth = rgb(C, '#1d1f29');
+        clothCap(C, {cloth: cloth, band: shade(cloth, 0.8), leather: rgb(C, '#0d0d10'), button: rgb(C, '#b39a55'), w: 0.044,
+            drop: 0.36, lift: 0.002, rows: [{k: 1.0, y: Y - 0.004}, {k: 1.0, y: Y + 0.028}, {k: 1.01, y: Y + 0.03},
+                {k: 1.08, y: Y + 0.036, r: 0.5}, {k: 1.13, y: Y + 0.047, r: 1}, {k: 1.13, y: Y + 0.06, r: 1},
+                {k: 1.07, y: Y + 0.073, r: 1}, {k: 0.93, y: Y + 0.084, r: 1}, {k: 0.7, y: Y + 0.092, r: 1},
+                {k: 0.4, y: Y + 0.097, r: 1}, {k: 0, y: Y + 0.099, r: 1}]});
+        const front = C.ringAt(0, Y, BAND_SCALE);
+        add(C, placed(C, new C.THREE.SphereGeometry(0.008, 10, 6), [0, Y + 0.017, front[2] - 0.001], [0, 0, -1],
+            [1, 0.5, 1]), rgb(C, '#b39a55'), 'shiny');
+    },
+
+    // Towel: a white cotton towel folded to a band and tied round the head, with a thin blue stripe.
+    /**
+     * Towel: the hair shows above it; the knot sits at the front, a little to one side, with two short ends standing up.
+     *
+     * @param {Object} C Context.
+     */
+    towel: (C) => {
+        const white = rgb(C, '#f4f2ec');
+        const blue = rgb(C, '#3f6ea8');
+        const low = (a) => C.Y - 0.002 - 0.014 * (1 - Math.cos(a));
+        // Height up the band, how far it stands off the head (head sizes), colour.
+        const rows = [[0, 1.08, shade(white, 0.7)], [0.001, 1.13, shade(white, 0.88)], [0.009, 1.155, white],
+            [0.0125, 1.155, white], [0.0125, 1.155, blue], [0.0165, 1.152, blue], [0.0165, 1.152, white],
+            [0.022, 1.138, shade(white, 0.74)], [0.025, 1.152, white], [0.034, 1.145, white],
+            [0.037, 1.12, shade(white, 0.85)], [0.036, 1.05, shade(white, 0.7)]];
+        // The band is twisted: its folds run slantwise round it.
+        const twist = (a, row) => Math.sin(15 * a + row[0] * 130);
+        surface(C, steps(96, -PI, PI, true), rows, (a, row) => C.ringAt(a, low(a) + row[0] * 1.1 + 0.002 * Math.sin(15 * a),
+            row[1] + 0.018 * twist(a, row)), {wrap: true, colour: (a, row) => shade(row[2], 0.9 + 0.1 * twist(a, row))});
+        const at = 0.42;
+        const knot = C.ringAt(at, low(at) + 0.019, 1.18);
+        const out = V.norm([knot[0], 0, knot[2]]);
+        const along = [-out[2], 0, out[0]];
+        add(C, placed(C, new C.THREE.SphereGeometry(0.019, 10, 7), knot, [along[0], 0.5, along[2]], [0.85, 1.1, 0.8]),
+            shade(white, 0.93));
+        [-1, 1].forEach((s) => surface(C, [-1, -0.4, 0.4, 1], [0, 0.3, 0.6, 0.7, 0.7, 0.8, 0.8, 1], (u, v) => {
+            const wide = u * (0.009 + 0.01 * v);
+            const p = V.add(knot, V.mul(along, s * (0.01 + 0.03 * v) - s * wide * 0.7));
+            return V.add([p[0], p[1] + 0.004 + 0.018 * v + wide * 0.7, p[2]], V.mul(out, 0.004 + 0.008 * Math.sin(v * 2.6) -
+                0.004 * u * u));
+        }, {colour: (u, v, p, i, j) => (j === 4 || j === 5 ? blue : shade(white, 0.88 + 0.12 * v))}));
     },
 
     /**

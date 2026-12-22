@@ -151,6 +151,15 @@ export const COSTUME_TIES = Object.freeze({
     security: {lift: 0.008, low: 0.5, collar: true},
     waiter: {lift: 0.008, low: 0.04, collar: true},
     receptionist: {lift: 0.008, low: 0.1, collar: true},
+    suit1940: {lift: 0.012, low: 0.1, collar: true},
+    tweed: {lift: 0.012, low: 0.3, collar: true},
+    oldsuit: {lift: 0.014, low: 0.5, collar: true},
+    shirtsleeves: {lift: 0.012, low: 0.4, collar: true},
+    workapron: {lift: 0.014, low: 0.6, collar: true},
+    workcoat: {lift: 0.014, low: 0.3, collar: true},
+    labapron: {lift: 0.012, low: 0.6, collar: true},
+    frockcoat: {lift: 0.014, low: 0.3, collar: true},
+    ridingcoat: {lift: 0.014, low: 0.3, collar: true},
 });
 
 /** How a tie is worn on everything else. */
@@ -194,6 +203,29 @@ export const COSTUME_HIDES = Object.freeze({
     dashiki: ['neck'],
     qipao: ['neck'],
     greekteacher: ['chest'],
+    renaissancetunic: ['wrists'],
+    apprentice: ['chest'],
+    scholargown: ['neck', 'wrists'],
+    oldgown: ['neck', 'chest'],
+    ridingcoat: ['wrists'],
+    housekeeper: ['neck', 'chest'],
+    frockcoat: ['chest', 'wrists'],
+    eveningdress: ['chest'],
+    workdress: ['neck'],
+    workapron: ['chest'],
+    workcoat: ['chest', 'wrists'],
+    oldsuit: ['chest', 'wrists'],
+    olduniform: ['neck', 'chest', 'wrists'],
+    labapron: ['chest', 'wrists'],
+    overcoat: ['neck', 'chest', 'wrists'],
+    suit1940: ['chest', 'wrists'],
+    tweed: ['chest', 'wrists'],
+    coat1940: ['neck', 'chest', 'wrists'],
+    cookapron: ['chest'],
+    kappogi: ['chest', 'wrists'],
+    workjacket: ['chest'],
+    showaschool: ['chest'],
+    longcoat: ['chest', 'wrists'],
     tracksuit: ['neck'],
     astronaut: ['neck', 'chest', 'wrists'],
     knight: ['neck', 'wrists'],
@@ -208,7 +240,8 @@ export const COSTUME_HIDES = Object.freeze({
  * with low shoes). Everything else (trousers to the shoe, boots, robes to the floor, and the plain
  * clothes' trousers) covers them, and the anklets are not drawn.
  */
-export const ANKLES_SHOW = Object.freeze(['summer', 'athlete', 'deckhand', 'dress', 'qipao', 'greekstudent']);
+export const ANKLES_SHOW = Object.freeze(['summer', 'athlete', 'deckhand', 'dress', 'qipao', 'greekstudent',
+    'dress1940', 'workjacket']);
 
 /** Hats that hide the earrings ('ears') or the flower behind the ear ('flower'). */
 export const HAT_HIDES = Object.freeze({
@@ -216,6 +249,7 @@ export const HAT_HIDES = Object.freeze({
     scrubcap: ['ears', 'flower'], headphones: ['ears', 'flower'], firehelmet: ['ears', 'flower'], hardhat: ['flower'],
     security: ['flower'], policecap: ['flower'], pilotcap: ['flower'], beanie: ['flower'], wizard: ['flower'],
     chef: ['flower'], porter: ['flower'], graduation: ['flower'],
+    linencap: ['flower'], peakedcap: ['flower'], schoolcap: ['flower'],
 });
 
 /** Hand styles that hide the bracelets (a glove's cuff covers the wrist). */

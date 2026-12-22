@@ -55,10 +55,10 @@ const DEEPEST = 0.002;
 const BOARDS = ['pilot', 'security', 'police', 'detective', 'explorer', 'porter'];
 
 /**
- * Worn further out, on purpose: a stand-up collar, a hood down the back, a scarf's roll, a pack, plates over the arm's
+ * Worn further out, on purpose: a stand-up collar, a hood down the back, a scarf's roll, a frill, a pack, plates over the arm's
  * joint (its own test).
  */
-const OWNSHAPE = ['knight', 'wizard', 'astronaut', 'hoodie', 'wintercoat', 'cabincrew'];
+const OWNSHAPE = ['knight', 'wizard', 'astronaut', 'hoodie', 'wintercoat', 'cabincrew', 'overcoat', 'coat1940', 'kappogi'];
 
 /**
  * How far a point is from the torso's surface (m, negative inside), measured on its outline.

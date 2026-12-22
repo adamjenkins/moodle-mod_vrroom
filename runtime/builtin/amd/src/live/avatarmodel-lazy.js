@@ -1067,6 +1067,10 @@ const COSTUME_FRONT = Object.freeze({
     hanbok: {capsule: 0.115, slim: 0.065, broad: 0.115}, astronaut: 0.05, builder: 0.045, market: 0.045,
     wintercoat: 0.045, wizard: 0.045, dashiki: 0.03, captain: 0.03, police: 0.03, security: 0.03, guide: 0.03,
     skirt: 0.025, greekteacher: 0.04, greekstudent: 0.04, greekdress: 0.03,
+    renaissancetunic: 0.04, scholargown: 0.045, apprentice: 0.04, oldgown: 0.045, ridingcoat: 0.065, housekeeper: 0.045,
+    frockcoat: 0.055, eveningdress: {capsule: 0.107, slim: 0.122, broad: 0.105}, workdress: 0.055, labapron: 0.04,
+    overcoat: 0.035, dress1940: 0.03,
+    coat1940: {capsule: 0.085, slim: 0.1, broad: 0.04}, kappogi: 0.04,
 });
 
 /** The body's front at the chest and belly as a share of its radius; what any other costume or the clothes add (m). */

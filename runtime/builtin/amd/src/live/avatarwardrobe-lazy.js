@@ -25,7 +25,8 @@
  * hangs straight down from the outermost part of the legs above it, so it opens with each stride
  * and drapes over the knees when seated, never cutting through them.
  *
- * Contract with live/avatarmodel-lazy (it imports this module; this module imports nothing):
+ * Contract with live/avatarmodel-lazy (it imports this module; this module imports only the costumes from history,
+ * live/avatarera…-lazy, which get its tools):
  * - COSTUMES: the ids in the designer's order; GROUPS: {id: group}.
  * - buildCostume(kit, id, options) → a dressing, or null for an id this module does not make.
  *   options: {colour, accent, skin ('#rrggbb'), skinmaterial, body: {radius, length}}.
@@ -48,6 +49,14 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {dresses} from 'vrroomruntime_builtin/live/avatareradress-lazy';
+import {plainDresses} from 'vrroomruntime_builtin/live/avatareraservice-lazy';
+import {sixteenEighties} from 'vrroomruntime_builtin/live/avatareragown-lazy';
+import {renaissance} from 'vrroomruntime_builtin/live/avatareramilan-lazy';
+import {coats} from 'vrroomruntime_builtin/live/avatareracoat-lazy';
+import {workshopClothes} from 'vrroomruntime_builtin/live/avatareraworkshop-lazy';
+import {fortiesAndShowa} from 'vrroomruntime_builtin/live/avatareramodern-lazy';
+
 /** Costume ids, in the designer's order. */
 /**
  * The hat a costume brings when nothing else is on the head (the wearer can change or remove it):
@@ -65,6 +74,9 @@ export const COSTUMES = Object.freeze([
     'summer', 'hoodie', 'cardigan', 'wintercoat', 'dress', 'skirt',
     'office', 'suit', 'tailcoat',
     'kilt', 'yukata', 'hanbok', 'sari', 'kurta', 'dashiki', 'qipao', 'greekteacher', 'greekstudent', 'greekdress',
+    'renaissancetunic', 'apprentice', 'scholargown', 'oldgown', 'ridingcoat', 'housekeeper', 'frockcoat', 'eveningdress',
+    'workdress', 'shirtsleeves', 'workapron', 'workcoat', 'oldsuit', 'olduniform', 'labapron', 'overcoat', 'suit1940',
+    'dress1940', 'tweed', 'coat1940', 'cookapron', 'kappogi', 'workjacket', 'showaschool', 'longcoat',
     'athlete', 'tracksuit',
     'astronaut', 'knight', 'wizard', 'detective', 'explorer', 'superhero', 'captain', 'deckhand',
 ]);
@@ -81,8 +93,12 @@ export const GROUPS = Object.freeze({
     summer: 'everyday', hoodie: 'everyday', cardigan: 'everyday', wintercoat: 'everyday', dress: 'everyday', skirt: 'everyday',
     office: 'formal', suit: 'formal', tailcoat: 'formal',
     kilt: 'traditional', yukata: 'traditional', hanbok: 'traditional', sari: 'traditional', kurta: 'traditional',
-    dashiki: 'traditional', qipao: 'traditional', greekteacher: 'traditional', greekstudent: 'traditional',
-    greekdress: 'traditional',
+    dashiki: 'traditional', qipao: 'traditional', greekteacher: 'history', greekstudent: 'history', greekdress: 'history',
+    renaissancetunic: 'history', apprentice: 'history', scholargown: 'history', oldgown: 'history', ridingcoat: 'history',
+    housekeeper: 'history', frockcoat: 'history', eveningdress: 'history', workdress: 'history', shirtsleeves: 'history',
+    workapron: 'history', workcoat: 'history', oldsuit: 'history', olduniform: 'history', labapron: 'history',
+    overcoat: 'history', suit1940: 'history', dress1940: 'history', tweed: 'history', coat1940: 'history',
+    cookapron: 'history', kappogi: 'history', workjacket: 'history', showaschool: 'history', longcoat: 'history',
     athlete: 'sport', tracksuit: 'sport',
     astronaut: 'fun', knight: 'fun', wizard: 'fun', detective: 'fun', explorer: 'fun', superhero: 'fun', captain: 'fun',
     deckhand: 'fun',
@@ -4827,3 +4843,19 @@ const MAKERS = {
         });
     },
 };
+
+/** What a costume is made with, for the costumes in files of their own. */
+const TOOLS = Object.freeze({
+    TEX, CLOTH, CLOTH_GAP, mix, painter, paintTexture, cloth, LEG_FILL, legsOut, legsTop, LEG_STEP, LEG_COLUMNS, LAP_SPREAD,
+    SNUG, spreadLap, neighbour, evenWeight, smoothBehind, edgeOut, drapeFront, HULL_FROM, DRAPE_SAG, RIDGE_MOST,
+    DRAPE_DEPTH, noPoints, STEP_MOST, STEP_LENGTH, STEP_PASSES, SMOOTH_PASSES, DRAPE_PASSES, SEAT_ROUND, CLOTH_SAG,
+    SEAT_HALF, SEAT_BACK, overSeat, OVER_CLOTH, keepOutside, hangingCloth, belt, badge, DEPTH, TAU, FOOT, BAND, sizes,
+    insideTorso, castOut, around, grid, layer, ringRadius, ringSquash, NECK_GUESS, COLLAR_CLEAR, BAND_EDGE, neckBand,
+    OUTLINE, outline, nearest, STRAP_IN, ribbon, strap, overShoulder, onBody, sashPoints, stick, FINE_EDGE, cutFine,
+    pressed, shirtCollar, openFront, lapels, buttons, cord, waistBand, footwear, layered, PALETTE, join, workshop, edgeTop,
+    scoop, lapelPair, collarParts, tieShape, bowTie, ownTie, lanyard, neckerchief, BOARD, onShoulders, shoulderBoards,
+    boardStripes, GREEK, greekDye, greekCloth, sandals, mantleEdge,
+});
+
+[dresses, plainDresses, sixteenEighties, renaissance, coats, workshopClothes, fortiesAndShowa]
+    .forEach((makers) => Object.assign(MAKERS, makers(TOOLS)));
