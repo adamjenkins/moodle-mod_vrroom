@@ -256,8 +256,11 @@ const POINT_TURN = 360;
 const POINT_HEIGHT = 1.2;
 
 /**
- * Where a character points as it says a line: the room point that line's point names, and the facing that brings it in
- * front of the body (the arm points ahead and to the sides, never behind it: live/avatarmotion gestureFrame()). A line
+ * Where a character points as it says a line: the room point that line's point names, the facing it turns to and the arm
+ * it points with. Talking to someone (from, the way it faces them), it turns half way to the target, so the target is to
+ * one side and the visitor to the other, both in front of the body, and points with the arm on the target's side: the
+ * hand ends in front of the body, where the visitor sees it. Turned right round to the target, its arm was hidden from a
+ * visitor behind it (VR Assign's browser check, 2026-12-22). With no from it turns to face the target. A line
  * names a zone of the scene (a street's doors are zones), a thing (an interactable: a portal, a hotspot), or a room
  * position [x, y, z]; a zone is pointed at at its centre, a thing or a position on the floor at POINT_HEIGHT.
  * Before, a point had nothing to aim at, and the arm went forward and a little right of whoever the character faced:
@@ -266,10 +269,11 @@ const POINT_HEIGHT = 1.2;
  * @param {Object} turn The turn ({gesture, point}).
  * @param {number[]} at The character's feet.
  * @param {Object} doc The scene ({zones, interactables}).
- * @returns {Object} {target: [x, y, z] (room), facing (degrees, as an item's rotation y)}, or {} when the line points
- *     at nothing the room has (the arm then points ahead, as before)
+ * @param {number} from The way the character faces as it starts (degrees, as an item's rotation y): to the visitor.
+ * @returns {Object} {target: [x, y, z] (room), facing (degrees, as an item's rotation y), side (0 left arm, 1 right; with
+ *     from)}, or {} when the line points at nothing the room has (the arm then points ahead, as before)
  */
-export const pointOptions = (turn, at, doc) => {
+export const pointOptions = (turn, at, doc, from) => {
     if (!turn || turn.gesture !== 'point' || turn.point === undefined || !Array.isArray(at)) {
         return {};
     }
@@ -293,7 +297,13 @@ export const pointOptions = (turn, at, doc) => {
     if (!target || target.some((v) => !Number.isFinite(v)) || Math.hypot(target[0] - at[0], target[2] - at[2]) < 0.05) {
         return {};
     }
-    return {target: target, facing: Math.atan2(target[0] - at[0], target[2] - at[2]) * 180 / Math.PI};
+    const towards = Math.atan2(target[0] - at[0], target[2] - at[2]) * 180 / Math.PI;
+    if (!Number.isFinite(Number(from))) {
+        return {target: target, facing: towards};
+    }
+    // How far round the target is from the visitor, -180..180 (positive: to the character's left).
+    const delta = ((((towards - Number(from)) % 360) + 540) % 360) - 180;
+    return {target: target, facing: Number(from) + delta / 2, side: delta > 0 ? 0 : 1};
 };
 
 /**
@@ -990,10 +1000,10 @@ export const createCharacters = (THREE, env) => {
         bubble.classList.remove('d-none');
         if (person.avatar) {
             if (turn.gesture && person.avatar.gesture) {
-                const aim = pointOptions(turn, person.at, scene);
-                const ms = person.avatar.gesture(turn.gesture, aim.target ? {target: aim.target} : {});
+                const aim = pointOptions(turn, person.at, scene, person.facing);
+                const ms = person.avatar.gesture(turn.gesture, aim.target ? {target: aim.target, side: aim.side} : {});
                 if (aim.target) {
-                    // Turned to what it points at while the arm is out (update()), then back to the visitor.
+                    // Turned half way to what it points at while the arm is out (update()), then back to the visitor.
                     person.pointing = {facing: aim.facing, target: aim.target, until: Date.now() + (Number(ms) || 1800)};
                 }
                 if (typeof env.onGesture === 'function') {
@@ -1593,7 +1603,7 @@ export const createCharacters = (THREE, env) => {
                     return;
                 }
                 if (person.pointing && Date.now() < person.pointing.until && !person.seated) {
-                    // Pointing: the body turns to what it points at, fast, the head with it.
+                    // Pointing: the body turns half way to what it points at, fast, the head to it.
                     const t = person.pointing;
                     let delta = ((t.facing - person.facing + 540) % 360) - 180;
                     delta = Math.max(-POINT_TURN * dt, Math.min(POINT_TURN * dt, delta));

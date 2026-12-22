@@ -74,7 +74,7 @@ export const gestureWeight = (elapsed, duration) => {
  * @param {string} name Gesture name (GESTURES).
  * @param {number} elapsed ms since it started.
  * @param {Object} options {target: [x, y, z] in the body's frame (point), shoulder: [x, y, z] of the
- *     right shoulder in the body's frame}
+ *     right shoulder in the body's frame, side: the arm that points (0 left, 1 right; else the target's side)}
  * @returns {Object} {weight (0..1), hands: [left, right] each {wrist [x, y, z], up (fingers up 0..1),
  *     forward (fingers forward 0..1), grip (0..1), point (0..1)} or null, head: {yaw, pitch, roll}}
  */
@@ -91,16 +91,18 @@ export const gestureFrame = (name, elapsed, options = {}) => {
         frame.hands[1] = waveArm(options.shoulder || [0.15, 0.28, 0], s);
         frame.head.roll = -0.07;
     } else if (name === 'point') {
-        // The right arm out towards the target, the index finger pointing.
-        const shoulder = options.shoulder || [0.15, 0.25, 0];
+        // The arm on the target's side out towards it, the index finger pointing: the hand stays clear of the body.
         const target = options.target || [0.4, 0.25, -1];
+        const side = options.side === 0 || options.side === 1 ? options.side : (target[0] < 0 ? 0 : 1);
+        const right = options.shoulder || [0.15, 0.25, 0];
+        const shoulder = side === 0 ? [-Math.abs(right[0]), right[1], right[2]] : right;
         const d = [target[0] - shoulder[0], target[1] - shoulder[1], target[2] - shoulder[2]];
         const l = Math.hypot(d[0], d[1], d[2]) || 1;
         // Not behind the body: a target behind is pointed at from the side.
         const dir = [d[0] / l, d[1] / l, Math.min(0.2, d[2] / l)];
         const k = Math.hypot(dir[0], dir[1], dir[2]) || 1;
         const reach = 0.46 / k;
-        frame.hands[1] = {wrist: [shoulder[0] + dir[0] * reach, shoulder[1] + dir[1] * reach, shoulder[2] + dir[2] * reach],
+        frame.hands[side] = {wrist: [shoulder[0] + dir[0] * reach, shoulder[1] + dir[1] * reach, shoulder[2] + dir[2] * reach],
             up: 0, forward: 1, grip: 0, point: 1};
         frame.head.yaw = Math.atan2(-dir[0], -dir[2]) * 0.6;
     } else if (name === 'nod') {
