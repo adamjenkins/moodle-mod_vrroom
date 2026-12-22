@@ -276,6 +276,28 @@ test('On their own, the guide waits for the visitor as long as they like, and ne
     assert.ok(r.guide());
 });
 
+test('A visitor who walks behind her at an ordinary pace has her a few steps ahead, not off and waiting', async() => {
+    const r = await room({along: 'own'});
+    r.start();
+    let most = 0;
+    // 1.4 m a second along the way to her, up to a step and a half from her.
+    const come = () => {
+        const [me, her] = [r.controls.getPosition(), r.guide().at];
+        const gap = away(me, her);
+        const way = gap > 1.5 ? r.controls.findPathBetween(me, her) : null;
+        if (way && way.points.length > 1) {
+            const to = way.points.find((q) => away(q, me) > 0.06) || her;
+            const t = Math.min(1, 1.4 / 30 / away(me, to));
+            r.controls.stepBack(me.map((v, i) => v + (to[i] - v) * t));
+        }
+        most = Math.max(most, gap);
+        return r.tour().stop === 1 && r.tour().step === 'say';
+    };
+    assert.ok(r.run(120, come));
+    assert.ok(most < 4.5, 'at most ' + most + ' m apart');
+    assert.equal(r.did.filter((what) => what === 'beckon').length, 0);
+});
+
 test('Leave ends it at once: on one\'s feet, nothing recorded, the guide goes home', async() => {
     const r = await room();
     r.start();

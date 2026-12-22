@@ -278,7 +278,7 @@ export const createTour = (env) => {
         }
         run.waits = false;
         const at = run.guide.at();
-        const there = run.guide.walk(run.way, dt, own ? paceWith(sees.pace, sees.ahead) : TOUR.pace);
+        const there = run.guide.walk(run.way, dt, own ? paceWith(sees.pace, sees.gap, sees.ahead) : TOUR.pace);
         const now = run.guide.at();
         run.stood = Math.hypot(now[0] - at[0], now[2] - at[2]) > 0.001 ? 0 : run.stood + dt;
         if (!there && run.stood > TOUR.stuck) {
