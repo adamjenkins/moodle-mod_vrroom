@@ -3579,7 +3579,9 @@ export const createAvatar = (THREE, appearance, options) => {
         if (at >= blinkat + BLINK_MS) {
             blinkat = nextBlink(at);
         }
-        const closed = at >= blinkat;
+        // With reduced motion it does not blink: a page that keeps still draws a picture only when something changes, and
+        // one drawn in the middle of a blink stayed, the eyes shut.
+        const closed = at >= blinkat && !reducedMotion();
         let redraw = closed !== eyesclosed;
         eyesclosed = closed;
         // The eyes follow where they look, in steps, at most every EYE_FRAME_MS.
