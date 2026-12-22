@@ -96,7 +96,7 @@ import {createDirector, startAtView, reducedMotion} from 'vrroomruntime_builtin/
 import {guidanceOf} from 'vrroomruntime_builtin/places';
 import {askToLeave, createOpenBetween, createPortalWalk, isOneWay, tasksLeftIn} from 'vrroomruntime_builtin/portals';
 import {createPersonView} from 'vrroomruntime_builtin/personview';
-import {createMeterHud, createMeterLooks, meterLine, shownMeters} from 'vrroomruntime_builtin/meterview';
+import {createMeterHud, createMeterLooks, meterBar, shownMeters} from 'vrroomruntime_builtin/meterview';
 import {createDaylight, weatherOf} from 'vrroomruntime_builtin/daylight';
 import {createWeather} from 'vrroomruntime_builtin/weather';
 import {createSharedRoom} from 'vrroomruntime_builtin/sharedroom';
@@ -4495,9 +4495,8 @@ const run = (p) => { // eslint-disable-line complexity
             if (wrist) {
                 // A live room that fell back to a solo room says so on the wrist too.
                 const solo = liveFallbackBrief(root);
-                // The meters as bars of cells on the wrist: the page's bars cannot be seen in a headset.
-                const all = lines.concat(shownMeters(session.getMeters()).map(meterLine));
-                wrist.setLines(solo ? all.concat([solo]) : all);
+                // The meters too: the page's bars cannot be seen in a headset.
+                wrist.setLines(lines.concat(solo ? [solo] : [], shownMeters(session.getMeters()).map(meterBar)));
             }
             return undefined;
         }).catch((error) => Log.debug(error));

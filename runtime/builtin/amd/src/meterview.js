@@ -24,9 +24,6 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-/** @var {number} Cells in a wrist bar. */
-const CELLS = 10;
-
 /** @var {number} Below this share of its range a bar shows as low, when the meter has no threshold on the way down. */
 const LOW = 0.25;
 
@@ -95,15 +92,16 @@ export const crossed = (before, meters) => {
 };
 
 /**
- * A meter as one line of text for the wrist: its name, a bar of cells, and its value when it shows one.
+ * A meter for the board on a headset's wrist (xr.js createWristPanel()), by the rules of the bars on the screen.
  *
- * @param {Object} meter {name, shown, value, min, max}
- * @returns {string}
+ * @param {Object} meter {name, shown, value, min, max, waiting}
+ * @returns {Object} {name, share (0..1), value (what it shows as a number, or ''), low, waiting}
  */
-export const meterLine = (meter) => {
-    const full = Math.round(fraction(meter) * CELLS);
-    const bar = '▮'.repeat(full) + '▯'.repeat(CELLS - full);
-    return `${meter.name} ${bar}` + (meter.shown === 'number' ? ` ${Math.round(meter.value)}` : '');
+export const meterBar = (meter) => {
+    const waiting = !!meter.waiting;
+    const value = waiting ? '…' : String(Math.round(meter.value));
+    return {name: meter.name, share: waiting ? 0 : fraction(meter), value: meter.shown === 'number' ? value : '',
+        low: !waiting && isLow(meter), waiting: waiting};
 };
 
 /**

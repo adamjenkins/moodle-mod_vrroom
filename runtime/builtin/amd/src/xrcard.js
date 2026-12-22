@@ -45,6 +45,8 @@ const FONT = '"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 export const STYLES = {
     title: {size: 46, weight: 'bold', colour: '#1d2125'},
     body: {size: 34, weight: 'normal', colour: '#1d2125'},
+    // What somebody says, to be read by learners: a headset draws thin letters pale.
+    line: {size: 34, weight: '600', colour: '#1d2125'},
     note: {size: 30, weight: 'normal', colour: '#495057'},
     hint: {size: 30, weight: 'normal', colour: '#664d03'},
     success: {size: 36, weight: 'bold', colour: '#0f5132'},

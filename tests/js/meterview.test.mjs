@@ -24,7 +24,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {fraction, crossed, isLow, meterLine, shownMeters, createMeterLooks}
+import {fraction, crossed, isLow, meterBar, shownMeters, createMeterLooks}
     from '../../runtime/builtin/amd/src/meterview.js';
 
 const fire = (value, extra = {}) => Object.assign({id: 'fire', name: 'The fire', min: 0, max: 100, value, shown: 'bar',
@@ -48,9 +48,12 @@ test('a threshold is passed only in its own direction, and only from a reading b
     assert.deepEqual(crossed(new Map([['fire', 15]]), [fire(12)]), []);
 });
 
-test('the wrist line: a bar of ten cells, the value only when the meter shows one', () => {
-    assert.equal(meterLine(fire(40)), 'The fire ▮▮▮▮▯▯▯▯▯▯');
-    assert.equal(meterLine(fire(40.4, {shown: 'number'})), 'The fire ▮▮▮▮▯▯▯▯▯▯ 40');
+test('a meter on the wrist, by the screen\'s rules: its share, the value only when it shows one, low, and waiting', () => {
+    assert.deepEqual(meterBar(fire(40)), {name: 'The fire', share: 0.4, value: '', low: false, waiting: false});
+    assert.equal(meterBar(fire(40.4, {shown: 'number'})).value, '40');
+    assert.equal(meterBar(fire(10)).low, isLow(fire(10)));
+    assert.deepEqual(meterBar(fire(40, {shown: 'number', waiting: true})), {name: 'The fire', share: 0, value: '…', low: false,
+        waiting: true});
     assert.deepEqual(shownMeters([fire(1), fire(2, {id: 'quiet', shown: 'none'})]).map((m) => m.id), ['fire']);
 });
 

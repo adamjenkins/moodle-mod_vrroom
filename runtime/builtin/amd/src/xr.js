@@ -269,8 +269,11 @@ export const createXr = (renderer, options = {}) => {
     return controller;
 };
 
+/** The board on the wrist (px): its width, a line's height, the most lines, its edge, the gap beside a bar, a bar's height. */
+const BOARD = {width: 512, row: 58, rows: 7, edge: 18, gap: 18, bar: 20};
+
 /**
- * The wrist panel: a small canvas board with progress and time left, and an Exit button.
+ * The wrist panel: a small canvas board with progress, time left and the room's meters, and an Exit button.
  *
  * It is attached to the left controller grip by the viewer; the button plane carries
  * userData.vrroomWristAction = 'exit'.
@@ -287,14 +290,17 @@ export const createWristPanel = (THREE, options = {}) => {
     group.rotation.set(-Math.PI / 3, 0, 0);
 
     const boardcanvas = document.createElement('canvas');
-    boardcanvas.width = 512;
-    boardcanvas.height = 192;
+    boardcanvas.width = BOARD.width;
+    boardcanvas.height = BOARD.rows * BOARD.row + 2 * BOARD.edge;
     const boardtexture = new THREE.CanvasTexture(boardcanvas);
     boardtexture.colorSpace = THREE.SRGBColorSpace;
+    const tall = 0.16 * boardcanvas.height / BOARD.width;
     const board = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.16, 0.06),
+        new THREE.PlaneGeometry(0.16, tall),
         new THREE.MeshBasicMaterial({map: boardtexture, transparent: true, depthTest: false})
     );
+    // Its foot stays above the button; it grows upwards with its lines.
+    board.position.y = tall / 2 - 0.03;
     board.renderOrder = 10;
     group.add(board);
 
@@ -324,15 +330,42 @@ export const createWristPanel = (THREE, options = {}) => {
     const draw = (lines) => {
         const ctx = boardcanvas.getContext('2d');
         ctx.clearRect(0, 0, boardcanvas.width, boardcanvas.height);
+        const shown = lines.slice(0, BOARD.rows);
+        // Never lower than two lines, so that it is a board without any, too.
+        const top = boardcanvas.height - Math.max(2, shown.length) * BOARD.row - 2 * BOARD.edge;
         ctx.fillStyle = 'rgba(20, 24, 30, 0.85)';
-        ctx.fillRect(0, 0, boardcanvas.width, boardcanvas.height);
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 38px sans-serif';
+        ctx.fillRect(0, top, boardcanvas.width, boardcanvas.height - top);
+        ctx.font = 'bold 34px sans-serif';
         ctx.textBaseline = 'middle';
-        ctx.textAlign = 'center';
-        const shown = lines.slice(0, 3);
-        const step = boardcanvas.height / (shown.length + 1);
-        shown.forEach((line, i) => ctx.fillText(line, boardcanvas.width / 2, step * (i + 1), boardcanvas.width - 32));
+        const meters = shown.filter((line) => typeof line !== 'string');
+        const widest = (what) => Math.max(0, ...meters.map((meter) => ctx.measureText(meter[what]).width));
+        // The bars stand under one another: after the longest name (half of the board at most), before the longest value.
+        const names = Math.min(widest('name'), BOARD.width / 2);
+        const from = BOARD.edge + names + BOARD.gap;
+        const values = widest('value');
+        const long = BOARD.width - BOARD.edge - (values ? values + BOARD.gap : 0) - from;
+        shown.forEach((line, i) => {
+            const y = top + BOARD.edge + (i + 0.5) * BOARD.row;
+            ctx.fillStyle = '#ffffff';
+            if (typeof line === 'string') {
+                ctx.textAlign = 'center';
+                ctx.fillText(line, BOARD.width / 2, y, BOARD.width - 2 * BOARD.edge);
+                return;
+            }
+            ctx.textAlign = 'left';
+            ctx.fillText(line.name, BOARD.edge, y, names);
+            if (line.value) {
+                ctx.textAlign = 'right';
+                ctx.fillText(line.value, BOARD.width - BOARD.edge, y);
+            }
+            // As the bars on the screen (styles.css .vrroom-meter-track, -fill, -low).
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+            ctx.fillRect(from, y - BOARD.bar / 2, long, BOARD.bar);
+            if (line.share > 0) {
+                ctx.fillStyle = line.low ? '#ff6b6b' : '#ffb347';
+                ctx.fillRect(from, y - BOARD.bar / 2, long * line.share, BOARD.bar);
+            }
+        });
         boardtexture.needsUpdate = true;
     };
     draw([]);
@@ -356,13 +389,13 @@ export const createWristPanel = (THREE, options = {}) => {
         isExit: (object3d) => !!object3d && object3d.userData.vrroomWristAction === 'exit',
 
         /**
-         * Show lines of plain text (redrawn only when they change).
+         * Show lines of plain text and meters (redrawn only when they change).
          *
-         * @param {string[]} lines Up to three lines.
+         * @param {Array} lines Up to BOARD.rows: texts, or meters {name, share, value, low} (meterview.js meterBar()).
          */
         setLines: (lines) => {
-            const list = (Array.isArray(lines) ? lines : []).map((l) => String(l));
-            const key = list.join('\n');
+            const list = (Array.isArray(lines) ? lines : []).map((l) => (l && typeof l === 'object' ? l : String(l)));
+            const key = JSON.stringify(list);
             if (key !== current) {
                 current = key;
                 draw(list);

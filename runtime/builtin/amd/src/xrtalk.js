@@ -252,7 +252,7 @@ export const createXrTalk = (THREE, env) => {
      * @returns {string[]}
      */
     const pagesOf = (text) => {
-        panel.measure.font = fontOf(STYLES.body);
+        panel.measure.font = fontOf(STYLES.line);
         const lines = wrapLines(panel.measure, text, panel.width - 80);
         const pages = [];
         for (let first = 0; first < lines.length; first += PAGE_LINES) {
@@ -271,7 +271,7 @@ export const createXrTalk = (THREE, env) => {
         panel.build({
             title: said.name + (said.waits ? ' ⏳' : ''),
             corner: {action: 'close', label: '×', look: 'secondary'},
-            paragraphs: [{text: pages[page], style: 'body'}, {text: said.status, style: 'note'}, {text: heard, style: 'note'}],
+            paragraphs: [{text: pages[page], style: 'line'}, {text: said.status, style: 'note'}, {text: heard, style: 'note'}],
             // The replies come with the end of the line.
             choices: last ? said.replies.map((reply, i) => ({action: 'choice:' + i, label: reply.label, look: 'primary'})) : [],
             columns: said.replies.length > ONE_COLUMN ? 2 : 1,
@@ -345,7 +345,7 @@ export const createXrTalk = (THREE, env) => {
             stripyaw = null;
             if (text) {
                 strip.colours = element ? coloursOf(element) : panel.colours;
-                strip.build({paragraphs: [{text: text, style: 'body'}]});
+                strip.build({paragraphs: [{text: text, style: 'line'}]});
             }
         }
         if (!text) {
