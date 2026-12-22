@@ -1112,6 +1112,25 @@ export const createCharacters = (THREE, env) => {
     };
 
     /**
+     * Play a gesture a character made to someone else in the live room, once: the same movement as the one talked to sees,
+     * made to them. A follower has it from the driver, the driver from the one talked to.
+     *
+     * @param {string} id The character's id.
+     * @param {string} gesture The numbered gesture word ('wave-3', 'point_12-4').
+     */
+    const showGesture = (id, gesture) => {
+        const person = people.find((q) => q.data.id === id && !q.patrol);
+        const word = gesture.replace(/-[0-9]+$/, '');
+        if (!person || seengesture.get(id) === gesture) {
+            return;
+        }
+        seengesture.set(id, gesture);
+        if (person.avatar && person.avatar.gesture && word) {
+            gestureTo(person, wordTurn(scene, word), () => whereIs(talkers.get(id) || faces.get(id) || ''));
+        }
+    };
+
+    /**
      * Make the gesture of a line, pointing at what the line points at, else at a place it clearly names; a line with none
      * ends the last one's point.
      *
@@ -1895,16 +1914,13 @@ export const createCharacters = (THREE, env) => {
                     return;
                 }
                 faces.set(id, face && face === self ? 'me' : face);
-                if (gesture && seengesture.get(id) !== gesture) {
-                    seengesture.set(id, gesture);
-                    const word = gesture.replace(/-[0-9]+$/, '');
-                    if (person.avatar && person.avatar.gesture && word) {
-                        // The same movement as the one talked to sees, made to them.
-                        gestureTo(person, wordTurn(scene, word), () => whereIs(faces.get(id) || ''));
-                    }
+                if (gesture) {
+                    showGesture(id, gesture);
                 }
             });
         },
+
+        showGesture: showGesture,
 
         /**
          * Someone starts or stops talking to a character (the driver's record; the first to start keeps it).

@@ -334,7 +334,8 @@ export const stateFromKeys = (s) => {
  * Create the world sync of a viewer.
  *
  * Options: physics (physics.js API or null; a room without physical things has none loaded); characters
- * (characters.js API: sharedState(), applyShared(list, self), setTalker(id, who, on), knows(id), talkable(id), placeOf(id),
+ * (characters.js API: sharedState(), applyShared(list, self), setTalker(id, who, on),
+ * showGesture(id, word), knows(id), talkable(id), placeOf(id),
  * talkerOf(id), keepTalkers(keep)); live() → the live controller or null (isJoined(), sharesWorld(),
  * worldDriver(sceneid), selfId(), selfKind(), peerKind(peerid), sendWorld(message), peersIn(sceneid),
  * peerIdsIn(sceneid), unlinkedPeerIdsIn(sceneid), joinedAt(), setNotReady(on)); sceneid() → the room; whereIs(peerid)
@@ -972,6 +973,26 @@ export const createWorldSync = (o) => {
     };
 
     /**
+     * Take a gesture a character made to the visitor talking to it (the authority only): passed on to the others, and played
+     * here too, as nobody sends it back to this browser.
+     *
+     * @param {string} peerid
+     * @param {Array} intent ['set', 'gesture:<id>', the numbered word]
+     */
+    const applyGesture = (peerid, intent) => {
+        const [, key, value] = intent;
+        const id = key.indexOf('gesture:') === 0 ? key.slice(8) : '';
+        // A gesture word, of a character of this room, from the one talking to it.
+        if (id && typeof value === 'string' && GESTURE_WORD.test(value) && /-[0-9]{1,3}$/.test(value)
+                && chars('knows') && o.characters.knows(id) && chars('talkerOf') && o.characters.talkerOf(id) === peerid) {
+            gestures.set(id, value);
+            if (chars('showGesture')) {
+                o.characters.showGesture(id, value);
+            }
+        }
+    };
+
+    /**
      * Carry out a talk or gesture intent (the authority only).
      *
      * @param {string} peerid
@@ -980,13 +1001,7 @@ export const createWorldSync = (o) => {
     const applyCharacterIntent = (peerid, intent) => {
         const verb = intent[0];
         if (verb === 'set') {
-            const [, key, value] = intent;
-            const id = key.indexOf('gesture:') === 0 ? key.slice(8) : '';
-            // A gesture word, of a character of this room, from the one talking to it.
-            if (id && typeof value === 'string' && GESTURE_WORD.test(value) && /-[0-9]{1,3}$/.test(value)
-                    && chars('knows') && o.characters.knows(id) && chars('talkerOf') && o.characters.talkerOf(id) === peerid) {
-                gestures.set(id, value);
-            }
+            applyGesture(peerid, intent);
             return;
         }
         const id = intent[1];
