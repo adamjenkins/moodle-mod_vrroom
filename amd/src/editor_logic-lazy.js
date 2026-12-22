@@ -1407,6 +1407,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                         action.slot = Math.round(numberFrom(value, 0));
                     } else {
                         action.target = value;
+                        keepDone(draft, action);
                     }
                     actions[a] = action;
                     break;
@@ -1453,6 +1454,16 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 return {item: firstOf(doc, itemsOfScene)};
         }
         return {};
+    };
+
+    // A rule that hides a task leaves one that is done in the student's list.
+    const keepDone = (doc, action) => {
+        if (action.do === 'hide' && objectivesOf(doc).some((o) => String(o.id) === action.target)
+                && !scenesOf(doc).flatMap(hideablesOf).some((t) => t.value === action.target)) {
+            action.keepdone = true;
+        } else {
+            delete action.keepdone;
+        }
     };
 
     const newAction = (doc, what) => {

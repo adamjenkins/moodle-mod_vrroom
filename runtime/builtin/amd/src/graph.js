@@ -1139,6 +1139,19 @@ class Run {
     }
 
     /**
+     * Hide a thing or a task.
+     *
+     * @param {string} id
+     * @param {boolean} keepdone Whether a task that is completed stays in the student's list.
+     */
+    hide(id, keepdone) {
+        const done = this.index.has(id) && this.status[this.index.get(id)] === OBJECTIVE.COMPLETED;
+        if (!done || !keepdone) {
+            this.hidden.add(id);
+        }
+    }
+
+    /**
      * Run one rule action. Its delay is the page's alone: the state changes at once, and the effect tells how many seconds
      * to keep it back (session.js). Showing, hiding, giving and taking are effects only then.
      *
@@ -1175,7 +1188,7 @@ class Run {
                 this.hidden.delete(str(action.target));
                 break;
             case 'hide':
-                this.hidden.add(str(action.target));
+                this.hide(str(action.target), action.keepdone === true);
                 break;
             case 'unlock': {
                 const id = str(action.objective);
@@ -2497,6 +2510,19 @@ const validateSeconds = (action, key, where, max, errors) => {
 };
 
 /**
+ * Validate a hide's keepdone: true or false.
+ *
+ * @param {Object} action the action
+ * @param {string} where path for messages
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
+ */
+const validateKeepdone = (action, where, errors) => {
+    if (Object.hasOwn(action, 'keepdone') && typeof action.keepdone !== 'boolean') {
+        errors.push({key: 'graphcheck_notbool', a: `${where}.keepdone`});
+    }
+};
+
+/**
  * Validate a rule action.
  *
  * @param {*} action action definition
@@ -2517,6 +2543,9 @@ const validateAction = (action, where, types, slots, meters, errors) => {
         return;
     }
     validateSeconds(DELAYED.includes(what) ? action : {}, 'delay', where, MAX_DELAY, errors);
+    if (what === 'hide') {
+        validateKeepdone(action, where, errors);
+    }
     switch (what) {
         case 'show':
         case 'hide':

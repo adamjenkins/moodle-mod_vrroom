@@ -75,6 +75,9 @@ final class graph_validator {
     /** @var int Longest the page keeps an action back (its delay), in seconds. */
     public const MAX_DELAY = 10;
 
+    /** @var bool A hide action knows keepdone: a task that is completed stays in the student's list. */
+    public const KEEPS_DONE = true;
+
     /** @var string[] The actions the page can keep back for some seconds: what a student sees, hears or is told. */
     public const DELAYED = ['show', 'hide', 'give', 'take', 'teleport', 'play_media', 'open_question', 'say', 'sound', 'light',
         'scale'];
@@ -972,6 +975,9 @@ final class graph_validator {
                 'mod_vrroom',
                 (object)['where' => "{$where}.delay", 'max' => self::MAX_DELAY]
             );
+        }
+        if ($do === 'hide' && array_key_exists('keepdone', $action) && !is_bool($action['keepdone'])) {
+            $errors[] = get_string('graphcheck_notbool', 'mod_vrroom', "{$where}.keepdone");
         }
         switch ($do) {
             case 'show':

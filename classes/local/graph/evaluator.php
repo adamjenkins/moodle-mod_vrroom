@@ -1929,7 +1929,12 @@ final class evaluator {
                 unset($this->hidden[self::str($action['target'] ?? '')]);
                 break;
             case 'hide':
-                $this->hidden[self::str($action['target'] ?? '')] = true;
+                $target = self::str($action['target'] ?? '');
+                // With keepdone a finished task stays in the student's list; only one still open goes.
+                $done = isset($this->index[$target]) && $this->status[$this->index[$target]] === self::OBJECTIVE_COMPLETED;
+                if (!$done || ($action['keepdone'] ?? false) !== true) {
+                    $this->hidden[$target] = true;
+                }
                 break;
             case 'unlock':
                 $id = self::str($action['objective'] ?? '');

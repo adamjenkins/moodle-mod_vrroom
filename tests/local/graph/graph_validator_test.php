@@ -533,4 +533,16 @@ final class graph_validator_test extends \advanced_testcase {
             $this->assertSame($expected, $errors(['do' => 'scale', 'object' => 'o', 'value' => 1, 'over' => $seconds]));
         }
     }
+
+    /**
+     * A hide's keepdone is true or false.
+     */
+    public function test_hide_keepdone(): void {
+        $errors = fn($value): array => graph_validator::validate(['schema' => 'vrroom-graph/1', 'objectives' => [],
+            'rules' => [['id' => 'r', 'on' => ['on' => 'start'], 'actions' => [
+                ['do' => 'hide', 'target' => 't', 'keepdone' => $value]]]]]);
+        $this->assertSame([], $errors(true));
+        $this->assertSame([], $errors(false));
+        $this->assertSame([get_string('graphcheck_notbool', 'mod_vrroom', 'rules[0].actions[0].keepdone')], $errors('yes'));
+    }
 }

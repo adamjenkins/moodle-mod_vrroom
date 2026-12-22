@@ -1,0 +1,130 @@
+{
+  "name": "hide_keeps_done",
+  "intent": "A hide with keepdone leaves a finished task in the student's list and takes an open one out; without it, both go; a secret task that is done unseen stays secret.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "hidden": [
+      "secret"
+    ],
+    "objectives": [
+      {
+        "id": "a",
+        "type": "interact",
+        "title": "A",
+        "target": "x",
+        "points": 0
+      },
+      {
+        "id": "b",
+        "type": "interact",
+        "title": "B",
+        "target": "y",
+        "points": 0
+      },
+      {
+        "id": "c",
+        "type": "interact",
+        "title": "C",
+        "target": "z",
+        "points": 0
+      },
+      {
+        "id": "secret",
+        "type": "interact",
+        "title": "S",
+        "target": "w",
+        "points": 0
+      }
+    ],
+    "rules": [
+      {
+        "id": "home",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "door"
+        },
+        "actions": [
+          {
+            "do": "hide",
+            "target": "a",
+            "keepdone": true
+          },
+          {
+            "do": "hide",
+            "target": "b",
+            "keepdone": true
+          },
+          {
+            "do": "hide",
+            "target": "c"
+          }
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "x",
+      "scene": null,
+      "fraction": null,
+      "t": 1
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "z",
+      "scene": null,
+      "fraction": null,
+      "t": 2
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "w",
+      "scene": null,
+      "fraction": null,
+      "t": 3
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "door",
+      "scene": null,
+      "fraction": null,
+      "t": 4
+    }
+  ],
+  "options": {
+    "now": 5
+  },
+  "expect": {
+    "objectives": {
+      "a": {
+        "status": "completed",
+        "earned": 0
+      },
+      "b": {
+        "status": "available",
+        "earned": 0
+      },
+      "c": {
+        "status": "completed",
+        "earned": 0
+      },
+      "secret": {
+        "status": "completed",
+        "earned": 0
+      }
+    },
+    "hidden": [
+      "b",
+      "c",
+      "secret"
+    ],
+    "effects": []
+  }
+}
