@@ -356,6 +356,8 @@ export const scriptedSource = (dialogue, options = {}) => {
             }
             return turn(reply.next, shown);
         },
+        // A line by its id: what a reply led to, when it was to start a tour and none came of it.
+        at: (id) => turn(id),
         again: () => {
             if (!current) {
                 return null;
@@ -1565,6 +1567,12 @@ export const createCharacters = (THREE, env) => {
             Object.assign(q, {lead: null, tour: null});
             return;
         }
+        if (!outing(q) && tour.goesOn(String(q.data.id))) {
+            // On a tour with the room: it goes on from here.
+            const {away} = q;
+            Object.assign(q, {away: null, remote: null});
+            tour.takeOver(String(q.data.id), away ? away.home : null);
+        }
         if (!outing(q)) {
             takeOver(q, q.away ? q.away.home : {at: q.at.slice(), facing: q.facing});
         }
@@ -2000,6 +2008,26 @@ export const createCharacters = (THREE, env) => {
     };
 
     /**
+     * The last step to its post, when a way round someone near it ended a little short; not onto someone who stands there.
+     *
+     * @param {Object} person The character.
+     * @param {number} dt Seconds.
+     * @returns {boolean} Whether it takes one now.
+     */
+    const lastStep = (person, dt) => {
+        const post = person.lead.home.at;
+        const from = (q) => Math.hypot(q[0] - post[0], q[2] - post[2]);
+        if (from(person.at) < 0.02 || from(person.at) > 1 || everyone().some((q) => from(q) < 2 * BODY)) {
+            return false;
+        }
+        const moved = walkAlong([post], person.at, LEAD.slow * dt);
+        person.at = moved.at;
+        person.lead.walks = true;
+        turnTowards(person, moved.heading * 180 / Math.PI, dt * 2);
+        return true;
+    };
+
+    /**
      * Take a character that has led someone back to its post and the way it stood there, or to its round.
      *
      * @param {Object} person The character.
@@ -2017,7 +2045,7 @@ export const createCharacters = (THREE, env) => {
             }
             lead.path = pathTo(person.at, lead.home.at);
         }
-        if (walkOn(person, dt, LEAD.slow) && turnTowards(person, lead.home.facing, dt)) {
+        if (walkOn(person, dt, LEAD.slow) && !lastStep(person, dt) && turnTowards(person, lead.home.facing, dt)) {
             person.lead = null;
         }
     };
@@ -2026,11 +2054,14 @@ export const createCharacters = (THREE, env) => {
      * A character as the guide of a tour (tour.js): its walk, its turns and gestures, and its line in the bubble.
      *
      * @param {string} id The character's id.
+     * @param {boolean} [view] Only to look at, say its line and point: another browser may walk it.
      * @returns {Object|null} null for one that cannot walk now
      */
-    const guideOf = (id) => {
+    const guideOf = (id, view = false) => {
         const person = people.find((q) => String(q.data.id) === id);
-        if (!person || !person.avatar || person.seated || outing(person) || person.away || person.scripted) {
+        // To look at only (view): another browser may walk it, or this one does already.
+        const free = !person || !outing(person) || (!!person.lead && person.lead.step === 'home');
+        if (!person || !person.avatar || person.seated || (!view && (!free || person.away || person.scripted))) {
             return null;
         }
         let last = null;
@@ -2038,14 +2069,35 @@ export const createCharacters = (THREE, env) => {
         let looked = 0;
         let ahead = false;
         return {
-            here: () => people.includes(person) && !!person.tour,
+            here: () => people.includes(person) && (view || !!person.tour),
             at: () => person.at.slice(0, 3),
             target: (ref) => pointedAt(ref, person.at, Object.assign({}, scene, {people: whereabouts()})),
-            start() {
-                if (open) {
+            gap: () => {
+                const p = feet();
+                return Math.hypot(p[0] - person.at[0], p[2] - person.at[2], (p[1] - person.at[1]) * 3);
+            },
+            hushTalk() {
+                if (open && open.person === person && !open.tour) {
                     closeBubble();
                 }
-                person.tour = {home: {at: person.at.slice(), facing: person.patrol ? person.facing : person.yaw}, walks: false,
+            },
+            talkOn(line) {
+                if (open && open.person === person && !open.tour && open.source.at) {
+                    show(open.source.at(line));
+                }
+            },
+            // For a whole room (group) only the talk with the guide itself ends, here as in every other browser.
+            start(post, group) {
+                if (group) {
+                    this.hushTalk();
+                } else if (open) {
+                    closeBubble();
+                }
+                // On its way home from the last one it knows its post still.
+                const here = person.lead ? person.lead.home
+                    : {at: person.at.slice(), facing: person.patrol ? person.facing : person.yaw};
+                person.lead = null;
+                person.tour = {home: post || here, walks: false,
                     path: [], blocked: 0};
             },
             wayTo(goal) {
@@ -2094,10 +2146,10 @@ export const createCharacters = (THREE, env) => {
                     person.avatar.gesture('beckon', {});
                 }
             },
-            stand(dt) {
+            stand(dt, to = null) {
                 person.tour.walks = false;
                 if (!turnToPoint(person, dt)) {
-                    faceVisitor(person, dt);
+                    faceVisitor(person, dt, to || feet());
                 }
             },
             rest(dt) {
@@ -2107,7 +2159,7 @@ export const createCharacters = (THREE, env) => {
             point(line) {
                 person.avatar.lookAt(null);
                 stopPointing(person);
-                if (line.point !== undefined) {
+                if (person.tour && line.point !== undefined) {
                     person.tour.shows = this.target(line.point);
                 }
                 if (line.gesture) {
@@ -2126,7 +2178,7 @@ export const createCharacters = (THREE, env) => {
                     line.choose(index);
                     return {taken: true};
                 };
-                open = {person: person, unasked: true, tour: Object.assign({shows: person.tour.shows}, line),
+                open = {person: person, unasked: true, tour: Object.assign({shows: person.tour ? person.tour.shows : null}, line),
                     source: {choose: choose}};
                 showTag(person, false);
                 const fill = typeof env.fill === 'function' ? env.fill : (t) => t;
@@ -2137,6 +2189,8 @@ export const createCharacters = (THREE, env) => {
                 if (open && open.person === person) {
                     open.tour = null;
                     open.said = true;
+                    // Nobody closed it: whoever is typing an answer goes on typing.
+                    open.keeps = !holdsFocus();
                     closeBubble();
                 }
             },
@@ -2146,6 +2200,9 @@ export const createCharacters = (THREE, env) => {
                 }
             },
             goHome() {
+                if (!person.tour) {
+                    return;
+                }
                 const home = person.tour.home;
                 person.avatar.lookAt(null);
                 stopPointing(person);
@@ -2190,14 +2247,16 @@ export const createCharacters = (THREE, env) => {
      *
      * @param {Object} person The character.
      * @param {number} dt Seconds.
+     * @param {number[]} [p] Whom else to turn to: their feet, or the middle of a group.
      */
-    const faceVisitor = (person, dt) => {
-        const p = feet();
+    const faceVisitor = (person, dt, p = feet()) => {
         person.avatar.lookAt([p[0], p[1] + HEAD, p[2]]);
         turnTowards(person, bearingTo(person, p), Math.min(LEAD_STEP, dt));
     };
 
-    const tour = createTour(Object.assign({guide: guideOf, feet: feet, ride: null, busy: () => false, follows: () => false,
+    const tour = createTour(Object.assign({guide: guideOf, feet: feet,
+        data: (id) => (people.find((q) => String(q.data.id) === id) || {}).data || null,
+        ride: null, busy: () => false, follows: () => false,
         follow: () => null, stopFollow: () => null, question: () => null, ask: () => null, may: () => false,
         offered: (list) => offeredReplies(list, typeof env.facts === 'function' ? env.facts() || {} : {}).map((e) => e.reply)},
     env.tour || {}));
@@ -2495,6 +2554,9 @@ export const createCharacters = (THREE, env) => {
         letPoint(open.person);
     };
 
+    /** Whether the keyboard is in the bubble. */
+    const holdsFocus = () => typeof bubble.contains === 'function' && bubble.contains(document.activeElement);
+
     const closeBubble = (why) => {
         quiet();
         free.classList.add('d-none');
@@ -2509,13 +2571,14 @@ export const createCharacters = (THREE, env) => {
         // The guide this talk was held instead of speaks up again after it (unless another talk follows).
         const guide = open && why !== 'other' ? open.guide : null;
         const ended = open && open.ended ? open.ended : '';
+        const keeps = !!open && !!open.keeps;
         open = null;
         bubble.classList.add('d-none');
         tail.classList.add('d-none');
         if (typeof env.foldRole === 'function') {
             env.foldRole(false);
         }
-        if (env.canvas) {
+        if (env.canvas && !keeps) {
             env.canvas.focus({preventScroll: true});
         }
         if (closed) {
@@ -2775,6 +2838,8 @@ export const createCharacters = (THREE, env) => {
         clearGlitch();
         heading.textContent = person.name;
         text.textContent = turn.text;
+        // The keyboard was on a reply of the line before: it goes to the new one's, or it would be nowhere.
+        const held = !!open.tour && holdsFocus();
         replies.replaceChildren();
         replynews.textContent = '';
         turn.replies.forEach((label, index) => replies.appendChild(replyButton(turn, index)));
@@ -2786,7 +2851,7 @@ export const createCharacters = (THREE, env) => {
         showWaiting(person.name + ': ' + turn.text);
         // A talk the student opened takes the keyboard (its replies, else its close button). A warning or a line nobody
         // asked for leaves it with the room, so the arrow keys still walk (Escape still closes it: the canvas's onKey).
-        if (!open.unasked) {
+        if (!open.unasked || held) {
             (replies.querySelector('button') || close).focus({preventScroll: true});
         }
     };
@@ -3043,8 +3108,8 @@ export const createCharacters = (THREE, env) => {
         if (open && open.person === person && !open.line) {
             return;
         }
-        if (person.tour) {
-            // On a tour: its line again.
+        if (tour.isOn(String(person.data.id))) {
+            // On a tour, one's own or the room's: its line again.
             tour.show();
             return;
         }
@@ -3520,7 +3585,7 @@ export const createCharacters = (THREE, env) => {
             const d = raycaster.ray.direction;
             if (repeat && typeof env.poke === 'function') {
                 env.poke(person.data.id, person.avatar, at.toArray(), [d.x, d.y, d.z]);
-            } else if (!talking && !person.tour && distance(person) > EARSHOT) {
+            } else if (!talking && !tour.isOn(String(person.data.id)) && distance(person) > EARSHOT) {
                 endWalkUp();
                 walkUpTo(person);
             } else {
@@ -3649,11 +3714,13 @@ export const createCharacters = (THREE, env) => {
          */
         say(name, line, at) {
             aside.clear();
+            // A tour's line comes back after it (closeBubble()).
+            const guide = open ? open.guide || (open.tour && open.tour.closed) || null : null;
             if (open) {
-                closeBubble();
+                closeBubble('other');
             }
             const person = {name: String(name || ''), at: at.slice(0, 3), seated: false, avatar: null, data: {id: ''}};
-            open = {person: person, said: true, unasked: true, source: {start: () => null, choose: () => null}};
+            open = {person: person, said: true, unasked: true, guide: guide, source: {start: () => null, choose: () => null}};
             show({text: String(line), gesture: '', replies: [], ending: ''});
         },
 
@@ -3853,8 +3920,8 @@ export const createCharacters = (THREE, env) => {
         applyRemote(list) {
             const now = Date.now();
             // Not while the room's state still has it on its way: the driving is changing hands, and nobody sends it.
-            people.filter((q) => q.away && !leads.has(String(q.data.id)) && now - q.away.seen >= BACK_AFTER).forEach((q) => {
-                q.away.back = true;
+            people.filter((q) => q.away && now - q.away.seen >= BACK_AFTER).forEach((q) => {
+                q.away.back = !leads.has(String(q.data.id)) && !tour.goesOn(String(q.data.id));
             });
             (Array.isArray(list) ? list : []).forEach(([key, x, y, z, yaw, st]) => {
                 const person = people.find((q) => q.key === key && !q.seated);
@@ -3910,6 +3977,7 @@ export const createCharacters = (THREE, env) => {
                     out['lead:' + q.data.id + '#' + n] = value;
                 });
             });
+            Object.assign(out, tour.keys());
             return out;
         },
 
@@ -3922,6 +3990,7 @@ export const createCharacters = (THREE, env) => {
          */
         applyTurns(state, self) {
             applyLeads(state || {}, self);
+            tour.apply(state || {});
             const orders = new Map();
             Object.keys(state || {}).forEach((key) => {
                 const parts = /^turn:(.+)#([0-9]{1,2})$/.exec(key);

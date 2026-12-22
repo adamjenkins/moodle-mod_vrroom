@@ -468,16 +468,19 @@ export const createTourRide = (env) => {
                 seeks: {since: env.now(), tried: -Infinity}});
         },
 
-        arrive(guide, shows, place = 0) {
+        arrive(guide, shows, place = 0, others = []) {
             if (!ride) {
                 return;
             }
             // One visitor stands right before what is shown; a group shares the room round the guide.
             const best = place === 0 && shows ? env.showing.of(shows, guide) : null;
             const chest = (p) => [p[0], p[1] + 1.4, p[2]];
-            const spots = best ? [{at: best.visitor, look: shows}] : tourPlaces({guide: guide, shows: shows, faces: 0}, place + 1,
+            const count = place + 1 + others.length;
+            const spots = best ? [{at: best.visitor, look: shows}] : tourPlaces({guide: guide, shows: shows, faces: 0}, count,
                 {canStand: env.canStand, reaches: (p) => env.sight(chest(p), chest(guide))});
-            const spot = spots[place] || spots[spots.length - 1];
+            // The first from their number on that nobody stands on: two may come in late, and count the same.
+            const free = (one) => others.every((q) => Math.hypot(q[0] - one.at[0], q[2] - one.at[2]) >= 0.5);
+            const spot = spots.slice(place).find(free) || spots[place] || spots[spots.length - 1];
             ride.look = spot ? spot.look : (shows || guide);
             ride.seeks = null;
             if (ride.fades) {

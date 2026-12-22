@@ -87,7 +87,11 @@ test('with no teacher, whoever starts it has it, and nobody else is taken along'
     assert.equal(r.ask('ann', 'pause'), 'pause');
     r.ask('ann', 'resume');
     r.people = [BOB];
-    assert.deepEqual(r.run(0.2), ['end'], 'she left: nobody has it');
+    assert.deepEqual(r.run(0.5), [], 'a link down for a moment is no leaving');
+    r.people = [ANN, BOB];
+    r.run(1);
+    r.people = [BOB];
+    assert.deepEqual(r.run(GROUP.gone / 1000 + 0.5), ['end'], 'she left: nobody has it');
 });
 
 test('a teacher who comes in during a student\'s tour may stop it, and is not taken along', () => {
@@ -196,9 +200,9 @@ test('a new driver goes on from what travelled; the answers come again', () => {
     ['ann', 'bob'].forEach((who) => next.ask(who, 'answered-1'));
     next.run(0.3);
     assert.equal(next.group.state().stop, 2);
-    next.ask('tea', 'end');
-    next.ask('tea', 'start');
-    assert.equal(next.group.state().run, 2, 'a new run has a new number');
+    const again = createGroup(3, null, next.group.state().run);
+    again.ask('tea', 'start', CLASS);
+    assert.equal(again.state().run, 2, 'the next tour in the room has another number');
 });
 
 test('what travels fits the room\'s shared state, and nonsense is refused', () => {
@@ -213,4 +217,39 @@ test('what travels fits the room\'s shared state, and nonsense is refused', () =
         assert.doesNotThrow(() => r.ask('tea', word), String(word)));
     assert.equal(r.group.state().stop, 0);
     assert.deepEqual(tourPeople([], '').riders, []);
+});
+
+test('the lines after a stop\'s own are said one by one, and Next leaves them all', () => {
+    const group = createGroup(2);
+    const people = [TEACHER, ANN];
+    let ms = 0;
+    const tick = (seconds) => {
+        const did = [];
+        for (let i = 0; i < seconds * 10; i++) {
+            ms += 100;
+            did.push(group.tick({ms: ms, people: people, arrived: true, reading: 2000, question: false, more: 2, choice: false}));
+        }
+        return did.filter((what) => what);
+    };
+    group.ask('tea', 'start', people);
+    assert.deepEqual(tick(6.5), ['say', 'more', 'more', 'go', 'say']);
+    tick(2.2);
+    assert.equal(group.state().step, 'more1');
+    assert.deepEqual(unpackTour(packTour(group.state()), 2).step, 'more1', 'and it travels');
+    group.ask('tea', 'on-1', people);
+    assert.deepEqual(tick(0.1), ['more'], 'the next line at once, as asked');
+    assert.equal(group.ask('tea', 'next-1', people), 'end');
+});
+
+test('one who goes alone chooses where there is a choice; a class goes on by itself', () => {
+    const after = (people, who) => {
+        const group = createGroup(2);
+        group.ask(who, 'start', people);
+        for (let ms = 0; ms < 60000; ms += 100) {
+            group.tick({ms: ms, people: people, arrived: true, reading: 2000, question: false, more: 0, choice: true});
+        }
+        return group.state();
+    };
+    assert.equal(after([ANN], 'ann').stop, 0, 'she has all the time she likes');
+    assert.equal(after([TEACHER, ANN], 'tea'), null);
 });

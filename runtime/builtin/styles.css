@@ -296,6 +296,11 @@ html.vrroom-noscroll body {
     padding: 0 0.5rem;
 }
 
+.vrroom-tourbar .vrroom-tourbar-answers {
+    color: var(--a11y-text, #fff);
+    font-variant-numeric: tabular-nums;
+}
+
 .vrroom-tourbar .vrroom-tourbar-dot {
     width: 0.625rem;
     height: 0.625rem;

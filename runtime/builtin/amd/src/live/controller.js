@@ -1567,6 +1567,16 @@ class LiveController extends Emitter {
     }
 
     /**
+     * Whether a peer is a teacher here, by the server's word (the roster's moderate).
+     *
+     * @param {string} peerid
+     * @returns {boolean}
+     */
+    isTeacher(peerid) {
+        return (this.persons.people.peer(peerid) || {}).moderate === true;
+    }
+
+    /**
      * How many others are in a room now.
      *
      * @param {string} sceneid

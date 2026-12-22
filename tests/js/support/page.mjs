@@ -45,7 +45,8 @@ export const element = (tag = 'div') => {
         setAttribute: (name, value) => {
             one.attributes[name] = value;
         },
-        append: (...all) => all.forEach((child) => one.appendChild(child)), prepend: noop, contains: () => false,
+        append: (...all) => all.forEach((child) => one.appendChild(child)), prepend: noop,
+        contains: (other) => other === one || one.children.some((child) => child.contains && child.contains(other)),
         appendChild: (child) => {
             child.parent = one;
             one.children.push(child);
@@ -61,6 +62,10 @@ export const element = (tag = 'div') => {
             }
         },
         replaceChildren: (...all) => {
+            if (one.children.some((child) => child.contains && child.contains(document.activeElement))) {
+                // Out of the page, out of the keyboard's reach.
+                document.activeElement = null;
+            }
             one.children = [];
             all.forEach((child) => one.appendChild(child));
         },
@@ -71,12 +76,14 @@ export const element = (tag = 'div') => {
         click: () => one.fire('click', {preventDefault: noop}),
         querySelector: (what) => one.querySelectorAll(what)[0] || null,
         querySelectorAll: (what) => one.children.filter((child) => child.tag === what),
-        focus: noop, setPointerCapture: noop, releasePointerCapture: noop,
+        focus: () => {
+            document.activeElement = one;
+        }, setPointerCapture: noop, releasePointerCapture: noop,
         getBoundingClientRect: () => ({left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600})};
     return one;
 };
 
-globalThis.document = {addEventListener: noop, removeEventListener: noop, hidden: false, createElement: (tag) => {
+globalThis.document = {addEventListener: noop, removeEventListener: noop, hidden: false, activeElement: null, createElement: (tag) => {
     const one = element(tag);
     made.push(one);
     return one;

@@ -3001,9 +3001,9 @@ const run = (p) => { // eslint-disable-line complexity
             fadeAround(move);
             return true;
         }});
-    const tourwords = {bar: '', stop: '', pause: '', goon: '', follow: '', leave: ''};
+    const tourwords = {bar: '', stop: '', pause: '', goon: '', follow: '', leave: '', next: '', end: '', answers: ''};
     getStrings([['tourbar'], ['tourstop', {n: '{n}', of: '{of}'}], ['tourpause'], ['tourgoon'], ['personfollow', '{name}'],
-        ['tourleave']]
+        ['tourleave'], ['tournext'], ['tourend'], ['touranswers', {have: '{have}', of: '{of}'}]]
         .map(([key, param]) => ({key: key, component: 'vrroomruntime_builtin', param: param}))).then((loaded) => {
         Object.keys(tourwords).forEach((key, i) => {
             tourwords[key] = loaded[i];
@@ -3013,7 +3013,8 @@ const run = (p) => { // eslint-disable-line complexity
     const tourbar = createTourBar({stage: stage, words: () => tourwords, announce: (text) => announce(root, text),
         press: (button) => {
             const {tour} = characters;
-            ({pause: tour.pause, goon: tour.goOn, follow: tour.back, leave: tour.leave})[button]();
+            ({pause: tour.pause, goon: tour.goOn, follow: tour.back, leave: tour.leave, next: tour.skip,
+                end: tour.leave})[button]();
             canvas.focus({preventScroll: true});
         }});
     // A task's question, for a stop that waits for its answer.
@@ -3027,12 +3028,23 @@ const run = (p) => { // eslint-disable-line complexity
     };
     const characters = createCharacters(THREE, {
         tour: {
-            // In a live room not yet: there the guide only talks.
+            // By oneself; in a live room there is one for everybody (group), where all see the same guide.
             may: () => (!p.live || !p.live.isJoined()) && !isPanorama() && !xrmode,
             busy: () => panels.isOpen() || cutscene.playing() || document.hidden || !!switching
                 || !!document.querySelector('.modal.show'),
             ride: tourride,
             showing: showing,
+            group: {
+                active: () => !!p.live && p.live.isJoined() && worldsync.isShared() && p.live.sharesActors() && !isPanorama(),
+                drives: () => worldsync.isAuthority(),
+                self: () => p.live.selfId(),
+                now: () => performance.now(),
+                people: () => [{id: p.live.selfId(), teacher: config.live.canmoderate === true, feet: controls.getPosition()}]
+                    .concat(p.live.peerIdsIn(sceneid()).map((id) => ({id: id, teacher: p.live.isTeacher(id),
+                        feet: (peerfeet.get(id) || {}).feet || null}))),
+                send: (id, word) => worldsync.askTour(id, word),
+                wearing: () => !!xrmode,
+            },
             follow: (id) => leadfollow.start(id), stopFollow: () => leadfollow.stop(),
             follows: (id) => leadfollow.following() === id,
             question: questionOf,

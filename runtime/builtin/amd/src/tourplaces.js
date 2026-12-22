@@ -95,15 +95,27 @@ export const tourPlaces = (stop, count, room = {}) => {
     const shows = stop.shows && flat(stop.shows, guide) > 0.05 ? stop.shows : null;
     const way = shows ? Math.atan2(guide[0] - shows[0], guide[2] - shows[2]) : (Number(stop.faces) || 0) * Math.PI / 180;
     const free = ringSpots(guide, way, shows ? PLACES.side * Math.PI / 180 : Math.PI)
-        .filter((spot) => (!shows || flat(spot, shows) >= PLACES.thing)
-            && (!room.canStand || room.canStand(spot)) && (!room.reaches || room.reaches(spot)));
+        .filter((spot) => !shows || flat(spot, shows) >= PLACES.thing);
+    // The room is asked about a spot only when it is wanted: a ray through all its meshes takes its time.
+    const open = new Map();
+    const isOpen = (spot) => {
+        if (!open.has(spot)) {
+            open.set(spot, (!room.canStand || room.canStand(spot)) && (!room.reaches || room.reaches(spot)));
+        }
+        return open.get(spot);
+    };
     const look = shows ? guide.map((v, axis) => (axis === 1 ? shows[1] : (v + shows[axis]) / 2)) : guide.slice();
     const seen = shows || guide;
     const taken = [];
     // Those who see past everyone in front first; when no such place is left, any that is free.
     const clear = (spot) => taken.concat(shows ? [guide] : []).every((who) => passes(spot, seen, who) >= PLACES.head);
     while (taken.length < count && free.length) {
-        taken.push(free.splice(Math.max(0, free.findIndex(clear)), 1)[0]);
+        const best = free.findIndex((spot) => clear(spot) && isOpen(spot));
+        const index = best >= 0 ? best : free.findIndex(isOpen);
+        if (index < 0) {
+            break;
+        }
+        taken.push(free.splice(index, 1)[0]);
     }
     return taken.map((at) => ({at: at, look: look.slice()}));
 };

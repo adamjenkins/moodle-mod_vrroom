@@ -27,14 +27,26 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-/** The steps of a stop: on the way there, saying its line, waiting for the group to answer its question. */
-export const GROUP_STEPS = Object.freeze(['go', 'say', 'wait']);
+/**
+ * The steps of a stop: on the way there, saying its line, waiting for the group to answer its question, and then the lines on
+ * the way to the next stop, one after the other ("Yes, a suitcase!"; tourwalk.js stopLines()).
+ */
+export const GROUP_STEPS = Object.freeze(['go', 'say', 'wait', 'more1', 'more2', 'more3']);
+
+/**
+ * Which of a stop's lines a step says.
+ *
+ * @param {string} step
+ * @returns {number} 0: the stop's own; 1 to 3: those after it
+ */
+export const lineOfStep = (step) => (/^more[1-3]$/.test(step) ? Number(step.slice(4)) : 0);
 
 /**
  * How long (ms) the group waits: for everyone's answer at a question; and paused, once the teacher who paused has left the
- * room and no other teacher is there.
+ * room and no other teacher is there; and for whoever has the tour, when their link is down (a moment without it is no
+ * leaving).
  */
-export const GROUP = Object.freeze({answers: 90000, alone: 30000});
+export const GROUP = Object.freeze({answers: 90000, alone: 30000, gone: 8000});
 
 /** The most a run's number goes to before it starts again. */
 const RUNS = 1000;
@@ -55,7 +67,7 @@ export const packTour = (state) => [state.run, state.stop, state.step, state.pau
  * @returns {Object|null} {run, stop, step, paused, have, of}, or null: not one of this tour
  */
 export const unpackTour = (text, stops) => {
-    const found = /^([0-9]{1,3})\.([0-9]{1,2})\.([a-z]+)\.([01])\.([0-9]{1,3})-([0-9]{1,3})$/.exec(String(text));
+    const found = /^([0-9]{1,3})\.([0-9]{1,2})\.([a-z]+[1-3]?)\.([01])\.([0-9]{1,3})-([0-9]{1,3})$/.exec(String(text));
     if (!found || Number(found[2]) >= stops || !GROUP_STEPS.includes(found[3])) {
         return null;
     }
@@ -82,16 +94,17 @@ export const tourPeople = (people, starter) => {
  *
  * @param {number} stops How many stops the tour has.
  * @param {Object} [from] The state another browser had: {state (unpackTour()), starter}; a new driver goes on from it, and the
- *     riders say again what they have answered.
- * @returns {Object} {ask(who, word, people), tick(now), state(), starter()}
+ *     riders say again what they have answered, and those who left that they did.
+ * @param {number} [before] The number of the last run in this room: the next one has another.
+ * @returns {Object} {ask(who, word, people), tick(now), riders(people), state(), starter()}
  */
-export const createGroup = (stops, from = null) => {
+export const createGroup = (stops, from = null, before = 0) => {
     // {run, stop, step, paused, answered: Set of ids, off: Set of ids who left it, since (ms this step has lasted), alone (ms)}
     const begun = (run, stop, step, paused) => ({run: run, stop: stop, step: step, paused: paused, answered: new Set(),
-        off: new Set(), lasted: 0, alone: 0});
+        off: new Set(), lasted: 0, alone: 0, gone: 0, skip: false});
     let run = from && from.state ? begun(from.state.run, from.state.stop, from.state.step, from.state.paused) : null;
     let starter = run ? String(from.starter || '') : '';
-    let last = run ? run.run : 0;
+    let last = run ? run.run : before;
     let counted = {have: 0, of: 0};
     let at = null;
 
@@ -102,7 +115,7 @@ export const createGroup = (stops, from = null) => {
     };
 
     const goTo = (stop) => {
-        Object.assign(run, {stop: stop, step: 'go', lasted: 0, answered: new Set()});
+        Object.assign(run, {stop: stop, step: 'go', lasted: 0, answered: new Set(), skip: false});
     };
 
     /** Leave the current stop: for the next one, or home after the last. */
@@ -127,11 +140,57 @@ export const createGroup = (stops, from = null) => {
             return 'resume';
         },
         next: (stop) => (stop === run.stop && run.step !== 'go' ? moveOn() : ''),
+        // The line there is over: what comes after it, without waiting for its time or for answers.
+        on: (stop) => {
+            run.skip = stop === run.stop && run.step !== 'go';
+            return '';
+        },
         end: () => {
             run = null;
             starter = '';
             return 'end';
         },
+    };
+
+    /**
+     * Whether the group is not done with the line now: it is still read, or waits for answers; and someone who goes alone
+     * chooses for themselves where there is a choice.
+     *
+     * @param {Object} now As tick().
+     * @returns {boolean}
+     */
+    const stays = (now) => {
+        if (run.skip) {
+            return false;
+        }
+        if (run.step !== 'wait' && run.lasted < now.reading) {
+            return true;
+        }
+        if (lineOfStep(run.step)) {
+            return false;
+        }
+        if (now.question && counted.of > 0 && counted.have < counted.of) {
+            if (run.step === 'say') {
+                Object.assign(run, {step: 'wait', lasted: 0});
+            }
+            return run.lasted < GROUP.answers;
+        }
+        return !!now.choice && !!starter;
+    };
+
+    /**
+     * The stop's next line, or on to the next stop.
+     *
+     * @param {number} more How many lines come after the stop's own.
+     * @returns {string} 'more', 'go' or 'end'
+     */
+    const nextLine = (more) => {
+        const at = lineOfStep(run.step);
+        if (at >= Math.min(more, 3)) {
+            return moveOn();
+        }
+        Object.assign(run, {step: 'more' + (at + 1), lasted: 0, skip: false});
+        return 'more';
     };
 
     /**
@@ -162,7 +221,7 @@ export const createGroup = (stops, from = null) => {
             run.off.add(who);
             return '';
         },
-        on: (stop, who) => {
+        back: (stop, who) => {
             run.off.delete(who);
             return '';
         },
@@ -173,7 +232,7 @@ export const createGroup = (stops, from = null) => {
          * Someone asks for something. What they may not ask, or what is over already, changes nothing.
          *
          * @param {string} who
-         * @param {string} word start, pause, resume, end, next-<stop>, answered-<stop>, off, on
+         * @param {string} word start, pause, resume, end, next-<stop>, on-<stop> (its next line), answered-<stop>, off, back
          * @param {Object[]} people As tourPeople().
          * @returns {string} What happens now: 'go' (on to the state's stop), 'pause', 'resume', 'end', or ''
          */
@@ -199,7 +258,8 @@ export const createGroup = (stops, from = null) => {
             const {leads, riders} = tourPeople(people, starter);
             const stop = number === undefined ? null : Number(number);
             if (Object.hasOwn(LEADS, verb)) {
-                return leads(who) ? LEADS[verb](stop) : '';
+                // What a student paused they may go on with, a teacher who has come in or not.
+                return leads(who) || (verb === 'resume' && who === starter) ? LEADS[verb](stop) : '';
             }
             return Object.hasOwn(RIDES, verb) && riders.includes(who) ? RIDES[verb](stop, who) : '';
         },
@@ -208,8 +268,10 @@ export const createGroup = (stops, from = null) => {
          * One frame.
          *
          * @param {Object} now {ms (a clock, not summed frames: a slow page reads as fast), people, arrived (the guide is there),
-         *     reading (ms the line is read), question (whether the stop waits for an answer), busy (the guide cannot go on now)}
-         * @returns {string} What happens now: 'say' (it is there: speak), 'go' (on to the state's stop), 'end', 'resume', or ''
+         *     reading (ms the line is read), question (whether the stop waits for an answer), more (how many lines come after the
+         *     stop's own), choice (whether one chooses among replies there), busy (the guide cannot go on now)}
+         * @returns {string} What happens now: 'say' (it is there: speak), 'more' (the next line), 'go' (on to the state's stop),
+         *     'end', 'resume', or ''
          */
         tick(now) {
             const passed = at === null ? 0 : Math.max(0, now.ms - at);
@@ -218,11 +280,13 @@ export const createGroup = (stops, from = null) => {
                 return '';
             }
             const teachers = now.people.some((one) => one.teacher);
-            if (starter ? !now.people.some((one) => one.id === starter) : !count(now.people).length && !teachers) {
-                // Whoever had it has left, or nobody is there any more.
-                return LEADS.end();
-            }
             count(now.people);
+            if (starter ? !now.people.some((one) => one.id === starter) : !counted.of && !teachers) {
+                // Whoever had it has left, or nobody is there any more: it stands, and is over when they do not come back.
+                run.gone += passed;
+                return run.gone < GROUP.gone ? '' : LEADS.end();
+            }
+            run.gone = 0;
             if (run.paused) {
                 return stand(teachers || !!starter, passed);
             }
@@ -237,15 +301,7 @@ export const createGroup = (stops, from = null) => {
                 Object.assign(run, {step: 'say', lasted: 0});
                 return 'say';
             }
-            if (run.lasted < now.reading && run.step === 'say') {
-                return '';
-            }
-            const waits = now.question && counted.of > 0 && counted.have < counted.of;
-            if (waits && run.step === 'say') {
-                Object.assign(run, {step: 'wait', lasted: 0});
-                return '';
-            }
-            return waits && run.lasted < GROUP.answers ? '' : moveOn();
+            return stays(now) ? '' : nextLine(now.more || 0);
         },
 
         /**
@@ -255,6 +311,14 @@ export const createGroup = (stops, from = null) => {
          */
         state: () => (run ? {run: run.run, stop: run.stop, step: run.step, paused: run.paused, have: counted.have, of: counted.of}
             : null),
+
+        /**
+         * Who is on it now: taken along, or coming on foot, and has not left it.
+         *
+         * @param {Object[]} people
+         * @returns {string[]}
+         */
+        riders: (people) => (run ? tourPeople(people, starter).riders.filter((id) => !run.off.has(id)) : []),
 
         /**
          * The student who has it, or '' (a teacher's, or none).

@@ -1130,7 +1130,7 @@ export const createWorldSync = (o) => {
 
     /**
      * A set or talk intent: someone's claim on the room's day (room:dayclaim), a piece used up (use:), a character asked to
-     * lead the way (lead:), a contribution
+     * lead the way (lead:), something asked of a guided tour (tour:), a contribution
      * to the room's shared values (onShared: madd:, mset:, mdec:, tadd:, tp:), else a character's.
      *
      * @param {string} peerid
@@ -1143,6 +1143,11 @@ export const createWorldSync = (o) => {
             takeUseUp(peerid, intent[1].slice(4), intent[2]);
         } else if (intent[1].startsWith('lead:')) {
             takeLead(peerid, intent[1].slice(5), intent[2]);
+        } else if (intent[1].startsWith('tour:')) {
+            if (o.characters && o.characters.tour && typeof intent[2] === 'string') {
+                // Who may ask what is the group's to say (tourgroup.js), by the room's own list of people.
+                o.characters.tour.asked(intent[1].slice(5), peerid, intent[2]);
+            }
         } else if (typeof o.onShared === 'function' && SHARED_INTENT.test(intent[1])) {
             o.onShared(peerid, intent[1], intent[2]);
         } else {
@@ -1764,6 +1769,18 @@ export const createWorldSync = (o) => {
         askLead(id, place) {
             if (sharing() && !isAuthority()) {
                 send({i: [['set', 'lead:' + id, place]]});
+            }
+        },
+
+        /**
+         * This visitor asks something of the room's guided tour, when another browser walks its guide.
+         *
+         * @param {string} id The guide.
+         * @param {string} word tourgroup.js ask()
+         */
+        askTour(id, word) {
+            if (sharing() && !isAuthority()) {
+                send({i: [['set', 'tour:' + id, word]]});
             }
         },
 

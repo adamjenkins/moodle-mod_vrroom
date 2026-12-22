@@ -26,18 +26,30 @@
  * Which buttons the bar has now. One who must stay with the guide has the room's own Exit for a way out, and the bar's only
  * when the guide can get no further.
  *
- * @param {Object} state tour.js state for the bar {along, paused, aboard, stuck, follows}
- * @returns {string[]} Of 'pause', 'goon', 'follow', 'leave'
+ * In a live room whoever has the tour of the group moves it on and ends it for all; one who has left it may come back.
+ *
+ * @param {Object} state tour.js state for the bar {along, paused, aboard, stuck, follows, leads, left,
+ *     goes (the guide is on her way)}
+ * @returns {string[]} Of 'pause', 'goon', 'next', 'follow', 'leave', 'end'
  */
-export const barButtons = (state) => [state.paused ? 'goon' : 'pause']
-    .concat(state.aboard || state.follows || (state.along === 'stay' && state.paused) ? [] : ['follow'])
-    .concat(state.along !== 'stay' || state.stuck ? ['leave'] : []);
+export const barButtons = (state) => {
+    if (state.left) {
+        return ['follow'];
+    }
+    const first = state.paused ? 'goon' : 'pause';
+    if (state.leads) {
+        // On the way there is no line to leave yet.
+        return [first].concat(state.goes ? [] : ['next'], state.follows ? [] : ['follow'], 'end');
+    }
+    return [first].concat(state.aboard || state.follows || (state.along === 'stay' && state.paused) ? [] : ['follow'])
+        .concat(state.along !== 'stay' || state.stuck ? ['leave'] : []);
+};
 
 /**
  * The bar.
  *
- * @param {Object} env {stage (the element it goes in), words() → {bar, stop ({n}, {of}), pause, goon, follow ({name}), leave},
- *     press(button), announce(text)}
+ * @param {Object} env {stage (the element it goes in), words() → {bar, stop ({n}, {of}), pause, goon, next, follow ({name}),
+ *     leave, end, answers ({have}, {of})}, press(button), announce(text)}
  * @returns {Object} {show(state or null), dispose()}
  */
 export const createTourBar = (env) => {
@@ -49,8 +61,12 @@ export const createTourBar = (env) => {
     dots.className = 'vrroom-tourbar-dots';
     dots.setAttribute('role', 'img');
     bar.appendChild(dots);
+    // How many of the group have answered, for whoever has the tour: a number, no names.
+    const answers = document.createElement('span');
+    answers.className = 'vrroom-tourbar-answers d-none';
+    bar.appendChild(answers);
     const buttons = {};
-    ['pause', 'goon', 'follow', 'leave'].forEach((name) => {
+    ['pause', 'goon', 'next', 'follow', 'leave', 'end'].forEach((name) => {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'btn btn-sm btn-light vrroom-tourbar-btn d-none';
@@ -80,6 +96,13 @@ export const createTourBar = (env) => {
                     + (i === state.stop ? ' vrroom-tourbar-now' : '');
                 return dot;
             }));
+            answers.classList.toggle('d-none', !state.waits);
+            if (state.waits) {
+                answers.textContent = state.waits.join('/');
+                answers.setAttribute('aria-label', words.answers.replace('{have}', () => state.waits[0])
+                    .replace('{of}', () => state.waits[1]));
+                answers.setAttribute('role', 'img');
+            }
             const now = barButtons(state);
             const had = Object.keys(buttons).find((name) => buttons[name] === document.activeElement);
             Object.keys(buttons).forEach((name) => {

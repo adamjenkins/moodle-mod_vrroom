@@ -1,0 +1,154 @@
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * How a tour's guide gets to a stop (tour.js for one visitor, tourcrew.js for a whole live room): it finds the way once it is
+ * known where to stand there, waits for those who come on foot, and looks for another way when it is stopped.
+ *
+ * A walk is a plain object {guide (characters.js guideOf()), data (the character), tour (tourOf()), stop, line, way, sought,
+ * looked, stood, tried, stuck, waits}: the caller keeps its own things on it too.
+ *
+ * @module     vrroomruntime_builtin/tourwalk
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {LEAD, paceWith} from 'vrroomruntime_builtin/lead';
+
+/**
+ * How it walks: its pace when it carries (m/s); stopped on its way for stuck (s) it looks for another way, once, and then
+ * speaks from where it is; it stands still at most look (s) while where to stand at the next stop is still being worked out: a
+ * busy computer gets little of that done a frame.
+ */
+export const WALK = Object.freeze({pace: 1.35, stuck: 8, look: 1});
+
+/**
+ * The lines of a stop in the order they are said: its own, and up to three by first replies on the way to the next stop, or to
+ * the end.
+ *
+ * @param {Object} lines The dialogue's lines.
+ * @param {Object} tour tourOf()
+ * @param {number} stop
+ * @returns {string[]} Line ids.
+ */
+export const stopLines = (lines, tour, stop) => {
+    const next = tour.stops[stop + 1] ? tour.stops[stop + 1].line : null;
+    const found = [tour.stops[stop].line];
+    while (found.length < 4) {
+        const [first] = ((lines[found[found.length - 1]] || {}).replies || []);
+        if (!first || typeof first.next !== 'string' || first.next === next || !lines[first.next] || found.includes(first.next)) {
+            break;
+        }
+        found.push(first.next);
+    }
+    return found;
+};
+
+/**
+ * The guide's walks of a room.
+ *
+ * @param {Object} env {showing (tourride.js createShowing()) or null, changed(walk) (it is stuck, or no longer)}
+ * @returns {Object} {setOut(walk, stop), prepare(walk, first), go(walk, dt, sees) → whether it is there, or as near as it gets}
+ */
+export const createTourWalk = (env) => {
+    const lineOf = (walk) => walk.data.dialogue.lines[walk.tour.stops[walk.stop].line] || {};
+    const goalOf = (walk) => walk.tour.stops[walk.stop].at || lineOf(walk).point;
+
+    /**
+     * Find the way to the stop, once it is known where to stand there; after WALK.look that is worked out at once.
+     *
+     * @param {Object} walk
+     * @param {number} dt Seconds.
+     * @returns {boolean} false while that is still being looked for
+     */
+    const seek = (walk, dt) => {
+        const shows = walk.tour.stops[walk.stop].at ? null : walk.guide.target(lineOf(walk).point);
+        walk.looked += dt;
+        if (shows && env.showing && walk.looked < WALK.look && !env.showing.ready(shows)) {
+            return false;
+        }
+        walk.sought = true;
+        walk.way = walk.guide.wayTo(goalOf(walk));
+        walk.stuck = !walk.way;
+        env.changed(walk);
+        return true;
+    };
+
+    return {
+        setOut(walk, stop) {
+            Object.assign(walk, {stop: stop, line: walk.tour.stops[stop].line, way: null, sought: false, looked: 0, stood: 0,
+                tried: false, stuck: false, waits: false});
+        },
+
+        /**
+         * Begin to look for where to stand at each stop from one on.
+         *
+         * @param {Object} walk
+         * @param {number} first
+         */
+        prepare(walk, first) {
+            if (!env.showing) {
+                return;
+            }
+            env.showing.forget();
+            let from = walk.guide.at();
+            walk.tour.stops.slice(first).filter((stop) => !stop.at).forEach((stop) => {
+                const shows = walk.guide.target((walk.data.dialogue.lines[stop.line] || {}).point);
+                if (shows) {
+                    env.showing.prepare(shows, from);
+                    from = shows;
+                }
+            });
+        },
+
+        /**
+         * Walk on for a frame.
+         *
+         * @param {Object} walk
+         * @param {number} dt Seconds.
+         * @param {Function|null} sees (way) → {gap (m), pace (m/s), ahead} of those who come on foot; null when it carries them
+         * @returns {boolean}
+         */
+        go(walk, dt, sees) {
+            if (!walk.sought && !seek(walk, dt)) {
+                walk.guide.stand(dt);
+                return false;
+            }
+            if (!walk.way) {
+                return true;
+            }
+            const seen = sees ? sees(walk.way) : {gap: 0, ahead: false};
+            if (sees && !seen.ahead && seen.gap > (walk.waits ? LEAD.near : LEAD.behind)) {
+                // They are behind: it stands, turns to them and beckons, once, and waits as long as they like.
+                walk.guide.wait(!walk.waits, dt);
+                walk.waits = true;
+                return false;
+            }
+            walk.waits = false;
+            const at = walk.guide.at();
+            const there = walk.guide.walk(walk.way, dt, sees ? paceWith(seen.pace, seen.gap, seen.ahead) : WALK.pace);
+            const now = walk.guide.at();
+            walk.stood = Math.hypot(now[0] - at[0], now[2] - at[2]) > 0.001 ? 0 : walk.stood + dt;
+            if (!there && walk.stood > WALK.stuck) {
+                walk.way = walk.tried ? null : walk.guide.wayTo(goalOf(walk));
+                walk.stuck = walk.tried || !walk.way;
+                walk.tried = true;
+                walk.stood = 0;
+                env.changed(walk);
+            }
+            return there;
+        },
+    };
+};
