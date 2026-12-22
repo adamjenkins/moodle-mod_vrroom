@@ -1983,6 +1983,35 @@ const drawTeeth = (ctx, spec, top, bottom, w, c) => {
 };
 
 /**
+ * How far a look's mouth reaches (BASE_WIDTH px, before the feature scale): half its width and how low its lower lip goes
+ * under the mouth's height, closed, and opened wide in speech. A beard's hair begins there (avatarhair).
+ *
+ * @param {Object} look Appearance.
+ * @returns {{half: number, low: number, openhalf: number, openlow: number}}
+ */
+export const mouthReach = (look) => {
+    const style = look && Object.prototype.hasOwnProperty.call(MOUTH_SPECS, look.mouth) ? look.mouth : 'smile';
+    const spec = MOUTH_SPECS[style];
+    // As drawMouth() draws each kind, with its lips and outline.
+    const reach = {openhalf: 22 * spec.open + 3.5, openlow: 17 + (spec.kind === 'lips' ? 6 : 4)};
+    if (spec.kind === 'teeth') {
+        // The bottom of grinPath()'s curve, its lips a quarter bigger.
+        return {...reach, half: spec.w * 1.12 + 1, low: (spec.depth * 0.75 - 0.25) * 1.25 + 1.5};
+    }
+    if (spec.kind === 'lips') {
+        return {...reach, half: spec.w + 1, low: spec.bottom * 1.09 + 1.2};
+    }
+    if (spec.kind === 'oh') {
+        return {...reach, half: 11, low: 16};
+    }
+    const line = mouthLine(style);
+    const lips = look && LIP_COLOURS[look.lips] ? 7 : 5.8;
+    return {...reach, half: Math.max(...line.map((p) => Math.abs(p[0]))) + 2,
+        // (A tongue hangs over the beard.)
+        low: Math.max(...line.map((p) => p[1])) + lips};
+};
+
+/**
  * Draw the mouth: the chosen mouth closed, or speaking (open > 0: the opening grows with the voice,
  * so the lips move).
  *

@@ -4043,7 +4043,10 @@ export const createAvatar = (THREE, appearance, options) => {
         consts: Object.assign({HEAD_RADIUS: HEAD_RADIUS, HEAD_HALF: HEAD_HALF, EYE_X: EYE_X, EYE_Y: EYE_Y, NOSE_Y: NOSE_Y,
             MOUSTACHE_Y: MOUSTACHE_Y, MOUTH_Y: MOUTH_Y, SCREEN_WIDTH: SCREEN_WIDTH, SCREEN_HEIGHT: SCREEN_HEIGHT,
             SCREEN_Y: SCREEN_Y, EAR_CUT: EAR_CUT, EAR_PHIS: EAR_PHIS, EAR_COLUMNS: EAR_COLUMNS, BUZZ_TAPER: BUZZ_TAPER,
-            GLASSES_COLOUR: GLASSES_COLOUR, DESIGNED_HEAD: DESIGNED_HEAD}, faceHeights(look)),
+            GLASSES_COLOUR: GLASSES_COLOUR, DESIGNED_HEAD: DESIGNED_HEAD,
+            // The mouth's reach under its height (FACE.mouthReach()), in metres.
+            MOUTH: Object.fromEntries(Object.entries(FACE.mouthReach(look)).map(([key, px]) =>
+                [key, px * FEATURE.mouth * SCREEN_WIDTH / FACE_WIDTH]))}, faceHeights(look)),
         screenBend: screenBend,
     });
 

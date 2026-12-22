@@ -1687,6 +1687,12 @@ export const buildHair = (kit, style, shape, options) => {
 /** How far the chin of a beard drops as the mouth opens fully (m, buildBeard()'s jaw morph). */
 export const JAW_DROP = 0.007;
 
+/** The thickest hair right under the drawn lips (m): under the face drawn over the skin (avatarmodel SKIN_LIFT, 3.5 mm). */
+const MOUTH_LIFT = 0.0016;
+
+/** How far under the drawn lower lip a beard's hair begins (m): no skin between them. */
+const LIP_OVER = 0.0035;
+
 /** How far one unit of x is in units of v. */
 const X_TO_V = PI / 2;
 
@@ -1862,7 +1868,7 @@ const BEARDS = {
     horseshoe: {parts: [classicMoustache(1), region({x0: 0.13, x1: 0.215, top: () => -0.17,
         bottom: (x) => -0.7 + 0.04 * Math.abs(x - 0.17) / 0.045, t: () => 0.005, soft: [0.02, 0.02, 0.02], fade: 0.05,
         cols: 4, rows: 12})]},
-    soulpatch: {parts: [region({front: true, x1: 0.055, top: () => -0.32, bottom: (x) => -0.46 + 1.8 * x,
+    soulpatch: {parts: [region({front: true, under: true, x1: 0.055, top: () => -0.32, bottom: (x) => -0.46 + 1.8 * x,
         t: () => 0.003, soft: [0.012, 0.02, 0.02], fade: 0.01, cols: 8, rows: 4})]},
     // The chin beard: from under the lip round the chin, widest at the mouth corners, full in the middle, its lower
     // edge turned under the chin; with a moustache.
@@ -1873,10 +1879,10 @@ const BEARDS = {
     vandyke: {parts: [
         moustache((x) => -0.155 + 0.06 * smooth(0.1, 0.24, x) ** 1.5, (x) => 0.04 * (1 - 0.55 * x / 0.24), 0.24,
             () => 0.0055, {dip: 0.016, cols: 16}),
-        region({x1: 0.15, top: (x) => -0.32 + 0.02 * (x / 0.15) ** 2, bottom: (x) => jawCurve(0) - 0.08 + 1.2 * x * x / 0.15,
+        region({x1: 0.15, top: (x) => -0.265 - 0.03 * (x / 0.15) ** 2, bottom: (x) => jawCurve(0) - 0.08 + 1.2 * x * x / 0.15,
             t: beardThickness(0.005, 0.013), soft: [0.025, 0.02, 0.04], fade: 0.05, close: true, cols: 12, rows: 12})]},
     circle: {parts: [classicMoustache(1), region({x1: 0.25,
-        top: curve([[0, -0.315], [0.15, -0.31], [0.205, -0.26], [0.25, -0.19]]),
+        top: curve([[0, -0.265], [0.1, -0.27], [0.15, -0.285], [0.205, -0.25], [0.25, -0.19]]),
         bottom: (x) => jawCurve(x) - 0.02 + 0.2 * (x / 0.25) ** 2.5, t: beardThickness(0.005, 0.012),
         soft: [0.02, 0.02, 0.03], fade: 0.05, tufts: 0.02, count: 12, close: true, cols: 18, rows: 12})]},
     sideburns: {parts: [region({x0: 0.79, x1: EAR_X, top: () => 0.24, bottom: (x) => -0.36 - 0.08 * (x - 0.79) / 0.17,
@@ -2011,26 +2017,35 @@ const moustacheFit = (kit, shape, warp, part) => {
     return fitted;
 };
 
+/**
+ * The height v at which the middle of the face is at a height y: halve till it is there.
+ *
+ * @param {Object} kit The avatarmodel kit.
+ * @param {string} shape Head shape.
+ * @param {number} y Height in the head (m).
+ * @returns {number}
+ */
+const heightAt = (kit, shape, y) => {
+    let low = -1;
+    let high = 1;
+    for (let i = 0; i < 24; i++) {
+        const mid = (low + high) / 2;
+        const e = Math.sqrt(Math.max(0, 1 - mid * mid));
+        if (kit.headPoint(shape, 0, mid, -e, 1)[1] < y) {
+            low = mid;
+        } else {
+            high = mid;
+        }
+    }
+    return low;
+};
+
 const layoutWarp = (kit, shape) => {
     const C = kit.consts || {};
     if (C.NOSE_Y === undefined || C.MOUTH_Y === undefined) {
         return (x, v) => v;
     }
-    // The height v at which the middle of the face is at a height y (m): halve till it is there.
-    const vAt = (y) => {
-        let low = -1;
-        let high = 1;
-        for (let i = 0; i < 24; i++) {
-            const mid = (low + high) / 2;
-            const e = Math.sqrt(Math.max(0, 1 - mid * mid));
-            if (kit.headPoint(shape, 0, mid, -e, 1)[1] < y) {
-                low = mid;
-            } else {
-                high = mid;
-            }
-        }
-        return low;
-    };
+    const vAt = (y) => heightAt(kit, shape, y);
     const chin = -0.86;
     const temple = 0.3;
     const from = [chin, vAt(-0.022), vAt(-0.006), temple];
@@ -2068,6 +2083,25 @@ const beardMaterial = (kit, spec, options) => {
         emissiveIntensity: skinmat.emissiveIntensity || 0, roughness: skinmat.roughness || 0.75} : {roughness: 0.92};
     return kit.bm(new THREE.MeshStandardMaterial(Object.assign({color: 0xffffff, vertexColors: true, metalness: 0,
         side: THREE.DoubleSide}, glow)));
+};
+
+/**
+ * The mouth a beard goes round.
+ *
+ * @param {Object} kit The avatarmodel kit.
+ * @param {string} shape Head shape.
+ * @param {boolean} plate The face is on a screen: nothing to go round.
+ * @returns {Object} {reach (avatarmodel's consts MOUTH: half its width and its lower lip, closed and in speech, m), mouthY,
+ *     speechY (how low the mouth goes in speech, the chin's hair going down with the jaw), lid (the heights v under the
+ *     middle of the lower lip, where the hair begins, and at the corners of the mouth)}
+ */
+const mouthGround = (kit, shape, plate) => {
+    const C = kit.consts || {};
+    const reach = C.MOUTH || {half: 0.02, low: 0.014, openhalf: 0.03, openlow: 0.024};
+    const mouthY = C.MOUTH_Y !== undefined ? C.MOUTH_Y : -0.022;
+    const lipY = mouthY - reach.low;
+    return {reach, mouthY, lipY, speechY: Math.min(lipY, mouthY - reach.openlow + JAW_DROP),
+        lid: plate ? [1, 1] : [heightAt(kit, shape, lipY + LIP_OVER), heightAt(kit, shape, mouthY)]};
 };
 
 /**
@@ -2113,6 +2147,18 @@ export const buildBeard = (kit, style, shape, options) => {
     const skin = options && options.skin && options.skin.color ? options.skin.color.clone() :
         new THREE.Color(skinHex(kit, look) || '#c99266');
     const warp = layoutWarp(kit, shape);
+    // The mouth this hair goes round on a drawn face.
+    const {reach, mouthY, lipY, speechY, lid} = mouthGround(kit, shape, plate);
+    /**
+     * The highest a beard goes at a place across: it follows the lower lip, from corner to corner.
+     *
+     * @param {number} X Across (signed).
+     * @returns {number} v (1 beside the mouth: anywhere).
+     */
+    const underLips = (X) => {
+        const across = Math.abs(Math.sin(X * X_TO_V)) * 0.11 / reach.half;
+        return across < 1 ? lid[0] + (lid[1] - lid[0]) * across * across : 1;
+    };
     /**
      * The point of the skin at (X, v), the height moved with the face layout (layoutWarp()).
      *
@@ -2121,14 +2167,34 @@ export const buildBeard = (kit, style, shape, options) => {
      * @returns {number[]}
      */
     let fit = null;
+    // Whether the part being built is a moustache (fitted between the nose and the mouth).
+    let fitted = false;
     const skinAt = (X, v) => {
-        const w = fit ? fit(warp(Math.abs(X), v)) : warp(Math.abs(X), v);
+        let w = fit ? fit(warp(Math.abs(X), v)) : warp(Math.abs(X), v);
+        if (!plate && !fitted && !spec.stubble) {
+            w = Math.min(w, underLips(X));
+        }
         const e = Math.sqrt(Math.max(0, 1 - w * w));
         return kit.headPoint(shape, e * Math.sin(X * X_TO_V), w, -e * Math.cos(X * X_TO_V), 1);
     };
     /**
+     * Hair round the mouth of a drawn face stays under the drawn lips, which lie SKIN_LIFT over the skin, and gets its
+     * thickness further away.
+     *
+     * @param {number[]} p Skin point.
+     * @param {number} lift Height above the skin (m).
+     * @returns {number}
+     */
+    const besideMouth = (p, lift) => {
+        const away = Math.max(0, speechY - p[1], Math.abs(p[0]) - reach.openhalf);
+        // Under the lip it is never thinner than the flat faces of a boxy head stand out: its edge is behind the lips.
+        // (Not stubble, which lies flat under a beard worn with it.)
+        const least = !spec.stubble && Math.abs(p[0]) < reach.half ? MOUTH_LIFT : 0;
+        return Math.min(Math.max(lift, least), MOUTH_LIFT + 0.6 * away);
+    };
+    /**
      * Where a point of a part goes: lifted off the skin, a long beard falling, and pressed in behind
-     * the screen where it would come in front of it.
+     * the screen (or the drawn face, over the mouth: a moustache) where it would come in front of it.
      *
      * @param {number[]} p Skin point.
      * @param {number} v Height.
@@ -2137,13 +2203,16 @@ export const buildBeard = (kit, style, shape, options) => {
      * @returns {number[]}
      */
     const place = (p, v, x, lift) => {
-        let q = V.add(p, V.mul(V.norm(p), 0.0012 + lift));
+        // Until 2026-12-22 a drawn face's beard was pressed in behind the flat screen too, which lies inside the chin of
+        // a head with a form: a bald patch under the mouth.
+        const free = !plate && !fitted;
+        let q = V.add(p, V.mul(V.norm(p), 0.0012 + (free ? besideMouth(p, lift) : lift)));
         if (hang) {
             const k = smooth(-0.45, -0.88, v) * (1 - 0.6 * Math.min(1, x * x));
             q = [q[0] * (1 - 0.3 * k), q[1] - hang * k, q[2] - 0.45 * hang * k];
         }
         const out = Math.max(Math.abs(q[0]) - screen.halfx, q[1] - screen.top, screen.bottom - q[1]);
-        const w = 1 - smooth(0, 0.012, out);
+        const w = free ? 0 : 1 - smooth(0, 0.012, out);
         const limit = screen.z(q[0], q[1]) + 0.0016;
         if (w > 0 && q[2] < limit) {
             q[2] += (limit - q[2]) * w;
@@ -2197,6 +2266,12 @@ export const buildBeard = (kit, style, shape, options) => {
     const addPart = (part, n) => {
         // A moustache is fitted between the nose base and the mouth line (moustacheFit()).
         fit = part.moustache ? moustacheFit(kit, shape, warp, part) : null;
+        fitted = !!part.moustache;
+        if (part.under && !plate) {
+            // From just under the lower lip, whatever the mouth.
+            const down = heightAt(kit, shape, lipY - 0.001) - warp(0, part.top(0));
+            fit = (v) => v + Math.min(0, down);
+        }
         const across = part.x0 > 0 ? [-1, 1] : [0];
         across.forEach((side) => {
             /**
@@ -2312,7 +2387,6 @@ export const buildBeard = (kit, style, shape, options) => {
     kinds.forEach((kind) => {
         kind.material = beardMaterial(kit, kind.spec, options);
     });
-    const mouthY = (kit.consts && kit.consts.MOUTH_Y !== undefined) ? kit.consts.MOUTH_Y : -0.022;
     /**
      * The jaw (JAW_DROP): one morph target that moves what is under the mouth down and a little back as the mouth opens
      * (avatarmodel sets its influence to how open the mouth is drawn), nothing above the mouth or towards the ears.

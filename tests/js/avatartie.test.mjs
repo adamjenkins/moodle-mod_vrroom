@@ -61,6 +61,9 @@ const wearing = (look, see) => {
     const others = [];
     a.group.traverse((o) => {
         if (o.isMesh && ['torsobody', 'costumepart'].includes(o.name)) {
+            // The avatar's meshes are never picked in a room (their raycast() does nothing): here they are, from both sides.
+            delete o.raycast;
+            o.material.side = THREE.DoubleSide;
             others.push(o);
         }
     });
