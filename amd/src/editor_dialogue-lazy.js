@@ -16,8 +16,8 @@
 
 /**
  * A character's conversation as a teacher edits it (the room editor's form, editor_characters.js): pure functions over
- * the scene's dialogue {start, lines: {id: {text, gesture?, replies?: [{text, next} | {text, end}]}}}, with the same
- * limits as scene_validator.
+ * the scene's dialogue {start, lines: {id: {text, gesture?, point?, replies?: [{text, next} | {text, end}]}}}, with
+ * the same limits as scene_validator.
  *
  * Endings are named by the teacher ("Checked in"); they are stored as ids with underscores for spaces ("Checked_in")
  * and shown back with spaces. A reached ending is the task target '<character id>-<ending>'.
@@ -56,6 +56,10 @@ export const normalise = (dialogue, first = '') => {
         lines[id] = {text: String(line.text || '')};
         if (line.gesture) {
             lines[id].gesture = String(line.gesture);
+        }
+        if (line.point !== undefined && line.point !== null && line.point !== '') {
+            // What a pointing line points at (a door zone, a thing, or [x, y, z]): kept, so saving here never drops it.
+            lines[id].point = JSON.parse(JSON.stringify(line.point));
         }
         if (Array.isArray(line.replies) && line.replies.length) {
             lines[id].replies = line.replies.map((r) => {

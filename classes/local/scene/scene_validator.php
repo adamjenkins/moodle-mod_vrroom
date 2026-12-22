@@ -596,7 +596,21 @@ final class scene_validator {
             room_items::check($scene['items'], $errors);
             $items = array_fill_keys(array_column(room_items::of($scene), 'id'), true);
         }
-        self::validate_characters($scene['characters'] ?? [], $checkid, $errors, ['times' => $times, 'items' => $items]);
+        // What a pointing line may point at: the scene's zones and things, by id.
+        $pointable = [];
+        foreach (['zones', 'interactables'] as $list) {
+            foreach (is_array($scene[$list] ?? null) ? $scene[$list] : [] as $entry) {
+                if (is_array($entry) && is_string($entry['id'] ?? null)) {
+                    $pointable[$entry['id']] = true;
+                }
+            }
+        }
+        self::validate_characters(
+            $scene['characters'] ?? [],
+            $checkid,
+            $errors,
+            ['times' => $times, 'items' => $items, 'pointable' => $pointable]
+        );
         if (array_key_exists('houserules', $scene)) {
             $spawnids = [];
             foreach ($spawns as $spawn) {
@@ -1152,6 +1166,22 @@ final class scene_validator {
     }
 
     /**
+     * Whether a dialogue line's point names something to point at: a zone or thing of the scene by id, or a room
+     * position [x, y, z].
+     *
+     * @param mixed $point the line's point
+     * @param array $pointable id => true (the scene's zones and things)
+     * @return bool
+     */
+    private static function pointable($point, array $pointable): bool {
+        if (is_string($point)) {
+            return isset($pointable[$point]);
+        }
+        return is_array($point) && array_is_list($point) && count($point) === 3
+            && count(array_filter($point, fn($v) => (is_int($v) || is_float($v)) && is_finite((float)$v))) === 3;
+    }
+
+    /**
      * Check a scene's characters (scripted people): id, name, look (a costume id or an avatar design), place (a
      * position and yaw, or a spot of the room by name), routine, a dialogue (lines by id: text, optional gesture,
      * up to MAX_REPLIES replies each leading to another line or an ending), persona and goal (for a character brain's
@@ -1161,7 +1191,7 @@ final class scene_validator {
      * @param callable $checkid checks an id is valid and unique in the scene
      * @param string[] $errors errors, appended to
      * @param array $context the conditions' context for a dialogue's starts and replies (conditions::check(): the clock's
-     *     times, the room's items)
+     *     times, the room's items), and pointable: the ids a line's point may name (the scene's zones and things)
      */
     private static function validate_characters($characters, callable $checkid, array &$errors, array $context = []): void {
         // Any number: more than MAX_CHARACTERS is a warning in the room editor, not a refusal (owner's rule on limits).
@@ -1283,6 +1313,10 @@ final class scene_validator {
                         'mod_vrroom',
                         (object)['at' => $at, 'list' => implode(', ', self::GESTURES)]
                     );
+                }
+                if (array_key_exists('point', $line) && !self::pointable($line['point'], $context['pointable'] ?? [])) {
+                    // What the line's point gesture points at (characters.js pointOptions()).
+                    $errors[] = get_string('scenecheck_line_point', 'mod_vrroom', $at);
                 }
                 $replies = $line['replies'] ?? [];
                 if (!is_array($replies) || !array_is_list($replies) || count($replies) > self::MAX_REPLIES) {

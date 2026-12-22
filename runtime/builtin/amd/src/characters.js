@@ -219,8 +219,13 @@ export const scriptedSource = (dialogue, options = {}) => {
         if (!line) {
             return withItems({text: '', gesture: '', replies: [], ending: ''}, shown);
         }
-        return withItems({text: fill(String(line.text || '')), gesture: String(line.gesture || ''),
-            replies: offered.map((r) => fill(String(r.text || ''))), ending: ''}, shown);
+        const out = {text: fill(String(line.text || '')), gesture: String(line.gesture || ''),
+            replies: offered.map((r) => fill(String(r.text || ''))), ending: ''};
+        if (line.point !== undefined && line.point !== null && line.point !== '') {
+            // What a pointing line points at (pointOptions()).
+            out.point = line.point;
+        }
+        return withItems(out, shown);
     };
     return {
         start: () => turn(startLineOf(dialogue, factsNow())),
@@ -242,6 +247,53 @@ export const scriptedSource = (dialogue, options = {}) => {
             return turn(reply.next, shown);
         },
     };
+};
+
+/** @var {number} How fast (degrees a second) a character turns to what it points at. */
+const POINT_TURN = 360;
+
+/** @var {number} How high (m) above the floor a point on the floor is pointed at: about a door's handle. */
+const POINT_HEIGHT = 1.2;
+
+/**
+ * Where a character points as it says a line: the room point that line's point names, and the facing that brings it in
+ * front of the body (the arm points ahead and to the sides, never behind it: live/avatarmotion gestureFrame()). A line
+ * names a zone of the scene (a street's doors are zones), a thing (an interactable: a portal, a hotspot), or a room
+ * position [x, y, z]; a zone is pointed at at its centre, a thing or a position on the floor at POINT_HEIGHT.
+ * Before, a point had nothing to aim at, and the arm went forward and a little right of whoever the character faced:
+ * Market Street's hotel doorman sent a visitor asking for the café the wrong way (the owner, 2026-12-22).
+ *
+ * @param {Object} turn The turn ({gesture, point}).
+ * @param {number[]} at The character's feet.
+ * @param {Object} doc The scene ({zones, interactables}).
+ * @returns {Object} {target: [x, y, z] (room), facing (degrees, as an item's rotation y)}, or {} when the line points
+ *     at nothing the room has (the arm then points ahead, as before)
+ */
+export const pointOptions = (turn, at, doc) => {
+    if (!turn || turn.gesture !== 'point' || turn.point === undefined || !Array.isArray(at)) {
+        return {};
+    }
+    const ref = turn.point;
+    const scene = doc && typeof doc === 'object' ? doc : {};
+    let target = null;
+    if (Array.isArray(ref) && ref.length === 3 && ref.every((v) => Number.isFinite(Number(v)))) {
+        target = ref.map(Number);
+        target[1] = Math.max(target[1], at[1] + POINT_HEIGHT * 0.5);
+    } else if (typeof ref === 'string') {
+        const zone = (Array.isArray(scene.zones) ? scene.zones : []).find((z) => z && z.id === ref && Array.isArray(z.center));
+        const thing = (Array.isArray(scene.interactables) ? scene.interactables : [])
+            .find((t) => t && t.id === ref && Array.isArray(t.position));
+        if (zone) {
+            target = zone.center.map(Number);
+        } else if (thing) {
+            target = thing.position.map(Number);
+            target[1] = Math.max(target[1], at[1] + POINT_HEIGHT);
+        }
+    }
+    if (!target || target.some((v) => !Number.isFinite(v)) || Math.hypot(target[0] - at[0], target[2] - at[2]) < 0.05) {
+        return {};
+    }
+    return {target: target, facing: Math.atan2(target[0] - at[0], target[2] - at[2]) * 180 / Math.PI};
 };
 
 /**
@@ -478,6 +530,8 @@ export const createCharacters = (THREE, env) => {
     const raycaster = new THREE.Raycaster();
     const corner = new THREE.Vector3();
     let people = [];
+    // The current scene (for what a line points at).
+    let scene = null;
     let token = 0;
     let open = null;
     // The last click on a character, {id, at (ms)}: a quick second one while it talks is a poke.
@@ -936,7 +990,12 @@ export const createCharacters = (THREE, env) => {
         bubble.classList.remove('d-none');
         if (person.avatar) {
             if (turn.gesture && person.avatar.gesture) {
-                person.avatar.gesture(turn.gesture, {});
+                const aim = pointOptions(turn, person.at, scene);
+                const ms = person.avatar.gesture(turn.gesture, aim.target ? {target: aim.target} : {});
+                if (aim.target) {
+                    // Turned to what it points at while the arm is out (update()), then back to the visitor.
+                    person.pointing = {facing: aim.facing, target: aim.target, until: Date.now() + (Number(ms) || 1800)};
+                }
                 if (typeof env.onGesture === 'function') {
                     // The others see the gesture (not the line); the numbered word comes back from the driver.
                     seengesture.set(person.data.id, env.onGesture(person.data.id, turn.gesture));
@@ -1214,6 +1273,7 @@ export const createCharacters = (THREE, env) => {
          */
         setRoom(root, doc, environment) {
             clear();
+            scene = doc || null;
             const list = root && doc && Array.isArray(doc.characters) ? doc.characters : [];
             if (!list.length) {
                 return;
@@ -1532,6 +1592,22 @@ export const createCharacters = (THREE, env) => {
                     person.avatar.update(nowms);
                     return;
                 }
+                if (person.pointing && Date.now() < person.pointing.until && !person.seated) {
+                    // Pointing: the body turns to what it points at, fast, the head with it.
+                    const t = person.pointing;
+                    let delta = ((t.facing - person.facing + 540) % 360) - 180;
+                    delta = Math.max(-POINT_TURN * dt, Math.min(POINT_TURN * dt, delta));
+                    if (Math.abs(delta) > 0.01) {
+                        person.facing += delta;
+                        pose(person);
+                    }
+                    if (person.avatar.lookAt) {
+                        person.avatar.lookAt(t.target.slice());
+                    }
+                    person.avatar.update(nowms);
+                    return;
+                }
+                person.pointing = null;
                 // Whom it faces: in a shared world, the person the driver chose; else this visitor when near.
                 let target = null;
                 if (sharedFacing()) {

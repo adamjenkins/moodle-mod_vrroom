@@ -2330,6 +2330,7 @@ $string['scenecheck_key_true_false'] = '{$a->where}.{$a->key} must be true or fa
 $string['scenecheck_kind_reserved_unknown_kind'] = '{$a->where}.kind "{$a->kind}" is reserved or unknown (kind reserved)';
 $string['scenecheck_label_1_characters'] = '{$a->where}.label must be 1 to {$a->max} characters';
 $string['scenecheck_line_id_text'] = '{$a} must have an id and text';
+$string['scenecheck_line_point'] = '{$a}.point must name a zone or thing of this room by its id, or be a position [x, y, z]';
 $string['scenecheck_look_costume_avatar'] = '{$a}.look must be {costume} or {avatar}';
 $string['scenecheck_mass_number_greater_than'] = '{$a}.mass must be a number greater than 0 (at least 1.2e-38, the smallest the physics engine computes with)';
 $string['scenecheck_mass_too_large_most'] = '{$a}.mass is too large (at most 3.4e38, the largest 32-bit float the physics engine computes with)';

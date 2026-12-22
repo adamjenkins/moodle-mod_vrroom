@@ -349,6 +349,32 @@ JSON
     }
 
     /**
+     * A line that points says at what (characters.js pointOptions()): a zone or thing of the scene by id, or a room
+     * position. Market Street's doorman pointed the wrong way with nothing to point at (2026-12-22).
+     */
+    public function test_a_line_points_at_a_zone_a_thing_or_a_position(): void {
+        $scene = self::valid_scene();
+        $line = ['text' => 'The vase is over there.', 'gesture' => 'point', 'replies' => [['text' => 'Thanks', 'end' => 'done']]];
+        $character = ['id' => 'c-guide', 'name' => 'Guide', 'place' => ['position' => [0, 0, 5], 'yaw' => 180],
+            'dialogue' => ['start' => 'hello', 'lines' => ['hello' => $line]]];
+        foreach (['a zone' => 'z-1', 'a thing' => 'h-1', 'a position' => [-3, 1.2, 9.5]] as $case => $point) {
+            $character['dialogue']['lines']['hello']['point'] = $point;
+            $scene['characters'] = [$character];
+            $this->assertSame([], scene_validator::validate($scene), $case);
+        }
+        $wrong = ['an id the room lacks' => 'door-nowhere', 'two numbers' => [1, 2], 'not numbers' => [1, 'x', 2]];
+        foreach ($wrong as $case => $point) {
+            $character['dialogue']['lines']['hello']['point'] = $point;
+            $scene['characters'] = [$character];
+            $this->assertContains(
+                get_string('scenecheck_line_point', 'mod_vrroom', 'characters[0].dialogue.lines.hello'),
+                scene_validator::validate($scene),
+                $case
+            );
+        }
+    }
+
+    /**
      * House rules (2026-12-13): a zone of the room, what clears it, who enforces it, the strikes, warnings and reset.
      */
     public function test_houserules(): void {
