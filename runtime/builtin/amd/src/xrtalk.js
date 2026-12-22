@@ -72,6 +72,9 @@ const OUTSIDE = 0.75;
 /** Seconds between two looks at the bubble. */
 const LOOK = 0.1;
 
+/** The most of what the room says that waits to be read. */
+const WAITING = 3;
+
 /** The least time something the room says stays (s). */
 const LEAST = 4;
 
@@ -205,8 +208,8 @@ export const createXrTalk = (THREE, env) => {
     let page = 0;
     let place = null;
     let stripped = '';
-    // What the room itself says there: {text, left (seconds)}.
-    let notice = null;
+    // What the room itself says there, one after another: {text, left (seconds)}.
+    let notices = [];
     let stripyaw = null;
     let wait = 0;
     let pulse = 0;
@@ -331,6 +334,7 @@ export const createXrTalk = (THREE, env) => {
     };
 
     const showPassing = () => {
+        const notice = notices[0];
         const element = notice ? null : env.passing();
         const parts = element && isShown(element, element) ? Array.from(element.children).map((one) => one.textContent.trim()) : [];
         const text = notice ? notice.text : parts.filter((part) => part).join(': ');
@@ -396,8 +400,9 @@ export const createXrTalk = (THREE, env) => {
         update(dt) {
             const seconds = Number(dt) || 0;
             wait -= seconds;
-            if (notice && (notice.left -= seconds) <= 0) {
-                notice = null;
+            if (notices.length) {
+                notices[0].left -= seconds;
+                notices = notices.filter((notice) => notice.left > 0);
             }
             if (wait <= 0) {
                 wait = LOOK;
@@ -411,13 +416,16 @@ export const createXrTalk = (THREE, env) => {
         },
 
         /**
-         * Something the room says, low in the view for as long as it takes to read.
+         * Something the room says, low in the view for as long as it takes to read; the next waits for it.
          *
          * @param {string} text The words.
          * @param {number} [seconds] How long.
          */
         say(text, seconds = Math.max(LEAST, readingTime(text, false) / 1000)) {
-            notice = {text: text, left: seconds};
+            if (!notices.length || notices[notices.length - 1].text !== text) {
+                // A student who falls behind hears the latest ones.
+                notices = notices.slice(0, 1).concat(notices.slice(1).slice(-(WAITING - 1)), {text: text, left: seconds});
+            }
             wait = 0;
         },
 

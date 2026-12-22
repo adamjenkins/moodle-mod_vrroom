@@ -173,6 +173,16 @@ test('What the room says is a strip in the view for its time, before a line in p
     assert.ok(r.talk.state().passing, 'still there after 3.8 s');
     r.run(12);
     assert.equal(r.talk.state().passing, '');
+    // The next line waits until the first has been read; the same one twice is said once.
+    r.talk.say('One.', 2);
+    r.talk.say('Two.', 2);
+    r.talk.say('Two.', 2);
+    r.run(1);
+    assert.equal(r.talk.state().passing, 'One.');
+    r.run(1.5);
+    assert.equal(r.talk.state().passing, 'Two.');
+    r.run(2.2);
+    assert.equal(r.talk.state().passing, '');
 });
 
 test('A question chosen before the panels are there opens when they are, the last one chosen; none in the page; a failure is said', async() => {
