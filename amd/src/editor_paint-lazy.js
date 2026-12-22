@@ -214,7 +214,8 @@ const even = (z) => z.filter((v) => Math.abs(v) <= EVEN.near).length >= z.length
  * @param {Function} depth (x, y) (mm on the painting) → how far out the wall is there (mm), LIMITS.nowall for none
  * @returns {boolean}
  */
-const deepStep = ({cols, rows, box, z}, depth) => {
+const deepStep = (relief, depth) => {
+    const {cols, rows, box, z} = relief;
     const at = (k) => [box[0] + (box[2] - box[0]) * (k % cols) / (cols - 1),
         box[3] + (box[1] - box[3]) * Math.floor(k / cols) / (rows - 1), z[k]];
     const deep = (a, b) => a[2] !== LIMITS.nowall && b[2] !== LIMITS.nowall && Math.abs(a[2] - b[2]) > DEEPSTEP;
