@@ -603,8 +603,8 @@ const stairHint = (stage, canvas) => {
 };
 
 /**
- * The shared creatures in a live room: what the driver sends with its poses, from the driver only (any other sender
- * is ignored).
+ * The shared creatures and characters in a live room: what the driver sends with its poses, from the driver only (any
+ * other sender is ignored).
  *
  * @param {Object|null} live The live controller.
  * @param {Object} creatures creatures.js.
@@ -612,7 +612,8 @@ const stairHint = (stage, canvas) => {
  * @returns {Function[]} unsubscribers
  */
 const followActors = (live, creatures, sceneid) => (live && typeof live.on === 'function' ? [live.on('pose', ({peerid, pose}) => {
-    if (pose && pose.a && pose.sc === sceneid() && peerid === live.actorDriver(sceneid())) {
+    if (pose && pose.sc === sceneid() && peerid === live.actorDriver(sceneid())) {
+        // A pose of the driver's with none says so too: a character it no longer sends is back at its post.
         creatures.applyRemote(pose.a);
     }
 })] : []);
@@ -2920,8 +2921,9 @@ const run = (p) => { // eslint-disable-line complexity
             return null;
         }).catch((e) => Log.debug(e));
     };
-    // The shared actors this browser drives in a live room: the creatures' and the patrolling characters', sent together
-    // with its poses ("actors1"; codec MAX_ACTORS).
+    // The shared actors this browser drives in a live room: the creatures and the characters away from their posts, sent
+    // together with its poses ("actors1"; codec MAX_ACTORS). A character on its way with someone goes first: the list is cut at
+    // MAX_ACTORS, and a pose too large loses its last ones (codec encode()).
     const actorlists = {creatures: null, characters: null};
     // A tab in the background stops drawing, so what it drives would freeze for everyone: it stops driving, and the
     // next browser takes over (live/driver).
@@ -2935,7 +2937,8 @@ const run = (p) => { // eslint-disable-line complexity
     document.addEventListener('visibilitychange', onVisibility);
     const publishActors = (who, list) => {
         actorlists[who] = Array.isArray(list) && list.length ? list : null;
-        const all = [].concat(actorlists.creatures || [], actorlists.characters || []);
+        const people = actorlists.characters || [];
+        const all = people.slice(0, characters.guides()).concat(actorlists.creatures || [], people.slice(characters.guides()));
         if (p.live && typeof p.live.setActors === 'function') {
             p.live.setActors(all.length ? all.slice(0, MAX_ACTORS) : null);
         }

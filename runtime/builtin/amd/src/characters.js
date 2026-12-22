@@ -133,6 +133,8 @@ const LEAD_AFTER = 900;
 const LEAD_TURN = 240;
 /** @var {number} The longest step (s) a leading character takes in one frame: the visitor's own (controls.js update()). */
 const LEAD_STEP = 0.1;
+/** @var {number} How long (ms) the driver's poses are without a character before it is taken to be back at its post. */
+export const BACK_AFTER = 500;
 /** @var {number[]} Actor states sent to followers: standing still, walking, pausing at a point. */
 export const STATES = {still: 0, walking: 1, pausing: 2};
 
@@ -1145,13 +1147,87 @@ export const createCharacters = (THREE, env) => {
     };
 
     /**
-     * Whether something else moves and turns a character now: a cut scene (script()), its way with someone (guide()), or
-     * its round.
+     * What takes a character away from its post with someone, in the browser that drives it: leading the way, or a tour.
+     *
+     * @param {Object} person The character.
+     * @returns {Object|null} {walks, home: {at, facing}}
+     */
+    const outing = (person) => person.lead || person.tour || null;
+
+    /** Whether this browser has sent where its characters are, and not yet that there is nothing more to send. */
+    let sent = false;
+
+    /**
+     * Send where the characters are that are not at their posts: those on their way with someone first, then the rounds. Only
+     * the driving browser does. When there is none left, or this browser stops driving, it says so once: positions sent on
+     * and on would keep it looking like the driver (live/driver).
+     *
+     * @param {boolean} driving
+     */
+    const publishAway = (driving) => {
+        if (typeof env.publish !== 'function') {
+            return;
+        }
+        const out = driving ? people.filter((q) => outing(q) && !q.scripted)
+            .concat(people.filter((q) => q.patrol && !outing(q) && !q.scripted)) : [];
+        if (out.length || sent) {
+            sent = out.length > 0;
+            env.publish(sent ? out.map((q) => [q.key, q.at[0], q.at[1], q.at[2], Math.round(((q.facing % 360) + 540) % 360) - 180,
+                outing(q) ? STATES[outing(q).walks ? 'walking' : 'still'] : q.patrol.state]) : null);
+        }
+    };
+
+    /**
+     * Show a standing character that the driving browser walks about: where it says, then back at its own post.
+     *
+     * @param {Object} person The character (person.away = {home: {at, facing}, back}).
+     * @param {number} dt Seconds.
+     */
+    const followAway = (person, dt) => {
+        const {home, back} = person.away;
+        if (back) {
+            person.remote = {position: home.at, yaw: home.facing, st: STATES.still, at: Date.now(), velocity: null};
+        }
+        if (!person.remote) {
+            // This browser walked it until now, and the next one has not said where it is yet.
+            return;
+        }
+        glide(person, dt);
+        const turn = Math.abs(((home.facing - person.facing + 540) % 360) - 180);
+        if (back && Math.hypot(home.at[0] - person.at[0], home.at[2] - person.at[2]) < 0.02 && turn < 1) {
+            Object.assign(person, {at: home.at.slice(), facing: home.facing, away: null, remote: null});
+            pose(person);
+        }
+    };
+
+    /**
+     * The driving changed hands: what this browser walked, the next one walks now, and what it has shown away from its post, it
+     * takes home, unless the outing goes on (whoever knows of it has set person.lead or person.tour by then).
+     *
+     * @param {boolean} driving
+     */
+    const handOver = (driving) => people.filter((q) => (driving ? q.away : outing(q)) && !q.scripted).forEach((q) => {
+        if (!driving) {
+            q.away = q.patrol ? null : {home: outing(q).home, seen: Date.now(), back: false};
+            Object.assign(q, {lead: null, tour: null});
+            return;
+        }
+        if (!outing(q)) {
+            q.lead = {who: '', place: {id: ''}, path: pathTo(q.at, q.away.home.at), looked: 0, ahead: false, step: 'home',
+                waited: 0, closest: null, fresh: false, after: 0, blocked: 0, pace: LEAD.slow, theirs: 0, last: null, walks: false,
+                home: q.away.home};
+        }
+        Object.assign(q, {away: null, remote: null});
+    });
+
+    /**
+     * Whether something else moves and turns a character now: a cut scene (script()), its way with someone (guide(), or the
+     * browser that drives it: followAway()), or its round.
      *
      * @param {Object} person The character.
      * @returns {boolean}
      */
-    const isMoved = (person) => !!person.scripted || !!person.lead
+    const isMoved = (person) => !!person.scripted || !!outing(person) || !!person.away
         || (!!person.patrol && person.patrol.state === STATES.walking);
 
     /**
@@ -1490,10 +1566,24 @@ export const createCharacters = (THREE, env) => {
                 coming.delete(person.data.id);
             }
         }
-        const r = person.remote;
-        if (!r) {
+        if (!person.remote) {
             return;
         }
+        glide(person, dt);
+        person.patrol.state = person.remote.st;
+        // Should this browser become the driver, it carries on from here (resume()).
+        person.patrol.path = null;
+        person.patrol.resume = true;
+    };
+
+    /**
+     * Glide a character to where the driving browser says it is, and turn it the way it says.
+     *
+     * @param {Object} person The character (person.remote).
+     * @param {number} dt Seconds.
+     */
+    const glide = (person, dt) => {
+        const r = person.remote;
         // Where it is now: the last position sent, carried on at the speed between the last two (at most 0.3 s ahead,
         // only while walking), so a follower is not a pose interval behind.
         const ahead = r.st === STATES.walking && r.velocity ? Math.min(0.3, (Date.now() - r.at) / 1000) : 0;
@@ -1503,10 +1593,6 @@ export const createCharacters = (THREE, env) => {
         person.at = jump ? target : person.at.map((v, i) => v + (target[i] - v) * k);
         const delta = ((((r.yaw - person.facing) % 360) + 540) % 360) - 180;
         person.facing = ((((person.facing + (jump ? delta : delta * k)) % 360) + 540) % 360) - 180;
-        person.patrol.state = r.st;
-        // Should this browser become the driver, it carries on from here (resume()).
-        person.patrol.path = null;
-        person.patrol.resume = true;
         pose(person);
     };
     /**
@@ -2089,6 +2175,7 @@ export const createCharacters = (THREE, env) => {
         if (typeof env.publish === 'function') {
             env.publish(null);
         }
+        sent = false;
         turns.clear();
         coming.clear();
         gone.clear();
@@ -2426,19 +2513,16 @@ export const createCharacters = (THREE, env) => {
                 watchTalk(nowms);
             }
             const driving = typeof env.drives !== 'function' || env.drives();
+            handOver(driving);
             const guides = people.filter((person) => person.lead && !person.scripted && person.avatar);
             guides.forEach((person) => guide(person, dt));
             const walkers = people.filter((person) => person.patrol && !person.scripted);
-            walkers.filter((person) => !person.lead).forEach((person) => (driving ? drive(person, dt, nowms) : follow(person, dt)));
-            if (walkers.length) {
-                if (typeof env.publish === 'function') {
-                    // Only the driving browser sends where they are; a browser that stops driving stops sending at once
-                    // (else its last positions would keep it looking like the driver).
-                    env.publish(driving ? walkers.map((w) => [w.key, w.at[0], w.at[1], w.at[2],
-                        Math.round(((w.facing + 540) % 360) - 180), w.patrol.state]) : null);
-                }
-            }
-            if (walkers.length || guides.length) {
+            walkers.filter((person) => !outing(person))
+                .forEach((person) => (driving ? drive(person, dt, nowms) : follow(person, dt)));
+            const shown = people.filter((person) => person.away && !person.scripted);
+            shown.forEach((person) => followAway(person, dt));
+            publishAway(driving);
+            if (walkers.length || guides.length || shown.length) {
                 movePosts(nowms);
             }
             people.forEach((person) => {
@@ -2536,15 +2620,24 @@ export const createCharacters = (THREE, env) => {
         },
 
         /**
-         * Where the driving browser says the patrollers are (live "actors1"; keys 'np<index>', others ignored).
+         * Where the driving browser says the characters are that are not at their posts (live "actors1"; keys 'np<index>',
+         * others ignored). A standing one that is missing from its poses for BACK_AFTER is back.
          *
-         * @param {Array} list [[key, x, y, z, yaw, state]]
+         * @param {Array} list [[key, x, y, z, yaw, state]] (none: nothing)
          */
         applyRemote(list) {
+            const now = Date.now();
+            people.filter((q) => q.away && now - q.away.seen >= BACK_AFTER).forEach((q) => {
+                q.away.back = true;
+            });
             (Array.isArray(list) ? list : []).forEach(([key, x, y, z, yaw, st]) => {
-                const person = people.find((q) => q.key === key && q.patrol);
+                const person = people.find((q) => q.key === key && !q.seated);
                 if (person) {
-                    const now = Date.now();
+                    if (!person.patrol) {
+                        const from = person.scripted || {at: person.at, facing: person.yaw};
+                        person.away = Object.assign(person.away || {home: {at: from.at.slice(), facing: person.yaw}},
+                            {seen: now, back: false});
+                    }
                     const last = person.remote;
                     const span = last ? (now - last.at) / 1000 : 0;
                     const moved = last && span > 0.05 && span < 1 && (last.position[0] !== x || last.position[2] !== z);
@@ -2556,6 +2649,13 @@ export const createCharacters = (THREE, env) => {
                 }
             });
         },
+
+        /**
+         * How many of the characters sent are on their way with someone (they come first).
+         *
+         * @returns {number}
+         */
+        guides: () => people.filter((q) => outing(q) && !q.scripted).length,
 
         /**
          * The driver's shared state of the standing and sitting characters (live "world1").
@@ -2695,7 +2795,7 @@ export const createCharacters = (THREE, env) => {
          */
         postPlaceOf: (id) => {
             const person = people.find((q) => q.data.id === id);
-            return person ? (person.lead ? person.lead.home.at : person.at).slice(0, 3) : null;
+            return person ? ((outing(person) || person.away || {home: person}).home.at).slice(0, 3) : null;
         },
 
         /**
