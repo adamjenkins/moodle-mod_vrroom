@@ -76,10 +76,17 @@ export const COSTUMES = Object.freeze([
     'kilt', 'yukata', 'hanbok', 'sari', 'kurta', 'dashiki', 'qipao', 'greekteacher', 'greekstudent', 'greekdress',
     'renaissancetunic', 'apprentice', 'scholargown', 'oldgown', 'ridingcoat', 'housekeeper', 'frockcoat', 'eveningdress',
     'workdress', 'shirtsleeves', 'workapron', 'workcoat', 'oldsuit', 'olduniform', 'labapron', 'overcoat', 'suit1940',
-    'dress1940', 'tweed', 'coat1940', 'cookapron', 'kappogi', 'workjacket', 'showaschool', 'longcoat',
+    'dress1940', 'tweed', 'coat1940', 'cookapron', 'kappogi', 'workjacket', 'showaschool', 'longcoat', 'borrowedcoat',
     'athlete', 'tracksuit',
     'astronaut', 'knight', 'wizard', 'detective', 'explorer', 'superhero', 'captain', 'deckhand',
 ]);
+
+/**
+ * The costumes with a skirt: seated, their wearer has the knees together, and the cloth falls over them (with the knees
+ * apart it lay from one to the other like a table's top). Not the robes: theirs sags between the shins (drapeFront()).
+ */
+export const SKIRTS = Object.freeze(['dress', 'skirt', 'housekeeper', 'eveningdress', 'workdress', 'dress1940', 'kappogi',
+    'coat1940']);
 
 /** The designer's group of each costume. */
 export const GROUPS = Object.freeze({
@@ -99,6 +106,7 @@ export const GROUPS = Object.freeze({
     workapron: 'history', workcoat: 'history', oldsuit: 'history', olduniform: 'history', labapron: 'history',
     overcoat: 'history', suit1940: 'history', dress1940: 'history', tweed: 'history', coat1940: 'history',
     cookapron: 'history', kappogi: 'history', workjacket: 'history', showaschool: 'history', longcoat: 'history',
+    borrowedcoat: 'history',
     athlete: 'sport', tracksuit: 'sport',
     astronaut: 'fun', knight: 'fun', wizard: 'fun', detective: 'fun', explorer: 'fun', superhero: 'fun', captain: 'fun',
     deckhand: 'fun',
@@ -697,6 +705,30 @@ const spreadLap = (cols, ring) => {
         if (lies[i].out > 0.01) {
             col.reach = col.r0 + lies[i].out;
             col.lap = col.waist + lies[i].up;
+        }
+    });
+};
+
+/**
+ * Seated in a skirt, the knees together: each column lies out only to where its line leaves the outline round both thighs.
+ * Its reach is how far they come in its direction, and out along the column that is beyond them at the lap's corners: the
+ * lap was a table's top, half as wide again as the legs.
+ *
+ * @param {Object[]} cols Each column {dx, dz, r0, waist, reach, lap} (reach and lap changed in place).
+ */
+const closeLap = (cols) => {
+    const reaches = cols.map((col) => col.reach);
+    const laps = cols.map((col) => col.lap);
+    cols.forEach((col) => {
+        cols.forEach((other, j) => {
+            const along = col.dx * other.dx + col.dz * other.dz;
+            if (along > 0.05 && reaches[j] > 0 && reaches[j] / along < col.reach) {
+                col.reach = reaches[j] / along;
+                col.lap = laps[j];
+            }
+        });
+        if (col.reach <= col.r0 + 0.01) {
+            [col.reach, col.lap] = [0, col.waist];
         }
     });
 };
@@ -1319,6 +1351,9 @@ const hangingCloth = (kit, material, spec) => {
                     still: still || rests, rests: rests, pleat: pleat, flat: flat, r0: r0, waist: waist,
                     reach: rests ? 0 : reach, lap: rests ? waist : lap};
             });
+            if (seated > 0 && state.seat.close && !open && !snug) {
+                closeLap(cols);
+            }
             if (seated > 0 && tents) {
                 spreadLap(cols, !open);
             }
@@ -1357,7 +1392,8 @@ const hangingCloth = (kit, material, spec) => {
                             // hung before falling back: judged from where it fell back to, a shin going forwards was wholly
                             // in front of it and let through (the hanbok's shins came 82 mm out through its front, read as
                             // flaps; MAVR Overseer, 2026-12-15).
-                            const legs = legsOut(samples, lap, y - hang / rings, dx, dz, hung, chairseat ? segments : 0);
+                            const legs = legsOut(samples, lap, y - hang / rings, dx, dz, hung,
+                                chairseat || state.seat.close ? segments : 0);
                             radius = Math.max(radius, legs);
                             legfloor[r * columns + i] = legs;
                         }

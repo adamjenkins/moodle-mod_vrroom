@@ -104,7 +104,7 @@ export const COSTUMES = ['groundstaff', 'security', 'cabincrew', 'pilot', 'polic
     'greekteacher', 'greekstudent', 'greekdress', 'renaissancetunic', 'apprentice', 'scholargown', 'oldgown', 'ridingcoat',
     'housekeeper', 'frockcoat', 'eveningdress', 'workdress', 'shirtsleeves', 'workapron', 'workcoat', 'oldsuit',
     'olduniform', 'labapron', 'overcoat', 'suit1940', 'dress1940', 'tweed', 'coat1940', 'cookapron', 'kappogi', 'workjacket',
-    'showaschool', 'longcoat'];
+    'showaschool', 'longcoat', 'borrowedcoat'];
 
 /**
  * Change a person's clothes, keeping their avatar: a person with an avatar design wears the costume as its outfit; a

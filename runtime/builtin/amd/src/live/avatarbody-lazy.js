@@ -1958,6 +1958,15 @@ const FOOT_UNDER_KNEE = LEG.shin * 0.8;
 const CROSS = Object.freeze({left: Object.freeze([0.17, 0.035, -0.06]), right: Object.freeze([-0.03, 0, 0.03])});
 
 /**
+ * How far apart (m, beyond the hips; negative: nearer) each knee is of somebody who sits with the knees together.
+ *
+ * @param {number} radius The body's radius (m).
+ * @param {number} thick How thick the limbs are on it (limbThickness()).
+ * @returns {number} For a way of sitting's legs (seatedKnee()).
+ */
+export const kneesTogether = (radius, thick) => LEG.thighradius * thick + 0.004 - Math.max(HIP_MIN, HIP.out * radius) - SEAT.apart;
+
+/**
  * Where a seated knee is, for placing the foot under it and a hand on the thigh: forwards from the hip, level, a little
  * out; a way of sitting (leg) puts it further out (apart, m).
  *
@@ -1969,7 +1978,7 @@ const CROSS = Object.freeze({left: Object.freeze([0.17, 0.035, -0.06]), right: O
  */
 export const seatedKnee = (hip, yaw, side, leg = null) => {
     const sign = side === 0 ? -1 : 1;
-    const apart = SEAT.apart + clamp(leg ? Number(leg.apart) || 0 : 0, -0.03, 0.1);
+    const apart = SEAT.apart + clamp(leg ? Number(leg.apart) || 0 : 0, -0.1, 0.1);
     return bodyPoint(hip, yaw, [sign * apart, 0, -LEG.thigh * SEAT.reach]);
 };
 

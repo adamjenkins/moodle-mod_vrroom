@@ -29,8 +29,8 @@
  * @returns {Object} Costume id => (kit, options) => dressing
  */
 export const coats = (tools) => {
-    const {TAU, FOOT, BAND, DEPTH, OVER_CLOTH, mix, around, bowTie, buttons, footwear, grid, hangingCloth, join, layer,
-        layered, neckBand, onShoulders, ownTie, pressed, ringRadius, ringSquash, sashPoints, stick, strap, tieShape,
+    const {TAU, FOOT, BAND, DEPTH, OVER_CLOTH, mix, around, bowTie, buttons, castOut, cord, footwear, grid, hangingCloth, join,
+        layer, layered, neckBand, onShoulders, ownTie, pressed, ringRadius, ringSquash, sashPoints, stick, strap, tieShape,
         waistBand, workshop} = tools;
 
     /** The front middle by the lathe angle. */
@@ -328,10 +328,42 @@ export const coats = (tools) => {
                 // The trousers go on over the instep, held by the strap under the shoe.
                 shoe: Object.assign(shoes, {collar: trousers}),
                 shoegeometry: footwear(kit, {width: 0.95, height: 0.9, sole: 0.7, collar: 0.05}),
-                // Behind the front edges the one side goes on under the other.
-                cloth: layered(kit, [skirts(w, coat, {length: 0.5, flare: 0.12, opening: 0.012, pleats: 14, gathered: true,
-                    segments: 56, gap: 0.013}), belled(w, sleeve, {length: 0.495, flare: 0.105, arc: [-0.16, 0.16],
-                    segments: 4, gap: 0.004, over: 0.002})]),
+                // Its skirts fall nearly straight and stand open in front.
+                cloth: skirts(w, coat, {length: 0.5, flare: 0.045, opening: 0.26, pleats: 4, gathered: true, segments: 44,
+                    gap: 0.013}),
+            });
+        },
+        // Borrowed coat: an old dark frock coat, too short in the sleeves, open over today's hoodie (in the person's
+        // colour) and trousers (in the accent colour), with trainers.
+        borrowedcoat: (kit, o) => {
+            const w = workshop(kit, o);
+            const f = w.f;
+            const [coat, top] = ['#24232a', o.colour];
+            const [rib, facing] = [mix(top, '#000000', 0.15), mix(coat, '#000000', 0.3)];
+            const front = {low: -0.33, wide: 0.62, least: 0.4};
+            w.paint((p) => {
+                coatPaint(p, coat, 14);
+                p.poly(underCoat(front), top);
+                p.rect(0.44, 0.06, 0.12, 0.32, mix(top, '#000000', 0.12));
+            });
+            w.raised(coatBody(w, front));
+            w.part(facing, turned(w, front, 0.045, 0.0125));
+            // The hoodie's hood over the coat's collar, and its strings.
+            w.part(mix(top, '#000000', 0.08), layer(kit, f.half, {from: -0.95, to: 0.95, t0: 0.3, t1: 0.95, cols: 14, rows: 10,
+                off: (t, phi) => 0.016 + 0.045 * Math.pow(Math.sin(Math.PI * (t - 0.3) / 0.65), 0.7) *
+                    Math.cos(phi / 0.95 * Math.PI / 2)}));
+            w.part(rib, neckBand(kit, f, {top: 1.03, bottom: 0.84, ease: 0.018, off: 0.03, gap: 0.32, bulge: 0.02, rows: 4,
+                cols: 24}));
+            w.part('#f2f2f0', [-1, 1].map((s) => cord(kit, [0.9, 0.72, 0.55].map((t) => castOut(kit, [s * 0.03, f.half * t, 0],
+                [0, 0, -1], 0.012)), 0.004, 8)));
+            const [trousers, sleeve] = [w.cloth(o.accent), w.cloth(coat)];
+            return w.done({
+                hips: trousers,
+                arms: w.sleeves('long', sleeve, w.cloth(rib)),
+                legs: w.legwear('trousers', trousers),
+                shoe: w.shoes('#2a2c30', '#f2f2f0', 0.6),
+                cloth: skirts(w, coat, {length: 0.47, flare: 0.045, opening: 0.42, pleats: 4, gathered: true, segments: 40,
+                    gap: 0.013}),
             });
         },
         // Laboratory apron: a scientist of about 1890: a dark frock coat under a long white apron with a bib, tied behind,

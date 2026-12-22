@@ -116,7 +116,8 @@
  */
 
 import {createUpperBody, createLowerBody, createTorso, newGait, stepGait, armSwing, walkLean, shoulderPoint,
-    armDrop, armReach, seatLift, bodyPoint, torsoFrame, bodyIdle, footStep, hipPoint, seatedKnee, LEG, neckOuterRadius}
+    armDrop, armReach, seatLift, bodyPoint, torsoFrame, bodyIdle, footStep, hipPoint, kneesTogether, seatedKnee, LEG,
+    neckOuterRadius}
     from 'vrroomruntime_builtin/live/avatarbody-lazy';
 import * as HEAD from 'vrroomruntime_builtin/live/avatarhead-lazy';
 import * as FACE from 'vrroomruntime_builtin/live/avatarface-lazy';
@@ -1068,7 +1069,7 @@ const COSTUME_FRONT = Object.freeze({
     wintercoat: 0.045, wizard: 0.045, dashiki: 0.03, captain: 0.03, police: 0.03, security: 0.03, guide: 0.03,
     skirt: 0.025, greekteacher: 0.04, greekstudent: 0.04, greekdress: 0.03,
     renaissancetunic: 0.04, scholargown: 0.045, apprentice: 0.04, oldgown: 0.045, ridingcoat: 0.065, housekeeper: 0.045,
-    frockcoat: 0.055, eveningdress: {capsule: 0.107, slim: 0.122, broad: 0.105}, workdress: 0.055, labapron: 0.04,
+    frockcoat: 0.025, eveningdress: {capsule: 0.107, slim: 0.122, broad: 0.105}, workdress: 0.055, labapron: 0.04,
     overcoat: 0.035, dress1940: 0.03,
     coat1940: {capsule: 0.085, slim: 0.1, broad: 0.04}, kappogi: 0.04,
 });
@@ -2099,9 +2100,9 @@ const BLOB = Object.freeze({radius: 0.42, opacity: 0.32});
 /**
  * A seated resting hand on the thigh (restingHand(), positionHand()): its pitch (radians, the fingers down the thigh),
  * turn in (radians about up), roll (the thumb side a little up), and where it lies: how far forwards along the thigh (a
- * share of its length) and above the thigh's top (m, the palm's half thickness).
+ * share of its length) and above the thigh's top (m, the palm's half thickness; a skirt's cloth more, skirt).
  */
-const LAP_HAND = Object.freeze({pitch: -0.12, turn: 0.28, roll: 0.12, along: 0.6, above: 0.018});
+const LAP_HAND = Object.freeze({pitch: -0.12, turn: 0.28, roll: 0.12, along: 0.6, above: 0.018, skirt: 0.032});
 
 /** How far a flier's resting hands drift back along the body (m, as a walk's swing). */
 const FLY_ARMS_BACK = 0.1;
@@ -3175,6 +3176,9 @@ export const createAvatar = (THREE, appearance, options) => {
     let seatweight = 0;
     // The way of sitting now (MOTION.seatPostureAt(): {from, to, k}), set at each placement.
     let posture = null;
+    // The ways of sitting as somebody in a skirt sits (skirtWay()), and whether this person wears one.
+    const skirtways = new Map();
+    const wearsSkirt = () => !!look && WARDROBE.SKIRTS.indexOf(look.outfit) >= 0;
     // Watching themselves (See yourself, setSelfView()): the idle time it opened at, or NaN.
     let selfsince = NaN;
     // The small moves within a way of sitting while watching themselves (MOTION.seatSettleAt()), set at each placement.
@@ -5364,7 +5368,8 @@ export const createAvatar = (THREE, appearance, options) => {
         const knees = hips.map((hip, sd) => seatedKnee(hip, legyaw, sd, p.legs[sd]));
         const lift = bodyPoint([(hips[0][0] + hips[1][0]) / 2, (hips[0][1] + hips[1][1]) / 2,
             (hips[0][2] + hips[1][2]) / 2], legyaw, [sign * (0.035 + (Number(spot.x) || 0)),
-            LEG.thighradius * lap.thick * 0.85 + LAP_HAND.above + (Number(spot.above) || 0), 0]);
+            LEG.thighradius * lap.thick * 0.85 + LAP_HAND.above + (Number(spot.above) || 0) +
+                (wearsSkirt() ? LAP_HAND.skirt : 0), 0]);
         const dir = [0, 1, 2].map((i) => (knees[0][i] + knees[1][i] - hips[0][i] - hips[1][i]) / 2);
         const along = lap.within(lift, dir, Number(spot.along) || 0.5);
         return {at: [0, 1, 2].map((i) => lift[i] + dir[i] * along), pitch: -0.04, roll: 0.05};
@@ -5383,7 +5388,8 @@ export const createAvatar = (THREE, appearance, options) => {
     function lapOnThigh(p, spot, side, sign, lap) {
         const hip = lap.hipAt(side);
         const knee = seatedKnee(hip, legyaw, side, p.legs[side]);
-        const top = bodyPoint(hip, legyaw, [sign * (Number(spot.out) || 0), LEG.thighradius * lap.thick + LAP_HAND.above, 0]);
+        const top = bodyPoint(hip, legyaw, [sign * (Number(spot.out) || 0), LEG.thighradius * lap.thick + LAP_HAND.above +
+            (wearsSkirt() ? LAP_HAND.skirt : 0), 0]);
         const dir = [knee[0] - hip[0], knee[1] - hip[1], knee[2] - hip[2]];
         const along = lap.within(top, dir, Number(spot.along) || 0.6);
         return {at: [0, 1, 2].map((i) => top[i] + dir[i] * along), pitch: LAP_HAND.pitch, roll: Number(spot.roll) || 0};
@@ -6425,6 +6431,23 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
+     * A way of sitting in a skirt: the same, the knees together and the toes ahead.
+     *
+     * @param {Object} way MOTION.SEAT_POSTURES entry.
+     * @returns {Object} One like it (made once for each way and body).
+     */
+    function skirtWay(way) {
+        const spec = BODIES[bodyshape] || BODIES.capsule;
+        const key = spec.radius + way.name;
+        if (!skirtways.has(key)) {
+            const apart = kneesTogether(spec.radius, limbThickness(spec.radius));
+            skirtways.set(key, Object.assign({}, way, {legs: way.legs.map((leg) => Object.assign({}, leg, {apart: apart,
+                toe: Math.min(leg.toe, 0.1)}))}));
+        }
+        return skirtways.get(key);
+    }
+
+    /**
      * The way of sitting now (posture), and the small moves within it while watching themselves (settle): changing now
      * and then with idle life on; a person's own one, kept, without it; one way always when sit() names it. Watching
      * themselves, sooner and more often.
@@ -6439,6 +6462,9 @@ export const createAvatar = (THREE, appearance, options) => {
         } else if (sitting) {
             posture = MOTION.seatPostureAt(motionseed, idleTime(now()), {table: !!sitting.table, back: !!sitting.back,
                 wide: !!sitting.wide}, still, still ? NaN : selfsince);
+        }
+        if (posture && wearsSkirt()) {
+            posture = {from: skirtWay(posture.from), to: skirtWay(posture.to), k: posture.k};
         }
         if (sitting && !still && Number.isFinite(selfsince)) {
             settle = MOTION.seatSettleAt(motionseed, idleTime(now()));
@@ -7469,7 +7495,7 @@ export const createAvatar = (THREE, appearance, options) => {
         if (seatweight > 0 && lastseat) {
             // Its footprint too: a robe falls over a chair's edges (a bench, wide, has no sides; a back stops it).
             return {weight: seatweight, top: lastseat.position[1], at: [lastseat.position[0], lastseat.position[2]],
-                wide: lastseat.wide, back: lastseat.back};
+                wide: lastseat.wide, back: lastseat.back, close: wearsSkirt()};
         }
         if (actframe && actframe.floor > 0 && lastpose) {
             const spec = BODIES[bodyshape] || BODIES.capsule;

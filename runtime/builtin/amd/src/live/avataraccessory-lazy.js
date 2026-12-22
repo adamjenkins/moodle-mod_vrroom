@@ -226,6 +226,7 @@ export const COSTUME_HIDES = Object.freeze({
     workjacket: ['chest'],
     showaschool: ['chest'],
     longcoat: ['chest', 'wrists'],
+    borrowedcoat: ['neck', 'chest'],
     tracksuit: ['neck'],
     astronaut: ['neck', 'chest', 'wrists'],
     knight: ['neck', 'wrists'],
