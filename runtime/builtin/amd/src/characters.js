@@ -653,11 +653,11 @@ export const postOf = (person) => {
 
 /**
  * What a speech bubble keeps clear of: the room's toolbar, the task chip and the list it opens, a role-play's badge and
- * prompt card (the part a visitor reads while talking to someone), and a teacher's docked Preview controls. Hidden ones
- * measure empty and are skipped.
+ * prompt card (the part a visitor reads while talking to someone), a teacher's docked Preview controls, and the meters.
+ * Hidden ones measure empty and are skipped.
  */
 const KEEP_CLEAR = '.vrroom-hud-buttons, [data-action="vrroom-toggle-progress"], .vrroom-progress, .vrroom-rolebadge, ' +
-    '.vrroom-rolecard, .vrroom-preview-docked';
+    '.vrroom-rolecard, .vrroom-preview-docked, .vrroom-meter';
 
 /**
  * Move a bubble off the thing it is about, when it covers it: to where it covers least of that, of the speaker's face and of
@@ -4292,8 +4292,8 @@ export const createCharacters = (THREE, env) => {
             aside.tick(nowms);
             if (aside.speaker()) {
                 // Beside the talk: over neither its bubble nor the one who is talked to.
-                const notices = Array.from(env.stage.querySelectorAll('.vrroom-notice'));
-                putBy(aside.element, aside.speaker(), (open ? [bubble] : []).concat(notices), talkbody);
+                const low = ['.vrroom-notice', '.vrroom-coach'].flatMap((what) => Array.from(env.stage.querySelectorAll(what)));
+                putBy(aside.element, aside.speaker(), (open ? [bubble] : []).concat(low), talkbody);
             }
         },
 

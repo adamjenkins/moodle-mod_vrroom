@@ -207,3 +207,18 @@ test('the bubble keeps off the bar of a tour at the foot of the room', () => {
     assert.ok(placeBubble(anchor, size, roomAbove(stage, bar)).top <= bar.top - 8);
     assert.deepEqual(roomAbove(stage, undefined), stage);
 });
+
+test('the numbers under the task chip stay readable while somebody speaks', () => {
+    // Week 1 of the Inventors' Timeline (2026-12-23): XP, Communicator and Bond, with Kuba's bubble over two of them.
+    const asked = [];
+    clearOf({querySelectorAll: (what) => {
+        asked.push(what);
+        return [];
+    }}, {left: 0, top: 0});
+    assert.ok(asked[0].split(', ').includes('.vrroom-meter'), asked[0]);
+    const page = {width: 1138, height: 600};
+    const pills = [[12, 187], [194, 441], [448, 632]].map(([left, right]) => ({left: left, top: 114, right: right, bottom: 144}));
+    const size = {width: 352, height: 178};
+    const drawn = box(placeBubble({x: 400, y: 240, behind: false}, size, page, pills), size);
+    pills.forEach((r) => assert.ok(!overlaps(drawn, r), `${JSON.stringify(drawn)} over ${JSON.stringify(r)}`));
+});

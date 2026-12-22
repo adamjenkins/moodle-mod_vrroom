@@ -492,6 +492,24 @@ test('a caption leaves the one who is talked to uncovered, from head to foot', a
     assert.ok(Math.abs(x - 400) - caption.offsetWidth / 2 >= 45, 'beside him: ' + x);
 });
 
+test('a caption leaves the hint at the bottom readable', async() => {
+    const room = await roomOf([person('tesla', [0, 0, -2.2]), person('mika', [1.6, 0, -4])]);
+    room.c.click(MIDDLE);
+    room.c.warn('mika', 'We should hurry.', '');
+    room.frames(100);
+    const caption = room.stage.querySelector('.vrroom-npc-aside');
+    // left is its middle and top its foot, or its top edge: any overlap of the two boxes is within these.
+    const at = () => [parseFloat(caption.style.left), parseFloat(caption.style.top)];
+    const [x, y] = at();
+    const hint = new El('div');
+    hint.className = 'vrroom-coach';
+    hint.getBoundingClientRect = () => ({left: x - 30, top: y - 60, right: x + 30, bottom: y + 60, width: 60, height: 120});
+    room.stage.appendChild(hint);
+    room.frames(100);
+    const [nx, ny] = at();
+    assert.ok(Math.abs(nx - x) >= 30 + caption.offsetWidth / 2 || Math.abs(ny - y) >= 60, `${nx}, ${ny} from ${x}, ${y}`);
+});
+
 test('a person without a name tag has none over the head, also after a talk', () => {
     const tagged = (data) => {
         const label = {visible: true};
