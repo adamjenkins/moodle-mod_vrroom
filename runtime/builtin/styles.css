@@ -394,31 +394,43 @@ html.vrroom-noscroll body {
     pointer-events: none;
 }
 
-/* Notices are made by util.js (showStageNotice): the glass values written out here. */
+/* Everything that belongs to a talk with somebody in the room, and the notices, which bring a line said from afar, is read as
+   the page is: in the colours of the accessibility plugin's scheme when one is chosen (--a11y-*, on <html>), else Moodle's
+   design tokens, which follow dark mode, else Bootstrap's. The amber of who listens and who waits is the room's own. */
+.vrroom-notice,
+.vrroom-npc-bubble,
+.vrroom-npc-tail,
+.vrroom-npc-aside,
+.vrroom-npc-itemcard,
+.vrroom-poke-bubble,
+.vrroom-rolecard {
+    --vrroom-talk-bg: var(--a11y-surface1, var(--mds-bg-surface-default, var(--bs-body-bg, #fff)));
+    --vrroom-talk-text: var(--a11y-text, var(--mds-text-default, var(--bs-body-color, #212529)));
+    --vrroom-talk-border: var(--a11y-text, var(--mds-border-default, var(--bs-border-color, #dee2e6)));
+    --vrroom-talk-accent: var(--a11y-link, var(--mds-text-link-primary-default, var(--bs-link-color, #0f6cbf)));
+    --vrroom-talk-shadow: var(--bs-box-shadow, 0 0.25rem 1rem rgba(0, 0, 0, 0.35));
+    --vrroom-gold: #ffc107;
+    --vrroom-ongold: #212529;
+}
+
+/* Notices are made by util.js (showStageNotice). */
 .vrroom-notice {
     display: flex;
     align-items: flex-start;
     gap: 0.5rem;
     padding: 0.5rem 0.75rem;
     font-size: 0.9375rem;
-    color: #f4f6f8;
-    background-color: rgba(18, 22, 28, 0.72);
-    -webkit-backdrop-filter: blur(12px) saturate(140%);
-    backdrop-filter: blur(12px) saturate(140%);
-    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: var(--vrroom-talk-text);
+    background-color: var(--vrroom-talk-bg);
+    border: 1px solid var(--vrroom-talk-border);
     border-radius: 14px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    box-shadow: var(--vrroom-talk-shadow);
     pointer-events: auto;
 }
 
-@supports not (backdrop-filter: blur(1px)) {
-    .vrroom-notice {
-        background-color: rgba(18, 22, 28, 0.9);
-    }
-}
-
 .vrroom-notice-warning {
-    border-color: #ffc107;
+    border-color: var(--vrroom-gold);
+    border-left-width: 0.35rem;
 }
 
 .vrroom-notice-body {
@@ -432,7 +444,6 @@ html.vrroom-noscroll body {
 
 .vrroom-notice .btn-close {
     flex: 0 0 auto;
-    filter: invert(1) grayscale(100%) brightness(200%);
 }
 
 .vrroom-notice .vrroom-icon {
@@ -1760,6 +1771,35 @@ html.vrroom-noscroll body {
     min-width: 0;
 }
 
+/* Read like the talk it is for, not like the bar over the picture: the page's colours, not the glass. */
+.vrroom-glass.vrroom-rolecard,
+.vrroom-glass.vrroom-npc-itemcard {
+    color: var(--vrroom-talk-text);
+    background-color: var(--vrroom-talk-bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-color: var(--vrroom-talk-border);
+    box-shadow: var(--vrroom-talk-shadow);
+}
+
+.vrroom-glass.vrroom-rolecard .vrroom-muted,
+.vrroom-glass.vrroom-npc-itemcard .vrroom-muted {
+    color: inherit;
+}
+
+.vrroom-rolecard .vrroom-gbtn.vrroom-gbtn-close {
+    color: inherit;
+    background-color: transparent;
+}
+
+.vrroom-rolecard .vrroom-gbtn.vrroom-gbtn-close:hover {
+    background-color: var(--a11y-hover, var(--mds-bg-surface-strong, var(--bs-secondary-bg, #e9ecef)));
+}
+
+.vrroom-rolecard .vrroom-gbtn.vrroom-gbtn-close:focus-visible {
+    outline-color: var(--vrroom-talk-accent);
+}
+
 /* The station panel keeps the theme's light card, with the chrome's radius and shadow. */
 .vrroom-stage .vrroom-panel.card {
     border-radius: 14px;
@@ -2094,10 +2134,11 @@ html.vrroom-noscroll body {
     max-width: calc(100% - 1rem);
     transform: translate(-50%, -100%);
     padding: 0.75rem 1rem;
+    border: 1px solid var(--vrroom-talk-border);
     border-radius: 0.75rem;
-    background: rgba(255, 255, 255, 0.97);
-    color: #212529;
-    box-shadow: 0 0.25rem 1rem rgba(0, 0, 0, 0.35);
+    background: var(--vrroom-talk-bg);
+    color: var(--vrroom-talk-text);
+    box-shadow: var(--vrroom-talk-shadow);
     pointer-events: auto;
     /* Held to the room under the role badge on a phone (characters.js bubbleHeight()). */
     overflow-y: auto;
@@ -2110,8 +2151,8 @@ html.vrroom-noscroll body {
     width: 1rem;
     height: 1rem;
     margin: -0.5rem 0 0 -0.5rem;
-    background: #fff;
-    border: 0 solid #ffc107;
+    background: var(--vrroom-talk-bg);
+    border: 0 solid var(--vrroom-gold);
     transform: rotate(45deg);
     pointer-events: none;
 }
@@ -2143,8 +2184,10 @@ html.vrroom-noscroll body {
     content: "";
     position: absolute;
     inset: 0;
+    /* Under the words, over the bubble's own colour: they stay as easy to read. */
+    z-index: -1;
     border-radius: inherit;
-    background: #7c4dff;
+    background: var(--vrroom-talk-accent);
     opacity: 0;
     pointer-events: none;
 }
@@ -2157,7 +2200,7 @@ html.vrroom-noscroll body {
 
 @keyframes vrroom-glitch-pulse {
     50% {
-        opacity: 0.22;
+        opacity: 0.3;
     }
 }
 
@@ -2171,9 +2214,11 @@ html.vrroom-noscroll body {
     max-width: 16rem;
     transform: translate(-50%, -100%);
     padding: 0.4rem 0.75rem;
+    border: 1px solid var(--vrroom-talk-border);
     border-radius: 0.75rem;
-    background: rgba(13, 24, 36, 0.94);
-    color: #fff;
+    background: var(--vrroom-talk-bg);
+    color: var(--vrroom-talk-text);
+    box-shadow: var(--vrroom-talk-shadow);
     overflow-wrap: anywhere;
     pointer-events: none;
 }
@@ -2185,12 +2230,13 @@ html.vrroom-noscroll body {
     max-width: 16rem;
     transform: translate(-50%, -100%);
     padding: 0.4rem 0.75rem;
+    border: 1px solid var(--vrroom-talk-border);
     border-radius: 0.75rem;
-    background: rgba(255, 255, 255, 0.97);
-    color: #212529;
+    background: var(--vrroom-talk-bg);
+    color: var(--vrroom-talk-text);
     font-weight: 600;
     text-align: center;
-    box-shadow: 0 0.25rem 1rem rgba(0, 0, 0, 0.35);
+    box-shadow: var(--vrroom-talk-shadow);
     pointer-events: none;
 }
 
@@ -2206,8 +2252,8 @@ html.vrroom-noscroll body {
     right: 2.75rem;
     padding: 0.1rem 0.5rem;
     border-radius: 1rem;
-    background: #ffc107;
-    color: #212529;
+    background: var(--vrroom-gold);
+    color: var(--vrroom-ongold);
 }
 
 .vrroom-npc-waiting .vrroom-npc-name {
@@ -2233,11 +2279,21 @@ html.vrroom-noscroll body {
 
 .vrroom-npc-reply:focus-visible,
 .vrroom-npc-close:focus-visible {
-    outline: 3px solid #0f6cbf;
+    outline: 3px solid var(--vrroom-talk-accent);
     outline-offset: 2px;
 }
 
 .vrroom-npc-close {
+    /* A light button stays white in dark mode: this one is the bubble's own colour. */
+    --bs-btn-color: var(--vrroom-talk-text);
+    --bs-btn-bg: transparent;
+    --bs-btn-border-color: transparent;
+    --bs-btn-hover-color: var(--vrroom-talk-text);
+    --bs-btn-hover-bg: var(--a11y-hover, var(--mds-bg-surface-strong, var(--bs-secondary-bg, #e9ecef)));
+    --bs-btn-hover-border-color: transparent;
+    --bs-btn-active-color: var(--vrroom-talk-text);
+    --bs-btn-active-bg: var(--a11y-hover, var(--mds-bg-surface-strong, var(--bs-secondary-bg, #e9ecef)));
+    --bs-btn-active-border-color: transparent;
     position: absolute;
     top: 0.35rem;
     right: 0.35rem;
