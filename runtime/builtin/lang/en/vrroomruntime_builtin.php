@@ -74,6 +74,7 @@ $string['charactercontinue'] = 'Continue';
 $string['characterfar'] = '{$a} is too far away to talk to.';
 $string['characterlistening'] = 'Listening…';
 $string['charactermic'] = 'Speak';
+$string['characternotcounted'] = 'Something went wrong, so your talk with {$a} did not count. Please talk to {$a} again.';
 $string['characterprogress'] = 'Progress towards the goal of this conversation';
 $string['characterreplies'] = 'Your answer';
 $string['characterreplyadded'] = 'New answer: {$a}';

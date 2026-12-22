@@ -70,6 +70,7 @@ import {createLeadFollow} from 'vrroomruntime_builtin/lead';
 import {createShowing, createTourRide} from 'vrroomruntime_builtin/tourride';
 import {createTourBar} from 'vrroomruntime_builtin/tourbar';
 import {createCharacters, attentionOf} from 'vrroomruntime_builtin/characters';
+import {loadBrain} from 'vrroomruntime_builtin/freetalk';
 import {createHouseRules, rulesOf, tapeLine} from 'vrroomruntime_builtin/houserules';
 import {createCutScene, registerScene} from 'vrroomruntime_builtin/cutscene';
 import {createCreatures} from 'vrroomruntime_builtin/creatures';
@@ -3104,9 +3105,7 @@ const run = (p) => { // eslint-disable-line complexity
             || (session.getItemDefs().has(itemid) ? session.getItemDefs().get(itemid) : null),
         // Character brains (vrroomcharacter_*): a character with a launch config talks through the brain's own module;
         // the ending it reaches is recorded by the server, so the room asks for the state afterwards.
-        loadBrain: (module) => new Promise((resolve, reject) => {
-            window.require([module], resolve, reject);
-        }),
+        loadBrain: loadBrain,
         brainContext: () => ({cmid: Number(config.cmid) || 0, attemptid: Number(config.attemptid) || 0,
             preview: !!config.preview, sceneid: sceneid()}),
         brainEnded: (objectid) => session.brainEnded(objectid, sceneid()),

@@ -30,6 +30,7 @@ import Notification from 'core/notification';
 import Pending from 'core/pending';
 import Templates from 'core/templates';
 import {placeOf, scriptedSource, startLineOf} from 'vrroomruntime_builtin/characters';
+import {loadBrain} from 'vrroomruntime_builtin/freetalk';
 import {createListFree} from 'vrroomruntime_builtin/listfree';
 import {refreshReplies, replyKey} from 'vrroomruntime_builtin/replies';
 import {guidanceOf, loadWords, placesOf, withDirections} from 'vrroomruntime_builtin/places';
@@ -1158,9 +1159,7 @@ export const start = (root, session, config) => {
                 freetalks.set(id, createListFree({
                     box: box,
                     words: freewords,
-                    load: () => new Promise((resolve, reject) => {
-                        window.require([brain.module], resolve, reject);
-                    }),
+                    load: () => loadBrain(brain.module),
                     config: brain.config || {},
                     context: {cmid: Number(config.cmid) || 0, attemptid: Number(config.attemptid) || 0,
                         preview: !!config.preview, sceneid: sceneid, characterid: id, name: name,

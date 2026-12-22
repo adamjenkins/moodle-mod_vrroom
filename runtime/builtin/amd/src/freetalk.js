@@ -151,6 +151,26 @@ export const withHeldTimeout = (value, ms, timers, clock) => new Promise((resolv
 });
 
 /**
+ * A brain's AMD module. One that did not load (the network dropped) is forgotten, or RequireJS would go on answering with
+ * the same failure: the next talk fetches it again.
+ *
+ * @param {string} name The module's name.
+ * @returns {Promise<Object>}
+ */
+export const loadBrain = (name) => new Promise((resolve, reject) => {
+    window.require([name], resolve, (error) => {
+        new Set([name].concat((error && error.requireModules) || [])).forEach((failed) => {
+            try {
+                window.require.undef(failed);
+            } catch (e) {
+                // Not known to RequireJS: nothing to forget.
+            }
+        });
+        reject(error);
+    });
+});
+
+/**
  * A source's turn, checked: {text, gesture, mood, progress (0..1), done (false|'goal'|'effort'), listen, point (a place's
  * id, only with a gesture made at something: point), glitch ({kind, text, lang}, only when it has one: glitch.js)}.
  * A point at nothing, or at a place it was not offered, is no gesture.

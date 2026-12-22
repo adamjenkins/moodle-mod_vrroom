@@ -30,6 +30,7 @@ import {element, page} from './support/page.mjs';
 
 Object.assign(globalThis.window, {setInterval: () => 0, clearInterval: () => null});
 const {createSession} = await import('../../runtime/builtin/amd/src/session.js');
+const {loadBrain} = await import('../../runtime/builtin/amd/src/freetalk.js');
 const {createListFree} = await import('../../runtime/builtin/amd/src/listfree.js');
 
 const GRAPH = {
@@ -101,6 +102,40 @@ test('in a preview the ending counts here, as a scripted one does', async() => {
     await session.brainEnded('c-sam-goal', 's1');
     assert.equal(session.getMeters()[0].value, 3);
     assert.ok(effects.includes('say'));
+});
+
+test('a goal the server refused: the student is told whose, until they talk to them again', async() => {
+    const scenes = [{id: 's1', characters: [{id: 'c-sam', name: 'Sam', brain: {module: 'x/y'}}, {id: 'c-bo', name: 'Bo'}]}];
+    const {session} = sessionWith([STATE], {scenes: scenes});
+    const told = [];
+    session.on((message) => message.type === 'refused' && told.push(message.name));
+    const refuse = (id, accepted, error) => {
+        const event = {verb: 'interacted', type: 'object', id: id, scene: 's1', fraction: null, t: 1, related: ''};
+        session.pendingevents.push({event: event, statementid: id});
+        return session.batchDone({batch: [{id: id}], accepted: accepted, error: error});
+    };
+    await refuse('c-sam-goal', [true], null);
+    await refuse('c-bo-goal', [false], null);
+    await refuse('c-sam', [false], null);
+    assert.deepEqual(told, [], 'taken, no brain, or no ending');
+    // A batch of one is refused as an error ("No statement can be processed").
+    await refuse('c-sam-goal', null, {errorcode: 'nostatement'});
+    assert.deepEqual(told, ['Sam']);
+    session.queue = null;
+    session.record('interacted', 'object', 'c-sam', 's1');
+    session.record('interacted', 'object', 'c-sam', 's1');
+    assert.deepEqual(told, ['Sam', ''], 'cleared once');
+});
+
+test('a brain\'s module that did not load is fetched again the next time', async() => {
+    const forgotten = [];
+    let works = false;
+    globalThis.window.require = Object.assign((names, done, failed) => (works ? done({createSource: 1})
+        : failed(Object.assign(new Error('Script error'), {requireModules: ['x/dep']}))), {undef: (name) => forgotten.push(name)});
+    await assert.rejects(loadBrain('x/y'));
+    assert.deepEqual(forgotten.sort(), ['x/dep', 'x/y']);
+    works = true;
+    assert.deepEqual(await loadBrain('x/y'), {createSource: 1});
 });
 
 /**

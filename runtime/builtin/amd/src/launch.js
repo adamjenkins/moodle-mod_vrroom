@@ -679,6 +679,24 @@ export class Controller {
     }
 
     /**
+     * The server did not count the ending of a talk: say whom to talk to again; '' once the student does.
+     *
+     * @param {string} name The character's name, or ''.
+     */
+    onRefused(name) {
+        if (!name) {
+            clearMessage(this.root, this.refusedmessage);
+            return;
+        }
+        getString('characternotcounted', 'vrroomruntime_builtin', name).then((text) => {
+            this.refusedmessage = text;
+            showMessage(this.root, text, 'warning');
+            announce(this.root, text);
+            return undefined;
+        }).catch((error) => Log.debug(error));
+    }
+
+    /**
      * Messages from the session: completion announcements, statement failures and a closed attempt.
      *
      * @param {Object} message Session message.
@@ -694,6 +712,10 @@ export class Controller {
             } else {
                 clearMessage(this.root, this.strings.statementsfailed);
             }
+            return;
+        }
+        if (message.type === 'refused') {
+            this.onRefused(message.name);
             return;
         }
         if (message.type !== 'change') {

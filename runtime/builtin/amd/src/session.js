@@ -298,6 +298,8 @@ class Session {
         this.pendingevents = [];
         // The lines that came through wrong already on this page, as "<person>\n<line>".
         this.glitched = new Set();
+        // The character whose ending the server refused, until the student talks to them again (batchDone()).
+        this.refusedby = '';
         // How many of the conversation endings the server recorded itself are among those events (takeServerEndings()).
         this.endingsseen = endingsOf(config.state).length;
         this.listeners = [];
@@ -409,7 +411,8 @@ class Session {
      * Subscribe to session changes.
      *
      * Listeners receive {type: 'change', state, previous, unlocked, completed, effects},
-     * {type: 'failure', failing}, once {type: 'timeup'} when the attempt's time has run out, and once
+     * {type: 'failure', failing}, {type: 'refused', name} when the ending of a talk was not counted (name '' once the
+     * student talks to that character again), once {type: 'timeup'} when the attempt's time has run out, and once
      * {type: 'closed', failed} when the server says the attempt can no longer be worked on in this page
      * (finished elsewhere, deleted, the activity hidden, the session expired; failed: the room's reason when its meters
      * failed it, else null). In a room with meters, {type: 'meters', meters} every half second (getMeters()).
@@ -1145,6 +1148,11 @@ class Session {
         if (verb === 'took_role') {
             this.claimpending = true;
         }
+        if (verb === 'interacted' && this.refusedby && id === this.refusedby) {
+            // Talking to them again: the message has done its work.
+            this.refusedby = '';
+            this.emit({type: 'refused', name: ''});
+        }
         this.update(true);
         this.askAfterTogether(event);
         return status;
@@ -1252,12 +1260,26 @@ class Session {
     }
 
     /**
+     * The character a brain runs whose goal or effort ending an event is, or null.
+     *
+     * @param {Object} event
+     * @returns {Object|null}
+     */
+    brainOf(event) {
+        const match = event.verb === 'interacted' && event.type === 'object' ? /^(.+)-(?:goal|effort)$/.exec(event.id) : null;
+        const scene = match ? this.getScene(event.scene) : null;
+        const people = scene && Array.isArray(scene.characters) ? scene.characters : [];
+        return people.find((person) => String(person.id) === match[1] && person.brain) || null;
+    }
+
+    /**
      * Handle the result of one statement batch, then reconcile with the server.
      *
      * @param {Object} result {batch, accepted, error}
      * @returns {Promise}
      */
     batchDone(result) {
+        let refused = null;
         result.batch.forEach((statement, index) => {
             const position = this.pendingevents.findIndex((p) => p.statementid === statement.id);
             if (position === -1) {
@@ -1266,8 +1288,16 @@ class Session {
             const pending = this.pendingevents.splice(position, 1)[0];
             if (result.accepted && result.accepted[index]) {
                 this.confirmed.push(pending.event);
+            } else {
+                refused = this.brainOf(pending.event) || refused;
             }
         });
+        if (refused && !isClosedError(result.error)) {
+            // The script played, but the server saw no failure of the brain (its module did not load, the network dropped):
+            // the ending does not count, and the student is told, not left with a task that quietly comes back.
+            this.refusedby = String(refused.id);
+            this.emit({type: 'refused', name: plainText(refused.name || '')});
+        }
         if (result.error) {
             // A refused batch ("No statement can be processed.") is checked by the reconcile below:
             // the attempt state shows whether the attempt is still open.
