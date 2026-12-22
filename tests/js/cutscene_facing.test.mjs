@@ -303,3 +303,12 @@ test('an action added to the library plays from a cut scene; one the library lac
         remove();
     }
 });
+
+test('in the room a cut scene with an action the library lacks plays without that cue', async() => {
+    const later = Object.assign({}, HELMET, {cues: HELMET.cues.map((c) => (c.gesture === 'point' ?
+        Object.assign({}, c, {gesture: 'moonjump'}) : c))});
+    assert.ok(validateScript(later).length > 0, 'the editor still refuses it');
+    const {events} = await play(later);
+    assert.ok(!JSON.stringify(events).includes('moonjump'));
+    assert.ok(events.some((e) => e[0] === 'gesture' && e[1] === 'self' && e[2] === 'nod'), 'the rest plays: the visitor nods');
+});

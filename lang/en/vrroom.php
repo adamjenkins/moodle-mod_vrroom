@@ -2760,6 +2760,7 @@ $string['worldmissing'] = 'It names "{$a}", which is not in the world file.';
 $string['worldmissingexhibit'] = 'It needs the exhibit "{$a}", which is not in the world file.';
 $string['worldportalnoroom'] = 'is a way through to a room the world does not hold: left out';
 $string['worldquestionscleared'] = 'These tasks answer a question, and a world file carries no questions: choose their questions in the room editor. {$a}';
+$string['worldread_actionsunknown'] = 'asks for actions this version of VR room does not know, left out: {$a}';
 $string['worldread_badarrive'] = 'must be a start point of room {$a} in its scene document, "start", or [x, y, z]';
 $string['worldread_badexhibitpath'] = 'must be exhibits/pkg<number>/ then the exhibit\'s own files (as in an exhibit package)';
 $string['worldread_badfilepath'] = 'must be files/<area>/<item id>/<file name> (area one of {$a}), each part a plain file name';

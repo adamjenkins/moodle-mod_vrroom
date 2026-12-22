@@ -909,6 +909,47 @@ final class world_test extends \advanced_testcase {
         $this->assertSame([['id' => 'counter-2', 'name' => 'The till']], $scene['places']);
     }
 
+    /**
+     * A world from a newer version comes in without the actions this one does not know, named in a warning: the line keeps
+     * its words, the cut scene its other cues.
+     */
+    public function test_unknown_actions_are_left_out(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$vrroom, $context] = $this->activity();
+        $annex = function (array $scene): array {
+            $scene['characters'] = [['id' => 'guide', 'name' => 'Guide', 'place' => ['position' => self::start(), 'yaw' => 0],
+                'dialogue' => ['start' => 'a', 'lines' => [
+                    'a' => ['text' => 'Follow me.', 'gesture' => 'leadway', 'point' => 'counter'],
+                    'b' => ['text' => 'Hello.', 'gesture' => 'wave'],
+                ]]]];
+            $scene['cutscenes'] = [['id' => 'c-tour', 'title' => 'Tour', 'script' => [
+                'title' => 'Tour', 'needs' => ['cameras' => [], 'doors' => 0],
+                'marks' => ['till' => ['at' => [1, 0, 1]]], 'dirs' => ['away' => ['from' => 'start', 'to' => 'till']],
+                'moves' => [['who' => 'visitor', 'from' => 0, 'to' => 2000, 'path' => ['start'], 'face' => ['towards' => 'guide']],
+                    ['who' => 'guide', 'from' => 0, 'to' => 2000, 'path' => ['post'], 'face' => ['towards' => 'visitor']]],
+                'cues' => [['at' => 100, 'who' => 'guide', 'dance' => 'moonjump'], ['at' => 500, 'who' => 'guide',
+                    'gesture' => 'nod'], ['at' => 2000, 'end' => true]],
+                'shots' => [['from' => 0, 'to' => 2000, 'view' => ['position' => [0, 1.6, 3], 'look' => [0, 1, 0]]]],
+            ]]];
+            return $scene;
+        };
+        $result = world_importer::import($this->world(null, $annex), $vrroom, $context, 2, true);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+        $this->assertContains(
+            ['file' => 'scenes/annex.json', 'key' => '',
+                'message' => get_string('worldread_actionsunknown', 'mod_vrroom', 'leadway, moonjump')],
+            $result['warnings']
+        );
+        $scene = instance_manager::get_scenes((int)$vrroom->id)[1];
+        $this->assertSame(
+            ['a' => ['text' => 'Follow me.'], 'b' => ['text' => 'Hello.', 'gesture' => 'wave']],
+            $scene['characters'][0]['dialogue']['lines']
+        );
+        $cues = $scene['cutscenes'][0]['script']['cues'];
+        $this->assertSame([500, 2000], array_column($cues, 'at'));
+    }
+
     public function test_kept_id_beside_renamed_prefix(): void {
         $this->resetAfterTest();
         $this->setAdminUser();

@@ -468,7 +468,23 @@ export const validateScript = (script) => {
 };
 
 /**
- * Add a cut scene to the registry, or replace one: only a script that validates.
+ * A script without the cues for actions the library does not have (a room from a newer version): the rest still plays.
+ *
+ * @param {*} script
+ * @returns {*}
+ */
+const withoutUnknown = (script) => {
+    if (!isObj(script) || !Array.isArray(script.cues)) {
+        return script;
+    }
+    const unknown = (kind, name) => typeof name === 'string' && !entryOf(kind, name);
+    return Object.assign({}, script, {cues: script.cues.filter((c) => !isObj(c)
+        || !(unknown('act', c.act) || unknown('gesture', c.gesture) || unknown('move', c.dance)))});
+};
+
+/**
+ * Add a cut scene to the registry, or replace one: only a script that validates, but for cues with an action the library
+ * does not have, which are left out.
  *
  * @param {string} name A word, as a rule's reset.cutscene names it.
  * @param {Object} script
@@ -476,10 +492,11 @@ export const validateScript = (script) => {
  *     and its value, rendered by vrroomruntime_builtin/problems; [] when registered
  */
 export const registerScene = (name, script) => {
-    const errors = /^[a-z][a-z0-9_-]{0,63}$/.test(String(name)) ? validateScript(script)
+    const playable = withoutUnknown(script);
+    const errors = /^[a-z][a-z0-9_-]{0,63}$/.test(String(name)) ? validateScript(playable)
         : [{key: 'cutcheck_scene_name_word'}];
     if (!errors.length) {
-        SCENES.set(String(name), script);
+        SCENES.set(String(name), playable);
     }
     return errors;
 };

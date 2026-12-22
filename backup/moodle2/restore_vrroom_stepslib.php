@@ -199,6 +199,16 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
             $this->log('VR room scene ' . $oldid . ' repeats the room id ' . $sceneid . '. Skipping it', backup::LOG_WARNING);
             return;
         }
+        // Actions of a newer version are left out: the validator would refuse them, and every room be rebuilt.
+        [$known, $unknown] = \mod_vrroom\local\scene\actions::drop_unknown($scene);
+        if ($unknown) {
+            $data->scenejson = json_encode(
+                \mod_vrroom\local\instance_manager::physics_objects($known),
+                \mod_vrroom\local\instance_manager::JSON_FLAGS
+            );
+            $this->log('VR room scene ' . $oldid . ' asks for actions this version does not know: ' .
+                implode(', ', $unknown) . '. Leaving them out', backup::LOG_WARNING);
+        }
         $data->idnumber = $sceneid;
         $data->name = core_text::substr(is_string($scene['name'] ?? null) ? $scene['name'] : (string)($data->name ?? ''), 0, 255);
         $data->sortorder = (int)($data->sortorder ?? 0);

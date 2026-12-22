@@ -171,6 +171,8 @@ final class world_importer {
                 'packages' => []];
         }
         $importer = new self();
+        // What reading the world left out is told with what importing it left out.
+        $importer->warnings = $read['warnings'];
         return $importer->run($read, $vrroom, $context, $userid, $replace, $licence, $replace && $applysettings);
     }
 

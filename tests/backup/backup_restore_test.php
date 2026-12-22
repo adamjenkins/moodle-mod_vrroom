@@ -651,6 +651,29 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
+     * A backup from a newer version is restored without the actions this one does not know, the rooms kept as they were (not
+     * rebuilt from the template).
+     */
+    public function test_backup_restore_unknown_action(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$course, $vrroom, $cm] = $this->create_setup();
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $vrroom->id], '*', IGNORE_MULTIPLE);
+        $scene = json_decode($row->scenejson, true);
+        $scene['name'] = 'As the teacher made it';
+        $scene['characters'] = [['id' => 'guide', 'name' => 'Guide', 'place' => ['position' => [0, 0, 0], 'yaw' => 0],
+            'dialogue' => ['start' => 'a', 'lines' => ['a' => ['text' => 'Follow me.', 'gesture' => 'leadway']]]]];
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+
+        [$restored] = $this->get_restored($this->backup_and_restore($course, $cm, false));
+        $after = instance_manager::get_scenes((int)$restored->id)[0];
+        $this->assertSame('As the teacher made it', $after['name']);
+        $this->assertSame(['a' => ['text' => 'Follow me.']], $after['characters'][0]['dialogue']['lines']);
+        $this->assertSame($scene['zones'], $after['zones']);
+    }
+
+    /**
      * Whether a person gives directions, what a line points at and the scene's own word on its places are restored.
      */
     public function test_backup_restore_directions(): void {

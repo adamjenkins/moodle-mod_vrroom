@@ -749,6 +749,12 @@ final class world_reader {
         if ($scene === null) {
             return null;
         }
+        // Actions of a newer version are left out, not a reason to refuse the world.
+        [$scene, $unknown] = \mod_vrroom\local\scene\actions::drop_unknown($scene);
+        if ($unknown) {
+            $this->warnings[] = ['file' => $name, 'key' => '',
+                'message' => get_string('worldread_actionsunknown', 'mod_vrroom', implode(', ', $unknown))];
+        }
         $errors = scene_validator::validate($scene);
         foreach ($errors as $error) {
             $this->fail($name, '', $error);

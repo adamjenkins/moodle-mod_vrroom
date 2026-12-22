@@ -35,4 +35,52 @@ final class actions {
 
     /** @var string[] What one person does to another in a scene. */
     public const ACTS = ['armhold', 'push', 'fall', 'standup', 'heldwalk', 'shove', 'stumble'];
+
+    /**
+     * A scene without the actions this version does not know, for one that comes in from a site with a newer version (a
+     * world package, a course restore): a line keeps its words and loses the gesture, a cut scene loses the cue. Saving in
+     * the room editor still refuses them (scene_validator).
+     *
+     * @param array $scene The scene document.
+     * @return array [the scene, the unknown names (string[], each once)]
+     */
+    public static function drop_unknown(array $scene): array {
+        $unknown = [];
+        $known = function ($name, array $names) use (&$unknown): bool {
+            // Anything but a word is no action of a newer version: left for the validator to refuse.
+            if (!is_string($name) || preg_match('/^[a-z][a-z0-9_-]{0,31}$/', $name) !== 1 || in_array($name, $names, true)) {
+                return true;
+            }
+            $unknown[$name] = true;
+            return false;
+        };
+        foreach (is_array($scene['characters'] ?? null) ? $scene['characters'] : [] as $i => $character) {
+            $lines = is_array($character) ? ($character['dialogue']['lines'] ?? null) : null;
+            foreach (is_array($lines) ? $lines : [] as $id => $line) {
+                if (is_array($line) && !$known($line['gesture'] ?? null, self::GESTURES)) {
+                    unset($scene['characters'][$i]['dialogue']['lines'][$id]['gesture']);
+                    unset($scene['characters'][$i]['dialogue']['lines'][$id]['point']);
+                }
+            }
+        }
+        $kinds = ['act' => self::ACTS, 'gesture' => self::GESTURES, 'dance' => self::MOVES];
+        foreach (is_array($scene['cutscenes'] ?? null) ? $scene['cutscenes'] : [] as $i => $cutscene) {
+            $cues = is_array($cutscene) ? ($cutscene['script']['cues'] ?? null) : null;
+            if (!is_array($cues) || !array_is_list($cues)) {
+                continue;
+            }
+            $kept = array_filter($cues, function ($cue) use ($known, $kinds): bool {
+                foreach (is_array($cue) ? $kinds : [] as $kind => $names) {
+                    if (!$known($cue[$kind] ?? null, $names)) {
+                        return false;
+                    }
+                }
+                return true;
+            });
+            if (count($kept) !== count($cues)) {
+                $scene['cutscenes'][$i]['script']['cues'] = array_values($kept);
+            }
+        }
+        return [$scene, array_map('strval', array_keys($unknown))];
+    }
 }
