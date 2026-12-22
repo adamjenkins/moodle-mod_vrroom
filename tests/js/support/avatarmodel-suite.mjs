@@ -281,7 +281,8 @@ test('unknown keys are dropped and unknown values become the defaults', () => {
         beardcolor: 'green',
         mouth: 42,
         picture: 1,
-        skin: '#ffe0bd',
+        // A skin of one's own colour is "#rrggbb" (CUSTOM_SKIN): not this.
+        skin: '#ffe0bg',
         eyes: 'laser',
         brows: true,
         nose: 'clown',
