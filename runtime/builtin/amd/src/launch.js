@@ -679,11 +679,15 @@ export class Controller {
     }
 
     /**
-     * The server did not count the ending of a talk: say whom to talk to again; '' once the student does.
+     * The server did not count the ending of a talk: say whom to talk to again; '' once the student does. The 3D room says it
+     * itself, inside the room (viewer.js).
      *
      * @param {string} name The character's name, or ''.
      */
     onRefused(name) {
+        if (this.mode === '3d') {
+            return;
+        }
         if (!name) {
             clearMessage(this.root, this.refusedmessage);
             return;

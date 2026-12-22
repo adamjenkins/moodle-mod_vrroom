@@ -4773,6 +4773,8 @@ const run = (p) => { // eslint-disable-line complexity
         notify(session.saidBy(effect.target, text), 'info');
     };
 
+    // What the room says of a talk that did not count, until the student talks to that person again.
+    let refusednotice = '';
     const unsubscribe = session.on((message) => {
         if (stopped) {
             return;
@@ -4780,6 +4782,19 @@ const run = (p) => { // eslint-disable-line complexity
         if (message.type === 'meters') {
             meterhud.update(message.meters);
             looks.frame(message.meters, objectOf);
+            return;
+        }
+        if (message.type === 'refused') {
+            // Inside the room: the page's message region is out of sight while the room is open.
+            unnotify(refusednotice);
+            refusednotice = '';
+            if (message.name) {
+                getString('characternotcounted', 'vrroomruntime_builtin', message.name).then((text) => {
+                    refusednotice = text;
+                    notify(text, 'warning', true);
+                    return undefined;
+                }).catch((error) => Log.debug(error));
+            }
             return;
         }
         if (message.type === 'timeup') {
