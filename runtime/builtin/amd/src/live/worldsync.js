@@ -42,8 +42,10 @@
  * conversation only with a character of the room within TALK_REACH, a gesture only from that character's talker, and
  * a reset only from someone previewing (a teacher). Intents are limited to MAX_INTENTS a second per sender. Reach is
  * measured from where the sender's own pose says it stands. A talker farther than TALK_LEAVE from the character, or
- * gone from the room, loses it; a talker sends its talk again when the authority changes (and every FULL_MS), so a
- * new authority knows who talks to whom. A gesture is sent once, then cleared: a later message or a late joiner does
+ * gone from the room, loses it; a talker sends its talk again when the authority changes (and every FULL_MS), the authority
+ * too, and every browser keeps the list of who talks to and waits for each character (characters.js); the authority's order
+ * goes with the shared state (turn:<character>#<place>), so a newcomer and a new authority have the same one. A
+ * gesture is sent once, then cleared: a later message or a late joiner does
  * not play it again.
  *
  * This browser is not ready to drive (live controller setNotReady, so the shared driver rule passes it over and it
@@ -113,8 +115,8 @@ export const MOVE_REACH = 4;
  *     and a margin for the pose's age and rounding.
  */
 export const SEATED_GRAB_REACH = 1.5;
-/** @var {number} How far (m) from a character a visitor may be to talk to it. */
-export const TALK_REACH = 4;
+/** @var {number} How far (m) from a character a visitor may be to talk to it: as far as the bubble stays open, and a margin. */
+export const TALK_REACH = 4.75;
 /**
  * @var {number} A talker farther than this (m) from the character loses it (beyond the bubble's own 4.5 m, at which
  *     the talker's browser ends the talk itself, with room for a pose a moment late).
@@ -336,7 +338,8 @@ export const stateFromKeys = (s) => {
  * Options: physics (physics.js API or null; a room without physical things has none loaded); characters
  * (characters.js API: sharedState(), applyShared(list, self), setTalker(id, who, on),
  * showGesture(id, word, who), knows(id), talkable(id), placeOf(id),
- * talkerOf(id), keepTalkers(keep)); live() → the live controller or null (isJoined(), sharesWorld(),
+ * talkerOf(id), keepTalkers(keep), turnKeys(), applyTurns(state, self)); live() → the live controller or null
+ * (isJoined(), sharesWorld(),
  * worldDriver(sceneid), selfId(), selfKind(), peerKind(peerid), sendWorld(message), peersIn(sceneid),
  * peerIdsIn(sceneid), unlinkedPeerIdsIn(sceneid), joinedAt(), setNotReady(on)); sceneid() → the room; whereIs(peerid)
  * → that visitor's feet [x, y, z] in the room's frame, or null; seatedHead(peerid) (optional) → that visitor's head
@@ -403,6 +406,8 @@ export const createWorldSync = (o) => {
     const mytalks = new Set();
     let talkdriver = '';
     let talksent = 0;
+    // Whether the world was shared at the last frame.
+    let wasshared = false;
     // Lists arriving in parts: {count, next, items}.
     const parts = {h: null, s: null};
     // Holder's last word (ms) per held body, for bodies others hold (the authority's bookkeeping).
@@ -631,6 +636,11 @@ export const createWorldSync = (o) => {
         Object.keys(extra || {}).forEach((key) => {
             out[key] = extra[key];
         });
+        const order = chars('turnKeys') ? o.characters.turnKeys() : {};
+        const self = live() ? live().selfId() : '';
+        Object.keys(order).forEach((key) => {
+            out[key] = order[key] === 'me' ? self : order[key];
+        });
         return out;
     };
 
@@ -668,7 +678,7 @@ export const createWorldSync = (o) => {
             queueList('h', holds);
             lastholds = h;
         }
-        if (o.physics || typeof o.sharedKeys === 'function') {
+        if (o.physics || typeof o.sharedKeys === 'function' || chars('turnKeys')) {
             // A change of the state, not the day's age (which grows every second), sends it; the age goes with it.
             const s = JSON.stringify(roomState(false));
             if (s !== laststate) {
@@ -761,26 +771,59 @@ export const createWorldSync = (o) => {
     };
 
     /**
+     * Where a character stands for those who talk to it, or null (an older characters module has only placeOf()).
+     *
+     * @param {string} id
+     * @returns {number[]|null}
+     */
+    const talkPlace = (id) => {
+        if (chars('talkPlaceOf')) {
+            return o.characters.talkPlaceOf(id);
+        }
+        return chars('placeOf') ? o.characters.placeOf(id) : null;
+    };
+
+    /**
+     * Forget those who talked to a character, or waited to, and left the room or walked away.
+     *
+     * @param {Set} present The peers in this room.
+     * @param {Set} unlinked Those whose link is down.
+     */
+    const forgetTalkers = (present, unlinked) => {
+        if (!chars('keepTalkers')) {
+            return;
+        }
+        o.characters.keepTalkers((who, id) => {
+            if (!present.has(who)) {
+                // Gone or in another room; a link down for a moment keeps it (the talker says so again).
+                return unlinked.has(who);
+            }
+            const chest = chestOf(who);
+            const at = talkPlace(id);
+            return !chest || !at || Math.hypot(at[0] - chest[0], at[2] - chest[2]) <= TALK_LEAVE;
+        });
+    };
+
+    /**
+     * The peers in this room now.
+     *
+     * @returns {Set}
+     */
+    const presentIds = () => {
+        const l = live();
+        return new Set(l && typeof l.peerIdsIn === 'function' ? l.peerIdsIn(o.sceneid()) : []);
+    };
+
+    /**
      * Holders who left the live room or went to another room give back what they held at once; holders whose link is
-     * down or who are quiet drop it after HOLD_TIMEOUT ms; talkers who left or walked away are forgotten.
+     * down or who are quiet drop it after HOLD_TIMEOUT ms; talkers who left or walked away are forgotten (forgetTalkers()).
      *
      * @param {number} t ms
      */
     const releaseGone = (t) => {
-        const l = live();
-        const present = new Set(l && typeof l.peerIdsIn === 'function' ? l.peerIdsIn(o.sceneid()) : []);
+        const present = presentIds();
         const unlinked = unlinkedIds();
-        if (chars('keepTalkers')) {
-            o.characters.keepTalkers((who, id) => {
-                if (!present.has(who)) {
-                    // Gone or in another room; a link down for a moment keeps it (the talker says so again).
-                    return unlinked.has(who);
-                }
-                const chest = chestOf(who);
-                const at = chars('placeOf') ? o.characters.placeOf(id) : null;
-                return !chest || !at || Math.hypot(at[0] - chest[0], at[2] - chest[2]) <= TALK_LEAVE;
-            });
-        }
+        forgetTalkers(present, unlinked);
         if (!o.physics) {
             return;
         }
@@ -838,8 +881,8 @@ export const createWorldSync = (o) => {
     };
 
     /**
-     * A follower talking to characters says so again when the authority changes, and every FULL_MS (a new authority
-     * does not know who talks to whom; the first to say so keeps the character).
+     * A visitor talking to characters says so again when the authority changes, and every FULL_MS (someone who came since
+     * does not know who talks to whom), the authority too: whoever drives next has heard of its talk.
      *
      * @param {number} t ms
      */
@@ -1018,7 +1061,7 @@ export const createWorldSync = (o) => {
     };
 
     /**
-     * Carry out a talk or gesture intent (the authority only).
+     * Carry out a gesture intent (the authority only) or a talk intent (every browser: they all keep the same list).
      *
      * @param {string} peerid
      * @param {Array} intent
@@ -1038,7 +1081,7 @@ export const createWorldSync = (o) => {
         }
         if (intent[2] === 1) {
             const chest = chestOf(peerid);
-            const at = chars('placeOf') ? o.characters.placeOf(id) : null;
+            const at = talkPlace(id);
             if (!chest || !at || Math.hypot(at[0] - chest[0], at[2] - chest[2]) > TALK_REACH) {
                 return;
             }
@@ -1346,6 +1389,9 @@ export const createWorldSync = (o) => {
         if (s) {
             stateseen = true;
             takeDay(s);
+            if (chars('applyTurns')) {
+                o.characters.applyTurns(s, self);
+            }
             if (typeof o.onSharedState === 'function') {
                 o.onSharedState(s);
             }
@@ -1495,17 +1541,24 @@ export const createWorldSync = (o) => {
             }
             wasauthority = authority;
             if (!sharing()) {
+                if (wasshared && chars('keepTalkers')) {
+                    // Nobody else is here any more.
+                    o.characters.keepTalkers(() => false);
+                }
+                wasshared = false;
                 return;
             }
+            wasshared = true;
             const t = now();
             lastframe = t;
+            talkTurn(t);
             if (authority) {
                 // This browser has driven this room (in this live room): it no longer waits for anyone's link.
                 drove = true;
                 drovejoin = joinedAt();
                 authorityTurn(t);
             } else {
-                talkTurn(t);
+                forgetTalkers(presentIds(), unlinkedIds());
                 followerTurn(t);
             }
         },
@@ -1523,6 +1576,11 @@ export const createWorldSync = (o) => {
             }
             if (Array.isArray(m.i)) {
                 if (!isAuthority()) {
+                    m.i.filter((intent) => intent[0] === 'talk').forEach((intent) => {
+                        if (intentAllowed(peerid)) {
+                            applyCharacterIntent(peerid, intent);
+                        }
+                    });
                     // From the browser this one takes for the driver: it does not drive, or it would not ask.
                     if (l.worldDriver(o.sceneid()) === peerid && intentAllowed(peerid)) {
                         showStray(peerid, m);
@@ -1660,11 +1718,10 @@ export const createWorldSync = (o) => {
             } else {
                 mytalks.delete(id);
             }
-            if (isAuthority()) {
-                if (chars('setTalker')) {
-                    o.characters.setTalker(id, 'me', on);
-                }
-            } else {
+            if (chars('setTalker')) {
+                o.characters.setTalker(id, 'me', on);
+            }
+            if (sharing()) {
                 const l = live();
                 talkdriver = l ? l.worldDriver(o.sceneid()) : '';
                 talksent = now();
@@ -1686,7 +1743,10 @@ export const createWorldSync = (o) => {
                 return '';
             }
             if (isAuthority()) {
-                gestures.set(id, word);
+                // Only made for the one who has the character (applyGesture() asks the same of the others).
+                if (!chars('talkerOf') || ['', 'me'].includes(o.characters.talkerOf(id))) {
+                    gestures.set(id, word);
+                }
             } else {
                 send({i: [['set', 'gesture:' + id, word]]});
             }

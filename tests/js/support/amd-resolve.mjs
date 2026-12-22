@@ -27,9 +27,12 @@ const PREFIXES = [
     ['mod_vrroom/', 'amd/src/'],
 ];
 
-/** A stand-in for a Moodle core module: a default export and the string functions, all doing nothing. */
+/**
+ * A stand-in for a Moodle core module: a default export and the string functions, all doing nothing. A test that needs a
+ * string sets it in globalThis.vrroomTestStrings ({key: text, with {$a}}).
+ */
 const CORE_STUB = `const none = () => undefined;
-const strings = () => Promise.resolve('');
+const strings = (key, component, a) => Promise.resolve(((globalThis.vrroomTestStrings || {})[key] || '').replace('{$a}', a));
 export const setUserPreference = () => Promise.resolve();
 export default new Proxy({}, {get: () => none});
 export const getString = strings;

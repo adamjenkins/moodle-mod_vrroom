@@ -51,6 +51,12 @@
  * turns the character to that same person. The dialogue itself stays private: the others see the character turn to
  * the person talking and make its gestures, never its lines or the replies.
  *
+ * Taking turns: several people may have a character's dialogue open at once, but it faces, stays for and gestures to one
+ * of them; the others wait in the order they came. When that one stops, leaves or goes quiet (TALK_QUIET), the one who has
+ * waited longest has it at once, and a patrolling character walks up to them. Whoever waits sees a small hourglass in the
+ * bubble until then. Every browser hears who talks to it, and the driver's order holds for all (turnKeys(), live/worldsync),
+ * so whoever drives next keeps it.
+ *
  * @module     vrroomruntime_builtin/characters
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -99,6 +105,20 @@ const STOP_MAX = 6;
  * talker says so every 2 s, live/worldsync FULL_MS): one whose link dropped mid-talk does not hold it for ever.
  */
 export const TALK_QUIET = 6;
+/** @var {number} How near (m) a patrolling character comes to the person who waited for it. */
+export const COME_TO = 1.3;
+/** @var {number} How far (m) from others who wait it goes for that: their bubbles stay open (AWAY). */
+const WITHIN = 4.2;
+/** @var {number} Longest (s) it takes to come to them: blocked, or they walk off, and it talks from where it is. */
+const COME_MAX = 8;
+/** @var {number} Longest (s) one frame counts towards a talker's quiet: a stalled frame is not a talker's silence. */
+const QUIET_STEP = 1;
+/** @var {number} How long (ms) this visitor must have had the character before it is said: two who asked at once settle first. */
+const YOURS_AFTER = 400;
+/** @var {number} How long (ms) someone who stopped talking stays off the list, whatever an older word of the driver's says. */
+const GONE_FOR = 1000;
+/** @var {number} Most people of one character's list whose order the driver sends. */
+const MAX_TURNS = 30;
 /** @var {number[]} Actor states sent to followers: standing still, walking, pausing at a point. */
 export const STATES = {still: 0, walking: 1, pausing: 2};
 
@@ -500,6 +520,11 @@ export const postOf = (person) => {
  */
 const KEEP_CLEAR = '.vrroom-hud-buttons, .vrroom-progress, .vrroom-rolebadge, .vrroom-rolecard';
 
+/** The sign of waiting for a character: an hourglass, a line icon as the items' (inventory.js). */
+const HOURGLASS = '<svg class="vrroom-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+    'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
+    '<path d="M6 3h12M6 21h12M7 3v4l5 5 5-5V3M7 21v-4l5-5 5 5v4"/></svg>';
+
 /** The gap (px) a speech bubble keeps from the room's edges and from what it keeps clear of. */
 const BUBBLE_GAP = 8;
 
@@ -651,7 +676,14 @@ export const createCharacters = (THREE, env) => {
     continuebutton.type = 'button';
     continuebutton.className = 'btn btn-sm btn-primary vrroom-npc-continue d-none';
     free.append(progress, status, sayform, continuebutton);
-    bubble.append(close, heading, text, replies, free);
+    // This visitor waits for the character, who is with someone else in the live room: a small hourglass by the name.
+    const waitsign = document.createElement('span');
+    waitsign.className = 'vrroom-npc-waitsign d-none';
+    waitsign.id = heading.id + '-wait';
+    waitsign.dataset.region = 'vrroom-npc-waitsign';
+    waitsign.setAttribute('role', 'img');
+    waitsign.innerHTML = HOURGLASS;
+    bubble.append(close, waitsign, heading, text, replies, free);
     const words = {thinking: '', listening: ''};
     // Directions (places.js): the words for where a place is, and the "Where is...?" choice.
     const placewords = {};
@@ -670,6 +702,12 @@ export const createCharacters = (THREE, env) => {
             return undefined;
         })
         .catch((e) => Log.debug(e));
+    // Waiting for a character, and having it: {name} is filled in when it is said.
+    const turnwords = {waiting: '', yours: ''};
+    ['waiting', 'yours'].forEach((key) => getString('characterturn' + key, 'vrroomruntime_builtin', '{name}').then((word) => {
+        turnwords[key] = word;
+        return undefined;
+    }).catch((e) => Log.debug(e)));
     getString('characterclose', 'vrroomruntime_builtin').then((label) => close.setAttribute('aria-label', label))
         .catch((e) => Log.debug(e));
     getString('characterreplies', 'vrroomruntime_builtin').then((label) => replies.setAttribute('aria-label', label))
@@ -737,11 +775,15 @@ export const createCharacters = (THREE, env) => {
 
     const feet = () => (env.position ? env.position() : [0, 0, 0]);
     let postsat = 0;
-    // Shared facing (live "world1"): who talks to each character (the driver's record: id → 'me' or a peer id), and
+    // Shared facing (live "world1"): who talks to each character and who waits to (id → [{who: 'me' or a peer id, heard
+    // (said so since the last frame), quiet (s since then)}]: the first has it, the others in the order they came), and
     // what the driver says each faces (id → 'me', a peer id or ''), with the last gesture seen.
-    const talkers = new Map();
-    // The characters whose talker said so again since their last frame (a patrol stays for a talker heard lately).
-    const talkheard = new Set();
+    const turns = new Map();
+    // The patrolling characters on their way to someone who waited (id → {who, left (s), path, to}).
+    const coming = new Map();
+    let turnsat = null;
+    // Who stopped talking to a character lately ('<id> <who>' → when, ms).
+    const gone = new Map();
     const faces = new Map();
     const seengesture = new Map();
 
@@ -769,13 +811,140 @@ export const createCharacters = (THREE, env) => {
     };
 
     /**
+     * Who has a character now ('me', a peer id or '').
+     *
+     * @param {string} id
+     * @returns {string}
+     */
+    const talkerOf = (id) => (turns.has(id) ? turns.get(id)[0].who : '');
+
+    /**
+     * A patrolling character no longer walks up to anyone: its round goes on from where it is, on a new path.
+     *
+     * @param {string} id
+     */
+    const endComing = (id) => {
+        const person = people.find((q) => q.data.id === id);
+        if (coming.delete(id) && person && person.patrol) {
+            person.patrol.path = null;
+            person.patrol.aside = false;
+        }
+    };
+
+    /**
+     * Give a character to one of those who wait for it (a patrolling one walks up to them).
+     *
+     * @param {string} id
+     * @param {number} index Where they are in its list.
+     */
+    const giveTo = (id, index) => {
+        const list = turns.get(id);
+        list.unshift(...list.splice(index, 1));
+        coming.set(id, {who: list[0].who, left: COME_MAX, path: null, to: null});
+    };
+
+    /**
+     * Keep only some of those who talk to a character or wait to. When the one who had it is gone, the one who has waited
+     * longest, of those heard lately, has it.
+     *
+     * @param {string} id
+     * @param {Function} stays (who) → boolean
+     */
+    const keepTurns = (id, stays) => {
+        const was = talkerOf(id);
+        const list = (turns.get(id) || []).filter((turn) => {
+            const kept = stays(turn.who);
+            if (!kept) {
+                gone.set(id + ' ' + turn.who, turnsat || 0);
+            }
+            return kept;
+        });
+        if (!list.length) {
+            turns.delete(id);
+            endComing(id);
+            return;
+        }
+        turns.set(id, list);
+        if (list[0].who !== was) {
+            giveTo(id, Math.max(0, list.findIndex((turn) => turn.quiet < TALK_QUIET)));
+        }
+    };
+
+    /**
+     * Count how long each has been quiet (a talker in another browser says so again every 2 s, live/worldsync FULL_MS); one
+     * quiet for TALK_QUIET seconds gives way to whoever waits, and goes to the end.
+     *
+     * @param {number} nowms Milliseconds: not the frames' own dt, so it is as long at two frames a second as at sixty.
+     */
+    const countTurns = (nowms) => {
+        const gap = turnsat === null ? 0 : Math.max(0, (nowms - turnsat) / 1000);
+        const step = Math.min(QUIET_STEP, gap);
+        turnsat = nowms;
+        gone.forEach((at, key) => (nowms - at > GONE_FOR ? gone.delete(key) : null));
+        turns.forEach((list, id) => {
+            if (gap >= TALK_QUIET && list[0].who === 'me' && list.length > 1) {
+                // This browser itself stood still (a hidden tab, a sleeping laptop): the others have gone on without it.
+                giveTo(id, 1);
+                list.push(...list.splice(1, 1));
+            }
+            list.forEach((turn) => {
+                turn.quiet = turn.heard || turn.who === 'me' ? 0 : turn.quiet + step;
+                turn.heard = false;
+            });
+            const next = list[0].quiet < TALK_QUIET ? -1 : list.findIndex((turn) => turn.quiet < TALK_QUIET);
+            if (next > 0) {
+                giveTo(id, next);
+                list.push(...list.splice(1, 1));
+            }
+        });
+    };
+
+    /**
+     * Whether this visitor waits for the character they have open, who is with someone else.
+     *
+     * @returns {boolean}
+     */
+    const waitsNow = () => {
+        const list = open && !open.unasked && sharedFacing() ? turns.get(open.person.data.id) || [] : [];
+        return list.findIndex((turn) => turn.who === 'me') > 0;
+    };
+
+    /**
+     * Show whether this visitor waits, and say so to screen readers when it changes.
+     *
+     * @param {string} [line] A line being said now: the news goes with it (the live region holds one text).
+     * @param {boolean} [settled] Whether this visitor has had the character for YOURS_AFTER, if they waited before.
+     */
+    const showWaiting = (line = '', settled = false) => {
+        const waits = waitsNow() || (!!open && !!open.waits && !settled);
+        const changed = !!open && !!open.waits !== waits;
+        waitsign.classList.toggle('d-none', !waits);
+        bubble.classList.toggle('vrroom-npc-waiting', waits);
+        bubble.setAttribute('aria-labelledby', heading.id + (waits ? ' ' + waitsign.id : ''));
+        if (open) {
+            open.waits = waits;
+        }
+        const name = open ? open.person.name : '';
+        const news = changed ? (waits ? turnwords.waiting : turnwords.yours).replace('{name}', () => name) : '';
+        if (waits) {
+            const label = turnwords.waiting.replace('{name}', () => name);
+            waitsign.setAttribute('aria-label', label);
+            waitsign.title = label;
+        }
+        const said = [line, news].filter((part) => part).join(' ');
+        if (said && env.announce) {
+            env.announce(said);
+        }
+    };
+
+    /**
      * The driver's choice of whom a character faces: its talker, else the nearest person within NEAR, else nobody.
      *
      * @param {Object} person
      * @returns {string} 'me', a peer id or ''
      */
     const chooseFace = (person) => {
-        const talker = talkers.get(person.data.id);
+        const talker = talkerOf(person.data.id);
         if (talker && whereIs(talker)) {
             return talker;
         }
@@ -818,6 +987,9 @@ export const createCharacters = (THREE, env) => {
             t.until = t.state === STATES.pausing ? nowms + 1000 : 0;
         }
         const ahead = (q, within) => inFront(person, q, within);
+        if (comes(person, t, dt)) {
+            return;
+        }
         if (holds(person, t, dt, nowms)) {
             return;
         }
@@ -852,18 +1024,85 @@ export const createCharacters = (THREE, env) => {
     };
 
     /**
+     * Whether a step takes a character out of the reach of someone who waits for it.
+     *
+     * @param {Object} person The character.
+     * @param {number[]} at Where the step goes.
+     * @returns {boolean}
+     */
+    const leavesOthers = (person, at) => (turns.get(person.data.id) || []).slice(1).some((turn) => {
+        const q = whereIs(turn.who) || at;
+        const d = (from) => Math.hypot(q[0] - from[0], q[2] - from[2]);
+        return d(at) > WITHIN && d(at) > d(person.at);
+    });
+
+    /**
+     * Walk up to the person who waited for a patrolling character, for one frame: round the furniture, to COME_TO from
+     * them, or as near as it can without going away from others who wait. With no way there it stays where it is.
+     *
+     * @param {Object} person The character.
+     * @param {Object} t Its patrol.
+     * @param {number} dt Seconds.
+     * @returns {boolean} Whether it is on its way.
+     */
+    const comes = (person, t, dt) => {
+        const id = person.data.id;
+        const way = coming.get(id);
+        if (!way) {
+            return false;
+        }
+        const to = talkerOf(id) === way.who ? whereIs(way.who) : null;
+        const far = to ? Math.hypot(to[0] - person.at[0], to[2] - person.at[2]) : 0;
+        way.left -= dt;
+        if (to && (!way.path || Math.hypot(to[0] - way.to[0], to[2] - way.to[2]) > 0.5)) {
+            const found = typeof env.findPath === 'function' ? env.findPath(person.at, to) : null;
+            way.path = found && Array.isArray(found.points) ? found.points.slice(1) : [];
+            if (way.path.some((q) => Math.hypot(to[0] - q[0], to[2] - q[2]) > Math.max(WITHIN, far))) {
+                // The way round would take it out of their reach first (a long counter between them): it talks from here.
+                way.path = [];
+            }
+            way.to = to.slice();
+        }
+        if (far <= COME_TO + 0.01 || way.left <= 0 || !way.path.length || Math.abs(to[1] - person.at[1]) > 1.5) {
+            endComing(id);
+            return false;
+        }
+        // In its way: seen from where it goes, not from where its body has turned meanwhile.
+        const next = way.path.find((q) => Math.hypot(q[0] - person.at[0], q[2] - person.at[2]) > 0.05) || to;
+        if (everyone().some((q) => inFront(person, q, YIELD, bearingTo(person, next)))) {
+            t.state = STATES.still;
+            return true;
+        }
+        // Never nearer than COME_TO, however long the frame.
+        const moved = walkAlong(way.path, person.at, Math.min(WALK * dt, far - COME_TO));
+        if (leavesOthers(person, moved.at)) {
+            endComing(id);
+            return false;
+        }
+        person.at = moved.at;
+        if (moved.heading !== null) {
+            person.facing = moved.heading * 180 / Math.PI;
+        }
+        way.path = moved.points;
+        t.state = STATES.walking;
+        pose(person);
+        return true;
+    };
+
+    /**
      * Whether a person (or the visitor) stands in front of a character, within a distance.
      *
      * @param {Object} person The character.
      * @param {number[]} q The other's feet [x, y, z].
      * @param {number} within Metres.
+     * @param {number} [facing] The way to look, in degrees (the way it faces).
      * @returns {boolean}
      */
-    const inFront = (person, q, within) => {
+    const inFront = (person, q, within, facing = person.facing) => {
         const dx = q[0] - person.at[0];
         const dz = q[2] - person.at[2];
         const d = Math.hypot(dx, dz);
-        const yaw = person.facing * Math.PI / 180;
+        const yaw = facing * Math.PI / 180;
         return d > 0.05 && d <= within && (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / d > 0.5;
     };
 
@@ -880,9 +1119,8 @@ export const createCharacters = (THREE, env) => {
      * @returns {boolean}
      */
     const holds = (person, t, dt, nowms) => {
-        const who = talkers.get(person.data.id) || '';
-        t.quiet = talkheard.delete(person.data.id) || !who ? 0 : (t.quiet || 0) + dt;
-        const talkedto = (open && open.person === person) || (who !== '' && who !== 'me' && t.quiet < TALK_QUIET);
+        const [talker] = turns.get(person.data.id) || [];
+        const talkedto = (open && open.person === person) || (!!talker && talker.who !== 'me' && talker.quiet < TALK_QUIET);
         const infront = t.state !== STATES.walking && everyone().some((q) => inFront(person, q, STOP_FOR)
             && Math.abs(q[1] - person.at[1]) < 1.5);
         t.held = talkedto || infront ? (t.held || 0) + dt : 0;
@@ -933,6 +1171,16 @@ export const createCharacters = (THREE, env) => {
      * @param {number} dt Seconds.
      */
     const follow = (person, dt) => {
+        const way = coming.get(person.data.id);
+        if (way) {
+            // The driver walks it to who waited; should this browser drive before it is there, it goes on (comes()).
+            const to = whereIs(way.who);
+            way.left -= dt;
+            way.path = null;
+            if (way.left <= 0 || !to || Math.hypot(to[0] - person.at[0], to[2] - person.at[2]) <= COME_TO + 0.3) {
+                coming.delete(person.data.id);
+            }
+        }
         const r = person.remote;
         if (!r) {
             return;
@@ -1127,7 +1375,7 @@ export const createCharacters = (THREE, env) => {
         }
         seengesture.set(id, gesture);
         if (person.avatar && person.avatar.gesture && word) {
-            gestureTo(person, wordTurn(scene, word), () => whereIs(who || talkers.get(id) || faces.get(id) || ''));
+            gestureTo(person, wordTurn(scene, word), () => whereIs(who || talkerOf(id) || faces.get(id) || ''));
         }
     };
 
@@ -1200,9 +1448,7 @@ export const createCharacters = (THREE, env) => {
                 person.avatar.setTalking(true);
             }
         }
-        if (env.announce) {
-            env.announce(person.name + ': ' + turn.text);
-        }
+        showWaiting(person.name + ': ' + turn.text);
         // A talk the student opened takes the keyboard (its replies, else its close button). A warning or a line nobody
         // asked for leaves it with the room, so the arrow keys still walk (Escape still closes it: the canvas's onKey).
         if (!open.unasked) {
@@ -1396,6 +1642,7 @@ export const createCharacters = (THREE, env) => {
         }
         const brain = person.data.brain;
         if (brain && typeof brain.module === 'string' && typeof env.loadBrain === 'function') {
+            showWaiting();
             talkFreely(person, brain);
             return;
         }
@@ -1446,8 +1693,9 @@ export const createCharacters = (THREE, env) => {
         if (typeof env.publish === 'function') {
             env.publish(null);
         }
-        talkers.clear();
-        talkheard.clear();
+        turns.clear();
+        coming.clear();
+        gone.clear();
         faces.clear();
         seengesture.clear();
     };
@@ -1757,6 +2005,14 @@ export const createCharacters = (THREE, env) => {
          */
         update(dt, nowms) {
             const p = feet();
+            countTurns(nowms);
+            if (open) {
+                const waits = waitsNow();
+                open.waitedat = waits || !open.waits ? nowms : open.waitedat;
+                if (!!open.waits !== waits && (waits || nowms - open.waitedat >= YOURS_AFTER)) {
+                    showWaiting('', true);
+                }
+            }
             const driving = typeof env.drives !== 'function' || env.drives();
             const walkers = people.filter((person) => person.patrol && !person.scripted);
             walkers.forEach((person) => (driving ? drive(person, dt, nowms) : follow(person, dt)));
@@ -1903,6 +2159,54 @@ export const createCharacters = (THREE, env) => {
             Math.round(((q.facing % 360) + 540) % 360 - 180), faces.get(q.data.id) || '']),
 
         /**
+         * The driver's order of who has each character and who waits for it, as shared state (live/worldsync):
+         * 'turn:<id>#<place>' → 'me' or a peer id, place 0 has it. Any character of the room, a patrolling one too.
+         *
+         * @returns {Object}
+         */
+        turnKeys: () => {
+            const out = {};
+            turns.forEach((list, id) => list.slice(0, MAX_TURNS).forEach((turn, place) => {
+                out['turn:' + id + '#' + place] = turn.who;
+            }));
+            return out;
+        },
+
+        /**
+         * Take the driver's order (a follower): who came in after this visitor is on it too, someone it has not heard of yet
+         * goes to the end.
+         *
+         * @param {Object} state The room's shared state (turnKeys(), other keys ignored).
+         * @param {string} self This visitor's peer id.
+         */
+        applyTurns(state, self) {
+            const orders = new Map();
+            Object.keys(state || {}).forEach((key) => {
+                const parts = /^turn:(.+)#([0-9]{1,2})$/.exec(key);
+                if (parts && typeof state[key] === 'string' && people.some((q) => q.data.id === parts[1])) {
+                    const order = orders.get(parts[1]) || [];
+                    order[Number(parts[2])] = state[key] === self ? 'me' : state[key];
+                    orders.set(parts[1], order);
+                }
+            });
+            orders.forEach((order, id) => {
+                const had = turns.get(id) || [];
+                const list = Array.from(new Set(order.filter((who) => who))).map((who) => had.find((turn) => turn.who === who)
+                    // Not one who has just stopped, nor this visitor with no talk open.
+                    || (who === 'me' || gone.has(id + ' ' + who) ? null : {who: who, heard: true, quiet: 0}))
+                    .filter((turn) => turn);
+                const all = list.concat(had.filter((turn) => !list.includes(turn)));
+                if (!all.length) {
+                    return;
+                }
+                turns.set(id, all);
+                if (had.length && had[0] !== all[0]) {
+                    giveTo(id, 0);
+                }
+            });
+        },
+
+        /**
          * Whom the driver says each character faces, and its gestures (a follower).
          *
          * @param {Array[]} list [[id, yaw, face (peer id or ''), gesture ('' or 'word-n')]]
@@ -1924,19 +2228,27 @@ export const createCharacters = (THREE, env) => {
         showGesture: showGesture,
 
         /**
-         * Someone starts or stops talking to a character (the driver's record; the first to start keeps it).
+         * Someone starts or stops talking to a character: the first to start has it, the others wait in the order they came.
          *
          * @param {string} id
          * @param {string} who 'me' or a peer id
          * @param {boolean} on
          */
         setTalker(id, who, on) {
-            if (on && (!talkers.has(id) || talkers.get(id) === who)) {
-                // The first to say so keeps the character; saying so again is heard (a patrol stays for it).
-                talkers.set(id, who);
-                talkheard.add(id);
-            } else if (!on && talkers.get(id) === who) {
-                talkers.delete(id);
+            if (!on) {
+                if (turns.has(id)) {
+                    keepTurns(id, (other) => other !== who);
+                }
+                return;
+            }
+            gone.delete(id + ' ' + who);
+            const list = turns.get(id) || [];
+            const turn = list.find((one) => one.who === who);
+            if (turn) {
+                // Saying so again is heard: a patrol stays for it, and it keeps its place.
+                turn.heard = true;
+            } else {
+                turns.set(id, list.concat([{who: who, heard: true, quiet: 0}]));
             }
         },
 
@@ -1969,26 +2281,41 @@ export const createCharacters = (THREE, env) => {
         },
 
         /**
+         * Where a character stands for those who talk to it: during a cut scene, where it was before (they keep their place).
+         *
+         * @param {string} id
+         * @returns {number[]|null}
+         */
+        talkPlaceOf: (id) => {
+            const person = people.find((q) => q.data.id === id);
+            return person ? (person.scripted ? person.scripted.at : person.at).slice(0, 3) : null;
+        },
+
+        /**
          * Who is talking to a character ('me', a peer id, or '').
          *
          * @param {string} id
          * @returns {string}
          */
-        talkerOf: (id) => talkers.get(id) || '',
+        talkerOf: talkerOf,
 
         /**
-         * Forget the talkers who left the room or walked away (the driver's record; this visitor's own talk ends when
-         * its bubble closes).
+         * Who waits to talk to a character, the next first ('me' or peer ids).
          *
-         * @param {Function|Set} keep (who, id) → whether that talker keeps that character, or the peer ids who do
+         * @param {string} id
+         * @returns {string[]}
+         */
+        waitersOf: (id) => (turns.get(id) || []).slice(1).map((turn) => turn.who),
+
+        /**
+         * Forget those who talked to a character, or waited to, and left the room or walked away (this visitor's own talk ends
+         * when its bubble closes).
+         *
+         * @param {Function|Set} keep (who, id) → whether that person stays, or the peer ids who do
          */
         keepTalkers(keep) {
             const stays = typeof keep === 'function' ? keep : (who) => !!(keep && keep.has(who));
-            talkers.forEach((who, id) => {
-                if (who !== 'me' && !stays(who, id)) {
-                    talkers.delete(id);
-                }
-            });
+            Array.from(turns.keys()).forEach((id) => keepTurns(id, (who) => who === 'me' || stays(who, id)));
         },
 
         /**

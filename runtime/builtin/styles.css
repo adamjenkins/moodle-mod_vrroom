@@ -2058,6 +2058,21 @@ html.vrroom-noscroll body {
     font-weight: 700;
 }
 
+/* Waiting for a character who is with someone else in the live room: an hourglass beside the close button. */
+.vrroom-npc-waitsign {
+    position: absolute;
+    top: 0.45rem;
+    right: 2.75rem;
+    padding: 0.1rem 0.5rem;
+    border-radius: 1rem;
+    background: #ffc107;
+    color: #212529;
+}
+
+.vrroom-npc-waiting .vrroom-npc-name {
+    margin-right: 4rem;
+}
+
 .vrroom-npc-text {
     margin-bottom: 0.5rem;
     font-size: 1.05rem;
