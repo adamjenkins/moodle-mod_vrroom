@@ -3041,6 +3041,8 @@ const run = (p) => { // eslint-disable-line complexity
             },
         },
         camera: camera, canvas: canvas, stage: stage,
+        // A bubble with no room beside the role-play card folds it to its badge until the bubble closes.
+        foldRole: (on, fresh) => roleplay.setFolded(on, fresh),
         // Quick clicks on a character whose bubble is open poke it (poke.js); false: they talk as before.
         poke: (id, avatar, point, direction) => !!poke && poke.pokeCharacter(id, avatar, point, direction),
         position: () => controls.getPosition(),

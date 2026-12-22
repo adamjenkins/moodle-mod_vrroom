@@ -698,6 +698,37 @@ const showTag = (person, shown) => {
     }
 };
 
+/** The least height (px) a speech bubble is held to: its words and a reply, the rest scrolled to. */
+const BUBBLE_LEAST = 120;
+
+/**
+ * How tall a speech bubble may be so that the role badge stays in sight: on a stage with no room beside the badge (a
+ * phone), what is left under it; the bubble scrolls inside itself. The badge is the only way back to a folded role card.
+ *
+ * @param {Object} stage {width, height} of the box the bubble is in.
+ * @param {number} width The bubble's width.
+ * @param {Object|null} badge {left, right, bottom}, or null when none shows.
+ * @returns {number|null} px, or null: as tall as it is
+ */
+export const bubbleHeight = (stage, width, badge) => {
+    if (!badge || Math.max(badge.left, stage.width - badge.right) >= width + 2 * BUBBLE_GAP) {
+        return null;
+    }
+    return Math.max(BUBBLE_LEAST, Math.floor(stage.height - badge.bottom - 2 * BUBBLE_GAP));
+};
+
+/**
+ * Whether a speech bubble put somewhere (placeBubble()) covers part of a box: there was no room to clear it.
+ *
+ * @param {Object} at {left, top} the bubble's place (drawn centred on left with its bottom at top).
+ * @param {Object} size {width, height} of the bubble.
+ * @param {Object} box {left, top, right, bottom}; a hidden element's empty box is never covered.
+ * @returns {boolean}
+ */
+export const bubbleCovers = (at, size, box) => box.right > box.left && box.bottom > box.top
+    && at.left - size.width / 2 < box.right && box.left < at.left + size.width / 2
+    && at.top - size.height < box.bottom && box.top < at.top;
+
 /**
  * Create the characters of the current room.
  *
@@ -714,7 +745,9 @@ const showTag = (person, shown) => {
  *     (optional: whether characters may lead someone in this room now), canStand(point) (optional),
  *     follow(id) (optional:
  *     the visitor chose to follow the character that leads them), tour (optional: what a guided tour needs of the room,
- *     tour.js createTour(): may(), busy(), ride, follows(id), follow(id), stopFollow(), question(id), ask(id), onChange(state))}
+ *     tour.js createTour(): may(), busy(), ride, follows(id), follow(id), stopFollow(), question(id), ask(id), onChange(state)),
+ *     foldRole(on, fresh) (optional: the bubble cannot clear the role-play prompt card, which folds to its badge; off once
+ *     the bubble closes; fresh: a new talk begins)}
  * @returns {Object} {setRoom(root, doc, environment), click(ndc), activate(), posts(), seats(), close(),
  *     update(dt, nowms), applyRemote(list), state(), testBubble(), warn(id, line), say(name, line, at), hush(), dispose()}
  */
@@ -2257,6 +2290,9 @@ export const createCharacters = (THREE, env) => {
         const closed = open && open.tour ? open.tour.closed : null;
         open = null;
         bubble.classList.add('d-none');
+        if (typeof env.foldRole === 'function') {
+            env.foldRole(false);
+        }
         if (env.canvas) {
             env.canvas.focus({preventScroll: true});
         }
@@ -2674,6 +2710,9 @@ export const createCharacters = (THREE, env) => {
         if (open) {
             showTag(open.person, true);
             letPoint(open.person);
+        }
+        if (typeof env.foldRole === 'function') {
+            env.foldRole(false, true);
         }
         const script = scriptedSource(person.data.dialogue, {facts: env.facts, fill: env.fill, show: env.showItem,
             takes: (id, from) => tour.takes(person.data, id, from)});
@@ -3171,7 +3210,11 @@ export const createCharacters = (THREE, env) => {
                 const y = rect.top - stage.top + (1 - head.y) / 2 * rect.height;
                 // The toolbar, the task chip and the role card stay readable: the bubble steps out of their way.
                 const holder = bubble.offsetParent || env.stage;
-                const avoid = clearOf(holder, stage);
+                const boxes = (selector) => (holder ? Array.from(holder.querySelectorAll(selector)).map((element) => {
+                    const r = element.getBoundingClientRect();
+                    return {left: r.left - stage.left, top: r.top - stage.top, right: r.right - stage.left,
+                        bottom: r.bottom - stage.top};
+                }).filter((r) => r.right > r.left && r.bottom > r.top) : []);
                 // The speaker's head as seen (a box 0.3 m across round it): the bubble never covers it.
                 let face = null;
                 if (head.z <= 1) {
@@ -3187,8 +3230,19 @@ export const createCharacters = (THREE, env) => {
                         face.bottom = Math.max(face.bottom, cy);
                     })));
                 }
-                const at = placeBubble({x: x, y: y, behind: head.z > 1},
-                    {width: bubble.offsetWidth, height: bubble.offsetHeight}, stage, avoid, face);
+                const most = bubbleHeight(stage, bubble.offsetWidth, boxes('.vrroom-rolebadge')[0] || null);
+                const held = most === null ? '' : most + 'px';
+                if (bubble.style.maxHeight !== held) {
+                    bubble.style.maxHeight = held;
+                }
+                const size = {width: bubble.offsetWidth, height: bubble.offsetHeight};
+                const place = () => placeBubble({x: x, y: y, behind: head.z > 1}, size, stage, clearOf(holder, stage), face);
+                let at = place();
+                if (typeof env.foldRole === 'function' && boxes('.vrroom-rolecard').some((r) => bubbleCovers(at, size, r))) {
+                    // No room for both: the card folds to its badge until the bubble closes (rolecard.js).
+                    env.foldRole(true);
+                    at = place();
+                }
                 bubble.style.left = at.left + 'px';
                 bubble.style.top = at.top + 'px';
             }

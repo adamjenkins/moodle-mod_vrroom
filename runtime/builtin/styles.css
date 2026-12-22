@@ -1722,6 +1722,29 @@ html.vrroom-noscroll body {
     pointer-events: auto;
 }
 
+/* The badge opens and closes the card; with no prompt to open (a role taken in the room) it is only a sign. */
+.vrroom-stage button.vrroom-rolebadge:disabled {
+    cursor: default;
+}
+
+.vrroom-rolebadge:disabled .vrroom-rolebadge-chevron {
+    display: none;
+}
+
+.vrroom-rolebadge[aria-expanded="true"] .vrroom-rolebadge-chevron {
+    transform: rotate(180deg);
+}
+
+.vrroom-stage .vrroom-rolebadge:focus-visible {
+    outline: 3px solid #fff;
+    outline-offset: 2px;
+}
+
+/* The card opened with the badge while a speech bubble has no room beside it: over the bubble (z-index 6). */
+.vrroom-roleplay.vrroom-roleplay-over {
+    z-index: 7;
+}
+
 .vrroom-rolecard {
     display: flex;
     align-items: flex-start;
@@ -1772,7 +1795,8 @@ html.vrroom-noscroll body {
         height: 44px;
     }
 
-    .vrroom-stage .vrroom-pill {
+    .vrroom-stage .vrroom-pill,
+    .vrroom-stage button.vrroom-rolebadge:not(:disabled) {
         min-height: 44px;
     }
 }
@@ -2075,6 +2099,8 @@ html.vrroom-noscroll body {
     color: #212529;
     box-shadow: 0 0.25rem 1rem rgba(0, 0, 0, 0.35);
     pointer-events: auto;
+    /* Held to the room under the role badge on a phone (characters.js bubbleHeight()). */
+    overflow-y: auto;
 }
 
 /* VR Avatar's poke (poke.js): "quit poking me" over the poked avatar's head for three seconds; clicks pass through. */

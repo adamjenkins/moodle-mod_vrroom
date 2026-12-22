@@ -28,7 +28,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import * as characters from '../../runtime/builtin/amd/src/characters.js';
 
-const {placeBubble, clearOf} = characters;
+const {placeBubble, clearOf, bubbleCovers, bubbleHeight} = characters;
 
 // The screenshot's page: 1440 x 900 at 1.5x, the room 1298 css px wide; the toolbar at the top right.
 const STAGE = {width: 1298, height: 730};
@@ -145,4 +145,38 @@ test('what the bubble keeps clear of is looked for in the whole room, the docked
     assert.equal(asked[0][0], 'viewport');
     assert.ok(asked[0][1].includes('.vrroom-preview-docked'), asked[0][1]);
     assert.deepEqual(clearOf(null, {left: 0, top: 0}), []);
+});
+
+// The airport's check-in desk in a 1000 px wide window (VR Assign's picture, 2026-12-22): the room is 858 px wide, and a
+// bubble with three replies fits neither beside the role card nor, by 12 px, below it.
+const DESK = {toolbar: {left: 296, top: 11, right: 846, bottom: 62}, tasks: {left: 12, top: 12, right: 217, bottom: 52},
+    badge: {left: 326, top: 68, right: 532, bottom: 105}, card: {left: 237, top: 111, right: 621, bottom: 204},
+    head: {left: 447, top: 215, right: 491, bottom: 260}, bubble: {width: 352, height: 214}};
+
+test('a bubble that cannot clear the role card says so, and has room once the card is folded', () => {
+    const {toolbar, tasks, badge, card, head, bubble} = DESK;
+    const place = (height, avoid) => placeBubble({x: 469, y: 195, behind: false}, bubble, {width: 858, height}, avoid, head);
+    const open = place(422, [toolbar, tasks, badge, card]);
+    assert.equal(bubbleCovers(open, bubble, card), true, 'no room for both');
+    const folded = place(422, [toolbar, tasks, badge]);
+    [toolbar, tasks, badge, head].forEach((r) => assert.equal(bubbleCovers(folded, bubble, r), false, JSON.stringify(r)));
+    // 12 px more, and the card stays.
+    assert.equal(bubbleCovers(place(434, [toolbar, tasks, badge, card]), bubble, card), false, 'room for both');
+    // A folded card measures empty: nothing to cover.
+    assert.equal(bubbleCovers(open, bubble, {left: 0, top: 0, right: 0, bottom: 0}), false);
+});
+
+test('on a phone a long bubble is held to the room under the role badge, so the badge can be pressed', () => {
+    const stage = {width: 360, height: 480};
+    const badge = {left: 65, top: 124, right: 295, bottom: 168};
+    const most = bubbleHeight(stage, 344, badge);
+    assert.equal(most, 296);
+    const size = {width: 344, height: Math.min(360, most)};
+    const at = placeBubble({x: 180, y: 150, behind: false}, size, stage, [badge], null);
+    assert.equal(bubbleCovers(at, size, badge), false);
+    // The bubble as it was, 360 px high, lay over it.
+    const tall = {width: 344, height: 360};
+    assert.equal(bubbleCovers(placeBubble({x: 180, y: 150, behind: false}, tall, stage, [badge], null), tall, badge), true);
+    assert.equal(bubbleHeight(stage, 344, null), null, 'no badge');
+    assert.equal(bubbleHeight({width: 1458, height: 675}, 352, {left: 614, right: 844, bottom: 105}), null, 'room beside it');
 });

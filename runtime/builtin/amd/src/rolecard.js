@@ -16,7 +16,9 @@
 /**
  * Role-play spots: a subtle ring on the floor at each spot of the room's `roleplay` entries, and,
  * while the student stands within 1.2 m of a spot that has a role, a badge at the top of the room
- * ("You are the customer") with a glass card under it holding the role's prompt and a × to close it.
+ * ("You are the customer") with a glass card under it holding the role's prompt and a × to close it. The badge is a
+ * button: pressing it closes the card or opens it again. While a speech bubble has no room beside the card, the card is
+ * folded to the badge (setFolded()); opened by the badge then, it lies over the bubble.
  *
  * The same badge, away from any spot, shows the role the student took among the room's roles (DESIGN-shared-state §6,
  * setOwn()): one place for "who am I here" (stage 4, Overseer 2026-12-15).
@@ -139,7 +141,7 @@ export const nearestRole = (spots, x, y, z, taken) => {
  *
  * @param {HTMLElement} root The viewer root (holding the vrroom-rolebadge and vrroom-rolecard regions).
  * @returns {Object} {setRoom(parent, ...environments), setTaken(spots), update(position), setCompact(on), isOpen(), hide(),
- *     spotHere(),
+ *     spotHere(), setFolded(on),
  *     spotAt(position), dispose()}
  */
 export const createRolePlay = (root) => {
@@ -158,9 +160,32 @@ export const createRolePlay = (root) => {
     let sequence = 0;
     // Only the role's chip, not its card (the student stands at a lectern with slides: the card would hide them).
     let compact = false;
+    // Only the badge while a speech bubble has no room beside the card; and the card opened by the badge all the same.
+    let folded = false;
+    let opened = false;
     // The role the student took among the room's roles (setOwn()), shown on the badge away from any spot.
     let own = '';
     const local = new THREE.Vector3();
+
+    /** Show the card, or only the badge, as the state says; the badge can be pressed while there is a prompt to open. */
+    const drawCard = () => {
+        const prompt = shown && shown.role ? shown.role.prompt : '';
+        const visible = !!prompt && (opened || !(closedkey === shown.key || compact || folded));
+        if (card) {
+            card.classList.toggle('d-none', !visible);
+            if (card.parentElement) {
+                card.parentElement.classList.toggle('vrroom-roleplay-over', visible && folded);
+            }
+        }
+        if (badge) {
+            badge.disabled = !prompt;
+            if (prompt) {
+                badge.setAttribute('aria-expanded', visible ? 'true' : 'false');
+            } else {
+                badge.removeAttribute('aria-expanded');
+            }
+        }
+    };
 
     const showOwn = (mine) => {
         if (!own) {
@@ -203,12 +228,11 @@ export const createRolePlay = (root) => {
             return;
         }
         shown = spot;
+        opened = false;
         sequence++;
         const mine = sequence;
         if (!spot) {
-            if (card) {
-                card.classList.add('d-none');
-            }
+            drawCard();
             showOwn(mine);
             return;
         }
@@ -220,17 +244,18 @@ export const createRolePlay = (root) => {
                 badgetext.textContent = label;
                 badge.classList.remove('d-none');
             }
-            if (card && cardtext) {
+            if (cardtext) {
                 cardtext.textContent = spot.role.prompt;
-                card.classList.toggle('d-none', !spot.role.prompt || closedkey === spot.key || compact);
             }
+            drawCard();
             return undefined;
         }).catch((error) => Log.debug(error));
     };
 
     const closeCard = () => {
         closedkey = shown ? shown.key : null;
-        card.classList.add('d-none');
+        opened = false;
+        drawCard();
         const canvas = region(root, 'vrroom-canvas');
         if (canvas) {
             canvas.focus({preventScroll: true});
@@ -248,9 +273,40 @@ export const createRolePlay = (root) => {
             closeCard();
         }
     };
+    // The badge: the card closed, or opened again (also while it is folded for a speech bubble).
+    const onBadgeClick = (e) => {
+        if (!shown || !card) {
+            return;
+        }
+        if (card.classList.contains('d-none')) {
+            opened = true;
+            closedkey = null;
+        } else {
+            opened = false;
+            if (!folded && !compact) {
+                closedkey = shown.key;
+            }
+        }
+        drawCard();
+        // The room's keys (walking, a reply's number, Escape) work again after a click. A keyboard stays on the badge while
+        // the card is open: the next press closes it.
+        const canvas = region(root, 'vrroom-canvas');
+        if (canvas && (!opened || (e && e.detail > 0))) {
+            canvas.focus({preventScroll: true});
+        }
+    };
+    const onBadgeKey = (e) => {
+        if (e.key === 'Escape' && !card.classList.contains('d-none')) {
+            onCardKey(e);
+        }
+    };
     if (card) {
         card.addEventListener('click', onCardClick);
         card.addEventListener('keydown', onCardKey);
+    }
+    if (badge) {
+        badge.addEventListener('click', onBadgeClick);
+        badge.addEventListener('keydown', onBadgeKey);
     }
 
     return {
@@ -348,9 +404,25 @@ export const createRolePlay = (root) => {
                 return;
             }
             compact = on;
-            if (card && shown && shown.role && shown.role.prompt && closedkey !== shown.key) {
-                card.classList.toggle('d-none', compact);
+            opened = false;
+            drawCard();
+        },
+
+        /**
+         * Fold the card to its badge while a speech bubble has no room beside it (characters.js), and back once the
+         * bubble closes. A card the student opened with the badge meanwhile stays open, also when a warning or another
+         * line takes the bubble's place.
+         *
+         * @param {boolean} on Folded.
+         * @param {boolean} [fresh] A new talk begins: a card opened before it folds like any other.
+         */
+        setFolded(on, fresh = false) {
+            if (on === folded && !fresh) {
+                return;
             }
+            folded = on;
+            opened = opened && !(fresh && !compact);
+            drawCard();
         },
 
         /**
@@ -424,6 +496,10 @@ export const createRolePlay = (root) => {
             if (card) {
                 card.removeEventListener('click', onCardClick);
                 card.removeEventListener('keydown', onCardKey);
+            }
+            if (badge) {
+                badge.removeEventListener('click', onBadgeClick);
+                badge.removeEventListener('keydown', onBadgeKey);
             }
         },
     };
