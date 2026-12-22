@@ -1355,77 +1355,6 @@ const hangingCloth = (kit, material, spec) => {
 };
 
 /**
- * A shirt collar: two flat points either side of the neck, lying on the chest.
- *
- * @param {Object} kit The avatar's kit.
- * @param {Object} material Material.
- * @param {Object} body {radius, length}.
- * @param {number} spread How far the points go out (m).
- * @returns {Object} THREE.Mesh
- */
-const shirtCollar = (kit, material, body, spread = 0.045) => {
-    const THREE = kit.THREE;
-    const half = body.length / 2 + body.radius;
-    const parts = [];
-    [-1, 1].forEach((side) => {
-        const shape = new THREE.Shape();
-        shape.moveTo(0, 0);
-        shape.lineTo(side * spread, -0.05);
-        shape.lineTo(side * 0.012, -0.035);
-        shape.closePath();
-        const g = new THREE.ExtrudeGeometry(shape, {depth: 0.004, bevelEnabled: false});
-        // On the chest below the neck, tilted back with the chest.
-        g.rotateX(-0.35);
-        g.translate(side * 0.012, half * 0.93, -body.radius * 0.36);
-        parts.push(g);
-    });
-    // The band round the neck.
-    const band = new THREE.CylinderGeometry(0.066, 0.07, 0.03, 16, 1, true);
-    band.translate(0, half * 0.97, 0);
-    parts.push(band);
-    return new THREE.Mesh(kit.bg(kit.mergeGeometries(parts)), material);
-};
-
-/**
- * Lapels: two long wedges from the shoulders to a button at the waist, standing a little off the chest.
- *
- * @param {Object} kit The avatar's kit.
- * @param {Object} material Material.
- * @param {Object} body {radius, length}.
- * @param {number} low Where they meet (t, half heights).
- * @returns {Object} THREE.Mesh
- */
-const lapels = (kit, material, body, low = -0.05) => {
-    const THREE = kit.THREE;
-    const half = body.length / 2 + body.radius;
-    const parts = [];
-    [-1, 1].forEach((side) => {
-        const shape = new THREE.Shape();
-        shape.moveTo(side * 0.03, half * 0.9);
-        shape.lineTo(side * body.radius * 0.5, half * 0.62);
-        shape.lineTo(side * body.radius * 0.36, half * 0.5);
-        shape.lineTo(side * 0.006, half * low);
-        shape.lineTo(side * 0.022, half * 0.86);
-        shape.closePath();
-        const g = new THREE.ExtrudeGeometry(shape, {depth: 0.006, bevelEnabled: false});
-        g.translate(0, 0, 0);
-        // Bend onto the chest: push each vertex out to the torso's front surface.
-        const pos = g.attributes.position;
-        for (let i = 0; i < pos.count; i++) {
-            const x = pos.getX(i);
-            const y = pos.getY(i);
-            const r = kit.torsoRadius(y) * 0.82;
-            const across = Math.min(0.98, Math.abs(x) / Math.max(0.01, kit.torsoRadius(y)));
-            const front = -r * Math.sqrt(1 - across * across) - 0.004 - pos.getZ(i);
-            pos.setZ(i, front);
-        }
-        g.computeVertexNormals();
-        parts.push(g);
-    });
-    return new THREE.Mesh(kit.bg(kit.mergeGeometries(parts)), material);
-};
-
-/**
  * Epaulettes: a flat board on top of each shoulder.
  *
  * @param {Object} kit The avatar's kit.
@@ -1826,6 +1755,44 @@ const stick = (kit, geometry, x, y, off, back = false) => {
     return geometry;
 };
 
+/** The longest edge of a part cut fine enough to bend with the chest (m; pressed()). */
+const FINE_EDGE = 0.018;
+
+/**
+ * Cut the triangles of a flat outline until no edge is longer than FINE_EDGE: an edge is halved in both triangles that
+ * share it, so no gaps open.
+ *
+ * @param {Object} THREE three.js.
+ * @param {Object} geometry THREE.BufferGeometry without an index, position only used.
+ * @returns {Object} THREE.BufferGeometry
+ */
+const cutFine = (THREE, geometry) => {
+    const from = geometry.attributes.position.array;
+    const todo = [];
+    for (let i = 0; i < from.length; i += 9) {
+        todo.push([0, 3, 6].map((k) => [from[i + k], from[i + k + 1], from[i + k + 2]]));
+    }
+    const done = [];
+    while (todo.length) {
+        const t = todo.pop();
+        const edges = [0, 1, 2].map((k) => Math.hypot(...t[k].map((v, a) => v - t[(k + 1) % 3][a])));
+        const longest = edges.indexOf(Math.max(...edges));
+        if (edges[longest] <= FINE_EDGE) {
+            done.push(...t[0], ...t[1], ...t[2]);
+            continue;
+        }
+        const [a, b, c] = [t[longest], t[(longest + 1) % 3], t[(longest + 2) % 3]];
+        const middle = a.map((v, k) => (v + b[k]) / 2);
+        todo.push([a, middle, c], [middle, b, c]);
+    }
+    const cut = new THREE.BufferGeometry();
+    cut.setAttribute('position', new THREE.Float32BufferAttribute(done, 3));
+    cut.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(done.length), 3));
+    cut.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(done.length / 3 * 2), 2));
+    geometry.dispose();
+    return cut;
+};
+
 /**
  * A flat outline in the body's front plane (x across, y up) pressed onto the torso's front (or back)
  * surface, depth thick, off out from it: a lapel, a pocket flap, a tie, a placket.
@@ -1835,14 +1802,19 @@ const stick = (kit, geometry, x, y, off, back = false) => {
  * @param {number} depth Thickness (m).
  * @param {number} off Out from the surface (m).
  * @param {boolean} back On the back.
+ * @param {boolean} fine Cut fine, so that it bends with the chest (a collar's points and the lapels
+ *     went inside it between their corners, and only their tips were seen).
  * @returns {Object} THREE.BufferGeometry
  */
-const pressed = (kit, outline, depth, off, back = false) => {
+const pressed = (kit, outline, depth, off, back = false, fine = false) => {
     const THREE = kit.THREE;
     const shape = new THREE.Shape();
     outline.forEach(([x, y], i) => (i ? shape.lineTo(x, y) : shape.moveTo(x, y)));
     shape.closePath();
-    const g = new THREE.ExtrudeGeometry(shape, {depth: depth, bevelEnabled: false, curveSegments: 4});
+    let g = new THREE.ExtrudeGeometry(shape, {depth: depth, bevelEnabled: false, curveSegments: 4});
+    if (fine) {
+        g = cutFine(THREE, g);
+    }
     const pos = g.attributes.position;
     for (let i = 0; i < pos.count; i++) {
         const x = pos.getX(i);
@@ -1853,8 +1825,61 @@ const pressed = (kit, outline, depth, off, back = false) => {
         pos.setZ(i, back ? z : -z);
     }
     g.computeVertexNormals();
+    if (fine) {
+        // Shaded as the chest it lies on, not facet by facet.
+        const normal = g.attributes.normal;
+        for (let i = 0; i < pos.count; i++) {
+            const across = Math.max(-0.97, Math.min(0.97, pos.getX(i) / Math.max(0.02, kit.torsoRadius(pos.getY(i)))));
+            const out = Math.sqrt(1 - across * across) / DEPTH;
+            const length = Math.hypot(across, out);
+            // (The front is mirrored, so its faces are drawn from behind and their normals turned about.)
+            normal.setXYZ(i, (back ? across : -across) / length, 0, out / length);
+        }
+    }
     return g;
 };
+
+/**
+ * A shirt collar: two flat points either side of the neck, lying on the chest.
+ *
+ * @param {Object} kit The avatar's kit.
+ * @param {Object} material Material.
+ * @param {Object} body {radius, length}.
+ * @param {number} spread How far the points go out (m).
+ * @returns {Object} THREE.Mesh
+ */
+const shirtCollar = (kit, material, body, spread = 0.045) => {
+    const THREE = kit.THREE;
+    const half = body.length / 2 + body.radius;
+    // The points lie on the chest below the neck, over the lapels.
+    const parts = [-1, 1].map((side) => pressed(kit, [[side * 0.012, half * 0.955], [side * (0.014 + spread), half * 0.83],
+        [side * 0.02, half * 0.86]], 0.004, 0.0105, false, true));
+    // The band round the neck.
+    const band = new THREE.CylinderGeometry(0.066, 0.07, 0.03, 16, 1, true);
+    band.translate(0, half * 0.97, 0);
+    parts.push(band);
+    return new THREE.Mesh(kit.bg(kit.mergeGeometries(parts)), material);
+};
+
+
+/**
+ * Lapels: two long wedges from the shoulders to a button at the waist, standing a little off the chest.
+ *
+ * @param {Object} kit The avatar's kit.
+ * @param {Object} material Material.
+ * @param {Object} body {radius, length}.
+ * @param {number} low Where they meet (t, half heights).
+ * @returns {Object} THREE.Mesh
+ */
+const lapels = (kit, material, body, low = -0.05) => {
+    const THREE = kit.THREE;
+    const half = body.length / 2 + body.radius;
+    const parts = [-1, 1].map((side) => pressed(kit, [[side * 0.03, half * 0.9], [side * body.radius * 0.5, half * 0.62],
+        [side * body.radius * 0.36, half * 0.5], [side * 0.006, half * low], [side * 0.022, half * 0.86]], 0.006, 0.003, false,
+    true));
+    return new THREE.Mesh(kit.bg(kit.mergeGeometries(parts)), material);
+};
+
 
 /**
  * Buttons (small flattened balls) down the front at the given heights.
@@ -2277,7 +2302,7 @@ const scoop = (width, top, depth) => (phi) => (Math.abs(phi - Math.PI) < width ?
 const lapelPair = (kit, f, low, spread = 0.5, notch = 0.012, off = 0.003) => [-1, 1].map((s) => pressed(kit, [
     [s * 0.03, f.half * 0.9], [s * f.radius * spread * 0.82, f.half * 0.72], [s * f.radius * spread * 0.82 - s * notch,
         f.half * 0.68], [s * f.radius * spread, f.half * 0.62], [s * f.radius * (spread - 0.14), f.half * 0.5],
-    [s * 0.006, f.half * low], [s * 0.022, f.half * 0.86]], 0.006, off));
+    [s * 0.006, f.half * low], [s * 0.022, f.half * 0.86]], 0.006, off, false, true));
 
 /**
  * A collar round the neck: a band, and two points lying on the chest (spread 0: a stand collar).
@@ -2294,7 +2319,7 @@ const collarParts = (kit, f, spread = 0.045, gap = 0.14, height = 1.04) => {
         rows: 2, cols: 20})];
     if (spread) {
         [-1, 1].forEach((s) => list.push(pressed(kit, [[s * 0.012, f.half * 0.955], [s * (0.014 + spread), f.half * 0.83],
-            [s * 0.02, f.half * 0.86]], 0.004, 0.006)));
+            [s * 0.02, f.half * 0.86]], 0.004, 0.0105, false, true)));
     }
     return list;
 };
@@ -2476,7 +2501,7 @@ const MAKERS = {
         const map = paintTexture(kit, (p) => {
             p.fill(navy);
             // Shirt and tie in the V of the jacket.
-            p.poly([[0.5, 0.98], [0.44, 0.9], [0.485, 0.0], [0.515, 0.0], [0.56, 0.9]], '#f2f2ee');
+            p.poly([[0.53, 1], [0.47, 1], [0.44, 0.9], [0.485, 0.0], [0.515, 0.0], [0.56, 0.9]], '#f2f2ee');
             if (o.tie !== false) {
                 p.poly([[0.5, 0.86], [0.49, 0.8], [0.494, 0.12], [0.5, 0.06], [0.506, 0.12], [0.51, 0.8]], '#141820');
             }
@@ -2583,8 +2608,10 @@ const MAKERS = {
         const dark = mix(stone, '#000000', 0.3);
         w.paint((p) => {
             p.fill(stone);
-            p.poly([[0.5, 0.97], [0.455, 0.9], [0.49, 0.5], [0.51, 0.5], [0.545, 0.9]], '#f2f0ea');
-            p.poly([[0.5, 0.88], [0.493, 0.82], [0.497, 0.55], [0.503, 0.55], [0.507, 0.82]], mix(o.accent, '#000000', 0.3));
+            p.poly([[0.53, 1], [0.47, 1], [0.455, 0.9], [0.49, 0.5], [0.51, 0.5], [0.545, 0.9]], '#f2f0ea');
+            if (o.tie !== false) {
+                p.poly([[0.5, 0.88], [0.493, 0.82], [0.497, 0.55], [0.503, 0.55], [0.507, 0.82]], mix(o.accent, '#000000', 0.3));
+            }
             p.line([[0.43, 0.5], [0.42, -1]], dark, 2);
             p.poly([[0.36, 0.86], [0.46, 0.86], [0.46, 0.5], [0.36, 0.56]], mix(stone, '#000000', 0.06));
             p.line([[0.36, 0.56], [0.46, 0.5]], dark, 2);
@@ -2750,7 +2777,7 @@ const MAKERS = {
         const lining = o.accent;
         w.paint((p) => {
             p.fill(black);
-            p.poly([[0.5, 0.97], [0.45, 0.9], [0.46, -0.32], [0.54, -0.32], [0.55, 0.9]], '#f4f4f1');
+            p.poly([[0.53, 1], [0.47, 1], [0.45, 0.9], [0.46, -0.32], [0.54, -0.32], [0.55, 0.9]], '#f4f4f1');
             if (o.tie !== false) {
                 p.poly([[0.5, 0.88], [0.493, 0.82], [0.496, 0.2], [0.5, 0.14], [0.504, 0.2], [0.507, 0.82]], '#2a2d36');
             }
@@ -3257,7 +3284,7 @@ const MAKERS = {
         const cloth2 = mix(o.colour, '#1d1f24', 0.78);
         w.paint((p) => {
             p.fill(cloth2);
-            p.poly([[0.5, 0.97], [0.452, 0.9], [0.49, 0.06], [0.51, 0.06], [0.548, 0.9]], '#f6f6f4');
+            p.poly([[0.53, 1], [0.47, 1], [0.452, 0.9], [0.49, 0.06], [0.51, 0.06], [0.548, 0.9]], '#f6f6f4');
             p.line([[0.5, 0.06], [0.5, -0.32]], mix(cloth2, '#000000', 0.5), 2);
             p.line([[0.43, 0.7], [0.44, 0.2], [0.43, -0.32]], mix(cloth2, '#000000', 0.3), 2, true);
             p.line([[0.4, -0.16], [0.46, -0.16]], mix(cloth2, '#000000', 0.5), 3, true);
@@ -3289,7 +3316,7 @@ const MAKERS = {
         const white = '#f6f6f3';
         w.paint((p) => {
             p.fill(black);
-            p.poly([[0.5, 0.98], [0.445, 0.9], [0.462, -0.36], [0.538, -0.36], [0.555, 0.9]], white);
+            p.poly([[0.53, 1], [0.47, 1], [0.445, 0.9], [0.462, -0.36], [0.538, -0.36], [0.555, 0.9]], white);
             p.poly([[0.462, 0.2], [0.538, 0.2], [0.55, -0.36], [0.45, -0.36]], '#ececea');
             [0.1, -0.05, -0.2].forEach((t) => p.oval(0.507, t, 0.006, '#d8d8d4', '#9a9a96'));
             p.band(-1, -0.36, black);
@@ -3667,7 +3694,7 @@ const MAKERS = {
         const grey = '#3f4652';
         w.paint((p) => {
             p.fill(blazer);
-            p.poly([[0.5, 0.97], [0.452, 0.9], [0.49, 0.12], [0.51, 0.12], [0.548, 0.9]], '#f3f3f0');
+            p.poly([[0.53, 1], [0.47, 1], [0.452, 0.9], [0.49, 0.12], [0.51, 0.12], [0.548, 0.9]], '#f3f3f0');
             p.line([[0.5, 0.12], [0.5, -0.32]], mix(blazer, '#000000', 0.45), 2);
             p.line([[0.4, -0.15], [0.46, -0.15]], mix(blazer, '#000000', 0.45), 3, true);
             // The information badge on the left of the chest: a blue disc with a white "i".
@@ -3978,7 +4005,7 @@ const MAKERS = {
         const gold = w.metal('#d4a73a');
         w.paint((p) => {
             p.fill(jacket);
-            p.poly([[0.5, 0.97], [0.452, 0.9], [0.49, 0.36], [0.51, 0.36], [0.548, 0.9]], '#f3f1ec');
+            p.poly([[0.53, 1], [0.47, 1], [0.452, 0.9], [0.49, 0.36], [0.51, 0.36], [0.548, 0.9]], '#f3f1ec');
             // Cream piping down the front, round the welt pockets and the seams to the waist.
             p.line([[0.5, 0.36], [0.5, -0.32]], cream, 3);
             p.line([[0.42, 0.72], [0.435, 0.2], [0.43, 0.0]], mix(jacket, '#000000', 0.22), 2, true);
@@ -4263,7 +4290,7 @@ const MAKERS = {
         const charcoal = '#2b2d31';
         w.paint((p) => {
             p.fill(blazer);
-            p.poly([[0.5, 0.97], [0.452, 0.9], [0.49, 0.1], [0.51, 0.1], [0.548, 0.9]], '#f4f4f1');
+            p.poly([[0.53, 1], [0.47, 1], [0.452, 0.9], [0.49, 0.1], [0.51, 0.1], [0.548, 0.9]], '#f4f4f1');
             p.line([[0.5, 0.1], [0.5, -0.32]], mix(blazer, '#000000', 0.4), 2);
             p.line([[0.43, 0.7], [0.44, 0.2], [0.43, -0.32]], mix(blazer, '#000000', 0.25), 2, true);
             p.line([[0.4, -0.15], [0.46, -0.15]], mix(blazer, '#000000', 0.45), 3, true);

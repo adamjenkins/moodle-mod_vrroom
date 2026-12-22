@@ -43,7 +43,7 @@ const AM = await import('../../runtime/builtin/amd/src/live/avatarmodel-lazy.js'
 
 const TIES = ['bowtie', 'necktie', 'bolo'];
 /** The costumes with a tie of their own. */
-const OWN = ['suit', 'tailcoat', 'waiter', 'pilot', 'security', 'receptionist', 'groundstaff', 'librarian', 'gown'];
+const OWN = ['suit', 'tailcoat', 'waiter', 'pilot', 'security', 'receptionist', 'groundstaff', 'librarian', 'gown', 'detective'];
 
 /**
  * Dress an avatar and look at its front.
@@ -114,7 +114,7 @@ for (const outfit of OWN) {
 }
 
 test('the costume\'s own tie goes when another is worn, and stays with none chosen or a necklace', () => {
-    // How many points the costume's sewn-on parts have (the pilot's and the gown's ties are painted on the shirt).
+    // How many points the costume's sewn-on parts have (the pilot's, the gown's and the detective's ties are painted on the shirt).
     const points = (outfit, neckwear) => {
         const a = AM.createAvatar(THREE, {schema: 'vrroom-avatar/1', outfit, neckwear}, {seed: 'tie'});
         let count = 0;
@@ -124,7 +124,7 @@ test('the costume\'s own tie goes when another is worn, and stays with none chos
         a.dispose();
         return count;
     };
-    for (const outfit of OWN.filter((id) => !['pilot', 'gown'].includes(id))) {
+    for (const outfit of OWN.filter((id) => !['pilot', 'gown', 'detective'].includes(id))) {
         const own = points(outfit, 'none');
         assert.equal(points(outfit, 'chain'), own, `${outfit}: its own tie under a chain`);
         for (const neckwear of TIES) {

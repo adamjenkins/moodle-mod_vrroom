@@ -142,6 +142,7 @@ const TIES = Object.freeze(['bowtie', 'necktie', 'bolo']);
  */
 export const COSTUME_TIES = Object.freeze({
     pilot: {lift: 0.008, low: 0.04, collar: true},
+    detective: {lift: 0.012, low: 0.5, collar: true},
     gown: {lift: 0.008, low: 0.14, collar: true},
     suit: {lift: 0.008, low: 0.06, collar: true},
     tailcoat: {lift: 0.008, low: 0.2, collar: true},
