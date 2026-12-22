@@ -37,7 +37,8 @@ import {createFollower} from 'vrroomruntime_builtin/follow';
  * one further than behind (m) from it, until they are within near, for patience seconds as long as they come no closer (by
  * CLOSER); further off than lost, they are not led any more.
  */
-export const LEAD = Object.freeze({slow: 1.1, least: 0.6, after: 2, fast: 2.7, apart: 3.4, behind: 5, near: 3.5, patience: 20, lost: 25});
+export const LEAD = Object.freeze({slow: 1.1, least: 0.6, after: 2, fast: 2.7, apart: 3.4, behind: 5, near: 3.5, patience: 20,
+    lost: 25});
 
 /** Coming this much closer (m) counts as coming. */
 const CLOSER = 0.5;
@@ -47,6 +48,9 @@ const STOP = Object.freeze({zone: 1.4, thing: 1.3, aside: 1});
 
 /** Round a place that nobody can stand in, the way to it is looked for this far off (m). */
 const ROUND = 1.2;
+
+/** Someone nearer its way than close (m) in the next ahead metres is gone round, that wide (m). */
+const ROUNDS = Object.freeze({ahead: 2.4, close: 0.7, wide: 1.05});
 
 const flat = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
 
@@ -149,6 +153,43 @@ export const wayTo = (from, place, findPath, canStand) => {
         way = way.concat([beside(...side)]);
     }
     return way.slice(1);
+};
+
+/**
+ * A way that goes round whoever stands in the next bit of it: seen in time, not when nose to nose.
+ *
+ * @param {number[]} at Where the walker is.
+ * @param {number[][]} path Its way from there.
+ * @param {number[][]} others Everyone's feet.
+ * @param {Function} canStand (point) → boolean
+ * @returns {number[][]|null} The new way, or null: nobody is in it, or there is no room beside them.
+ */
+export const roundThem = (at, path, others, canStand) => {
+    let gone = 0;
+    let from = at;
+    for (let i = 0; i < path.length && gone < ROUNDS.ahead; i++) {
+        const to = path[i];
+        const long = flat(from, to);
+        for (let along = 0; along <= long && gone + along < ROUNDS.ahead; along += 0.15) {
+            const t = long > 0 ? along / long : 0;
+            const here = from.map((v, axis) => v + (to[axis] - v) * t);
+            const met = others.find((q) => Math.abs(q[1] - here[1]) < 1.5 && flat(q, here) < ROUNDS.close
+                // Coming nearer, not going from them.
+                && flat(q, here) < flat(q, at) - 0.05);
+            if (met) {
+                const dx = (to[0] - from[0]) / (long || 1);
+                const dz = (to[2] - from[2]) / (long || 1);
+                const side = (met[0] - at[0]) * dz - (met[2] - at[2]) * dx > 0 ? 1 : -1;
+                const beside = [-side, side].map((s) => [met[0] + dz * ROUNDS.wide * s, here[1], met[2] - dx * ROUNDS.wide * s])
+                    .find((q) => canStand(q) && others.every((o) => flat(o, q) > ROUNDS.close));
+                const rest = path.slice(i).filter((q, k, all) => k === all.length - 1 || flat(q, met) > ROUNDS.wide);
+                return beside ? [beside].concat(rest) : null;
+            }
+        }
+        gone += long;
+        from = to;
+    }
+    return null;
 };
 
 /**

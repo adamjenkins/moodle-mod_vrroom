@@ -230,6 +230,21 @@ test('Walking behind it, followed or by oneself, on a fast computer or a slow on
     }
 });
 
+test('On its way, and on its way home, it goes round a visitor who stands there, well clear of them', async() => {
+    const y = await yard();
+    y.ask();
+    y.choose('Follow Doorman');
+    let nearest = Infinity;
+    y.run(60, () => {
+        const p = y.person();
+        if (p.lead && (p.lead.step === 'home' || away(p.at, [8, 0, 0]) > 1.5)) {
+            nearest = Math.min(nearest, away(p.at, y.controls.getPosition()));
+        }
+    });
+    assert.ok(nearest > 0.75, 'came within ' + nearest);
+    assert.equal(y.person().lead, null, 'and is home');
+});
+
 test('A line of the character\'s own that points at a place offers to take the visitor there too', async() => {
     const y = await yard({dialogue: {start: 'a', lines: {a: {text: 'Hello.', replies: [{text: 'Where is the café?', next: 'cafe'}]},
         cafe: {text: 'Just along there.', gesture: 'point', point: 'door-cafe', replies: [{text: 'Thank you!', end: 'Bye'}]}}}});

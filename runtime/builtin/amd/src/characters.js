@@ -75,7 +75,7 @@ import {offeredReplies, createItemIcon} from 'vrroomruntime_builtin/inventory';
 import {refreshReplies, replyKey} from 'vrroomruntime_builtin/replies';
 import {createFreeTalk, MAX_SAY} from 'vrroomruntime_builtin/freetalk';
 import {entryOf, needsTarget} from 'vrroomruntime_builtin/actions';
-import {LEAD, crosses, lengthOf, nextStep, paceWith, wayTo} from 'vrroomruntime_builtin/lead';
+import {LEAD, crosses, lengthOf, nextStep, paceWith, roundThem, wayTo} from 'vrroomruntime_builtin/lead';
 import {loadWords, placesOf, placeNamed, withDirections, pointWord, wordTurn, doorsOf} from 'vrroomruntime_builtin/places';
 
 /** @var {number} How near (m) a visitor must come for a character to turn to them. */
@@ -131,8 +131,6 @@ const MAX_TURNS = 30;
 const LEAD_AFTER = 900;
 /** @var {number} How fast (degrees a second) a character that leads turns to whom it waits for, and to its post. */
 const LEAD_TURN = 240;
-/** @var {number} How far (m) a character that leads steps aside, and on, round someone in its way. */
-const LEAD_ASIDE = 0.8;
 /** @var {number} The longest step (s) a leading character takes in one frame: the visitor's own (controls.js update()). */
 const LEAD_STEP = 0.1;
 /** @var {number[]} Actor states sent to followers: standing still, walking, pausing at a point. */
@@ -1259,7 +1257,7 @@ export const createCharacters = (THREE, env) => {
     };
 
     /**
-     * Walk a leading character on along its path for one frame: it waits for someone in its way, then steps round them.
+     * Walk a leading character on along its path for one frame, round anyone who stands in it.
      *
      * @param {Object} person The character.
      * @param {number} dt Seconds.
@@ -1272,27 +1270,21 @@ export const createCharacters = (THREE, env) => {
         if (!lead.path.length) {
             return true;
         }
-        const next = lead.path.find((q) => Math.hypot(q[0] - person.at[0], q[2] - person.at[2]) > 0.05) || lead.path[0];
         const others = everyone().concat(people.filter((q) => q !== person).map((q) => q.at));
-        if (others.some((q) => Math.abs(q[1] - person.at[1]) < 1.5 && inFront(person, q, YIELD, bearingTo(person, next)))) {
+        const round = roundThem(person.at, lead.path, others, env.canStand || (() => true));
+        lead.path = round || lead.path;
+        const next = lead.path.find((q) => Math.hypot(q[0] - person.at[0], q[2] - person.at[2]) > 0.05) || lead.path[0];
+        if (lead.blocked < YIELD_AFTER && others.some((q) => Math.abs(q[1] - person.at[1]) < 1.5
+                && inFront(person, q, YIELD, bearingTo(person, next)))) {
+            // No way round them: it waits, and then squeezes past.
             lead.blocked += dt;
-            if (lead.blocked < 1) {
-                return false;
-            }
-            // Round them: to its right, else its left, then on.
-            const yaw = bearingTo(person, next) * Math.PI / 180;
-            const beside = [-1, 1].map((s) => [person.at[0] + (Math.cos(yaw) * s + Math.sin(yaw)) * LEAD_ASIDE, person.at[1],
-                person.at[2] + (-Math.sin(yaw) * s + Math.cos(yaw)) * LEAD_ASIDE]).find((q) => !env.canStand || env.canStand(q));
-            if (beside && lead.path[0] !== lead.beside) {
-                lead.beside = beside;
-                lead.path = [beside].concat(lead.path);
-            }
+            return false;
         }
-        lead.blocked = 0;
         const moved = walkAlong(lead.path, person.at, pace * dt);
         person.at = moved.at;
         lead.path = moved.points;
         lead.walks = true;
+        lead.blocked = Math.max(0, lead.blocked - dt);
         if (moved.heading !== null) {
             const want = moved.heading * 180 / Math.PI;
             turnTowards(person, want, dt * 2);
