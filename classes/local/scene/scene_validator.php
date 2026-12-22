@@ -52,6 +52,10 @@ final class scene_validator {
     public const MAX_REPLIES = 4;
     /** @var int Longest text of a line, a reply, a persona or a goal, in characters. */
     public const MAX_LINE_TEXT = 1000;
+    /** @var string[] How a line may come through wrong the first time (a line's "glitch"). */
+    public const GLITCHES = ['garbled', 'fast', 'language', 'static'];
+    /** @var string The language code of a glitch's words. */
+    public const GLITCH_LANG_PATTERN = '/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/D';
     /** @var string[] Gestures a line may play (the avatar's named set). */
     public const GESTURES = actions::GESTURES;
     /** @var string A costume id of the avatar wardrobe. */
@@ -1329,6 +1333,25 @@ final class scene_validator {
                     // Leading the way: they walk the visitor to what the line points at (a site without it just points).
                     $errors[] = get_string('scenecheck_line_lead', 'mod_vrroom', $at);
                 }
+                if (array_key_exists('glitch', $line)) {
+                    $glitch = $line['glitch'];
+                    if (
+                        !is_array($glitch) || !in_array($glitch['kind'] ?? null, self::GLITCHES, true)
+                            || !$text($glitch['text'] ?? null) || trim($glitch['text']) === ''
+                            || array_diff(array_keys($glitch), ['kind', 'text', 'lang'])
+                            || (array_key_exists('lang', $glitch)
+                                && (!is_string($glitch['lang']) || !preg_match(self::GLITCH_LANG_PATTERN, $glitch['lang'])))
+                    ) {
+                        $errors[] = get_string(
+                            'scenecheck_line_glitch',
+                            'mod_vrroom',
+                            (object)['at' => $at, 'list' => implode(', ', self::GLITCHES)]
+                        );
+                    } else if (!self::may_count(['counts' => counted::ASK_AGAIN, 'next' => (string)$lineid], $c, $lines)) {
+                        // Asking for the line again counts by that name.
+                        $errors[] = get_string('scenecheck_line_glitch_name', 'mod_vrroom', $at);
+                    }
+                }
                 $replies = $line['replies'] ?? [];
                 if (!is_array($replies) || !array_is_list($replies) || count($replies) > self::MAX_REPLIES) {
                     $errors[] = get_string(
@@ -1353,6 +1376,13 @@ final class scene_validator {
                     // Offered only while a condition holds, or while an item to show is held (DESIGN-carry-and-show §2).
                     if (array_key_exists('when', $reply)) {
                         conditions::check($reply['when'], "{$at}.replies[{$r}].when", $errors, $context);
+                    }
+                    if (array_key_exists('counts', $reply) && !self::may_count($reply, $c, $lines)) {
+                        $errors[] = get_string(
+                            'scenecheck_replies_counts',
+                            'mod_vrroom',
+                            (object)['at' => $at, 'reply' => $r]
+                        );
                     }
                     if (array_key_exists('show', $reply)) {
                         $roomitems = $context['items'] ?? [];
@@ -1380,6 +1410,27 @@ final class scene_validator {
                 array_push($errors, ...tours::check($c['tour'], $lines, $where));
             }
         }
+    }
+
+    /**
+     * Whether a reply's "counts" can be recorded: it goes on to a line, and its name is no ending's of the same person.
+     *
+     * @param array $reply the reply
+     * @param array $character the character
+     * @param array $lines the conversation's lines
+     * @return bool
+     */
+    private static function may_count(array $reply, array $character, array $lines): bool {
+        $name = $reply['counts'];
+        if (!is_string($name) || !preg_match(counted::PATTERN, $name) || !is_string($reply['next'] ?? null)) {
+            return false;
+        }
+        $ends = array_merge(
+            \mod_vrroom\local\editor\editor_manager::dialogue_endings(['lines' => $lines]),
+            \mod_vrroom\local\character\host::SERVER_ENDINGS
+        );
+        return !in_array($name, array_map('strval', $ends), true)
+            && self::is_id((is_string($character['id'] ?? null) ? $character['id'] : '') . '-' . $name);
     }
 
     /**

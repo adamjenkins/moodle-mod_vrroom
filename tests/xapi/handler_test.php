@@ -429,6 +429,47 @@ final class handler_test extends \advanced_testcase {
     }
 
     /**
+     * A reply that counts, and asking again for a line that comes through wrong: stored with the line it was said on, once
+     * for each line; refused without a line, or on a line that has no such reply.
+     *
+     * @return void
+     */
+    public function test_counted_replies(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $fx->vrroom->id], '*', IGNORE_MULTIPLE);
+        $scene = json_decode($row->scenejson, true);
+        $scene['characters'] = [['id' => 'ann', 'name' => 'Ann', 'place' => ['position' => [1, 0, 1]], 'dialogue' => [
+            'start' => 'a', 'lines' => [
+                'a' => ['text' => 'Hello.', 'glitch' => ['kind' => 'static', 'text' => 'H... o.'],
+                    'replies' => [['text' => 'Slower, please.', 'next' => 'b', 'counts' => 'slower']]],
+                'b' => ['text' => 'Hel - lo.', 'replies' => [['text' => 'Again?', 'next' => 'a', 'counts' => 'ask-again'],
+                    ['text' => 'Bye', 'end' => 'Done']]],
+            ]]]];
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+        [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id);
+        $id = (int)$attempt->id;
+        $this->setUser($fx->student);
+        $say = fn(string $name, ?string $line) => $this->statement($fx->student, 'interacted', iri::for_object(
+            (int)$fx->cm->id,
+            'object',
+            $fx->sceneid,
+            'ann-' . $name
+        ), $id, null, $line);
+
+        $result = handler::create('mod_vrroom')->process_statements([
+            $say('ask-again', 'a'), $say('ask-again', 'b'), $say('ask-again', 'b'), $say('slower', 'a'),
+            $say('slower', 'b'), $say('slower', null), $say('slower', 'nowhere'), $say('shouting', 'a'),
+        ]);
+        $this->assertSame([true, true, true, true, false, false, false, false], $result);
+        $rows = array_map(
+            fn($row) => $row->objectid . ' ' . $row->relatedid,
+            array_values($DB->get_records('vrroom_events', ['attemptid' => $id, 'verb' => 'interacted'], 'id'))
+        );
+        $this->assertSame(['ann-ask-again a', 'ann-ask-again b', 'ann-slower a'], $rows);
+    }
+
+    /**
      * Core refuses a statement whose actor is not the current user.
      *
      * @return void

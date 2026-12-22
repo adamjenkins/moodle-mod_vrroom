@@ -30,6 +30,7 @@ use mod_vrroom\local\packages\exhibit_view;
 use mod_vrroom\local\launch\config_builder;
 use mod_vrroom\local\live\presence;
 use mod_vrroom\local\questions\mode;
+use mod_vrroom\local\scene\counted;
 use mod_vrroom\local\scene\scene_validator;
 use mod_vrroom\local\xapi\iri;
 
@@ -265,10 +266,25 @@ class handler extends \core_xapi\handler {
             }
             $event['related'] = $piece;
         }
+        $places = $activity['index'][$object['sceneid']] ?? [];
+        $counts = $object['type'] === 'object' && !isset($places['objects'][$object['id']])
+            ? $places['counts'][$object['id']] ?? null : null;
+        if ($counts !== null) {
+            // A reply that counts, on a line that has it (counted.php).
+            $on = $ext[iri::EXT_PIECE] ?? null;
+            if ($verb !== 'interacted' || !is_string($on) || !isset($counts[$on])) {
+                return false;
+            }
+            $event['related'] = $on;
+        }
 
         // Trust rule 3: an event whose objectives are all still locked on the server is rejected.
         if (!isset($this->events[$attemptid])) {
             $this->events[$attemptid] = event_store::get_events($attemptid);
+        }
+        if ($counts !== null && counted::is_repeat($this->events[$attemptid], $event)) {
+            // Accepted, and not stored a second time: it counts once on each line.
+            return true;
         }
         $evaluator = $this->get_evaluator($attempt);
         if ($evaluator->classify($this->events[$attemptid], $event) === evaluator::STATUS_LOCKED) {
@@ -288,6 +304,10 @@ class handler extends \core_xapi\handler {
             return false;
         }
         try {
+            if ($counts !== null && counted::is_repeat(event_store::get_events($attemptid), $event)) {
+                // A parallel request counted it first.
+                return true;
+            }
             if (event_store::count($attemptid) >= $limit) {
                 return false;
             }
@@ -417,7 +437,7 @@ class handler extends \core_xapi\handler {
                         continue;
                     }
                     $entry = ['zones' => [], 'objects' => [], 'rules' => [], 'pieces' => [], 'items' => [],
-                        'characters' => []];
+                        'characters' => [], 'counts' => []];
                     // The items a student may hold in this room (DESIGN-carry-and-show): "showed" on their ids.
                     foreach (\mod_vrroom\local\scene\room_items::of($scene) as $item) {
                         $entry['items'][(string)$item['id']] = true;
@@ -474,6 +494,10 @@ class handler extends \core_xapi\handler {
                         }
                         $entry['objects'][(string)$character['id']] = true;
                         $entry['characters'][(string)$character['id']] = $character;
+                        // A reply that counts: "interacted" on <id>-<name>, naming the line it was said on.
+                        foreach (counted::lines($character) as $name => $on) {
+                            $entry['counts'][$character['id'] . '-' . $name] = array_fill_keys($on, true);
+                        }
                         foreach ($character['dialogue']['lines'] ?? [] as $line) {
                             foreach (is_array($line) ? ($line['replies'] ?? []) : [] as $reply) {
                                 if (is_array($reply) && is_string($reply['end'] ?? null)) {
@@ -562,7 +586,8 @@ class handler extends \core_xapi\handler {
             case 'zone':
                 return isset($index[$object['sceneid']]['zones'][$object['id']]);
             case 'object':
-                return isset($index[$object['sceneid']]['objects'][$object['id']]);
+                return isset($index[$object['sceneid']]['objects'][$object['id']])
+                    || isset($index[$object['sceneid']]['counts'][$object['id']]);
             case 'rule':
                 return isset($index[$object['sceneid']]['rules'][$object['id']]);
             case 'item':

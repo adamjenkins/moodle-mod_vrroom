@@ -52,6 +52,10 @@
  * turns the character to that same person. The dialogue itself stays private: the others see the character turn to
  * the person talking and make its gestures, never its lines or the replies.
  *
+ * Who listens: the bubble points at their head and a ring lies on the floor under them; they face the visitor, and the
+ * others near them look at them, their bodies back at their posts. A line somebody says unasked meanwhile (warn()) shows as a
+ * caption of its own (aside.js), and the talk goes on.
+ *
  * Leading the way (lead.js; a character with leads: true): asked to, by a line of its dialogue or after "Where is...?", it
  * walks the visitor to a place, waits for one who falls behind, points the place out and goes back to its post or its
  * round. The visitor walks after it, or follows it by choice (env.follow).
@@ -76,7 +80,9 @@ import {offeredReplies, createItemIcon} from 'vrroomruntime_builtin/inventory';
 import {refreshReplies, replyKey} from 'vrroomruntime_builtin/replies';
 import {createFreeTalk, MAX_SAY} from 'vrroomruntime_builtin/freetalk';
 import {entryOf, needsTarget} from 'vrroomruntime_builtin/actions';
-import {createTour} from 'vrroomruntime_builtin/tour';
+import {createTour, readingTime} from 'vrroomruntime_builtin/tour';
+import {createAside} from 'vrroomruntime_builtin/aside';
+import {ASK_AGAIN as ASKED_AGAIN, cleanGlitch, glitchWords, writeGlitch} from 'vrroomruntime_builtin/glitch';
 import {LEAD, crosses, lengthOf, nextStep, paceWith, roundThem, wayTo} from 'vrroomruntime_builtin/lead';
 import {loadWords, placesOf, placeNamed, withDirections, pointWord, wordTurn, doorsOf, pointable,
     placeOfId} from 'vrroomruntime_builtin/places';
@@ -93,10 +99,17 @@ const TALK = 2.2;
 const AWAY = 4.5;
 /** @var {number} A click talks from this near (m), else the visitor walks up first. Less than AWAY, or it would close at once. */
 const EARSHOT = 4;
-/** @var {number} Walks up to one who has gone on meanwhile (a round) before it is given up. */
-const WALK_UPS = 3;
+// A walk up to someone who goes on meanwhile (a round) that comes no nearer for so long asks them to wait; one more such time
+// and it is given up (s).
+const WALK_UP = 10;
+/** @var {number} A walk up looks for its way again at most this often (s). */
+const WALK_AGAIN = 0.5;
 /** @var {number} Enter takes someone this near the way one looks (degrees to either side) before someone out of view. */
 const IN_VIEW = 40;
+/** @var {number} How far a bystander turns the head to look at the one who is talked to (degrees). */
+const HEAD_TURN = 70;
+/** @var {number} The bubble's point keeps this far from its corners (px). */
+const TAIL_IN = 20;
 /** @var {number} Seconds a visitor must stay near before the character turns its body to them. */
 const TURN_AFTER = 1;
 /** @var {number} Height (m) of a standing character's head above its floor. */
@@ -253,11 +266,14 @@ export const startLineOf = (dialogue, facts) => {
  * @param {Object} dialogue {start, lines}
  * @param {Object} [options] {facts() (the condition facts now, for a start chosen by condition and the replies offered),
  *     fill(text) (the room clock's {time:name} written out), show(itemid) (a reply that shows an item was chosen),
- *     takes(line id, from line id) (whether something else goes on with that line: a tour)}; all optional
+ *     takes(line id, from line id) (whether something else goes on with that line: a tour), count(name, line id) (a reply that
+ *     counts was chosen on that line), glitch(line id) (whether that line comes through wrong now: the first time)}; all
+ *     optional
  * @returns {Object} {start() → turn, choose(index) → turn}; a turn is {text, gesture, replies: [text], ending}, with
  *     shows: [item id or ''] (the item each reply shows) when a reply offered shows one, and shown (the item the reply
  *     chosen showed) when it did; choose() takes the place of a reply in the turn's replies; refresh() → {replies, shows}
- *     when the current line's replies are not those last given (a task was done meanwhile), else null
+ *     when the current line's replies are not those last given (a task was done meanwhile), else null; a turn that comes
+ *     through wrong has glitch {kind, text, lang}, and again() → the same line as it is (it counts as glitch.js ASK_AGAIN)
  */
 export const scriptedSource = (dialogue, options = {}) => {
     const lines = (dialogue && dialogue.lines) || {};
@@ -286,7 +302,12 @@ export const scriptedSource = (dialogue, options = {}) => {
         return out;
     };
     let currentid = '';
-    const turn = (id, shown = '') => {
+    const count = (name) => {
+        if (typeof name === 'string' && name && typeof options.count === 'function') {
+            options.count(name, currentid);
+        }
+    };
+    const turn = (id, shown = '', plain = false) => {
         currentid = id;
         const line = lines[id];
         current = line || null;
@@ -303,6 +324,10 @@ export const scriptedSource = (dialogue, options = {}) => {
         }
         if (line.lead === true) {
             out.lead = true;
+        }
+        const glitch = plain ? null : cleanGlitch(line.glitch);
+        if (glitch && typeof options.glitch === 'function' && options.glitch(id)) {
+            out.glitch = Object.assign(glitch, {text: fill(glitch.text)});
         }
         return withItems(out, shown);
     };
@@ -323,11 +348,20 @@ export const scriptedSource = (dialogue, options = {}) => {
                 offered = [];
                 return withItems({text: '', gesture: '', replies: [], ending: reply.end}, shown);
             }
+            // Recorded before the next line opens: its replies may wait for it.
+            count(reply.counts);
             if (typeof options.takes === 'function' && options.takes(reply.next, currentid)) {
                 // It starts a tour (tour.js), which says the line at its first stop.
                 return withItems({text: '', gesture: '', replies: [], ending: '', taken: true}, shown);
             }
             return turn(reply.next, shown);
+        },
+        again: () => {
+            if (!current) {
+                return null;
+            }
+            count(ASKED_AGAIN);
+            return turn(currentid, '', true);
         },
         refresh: () => {
             const all = current && Array.isArray(current.replies) ? current.replies : [];
@@ -693,6 +727,56 @@ export const placeBubble = (anchor, size, stage, avoid = [], head = null) => {
 };
 
 /**
+ * A ring on the floor under the one the visitor talks to, so that it shows from the side too who of several listens.
+ *
+ * @param {Object} THREE
+ * @returns {Object} {mesh, show(person or null), dispose()}
+ */
+export const createListenRing = (THREE) => {
+    const mesh = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.5, 48),
+        new THREE.MeshBasicMaterial({color: 0xffc107, transparent: true, opacity: 0.85, depthWrite: false}));
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.name = 'vrroom-listens';
+    mesh.visible = false;
+    // A mark, not a thing: no ray meets it.
+    mesh.raycast = () => undefined;
+    return {
+        mesh: mesh,
+        show(person) {
+            mesh.visible = !!person && !!person.avatar;
+            if (mesh.visible) {
+                mesh.position.set(person.at[0], floorOf(person) + 0.02, person.at[2]);
+            }
+        },
+        dispose() {
+            mesh.geometry.dispose();
+            mesh.material.dispose();
+        },
+    };
+};
+
+/**
+ * Where a bubble's point goes: on its edge towards a head, level with it where the edge allows.
+ *
+ * @param {Object} head {x, y} The middle of the head as seen.
+ * @param {Object} box {left, top, width, height} The bubble.
+ * @returns {Object|null} {side ('top', 'right', 'bottom' or 'left'), left, top (in the bubble)}, or null: the head is behind it
+ */
+export const tailSide = (head, box) => {
+    const x = head.x - box.left;
+    const y = head.y - box.top;
+    const along = (value, length) => Math.max(TAIL_IN, Math.min(length - TAIL_IN, value));
+    // How far the head is outside each edge; the furthest is the edge that faces it.
+    const out = {top: -y, right: x - box.width, bottom: y - box.height, left: -x};
+    const side = Object.keys(out).reduce((best, key) => (out[key] > out[best] ? key : best));
+    if (out[side] <= 0) {
+        return null;
+    }
+    return side === 'top' || side === 'bottom' ? {side: side, left: along(x, box.width), top: side === 'top' ? 0 : box.height}
+        : {side: side, left: side === 'left' ? 0 : box.width, top: along(y, box.height)};
+};
+
+/**
  * Show or hide a character's name tag (hidden while its speech bubble is open: the bubble's title names them).
  *
  * @param {Object} person The character.
@@ -770,8 +854,13 @@ export const createCharacters = (THREE, env) => {
     let open = null;
     // The last click on a character, {id, at (ms)}: a quick second one while it talks is a poke.
     let lastclick = null;
-    // The character this visitor is walking up to, to talk: {person, tries}.
+    // The character this visitor is walking up to, to talk: {person, best (m, the nearest yet), since (s, since then), asked
+    // (they wait for the visitor), walked (s, since the last way looked for)}.
     let walkup = null;
+    // The time of the last frame (ms).
+    let moment = 0;
+    // The ring on the floor under the one who listens.
+    const ring = createListenRing(THREE);
 
     // The speech bubble: a small dialog over the character's head.
     const bubble = document.createElement('div');
@@ -834,8 +923,14 @@ export const createCharacters = (THREE, env) => {
     waitsign.dataset.region = 'vrroom-npc-waitsign';
     waitsign.setAttribute('role', 'img');
     waitsign.innerHTML = HOURGLASS;
+    // The bubble's point, towards the head of the one who listens and speaks (on a phone too, where nothing hovers); beside the
+    // bubble in the page, as that scrolls when it is held low and would cut it off.
+    const tail = document.createElement('span');
+    tail.className = 'vrroom-npc-tail d-none';
+    tail.setAttribute('aria-hidden', 'true');
     bubble.append(close, waitsign, heading, text, replies, replynews, free);
     const words = {thinking: '', listening: ''};
+    const glitchwords = glitchWords();
     // Directions (places.js): the words for where a place is, and the "Where is...?" choice.
     const placewords = {};
     loadWords(getStrings).then((loaded) => Object.assign(placewords, loaded)).catch((e) => Log.debug(e));
@@ -878,7 +973,16 @@ export const createCharacters = (THREE, env) => {
         .catch((e) => Log.debug(e));
     if (env.stage) {
         env.stage.appendChild(bubble);
+        env.stage.appendChild(tail);
     }
+
+    // A line nobody asked for, while the visitor talks to somebody else.
+    const aside = createAside(env.stage, (line) => readingTime(line, false), (person, gesture) => {
+        turnToSay(person);
+        if (gesture && (!open || person !== open.person) && person.avatar.gesture) {
+            person.avatar.gesture(gesture, {});
+        }
+    });
 
     // The item a student shows in a conversation (DESIGN-carry-and-show §4): its card beside the bubble for a few
     // seconds. It is said through the live region ("You show: ..."), so the card itself is not read again.
@@ -1178,6 +1282,14 @@ export const createCharacters = (THREE, env) => {
      * @returns {number[][]}
      */
     const everyone = () => (typeof env.people === 'function' ? env.people() : [feet()]);
+
+    /**
+     * Whether a character on a round waits for this visitor, who walks up to it.
+     *
+     * @param {Object} person The character.
+     * @returns {boolean}
+     */
+    const waitsForMe = (person) => !!walkup && walkup.asked && walkup.person === person;
 
     /**
      * Run a patrol for one frame (the driving browser): pause at a point, stop for a talker, wait for or step round a
@@ -1972,6 +2084,10 @@ export const createCharacters = (THREE, env) => {
                     closeBubble();
                 }
                 open = {person: person, unasked: true, tour: line, source: {choose: (index) => {
+                    const chosen = line.buttons[index];
+                    if (chosen && chosen.reply && chosen.reply.counts && env.count) {
+                        env.count(String(person.data.id), chosen.reply.counts, line.id);
+                    }
                     line.choose(index);
                     return {taken: true};
                 }}};
@@ -2080,7 +2196,8 @@ export const createCharacters = (THREE, env) => {
      */
     const holds = (person, t, dt, nowms) => {
         const [talker] = turns.get(person.data.id) || [];
-        const talkedto = (open && open.person === person) || (!!talker && talker.who !== 'me' && talker.quiet < TALK_QUIET);
+        const talkedto = (open && open.person === person) || waitsForMe(person)
+            || (!!talker && talker.who !== 'me' && talker.quiet < TALK_QUIET);
         const infront = t.state !== STATES.walking && everyone().some((q) => inFront(person, q, STOP_FOR)
             && Math.abs(q[1] - person.at[1]) < 1.5);
         t.held = talkedto || infront ? (t.held || 0) + dt : 0;
@@ -2227,6 +2344,18 @@ export const createCharacters = (THREE, env) => {
         return true;
     };
     /**
+     * Somebody turns to the visitor while they say a line nobody asked for, and back to their post after (update():
+     * warnFacing()).
+     *
+     * @param {Object} person The character.
+     */
+    const turnToSay = (person) => {
+        if (!person.seated && !person.lead && !person.away) {
+            person.warned = person.warned || {home: person.facing};
+        }
+    };
+
+    /**
      * Turn an enforcer to the visitor for a house rule's warning, and back to their post once the bubble closes.
      *
      * @param {Object} person The character (person.warned = {home}).
@@ -2234,7 +2363,7 @@ export const createCharacters = (THREE, env) => {
      * @param {number} dt Seconds.
      */
     const turnForWarning = (person, p, dt) => {
-        const speaking = !!open && open.person === person;
+        const speaking = (!!open && open.person === person) || aside.speaker() === person;
         const want = Math.atan2(p[0] - person.at[0], p[2] - person.at[2]) * 180 / Math.PI;
         const turned = warnFacing(person.facing, want, person.warned.home, speaking, dt);
         person.facing = turned.facing;
@@ -2277,19 +2406,25 @@ export const createCharacters = (THREE, env) => {
         }
     };
 
-    const closeBubble = (why) => {
-        if (open && open.free) {
+    /** The open talk's own sounds and movements end: an AI's voice and recording, the talking, an arm that points. */
+    const quiet = () => {
+        if (!open) {
+            return;
+        }
+        if (open.free) {
             open.free.close();
             open.free = null;
         }
-        free.classList.add('d-none');
-        replies.classList.remove('d-none');
-        if (open && open.person.avatar && open.person.avatar.setTalking) {
+        if (open.person.avatar && open.person.avatar.setTalking) {
             open.person.avatar.setTalking(false);
         }
-        if (open) {
-            letPoint(open.person);
-        }
+        letPoint(open.person);
+    };
+
+    const closeBubble = (why) => {
+        quiet();
+        free.classList.add('d-none');
+        replies.classList.remove('d-none');
         if (open && !open.said && !open.tour && typeof env.onTalk === 'function') {
             env.onTalk(open.person.data.id, false);
         }
@@ -2301,6 +2436,7 @@ export const createCharacters = (THREE, env) => {
         const guide = open && why !== 'other' ? open.guide : null;
         open = null;
         bubble.classList.add('d-none');
+        tail.classList.add('d-none');
         if (typeof env.foldRole === 'function') {
             env.foldRole(false);
         }
@@ -2447,8 +2583,8 @@ export const createCharacters = (THREE, env) => {
     /**
      * Bring the open bubble's replies up to date (a task done, an item had, a time come), its line staying as it is.
      */
-    const updateReplies = () => refreshReplies(open.free || open.leads ? null : open.source, replies, {make: replyButton,
-        label: labelReply, home: close, say: (news) => {
+    const updateReplies = () => refreshReplies(open.free || open.leads || open.glitch ? null : open.source, replies, {
+        make: replyButton, label: labelReply, home: close, say: (news) => {
             replynews.textContent = ['added', 'gone'].flatMap((key) => news[key].map((reply) =>
                 replywords[key].replace('{reply}', () => reply))).join(' ');
         }});
@@ -2471,9 +2607,70 @@ export const createCharacters = (THREE, env) => {
     };
 
     /**
+     * Show a line that comes through wrong in the open bubble, with one button that asks for it again. A free conversation's
+     * box stays as it is.
+     *
+     * @param {Object} person The character.
+     * @param {Object} glitch {kind, text, lang} (glitch.js cleanGlitch())
+     * @param {Function} again Called by the button: shows the line itself.
+     */
+    const showGlitch = (person, glitch, again) => {
+        clearGlitch();
+        open.glitch = true;
+        heading.textContent = person.name;
+        writeGlitch(text, glitch, glitchwords);
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-sm btn-primary vrroom-npc-reply';
+        button.textContent = '1. ' + glitchwords.again;
+        button.addEventListener('click', () => (open && open.glitch ? again() : null));
+        replies.replaceChildren(button);
+        replynews.textContent = '';
+        replies.classList.remove('d-none');
+        bubble.classList.remove('d-none');
+        // (Measured, so that the pulse starts anew for the next one.)
+        bubble.classList.toggle('vrroom-npc-glitching', bubble.offsetWidth >= 0);
+        stopPointing(person);
+        if (person.avatar && person.avatar.setTalking) {
+            person.avatar.setTalking(true);
+        }
+        showWaiting(person.name + ' (' + glitchwords[glitch.kind] + '): ' + glitch.text);
+        if (!open.unasked) {
+            button.focus({preventScroll: true});
+        }
+    };
+
+    /** The bubble shows a line as it is again. */
+    const clearGlitch = () => {
+        bubble.classList.remove('vrroom-npc-glitching');
+        if (open && open.glitch) {
+            open.glitch = false;
+            replies.replaceChildren();
+        }
+    };
+
+    /**
+     * The movements a line comes with: its gesture (a tour's guide makes her own), and talking.
+     *
+     * @param {Object} person The character.
+     * @param {Object} turn {text, gesture, point, lead}
+     */
+    const playLine = (person, turn) => {
+        if (!person.avatar) {
+            return;
+        }
+        if (!open.tour) {
+            gestureLine(person, turn);
+        }
+        if (person.avatar.setTalking) {
+            person.avatar.setTalking(true);
+        }
+    };
+
+    /**
      * Show a turn of the dialogue.
      *
-     * @param {Object} turn {text, gesture, replies, ending}
+     * @param {Object} turn {text, gesture, replies, ending, glitch}
      */
     const show = (turn) => {
         if (!open || (turn && turn.taken)) {
@@ -2494,20 +2691,19 @@ export const createCharacters = (THREE, env) => {
             }
             return;
         }
+        if (turn.glitch) {
+            // Its gesture and its replies wait for the line itself.
+            showGlitch(person, turn.glitch, () => show(open.source.again()));
+            return;
+        }
+        clearGlitch();
         heading.textContent = person.name;
         text.textContent = turn.text;
         replies.replaceChildren();
         replynews.textContent = '';
         turn.replies.forEach((label, index) => replies.appendChild(replyButton(turn, index)));
         bubble.classList.remove('d-none');
-        if (person.avatar) {
-            if (!open.tour) {
-                gestureLine(person, turn);
-            }
-            if (person.avatar.setTalking) {
-                person.avatar.setTalking(true);
-            }
-        }
+        playLine(person, turn);
         if (turn.lead && (person.lead || (asking && asking.person === person))) {
             offerFollow(person);
         }
@@ -2711,6 +2907,9 @@ export const createCharacters = (THREE, env) => {
     continuebutton.addEventListener('click', () => closeBubble());
 
     const talk = (person) => {
+        if (walkup && walkup.person !== person) {
+            endWalkUp();
+        }
         walkup = null;
         if (open && open.person === person && !open.line) {
             return;
@@ -2728,12 +2927,16 @@ export const createCharacters = (THREE, env) => {
         if (typeof env.foldRole === 'function') {
             env.foldRole(false, true);
         }
-        const script = scriptedSource(person.data.dialogue, {facts: env.facts, fill: env.fill, show: env.showItem,
-            takes: (id, from) => tour.takes(person.data, id, from)});
+        clearGlitch();
+        const id = String(person.data.id);
+        const script = scriptedSource(person.data.dialogue, {count: (name, line) => env.count && env.count(id, name, line),
+            glitch: (line) => !!env.glitch && env.glitch(id, line), facts: env.facts, fill: env.fill, show: env.showItem,
+            takes: (to, from) => tour.takes(person.data, to, from)});
         open = {person: person, source: person.data.directions === true && placewords.directions ?
             withDirections(script, () => placesNow(person), placewords, (id) => !!askWay(person, id)) : script};
         const mine = open;
         open.guide = guide;
+        aside.clear(person);
         showTag(person, false);
         if (typeof env.onTalk === 'function') {
             env.onTalk(person.data.id, true);
@@ -2754,36 +2957,93 @@ export const createCharacters = (THREE, env) => {
         show(open.source.start());
     };
 
+    /** The walk up to a character is over: one who waited for it goes on. */
+    const endWalkUp = () => {
+        const was = walkup;
+        walkup = null;
+        if (was && was.asked && typeof env.onTalk === 'function') {
+            env.onTalk(was.person.data.id, false);
+        }
+    };
+
     /**
-     * Walk the visitor up to a character, to talk to it there (update()); where no walk goes, say it is too far away.
+     * No way up to them: say so.
      *
      * @param {Object} person The character.
-     * @param {number} tries Walks left after this one.
      */
-    const walkUpTo = (person, tries) => {
-        walkup = null;
-        const place = {target: person.at, floor: floorOf(person), size: null};
-        const way = typeof env.walkTo === 'function' && typeof env.findPath === 'function'
-            ? wayTo(feet(), place, env.findPath, env.canStand || (() => true)) : null;
-        if (way && way.length && env.walkTo(way[way.length - 1], [person.at[0], eyeOf(person.at, person.seated), person.at[2]])) {
-            walkup = {person: person, tries: tries};
-        } else if (typeof env.tooFar === 'function') {
+    const giveUpWalk = (person) => {
+        endWalkUp();
+        if (typeof env.tooFar === 'function') {
             env.tooFar(person.name);
         }
     };
 
-    /** Each frame: at the end of a walk up to a character, talk to it, or go after one who has gone on. */
-    const watchWalkUp = () => {
-        if (!walkup || env.walking()) {
+    /**
+     * Walk the visitor up to a character, to talk to it there (update()); where no walk goes, say it is too far away.
+     *
+     * @param {Object} person The character.
+     */
+    const walkUpTo = (person) => {
+        const place = {target: person.at, floor: floorOf(person), size: null};
+        const way = typeof env.walkTo === 'function' && typeof env.findPath === 'function'
+            ? wayTo(feet(), place, env.findPath, env.canStand || (() => true)) : null;
+        if (way && way.length && env.walkTo(way[way.length - 1], [person.at[0], eyeOf(person.at, person.seated), person.at[2]])) {
+            walkup = walkup || {person: person, best: Infinity, since: 0, asked: false, walked: 0};
+        } else {
+            giveUpWalk(person);
+        }
+    };
+
+    /**
+     * Ask somebody on a round to wait for the visitor who walks up to them, unless somebody else has them, or another browser
+     * walks them in the live room (which hears of no talk from so far off).
+     *
+     * @param {Object} person The character.
+     * @returns {boolean}
+     */
+    const askToWait = (person) => {
+        const drives = typeof env.drives !== 'function' || env.drives();
+        if (!drives || !person.patrol || outing(person) || person.away || turns.has(person.data.id)) {
+            return false;
+        }
+        if (typeof env.onTalk === 'function') {
+            env.onTalk(person.data.id, true);
+        }
+        return true;
+    };
+
+    /**
+     * Each frame: at the end of a walk up to a character, talk to it, or go after one who has gone on, for a while.
+     *
+     * @param {number} dt Seconds.
+     */
+    const watchWalkUp = (dt) => {
+        if (!walkup) {
             return;
         }
-        const {person, tries} = walkup;
-        walkup = null;
-        if (distance(person) <= EARSHOT) {
-            talk(person);
-        } else if (tries > 0) {
-            walkUpTo(person, tries - 1);
+        const {person} = walkup;
+        const gap = distance(person);
+        // (A page nobody looked at for a while has not walked meanwhile.)
+        const step = Math.min(QUIET_STEP, dt);
+        walkup.walked += step;
+        walkup.since = gap < walkup.best - 0.3 ? 0 : walkup.since + step;
+        walkup.best = Math.min(walkup.best, walkup.since ? walkup.best : gap);
+        // Only one who goes on can lead the visitor about; the way to somebody who stays may well go round a building.
+        const goes = !!person.patrol || !!outing(person) || !!person.away;
+        const late = goes && walkup.since >= WALK_UP;
+        if (!late && (env.walking() || (goes && walkup.walked < WALK_AGAIN))) {
+            return;
         }
+        if (gap <= EARSHOT) {
+            talk(person);
+            return;
+        }
+        if (!goes || (late && (walkup.asked || !askToWait(person)))) {
+            giveUpWalk(person);
+            return;
+        }
+        Object.assign(walkup, late ? {asked: true, best: gap, since: 0} : {}, {walked: 0});
+        walkUpTo(person);
     };
 
     close.addEventListener('click', () => closeBubble());
@@ -2817,8 +3077,13 @@ export const createCharacters = (THREE, env) => {
 
     const clear = () => {
         token++;
+        ring.show(null);
+        if (ring.mesh.parent) {
+            ring.mesh.parent.remove(ring.mesh);
+        }
         walkup = null;
         tour.end();
+        aside.clear();
         closeBubble();
         people.forEach((person) => {
             if (person.avatar) {
@@ -2903,6 +3168,134 @@ export const createCharacters = (THREE, env) => {
         return look.setY(0).angleTo(to) * 180 / Math.PI;
     };
 
+    /**
+     * Put a bubble by a character's head.
+     *
+     * @param {HTMLElement} element The bubble.
+     * @param {Object} person Whose.
+     * @param {HTMLElement[]} [clear] What else it leaves uncovered.
+     * @param {Object[]} [also] And these places {left, top, right, bottom} (in what the bubble is positioned in).
+     * @returns {Object} {at: {left, top} (its middle and its foot), face (the head as seen, or null: behind the view)}
+     */
+    const putBy = (element, person, clear = [], also = []) => {
+        // Keep the bubble over the head.
+        const head = new THREE.Vector3(person.at[0], eyeOf(person.at, person.seated) + 0.45, person.at[2]);
+        head.project(viewing());
+        const rect = env.canvas.getBoundingClientRect();
+        // Measured against what the bubble is positioned in (the stage's positioned box, in fullscreen too).
+        const stage = (element.offsetParent || env.stage).getBoundingClientRect();
+        const x = rect.left - stage.left + (head.x + 1) / 2 * rect.width;
+        const y = rect.top - stage.top + (1 - head.y) / 2 * rect.height;
+        // The toolbar, the task chip and the role card stay readable: the bubble steps out of their way.
+        const holder = element.offsetParent || env.stage;
+        const boxesOf = (elements) => elements.map((one) => {
+            const r = one.getBoundingClientRect();
+            return {left: r.left - stage.left, top: r.top - stage.top, right: r.right - stage.left,
+                bottom: r.bottom - stage.top};
+        }).filter((r) => r.right > r.left && r.bottom > r.top);
+        const boxes = (selector) => (holder ? boxesOf(Array.from(holder.querySelectorAll(selector))) : []);
+        // The speaker's head as seen (a box 0.3 m across round it): the bubble never covers it.
+        let face = null;
+        if (head.z <= 1) {
+            face = {left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity};
+            const eye = eyeOf(person.at, person.seated);
+            [-0.15, 0.15].forEach((dx) => [-0.15, 0.15].forEach((dy) => [-0.15, 0.15].forEach((dz) => {
+                corner.set(person.at[0] + dx, eye + dy, person.at[2] + dz).project(viewing());
+                const cx = rect.left - stage.left + (corner.x + 1) / 2 * rect.width;
+                const cy = rect.top - stage.top + (1 - corner.y) / 2 * rect.height;
+                face.left = Math.min(face.left, cx);
+                face.right = Math.max(face.right, cx);
+                face.top = Math.min(face.top, cy);
+                face.bottom = Math.max(face.bottom, cy);
+            })));
+        }
+        if (element === bubble) {
+            const most = bubbleHeight(stage, bubble.offsetWidth, boxes('.vrroom-rolebadge')[0] || null);
+            const held = most === null ? '' : most + 'px';
+            if (bubble.style.maxHeight !== held) {
+                bubble.style.maxHeight = held;
+            }
+        }
+        const size = {width: element.offsetWidth, height: element.offsetHeight};
+        const place = () => placeBubble({x: x, y: y, behind: head.z > 1}, size, stage,
+            clearOf(holder, stage).concat(boxesOf(clear), also), face);
+        let at = place();
+        if (element === bubble && typeof env.foldRole === 'function'
+                && boxes('.vrroom-rolecard').some((r) => bubbleCovers(at, size, r))) {
+            // No room for both: the card folds to its badge until the bubble closes (rolecard.js).
+            env.foldRole(true);
+            at = place();
+        }
+        element.style.left = at.left + 'px';
+        element.style.top = at.top + 'px';
+        return {at: at, face: face};
+    };
+
+    /**
+     * Point the bubble at the head of the one who speaks: from its edge nearest to them.
+     *
+     * @param {Object} put putBy()'s.
+     */
+    const pointTail = (put) => {
+        const {at, face} = put;
+        const w = bubble.offsetWidth;
+        const h = bubble.offsetHeight;
+        const to = face ? tailSide({x: (face.left + face.right) / 2, y: (face.top + face.bottom) / 2},
+            {left: at.left - w / 2, top: at.top - h, width: w, height: h}) : null;
+        tail.classList.toggle('d-none', !to);
+        if (to) {
+            tail.dataset.side = to.side;
+            tail.style.left = at.left - w / 2 + to.left + 'px';
+            tail.style.top = at.top - h + to.top + 'px';
+        }
+    };
+
+    /**
+     * Who listens to the visitor now: the one whose talk is open (not somebody who only says a line).
+     *
+     * @returns {Object|null}
+     */
+    const listenerNow = () => (open && !open.line && !open.said ? open.person : null);
+
+    /**
+     * Somebody who stands or sits by while the visitor talks to another: they look at the listener when that is near them and
+     * no great turn of the head, and their body goes back to their post.
+     *
+     * @param {Object} person
+     * @param {Object|null} listener
+     * @param {number} dt Seconds.
+     * @returns {boolean} false when nobody else is talked to
+     */
+    const besideTalk = (person, listener, dt) => {
+        if (!listener || person === listener) {
+            return false;
+        }
+        person.near = 0;
+        person.beside = true;
+        const faces = person.patrol ? person.facing : person.yaw;
+        const to = Math.abs(((bearingTo(person, listener.at) - faces) % 360 + 540) % 360 - 180);
+        const looks = Math.hypot(listener.at[0] - person.at[0], listener.at[2] - person.at[2]) <= NEAR && to <= HEAD_TURN;
+        if (person.avatar.lookAt) {
+            person.avatar.lookAt(looks ? [listener.at[0], eyeOf(listener.at, listener.seated), listener.at[2]] : null);
+        }
+        const back = ((person.yaw - person.facing) % 360 + 540) % 360 - 180;
+        if (!person.seated && !person.patrol && Math.abs(back) > 0.01) {
+            person.facing += Math.max(-90 * dt, Math.min(90 * dt, back));
+            pose(person);
+        }
+        return true;
+    };
+
+    /**
+     * Whether somebody turns to this visitor: the one who is talked to, else anyone near.
+     *
+     * @param {Object} person
+     * @param {Object|null} listener
+     * @returns {boolean}
+     */
+    const hears = (person, listener) => person === listener || waitsForMe(person)
+        || (distance(person) <= NEAR && Math.abs(feet()[1] - person.at[1]) < 1.5);
+
     return {
         /**
          * Take this room's characters (none in a photo room).
@@ -2918,6 +3311,7 @@ export const createCharacters = (THREE, env) => {
             if (!list.length) {
                 return;
             }
+            root.add(ring.mesh);
             const mine = token;
             const attention = attentionOf(doc.environment, environment);
             // One person a seat: a seat already held (by a character before this one, or by a visitor sitting there now)
@@ -2992,7 +3386,8 @@ export const createCharacters = (THREE, env) => {
             if (repeat && typeof env.poke === 'function') {
                 env.poke(person.data.id, person.avatar, at.toArray(), [d.x, d.y, d.z]);
             } else if (!talking && !person.tour && distance(person) > EARSHOT) {
-                walkUpTo(person, WALK_UPS);
+                endWalkUp();
+                walkUpTo(person);
             } else {
                 talk(person);
             }
@@ -3092,14 +3487,18 @@ export const createCharacters = (THREE, env) => {
             if (!person || distance(person) > AWAY) {
                 return false;
             }
+            const unread = !!open && open.line && open.text !== String(line) && moment < open.until;
+            if (unread || (open && !open.line && !open.said)) {
+                // The visitor talks to somebody, or has only just been told something else: that stays, and this shows beside it.
+                aside.say(person, String(line), gesture);
+                return true;
+            }
             if (open) {
                 closeBubble();
             }
-            open = {person: person, unasked: true, line: true, source: {start: () => null, choose: () => null}};
-            // They turn to the visitor while they say it, and back to their post after (update(): warnFacing()).
-            if (!person.seated && !person.lead && !person.away) {
-                person.warned = person.warned || {home: person.facing};
-            }
+            open = {person: person, unasked: true, line: true, text: String(line), until: moment + readingTime(line, false),
+                source: {start: () => null, choose: () => null}};
+            turnToSay(person);
             showTag(person, false);
             show({text: String(line), gesture: String(gesture || ''), replies: [], ending: ''});
             return true;
@@ -3114,6 +3513,7 @@ export const createCharacters = (THREE, env) => {
          * @param {number[]} at Their feet [x, y, z].
          */
         say(name, line, at) {
+            aside.clear();
             if (open) {
                 closeBubble();
             }
@@ -3139,19 +3539,18 @@ export const createCharacters = (THREE, env) => {
 
         /** The visitor walks by themselves: the bubble of one who leads them has nothing more to offer. */
         walked() {
-            walkup = null;
+            endWalkUp();
             if (open && open.leads) {
                 closeBubble();
             }
         },
 
         /** The visitor does something else than walk up to a character. */
-        stay() {
-            walkup = null;
-        },
+        stay: endWalkUp,
 
         /** Close the speech bubble, if one is open. */
         hush() {
+            aside.clear();
             if (open) {
                 closeBubble();
             }
@@ -3215,8 +3614,9 @@ export const createCharacters = (THREE, env) => {
          */
         update(dt, nowms) {
             const p = feet();
+            moment = nowms;
             countTurns(nowms);
-            watchWalkUp();
+            watchWalkUp(dt);
             if (open) {
                 watchTalk(nowms);
             }
@@ -3229,6 +3629,9 @@ export const createCharacters = (THREE, env) => {
             const walkers = people.filter((person) => person.patrol && !person.scripted);
             walkers.filter((person) => !outing(person))
                 .forEach((person) => (driving ? drive(person, dt, nowms) : follow(person, dt)));
+            let talkface = [];
+            const listener = listenerNow();
+            ring.show(open && open.waits ? null : listener);
             const shown = people.filter((person) => person.away && !person.scripted);
             shown.forEach((person) => followAway(person, dt));
             publishAway(driving);
@@ -3260,11 +3663,14 @@ export const createCharacters = (THREE, env) => {
                         faces.set(person.data.id, face);
                     }
                     target = whereIs(face);
-                } else if (distance(person) <= NEAR && Math.abs(p[1] - person.at[1]) < 1.5) {
+                } else if (besideTalk(person, listener, dt)) {
+                    person.avatar.update(nowms);
+                    return;
+                } else if (hears(person, listener)) {
                     target = p;
                 }
                 if (target) {
-                    person.near += dt;
+                    person.near = person === listener ? TURN_AFTER : person.near + dt;
                     if (person.avatar.lookAt) {
                         person.avatar.lookAt([target[0], target[1] + HEAD, target[2]]);
                     }
@@ -3278,8 +3684,9 @@ export const createCharacters = (THREE, env) => {
                             pose(person);
                         }
                     }
-                } else if (person.near > 0) {
+                } else if (person.near > 0 || person.beside) {
                     person.near = 0;
+                    person.beside = false;
                     if (person.avatar.lookAt) {
                         person.avatar.lookAt(null);
                     }
@@ -3291,52 +3698,14 @@ export const createCharacters = (THREE, env) => {
                     closeBubble('far');
                     return;
                 }
-                // Keep the bubble over the head.
-                const head = new THREE.Vector3(open.person.at[0], eyeOf(open.person.at, open.person.seated) + 0.45,
-                    open.person.at[2]);
-                head.project(viewing());
-                const rect = env.canvas.getBoundingClientRect();
-                // Measured against what the bubble is positioned in (the stage's positioned box, in fullscreen too).
-                const stage = (bubble.offsetParent || env.stage).getBoundingClientRect();
-                const x = rect.left - stage.left + (head.x + 1) / 2 * rect.width;
-                const y = rect.top - stage.top + (1 - head.y) / 2 * rect.height;
-                // The toolbar, the task chip and the role card stay readable: the bubble steps out of their way.
-                const holder = bubble.offsetParent || env.stage;
-                const boxes = (selector) => (holder ? Array.from(holder.querySelectorAll(selector)).map((element) => {
-                    const r = element.getBoundingClientRect();
-                    return {left: r.left - stage.left, top: r.top - stage.top, right: r.right - stage.left,
-                        bottom: r.bottom - stage.top};
-                }).filter((r) => r.right > r.left && r.bottom > r.top) : []);
-                // The speaker's head as seen (a box 0.3 m across round it): the bubble never covers it.
-                let face = null;
-                if (head.z <= 1) {
-                    face = {left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity};
-                    const eye = eyeOf(open.person.at, open.person.seated);
-                    [-0.15, 0.15].forEach((dx) => [-0.15, 0.15].forEach((dy) => [-0.15, 0.15].forEach((dz) => {
-                        corner.set(open.person.at[0] + dx, eye + dy, open.person.at[2] + dz).project(viewing());
-                        const cx = rect.left - stage.left + (corner.x + 1) / 2 * rect.width;
-                        const cy = rect.top - stage.top + (1 - corner.y) / 2 * rect.height;
-                        face.left = Math.min(face.left, cx);
-                        face.right = Math.max(face.right, cx);
-                        face.top = Math.min(face.top, cy);
-                        face.bottom = Math.max(face.bottom, cy);
-                    })));
-                }
-                const most = bubbleHeight(stage, bubble.offsetWidth, boxes('.vrroom-rolebadge')[0] || null);
-                const held = most === null ? '' : most + 'px';
-                if (bubble.style.maxHeight !== held) {
-                    bubble.style.maxHeight = held;
-                }
-                const size = {width: bubble.offsetWidth, height: bubble.offsetHeight};
-                const place = () => placeBubble({x: x, y: y, behind: head.z > 1}, size, stage, clearOf(holder, stage), face);
-                let at = place();
-                if (typeof env.foldRole === 'function' && boxes('.vrroom-rolecard').some((r) => bubbleCovers(at, size, r))) {
-                    // No room for both: the card folds to its badge until the bubble closes (rolecard.js).
-                    env.foldRole(true);
-                    at = place();
-                }
-                bubble.style.left = at.left + 'px';
-                bubble.style.top = at.top + 'px';
+                const put = putBy(bubble, open.person);
+                talkface = put.face ? [put.face] : [];
+                pointTail(put);
+            }
+            aside.tick(nowms);
+            if (aside.speaker()) {
+                // Beside the talk: over neither its bubble nor the face of the one who is talked to.
+                putBy(aside.element, aside.speaker(), open ? [bubble] : [], talkface);
             }
         },
 
@@ -3661,7 +4030,10 @@ export const createCharacters = (THREE, env) => {
         /** Release everything. */
         dispose() {
             clear();
+            ring.dispose();
             bubble.remove();
+            tail.remove();
+            aside.remove();
             hideItemCard();
             itemcard.remove();
             if (env.canvas) {

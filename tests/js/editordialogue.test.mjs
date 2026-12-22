@@ -26,7 +26,8 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {forgetPlaces, normalise, order, lineTitle, endingId, endingName, addLine, removeLine, endings, unreachable, problems, targets, saved,
+import {forgetPlaces, normalise, order, lineTitle, endingId, endingName, addLine, removeLine, countedNames, endings, unreachable, problems, targets,
+    saved,
     MAX_LINES} from '../../amd/src/editor_dialogue-lazy.js';
 
 const checkin = () => normalise({start: 'a', lines: {
@@ -90,11 +91,13 @@ test('task targets: each person, and each of their endings by name', () => {
 });
 
 test('task targets: a person who talks with the AI offers goal and effort, once each', () => {
+    // And what the AI's conversation may count while it goes on.
+    const strategies = ['c-1-ask-again', 'c-1-slower', 'c-1-not-understood'];
     const scripted = {start: 'a', lines: {a: {text: 'Hello', replies: [{text: 'Bye', end: 'goal'}]}}};
     assert.deepEqual(targets([{id: 'c-1', name: 'Ann', ai: {enabled: true}, dialogue: checkin()}]).map((t) => t.value), [
-        'c-1', 'c-1-Not_flying', 'c-1-Checked_in', 'c-1-goal', 'c-1-effort']);
+        'c-1', 'c-1-Not_flying', 'c-1-Checked_in', 'c-1-goal', 'c-1-effort', ...strategies]);
     assert.deepEqual(targets([{id: 'c-1', name: 'Ann', ai: {enabled: true}, dialogue: scripted}]).map((t) => t.value),
-        ['c-1', 'c-1-goal', 'c-1-effort'], 'a scripted goal is not offered twice');
+        ['c-1', 'c-1-goal', 'c-1-effort', ...strategies], 'a scripted goal is not offered twice');
     assert.deepEqual(targets([{id: 'c-1', name: 'Ann', ai: {enabled: false}, dialogue: checkin()}]).map((t) => t.value),
         ['c-1', 'c-1-Not_flying', 'c-1-Checked_in'], 'the AI switched off: the script only');
 });
@@ -124,4 +127,19 @@ test('a thing taken out of the room: no line points at it or leads there, and th
     assert.deepEqual(lines, {a: {text: 'There.', gesture: 'point'}, b: {text: 'Here.', point: [1, 2, 3]},
         c: {text: 'That.', gesture: 'point', point: 'lamp'}});
     assert.deepEqual(scene.places, [{id: 'lamp'}]);
+});
+
+test('a line that comes through wrong and a reply that counts are kept by the form; a reply made an ending counts nothing', () => {
+    const d = normalise({start: 'a', lines: {
+        a: {text: 'Hello.', glitch: {kind: 'language', text: 'Salve.', lang: 'la'}, replies: [
+            {text: 'Slower?', next: 'b', counts: 'slower'}, {text: 'Bye', end: 'Bye'}]},
+        b: {text: 'Hel - lo.', glitch: {kind: 'static', text: ' '}}}});
+    assert.deepEqual(saved(d).lines.a, {text: 'Hello.', glitch: {kind: 'language', text: 'Salve.', lang: 'la'}, replies: [
+        {text: 'Slower?', next: 'b', counts: 'slower'}, {text: 'Bye', end: 'Bye'}]});
+    assert.deepEqual(problems(d), [{line: 'b', reply: -1, problem: 'glitch'}]);
+    assert.deepEqual(countedNames({dialogue: d}), ['ask-again', 'slower']);
+    assert.deepEqual(targets([{id: 'c-1', name: 'Ann', dialogue: d}]).map((t) => t.value),
+        ['c-1', 'c-1-Bye', 'c-1-ask-again', 'c-1-slower']);
+    removeLine(d, 'b');
+    assert.deepEqual(saved(d).lines.a.replies[0], {text: 'Slower?', end: 'End'});
 });

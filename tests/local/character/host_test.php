@@ -366,6 +366,43 @@ final class host_test extends \advanced_testcase {
     }
 
     /**
+     * A strategy used in a brain's conversation is stored once for each turn, as a reply that counts would be, and a rule
+     * on it moves a meter each time; anything that is not a strategy or a turn is refused.
+     *
+     * @return void
+     */
+    public function test_record_strategy_counts_once_a_turn(): void {
+        global $DB;
+        $fx = $this->setup_activity(self::character(['test' => ['enabled' => true]]));
+        $graph = instance_manager::get_graph((int)$fx->vrroom->id);
+        $graph['meters'] = [['id' => 'talk', 'name' => 'Communicator', 'start' => 0, 'min' => 0, 'max' => 10]];
+        $graph['rules'] = [['id' => 'asks', 'once' => false, 'on' => ['on' => 'event', 'verb' => 'interacted', 'type' => 'object',
+            'id' => 'c-officer-ask-again'], 'actions' => [['do' => 'meter_add', 'meter' => 'talk', 'amount' => 1]]]];
+        $DB->set_field('vrroom_graphs', 'graphjson', json_encode($graph), ['vrroomid' => $fx->vrroom->id]);
+        [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id);
+
+        foreach (['t1', 't1', 't4'] as $turn) {
+            host::record_strategy($attempt, 'c-officer', 'ask-again', $turn);
+        }
+
+        $rows = $DB->get_fieldset_select('vrroom_events', 'relatedid', 'attemptid = ? AND objectid = ? ORDER BY id', [$attempt->id,
+            'c-officer-ask-again']);
+        $this->assertSame(['t1', 't4'], $rows);
+        $evaluation = attempt_manager::evaluate(attempt_manager::get_attempt((int)$attempt->id));
+        $this->assertEquals(2, $evaluation->meters['talk']);
+        // The browser cannot claim a turn of the brain's.
+        $this->assertFalse($this->browser_says($fx, (int)$attempt->id, 'c-officer-ask-again'));
+        foreach ([['shouted', 't1'], ['goal', 't1'], ['ask-again', ''], ['ask-again', 'a b']] as [$strategy, $turn]) {
+            try {
+                host::record_strategy($attempt, 'c-officer', $strategy, $turn);
+                $this->fail("{$strategy} on '{$turn}' was taken");
+            } catch (\invalid_parameter_exception $e) {
+                $this->assertStringContainsString($strategy, $e->getMessage());
+            }
+        }
+    }
+
+    /**
      * What a character may point at: its own scene's zones, things and people, not itself, not the thing of a find-it task
      * until it is found, and nothing with directions off, for a character that is not there or another activity's attempt.
      *

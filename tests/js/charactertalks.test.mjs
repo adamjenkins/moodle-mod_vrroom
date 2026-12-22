@@ -28,7 +28,7 @@ import assert from 'node:assert/strict';
 import {El} from './support/bubblepage.mjs';
 
 const THREE = await import('../../runtime/builtin/amd/src/three.js');
-const {createCharacters} = await import('../../runtime/builtin/amd/src/characters.js');
+const {createCharacters, tailSide} = await import('../../runtime/builtin/amd/src/characters.js');
 
 const noop = () => undefined;
 const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
@@ -47,7 +47,7 @@ const roomOf = async(characters, more = {}) => {
     document.activeElement = null;
     const camera = new THREE.PerspectiveCamera(70, 4 / 3);
     const stage = new El('div');
-    const room = {records: [], said: [], talking: {}, feet: [0, 0, 0], now: 1000};
+    const room = {records: [], said: [], talking: {}, looks: {}, feet: [0, 0, 0], now: 1000};
     room.look = (at) => {
         camera.position.set(room.feet[0], 1.6, room.feet[2]);
         camera.lookAt(at[0], 1.4, at[2]);
@@ -56,7 +56,7 @@ const roomOf = async(characters, more = {}) => {
     const c = createCharacters(THREE, {camera: camera, canvas: new El('canvas'), stage: stage,
         position: () => room.feet, announce: (text) => room.said.push(text), record: (id) => room.records.push(id),
         isXr: () => false, onPosts: noop, loadModel: () => Promise.resolve({createAvatar: (three, look, {seed}) =>
-            ({group: new THREE.Group(), setPose: noop, update: noop, lookAt: noop, dispose: noop,
+            ({group: new THREE.Group(), setPose: noop, update: noop, lookAt: (at) => (room.looks[seed] = at), dispose: noop,
                 setTalking: (on) => (room.talking[seed] = on)})}), ...(typeof more === 'function' ? more(room) : more)});
     room.c = c;
     room.look([0, 0, -5]);
@@ -67,6 +67,12 @@ const roomOf = async(characters, more = {}) => {
     room.who = () => (room.bubble.classList.contains('d-none') ? '' : part('vrroom-npc-name').textContent);
     room.line = () => (room.who() ? part('vrroom-npc-text').textContent : '');
     room.replies = () => part('vrroom-npc-replies').querySelectorAll('button');
+    room.aside = () => {
+        const one = stage.querySelector('.vrroom-npc-aside');
+        return one && !one.classList.contains('d-none') ? one.textContent : '';
+    };
+    room.spoken = () => stage.kids.filter((k) => k.className === 'visually-hidden').map((k) => k.textContent).join('');
+    room.facing = (id) => c.state().find((q) => q.id === id).facing;
     room.frames = (ms) => {
         for (const end = room.now + ms; room.now < end;) {
             room.now += 50;
@@ -167,4 +173,253 @@ test('Enter looking at nobody takes one in view before one behind', async() => {
     const alone = await roomOf([person('mika', [0, 0, 1])]);
     alone.c.activate();
     assert.equal(alone.who(), 'Mika', 'with nobody else near, the one behind');
+});
+
+test('a line nobody asked for, while the visitor talks to somebody else, shows beside the talk, which goes on', async() => {
+    const said = [];
+    const brain = {loadBrain: () => Promise.resolve({createSource: () => ({close: () => said.push('closed'),
+        start: () => Promise.resolve({text: 'Good evening.', done: false}),
+        say: (line) => Promise.resolve({text: 'You said ' + line, done: false})})})};
+    const room = await roomOf([person('edison', [0, 0, -2], {brain: {name: 'ai', module: 'ai/source', config: {}}}),
+        person('mika', [1.5, 0, -2])], brain);
+    room.c.click(MIDDLE);
+    await settled();
+    const box = room.bubble.querySelector('textarea');
+    box.value = 'half a sent';
+    assert.equal(room.c.warn('mika', 'We should hurry.', ''), true);
+    room.frames(100);
+    assert.equal(room.who(), 'Edison', 'the talk is open still');
+    assert.equal(room.line(), 'Good evening.');
+    assert.equal(box.value, 'half a sent');
+    assert.deepEqual(said, []);
+    assert.equal(room.aside(), 'MikaWe should hurry.');
+    assert.equal(room.spoken(), 'Mika: We should hurry.', 'said to screen readers, by a region the talk\'s lines do not share');
+    room.frames(20000);
+    assert.equal(room.aside(), '', 'gone once it can be read');
+    assert.equal(room.who(), 'Edison');
+});
+
+test('two lines beside a talk wait for each other; a tap on the speaker opens their talk and ends their caption', async() => {
+    const room = await roomOf([person('tesla', [0, 0, -2]), person('mika', [1.5, 0, -2]), person('ada', [-1.5, 0, -2])]);
+    room.c.click(MIDDLE);
+    room.c.warn('mika', 'One.', '');
+    room.c.warn('ada', 'Two.', '');
+    room.frames(100);
+    assert.equal(room.aside(), 'MikaOne.');
+    room.look([1.5, 0, -2]);
+    room.c.click(MIDDLE);
+    assert.equal(room.who(), 'Mika');
+    assert.equal(room.line(), 'Yes?');
+    assert.equal(room.aside(), 'AdaTwo.');
+});
+
+test('the one who is talked to faces the visitor, the others look at them from their posts', async() => {
+    const room = await roomOf([person('tesla', [0, 0, -3.5]), person('mika', [1.5, 0, -2], {place: {position: [1.5, 0, -2], yaw: -90}})]);
+    room.frames(4000);
+    assert.notEqual(room.facing('mika'), -90, 'with nobody talked to, one near turns to the visitor');
+    room.feet = [0, 0, 0.3];
+    room.look([0, 0, -5]);
+    room.c.click(MIDDLE);
+    assert.equal(room.who(), 'Tesla');
+    room.feet = [0.8, 0, 0];
+    room.frames(3000);
+    assert.ok(Math.abs(room.facing('tesla') - 13) <= 1, 'turned to the visitor from 3.6 m off: ' + room.facing('tesla'));
+    assert.equal(room.facing('mika'), -90, 'back as she stood');
+    assert.deepEqual([room.looks.mika[0], room.looks.mika[2]], [0, -3.5], 'looking at the one who listens');
+});
+
+test('a ring lies under the one who listens, and only while they do', async() => {
+    const root = new THREE.Group();
+    const room = await roomOf([person('tesla', [0, 0, -2]), person('mika', [1.5, 0, -2])]);
+    room.c.setRoom(root, {characters: [person('tesla', [0, 0, -2]), person('mika', [1.5, 0, -2])]});
+    await settled();
+    const ring = root.getObjectByName('vrroom-listens');
+    room.frames(50);
+    assert.equal(ring.visible, false);
+    room.c.warn('mika', 'Hello!', '');
+    room.frames(50);
+    assert.equal(ring.visible, false, 'a line nobody asked for is no talk');
+    room.c.click(MIDDLE);
+    room.frames(50);
+    assert.deepEqual([ring.visible, ring.position.x, ring.position.z], [true, 0, -2]);
+    room.c.close();
+    room.frames(50);
+    assert.equal(ring.visible, false);
+});
+
+test('the bubble points at the head from the edge that faces it', () => {
+    const box = {left: 100, top: 100, width: 200, height: 80};
+    assert.deepEqual(tailSide({x: 210, y: 230}, box), {side: 'bottom', left: 110, top: 80});
+    assert.deepEqual(tailSide({x: 60, y: 90}, box), {side: 'left', left: 0, top: 20});
+    assert.deepEqual(tailSide({x: 290, y: 40}, box), {side: 'top', left: 180, top: 0});
+    assert.equal(tailSide({x: 200, y: 140}, box), null, 'a head behind the bubble has no edge');
+});
+
+const STRANGE = {start: 'a', lines: {
+    a: {text: 'Meet me at noon.', gesture: 'nod', glitch: {kind: 'language', text: 'Occurre mihi meridie.', lang: 'la'},
+        replies: [{text: 'Slower, please.', next: 'a', counts: 'slower'}, {text: 'I will.', end: 'Agreed'}]}}};
+
+test('a line that comes through wrong: its words and one button, which shows the line itself and counts; once only', async() => {
+    const counted = [];
+    const shown = new Set();
+    const gestures = [];
+    globalThis.vrroomTestStrings = {glitchagain: 'Sorry, what was that?', glitchlanguage: 'Another language'};
+    const env = {count: (...what) => counted.push(what), glitch: (who, line) => !shown.has(line) && !!shown.add(line)};
+    const room = await roomOf([person('ada', [0, 0, -2], {dialogue: STRANGE})], (r) => ({...env,
+        loadModel: () => Promise.resolve({createAvatar: () => ({group: new THREE.Group(), setPose: noop, update: noop,
+            lookAt: noop, dispose: noop, gesture: (name) => gestures.push(name)})}), announce: (text) => r.said.push(text)}));
+    room.c.click(MIDDLE);
+    assert.equal(room.line().trim(), 'Occurre mihi meridie.');
+    assert.equal(room.bubble.querySelector('.vrroom-glitch-icon').attributes['aria-label'], 'Another language');
+    assert.deepEqual(room.replies().map((b) => b.textContent), ['1. Sorry, what was that?']);
+    assert.deepEqual(room.said, ['Ada (Another language): Occurre mihi meridie.'], 'nothing of the line itself is said yet');
+    assert.deepEqual(gestures, []);
+    assert.equal(room.bubble.classList.contains('vrroom-npc-glitching'), true);
+    room.frames(600);
+    assert.equal(room.replies().length, 1, 'its own replies wait');
+    room.replies()[0].click();
+    assert.equal(room.line(), 'Meet me at noon.');
+    assert.deepEqual(room.replies().map((b) => b.textContent), ['1. Slower, please.', '2. I will.']);
+    assert.equal(room.bubble.classList.contains('vrroom-npc-glitching'), false);
+    assert.deepEqual(gestures, ['nod']);
+    room.replies()[0].click();
+    assert.equal(room.line(), 'Meet me at noon.', 'the second time it comes through');
+    assert.deepEqual(counted, [['ada', 'ask-again', 'a'], ['ada', 'slower', 'a']]);
+    globalThis.vrroomTestStrings = {};
+});
+
+test('the session counts a reply once on each line, and a line comes through wrong once in an attempt', async() => {
+    const {createSession} = await import('../../runtime/builtin/amd/src/session.js');
+    const graph = {schema: 'vrroom-graph/1', hidden: [], objectives: [], meters: [{id: 'talk', name: 'Talk', start: 0, min: 0,
+        max: 9}], rules: [{id: 'r', once: false, on: {on: 'event', verb: 'interacted', type: 'object', id: 'ada-ask-again'},
+        actions: [{'do': 'meter_add', meter: 'talk', amount: 2}]}]};
+    const session = createSession({graph: graph, cmid: 1, attemptid: 0, contextid: 1, preview: true});
+    assert.equal(session.takeGlitch('ada', 'a'), true);
+    assert.equal(session.takeGlitch('ada', 'a'), false);
+    ['a', 'a', 'b'].forEach((line) => session.countReply('ada', 'ask-again', line, 'hall'));
+    assert.deepEqual(session.allEvents().map((e) => [e.id, e.related]), [['ada-ask-again', 'a'], ['ada-ask-again', 'b']]);
+    assert.equal(session.takeGlitch('ada', 'b'), false, 'asked again on it before, on another page');
+    assert.equal(session.glitchDue('ada', 'c'), true);
+    assert.equal(session.glitchDue('ada', 'c'), true, 'looking does not use it up');
+    assert.equal(session.getMeters()[0].value, 4);
+    session.previewRestart();
+    assert.equal(session.takeGlitch('ada', 'a'), true, 'the preview starts afresh');
+});
+
+test('one who walks on is not followed round the town: after a while they wait, and if that does not help the page says so', async() => {
+    const round = {routine: {kind: 'patrol', points: [[0, 0, -9], [0, 0, -90]], pause: 1}};
+    const walk = {on: false, far: [], talks: []};
+    const env = {findPath: (from, to) => ({points: [from, to]}), walkTo: () => (walk.on = true), walking: () => walk.on,
+        tooFar: (name) => walk.far.push(name), onTalk: (id, on) => walk.talks.push(on)};
+    const room = await roomOf([person('mika', [0, 0, -9], round)], env);
+    const at = () => room.c.state()[0].at[2];
+    room.c.click(MIDDLE);
+    room.frames(9000);
+    assert.ok(at() < -15, 'she goes on: ' + at());
+    room.frames(1500);
+    const waits = at();
+    room.frames(5000);
+    assert.equal(at(), waits, 'she has stopped for the one who clicked');
+    assert.deepEqual(walk.talks, [true]);
+    assert.deepEqual(room.records, []);
+    room.feet = [0, 0, waits + 1.5];
+    walk.on = false;
+    room.frames(600);
+    assert.equal(room.who(), 'Mika');
+    room.c.close();
+
+    const lost = await roomOf([person('mika', [0, 0, -9], round)], env);
+    walk.talks.length = 0;
+    lost.c.click(MIDDLE);
+    lost.frames(21000);
+    assert.deepEqual([walk.far, walk.talks, lost.records], [['Mika'], [true, false], []]);
+    const gone = lost.c.state()[0].at[2];
+    lost.frames(3000);
+    assert.ok(lost.c.state()[0].at[2] < gone, 'and she goes on her round');
+});
+
+test('one on a round who is with somebody else is not asked to wait', async() => {
+    const walk = {far: [], talks: []};
+    const room = await roomOf([person('mika', [0, 0, -9], {routine: {kind: 'patrol', points: [[0, 0, -9], [0, 0, -90]], pause: 1}})],
+        {findPath: (from, to) => ({points: [from, to]}), walkTo: () => true, walking: () => true, tooFar: (name) => walk.far.push(name),
+            onTalk: (id, on) => walk.talks.push(on)});
+    room.c.click(MIDDLE);
+    room.frames(9000);
+    room.c.setTalker('mika', 'bob', true);
+    room.frames(1500);
+    assert.deepEqual([walk.far, walk.talks], [['Mika'], []]);
+});
+
+test('after the talk nobody goes on looking at where the other stood, however far off the visitor is', async() => {
+    const room = await roomOf([person('tesla', [0, 0, -3.5]), person('mika', [1.5, 0, -5.5])]);
+    room.c.click(MIDDLE);
+    room.frames(200);
+    assert.ok(Array.isArray(room.looks.mika), 'she looks at him');
+    room.c.close();
+    room.frames(200);
+    assert.equal(room.looks.mika, null);
+});
+
+test('two who speak up in the same moment: the second turns to the visitor too, when her line shows', async() => {
+    const room = await roomOf([person('tesla', [0, 0, -2]), person('mika', [1.5, 0, -2]),
+        person('ada', [-1.5, 0, -2], {place: {position: [-1.5, 0, -2], yaw: 180}})]);
+    room.c.click(MIDDLE);
+    room.c.warn('mika', 'One.', '');
+    room.c.warn('ada', 'Two.', '');
+    room.frames(1000);
+    assert.equal(room.aside(), 'MikaOne.');
+    assert.ok(Math.abs(room.facing('ada')) === 180);
+    for (let i = 0; i < 40 && room.aside() !== 'AdaTwo.'; i++) {
+        room.frames(500);
+    }
+    room.frames(1500);
+    assert.ok(Math.abs(room.facing('ada')) < 90, 'turned: ' + room.facing('ada'));
+});
+
+test('a cut scene clears the captions', async() => {
+    const room = await roomOf([person('tesla', [0, 0, -2]), person('mika', [1.5, 0, -2])]);
+    room.c.click(MIDDLE);
+    room.c.warn('mika', 'One.', '');
+    room.c.hush();
+    assert.deepEqual([room.who(), room.aside(), room.spoken()], ['', '', '']);
+});
+
+test('a long way round to somebody who stays is not given up; somebody another browser walks is not asked to wait', async() => {
+    const walk = {on: true, far: [], talks: []};
+    const env = {findPath: (from, to) => ({points: [from, to]}), walkTo: () => true, walking: () => walk.on,
+        tooFar: (name) => walk.far.push(name), onTalk: (id, on) => walk.talks.push(on)};
+    const room = await roomOf([person('mika', [0, 0, -9])], env);
+    room.c.click(MIDDLE);
+    room.frames(40000);
+    assert.deepEqual(walk.far, []);
+    room.feet = [0, 0, -7.6];
+    walk.on = false;
+    room.frames(50);
+    assert.equal(room.who(), 'Mika');
+    room.c.close();
+
+    walk.on = true;
+    walk.talks.length = 0;
+    const live = await roomOf([person('mika', [0, 0, -9], {routine: {kind: 'patrol', points: [[0, 0, -9], [0, 0, -90]], pause: 1}})],
+        {...env, drives: () => false});
+    live.c.click(MIDDLE);
+    live.frames(11000);
+    assert.deepEqual([walk.far, walk.talks], [['Mika'], []]);
+});
+
+test('two lines set off by the same ending are both seen, by one person too; one read long ago gives way', async() => {
+    const room = await roomOf([person('tesla', [0, 0, -2]), person('mika', [1, 0, -2])], (r) => ({record: (id) => {
+        if (id === 'tesla-Bye') {
+            r.c.warn('mika', 'Quick, this way!', '');
+            r.c.warn('mika', 'You have the clue.', '');
+        }
+    }}));
+    room.c.click(MIDDLE);
+    room.replies()[0].click();
+    room.frames(100);
+    assert.deepEqual([room.line(), room.aside()], ['Quick, this way!', 'MikaYou have the clue.']);
+    room.frames(30000);
+    room.c.warn('mika', 'Are you coming?', '');
+    room.frames(100);
+    assert.deepEqual([room.line(), room.aside()], ['Are you coming?', '']);
 });

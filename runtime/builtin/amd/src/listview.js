@@ -37,6 +37,7 @@ import {getString, getStrings} from 'core/str';
 import {createProgress, fillItemList} from 'vrroomruntime_builtin/panels';
 import {itemChangeTexts} from 'vrroomruntime_builtin/announcer';
 import {createItemIcon} from 'vrroomruntime_builtin/inventory';
+import {cleanGlitch, glitchWords, writeGlitch} from 'vrroomruntime_builtin/glitch';
 import {renderQuestion} from 'vrroomruntime_builtin/question';
 import {mediaItems} from 'vrroomruntime_builtin/media';
 import {valueAt, shown, withUnit} from 'vrroomruntime_builtin/exhibitreadouts';
@@ -1025,10 +1026,13 @@ export const start = (root, session, config) => {
             (Array.isArray(scene.characters) ? scene.characters : []).forEach((c) => {
                 const lines = (c.dialogue && c.dialogue.lines) || {};
                 // The line it opens with now (a start chosen by condition: the first that holds), its times written out.
-                const first = lines[startLineOf(c.dialogue || null, session.conditionFacts())] || {};
+                const opens = startLineOf(c.dialogue || null, session.conditionFacts());
+                const first = lines[opens] || {};
+                // One that comes through wrong first is not read here before they are talked to.
+                const wrong = !!cleanGlitch(first.glitch) && session.glitchDue(String(c.id), opens);
                 const name = plainText(c.name || '');
                 people.push({id: String(c.id), sceneid: String(scene.id), name: name,
-                    text: plainText(session.fill(first.text || '')),
+                    text: wrong ? '' : plainText(session.fill(first.text || '')),
                     talk: talk.replace('{$a}', name)});
                 dialogues.set(String(c.id), c.dialogue || null);
             });
@@ -1076,6 +1080,7 @@ export const start = (root, session, config) => {
             // A person's conversation in the list, as in the 3D bubble: "Talk to" counts as talking to them; each
             // reply is a button; an ending is recorded as '<person>-<ending>' (a task can ask for it).
             const talks = new Map();
+            const glitchwords = glitchWords();
             const labelReply = (button, turn, index) => {
                 button.dataset.index = String(index);
                 button.textContent = plainText(turn.replies[index]);
@@ -1099,7 +1104,7 @@ export const start = (root, session, config) => {
             // button is read by itself, one that goes is said).
             updateTalks = () => listview.querySelectorAll('[data-region="vrroom-list-person"]').forEach((person) => {
                 const group = person.querySelector('[data-region="vrroom-list-replies"]');
-                if (group && talks.has(person.dataset.person)) {
+                if (group && !group.dataset.glitch && talks.has(person.dataset.person)) {
                     refreshReplies(talks.get(person.dataset.person), group, {make: replyButton, label: labelReply,
                         home: person.querySelector('[data-action="vrroom-list-talk"]'), say: (news) => {
                             group.nextElementSibling.textContent = news.gone.map((reply) =>
@@ -1134,14 +1139,18 @@ export const start = (root, session, config) => {
                     const source = directed(scriptedSource(dialogues.get(id), {facts: () => session.conditionFacts(),
                         fill: (t) => session.fill(t),
                         // A reply that shows an item records "showed item <id>" (DESIGN-carry-and-show §4).
-                        show: (itemid) => session.showItem(itemid)}), id, sceneid);
+                        show: (itemid) => session.showItem(itemid),
+                        count: (name, line) => session.countReply(id, name, line, sceneid),
+                        glitch: (line) => session.takeGlitch(id, line)}), id, sceneid);
                     talks.set(id, source);
                     session.setScene(sceneid);
                     session.record('interacted', 'object', id, sceneid);
                     turn = source.start();
                 } else {
                     const source = talks.get(id);
-                    turn = source ? source.choose(Number(button.dataset.index)) : null;
+                    const answer = () => (button.dataset.action === 'vrroom-list-again' ? source.again()
+                        : source.choose(Number(button.dataset.index)));
+                    turn = source ? answer() : null;
                 }
                 if (!turn) {
                     return;
@@ -1168,6 +1177,16 @@ export const start = (root, session, config) => {
                 if (turn.ending) {
                     session.record('interacted', 'object', `${id}-${turn.ending}`, sceneid);
                     said.textContent = talkended.replace('{$a}', turn.ending.replace(/_/g, ' '));
+                } else if (turn.glitch) {
+                    // It comes through wrong: one button asks for the line itself.
+                    writeGlitch(said, Object.assign({}, turn.glitch, {text: plainText(turn.glitch.text)}), glitchwords);
+                    replies.dataset.glitch = '1';
+                    const again = document.createElement('button');
+                    again.type = 'button';
+                    again.className = 'btn btn-light btn-sm border';
+                    again.dataset.action = 'vrroom-list-again';
+                    again.textContent = glitchwords.again;
+                    replies.append(again);
                 } else {
                     said.textContent = plainText(turn.text);
                     turn.replies.forEach((text, i) => replies.append(replyButton(turn, i)));
@@ -1277,7 +1296,8 @@ export const start = (root, session, config) => {
                     openStation(stationbutton, false);
                     return;
                 }
-                const talkbutton = e.target.closest('[data-action="vrroom-list-talk"], [data-action="vrroom-list-reply"]');
+                const talkbutton = e.target.closest('[data-action="vrroom-list-talk"], [data-action="vrroom-list-reply"], '
+                    + '[data-action="vrroom-list-again"]');
                 if (talkbutton) {
                     e.preventDefault();
                     talkTo(talkbutton);

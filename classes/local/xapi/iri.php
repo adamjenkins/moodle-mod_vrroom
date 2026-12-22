@@ -42,7 +42,8 @@ final class iri {
     /** @var string Context extension holding the channel the statement came through. */
     public const EXT_CHANNEL = self::EXT_BASE . 'channel';
 
-    /** @var string Context extension holding the piece a took or carried statement is about (<id> or <id>#<n>). */
+    /** @var string Context extension holding the piece a took or carried statement is about (<id> or <id>#<n>), or
+     *     the line an interacted of a reply that counts was said on (\mod_vrroom\local\scene\counted). */
     public const EXT_PIECE = self::EXT_BASE . 'piece';
 
     /** @var string Vocabulary version. */

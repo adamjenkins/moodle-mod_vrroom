@@ -18,6 +18,7 @@ namespace mod_vrroom\local\story;
 
 use mod_vrroom\local\graph\evaluator;
 use mod_vrroom\local\scene\conditions;
+use mod_vrroom\local\scene\counted;
 use mod_vrroom\local\scene\environment_registry;
 use mod_vrroom\local\scene\room_characters;
 use mod_vrroom\local\scene\room_houserules;
@@ -80,6 +81,10 @@ final class checker {
     private array $things = [];
     /** @var array[] Endings by id ('<charid>-<End>'): [character, end]. */
     private array $endings = [];
+    /** @var array[] What replies count as, by id ('<charid>-<name>'): [character, counts]. */
+    private array $counted = [];
+    /** @var array[] The conditions the rooms' screens change by. */
+    private array $screenconditions = [];
     /** @var float[] Clock times in seconds, in the order they come (as written: time pressure 100). */
     private array $times = [];
     /** @var string[] The clock's deadlines. */
@@ -171,6 +176,13 @@ final class checker {
         $clock = null;
         foreach ($scenes as $index => $scene) {
             $this->read_arrivals($index, $scene['environment'] ?? null);
+            foreach (is_array($scene['screens'] ?? null) ? $scene['screens'] : [] as $entries) {
+                foreach (self::listof($entries) as $entry) {
+                    if (is_array($entry) && is_array($entry['when'] ?? null)) {
+                        $this->screenconditions[] = $entry['when'];
+                    }
+                }
+            }
             foreach (room_labels::of($scene) as $label) {
                 if (trim($label['text']) === '') {
                     $this->emptylabels[] = $label['id'];
@@ -211,6 +223,9 @@ final class checker {
                     // evaluator holds the AI's endings to as well (evaluator::refused_ending()).
                     'paths' => is_array($character['dialogue'] ?? null)
                         ? evaluator::dialogue_paths($character['dialogue']) : null];
+                foreach (counted::names($character) as $name) {
+                    $this->counted[$character['id'] . '-' . $name] = ['character' => $character['id'], 'counts' => $name];
+                }
                 foreach ($lines as $lineid => $line) {
                     foreach (self::listof(is_array($line) ? ($line['replies'] ?? []) : []) as $reply) {
                         if (is_array($reply) && is_string($reply['end'] ?? null) && $reply['end'] !== '') {
@@ -340,6 +355,12 @@ final class checker {
         };
         foreach ($this->endings as $id => $ending) {
             $character = $this->characters[$ending['character']];
+            if (is_array($character['start']) || $inside($character['scene'], $character['position'])) {
+                $this->risky['u:' . $id] = true;
+            }
+        }
+        foreach ($this->counted as $id => $counted) {
+            $character = $this->characters[$counted['character']];
             if (is_array($character['start']) || $inside($character['scene'], $character['position'])) {
                 $this->risky['u:' . $id] = true;
             }
@@ -641,6 +662,14 @@ final class checker {
                     $this->atoms($entry['when'] ?? [], false);
                 }
             }
+            foreach ($character['lines'] as $line) {
+                foreach (self::listof(is_array($line) ? ($line['replies'] ?? []) : []) as $reply) {
+                    $this->atoms(is_array($reply) ? ($reply['when'] ?? []) : [], false);
+                }
+            }
+        }
+        foreach ($this->screenconditions as $condition) {
+            $this->atoms($condition, false);
         }
         foreach ($this->characters as $id => $character) {
             // An AI character's scripted conversation runs whenever the AI cannot: without a goal ending there, a task
@@ -663,6 +692,17 @@ final class checker {
                 $this->problem('ending_unreachable', 'warning', $a, $refs);
             } else if (!isset($this->usedendings[$id])) {
                 $this->problem('ending_unused', 'notice', $a, $refs);
+            }
+        }
+        foreach ($this->characters as $id => $character) {
+            foreach (array_keys(counted::lines(['dialogue' => ['lines' => $character['lines']]])) as $name) {
+                // Only marked replies: a glitch that nothing counts is a glitch all the same.
+                $marked = array_filter($character['lines'], fn($line) => is_array($line)
+                    && in_array($name, array_column(self::listof($line['replies'] ?? []), 'counts'), true));
+                if ($marked && !isset($this->usedendings[$id . '-' . $name])) {
+                    $this->problem('counted_unused', 'notice', ['counts' => str_replace(['_', '-'], ' ', $name),
+                        'person' => $character['name']], [['person', $id], ['line', $id . '/' . array_key_first($marked)]]);
+                }
             }
         }
     }
@@ -906,6 +946,13 @@ final class checker {
                     if ($this->ai_can_end($character, $end, $facts)) {
                         $made[] = 'u:' . $id . '-' . $end;
                     }
+                }
+            }
+            // What a reply counts as, where something waits for it (else it would only add orders to walk).
+            $within = self::lines_from($character['lines'], [$this->opening_line($character, $facts)]);
+            foreach (counted::names(['ai' => ['enabled' => $character['ai']], 'dialogue' => ['lines' => $within]]) as $name) {
+                if (isset($this->usedendings[$id . '-' . $name])) {
+                    $made[] = 'u:' . $id . '-' . $name;
                 }
             }
         }
@@ -1478,8 +1525,8 @@ final class checker {
     private function place_of(string $step): ?array {
         $id = substr($step, 2);
         if (str_starts_with($step, 'u:')) {
-            if (isset($this->endings[$id])) {
-                $character = $this->characters[$this->endings[$id]['character']];
+            if (isset($this->endings[$id]) || isset($this->counted[$id])) {
+                $character = $this->characters[($this->endings[$id] ?? $this->counted[$id])['character']];
                 return $character['position'] ? [$character['scene'], $character['position']] : null;
             }
             $thing = $this->things[$id] ?? null;
@@ -1509,6 +1556,11 @@ final class checker {
         if (isset($this->endings[$id])) {
             return get_string('story_step_ending', 'mod_vrroom', ['person' =>
                 $this->characters[$this->endings[$id]['character']]['name'], 'ending' => self::words($this->endings[$id]['end'])]);
+        }
+        if (isset($this->counted[$id])) {
+            $counts = str_replace(['_', '-'], ' ', $this->counted[$id]['counts']);
+            $person = $this->characters[$this->counted[$id]['character']]['name'];
+            return get_string('story_step_counted', 'mod_vrroom', ['counts' => $counts, 'person' => $person]);
         }
         return get_string('story_step_thing', 'mod_vrroom', $this->things[$id]['name'] ?? $id);
     }
@@ -1549,6 +1601,31 @@ final class checker {
         $this->problems[] = ['code' => $code, 'severity' => $severity,
             'message' => get_string('story_' . $code, 'mod_vrroom', (object)$a),
             'refs' => array_map(fn($ref) => ['kind' => $ref[0], 'id' => (string)$ref[1]], $refs)];
+    }
+
+    /**
+     * The lines a dialogue reaches from some of its lines.
+     *
+     * @param array $lines
+     * @param array $from
+     * @return array line id => line
+     */
+    private static function lines_from(array $lines, array $from): array {
+        $seen = [];
+        $todo = array_map('strval', $from);
+        while ($todo) {
+            $id = array_pop($todo);
+            if (isset($seen[$id]) || !is_array($lines[$id] ?? null)) {
+                continue;
+            }
+            $seen[$id] = $lines[$id];
+            foreach (self::listof($lines[$id]['replies'] ?? []) as $reply) {
+                if (is_array($reply) && is_string($reply['next'] ?? null)) {
+                    $todo[] = $reply['next'];
+                }
+            }
+        }
+        return $seen;
     }
 
     /**

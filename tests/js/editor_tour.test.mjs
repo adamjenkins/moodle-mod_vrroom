@@ -302,3 +302,14 @@ test('the last stop gone: the tour\'s task goes with it, unless another reply st
     c.dialogue.lines.a.replies.push(answer('I saw it all', 'end:Tour_done'));
     assert.equal(dropTask(graph(), c, 'Tour_done'), '');
 });
+
+test('a reply that counts and comes to end the talk counts no more: the server takes only one that goes on', () => {
+    const c = guide();
+    const [first, second] = c.tour.stops.map((s) => c.dialogue.lines[s.line].replies[0]);
+    first.counts = 'slower';
+    second.counts = 'slower';
+    removeStop(c, 2, WORDS);
+    holds(c);
+    assert.equal(first.counts, 'slower');
+    assert.ok(second.end !== undefined && second.counts === undefined);
+});

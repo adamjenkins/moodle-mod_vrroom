@@ -1,0 +1,133 @@
+{
+    "name": "counted_replies",
+    "intent": "A reply that counts moves a meter once on each line: the same one on the same line is ignored, another line's counts, and after the room has started again they count anew.",
+    "graph": {
+        "schema": "vrroom-graph/1",
+        "meters": [
+            {
+                "id": "talk",
+                "name": "Communicator",
+                "start": 0,
+                "min": 0,
+                "max": 10,
+                "decay": 0,
+                "shown": "number"
+            }
+        ],
+        "objectives": [
+            {
+                "id": "o1",
+                "type": "interact",
+                "title": "Ask again",
+                "target": "ann-ask-again",
+                "points": 1
+            }
+        ],
+        "rules": [
+            {
+                "id": "each",
+                "on": {
+                    "on": "event",
+                    "verb": "interacted",
+                    "type": "object",
+                    "id": "ann-ask-again"
+                },
+                "once": false,
+                "actions": [
+                    {
+                        "do": "meter_add",
+                        "meter": "talk",
+                        "amount": 1
+                    }
+                ]
+            }
+        ]
+    },
+    "events": [
+        {
+            "verb": "interacted",
+            "type": "object",
+            "id": "ann-ask-again",
+            "scene": null,
+            "fraction": null,
+            "t": 1,
+            "related": "l1"
+        },
+        {
+            "verb": "interacted",
+            "type": "object",
+            "id": "ann-ask-again",
+            "scene": null,
+            "fraction": null,
+            "t": 2,
+            "related": "l1"
+        },
+        {
+            "verb": "interacted",
+            "type": "object",
+            "id": "ann-ask-again",
+            "scene": null,
+            "fraction": null,
+            "t": 3,
+            "related": "l2"
+        },
+        {
+            "verb": "interacted",
+            "type": "object",
+            "id": "ann-slower",
+            "scene": null,
+            "fraction": null,
+            "t": 4,
+            "related": "l2"
+        },
+        {
+            "verb": "entered",
+            "type": "rule",
+            "id": "hr1",
+            "scene": null,
+            "fraction": null,
+            "t": 5
+        },
+        {
+            "verb": "reset",
+            "type": "rule",
+            "id": "hr1",
+            "scene": null,
+            "fraction": null,
+            "t": 5
+        },
+        {
+            "verb": "interacted",
+            "type": "object",
+            "id": "ann-ask-again",
+            "scene": null,
+            "fraction": null,
+            "t": 6,
+            "related": "l1"
+        }
+    ],
+    "options": {
+        "now": 7
+    },
+    "expect": {
+        "eventstatus": [
+            "applied",
+            "ignored",
+            "applied",
+            "ignored",
+            "ignored",
+            "ignored",
+            "applied"
+        ],
+        "objectives": {
+            "o1": {
+                "status": "completed",
+                "earned": 1
+            }
+        },
+        "score": 1,
+        "meters": {
+            "talk": 1
+        }
+    }
+}

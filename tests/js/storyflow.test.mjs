@@ -141,7 +141,7 @@ test('the picker\'s rows: an atom, a not, all/any of atoms; anything deeper is l
     // A person who talks with the AI offers goal and effort as conditions too.
     const ann = {characters: [{id: 'c-ann', name: 'Ann', ai: {enabled: true},
         dialogue: {start: 'a', lines: {a: {text: 'Hi', replies: [{text: 'Bye', end: 'goal'}]}}}}]};
-    assert.deepEqual(endingsOf(ann).map((e) => e.value), ['c-ann-goal', 'c-ann-effort']);
+    assert.deepEqual(endingsOf(ann).map((e) => e.value), ['c-ann-goal', 'c-ann-effort', 'c-ann-ask-again', 'c-ann-slower', 'c-ann-not-understood']);
     ann.characters[0].ai.enabled = false;
     assert.deepEqual(endingsOf(ann).map((e) => e.value), ['c-ann-goal']);
     registerAtom({key: 'has', label: 'Has an item', options: () => [{value: 'pass', label: 'Boarding pass'}]});

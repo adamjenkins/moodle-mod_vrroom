@@ -35,6 +35,7 @@
  */
 
 import {entryOf, needsTarget} from 'vrroomruntime_builtin/actions';
+import {cleanGlitch} from 'vrroomruntime_builtin/glitch';
 
 /** @var {number} How long (ms) the module, the source, a start or a say may take before the script takes over. */
 export const TIMEOUT = 45000;
@@ -151,7 +152,8 @@ export const withHeldTimeout = (value, ms, timers, clock) => new Promise((resolv
 
 /**
  * A source's turn, checked: {text, gesture, mood, progress (0..1), done (false|'goal'|'effort'), listen, point (a place's
- * id, only with a gesture made at something: point)}. A point at nothing, or at a place it was not offered, is no gesture.
+ * id, only with a gesture made at something: point), glitch ({kind, text, lang}, only when it has one: glitch.js)}.
+ * A point at nothing, or at a place it was not offered, is no gesture.
  *
  * @param {*} raw What the source gave.
  * @param {Set<string>} [places] The ids of the places the source was offered for this turn.
@@ -167,7 +169,9 @@ export const normaliseTurn = (raw, places = new Set()) => {
     const known = typeof raw.gesture === 'string' && !!entryOf('gesture', raw.gesture);
     const points = known && needsTarget(raw.gesture) && typeof raw.point === 'string' && places.has(raw.point);
     const gesture = known && (points || !needsTarget(raw.gesture)) ? raw.gesture : '';
-    return Object.assign(points ? {point: raw.point} : {}, {
+    // A reply that comes through wrong first; text stays the reply itself. Never the last one, whose ending is recorded.
+    const glitch = done ? null : cleanGlitch(raw.glitch);
+    return Object.assign(points ? {point: raw.point} : {}, glitch ? {glitch: glitch} : {}, {
         text: raw.text,
         gesture: gesture,
         mood: MOODS.includes(raw.mood) ? raw.mood : '',

@@ -773,6 +773,10 @@ final class editor_manager {
                     foreach (self::dialogue_endings($character['dialogue'] ?? null) as $ending) {
                         $interactables[$character['id'] . '-' . $ending] = 'characterending';
                     }
+                    // What a reply counts as while the talk goes on: a rule may wait for it.
+                    foreach (\mod_vrroom\local\scene\counted::names($character) as $name) {
+                        $interactables[$character['id'] . '-' . $name] ??= 'charactercounted';
+                    }
                 }
             }
             foreach ($scene['props'] ?? [] as $prop) {

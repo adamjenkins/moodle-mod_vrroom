@@ -43,7 +43,8 @@ import Notification from 'core/notification';
 import {getString, getStrings} from 'core/str';
 import {findScene} from 'mod_vrroom/editor_model-lazy';
 import {normalise, order, lineTitle, endingId, endingName, addLine, removeLine, unreachable, problems, forgetPlaces, MAX_REPLIES,
-    MAX_LINES, saved, openingsOf, setOpenings, MAX_OPENINGS, OPENING_ATOMS} from 'mod_vrroom/editor_dialogue-lazy';
+    GLITCHES, STRATEGIES, MAX_LINES, saved, openingsOf, setOpenings, MAX_OPENINGS,
+    OPENING_ATOMS} from 'mod_vrroom/editor_dialogue-lazy';
 import {ALONG, MAX_STOPS, addStop, dropTask, endingOf, moveStop, passBy, questionsOf, removeStop, renameEnding, retour, rowsOf,
     standAt, stopsOf, taskOf, waitFor} from 'mod_vrroom/editor_tour-lazy';
 import {conditionPicker, registerAtom} from 'mod_vrroom/editor_conditions-lazy';
@@ -80,7 +81,9 @@ const STRINGS = ['editorcharacterai', 'editorcharacterai_help', 'editorcharacter
     'editortourending', 'editortourfull', 'editortournext', 'editortourpick', 'editortourplace', 'editortourremove',
     'editortoursays', 'editortourstands', 'editortourstart', 'editortourstop', 'editortourtask', 'editortourtasktitle',
     'editortourthanks', 'editortourtry', 'editortourtryfrom', 'editortourup', 'editortourvisitors', 'editortourwait',
-    'editortourwaitnone', 'editortourwaitother']
+    'editortourwaitnone', 'editortourwaitother', 'editorreplycounts', 'editorreplycountsno', 'editorglitch', 'editorglitchnone',
+    'editorglitchtext', 'editorglitchlang', 'editorglitchhelp', 'editorproblem_glitch']
+    .concat(STRATEGIES.map((name) => `editorcounts_${name}`), GLITCHES.map((kind) => `editorglitch_${kind}`))
     .concat(idsOf('gesture').map((g) => `editorgesture_${g}`));
 
 /** @var {string[]} Cat coats (VR Avatar's live/creature-lazy.js). */
@@ -648,6 +651,87 @@ export const init = (region, model, context, deps) => {
     };
 
     /**
+     * What a reply that goes on counts as (a rule may move a meter by it).
+     *
+     * @param {Object} c The person.
+     * @param {string} lineid The line.
+     * @param {Object} reply The reply.
+     * @param {number} i Its place under the line.
+     * @returns {HTMLElement}
+     */
+    const countsPick = (c, lineid, reply, i) => {
+        const pick = document.createElement('select');
+        pick.className = 'form-select form-select-sm w-auto';
+        pick.dataset.key = `${c.id}|${lineid}|${i}|counts`;
+        pick.add(new Option(str.editorreplycountsno, '', false, !reply.counts));
+        // A name the form does not offer (from a file) stays as it is.
+        STRATEGIES.concat(reply.counts && !STRATEGIES.includes(reply.counts) ? [reply.counts] : []).forEach((name) =>
+            pick.add(new Option(str[`editorcounts_${name}`] || name, name, false, reply.counts === name)));
+        pick.addEventListener('change', () => talk(c.id, (x) => {
+            const one = x.lines[lineid].replies[i];
+            if (pick.value) {
+                one.counts = pick.value;
+            } else {
+                delete one.counts;
+            }
+        }));
+        return pick;
+    };
+
+    /**
+     * Whether a line comes through wrong the first time, how, and the words shown instead.
+     *
+     * @param {Object} c The person.
+     * @param {string} lineid The line.
+     * @param {Object} line The line.
+     * @returns {HTMLElement}
+     */
+    const glitchFields = (c, lineid, line) => {
+        const wrap = document.createElement('div');
+        const kind = document.createElement('select');
+        kind.className = 'form-select form-select-sm w-auto';
+        kind.dataset.key = `${c.id}|${lineid}|glitch`;
+        const now = line.glitch || null;
+        kind.add(new Option(str.editorglitchnone, '', false, !now));
+        GLITCHES.forEach((one) => kind.add(new Option(str[`editorglitch_${one}`] || one, one, false, !!now && now.kind === one)));
+        kind.addEventListener('change', () => talk(c.id, (x) => {
+            if (kind.value) {
+                x.lines[lineid].glitch = Object.assign({text: ''}, x.lines[lineid].glitch, {kind: kind.value});
+            } else {
+                delete x.lines[lineid].glitch;
+            }
+        }));
+        wrap.append(field(str.editorglitch, kind));
+        if (!now) {
+            return wrap;
+        }
+        const text = document.createElement('textarea');
+        text.className = 'form-control form-control-sm';
+        text.rows = 2;
+        text.value = now.text;
+        text.dataset.key = `${c.id}|${lineid}|glitchtext`;
+        text.addEventListener('change', () => talk(c.id, (x) => {
+            x.lines[lineid].glitch.text = text.value.trim();
+        }));
+        const lang = document.createElement('input');
+        lang.className = 'form-control form-control-sm';
+        lang.value = now.lang || '';
+        lang.dataset.key = `${c.id}|${lineid}|glitchlang`;
+        lang.addEventListener('change', () => talk(c.id, (x) => {
+            if (/^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i.test(lang.value.trim())) {
+                x.lines[lineid].glitch.lang = lang.value.trim();
+            } else {
+                delete x.lines[lineid].glitch.lang;
+            }
+        }));
+        const help = document.createElement('p');
+        help.className = 'small text-body-secondary mb-1';
+        help.textContent = str.editorglitchhelp;
+        wrap.append(field(str.editorglitchtext, text), field(str.editorglitchlang, lang), help);
+        return wrap;
+    };
+
+    /**
      * The conversation form of one person: the preview, then each line with its replies.
      *
      * @param {Object} c The person.
@@ -830,6 +914,7 @@ export const init = (region, model, context, deps) => {
             if (needsTarget(line.gesture)) {
                 fieldset.append(field(str.editorlinepoint, pointsAt(c, lineid, line)));
             }
+            fieldset.append(glitchFields(c, lineid, line));
             const replies = document.createElement('ol');
             replies.className = 'ps-3 mb-1';
             (line.replies || []).forEach((r, i) => {
@@ -867,6 +952,8 @@ export const init = (region, model, context, deps) => {
                         x.lines[lineid].replies[i].end = endingId(end.value);
                     }, true));
                     li.append(field(str.editorendingname, end));
+                } else {
+                    li.append(field(str.editorreplycounts, countsPick(c, lineid, r, i)));
                 }
                 const del = document.createElement('button');
                 del.type = 'button';

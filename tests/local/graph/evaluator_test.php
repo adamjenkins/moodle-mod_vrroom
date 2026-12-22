@@ -54,7 +54,7 @@ final class evaluator_test extends \advanced_testcase {
         $this->resetAfterTest();
         $expected = [
             'answer_while_locked', 'carry_deliveries', 'carry_forged_burst', 'collect_keys_lock', 'collect_n_of_set',
-            'empty_graph', 'escape_chain',
+            'counted_replies', 'empty_graph', 'escape_chain',
             'finish_on_all_required', 'gallery_ordered', 'hint_locked_completed', 'hint_penalty',
             'house_rule_cleared', 'house_rule_reset',
             'interacted_zone_counts', 'items_after_end', 'items_give_take', 'items_reset_clears', 'items_showed',

@@ -2103,6 +2103,81 @@ html.vrroom-noscroll body {
     overflow-y: auto;
 }
 
+/* Its point, towards the head of the one who listens and speaks (characters.js pointTail()). */
+.vrroom-npc-tail {
+    position: absolute;
+    z-index: 6;
+    width: 1rem;
+    height: 1rem;
+    margin: -0.5rem 0 0 -0.5rem;
+    background: #fff;
+    border: 0 solid #ffc107;
+    transform: rotate(45deg);
+    pointer-events: none;
+}
+
+.vrroom-npc-tail[data-side="bottom"] {
+    border-width: 0 3px 3px 0;
+}
+
+.vrroom-npc-tail[data-side="top"] {
+    border-width: 3px 0 0 3px;
+}
+
+.vrroom-npc-tail[data-side="left"] {
+    border-width: 0 0 3px 3px;
+}
+
+.vrroom-npc-tail[data-side="right"] {
+    border-width: 3px 3px 0 0;
+}
+
+/* A line that comes through wrong the first time (glitch.js): its kind's icon, and one soft pulse inside the bubble as it
+   opens; never a flicker, and nothing for whoever asked for less motion. */
+.vrroom-glitch-icon {
+    display: inline-flex;
+    vertical-align: text-bottom;
+}
+
+.vrroom-npc-bubble::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: #7c4dff;
+    opacity: 0;
+    pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .vrroom-npc-glitching::after {
+        animation: vrroom-glitch-pulse 1.6s ease-in-out 1;
+    }
+}
+
+@keyframes vrroom-glitch-pulse {
+    50% {
+        opacity: 0.22;
+    }
+}
+
+/* A line somebody says unasked while the visitor talks to somebody else (aside.js); clicks pass through. */
+.vrroom-npc-aside {
+    position: absolute;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    width: max-content;
+    max-width: 16rem;
+    transform: translate(-50%, -100%);
+    padding: 0.4rem 0.75rem;
+    border-radius: 0.75rem;
+    background: rgba(13, 24, 36, 0.94);
+    color: #fff;
+    overflow-wrap: anywhere;
+    pointer-events: none;
+}
+
 /* VR Avatar's poke (poke.js): "quit poking me" over the poked avatar's head for three seconds; clicks pass through. */
 .vrroom-poke-bubble {
     position: absolute;

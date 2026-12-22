@@ -125,6 +125,7 @@ const room = async(change = {}) => {
         facts: () => ({objectives: facts.objectives, objective: () => false}),
         findPath: (from, to) => controls.findPathBetween(from, to), canStand: (q) => controls.canStand(q),
         loadModel: () => Promise.resolve({createAvatar: () => avatar}),
+        count: (...what) => recorded.push(what.join(' ')),
         guidance: () => ({scenes: [], graph: {}, done: () => false, gone: () => false}),
         tour: {may: () => true, busy: () => busy.on, ride: ride, showing: showing, question: change.question || (() => null), ask: change.ask || noop,
             onChange: (state) => {
@@ -134,7 +135,7 @@ const room = async(change = {}) => {
     const lines = {...LINES, ...change.lines};
     c.setRoom(new THREE.Group(), {id: 'gallery', zones: [], interactables: PICTURES, ...change.scene,
         characters: [{...GUIDE, dialogue: {start: 'hello', lines: lines},
-            tour: {along: change.along || 'taken', stops: change.stops || GUIDE.tour.stops}}]});
+            tour: {along: change.along || 'taken', stops: change.stops || GUIDE.tour.stops}}].concat(change.others || [])});
     await new Promise((resolve) => setTimeout(resolve, 0));
     const api = {c, controls, did, ride, recorded, facts, busy, canvas, bar: () => bar, fades: () => fades,
         guide: () => c.state()[0], tour: () => c.tour.state(),
@@ -165,6 +166,13 @@ const room = async(change = {}) => {
             api.choose('Show me round');
         }};
     return api;
+};
+const talkTo = (r, id) => {
+    const [x, , z] = r.c.placeOf(id);
+    const at = r.controls.getPosition();
+    r.controls.setLook(Math.atan2(at[0] - x, at[2] - z) * 180 / Math.PI, 0);
+    r.controls.update(0.001);
+    r.c.activate();
 };
 const away = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
 
@@ -359,6 +367,37 @@ test('Begun at a stop from the editor, it goes there first, once its guide is in
     r.run(0.1);
     assert.deepEqual([r.tour().stop, r.tour().line, r.tour().aboard], [1, 's2', true]);
     assert.ok(r.run(120, () => r.tour().step === 'say'));
+});
+
+test('A talk with somebody else on the way: the guide keeps quiet as long as it lasts, then says her line again', async() => {
+    const bob = {id: 'bob', name: 'Bob', place: {position: [-7.4, 0, 1.2], yaw: 0}, dialogue: {start: 'a',
+        lines: {a: {text: 'Hello.', replies: [{text: 'Hello, Bob', end: 'Greeted'}]}}}};
+    const r = await room({others: [bob]});
+    r.start();
+    assert.ok(r.run(900, () => (r.tour() || {}).step === 'say' && r.tour().line === 's1'));
+    r.choose('Next');
+    assert.ok(r.run(900, () => (r.tour() || {}).step === 'say' && r.tour().line === 's2'));
+    assert.ok(r.labels().includes('A suitcase.'));
+    // Bob is beside the visitor here.
+    r.c.script('bob', [r.controls.getPosition()[0], 0, r.controls.getPosition()[2] + 1], 0);
+    talkTo(r, 'bob');
+    assert.deepEqual(r.labels(), ['Hello, Bob']);
+    r.run(4);
+    assert.deepEqual(r.labels(), ['Hello, Bob'], 'the guide does not take the bubble');
+    r.choose('Hello, Bob');
+    r.run(2);
+    assert.deepEqual(r.labels(), ['A suitcase.', 'A bed.'], 'her line again');
+    assert.equal(r.tour().line, 's2');
+});
+
+test('A reply that counts does so on a tour too', async() => {
+    const r = await room({lines: {s1: {...LINES.s1, replies: [{text: 'Next', next: 's2'},
+        {text: 'Slower, please.', next: 'slow', counts: 'slower'}]}, slow: {text: 'A - kitchen.', replies: [{text: 'Back', next: 's1'}]}}});
+    r.start();
+    assert.ok(r.run(900, () => (r.tour() || {}).step === 'say' && r.tour().line === 's1'));
+    r.choose('Slower, please.');
+    assert.equal(r.tour().line, 'slow');
+    assert.deepEqual(r.recorded, ['anna', 'anna slower s1']);
 });
 
 test('Leave ends it at once: on one\'s feet, nothing recorded, the guide goes home', async() => {

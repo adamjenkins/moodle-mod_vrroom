@@ -34,6 +34,7 @@ import {clockTimes, fillTimes} from 'vrroomruntime_builtin/conditions';
 import {rulesOf, ruleStatus} from 'vrroomruntime_builtin/houserules';
 import {createQueue, buildStatement} from 'vrroomruntime_builtin/statements';
 import {createPreviewClock} from 'vrroomruntime_builtin/previewstate';
+import {ASK_AGAIN} from 'vrroomruntime_builtin/glitch';
 import {plainText, isClosedError} from 'vrroomruntime_builtin/util';
 import {heldItems, itemsOf, itemName, heldList, showSceneOf} from 'vrroomruntime_builtin/inventory';
 
@@ -131,6 +132,16 @@ const hintCounts = (def, loc, srv) => {
     const nextpenalty = used < hintdefs.length ? Number(hintdefs[used].penalty) || 0 : 0;
     return {used: used, total: hintdefs.length, nextpenalty: nextpenalty};
 };
+
+/**
+ * Whether an event is a reply that counted on a line.
+ *
+ * @param {Object} e The event.
+ * @param {string} id '<person>-<name>'
+ * @param {string} line The line's id.
+ * @returns {boolean}
+ */
+const isCounted = (e, id, line) => e.verb === 'interacted' && e.type === 'object' && e.id === id && e.related === line;
 
 /**
  * Normalise an event to the evaluator's shape (contract §4.4.1), keeping its piece (related) and time (t) if any.
@@ -277,6 +288,8 @@ class Session {
         this.itemdefs = itemsOf(this.scenes);
         this.confirmed = (Array.isArray(config.events) ? config.events : []).map(normaliseEvent);
         this.pendingevents = [];
+        // The lines that came through wrong already on this page, as "<person>\n<line>".
+        this.glitched = new Set();
         this.listeners = [];
         this.channel = 'builtin-3d';
         this.sceneid = null;
@@ -1014,6 +1027,49 @@ class Session {
     }
 
     /**
+     * A reply that counts was given (its "counts"): "interacted" on '<person>-<name>', once on each line until the room starts
+     * again.
+     *
+     * @param {string} person The person's id.
+     * @param {string} name What it counts as.
+     * @param {string} line The id of the line it was said on.
+     * @param {string|null} sceneid The room.
+     * @returns {string} the record()'s status, or 'ignored' for one counted already
+     */
+    countReply(person, name, line, sceneid) {
+        const id = person + '-' + name;
+        const events = this.allEvents();
+        const since = events.map((e) => e.type === 'rule' && e.verb === 'reset').lastIndexOf(true) + 1;
+        return events.slice(since).some((e) => isCounted(e, id, line)) ? STATUS.IGNORED
+            : this.record('interacted', 'object', id, sceneid, line);
+    }
+
+    /**
+     * Whether a line would come through wrong now: the first time in the attempt, as far as this page and the record know.
+     *
+     * @param {string} person The person's id.
+     * @param {string} line The line's id.
+     * @returns {boolean}
+     */
+    glitchDue(person, line) {
+        return !this.glitched.has(person + '\n' + line)
+            && !this.allEvents().some((e) => isCounted(e, person + '-' + ASK_AGAIN, line));
+    }
+
+    /**
+     * Whether a line comes through wrong now (glitchDue()); if so, that was its first time.
+     *
+     * @param {string} person The person's id.
+     * @param {string} line The line's id.
+     * @returns {boolean}
+     */
+    takeGlitch(person, line) {
+        const due = this.glitchDue(person, line);
+        this.glitched.add(person + '\n' + line);
+        return due;
+    }
+
+    /**
      * Display name of a statement object, for the statement definition.
      *
      * @param {string} type Object type.
@@ -1046,7 +1102,8 @@ class Session {
      * @param {string|null} id Object id (the scene id for scene events).
      * @param {string|null} sceneid Scene id.
      * @param {string} [piece] The piece a took or carried event is about (<id> or <id>#<n>); such an event also carries
-     *     its time in the attempt (t), as the server gives it, so both evaluators count the same deliveries.
+     *     its time in the attempt (t), as the server gives it, so both evaluators count the same deliveries. Of a reply that
+     *     counts: the line it was given on.
      * @returns {string} applied, ignored, locked, refused or closed.
      */
     record(verb, type, id, sceneid, piece = '') {
@@ -1874,6 +1931,7 @@ class Session {
         this.previewclock = this.previewclock ? createPreviewClock() : null;
         this.failasked = false;
         this.effectsseen = 0;
+        this.glitched = new Set();
         const view = this.active;
         const sceneid = this.sceneid;
         if (view) {

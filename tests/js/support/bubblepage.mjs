@@ -63,9 +63,13 @@ export class El {
         }
     }
     insertBefore(kid, before) {
-        kid.remove();
+        if (kid instanceof El) {
+            kid.remove();
+        }
         this.kids.splice(before ? this.kids.indexOf(before) : this.kids.length, 0, kid);
-        kid.parent = this;
+        if (kid instanceof El) {
+            kid.parent = this;
+        }
         return kid;
     }
     appendChild(kid) {
@@ -78,7 +82,8 @@ export class El {
         kids.filter((kid) => kid instanceof El).reverse().forEach((kid) => this.insertBefore(kid, this.kids[0] || null));
     }
     replaceChildren(...kids) {
-        this.kids.slice().forEach((kid) => kid.remove());
+        this.kids.filter((kid) => kid instanceof El).forEach((kid) => kid.remove());
+        this.kids = [];
         this.words = '';
         this.append(...kids);
     }

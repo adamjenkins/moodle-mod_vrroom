@@ -333,6 +333,38 @@ JSON
         $expected = 'at most ' . scene_validator::MAX_PATROLS . ' characters of a room may walk between points';
         $this->assertContains($expected, scene_validator::validate($scene));
 
+        // A line that comes through wrong the first time, and a reply that counts while the talk goes on.
+        $glitch = ['kind' => 'language', 'text' => 'Unde venis?', 'lang' => 'la'];
+        $copy = $character;
+        $copy['dialogue']['lines']['hello']['glitch'] = $glitch;
+        $copy['dialogue']['lines']['hello']['replies'][0]['counts'] = 'ask-again';
+        $scene['characters'] = [$copy];
+        $this->assertSame([], scene_validator::validate($scene));
+        $bad = [['kind' => 'loud'] + $glitch, ['text' => ' '] + $glitch, ['lang' => 'the old one'] + $glitch, $glitch + ['x' => 1],
+            'static'];
+        foreach ($bad as $n => $wrong) {
+            $copy['dialogue']['lines']['hello']['glitch'] = $wrong;
+            $scene['characters'] = [$copy];
+            $this->assertCount(1, scene_validator::validate($scene), 'glitch ' . $n);
+        }
+        // Asking for the line again counts by a name of its own.
+        $copy = $character;
+        $copy['dialogue']['lines']['hello']['glitch'] = $glitch;
+        $copy['dialogue']['lines']['hello']['replies'][1]['end'] = 'ask-again';
+        $scene['characters'] = [$copy];
+        $this->assertCount(1, scene_validator::validate($scene), 'an ending named so');
+        $copy['dialogue']['lines']['hello']['replies'][1]['end'] = 'left';
+        $copy['id'] = str_repeat('c', 60);
+        $scene['characters'] = [$copy];
+        $this->assertCount(1, scene_validator::validate($scene), 'too long an id');
+        // Not on a reply that ends the talk, nor by the name of an ending.
+        foreach ([[0, 'done'], [0, 'goal'], [0, 'two words'], [0, 7], [1, 'ask-again']] as [$n, $name]) {
+            $copy = $character;
+            $copy['dialogue']['lines']['hello']['replies'][$n]['counts'] = $name;
+            $scene['characters'] = [$copy];
+            $this->assertCount(1, scene_validator::validate($scene), "counts {$name}");
+        }
+
         // A reply that both leads on and ends is not allowed either.
         $copy = $character;
         $copy['dialogue']['lines']['hello']['replies'][0]['end'] = 'both';

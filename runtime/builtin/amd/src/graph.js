@@ -584,6 +584,8 @@ class Run {
         this.eventStatus = [];
         // House rules (scene houserules): rule id => {strikes, resets, cleared}, in the order first named.
         this.houseRules = new Map();
+        // Replies that counted, as "<id>\n<line>", since the last reset.
+        this.countedOn = new Set();
 
         this.unlockPass(false);
         this.queue.push({on: 'start'});
@@ -885,6 +887,7 @@ class Run {
             this.pointer[pos] = 0;
         });
         this.hidden = new Set(this.initialHidden);
+        this.countedOn = new Set();
         // The room starts again as just entered: no items, and a start rule gives its items again.
         this.items = new Set();
         // The weather goes back to the activity's own, as just entered.
@@ -1625,6 +1628,15 @@ class Run {
         if (this.showsUnheld(event)) {
             this.eventStatus.push(STATUS.REFUSED);
             return true;
+        }
+        if (event.verb === 'interacted' && event.type === 'object' && event.related !== '') {
+            // A reply that counts (scriptedSource() count): once on each line.
+            const key = event.id + '\n' + event.related;
+            if (this.countedOn.has(key)) {
+                this.eventStatus.push(STATUS.IGNORED);
+                return true;
+            }
+            this.countedOn.add(key);
         }
         if (this.roles.size > 0 && event.verb === 'took_role' && event.type === 'role') {
             this.claim(i, event);

@@ -188,6 +188,8 @@ const point = (reply, next, ending) => {
         reply.next = next;
     } else {
         delete reply.next;
+        // Only a reply that goes on counts.
+        delete reply.counts;
         reply.end = ending;
     }
 };
@@ -357,6 +359,9 @@ export const passBy = (c, id) => {
     }
     Object.values(lines).forEach((line) => (line.replies || []).filter((r) => r.next === id).forEach((r) => {
         delete r.next;
+        if (way.end !== undefined) {
+            delete r.counts;
+        }
         Object.assign(r, way.end === undefined ? {next: way.next} : {end: way.end});
     }));
 };
@@ -412,6 +417,7 @@ export const removeStop = (c, i, words) => {
         // Only the last stop of all leaves replies to it: they end the conversation, as removeLine() has it.
         Object.values(linesOf(c)).forEach((line) => (line.replies || []).filter((r) => r.next === gone).forEach((r) => {
             delete r.next;
+            delete r.counts;
             r.end = 'End';
         }));
     }

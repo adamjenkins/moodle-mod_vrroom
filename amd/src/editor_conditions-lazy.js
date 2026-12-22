@@ -35,6 +35,7 @@
 
 import Log from 'core/log';
 import {getStrings} from 'core/str';
+import {countedNames} from 'mod_vrroom/editor_dialogue-lazy';
 import {endingOf} from 'mod_vrroom/editor_storyflow-lazy';
 
 /** @var {Map} key → atom definition. */
@@ -88,6 +89,9 @@ export const endingsOf = (scene) => {
                 }
             });
         }
+        // What a reply counts as while the talk goes on.
+        countedNames(c).forEach((counts) => out.push({value: c.id + '-' + counts,
+            label: `${counts.replace(/[_-]/g, ' ')} (${c.name || c.id})`}));
     });
     return out;
 };

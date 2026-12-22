@@ -189,6 +189,9 @@ final class evaluator {
     /** @var array Run state: id => true for every object interacted with (endings and things) since the last reset. */
     private array $used = [];
 
+    /** @var array<string, true> Run state: replies that counted, as "<id>\n<line>", since the last reset. */
+    private array $countedon = [];
+
     /** @var array Run state: item id => true for every item the student holds (given and not taken back since the last
      *     reset; DESIGN-carry-and-show §1). */
     private array $items = [];
@@ -886,6 +889,7 @@ final class evaluator {
         $this->tookat = [];
         $this->delivered = [];
         $this->used = [];
+        $this->countedon = [];
         $this->items = [];
         $this->weather = null;
         $this->shown = [];
@@ -944,6 +948,15 @@ final class evaluator {
             // A conversation ending no start that held then could lead to: stored, counted for nothing.
             $this->eventstatus[] = self::STATUS_REFUSED;
             return;
+        }
+        if ($event['verb'] === 'interacted' && $event['type'] === 'object' && $event['related'] !== '') {
+            // A reply that counts (counted.php): once on each line.
+            $key = $event['id'] . "\n" . $event['related'];
+            if (isset($this->countedon[$key])) {
+                $this->eventstatus[] = self::STATUS_IGNORED;
+                return;
+            }
+            $this->countedon[$key] = true;
         }
         if ($this->roles !== null && $event['verb'] === 'took_role' && $event['type'] === 'role') {
             // A role claim (stage 3): applied, ignored (the role already claimed) or refused; then the usual queue.
@@ -1252,6 +1265,7 @@ final class evaluator {
         }
         // Endings and things used count again only once reached again (the room clock's times are not undone).
         $this->used = [];
+        $this->countedon = [];
         // Items too: the room starts again as just entered, and a start rule gives its items again.
         $this->items = [];
         $this->shown = [];

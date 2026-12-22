@@ -352,6 +352,7 @@ export const withDirections = (source, places, words, takes = () => false) => {
             return {text: words.directionsask, gesture: '', ending: '',
                 replies: listed.map((p) => p.name).concat(words.directionsnone)};
         },
+        again: () => offer(source.again()),
         refresh: () => {
             const now = line && !line.ending && typeof source.refresh === 'function' ? source.refresh() : null;
             if (!now) {

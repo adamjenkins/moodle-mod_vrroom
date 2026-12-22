@@ -256,6 +256,43 @@ final class checker_test extends \basic_testcase {
     }
 
     /**
+     * What a reply counts as is a step of the story like an ending: a required task on it can be done, and one that nothing
+     * uses is told of.
+     */
+    public function test_replies_that_count(): void {
+        $scene = ['schema' => 'vrroom-scene/1', 'spawn' => [['id' => 's', 'position' => [0, 0, 0], 'yaw' => 0]],
+            'characters' => [['id' => 'c-a', 'name' => 'Ann', 'place' => ['position' => [1, 0, 1]], 'dialogue' => [
+                'start' => 'hello', 'lines' => [
+                    'hello' => ['text' => 'Hi', 'glitch' => ['kind' => 'static', 'text' => 'H...'], 'replies' => [
+                        ['text' => 'Slower?', 'next' => 'hello', 'counts' => 'slower']]],
+                ]]]]];
+        $task = ['id' => 'o', 'type' => 'interact', 'title' => 'Ask', 'target' => 'c-a-ask-again', 'required' => true];
+        $graph = ['schema' => 'vrroom-graph/1', 'objectives' => [$task], 'rules' => []];
+        $this->assertSame(
+            ['notice counted_unused person:c-a,line:c-a/hello'],
+            self::found(['scenes' => [$scene], 'graph' => $graph], true)
+        );
+        unset($scene['characters'][0]['dialogue']['lines']['hello']['glitch']);
+        $this->assertNotSame([], self::found(['scenes' => [$scene], 'graph' => $graph]), 'nobody can ask again');
+
+        // A reply may wait for one.
+        $lines = &$scene['characters'][0]['dialogue']['lines'];
+        $lines['hello']['replies'][] = ['text' => 'Now I see.', 'end' => 'Seen', 'when' => ['ending' => 'c-a-slower']];
+        $graph['objectives'][0]['target'] = 'c-a-Seen';
+        $this->assertSame([], self::found(['scenes' => [$scene], 'graph' => $graph], true));
+
+        // The chance to ask is lost once they open otherwise.
+        $graph['objectives'][0]['target'] = 'c-a-slower';
+        $scene['characters'][] = ['id' => 'c-b', 'name' => 'Bob', 'place' => ['position' => [2, 0, 1]], 'dialogue' => [
+            'start' => 'b', 'lines' => ['b' => ['text' => 'Hm.', 'replies' => [['text' => 'Ok', 'end' => 'Done']]]]]];
+        $lines['later'] = ['text' => 'Not now.'];
+        $scene['characters'][0]['dialogue']['start'] = [['when' => ['ending' => 'c-b-Done'], 'line' => 'later'],
+            ['line' => 'hello']];
+        $codes = array_map(fn($line) => explode(' ', $line)[1], self::found(['scenes' => [$scene], 'graph' => $graph]));
+        $this->assertContains('dead_end', $codes);
+    }
+
+    /**
      * An AI character (ai.enabled) reaches its goal and effort endings through the AI conversation, so a required task on
      * them is not flagged; the checker warns when its scripted conversation (the fallback) has no goal ending.
      */

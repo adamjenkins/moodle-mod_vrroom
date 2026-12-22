@@ -262,6 +262,9 @@ class report_attempt implements renderable, templatable {
                 foreach (\mod_vrroom\local\editor\editor_manager::dialogue_endings($character['dialogue'] ?? null) as $end) {
                     $this->names[$character['id'] . '-' . $end] = $name . ': ' . str_replace('_', ' ', $end);
                 }
+                foreach (\mod_vrroom\local\scene\counted::names($character) as $counts) {
+                    $this->names[$character['id'] . '-' . $counts] ??= $name . ': ' . str_replace(['_', '-'], ' ', $counts);
+                }
             }
         }
         try {

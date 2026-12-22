@@ -215,11 +215,45 @@ final class host {
      * @throws \invalid_parameter_exception when the ending is not an id or the character is not in the activity
      */
     public static function record_ending(\stdClass $attempt, string $characterid, string $ending): void {
-        global $DB;
         $objectid = $characterid . '-' . $ending;
         if (!preg_match('/^[A-Za-z0-9_]+$/', $ending) || !preg_match(\mod_vrroom\local\xapi\iri::ID_PATTERN, $objectid)) {
             throw new \invalid_parameter_exception('Not an ending id: ' . $ending);
         }
+        self::record_object($attempt, $characterid, $objectid);
+    }
+
+    /**
+     * Record that a student used a communication strategy in a brain's conversation (asked for a line again, for slower
+     * words, said they did not understand): the same event a reply that counts records (\mod_vrroom\local\scene\counted), so
+     * one rule serves both. The same strategy on the same turn is recorded once.
+     *
+     * @param \stdClass $attempt the attempt (vrroom_attempts row)
+     * @param string $characterid the character's id
+     * @param string $strategy one of counted::STRATEGIES
+     * @param string $on what it was said to: the brain's own id of the turn ("t7"), at most 64 of A-Z, a-z, 0-9, _ and -
+     */
+    public static function record_strategy(\stdClass $attempt, string $characterid, string $strategy, string $on): void {
+        $objectid = $characterid . '-' . $strategy;
+        if (
+            !in_array($strategy, \mod_vrroom\local\scene\counted::STRATEGIES, true)
+                || !preg_match(\mod_vrroom\local\xapi\iri::ID_PATTERN, $objectid)
+                || !preg_match('/^[A-Za-z0-9_-]{1,64}$/D', $on)
+        ) {
+            throw new \invalid_parameter_exception('Not a strategy: ' . $strategy);
+        }
+        self::record_object($attempt, $characterid, $objectid, $on);
+    }
+
+    /**
+     * Store "interacted" on an object of a character, as the server's own word, and work the attempt out again.
+     *
+     * @param \stdClass $attempt the attempt
+     * @param string $characterid the character's id
+     * @param string $objectid the object: '<characterid>-<ending or strategy>'
+     * @param string $on for a strategy, the turn it was used on ('' for an ending)
+     */
+    private static function record_object(\stdClass $attempt, string $characterid, string $objectid, string $on = ''): void {
+        global $DB;
         $attempt = $DB->get_record('vrroom_attempts', ['id' => (int)$attempt->id], '*', MUST_EXIST);
         $sceneid = null;
         foreach (\mod_vrroom\local\instance_manager::get_scenes((int)$attempt->vrroomid) as $scene) {
@@ -248,6 +282,9 @@ final class host {
             \mod_vrroom\local\attempt\attempt_manager::evaluator_options($attempt, $graph)
         );
         $events = \mod_vrroom\local\attempt\event_store::get_events((int)$attempt->id);
+        if ($on !== '') {
+            $event['related'] = $on;
+        }
         if ($evaluator->classify($events, $event) === \mod_vrroom\local\graph\evaluator::STATUS_LOCKED) {
             return;
         }
@@ -259,6 +296,13 @@ final class host {
             return;
         }
         try {
+            if ($on !== '') {
+                // Read again under the lock: another request may have recorded it meanwhile.
+                $events = \mod_vrroom\local\attempt\event_store::get_events((int)$attempt->id);
+                if (\mod_vrroom\local\scene\counted::is_repeat($events, $event)) {
+                    return;
+                }
+            }
             if (\mod_vrroom\local\attempt\event_store::count((int)$attempt->id) >= $limit) {
                 return;
             }

@@ -273,6 +273,9 @@ final class scene_formatter {
                         continue;
                     }
                     $line['text'] = self::plain((string)($line['text'] ?? ''), $context);
+                    if (is_array($line['glitch'] ?? null)) {
+                        $line['glitch']['text'] = self::plain((string)($line['glitch']['text'] ?? ''), $context);
+                    }
                     foreach ($line['replies'] ?? [] as $r => $reply) {
                         if (is_array($reply)) {
                             $line['replies'][$r]['text'] = self::plain((string)($reply['text'] ?? ''), $context);

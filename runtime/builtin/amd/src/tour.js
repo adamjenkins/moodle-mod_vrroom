@@ -209,7 +209,7 @@ export const createTour = (env) => {
     const show = () => {
         run.closed = false;
         run.shown = buttons();
-        run.guide.say({text: lineOf(run.line).text, buttons: run.shown, choose: (index) => api.reply(index),
+        run.guide.say({id: run.line, text: lineOf(run.line).text, buttons: run.shown, choose: (index) => api.reply(index),
             closed: (why) => api.closed(why), stays: () => !!run && run.aboard});
     };
 

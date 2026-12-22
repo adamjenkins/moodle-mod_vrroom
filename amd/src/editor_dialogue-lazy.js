@@ -16,7 +16,8 @@
 
 /**
  * A character's conversation as a teacher edits it (the room editor's form, editor_characters.js): pure functions over
- * the scene's dialogue {start, lines: {id: {text, gesture?, point?, replies?: [{text, next} | {text, end}]}}}, with
+ * the scene's dialogue {start, lines: {id: {text, gesture?, point?, glitch?: {kind, text, lang?},
+ * replies?: [{text, next, counts?} | {text, end}]}}}, with
  * the same limits as scene_validator.
  *
  * Endings are named by the teacher ("Checked in"); they are stored as ids with underscores for spaces ("Checked_in")
@@ -31,6 +32,16 @@
 export const MAX_LINES = 30;
 export const MAX_REPLIES = 4;
 export const MAX_TEXT = 1000;
+
+/** @var {string[]} How a line may come through wrong the first time (scene_validator::GLITCHES). */
+export const GLITCHES = Object.freeze(['garbled', 'fast', 'language', 'static']);
+
+/** @var {string[]} What a reply may count as, as the form offers it (counted::STRATEGIES; a file may name others). */
+export const STRATEGIES = Object.freeze(['ask-again', 'slower', 'not-understood', 'check-understanding', 'ask-for-help',
+    'recast', 'encourage', 'persuade']);
+
+/** @var {string[]} Those the AI listens for in what a student says (counted::HEARD). */
+const HEARD = Object.freeze(['ask-again', 'slower', 'not-understood']);
 
 /** @var {RegExp} An id of a line or an ending (scene_validator ID_PATTERN). */
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -62,6 +73,10 @@ export const normalise = (dialogue, first = '') => {
             // "Lead the way" there, not only a point at it.
             lines[id].lead = true;
         }
+        if (line.glitch && typeof line.glitch === 'object') {
+            lines[id].glitch = Object.assign({kind: String(line.glitch.kind || ''), text: String(line.glitch.text || '')},
+                line.glitch.lang ? {lang: String(line.glitch.lang)} : {});
+        }
         if (Array.isArray(line.replies) && line.replies.length) {
             lines[id].replies = line.replies.map((r) => {
                 const reply = r.end !== undefined ? {text: String(r.text || ''), end: String(r.end)}
@@ -73,6 +88,9 @@ export const normalise = (dialogue, first = '') => {
                 }
                 if (typeof r.show === 'string' && r.show !== '') {
                     reply.show = r.show;
+                }
+                if (typeof r.counts === 'string' && r.counts !== '' && r.end === undefined) {
+                    reply.counts = r.counts;
                 }
                 return reply;
             });
@@ -101,8 +119,13 @@ export const normalise = (dialogue, first = '') => {
  * @param {Object} dialogue normalise()d.
  * @returns {Object}
  */
-export const saved = (dialogue) => (dialogue.starts ? {start: dialogue.starts, lines: dialogue.lines}
-    : {start: dialogue.start, lines: dialogue.lines});
+export const saved = (dialogue) => {
+    // Only a reply that goes on counts: one that ends the talk has its ending.
+    Object.values(dialogue.lines).forEach((line) => (line.replies || []).filter((r) => r.end !== undefined).forEach((r) => {
+        delete r.counts;
+    }));
+    return {start: dialogue.starts || dialogue.start, lines: dialogue.lines};
+};
 
 /**
  * The lines the conversation may open on: the start, and every line a start chosen by condition names.
@@ -231,6 +254,20 @@ export const endings = (dialogue) => {
 };
 
 /**
+ * What a person's conversation counts while it goes on: the names of its replies that count, and asking again where a line
+ * comes through wrong; with the AI, those it listens for (counted::names()).
+ *
+ * @param {Object} character
+ * @returns {string[]}
+ */
+export const countedNames = (character) => {
+    const lines = Object.values(normalise(character && character.dialogue).lines);
+    return Array.from(new Set(lines.flatMap((line) => (line.glitch ? [STRATEGIES[0]] : [])
+        .concat((line.replies || []).map((r) => r.counts || ''))).filter((name) => name)
+        .concat(character && character.ai && character.ai.enabled ? HEARD : [])));
+};
+
+/**
  * Lines no reply leads to (other than the first): the form warns of them; they are allowed.
  *
  * @param {Object} dialogue normalise()d.
@@ -256,7 +293,7 @@ export const unreachable = (dialogue) => {
  * What the server would refuse (scene_validator's rules for a dialogue), so the form can say it before saving.
  *
  * @param {Object} dialogue normalise()d.
- * @returns {Object[]} [{line, reply (index or -1), problem: 'text' | 'long' | 'ending' | 'next'}]
+ * @returns {Object[]} [{line, reply (index or -1), problem: 'text' | 'long' | 'ending' | 'next' | 'glitch'}]
  */
 export const problems = (dialogue) => {
     const found = [];
@@ -266,6 +303,11 @@ export const problems = (dialogue) => {
         if (!text) {
             found.push({line: id, reply: -1, problem: 'text'});
         } else if (text.length > MAX_TEXT) {
+            found.push({line: id, reply: -1, problem: 'long'});
+        }
+        if (line.glitch && !line.glitch.text.trim()) {
+            found.push({line: id, reply: -1, problem: 'glitch'});
+        } else if (line.glitch && line.glitch.text.length > MAX_TEXT) {
             found.push({line: id, reply: -1, problem: 'long'});
         }
         (line.replies || []).forEach((r, i) => {
@@ -305,6 +347,8 @@ export const targets = (characters) => {
             AI_ENDINGS.filter((end) => !ends.includes(end)).forEach((end) => ends.push(end));
         }
         ends.forEach((end) => found.push({value: `${c.id}-${end}`, label: `${name}: ${endingName(end)}`, ending: end}));
+        countedNames(c).forEach((counts) => found.push({value: `${c.id}-${counts}`,
+            label: `${name}: ${counts.replace(/[_-]/g, ' ')}`, ending: counts}));
     });
     return found;
 };

@@ -3098,6 +3098,8 @@ const run = (p) => { // eslint-disable-line complexity
         // Carry and show (DESIGN-carry-and-show §4): a reply that shows an item records it; the item's card beside the
         // bubble.
         showItem: (itemid) => session.showItem(itemid),
+        count: (person, name, line) => session.countReply(person, name, line, sceneid()),
+        glitch: (person, line) => session.takeGlitch(person, line),
         item: (itemid) => session.getItems().find((i) => i.id === itemid)
             || (session.getItemDefs().has(itemid) ? session.getItemDefs().get(itemid) : null),
         // Character brains (vrroomcharacter_*): a character with a launch config talks through the brain's own module;
@@ -4755,7 +4757,7 @@ const run = (p) => { // eslint-disable-line complexity
             return;
         }
         if (effect.target && characters.warn(effect.target, text, '')) {
-            announce(root, text);
+            // Said to screen readers there, with the speaker's name.
             return;
         }
         notify(text, 'info');
