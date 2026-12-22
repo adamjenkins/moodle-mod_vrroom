@@ -193,6 +193,27 @@ export const removeLine = (dialogue, id) => {
 };
 
 /**
+ * Things, zones or people taken out of the activity: no line points at them or leads the way to them any more, and the
+ * scenes have no name for them. The lines keep their words.
+ *
+ * @param {Object[]} scenes The scenes (changed).
+ * @param {string[]} ids The ids gone.
+ */
+export const forgetPlaces = (scenes, ids) => (Array.isArray(scenes) ? scenes : []).forEach((scene) => {
+    (scene && Array.isArray(scene.characters) ? scene.characters : []).forEach((c) => {
+        Object.values((c && c.dialogue && c.dialogue.lines) || {}).forEach((line) => {
+            if (line && ids.includes(line.point)) {
+                delete line.point;
+                delete line.lead;
+            }
+        });
+    });
+    if (scene && Array.isArray(scene.places)) {
+        scene.places = scene.places.filter((place) => !place || !ids.includes(place.id));
+    }
+});
+
+/**
  * Every ending of a dialogue, once each, in the form's order.
  *
  * @param {Object|null} dialogue The dialogue.

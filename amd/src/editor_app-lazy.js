@@ -66,7 +66,7 @@ import {boundsOf, forgetIds, graphReferences, idsOfScene, isNetworkError, keepIn
 import {displayName, init as initInspector, propLabel} from 'mod_vrroom/editor_inspector-lazy';
 import {init as initOutline} from 'mod_vrroom/editor_outline-lazy';
 import {init as initView, isWebGLAvailable} from 'mod_vrroom/editor_view-lazy';
-import {init as initLogic} from 'mod_vrroom/editor_logic-lazy';
+import {init as initLogic, removeObjectiveRefs} from 'mod_vrroom/editor_logic-lazy';
 import {init as initSlots} from 'mod_vrroom/editor_slots-lazy';
 import {init as initCharacters} from 'mod_vrroom/editor_characters-lazy';
 import {init as initHouseRules, forgetZone} from 'mod_vrroom/editor_houserules-lazy';
@@ -74,7 +74,7 @@ import {init as initScreens} from 'mod_vrroom/editor_screens-lazy';
 import {init as initCutscenes} from 'mod_vrroom/editor_cutscenes-lazy';
 import {init as initMechanics} from 'mod_vrroom/editor_mechanics-lazy';
 import {init as initStory, registerPreview as registerStoryPreview} from 'mod_vrroom/editor_story-lazy';
-import {init as initStoryPreview} from 'mod_vrroom/editor_storypreview-lazy';
+import {init as initStoryPreview, tourTrier} from 'mod_vrroom/editor_storypreview-lazy';
 import {init as initKeyboard} from 'mod_vrroom/editor_keyboard-lazy';
 import {applyLabels, getLabelHTML, labelOf, setLabels} from 'mod_vrroom/editor_labels-lazy';
 import {KIND as ROOMLABEL, MAX_LABELS, NEW_HEIGHT, addLabel, bind as bindRoomLabels, duplicateLabel, labelsOf,
@@ -2394,7 +2394,8 @@ const start = (root, api, response, strings) => {
     initSlots(region(root, 'vrroom-editor-slots'), model, context, {view: view, chooseAsset: chooseAsset,
         announce: announce, showMessage: showMessage, cmid: api.own ? api.cmid : 0});
     // The people in the room (scripted characters).
-    initCharacters(region(root, 'vrroom-editor-characters'), model, context, {view: view, announce: announce});
+    initCharacters(region(root, 'vrroom-editor-characters'), model, context, {view: view, announce: announce,
+        forgetTask: removeObjectiveRefs, tryTour: tourTrier(api, context.info, () => model.getDocument())});
     // The room's house rules (a zone not to walk into yet: warnings, then a reset).
     houserules = initHouseRules(region(root, 'vrroom-editor-houserules'), model, context, {announce: announce});
     // The room's live text screens: what each says, changed by condition (the story editor, stage 4).

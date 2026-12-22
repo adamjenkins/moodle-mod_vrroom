@@ -230,6 +230,48 @@ export const startPlan = (doc, from) => {
 };
 
 /**
+ * A function that opens a preview of the unsaved document in a new tab, or null where there is none (a plugin embedding
+ * the editor has no view page).
+ *
+ * @param {Object} api The editor's api {own, cmid}.
+ * @param {Object} info The editor's info {viewurl: the activity's view page}.
+ * @returns {Function|null} (doc, from, more): from as startPlan(); more is added to the plan, such as tour: [person, line]
+ *     (a guide's tour, started at that stop)
+ */
+export const opener = (api, info) => {
+    const cmid = api && api.own ? api.cmid : 0;
+    const viewurl = info ? info.viewurl : '';
+    if (!cmid || !viewurl) {
+        return null;
+    }
+    return (doc, from, more = {}) => {
+        const plan = Object.assign(startPlan(doc, from), more);
+        try {
+            window.sessionStorage.setItem(PREVIEW_KEY + cmid, JSON.stringify({document: doc, plan: plan}));
+        } catch (e) {
+            // No room in sessionStorage (a very large document): the activity's page opens as it is.
+            window.sessionStorage.removeItem(PREVIEW_KEY + cmid);
+        }
+        const url = new URL(viewurl, window.location.href);
+        url.searchParams.set('storypreview', '1');
+        window.open(url.href, '_blank');
+    };
+};
+
+/**
+ * A function that tries a guide's tour in a preview, or null where there is none (opener()).
+ *
+ * @param {Object} api As opener().
+ * @param {Object} info As opener().
+ * @param {Function} docOf Gives the document being edited.
+ * @returns {Function|null} (person, line): the guide's id and the line of the stop to start at (the first: the whole tour)
+ */
+export const tourTrier = (api, info, docOf) => {
+    const open = opener(api, info);
+    return open && ((person, line) => open(docOf(), {kind: 'person', id: person}, {tour: [person, line]}));
+};
+
+/**
  * Register "Preview from here" on the Story tab (editor_story registerPreview): the preview opens in a new tab with the
  * unsaved document and the start (the view page reads them from this tab's sessionStorage, copied to the new tab). Only
  * for an activity's own editor (api.own): a plugin embedding the editor has no view page to preview on.
@@ -239,26 +281,14 @@ export const startPlan = (doc, from) => {
  * @param {Object} info The editor's info {viewurl: the activity's view page}.
  */
 export const init = (story, api, info) => {
-    const cmid = api && api.own ? api.cmid : 0;
-    const viewurl = info ? info.viewurl : '';
-    if (!story || typeof story.registerPreview !== 'function' || !cmid || !viewurl) {
+    const open = opener(api, info);
+    if (!story || typeof story.registerPreview !== 'function' || !open) {
         return;
     }
     story.registerPreview({
         kinds: KINDS.slice(),
         // Not the background people's box: there is nobody in it to start at (editor_story, when it asks).
         accepts: (node) => !!node && node.id !== BACKGROUND,
-        open: (doc, from) => {
-            const plan = startPlan(doc, from);
-            try {
-                window.sessionStorage.setItem(PREVIEW_KEY + cmid, JSON.stringify({document: doc, plan: plan}));
-            } catch (e) {
-                // No room in sessionStorage (a very large document): the activity's page opens as it is.
-                window.sessionStorage.removeItem(PREVIEW_KEY + cmid);
-            }
-            const url = new URL(viewurl, window.location.href);
-            url.searchParams.set('storypreview', '1');
-            window.open(url.href, '_blank');
-        },
+        open: (doc, from) => open(doc, from),
     });
 };

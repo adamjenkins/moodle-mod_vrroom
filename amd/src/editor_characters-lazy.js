@@ -31,6 +31,9 @@
  * through. A line no reply leads to is warned of, not refused; what the server would refuse is said by the field.
  * A person with only a first line and no replies behaves as a one-line person.
  *
+ * "Tour" makes the person a guide: how the visitors go along, and the stops in order, each with what they say there, what
+ * they point at, where they stand and the question they wait for (editor_tour, which keeps the conversation right).
+ *
  * @module     mod_vrroom/editor_characters-lazy
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -39,8 +42,10 @@
 import Notification from 'core/notification';
 import {getString, getStrings} from 'core/str';
 import {findScene} from 'mod_vrroom/editor_model-lazy';
-import {normalise, order, lineTitle, endingId, endingName, addLine, removeLine, unreachable, problems, MAX_REPLIES,
+import {normalise, order, lineTitle, endingId, endingName, addLine, removeLine, unreachable, problems, forgetPlaces, MAX_REPLIES,
     MAX_LINES, saved, openingsOf, setOpenings, MAX_OPENINGS, OPENING_ATOMS} from 'mod_vrroom/editor_dialogue-lazy';
+import {ALONG, MAX_STOPS, addStop, dropTask, endingOf, moveStop, passBy, questionsOf, removeStop, renameEnding, retour, rowsOf,
+    standAt, stopsOf, taskOf, waitFor} from 'mod_vrroom/editor_tour-lazy';
 import {conditionPicker, registerAtom} from 'mod_vrroom/editor_conditions-lazy';
 import {forgetPerson} from 'mod_vrroom/editor_houserules-lazy';
 import {idsOf, needsTarget} from 'vrroomruntime_builtin/actions';
@@ -70,7 +75,12 @@ const STRINGS = ['editorcharacterai', 'editorcharacterai_help', 'editorcharacter
     'editorroutine', 'editorroutine_stand', 'editorroutine_patrol', 'editorpatrolpoint', 'editorpatroladd', 'editorpatrolremove',
     'editorpatrolpause', 'editorpatrolpick', 'editorpatrolpickadd', 'editorpatrolpicked', 'editorpatrolpickhint',
     'editorpatroltwo', 'storyopeningadd', 'storyopeningfirst', 'storyopeningif', 'storyopeningotherwise',
-    'storyopeningremove', 'storyopenings', 'storyopeningshelp', 'storyopeningsays']
+    'storyopeningremove', 'storyopenings', 'storyopeningshelp', 'storyopeningsays', 'editorcharacterleads', 'editorgesture_lead',
+    'editortour', 'editortour_own', 'editortour_stay', 'editortour_taken', 'editortouradd', 'editortourauto', 'editortourdown',
+    'editortourending', 'editortourfull', 'editortournext', 'editortourpick', 'editortourplace', 'editortourremove',
+    'editortoursays', 'editortourstands', 'editortourstart', 'editortourstop', 'editortourtask', 'editortourtasktitle',
+    'editortourthanks', 'editortourtry', 'editortourtryfrom', 'editortourup', 'editortourvisitors', 'editortourwait',
+    'editortourwaitnone', 'editortourwaitother']
     .concat(idsOf('gesture').map((g) => `editorgesture_${g}`));
 
 /** @var {string[]} Cat coats (VR Avatar's live/creature-lazy.js). */
@@ -253,6 +263,7 @@ export const removePerson = (scene, id) => {
     }
     people.splice(i, 1);
     forgetPerson(scene, id, people.map((x) => x.id));
+    forgetPlaces([scene], [id]);
     return true;
 };
 
@@ -271,8 +282,9 @@ export const newCharacter = (id, name, place, line) => ({
     look: {costume: 'groundstaff'},
     place: place,
     routine: {kind: 'stand'},
-    // People made from now on give directions ("Where is...?"); one made before does once it is ticked.
+    // People made from now on give directions ("Where is...?") and lead the way; one made before does once it is ticked.
     directions: true,
+    leads: true,
     dialogue: {start: 'a', lines: {a: {text: line}}},
 });
 
@@ -282,7 +294,8 @@ export const newCharacter = (id, name, place, line) => ({
  * @param {HTMLElement} region Where it goes.
  * @param {Object} model The editor model.
  * @param {Object} context The editor context {presets}.
- * @param {Object} deps {view (or null), announce(text)}
+ * @param {Object} deps {view (or null), announce(text), tryTour(person, line) (or null: no preview here),
+ *     forgetTask(graph, id): nothing in the graph names that task any more}
  * @returns {{refresh: Function}}
  */
 export const init = (region, model, context, deps) => {
@@ -296,6 +309,8 @@ export const init = (region, model, context, deps) => {
     const lookopen = new Set();
     // People whose AI card is open (the same).
     const aiopen = new Set();
+    // People whose Tour is open (the same).
+    const touropen = new Set();
     const previewat = new Map();
 
     const sceneNow = () => model.getActiveScene();
@@ -386,7 +401,7 @@ export const init = (region, model, context, deps) => {
                 return false;
             }
             target.characters = Array.isArray(target.characters) ? target.characters : [];
-            return mutate(target.characters);
+            return mutate(target.characters, draft);
         });
     };
 
@@ -466,8 +481,8 @@ export const init = (region, model, context, deps) => {
                 c.dialogue.lines[normalise(c.dialogue).start].text = value;
             } else if (['routine', 'addpoint', 'pointat', 'pointcoord', 'removepoint', 'pause'].includes(field)) {
                 return editRoutine(c, field, value);
-            } else if (field === 'directions') {
-                c.directions = value === true;
+            } else if (field === 'directions' || field === 'leads') {
+                c[field] = value === true;
             } else if (field === 'persona' || field === 'goal') {
                 // A character brain's conversation (DESIGN vrroomcharacter_ai): never shown to students.
                 if (value === '') {
@@ -521,25 +536,74 @@ export const init = (region, model, context, deps) => {
         });
     };
 
+    // The words of the replies a tour adds, and its ending's name.
+    const tourWords = () => ({start: str.editortourstart, next: str.editortournext, thanks: str.editortourthanks,
+        ending: str.editortourending});
+
+    /**
+     * Change a person's tour (one undoable step).
+     *
+     * @param {string} id The person.
+     * @param {Function} mutate Gets the person and the document (the draft's); returns false for no change.
+     */
+    const tour = (id, mutate) => {
+        change(str.editortour, (characters, draft) => {
+            const c = characters.find((x) => x.id === id);
+            if (!c) {
+                return false;
+            }
+            c.dialogue = saved(normalise(c.dialogue, str.editorcharacterdefaultline));
+            const ending = endingOf(c);
+            if (mutate(c, draft) === false) {
+                return false;
+            }
+            renameEnding(draft.graph, c.id, ending, endingOf(c));
+            const task = dropTask(draft.graph, c, ending);
+            if (task) {
+                deps.forgetTask(draft.graph, task);
+            }
+            return true;
+        });
+    };
+
     /**
      * Change a person's conversation (one undoable step).
      *
      * @param {string} id The person.
      * @param {Function} mutate Gets the normalised dialogue to change; returns false for no change.
+     * @param {boolean} [ending] The change is an ending's name: a tour whose ending it is takes it.
      */
-    const talk = (id, mutate) => {
-        change(str.editorconversation, (characters) => {
+    const talk = (id, mutate, ending = false) => {
+        change(str.editorconversation, (characters, draft) => {
             const c = characters.find((x) => x.id === id);
             if (!c) {
                 return false;
             }
             const d = normalise(c.dialogue, str.editorcharacterdefaultline);
+            const was = stopsOf(c).map((stop) => stop.line);
+            const had = endingOf(c);
             if (mutate(d) === false) {
                 return false;
             }
             c.dialogue = saved(d);
+            if (was.length) {
+                // The tour runs over these lines: its stops still lead on to each other.
+                retour(c, was, tourWords(), had, ending ? endingOf(c) : '');
+                renameEnding(draft.graph, c.id, had, endingOf(c));
+            }
             return true;
         });
+    };
+
+    /**
+     * The room's places a person can point at or take someone to, by name (places.js).
+     *
+     * @param {Object} c The person.
+     * @returns {Object[]} [{id, name}]
+     */
+    const placesFor = (c) => {
+        const doc = model.getDocument();
+        return nameablePlaces(sceneNow(), doc.scenes, doc.graph).filter((place) => place.id !== c.id);
     };
 
     /**
@@ -549,18 +613,21 @@ export const init = (region, model, context, deps) => {
      * @param {Object} c The person.
      * @param {string} lineid The line's id.
      * @param {Object} line The line.
+     * @param {string} [key] The field's name in data-key.
      * @returns {HTMLElement}
      */
-    const pointsAt = (c, lineid, line) => {
-        const doc = model.getDocument();
+    const pointsAt = (c, lineid, line, key = 'point') => {
         const select = document.createElement('select');
         select.className = 'form-select form-select-sm w-auto';
-        select.dataset.key = `${c.id}|${lineid}|point`;
-        select.add(new Option(str.editorlinepointnone, '', false, line.point === undefined));
+        select.dataset.key = `${c.id}|${lineid}|${key}`;
+        if (!line.lead) {
+            // One who leads the way goes to a place: there is no "nothing in particular".
+            select.add(new Option(str.editorlinepointnone, '', false, line.point === undefined));
+        }
         if (Array.isArray(line.point)) {
             select.add(new Option(str.editorlinepointposition, '@', false, true));
         }
-        const places = nameablePlaces(sceneNow(), doc.scenes, doc.graph).filter((place) => place.id !== c.id);
+        const places = placesFor(c);
         if (typeof line.point === 'string' && !places.some((place) => place.id === line.point)) {
             places.push({id: line.point, name: line.point});
         }
@@ -571,6 +638,7 @@ export const init = (region, model, context, deps) => {
             }
             if (select.value) {
                 x.lines[lineid].point = select.value;
+                x.lines[lineid].gesture = 'point';
             } else {
                 delete x.lines[lineid].point;
             }
@@ -723,14 +791,30 @@ export const init = (region, model, context, deps) => {
             gesture.className = 'form-select form-select-sm w-auto';
             gesture.dataset.key = `${c.id}|${lineid}|gesture`;
             gesture.add(new Option(str.editorgesturenone, '', false, !line.gesture));
-            idsOf('gesture').forEach((g) => gesture.add(new Option(str[`editorgesture_${g}`] || g, g, false, line.gesture === g)));
+            idsOf('gesture').forEach((g) => gesture.add(new Option(str[`editorgesture_${g}`] || g, g, false,
+                line.gesture === g && !line.lead)));
+            // "Lead the way" is a point at a place with lead: true, so a site without it still points. Not on a tour's stop.
+            const leadsto = stopsOf(c).some((stop) => stop.line === lineid) ? [] : placesFor(c);
+            if (line.lead || leadsto.length) {
+                gesture.add(new Option(str.editorgesture_lead, 'lead', false, line.lead === true));
+            }
             gesture.addEventListener('change', () => talk(c.id, (x) => {
+                delete x.lines[lineid].lead;
+                if (gesture.value === 'lead') {
+                    x.lines[lineid].gesture = 'point';
+                    x.lines[lineid].lead = true;
+                    if (typeof x.lines[lineid].point !== 'string') {
+                        x.lines[lineid].point = leadsto[0].id;
+                    }
+                    return;
+                }
                 if (gesture.value) {
                     x.lines[lineid].gesture = gesture.value;
                 } else {
                     delete x.lines[lineid].gesture;
                 }
-                if (!needsTarget(gesture.value)) {
+                if (!needsTarget(gesture.value) && !stopsOf(c).some((stop) => stop.line === lineid)) {
+                    // (A stop of a tour keeps its place whatever the guide does there.)
                     delete x.lines[lineid].point;
                 }
             }));
@@ -781,7 +865,7 @@ export const init = (region, model, context, deps) => {
                     end.dataset.key = `${c.id}|${lineid}|${i}|end`;
                     end.addEventListener('change', () => talk(c.id, (x) => {
                         x.lines[lineid].replies[i].end = endingId(end.value);
-                    }));
+                    }, true));
                     li.append(field(str.editorendingname, end));
                 }
                 const del = document.createElement('button');
@@ -827,7 +911,18 @@ export const init = (region, model, context, deps) => {
                 removeline.className = 'btn btn-sm btn-outline-danger';
                 removeline.textContent = str.editorlineremove;
                 removeline.dataset.key = `${c.id}|${lineid}|removeline`;
-                removeline.addEventListener('click', () => talk(c.id, (x) => removeLine(x, lineid)));
+                removeline.addEventListener('click', () => {
+                    const stop = stopsOf(c).findIndex((s) => s.line === lineid);
+                    if (stop >= 0) {
+                        tour(c.id, (x) => removeStop(x, stop, tourWords()));
+                    } else {
+                        talk(c.id, (x) => {
+                            // A line said on a tour: what led to it goes on where it led.
+                            passBy({dialogue: x, tour: c.tour}, lineid);
+                            return removeLine(x, lineid);
+                        });
+                    }
+                });
                 buttons.append(removeline);
             }
             fieldset.append(buttons);
@@ -1086,6 +1181,250 @@ export const init = (region, model, context, deps) => {
     };
 
     /**
+     * A small button of the tour's form.
+     *
+     * @param {string} text Its text.
+     * @param {string} key Its data-key.
+     * @param {Function} onclick What it does.
+     * @param {string} [look] Its Bootstrap look.
+     * @param {string[]} [then] Where the focus goes when the button itself is gone or can do no more (data-keys, first found).
+     * @returns {HTMLElement}
+     */
+    const tourButton = (text, key, onclick, look = 'btn-outline-secondary', then = []) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = `btn btn-sm ${look}`;
+        button.textContent = text;
+        button.dataset.key = key;
+        button.addEventListener('click', () => {
+            onclick();
+            const next = [key].concat(then).map((k) => region.querySelector(`[data-key="${CSS.escape(k)}"]`))
+                .find((el) => el && !el.disabled);
+            if (next && !region.contains(document.activeElement)) {
+                next.focus();
+            }
+        });
+        return button;
+    };
+
+    /**
+     * Where the guide stands at a stop: found by the room, or a spot picked in the 3D view.
+     *
+     * @param {Object} c The person.
+     * @param {number} i The stop's index.
+     * @param {Object} row The stop (rowsOf()).
+     * @returns {HTMLElement}
+     */
+    const standsAt = (c, i, row) => {
+        const select = document.createElement('select');
+        select.className = 'form-select form-select-sm w-auto';
+        select.dataset.key = `${c.id}|tour|${row.line}|at`;
+        select.add(new Option(str.editortourauto, '', false, !row.at));
+        if (row.at) {
+            select.add(new Option(`${str.editortourplace} (${row.at[0].toFixed(1)}, ${row.at[2].toFixed(1)})`, '@', false, true));
+        }
+        if (deps.view && deps.view.pickPoint) {
+            select.add(new Option(str.editortourpick, 'pick'));
+        }
+        select.addEventListener('change', () => {
+            if (select.value !== 'pick') {
+                tour(c.id, (x) => (select.value === '' ? standAt(x, i, null) : false));
+                return;
+            }
+            if (deps.announce) {
+                deps.announce(str.editorpatrolpickhint);
+            }
+            deps.view.pickPoint().then((at) => {
+                if (at === undefined) {
+                    // Another pick took over: it has the focus.
+                    return null;
+                }
+                if (at) {
+                    // The stop may have moved while the spot was picked.
+                    tour(c.id, (x) => standAt(x, stopsOf(x).findIndex((stop) => stop.line === row.line), at));
+                } else {
+                    refresh();
+                }
+                const back = region.querySelector(`[data-key="${CSS.escape(select.dataset.key)}"]`);
+                if (back) {
+                    back.focus();
+                }
+                return null;
+            }).catch(() => null);
+        });
+        return select;
+    };
+
+    /**
+     * The question a stop waits for: one of the activity's question tasks, or nothing.
+     *
+     * @param {Object} c The person.
+     * @param {number} i The stop's index.
+     * @param {Object} row The stop (rowsOf()).
+     * @returns {HTMLElement}
+     */
+    const waitsFor = (c, i, row) => {
+        const select = document.createElement('select');
+        select.className = 'form-select form-select-sm w-auto';
+        select.dataset.key = `${c.id}|tour|${row.line}|wait`;
+        const questions = questionsOf(model.getDocument().graph);
+        if (row.wait && !questions.some((q) => q.id === row.wait)) {
+            questions.push({id: row.wait, title: row.wait});
+        }
+        select.add(new Option(str.editortourwaitnone, '', false, !row.wait && !row.other));
+        if (row.other) {
+            // A condition of the author's own on the reply (set in the conversation).
+            select.add(new Option(str.editortourwaitother, '@', false, true));
+        }
+        questions.forEach((q) => select.add(new Option(q.title, q.id, false, q.id === row.wait)));
+        select.addEventListener('change', () => tour(c.id, (x) => (select.value === '@' ? false
+            : waitFor(x, i, select.value))));
+        return select;
+    };
+
+    /**
+     * One stop of a tour.
+     *
+     * @param {Object} c The person.
+     * @param {number} i The stop's index.
+     * @param {Object[]} rows The stops (rowsOf()).
+     * @returns {HTMLElement}
+     */
+    const stopOf = (c, i, rows) => {
+        const row = rows[i];
+        const key = `${c.id}|tour|${row.line}`;
+        const beside = rows[i + 1] || rows[i - 1];
+        const li = document.createElement('li');
+        const fieldset = document.createElement('fieldset');
+        fieldset.className = 'border rounded p-2 mb-2';
+        const legend = document.createElement('legend');
+        legend.className = 'small fw-bold float-none w-auto px-1 mb-0';
+        legend.textContent = str.editortourstop.replace('{$a}', String(i + 1));
+        const text = document.createElement('textarea');
+        text.className = 'form-control form-control-sm';
+        text.rows = 2;
+        text.value = row.text;
+        text.dataset.key = `${key}|text`;
+        text.addEventListener('change', () => talk(c.id, (x) => {
+            x.lines[row.line].text = text.value.trim();
+        }));
+        const fields = document.createElement('div');
+        fields.className = 'd-flex flex-wrap align-items-end';
+        const pointed = {point: row.point === null ? undefined : row.point};
+        fields.append(field(str.editorlinepoint, pointsAt(c, row.line, pointed, 'tourpoint')),
+            field(str.editortourstands, standsAt(c, i, row)), field(str.editortourwait, waitsFor(c, i, row)));
+        const buttons = document.createElement('div');
+        buttons.className = 'd-flex flex-wrap gap-1';
+        const up = tourButton(str.editortourup, `${key}|up`, () => tour(c.id, (x) => moveStop(x, i, -1, tourWords())),
+            undefined, [`${key}|down`]);
+        up.disabled = i === 0;
+        const down = tourButton(str.editortourdown, `${key}|down`, () => tour(c.id, (x) => moveStop(x, i, 1, tourWords())),
+            undefined, [`${key}|up`]);
+        down.disabled = i === rows.length - 1;
+        buttons.append(up, down, tourButton(str.editortourremove, `${key}|remove`,
+            () => tour(c.id, (x) => removeStop(x, i, tourWords())), 'btn-outline-danger',
+            [beside ? `${c.id}|tour|${beside.line}|remove` : '', `${c.id}|tour|add`]));
+        if (deps.tryTour && i > 0) {
+            buttons.append(tourButton(str.editortourtryfrom, `${key}|try`, () => deps.tryTour(c.id, row.line)));
+        }
+        fieldset.append(legend, field(str.editortoursays, text), fields);
+        const line = normalise(c.dialogue).lines[row.line];
+        if (line && (line.replies || []).length > MAX_REPLIES) {
+            fieldset.append(tooMany());
+        }
+        fieldset.append(buttons);
+        li.append(fieldset);
+        return li;
+    };
+
+    const tooMany = () => {
+        const p = document.createElement('p');
+        p.className = 'small text-danger mb-1';
+        p.textContent = str.editortourfull;
+        return p;
+    };
+
+    /**
+     * A person's tour: how the visitors go along, the stops, whether it counts as a task, and a way to try it. Closed until
+     * it is opened; a person with no tour has only "Add a stop" in it.
+     *
+     * @param {Object} c The person.
+     * @returns {HTMLElement|null} null in a room with nothing to stop at
+     */
+    const tourOf = (c) => {
+        const places = placesFor(c);
+        const rows = rowsOf(c);
+        if (!places.length && !rows.length) {
+            return null;
+        }
+        const box = document.createElement('details');
+        box.className = 'vrroom-editor-tour w-100 mt-1';
+        box.open = touropen.has(c.id);
+        box.addEventListener('toggle', () => (box.open ? touropen.add(c.id) : touropen.delete(c.id)));
+        const summary = document.createElement('summary');
+        summary.className = 'small';
+        summary.dataset.key = `${c.id}|tour`;
+        summary.textContent = rows.length ? `${str.editortour} (${rows.length})` : str.editortour;
+        box.append(summary);
+        if (rows.length) {
+            const along = document.createElement('select');
+            along.className = 'form-select form-select-sm w-auto';
+            along.dataset.key = `${c.id}|tour|along`;
+            ALONG.forEach((way) => along.add(new Option(str[`editortour_${way}`], way, false, c.tour.along === way)));
+            along.addEventListener('change', () => tour(c.id, (x) => {
+                x.tour.along = along.value;
+            }));
+            const list = document.createElement('ol');
+            list.className = 'list-unstyled mb-1';
+            rows.forEach((row, i) => list.append(stopOf(c, i, rows)));
+            box.append(field(str.editortourvisitors, along));
+            const d = normalise(c.dialogue);
+            if ((d.lines[d.start].replies || []).length > MAX_REPLIES) {
+                box.append(tooMany());
+            }
+            box.append(list);
+        }
+        if (places.length && rows.length < MAX_STOPS && Object.keys(normalise(c.dialogue).lines).length < MAX_LINES) {
+            const row = document.createElement('div');
+            row.className = 'd-flex flex-wrap align-items-end gap-1 mb-2';
+            const place = document.createElement('select');
+            place.className = 'form-select form-select-sm w-auto';
+            place.setAttribute('aria-label', str.editorlinepoint);
+            place.dataset.key = `${c.id}|tour|place`;
+            const used = rows.map((r) => r.point);
+            places.forEach((p) => place.add(new Option(p.name, p.id)));
+            const fresh = places.find((p) => !used.includes(p.id));
+            place.value = (fresh || places[0]).id;
+            row.append(place, tourButton(str.editortouradd, `${c.id}|tour|add`, () => tour(c.id, (x) =>
+                addStop(x, places.find((p) => p.id === place.value), tourWords())), 'btn-outline-primary'));
+            box.append(row);
+        }
+        if (rows.length) {
+            const counts = document.createElement('input');
+            counts.type = 'checkbox';
+            counts.className = 'form-check-input';
+            counts.checked = !!taskOf(model.getDocument().graph, c);
+            counts.dataset.key = `${c.id}|tour|task`;
+            counts.addEventListener('change', () => tour(c.id, (x, draft) => {
+                draft.graph.objectives = Array.isArray(draft.graph.objectives) ? draft.graph.objectives : [];
+                const task = taskOf(draft.graph, x);
+                if (counts.checked && !task) {
+                    draft.graph.objectives.push({id: model.newId('o'), type: 'interact', target: `${x.id}-${endingOf(x)}`,
+                        title: str.editortourtasktitle.replace('{$a}', x.name || ''), points: 1, required: true});
+                } else if (!counts.checked && task) {
+                    draft.graph.objectives.splice(draft.graph.objectives.indexOf(task), 1);
+                    deps.forgetTask(draft.graph, task.id);
+                }
+            }));
+            box.append(field(str.editortourtask, counts));
+            if (deps.tryTour) {
+                box.append(tourButton(str.editortourtry, `${c.id}|tour|try`, () => deps.tryTour(c.id, rows[0].line)));
+            }
+        }
+        return box;
+    };
+
+    /**
      * A person's AI card: persona and goal, and each enabled character brain's own fields (context.info.brains, from
      * brain::editor_fields()). Shown only while a brain is enabled; the scripted conversation stays as the fallback.
      *
@@ -1203,8 +1542,29 @@ export const init = (region, model, context, deps) => {
         return wrap;
     };
 
+    // A change made by leaving a field is stored while the mouse button is still down on another: drawing the list again then
+    // would take the button away before its click. It waits until the button is up and the click is done.
+    let pressed = false;
+    let waiting = false;
+    region.addEventListener('pointerdown', () => {
+        pressed = true;
+    });
+    const released = () => {
+        if (pressed) {
+            pressed = false;
+            window.setTimeout(() => {
+                if (waiting) {
+                    refresh();
+                }
+            }, 0);
+        }
+    };
+    window.addEventListener('pointerup', released);
+    window.addEventListener('pointercancel', released);
+
     const refresh = () => {
-        if (!ready) {
+        waiting = pressed;
+        if (!ready || pressed) {
             return;
         }
         const scene = sceneNow();
@@ -1303,7 +1663,14 @@ export const init = (region, model, context, deps) => {
             directions.checked = c.directions === true;
             directions.dataset.key = `${c.id}|directions`;
             directions.addEventListener('change', () => edit(c.id, 'directions', directions.checked));
-            li.append(field(str.editorcharacterline, line), field(str.editorcharacterdirections, directions), del);
+            const leads = document.createElement('input');
+            leads.type = 'checkbox';
+            leads.className = 'form-check-input';
+            leads.checked = c.leads === true;
+            leads.dataset.key = `${c.id}|leads`;
+            leads.addEventListener('change', () => edit(c.id, 'leads', leads.checked));
+            li.append(field(str.editorcharacterline, line), field(str.editorcharacterdirections, directions),
+                field(str.editorcharacterleads, leads), del);
             const near = crowdedWith(scene.characters || [], c);
             if (near.length) {
                 const warn = document.createElement('p');
@@ -1314,6 +1681,7 @@ export const init = (region, model, context, deps) => {
             }
             li.append(lookOf(c));
             li.append(routineOf(c));
+            li.append(...[tourOf(c)].filter((el) => el));
             li.append(...placeNotes(c, spots, seated));
             li.append(conversation(c));
             const ai = aiCardOf(c);

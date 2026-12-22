@@ -26,7 +26,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {normalise, order, lineTitle, endingId, endingName, addLine, removeLine, endings, unreachable, problems, targets, saved,
+import {forgetPlaces, normalise, order, lineTitle, endingId, endingName, addLine, removeLine, endings, unreachable, problems, targets, saved,
     MAX_LINES} from '../../amd/src/editor_dialogue-lazy.js';
 
 const checkin = () => normalise({start: 'a', lines: {
@@ -114,4 +114,14 @@ test('a start chosen by condition survives the form: kept, shown from its last e
     assert.deepEqual(kept.start, starts, 'saved with its starts');
     assert.equal('starts' in kept, false);
     assert.deepEqual(saved(normalise({start: 'a', lines: {a: {text: 'Hi'}}})), {start: 'a', lines: {a: {text: 'Hi'}}});
+});
+
+test('a thing taken out of the room: no line points at it or leads there, and the lines keep their words', () => {
+    const lines = {a: {text: 'There.', gesture: 'point', point: 'vase', lead: true}, b: {text: 'Here.', point: [1, 2, 3]},
+        c: {text: 'That.', gesture: 'point', point: 'lamp'}};
+    const scene = {characters: [{id: 'x', dialogue: {start: 'a', lines}}], places: [{id: 'vase', name: 'Vase'}, {id: 'lamp'}]};
+    forgetPlaces([scene, null, {}], ['vase']);
+    assert.deepEqual(lines, {a: {text: 'There.', gesture: 'point'}, b: {text: 'Here.', point: [1, 2, 3]},
+        c: {text: 'That.', gesture: 'point', point: 'lamp'}});
+    assert.deepEqual(scene.places, [{id: 'lamp'}]);
 });

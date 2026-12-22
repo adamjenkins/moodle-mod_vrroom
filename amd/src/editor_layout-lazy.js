@@ -29,6 +29,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {forgetPlaces} from 'mod_vrroom/editor_dialogue-lazy';
+
 /**
  * How far (metres) start points and zone centres stay inside the bounds: the 3D room's own
  * walking margin (vrroomruntime_builtin/controls MARGIN), so a student can stand there.
@@ -450,12 +452,13 @@ export const graphReferences = (doc, ids, sceneids = new Set()) => {
 };
 
 /**
- * Drop ids from the tasks' hidden-at-start list (changes the document).
+ * Drop ids from the tasks' hidden-at-start list, and from what people's lines point at (changes the document).
  *
  * @param {Object} doc Draft document.
  * @param {Set<string>} ids Ids that are gone.
  */
 export const forgetIds = (doc, ids) => {
+    forgetPlaces(doc.scenes, Array.from(ids, String));
     if (doc.graph && Array.isArray(doc.graph.hidden)) {
         doc.graph.hidden = doc.graph.hidden.filter((id) => !ids.has(String(id)));
     }

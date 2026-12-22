@@ -117,8 +117,9 @@ final class room_characters {
         $text = fn(string $key): string => get_string($key, 'mod_vrroom');
         foreach ($people as &$person) {
             $person['name'] = $text($person['name']);
-            // New people give directions ("Where is...?").
+            // New people give directions ("Where is...?") and lead the way.
             $person['directions'] = true;
+            $person['leads'] = true;
             foreach ($person['dialogue']['lines'] as &$line) {
                 $line['text'] = $text($line['text']);
                 foreach ($line['replies'] as &$reply) {

@@ -37,6 +37,7 @@ import {carryablesOf, lookablesOf, rolesOf, setTaskRoles} from 'mod_vrroom/edito
 import {itemOptions} from 'mod_vrroom/editor_items-lazy';
 import {validate, PROBLEM_KEYS} from 'vrroomruntime_builtin/graph';
 import {text} from 'vrroomruntime_builtin/problems';
+import {forgetTask} from 'mod_vrroom/editor_tour-lazy';
 
 /** Objective types, in menu order. */
 const TYPES = ['visit_zone', 'interact', 'answer_question', 'collect', 'sequence', 'meter_reached', 'together'];
@@ -296,7 +297,7 @@ const removeSlot = (draft, slot) => {
  * @param {Object} graph The draft graph.
  * @param {string} id Objective id.
  */
-const removeObjectiveRefs = (graph, id) => {
+export const removeObjectiveRefs = (graph, id) => {
     graph.objectives.forEach((o) => {
         if (!isObject(o)) {
             return;
@@ -1526,6 +1527,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                     }
                     if (typeof o.id === 'string') {
                         removeObjectiveRefs(graph, o.id);
+                        // No stop of a tour waits for it any more.
+                        forgetTask(draft.scenes, o.id);
                     }
                 });
                 break;
