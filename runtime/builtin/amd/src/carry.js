@@ -669,6 +669,55 @@ export const createCarry = (THREE, o) => {
         bar = null;
     };
 
+    /**
+     * The X key: put what is held on the surface ahead and below (else drop it), or take the nearest thing in view.
+     */
+    const putOrTake = () => {
+        if (held) {
+            // On the surface ahead and below.
+            const eye = o.camera.getWorldPosition(new THREE.Vector3());
+            const ahead = o.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
+            const from = eye.clone().addScaledVector(ahead, Math.min(PUT_AHEAD, reach()));
+            raycaster.set(from, new THREE.Vector3(0, -1, 0));
+            raycaster.far = 3;
+            const point = firstSurface();
+            if (point) {
+                api.put(point);
+            } else {
+                api.drop();
+            }
+        } else {
+            const key = nearestInView();
+            if (!key) {
+                o.say('carrynothing');
+            } else {
+                take(key);
+            }
+        }
+    };
+
+    /**
+     * The turn keys and the hold keys, for what is held in the view (not in a headset's hand).
+     *
+     * @param {KeyboardEvent} e
+     * @returns {boolean} whether it was one of them
+     */
+    const turnOrMove = (e) => {
+        if (!held || held.hand) {
+            return false;
+        }
+        if (TURN_KEYS[e.code]) {
+            api.turn(TURN_KEYS[e.code], e.shiftKey ? 90 : TURN_STEP);
+            return true;
+        }
+        // Not Page Up and Page Down: at a lectern they turn the slides.
+        const along = {Period: [1, 0], Comma: [-1, 0], KeyY: [0, 1], KeyH: [0, -1]}[e.code];
+        if (along) {
+            api.move(along[0], along[1]);
+        }
+        return !!along;
+    };
+
     const api = {
         /**
          * What this visitor holds (its key), or null.
@@ -953,36 +1002,14 @@ export const createCarry = (THREE, o) => {
                 e.preventDefault();
                 return true;
             }
-            if (held && !held.hand && TURN_KEYS[e.code]) {
-                api.turn(TURN_KEYS[e.code], e.shiftKey ? 90 : TURN_STEP);
-            } else if (held && !held.hand && ['Comma', 'Period', 'KeyY', 'KeyH'].includes(e.code)) {
-                // Not Page Up and Page Down: at a lectern they turn the slides.
-                const along = {Period: [1, 0], Comma: [-1, 0], KeyY: [0, 1], KeyH: [0, -1]}[e.code];
-                api.move(along[0], along[1]);
-            } else if (e.repeat) {
+            if (turnOrMove(e)) {
+                e.preventDefault();
+                return true;
+            }
+            if (e.repeat) {
                 return false;
             } else if (e.code === 'KeyX') {
-                if (held) {
-                    // On the surface ahead and below.
-                    const eye = o.camera.getWorldPosition(new THREE.Vector3());
-                    const ahead = o.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
-                    const from = eye.clone().addScaledVector(ahead, Math.min(PUT_AHEAD, reach()));
-                    raycaster.set(from, new THREE.Vector3(0, -1, 0));
-                    raycaster.far = 3;
-                    const point = firstSurface();
-                    if (point) {
-                        api.put(point);
-                    } else {
-                        api.drop();
-                    }
-                } else {
-                    const key = nearestInView();
-                    if (!key) {
-                        o.say('carrynothing');
-                    } else {
-                        take(key);
-                    }
-                }
+                putOrTake();
             } else if (e.code === 'Backspace' && held) {
                 api.drop();
             } else if (e.code === 'KeyP' && held) {

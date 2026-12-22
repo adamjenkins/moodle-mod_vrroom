@@ -1181,6 +1181,27 @@ export const init = (region, model, context, deps) => {
         const spots = spotsOf(scene);
         // One person a seat: a later person on a seat an earlier one takes stands beside it in the room (characters.js).
         const seated = new Map();
+        /**
+         * Where a person off a spot stands and faces, typed: x, y, z and yaw.
+         *
+         * @param {HTMLElement} li Their row (the fields are added to it).
+         * @param {Object} c The person.
+         */
+        const addPosition = (li, c) => {
+            const pos = (c.place && Array.isArray(c.place.position)) ? c.place.position : [0, 0, 0];
+            [['x', 0, str.editorpositionx], ['y', 1, str.editorpositiony], ['z', 2, str.editorpositionz],
+                ['yaw', -1, str.editoryaw]].forEach(([key, i, label]) => {
+                const n = document.createElement('input');
+                n.type = 'number';
+                n.step = key === 'yaw' ? '1' : '0.1';
+                n.className = 'form-control form-control-sm';
+                n.style.width = '6rem';
+                n.value = String(i < 0 ? Number(c.place && c.place.yaw) || 0 : Number(pos[i]) || 0);
+                n.dataset.key = `${c.id}|${key}`;
+                n.addEventListener('change', () => edit(c.id, key, n.value));
+                li.append(field(label, n));
+            });
+        };
         peopleOf(scene).forEach((c) => {
             const li = document.createElement('li');
             li.className = 'd-flex flex-wrap align-items-end py-1 border-bottom';
@@ -1220,19 +1241,7 @@ export const init = (region, model, context, deps) => {
                 field(str.editorcharacterplace, place));
             // Off a spot: where they stand and face, typed (the 3D view's "Here" fills them in too).
             if (!(c.place && c.place.spot)) {
-                const pos = (c.place && Array.isArray(c.place.position)) ? c.place.position : [0, 0, 0];
-                [['x', 0, str.editorpositionx], ['y', 1, str.editorpositiony], ['z', 2, str.editorpositionz],
-                    ['yaw', -1, str.editoryaw]].forEach(([key, i, label]) => {
-                    const n = document.createElement('input');
-                    n.type = 'number';
-                    n.step = key === 'yaw' ? '1' : '0.1';
-                    n.className = 'form-control form-control-sm';
-                    n.style.width = '6rem';
-                    n.value = String(i < 0 ? Number(c.place && c.place.yaw) || 0 : Number(pos[i]) || 0);
-                    n.dataset.key = `${c.id}|${key}`;
-                    n.addEventListener('change', () => edit(c.id, key, n.value));
-                    li.append(field(label, n));
-                });
+                addPosition(li, c);
             }
             li.append(field(str.editorcharacterline, line), del);
             const near = crowdedWith(scene.characters || [], c);

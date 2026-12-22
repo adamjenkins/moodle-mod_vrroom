@@ -3118,24 +3118,67 @@ export const attach = (camera, canvas, options = {}) => {
         shift = false;
     });
 
+    /**
+     * Put the walker (or a flier, in a fly-only room) at a floor position (see teleport()).
+     *
+     * @param {number[]} pos [x, y, z]
+     */
+    const landAt = (pos) => {
+        const wm = walkmesh();
+        if (wm) {
+            const wanted = Number(pos[1]);
+            const level = pos[1] !== null && Number.isFinite(wanted) ? wanted : 0;
+            position.set(Number(pos[0]) || 0, level, Number(pos[2]) || 0);
+            clamp(position);
+            // Walk-mesh floor near the level asked for (not a gallery 2.8 m above an off-mesh ground point),
+            // else close by on that level, else (an authored point well off the mesh) the floor there.
+            const near = meshNear(wm, position.x, position.z, level, LAND_WITHIN);
+            if (near) {
+                position.set(near[0], near[1], near[2]);
+            } else {
+                const y = wm.heightAt(position.x, position.z, level);
+                position.y = y === null ? level : y;
+            }
+            lastgood = null;
+            held = null;
+        } else {
+            // A fly-only room has no floor: the point is where the flier hangs.
+            position.set(Number(pos[0]) || 0, flyonly ? Number(pos[1]) || 0 : 0, Number(pos[2]) || 0);
+            clamp(position);
+            keepOut();
+        }
+        showny = position.y;
+    };
+
+    /**
+     * A finger touches the canvas: it is counted, and the second one starts a pinch.
+     *
+     * @param {PointerEvent} e
+     * @returns {boolean} whether a pinch started
+     */
+    const touchDown = (e) => {
+        if (options.onTouch) {
+            options.onTouch();
+        }
+        touches.set(e.pointerId, {x: e.clientX, y: e.clientY});
+        if (walk || touches.size !== 2) {
+            return false;
+        }
+        // Two fingers: a pinch zooms; it is no drag and no tap (a slide by the first finger ends).
+        const [a, b] = Array.from(touches.values());
+        pinch = {distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y))};
+        endSlide();
+        drag = null;
+        return true;
+    };
+
     // Pointer on the canvas: drag to look, click or tap to act or walk.
     listen(canvas, 'pointerdown', (e) => {
         if (!enabled) {
             return;
         }
-        if (e.pointerType === 'touch' && options.onTouch) {
-            options.onTouch();
-        }
-        if (e.pointerType === 'touch') {
-            touches.set(e.pointerId, {x: e.clientX, y: e.clientY});
-            if (!walk && touches.size === 2) {
-                // Two fingers: a pinch zooms; it is no drag and no tap (a slide by the first finger ends).
-                const [a, b] = Array.from(touches.values());
-                pinch = {distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y))};
-                endSlide();
-                drag = null;
-                return;
-            }
+        if (e.pointerType === 'touch' && touchDown(e)) {
+            return;
         }
         // While something is carried, a right-button or Shift drag turns it (options.holding, options.onDragTurn).
         const holding = typeof options.holding === 'function' && options.holding();
@@ -3172,6 +3215,56 @@ export const attach = (camera, canvas, options = {}) => {
         }
         pinch.distance = distance;
     };
+    /**
+     * A move of a drag that began on a thing to slide.
+     *
+     * @param {PointerEvent} e
+     * @returns {boolean} whether the drag slides, or may yet (it is no look then)
+     */
+    const slideMove = (e) => {
+        if (drag.slide === 'maybe' && drag.moved >= CLICK) {
+            // The press was on a thing to slide: it slides from here (taken by the point pressed), the view stays.
+            const began = typeof options.onSlideStart === 'function' && options.onSlideStart(ndc(drag.x, drag.y));
+            drag.slide = began ? 'on' : null;
+            if (began) {
+                turning = null;
+                if (canvas.classList) {
+                    canvas.classList.add('vrroom-sliding');
+                }
+            }
+        }
+        if (drag.slide === 'on') {
+            if (typeof options.onSlide === 'function') {
+                options.onSlide(ndc(e.clientX, e.clientY));
+            }
+            return true;
+        }
+        // Not yet a drag: neither a slide nor a look.
+        return drag.slide === 'maybe';
+    };
+    /**
+     * A move of a drag that looks round.
+     *
+     * @param {number} dx Pixels since the last move.
+     * @param {number} dy
+     */
+    const lookMove = (dx, dy) => {
+        turning = null;
+        if (route) {
+            // The visitor looks round during a walk: their look wins until the walk ends.
+            route.userlook = true;
+        }
+        const turn = (invertx ? -dx : dx) * LOOK;
+        if (motion.on && motion.offset !== null) {
+            // The device sets the view; dragging turns it on top of that.
+            motion.offset -= turn;
+        } else {
+            yaw -= turn;
+        }
+        if (!locky && !motion.on) {
+            pitch = Math.max(-pitchlimit, Math.min(pitchlimit, pitch - (inverty ? -dy : dy) * LOOK));
+        }
+    };
     // Told at each teleport (options.onTeleport), or nothing.
     const tellTeleport = typeof options.onTeleport === 'function' ? options.onTeleport : () => null;
     listen(canvas, 'pointermove', (e) => {
@@ -3200,43 +3293,11 @@ export const attach = (camera, canvas, options = {}) => {
             }
             return;
         }
-        if (drag.slide === 'maybe' && drag.moved >= CLICK) {
-            // The press was on a thing to slide: it slides from here (taken by the point pressed), the view stays.
-            const began = typeof options.onSlideStart === 'function' && options.onSlideStart(ndc(drag.x, drag.y));
-            drag.slide = began ? 'on' : null;
-            if (began) {
-                turning = null;
-                if (canvas.classList) {
-                    canvas.classList.add('vrroom-sliding');
-                }
-            }
-        }
-        if (drag.slide === 'on') {
-            if (typeof options.onSlide === 'function') {
-                options.onSlide(ndc(e.clientX, e.clientY));
-            }
-            return;
-        }
-        if (drag.slide === 'maybe') {
-            // Not yet a drag: neither a slide nor a look.
+        if (slideMove(e)) {
             return;
         }
         if (drag.moved >= CLICK) {
-            turning = null;
-            if (route) {
-                // The visitor looks round during a walk: their look wins until the walk ends.
-                route.userlook = true;
-            }
-            const turn = (invertx ? -dx : dx) * LOOK;
-            if (motion.on && motion.offset !== null) {
-                // The device sets the view; dragging turns it on top of that.
-                motion.offset -= turn;
-            } else {
-                yaw -= turn;
-            }
-            if (!locky && !motion.on) {
-                pitch = Math.max(-pitchlimit, Math.min(pitchlimit, pitch - (inverty ? -dy : dy) * LOOK));
-            }
+            lookMove(dx, dy);
         }
     });
     /**
@@ -3570,30 +3631,7 @@ export const attach = (camera, canvas, options = {}) => {
                 setMovement('walk', false);
             }
             if (Array.isArray(pos) && pos.length === 3) {
-                const wm = walkmesh();
-                if (wm) {
-                    const wanted = Number(pos[1]);
-                    const level = pos[1] !== null && Number.isFinite(wanted) ? wanted : 0;
-                    position.set(Number(pos[0]) || 0, level, Number(pos[2]) || 0);
-                    clamp(position);
-                    // Walk-mesh floor near the level asked for (not a gallery 2.8 m above an off-mesh ground point),
-                    // else close by on that level, else (an authored point well off the mesh) the floor there.
-                    const near = meshNear(wm, position.x, position.z, level, LAND_WITHIN);
-                    if (near) {
-                        position.set(near[0], near[1], near[2]);
-                    } else {
-                        const y = wm.heightAt(position.x, position.z, level);
-                        position.y = y === null ? level : y;
-                    }
-                    lastgood = null;
-                    held = null;
-                } else {
-                    // A fly-only room has no floor: the point is where the flier hangs.
-                    position.set(Number(pos[0]) || 0, flyonly ? Number(pos[1]) || 0 : 0, Number(pos[2]) || 0);
-                    clamp(position);
-                    keepOut();
-                }
-                showny = position.y;
+                landAt(pos);
             }
             if (yawdeg !== null && yawdeg !== undefined && Number.isFinite(Number(yawdeg))) {
                 yaw = Number(yawdeg) * Math.PI / 180;

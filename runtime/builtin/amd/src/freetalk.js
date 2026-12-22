@@ -62,10 +62,11 @@ export const withTimeout = (value, ms, timers = globalThis) => new Promise((reso
     Promise.resolve(value).then((result) => {
         timers.clearTimeout(timer);
         resolve(result);
+        return undefined;
     }, (error) => {
         timers.clearTimeout(timer);
         reject(error);
-    });
+    }).catch(reject);
 });
 
 /**
@@ -85,7 +86,7 @@ export const createClock = () => {
                 holds--;
                 tell();
             };
-            Promise.resolve(promise).then(release, release);
+            Promise.resolve(promise).then(release, release).catch(() => undefined);
             return promise;
         },
         held: () => holds > 0,
@@ -139,12 +140,13 @@ export const withHeldTimeout = (value, ms, timers, clock) => new Promise((resolv
             finish();
             resolve(result);
         }
+        return undefined;
     }, (error) => {
         if (!over) {
             finish();
             reject(error);
         }
-    });
+    }).catch(reject);
 });
 
 /**

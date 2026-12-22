@@ -2089,7 +2089,6 @@ const beardMaterial = (kit, spec, options) => {
  * @param {Object} options {material, skin, look}
  * @returns {Object|null} {face, lower}, or null (no facial hair, or no style this module knows).
  */
-// eslint-disable-next-line complexity
 export const buildBeard = (kit, style, shape, options) => {
     const layered = Array.isArray(style);
     const styles = (layered ? style : [style]).filter((name, i, list) => typeof name === 'string' &&
