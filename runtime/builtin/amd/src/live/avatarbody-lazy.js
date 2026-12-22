@@ -715,6 +715,9 @@ export const LEG_SIDES = Object.freeze({near: 24, far: 10});
 /** Distances (m) from the camera where a limb changes to the far mesh, and back (createSweep()). */
 export const LIMB_LOD = Object.freeze({far: 7, near: 6});
 
+/** How far (m) a joint may be from where its limb was last swept for the limb to sit a frame out (createSweep()). */
+const LIMB_STILL = 0.005;
+
 /**
  * The shape of the swept arm (m, before limbThickness): the shoulder's round cap, the upper arm's outline from the
  * shoulder to above the elbow, how far either side of the elbow and the wrist the bend is rounded, the forearm's outline
@@ -927,7 +930,7 @@ const blendNormal = (blends, ring, p, nm, o) => {
  * @param {number[]} parts Per segment (one fewer than the rings), its material slot.
  * @param {number} slots How many material slots.
  * @param {Object} sides {near, far}: sides round the limb near and far (LIMB_SIDES, LEG_SIDES).
- * @returns {Object} {mesh, geometries, setMaterials(list), due(), bound(points, pad), set(rings), dispose()}
+ * @returns {Object} {mesh, geometries, setMaterials(list), due(points), bound(points, pad), set(rings), dispose()}
  */
 export const createSweep = (THREE, name, parts, slots, sides = LIMB_SIDES) => {
     const count = parts.length + 1;
@@ -977,6 +980,9 @@ export const createSweep = (THREE, name, parts, slots, sides = LIMB_SIDES) => {
     let drawn = false;
     let everdrawn = false;
     let tick = 0;
+    // The joints it was last swept through. Its shape is in room coordinates: left out while the body goes on, it stays
+    // behind (at two frames a second a walker's legs were half a metre behind the walker, 2026-12-22).
+    let swept = null;
     const seen = new THREE.Vector3();
     const eye = new THREE.Vector3();
     mesh.onBeforeRender = (renderer, scene, camera) => {
@@ -1028,13 +1034,14 @@ export const createSweep = (THREE, name, parts, slots, sides = LIMB_SIDES) => {
         },
 
         /**
-         * Whether the limb is to be swept this frame (call once a frame, then set() if so, else bound()): not when it
-         * was not drawn last frame (behind the viewer, culled), nor on every other frame far away. Also picks the near
-         * or far mesh.
+         * Whether the limb is to be swept this frame (call once a frame, then set() if so, else bound()): while it keeps
+         * still (LIMB_STILL), not when it was not drawn last frame (behind the viewer, culled), nor on every other frame
+         * far away. Also picks the near or far mesh.
          *
+         * @param {number[][]} points Its joints now [x, y, z], as many each time or it is swept.
          * @returns {boolean}
          */
-        due() {
+        due(points) {
             const previous = current;
             if (distance > LIMB_LOD.far) {
                 current = far;
@@ -1043,8 +1050,13 @@ export const createSweep = (THREE, name, parts, slots, sides = LIMB_SIDES) => {
             }
             mesh.geometry = current.geometry;
             tick++;
-            const skip = previous === current && everdrawn && (!drawn || (current === far && tick % 2 === 1));
+            const still = swept !== null && swept.length === points.length && points.every((c, i) =>
+                Math.hypot(c[0] - swept[i][0], c[1] - swept[i][1], c[2] - swept[i][2]) <= LIMB_STILL);
+            const skip = still && previous === current && everdrawn && (!drawn || (current === far && tick % 2 === 1));
             drawn = false;
+            if (!skip) {
+                swept = points.map((c) => c.slice());
+            }
             return !skip;
         },
 
@@ -1727,7 +1739,8 @@ export const createUpperBody = (THREE, materials) => {
             arm.wrist = wristmaterial;
             apply();
         }
-        if (arm.sweep.due()) {
+        const points = hand ? [shoulder, solved.elbow, solved.wrist, hand.centre] : [shoulder, solved.elbow, solved.wrist];
+        if (arm.sweep.due(points)) {
             // The shoulder takes the torso's shading, and the wrist the palm's where the hand gives its surface.
             const blends = [{from: 1, to: ARM_SHAPE.blendrings, at: frame.torso}];
             if (hand && typeof hand.surface === 'function') {
@@ -1737,8 +1750,7 @@ export const createUpperBody = (THREE, materials) => {
                 stretch: solved.stretch, forward: bodyPoint([0, 0, 0], yaw, [0, 0, -1]), hand: hand, inward: frame.inward,
                 up: frame.up, lip: (mats.cuff || mats.accent) !== mats.skin}), blends);
         } else {
-            arm.sweep.bound(hand ? [shoulder, solved.elbow, solved.wrist, hand.centre] : [shoulder, solved.elbow, solved.wrist],
-                ARM_SHAPE.cap * thick);
+            arm.sweep.bound(points, ARM_SHAPE.cap * thick);
         }
     };
 
@@ -2207,11 +2219,12 @@ export const createLowerBody = (THREE, materials) => {
                 lay(leg.thigh, hip, solved.elbow, LEG.thighradius * thick);
                 place(leg.knee, solved.elbow, LEG.kneeradius * thick);
                 lay(leg.shin, solved.elbow, solved.wrist, LEG.shinradius * thick);
-                if (leg.sweep.due()) {
+                const points = [hip, solved.elbow, solved.wrist];
+                if (leg.sweep.due(points)) {
                     leg.sweep.set(legRings({hip: hip, knee: solved.elbow, ankle: solved.wrist, thick: thick,
                         forward: bodyPoint([0, 0, 0], yaw, [0, 0, -1])}));
                 } else {
-                    leg.sweep.bound([hip, solved.elbow, solved.wrist], LEG_SHAPE.cap * thick);
+                    leg.sweep.bound(points, LEG_SHAPE.cap * thick);
                 }
                 leg.hem.visible = !!mats.hem;
                 place(leg.ankle, solved.wrist, LEG.shinend * thick * 1.02);
