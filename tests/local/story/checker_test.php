@@ -256,6 +256,48 @@ final class checker_test extends \basic_testcase {
     }
 
     /**
+     * Somebody hidden cannot be talked to: a required talk with them can be done only once a rule shows them; nor can somebody
+     * a rule has moved into a closed zone. Whoever walks about and is moved is told of: not in a live room.
+     */
+    public function test_people_hidden_and_moved(): void {
+        $person = fn(string $id, float $x) => ['id' => $id, 'name' => ucfirst($id), 'place' => ['position' => [$x, 0, 1]],
+            'dialogue' => ['start' => 'a', 'lines' => ['a' => ['text' => 'Hi', 'replies' => [['text' => 'Bye', 'end' => 'Bye']]]]]];
+        $scene = ['schema' => 'vrroom-scene/1', 'spawn' => [['id' => 's', 'position' => [0, 0, 0], 'yaw' => 0]],
+            'zones' => [['id' => 'z', 'name' => 'Office', 'center' => [20, 1, 0], 'size' => [6, 3, 6]]],
+            'characters' => [$person('kai', 1), $person('mika', 3)]];
+        $task = fn(string $id) => ['id' => 'o-' . $id, 'type' => 'interact', 'title' => $id, 'target' => $id . '-Bye',
+            'required' => true];
+        $on = ['on' => 'event', 'verb' => 'interacted', 'type' => 'object', 'id' => 'mika-Bye'];
+        $graph = ['schema' => 'vrroom-graph/1', 'hidden' => ['kai'], 'objectives' => [$task('kai'), $task('mika')], 'rules' => []];
+        $codes = fn(array $scene, array $graph) => array_map(
+            fn($line) => implode(' ', array_slice(explode(' ', $line), 0, 2)),
+            self::found(['scenes' => [$scene], 'graph' => $graph], true)
+        );
+        $this->assertContains('error task_unreachable', $codes($scene, $graph));
+
+        $graph['rules'][] = ['id' => 'r', 'on' => $on, 'actions' => [['do' => 'show', 'target' => 'kai'],
+            ['do' => 'teleport', 'character' => 'kai', 'target' => 'z']]];
+        $this->assertSame([], $codes($scene, $graph));
+
+        $scene['characters'][0]['leads'] = true;
+        $this->assertSame(['notice move_alone'], $codes($scene, $graph));
+
+        // Shown as a zone is entered, which the check does not play: he may come.
+        $entered = ['on' => 'event', 'verb' => 'entered', 'type' => 'zone', 'id' => 'z'];
+        $this->assertSame([], $codes($scene, ['rules' => [['id' => 'r', 'on' => $entered, 'actions' => [
+            ['do' => 'show', 'target' => 'kai']]]]] + $graph));
+
+        // He goes as Mika has been talked to: whoever talks to Mika first cannot talk to him any more.
+        $this->assertContains('error dead_end', $codes($scene, ['hidden' => [], 'rules' => [['id' => 'r', 'on' => $on,
+            'actions' => [['do' => 'hide', 'target' => 'kai']]]]] + $graph));
+
+        // The office is closed for good: he is out of reach there.
+        $scene['houserules'] = [['id' => 'h', 'name' => 'Closed', 'zone' => 'z', 'strikes' => 3,
+            'from' => [['ending' => 'mika-Bye']]]];
+        $this->assertContains('error task_unreachable', $codes($scene, $graph));
+    }
+
+    /**
      * What a reply counts as is a step of the story like an ending: a required task on it can be done, and one that nothing
      * uses is told of.
      */

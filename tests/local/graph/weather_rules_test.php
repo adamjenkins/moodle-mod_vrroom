@@ -86,6 +86,20 @@ final class weather_rules_test extends \advanced_testcase {
     }
 
     /**
+     * The attempt state says where the people stand whom a rule moved, as only the server sees what a group does together; it
+     * says nothing of them while nobody was moved.
+     */
+    public function test_the_state_carries_where_moved_people_stand(): void {
+        $graph = ['schema' => 'vrroom-graph/1', 'objectives' => [], 'rules' => [['id' => 'r', 'on' => ['on' => 'start'],
+            'actions' => [['do' => 'teleport', 'character' => 'kai', 'target' => 's-2']]]]];
+        $state = attempt_manager::build_state(7, 'inprogress', 1, (new evaluator($graph))->evaluate([]), 0);
+        $state = external_api::clean_returnvalue(helper::attempt_state_structure(), $state);
+        $this->assertSame([['id' => 'kai', 'place' => 's-2']], $state['people']);
+        $still = attempt_manager::build_state(7, 'inprogress', 1, (new evaluator(['rules' => []] + $graph))->evaluate([]), 0);
+        $this->assertArrayNotHasKey('people', $still);
+    }
+
+    /**
      * The editor is told the weathers a pack room declares, for the rules editor's weather action.
      */
     public function test_the_editor_gets_the_room_weathers(): void {

@@ -78,6 +78,9 @@ final class graph_validator {
     /** @var bool A hide action knows keepdone: a task that is completed stays in the student's list. */
     public const KEEPS_DONE = true;
 
+    /** @var int Longest a person takes to come or go (over, on show and hide; a thing does so at once), in seconds. */
+    public const MAX_FADE = 10;
+
     /** @var string[] The actions the page can keep back for some seconds: what a student sees, hears or is told. */
     public const DELAYED = ['show', 'hide', 'give', 'take', 'teleport', 'play_media', 'open_question', 'say', 'sound', 'light',
         'scale'];
@@ -997,6 +1000,20 @@ final class graph_validator {
             case 'play_media':
                 if (!self::is_id($action['target'] ?? null)) {
                     $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.target");
+                }
+                if ($do === 'teleport' && array_key_exists('character', $action) && !self::is_id($action['character'])) {
+                    // A person of the room to move, not the student; where to: a start point or a zone of that room.
+                    $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.character");
+                }
+                if (
+                    in_array($do, ['show', 'hide'], true) && array_key_exists('over', $action)
+                        && (!self::is_number($action['over']) || $action['over'] < 0 || $action['over'] > self::MAX_FADE)
+                ) {
+                    $errors[] = get_string(
+                        'graphcheck_weatherfade',
+                        'mod_vrroom',
+                        (object)['where' => "{$where}.over", 'max' => self::MAX_FADE]
+                    );
                 }
                 break;
             case 'unlock':

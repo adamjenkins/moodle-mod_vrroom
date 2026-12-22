@@ -1,0 +1,72 @@
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * The people of the list view as the rules have them: somebody hidden is not in the list, and where a rule has sent somebody is
+ * where directions find them.
+ *
+ * @module     vrroomruntime_builtin/listpeople
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {placeOf, placeSent} from 'vrroomruntime_builtin/characters';
+import {plainText} from 'vrroomruntime_builtin/util';
+
+/**
+ * Take out of the list whoever a rule has hidden, and put back whoever it shows again. A talk with one who goes is over; it
+ * begins anew when they are back.
+ *
+ * @param {HTMLElement} listview The list.
+ * @param {Set<string>} hidden Ids of all that is hidden.
+ * @param {Object} on {end(id) (their talk is over), say(name, gone) (to a screen reader)}
+ */
+export const showPeople = (listview, hidden, on) => {
+    listview.querySelectorAll('[data-region="vrroom-list-person"]').forEach((person) => {
+        const gone = hidden.has(person.dataset.person);
+        if (gone === person.hidden) {
+            return;
+        }
+        const list = person.parentElement;
+        if (gone && person.contains(document.activeElement) && list) {
+            // To the list of people, which has the heading's name.
+            list.setAttribute('tabindex', '-1');
+            list.focus();
+        }
+        person.hidden = gone;
+        if (gone) {
+            on.end(person.dataset.person);
+            person.querySelector('[data-region="vrroom-list-talk"]').replaceChildren();
+        }
+        on.say(person.querySelector('strong').textContent, gone);
+    });
+};
+
+/**
+ * Where the people of a room stand now, for directions.
+ *
+ * @param {Object|null} scene The room.
+ * @param {Object} state {hidden (Set), people (id → where a rule sent them)}: session.getState().
+ * @returns {Object[]} [{id, name, directions, at, yaw (radians)}]
+ */
+export const whereaboutsOf = (scene, state) => (scene && Array.isArray(scene.characters) ? scene.characters : [])
+    .filter((c) => c.place && !state.hidden.has(String(c.id))).map((c) => {
+        const own = placeOf(c, scene.environment);
+        const place = (state.people || {})[c.id];
+        const sent = place ? placeSent(scene, place) : null;
+        return {id: String(c.id), name: plainText(c.name || ''), directions: c.directions === true,
+            at: sent ? sent.at : [own.position[0], own.floor, own.position[2]],
+            yaw: (sent && sent.yaw !== null ? sent.yaw : own.yaw) * Math.PI / 180};
+    });

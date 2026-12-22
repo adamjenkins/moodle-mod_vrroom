@@ -39,12 +39,20 @@ const CHANGES = {
 };
 
 /**
+ * Whether an effect moves the student (one that names a person moves them).
+ *
+ * @param {Object} effect
+ * @returns {boolean}
+ */
+const isMove = (effect) => effect.do === 'teleport' && !effect.character;
+
+/**
  * What waits in one view of an attempt.
  *
  * @param {Function} due due(effects): these are done now; what they change is no longer kept back.
  * @param {Object} [timers] {set(fn, ms), clear(id)}: the clock, for tests.
  * @returns {Object} {keep(effects, sets) → the effects to do at once, before(set, ids) → ids as they were,
- *     move() → where a waiting move leads or null, now(), forget()}
+ *     places(places) → where moved people stand as they were, move() → where a waiting move leads or null, now(), forget()}
  */
 export const createLate = (due, timers = {set: (fn, ms) => window.setTimeout(fn, ms), clear: (id) => window.clearTimeout(id)}) => {
     // In the order they came: {effect, timer, was (whether the id was in its set before)}.
@@ -53,25 +61,48 @@ export const createLate = (due, timers = {set: (fn, ms) => window.setTimeout(fn,
         waiting = waiting.filter((other) => other !== entry);
         due([entry.effect]);
     };
+    // Something done at once to what a change waits for: until then it stays as this leaves it.
+    const atOnce = (effect, seen) => {
+        const change = CHANGES[effect.do];
+        if (effect.do === 'teleport' && effect.character) {
+            seen.people[effect.character] = effect.target;
+            waiting.filter((other) => other.effect.do === 'teleport' && other.effect.character === effect.character)
+                .forEach((other) => {
+                    other.was = effect.target;
+                });
+        } else if (change) {
+            seen[change.set][change.adds ? 'add' : 'delete'](effect.target);
+            waiting.filter((other) => CHANGES[other.effect.do] && CHANGES[other.effect.do].set === change.set
+                && other.effect.target === effect.target).forEach((other) => {
+                    other.was = change.adds;
+                });
+        }
+    };
     return {
         /**
          * Keep back the effects that have a delay.
          *
          * @param {Object[]} effects New effects.
-         * @param {Object} sets {hidden: Set, items: string[]}: as the student saw them until now.
+         * @param {Object} sets {hidden: Set, items: string[], people: {person id: place}}: as the student saw them until now.
          * @returns {Object[]} The others.
          */
         keep(effects, sets) {
+            // As the student sees them once the effects before this one are done.
+            const seen = {hidden: new Set(sets.hidden), items: new Set(sets.items), people: Object.assign({}, sets.people)};
             return effects.filter((effect) => {
+                const change = CHANGES[effect.do];
                 if (!(effect.delay > 0)) {
+                    atOnce(effect, seen);
                     return true;
                 }
-                const change = CHANGES[effect.do];
                 const entry = {effect: effect};
-                if (change) {
+                if (effect.do === 'teleport' && effect.character) {
+                    const earlier = waiting.filter((other) => other.effect.character === effect.character).pop();
+                    entry.was = earlier ? earlier.effect.target : seen.people[effect.character];
+                } else if (change) {
                     const earlier = waiting.filter((other) => CHANGES[other.effect.do]
                         && CHANGES[other.effect.do].set === change.set && other.effect.target === effect.target).pop();
-                    entry.was = earlier ? CHANGES[earlier.effect.do].adds : new Set(sets[change.set]).has(effect.target);
+                    entry.was = earlier ? CHANGES[earlier.effect.do].adds : seen[change.set].has(effect.target);
                 }
                 entry.timer = timers.set(() => done(entry), Math.min(MAX_DELAY, effect.delay) * 1000);
                 waiting.push(entry);
@@ -100,9 +131,28 @@ export const createLate = (due, timers = {set: (fn, ms) => window.setTimeout(fn,
             return Array.from(seen);
         },
 
-        /** @returns {string|null} The start point a waiting move leads to (the last one's). */
+        /**
+         * Where the people a rule moved stand, as the student still sees them: without the moves that wait.
+         *
+         * @param {Object} places Person id → place, as the state has it.
+         * @returns {Object}
+         */
+        places(places) {
+            const seen = Object.assign({}, places);
+            const moves = waiting.filter(({effect}) => effect.do === 'teleport' && effect.character);
+            moves.reverse().forEach(({effect, was}) => {
+                if (was === undefined) {
+                    delete seen[effect.character];
+                } else {
+                    seen[effect.character] = was;
+                }
+            });
+            return seen;
+        },
+
+        /** @returns {string|null} The start point a waiting move of the student leads to (the last one's). */
         move() {
-            const last = waiting.filter((entry) => entry.effect.do === 'teleport').pop();
+            const last = waiting.filter((entry) => isMove(entry.effect)).pop();
             return last ? last.effect.target : null;
         },
 
@@ -114,8 +164,8 @@ export const createLate = (due, timers = {set: (fn, ms) => window.setTimeout(fn,
             const all = waiting;
             waiting = [];
             all.forEach((entry) => timers.clear(entry.timer));
-            const moves = all.filter((entry) => entry.effect.do === 'teleport');
-            due(all.filter((entry) => !PASSING.includes(entry.effect.do) && entry.effect.do !== 'teleport').concat(moves.slice(-1))
+            const moves = all.filter((entry) => isMove(entry.effect));
+            due(all.filter((entry) => !PASSING.includes(entry.effect.do) && !isMove(entry.effect)).concat(moves.slice(-1))
                 .map((entry) => entry.effect));
         },
 

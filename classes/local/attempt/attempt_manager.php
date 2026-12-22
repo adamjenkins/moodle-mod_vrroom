@@ -577,6 +577,10 @@ final class attempt_manager {
         if ($result->weather !== null) {
             $built['weather'] = $result->weather;
         }
+        // Where the people stand whom a rule moved (only once one has), as with what is hidden.
+        foreach ($result->people as $id => $place) {
+            $built['people'][] = ['id' => (string)$id, 'place' => (string)$place];
+        }
         return $built;
     }
 

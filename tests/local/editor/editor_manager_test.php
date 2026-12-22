@@ -405,6 +405,31 @@ final class editor_manager_test extends \advanced_testcase {
     }
 
     /**
+     * A rule may hide, show and move a person of a room: to a start point or a zone of that room, not of another; without a
+     * person it moves the student, to a start point only.
+     */
+    public function test_people_shown_and_moved(): void {
+        $kai = ['id' => 'kai', 'name' => 'Kai', 'place' => ['position' => [0, 0, 0]], 'dialogue' => ['start' => 'a',
+            'lines' => ['a' => ['text' => 'Hi']]]];
+        $scenes = [
+            ['id' => 'r', 'characters' => [$kai], 'spawn' => [['id' => 's-1']], 'zones' => [['id' => 'z-1']]],
+            ['id' => 'q', 'spawn' => [['id' => 's-2']], 'zones' => []],
+        ];
+        $move = fn(string $target, ?string $who = null) => ['do' => 'teleport', 'target' => $target]
+            + ($who === null ? [] : ['character' => $who]);
+        $graph = ['hidden' => ['kai'], 'objectives' => [], 'rules' => [['id' => 'x', 'on' => ['on' => 'start'], 'actions' => [
+            ['do' => 'show', 'target' => 'kai'], $move('s-1', 'kai'), $move('z-1', 'kai'), $move('s-2'),
+            $move('s-2', 'kai'), $move('s-1', 'nobody'), $move('z-1'),
+        ]]]];
+        $where = 'which is not a start point or zone of a room with that person';
+        $this->assertSame([
+            "rules[0].actions[4] moves \"kai\" to \"s-2\", {$where}",
+            "rules[0].actions[5] moves \"nobody\" to \"s-1\", {$where}",
+            'rules[0].actions[6].target "z-1" is not a start point of any room',
+        ], editor_manager::cross_check($scenes, $graph, []));
+    }
+
+    /**
      * A thing the student can pick up and carry (a prop with physics, as the logs of "put three logs on the fire") is
      * something a collect task can name; a fixed prop or one that cannot be carried is not. Before, every prop was
      * refused, so a room with such a task could not be saved, and a backup of it was restored with its room rebuilt

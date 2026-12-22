@@ -39,7 +39,7 @@ globalThis.window = Object.assign(globalThis.window || {}, {setInterval: () => 0
     clearTimeout: (id) => clock.timers.delete(id), addEventListener: () => null, removeEventListener: () => null});
 globalThis.document = globalThis.document || {addEventListener: () => null, removeEventListener: () => null,
     visibilityState: 'visible'};
-const {createSession} = await import('../../runtime/builtin/amd/src/session.js');
+const {createSession, movedPeople} = await import('../../runtime/builtin/amd/src/session.js');
 const {validate} = await import('../../runtime/builtin/amd/src/graph.js');
 
 const made = (actions, more = {}) => {
@@ -116,4 +116,32 @@ test('a delay and a size\'s time are 0 to 10 seconds', () => {
             .forEach((action) => assert.equal(errors({...action, delay: n}), expected, action.do));
         assert.equal(errors({do: 'scale', object: 'o', value: 1, over: n}), expected);
     });
+});
+
+test('bug: what a rule does at once is seen, though it undoes it some seconds later', () => {
+    // He appears for five seconds; he vanishes for five; he stands at one place before he goes to the next.
+    const hidden = ({session}) => Array.from(session.getState().hidden);
+    const a = made([{do: 'show', target: 'okada'}, {do: 'hide', target: 'okada', delay: 5}], {hidden: ['okada']});
+    a.ring();
+    assert.deepEqual(hidden(a), []);
+    ring(5);
+    assert.deepEqual(hidden(a), ['okada']);
+    const b = made([{do: 'hide', target: 'okada'}, {do: 'show', target: 'okada', delay: 5}]);
+    b.ring();
+    assert.deepEqual(hidden(b), ['okada']);
+    ring(5);
+    assert.deepEqual(hidden(b), []);
+    const c = made([{do: 'teleport', character: 'okada', target: 's-1'},
+        {do: 'teleport', character: 'okada', target: 's-2', delay: 3}]);
+    c.ring();
+    assert.deepEqual(c.session.getState().people, {okada: 's-1'});
+    ring(3);
+    assert.deepEqual(c.session.getState().people, {okada: 's-2'});
+});
+
+test('where moved people stand is the server\'s word while it is fresh: only it sees what a group does together', () => {
+    assert.deepEqual(movedPeople({people: {}}, {people: [{id: 'okada', place: 's-2'}]}, true), {okada: 's-2'});
+    assert.deepEqual(movedPeople({people: {okada: 's-1'}}, {}, true), {});
+    assert.deepEqual(movedPeople({people: {okada: 's-1'}}, {people: []}, false), {okada: 's-1'});
+    assert.deepEqual(movedPeople({}, null, false), {});
 });

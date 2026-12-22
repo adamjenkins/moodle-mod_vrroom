@@ -1,0 +1,93 @@
+{
+    "name": "people_come_and_go",
+    "intent": "What a rule shows, hides, gives or takes at once is an effect when another action does it to the same thing after a delay: the page then knows what to show until that one. Nothing else becomes one.",
+    "graph": {
+        "schema": "vrroom-graph/1",
+        "hidden": [
+            "kai"
+        ],
+        "objectives": [],
+        "rules": [
+            {
+                "id": "visit",
+                "on": {
+                    "on": "event",
+                    "verb": "interacted",
+                    "type": "object",
+                    "id": "bell"
+                },
+                "actions": [
+                    {
+                        "do": "show",
+                        "target": "kai"
+                    },
+                    {
+                        "do": "hide",
+                        "target": "kai",
+                        "delay": 5
+                    },
+                    {
+                        "do": "hide",
+                        "target": "lamp"
+                    },
+                    {
+                        "do": "give",
+                        "item": "key"
+                    },
+                    {
+                        "do": "take",
+                        "item": "key",
+                        "delay": 3
+                    },
+                    {
+                        "do": "give",
+                        "item": "map"
+                    }
+                ]
+            }
+        ]
+    },
+    "events": [
+        {
+            "verb": "interacted",
+            "type": "object",
+            "id": "bell",
+            "scene": null,
+            "fraction": null
+        }
+    ],
+    "expect": {
+        "hidden": [
+            "kai",
+            "lamp"
+        ],
+        "effects": [
+            {
+                "event": 0,
+                "rule": "visit",
+                "do": "show",
+                "target": "kai"
+            },
+            {
+                "event": 0,
+                "rule": "visit",
+                "do": "hide",
+                "target": "kai",
+                "delay": 5
+            },
+            {
+                "event": 0,
+                "rule": "visit",
+                "do": "give",
+                "target": "key"
+            },
+            {
+                "event": 0,
+                "rule": "visit",
+                "do": "take",
+                "target": "key",
+                "delay": 3
+            }
+        ]
+    }
+}

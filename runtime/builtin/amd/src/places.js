@@ -87,7 +87,7 @@ export const doorsOf = (graph, scenes) => {
     const doors = new Map();
     listOf(graph && graph.rules).forEach((rule) => {
         const on = rule.on || {};
-        const go = listOf(rule.actions).find((a) => a.do === 'teleport' && rooms.has(String(a.target)));
+        const go = listOf(rule.actions).find((a) => a.do === 'teleport' && !a.character && rooms.has(String(a.target)));
         if (on.on === 'event' && on.verb === 'entered' && on.type === 'zone' && go) {
             doors.set(String(on.id), rooms.get(String(go.target)));
         }

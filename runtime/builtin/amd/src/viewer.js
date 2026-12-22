@@ -69,7 +69,7 @@ import {createInside} from 'vrroomruntime_builtin/exhibitinside';
 import {createLeadFollow} from 'vrroomruntime_builtin/lead';
 import {createRail, createShowing, createTourRide} from 'vrroomruntime_builtin/tourride';
 import {createTourBar} from 'vrroomruntime_builtin/tourbar';
-import {createCharacters, attentionOf} from 'vrroomruntime_builtin/characters';
+import {createCharacters, attentionOf, placeSent} from 'vrroomruntime_builtin/characters';
 import {loadBrain} from 'vrroomruntime_builtin/freetalk';
 import {createHouseRules, rulesOf, tapeLine} from 'vrroomruntime_builtin/houserules';
 import {createCutScene, registerScene} from 'vrroomruntime_builtin/cutscene';
@@ -1449,8 +1449,12 @@ const run = (p) => { // eslint-disable-line complexity
     // The carried pieces used up now (deliveries.js, made with the physics further on).
     let usedUpPieces = () => [];
     // Hidden objects and locked hotspots follow the state.
-    const applyState = () => {
+    const applyState = (effects = []) => {
         obstacleversion++;
+        const {hidden, people} = session.getState();
+        characters.setState(hidden, people || {}, Object.fromEntries(effects.filter((effect) => effect.over > 0
+            && (effect.do === 'show' || effect.do === 'hide')).map((effect) => [effect.target, effect.over])),
+            new Set(effects.filter((effect) => effect.do === 'teleport' && effect.character).map((effect) => effect.character)));
         // With the pieces the room's rules used up: a set's first piece is the scene's own prop, which this would show.
         current.handle.setHidden(new Set([...session.getState().hidden, ...usedUpPieces()]));
         current.handle.setLocked((item) => item.kind === 'hotspot' && !!item.zone && session.isZoneLocked(item.zone));
@@ -1606,7 +1610,8 @@ const run = (p) => { // eslint-disable-line complexity
      */
     const leavesForGood = (item) => !!item.target && !session.closed && !session.isObjectLocked(item.id)
         && isOneWay(scenes, session.graph, sceneid(), item.target.scene,
-            new Set((session.evaluateLocal().effects || []).filter((e) => e.do === 'teleport').map((e) => String(e.rule))));
+            new Set((session.evaluateLocal().effects || [])
+                .filter((e) => e.do === 'teleport' && !e.character).map((e) => String(e.rule))));
     const moveBack = (feet) => {
         if (xrmode === 'vr' && xrinput) {
             xrinput.moveHeadTo(feet, null);
@@ -2649,6 +2654,21 @@ const run = (p) => { // eslint-disable-line complexity
         canWalk: () => controls.floorInView(),
     });
     const roleplay = createRolePlay(root);
+    // A role-play spot a room character stands on (the security officer at the arch) is theirs: its role card is not
+    // offered to the student who walks up to talk to them. One a rule has hidden, or sent elsewhere, holds none there.
+    const takeSpots = () => {
+        const state = session.getState();
+        const moved = state.people || {};
+        const people = (Array.isArray(current.doc.characters) ? current.doc.characters : [])
+            .filter((c) => c && c.place && !state.hidden.has(String(c.id)));
+        roleplay.setTakenBy(people.map((c) => (typeof c.place.spot === 'string' && !moved[c.id] ? c.place.spot : ''))
+            .filter((spot) => spot.startsWith('roleplay:')),
+            people.map((c) => {
+                const sent = moved[c.id] ? placeSent(current.doc, moved[c.id]) : null;
+                const own = Array.isArray(c.place.position) ? c.place.position.map(Number) : null;
+                return sent ? sent.at : own;
+            }));
+    };
     // Slides (the fire station's pole): a click on the pole from its floor carries the walker down.
     const slides = createSlides(THREE, {
         controls: controls, camera: camera, canvas: canvas, scene3: scene3,
@@ -2778,7 +2798,7 @@ const run = (p) => { // eslint-disable-line complexity
         allowed: true,
         reduced: () => reducedMotion(),
         avatars: () => avatars || null,
-        character: (id) => characters.avatarOf(id),
+        character: (id) => (characters.isHidden(id) ? null : characters.avatarOf(id)),
     }) : null;
     // Dancing (dance.js): the avatar's moves, seen by everyone in a live room unless the activity turned it off.
     dance = createDance({
@@ -3108,6 +3128,8 @@ const run = (p) => { // eslint-disable-line complexity
         askLead: (id, place) => worldsync.askLead(id, place),
         ruleHolds: (id) => houserules.inForce(id),
         canStand: (point) => controls.canStand(point),
+        floorAt: (x, z, y) => controls.floorAt(x, z, y),
+        live: () => !!p.live && p.live.isJoined(),
         // A click on someone far off walks up to them first.
         walkTo: (goal, face) => !xrmode && !isPanorama() && !tourride.riding() && !cutscene.playing()
             && controls.getMovement() === 'walk' && controls.walkToGoal(goal, {face: face, nojump: true}),
@@ -3339,7 +3361,8 @@ const run = (p) => { // eslint-disable-line complexity
         placed: () => roomplaced,
         feet: () => zonePoint(),
         record: (verb, ruleid) => session.record(verb, 'rule', ruleid, sceneid()),
-        placeOf: (id) => characters.placeOf(id),
+        // A hidden enforcer says nothing: the next one does.
+        placeOf: (id) => (characters.isHidden(id) ? null : characters.placeOf(id)),
         warn: (rule, text, enforcer) => {
             const line = session.fill(text || hrwords.warning || '');
             if (!enforcer || !characters.warn(enforcer, line)) {
@@ -4800,6 +4823,10 @@ const run = (p) => { // eslint-disable-line complexity
             announceFrom(String(effect.from), text);
             return;
         }
+        if (effect.target && session.getState().hidden.has(String(effect.target))) {
+            // Nobody hears somebody who is not there.
+            return;
+        }
         if (effect.target && characters.warn(effect.target, text, '')) {
             // Said to screen readers there, with the speaker's name.
             return;
@@ -4841,7 +4868,8 @@ const run = (p) => { // eslint-disable-line complexity
         if (message.type !== 'change') {
             return;
         }
-        applyState();
+        applyState(message.effects);
+        takeSpots();
         panels.refresh();
         showRoles();
         sayItemChanges(message);
@@ -4876,7 +4904,7 @@ const run = (p) => { // eslint-disable-line complexity
         });
         deliveries.effects(message.effects);
         message.effects.forEach((effect) => {
-            if (effect.do === 'teleport') {
+            if (effect.do === 'teleport' && !effect.character) {
                 goToSpawn(effect.target);
             } else if (effect.do === 'open_question') {
                 openQuestion(Number(effect.target));
@@ -4942,12 +4970,7 @@ const run = (p) => { // eslint-disable-line complexity
         stagebar.setPanorama(panorama);
         // Role-play rings and badges of this room (none in a photo room); the coach's tip may change.
         roleplay.setRoom(panorama ? null : current.handle.root, current.doc.environment, current.handle.environment);
-        // A role-play spot a room character stands on (the security officer at the arch) is theirs: its role card is not
-        // offered to the student who walks up to talk to them.
-        const people = (Array.isArray(current.doc.characters) ? current.doc.characters : []).filter((c) => c && c.place);
-        roleplay.setTakenBy(people.map((c) => (typeof c.place.spot === 'string' ? c.place.spot : ''))
-            .filter((spot) => spot.startsWith('roleplay:')),
-            people.map((c) => (Array.isArray(c.place.position) ? c.place.position.map(Number) : null)));
+        takeSpots();
         slides.setRoom(panorama ? null : current.handle.root, current.doc.environment, current.handle.environment);
         seats.setRoom(panorama ? null : current.handle.root, current.doc.environment, current.handle.environment);
         if (pointer) {

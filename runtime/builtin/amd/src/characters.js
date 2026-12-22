@@ -56,6 +56,9 @@
  * others near them look at them, their bodies back at their posts. A line somebody says unasked meanwhile (warn()) shows as a
  * caption of its own (aside.js), and the talk goes on.
  *
+ * People by rule: a rule may hide somebody, show them again or move them (setState()). They stay in the list with a mark
+ * (hidden), as others in a live room may still see them: only here they are not drawn, clicked, spoken to, or in the way.
+ *
  * Leading the way (lead.js; a character with leads: true): asked to, by a line of its dialogue or after "Where is...?", it
  * walks the visitor to a place, waits for one who falls behind, points the place out and goes back to its post or its
  * round. The visitor walks after it, or follows it by choice (env.follow).
@@ -82,6 +85,7 @@ import {brainTalks, createFreeTalk, cleanLine, MAX_SAY} from 'vrroomruntime_buil
 import {entryOf, needsTarget} from 'vrroomruntime_builtin/actions';
 import {createTour, readingTime} from 'vrroomruntime_builtin/tour';
 import {createAside} from 'vrroomruntime_builtin/aside';
+import {fadePerson} from 'vrroomruntime_builtin/personfade';
 import {ASK_AGAIN as ASKED_AGAIN, cleanGlitch, glitchWords, writeGlitch} from 'vrroomruntime_builtin/glitch';
 import {LEAD, crosses, lengthOf, nextStep, paceWith, roundThem, wayTo} from 'vrroomruntime_builtin/lead';
 import {loadWords, placesOf, placeNamed, withDirections, pointWord, wordTurn, doorsOf, pointable,
@@ -556,6 +560,28 @@ export const attentionOf = (...environments) => {
 };
 
 /**
+ * Where a rule may send somebody: a start point of the room (they face as a visitor who starts there), or a zone (its middle;
+ * they face as before).
+ *
+ * @param {Object|null} scene The room's document.
+ * @param {string} id
+ * @returns {Object|null} {at (on the floor; of a zone: its foot), yaw (degrees, or null), zone (whether it is one)}
+ */
+export const placeSent = (scene, id) => {
+    const list = (key) => (scene && Array.isArray(scene[key]) ? scene[key] : []);
+    const spawn = list('spawn').find((s) => String(s.id) === String(id));
+    if (spawn && Array.isArray(spawn.position)) {
+        return {at: spawn.position.map(Number), yaw: (Number(spawn.yaw) || 0) + 180, zone: false};
+    }
+    const zone = list('zones').find((z) => String(z.id) === String(id));
+    if (!zone || !Array.isArray(zone.center)) {
+        return null;
+    }
+    const [x, y, z] = zone.center.map(Number);
+    return {at: [x, y - (Array.isArray(zone.size) ? Number(zone.size[1]) / 2 : 0), z], yaw: null, zone: true};
+};
+
+/**
  * Where a character meant for a seat stands when someone already holds that seat (another character, or a visitor
  * sitting there when the room loads): beside it, at its approach, facing the way the seat faces.
  *
@@ -903,6 +929,8 @@ export const createCharacters = (THREE, env) => {
     // The character this visitor is walking up to, to talk: {person, best (m, the nearest yet), since (s, since then), asked
     // (they wait for the visitor), walked (s, since the last way looked for)}.
     let walkup = null;
+    // Who is hidden, and where the people a rule moved stand (setState()): for the people of the room after this one too.
+    let wanted = {hidden: new Set(), places: {}};
     // The time of the last frame (ms).
     let moment = 0;
     // The ring on the floor under the one who listens.
@@ -995,7 +1023,11 @@ export const createCharacters = (THREE, env) => {
         })
         .catch((e) => Log.debug(e));
     // Waiting for a character, and having it: {name} is filled in when it is said.
-    const turnwords = {waiting: '', yours: '', follow: '', answer: ''};
+    const turnwords = {waiting: '', yours: '', follow: '', answer: '', gone: ''};
+    getString('persongone', 'vrroomruntime_builtin', '{name}').then((word) => {
+        turnwords.gone = word;
+        return undefined;
+    }).catch((e) => Log.debug(e));
     getString('touranswer', 'vrroomruntime_builtin').then((word) => {
         turnwords.answer = word;
         return undefined;
@@ -1338,6 +1370,15 @@ export const createCharacters = (THREE, env) => {
     const waitsForMe = (person) => !!walkup && walkup.asked && walkup.person === person;
 
     /**
+     * Whether somebody stands in the way of those this browser walks: a hidden one only in a live room, where the others may
+     * see them.
+     *
+     * @param {Object} person The character.
+     * @returns {boolean}
+     */
+    const inWay = (person) => !person.hidden || isLive();
+
+    /**
      * Run a patrol for one frame (the driving browser): pause at a point, stop for a talker, wait for or step round a
      * person in the way, else walk on along the path to the next point.
      *
@@ -1362,7 +1403,8 @@ export const createCharacters = (THREE, env) => {
         if (!t.path) {
             t.path = pathTo(person.at, t.points[t.index]);
         }
-        if (everyone().concat(people.filter((q) => q.lead && q !== person).map((q) => q.at)).some((q) => ahead(q, YIELD))) {
+        if (everyone().concat(people.filter((q) => (q.lead || q.hidden) && q !== person && inWay(q)).map((q) => q.at))
+                .some((q) => ahead(q, YIELD))) {
             t.blocked += dt;
             t.state = STATES.still;
             if (t.blocked >= YIELD_AFTER) {
@@ -1881,7 +1923,7 @@ export const createCharacters = (THREE, env) => {
         if (!lead.path.length) {
             return true;
         }
-        const others = everyone().concat(people.filter((q) => q !== person).map((q) => q.at));
+        const others = everyone().concat(people.filter((q) => q !== person && inWay(q)).map((q) => q.at));
         const round = roundThem(person.at, lead.path, others, env.canStand || (() => true));
         lead.path = round || lead.path;
         const next = lead.path.find((q) => Math.hypot(q[0] - person.at[0], q[2] - person.at[2]) > 0.05) || lead.path[0];
@@ -3350,6 +3392,9 @@ export const createCharacters = (THREE, env) => {
         aside.clear();
         closeBubble();
         people.forEach((person) => {
+            if (person.fade) {
+                person.fade.end();
+            }
             if (person.avatar) {
                 if (person.avatar.group.parent) {
                     person.avatar.group.parent.remove(person.avatar.group);
@@ -3381,6 +3426,209 @@ export const createCharacters = (THREE, env) => {
         return null;
     };
 
+    /** @returns {boolean} Whether this visitor is in a live room now. */
+    const isLive = () => typeof env.live === 'function' && env.live();
+
+    /**
+     * Where a rule may send somebody (placeSent()), on the floor there.
+     *
+     * @param {string} id
+     * @returns {Object|null} {at, yaw (or null)}
+     */
+    const standAt = (id) => {
+        const place = placeSent(scene, id);
+        if (place && place.zone && typeof env.floorAt === 'function') {
+            const floor = env.floorAt(place.at[0], place.at[2], place.at[1]);
+            place.at[1] = Number.isFinite(floor) ? floor : place.at[1];
+        }
+        return place;
+    };
+
+    /**
+     * The post that is somebody's outing's to come back to, or null while they stand at it.
+     *
+     * @param {Object} person The character.
+     * @returns {Object|null} {at, facing}
+     */
+    const homeOf = (person) => {
+        const out = person.lead || (person.scripted && person.scripted.lead) || person.tour || person.away;
+        return (out && out.home) || person.scripted || null;
+    };
+
+    /**
+     * A post on a seat, or beside it when a visitor sits there now.
+     *
+     * @param {Object} person The character.
+     * @param {Object} post {at, yaw, seated, floor, seat}
+     * @returns {Object}
+     */
+    const seatOrBeside = (person, post) => {
+        if (!post.seated || !env.seatHeld || !env.seatHeld(post.seat)) {
+            return post;
+        }
+        const place = placeOf(person.data, (scene || {}).environment);
+        const beside = place.seated ? besideSeat(place) : null;
+        return beside ? {at: beside.position, yaw: beside.yaw, seated: false, floor: beside.floor, seat: null} : post;
+    };
+
+    /**
+     * Give somebody a new post.
+     *
+     * @param {Object} person The character.
+     * @param {Object} post {at, yaw, seated, floor, seat}
+     */
+    const takePost = (person, post) => {
+        const sat = person.seated;
+        Object.assign(person, {yaw: post.yaw, seated: post.seated, floor: post.floor, seat: post.seat});
+        // On the way back to the old post already: at the new one at once.
+        if (person.lead && person.lead.step === 'home') {
+            person.lead = null;
+        }
+        if (person.scripted && person.scripted.lead && person.scripted.lead.step === 'home') {
+            person.scripted.lead = null;
+        }
+        // Away from their post, with the visitor or in a cut scene: they come back to the new one.
+        const kept = homeOf(person);
+        if (kept) {
+            Object.assign(kept, {at: post.at.slice(), facing: post.yaw});
+        } else {
+            Object.assign(person, {at: post.at.slice(), facing: post.yaw, near: 0, warned: null});
+        }
+        if (person.patrol) {
+            Object.assign(person.patrol, {path: null, resume: true});
+        }
+        if (person.avatar) {
+            if (sat && !post.seated && person.avatar.stand) {
+                person.avatar.stand();
+            } else if (post.seated && person.avatar.sit) {
+                person.avatar.sit({position: post.at, yaw: post.yaw * Math.PI / 180 + Math.PI});
+            }
+            if (person.avatar.setGround) {
+                person.avatar.setGround(floorOf(person));
+            }
+            pose(person);
+        }
+    };
+
+    /**
+     * Put somebody where a rule sent them, or back at their own place. In a live room nobody is moved who walks about there,
+     * as one browser walks them for everybody: they are once the visitor has left it.
+     *
+     * @param {Object} person The character.
+     * @param {string} [to] A start point's or a zone's id; none: their own place.
+     * @returns {boolean} Whether they were moved.
+     */
+    const moveTo = (person, to) => {
+        const place = to === undefined ? null : standAt(String(to));
+        if ((to !== undefined && !place) || (to === undefined && !person.own)) {
+            return false;
+        }
+        person.stays = isLive() && (!!person.patrol || person.data.leads === true || !!person.data.tour);
+        if (person.stays) {
+            return false;
+        }
+        // Their own place is their post, wherever they are just now.
+        person.own = person.own || {at: (homeOf(person) || person).at.slice(), yaw: person.yaw, seated: person.seated,
+            floor: person.floor, seat: person.seat};
+        const post = place ? {at: place.at, yaw: place.yaw === null ? person.yaw : place.yaw, seated: false, floor: place.at[1],
+            seat: null} : seatOrBeside(person, person.own);
+        takePost(person, post);
+        if (!place) {
+            person.own = null;
+        }
+        return true;
+    };
+
+    /** Whoever a live room kept where they were is moved once the visitor has left it. */
+    const moveLate = () => {
+        if (isLive()) {
+            return;
+        }
+        const late = people.filter((person) => person.stays);
+        late.forEach((person) => {
+            person.stays = false;
+            moveTo(person, wanted.places[person.data.id]);
+        });
+        if (late.length && env.onPosts) {
+            env.onPosts();
+        }
+    };
+
+    /**
+     * One frame of somebody's slow coming or going.
+     *
+     * @param {Object} person The character.
+     * @param {number} dt Seconds.
+     */
+    const stepFade = (person, dt) => {
+        if (person.fade && person.fade.step(dt)) {
+            person.fade = null;
+        }
+    };
+
+    /**
+     * End what somebody does with this visitor, as they are hidden. What they do for others in a live room (leading somebody, a
+     * class's tour, which goes on for this visitor as well) goes on.
+     *
+     * @param {Object} person The character.
+     */
+    const endWith = (person) => {
+        const group = env.tour && env.tour.group;
+        if (tour.running() === String(person.data.id) && !(group && group.active())) {
+            tour.leave();
+        }
+        if (open && open.person === person && !open.tour) {
+            closeBubble('gone');
+            env.announce(turnwords.gone.replace('{name}', () => person.name));
+        }
+        if (asking && asking.person === person) {
+            asking = null;
+        }
+        aside.clear(person);
+        if (walkup && walkup.person === person) {
+            endWalkUp();
+        }
+        if (person.lead && person.lead.who === 'me') {
+            // Out of sight, back to the post.
+            Object.assign(person, {at: person.lead.home.at, facing: person.lead.home.facing, lead: null});
+            pose(person);
+        }
+    };
+
+    /**
+     * Hide somebody, or show them again. Whatever they do with this visitor ends first (endWith()).
+     *
+     * @param {Object} person The character.
+     * @param {boolean} hide
+     * @param {number} seconds How long they take to go or come.
+     */
+    const hideOrShow = (person, hide, seconds) => {
+        if (hide) {
+            endWith(person);
+        }
+        person.hidden = hide;
+        if (!hide) {
+            // A visitor may have taken the seat meanwhile.
+            const {at, yaw, seated, floor, seat} = person;
+            const post = seatOrBeside(person, {at, yaw, seated, floor, seat});
+            if (post.seated !== seated) {
+                takePost(person, post);
+            }
+        }
+        if (person.fade) {
+            person.fade.end();
+            person.fade = null;
+        }
+        if (!person.avatar) {
+            return;
+        }
+        if (seconds > 0) {
+            person.fade = fadePerson(person.avatar.group, !hide, seconds);
+        } else {
+            person.avatar.group.visible = !hide;
+        }
+    };
+
     /**
      * The character at a point of the view.
      *
@@ -3388,7 +3636,7 @@ export const createCharacters = (THREE, env) => {
      * @returns {Object|null} {person, at (THREE.Vector3, the point hit)}
      */
     const characterAt = (ndc) => {
-        const shown = people.filter((p) => p.avatar);
+        const shown = people.filter((p) => p.avatar && !p.hidden);
         if (!shown.length || !ndc) {
             return null;
         }
@@ -3626,6 +3874,10 @@ export const createCharacters = (THREE, env) => {
                     patrol: !place.seated && points.length >= 2 ? {points: points, pause: Math.max(0, Number(routine.pause) || 6),
                         index: 0, path: null, until: 0, blocked: 0, state: STATES.still} : null, remote: null};
             });
+            people.forEach((person) => {
+                person.hidden = wanted.hidden.has(String(person.data.id));
+                moveTo(person, wanted.places[person.data.id]);
+            });
             if (env.onPosts) {
                 env.onPosts();
             }
@@ -3651,6 +3903,7 @@ export const createCharacters = (THREE, env) => {
                         person.avatar.sit({position: person.at, yaw: person.yaw * Math.PI / 180 + Math.PI});
                     }
                     person.avatar.group.userData.vrroomCharacter = person.data.id;
+                    person.avatar.group.visible = !person.hidden;
                     root.add(person.avatar.group);
                     showTag(person, true);
                     pose(person);
@@ -3698,7 +3951,7 @@ export const createCharacters = (THREE, env) => {
         distanceAlong(ray) {
             let best = Infinity;
             const point = new THREE.Vector3();
-            people.filter((p) => p.avatar).forEach((p) => {
+            people.filter((p) => p.avatar && !p.hidden).forEach((p) => {
                 const top = eyeOf(p.at, p.seated) + 0.2;
                 for (let y = floorOf(p) + 0.2; y <= top + 1e-6; y += 0.2) {
                     point.set(p.at[0], y, p.at[2]);
@@ -3742,7 +3995,7 @@ export const createCharacters = (THREE, env) => {
             const ahead = characterAt({x: 0, y: 0});
             const unseen = (p) => (sideways(p) <= IN_VIEW ? 0 : 1);
             const near = ahead && distance(ahead.person) <= EARSHOT ? ahead.person : people
-                .filter((p) => p.avatar && distance(p) <= TALK)
+                .filter((p) => p.avatar && !p.hidden && distance(p) <= TALK)
                 .sort((a, b) => unseen(a) - unseen(b) || distance(a) - distance(b))[0];
             if (!near) {
                 return false;
@@ -3757,7 +4010,7 @@ export const createCharacters = (THREE, env) => {
          * @returns {Object[]} [{x, z, r, y0, y1}]
          */
         posts() {
-            return people.map(postOf);
+            return people.filter((p) => !p.hidden).map(postOf);
         },
 
         /** Close the bubble. */
@@ -3775,7 +4028,7 @@ export const createCharacters = (THREE, env) => {
          *     shows a notice instead)
          */
         warn(id, line, gesture = 'shake') {
-            const person = people.find((p) => p.avatar && String(p.data.id) === String(id));
+            const person = people.find((p) => p.avatar && !p.hidden && String(p.data.id) === String(id));
             // Out of earshot (a seat refused from across the hall): the bubble would close at the next frame (AWAY), so
             // the page's notice says it instead.
             if (!person || distance(person) > AWAY) {
@@ -3824,7 +4077,7 @@ export const createCharacters = (THREE, env) => {
          */
         leadsMe(id) {
             const person = people.find((q) => String(q.data.id) === String(id));
-            const led = person ? ledBy(person) : null;
+            const led = person && !person.hidden ? ledBy(person) : null;
             return !!led && led.who === 'me' ? led.step !== 'show' : !!asking && asking.person === person;
         },
 
@@ -3841,6 +4094,43 @@ export const createCharacters = (THREE, env) => {
 
         /** The visitor does something else than walk up to a character. */
         stay: endWalkUp,
+
+        /**
+         * What the rules have done with the room's people: who is hidden, and where those they moved stand. In a live room
+         * both are this visitor's own, as with things.
+         *
+         * @param {Set<string>} hidden Ids of all that is hidden (things too).
+         * @param {Object} places Person id → the start point or zone they stand at.
+         * @param {Object} [over] Id → seconds their coming or going takes (none: at once).
+         * @param {Set<string>} [sent] Whom a rule has moved just now: they go there again, wherever they are by now.
+         */
+        setState(hidden, places, over = {}, sent = new Set()) {
+            const moved = Object.assign({}, wanted.places, places);
+            const before = wanted;
+            wanted = {hidden: new Set(hidden), places: Object.assign({}, places)};
+            let changed = false;
+            people.forEach((person) => {
+                const id = String(person.data.id);
+                if (id in moved && (before.places[id] !== places[id] || sent.has(id))) {
+                    changed = moveTo(person, places[id]) || changed;
+                }
+                if (wanted.hidden.has(id) !== !!person.hidden) {
+                    hideOrShow(person, wanted.hidden.has(id), Number(over[id]) || 0);
+                    changed = true;
+                }
+            });
+            if (changed && env.onPosts) {
+                env.onPosts();
+            }
+        },
+
+        /**
+         * Whether a person of this room is hidden here.
+         *
+         * @param {string} id
+         * @returns {boolean}
+         */
+        isHidden: (id) => people.some((q) => String(q.data.id) === String(id) && !!q.hidden),
 
         /** Close the speech bubble, if one is open. */
         hush() {
@@ -3911,6 +4201,7 @@ export const createCharacters = (THREE, env) => {
             moment = nowms;
             countTurns(nowms);
             watchWalkUp(dt);
+            moveLate();
             if (open) {
                 watchTalk(nowms);
             }
@@ -3933,6 +4224,7 @@ export const createCharacters = (THREE, env) => {
                 movePosts(nowms);
             }
             people.forEach((person) => {
+                stepFade(person, dt);
                 if (!person.avatar) {
                     return;
                 }
@@ -4284,7 +4576,7 @@ export const createCharacters = (THREE, env) => {
          *
          * @returns {Map<string, string>}
          */
-        seats: () => new Map(people.filter((q) => q.seat).map((q) => [q.seat, q.name])),
+        seats: () => new Map(people.filter((q) => q.seat && !q.hidden).map((q) => [q.seat, q.name])),
 
         /**
          * The characters now (tests): where each is and what its patrol is doing.

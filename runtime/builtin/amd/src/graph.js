@@ -111,6 +111,9 @@ export const MAX_WEATHER_FADE = 120;
 /** @var {number} Longest the page keeps an action back, in seconds (graph_validator::MAX_DELAY). */
 export const MAX_DELAY = 10;
 
+/** @var {number} Longest a person takes to come or go (a thing does so at once), in seconds (graph_validator::MAX_FADE). */
+export const MAX_FADE = 10;
+
 /** @var {string[]} The actions the page can keep back for some seconds (graph_validator::DELAYED). */
 export const DELAYED = ['show', 'hide', 'give', 'take', 'teleport', 'play_media', 'open_question', 'say', 'sound', 'light',
     'scale'];
@@ -320,6 +323,20 @@ const interval = (value) => (isNum(value) && value >= 0 ? value : null);
  * @returns {number}
  */
 const num = (value, fallback) => (isNum(value) && Number.isFinite(value) ? value : fallback);
+
+/**
+ * What an action shows, hides, gives or takes.
+ *
+ * @param {Object} action
+ * @returns {string} "see:<id>" or "have:<item>"; empty for any other action
+ */
+const changedBy = (action) => {
+    const what = str(action.do);
+    if (what === 'show' || what === 'hide') {
+        return 'see:' + str(action.target);
+    }
+    return what === 'give' || what === 'take' ? 'have:' + str(action.item) : '';
+};
 
 /**
  * An action's seconds that only the page waits or takes (session.js, meterview.js); the rule itself is done at once.
@@ -628,6 +645,9 @@ class Run {
         this.objectives = compiled.objectives;
         this.index = compiled.index;
         this.rules = compiled.rules;
+        /** @type {Set<string>} What some rule shows, hides, gives or takes after a delay (changedBy()). */
+        this.delayed = new Set(this.rules.flatMap((rule) => rule.actions).filter((action) => secondsOf(action, 'delay').delay)
+            .map(changedBy).filter((what) => what));
         this.status = this.objectives.map(() => OBJECTIVE.LOCKED);
         this.earned = this.objectives.map(() => 0);
         this.collected = this.objectives.map(() => new Set());
@@ -640,6 +660,8 @@ class Run {
         this.ended = false;
         // Items the student holds (given and not taken back since the last reset; DESIGN-carry-and-show §1).
         this.items = new Set();
+        /** @type {Map<string, string>} People a rule moved: where they stand now (a start point or a zone). */
+        this.people = new Map();
         /** @type {string|null} The weather the rules set last (clear, a weather or a season), null while none has. */
         this.weather = null;
         this.effects = [];
@@ -981,8 +1003,9 @@ class Run {
         this.countedOn = new Set();
         // The room starts again as just entered: no items, and a start rule gives its items again.
         this.items = new Set();
-        // The weather goes back to the activity's own, as just entered.
+        // The weather goes back to the activity's own, as just entered, and everybody to their places.
         this.weather = null;
+        this.people = new Map();
         this.allReqFired = false;
         this.fired = this.rules.map(() => false);
         this.houseRules.forEach((rule) => {
@@ -1228,7 +1251,8 @@ class Run {
 
     /**
      * Run one rule action. Its delay is the page's alone: the state changes at once, and the effect tells how many seconds
-     * to keep it back (session.js). Showing, hiding, giving and taking are effects only then.
+     * to keep it back (session.js). Showing, hiding, giving and taking are effects only then, when a person is to come or go
+     * slowly (over), or when another action does it to the same thing after a delay (what to show until that one).
      *
      * @param {number} i event index
      * @param {string} ruleId rule id
@@ -1238,13 +1262,14 @@ class Run {
         const before = this.effects.length;
         this.runAction(i, ruleId, action);
         const wait = secondsOf(action, 'delay');
-        if (wait.delay === undefined) {
+        const what = str(action.do);
+        const changes = what === 'show' || what === 'hide';
+        const over = changes ? secondsOf(action, 'over') : {};
+        if (wait.delay === undefined && over.over === undefined && !this.delayed.has(changedBy(action))) {
             return;
         }
-        const what = str(action.do);
-        if (['show', 'hide', 'give', 'take'].includes(what)) {
-            this.effects.push({event: i, rule: ruleId, 'do': what,
-                target: str(what === 'show' || what === 'hide' ? action.target : action.item)});
+        if (changes || what === 'give' || what === 'take') {
+            this.effects.push({event: i, rule: ruleId, 'do': what, target: str(changes ? action.target : action.item), ...over});
         }
         this.effects.slice(before).filter((effect) => DELAYED.includes(effect.do)).forEach((effect) => Object.assign(effect, wait));
     }
@@ -1282,6 +1307,8 @@ class Run {
                 this.ended = true;
                 break;
             case 'teleport':
+                this.moveSomebody(i, ruleId, action);
+                break;
             case 'play_media':
                 this.effects.push({event: i, rule: ruleId, 'do': what, target: str(action.target)});
                 break;
@@ -1310,6 +1337,23 @@ class Run {
             default:
                 this.presentationEffect(i, ruleId, what, action);
         }
+    }
+
+    /**
+     * A move: of the student, or of a person of the room (character), who stands there from now on.
+     *
+     * @param {number} i event index
+     * @param {string} ruleId rule id
+     * @param {Object} action the action
+     */
+    moveSomebody(i, ruleId, action) {
+        const effect = {event: i, rule: ruleId, 'do': 'teleport', target: str(action.target)};
+        const who = str(action.character);
+        if (who !== '') {
+            this.people.set(who, effect.target);
+            effect.character = who;
+        }
+        this.effects.push(effect);
     }
 
     /**
@@ -2011,6 +2055,7 @@ class Run {
                 claimed: this.claimed, alone: this.alone}} : {}),
             // Only once a rule has set the weather, so a result without one keeps today's shape (evaluation_result).
             ...(this.weather === null ? {} : {weather: this.weather}),
+            ...(this.people.size ? {people: Object.fromEntries(this.people)} : {}),
         };
     }
 
@@ -2611,6 +2656,20 @@ const validateKeepdone = (action, where, errors) => {
 };
 
 /**
+ * Validate what only some actions with a target have: whom a teleport moves, how long a show or hide takes.
+ *
+ * @param {Object} action the action
+ * @param {string} where path for messages
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
+ */
+const validateMoveOrFade = (action, where, errors) => {
+    if (action.do === 'teleport' && Object.hasOwn(action, 'character') && !isId(action.character)) {
+        errors.push({key: 'graphcheck_notid', a: `${where}.character`});
+    }
+    validateSeconds(['show', 'hide'].includes(action.do) ? action : {}, 'over', where, MAX_FADE, errors);
+};
+
+/**
  * Validate a rule action.
  *
  * @param {*} action action definition
@@ -2642,6 +2701,7 @@ const validateAction = (action, where, types, slots, meters, errors) => {
             if (!isId(action.target)) {
                 errors.push({key: 'graphcheck_notid', a: `${where}.target`});
             }
+            validateMoveOrFade(action, where, errors);
             break;
         case 'unlock':
             validateObjectiveRef(action.objective, where, types, errors);

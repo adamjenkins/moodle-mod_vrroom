@@ -740,3 +740,23 @@ test('bug: two whose browsers do not see each other as the group arrives end up 
     assert.ok(off(r.feet('ann'), r.feet('bob')) >= 0.45, `${off(r.feet('ann'), r.feet('bob'))} m apart`);
     r.end();
 });
+
+['ann', 'bob'].forEach((who) => test(`a guide a rule hides from one student alone (${who === 'ann' ? 'whose browser drives' : 'another drives'}): `
+    + 'the class\'s tour goes on, and that student keeps the bar, is taken along and still gets the question', async() => {
+    const r = await hall();
+    const p = r.pages[who];
+    r.start('tea');
+    assert.ok(await r.run(120, () => r.stop('ann') === 0 && r.tour('ann').step === 'say' && r.tour('bob').step === 'say'));
+    p.c.setState(new Set(['anna']), {});
+    await r.run(1);
+    assert.ok(r.tour('ann') && r.tour('bob'), 'nobody is off the tour');
+    assert.ok(p.bar, 'the bar stays');
+    assert.ok(await r.run(120, () => r.stop('ann') === 1 && r.stop('bob') === 1 && r.tour(who).step === 'wait'), 'on to the next stop');
+    assert.ok(off(r.feet(who), r.at('tea').at) < 5, 'taken along');
+    await r.run(3);
+    assert.deepEqual(p.labels(), ['Answer']);
+    r.pages.ann.answers.q = true;
+    r.pages.bob.answers.q = true;
+    assert.ok(await r.run(8, () => r.stop('ann') === 2 && r.stop('bob') === 2), 'the class does not wait');
+    r.end();
+}));

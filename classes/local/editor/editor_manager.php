@@ -724,6 +724,7 @@ final class editor_manager {
         $plates = [];
         $carryables = [];
         $spawns = [];
+        $standsof = [];
         foreach ($scenes as $scene) {
             $sceneid = (string)($scene['id'] ?? '');
             $sceneids[$sceneid] = true;
@@ -792,6 +793,13 @@ final class editor_manager {
             }
             foreach ($scene['spawn'] ?? [] as $spawn) {
                 $spawns[(string)$spawn['id']] = true;
+            }
+            // Where a rule may move each person of the room: its start points and its zones.
+            $stands = array_column(array_merge($scene['spawn'] ?? [], $scene['zones'] ?? []), 'id');
+            foreach (\mod_vrroom\local\scene\room_characters::of($scene) as $character) {
+                if (is_array($character) && isset($character['id'])) {
+                    $standsof[(string)$character['id']] = array_fill_keys(array_map('strval', $stands), true);
+                }
             }
         }
         $objectives = is_array($graph['objectives'] ?? null) ? $graph['objectives'] : [];
@@ -925,6 +933,19 @@ final class editor_manager {
                     continue;
                 }
                 $target = (string)($action['target'] ?? '');
+                if (array_key_exists('character', $action)) {
+                    $who = (string)$action['character'];
+                    if (!isset($standsof[$who][$target])) {
+                        $add(
+                            "rules[{$k}].actions[{$a}] moves \"{$who}\" to \"{$target}\", which is not a start point or zone of"
+                                . " a room with that person",
+                            'erroreditorrulemoveperson',
+                            $k + 1,
+                            isset($standsof[$who]) ? $target : $who
+                        );
+                    }
+                    continue;
+                }
                 if (!isset($spawns[$target])) {
                     $add(
                         "rules[{$k}].actions[{$a}].target \"{$target}\" is not a start point of any room",

@@ -2404,6 +2404,15 @@ const start = (root, api, response, strings) => {
         announce: announce, showMessage: showMessage, cmid: api.own ? api.cmid : 0});
     // The people in the room (scripted characters).
     initCharacters(region(root, 'vrroom-editor-characters'), model, context, {view: view, announce: announce,
+        needed: (id, name) => {
+            const refs = graphReferences(model.getDocument(), new Set([String(id)]));
+            if (refs.length) {
+                describeRefs(refs).then((uses) => noteString('editordeleteblocked', {name: name, uses: uses}))
+                    .catch(Notification.exception);
+            }
+            return refs.length > 0;
+        },
+        forget: (draft, id) => forgetIds(draft, new Set([String(id)])),
         forgetTask: removeObjectiveRefs, tryTour: tourTrier(api, context.info, () => model.getDocument())});
     // The room's house rules (a zone not to walk into yet: warnings, then a reset).
     houserules = initHouseRules(region(root, 'vrroom-editor-houserules'), model, context, {announce: announce});

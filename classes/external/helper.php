@@ -103,6 +103,14 @@ final class helper {
                 'The weather the room rules set last (clear, a weather or a season), derived by the server; absent while none has',
                 VALUE_OPTIONAL
             ),
+            'people' => new external_multiple_structure(
+                new external_single_structure([
+                    'id' => new external_value(PARAM_ALPHANUMEXT, 'Character id'),
+                    'place' => new external_value(PARAM_ALPHANUMEXT, 'The start point or zone they stand at'),
+                ]),
+                'The people the room rules moved; absent while nobody was',
+                VALUE_OPTIONAL
+            ),
             'serverendings' => new external_multiple_structure(
                 new external_single_structure([
                     'id' => new external_value(PARAM_ALPHANUMEXT, 'Object id: <character>-<ending or strategy>'),

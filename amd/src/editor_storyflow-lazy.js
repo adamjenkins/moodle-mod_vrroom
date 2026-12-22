@@ -298,7 +298,8 @@ export const storyFlow = (doc, sceneid = null) => {
         add('rule', r.id, r.id);
         const node = nodes[nodes.length - 1];
         node.on = r.on && typeof r.on === 'object' ? r.on : {};
-        node.actions = (Array.isArray(r.actions) ? r.actions : []).map((a) => (a && a.do) || '').filter(Boolean);
+        node.actions = (Array.isArray(r.actions) ? r.actions : []).filter((a) => a && a.do)
+            .map((a) => (a.do === 'teleport' && a.character ? 'moveperson' : a.do));
     });
     Object.keys(screens).forEach((name) => add('screen', name, name));
 
@@ -445,7 +446,8 @@ export const screenName = (id) => {
 
 /** The rule actions that have words of their own (graph_validator ACTIONS); others are said by their name. */
 const ACTION_WORDS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add',
-    'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'weather'];
+    'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'weather',
+    'moveperson'];
 
 /**
  * What a box says: its name, and a second line where one helps (how a rule starts and what it does, the people in the

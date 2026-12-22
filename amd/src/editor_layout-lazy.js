@@ -418,7 +418,7 @@ export const fitToEnvironment = (scene, oldbounds, start, options = {}) => {
  * Hidden-at-start entries are not listed: they are dropped with the thing (see forgetIds()).
  *
  * @param {Object} doc Document (with 'graph').
- * @param {Set<string>} ids Ids of zones, objects, blocks and start points.
+ * @param {Set<string>} ids Ids of zones, objects, blocks, start points and people.
  * @param {Set<string>} [sceneids] Ids of rooms.
  * @returns {Object[]} [{type: 'objective'|'rule', index: number, title: string}]
  */
@@ -444,7 +444,8 @@ export const graphReferences = (doc, ids, sceneids = new Set()) => {
         const on = rule.on && typeof rule.on === 'object' ? rule.on : {};
         const trigger = on.on === 'event' && on.id !== null && on.id !== undefined
             && (on.type === 'scene' ? sceneids.has(String(on.id)) : has(on.id));
-        const acts = list(rule.actions).some((a) => a && TARGETACTIONS.includes(a.do) && has(a.target));
+        const acts = list(rule.actions).some((a) => a && ((TARGETACTIONS.includes(a.do) && has(a.target))
+            || (a.do === 'teleport' && has(a.character))));
         if (trigger || acts) {
             found.push({type: 'rule', index: index, title: ''});
         }
@@ -466,14 +467,14 @@ export const forgetIds = (doc, ids) => {
 };
 
 /**
- * Every id a room holds (start points, zones, blocks, objects).
+ * Every id a room holds (start points, zones, blocks, objects, people).
  *
  * @param {Object} scene Scene document.
  * @returns {Set<string>}
  */
 export const idsOfScene = (scene) => {
     const ids = new Set();
-    ['spawn', 'zones', 'props', 'interactables', 'roleplaces'].forEach((key) => {
+    ['spawn', 'zones', 'props', 'interactables', 'roleplaces', 'characters'].forEach((key) => {
         list(scene[key]).forEach((o) => {
             if (o && o.id) {
                 ids.add(String(o.id));

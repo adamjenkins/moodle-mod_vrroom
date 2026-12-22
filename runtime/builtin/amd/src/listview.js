@@ -29,7 +29,8 @@ import Log from 'core/log';
 import Notification from 'core/notification';
 import Pending from 'core/pending';
 import Templates from 'core/templates';
-import {placeOf, scriptedSource, startLineOf} from 'vrroomruntime_builtin/characters';
+import {scriptedSource, startLineOf} from 'vrroomruntime_builtin/characters';
+import {showPeople, whereaboutsOf} from 'vrroomruntime_builtin/listpeople';
 import {brainTalks, loadBrain} from 'vrroomruntime_builtin/freetalk';
 import {createListFree} from 'vrroomruntime_builtin/listfree';
 import {refreshReplies, replyKey} from 'vrroomruntime_builtin/replies';
@@ -956,6 +957,8 @@ export const start = (root, session, config) => {
         {key: 'charactersend', component: 'vrroomruntime_builtin'},
         {key: 'charactersaybox', component: 'vrroomruntime_builtin'},
         {key: 'characterprogress', component: 'vrroomruntime_builtin'},
+        {key: 'persongone', component: 'vrroomruntime_builtin', param: '{name}'},
+        {key: 'personhere', component: 'vrroomruntime_builtin', param: '{name}'},
     ];
     // Each person's conversation by their id (played in the list by "Talk to").
     const dialogues = new Map();
@@ -970,7 +973,8 @@ export const start = (root, session, config) => {
     return getStrings(stringrequests).then((strings) => {
         const [locked, available, completed, stationlocked, talk, talkended, talkagain, replygone] = strings;
         [freewords.thinking, freewords.send, freewords.saybox, freewords.progress] = strings.slice(8, 12);
-        const roomlabels = strings.slice(12);
+        const [persongone, personhere] = strings.slice(12, 14);
+        const roomlabels = strings.slice(14);
         const labels = {locked: locked, available: available, completed: completed};
         const state = session.getState();
         const usable = usableIds(session.graph);
@@ -1155,12 +1159,7 @@ export const start = (root, session, config) => {
             // A person who gives directions says where things are as if the student stood in front of them.
             const placesFor = (id, sceneid) => {
                 const scene = scenes.find((s) => String(s.id) === sceneid);
-                const whereabouts = (scene && Array.isArray(scene.characters) ? scene.characters : []).filter((c) => c.place)
-                    .map((c) => {
-                        const place = placeOf(c, scene.environment);
-                        return {id: String(c.id), name: plainText(c.name || ''), directions: c.directions === true,
-                            at: [place.position[0], place.floor, place.position[2]], yaw: place.yaw * Math.PI / 180};
-                    });
+                const whereabouts = whereaboutsOf(scene, session.getState());
                 const own = whereabouts.find((c) => c.id === id);
                 if (!own || !own.directions || !placewords.directions) {
                     return null;
@@ -1182,6 +1181,9 @@ export const start = (root, session, config) => {
                 talks.delete(id);
                 session.setScene(sceneid);
                 session.record('interacted', 'object', id, sceneid);
+                if (isGone(id)) {
+                    return;
+                }
                 freetalks.set(id, createListFree({
                     box: box,
                     words: freewords,
@@ -1208,6 +1210,18 @@ export const start = (root, session, config) => {
                     },
                 }));
             };
+            // Somebody a rule hides is not in the list (listpeople.js), and nothing goes on with them.
+            const isGone = (id) => session.getState().hidden.has(id);
+            const updatePeople = (say) => showPeople(listview, session.getState().hidden, {
+                end: (id) => {
+                    if (freetalks.has(id)) {
+                        freetalks.get(id).close();
+                        freetalks.delete(id);
+                    }
+                    talks.delete(id);
+                },
+                say: say,
+            });
             const talkTo = (button, scripted = false) => {
                 const person = button.closest('[data-region="vrroom-list-person"]');
                 const id = person.dataset.person;
@@ -1231,7 +1245,7 @@ export const start = (root, session, config) => {
                         session.setScene(sceneid);
                         session.record('interacted', 'object', id, sceneid);
                     }
-                    turn = source.start();
+                    turn = isGone(id) ? null : source.start();
                 } else {
                     const source = talks.get(id);
                     const answer = () => (button.dataset.action === 'vrroom-list-again' ? source.again()
@@ -1262,6 +1276,9 @@ export const start = (root, session, config) => {
                 }
                 if (turn.ending) {
                     session.record('interacted', 'object', `${id}-${turn.ending}`, sceneid);
+                    if (isGone(id)) {
+                        return;
+                    }
                     said.textContent = talkended.replace('{$a}', turn.ending.replace(/_/g, ' '));
                 } else if (turn.glitch) {
                     // It comes through wrong: one button asks for the line itself.
@@ -1374,6 +1391,7 @@ export const start = (root, session, config) => {
             };
 
             const listview = region(root, 'vrroom-listview');
+            updatePeople(() => null);
             wireSims(listview);
             listview.addEventListener('click', (e) => {
                 const stationbutton = e.target.closest('[data-action="vrroom-open-station"]');
@@ -1451,6 +1469,7 @@ export const start = (root, session, config) => {
                 listview.querySelectorAll('[data-interactable]').forEach((el) => {
                     el.hidden = current.hidden.has(el.dataset.interactable);
                 });
+                updatePeople((name, gone) => announce(root, (gone ? persongone : personhere).replace('{name}', () => name)));
                 listview.querySelectorAll('[data-region="vrroom-station-body"]:not([hidden]),' +
                     '[data-region="vrroom-item-body"]:not([hidden])').forEach((body) => renderQuestions(body));
                 message.completed.concat(message.unlocked, message.revealed || []).filter((o) => !current.hidden.has(o.id))
@@ -1468,6 +1487,9 @@ export const start = (root, session, config) => {
                         return;
                     }
                     if (effect.do === 'say' && effect.text) {
+                        if (effect.target && current.hidden.has(String(effect.target))) {
+                            return;
+                        }
                         // The room's line, as a message (the list has no speech bubbles), the room clock's times written.
                         const line = session.saidBy(effect.target, session.fill(String(effect.text)));
                         showMessage(root, line, 'info');

@@ -179,7 +179,7 @@ export const waysBetween = (scenes, graph, used = new Set()) => {
         }
     }));
     listOf(graph && graph.rules).filter((rule) => rule && (rule.once === false || !used.has(String(rule.id)))).forEach((rule) => {
-        const goals = listOf(rule.actions).filter((action) => action && action.do === 'teleport')
+        const goals = listOf(rule.actions).filter((action) => action && action.do === 'teleport' && !action.character)
             .map((action) => listOf(scenes).find((s) => listOf(s.spawn).some((sp) => String(sp.id) === String(action.target))))
             .filter((scene) => !!scene);
         if (goals.length) {

@@ -195,6 +195,12 @@ final class evaluator {
     /** @var array Run state: id => true for every object interacted with (endings and things) since the last reset. */
     private array $used = [];
 
+    /** @var array<string, bool> What some rule shows, hides, gives or takes after a delay ("see:<id>", "have:<item>"). */
+    private array $delayed = [];
+
+    /** @var array<string, string> Run state: people a rule moved => the start point or zone they stand at. */
+    private array $people = [];
+
     /** @var array<string, true> Run state: replies that counted, as "<id>\n<line>", since the last reset. */
     private array $countedon = [];
 
@@ -406,6 +412,11 @@ final class evaluator {
                 foreach ($objective['targets'] as $target) {
                     $this->goals[$objective['into']][$target] = true;
                 }
+            }
+        }
+        foreach (array_merge(...array_column($this->rules, 'actions')) as $action) {
+            if (self::num($action['delay'] ?? 0, 0.0) > 0 && self::changed_by($action) !== '') {
+                $this->delayed[self::changed_by($action)] = true;
             }
         }
         foreach (self::as_list($graph['hidden'] ?? []) as $id) {
@@ -906,6 +917,7 @@ final class evaluator {
         $this->delivered = [];
         $this->laidwrong = [];
         $this->used = [];
+        $this->people = [];
         $this->countedon = [];
         $this->items = [];
         $this->weather = null;
@@ -1335,6 +1347,7 @@ final class evaluator {
         }
         // Endings and things used count again only once reached again (the room clock's times are not undone).
         $this->used = [];
+        $this->people = [];
         $this->countedon = [];
         // Items too: the room starts again as just entered, and a start rule gives its items again.
         $this->items = [];
@@ -1968,8 +1981,24 @@ final class evaluator {
     }
 
     /**
+     * What an action shows, hides, gives or takes.
+     *
+     * @param array $action action definition
+     * @return string "see:<id>" or "have:<item>"; empty for any other action
+     */
+    private static function changed_by(array $action): string {
+        return match (self::str($action['do'] ?? '')) {
+            'show', 'hide' => 'see:' . self::str($action['target'] ?? ''),
+            'give', 'take' => 'have:' . self::str($action['item'] ?? ''),
+            default => '',
+        };
+    }
+
+    /**
      * Run one rule action. Its delay is the page's alone: here it is done at once, and the effect tells the page how many
-     * seconds to keep it back. Showing, hiding, giving and taking are effects only then (else the page reads the state).
+     * seconds to keep it back. Showing, hiding, giving and taking are effects only then, when a person is to come or go slowly
+     * (over), or when another action does it to the same thing after a delay (the page then knows what to show until that one);
+     * else the page reads the state.
      *
      * @param int $i event index
      * @param string $ruleid rule id
@@ -1979,17 +2008,20 @@ final class evaluator {
         $before = count($this->effects);
         $this->run_action($i, $ruleid, $action);
         $delay = self::num($action['delay'] ?? 0, 0.0);
-        if ($delay <= 0) {
+        $do = self::str($action['do'] ?? '');
+        $changes = in_array($do, ['show', 'hide'], true);
+        $over = $changes ? self::num($action['over'] ?? 0, 0.0) : 0.0;
+        if ($delay <= 0 && $over <= 0 && !isset($this->delayed[self::changed_by($action)])) {
             return;
         }
-        $do = self::str($action['do'] ?? '');
-        if (in_array($do, ['show', 'hide'], true)) {
-            $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do, 'target' => self::str($action['target'] ?? '')];
+        if ($changes) {
+            $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do, 'target' => self::str($action['target'] ?? '')]
+                + ($over > 0 ? ['over' => $over] : []);
         } else if (in_array($do, ['give', 'take'], true)) {
             $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do, 'target' => self::str($action['item'] ?? '')];
         }
         for ($k = $before; $k < count($this->effects); $k++) {
-            if (in_array($this->effects[$k]['do'], graph_validator::DELAYED, true)) {
+            if ($delay > 0 && in_array($this->effects[$k]['do'], graph_validator::DELAYED, true)) {
                 $this->effects[$k]['delay'] = $delay;
             }
         }
@@ -2036,8 +2068,14 @@ final class evaluator {
                 break;
             case 'teleport':
             case 'play_media':
-                $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do,
-                    'target' => self::str($action['target'] ?? '')];
+                $effect = ['event' => $i, 'rule' => $ruleid, 'do' => $do, 'target' => self::str($action['target'] ?? '')];
+                $who = $do === 'teleport' ? self::str($action['character'] ?? '') : '';
+                if ($who !== '') {
+                    // A person of the room, not the student: they stand there from now on.
+                    $this->people[$who] = $effect['target'];
+                    $effect['character'] = $who;
+                }
+                $this->effects[] = $effect;
                 break;
             case 'open_question':
                 $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do,
@@ -3171,6 +3209,7 @@ final class evaluator {
             items: $items,
             roles: $roles,
             weather: $this->weather,
+            people: $this->people,
             claims: $this->claims,
         );
     }

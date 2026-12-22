@@ -56,6 +56,22 @@ export const weatherNow = (local, server, serverfresh) => {
     return local && typeof local.weather === 'string' ? local.weather : null;
 };
 
+/**
+ * Where the people stand whom the rules moved: the server's word while it is fresh (only it sees what a group does together),
+ * as with what is hidden; else this page's own replay.
+ *
+ * @param {Object} local This page's evaluation.
+ * @param {Object|null} server The server's state; its people: [{id, place}], absent while nobody was moved.
+ * @param {boolean} serverfresh Whether the server's state is newer than every local event.
+ * @returns {Object} Person id → the start point or zone they stand at
+ */
+export const movedPeople = (local, server, serverfresh) => {
+    if (server && serverfresh) {
+        return Object.fromEntries((Array.isArray(server.people) ? server.people : []).map((p) => [String(p.id), String(p.place)]));
+    }
+    return local.people || {};
+};
+
 /** Order of objective states, used to merge server and local state. */
 const RANK = {locked: 0, available: 1, completed: 2};
 
@@ -555,6 +571,8 @@ class Session {
             items: this.late.before('items', heldItems(local, server, this.serverfresh)).sort(),
             // The weather the rules set last (clear, a weather or a season), null while none has: weatherNow().
             weather: weatherNow(local, server, this.serverfresh),
+            // The people a rule moved: person id → the start point or zone they stand at.
+            people: this.late.places(movedPeople(local, server, this.serverfresh)),
         };
     }
 

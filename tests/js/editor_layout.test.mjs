@@ -208,6 +208,17 @@ test('graphReferences finds the tasks and rules that use things and rooms', () =
     assert.deepEqual(doc.graph.hidden, ['m-a1']);
 });
 
+test('people are among what the tasks and rules use, and what goes with a room', () => {
+    const scene = {id: 'r', characters: [{id: 'kai'}, {id: 'mika'}]};
+    const graph = {hidden: ['mika'], objectives: [], rules: [{on: {on: 'start'}, actions: [{do: 'teleport', character: 'kai', target: 'z'}]},
+        {on: {on: 'start'}, actions: [{do: 'show', target: 'mika'}]}]};
+    const doc = {scenes: [scene], graph: graph};
+    assert.deepEqual(graphReferences(doc, new Set(['kai'])).map((r) => r.index), [0]);
+    assert.deepEqual(graphReferences(doc, idsOfScene(scene)).map((r) => r.index), [0, 1]);
+    forgetIds(doc, new Set(['mika']));
+    assert.deepEqual(graph.hidden, []);
+});
+
 test('portals into a room, and portals of a deleted start point', () => {
     const one = galleryRoom();
     const two = {id: 'room-2', spawn: [{id: 's-x', position: [0, 0, 0]}], interactables: [

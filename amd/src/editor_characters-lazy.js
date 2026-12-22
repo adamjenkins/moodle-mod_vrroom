@@ -301,7 +301,8 @@ export const newCharacter = (id, name, place, line) => ({
  * @param {Object} model The editor model.
  * @param {Object} context The editor context {presets}.
  * @param {Object} deps {view (or null), announce(text), tryTour(person, line) (or null: no preview here),
- *     forgetTask(graph, id): nothing in the graph names that task any more}
+ *     forgetTask(graph, id): nothing in the graph names that task any more, needed(id, name) → whether the tasks or rules need
+ *     that person (the teacher is told), forget(draft, id): the graph's list of what is hidden no longer names them}
  * @returns {{refresh: Function}}
  */
 export const init = (region, model, context, deps) => {
@@ -543,9 +544,17 @@ export const init = (region, model, context, deps) => {
         if (!scene) {
             return;
         }
+        // One the tasks and rules need is not removed: the save would be refused.
+        if (deps.needed(id, ((scene.characters || []).find((c) => c.id === id) || {}).name || id)) {
+            return;
+        }
         model.transact(str.editorcharacterremove, (draft) => {
             const target = findScene(draft, scene.id);
-            return target ? removePerson(target, id) : false;
+            if (!target || !removePerson(target, id)) {
+                return false;
+            }
+            deps.forget(draft, id);
+            return true;
         });
     };
 

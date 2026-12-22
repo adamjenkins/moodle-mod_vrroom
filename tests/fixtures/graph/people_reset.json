@@ -1,0 +1,102 @@
+{
+    "name": "people_reset",
+    "intent": "A house rule's reset sends the people a rule moved back to their places, and hides again who was hidden at the start.",
+    "graph": {
+        "schema": "vrroom-graph/1",
+        "hidden": [
+            "kai"
+        ],
+        "objectives": [
+            {
+                "id": "find",
+                "type": "interact",
+                "title": "Find",
+                "target": "clue",
+                "points": 1
+            }
+        ],
+        "rules": [
+            {
+                "id": "come",
+                "on": {
+                    "on": "event",
+                    "verb": "interacted",
+                    "type": "object",
+                    "id": "clue"
+                },
+                "once": false,
+                "actions": [
+                    {
+                        "do": "show",
+                        "target": "kai",
+                        "over": 2
+                    },
+                    {
+                        "do": "teleport",
+                        "character": "kai",
+                        "target": "s-2",
+                        "delay": 1
+                    },
+                    {
+                        "do": "teleport",
+                        "target": "s-3"
+                    }
+                ]
+            },
+            {
+                "id": "go",
+                "on": {
+                    "on": "event",
+                    "verb": "interacted",
+                    "type": "object",
+                    "id": "kai-Bye"
+                },
+                "actions": [
+                    {
+                        "do": "hide",
+                        "target": "kai"
+                    },
+                    {
+                        "do": "teleport",
+                        "character": "mika",
+                        "target": "z-door"
+                    }
+                ]
+            }
+        ]
+    },
+    "events": [
+        {
+            "verb": "interacted",
+            "type": "object",
+            "id": "clue",
+            "scene": null,
+            "fraction": null
+        },
+        {
+            "verb": "entered",
+            "type": "rule",
+            "id": "hr1",
+            "scene": null,
+            "fraction": null
+        },
+        {
+            "verb": "reset",
+            "type": "rule",
+            "id": "hr1",
+            "scene": null,
+            "fraction": null
+        }
+    ],
+    "expect": {
+        "eventstatus": [
+            "applied",
+            "ignored",
+            "ignored"
+        ],
+        "hidden": [
+            "kai"
+        ],
+        "score": 0
+    }
+}

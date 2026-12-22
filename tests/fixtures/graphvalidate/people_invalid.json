@@ -1,0 +1,56 @@
+{
+    "name": "people_invalid",
+    "intent": "Whom a teleport moves is an id; showing and hiding take 0 to 10 seconds, and may wait as well.",
+    "graph": {
+        "schema": "vrroom-graph/1",
+        "hidden": [],
+        "objectives": [],
+        "rules": [
+            {
+                "id": "r",
+                "on": {
+                    "on": "start"
+                },
+                "actions": [
+                    {
+                        "do": "teleport",
+                        "character": "kai",
+                        "target": "s-1"
+                    },
+                    {
+                        "do": "teleport",
+                        "character": "",
+                        "target": "s-1"
+                    },
+                    {
+                        "do": "teleport",
+                        "character": 7,
+                        "target": "s-1"
+                    },
+                    {
+                        "do": "hide",
+                        "target": "kai",
+                        "over": 10,
+                        "delay": 2
+                    },
+                    {
+                        "do": "hide",
+                        "target": "kai",
+                        "over": 11
+                    },
+                    {
+                        "do": "show",
+                        "target": "kai",
+                        "over": "2"
+                    }
+                ]
+            }
+        ]
+    },
+    "errors": [
+        "rules[0].actions[1].character is not a valid id",
+        "rules[0].actions[2].character is not a valid id",
+        "rules[0].actions[4].over must be a number of seconds from 0 to 10",
+        "rules[0].actions[5].over must be a number of seconds from 0 to 10"
+    ]
+}

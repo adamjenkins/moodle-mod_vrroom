@@ -50,7 +50,7 @@ final class checker {
     private const AI_EFFORT = 'effort';
 
     /** @var string The checker's version: a change of what it reports changes this (cached results are keyed by it). */
-    const VERSION = '2026122201';
+    const VERSION = '2026122301';
 
     /** @var int Most story states walked before the checker stops and says so. */
     const MAX_STATES = 20000;
@@ -91,6 +91,12 @@ final class checker {
     private array $deadlines = [];
     /** @var array<string,bool> Facts whose making can close something (stepped through, not applied at once). */
     private array $risky = [];
+    /** @var array People a rule shows whose trigger the walk does not play (a zone entered, a group's doing): id => true. */
+    private array $maybeshown = [];
+
+    /** @var array Where such a rule may send people: id => start point and zone ids. */
+    private array $maybeat = [];
+
     /** @var string[] The things hidden at the start (graph `hidden`). */
     private array $hidden = [];
     /** @var int Most story states to walk. */
@@ -141,6 +147,7 @@ final class checker {
         $checker->check_groups();
         $checker->check_tours();
         $checker->check_hidden_tasks();
+        $checker->check_moves();
         $checker->walk();
         $order = ['error' => 0, 'warning' => 1, 'notice' => 2];
         $problems = $checker->problems;
@@ -254,6 +261,9 @@ final class checker {
                     // A seat is the place's spot; the routine of a seated person may say stand (characters.js placeOf()).
                     'stands' => ($character['routine']['kind'] ?? 'stand') === 'stand'
                         && !str_starts_with((string)($character['place']['spot'] ?? ''), 'seat:'),
+                    // Has a round, leads the way or gives a tour: in a live room one browser walks them for all.
+                    'walks' => ($character['routine']['kind'] ?? 'stand') === 'patrol' || !empty($character['leads'])
+                        || is_array($character['tour'] ?? null),
                     // Talks with a character brain (vrroomcharacter_ai): the server records its goal and effort endings.
                     'ai' => is_array($character['ai'] ?? null) && !empty($character['ai']['enabled']),
                     // The ways the scripted dialogue reaches each ending (null: it uses no conditions), which the
@@ -367,6 +377,7 @@ final class checker {
             }
         }
         $this->find_losable();
+        $this->find_unplayed();
     }
 
     /**
@@ -413,14 +424,35 @@ final class checker {
                 $this->risky['u:' . $id] = true;
             }
         }
+        // A talk with somebody a rule hides, or sends elsewhere while a zone can close.
+        $leaving = [];
         foreach ($this->rules as $rule) {
             foreach (self::listof($rule['actions'] ?? []) as $action) {
+                $do = is_array($action) ? $action['do'] ?? '' : '';
+                $who = $do === 'hide' ? $action['target'] ?? null : null;
+                if ($do === 'teleport' && $closing) {
+                    $who = $action['character'] ?? null;
+                }
+                if (is_string($who) && isset($this->characters[$who])) {
+                    $leaving[$who] = true;
+                }
                 if (
                     is_array($action) && in_array($action['do'] ?? '', ['hide', 'remove_object'], true)
                         && is_string($action['object'] ?? null)
                 ) {
                     $this->risky['u:' . $action['object']] = true;
                 }
+            }
+        }
+        foreach ($this->endings + $this->counted as $id => $said) {
+            if (isset($leaving[$said['character']])) {
+                $this->risky['u:' . $id] = true;
+            }
+        }
+        foreach (array_keys($leaving) as $id) {
+            if ($this->characters[$id]['ai']) {
+                $this->risky['u:' . $id . '-' . self::AI_GOAL] = true;
+                $this->risky['u:' . $id . '-' . self::AI_EFFORT] = true;
             }
         }
         foreach ($this->objectives as $id => $objective) {
@@ -751,7 +783,7 @@ final class checker {
      * when its time or memory is used up, and says so.
      */
     private function walk(): void {
-        $start = $this->settle(['facts' => [], 'hidden' => $this->initial_hidden(), 'items' => [], 'clock' => 0,
+        $start = $this->settle(['facts' => [], 'hidden' => $this->initial_hidden(), 'people' => [], 'items' => [], 'clock' => 0,
             'end' => null], null);
         // The states by number, in the order they are found, which is the order they are walked in.
         $states = [$start];
@@ -813,7 +845,7 @@ final class checker {
      * @return array<string,bool>
      */
     private function initial_hidden(): array {
-        return array_fill_keys($this->hidden, true);
+        return array_diff_key(array_fill_keys($this->hidden, true), $this->maybeshown);
     }
 
     /**
@@ -883,6 +915,7 @@ final class checker {
         }
         ksort($state['facts']);
         ksort($state['hidden']);
+        ksort($state['people']);
         ksort($state['items']);
         return $state;
     }
@@ -952,9 +985,13 @@ final class checker {
                 $object = is_string($action['object'] ?? null) ? $action['object'] : null;
                 $item = is_string($action['item'] ?? null) ? $action['item'] : null;
                 if ($do === 'hide' && $target !== null) {
-                    $state['hidden'][$target] = true;
+                    if (!isset($this->maybeshown[$target])) {
+                        $state['hidden'][$target] = true;
+                    }
                 } else if ($do === 'show' && $target !== null) {
                     unset($state['hidden'][$target]);
+                } else if ($do === 'teleport' && $target !== null && is_string($action['character'] ?? null)) {
+                    $state['people'][$action['character']] = $target;
                 } else if ($do === 'give' && $item !== null) {
                     $state['items'][$item] = true;
                 } else if ($do === 'take' && $item !== null) {
@@ -984,7 +1021,14 @@ final class checker {
         $closed = $this->closed_zones($facts);
         $made = [];
         foreach ($this->characters as $id => $character) {
-            if (!$this->reachable($character['scene'], $character['position'], $closed)) {
+            // Hidden by a rule or at the start, or where the student may not go (a rule may have moved them there).
+            if (
+                !empty($state['hidden'][$id])
+                    || !array_filter(
+                        $this->may_stand_at($id, $state),
+                        fn($place) => $this->reachable($character['scene'], $place, $closed)
+                    )
+            ) {
                 continue;
             }
             foreach (self::endings_from($character['lines'], [$this->opening_line($character, $facts)]) as $end) {
@@ -1019,6 +1063,56 @@ final class checker {
             }
         }
         return array_values(array_filter(array_unique($made), fn($fact) => empty($state['facts'][$fact])));
+    }
+
+    /**
+     * Where a person stands in a state: where a rule moved them, else their own place.
+     *
+     * @param string $id
+     * @param array $state
+     * @return array|null [x, y, z]
+     */
+    private function stands_at(string $id, array $state): ?array {
+        $character = $this->characters[$id];
+        $to = $state['people'][$id] ?? null;
+        $place = $to === null ? null : ($this->spawns[$to] ?? $this->zones[$to] ?? null);
+        return $place !== null && $place['scene'] === $character['scene'] ? ($place['position'] ?? $place['center'])
+            : $character['position'];
+    }
+
+    /**
+     * Everywhere a person may stand in a state: also where a rule may have sent them that the walk does not play.
+     *
+     * @param string $id
+     * @param array $state
+     * @return array[] places [x, y, z] (or null, for one without a place)
+     */
+    private function may_stand_at(string $id, array $state): array {
+        $places = [$this->stands_at($id, $state)];
+        foreach ($this->maybeat[$id] ?? [] as $to) {
+            $places[] = $this->stands_at($id, ['people' => [$id => $to]]);
+        }
+        return $places;
+    }
+
+    /**
+     * Note whom the rules show or move that the walk does not play: whether they come is not known, so they may.
+     */
+    private function find_unplayed(): void {
+        foreach ($this->rules as $rule) {
+            $on = is_array($rule['on'] ?? null) ? $rule['on'] : [];
+            $played = in_array($on['on'] ?? '', ['start', 'time_reached', 'objective_completed', 'all_required_completed'], true)
+                || (($on['on'] ?? '') === 'event' && ($on['verb'] ?? 'interacted') === 'interacted');
+            foreach ($played ? [] : self::listof($rule['actions'] ?? []) as $action) {
+                $do = is_array($action) ? $action['do'] ?? '' : '';
+                $target = is_array($action) && is_string($action['target'] ?? null) ? $action['target'] : null;
+                if ($do === 'show' && $target !== null && isset($this->characters[$target])) {
+                    $this->maybeshown[$target] = true;
+                } else if ($do === 'teleport' && $target !== null && is_string($action['character'] ?? null)) {
+                    $this->maybeat[$action['character']][] = $target;
+                }
+            }
+        }
     }
 
     /**
@@ -1370,6 +1464,23 @@ final class checker {
             foreach (array_values($character['start']) as $n => $entry) {
                 if (is_array($entry) && isset($entry['when']) && conditions::holds($entry['when'], $facts)) {
                     $starts[$id . '/' . $n] = true;
+                }
+            }
+        }
+    }
+
+    /**
+     * People a rule moves who walk about: while a live room is joined they stay where they are for everybody.
+     */
+    private function check_moves(): void {
+        $told = [];
+        foreach ($this->rules as $rule) {
+            foreach (self::listof($rule['actions'] ?? []) as $action) {
+                $id = is_array($action) && ($action['do'] ?? '') === 'teleport' ? ($action['character'] ?? null) : null;
+                $character = is_string($id) ? ($this->characters[$id] ?? null) : null;
+                if ($character !== null && $character['walks'] && !isset($told[$id])) {
+                    $told[$id] = true;
+                    $this->problem('move_alone', 'notice', ['person' => $character['name']], [['person', $id]]);
                 }
             }
         }
@@ -1809,6 +1920,8 @@ final class checker {
      */
     private static function key(array $state): string {
         return implode(',', array_keys($state['facts'])) . '|' . implode(',', array_keys($state['hidden'])) . '|'
+            . implode(',', array_map(fn($id, $to) => "{$id}>{$to}", array_keys($state['people'] ?? []), $state['people'] ?? []))
+            . '|'
             . implode(',', array_keys($state['items'])) . '|' . $state['clock'] . '|' . ($state['end'] ?? '');
     }
 

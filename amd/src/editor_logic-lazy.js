@@ -54,6 +54,9 @@ const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', '
 const FIELD_ACTIONS = ['meter_add', 'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say',
     'sound', 'give', 'take', 'weather'];
 
+/** The actions with one target and a field besides: how long somebody or something takes to come or go; who is moved. */
+const TARGET_FIELDS = ['show', 'hide', 'teleport'];
+
 // What a rule can do some seconds later (graph_validator::DELAYED): what a student sees, hears or is told.
 export const DELAYED = ['show', 'hide', 'give', 'take', 'teleport', 'play_media', 'open_question', 'say', 'sound', 'light',
     'scale'];
@@ -90,7 +93,8 @@ const FIELD_STRINGS = ['logicweather', 'logicfade', ...WEATHERS.map((w) => `weat
     'logicmeter', 'logicthreshold', 'logicthing', 'logicinto', 'logicmininterval', 'logicbuttonlabel',
     'logicobjects', 'logiczones', 'logicdelay', 'logicobjectives', 'logicover', 'logicwithin', 'logicpeople', 'logicpeopledefault',
     'logicamount', 'logicvalue', 'logicrate', 'logicreason', 'logiccarried', 'logicobject', 'logicfixedsize', 'logicsize',
-    'logiccolor', 'logicperson', 'logicnotice', 'logictext', 'logicmedia', 'logicloop', 'logicanywhere', 'logicanygoal',
+    'logiccolor', 'logicperson', 'logicstudent', 'logicwho', 'logicnotice', 'logictext', 'logicmedia', 'logicloop', 'logicanywhere',
+    'logicanygoal',
     'mechanicscollectroom', 'logicitem', 'logictime', 'logicfrom', 'logicfromnone', 'logicfrompa', 'logicfor',
     'logicfor_everyone', 'logicfor_roles', 'logicforrole'];
 
@@ -474,7 +478,15 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
     const talkablesOf = (scene) => interactablesOf(scene).concat(platesOf(scene), dialogueTargets(peopleOf(scene))
         .map((t) => ({value: t.value, label: t.label})), exhibitTargetsOf(scene));
     const hideablesOf = (scene) => interactablesOf(scene).concat(list(scene.props).filter(isObject)
-        .map((p) => ({value: String(p.id), label: String(p.name || p.id)})));
+        .map((p) => ({value: String(p.id), label: String(p.name || p.id)}))).concat(peopleOptionsOf(scene));
+    // Where a move may lead: the student to any room's start point, a person to one of their own room, or to a zone there.
+    const standsOf = (scene, who) => {
+        if (!who) {
+            return spawnsOf(scene);
+        }
+        const here = peopleOf(scene).some((c) => isObject(c) && String(c.id) === String(who));
+        return here ? spawnsOf(scene).concat(zonesOf(scene)) : [];
+    };
     const mediaOf = (scene) => list(scene.interactables).filter((i) => isObject(i) && i.kind === 'media')
         .map((item) => ({value: String(item.id), label: String(item.name || item.id)}));
     const spawnsOf = (scene) => list(scene.spawn).filter(isObject)
@@ -613,6 +625,14 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 }
                 return fields;
             }
+            case 'show':
+            case 'hide':
+                // Things come and go at once.
+                return !list(doc.scenes).some((scene) => peopleOf(scene).some((c) => c && String(c.id) === v('target'))) ? []
+                    : [f('over', str.logicover, {number: num('over'), min: 0, placeholder: 0, col: 'col-6 col-md-3'})];
+            case 'teleport':
+                return [f('character', str.logicwho, {select: [{label: '', options: [{value: '', label: str.logicstudent,
+                    selected: !v('character')}]}].concat(groups(doc, peopleOptionsOf, v('character') || null, false))})];
             case 'say': {
                 // Story editor: an announcement from the room's PA (a named spot), else a person or a notice.
                 const from = v('from');
@@ -865,7 +885,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             dooptions: ACTIONS.map((a) => ({value: a, label: str[`logicaction_${a}`], selected: a === what})),
             hastarget: what !== 'finish' && what !== 'end_attempt' && what !== '' && !FIELD_ACTIONS.includes(what),
             targetgroups: [],
-            fields: (FIELD_ACTIONS.includes(what)
+            fields: (FIELD_ACTIONS.includes(what) || TARGET_FIELDS.includes(what)
                 ? mechanicsFields(doc, 'action', `vrroom-logic-${uid}-r${ruleindex}-a${index}`, what, action) : [])
                 .concat(DELAYED.includes(what) ? [fieldOf('action', `vrroom-logic-${uid}-r${ruleindex}-a${index}`, 'delay',
                     str.logicdelay, {number: Number.isFinite(action.delay) ? action.delay : '', min: 0, placeholder: 0,
@@ -878,7 +898,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 ctx.targetgroups = hideableGroups(doc, action.target ? String(action.target) : null, true);
                 break;
             case 'teleport':
-                ctx.targetgroups = groups(doc, spawnsOf, action.target ? String(action.target) : null, true);
+                ctx.targetgroups = groups(doc, (scene) => standsOf(scene, action.character),
+                    action.target ? String(action.target) : null, true);
                 break;
             case 'play_media':
                 ctx.targetgroups = groups(doc, mediaOf, action.target ? String(action.target) : null, true);
@@ -1302,6 +1323,11 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             const meter = list(draft.graph && draft.graph.meters).find((m) => isObject(m) && String(m.id) === raw);
             const first = meter ? list(meter.thresholds).find(isObject) : null;
             node.threshold = first ? String(first.id) : '';
+        }
+        if (node.do === 'teleport' && key === 'character' && !scenesOf(draft).flatMap((scene) => standsOf(scene, node.character))
+            .some((stand) => stand.value === node.target)) {
+            // Somebody else is moved: to the first place that is one for them.
+            node.target = firstOf(draft, (scene) => standsOf(scene, node.character));
         }
         if (node.do === 'scale' && key === 'meter') {
             if (raw === '') {
