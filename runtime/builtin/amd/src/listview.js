@@ -30,6 +30,7 @@ import Notification from 'core/notification';
 import Pending from 'core/pending';
 import Templates from 'core/templates';
 import {placeOf, scriptedSource, startLineOf} from 'vrroomruntime_builtin/characters';
+import {refreshReplies, replyKey} from 'vrroomruntime_builtin/replies';
 import {guidanceOf, loadWords, placesOf, withDirections} from 'vrroomruntime_builtin/places';
 import {screensOf, chooseFields, screenLines} from 'vrroomruntime_builtin/textscreens';
 import {getString, getStrings} from 'core/str';
@@ -905,6 +906,7 @@ export const start = (root, session, config) => {
     let progress = null;
     let unsubscribe = () => null;
     let stopclock = () => null;
+    let updateTalks = () => null;
     let stopholds = () => null;
     let meterhud = null;
     let lockedtimer = null;
@@ -923,6 +925,7 @@ export const start = (root, session, config) => {
         {key: 'listtalk', component: 'vrroomruntime_builtin'},
         {key: 'listtalkended', component: 'vrroomruntime_builtin'},
         {key: 'listtalkagain', component: 'vrroomruntime_builtin'},
+        {key: 'characterreplygone', component: 'vrroomruntime_builtin', param: '{reply}'},
     ];
     // Each person's conversation by their id (played in the list by "Talk to").
     const dialogues = new Map();
@@ -931,8 +934,8 @@ export const start = (root, session, config) => {
     });
 
     return getStrings(stringrequests).then((strings) => {
-        const [locked, available, completed, stationlocked, talk, talkended, talkagain] = strings;
-        const roomlabels = strings.slice(7);
+        const [locked, available, completed, stationlocked, talk, talkended, talkagain, replygone] = strings;
+        const roomlabels = strings.slice(8);
         const labels = {locked: locked, available: available, completed: completed};
         const state = session.getState();
         const usable = usableIds(session.graph);
@@ -1073,6 +1076,37 @@ export const start = (root, session, config) => {
             // A person's conversation in the list, as in the 3D bubble: "Talk to" counts as talking to them; each
             // reply is a button; an ending is recorded as '<person>-<ending>' (a task can ask for it).
             const talks = new Map();
+            const labelReply = (button, turn, index) => {
+                button.dataset.index = String(index);
+                button.textContent = plainText(turn.replies[index]);
+                const shows = Array.isArray(turn.shows) ? turn.shows[index] : '';
+                const def = shows ? session.getItemDefs().get(shows) : null;
+                if (def) {
+                    // A reply that shows an item carries its picture (the author's words say what it is).
+                    button.prepend(createItemIcon(def.icon), ' ');
+                }
+            };
+            const replyButton = (turn, index) => {
+                const reply = document.createElement('button');
+                reply.type = 'button';
+                reply.className = 'btn btn-light btn-sm border';
+                reply.dataset.action = 'vrroom-list-reply';
+                reply.dataset.reply = replyKey(turn, index);
+                labelReply(reply, turn, index);
+                return reply;
+            };
+            // The replies of every conversation begun, as a task is done or a time comes (the box is a live region: a new
+            // button is read by itself, one that goes is said).
+            updateTalks = () => listview.querySelectorAll('[data-region="vrroom-list-person"]').forEach((person) => {
+                const group = person.querySelector('[data-region="vrroom-list-replies"]');
+                if (group && talks.has(person.dataset.person)) {
+                    refreshReplies(talks.get(person.dataset.person), group, {make: replyButton, label: labelReply,
+                        home: person.querySelector('[data-action="vrroom-list-talk"]'), say: (news) => {
+                            group.nextElementSibling.textContent = news.gone.map((reply) =>
+                                replygone.replace('{reply}', () => plainText(reply))).join(' ');
+                        }});
+                }
+            });
             // A person who gives directions says where things are as if the student stood in front of them.
             const directed = (source, id, sceneid) => {
                 const scene = scenes.find((s) => String(s.id) === sceneid);
@@ -1116,6 +1150,9 @@ export const start = (root, session, config) => {
                 said.className = 'mb-1';
                 const replies = document.createElement('div');
                 replies.className = 'd-flex flex-wrap gap-1 mb-1';
+                replies.dataset.region = 'vrroom-list-replies';
+                const replynews = document.createElement('p');
+                replynews.className = 'visually-hidden';
                 // The item the chosen reply showed: its card above the answer, said once (DESIGN-carry-and-show §4).
                 const shown = turn.shown ? session.getItems().find((i) => i.id === turn.shown)
                     || session.getItemDefs().get(turn.shown) || null : null;
@@ -1133,23 +1170,9 @@ export const start = (root, session, config) => {
                     said.textContent = talkended.replace('{$a}', turn.ending.replace(/_/g, ' '));
                 } else {
                     said.textContent = plainText(turn.text);
-                    turn.replies.forEach((text, i) => {
-                        const reply = document.createElement('button');
-                        reply.type = 'button';
-                        reply.className = 'btn btn-light btn-sm border';
-                        reply.dataset.action = 'vrroom-list-reply';
-                        reply.dataset.index = String(i);
-                        reply.textContent = plainText(text);
-                        const shows = Array.isArray(turn.shows) ? turn.shows[i] : '';
-                        const def = shows ? session.getItemDefs().get(shows) : null;
-                        if (def) {
-                            // A reply that shows an item carries its picture (the author's words say what it is).
-                            reply.prepend(createItemIcon(def.icon), ' ');
-                        }
-                        replies.append(reply);
-                    });
+                    turn.replies.forEach((text, i) => replies.append(replyButton(turn, i)));
                 }
-                box.replaceChildren(...(shown ? [card] : []), said, replies);
+                box.replaceChildren(...(shown ? [card] : []), said, replies, replynews);
                 const talkbutton = person.querySelector('[data-action="vrroom-list-talk"]');
                 talkbutton.textContent = talkagain;
                 const first = replies.querySelector('button');
@@ -1399,6 +1422,7 @@ export const start = (root, session, config) => {
                 }
                 if (message.type === 'change' && !stopped) {
                     update(message);
+                    updateTalks();
                     showRoles();
                     weatherchanged();
                     if (itemschanged) {
@@ -1406,6 +1430,14 @@ export const start = (root, session, config) => {
                     }
                 }
             });
+
+            // A reply may wait for a time of the room's clock.
+            const talktimer = window.setInterval(() => updateTalks(), 1000);
+            const stopmessages = unsubscribe;
+            unsubscribe = () => {
+                window.clearInterval(talktimer);
+                stopmessages();
+            };
 
             session.start('builtin-list', startscene ? startscene.id : null);
 

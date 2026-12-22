@@ -72,6 +72,7 @@ import {SEATED_EYE} from 'vrroomruntime_builtin/seats';
 import {isRepeat} from 'vrroomruntime_builtin/poke';
 import {firstHolding} from 'vrroomruntime_builtin/conditions';
 import {offeredReplies, createItemIcon} from 'vrroomruntime_builtin/inventory';
+import {refreshReplies, replyKey} from 'vrroomruntime_builtin/replies';
 import {createFreeTalk, MAX_SAY} from 'vrroomruntime_builtin/freetalk';
 import {entryOf, needsTarget} from 'vrroomruntime_builtin/actions';
 import {LEAD, crosses, lengthOf, nextStep, paceWith, wayTo} from 'vrroomruntime_builtin/lead';
@@ -81,6 +82,8 @@ import {loadWords, placesOf, placeNamed, withDirections, pointWord, wordTurn, do
 const NEAR = 3;
 /** @var {number} How long (ms) an item shown in a conversation stays beside the bubble (DESIGN-carry-and-show §4). */
 const ITEM_CARD_TIME = 4000;
+/** @var {number} How often (ms) an open conversation's replies are checked against their conditions (a time may be one). */
+const REFRESH = 250;
 /** @var {number} How near (m) a visitor must be for Enter to talk. */
 const TALK = 2.2;
 /** @var {number} How far (m) a visitor may walk before the bubble closes. */
@@ -215,7 +218,7 @@ export const startLineOf = (dialogue, facts) => {
  * The scripted dialogue source: lines by id, replies leading to lines or endings.
  *
  * Only the replies offered now are in a turn (DESIGN-carry-and-show §2, inventory.js offeredReplies()): a reply's when
- * must hold and the item it shows must be held, read when its line is said. A reply that shows an item calls
+ * must hold and the item it shows must be held, read when its line is said and again by refresh(). A reply that shows an item calls
  * options.show(itemid) as it is chosen (it records "showed item <id>"), before the next line or the ending, and the
  * turn it gives says which item was shown (shown).
  *
@@ -225,7 +228,8 @@ export const startLineOf = (dialogue, facts) => {
  *     optional
  * @returns {Object} {start() → turn, choose(index) → turn}; a turn is {text, gesture, replies: [text], ending}, with
  *     shows: [item id or ''] (the item each reply shows) when a reply offered shows one, and shown (the item the reply
- *     chosen showed) when it did; choose() takes the place of a reply in the turn's replies
+ *     chosen showed) when it did; choose() takes the place of a reply in the turn's replies; refresh() → {replies, shows}
+ *     when the current line's replies are not those last given (a task was done meanwhile), else null
  */
 export const scriptedSource = (dialogue, options = {}) => {
     const lines = (dialogue && dialogue.lines) || {};
@@ -234,6 +238,14 @@ export const scriptedSource = (dialogue, options = {}) => {
     let current = null;
     // The replies offered in the current turn, in the order shown.
     let offered = [];
+    // Their words, written out when each was first offered (a time in them stays as it was read).
+    const written = new Map();
+    const wordsOf = (reply) => {
+        if (!written.has(reply)) {
+            written.set(reply, fill(String(reply.text || '')));
+        }
+        return written.get(reply);
+    };
     // A turn as before, with shows and shown only where an item is in it (DESIGN-carry-and-show).
     const withItems = (out, shown) => {
         const shows = offered.map((r) => (typeof r.show === 'string' ? r.show : ''));
@@ -248,12 +260,13 @@ export const scriptedSource = (dialogue, options = {}) => {
     const turn = (id, shown = '') => {
         const line = lines[id];
         current = line || null;
+        written.clear();
         offered = line ? offeredReplies(line.replies, factsNow()).map((entry) => entry.reply) : [];
         if (!line) {
             return withItems({text: '', gesture: '', replies: [], ending: ''}, shown);
         }
         const out = {text: fill(String(line.text || '')), gesture: String(line.gesture || ''),
-            replies: offered.map((r) => fill(String(r.text || ''))), ending: ''};
+            replies: offered.map(wordsOf), ending: ''};
         if (line.point !== undefined && line.point !== null && line.point !== '') {
             // What a pointing line points at (pointOptions()).
             out.point = line.point;
@@ -281,6 +294,18 @@ export const scriptedSource = (dialogue, options = {}) => {
                 return withItems({text: '', gesture: '', replies: [], ending: reply.end}, shown);
             }
             return turn(reply.next, shown);
+        },
+        refresh: () => {
+            const all = current && Array.isArray(current.replies) ? current.replies : [];
+            if (!all.some((r) => r && (r.when || r.show))) {
+                return null;
+            }
+            const now = offeredReplies(all, factsNow()).map((entry) => entry.reply);
+            if (now.length === offered.length && now.every((r, i) => r === offered[i])) {
+                return null;
+            }
+            offered = now;
+            return withItems({replies: offered.map(wordsOf)});
         },
     };
 };
@@ -660,6 +685,11 @@ export const createCharacters = (THREE, env) => {
     close.type = 'button';
     close.className = 'btn btn-sm btn-light vrroom-npc-close';
     close.textContent = '×';
+    // Replies that came or went while the line stands, for screen readers: a live region of its own, as the room's says the
+    // task that was done at that same moment.
+    const replynews = document.createElement('p');
+    replynews.className = 'visually-hidden';
+    replynews.setAttribute('aria-live', 'polite');
     bubble.setAttribute('aria-labelledby', heading.id);
     // A free conversation (a character brain): progress, "Thinking...", the student's line, and Continue at its end.
     const free = document.createElement('div');
@@ -699,7 +729,7 @@ export const createCharacters = (THREE, env) => {
     waitsign.dataset.region = 'vrroom-npc-waitsign';
     waitsign.setAttribute('role', 'img');
     waitsign.innerHTML = HOURGLASS;
-    bubble.append(close, waitsign, heading, text, replies, free);
+    bubble.append(close, waitsign, heading, text, replies, replynews, free);
     const words = {thinking: '', listening: ''};
     // Directions (places.js): the words for where a place is, and the "Where is...?" choice.
     const placewords = {};
@@ -726,6 +756,11 @@ export const createCharacters = (THREE, env) => {
     }).catch((e) => Log.debug(e));
     ['waiting', 'yours'].forEach((key) => getString('characterturn' + key, 'vrroomruntime_builtin', '{name}').then((word) => {
         turnwords[key] = word;
+        return undefined;
+    }).catch((e) => Log.debug(e)));
+    const replywords = {added: '', gone: ''};
+    ['added', 'gone'].forEach((key) => getString('characterreply' + key, 'vrroomruntime_builtin', '{reply}').then((word) => {
+        replywords[key] = word;
         return undefined;
     }).catch((e) => Log.debug(e)));
     getString('characterclose', 'vrroomruntime_builtin').then((label) => close.setAttribute('aria-label', label))
@@ -1689,6 +1724,67 @@ export const createCharacters = (THREE, env) => {
     };
 
     /**
+     * Write a reply on its button: its number (its key), its words, and the picture of the item it shows.
+     *
+     * @param {HTMLElement} button
+     * @param {Object} turn {replies, shows}
+     * @param {number} index Its place among the replies.
+     */
+    const labelReply = (button, turn, index) => {
+        button.dataset.index = String(index);
+        button.textContent = (index + 1) + '. ' + turn.replies[index];
+        const shows = Array.isArray(turn.shows) ? turn.shows[index] : '';
+        const item = shows && typeof env.item === 'function' ? env.item(shows) : null;
+        if (item) {
+            // A reply that shows an item carries its picture (the author's words say what it is).
+            button.prepend(createItemIcon(item.icon), ' ');
+        }
+    };
+
+    /**
+     * A reply's button.
+     *
+     * @param {Object} turn {replies, shows}
+     * @param {number} index Its place among the replies.
+     * @returns {HTMLElement}
+     */
+    const replyButton = (turn, index) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-sm btn-primary vrroom-npc-reply';
+        button.dataset.reply = replyKey(turn, index);
+        labelReply(button, turn, index);
+        button.addEventListener('click', () => show(open ? open.source.choose(Number(button.dataset.index)) : null));
+        return button;
+    };
+
+    /**
+     * Bring the open bubble's replies up to date (a task done, an item had, a time come), its line staying as it is.
+     */
+    const updateReplies = () => refreshReplies(open.free || open.leads ? null : open.source, replies, {make: replyButton,
+        label: labelReply, home: close, say: (news) => {
+            replynews.textContent = ['added', 'gone'].flatMap((key) => news[key].map((reply) =>
+                replywords[key].replace('{reply}', () => reply))).join(' ');
+        }});
+
+    /**
+     * Keep the open conversation up to date, every frame: its replies, and whether this visitor waits for the character.
+     *
+     * @param {number} nowms Milliseconds.
+     */
+    const watchTalk = (nowms) => {
+        if (nowms - (open.checkedat || 0) >= REFRESH) {
+            open.checkedat = nowms;
+            updateReplies();
+        }
+        const waits = waitsNow();
+        open.waitedat = waits || !open.waits ? nowms : open.waitedat;
+        if (!!open.waits !== waits && (waits || nowms - open.waitedat >= YOURS_AFTER)) {
+            showWaiting('', true);
+        }
+    };
+
+    /**
      * Show a turn of the dialogue.
      *
      * @param {Object} turn {text, gesture, replies, ending}
@@ -1714,20 +1810,8 @@ export const createCharacters = (THREE, env) => {
         heading.textContent = person.name;
         text.textContent = turn.text;
         replies.replaceChildren();
-        turn.replies.forEach((label, index) => {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'btn btn-sm btn-primary vrroom-npc-reply';
-            button.textContent = (index + 1) + '. ' + label;
-            const shows = Array.isArray(turn.shows) ? turn.shows[index] : '';
-            const item = shows && typeof env.item === 'function' ? env.item(shows) : null;
-            if (item) {
-                // A reply that shows an item carries its picture (the author's words say what it is).
-                button.prepend(createItemIcon(item.icon), ' ');
-            }
-            button.addEventListener('click', () => show(open ? open.source.choose(index) : null));
-            replies.appendChild(button);
-        });
+        replynews.textContent = '';
+        turn.replies.forEach((label, index) => replies.appendChild(replyButton(turn, index)));
         bubble.classList.remove('d-none');
         if (person.avatar) {
             gestureLine(person, turn);
@@ -2345,11 +2429,7 @@ export const createCharacters = (THREE, env) => {
             const p = feet();
             countTurns(nowms);
             if (open) {
-                const waits = waitsNow();
-                open.waitedat = waits || !open.waits ? nowms : open.waitedat;
-                if (!!open.waits !== waits && (waits || nowms - open.waitedat >= YOURS_AFTER)) {
-                    showWaiting('', true);
-                }
+                watchTalk(nowms);
             }
             const driving = typeof env.drives !== 'function' || env.drives();
             const guides = people.filter((person) => person.lead && !person.scripted && person.avatar);

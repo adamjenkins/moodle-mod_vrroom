@@ -290,22 +290,26 @@ export const placeNamed = (text, places) => {
  * @param {Object} words {directions ("Where is...?"), directionsask, directionsnone, directionsanswer (with {name} and
  *     {words}), directionstake ("Can you take me there?"), directionsway ("This way.")}
  * @param {Function} [takes] (place id) → whether the character can walk the visitor there now ("Lead the way").
- * @returns {Object} The same {start, choose}.
+ * @returns {Object} The same {start, choose, refresh}.
  */
 export const withDirections = (source, places, words, takes = () => false) => {
     let line = null;
     let listed = null;
     // The place just told, when the character can take the visitor there.
     let told = '';
+    // The replies of its own under the line shown, after the line's.
+    let own = [];
     const offer = (turn, said = {}) => {
         line = turn;
         listed = null;
+        own = [];
         told = said.point && takes(said.point) ? said.point : '';
         // One who sets off with the visitor answers nothing more.
         if (!turn || turn.ending || !places().length || (turn.lead && takes(turn.point))) {
             return Object.assign({}, turn, said);
         }
-        return Object.assign({}, turn, {replies: turn.replies.concat(told ? words.directionstake : [], words.directions)}, said);
+        own = [].concat(told ? words.directionstake : [], words.directions);
+        return Object.assign({}, turn, {replies: turn.replies.concat(own)}, said);
     };
     return {
         start: () => offer(source.start()),
@@ -331,6 +335,15 @@ export const withDirections = (source, places, words, takes = () => false) => {
             listed = places().slice(0, LIMITS.offered);
             return {text: words.directionsask, gesture: '', ending: '',
                 replies: listed.map((p) => p.name).concat(words.directionsnone)};
+        },
+        refresh: () => {
+            const now = line && !line.ending && typeof source.refresh === 'function' ? source.refresh() : null;
+            if (!now) {
+                return null;
+            }
+            line = Object.assign({}, line, {shows: undefined}, now);
+            // While the places are listed, the line's own replies wait under it for the way back.
+            return listed ? null : Object.assign({}, now, {replies: now.replies.concat(own)});
         },
     };
 };
