@@ -56,8 +56,11 @@ Feature: A student completes a gallery walk in the 3D room
     Then I should see "Vase" in the "[data-region='vrroom-panel']" "css_element"
 
   Scenario: Walking through a door with no way back asks first
-    Given the VR room "Museum walk" has only a door to a second room "The garden" without a way back
-    And I am on the "Museum walk" "vrroom activity" page logged in as "student1"
+    Given the following "activities" exist:
+      | activity | name      | course | idnumber |
+      | vrroom   | Two rooms | C1     | vrroom2  |
+    And the VR room "Two rooms" has only a door to a second room "The garden" without a way back
+    And I am on the "Two rooms" "vrroom activity" page logged in as "student1"
     And I press "Enter the 3D room"
     And the VR room room is ready
     When I start walking forward in the VR room
@@ -69,8 +72,11 @@ Feature: A student completes a gallery walk in the 3D room
     And I should be in the second room of the VR room
 
   Scenario: Walking through a door with a way back goes straight through
-    Given the VR room "Museum walk" has only a door to a second room "The garden" with a way back
-    And I am on the "Museum walk" "vrroom activity" page logged in as "student1"
+    Given the following "activities" exist:
+      | activity | name      | course | idnumber |
+      | vrroom   | Two rooms | C1     | vrroom2  |
+    And the VR room "Two rooms" has only a door to a second room "The garden" with a way back
+    And I am on the "Two rooms" "vrroom activity" page logged in as "student1"
     And I press "Enter the 3D room"
     And the VR room room is ready
     When I start walking forward in the VR room
