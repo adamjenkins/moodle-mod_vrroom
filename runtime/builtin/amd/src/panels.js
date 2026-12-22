@@ -337,6 +337,32 @@ export const createProgress = (host, session, options = {}) => getStrings([
 ]).then((strings) => buildProgress(host, session, options, strings));
 
 /**
+ * Put the progress panel's new contents in, round its Finish button, which stays where it is: replaced with the rest, a click
+ * under way at that moment would be lost, and the keyboard's focus with it.
+ *
+ * @param {HTMLElement} host The panel's host.
+ * @param {string} html The new contents (the progress template's).
+ * @param {string} js The template's scripts.
+ */
+const bringUpToDate = (host, html, js) => {
+    const finish = '[data-action="vrroom-finish-attempt"]';
+    const button = host.querySelector(finish);
+    const made = document.createElement('template');
+    made.innerHTML = html;
+    const fresh = made.content.querySelector(finish);
+    if (!button || !fresh || button.parentNode !== host) {
+        Templates.replaceNodeContents(host, html, js);
+        return;
+    }
+    const nodes = Array.from(made.content.childNodes);
+    const at = nodes.indexOf(fresh);
+    Array.from(host.childNodes).filter((node) => node !== button).forEach((node) => node.remove());
+    button.before(...nodes.slice(0, at));
+    button.after(...nodes.slice(at + 1));
+    Templates.runTemplateJS(js);
+};
+
+/**
  * Build the progress panel once its strings are loaded (see createProgress).
  *
  * @param {HTMLElement} host Where the progress is rendered.
@@ -434,7 +460,7 @@ const buildProgress = (host, session, options, strings) => {
             preview: session.preview,
         })).then(({html, js}) => {
             if (!destroyed && mine === sequence) {
-                Templates.replaceNodeContents(host, html, js);
+                bringUpToDate(host, html, js);
                 tick();
                 if (cue) {
                     cue.refresh();

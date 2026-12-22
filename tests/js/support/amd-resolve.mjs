@@ -31,11 +31,16 @@ const PREFIXES = [
  * A stand-in for a Moodle core module: a default export and the string functions, all doing nothing. A test that needs a
  * string sets it in globalThis.vrroomTestStrings ({key: text, with {$a}}); one that answers a call to a core module's
  * default export (Ajax.call) sets the function in globalThis.vrroomTestCore ({name: function}).
+ * It can be made with new, too (core/pending), and resolved.
  */
 const CORE_STUB = `const none = () => undefined;
 const strings = (key, component, a) => Promise.resolve(((globalThis.vrroomTestStrings || {})[key] || '').replace('{$a}', a));
 export const setUserPreference = () => Promise.resolve();
-export default new Proxy({}, {get: (target, name) => (globalThis.vrroomTestCore || {})[name] || none});
+class Core {
+    resolve() {}
+}
+export default new Proxy(Core, {get: (target, name) => (name === 'prototype' ? target.prototype
+    : (globalThis.vrroomTestCore || {})[name] || none)});
 export const getString = strings;
 export const get_string = strings;
 export const getStrings = (list) => Promise.resolve(list.map((one) => (globalThis.vrroomTestStrings || {})[one.key] || ''));
