@@ -2335,6 +2335,7 @@ const run = (p) => { // eslint-disable-line complexity
             // Whatever walk was under way, the next one is the visitor's own.
             ledwalk = false;
             leadfollow.stop();
+            characters.stay();
             // Getting on or off a thing ridden (ride.js), then picking up, putting down (physics): before the room's
             // things, so a carried thing goes where clicked.
             if ((!tourride.riding() && ride.click(ndc)) || carry.click(ndc)) {
@@ -3064,6 +3065,12 @@ const run = (p) => { // eslint-disable-line complexity
         canLead: () => (!p.live || !p.live.isJoined() || (worldsync.isShared() && p.live.sharesActors())) && !isPanorama(),
         askLead: (id, place) => worldsync.askLead(id, place),
         canStand: (point) => controls.canStand(point),
+        // A click on someone far off walks up to them first.
+        walkTo: (goal, face) => !xrmode && !isPanorama() && !tourride.riding() && !cutscene.playing()
+            && controls.getMovement() === 'walk' && controls.walkToGoal(goal, {face: face, nojump: true}),
+        walking: () => controls.isWalking(),
+        tooFar: (name) => getString('characterfar', 'vrroomruntime_builtin', name).then((text) => notify(text, 'info'))
+            .catch((e) => Log.debug(e)),
         filming: () => cutscene.playing(),
         follow: (id) => {
             leadfollow.start(id);

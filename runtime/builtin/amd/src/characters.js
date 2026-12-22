@@ -23,7 +23,8 @@
  * or at a spot of the room by name ('roleplay:<spot>:<a|b>' or 'seat:<name>', sitting there), idles out of step
  * with the others, and turns its head and then, after a moment, its body to a visitor who comes within NEAR.
  *
- * Talking: a click or tap on a character, or Enter while one is within TALK and in view, opens its speech bubble
+ * Talking: a click or tap on a character, or Enter while one is looked at or within TALK, opens its speech bubble (a click
+ * from further off than EARSHOT walks the visitor up first; where no walk goes, the page says it is too far)
  * by its head: its line (plain text, wrapping), a gesture, and up to four replies as buttons (also keys 1-4),
  * each leading to another line or an ending. The bubble is a dialog for screen readers and each line is
  * announced; Escape, the close button or walking more than AWAY metres away closes it. Opening it records
@@ -90,6 +91,12 @@ const REFRESH = 250;
 const TALK = 2.2;
 /** @var {number} How far (m) a visitor may walk before the bubble closes. */
 const AWAY = 4.5;
+/** @var {number} A click talks from this near (m), else the visitor walks up first. Less than AWAY, or it would close at once. */
+const EARSHOT = 4;
+/** @var {number} Walks up to one who has gone on meanwhile (a round) before it is given up. */
+const WALK_UPS = 3;
+/** @var {number} Enter takes someone this near the way one looks (degrees to either side) before someone out of view. */
+const IN_VIEW = 40;
 /** @var {number} Seconds a visitor must stay near before the character turns its body to them. */
 const TURN_AFTER = 1;
 /** @var {number} Height (m) of a standing character's head above its floor. */
@@ -763,6 +770,8 @@ export const createCharacters = (THREE, env) => {
     let open = null;
     // The last click on a character, {id, at (ms)}: a quick second one while it talks is a poke.
     let lastclick = null;
+    // The character this visitor is walking up to, to talk: {person, tries}.
+    let walkup = null;
 
     // The speech bubble: a small dialog over the character's head.
     const bubble = document.createElement('div');
@@ -2288,6 +2297,8 @@ export const createCharacters = (THREE, env) => {
             showTag(open.person, true);
         }
         const closed = open && open.tour ? open.tour.closed : null;
+        // The guide this talk was held instead of speaks up again after it (unless another talk follows).
+        const guide = open && why !== 'other' ? open.guide : null;
         open = null;
         bubble.classList.add('d-none');
         if (typeof env.foldRole === 'function') {
@@ -2298,6 +2309,9 @@ export const createCharacters = (THREE, env) => {
         }
         if (closed) {
             closed(typeof why === 'string' ? why : 'asked');
+        }
+        if (guide) {
+            guide('far');
         }
     };
 
@@ -2473,10 +2487,11 @@ export const createCharacters = (THREE, env) => {
         free.classList.add('d-none');
         replies.classList.remove('d-none');
         if (!turn || turn.ending) {
+            closeBubble();
+            // Closed first: what the ending sets off (a rule's line by somebody near) opens a bubble of its own.
             if (turn && turn.ending && env.record) {
                 env.record(person.data.id + '-' + turn.ending);
             }
-            closeBubble();
             return;
         }
         heading.textContent = person.name;
@@ -2696,7 +2711,8 @@ export const createCharacters = (THREE, env) => {
     continuebutton.addEventListener('click', () => closeBubble());
 
     const talk = (person) => {
-        if (open && open.person === person) {
+        walkup = null;
+        if (open && open.person === person && !open.line) {
             return;
         }
         if (person.tour) {
@@ -2704,12 +2720,10 @@ export const createCharacters = (THREE, env) => {
             tour.show();
             return;
         }
-        if (open && typeof env.onTalk === 'function') {
-            env.onTalk(open.person.data.id, false);
-        }
+        const guide = open ? open.guide || (open.tour && open.tour.closed) : null;
         if (open) {
-            showTag(open.person, true);
-            letPoint(open.person);
+            // As the cross does: an AI conversation's voice and recording stop too.
+            closeBubble('other');
         }
         if (typeof env.foldRole === 'function') {
             env.foldRole(false, true);
@@ -2718,12 +2732,18 @@ export const createCharacters = (THREE, env) => {
             takes: (id, from) => tour.takes(person.data, id, from)});
         open = {person: person, source: person.data.directions === true && placewords.directions ?
             withDirections(script, () => placesNow(person), placewords, (id) => !!askWay(person, id)) : script};
+        const mine = open;
+        open.guide = guide;
         showTag(person, false);
         if (typeof env.onTalk === 'function') {
             env.onTalk(person.data.id, true);
         }
         if (env.record) {
             env.record(person.data.id);
+        }
+        if (open !== mine) {
+            // Talking to them set off somebody's line: that one stands.
+            return;
         }
         const brain = person.data.brain;
         if (brain && typeof brain.module === 'string' && typeof env.loadBrain === 'function') {
@@ -2732,6 +2752,38 @@ export const createCharacters = (THREE, env) => {
             return;
         }
         show(open.source.start());
+    };
+
+    /**
+     * Walk the visitor up to a character, to talk to it there (update()); where no walk goes, say it is too far away.
+     *
+     * @param {Object} person The character.
+     * @param {number} tries Walks left after this one.
+     */
+    const walkUpTo = (person, tries) => {
+        walkup = null;
+        const place = {target: person.at, floor: floorOf(person), size: null};
+        const way = typeof env.walkTo === 'function' && typeof env.findPath === 'function'
+            ? wayTo(feet(), place, env.findPath, env.canStand || (() => true)) : null;
+        if (way && way.length && env.walkTo(way[way.length - 1], [person.at[0], eyeOf(person.at, person.seated), person.at[2]])) {
+            walkup = {person: person, tries: tries};
+        } else if (typeof env.tooFar === 'function') {
+            env.tooFar(person.name);
+        }
+    };
+
+    /** Each frame: at the end of a walk up to a character, talk to it, or go after one who has gone on. */
+    const watchWalkUp = () => {
+        if (!walkup || env.walking()) {
+            return;
+        }
+        const {person, tries} = walkup;
+        walkup = null;
+        if (distance(person) <= EARSHOT) {
+            talk(person);
+        } else if (tries > 0) {
+            walkUpTo(person, tries - 1);
+        }
     };
 
     close.addEventListener('click', () => closeBubble());
@@ -2765,6 +2817,7 @@ export const createCharacters = (THREE, env) => {
 
     const clear = () => {
         token++;
+        walkup = null;
         tour.end();
         closeBubble();
         people.forEach((person) => {
@@ -2797,6 +2850,57 @@ export const createCharacters = (THREE, env) => {
             }
         }
         return null;
+    };
+
+    /**
+     * The character at a point of the view.
+     *
+     * @param {Object} ndc {x, y}.
+     * @returns {Object|null} {person, at (THREE.Vector3, the point hit)}
+     */
+    const characterAt = (ndc) => {
+        const shown = people.filter((p) => p.avatar);
+        if (!shown.length || !ndc) {
+            return null;
+        }
+        raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), env.camera);
+        // The avatar's own meshes may not take rays (a skinned body): a click counts when its ray passes within
+        // BODY of the character's upright axis, the nearest along the ray first.
+        const hit = raycaster.intersectObjects(shown.map((p) => p.avatar.group), true)[0];
+        let person = hit ? personOf(hit.object) : null;
+        let at = hit ? hit.point.clone() : null;
+        if (!person) {
+            let best = Infinity;
+            const point = new THREE.Vector3();
+            shown.forEach((p) => {
+                // Up its body from the floor to just above its eyes.
+                const floor = floorOf(p);
+                const top = eyeOf(p.at, p.seated) + 0.2;
+                for (let y = floor + 0.2; y <= top + 1e-6; y += 0.2) {
+                    point.set(p.at[0], y, p.at[2]);
+                    const along = point.clone().sub(raycaster.ray.origin).dot(raycaster.ray.direction);
+                    if (along > 0 && along < best && raycaster.ray.distanceToPoint(point) <= BODY + 0.05) {
+                        best = along;
+                        person = p;
+                        at = raycaster.ray.at(along, new THREE.Vector3());
+                    }
+                }
+            });
+        }
+        return person ? {person: person, at: at} : null;
+    };
+
+    /**
+     * How far to the side of the way the visitor looks a character stands.
+     *
+     * @param {Object} person The character.
+     * @returns {number} Degrees, 0 to 180.
+     */
+    const sideways = (person) => {
+        const look = env.camera.getWorldDirection(new THREE.Vector3());
+        const from = env.camera.getWorldPosition(new THREE.Vector3());
+        const to = new THREE.Vector3(person.at[0] - from.x, 0, person.at[2] - from.z);
+        return look.setY(0).angleTo(to) * 180 / Math.PI;
     };
 
     return {
@@ -2874,44 +2978,21 @@ export const createCharacters = (THREE, env) => {
          * @returns {boolean} Whether a character took the click.
          */
         click(ndc) {
-            const shown = people.filter((p) => p.avatar);
-            if (!shown.length || !ndc) {
+            const found = characterAt(ndc);
+            if (!found) {
                 return false;
             }
-            raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), env.camera);
-            // The avatar's own meshes may not take rays (a skinned body): a click counts when its ray passes within
-            // BODY of the character's upright axis, the nearest along the ray first.
-            const hit = raycaster.intersectObjects(shown.map((p) => p.avatar.group), true)[0];
-            let person = hit ? personOf(hit.object) : null;
-            let at = hit ? hit.point.clone() : null;
-            if (!person) {
-                let best = Infinity;
-                const point = new THREE.Vector3();
-                shown.forEach((p) => {
-                    // Up its body from the floor to just above its eyes.
-                    const floor = floorOf(p);
-                    const top = eyeOf(p.at, p.seated) + 0.2;
-                    for (let y = floor + 0.2; y <= top + 1e-6; y += 0.2) {
-                        point.set(p.at[0], y, p.at[2]);
-                        const along = point.clone().sub(raycaster.ray.origin).dot(raycaster.ray.direction);
-                        if (along > 0 && along < best && raycaster.ray.distanceToPoint(point) <= BODY + 0.05) {
-                            best = along;
-                            person = p;
-                            at = raycaster.ray.at(along, new THREE.Vector3());
-                        }
-                    }
-                });
-            }
-            if (!person) {
-                return false;
-            }
+            const {person, at} = found;
             // Talk first; quick clicks while it talks poke it (poke.js isRepeat(): the owner, 2026-12-05).
             const t = performance.now();
-            const repeat = isRepeat(lastclick, person.data.id, t, !!open && open.person === person);
+            const talking = !!open && open.person === person && !open.line;
+            const repeat = isRepeat(lastclick, person.data.id, t, talking);
             lastclick = {id: person.data.id, at: t};
             const d = raycaster.ray.direction;
             if (repeat && typeof env.poke === 'function') {
                 env.poke(person.data.id, person.avatar, at.toArray(), [d.x, d.y, d.z]);
+            } else if (!talking && !person.tour && distance(person) > EARSHOT) {
+                walkUpTo(person, WALK_UPS);
             } else {
                 talk(person);
             }
@@ -2964,12 +3045,16 @@ export const createCharacters = (THREE, env) => {
         },
 
         /**
-         * Enter: talk to the nearest character within TALK.
+         * Enter: talk to the character looked at (up to EARSHOT), else to the nearest within TALK, one in view first.
          *
          * @returns {boolean}
          */
         activate() {
-            const near = people.filter((p) => p.avatar && distance(p) <= TALK).sort((a, b) => distance(a) - distance(b))[0];
+            const ahead = characterAt({x: 0, y: 0});
+            const unseen = (p) => (sideways(p) <= IN_VIEW ? 0 : 1);
+            const near = ahead && distance(ahead.person) <= EARSHOT ? ahead.person : people
+                .filter((p) => p.avatar && distance(p) <= TALK)
+                .sort((a, b) => unseen(a) - unseen(b) || distance(a) - distance(b))[0];
             if (!near) {
                 return false;
             }
@@ -3010,7 +3095,7 @@ export const createCharacters = (THREE, env) => {
             if (open) {
                 closeBubble();
             }
-            open = {person: person, unasked: true, source: {start: () => null, choose: () => null}};
+            open = {person: person, unasked: true, line: true, source: {start: () => null, choose: () => null}};
             // They turn to the visitor while they say it, and back to their post after (update(): warnFacing()).
             if (!person.seated && !person.lead && !person.away) {
                 person.warned = person.warned || {home: person.facing};
@@ -3054,9 +3139,15 @@ export const createCharacters = (THREE, env) => {
 
         /** The visitor walks by themselves: the bubble of one who leads them has nothing more to offer. */
         walked() {
+            walkup = null;
             if (open && open.leads) {
                 closeBubble();
             }
+        },
+
+        /** The visitor does something else than walk up to a character. */
+        stay() {
+            walkup = null;
         },
 
         /** Close the speech bubble, if one is open. */
@@ -3125,6 +3216,7 @@ export const createCharacters = (THREE, env) => {
         update(dt, nowms) {
             const p = feet();
             countTurns(nowms);
+            watchWalkUp();
             if (open) {
                 watchTalk(nowms);
             }

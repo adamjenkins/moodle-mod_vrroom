@@ -71,6 +71,7 @@ $string['carrytaken'] = 'Picked up. Click a surface or press X to put it down, B
 $string['carrywaiting'] = 'Too heavy to carry alone: it moves once {$a} more take hold of it.';
 $string['characterclose'] = 'Close the conversation';
 $string['charactercontinue'] = 'Continue';
+$string['characterfar'] = '{$a} is too far away to talk to.';
 $string['characterlistening'] = 'Listening…';
 $string['charactermic'] = 'Speak';
 $string['characterprogress'] = 'Progress towards the goal of this conversation';
