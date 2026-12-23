@@ -2587,7 +2587,8 @@ export const createExhibits = (THREE, env) => {
         }
         canvas.focus({preventScroll: true});
         if (round !== canvas) {
-            round.dispatchEvent(new Event('pointerdown', {bubbles: true}));
+            // (By what: a finger brings no line about the keyboard, keycapture.js.)
+            round.dispatchEvent(Object.assign(new Event('pointerdown', {bubbles: true}), {pointerType: e.pointerType}));
         }
         canvas.style.cursor = 'grabbing';
         try {
