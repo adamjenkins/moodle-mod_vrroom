@@ -982,3 +982,34 @@ test('walking past a row of posts the camera does not swing; a wall alongside do
     long.updateMatrixWorld(true);
     assert.ok(await walk([long]) < 0.02, 'steady along the wall');
 });
+
+test('a wide thing the rays meet far apart is no row of posts: the floor by a wall, a counter further off', async() => {
+    // The hotel's entrance (2026-12-24): a wall 2.3 m behind the figure, and the lowest rays meet the floor half a metre
+    // apart: the camera went to 1.5 m, and the figure lost its head.
+    const settle = async(things) => {
+        const f = make({follow: 3, camera: new THREE.PerspectiveCamera(70, 16 / 9, 0.05, 100)});
+        f.view.update(1000);
+        await wait();
+        let now = 1016;
+        f.view.update(now);
+        f.state.obstacles = things;
+        const away = [];
+        for (let i = 0; i < 500; i++) {
+            f.view.update(now += 16);
+            away.push(f.view.camera().position.z);
+        }
+        f.view.dispose();
+        return [away[15], away[away.length - 1]];
+    };
+    const box = (wide, high, deep, y, z) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(wide, high, deep), new THREE.MeshStandardMaterial());
+        mesh.position.set(0, y, z);
+        mesh.updateMatrixWorld(true);
+        return mesh;
+    };
+    const [before, after] = await settle([box(12, 0.1, 12, -0.05, 0), box(12, 4, 0.2, 2, 2.5)]);
+    assert.ok(before > 1.8, 'as far back as the wall lets it: ' + before);
+    assert.ok(Math.abs(after - before) < 0.05, 'and there it stays: ' + before + ' to ' + after);
+    const [first, last] = await settle([box(8, 0.9, 0.3, 0.45, 1.6)]);
+    assert.ok(Math.abs(last - first) < 0.05, 'a counter between moves nothing: ' + first + ' to ' + last);
+});

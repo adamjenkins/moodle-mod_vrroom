@@ -189,11 +189,12 @@ const FOLLOW_CHOICES = Object.freeze([0, 1, 2, 3]);
  * far apart (m) two hits of one thing are at most; start: the share of the view slim things cover from which it slips,
  * clear: the share that counts as free, better: how much less must be covered from another place; still: how long the
  * visitor must have stood (ms) before it slips, and how long the usual place must be free before it goes back: walking
- * past a row of posts moves nothing; again: how long until it looks anew (ms); ease (s); there: how near it is when it has arrived.
+ * past a row of posts moves nothing; again: how long until it looks anew (ms); ease (s); there: how near it is when it has arrived;
+ * same and flat: how alike two hits face (cosine) and how far one may be before the other (m) to be on one face.
  */
 const SLIP = Object.freeze({across: 9, down: 4, rays: 6, second: 360, most: 144, wide: 0.6, apart: 0.35, start: 0.08,
     clear: 0.03, better: 0.07, still: 300, again: 700,
-    ease: 0.3, there: 0.02});
+    ease: 0.3, there: 0.02, same: 0.99, flat: 0.05});
 /**
  * @var {number[][]} The places it tries, the nearest to the usual one first: [m outwards over the shoulder (less than 0:
  * inwards), how much nearer to the avatar (share of the way)], for a step of FOLLOW's length; longer steps in proportion.
@@ -202,10 +203,21 @@ const SLIP_PLACES = Object.freeze([[0.25, 0], [-0.25, 0], [0.5, 0], [-0.5, 0], [
     [-0.84, 0], [0, 0.55]]);
 
 /**
- * The hits of a row of rays that belong to something slim: hits near one another are one thing, and one wider than
- * SLIP.wide (a wall, a counter) does not count. Row by row, as a post beside a fence stands out above it.
+ * Whether two hits of a row are on one flat face: of neighbouring rays, facing the same way, neither before the other.
+ * Further off the rays are more than SLIP.apart from one another, and a counter was as many posts as rays met it.
  *
- * @param {number[][]} hits [[x, z]] (m)
+ * @param {Array} a [x, z, column, facing (THREE.Vector3 or null)]
+ * @param {Array} b
+ * @returns {boolean}
+ */
+const oneFace = (a, b) => !!a[3] && !!b[3] && Math.abs(a[2] - b[2]) === 1 && a[3].dot(b[3]) > SLIP.same
+    && Math.abs((a[0] - b[0]) * a[3].x + (a[1] - b[1]) * a[3].z) < SLIP.flat;
+
+/**
+ * The hits of a row of rays that belong to something slim: hits near one another or on one face are one thing, and one
+ * wider than SLIP.wide (a wall, a counter) does not count. Row by row, as a post beside a fence stands out above it.
+ *
+ * @param {Array[]} hits [[x, z (m), column, facing]] (the last two may be left out: oneFace())
  * @returns {number} How many.
  */
 export const slimHits = (hits) => {
@@ -215,7 +227,8 @@ export const slimHits = (hits) => {
         const thing = [left.pop()];
         for (let i = 0; i < thing.length; i++) {
             for (let k = left.length - 1; k >= 0; k--) {
-                if (Math.hypot(left[k][0] - thing[i][0], left[k][1] - thing[i][1]) <= SLIP.apart) {
+                if (Math.hypot(left[k][0] - thing[i][0], left[k][1] - thing[i][1]) <= SLIP.apart
+                        || oneFace(left[k], thing[i])) {
                     thing.push(left.splice(k, 1)[0]);
                 }
             }
@@ -231,6 +244,15 @@ export const slimHits = (hits) => {
  * more upright than floor counts as floor (a click there walks).
  */
 const POINT = Object.freeze({reach: 8, slop: 6, ms: 600, floor: 0.7});
+
+/**
+ * Which way the face faces that a ray hit.
+ *
+ * @param {Object} hit Of Raycaster.intersectObjects().
+ * @returns {Object|null} THREE.Vector3 (unit, in the room); null: it has none (a line, a point).
+ */
+const facingOf = (hit) => (hit.face && hit.face.normal
+    ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : null);
 
 /**
  * Create the outside view.
@@ -913,8 +935,11 @@ export const createSelfView = (THREE, env) => {
             raycaster.setFromCamera(at, probe);
             raycaster.far = there.point.distanceTo(from.middle);
             const hit = raycaster.intersectObjects(things, true).find(counts);
-            if (hit) {
-                (looks.rows[row] = looks.rows[row] || []).push([hit.point.x, hit.point.z]);
+            const facing = hit ? facingOf(hit) : null;
+            // The floor (or a ceiling) stands in nobody's way.
+            if (hit && !(facing && Math.abs(facing.y) > POINT.floor)) {
+                (looks.rows[row] = looks.rows[row] || []).push([hit.point.x, hit.point.z,
+                    looks.done % SLIP.across, facing]);
             }
         }
         const rows = looks.rows.filter(Boolean);
@@ -1329,8 +1354,7 @@ export const createSelfView = (THREE, env) => {
         const stand = env.standing();
         const head = stand ? new THREE.Vector3(stand.position[0], stand.position[1] + STANDING_EYE, stand.position[2]) : null;
         const hit = raycaster.intersectObjects(env.scene.children || [], true).find((h) => h.object.visible
-            && !isIn(h.object, avatar.group) && !(h.face && h.face.normal && Math.abs(h.face.normal.clone()
-                .transformDirection(h.object.matrixWorld).y) > POINT.floor));
+            && !isIn(h.object, avatar.group) && !(Math.abs((facingOf(h) || {y: 0}).y) > POINT.floor));
         if (!hit || !head || hit.point.distanceTo(head) > POINT.reach) {
             return null;
         }
