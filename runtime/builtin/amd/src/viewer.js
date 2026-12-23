@@ -48,7 +48,7 @@ import {detect, createXr, createWristPanel} from 'vrroomruntime_builtin/xr';
 import {createXrInput, sceneryOf} from 'vrroomruntime_builtin/xrinput';
 import {createXrPanels, openWhenReady} from 'vrroomruntime_builtin/xrpanel';
 import {createXrTalk} from 'vrroomruntime_builtin/xrtalk';
-import {createXrBag} from 'vrroomruntime_builtin/xrbag';
+import {createXrBag, openInRoom} from 'vrroomruntime_builtin/xrbag';
 import {createWristHolder} from 'vrroomruntime_builtin/xrwrist';
 import {createNotes} from 'vrroomruntime_builtin/notes';
 import {createTalkQuestions} from 'vrroomruntime_builtin/talkquestion';
@@ -4982,7 +4982,8 @@ const run = (p) => { // eslint-disable-line complexity
             }
             if (inventory) {
                 xrbag = createXrBag(THREE, {parent: scene3, camera: camera, floor: () => walkerFeet()[1],
-                    items: () => session.getItems(), taken: () => openInRoom(xrtalk, xrpanels), clear: openBetween, words: () => inventory.words()});
+                    items: () => session.getItems(), taken: () => openInRoom(xrtalk, xrpanels), clear: openBetween,
+                    words: () => inventory.words()});
             }
             ensureXrPanels().then(() => {
                 if (xrmode && !placed) {

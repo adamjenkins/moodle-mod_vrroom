@@ -1380,6 +1380,17 @@ const start = (container, model, context, str) => {
     };
 
     /**
+     * The Undo label of a change, once what it needs is there.
+     *
+     * @param {string} name What is changed.
+     * @param {string} sceneid The room.
+     * @param {string|null} value New surroundings, as for applyEnvironment(); null for any other change.
+     * @returns {Promise<string>}
+     */
+    const editLabel = (name, sceneid, value) => Promise.all([getString('editorchange_edit', 'mod_vrroom', name),
+        value === null ? null : loadFloors(sceneid, value)]).then(([label]) => label);
+
+    /**
      * A thing's name for a note; a machine without a name of its own has the title of its kind.
      *
      * @param {Object} object
@@ -1548,8 +1559,7 @@ const start = (container, model, context, str) => {
         const name = ref.kind === 'environment'
             ? displayName(findScene(model.getDocument(), ref.scene)) : displayName(object);
         const turn = type === 'envsource' ? ++turns : 0;
-        Promise.all([getString('editorchange_edit', 'mod_vrroom', name),
-            type === 'envsource' ? loadFloors(ref.scene, String(raw)) : null]).then(([label]) => {
+        editLabel(name, ref.scene, type === 'envsource' ? String(raw) : null).then((label) => {
             if (destroyed || (type === 'envsource' && turn !== turns)) {
                 // Another choice was made while the floors came.
                 return null;
@@ -1580,7 +1590,7 @@ const start = (container, model, context, str) => {
                 return null;
             }
             picked = result;
-            return loadFloors(ref.scene, `preset:${result.key}`).then(() => getString('editorchange_edit', 'mod_vrroom', String((result.room && result.room.name) || result.key)));
+            return editLabel(String((result.room && result.room.name) || result.key), ref.scene, `preset:${result.key}`);
         }).then((label) => {
             if (label === null || !picked || destroyed) {
                 return null;
@@ -1616,8 +1626,7 @@ const start = (container, model, context, str) => {
                 return null;
             }
             key = refKey(toRef(asset));
-            return (path === 'environment' ? loadFloors(ref.scene, 'file:') : Promise.resolve())
-                .then(() => getString('editorchange_edit', 'mod_vrroom', asset.filename));
+            return editLabel(asset.filename, ref.scene, path === 'environment' ? 'file:' : null);
         }).then((label) => {
             if (label === null || destroyed) {
                 return null;
