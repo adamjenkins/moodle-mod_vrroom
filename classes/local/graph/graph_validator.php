@@ -121,6 +121,12 @@ final class graph_validator {
     /** @var int Most thresholds on one meter. */
     public const MAX_THRESHOLDS = 8;
 
+    /** @var int Most a meter may lose a second: the most the meter panel of the editor takes. */
+    public const MAX_DECAY = 1000;
+
+    /** @var int Fewest seconds a rule that sets its own meter back up must take to come round (fast_repeats()). */
+    public const MIN_REPEAT = 1;
+
     /** @var string[] How a meter is shown to the student. */
     public const METER_SHOWN = ['none', 'bar', 'number'];
 
@@ -494,8 +500,74 @@ final class graph_validator {
                 }
             }
         }
+        foreach (self::fast_repeats($graph['meters'] ?? null, $rules) as $k) {
+            $errors[] = get_string(
+                'graphcheck_repeat',
+                'mod_vrroom',
+                (object)['where' => "rules[{$k}]", 'min' => self::MIN_REPEAT]
+            );
+        }
 
         return $errors;
+    }
+
+    /**
+     * The rules that come round too fast: run every time their meter runs down to a threshold, they put it back up to where
+     * it is down again in under MIN_REPEAT seconds, at the fastest it ever runs down.
+     *
+     * @param mixed $list the graph's meters
+     * @param array $rules the graph's rules
+     * @return int[] their positions
+     */
+    private static function fast_repeats(mixed $list, array $rules): array {
+        $meters = [];
+        $rates = [];
+        foreach (is_array($list) ? $list : [] as $meter) {
+            if (is_array($meter) && self::is_id($meter['id'] ?? null) && !array_key_exists($meter['id'], $meters)) {
+                $meters[$meter['id']] = $meter;
+                $rates[$meter['id']] = self::is_number($meter['decay'] ?? null) ? $meter['decay'] : 0;
+            }
+        }
+        $actionsof = fn(mixed $rule): array => is_array($rule) && is_array($rule['actions'] ?? null)
+            ? array_filter($rule['actions'], fn($action) => is_array($action) && self::is_id($action['meter'] ?? null)) : [];
+        foreach ($rules as $rule) {
+            foreach ($actionsof($rule) as $action) {
+                $id = $action['meter'];
+                if (($action['do'] ?? null) === 'meter_decay' && isset($rates[$id]) && self::is_number($action['rate'] ?? null)) {
+                    $rates[$id] = max($rates[$id], $action['rate']);
+                }
+            }
+        }
+        $fast = [];
+        foreach ($rules as $k => $rule) {
+            $on = is_array($rule) && ($rule['once'] ?? null) === false && is_array($rule['on'] ?? null) ? $rule['on'] : [];
+            $id = $on['meter'] ?? null;
+            if (($on['on'] ?? null) !== 'meter' || !self::is_id($id) || !isset($meters[$id]) || $rates[$id] <= 0) {
+                continue;
+            }
+            $thresholds = is_array($meters[$id]['thresholds'] ?? null) ? $meters[$id]['thresholds'] : [];
+            $named = array_filter($thresholds, fn($t) => is_array($t) && ($t['id'] ?? null) === ($on['threshold'] ?? ''));
+            $threshold = reset($named);
+            if (!$threshold || ($threshold['direction'] ?? null) !== 'down' || !self::is_number($threshold['at'] ?? null)) {
+                continue;
+            }
+            $max = self::is_number($meters[$id]['max'] ?? null) ? $meters[$id]['max'] : 100;
+            $value = $threshold['at'];
+            foreach ($actionsof($rule) as $action) {
+                if ($action['meter'] !== $id) {
+                    continue;
+                }
+                if (($action['do'] ?? null) === 'meter_set' && self::is_number($action['value'] ?? null)) {
+                    $value = min($max, $action['value']);
+                } else if (($action['do'] ?? null) === 'meter_add' && self::is_number($action['amount'] ?? null)) {
+                    $value = min($max, $value + $action['amount']);
+                }
+            }
+            if ($value > $threshold['at'] && ($value - $threshold['at']) / $rates[$id] < self::MIN_REPEAT) {
+                $fast[] = $k;
+            }
+        }
+        return $fast;
     }
 
     /**
@@ -787,6 +859,12 @@ final class graph_validator {
             }
             if (array_key_exists('decay', $meter) && (!self::is_number($meter['decay']) || $meter['decay'] < 0)) {
                 $errors[] = get_string('graphcheck_notnegative', 'mod_vrroom', "{$where}.decay");
+            } else if (array_key_exists('decay', $meter) && $meter['decay'] > self::MAX_DECAY) {
+                $errors[] = get_string(
+                    'graphcheck_numberfromzero',
+                    'mod_vrroom',
+                    (object)['where' => "{$where}.decay", 'max' => self::MAX_DECAY]
+                );
             }
             if (
                 array_key_exists('max_rate', $meter) && $meter['max_rate'] !== null
@@ -1094,6 +1172,12 @@ final class graph_validator {
                         : get_string('graphcheck_number', 'mod_vrroom', "{$where}.{$field}");
                 } else if ($do === 'meter_decay' && $action[$field] < 0) {
                     $errors[] = get_string('graphcheck_notnegative', 'mod_vrroom', "{$where}.{$field}");
+                } else if ($do === 'meter_decay' && $action[$field] > self::MAX_DECAY) {
+                    $errors[] = get_string(
+                        'graphcheck_numberfromzero',
+                        'mod_vrroom',
+                        (object)['where' => "{$where}.{$field}", 'max' => self::MAX_DECAY]
+                    );
                 }
                 break;
             case 'give':

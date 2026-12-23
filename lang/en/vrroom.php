@@ -1446,6 +1446,7 @@ $string['graphcheck_objectives'] = 'objectives must be an array';
 $string['graphcheck_partorclip'] = '{$a} names a part of the model or one of its animations, not both';
 $string['graphcheck_passfraction'] = '{$a} must be a number greater than 0 and at most 1';
 $string['graphcheck_passfractiononly'] = '{$a} is only allowed on answer_question';
+$string['graphcheck_repeat'] = '{$a->where} comes round too fast: the meter it sets back up must take at least {$a->min} second to run down again';
 $string['graphcheck_rolecostume'] = '{$a} must be a costume id (lower-case letters and digits, in words joined by hyphens)';
 $string['graphcheck_roles'] = 'roles must be an array';
 $string['graphcheck_rolesalone'] = 'roles_alone must be all or one';

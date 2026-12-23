@@ -75,6 +75,23 @@ final class evaluator {
     /** @var int Most rule triggers processed for one event; the rest are dropped. */
     public const TRIGGER_CAP = 100;
 
+    /**
+     * @var int Most steps the clock may take in one evaluation (a threshold passed as time runs is one, and so is every
+     *     action its rules run); what the clock's rules leave in memory is bounded with it. One stretch, from an event to
+     *     the next, takes at most a quarter of what is left step by step; the rest of its repeats are made up for at once
+     *     (look_for_repeat()). graph.js has the same number.
+     */
+    public const MAX_CLOCK_STEPS = 60000;
+
+    /** @var int Thresholds passed after that quarter in which a stretch's repeat is looked for, before it settles. */
+    public const MAX_LOOKS = 300;
+
+    /** @var float What two meter values may differ by and still be the same (values are kept to 7 decimals). */
+    private const SAME_VALUE = 2e-7;
+
+    /** @var float The smallest repeat, in seconds, and what two repeats may differ by and still be the same. */
+    private const SAME_TIME = 1e-6;
+
     /** @var array[] Normalised objectives, in graph order. */
     private array $objectives = [];
 
@@ -140,6 +157,30 @@ final class evaluator {
 
     /** @var float Run state: the time the meters stand at (seconds into the attempt). */
     private float $clock = 0.0;
+
+    /** @var int Run state: steps the clock has taken (MAX_CLOCK_STEPS). */
+    private int $clocksteps = 0;
+
+    /** @var int Run state: the steps at which this stretch has had its share. */
+    private int $allowance = 0;
+
+    /** @var int Run state: thresholds looked at for a repeat in this stretch. */
+    private int $looks = 0;
+
+    /** @var array[] Run state: what was found at each of them since the last skip: key, t, state, values, buckets, low, high. */
+    private array $sightings = [];
+
+    /** @var array[] Run state: value key => [lowest, highest] since the last sighting. */
+    private array $ranges = [];
+
+    /** @var bool Run state: whether this stretch has settled: the meters the clock's rules keep going stand still. */
+    private bool $settled = false;
+
+    /** @var array Run state: value key => true for each meter the clock's rules changed since this stretch had its share. */
+    private array $keptgoing = [];
+
+    /** @var bool Run state: whether the rules running are those of a threshold passed as time ran. */
+    private bool $byclock = false;
 
     /** @var string|null Run state: why a fail_attempt ended the attempt, or null. */
     private ?string $failed = null;
@@ -941,6 +982,9 @@ final class evaluator {
         $this->eventstatus = [];
         $this->houserules = [];
         $this->clock = 0.0;
+        $this->clocksteps = 0;
+        $this->byclock = false;
+        $this->begin_stretch();
         $this->reset_meters();
         $this->failed = null;
         $this->tookat = [];
@@ -1927,9 +1971,11 @@ final class evaluator {
      * Process the trigger queue FIFO, at most TRIGGER_CAP triggers; the rest are dropped.
      *
      * @param int $i index of the event being processed (-1 during initialisation)
+     * @return int how many actions ran
      */
-    private function process_queue(int $i): void {
+    private function process_queue(int $i): int {
         $processed = 0;
+        $ran = 0;
         while ($this->queue && $processed < self::TRIGGER_CAP && !$this->stopped()) {
             $trigger = array_shift($this->queue);
             $processed++;
@@ -1955,12 +2001,14 @@ final class evaluator {
                 foreach ($rule['actions'] as $action) {
                     if (!$this->stopped()) {
                         $this->run_timed($i, $rule['id'], $action);
+                        $ran++;
                     }
                 }
                 $this->carriedpiece = null;
             }
         }
         $this->queue = [];
+        return $ran;
     }
 
     /**
@@ -2255,10 +2303,13 @@ final class evaluator {
      * then on. Each room clock time that comes on the way fires its time_reached at its own second (once an attempt;
      * one already past fires now, in the order of the times). Never backwards; nothing after a fail.
      *
+     * However long the stretch, it ends in a bounded number of steps: see look_for_repeat().
+     *
      * @param float $to Seconds into the attempt.
      * @param int $i Index of the event about to be processed (the number of events, after them).
      */
     private function advance(float $to, int $i): void {
+        $this->begin_stretch();
         if ($this->shared !== null) {
             $this->advance_shared($to, $i);
             return;
@@ -2270,7 +2321,7 @@ final class evaluator {
             }
             $next = null;
             foreach ($this->meters as $id => $meter) {
-                $rate = $this->meterstate[$id]['rate'] * $this->timepressure;
+                $rate = $this->own_rate($id);
                 $value = $this->meterstate[$id]['value'];
                 if ($rate <= 0) {
                     continue;
@@ -2289,6 +2340,7 @@ final class evaluator {
                 $this->decay_meters($time['when'] - $this->clock);
                 $this->clock = max($this->clock, $time['when']);
                 $this->timesfired[$time['name']] = true;
+                $this->sightings = [];
                 $this->queue = [];
                 $this->queue[] = ['on' => 'time_reached', 'time' => $time['name']];
                 $this->process_queue($i);
@@ -2301,10 +2353,244 @@ final class evaluator {
                 return;
             }
             $this->meterstate[$next['meter']]['value'] = $next['threshold']['at'];
-            $this->queue = [];
-            $this->crossed($next['meter'], $next['threshold']['id']);
-            $this->process_queue($i);
+            $this->passed_by_clock((string)$next['meter'], $next['threshold']['id'], $i, $to);
         }
+    }
+
+    /**
+     * Start a stretch of time (from one event to the next, or to now): it may take a quarter of the steps the evaluation
+     * has left. With none left it settles from the start.
+     */
+    private function begin_stretch(): void {
+        $this->allowance = $this->clocksteps + intdiv(max(0, self::MAX_CLOCK_STEPS - $this->clocksteps), 4);
+        $this->looks = 0;
+        $this->sightings = [];
+        $this->ranges = [];
+        $this->keptgoing = [];
+        $this->settled = $this->clocksteps >= self::MAX_CLOCK_STEPS;
+    }
+
+    /**
+     * A meter passed a threshold as time ran: its rules run, and count as the clock's steps.
+     *
+     * @param string $meter The meter.
+     * @param string $threshold The threshold.
+     * @param int $i Index of the event about to be processed.
+     * @param float $horizon The second up to which nothing but the meters changes the room.
+     */
+    private function passed_by_clock(string $meter, string $threshold, int $i, float $horizon): void {
+        $this->queue = [];
+        $this->byclock = true;
+        $this->crossed($meter, $threshold);
+        $this->clocksteps += 1 + $this->process_queue($i);
+        $this->byclock = false;
+        if (!$this->stopped()) {
+            $this->look_for_repeat($meter . '|' . $threshold, $horizon);
+        }
+    }
+
+    /**
+     * Once a stretch has had its share of steps: find the repeat the room is in (a timer that sets itself back up, several
+     * of them, a meter others keep going), and let whole repeats go by at once. A repeat is the same thresholds in the same
+     * order, twice in the same time, that leave everything as it was but for meters that moved on by the same amount; those
+     * move on by that amount for each repeat, and never as far as a threshold, their minimum or their maximum: what
+     * happens there is run step by step again. So a fail, an end or a task a meter leads to comes at its own second.
+     *
+     * What repeats says and shows nothing for the time that went by at once. When no repeat shows in MAX_LOOKS thresholds,
+     * or the evaluation has no steps left, the stretch settles: the meters the clock's rules keep going stand still until
+     * the next event, and all others run on, thresholds and all. A meter that nothing puts back up passes each of its
+     * thresholds once, so that ends too.
+     *
+     * @param string $key The meter and threshold passed.
+     * @param float $horizon The second up to which nothing but the meters changes the room.
+     */
+    private function look_for_repeat(string $key, float $horizon): void {
+        if ($this->settled || $this->clocksteps < $this->allowance) {
+            return;
+        }
+        if ($this->looks >= self::MAX_LOOKS || $this->clocksteps >= self::MAX_CLOCK_STEPS) {
+            $this->settled = true;
+            $this->sightings = [];
+            return;
+        }
+        $this->looks++;
+        [$values, $buckets] = $this->meter_values();
+        $this->sightings[] = ['key' => $key, 't' => $this->clock, 'state' => $this->room_as_text(), 'values' => $values,
+            'buckets' => $buckets, 'ranges' => $this->ranges];
+        $this->ranges = array_map(fn(float $value): array => [$value, $value], $values);
+        $last = count($this->sightings) - 1;
+        for ($gap = 1; 2 * $gap <= $last; $gap++) {
+            if ($this->is_repeat($last, $gap)) {
+                $time = $this->next_time($horizon);
+                $this->skip_repeats($last, $gap, $time === null ? $horizon : $time['when']);
+                return;
+            }
+        }
+    }
+
+    /**
+     * Whether the last thresholds passed are the same as those before them, and left the room the same.
+     *
+     * @param int $last The last sighting.
+     * @param int $gap How many thresholds a repeat has.
+     * @return bool
+     */
+    private function is_repeat(int $last, int $gap): bool {
+        $now = $this->sightings[$last];
+        $before = $this->sightings[$last - $gap];
+        $first = $this->sightings[$last - 2 * $gap];
+        if ($now['key'] !== $before['key'] || $before['key'] !== $first['key']) {
+            return false;
+        }
+        $time = $now['t'] - $before['t'];
+        if (
+            $time < self::SAME_TIME || abs($time - ($before['t'] - $first['t'])) > self::SAME_TIME
+                || $now['state'] !== $before['state'] || $before['state'] !== $first['state']
+        ) {
+            return false;
+        }
+        foreach ($now['values'] as $key => $value) {
+            $moved = $value - $before['values'][$key];
+            if (
+                abs($moved - ($before['values'][$key] - $first['values'][$key])) > self::SAME_VALUE
+                    || abs($now['buckets'][$key] - $before['buckets'][$key]) > self::SAME_VALUE
+            ) {
+                return false;
+            }
+        }
+        for ($k = 1; $k < $gap; $k++) {
+            if ($this->sightings[$last - $k]['key'] !== $this->sightings[$last - $gap - $k]['key']) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Let as many whole repeats go by at once as fit before the horizon and before a moving meter comes to a threshold, its
+     * minimum or its maximum.
+     *
+     * @param int $last The last sighting.
+     * @param int $gap How many thresholds the repeat has.
+     * @param float $horizon The second up to which nothing but the meters changes the room.
+     */
+    private function skip_repeats(int $last, int $gap, float $horizon): void {
+        $now = $this->sightings[$last];
+        $before = $this->sightings[$last - $gap];
+        $time = $now['t'] - $before['t'];
+        $times = floor(($horizon - $this->clock) / $time);
+        $moves = [];
+        foreach ($now['values'] as $key => $value) {
+            $move = self::round7($value - $before['values'][$key]);
+            if (abs($move) <= self::SAME_VALUE) {
+                continue;
+            }
+            $moves[$key] = $move;
+            $ranges = array_map(fn(array $sighting): array => $sighting['ranges'][$key], array_slice($this->sightings, -$gap));
+            $low = min(array_column($ranges, 0));
+            $high = max(array_column($ranges, 1));
+            $meter = $this->meters[substr((string)$key, 1)];
+            foreach ([$meter['min'], $meter['max'], ...array_column($meter['thresholds'], 'at')] as $edge) {
+                if ($edge >= $low && $edge <= $high) {
+                    return;
+                }
+                if ($move < 0 && $edge < $low) {
+                    $times = min($times, floor(($low - $edge) / -$move) - 1);
+                } else if ($move > 0 && $edge > $high) {
+                    $times = min($times, floor(($edge - $high) / $move) - 1);
+                }
+            }
+        }
+        if ($times < 1) {
+            return;
+        }
+        $until = min($horizon, $this->clock + $times * $time);
+        foreach (['m' => &$this->meterstate, 'r' => &$this->roomstate] as $whose => &$states) {
+            foreach ($states as $id => &$state) {
+                $state['value'] = self::round7($state['value'] + ($moves[$whose . $id] ?? 0.0) * $times);
+                $state['filled'] += $until - $this->clock;
+            }
+            unset($state);
+        }
+        unset($states);
+        $this->clock = $until;
+        $this->sightings = [];
+        $this->ranges = [];
+    }
+
+    /**
+     * Every meter's value now, and what its max_rate bucket holds: 'm' and the id for the attempt's own, 'r' and the id for
+     * the room's.
+     *
+     * @return array[] [key => value, key => bucket]
+     */
+    private function meter_values(): array {
+        $values = [];
+        $buckets = [];
+        foreach (['m' => $this->meterstate, 'r' => $this->roomstate] as $whose => $states) {
+            foreach ($states as $id => $state) {
+                $rate = $this->meters[$id]['max_rate'];
+                $values[$whose . $id] = (float)$state['value'];
+                $buckets[$whose . $id] = $rate === null ? 0.0
+                    : min($rate * self::METER_WINDOW, $state['bucket'] + $rate * max(0.0, $this->clock - $state['filled']));
+            }
+        }
+        return [$values, $buckets];
+    }
+
+    /**
+     * Everything the clock's rules can change but the meters' values, as text to compare.
+     *
+     * @return string
+     */
+    private function room_as_text(): string {
+        $sets = [$this->hidden, $this->items, $this->people, $this->pending];
+        foreach ($sets as &$set) {
+            ksort($set, SORT_STRING);
+        }
+        unset($set);
+        return serialize([$sets, $this->status, $this->pointer, $this->fired, $this->finished, $this->allreqfired,
+            $this->weather, $this->session, $this->active, array_column($this->meterstate, 'rate'),
+            array_column($this->roomstate, 'rate')]);
+    }
+
+    /**
+     * Note a meter's value while a repeat is looked for, and that the clock's rules changed it.
+     *
+     * @param string $key The value's key (meter_values()).
+     * @param float $value Its value.
+     * @param bool $changed Whether an action changed it (not only time).
+     */
+    private function note_value(string $key, float $value, bool $changed = false): void {
+        if (isset($this->ranges[$key])) {
+            $this->ranges[$key] = [min($this->ranges[$key][0], $value), max($this->ranges[$key][1], $value)];
+        }
+        if ($changed && $this->byclock && $this->clocksteps >= $this->allowance) {
+            $this->keptgoing[$key] = true;
+        }
+    }
+
+    /**
+     * What the attempt's own meter loses a second now, time pressure applied: nothing for one the clock's rules keep going,
+     * once the stretch has settled.
+     *
+     * @param string|int $id The meter.
+     * @return float
+     */
+    private function own_rate(string|int $id): float {
+        return $this->settled && isset($this->keptgoing['m' . $id]) ? 0.0
+            : $this->meterstate[$id]['rate'] * $this->timepressure;
+    }
+
+    /**
+     * What a room meter loses a second now, as own_rate().
+     *
+     * @param string|int $id The room meter.
+     * @return float
+     */
+    private function room_rate(string|int $id): float {
+        return $this->settled && isset($this->keptgoing['r' . $id]) ? 0.0
+            : $this->roomstate[$id]['rate'] * $this->roompressure;
     }
 
     /**
@@ -2335,12 +2621,13 @@ final class evaluator {
      */
     private function decay_meters(float $seconds): void {
         foreach ($this->meters as $id => $meter) {
-            $rate = $this->meterstate[$id]['rate'] * $this->timepressure;
+            $rate = $this->own_rate($id);
             if ($rate > 0 && $seconds > 0) {
                 $this->meterstate[$id]['value'] = self::round7(max(
                     $meter['min'],
                     $this->meterstate[$id]['value'] - $rate * $seconds
                 ));
+                $this->note_value('m' . $id, $this->meterstate[$id]['value']);
             }
         }
     }
@@ -2369,6 +2656,7 @@ final class evaluator {
             unset($state);
         }
         $this->meterstate[$id]['value'] = $new;
+        $this->note_value('m' . $id, $new, true);
         $passed = array_values(array_filter($meter['thresholds'], fn($t) => $t['up']
             ? $old < $t['at'] && $new >= $t['at'] : $old > $t['at'] && $new <= $t['at']));
         usort($passed, fn($a, $b) => $new >= $old ? $a['at'] <=> $b['at'] : $b['at'] <=> $a['at']);
@@ -2854,9 +3142,10 @@ final class evaluator {
             return;
         }
         foreach ($this->roomstate as $id => $state) {
-            $rate = $state['rate'] * $this->roompressure;
+            $rate = $this->room_rate($id);
             if ($rate > 0) {
                 $this->roomstate[$id]['value'] = self::round7(max($this->meters[$id]['min'], $state['value'] - $rate * $seconds));
+                $this->note_value('r' . $id, $this->roomstate[$id]['value']);
             }
         }
     }
@@ -2869,9 +3158,9 @@ final class evaluator {
      */
     private function effective(string|int $id): array {
         if ($this->active && isset($this->roomids[$id])) {
-            return [$this->roomstate[$id]['value'], $this->roomstate[$id]['rate'] * $this->roompressure];
+            return [$this->roomstate[$id]['value'], $this->room_rate($id)];
         }
-        return [$this->meterstate[$id]['value'], $this->meterstate[$id]['rate'] * $this->timepressure];
+        return [$this->meterstate[$id]['value'], $this->own_rate($id)];
     }
 
     /**
@@ -2924,6 +3213,7 @@ final class evaluator {
                 $this->room_decay($time['when'] - $this->clock);
                 $this->clock = max($this->clock, $time['when']);
                 $this->timesfired[$time['name']] = true;
+                $this->sightings = [];
                 $this->queue = [];
                 $this->queue[] = ['on' => 'time_reached', 'time' => $time['name']];
                 $this->process_queue($i);
@@ -2935,6 +3225,7 @@ final class evaluator {
             $this->clock = $until;
             if ($next === null) {
                 // At a stop or at the end: the next round brings the room to it, then returns when nothing is left.
+                $this->sightings = [];
                 continue;
             }
             if ($this->active && isset($this->roomids[$next['meter']])) {
@@ -2942,9 +3233,7 @@ final class evaluator {
             } else {
                 $this->meterstate[$next['meter']]['value'] = $next['threshold']['at'];
             }
-            $this->queue = [];
-            $this->crossed($next['meter'], $next['threshold']['id']);
-            $this->process_queue($i);
+            $this->passed_by_clock((string)$next['meter'], $next['threshold']['id'], $i, $horizon);
         }
     }
 
@@ -3022,6 +3311,7 @@ final class evaluator {
             unset($state);
         }
         $this->roomstate[$id]['value'] = $new;
+        $this->note_value('r' . $id, $new, true);
         $contributes = $credit && $this->active && $new !== $old;
         if ($contributes) {
             $this->contributed[$id] = true;

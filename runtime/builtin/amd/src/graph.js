@@ -62,6 +62,29 @@ export const PREVIEW_VERB = 'previewed';
 /** Most rule triggers processed for one event; the rest are dropped. */
 export const TRIGGER_CAP = 100;
 
+/**
+ * @var {number} Most steps the clock may take in one evaluation (a threshold passed as time runs is one, and so is every
+ *     action its rules run); what the clock's rules leave in memory is bounded with it. One stretch, from an event to the
+ *     next, takes at most a quarter of what is left step by step; the rest of its repeats are made up for at once
+ *     (Run.lookForRepeat()). The PHP evaluator has the same number.
+ */
+export const MAX_CLOCK_STEPS = 60000;
+
+/** @var {number} Thresholds passed after that quarter in which a stretch's repeat is looked for, before it settles. */
+export const MAX_LOOKS = 300;
+
+/** @var {number} What two meter values may differ by and still be the same (values are kept to 7 decimals). */
+const SAME_VALUE = 2e-7;
+
+/** @var {number} The smallest repeat, in seconds, and what two repeats may differ by and still be the same. */
+const SAME_TIME = 1e-6;
+
+/** @var {number} Most a meter may lose a second (graph_validator::MAX_DECAY). */
+export const MAX_DECAY = 1000;
+
+/** @var {number} Fewest seconds a rule that sets its own meter back up must take to come round (graph_validator::MIN_REPEAT). */
+export const MIN_REPEAT = 1;
+
 const SCHEMA = 'vrroom-graph/1';
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const OBJECTIVE_TYPES = ['visit_zone', 'interact', 'answer_question', 'collect', 'sequence', 'meter_reached', 'together'];
@@ -176,7 +199,8 @@ export const PROBLEM_KEYS = Object.freeze([
     'graphcheck_nonemptyarray', 'graphcheck_notbool', 'graphcheck_notid', 'graphcheck_notnegative',
     'graphcheck_notobject', 'graphcheck_notspot', 'graphcheck_notstring', 'graphcheck_notunique', 'graphcheck_number',
     'graphcheck_numberfromzero', 'graphcheck_numberornull', 'graphcheck_numberpositive', 'graphcheck_objectives',
-    'graphcheck_partorclip', 'graphcheck_passfraction', 'graphcheck_passfractiononly', 'graphcheck_rolecostume',
+    'graphcheck_partorclip', 'graphcheck_passfraction', 'graphcheck_passfractiononly', 'graphcheck_repeat',
+    'graphcheck_rolecostume',
     'graphcheck_roles', 'graphcheck_rolesalone', 'graphcheck_rolespot', 'graphcheck_roomneedsinto',
     'graphcheck_rules', 'graphcheck_saidto', 'graphcheck_scalevalue', 'graphcheck_schema', 'graphcheck_slotnoquestion',
     'graphcheck_stepsself', 'graphcheck_stepssequence', 'graphcheck_taskroles', 'graphcheck_text',
@@ -675,6 +699,10 @@ class Run {
         this.sharedActions = [];
         this.contributed = new Set();
         this.pending = new Set();
+        // The clock's steps so far, and whether the rules running are those of a threshold passed as time ran.
+        this.clockSteps = 0;
+        this.byClock = false;
+        this.beginStretch();
         this.resetMeters();
         // Deliveries: piece => index of the event that last took it; "scope|piece|zone" => {i, t} last counted.
         this.tookAt = new Map();
@@ -1246,9 +1274,11 @@ class Run {
      * Process the trigger queue FIFO, at most TRIGGER_CAP triggers; the rest are dropped.
      *
      * @param {number} i index of the event being processed (-1 during initialisation)
+     * @returns {number} how many actions ran
      */
     processQueue(i) {
         let processed = 0;
+        const ran = {count: 0};
         while (this.queue.length > 0 && processed < TRIGGER_CAP && !this.stopped()) {
             const trigger = this.queue.shift();
             processed++;
@@ -1274,12 +1304,14 @@ class Run {
                 rule.actions.forEach((action) => {
                     if (!this.stopped()) {
                         this.runTimed(i, rule.id, action);
+                        ran.count++;
                     }
                 });
                 this.carriedPiece = null;
             });
         }
         this.queue = [];
+        return ran.count;
     }
 
     /**
@@ -1497,11 +1529,13 @@ class Run {
      * Let time run to a moment: meters decay (time pressure applied), and each threshold passed on the way down fires
      * its trigger at the moment it is passed, and each time of the room clock that comes its time_reached (once an
      * attempt; before a threshold passed at the same moment), all in time order. Never backwards; nothing after a fail.
+     * However long the stretch, it ends in a bounded number of steps: see lookForRepeat().
      *
      * @param {number} to Seconds into the attempt.
      * @param {number} i Index of the event about to be processed (the number of events, after them).
      */
     advance(to, i) {
+        this.beginStretch();
         if (this.shared) {
             this.advanceShared(to, i);
             return;
@@ -1542,15 +1576,216 @@ class Run {
             if (next === null) {
                 return;
             }
-            this.queue = [];
             if (next.time !== undefined) {
+                this.queue = [];
                 this.timesFired.add(next.time);
+                this.sightings = [];
                 this.queue.push({on: 'time_reached', time: next.time});
+                this.processQueue(i);
             } else {
                 this.meterState.get(next.meter).value = next.threshold.at;
-                this.crossed(next.meter, next.threshold.id);
+                this.passedByClock(next.meter, next.threshold.id, i, to);
             }
-            this.processQueue(i);
+        }
+    }
+
+    /**
+     * Start a stretch of time (from one event to the next, or to now): it may take a quarter of the steps the evaluation
+     * has left. With none left it settles from the start.
+     */
+    beginStretch() {
+        this.allowance = this.clockSteps + Math.floor(Math.max(0, MAX_CLOCK_STEPS - this.clockSteps) / 4);
+        this.looks = 0;
+        // What was found at each threshold looked at since the last skip, and each meter's [lowest, highest] since then.
+        this.sightings = [];
+        this.ranges = new Map();
+        // The meters the clock's rules changed since this stretch had its share: once it has settled they stand still.
+        this.keptGoing = new Set();
+        this.settled = this.clockSteps >= MAX_CLOCK_STEPS;
+    }
+
+    /**
+     * A meter passed a threshold as time ran: its rules run, and count as the clock's steps.
+     *
+     * @param {string} meter The meter.
+     * @param {string} threshold The threshold.
+     * @param {number} i Index of the event about to be processed.
+     * @param {number} horizon The second up to which nothing but the meters changes the room.
+     */
+    passedByClock(meter, threshold, i, horizon) {
+        this.queue = [];
+        this.byClock = true;
+        this.crossed(meter, threshold);
+        this.clockSteps += 1 + this.processQueue(i);
+        this.byClock = false;
+        if (!this.stopped()) {
+            this.lookForRepeat(`${meter}|${threshold}`, horizon);
+        }
+    }
+
+    /**
+     * Once a stretch has had its share of steps: find the repeat the room is in (a timer that sets itself back up, several
+     * of them, a meter others keep going), and let whole repeats go by at once. A repeat is the same thresholds in the same
+     * order, twice in the same time, that leave everything as it was but for meters that moved on by the same amount; those
+     * move on by that amount for each repeat, and never as far as a threshold, their minimum or their maximum: what
+     * happens there is run step by step again. So a fail, an end or a task a meter leads to comes at its own second.
+     *
+     * What repeats says and shows nothing for the time that went by at once. When no repeat shows in MAX_LOOKS thresholds,
+     * or the evaluation has no steps left, the stretch settles: the meters the clock's rules keep going stand still until
+     * the next event, and all others run on, thresholds and all. A meter that nothing puts back up passes each of its
+     * thresholds once, so that ends too. The PHP evaluator's look_for_repeat(), step by step.
+     *
+     * @param {string} key The meter and threshold passed.
+     * @param {number} horizon The second up to which nothing but the meters changes the room.
+     */
+    lookForRepeat(key, horizon) {
+        if (this.settled || this.clockSteps < this.allowance) {
+            return;
+        }
+        if (this.looks >= MAX_LOOKS || this.clockSteps >= MAX_CLOCK_STEPS) {
+            this.settled = true;
+            this.sightings = [];
+            return;
+        }
+        this.looks++;
+        const {values, buckets} = this.meterValues();
+        this.sightings.push({key, t: this.clock, state: this.roomAsText(), values, buckets, ranges: this.ranges});
+        this.ranges = new Map(Array.from(values, ([id, value]) => [id, [value, value]]));
+        const last = this.sightings.length - 1;
+        for (let gap = 1; 2 * gap <= last; gap++) {
+            if (this.isRepeat(last, gap)) {
+                const time = this.nextTime(horizon);
+                this.skipRepeats(last, gap, time === null ? horizon : Math.max(this.clock, time.when));
+                return;
+            }
+        }
+    }
+
+    /**
+     * Whether the last thresholds passed are the same as those before them, and left the room the same.
+     *
+     * @param {number} last The last sighting.
+     * @param {number} gap How many thresholds a repeat has.
+     * @returns {boolean}
+     */
+    isRepeat(last, gap) {
+        const now = this.sightings[last];
+        const before = this.sightings[last - gap];
+        const first = this.sightings[last - 2 * gap];
+        const time = now.t - before.t;
+        if (now.key !== before.key || before.key !== first.key || time < SAME_TIME
+                || Math.abs(time - (before.t - first.t)) > SAME_TIME
+                || now.state !== before.state || before.state !== first.state) {
+            return false;
+        }
+        for (const [id, value] of now.values) {
+            const moved = value - before.values.get(id);
+            if (Math.abs(moved - (before.values.get(id) - first.values.get(id))) > SAME_VALUE
+                    || Math.abs(now.buckets.get(id) - before.buckets.get(id)) > SAME_VALUE) {
+                return false;
+            }
+        }
+        for (let k = 1; k < gap; k++) {
+            if (this.sightings[last - k].key !== this.sightings[last - gap - k].key) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Let as many whole repeats go by at once as fit before the horizon and before a moving meter comes to a threshold, its
+     * minimum or its maximum.
+     *
+     * @param {number} last The last sighting.
+     * @param {number} gap How many thresholds the repeat has.
+     * @param {number} horizon The second up to which nothing but the meters changes the room.
+     */
+    skipRepeats(last, gap, horizon) {
+        const now = this.sightings[last];
+        const before = this.sightings[last - gap];
+        const time = now.t - before.t;
+        const moves = new Map();
+        let times = Math.floor((horizon - this.clock) / time);
+        for (const [id, value] of now.values) {
+            const move = round7(value - before.values.get(id));
+            if (Math.abs(move) <= SAME_VALUE) {
+                continue;
+            }
+            moves.set(id, move);
+            const ranges = this.sightings.slice(-gap).map((sighting) => sighting.ranges.get(id));
+            const low = Math.min(...ranges.map((range) => range[0]));
+            const high = Math.max(...ranges.map((range) => range[1]));
+            const meter = this.meters.get(id);
+            for (const edge of [meter.min, meter.max, ...meter.thresholds.map((threshold) => threshold.at)]) {
+                if (edge >= low && edge <= high) {
+                    return;
+                }
+                if (move < 0 && edge < low) {
+                    times = Math.min(times, Math.floor((low - edge) / -move) - 1);
+                } else if (move > 0 && edge > high) {
+                    times = Math.min(times, Math.floor((edge - high) / move) - 1);
+                }
+            }
+        }
+        if (times < 1) {
+            return;
+        }
+        const until = Math.min(horizon, this.clock + times * time);
+        this.meterState.forEach((state, id) => {
+            state.value = round7(state.value + (moves.get(id) || 0) * times);
+            state.filled += until - this.clock;
+        });
+        this.clock = until;
+        this.sightings = [];
+        this.ranges = new Map();
+    }
+
+    /**
+     * Every meter's value now, and what its max_rate bucket holds.
+     *
+     * @returns {{values: Map<string, number>, buckets: Map<string, number>}}
+     */
+    meterValues() {
+        const values = new Map();
+        const buckets = new Map();
+        this.meterState.forEach((state, id) => {
+            const rate = this.meters.get(id).maxRate;
+            values.set(id, state.value);
+            buckets.set(id, rate === null ? 0
+                : Math.min(rate * METER_WINDOW, state.bucket + rate * Math.max(0, this.clock - state.filled)));
+        });
+        return {values, buckets};
+    }
+
+    /**
+     * Everything the clock's rules can change but the meters' values, as text to compare.
+     *
+     * @returns {string}
+     */
+    roomAsText() {
+        return JSON.stringify([
+            Array.from(this.hidden).sort(), Array.from(this.items).sort(), Array.from(this.pending).sort((a, b) => a - b),
+            Array.from(this.people.keys()).sort().map((id) => [id, this.people.get(id)]),
+            this.status, this.pointer, this.fired, this.finished, this.allReqFired, this.weather,
+            Array.from(this.meterState, ([id, state]) => [state.rate, this.rateOf(id, state)]),
+        ]);
+    }
+
+    /**
+     * Note a meter's value while a repeat is looked for, and that the clock's rules changed it.
+     *
+     * @param {string} id The meter.
+     * @param {number} value Its value.
+     * @param {boolean} [changed] Whether an action changed it (not only time).
+     */
+    noteValue(id, value, changed = false) {
+        const range = this.ranges.get(id);
+        if (range) {
+            this.ranges.set(id, [Math.min(range[0], value), Math.max(range[1], value)]);
+        }
+        if (changed && this.byClock && this.clockSteps >= this.allowance) {
+            this.keptGoing.add(id);
         }
     }
 
@@ -1576,6 +1811,7 @@ class Run {
             const rate = this.rateOf(id, state);
             if (rate > 0 && seconds > 0) {
                 state.value = round7(Math.max(meter.min, state.value - rate * seconds));
+                this.noteValue(id, state.value);
             }
         });
     }
@@ -1602,6 +1838,7 @@ class Run {
             now = round7(old + rise);
         }
         state.value = now;
+        this.noteValue(id, now, true);
         const passed = meter.thresholds.filter((t) => (t.up ? old < t.at && now >= t.at : old > t.at && now <= t.at));
         passed.sort((a, b) => (now >= old ? a.at - b.at : b.at - a.at));
         passed.forEach((threshold) => this.crossed(id, threshold.id));
@@ -1640,7 +1877,8 @@ class Run {
 
     /**
      * The decay a second of a meter now: in a live room while present, the room's (its track, time pressure already
-     * the room's), else its own rate times this student's time pressure.
+     * the room's), else its own rate times this student's time pressure; nothing for one the clock's rules keep going, once
+     * the stretch has settled.
      *
      * @param {string} id
      * @param {Object} state
@@ -1651,7 +1889,7 @@ class Run {
             const point = this.trackPoint(id, this.clock);
             return point ? point[2] : 0;
         }
-        return state.rate * this.timePressure;
+        return this.settled && this.keptGoing.has(id) ? 0 : state.rate * this.timePressure;
     }
 
     /**
@@ -1735,6 +1973,7 @@ class Run {
             if (next === null || this.stopped()) {
                 return;
             }
+            this.sightings = [];
             this.syncRoom(i);
         }
     }
@@ -2646,6 +2885,24 @@ const validateMeters = (list, errors) => {
 };
 
 /**
+ * Validate a meter's decay: a number from 0 to MAX_DECAY.
+ *
+ * @param {Object} meter the meter
+ * @param {string} where its path
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
+ */
+const validateDecay = (meter, where, errors) => {
+    if (!has(meter, 'decay')) {
+        return;
+    }
+    if (!isFiniteNumber(meter.decay) || meter.decay < 0) {
+        errors.push({key: 'graphcheck_notnegative', a: `${where}.decay`});
+    } else if (meter.decay > MAX_DECAY) {
+        errors.push({key: 'graphcheck_numberfromzero', a: {where: `${where}.decay`, max: MAX_DECAY}});
+    }
+};
+
+/**
  * Validate one meter's fields after its id: name, range, start, decay, shown, scope, thresholds.
  *
  * @param {Object} meter the meter
@@ -2665,9 +2922,7 @@ const validateMeter = (meter, where, errors) => {
     } else if (!isFiniteNumber(meter.start) || meter.start < min || meter.start > max) {
         errors.push({key: 'graphcheck_frommintomax', a: `${where}.start`});
     }
-    if (has(meter, 'decay') && (!isFiniteNumber(meter.decay) || meter.decay < 0)) {
-        errors.push({key: 'graphcheck_notnegative', a: `${where}.decay`});
-    }
+    validateDecay(meter, where, errors);
     if (has(meter, 'max_rate') && meter.max_rate !== null && (!isFiniteNumber(meter.max_rate) || meter.max_rate <= 0)) {
         errors.push({key: 'graphcheck_numberpositive', a: `${where}.max_rate`});
     }
@@ -2969,7 +3224,51 @@ const validateMechanicsAction = (action, what, where, meters, errors) => {
     validateMeterRef(action, where, meters, false, errors);
     if (!isFiniteNumber(action[field]) || (what === 'meter_decay' && action[field] < 0)) {
         errors.push({key: what === 'meter_decay' ? 'graphcheck_notnegative' : 'graphcheck_number', a: `${where}.${field}`});
+    } else if (what === 'meter_decay' && action[field] > MAX_DECAY) {
+        errors.push({key: 'graphcheck_numberfromzero', a: {where: `${where}.${field}`, max: MAX_DECAY}});
     }
+};
+
+/**
+ * The rules that come round too fast: run every time their meter runs down to a threshold, they put it back up to where it
+ * is down again in under MIN_REPEAT seconds, at the fastest it ever runs down.
+ *
+ * @param {*} list the graph's meters
+ * @param {Array} rules the graph's rules
+ * @returns {number[]} their positions
+ */
+const fastRepeats = (list, rules) => {
+    const meters = new Map();
+    asList(list).filter((meter) => isObject(meter) && isId(meter.id)).forEach((meter) => {
+        if (!meters.has(meter.id)) {
+            meters.set(meter.id, {meter, rate: isFiniteNumber(meter.decay) ? meter.decay : 0});
+        }
+    });
+    const actionsOf = (rule) => (isObject(rule) ? asList(rule.actions).filter(isObject) : []);
+    rules.flatMap(actionsOf).filter((action) => action.do === 'meter_decay' && isFiniteNumber(action.rate)).forEach((action) => {
+        const found = meters.get(action.meter);
+        if (found) {
+            found.rate = Math.max(found.rate, action.rate);
+        }
+    });
+    return Array.from(rules.keys()).filter((k) => {
+        const on = isObject(rules[k]) && rules[k].once === false && isObject(rules[k].on) ? rules[k].on : {};
+        const found = on.on === 'meter' ? meters.get(on.meter) : undefined;
+        const threshold = found && asList(found.meter.thresholds).find((t) => isObject(t) && t.id === on.threshold);
+        if (!threshold || threshold.direction !== 'down' || !isFiniteNumber(threshold.at) || found.rate <= 0) {
+            return false;
+        }
+        const max = isFiniteNumber(found.meter.max) ? found.meter.max : 100;
+        let value = threshold.at;
+        actionsOf(rules[k]).filter((action) => action.meter === on.meter).forEach((action) => {
+            if (action.do === 'meter_set' && isFiniteNumber(action.value)) {
+                value = Math.min(max, action.value);
+            } else if (action.do === 'meter_add' && isFiniteNumber(action.amount)) {
+                value = Math.min(max, value + action.amount);
+            }
+        });
+        return value > threshold.at && (value - threshold.at) / found.rate < MIN_REPEAT;
+    });
 };
 
 /**
@@ -3357,6 +3656,8 @@ export const validate = (graph) => {
             }
         });
     });
+    fastRepeats(graph.meters, rules).forEach((k) => errors.push({key: 'graphcheck_repeat',
+        a: {where: `rules[${k}]`, min: MIN_REPEAT}}));
 
     return errors;
 };
