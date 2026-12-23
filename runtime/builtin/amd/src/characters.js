@@ -275,7 +275,8 @@ export const startLineOf = (dialogue, facts) => {
  *     fill(text) (the room clock's {time:name} written out), show(itemid) (a reply that shows an item was chosen),
  *     takes(line id, from line id) (whether something else goes on with that line: a tour), count(name, line id) (a reply that
  *     counts was chosen on that line), glitch(line id) (whether that line comes through wrong now: the first time),
- *     asked(slot) (how a question of the activity stands: talkquestion.js state())}; all optional
+ *     asked(slot) (how a question of the activity stands: talkquestion.js state()), soon(slot) (a reply offered now leads to
+ *     that question)}; all optional
  * @returns {Object} {start() → turn, choose(index) → turn}; a turn is {text, gesture, replies: [text], ending}, with
  *     shows: [item id or ''] (the item each reply shows) when a reply offered shows one, and shown (the item the reply
  *     chosen showed) when it did; choose() takes the place of a reply in the turn's replies; refresh() → {replies, shows}
@@ -323,6 +324,9 @@ export const scriptedSource = (dialogue, options = {}) => {
             options.count(name, currentid);
         }
     };
+    // Say which questions the replies offered now lead to: their answers may be fetched meanwhile.
+    const announceSoon = () => offered.map((reply) => asksOf(lines[reply.next]))
+        .filter((next) => next && typeof options.soon === 'function').forEach((next) => options.soon(next));
     // On after a question: its way for a right or a wrong answer.
     const goOn = (line, right, passed) => {
         const way = (Array.isArray(line.replies) ? line.replies : []).find((r) => r && r.on === (right ? 'right' : 'wrong')) || {};
@@ -349,6 +353,7 @@ export const scriptedSource = (dialogue, options = {}) => {
         if (!line) {
             return withItems({text: '', gesture: '', replies: [], ending: ''}, shown);
         }
+        announceSoon();
         const out = {text: fill(String(line.text || '')), gesture: String(line.gesture || ''),
             replies: offered.map(wordsOf), ending: ''};
         if (line.point !== undefined && line.point !== null && line.point !== '') {
@@ -3028,6 +3033,10 @@ export const createCharacters = (THREE, env) => {
             writeNote(env.questions ? env.questions.locked(turn.asks) : '');
             return;
         }
+        const waiting = document.createElement('p');
+        waiting.className = 'vrroom-npc-status';
+        waiting.textContent = '…';
+        replies.replaceChildren(waiting);
         env.questions.ask(turn.asks).then((question) => {
             if (!open || open.asking !== asking) {
                 return undefined;
@@ -3043,6 +3052,7 @@ export const createCharacters = (THREE, env) => {
         }).catch((e) => {
             Log.debug(e);
             if (open && open.asking === asking) {
+                replies.replaceChildren();
                 writeNote(askwords.failed);
             }
         });
@@ -3408,6 +3418,7 @@ export const createCharacters = (THREE, env) => {
         const id = String(person.data.id);
         const script = scriptedSource(person.data.dialogue, {count: (name, line) => env.count && env.count(id, name, line),
             asked: (slot) => (env.questions ? env.questions.state(slot) : 'locked'),
+            soon: (slot) => env.questions && env.questions.prepare(slot),
             glitch: (line) => !!env.glitch && env.glitch(id, line), facts: env.facts, fill: env.fill, show: env.showItem,
             takes: (to, from) => tour.takes(person.data, to, from)});
         open = {person: person, source: person.data.directions === true && placewords.directions ?

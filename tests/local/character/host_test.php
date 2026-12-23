@@ -575,6 +575,37 @@ final class host_test extends \advanced_testcase {
     }
 
     /**
+     * A talk that asks one of the activity's questions keeps to the script, a brain or not: once the question has been
+     * answered its goal is the browser's to report. Not before, and not by another opening, which is the brain's to talk.
+     *
+     * @return void
+     */
+    public function test_a_talk_that_asks_may_reach_the_goal(): void {
+        $lines = [
+            'gap' => ['text' => 'How many?', 'asks' => 3, 'replies' => [['on' => 'right', 'text' => '', 'next' => 'good'],
+                ['on' => 'wrong', 'text' => '', 'next' => 'good']]],
+            'good' => ['text' => 'Well.', 'replies' => [['text' => 'Bye.', 'end' => 'goal']]],
+        ];
+        $dialogue = ['start' => 'gap', 'lines' => $lines];
+        $fx = $this->setup_activity(self::character(['test' => ['enabled' => true], 'dialogue' => $dialogue]));
+        [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id);
+        $id = (int)$attempt->id;
+        $this->assertFalse($this->browser_says($fx, $id, 'c-officer-goal'), 'not answered yet');
+        \mod_vrroom\local\attempt\event_store::record_server($attempt, 'answered', 'question', null, '3', ['fraction' => 0.0]);
+        $this->assertTrue($this->browser_says($fx, $id, 'c-officer-goal'));
+        $status = array_column(attempt_manager::get_state($attempt)['objectives'], 'status', 'id');
+        $this->assertSame('completed', $status['talk']);
+
+        // Another way to the goal, without the question: an answer does not open that one to the browser.
+        $dialogue = ['lines' => $lines,
+            'start' => [['when' => ['ending' => 'c-officer-refused'], 'line' => 'gap'], ['line' => 'good']]];
+        $fx = $this->setup_activity(self::character(['test' => ['enabled' => true], 'dialogue' => $dialogue]));
+        [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id);
+        \mod_vrroom\local\attempt\event_store::record_server($attempt, 'answered', 'question', null, '3', ['fraction' => 1.0]);
+        $this->assertFalse($this->browser_says($fx, (int)$attempt->id, 'c-officer-goal'));
+    }
+
+    /**
      * While the brain says its script stands in for it (it could not talk with this student), the scripted goal is the
      * browser's to report, though the brain still runs the character; and no longer once it says so no more.
      *

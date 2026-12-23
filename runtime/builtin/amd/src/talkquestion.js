@@ -60,7 +60,8 @@ export const feedbackOf = (html) => {
  * The questions of the student's attempt, for the talks of a room.
  *
  * @param {Object} session The session.
- * @returns {Object} {state(slot) → 'open' (to be answered now), 'right' or 'wrong' (answered, no further try), 'locked', or
+ * @returns {Object} {prepare(slot) (it is asked soon: fetch it now), state(slot) → 'open' (to be answered now), 'right' or
+ *     'wrong' (answered, no further try), 'locked', or
  *     'preview' (no attempt: nothing to answer), locked(slot) → why, ask(slot) → Promise<{text, choices: [{label, response}]}>
  *     (no choices: only the page can show it), answer(slot, response) → Promise<{right, feedback}> (right null: not graded)}
  */
@@ -72,7 +73,25 @@ export const createTalkQuestions = (session) => {
         const needed = task && typeof task.pass_fraction === 'number' ? task.pass_fraction : 1;
         return Number(fraction) >= needed - ROUNDED;
     };
-    return {
+    // Those fetched and not answered yet, so that the answers stand there as the question is asked.
+    const fetched = new Map();
+    const fetch = (slot) => {
+        const asked = session.getQuestionView(slot).then((view) => ({
+            text: String(view.questiontext || ''),
+            choices: view.supported && !view.multiple ? view.choices.map((choice) => ({label: String(choice.label),
+                response: {name: choice.name, value: choice.value}})) : [],
+        }));
+        fetched.set(slot, asked);
+        // One that failed is fetched again when it is asked.
+        asked.catch(() => fetched.delete(slot));
+        return asked;
+    };
+    const questions = {
+        prepare: (slot) => {
+            if (!fetched.has(slot) && questions.state(slot) === 'open') {
+                fetch(slot);
+            }
+        },
         state: (slot) => {
             if (session.preview) {
                 return 'preview';
@@ -85,14 +104,12 @@ export const createTalkQuestions = (session) => {
             return session.isSlotAvailable(slot) ? 'open' : 'locked';
         },
         locked: (slot) => session.lockedText({slot: Number(slot)}),
-        ask: (slot) => session.getQuestionView(slot).then((view) => ({
-            text: String(view.questiontext || ''),
-            choices: view.supported && !view.multiple ? view.choices.map((choice) => ({label: String(choice.label),
-                response: {name: choice.name, value: choice.value}})) : [],
-        })),
-        answer: (slot, response) => session.submitResponses(slot, [response]).then((result) => ({
-            right: result.answered ? enough(slot, result.fraction) : null,
-            feedback: feedbackOf(result.html),
-        })),
+        ask: (slot) => fetched.get(slot) || fetch(slot),
+        answer: (slot, response) => session.submitResponses(slot, [response]).then((result) => {
+            // Another try has answers of its own.
+            fetched.delete(slot);
+            return {right: result.answered ? enough(slot, result.fraction) : null, feedback: feedbackOf(result.html)};
+        }),
     };
+    return questions;
 };

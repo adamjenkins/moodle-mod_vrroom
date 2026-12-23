@@ -1270,6 +1270,7 @@ export const start = (root, session, config) => {
                     show: (itemid) => session.showItem(itemid),
                     count: (name, line) => session.countReply(id, name, line, sceneid),
                     asked: (slot) => questions.state(slot),
+                    soon: (slot) => questions.prepare(slot),
                     glitch: (line) => session.takeGlitch(id, line)}), id, sceneid);
                 talks.set(id, source);
                 if (!scripted) {

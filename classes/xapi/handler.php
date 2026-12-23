@@ -237,8 +237,12 @@ class handler extends \core_xapi\handler {
         if (!$this->object_exists($activity['index'], $object)) {
             return false;
         }
-        if ($verb === 'interacted' && $this->server_ending($activity, $attempt, $object)) {
-            // A character brain's goal or effort ending is recorded by the server only (host::record_ending()).
+        if (
+            $verb === 'interacted' && $this->server_ending($activity, $attempt, $object)
+                && !$this->get_evaluator($attempt)->reached_by_questions(event_store::get_events($attemptid), (string)$object['id'])
+        ) {
+            // A character brain's goal or effort ending is recorded by the server only (host::record_ending()); not one that
+            // the script reached by asking the activity's questions, which the brain cannot do.
             return false;
         }
         if ($object['type'] === 'role' && !$this->role_exists($attempt, (string)$object['id'])) {

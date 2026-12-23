@@ -527,6 +527,24 @@ final class evaluator {
     }
 
     /**
+     * Whether a talk's ending is reached now by a way that asks questions, all of them answered (dialogue_paths()). Such a talk
+     * keeps to the script, though a brain runs the person otherwise.
+     *
+     * @param array $events the attempt's events so far
+     * @param string $ending "<character id>-<ending>"
+     * @return bool
+     */
+    public function reached_by_questions(array $events, string $ending): bool {
+        $ways = array_filter($this->starts[$ending] ?? [], fn($way) => is_array($way)
+            && array_filter($way['all'] ?? [$way], fn($condition) => is_array($condition) && isset($condition['answered'])));
+        if (!$ways) {
+            return false;
+        }
+        $this->evaluate($events);
+        return conditions::any_holds($ways, $this->facts($this->clock));
+    }
+
+    /**
      * Convert a vrroom_events row into a §4.4.1 event (fraction from resultjson for 'answered'). Given the attempt's start,
      * the event carries t, seconds into the attempt by the server's clock (timecreated), for meters that run down.
      *
@@ -659,7 +677,10 @@ final class evaluator {
         $conditional = is_array($start) && $start !== [];
         foreach ($lines as $line) {
             foreach (is_array($line) ? self::as_list($line['replies'] ?? []) : [] as $reply) {
-                if (is_array($reply) && (isset($line['asks']) || array_key_exists('when', $reply) || array_key_exists('show', $reply))) {
+                if (
+                    is_array($reply) && (isset($line['asks']) || array_key_exists('when', $reply)
+                        || array_key_exists('show', $reply))
+                ) {
                     $conditional = true;
                 }
             }

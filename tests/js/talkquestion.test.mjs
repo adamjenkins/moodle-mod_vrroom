@@ -48,8 +48,9 @@ const TALK = {start: 'hello', lines: {
 
 /** A stand-in for the student's questions: two answers, the first is right; one try, or as many as it takes. */
 const questions = (more = {}) => {
-    const q = {is: 'open', retry: false, asked: 0, sent: [], ...more};
+    const q = {is: 'open', retry: false, asked: 0, sent: [], soon: [], ...more};
     return Object.assign(q, {
+        prepare: (slot) => q.soon.push(slot),
         state: () => q.is,
         locked: () => 'First: Look at the floor.',
         ask: () => {
@@ -111,6 +112,7 @@ test('the person asks in their own words, the answers are the replies, and a rig
     const q = questions();
     const room = await roomOf(q);
     await room.talk();
+    assert.deepEqual([q.soon, q.asked], [[3], 0], 'made ready while the line before it is read');
     await room.press(0);
     assert.equal(room.line(), 'How many tiles fit in the gap?');
     assert.deepEqual(room.replies(), ['1. Four', '2. Five']);
@@ -312,4 +314,30 @@ test('in the list view a question without plain answers is shown whole, and the 
     list.asking.check();
     list.asking.check();
     assert.deepEqual(list.on, [[false, '']]);
+});
+
+test('a question made ready is fetched once, anew for another try, and again after one that did not come', async() => {
+    let calls = 0;
+    let fails = false;
+    const session = {preview: false, objectivedefs: [{type: 'answer_question', slot: 3}], allEvents: () => [], isSlotAnswered: () => false,
+        isSlotAvailable: (slot) => slot === 3, getQuestionView: () => {
+            calls++;
+            return fails ? Promise.reject(new Error('offline')) : Promise.resolve({supported: true, multiple: false, choices: []});
+        }, submitResponses: () => Promise.resolve({answered: true, fraction: 0, html: ''})};
+    const q = createTalkQuestions(session);
+    q.prepare(3);
+    q.prepare(3);
+    q.prepare(4);
+    await q.ask(3);
+    assert.equal(calls, 1, 'once, and not one that is locked');
+    await q.answer(3, {name: 'a', value: '1'});
+    await q.ask(3);
+    assert.equal(calls, 2);
+    await q.answer(3, {name: 'a', value: '1'});
+    fails = true;
+    q.prepare(3);
+    await settled();
+    fails = false;
+    assert.ok(await q.ask(3));
+    assert.equal(calls, 4);
 });
