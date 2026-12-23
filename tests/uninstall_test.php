@@ -109,6 +109,26 @@ final class uninstall_test extends \advanced_testcase {
     }
 
     /**
+     * The usage of an attempt in a room without question stations goes too. Without the fix this fails on MySQL and MariaDB
+     * only: there core deletes a usage through a join on its question attempts, and this one has none.
+     */
+    public function test_uninstall_removes_usages_without_questions(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course(['summary' => '']);
+        $vrroom = $generator->create_module('vrroom', ['course' => $course->id, 'template' => 'blank']);
+        $student = $generator->create_and_enrol($course, 'student');
+        $generator->get_plugin_generator('mod_vrroom')->create_attempt($vrroom->id, $student->id);
+        $usages = $DB->get_fieldset_select('question_usages', 'id', 'component = ?', ['mod_vrroom']);
+        $this->assertNotEmpty($usages);
+        $this->assertFalse($DB->record_exists_select('question_attempts', 'questionusageid = ?', [$usages[0]]));
+        $this->assertTrue(xmldb_vrroom_uninstall());
+        $this->assertSame(0, $DB->count_records('question_usages', ['component' => 'mod_vrroom']));
+    }
+
+    /**
      * A room package's texts and models are shown to everyone who opens the room: the capability carries RISK_XSS,
      * so admins see the risk when they give it to a role.
      */

@@ -32,14 +32,13 @@
  * @return bool
  */
 function xmldb_vrroom_uninstall(): bool {
-    global $CFG, $DB;
-    require_once($CFG->dirroot . '/question/engine/lib.php');
+    global $DB;
 
     // Question usages of every attempt. The ids are read first, so the delete never selects
     // from the table it deletes from.
     $qubaids = $DB->get_fieldset_select('question_usages', 'id', 'component = :component', ['component' => 'mod_vrroom']);
     foreach (array_chunk($qubaids, 500) as $chunk) {
-        question_engine::delete_questions_usage_by_activities(new qubaid_list($chunk));
+        \mod_vrroom\local\questions\usage::delete($chunk);
     }
 
     // Slot references; core never deletes a module's references for it.
