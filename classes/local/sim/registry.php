@@ -229,6 +229,10 @@ final class registry {
             if (!empty($p['names'])) {
                 $param['names'] = array_values(array_map('strval', $p['names']));
             }
+            // What a screen reader says for its steps, where the figure reads badly ("3 quarters" for 0.75).
+            if (!empty($p['said'])) {
+                $param['said'] = array_values(array_map('strval', $p['said']));
+            }
             $param['local'] = !empty($p['local']);
             // A choice only a screen can show (the orrery's diagram view: a projection a headset cannot have) is greyed
             // out in a headset.

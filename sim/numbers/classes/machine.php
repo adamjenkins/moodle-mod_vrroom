@@ -79,8 +79,62 @@ final class machine implements builtin_exhibit, module {
                     $p['names'][$i] = get_string($key, 'vrroomsim_numbers');
                 }
             }
-            return $p + ['unit' => '', 'string' => "{$this->name}_{$p['id']}"];
+            return $p + ['unit' => '', 'string' => "{$this->name}_{$p['id']}", 'said' => $this->said($p)];
         }, $this->data['params']);
+    }
+
+    /**
+     * What a screen reader says for each step of a parameter whose figures read badly: parts of a whole ("3 quarters", not
+     * 0.75), and signs.
+     *
+     * @param array $p The parameter, its steps' names in the reader's language.
+     * @return string[] One for each step, from its min on; empty where the figure itself says it.
+     */
+    private function said(array $p): array {
+        $names = $p['names'] ?? null;
+        if ($names === null) {
+            if (empty($p['parts'])) {
+                return [];
+            }
+            $steps = (int)round(($p['max'] - $p['min']) / $p['step']);
+            return array_map(fn($i) => self::part($p['min'] + $i * $p['step']), range(0, $steps));
+        }
+        $strings = get_string_manager();
+        $said = [];
+        foreach ($names as $i => $name) {
+            $key = "said_{$this->name}_{$p['id']}_{$i}";
+            if ($strings->string_exists($key, 'vrroomsim_numbers')) {
+                $said[$i] = get_string($key, 'vrroomsim_numbers');
+            } else if (preg_match('~^(\\d+)/(\\d+)$~', $name, $m)) {
+                $said[$i] = self::part((int)$m[1] / (int)$m[2]);
+            } else {
+                $said[$i] = $name;
+            }
+        }
+        return $said === $names ? [] : $said;
+    }
+
+    /**
+     * An amount as a whole number and parts of one, in words a screen reader reads well: "1 and 3 quarters".
+     *
+     * @param float $amount The amount, not below 0.
+     * @return string
+     */
+    private static function part(float $amount): string {
+        foreach ([1, 2, 3, 4, 5, 6, 8, 10, 12, 20, 24] as $in) {
+            $count = (int)round($amount * $in);
+            if (abs($count / $in - $amount) > 0.0001) {
+                continue;
+            }
+            $whole = intdiv($count, $in);
+            $rest = $count % $in;
+            if (!$rest) {
+                return (string)$whole;
+            }
+            $part = get_string($rest === 1 ? "part_{$in}_one" : "part_{$in}_more", 'vrroomsim_numbers', $rest);
+            return $whole ? get_string('part_and', 'vrroomsim_numbers', ['whole' => $whole, 'part' => $part]) : $part;
+        }
+        return (string)round($amount, 3);
     }
 
     /**

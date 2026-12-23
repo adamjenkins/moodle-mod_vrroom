@@ -41,7 +41,8 @@ export const POINT_OUT = Object.freeze({out: 280, look: 1000, back: 1200, hold: 
 /**
  * The gestures, by id: ms (how long it lasts when made to no one); steps (how long each step lasts when made to a listener,
  * for one that needs a target); needs ('target': something to be made at); head (it moves the head alone, so a raised hand
- * stays up); interrupt: false (nothing takes its place before it is over).
+ * stays up); interrupt: false (nothing takes its place before it is over); keeps: true (the right hand does it with what it
+ * holds; any other gesture of that hand puts the thing away meanwhile).
  */
 const gestures = {
     wave: {ms: 2000},
@@ -123,7 +124,8 @@ const library = {
  *
  * @param {string} id Its name in the room's data: a-z and 0-9, from a letter, at most 12 characters.
  * @param {Object} entry As the gestures above, with motion(frame, elapsed, options): sets the frame's hands and head at full
- *     weight (avatarmotion gestureFrame()).
+ *     weight (avatarmotion gestureFrame()). Its options say holding: whether the right hand has something in it;
+ *     flat (0..1) of the frame's right hand lays that under the palm, level, on a table (a cloth; other things are put away).
  * @returns {Function} Takes it out again.
  */
 export const register = (id, entry) => {

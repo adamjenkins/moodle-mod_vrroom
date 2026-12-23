@@ -21,14 +21,16 @@
     "min": 0,
     "max": 1,
     "step": 0.041666666666666664,
-    "default": 0.25
+    "default": 0.25,
+    "parts": true
    },
    {
     "id": "second",
     "min": 0,
     "max": 1,
     "step": 0.041666666666666664,
-    "default": 0
+    "default": 0,
+    "parts": true
    },
    {
     "id": "take",
@@ -151,21 +153,24 @@
     "min": 0,
     "max": 1,
     "step": 0.08333333333333333,
-    "default": 0.25
+    "default": 0.25,
+    "parts": true
    },
    {
     "id": "up",
     "min": 0,
     "max": 1,
     "step": 0.08333333333333333,
-    "default": 0.6666666666666666
+    "default": 0.6666666666666666,
+    "parts": true
    },
    {
     "id": "roll",
     "min": 0,
     "max": 3,
     "step": 0.125,
-    "default": 0
+    "default": 0,
+    "parts": true
    },
    {
     "id": "size",
@@ -185,7 +190,8 @@
     "min": 0,
     "max": 3,
     "step": 0.25,
-    "default": 3
+    "default": 3,
+    "parts": true
    },
    {
     "id": "part",
@@ -259,7 +265,8 @@
     "min": 0,
     "max": 3,
     "step": 0.05,
-    "default": 0
+    "default": 0,
+    "parts": true
    }
   ],
   "outputs": [

@@ -44,6 +44,9 @@ export const ROUND_ACTS = Object.freeze({
 /** How far somebody who bends leans forwards (radians) and goes down in the knees (m), and how far one leans over a table. */
 const LOW = Object.freeze({lean: 0.9, drop: 0.32, table: 0.2});
 
+/** What somebody does with the cloth or tool they hold: it stays in the hand (the others put it away meanwhile). */
+const WITH_IT = Object.freeze(['wipe', 'work', 'bend']);
+
 /** The furthest a wrist goes from its shoulder (m): the arm is 0.515 long, and its elbow stays a little bent. */
 const REACH = 0.484;
 
@@ -86,12 +89,12 @@ const vary = (options, k) => {
 };
 
 /**
- * The hand that leads.
+ * The hand that leads: the right one when it holds something (a cloth), else one or the other.
  *
  * @param {Object} options The gesture's options.
  * @returns {number} 0 left, 1 right.
  */
-const leading = (options) => (vary(options, 1) < 0 ? 0 : 1);
+const leading = (options) => (!options.holding && vary(options, 1) < 0 ? 0 : 1);
 
 /**
  * How far the hands are from hanging (0) to where they work (1).
@@ -201,6 +204,8 @@ const wipe = (frame, elapsed, options) => {
         pole: [0.7, -0.1, 1], up: -0.2, grip: 0, inward: 0}, via, on);
     frame.hands[1 - lead] = handTo(options, 1 - lead, {at: [0.06, -0.41, -0.17], pole: [0.8, -0.1, 1], up: -0.2, grip: 0,
         inward: 0}, via, there(t, end, 1.1, 0.12));
+    // A cloth lies on the table under the hand.
+    frame.hands[lead].flat = on;
     frame.lean = LOW.table * on;
     frame.head.pitch = bow(options, -0.36) * on;
     // The head follows the hand a little.
@@ -281,7 +286,8 @@ const MOTIONS = {look, reach, wipe, work, bend, stretch};
 
 // Not for a list of gestures (listed): the server knows these as things to do on a round only.
 Object.keys(ROUND_ACTS).filter((id) => !entryOf('gesture', id)).forEach((id) => {
-    register(id, {ms: ROUND_ACTS[id].ms, head: id === 'look', listed: false, motion: MOTIONS[id]});
+    register(id, {ms: ROUND_ACTS[id].ms, head: id === 'look', listed: false, keeps: WITH_IT.includes(id),
+        motion: MOTIONS[id]});
 });
 
 /**

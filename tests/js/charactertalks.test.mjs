@@ -157,6 +157,25 @@ test('the cross of such a bubble only closes it', async() => {
     assert.deepEqual([room.who(), room.records], ['', []]);
 });
 
+test('bug: somebody at a machine\'s slider keeps the keyboard when a line nobody asked for goes away', async() => {
+    const room = await roomOf([person('mika', [0, 0, -2])]);
+    const slider = {closest: (what) => (what === '[data-region="vrroom-exhibit"]' ? {} : null)};
+    room.c.warn('mika', 'Hello!', '');
+    document.activeElement = slider;
+    room.feet[2] = 50;
+    room.frames(1000);
+    assert.equal(room.who(), '', 'the line is gone');
+    assert.ok(document.activeElement === slider);
+    // Anywhere else the room has the keys again.
+    room.feet[2] = 0;
+    room.frames(1000);
+    room.c.warn('mika', 'Hello!', '');
+    document.activeElement = null;
+    room.feet[2] = 50;
+    room.frames(1000);
+    assert.equal(document.activeElement && document.activeElement.tag, 'canvas');
+});
+
 test('a tap on the words of an open talk changes nothing', async() => {
     const room = await roomOf([person('mika', [0, 0, -2])]);
     room.c.click(MIDDLE);

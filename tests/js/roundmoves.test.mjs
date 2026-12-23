@@ -250,3 +250,33 @@ test('to end an act is the avatar\'s own way of stopping, and harmless for one t
     endAct(null);
     endAct({});
 });
+
+test('bug: who has something in the right hand works with that hand, every time, and keeps it there while wiping, working and '
+        + 'bending', () => {
+    for (const id of ['wipe', 'work', 'bend']) {
+        assert.equal(entryOf('gesture', id).keeps, true, id);
+        const motion = entryOf('gesture', id).motion;
+        const middle = (seed, holding) => {
+            const frame = {hands: [null, null], head: {yaw: 0, pitch: 0, roll: 0}};
+            motion(frame, ROUND_ACTS[id].ms * 0.5, {seed: seed, holding: holding});
+            // The one that leads: at work it closes and opens, wiping it goes to and fro, bending it goes lower.
+            const later = {hands: [null, null], head: {yaw: 0, pitch: 0, roll: 0}};
+            motion(later, ROUND_ACTS[id].ms * 0.5 + 300, {seed: seed, holding: holding});
+            const moved = [0, 1].map((side) => Math.hypot(...[0, 1, 2].map((k) =>
+                later.hands[side].wrist[k] - frame.hands[side].wrist[k])));
+            return moved[1] > moved[0] ? 1 : 0;
+        };
+        const seeds = Array.from({length: 24}, (x, i) => i + 1);
+        assert.ok(seeds.some((seed) => middle(seed, false) === 0), `${id}: with empty hands the left leads at times`);
+        assert.ok(seeds.every((seed) => middle(seed, true) === 1), `${id}: with a cloth the right hand leads`);
+    }
+    assert.ok(!entryOf('gesture', 'stretch').keeps);
+});
+
+test('bug: wiping, the cloth lies under the hand that leads, and hangs again at the end; bending and working it hangs', () => {
+    const at = (id, part) => gestureFrame(id, ROUND_ACTS[id].ms * part, {holding: true, seed: 3});
+    assert.ok(at('wipe', 0.5).hands[1].flat > 0.99);
+    assert.ok(at('wipe', 0.01).hands[1].flat < 0.01);
+    assert.ok(at('wipe', 0.995).hands[1].flat < 0.01);
+    assert.ok(!at('bend', 0.5).hands[1].flat && !at('work', 0.5).hands[1].flat);
+});
