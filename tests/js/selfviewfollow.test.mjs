@@ -37,7 +37,7 @@ window.removeEventListener = window.removeEventListener || noop;
 globalThis.document = globalThis.document || {addEventListener: noop, removeEventListener: noop, hidden: false};
 
 const THREE = await import('../../runtime/builtin/amd/src/three.js');
-const {createSelfView, followOpacity} = await import('../../runtime/builtin/amd/src/selfview.js');
+const {createSelfView, followOpacity, slimHits} = await import('../../runtime/builtin/amd/src/selfview.js');
 
 const wait = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -800,4 +800,109 @@ test('bug: over the shoulder on an upright phone, a wall behind: the own avatar 
     assert.equal(await shown(2), 1, 'solid with a wall 2 m behind');
     const some = await shown(1.5);
     assert.ok(some >= 0.3 && some < 0.9, `see-through with a wall 1.5 m behind: ${some}`);
+});
+
+/**
+ * A slim post (0.24 m across, 5 m high) at [x, z] (m).
+ *
+ * @param {number} x
+ * @param {number} z
+ * @returns {Object} THREE.Mesh
+ */
+const post = (x, z) => {
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 5, 16), new THREE.MeshStandardMaterial());
+    mesh.position.set(x, 2.5, z);
+    mesh.updateMatrixWorld(true);
+    return mesh;
+};
+
+/**
+ * The share of the view that things nearer than the own avatar cover.
+ *
+ * @param {Object} camera THREE.PerspectiveCamera
+ * @param {Object[]} things Meshes.
+ * @param {number} far How far the avatar is (m).
+ * @returns {number} 0..1
+ */
+const covered = (camera, things, far) => {
+    const ray = new THREE.Raycaster();
+    let hit = 0;
+    for (let i = 0; i < 40; i++) {
+        for (let k = 0; k < 24; k++) {
+            ray.setFromCamera(new THREE.Vector2((i + 0.5) / 20 - 1, (k + 0.5) / 12 - 1), camera);
+            ray.far = far;
+            hit += ray.intersectObjects(things).length ? 1 : 0;
+        }
+    }
+    return hit / 960;
+};
+
+for (const level of [1, 2, 3]) {
+    test(`a slim post beside the way between the camera and the own avatar (level ${level}): the camera slips past it, gently`,
+        async() => {
+            const f = make({follow: level});
+            // As at the big crank of the Number Fair (2026-12-24): not on the line to the head, so nothing brought the camera in.
+            const side = level === 2 ? -1 : 1;
+            const things = [level === 3 ? post(0.2, 3.9) : post(side * 0.1, 0.72)];
+            f.view.update(1000);
+            await wait();
+            let now = 1016;
+            f.view.update(now);
+            const camera = f.view.camera();
+            const head = new THREE.Vector3(0, 1.6, 0);
+            const before = covered(camera, things, camera.position.distanceTo(head));
+            assert.ok(before > 0.12, 'the post is in the way: ' + before);
+            f.state.obstacles = things;
+            let last = camera.position.clone();
+            let step = 0;
+            for (let i = 0; i < 180; i++) {
+                f.view.update(now += 16);
+                step = Math.max(step, camera.position.distanceTo(last));
+                last = camera.position.clone();
+            }
+            const after = covered(camera, things, camera.position.distanceTo(head));
+            assert.ok(after < 0.05, `out of the way: ${after.toFixed(2)} of the view, was ${before.toFixed(2)}`);
+            assert.ok(step < 0.08, `gently: ${step.toFixed(3)} m in a frame at most`);
+            const there = camera.position.clone();
+            for (let i = 0; i < 120; i++) {
+                f.view.update(now += 16);
+            }
+            assert.ok(camera.position.distanceTo(there) < 0.01, 'and it stays there');
+            f.view.dispose();
+        });
+}
+
+test('a post beside a fence stands out above it; things as wide as a wall do not count', () => {
+    assert.equal(slimHits([[0, 0], [0.1, 0.1], [0.2, 0]]), 3, 'a post');
+    assert.equal(slimHits([[0, 0], [0.3, 0], [0.6, 0], [0.9, 0]]), 0, 'a wall');
+    assert.equal(slimHits([[0, 0], [2, 0], [2.3, 0], [2.6, 0], [2.9, 0]]), 1, 'both, apart');
+    assert.equal(slimHits([]), 0);
+});
+
+test('walking past a row of posts the camera does not swing; a wall alongside does not move it either', async() => {
+    const walk = async(things) => {
+        const f = make({follow: 1});
+        f.view.update(1000);
+        await wait();
+        let now = 1016;
+        f.view.update(now);
+        f.state.obstacles = things;
+        const camera = f.view.camera();
+        const asides = [];
+        for (let i = 0; i < 400; i++) {
+            f.state.feet = [0, 0, -Math.min(i, 300) * 0.016 * 1.4];
+            f.view.update(now += 16);
+            if (i < 300) {
+                asides.push(camera.position.x);
+            }
+        }
+        f.view.dispose();
+        return Math.max(...asides) - Math.min(...asides);
+    };
+    const row = [0, 1, 2, 3, 4, 5].map((i) => post(0.75, -i * 1.2));
+    assert.ok(await walk(row) < 0.02, 'steady past the posts');
+    const long = new THREE.Mesh(new THREE.BoxGeometry(0.2, 4, 30), new THREE.MeshStandardMaterial());
+    long.position.set(0.8, 2, 0);
+    long.updateMatrixWorld(true);
+    assert.ok(await walk([long]) < 0.02, 'steady along the wall');
 });
