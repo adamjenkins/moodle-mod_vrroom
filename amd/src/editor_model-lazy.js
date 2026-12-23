@@ -123,14 +123,29 @@ export const exhibitKey = (item) => {
 };
 
 /**
+ * A room's things as its surroundings change: the old surroundings' own exhibits go (their id says so: scene_formatter
+ * room_exhibit_item()), the new ones' come (each once). What a teacher placed stays.
+ *
+ * @param {Object[]} items The room's things.
+ * @param {Object[]} own The new surroundings' own exhibits.
+ * @returns {Object[]}
+ */
+export const swapRoomExhibits = (items, own) => items
+    .filter((i) => !(i && i.kind === 'exhibit' && i.builtin && i.id === `room-${i.builtin}`)
+        || own.some((o) => o.builtin === i.builtin))
+    .concat(own.filter((o) => !items.some((i) => i && i.builtin === o.builtin)).map((o) => JSON.parse(JSON.stringify(o))));
+
+/**
  * What a room's exhibits offer as targets: their parts ("looked at the outlet valve"), marked moments ("reached delivery") and
- * readouts ("read the hours of daylight"), as their events; a room's own exhibit (builtin) as well as an uploaded one.
+ * readouts ("read the hours of daylight"), as their events, and the goals set for them; a room's own exhibit (builtin) as well
+ * as an uploaded one.
  *
  * @param {Object} scene The room.
  * @param {Object[]} exhibits The editor's list of exhibits, described by the server.
+ * @param {Function} goalname (number) → what a goal is called, in the teacher's language
  * @returns {Object[]} [{value, label}]
  */
-export const exhibitTargets = (scene, exhibits) => {
+export const exhibitTargets = (scene, exhibits, goalname) => {
     const list = (value) => (Array.isArray(value) ? value : []);
     const found = [];
     list(scene.interactables).filter((item) => item && item.kind === 'exhibit').forEach((item) => {
@@ -141,6 +156,7 @@ export const exhibitTargets = (scene, exhibits) => {
         list(ex && ex.parts).forEach((part) => offer('part', part.node, part.title));
         list(ex && ex.time && ex.time.markers).forEach((m) => offer('marker', m.id, m.title));
         list(ex && ex.readouts).forEach((o) => offer('readout', o.id, o.title));
+        list(item.goals).forEach((goal, i) => goal && goal.id && offer('goal', goal.id, goalname(i + 1)));
     });
     return found;
 };

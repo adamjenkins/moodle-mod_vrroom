@@ -35,7 +35,7 @@ import Notification from 'core/notification';
 import Pending from 'core/pending';
 import {getStrings, getString} from 'core/str';
 import {keyOf, labelOf} from 'mod_vrroom/editor_labels-lazy';
-import {exhibitKey, findRef, findScene} from 'mod_vrroom/editor_model-lazy';
+import {exhibitKey, findRef, findScene, swapRoomExhibits} from 'mod_vrroom/editor_model-lazy';
 import {assetsOfKind, findAsset, parseKey, refKey, toRef} from 'mod_vrroom/editor_assets-lazy';
 import {boundsOf, envKey, fitToEnvironment, keepInside, moveStation} from 'mod_vrroom/editor_layout-lazy';
 import {LIMITS, dropPlacements, isPhotoScene, makePhotoScene, placementOf, setPlacement} from 'mod_vrroom/editor_photo-lazy';
@@ -1267,10 +1267,7 @@ const start = (container, model, context, str) => {
             // Their own exhibits too (contract C1): the old room's go, the new room's come (each once).
             const items = Array.isArray(scene.interactables) ? scene.interactables : [];
             const own = preset && Array.isArray(preset.exhibits) ? preset.exhibits : [];
-            scene.interactables = items.filter((i) => !(i && i.kind === 'exhibit' && i.builtin)
-                || own.some((o) => o.builtin === i.builtin))
-                .concat(own.filter((o) => !items.some((i) => i && i.builtin === o.builtin))
-                    .map((o) => JSON.parse(JSON.stringify(o))));
+            scene.interactables = swapRoomExhibits(items, own);
             if (wasphoto) {
                 // Positions stand; directions only mean something in a photo room.
                 dropPlacements(scene);

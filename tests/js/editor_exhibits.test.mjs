@@ -25,7 +25,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {exhibitKey, exhibitTargets} from '../../amd/src/editor_model-lazy.js';
+import {exhibitKey, exhibitTargets, swapRoomExhibits} from '../../amd/src/editor_model-lazy.js';
 
 const LIST = [
     {key: 'builtin:numbers/pizza', title: 'Fraction wheels', readouts: [{id: 'sum', title: 'Together'}]},
@@ -52,4 +52,28 @@ test('a machine that is a variant is found, and so are an exhibit without one an
 test('the key of nothing is empty', () => {
     assert.equal(exhibitKey(null), '');
     assert.equal(exhibitKey({kind: 'exhibit'}), '');
+});
+
+test('new surroundings take only the old ones\' own exhibits away: machines a room was given stay', () => {
+    const machine = {id: 'pizza-machine', kind: 'exhibit', builtin: 'numbers', variant: 'pizza', goals: [{id: 'g1'}]};
+    const placed = {id: 'x-1', kind: 'exhibit', builtin: 'particles'};
+    const own = {id: 'room-orrery', kind: 'exhibit', builtin: 'orrery'};
+    const pump = {id: 'p', kind: 'exhibit', package: 'pkg7'};
+    const sign = {id: 'h', kind: 'hotspot'};
+    const items = [machine, placed, own, pump, sign];
+    assert.deepEqual(swapRoomExhibits(items, []).map((i) => i.id), ['pizza-machine', 'x-1', 'p', 'h']);
+    // The same exhibit in the new ones stays as the teacher set it up; another comes.
+    const news = [{id: 'room-orrery', kind: 'exhibit', builtin: 'orrery'}, {id: 'room-gas', kind: 'exhibit', builtin: 'gas'}];
+    assert.deepEqual(swapRoomExhibits(items, news).map((i) => i.id), ['pizza-machine', 'x-1', 'room-orrery', 'p', 'h', 'room-gas']);
+    assert.equal(swapRoomExhibits([{...own, name: 'Mine'}], news)[0].name, 'Mine');
+});
+
+test('a machine\'s goals are offered as targets, by their number', () => {
+    const scene = {interactables: [{id: 'm', kind: 'exhibit', builtin: 'numbers', variant: 'pizza', name: 'Pizza',
+        goals: [{id: 'g1'}, {id: 'g2'}]}]};
+    assert.deepEqual(exhibitTargets(scene, LIST, (n) => `goal ${n}`), [
+        {value: 'm-readout-sum', label: 'Pizza: Together'},
+        {value: 'm-goal-g1', label: 'Pizza: goal 1'},
+        {value: 'm-goal-g2', label: 'Pizza: goal 2'},
+    ]);
 });

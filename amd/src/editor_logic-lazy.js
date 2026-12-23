@@ -455,7 +455,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         .map((z) => ({value: String(z.id), label: String(z.name || z.id)}));
     const interactablesOf = (scene) => list(scene.interactables).filter(isObject)
         .map((item) => ({value: String(item.id), label: String(item.name || item.id)}));
-    const exhibitTargetsOf = (scene) => exhibitTargets(scene, exhibits());
+    const exhibitTargetsOf = (scene) => exhibitTargets(scene, exhibits(),
+        (n) => str.editorgoaln.replace('{$a}', n));
     // What an "interact" task can name: the room's objects, its people ("talk to") and its exhibits' parts and moments.
     // A person is "talk to"; each ending of their conversation is "reach this ending", by the name the teacher gave it.
     // Only the people the room holds (a teacher places them; the room's examples are an offer in the people list).
@@ -1840,7 +1841,7 @@ const setup = (container, model, context) => {
         ...EVENT_TYPES.map((t) => `objecttype_${t}`),
         'logicanything', 'logicnone', 'logicobjective', 'logicrule', 'logichint', 'logicsettings',
         'logicinvalid', 'logicnoquestion', 'editorchange_add', 'editorchange_delete', 'editorchange_edit',
-        'logicroom', 'logicslotoption',
+        'logicroom', 'logicslotoption', 'editorgoaln',
         // The task graph check's problems (graph.js validate()), shown in words by problemsOf().
         ...PROBLEM_KEYS,
     ];
