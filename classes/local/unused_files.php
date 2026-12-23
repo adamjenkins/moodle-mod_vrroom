@@ -89,6 +89,12 @@ final class unused_files {
         if (!$lock) {
             return 0;
         }
+        // The settings page does not take the editor's lock, but this one.
+        $settingslock = self::lock($vrroomid, 0);
+        if (!$settingslock) {
+            $lock->release();
+            return 0;
+        }
         $removed = 0;
         try {
             $before = \core\di::get(\core\clock::class)->time() - self::KEEP;
@@ -108,9 +114,22 @@ final class unused_files {
                 $removed++;
             }
         } finally {
+            $settingslock->release();
             $lock->release();
         }
         return $removed;
+    }
+
+    /**
+     * The lock an activity's settings are saved under: they may choose an old unused file again. Not the editor's, which a
+     * world import inside the settings save takes itself.
+     *
+     * @param int $vrroomid The activity.
+     * @param int $timeout How long to wait for it, in seconds.
+     * @return \core\lock\lock|false
+     */
+    public static function lock(int $vrroomid, int $timeout) {
+        return \core\lock\lock_config::get_lock_factory('mod_vrroom')->get_lock('files_' . $vrroomid, $timeout);
     }
 
     /**
@@ -149,12 +168,19 @@ final class unused_files {
      *
      * @param int $vrroomid The activity.
      * @param \context $context Its context.
-     * @return array[] [area/item id => [area, item id]]; none when a room or the tasks cannot be read
+     * @return array[] [area/item id => [area, item id]]; none when there is no room, or a room or the tasks cannot be read
      */
     private static function find(int $vrroomid, \context $context): array {
         global $DB;
+        $rooms = array_values($DB->get_records_menu('vrroom_scenes', ['vrroomid' => $vrroomid], '', 'id, scenejson'));
+        foreach ($rooms ?: [''] as $room) {
+            if (!is_array(json_decode((string)$room, true))) {
+                // No room, or one that cannot be read: what the activity uses cannot be known.
+                return [];
+            }
+        }
         $texts = array_merge(
-            array_values($DB->get_records_menu('vrroom_scenes', ['vrroomid' => $vrroomid], '', 'id, scenejson')),
+            $rooms,
             array_values($DB->get_records_menu('vrroom_graphs', ['vrroomid' => $vrroomid], '', 'id, graphjson')),
             [(string)$DB->get_field('vrroom', 'templateconfig', ['id' => $vrroomid])]
         );
@@ -176,7 +202,9 @@ final class unused_files {
         $unused = [];
         $area = package_store::ACTIVITY_AREA;
         foreach ($DB->get_records('vrroom_packages', ['vrroomid' => $vrroomid], 'id', 'id, manifest') as $row) {
-            if (!isset($packages[(int)$row->id]) && !package_store::composed($row)) {
+            // One whose manifest cannot be read may be a composer's room.
+            $readable = is_array(json_decode((string)$row->manifest, true));
+            if (!isset($packages[(int)$row->id]) && $readable && !package_store::composed($row)) {
                 $unused[$area . '/' . $row->id] = [$area, (int)$row->id];
             }
         }

@@ -297,6 +297,8 @@ final class instance_manager {
             ?? get_coursemodule_from_instance('vrroom', $vrroom->id, $vrroom->course, false, MUST_EXIST)->id;
         $context = \context_module::instance($cmid);
 
+        // Meanwhile no unused file is deleted: the settings may choose an old one again. A save goes on without the lock.
+        $fileslock = unused_files::lock((int)$vrroom->id, 10);
         $transaction = $DB->start_delegated_transaction();
         try {
             if ($keeproom) {
@@ -369,6 +371,10 @@ final class instance_manager {
             // rollback. Drop it, so the next page builds it from the database.
             self::drop_course_cache((int)$vrroom->course);
             $transaction->rollback($e);
+        } finally {
+            if ($fileslock) {
+                $fileslock->release();
+            }
         }
 
         return true;

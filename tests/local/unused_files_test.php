@@ -272,6 +272,59 @@ final class unused_files_test extends \advanced_testcase {
     }
 
     /**
+     * Bug: a package whose manifest cannot be read may be a room made with the composer, so it is kept.
+     */
+    public function test_bug_unreadable_manifest_is_kept(): void {
+        global $DB;
+        $clock = $this->mock_clock_with_frozen();
+        $fx = $this->activity();
+        [$id] = $this->room($fx);
+        [$plainid] = $this->room($fx);
+        $DB->set_field('vrroom_packages', 'manifest', '{"composer":tr', ['id' => $id]);
+        $this->clear();
+        $clock->bump(31 * DAYSECS);
+        $this->clear();
+        $this->assertTrue($this->room_there($fx, $id));
+        $this->assertFalse($this->room_there($fx, $plainid), 'one that can be read goes');
+    }
+
+    /**
+     * Bug: an activity with an empty room text, or with no rooms at all, does not say what it uses: nothing goes.
+     */
+    public function test_bug_no_rooms_keeps_everything(): void {
+        global $DB;
+        $clock = $this->mock_clock_with_frozen();
+        $empty = $this->activity();
+        $none = $this->activity($empty->course);
+        [$emptyid] = $this->room($empty);
+        [$noneid] = $this->room($none);
+        $DB->set_field('vrroom_scenes', 'scenejson', '', ['vrroomid' => $empty->vrroomid]);
+        $DB->delete_records('vrroom_scenes', ['vrroomid' => $none->vrroomid]);
+        $this->clear();
+        $clock->bump(31 * DAYSECS);
+        $this->clear();
+        $this->assertTrue($this->room_there($empty, $emptyid), 'an empty room text');
+        $this->assertTrue($this->room_there($none, $noneid), 'no rooms');
+    }
+
+    /**
+     * Nothing is deleted while the activity's settings are being saved: they may be choosing an old file again.
+     */
+    public function test_settings_being_saved_keep_everything(): void {
+        $clock = $this->mock_clock_with_frozen();
+        $fx = $this->activity();
+        [$id] = $this->room($fx);
+        $this->clear();
+        $clock->bump(31 * DAYSECS);
+        $lock = unused_files::lock($fx->vrroomid, 0);
+        $this->clear();
+        $this->assertTrue($this->room_there($fx, $id));
+        $lock->release();
+        $this->clear();
+        $this->assertFalse($this->room_there($fx, $id));
+    }
+
+    /**
      * Bug: a room file that is gone all the same is not stored as the room's new surroundings: the save says so and the
      * room keeps what it had. A room stored without its file before can still be saved.
      */
@@ -394,6 +447,32 @@ final class unused_files_test extends \advanced_testcase {
         $this->assertFalse($this->room_there($fx, $id));
         $this->assertFalse($this->there($fx, $model));
         $this->assertSame(0, $DB->count_records('vrroom_unused'));
+    }
+
+    /**
+     * The text columns of the sub-plugins' own tables name no room file or upload: unused_files searches only mod_vrroom's
+     * tables. A new column is a question to whoever adds it, not an error as such.
+     */
+    public function test_subplugin_tables_name_no_files(): void {
+        // Looked at: none of them names a package (pkg<id>) or an editor upload.
+        $lookedat = ['vrroomruntime_builtin_signals.payload', 'vrroomcharacter_ai_turn.text', 'vrroomcharacter_ai_goal.quote'];
+        $found = [];
+        foreach (array_keys(\core_component::get_subplugins('mod_vrroom')) as $type) {
+            foreach (\core_component::get_plugin_list($type) as $dir) {
+                if (!is_readable($dir . '/db/install.xml')) {
+                    continue;
+                }
+                $xml = simplexml_load_file($dir . '/db/install.xml');
+                foreach ($xml->xpath('//TABLE') as $table) {
+                    foreach ($table->xpath('FIELDS/FIELD[@TYPE="text"]') as $field) {
+                        $found[] = $table['NAME'] . '.' . $field['NAME'];
+                    }
+                }
+            }
+        }
+        $this->assertContains('vrroomruntime_builtin_signals.payload', $found, 'the tables are read');
+        $this->assertSame([], array_values(array_diff($found, $lookedat)), 'Does this column name a room package (pkg<id>) or '
+            . 'an editor upload? Then unused_files must search it, or the file is deleted after thirty days. If not, add it here.');
     }
 
     /**
