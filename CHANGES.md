@@ -21,8 +21,8 @@ and rules can do more; walls can be painted. The upgrade changes the database an
 - **Talks in a headset.** Point at a person to talk to them on a panel beside their head. Notes, meters and Exit are within
   reach of a hand.
 - **Machines worked by hand.** Handles, wheels and cranks turn and slide by mouse or finger; the sliders in the
-  machine's panel do the same by keyboard, and the list view has them too. A new set teaches fractions, ratios, decimals and gears. A machine can have goals that count as
-  tasks.
+  machine's panel do the same by keyboard, and the list view has them too. A new set teaches fractions,
+  ratios, decimals and gears. A machine can have goals that count as tasks.
 - **Paint on walls and floors.** Spray can, chalk, brush or marker, with ready-made marks, words and your own pictures.
 - **More for rules.** An action can wait up to 10 seconds, turn a part of a thing or show an item. A rule can answer a thing
   laid in the wrong place. A task can stay hidden until a rule shows it, and the names of locked tasks can be kept back.
