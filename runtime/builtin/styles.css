@@ -349,8 +349,9 @@ html.vrroom-noscroll body {
 
 /* On a phone the bar is compact: icons only, each named for screen readers by its hidden name (and its title), in at
    most two short rows, so that it covers little of the view and every action stays a tap away. */
-@media (max-width: 575.98px), (pointer: coarse) and (max-height: 500px) {
+@media (max-width: 575.98px), (max-height: 500px) {
     .vrroom-carrybar {
+        width: max-content;
         gap: 0.125rem;
         padding: 0.125rem;
     }

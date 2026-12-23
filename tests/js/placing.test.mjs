@@ -646,6 +646,38 @@ test('a click puts a rod down on the table under a decal, not on the decal', () 
     assert.ok(Math.abs(released[0].put[1] - 0.75) < 1 * MM, 'on the table top, under the decal: ' + released[0].put);
 });
 
+test('a click puts a thing down on the table, not on something a rule has hidden there', () => {
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(0, 1.2, 0.5);
+    camera.lookAt(0, 0.75, 0);
+    camera.updateMatrixWorld(true);
+    const table = roundTable();
+    table.updateMatrixWorld(true);
+    // As a room's thing is hidden: its group, not each mesh in it.
+    const hidden = new THREE.Group();
+    hidden.add(new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.06, 0.26)));
+    hidden.position.set(0, 0.78, 0);
+    hidden.visible = false;
+    hidden.updateMatrixWorld(true);
+    const object = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.01, 0.01));
+    object.position.set(0, 0.9, 0);
+    object.updateMatrixWorld(true);
+    const body = {key: 'r', object: object, holder: '', carry: true, calm: true, snap: false,
+        box: new THREE.Box3(new THREE.Vector3(-0.05, -0.005, -0.005), new THREE.Vector3(0.05, 0.005, 0.005))};
+    const physics = {active: () => true, get: () => body, keyOf: () => 'r', hold: (k, p) => object.position.set(...p)};
+    const released = [];
+    const sync = {take: () => {
+        body.holder = 'me';
+        return true;
+    }, release: (k, how) => released.push(how)};
+    const carry = createCarry(THREE, {camera: camera, physics: physics, sync: sync, say: () => null,
+        surfaces: () => [hidden, table]});
+    assert.equal(carry.grab(object), true);
+    carry.click({x: 0, y: 0});
+    assert.equal(released.length, 1, 'put down');
+    assert.ok(Math.abs(released[0].put[1] - 0.75) < 1 * MM, 'on the table top: ' + released[0].put);
+});
+
 /** @var {number} The test tray's turn from the room (degrees). */
 const TRAY_YAW = 25;
 

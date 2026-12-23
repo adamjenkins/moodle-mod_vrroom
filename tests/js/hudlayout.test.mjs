@@ -22,7 +22,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {across, chipBottom, noticesBottom, pillTop} from '../../runtime/builtin/amd/src/hudlayout.js';
+import {across, chipBottom, keepClear, noticesBottom, pillTop} from '../../runtime/builtin/amd/src/hudlayout.js';
 
 const rect = (left, top, width, height) => ({left: left, top: top, width: width, height: height, right: left + width,
     bottom: top + height});
@@ -74,4 +74,45 @@ test('the notices rise above the seated bar and the keyboard chip they would mee
     // On a phone the stylesheet puts them under the buttons at the top: left there.
     assert.equal(noticesBottom({noticesBottom: 16, notices: notices, bars: [seated], stageBottom: stageBottom, atTop: true}),
         null);
+});
+
+/**
+ * A stage with its buttons, its pills and the bar of a held thing, laid out by keepClear().
+ *
+ * @param {number} height The stage's height.
+ * @param {number} pills Where the pills end (pixels from the top).
+ * @returns {Object} The bar's rectangle.
+ */
+const barOn = (height, pills) => {
+    const el = (box) => ({style: {setProperty: () => undefined}, dataset: {}, getBoundingClientRect: box, addEventListener: () => undefined,
+        classList: {contains: () => false}});
+    const carry = el(() => {
+        const top = carry.style.top && carry.style.top !== 'auto' ? parseFloat(carry.style.top)
+            : height - parseFloat(carry.style.bottom || 0) - 44;
+        return rect(150, top, 500, 44);
+    });
+    const parts = {'.vrroom-hud-buttons': el(() => rect(200, 8, 590, 48)), '.vrroom-hud-topleft': el(() => rect(8, 62, 330, pills - 62)),
+        '[data-region="vrroom-carrybar"]': carry};
+    const stage = Object.assign(el(() => rect(0, 0, 800, height)), {querySelector: (selector) => parts[selector] || null,
+        querySelectorAll: () => []});
+    const seer = class {
+        observe() {}
+        disconnect() {}
+    };
+    global.window = {ResizeObserver: seer, MutationObserver: seer, getComputedStyle: () => ({top: '62px', bottom: '12px'}),
+        matchMedia: () => ({matches: false, addEventListener: () => undefined, removeEventListener: () => undefined}),
+        addEventListener: () => undefined, removeEventListener: () => undefined,
+        requestAnimationFrame: (f) => f(), cancelAnimationFrame: () => undefined};
+    global.MutationObserver = seer;
+    global.ResizeObserver = seer;
+    keepClear(stage)();
+    return carry.getBoundingClientRect();
+};
+
+test('bug: on a low screen (a phone held sideways) the bar of a held thing is not in the middle, where one aims', () => {
+    const middle = (height, bar) => bar.top < height / 2 + 24 && bar.bottom > height / 2 - 24;
+    assert.equal(middle(390, barOn(390, 190)), false, 'at ' + barOn(390, 190).top + ' of 390');
+    assert.ok(barOn(390, 190).bottom <= 390);
+    // Where there is room it stays under the pills, above what is held.
+    assert.equal(barOn(720, 144).top, 150);
 });

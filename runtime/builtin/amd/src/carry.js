@@ -367,13 +367,14 @@ export const createCarry = (THREE, o) => {
         const hits = raycaster.intersectObjects(o.surfaces(), true).filter((h) => {
             let x = h.object;
             while (x) {
-                if (heldobjects.includes(x) || x.userData.vrroomWater) {
+                // (A thing the room has hidden is no surface: its group is hidden, not each mesh in it.)
+                if (heldobjects.includes(x) || x.userData.vrroomWater || x.visible === false) {
                     return false;
                 }
                 x = x.parent;
             }
             // A decal (a pool of light, a shadow strip) is a picture on the surface, not the surface.
-            return h.object.visible !== false && !h.object.isSprite && !h.object.isLine && !isDecal(h.object);
+            return !h.object.isSprite && !h.object.isLine && !isDecal(h.object);
         });
         const hit = hits[0];
         if (!hit) {

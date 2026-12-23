@@ -35,6 +35,9 @@
 /** @var {number} Pixels between things that would touch. */
 const GAP = 6;
 
+/** @var {number} How far (px) above and below the middle of the room nothing may lie over what one aims at. */
+const AIM = 48;
+
 /**
  * Whether two rectangles overlap across (their left-right spans meet, with the gap).
  *
@@ -77,6 +80,15 @@ export const chipBottom = (o) => {
  */
 export const noticesBottom = (o) => (o.atTop ? null : chipBottom({chipBottom: o.noticesBottom, chip: o.notices,
     bars: o.bars, stageBottom: o.stageBottom}));
+
+/**
+ * Whether the bar of a held thing goes to the foot of the room: under the pills it would lie over the middle of a low room
+ * (a phone held sideways), where one aims and holds the thing.
+ *
+ * @param {Object} o {top (under the pills), height (the bar's), stageHeight}, in pixels
+ * @returns {boolean}
+ */
+export const barAtFoot = (o) => o.height > 0 && o.top < o.stageHeight / 2 + AIM && o.top + o.height > o.stageHeight / 2 - AIM;
 
 /**
  * Where a thing that would cover the joystick or the fly buttons goes instead: to their right.
@@ -145,7 +157,8 @@ export const keepClear = (stage) => {
     const corner = stage.querySelector('.vrroom-hud-topleft');
     const carry = stage.querySelector('[data-region="vrroom-carrybar"]');
     const flypad = stage.querySelector('[data-region="vrroom-fly-pad"]');
-    const feet = ['.vrroom-standup', '.vrroom-lecternbar', '.vrroom-tourbar', '.vrroom-coach'];
+    const feet = ['.vrroom-standup', '.vrroom-lecternbar', '.vrroom-tourbar', '.vrroom-coach',
+        '[data-region="vrroom-carrybar"][data-atfoot]'];
     const notices = stage.querySelector('[data-region="vrroom-notices"]');
     if (!bar || !corner || typeof window.ResizeObserver !== 'function') {
         return () => null;
@@ -171,7 +184,20 @@ export const keepClear = (stage) => {
         const lowest = Math.max(barrect.bottom, corner.getBoundingClientRect().bottom) - stagetop;
         if (carry) {
             resetAcross(carry);
+            carry.style.bottom = '';
             carry.style.top = (lowest + GAP) + 'px';
+            const stagebox = stage.getBoundingClientRect();
+            if (barAtFoot({top: lowest + GAP, height: carry.getBoundingClientRect().height, stageHeight: stagebox.height})) {
+                carry.style.top = 'auto';
+                carry.style.bottom = GAP + 'px';
+                const under = ['.vrroom-standup', '.vrroom-lecternbar', '.vrroom-tourbar'].map((selector) =>
+                    stage.querySelector(selector)).filter((el) => el).map((el) => el.getBoundingClientRect());
+                carry.style.bottom = Math.round(chipBottom({chipBottom: GAP, chip: carry.getBoundingClientRect(), bars: under,
+                    stageBottom: stagebox.bottom})) + 'px';
+                carry.dataset.atfoot = '1';
+            } else {
+                delete carry.dataset.atfoot;
+            }
             clearStick(stage, carry);
         }
         // The popovers that open under the bar (More, People, settings, dances...) and under the pill (progress) take
