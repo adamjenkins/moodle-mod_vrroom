@@ -136,7 +136,8 @@ export const exhibitTargets = (scene, exhibits) => {
     list(scene.interactables).filter((item) => item && item.kind === 'exhibit').forEach((item) => {
         const ex = list(exhibits).find((e) => e.key === exhibitKey(item));
         const name = String(item.name || (ex && ex.title) || item.id);
-        const offer = (what, id, title) => found.push({value: eventId(String(item.id), what, id), label: `${name}: ${title || id}`});
+        const offer = (what, id, title) => found.push({value: eventId(String(item.id), what, id),
+            label: `${name}: ${title || id}`});
         list(ex && ex.parts).forEach((part) => offer('part', part.node, part.title));
         list(ex && ex.time && ex.time.markers).forEach((m) => offer('marker', m.id, m.title));
         list(ex && ex.readouts).forEach((o) => offer('readout', o.id, o.title));

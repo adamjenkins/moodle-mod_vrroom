@@ -134,6 +134,21 @@ export const createGoals = (goals, env) => {
             env.hint(hint.text, hint.by || '');
         }
     };
+    // Set the machine for the open goal, once it is time.
+    const begin = (goal, valueOf, held, now) => {
+        // Who goes on to the next job before the look is over gets what it begins with at once: put later, it would wipe what
+        // they have done by then.
+        const early = now < begins && (held || (typeof env.begun === 'function' && env.begun()));
+        if (now < begins && !early) {
+            return;
+        }
+        const opening = begins === -Infinity;
+        begins = null;
+        // What stands there right already is left as it is; in a page just opened nobody has made it.
+        if (opening || !isRight(goal, valueOf)) {
+            env.put(goal.set, early);
+        }
+    };
     return {
         current: () => list[at] || null,
         /**
@@ -147,17 +162,7 @@ export const createGoals = (goals, env) => {
                 return;
             }
             if (begins !== null) {
-                // Who goes on to the next job before the look is over gets what it begins with at once: put later, it
-                // would wipe what they have done by then.
-                const early = now < begins && (held || (typeof env.begun === 'function' && env.begun()));
-                if (now >= begins || early) {
-                    const opening = begins === -Infinity;
-                    begins = null;
-                    // What stands there right already is left as it is; in a page just opened nobody has made it.
-                    if (opening || !isRight(goal, valueOf)) {
-                        env.put(goal.set, early);
-                    }
-                }
+                begin(goal, valueOf, held, now);
                 return;
             }
             armed = armed || (typeof env.untouched === 'function' && !env.untouched());
