@@ -109,10 +109,10 @@ export const measure = (v) => {
 /** @var {Object} The machine's measures (m): the wheels, the bars (length of ten wholes), the open whole, the wholes, the sign. */
 const SIZE = Object.freeze({
     wheel: {radius: 0.19, width: 0.27, y: 0.82, z: 0.27, x: [-0.64, 0, 0.64], face: 0.46},
-    bar: {length: 1.84, y: 1.125, high: 0.07, second: 1.215, z: 0.045},
-    pane: {x: 0.6, y: 1.585, cell: 0.057},
+    bar: {length: 1.84, y: 1.12, high: 0.07, second: 1.26, z: 0.045},
+    pane: {x: 0.6, y: 1.617, cell: 0.053},
     whole: {x: -0.86, y: 1.705, side: 0.2, gap: 0.025, row: 5},
-    sign: {y: 2.09, wide: 0.86, high: 0.24},
+    sign: {y: 2.09, wide: 0.86, high: 0.24, sum: 1.1},
 });
 
 /**
@@ -120,6 +120,9 @@ const SIZE = Object.freeze({
  *     whole flies, a tenth, cells grow together.
  */
 const PACE = Object.freeze({notch: 9, wheel: 14, bar: 9, flight: 1, tenth: 0.45, fuse: 0.18});
+
+/** @var {Object} The strip that shows what was put in (m): its middle over the bar's top, how high, its figure's height. */
+const STRIP = Object.freeze({y: 0.01, high: 0.016, figure: 0.052});
 
 /** @var {string} The figures' type. */
 const FONT = '"Trebuchet MS", "Hiragino Sans", "Noto Sans", sans-serif';
@@ -363,6 +366,30 @@ export const create = (THREE, {parent, kit}) => {
         return {worth: wheel.worth, holder: holder, turner: turner, bars: bars, glows: false, at: 0, write: write, nought: '0'};
     });
 
+    // The window before the front figures: a brass frame across all three, plain between them, the point after the ones.
+    const pane = new THREE.Group();
+    pane.position.set(0, W.y, W.z);
+    pane.rotation.x = -W.face;
+    const gaps = [[-0.32, 0.37], [0.32, 0.37], [-0.86, 0.12], [0.86, 0.12]];
+    const plain = boxes(THREE, box, kit.paint(0xd3c6a6), gaps.length);
+    gaps.forEach(([x, wide], k) => plain.put(k, [x, 0, W.radius + 0.02], [wide, 0.124, 0.012]));
+    plain.show(gaps.length);
+    const frame = boxes(THREE, box, kit.brass(), 4);
+    [-1, 1].forEach((side, k) => {
+        frame.put(k, [0, side * 0.067, W.radius + 0.035], [1.86, 0.013, 0.018]);
+        frame.put(2 + k, [side * 0.924, 0, W.radius + 0.035], [0.013, 0.147, 0.018]);
+    });
+    frame.show(4);
+    const point = new THREE.Mesh(keep(new THREE.CylinderGeometry(0.03, 0.03, 0.02, 24).rotateX(Math.PI / 2)),
+        kit.paint(0x27324a));
+    point.position.set(-0.32, -0.024, W.radius + 0.03);
+    pane.add(plain.mesh, frame.mesh, point);
+    // One takes the wheel through it.
+    [plain.mesh, frame.mesh, point].forEach((mesh) => {
+        mesh.raycast = () => undefined;
+    });
+    top.add(pane);
+
     // The rail's figures, 0 to 10.
     const B = SIZE.bar;
     const left = -B.length / 2;
@@ -441,6 +468,50 @@ export const create = (THREE, {parent, kit}) => {
             let x = (w - wide.reduce((sum, one) => sum + one, 0)) / 2;
             parts.forEach(([text, ink], k) => {
                 c.fillStyle = ink;
+                c.fillText(text, x + wide[k] / 2, high / 2 + 12);
+                x += wide[k];
+            });
+        });
+    };
+
+    // What was put in since the start, in figures: by the strip, and as a sum beside the sign.
+    const put = kit.figure({height: STRIP.figure, plate: '#f58a24', colour: '#33271c'});
+    top.add(put);
+    const sums = board(THREE, 1100, 240);
+    keep(sums.texture);
+    const sumframe = boxes(THREE, box, kit.paint(0x2f66c4), 1);
+    sumframe.put(0, [-0.44, S.y, -0.015], [S.sum + 0.06, S.high + 0.06, 0.05]);
+    const sumface = new THREE.Mesh(keep(new THREE.PlaneGeometry(S.sum, S.high)), keep(new THREE.MeshBasicMaterial({
+        map: sums.texture})));
+    sumface.position.set(-0.44, S.y, 0.0125);
+    top.add(sumframe.mesh, sumface);
+    sumface.name = 'sum';
+    let summed = null;
+    const tell = (start, amount) => {
+        const key = start ? start + '|' + amount : '';
+        if (key === summed) {
+            return;
+        }
+        summed = key;
+        sumframe.show(start ? 1 : 0);
+        sumface.visible = start > 0;
+        const added = amount - start;
+        const sign = added < 0 ? '\u2212' : '+';
+        const figure = (Math.abs(added) / 100).toFixed(2);
+        put.set(start && added ? sign + ' ' + figure : null);
+        // It begins where the strip does, clear of the rail's end.
+        put.position.set(Math.min(along(Math.min(start, amount)) + 0.08, B.length / 2 - 0.08),
+            B.y + B.high / 2 + 0.02 + STRIP.figure / 2, 0.075);
+        sums.paint((c, w, high) => {
+            c.fillStyle = '#fffaf0';
+            c.fillRect(0, 0, w, high);
+            c.font = 'bold 170px ' + FONT;
+            const parts = [[(start / 100).toFixed(2), '#27324a'], [' ' + sign + ' ', '#27324a'],
+                [figure, added < 0 ? '#27324a' : '#c8600a'], [' =', '#27324a']];
+            const wide = parts.map(([text]) => c.measureText(text).width);
+            let x = (w - wide.reduce((sum, one) => sum + one, 0)) / 2;
+            parts.forEach(([text, shade], k) => {
+                c.fillStyle = shade;
                 c.fillText(text, x + wide[k] / 2, high / 2 + 12);
                 x += wide[k];
             });
@@ -627,9 +698,15 @@ export const create = (THREE, {parent, kit}) => {
         if (v.start) {
             lying.put(n++, [along(v.start) - 0.006, B.y, 0.035], [0.012, B.high + 0.04, 0.066], colours.brass);
         }
+        // What was put in since the start (or taken away): a strip right over the bar, under the piece it is to be as long as.
+        const added = ones + long[1] + long[2] - v.start;
+        if (v.start && Math.abs(added) > 1e-3) {
+            lying.put(n++, [along(v.start + added / 2), B.y + B.high / 2 + STRIP.y, 0.062],
+                [Math.abs(added) / MOST * B.length, STRIP.high, 0.02], added > 0 ? colours.second : colours.dark);
+        }
         (v.within ? outline(v.within) : []).forEach(([x, y, tox, toy]) => {
             lying.put(n++, [P.x - half + (x + tox) / 2 * P.cell, P.y - half + (y + toy) / 2 * P.cell, 0.06],
-                [(tox - x) * P.cell + 0.011, (toy - y) * P.cell + 0.011, 0.012], colours.first);
+                [(tox - x) * P.cell + 0.011, (toy - y) * P.cell + 0.011, 0.012], colours.dark);
         });
         lying.show(n);
     };
@@ -691,6 +768,7 @@ export const create = (THREE, {parent, kit}) => {
             fill(shown - count * 100, rest, dt);
             layBars({start: clean(v.start), first: first, target: target, within: rest});
             write(amount);
+            tell(clean(v.start), amount);
         },
 
         /** Release everything. */

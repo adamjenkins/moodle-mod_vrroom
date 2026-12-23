@@ -88,17 +88,29 @@ test('the open whole shows where the target ends, to the hundredth, in the whole
 /**
  * The machine as it is drawn, in Node (its pictures of figures are not painted).
  *
- * @returns {Object} {boxes(values, seconds) → every box drawn [{x0, x1, y0, y1, back, front}], at once, or that many seconds
- *     after the last time, films(from, to) → what is seen on the way, a frame each 1/60 s: {cells, plates}, dispose()}
+ * @returns {Object} {words (written so far), sees(name),
+ *     boxes(values, seconds) → every box drawn [{ink, x0, x1, y0, y1, back, front}],
+ *     at once, or that many seconds after the last time,
+ *     films(from, to) → what is seen on the way, a frame each 1/60 s: {cells, plates}, dispose()}
  */
 const drawn = () => {
-    const pen = new Proxy({}, {get: (t, k) => (k === 'measureText' ? () => ({width: 10}) : () => undefined), set: () => true});
+    // What is written on its boards, piece by piece.
+    const words = [];
+    const pen = new Proxy({}, {get: (t, k) => {
+        if (k === 'fillText') {
+            return (text) => words.push(text);
+        }
+        return k === 'measureText' ? () => ({width: 10}) : () => undefined;
+    }, set: () => true});
     globalThis.document = {createElement: () => ({width: 0, height: 0, getContext: () => pen})};
     const parent = new THREE.Group();
     const machine = create(THREE, {parent, kit: createKit(THREE)});
     const matrix = new THREE.Matrix4();
     const [middle, turn, size] = [new THREE.Vector3(), new THREE.Quaternion(), new THREE.Vector3()];
+    const ink = new THREE.Color();
     const it = {
+        words,
+        sees: (name) => parent.getObjectByName(name).visible,
         films(from, to) {
             it.boxes({amount: from});
             return Array.from({length: 180}, () => {
@@ -115,7 +127,11 @@ const drawn = () => {
                 for (let k = 0; o.isInstancedMesh && o.geometry.type === 'BoxGeometry' && k < o.count; k++) {
                     o.getMatrixAt(k, matrix);
                     matrix.decompose(middle, turn, size);
-                    list.push({x0: middle.x - size.x / 2, x1: middle.x + size.x / 2, y0: middle.y - size.y / 2,
+                    if (o.instanceColor) {
+                        o.getColorAt(k, ink);
+                    }
+                    list.push({ink: o.instanceColor ? ink.toArray() : null,
+                        x0: middle.x - size.x / 2, x1: middle.x + size.x / 2, y0: middle.y - size.y / 2,
                         y1: middle.y + size.y / 2, back: middle.z - size.z / 2, front: middle.z + size.z / 2});
                 }
             });
@@ -161,7 +177,7 @@ test('the last hundredth of the bar is always seen: no line, mark or pin stands 
 });
 
 /** @var {number} A cell of the open whole (m); one that lies alone is smaller, ten that are a tenth touch. */
-const CELL = 0.057;
+const CELL = 0.053;
 const middle = (b) => [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2];
 const single = (b) => b.y1 - b.y0 < CELL * 0.95;
 
@@ -214,5 +230,46 @@ test('the wheels: the front up is more, a tenth of a turn a notch, worth a one, 
         const front = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(...h.axis), h.travel);
         assert.ok(front.y > 0.5, 'up');
     });
+    machine.dispose();
+});
+
+const orange = (b) => b.ink && b.ink[0] > 0.5 && b.ink[2] < 0.2 && b.ink[1] > 0.1 && b.ink[1] < 0.4;
+
+test('what was put in since the start is seen: a strip along the bar, from the start to the amount, and its figure', () => {
+    // 2026-12-23: 4.85, what a child had put in, was nowhere to be seen.
+    const machine = drawn();
+    const job = {start: 375, first: 375, second: 140};
+    const added = (amount) => machine.boxes({...job, amount}).filter((b) => orange(b) && b.y1 - b.y0 < 0.02);
+    const second = machine.boxes({...job, amount: 375}).filter((b) => orange(b) && b.y1 - b.y0 > 0.05);
+    assert.equal(second.length, 1, 'the piece to be added, over the bar');
+    assert.equal(added(375).length, 0, 'nothing put in yet');
+    machine.words.length = 0;
+    const [strip, ...more] = added(515);
+    assert.equal(more.length, 0);
+    assert.ok(strip, 'a strip');
+    assert.ok(Math.abs(strip.x0 - second[0].x0) < 1e-6 && Math.abs(strip.x1 - second[0].x1) < 1e-6,
+        'it is as long as the piece above it, and lies right under it');
+    assert.ok(machine.words.some((text) => /^\+\s?1\.40$/.test(text)), `its figure: ${JSON.stringify(machine.words)}`);
+    const half = added(445)[0];
+    assert.ok(Math.abs((half.x1 - half.x0) / (strip.x1 - strip.x0) - 0.5) < 1e-3, 'half of it, half as long');
+    // Without a start there is nothing to tell apart.
+    assert.equal(machine.boxes({amount: 45, first: 60}).filter((b) => orange(b) && b.y1 - b.y0 < 0.02).length, 0);
+    const sum = () => machine.sees('sum');
+    assert.equal(sum(), false, 'and no empty board for the sum');
+    machine.boxes({...job, amount: 400});
+    assert.equal(sum(), true);
+    // Taken away: from the amount to the start, and not in the colour of what is put in.
+    machine.words.length = 0;
+    assert.equal(added(345).length, 0);
+    assert.ok(machine.words.some((text) => /^[\u2212-]\s?0\.30$/.test(text)), `taken away: ${JSON.stringify(machine.words)}`);
+    machine.dispose();
+});
+
+test('the outline of what is to be matched is dark: it stands out from blue cells', () => {
+    const machine = drawn();
+    const round = machine.boxes({amount: 45, first: 60}).filter((b) => Math.abs(b.front - b.back - 0.012) < 1e-6 && b.ink
+        && b.x0 > 0.2);
+    assert.ok(round.length >= 4);
+    round.forEach((b) => assert.ok(Math.max(...b.ink) < 0.12, `dark: ${b.ink.map((c) => c.toFixed(2))}`));
     machine.dispose();
 });
