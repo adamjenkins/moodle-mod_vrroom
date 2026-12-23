@@ -27,8 +27,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {validate, PROBLEM_KEYS} from '../../runtime/builtin/amd/src/graph.js';
-import {FIELDS, WORD_KEYS, numberWithin, problemInWords} from '../../amd/src/editor_words-lazy.js';
+import * as words from '../../amd/src/editor_words-lazy.js';
 
+const {FIELDS, WORD_KEYS, numberWithin, problemInWords} = words;
 const read = (path) => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
 const strings = Object.fromEntries([...read('lang/en/vrroom.php').matchAll(/^\$string\['([^']+)'\] = '((?:[^'\\]|\\.)*)';/gm)]
     .map(([, key, text]) => [key, text.replace(/\\'/g, "'")]));
@@ -72,4 +73,39 @@ test('a number field takes no more than it may, and no less', () => {
     assert.ok(Number.isNaN(field('', '0', '10')));
     const template = read('templates/editor_logic_field.mustache');
     assert.match(template, /\{\{#max\}\} max="\{\{max\}\}"\{\{\/max\}\}/);
+});
+
+test('the place in a refusal leads to its field: the card, the action or hint in it, the field', () => {
+    assert.deepEqual(words.selectorsOf('rules[0].actions[1].delay'),
+        {cards: ['[data-rule-index="0"]', '[data-action-index="1"]'], fields: ['[data-key="delay"]', '[data-field="delay"]']});
+    assert.deepEqual(words.selectorsOf('objectives[2].hints[0].text').fields,
+        ['[data-key="text"]', '[data-field="text"]', '[data-field="hinttext"]']);
+    assert.deepEqual(words.selectorsOf('meters[1].min').cards, ['[data-meter-index="1"]']);
+    assert.equal(words.selectorsOf('schema'), null);
+    // What the page calls otherwise than the data is there under that name.
+    const page = ['objective', 'rule'].map((name) => read(`templates/editor_logic_${name}.mustache`)).join('');
+    Object.values(words.PAGE_FIELDS).forEach((name) => assert.ok(page.includes(`data-field="${name}"`), name));
+});
+
+test('a field that is not shown gives way to the first one of its card, an unknown card to nothing', () => {
+    const first = {};
+    const card = {querySelector: (what) => (what === 'input, select, textarea' ? first : null)};
+    const root = {querySelector: (what) => (what === '[data-rule-index="0"]' ? card : null)};
+    assert.equal(words.fieldAt(root, 'rules[0].actions[4].delay'), first);
+    assert.equal(words.fieldAt(root, 'rules[7].once'), null);
+});
+
+test('a problem tells its place, in the data and in words, so that the page can make a link of it', () => {
+    const graph = graphOf([{do: 'finish'}, {do: 'show', target: 'a', delay: 31}]);
+    assert.deepEqual(words.placeOf(validate(graph)[0], graph, strings),
+        {path: 'rules[0].actions[1].delay', words: 'Rule 1, Action 2, After'});
+    assert.equal(words.placeOf({key: 'x', a: 'schema'}, graph, strings), null);
+});
+
+test('a meter\'s marks are said in words, not by our names and arrows', () => {
+    const said = words.thresholdInWords({id: 'at-75', at: 75, direction: 'up'}, strings);
+    assert.equal(said, 'rises to 75');
+    assert.equal(words.thresholdInWords({id: 'low', at: 20, direction: 'down'}, strings), 'falls to 20');
+    ['editor_mechanics-lazy', 'editor_logic-lazy'].forEach((name) => assert.doesNotMatch(read(`amd/src/${name}.js`),
+        /\$\{t\.id\}/, name));
 });

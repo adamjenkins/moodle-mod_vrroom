@@ -58,7 +58,7 @@ import Notification from 'core/notification';
 import Pending from 'core/pending';
 import {getString, getStrings} from 'core/str';
 import {validate} from 'vrroomruntime_builtin/graph';
-import {problemInWords, WORD_KEYS} from 'mod_vrroom/editor_words-lazy';
+import {fieldAt, placeOf, problemInWords, WORD_KEYS} from 'mod_vrroom/editor_words-lazy';
 import {clone, createModel, findRef, findScene, getCollection} from 'mod_vrroom/editor_model-lazy';
 import {DEFAULT_FORM, choose, upload, toRef} from 'mod_vrroom/editor_assets-lazy';
 import {PHOTO_EXCLUDED, isPhotoScene, newPhotoScene, placementOf, setPlacement} from 'mod_vrroom/editor_photo-lazy';
@@ -675,10 +675,28 @@ const start = (root, api, response, strings) => {
      *
      * @param {string} text Plain text.
      * @param {string} [kind] What the note is about ('error' for a failed save, 'clearance', or '').
+     * @param {?{path: string, words: string}} [place] Its place among the tasks: those words become a link to the field.
      */
-    const showNote = (text, kind = '') => {
+    const showNote = (text, kind = '', place = null) => {
         notekind = kind;
         notetext.textContent = text;
+        const from = place && place.words ? text.lastIndexOf(place.words) : -1;
+        if (from >= 0) {
+            const link = document.createElement('a');
+            link.href = '#';
+            link.className = 'alert-link';
+            link.textContent = place.words;
+            link.addEventListener('click', (e) => {
+                e.preventDefault();
+                showTab('tasks');
+                const control = fieldAt(region(root, 'vrroom-editor-tasks'), place.path);
+                if (control) {
+                    control.scrollIntoView({block: 'center'});
+                    control.focus({preventScroll: true});
+                }
+            });
+            notetext.replaceChildren(text.slice(0, from), link, text.slice(from + place.words.length));
+        }
         note.classList.toggle('alert-danger', kind === 'error');
         note.classList.toggle('alert-warning', kind !== 'error');
         note.classList.remove('d-none');
@@ -1833,14 +1851,19 @@ const start = (root, api, response, strings) => {
             // A problem {key, a}: a lang string of mod_vrroom (the PHP graph_validator's), its place in the page's words.
             const keys = [errors[0].key, ...WORD_KEYS];
             return getStrings(keys.map((key) => ({key: key, component: 'mod_vrroom'})))
-                .then((values) => problemInWords(errors[0], doc.graph, Object.fromEntries(keys.map((key, i) => [key, values[i]]))))
-                .then((text) => getString('logicinvalid', 'mod_vrroom', text));
+                .then(async(values) => {
+                    const words = Object.fromEntries(keys.map((key, i) => [key, values[i]]));
+                    const text = await getString('logicinvalid', 'mod_vrroom', problemInWords(errors[0], doc.graph, words));
+                    return {text: text, place: placeOf(errors[0], doc.graph, words)};
+                });
         }
         const objectives = (doc.graph && Array.isArray(doc.graph.objectives)) ? doc.graph.objectives : [];
         const missing = (doc.bindings || []).find((b) => !(Number(b.questionbankentryid) > 0));
         if (missing) {
             const objective = objectives.find((o) => o && o.type === 'answer_question' && Number(o.slot) === Number(missing.slot));
-            return getString('logicnoquestion', 'mod_vrroom', objective ? (objective.title || objective.id) : String(missing.slot));
+            const name = objective ? String(objective.title || objective.id) : String(missing.slot);
+            return getString('logicnoquestion', 'mod_vrroom', name).then((text) => ({text: text,
+                place: objective ? {path: `objectives[${objectives.indexOf(objective)}].question`, words: name} : null}));
         }
         return Promise.resolve(null);
     };
@@ -1951,8 +1974,8 @@ const start = (root, api, response, strings) => {
                 // the status line keeps what is true, that the changes are unsaved, and Save works again.
                 showTab('tasks');
                 setStatus(strings.editorunsaved);
-                announce(problem);
-                showNote(problem, 'error');
+                announce(problem.text);
+                showNote(problem.text, 'error', problem.place);
                 return null;
             }
             setStatus(strings.editorsaving);

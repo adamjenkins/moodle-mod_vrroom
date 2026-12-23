@@ -46,7 +46,7 @@ import {WALK_STRINGS, afterField, isSpecialPlace, personPlaces, personSpecials, 
     walkFields} from 'mod_vrroom/editor_walks-lazy';
 import {validate, PROBLEM_KEYS, MAX_CLIP_SPEED, MAX_DELAY, MAX_MIN_INTERVAL, MAX_MOVE_TIME, MAX_SCALE, MAX_STILL,
     MAX_TURN_SPEED} from 'vrroomruntime_builtin/graph';
-import {numberWithin, problemInWords, WORD_KEYS} from 'mod_vrroom/editor_words-lazy';
+import {numberWithin, problemInWords, thresholdInWords, WORD_KEYS} from 'mod_vrroom/editor_words-lazy';
 import {forgetTask} from 'mod_vrroom/editor_tour-lazy';
 import {drawHelp} from 'mod_vrroom/editor_help';
 
@@ -106,7 +106,8 @@ export const weathersOf = (doc, presets) => {
 const SWITCHES = {hidelocked: 'hide_locked', heardlocked: 'rules_while_locked', quiettake: 'quiet_take'};
 
 const FIELD_STRINGS = ['logicweather', 'logicfade', ...WEATHERS.map((w) => `weather_${w}`),
-    'logicandtasks', 'logicmeter', 'logicthreshold', 'logicthing', 'logicinto', 'logicmininterval', 'logicbuttonlabel',
+    'logicandtasks', 'logicmeter', 'logicthreshold', 'mechanicsrisesto', 'mechanicsfallsto',
+    'logicthing', 'logicinto', 'logicmininterval', 'logicbuttonlabel',
     'logicobjects', 'logiczone', 'logiczones', 'logicwithdraw', 'logicdelay', 'logicobjectives', 'logicover',
     'logicwithin', 'logicpeople', 'logicpeopledefault',
     'logicamount', 'logicvalue', 'logicrate', 'logicreason', 'logiccarried', 'logicobject', 'logicfixedsize', 'logicsize',
@@ -642,7 +643,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
     const thresholdGroups = (doc, meterid, selected) => {
         const meter = metersOf(doc).find((m) => String(m.id) === meterid);
         const options = list(meter && meter.thresholds).filter(isObject).map((t) => ({value: String(t.id),
-            label: `${t.id} (${t.direction === 'up' ? '\u2191' : '\u2193'} ${t.at})`, selected: String(t.id) === selected}));
+            label: thresholdInWords(t, str), selected: String(t.id) === selected}));
         if (selected && !options.some((o) => o.selected)) {
             options.push({value: selected, label: selected, selected: true});
         }

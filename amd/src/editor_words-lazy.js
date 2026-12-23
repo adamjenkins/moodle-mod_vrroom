@@ -131,6 +131,94 @@ export const problemInWords = (problem, graph, strings) => {
 };
 
 /**
+ * Where a problem lies.
+ *
+ * @param {{key: string, a: *}} problem As the check gives it.
+ * @param {Object} graph The tasks and rules.
+ * @param {Object<string, string>} strings Lang strings by id.
+ * @returns {?{path: string, words: string}} null when it lies in no card of the page
+ */
+export const placeOf = ({a}, graph, strings) => {
+    const path = String((a && typeof a === 'object' ? a.where : a) || '');
+    return selectorsOf(path) ? {path: path, words: pathInWords(path, graph, strings)} : null;
+};
+
+/** @var {Object<string, string>} Cards of the page by the list of the graph they show. */
+const CARDS = {objectives: 'objective', rules: 'rule', meters: 'meter', roles: 'role', actions: 'action', hints: 'hint'};
+
+/** @var {Object<string, string>} Fields that the page (data-field) calls otherwise than the graph. */
+export const PAGE_FIELDS = {
+    'hints.text': 'hinttext',
+    'hints.penalty': 'hintpenalty',
+    'actions.target': 'actiontarget',
+    'rules.on': 'trigger',
+    'rules.objective': 'triggerobjective',
+    'rules.id': 'eventid',
+    'objectives.slot': 'question',
+    'objectives.steps': 'step',
+    'objectives.pass_fraction': 'passfraction',
+    'objectives.score_at_least': 'score',
+};
+
+/**
+ * How to find a place of the graph in the page.
+ *
+ * @param {string} path As the check names it: "rules[0].actions[2].delay".
+ * @returns {?{cards: string[], fields: string[]}} the cards, outer first, and the field's selectors; null for no card's place
+ */
+export const selectorsOf = (path) => {
+    if (!/^(objectives|rules|meters|roles)\[\d+\]/.test(path)) {
+        return null;
+    }
+    const cards = [];
+    let list = '';
+    let field = '';
+    path.split('.').forEach((part) => {
+        const [, name, number] = part.match(/^([a-z_]+)(?:\[(\d+)\])?/i) || [null, '', undefined];
+        if (CARDS[name] && number !== undefined) {
+            cards.push(`[data-${CARDS[name]}-index="${number}"]`);
+            list = name;
+            field = '';
+        } else if (name) {
+            field = name;
+        }
+    });
+    const other = PAGE_FIELDS[`${list}.${field}`];
+    return {cards: cards, fields: field ? [`[data-key="${field}"]`, `[data-field="${field}"]`]
+        .concat(other ? [`[data-field="${other}"]`] : []) : []};
+};
+
+/**
+ * The control of the page for a place of the graph.
+ *
+ * @param {HTMLElement} root The panel with the cards.
+ * @param {string} path As for selectorsOf().
+ * @returns {?HTMLElement} the first control of the nearest card when the field itself is not shown
+ */
+export const fieldAt = (root, path) => {
+    const found = selectorsOf(path);
+    let card = found && root.querySelector(found.cards[0]);
+    if (!card) {
+        return null;
+    }
+    found.cards.slice(1).forEach((selector) => {
+        card = card.querySelector(selector) || card;
+    });
+    return found.fields.map((selector) => card.querySelector(selector)).find(Boolean)
+        || card.querySelector('input, select, textarea');
+};
+
+/**
+ * What a meter's mark waits for, in words.
+ *
+ * @param {{at: number, direction: string}} threshold
+ * @param {Object<string, string>} strings With mechanicsrisesto and mechanicsfallsto.
+ * @returns {string}
+ */
+export const thresholdInWords = ({at, direction}, strings) =>
+    String(strings[direction === 'up' ? 'mechanicsrisesto' : 'mechanicsfallsto']).split('{$a}').join(String(at));
+
+/**
  * The number of a field, within what the field takes.
  *
  * @param {HTMLInputElement} input A number field: its min and max.

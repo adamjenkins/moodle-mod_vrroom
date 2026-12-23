@@ -44,6 +44,7 @@ import {carryable, piecesOf} from 'vrroomruntime_builtin/listcarry';
 import {init as initItems} from 'mod_vrroom/editor_items-lazy';
 import {COSTUMES} from 'mod_vrroom/editor_characters-lazy';
 import {helpFor, withHelp} from 'mod_vrroom/editor_help';
+import {thresholdInWords} from 'mod_vrroom/editor_words-lazy';
 
 /** @var {number} Most meters in a graph (graph.js MAX_METERS). */
 export const MAX_METERS = 8;
@@ -661,7 +662,8 @@ export const init = (container, model, hooks = {}) => {
         'mechanicsouttext', 'mechanicsouttext_default', 'mechanicsfail', 'mechanicsreason', 'mechanicsreason_default',
         'mechanicscount', 'mechanicstitle', 'mechanicsadd', 'mechanicsnothing', 'mechanicsnozone', 'mechanicsguarded',
         'mechanicsguarded_help', 'mechanicsbarrier', 'mechanicsbarrier_help', 'mechanicsadded', 'mechanicskeepname',
-        'mechanicsnone', 'mechanicsthresholds', 'mechanicsscope', 'mechanicsscope_personal', 'mechanicsscope_room',
+        'mechanicsnone', 'mechanicsthresholds', 'mechanicsrisesto', 'mechanicsfallsto',
+        'mechanicsscope', 'mechanicsscope_personal', 'mechanicsscope_room',
         'mechanicsscope_help', 'mechanicscollectroom', 'mechanicspeople', 'mechanicspeople_personal', 'mechanicsgroup',
         'mechanicscommon', 'mechanicscommon_apart', 'mechanicscommon_same', 'mechanicscommon_sum', 'mechanicscommon_help',
         'storytaskheavy', 'storytasktogether',
@@ -781,6 +783,7 @@ export const init = (container, model, hooks = {}) => {
             }
         });
         const nameinput = input('text', meter.name, {maxLength: 100});
+        nameinput.dataset.key = 'name';
         nameinput.addEventListener('change', change('name'));
         body.append(field(str.mechanicsmetername, nameinput));
         const shown = select(SHOWN.map((s) => ({value: s, label: str[`mechanicsshown_${s}`]})), meter.shown || 'bar');
@@ -789,6 +792,7 @@ export const init = (container, model, hooks = {}) => {
         [['start', meter.start, 'any'], ['decay', meter.decay ?? 0, 'any'], ['min', meter.min ?? 0, 'any'],
             ['max', meter.max ?? 100, 'any']].forEach(([key, value, step]) => {
             const box = input('number', value, {step});
+            box.dataset.key = key;
             if (key === 'decay') {
                 box.min = '0';
             }
@@ -821,7 +825,7 @@ export const init = (container, model, hooks = {}) => {
         const thresholds = list(meter.thresholds).filter(isObject);
         if (thresholds.length) {
             body.append(el('p', 'small text-body-secondary col-12 mb-0', `${str.mechanicsthresholds} ${thresholds
-                .map((t) => `${t.id} ${t.direction === 'up' ? '↑' : '↓'} ${t.at}`).join(', ')}`));
+                .map((t) => thresholdInWords(t, str)).join(', ')}`));
         }
         const foot = el('div', 'col-12 d-flex justify-content-end');
         const used = inUse(graph, String(meter.id));
