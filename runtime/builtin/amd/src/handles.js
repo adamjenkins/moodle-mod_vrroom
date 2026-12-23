@@ -85,6 +85,28 @@ export const settled = (handle, value) => {
 };
 
 /**
+ * Where a slider or a key leaves a handle that names its places to rest at: on the nearest of them; if that is where it came
+ * from, on the next one the way it went, so that a small step gets away too. Without such places the value stays.
+ *
+ * @param {Object} handle One of usable().
+ * @param {number} value
+ * @param {number} from The value before the slider was moved.
+ * @returns {number}
+ */
+export const slid = (handle, value, from) => {
+    if (!Array.isArray(handle.rests) || !handle.rests.length) {
+        return value;
+    }
+    const way = Math.sign(value - from);
+    const near = settled(handle, value);
+    if (!way || (near - from) * way > 1e-6) {
+        return near;
+    }
+    const on = handle.rests.filter((x) => (x - from) * way > 1e-6);
+    return on.length ? settled(handle, way > 0 ? Math.min(...on) : Math.max(...on)) : near;
+};
+
+/**
  * The value as it is held: near a step's middle it rests there already, when the handle is sticky (a click one feels).
  *
  * @param {Object} handle One of usable().

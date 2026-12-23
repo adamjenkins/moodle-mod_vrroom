@@ -234,7 +234,7 @@ const REGIONS = ['title', 'body', 'time', 'scrub', 'readouts', 'speed', 'simlist
 /**
  * A room with a machine: one grip in the middle of the view, slid upwards, 0 to 10; the machine itself stops at 4.
  *
- * @param {Object} [more] {env, goals}
+ * @param {Object} [more] {env, goals, rests: places its handle rests at, most: where it stops instead of at 4}
  * @returns {Object} {exhibits, panel, recorded, said, drawn, grip, send(type, y, more), value(), machine}
  */
 const room = (more = {}) => {
@@ -262,9 +262,9 @@ const room = (more = {}) => {
     window.require = (names, ready) => ready({ACCUMULATORS: [], hashSeed: () => 1, accumulate: () => [], create: (T, {parent}) => {
         parent.add(grip);
         parent.updateMatrixWorld(true);
-        return {handles: [{object: grip, param: 'a', kind: 'slide', axis: [0, 1, 0], from: 0, to: 1}],
+        return {handles: [{object: grip, param: 'a', kind: 'slide', axis: [0, 1, 0], from: 0, to: 1, rests: more.rests}],
             draw: (acc, values, how) => drawn.push([values[0], how.hand && how.hand.held]), dispose() {},
-            limit: (v) => [Math.min(4, v[0])], outputs: (acc, values) => {
+            limit: (v) => [Math.min(more.most || 4, v[0])], outputs: (acc, values) => {
                 outputs = values.slice();
                 return {a: values[0]};
             }};
@@ -343,6 +343,37 @@ test('What is said after a change is what the machine holds, not what was asked 
     assert.equal(input.value, '4');
     assert.equal(r.value(), 4);
     assert.ok(!JSON.stringify(r.said).includes('8'), JSON.stringify(r.said));
+    r.exhibits.dispose();
+});
+
+test('A slider dragged fast and let go rests where its handle rests, and a key goes on to the next place', () => {
+    const r = room({rests: [0, 3, 6, 10], most: 10});
+    r.exhibits.clickItem('machine');
+    r.exhibits.update();
+    const input = r.panel.querySelector('[data-region="vrroom-exhibit-simparam"]');
+    input.focus();
+    const to = (value, type) => {
+        input.value = String(value);
+        (r.panel.listeners[type] || []).forEach((fn) => fn({target: input}));
+        r.exhibits.update();
+    };
+    to(5, 'input');
+    assert.equal(r.value(), 5, 'under the hand it goes everywhere');
+    to(5, 'change');
+    assert.equal(r.value(), 6, 'let go');
+    assert.equal(input.value, '6');
+    // A key is a step and its end at once: it must get away from where it stands.
+    to(7, 'input');
+    to(7, 'change');
+    assert.equal(r.value(), 10);
+    to(9, 'input');
+    to(9, 'change');
+    assert.equal(r.value(), 6);
+    // Out and back again in one drag: where it was.
+    to(9, 'input');
+    to(6, 'input');
+    to(6, 'change');
+    assert.equal(r.value(), 6);
     r.exhibits.dispose();
 });
 

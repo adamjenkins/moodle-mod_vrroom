@@ -45,7 +45,7 @@ import {goalsAt} from 'vrroomruntime_builtin/exhibitgoals';
 import {createLens} from 'vrroomruntime_builtin/exhibitlens';
 import {attachScrollCue} from 'vrroomruntime_builtin/scrollcue';
 import {placesFor, choosePlace} from 'vrroomruntime_builtin/exhibitplaces';
-import {usable} from 'vrroomruntime_builtin/handles';
+import {slid, usable} from 'vrroomruntime_builtin/handles';
 import {createHolds} from 'vrroomruntime_builtin/handleholds';
 import {attachTips, fitRows, iconFor, keyboardScroll, panelSections, setTip, speedChange, speedLabel, speedMarks,
     speedStep, speedSteps, SECTION_ICONS}
@@ -1913,7 +1913,13 @@ export const createExhibits = (THREE, env) => {
     const onPanelChange = (e) => {
         const t = e.target;
         if (open && t.dataset.region === 'vrroom-exhibit-simparam') {
-            changeSim(open, Number(t.dataset.index), Number(t.value), true);
+            // Let go, it rests where the handle of the same parameter rests.
+            const index = Number(t.dataset.index);
+            const handle = open.machine && open.machine.handles.find((h) => h.index === index);
+            const now = open.record.sim ? open.record.sim.values[index] : Number(t.value);
+            const from = open.slidfrom && open.slidfrom.index === index ? open.slidfrom.value : now;
+            open.slidfrom = null;
+            changeSim(open, index, handle ? slid(handle, Number(t.value), from) : Number(t.value), true);
             keepSlider(t);
             return;
         }
@@ -1940,7 +1946,11 @@ export const createExhibits = (THREE, env) => {
             return;
         }
         if (open && e.target.dataset.region === 'vrroom-exhibit-simparam') {
-            changeSim(open, Number(e.target.dataset.index), Number(e.target.value), false);
+            const index = Number(e.target.dataset.index);
+            if (open.record.sim && !(open.slidfrom && open.slidfrom.index === index)) {
+                open.slidfrom = {index: index, value: open.record.sim.values[index]};
+            }
+            changeSim(open, index, Number(e.target.value), false);
             keepSlider(e.target);
             showSim(open);
         }
