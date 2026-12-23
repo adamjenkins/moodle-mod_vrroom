@@ -88,6 +88,7 @@ import {entryOf, needsTarget} from 'vrroomruntime_builtin/actions';
 import {createTour, readingTime} from 'vrroomruntime_builtin/tour';
 import {createAside} from 'vrroomruntime_builtin/aside';
 import {fadePerson, prepareFade} from 'vrroomruntime_builtin/personfade';
+import {createOnFoot, placeCalled} from 'vrroomruntime_builtin/onfoot';
 import {ASK_AGAIN as ASKED_AGAIN, cleanGlitch, glitchWords, writeGlitch} from 'vrroomruntime_builtin/glitch';
 import {LEAD, crosses, lengthOf, nextStep, paceWith, roundThem, wayTo} from 'vrroomruntime_builtin/lead';
 import {answerOf, nextTask, withGuide} from 'vrroomruntime_builtin/guide';
@@ -1104,6 +1105,13 @@ export const createCharacters = (THREE, env) => {
         .catch((e) => Log.debug(e));
     // Waiting for a character, and having it: {name} is filled in when it is said.
     const turnwords = {waiting: '', yours: '', follow: '', answer: '', gone: ''};
+    // Somebody a rule sends off on foot, for those who cannot see it.
+    const footwords = {walks: '', walksto: '', leaves: '', comes: ''};
+    Object.keys(footwords).forEach((key) => getString('person' + key, 'vrroomruntime_builtin',
+        key === 'walksto' ? {name: '{name}', place: '{place}'} : '{name}').then((word) => {
+        footwords[key] = word;
+        return undefined;
+    }).catch((e) => Log.debug(e)));
     getString('persongone', 'vrroomruntime_builtin', '{name}').then((word) => {
         turnwords.gone = word;
         return undefined;
@@ -1725,12 +1733,12 @@ export const createCharacters = (THREE, env) => {
 
     /**
      * Whether something else moves and turns a character now: a cut scene (script()), its way with someone (guide(), or the
-     * browser that drives it: followAway()), or its round.
+     * browser that drives it: followAway()), a rule (onfoot.js), or its round.
      *
      * @param {Object} person The character.
      * @returns {boolean}
      */
-    const isMoved = (person) => !!person.scripted || !!outing(person) || !!person.away
+    const isMoved = (person) => !!person.scripted || !!outing(person) || !!person.away || !!person.walk
         || (!!person.patrol && person.patrol.state === STATES.walking);
 
     /**
@@ -1752,7 +1760,7 @@ export const createCharacters = (THREE, env) => {
      * @param {Object} person The character.
      * @returns {boolean}
      */
-    const canLead = (person) => person.data.leads === true && !person.seated && !person.scripted && !!person.avatar
+    const canLead = (person) => person.data.leads === true && !person.seated && !person.scripted && !person.walk && !!person.avatar
         && (typeof env.canLead !== 'function' || env.canLead());
 
     /**
@@ -2004,7 +2012,7 @@ export const createCharacters = (THREE, env) => {
      * @returns {boolean} Whether its way is walked.
      */
     const leadOn = (person, dt, pace) => {
-        const lead = outing(person);
+        const lead = outing(person) || person.walk;
         lead.walks = false;
         if (!lead.path.length) {
             return true;
@@ -2208,7 +2216,7 @@ export const createCharacters = (THREE, env) => {
         const person = people.find((q) => String(q.data.id) === id);
         // To look at only (view): another browser may walk it, or this one does already.
         const free = !person || !outing(person) || (!!person.lead && person.lead.step === 'home');
-        if (!person || !person.avatar || person.seated || (!view && (!free || person.away || person.scripted))) {
+        if (!person || !person.avatar || person.seated || person.walk || (!view && (!free || person.away || person.scripted))) {
             return null;
         }
         let last = null;
@@ -3837,7 +3845,8 @@ export const createCharacters = (THREE, env) => {
      * @returns {Object|null} {at, facing}
      */
     const homeOf = (person) => {
-        const out = person.lead || (person.scripted && person.scripted.lead) || person.tour || person.away;
+        const out = person.lead || (person.scripted && person.scripted.lead) || person.tour || person.away
+            || person.walk;
         return (out && out.home) || person.scripted || null;
     };
 
@@ -3932,6 +3941,7 @@ export const createCharacters = (THREE, env) => {
         }
         const late = people.filter((person) => person.stays);
         late.forEach((person) => {
+            onfoot.end(person);
             person.stays = false;
             moveTo(person, wanted.places[person.data.id]);
         });
@@ -3957,15 +3967,18 @@ export const createCharacters = (THREE, env) => {
      * class's tour, which goes on for this visitor as well) goes on.
      *
      * @param {Object} person The character.
+     * @param {boolean} [silent] Without a word of it: they go on as another part, or their going is told by itself.
      */
-    const endWith = (person) => {
+    const endWith = (person, silent = false) => {
         const group = env.tour && env.tour.group;
         if (tour.running() === String(person.data.id) && !(group && group.active())) {
             tour.leave();
         }
         if (open && open.person === person && !open.tour) {
             closeBubble('gone');
-            env.announce(turnwords.gone.replace('{name}', () => person.name));
+            if (!silent) {
+                env.announce(turnwords.gone.replace('{name}', () => person.name));
+            }
         }
         if (asking && asking.person === person) {
             asking = null;
@@ -3987,10 +4000,11 @@ export const createCharacters = (THREE, env) => {
      * @param {Object} person The character.
      * @param {boolean} hide
      * @param {number} seconds How long they take to go or come.
+     * @param {boolean} [silent] endWith()
      */
-    const hideOrShow = (person, hide, seconds) => {
+    const hideOrShow = (person, hide, seconds, silent = false) => {
         if (hide) {
-            endWith(person);
+            endWith(person, silent);
         }
         person.hidden = hide;
         if (!hide) {
@@ -4013,6 +4027,162 @@ export const createCharacters = (THREE, env) => {
         } else {
             person.avatar.group.visible = !hide;
         }
+    };
+
+    const onfoot = createOnFoot({
+        path: (from, to) => {
+            if (typeof env.findPath !== 'function') {
+                return [to.slice()];
+            }
+            const found = env.findPath(from, to);
+            return found && Array.isArray(found.points) && found.points.length ? found.points.slice(1) : null;
+        },
+        walkOn: (person, dt, pace) => {
+            const there = walkOn(person, dt, pace);
+            if (person.avatar.setGround) {
+                // Up and down with the floor under them, as this visitor's own feet.
+                person.avatar.setGround(person.at[1]);
+            }
+            return there;
+        },
+        turn: turnTowards,
+        bearing: bearingTo,
+        seen: (point) => {
+            const eye = viewing();
+            const seen = new THREE.Vector3(point[0], point[1] + HEAD / 2, point[2]).project(eye);
+            return seen.z < 1 && Math.abs(seen.x) < 1.1 && Math.abs(seen.y) < 1.4;
+        },
+        free: (point) => !everyone().some((q) => Math.hypot(q[0] - point[0], q[2] - point[2]) < 2 * BODY),
+        clear: (person) => !everyone().concat(people.filter((q) => q !== person && q.avatar && q.avatar.group.visible)
+            .map((q) => q.at)).some((q) => Math.hypot(q[0] - person.at[0], q[2] - person.at[2]) < 2.5 * BODY),
+        show: (person, visible) => {
+            person.avatar.group.visible = visible;
+        },
+        talks: (person) => !!open && open.person === person && !open.unasked && !person.hidden,
+        listen: (person, dt) => faceVisitor(person, dt),
+        pose: pose,
+        fade: (person, comes, seconds) => {
+            if (person.fade) {
+                person.fade.end();
+            }
+            person.fade = fadePerson(person.avatar.group, comes, seconds);
+        },
+        settle: (person, home) => {
+            if (person.fade) {
+                person.fade.end();
+                person.fade = null;
+            }
+            Object.assign(person, {at: home.at.slice(), facing: home.facing, seated: !!home.seated, near: 0});
+            person.avatar.lookAt(null);
+            if (person.avatar.setGround) {
+                person.avatar.setGround(floorOf(person));
+            }
+            if (person.seated && person.avatar.sit) {
+                person.avatar.sit({position: person.at, yaw: person.facing * Math.PI / 180 + Math.PI});
+            }
+            pose(person);
+            person.avatar.group.visible = !person.hidden;
+        },
+    });
+
+    /**
+     * Where somebody stands on their feet: beside their seat, when they sit.
+     *
+     * @param {Object} person The character.
+     * @param {Object} post {at, facing, seated}
+     * @returns {number[]} [x, y, z]
+     */
+    const onFeet = (person, post) => {
+        const place = post.seated ? placeOf(person.data, (scene || {}).environment) : null;
+        return (place && place.seated ? besideSeat(place).position : post.at).slice();
+    };
+
+    /**
+     * Whether a rule may send somebody on foot now: not who leads somebody, is in a cut scene or is walked by another browser,
+     * and nobody for a visitor who wants no motion.
+     *
+     * @param {Object} person The character.
+     * @returns {boolean}
+     */
+    const canWalk = (person) => !!person.avatar && !person.scripted && !outing(person) && !person.away && !person.stays
+        && !(typeof env.reduced === 'function' && env.reduced());
+
+    /**
+     * How somebody goes on foot now, before anything about them is changed.
+     *
+     * @param {Object} person The character.
+     * @param {Object} now changeOne()
+     * @returns {Object} {leaves, comes (standAt() of the door they go out or come in by, else null), part (where the one stands
+     *     whom they were until now, else null), walks (whether they walk to where they are sent)}
+     */
+    const wayOf = (person, now) => {
+        const way = now.way || {};
+        const door = way.by && now.hide !== !!person.hidden && !now.taken ? standAt(String(way.by)) : null;
+        return {leaves: now.hide ? door : null, comes: now.hide ? null : door,
+            part: way.by && !door && !now.hide && person.hidden ? now.stood[way.by] || null : null,
+            walks: way.walk === true && now.moves && !now.hide && !person.hidden};
+    };
+
+    /**
+     * Tell those who cannot see it that somebody sets off.
+     *
+     * @param {Object} person The character.
+     * @param {Object} way wayOf()
+     * @param {string} [to] Where they are sent.
+     */
+    const tellWalk = (person, way, to) => {
+        if (way.part) {
+            return;
+        }
+        const place = way.walks ? placeCalled(scene, to) : '';
+        const word = (way.leaves && 'leaves') || (way.comes && 'comes') || (place ? 'walksto' : 'walks');
+        env.announce(footwords[word].replace('{name}', () => person.name).replace('{place}', () => place));
+    };
+
+    /**
+     * Set somebody off on foot, who is as the rules want them already.
+     *
+     * @param {Object} person The character.
+     * @param {Object} way wayOf()
+     * @param {Object} from {at, facing}: where they were until now.
+     */
+    const setOffOnFoot = (person, way, from) => {
+        const home = {at: person.at.slice(), facing: person.facing, seated: person.seated, floor: person.floor, seat: person.seat};
+        if (home.seated && person.avatar.stand) {
+            person.avatar.stand();
+        }
+        person.avatar.group.visible = true;
+        onfoot.begin(person, {from: from, home: home, goal: way.leaves ? way.leaves.at : onFeet(person, home),
+            leaves: !!way.leaves, comes: !!way.comes});
+    };
+
+    /**
+     * Do what the rules want of one person now (setState()): hide, show or move them, on foot when a rule says so.
+     *
+     * @param {Object} person The character.
+     * @param {Object} now {hide, moves, to (moveTo()), over (s), way ({walk, by} or undefined), stood (id → {at, facing} for
+     *     all that were to be seen), taken (whether they go on as another part)}
+     * @returns {boolean} Whether anything has changed.
+     */
+    const changeOne = (person, now) => {
+        const turns = now.hide !== !!person.hidden;
+        if (!turns && !now.moves) {
+            return false;
+        }
+        const way = wayOf(person, now);
+        // From where they are by now: a walk that is still on ends here.
+        onfoot.end(person);
+        const moved = now.moves && moveTo(person, now.to);
+        const door = way.leaves || way.comes;
+        if (turns) {
+            hideOrShow(person, now.hide, door ? 0 : now.over, now.taken || !!door);
+        }
+        const from = way.comes ? {at: way.comes.at, facing: person.facing} : way.part || now.stood[person.data.id];
+        if ((door || way.part || (moved && way.walks)) && from && canWalk(person)) {
+            setOffOnFoot(person, way, from);
+            tellWalk(person, way, now.to);
+        }
+        return moved || turns;
     };
 
     /**
@@ -4580,21 +4750,23 @@ export const createCharacters = (THREE, env) => {
          * @param {Object} places Person id → the start point or zone they stand at.
          * @param {Object} [over] Id → seconds their coming or going takes (none: at once).
          * @param {Set<string>} [sent] Whom a rule has moved just now: they go there again, wherever they are by now.
+         * @param {Object} [ways] Id → how they go on foot (onfoot.js waysOf()); none: at once.
          */
-        setState(hidden, places, over = {}, sent = new Set()) {
+        setState(hidden, places, over = {}, sent = new Set(), ways = {}) {
             const moved = Object.assign({}, wanted.places, places);
             const before = wanted;
             wanted = {hidden: new Set(hidden), places: Object.assign({}, places)};
             let changed = false;
+            const stood = {};
+            people.filter((person) => !person.hidden || person.walk).forEach((person) => {
+                stood[person.data.id] = {at: onFeet(person, person), facing: person.facing};
+            });
+            const parts = new Set(Object.values(ways).map((way) => way.by));
             people.forEach((person) => {
                 const id = String(person.data.id);
-                if (id in moved && (before.places[id] !== places[id] || sent.has(id))) {
-                    changed = moveTo(person, places[id]) || changed;
-                }
-                if (wanted.hidden.has(id) !== !!person.hidden) {
-                    hideOrShow(person, wanted.hidden.has(id), Number(over[id]) || 0);
-                    changed = true;
-                }
+                changed = changeOne(person, {hide: wanted.hidden.has(id), to: places[id], over: Number(over[id]) || 0,
+                    moves: id in moved && (before.places[id] !== places[id] || sent.has(id)), way: ways[id], stood: stood,
+                    taken: parts.has(id)}) || changed;
             });
             if (changed && env.onPosts) {
                 env.onPosts();
@@ -4608,6 +4780,14 @@ export const createCharacters = (THREE, env) => {
          * @returns {boolean}
          */
         isHidden: (id) => people.some((q) => String(q.data.id) === String(id) && !!q.hidden),
+
+        /**
+         * Whether a person is on a walk a rule has sent them on.
+         *
+         * @param {string} id
+         * @returns {boolean}
+         */
+        isWalking: (id) => people.some((q) => String(q.data.id) === String(id) && !!q.walk && !q.walk.near),
 
         /** Close the speech bubble, if one is open. */
         hush() {
@@ -4631,6 +4811,7 @@ export const createCharacters = (THREE, env) => {
             if (!person) {
                 return false;
             }
+            onfoot.end(person);
             // Someone else's walk stands still where it is meanwhile: they do not see this visitor's scene.
             const aside = person.lead && person.lead.who !== 'me' && person.lead.step !== 'home' ? person.lead : null;
             if (person.lead && !aside) {
@@ -4688,7 +4869,9 @@ export const createCharacters = (THREE, env) => {
             keepAsking(nowms);
             const guides = people.filter((person) => person.lead && !person.scripted && person.avatar);
             guides.forEach((person) => guide(person, dt));
-            const walkers = people.filter((person) => person.patrol && !person.scripted);
+            const sentoff = people.filter((person) => person.walk);
+            sentoff.forEach((person) => onfoot.step(person, dt));
+            const walkers = people.filter((person) => person.patrol && !person.scripted && !person.walk);
             walkers.filter((person) => !outing(person))
                 .forEach((person) => (driving ? drive(person, dt, nowms) : follow(person, dt)));
             let talkbody = [];
@@ -4697,7 +4880,7 @@ export const createCharacters = (THREE, env) => {
             const shown = people.filter((person) => person.away && !person.scripted);
             shown.forEach((person) => followAway(person, dt));
             publishAway(driving);
-            if (walkers.length || guides.length || shown.length || tour.running()) {
+            if (walkers.length || guides.length || shown.length || sentoff.length || tour.running()) {
                 movePosts(nowms);
             }
             people.forEach((person) => {

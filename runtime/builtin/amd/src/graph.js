@@ -363,6 +363,22 @@ const changedBy = (action) => {
 const secondsOf = (action, key) => (num(action[key], 0) > 0 ? {[key]: num(action[key], 0)} : {});
 
 /**
+ * What the page waits for before it does an action: the end of a person's walk (after), else some seconds (delay).
+ *
+ * @param {Object} action the action
+ * @returns {Object} {after: person id}, {delay: seconds}, or {} when it waits for nothing
+ */
+const waitOf = (action) => (str(action.after) !== '' ? {after: str(action.after)} : secondsOf(action, 'delay'));
+
+/**
+ * The way somebody comes or goes: the place they walk from or to, or the person they were until now.
+ *
+ * @param {Object} action a show or a hide
+ * @returns {Object} {by: id}, or {} when they come or go where they stand
+ */
+const byOf = (action) => (str(action.by) !== '' ? {by: str(action.by)} : {});
+
+/**
  * A together task's or trigger's definition (evaluator.php together_def()), clamped as validated.
  *
  * @param {Object} raw the task or the trigger
@@ -661,7 +677,7 @@ class Run {
         this.index = compiled.index;
         this.rules = compiled.rules;
         /** @type {Set<string>} What some rule shows, hides, gives or takes after a delay (changedBy()). */
-        this.delayed = new Set(this.rules.flatMap((rule) => rule.actions).filter((action) => secondsOf(action, 'delay').delay)
+        this.delayed = new Set(this.rules.flatMap((rule) => rule.actions).filter((action) => Object.keys(waitOf(action)).length)
             .map(changedBy).filter((what) => what));
         this.status = this.objectives.map(() => OBJECTIVE.LOCKED);
         this.earned = this.objectives.map(() => 0);
@@ -1266,8 +1282,9 @@ class Run {
 
     /**
      * Run one rule action. Its delay is the page's alone: the state changes at once, and the effect tells how many seconds
-     * to keep it back (session.js). Showing, hiding, giving and taking are effects only then, when a person is to come or go
-     * slowly (over), or when another action does it to the same thing after a delay (what to show until that one).
+     * to keep it back (session.js), or whose walk it waits for (after). Showing, hiding, giving and taking are effects only then,
+     * when a person is to come or go slowly (over) or on foot (by), or when another action does it to the same thing after a
+     * delay (what to show until that one).
      *
      * @param {number} i event index
      * @param {string} ruleId rule id
@@ -1276,11 +1293,11 @@ class Run {
     runTimed(i, ruleId, action) {
         const before = this.effects.length;
         this.runAction(i, ruleId, action);
-        const wait = secondsOf(action, 'delay');
+        const wait = waitOf(action);
         const what = str(action.do);
         const changes = what === 'show' || what === 'hide';
-        const over = changes ? secondsOf(action, 'over') : {};
-        if (wait.delay === undefined && over.over === undefined && !this.delayed.has(changedBy(action))) {
+        const how = changes ? {...secondsOf(action, 'over'), ...byOf(action)} : {};
+        if (!Object.keys({...wait, ...how}).length && !this.delayed.has(changedBy(action))) {
             return;
         }
         if (what === 'hide' && !this.hidden.has(str(action.target))) {
@@ -1288,7 +1305,7 @@ class Run {
             return;
         }
         if (changes || what === 'give' || what === 'take') {
-            this.effects.push({event: i, rule: ruleId, 'do': what, target: str(changes ? action.target : action.item), ...over});
+            this.effects.push({event: i, rule: ruleId, 'do': what, target: str(changes ? action.target : action.item), ...how});
         }
         this.effects.slice(before).filter((effect) => DELAYED.includes(effect.do)).forEach((effect) => Object.assign(effect, wait));
     }
@@ -1371,6 +1388,9 @@ class Run {
         if (who !== '') {
             this.people.set(who, effect.target);
             effect.character = who;
+            if (action.walk === true) {
+                effect.walk = true;
+            }
         }
         this.effects.push(effect);
     }
@@ -2678,6 +2698,19 @@ const validateKeepdone = (action, where, errors) => {
 };
 
 /**
+ * Validate whose walk an action waits for.
+ *
+ * @param {Object} action the action
+ * @param {string} where path for messages
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
+ */
+const validateAfter = (action, where, errors) => {
+    if (DELAYED.includes(action.do) && Object.hasOwn(action, 'after') && !isId(action.after)) {
+        errors.push({key: 'graphcheck_notid', a: `${where}.after`});
+    }
+};
+
+/**
  * Validate what only some actions with a target have: whom a teleport moves, how long a show or hide takes.
  *
  * @param {Object} action the action
@@ -2687,6 +2720,12 @@ const validateKeepdone = (action, where, errors) => {
 const validateMoveOrFade = (action, where, errors) => {
     if (action.do === 'teleport' && Object.hasOwn(action, 'character') && !isId(action.character)) {
         errors.push({key: 'graphcheck_notid', a: `${where}.character`});
+    }
+    if (action.do === 'teleport' && Object.hasOwn(action, 'walk') && typeof action.walk !== 'boolean') {
+        errors.push({key: 'graphcheck_notbool', a: `${where}.walk`});
+    }
+    if (['show', 'hide'].includes(action.do) && Object.hasOwn(action, 'by') && !isId(action.by)) {
+        errors.push({key: 'graphcheck_notid', a: `${where}.by`});
     }
     validateSeconds(['show', 'hide'].includes(action.do) ? action : {}, 'over', where, MAX_FADE, errors);
 };
@@ -2712,6 +2751,7 @@ const validateAction = (action, where, types, slots, meters, errors) => {
         return;
     }
     validateSeconds(DELAYED.includes(what) ? action : {}, 'delay', where, MAX_DELAY, errors);
+    validateAfter(action, where, errors);
     if (what === 'hide') {
         validateKeepdone(action, where, errors);
     }

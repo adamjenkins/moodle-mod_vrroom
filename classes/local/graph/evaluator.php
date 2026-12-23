@@ -418,7 +418,8 @@ final class evaluator {
             }
         }
         foreach (array_merge(...array_column($this->rules, 'actions')) as $action) {
-            if (self::num($action['delay'] ?? 0, 0.0) > 0 && self::changed_by($action) !== '') {
+            $waits = self::num($action['delay'] ?? 0, 0.0) > 0 || self::str($action['after'] ?? '') !== '';
+            if ($waits && self::changed_by($action) !== '') {
                 $this->delayed[self::changed_by($action)] = true;
             }
         }
@@ -2029,9 +2030,9 @@ final class evaluator {
 
     /**
      * Run one rule action. Its delay is the page's alone: here it is done at once, and the effect tells the page how many
-     * seconds to keep it back. Showing, hiding, giving and taking are effects only then, when a person is to come or go slowly
-     * (over), or when another action does it to the same thing after a delay (the page then knows what to show until that one);
-     * else the page reads the state.
+     * seconds to keep it back, or whose walk it waits for (after). Showing, hiding, giving and taking are effects only then,
+     * when a person is to come or go slowly (over) or on foot (by), or when another action does it to the same thing after a
+     * delay (the page then knows what to show until that one); else the page reads the state.
      *
      * @param int $i event index
      * @param string $ruleid rule id
@@ -2044,7 +2045,9 @@ final class evaluator {
         $do = self::str($action['do'] ?? '');
         $changes = in_array($do, ['show', 'hide'], true);
         $over = $changes ? self::num($action['over'] ?? 0, 0.0) : 0.0;
-        if ($delay <= 0 && $over <= 0 && !isset($this->delayed[self::changed_by($action)])) {
+        $by = $changes ? self::str($action['by'] ?? '') : '';
+        $after = self::str($action['after'] ?? '');
+        if ($delay <= 0 && $after === '' && $over <= 0 && $by === '' && !isset($this->delayed[self::changed_by($action)])) {
             return;
         }
         if ($do === 'hide' && !isset($this->hidden[self::str($action['target'] ?? '')])) {
@@ -2053,12 +2056,17 @@ final class evaluator {
         }
         if ($changes) {
             $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do, 'target' => self::str($action['target'] ?? '')]
-                + ($over > 0 ? ['over' => $over] : []);
+                + ($over > 0 ? ['over' => $over] : []) + ($by !== '' ? ['by' => $by] : []);
         } else if (in_array($do, ['give', 'take'], true)) {
             $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do, 'target' => self::str($action['item'] ?? '')];
         }
         for ($k = $before; $k < count($this->effects); $k++) {
-            if ($delay > 0 && in_array($this->effects[$k]['do'], graph_validator::DELAYED, true)) {
+            if (!in_array($this->effects[$k]['do'], graph_validator::DELAYED, true)) {
+                continue;
+            }
+            if ($after !== '') {
+                $this->effects[$k]['after'] = $after;
+            } else if ($delay > 0) {
                 $this->effects[$k]['delay'] = $delay;
             }
         }
@@ -2111,6 +2119,9 @@ final class evaluator {
                     // A person of the room, not the student: they stand there from now on.
                     $this->people[$who] = $effect['target'];
                     $effect['character'] = $who;
+                    if (($action['walk'] ?? null) === true) {
+                        $effect['walk'] = true;
+                    }
                 }
                 $this->effects[] = $effect;
                 break;

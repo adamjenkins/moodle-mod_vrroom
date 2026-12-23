@@ -174,6 +174,9 @@ final class id_paths {
             ['rules[].actions[].object', 'piece', fn(array $action): bool => ($action['object'] ?? null) !== 'carried'],
             ['rules[].actions[].meter', 'meter'],
             ['rules[].actions[].character', 'character'],
+            // Somebody who comes or goes on foot: a start point, a zone or a person; and whose walk an action waits for.
+            ['rules[].actions[].by', 'object'],
+            ['rules[].actions[].after', 'character'],
             ['rules[].actions[].media', 'object'],
             ['rules[].actions[].item', 'item'],
         ];

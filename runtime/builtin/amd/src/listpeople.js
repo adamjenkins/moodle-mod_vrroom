@@ -23,6 +23,7 @@
  */
 
 import {placeOf, placeSent} from 'vrroomruntime_builtin/characters';
+import {placeCalled} from 'vrroomruntime_builtin/onfoot';
 import {plainText} from 'vrroomruntime_builtin/util';
 
 /**
@@ -31,7 +32,7 @@ import {plainText} from 'vrroomruntime_builtin/util';
  *
  * @param {HTMLElement} listview The list.
  * @param {Set<string>} hidden Ids of all that is hidden.
- * @param {Object} on {end(id) (their talk is over), say(name, gone) (to a screen reader)}
+ * @param {Object} on {end(id) (their talk is over), say(name, gone, id) (to a screen reader)}
  */
 export const showPeople = (listview, hidden, on) => {
     listview.querySelectorAll('[data-region="vrroom-list-person"]').forEach((person) => {
@@ -50,8 +51,42 @@ export const showPeople = (listview, hidden, on) => {
             on.end(person.dataset.person);
             person.querySelector('[data-region="vrroom-list-talk"]').replaceChildren();
         }
-        on.say(person.querySelector('strong').textContent, gone);
+        on.say(person.querySelector('strong').textContent, gone, person.dataset.person);
     });
+};
+
+/**
+ * What the list says of people a rule sends somewhere on foot: "Kuba walks to the window."
+ *
+ * @param {Object[]} scenes The activity's rooms.
+ * @param {Object[]} effects What the rules have just done.
+ * @param {Object} words {walks, walksto, leaves, comes}, with {name} and {place}
+ * @returns {Object} {words: string[], told: Set of the people who come or go with these words, or go on as another part}
+ */
+export const onFootWords = (scenes, effects, words) => {
+    const said = [];
+    const told = new Set();
+    const roomOf = (id) => scenes.find((scene) => (scene.characters || []).some((c) => String(c.id) === String(id)));
+    effects.forEach((effect) => {
+        const goes = effect.do === 'teleport' && effect.walk === true;
+        const id = goes ? effect.character : effect.target;
+        const scene = goes || effect.by ? roomOf(id) : null;
+        if (!scene) {
+            return;
+        }
+        if (effect.by && scene.characters.some((c) => String(c.id) === String(effect.by))) {
+            told.add(String(id)).add(String(effect.by));
+            return;
+        }
+        const place = goes ? plainText(placeCalled(scene, effect.target)) : '';
+        const word = (goes && (place ? 'walksto' : 'walks')) || (effect.do === 'hide' ? 'leaves' : 'comes');
+        if (!goes) {
+            told.add(String(id));
+        }
+        const {name} = scene.characters.find((c) => String(c.id) === String(id));
+        said.push(words[word].replace('{name}', () => plainText(name || '')).replace('{place}', () => place));
+    });
+    return {words: said, told: told};
 };
 
 /**

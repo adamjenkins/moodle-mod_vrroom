@@ -14,7 +14,8 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * What the page keeps back for some seconds: the actions of a rule that have a delay (graph_validator::DELAYED).
+ * What the page keeps back: the actions of a rule that have a delay, some seconds, or that wait for the end of somebody's walk
+ * (after; graph_validator::DELAYED).
  *
  * Only the page waits. For the grader a rule is done the moment it fires, and one that fires once does not fire again, so
  * nothing is ever lost: when the student leaves the room or the page meanwhile, all of it is done at once (now()), in
@@ -26,6 +27,9 @@
  */
 
 import {MAX_DELAY} from 'vrroomruntime_builtin/graph';
+
+/** @var {number} The longest something waits for the end of somebody's walk (after), in seconds. */
+export const MAX_WALK_WAIT = 20;
 
 /** @var {string[]} The actions that pass: too late for them, nothing is left to do. */
 const PASSING = ['say', 'sound', 'play_media', 'open_question'];
@@ -53,16 +57,39 @@ const isMove = (effect) => effect.do === 'teleport' && !effect.character;
  * @param {Object} [timers] {set(fn, ms), clear(id)}: the clock, for tests.
  * @returns {Object} {keep(effects, sets, held) → the effects to do at once, begin(), waits(effect),
  *     before(set, ids) → ids as they were,
- *     places(places) → where moved people stand as they were, move() → where a waiting move leads or null, now(), forget()}
+ *     places(places) → where moved people stand as they were, move() → where a waiting move leads or null, now(), forget(),
+ *     walks(fn): a view that shows people walking says so, arrived(): some of them may have come to the end}
  */
 export const createLate = (due, timers = {set: (fn, ms) => window.setTimeout(fn, ms), clear: (id) => window.clearTimeout(id)}) => {
     // In the order they came: {effect, timer, was (whether the id was in its set before)}.
     let waiting = [];
+    // Whether somebody walks now, in a view that shows it; without one nobody does, and nothing waits for a walk.
+    let walking = null;
+    // The seconds an effect waits.
+    const seconds = (effect) => (effect.after && walking ? MAX_WALK_WAIT : Math.min(MAX_DELAY, effect.delay));
+    // Whom an effect sends on a walk.
+    const sends = (effect) => (effect.walk && effect.character) || (effect.by && effect.target) || '';
+    const run = (entry) => timers.set(() => done(entry), seconds(entry.effect) * 1000);
     const done = (entry) => {
-        waiting = waiting.filter((other) => other !== entry);
-        due([entry.effect]);
+        // With all that came with it and waits for the same: somebody who goes on as another part is gone and there at once.
+        // An action waits for the last walk before it in its rule, so what follows another walk of that person waits for that.
+        let on = true;
+        const batch = waiting.slice(waiting.indexOf(entry)).filter((other) => {
+            const {delay, after} = entry.effect;
+            const same = on && other.came === entry.came && other.effect.delay === delay && other.effect.after === after;
+            on = on && !(same && after && sends(other.effect) === after);
+            return same;
+        });
+        batch.forEach((other) => timers.clear(other.timer));
+        waiting = waiting.filter((other) => !batch.includes(other));
+        due(batch.map((other) => other.effect));
+        // A walk that begins only now: what waits for its end has its time from here.
+        const sent = batch.map((other) => sends(other.effect));
+        waiting.filter(({timer, effect}) => timer !== null && effect.after && sent.includes(effect.after)).forEach((other) => {
+            timers.clear(other.timer);
+            other.timer = run(other);
+        });
     };
-    const run = (entry) => timers.set(() => done(entry), Math.min(MAX_DELAY, entry.effect.delay) * 1000);
     // Something done at once to what a change waits for: until then it stays as this leaves it.
     const atOnce = (effect, seen) => {
         const change = CHANGES[effect.do];
@@ -94,11 +121,12 @@ export const createLate = (due, timers = {set: (fn, ms) => window.setTimeout(fn,
             const seen = {hidden: new Set(sets.hidden), items: new Set(sets.items), people: Object.assign({}, sets.people)};
             return effects.filter((effect) => {
                 const change = CHANGES[effect.do];
-                if (!(effect.delay > 0)) {
+                const walks = !!effect.after && !!walking;
+                if (!(effect.delay > 0) && !walks) {
                     atOnce(effect, seen);
                     return true;
                 }
-                const entry = {effect: effect};
+                const entry = {effect: effect, came: effects};
                 if (effect.do === 'teleport' && effect.character) {
                     const earlier = waiting.filter((other) => other.effect.character === effect.character).pop();
                     entry.was = earlier ? earlier.effect.target : seen.people[effect.character];
@@ -187,6 +215,24 @@ export const createLate = (due, timers = {set: (fn, ms) => window.setTimeout(fn,
             const moves = all.filter((entry) => isMove(entry.effect));
             due(all.filter((entry) => !PASSING.includes(entry.effect.do) && !isMove(entry.effect)).concat(moves.slice(-1))
                 .map((entry) => entry.effect));
+        },
+
+        /** @param {Function|null} fn fn(person id) → whether they are on a walk now; null: this view shows no walks. */
+        walks(fn) {
+            walking = fn;
+        },
+
+        /** Do what has waited for a walk that is over now, or that never began. */
+        arrived() {
+            const over = ({effect, timer}, i) => timer !== null && effect.after && walking && !walking(effect.after)
+                && !waiting.slice(0, i).some((other) => sends(other.effect) === effect.after);
+            waiting.filter(over).forEach((entry) => {
+                // One of them may have sent somebody off, or taken back another.
+                if (waiting.includes(entry) && !walking(entry.effect.after)) {
+                    timers.clear(entry.timer);
+                    done(entry);
+                }
+            });
         },
 
         /** Nothing waits any more, and nothing is done (the room starts again). */

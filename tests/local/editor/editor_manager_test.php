@@ -430,6 +430,45 @@ final class editor_manager_test extends \advanced_testcase {
     }
 
     /**
+     * Somebody comes and goes on foot by a start point or a zone of their own room, or goes on as another person of it; an
+     * action waits for the walk of a person of some room.
+     */
+    public function test_people_on_foot(): void {
+        $scenes = [
+            ['id' => 'r', 'characters' => [
+                ['id' => 'kai', 'place' => ['position' => [0, 0, 0]]],
+                ['id' => 'kai-2', 'place' => ['position' => [1, 0, 0]]],
+            ], 'spawn' => [['id' => 's-1']], 'zones' => [['id' => 'z-1']]],
+            ['id' => 'q', 'characters' => [['id' => 'mika', 'place' => ['position' => [0, 0, 0]]]],
+                'spawn' => [['id' => 's-2']], 'zones' => []],
+        ];
+        $actions = [
+            ['do' => 'hide', 'target' => 'kai', 'by' => 'z-1'],
+            ['do' => 'show', 'target' => 'kai', 'by' => 's-1'],
+            ['do' => 'show', 'target' => 'kai-2', 'by' => 'kai'],
+            ['do' => 'teleport', 'target' => 's-2', 'after' => 'kai'],
+            ['do' => 'hide', 'target' => 'kai', 'by' => 's-2'],
+            ['do' => 'hide', 'target' => 'kai', 'by' => 'kai-2'],
+            ['do' => 'show', 'target' => 'mika', 'by' => 'kai'],
+            ['do' => 'hide', 'target' => 'box', 'by' => 'z-1'],
+            ['do' => 'teleport', 'target' => 's-1', 'after' => 'nobody'],
+        ];
+        $graph = ['objectives' => [], 'rules' => [['id' => 'x', 'on' => ['on' => 'start'], 'actions' => $actions]]];
+        $problems = array_filter(
+            editor_manager::cross_check($scenes, $graph, []),
+            fn(string $problem): bool => str_contains($problem, 'it can mean')
+        );
+        $what = 'is no person, start point or zone it can mean';
+        $this->assertSame([
+            "rules[0].actions[4]: \"s-2\" {$what}",
+            "rules[0].actions[5]: \"kai-2\" {$what}",
+            "rules[0].actions[6]: \"kai\" {$what}",
+            "rules[0].actions[7]: \"box\" {$what}",
+            "rules[0].actions[8]: \"nobody\" {$what}",
+        ], array_values($problems));
+    }
+
+    /**
      * A thing the student can pick up and carry (a prop with physics, as the logs of "put three logs on the fire") is
      * something a collect task can name; a fixed prop or one that cannot be carried is not. Before, every prop was
      * refused, so a room with such a task could not be saved, and a backup of it was restored with its room rebuilt

@@ -81,6 +81,12 @@ final class graph_validator {
     /** @var int Longest a person takes to come or go (over, on show and hide; a thing does so at once), in seconds. */
     public const MAX_FADE = 10;
 
+    /**
+     * @var bool A person moved by a rule can walk there (walk, on teleport), come and go on foot (by, on show and hide: a place,
+     *      or for show the person they were until now), and an action can wait for the end of somebody's walk (after).
+     */
+    public const WALKS = true;
+
     /** @var string[] The actions the page can keep back for some seconds: what a student sees, hears or is told. */
     public const DELAYED = ['show', 'hide', 'give', 'take', 'teleport', 'play_media', 'open_question', 'say', 'sound', 'light',
         'scale', 'turn'];
@@ -1010,6 +1016,9 @@ final class graph_validator {
                 (object)['where' => "{$where}.delay", 'max' => self::MAX_DELAY]
             );
         }
+        if (in_array($do, self::DELAYED, true) && array_key_exists('after', $action) && !self::is_id($action['after'])) {
+            $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.after");
+        }
         if ($do === 'hide' && array_key_exists('keepdone', $action) && !is_bool($action['keepdone'])) {
             $errors[] = get_string('graphcheck_notbool', 'mod_vrroom', "{$where}.keepdone");
         }
@@ -1024,6 +1033,12 @@ final class graph_validator {
                 if ($do === 'teleport' && array_key_exists('character', $action) && !self::is_id($action['character'])) {
                     // A person of the room to move, not the student; where to: a start point or a zone of that room.
                     $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.character");
+                }
+                if ($do === 'teleport' && array_key_exists('walk', $action) && !is_bool($action['walk'])) {
+                    $errors[] = get_string('graphcheck_notbool', 'mod_vrroom', "{$where}.walk");
+                }
+                if (in_array($do, ['show', 'hide'], true) && array_key_exists('by', $action) && !self::is_id($action['by'])) {
+                    $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.by");
                 }
                 if (
                     in_array($do, ['show', 'hide'], true) && array_key_exists('over', $action)

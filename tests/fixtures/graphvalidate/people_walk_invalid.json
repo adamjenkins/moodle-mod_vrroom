@@ -1,0 +1,64 @@
+{
+    "name": "people_walk_invalid",
+    "intent": "walk is true or false; by and after are ids.",
+    "graph": {
+        "schema": "vrroom-graph/1",
+        "hidden": [],
+        "objectives": [],
+        "rules": [
+            {
+                "id": "r",
+                "on": {
+                    "on": "start"
+                },
+                "actions": [
+                    {
+                        "do": "teleport",
+                        "character": "kai",
+                        "target": "s-1",
+                        "walk": true
+                    },
+                    {
+                        "do": "teleport",
+                        "character": "kai",
+                        "target": "s-1",
+                        "walk": "yes"
+                    },
+                    {
+                        "do": "hide",
+                        "target": "kai",
+                        "by": "door"
+                    },
+                    {
+                        "do": "hide",
+                        "target": "kai",
+                        "by": ""
+                    },
+                    {
+                        "do": "show",
+                        "target": "kai",
+                        "by": 3
+                    },
+                    {
+                        "do": "say",
+                        "text": "Go.",
+                        "after": "kai"
+                    },
+                    {
+                        "do": "say",
+                        "text": "Go.",
+                        "after": [
+                            "kai"
+                        ]
+                    }
+                ]
+            }
+        ]
+    },
+    "errors": [
+        "rules[0].actions[1].walk must be true or false",
+        "rules[0].actions[3].by is not a valid id",
+        "rules[0].actions[4].by is not a valid id",
+        "rules[0].actions[6].after is not a valid id"
+    ]
+}

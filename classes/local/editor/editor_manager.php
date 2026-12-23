@@ -947,6 +947,29 @@ final class editor_manager {
             }
         }
 
+        // Whom an action waits for (after), and from or to where, or as whom, somebody comes or goes on foot (by).
+        foreach ($rules as $k => $rule) {
+            foreach ($rule['actions'] ?? [] as $a => $action) {
+                $by = array_key_exists('by', $action) ? (string)$action['by'] : null;
+                $who = (string)($action['target'] ?? '');
+                // Who shows up may be the person they were until now, in the same room.
+                $was = $by !== null && ($action['do'] ?? null) === 'show' && isset($standsof[$by], $standsof[$who])
+                    && $standsof[$by] === $standsof[$who];
+                $wrong = $by !== null && !$was && !isset($standsof[$who][$by]) ? (isset($standsof[$who]) ? $by : $who) : null;
+                if ($wrong === null && array_key_exists('after', $action) && !isset($standsof[(string)$action['after']])) {
+                    $wrong = (string)$action['after'];
+                }
+                if ($wrong !== null) {
+                    $add(
+                        "rules[{$k}].actions[{$a}]: \"{$wrong}\" is no person, start point or zone it can mean",
+                        'erroreditorrulemoveperson',
+                        $k + 1,
+                        $wrong
+                    );
+                }
+            }
+        }
+
         // Teleport targets.
         foreach ($rules as $k => $rule) {
             foreach ($rule['actions'] ?? [] as $a => $action) {

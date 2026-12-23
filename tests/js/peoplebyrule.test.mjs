@@ -194,7 +194,7 @@ test('the session: who is hidden and where people stand, a move that waits is no
     assert.deepEqual(late.places({kai: 's-2', mika: 'z'}), {kai: 's-1', mika: 'z'});
     assert.equal(late.move(), 's-1', 'the student\'s own move only');
     timers[0]();
-    assert.deepEqual([due, late.places({kai: 's-2'})], [[move], {kai: 's-2'}]);
+    assert.deepEqual([due, late.places({kai: 's-2'})], [[move, mine], {kai: 's-2'}], 'what waits the same seconds comes at once');
 });
 
 // What a read-only review of this feature found (2026-12-23).

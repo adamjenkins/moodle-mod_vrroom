@@ -1,0 +1,226 @@
+{
+    "name": "people_walk",
+    "intent": "A person can walk to where a rule sends them (walk), come and go on foot (by: a place, or the person they were until now), and an action can wait for the end of a walk (after, which counts before a delay). The state changes at once in every case.",
+    "graph": {
+        "schema": "vrroom-graph/1",
+        "hidden": [
+            "kuba-home",
+            "kuba-ikeda"
+        ],
+        "objectives": [],
+        "rules": [
+            {
+                "id": "through",
+                "on": {
+                    "on": "event",
+                    "verb": "interacted",
+                    "type": "object",
+                    "id": "kuba-lab-Told"
+                },
+                "actions": [
+                    {
+                        "do": "hide",
+                        "target": "kuba-lab",
+                        "by": "frame"
+                    },
+                    {
+                        "do": "teleport",
+                        "target": "s-croton",
+                        "after": "kuba-lab"
+                    },
+                    {
+                        "do": "give",
+                        "item": "note",
+                        "after": "kuba-lab"
+                    },
+                    {
+                        "do": "say",
+                        "text": "The light flares.",
+                        "after": "kuba-lab"
+                    }
+                ]
+            },
+            {
+                "id": "same-man",
+                "on": {
+                    "on": "event",
+                    "verb": "interacted",
+                    "type": "object",
+                    "id": "kuba-yard-Bye"
+                },
+                "actions": [
+                    {
+                        "do": "hide",
+                        "target": "kuba-yard"
+                    },
+                    {
+                        "do": "show",
+                        "target": "kuba-ikeda",
+                        "by": "kuba-yard"
+                    }
+                ]
+            },
+            {
+                "id": "across",
+                "on": {
+                    "on": "event",
+                    "verb": "interacted",
+                    "type": "object",
+                    "id": "bell"
+                },
+                "actions": [
+                    {
+                        "do": "teleport",
+                        "character": "mika",
+                        "target": "window",
+                        "walk": true
+                    },
+                    {
+                        "do": "teleport",
+                        "character": "kai",
+                        "target": "window",
+                        "walk": false
+                    },
+                    {
+                        "do": "show",
+                        "target": "kuba-home",
+                        "by": "frame",
+                        "delay": 2
+                    },
+                    {
+                        "do": "hide",
+                        "target": "mika",
+                        "after": "mika",
+                        "by": "door"
+                    },
+                    {
+                        "do": "give",
+                        "item": "key",
+                        "after": "mika",
+                        "delay": 3
+                    }
+                ]
+            }
+        ]
+    },
+    "events": [
+        {
+            "verb": "interacted",
+            "type": "object",
+            "id": "kuba-lab-Told",
+            "scene": null,
+            "fraction": null
+        },
+        {
+            "verb": "interacted",
+            "type": "object",
+            "id": "kuba-yard-Bye",
+            "scene": null,
+            "fraction": null
+        },
+        {
+            "verb": "interacted",
+            "type": "object",
+            "id": "bell",
+            "scene": null,
+            "fraction": null
+        }
+    ],
+    "expect": {
+        "eventstatus": [
+            "ignored",
+            "ignored",
+            "ignored"
+        ],
+        "hidden": [
+            "kuba-lab",
+            "kuba-yard",
+            "mika"
+        ],
+        "people": {
+            "mika": "window",
+            "kai": "window"
+        },
+        "items": [
+            "key",
+            "note"
+        ],
+        "effects": [
+            {
+                "event": 0,
+                "rule": "through",
+                "do": "hide",
+                "target": "kuba-lab",
+                "by": "frame"
+            },
+            {
+                "event": 0,
+                "rule": "through",
+                "do": "teleport",
+                "target": "s-croton",
+                "after": "kuba-lab"
+            },
+            {
+                "event": 0,
+                "rule": "through",
+                "do": "give",
+                "target": "note",
+                "after": "kuba-lab"
+            },
+            {
+                "event": 0,
+                "rule": "through",
+                "do": "say",
+                "target": "",
+                "text": "The light flares.",
+                "from": "",
+                "after": "kuba-lab"
+            },
+            {
+                "event": 1,
+                "rule": "same-man",
+                "do": "show",
+                "target": "kuba-ikeda",
+                "by": "kuba-yard"
+            },
+            {
+                "event": 2,
+                "rule": "across",
+                "do": "teleport",
+                "target": "window",
+                "character": "mika",
+                "walk": true
+            },
+            {
+                "event": 2,
+                "rule": "across",
+                "do": "teleport",
+                "target": "window",
+                "character": "kai"
+            },
+            {
+                "event": 2,
+                "rule": "across",
+                "do": "show",
+                "target": "kuba-home",
+                "by": "frame",
+                "delay": 2
+            },
+            {
+                "event": 2,
+                "rule": "across",
+                "do": "hide",
+                "target": "mika",
+                "by": "door",
+                "after": "mika"
+            },
+            {
+                "event": 2,
+                "rule": "across",
+                "do": "give",
+                "target": "key",
+                "after": "mika"
+            }
+        ]
+    }
+}

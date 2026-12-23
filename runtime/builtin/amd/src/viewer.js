@@ -69,6 +69,7 @@ import {createFadeVeil} from 'vrroomruntime_builtin/fadeveil';
 import {createExhibits, insideSceneId, insideEventId} from 'vrroomruntime_builtin/exhibit';
 import {createInside} from 'vrroomruntime_builtin/exhibitinside';
 import {createLeadFollow} from 'vrroomruntime_builtin/lead';
+import {waysOf} from 'vrroomruntime_builtin/onfoot';
 import {createRail, createShowing, createTourRide} from 'vrroomruntime_builtin/tourride';
 import {createTourBar} from 'vrroomruntime_builtin/tourbar';
 import {createCharacters, attentionOf, placeSent, TALK_HINT} from 'vrroomruntime_builtin/characters';
@@ -1512,7 +1513,8 @@ const run = (p) => { // eslint-disable-line complexity
         const {hidden, people} = session.getState();
         characters.setState(hidden, people || {}, Object.fromEntries(effects.filter((effect) => effect.over > 0
             && (effect.do === 'show' || effect.do === 'hide')).map((effect) => [effect.target, effect.over])),
-            new Set(effects.filter((effect) => effect.do === 'teleport' && effect.character).map((effect) => effect.character)));
+            new Set(effects.filter((effect) => effect.do === 'teleport' && effect.character).map((effect) => effect.character)),
+            waysOf(effects));
         // With the pieces the room's rules used up: a set's first piece is the scene's own prop, which this would show.
         current.handle.setHidden(new Set([...session.getState().hidden, ...usedUpPieces()]));
         current.handle.setLocked((item) => item.kind === 'hotspot' && !!item.zone && session.isZoneLocked(item.zone));
@@ -3188,6 +3190,7 @@ const run = (p) => { // eslint-disable-line complexity
         }),
         // Patrols: the walker's paths, run by one browser in a live room (as the cat), sent with its poses.
         findPath: (from, to) => controls.findPathBetween(from, to),
+        reduced: () => reducedMotion(),
         drives: () => !p.live || !p.live.isJoined() || p.live.drivesActors(sceneid()),
         publish: (actors) => publishActors('characters', actors),
         // Leading the way (lead.js): in a live room not yet, there they point.
@@ -3271,6 +3274,8 @@ const run = (p) => { // eslint-disable-line complexity
         // What a character that gives directions may point out (places.js): not what is hidden, locked, used up or in hand.
         guidance: () => guidanceOf(session, config, usedUpPieces().concat(carry.holding() || [])),
     });
+    // What waits for the end of somebody's walk (after): this view shows people walking.
+    session.late.walks((id) => characters.isWalking(id));
 
     // The room keeps the keyboard once clicked into (keycapture.js): Space and Tab stay in the room, Escape or the hint's
     // button gives it back. The course index and block drawers close when it does, without changing their saved state.
@@ -5406,6 +5411,7 @@ const run = (p) => { // eslint-disable-line complexity
         followStep();
         seats.update(dt);
         characters.update(dt, performance.now());
+        session.late.arrived();
         creatures.update(dt, performance.now());
         showPathShown();
         if (avatars) {

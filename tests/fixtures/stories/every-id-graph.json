@@ -74,7 +74,9 @@
       "actions": [
         {
           "do": "show",
-          "target": "gate"
+          "target": "gate",
+          "by": "airside",
+          "after": "guard"
         },
         {
           "do": "unlock",

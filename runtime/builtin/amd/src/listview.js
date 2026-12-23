@@ -30,7 +30,7 @@ import Notification from 'core/notification';
 import Pending from 'core/pending';
 import Templates from 'core/templates';
 import {scriptedSource, startLineOf} from 'vrroomruntime_builtin/characters';
-import {showPeople, whereaboutsOf} from 'vrroomruntime_builtin/listpeople';
+import {onFootWords, showPeople, whereaboutsOf} from 'vrroomruntime_builtin/listpeople';
 import {brainTalks, loadBrain, loadGoalWords} from 'vrroomruntime_builtin/freetalk';
 import {createListFree} from 'vrroomruntime_builtin/listfree';
 import {createVoices} from 'vrroomruntime_builtin/voices';
@@ -988,6 +988,13 @@ export const start = (root, session, config) => {
     const brains = new Map();
     const freetalks = new Map();
     const freewords = {thinking: '', send: '', saybox: '', progress: '', close: ''};
+    // Somebody a rule sends off on foot (onfoot.js): the list says it.
+    const footwords = {walks: '', walksto: '', leaves: '', comes: ''};
+    Object.keys(footwords).forEach((key) => getString('person' + key, 'vrroomruntime_builtin',
+        key === 'walksto' ? {name: '{name}', place: '{place}'} : '{name}').then((word) => {
+        footwords[key] = word;
+        return undefined;
+    }).catch((e) => Log.debug(e)));
     loadGoalWords(getStrings).then((loaded) => Object.assign(freewords, loaded)).catch((e) => Log.debug(e));
     getString('closebuttontitle', 'core').then((word) => {
         freewords.close = word;
@@ -1563,7 +1570,13 @@ export const start = (root, session, config) => {
                 listview.querySelectorAll('[data-interactable]').forEach((el) => {
                     el.hidden = current.hidden.has(el.dataset.interactable);
                 });
-                updatePeople((name, gone) => announce(root, (gone ? persongone : personhere).replace('{name}', () => name)));
+                const footsay = onFootWords(scenes, message.effects, footwords);
+                updatePeople((name, gone, id) => {
+                    if (!footsay.told.has(id)) {
+                        announce(root, (gone ? persongone : personhere).replace('{name}', () => name));
+                    }
+                });
+                footsay.words.forEach((word) => announce(root, word));
                 listview.querySelectorAll('[data-region="vrroom-station-body"]:not([hidden]),' +
                     '[data-region="vrroom-item-body"]:not([hidden])').forEach((body) => renderQuestions(body));
                 message.completed.concat(message.unlocked, message.revealed || []).filter((o) => !current.hidden.has(o.id))
