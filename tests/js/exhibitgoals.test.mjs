@@ -210,6 +210,29 @@ test('what a goal begins with is put when its job is given, and not over what is
     assert.deepEqual(run({a: 1, take: 0}), ['g']);
 });
 
+test('what play has left standing right counts when its goal opens: nobody waits for a lamp before a right machine', () => {
+    const log = [];
+    let now = 0;
+    let untouched = true;
+    const values = {part: 1, turns: 0, across: 0.5};
+    const goals = createGoals([{id: 'g1', when: [{of: 'part', is: 1}, {of: 'turns', is: 12}]},
+        {id: 'g2', when: [{of: 'part', is: 0}, {of: 'across', is: 0.5}], set: {part: 0}}], {done: () => false,
+        reached: (id) => log.push(id), untouched: () => untouched, put: (set) => Object.assign(values, set)});
+    const wait = (seconds) => {
+        for (let t = 0; t < seconds - 1e-9; t += 0.05) {
+            now += 50;
+            goals.step((id) => values[id], false, now);
+        }
+    };
+    wait(1);
+    untouched = false;
+    values.turns = 12;
+    wait(1.2);
+    assert.deepEqual(log, ['g1']);
+    wait(LOOK + 1.3);
+    assert.deepEqual(log, ['g1', 'g2']);
+});
+
 test('the hint: after a while at the machine without success, again later, not for one who walked away, and new for each goal', () => {
     const log = [];
     let now = 0;

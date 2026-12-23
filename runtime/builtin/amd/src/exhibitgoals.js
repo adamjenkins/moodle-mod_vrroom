@@ -84,7 +84,7 @@ export const createGoals = (goals, env) => {
     while (at < list.length && env.done(list[at].id)) {
         at++;
     }
-    // A machine that stands there already as the next goal wants it has not been moved: it must be otherwise once.
+    // A machine nobody has touched counts for nothing, even if it opens as a goal wants it: it must be otherwise once.
     let armed = false;
     let since = null;
     // When the machine is set to what the open goal begins with (its set), or null: once, a while after the goal before; as its
@@ -137,6 +137,7 @@ export const createGoals = (goals, env) => {
                 }
                 return;
             }
+            armed = armed || (typeof env.untouched === 'function' && !env.untouched());
             if (!isRight(goal, valueOf)) {
                 armed = true;
                 since = null;
@@ -152,7 +153,6 @@ export const createGoals = (goals, env) => {
             since = since === null ? now : since;
             if (now - since >= (typeof goal.hold === 'number' ? goal.hold : HOLD) * 1000) {
                 at++;
-                armed = false;
                 tried = 0;
                 last = null;
                 due = null;
