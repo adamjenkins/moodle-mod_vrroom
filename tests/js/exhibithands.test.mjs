@@ -454,6 +454,17 @@ test('Taking a handle ends a walk on its way and takes the keyboard into the roo
     r.exhibits.dispose();
 });
 
+test('bug: the press the stage hears of says it was a finger, or the line about the keyboard shows on a phone', () => {
+    const heard = [];
+    const stage = Object.assign(element('div'), {dispatchEvent: (e) => heard.push(e.pointerType)});
+    const r = room({stage: stage});
+    r.send('pointerdown', 0, {pointerType: 'touch'});
+    r.send('pointerup', 0, {pointerType: 'touch'});
+    r.send('pointerdown', 0);
+    assert.deepEqual(heard, ['touch', 'mouse']);
+    r.exhibits.dispose();
+});
+
 test('A click beside the grips of a machine opens no panel, and counts as its use; Enter on it opens the panel', () => {
     const r = room();
     const hidden = () => r.panel.classList.contains('d-none');
