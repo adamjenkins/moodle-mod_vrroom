@@ -64,10 +64,12 @@ const all = (one) => [one].concat(one.children.flatMap(all));
  * The list of a room without people, seen from a place in it.
  *
  * @param {Object} [presets] The rooms' own things ({'p/r': {creatures: [...]}}).
+ * @param {Object[]} [creatures] The animals the room has already.
  * @returns {Promise<Object>}
  */
-const editor = async(presets = {}) => {
-    const model = createModel({scenes: [{id: 's', environment: {type: 'pack', pack: 'p', room: 'r'}, characters: []}], graph: {}});
+const editor = async(presets = {}, creatures = undefined) => {
+    const model = createModel({scenes: [{id: 's', environment: {type: 'pack', pack: 'p', room: 'r'}, characters: [],
+        creatures: creatures}], graph: {}});
     const region = make('div');
     region.querySelector = (what) => all(region).find((one) => `[data-key="${one.dataset.key}"]` === what) || null;
     document.activeElement = null;
@@ -137,4 +139,14 @@ test('words are read with commas of any script, three at most, 40 letters each',
     assert.deepEqual(wordsFrom('こんにちは、おはよう，Hi'), ['こんにちは', 'おはよう', 'Hi']);
     assert.deepEqual(wordsFrom('  '), []);
     assert.equal(wordsFrom('x'.repeat(60))[0].length, 40);
+});
+
+test('bug: the own cat of surroundings that were changed is listed as not in this room, not as a cat', async() => {
+    const e = await editor({}, [{template: 'tama', coat: 'black'}]);
+    const [first, second] = e.options('0|kind');
+    assert.deepEqual(first, ['', 'Not in these surroundings']);
+    assert.equal(second[0], 'cat');
+    assert.equal(e.key('0|coat'), null, 'and no coat to choose');
+    e.choose('0|kind', 'cat');
+    assert.deepEqual(e.stored(), [{kind: 'cat', position: [1.23, 0, -2], coat: 'surprise'}], 'a cat chosen comes');
 });

@@ -41,6 +41,21 @@ const BETWEEN = 0.1;
 const turn = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle));
 
 /**
+ * What is open in the room, for the bag to stand beside: a talk, else a question or a message.
+ *
+ * @param {Object|null} talk The talk's card (xrtalk.js).
+ * @param {Object|null} panels The room's panels (xrpanel.js).
+ * @returns {Object|null} placeBag()'s taken
+ */
+export const openInRoom = (talk, panels) => {
+    const at = talk && talk.where();
+    if (at || !panels || !panels.isOpen()) {
+        return at || null;
+    }
+    return panels.where();
+};
+
+/**
  * Where the card stands: straight ahead; beside an open talk on the other side of the speaker's head; beside anything else that
  * is open on the side the visitor looks to.
  *

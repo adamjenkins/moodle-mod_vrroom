@@ -78,7 +78,7 @@ const STRINGS = ['editorcharacterai', 'editorcharacterai_help', 'editorcharacter
     'editorpositiony', 'editorpositionz', 'editoryaw',
     'editorcharacters', 'editorcharacters_help', 'editorcharacteradd', 'editorcharactername',
     'editorcharactercostume', 'editorcharacterplace', 'editorcharacterhere', 'editorcharacterline', 'editorcharacterremove',
-    'editorcharacterdefaultline', 'editorcharacterstaff', 'editorcats', 'editorcats_help', 'editoranimaladd',
+    'editorcharacterdefaultline', 'editorcharacterstaff', 'editorcats', 'editorcats_help', 'editoranimaladd', 'editoranimalgone',
     'editoranimalhere', 'editoranimaln', 'editoranimalperch', 'editoranimalperches', 'editoranimalperchremove',
     'editoranimalremove', 'editoranimalroom', 'editoranimalwords', 'editorcatcoat', 'editorcatsurprise',
     'editorconversation', 'editorconversationlines', 'editorlinetext',
@@ -591,6 +591,11 @@ export const init = (region, model, context, deps) => {
         kinds.className = 'form-select form-select-sm';
         kinds.dataset.region = 'vrroom-animal-kind';
         kinds.dataset.key = `animal|${i}|kind`;
+        // The own animal of surroundings the room no longer has: nobody sees it, until a kind is chosen.
+        const gone = !animal.kind && !template;
+        if (gone) {
+            kinds.add(new Option(str.editoranimalgone, '', false, true));
+        }
         templates.forEach((t) => kinds.add(new Option(str.editoranimalroom.replace('{$a}', catnames[t.kind] || t.kind),
             'room:' + t.name, false, !animal.kind && animal.template === t.name)));
         Object.keys(ANIMALS).forEach((k) => kinds.add(new Option(catnames[k] || k, k, false, animal.kind === k)));
@@ -609,7 +614,7 @@ export const init = (region, model, context, deps) => {
         coat.addEventListener('change', () => setCats((list) => {
             list[i].coat = coat.value;
         }));
-        row.append(field(name, kinds), field(name + ' · ' + str.editorcatcoat, coat));
+        row.append(field(name, kinds), ...(gone ? [] : [field(name + ' · ' + str.editorcatcoat, coat)]));
         if (animal.kind) {
             row.append(button(str.editoranimalhere, 'vrroom-animal-here', `animal|${i}|here`, () => setCats((list) => {
                 list[i].position = hereNow();

@@ -38,7 +38,7 @@ document.createElementNS = (ns, tag) => make(tag);
 document.documentElement = {getAttribute: () => 'ltr'};
 
 const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
-const {createXrBag, placeBag} = await import('../../runtime/builtin/amd/src/xrbag.js');
+const {createXrBag, openInRoom, placeBag} = await import('../../runtime/builtin/amd/src/xrbag.js');
 const {placeTalk} = await import('../../runtime/builtin/amd/src/xrtalk.js');
 const {createNotes} = await import('../../runtime/builtin/amd/src/notes.js');
 const {createInventory} = await import('../../runtime/builtin/amd/src/panels.js');
@@ -223,4 +223,29 @@ test('bug: in the list view a note that a rule gives and shows at once is read o
     view.show('card');
     await settled();
     assert.equal(said[1], 'Biscuit\'s card: Age: 4\nWeight: 12 kg');
+});
+
+test('bug: in a headset the notes open beside an announcement that is still there, not through it', () => {
+    const where = {at: [0, 1.5, -1], half: 0.4};
+    const panels = {isOpen: () => true, isMessage: () => true, where: () => where};
+    assert.equal(openInRoom(null, panels), where);
+    assert.equal(openInRoom({where: () => null}, Object.assign({}, panels, {isMessage: () => false})), where, 'a question');
+    const talk = {at: [1, 1.5, 0], side: 1};
+    assert.equal(openInRoom({where: () => talk}, panels), talk, 'a talk before all');
+    assert.equal(openInRoom(null, Object.assign({}, panels, {isOpen: () => false})), null);
+    assert.equal(openInRoom(null, null), null);
+});
+
+test('bug: a note shown keeps its mark and the keyboard when something is given meanwhile', () => {
+    const [root, stage] = [element(), element()];
+    const at = {items: [CARD]};
+    const inventory = createInventory(root, stage, {hasItems: () => true, getItems: () => at.items}, {});
+    inventory.show('card');
+    const before = document.activeElement;
+    at.items = [CARD, STORY];
+    inventory.update();
+    const note = document.activeElement;
+    assert.equal(note.dataset.item, 'card');
+    assert.notEqual(note, before, 'the note drawn now');
+    assert.ok(note.classList.contains('vrroom-item-shown'));
 });

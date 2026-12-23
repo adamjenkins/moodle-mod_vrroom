@@ -38,7 +38,7 @@ import {keyOf, labelOf} from 'mod_vrroom/editor_labels-lazy';
 import {exhibitKey, findRef, findScene, swapRoomExhibits} from 'mod_vrroom/editor_model-lazy';
 import {assetsOfKind, findAsset, parseKey, refKey, toRef} from 'mod_vrroom/editor_assets-lazy';
 import {boundsOf, envKey, fitToEnvironment, keepInside, moveStation} from 'mod_vrroom/editor_layout-lazy';
-import {LIMITS, dropPlacements, isPhotoScene, makePhotoScene, placementOf, setPlacement} from 'mod_vrroom/editor_photo-lazy';
+import {LIMITS, dropPlacements, isPhotoScene, makePhotoScene, photoBlockers, placementOf, setPlacement} from 'mod_vrroom/editor_photo-lazy';
 import {KIND as ROOMLABEL, MAX_COORD, MAX_SIZE, MAX_TEXT, MIN_SIZE, clampSize, setLabelField}
     from 'mod_vrroom/editor_roomlabels-lazy';
 
@@ -526,7 +526,7 @@ const start = (container, model, context, str) => {
     let destroyed = false;
     let renderid = 0;
     // What the last apply() had to do on its own (set while a change is applied, read right after).
-    let report = {clamped: false, fitted: null};
+    let report = {clamped: false, fitted: null, blockers: []};
     // Where things were in each of the surroundings this editor has left (fitToEnvironment()'s memory), per room.
     const placememory = new Map();
     // Id of the field to focus once the next drawing is done (focusField()).
@@ -1358,6 +1358,7 @@ const start = (container, model, context, str) => {
     const applyEnvironment = (scene, value) => {
         if (value.startsWith('photo:')) {
             const ref = parseKey(value.slice(6));
+            report.blockers = photoBlockers(scene);
             return ref ? makePhotoScene(scene, ref) : false;
         }
         const wasphoto = isPhotoScene(scene);
@@ -1454,8 +1455,11 @@ const start = (container, model, context, str) => {
      * @returns {boolean} Whether anything changed.
      */
     const transactAndReport = (label, mutate, name) => {
-        report = {clamped: false, fitted: null};
+        report = {clamped: false, fitted: null, blockers: []};
         const changed = model.transact(label, mutate);
+        if (!changed && report.blockers.length && context.actions.photoBlocked) {
+            context.actions.photoBlocked(report.blockers.map((item) => displayName(item)));
+        }
         if (changed && report.clamped && context.actions.keptInside) {
             context.actions.keptInside([name]);
         }
@@ -1464,7 +1468,7 @@ const start = (container, model, context, str) => {
                 moved: report.fitted.moved.map((m) => displayName(m.object)),
                 restored: report.fitted.restored.map((o) => displayName(o))});
         }
-        report = {clamped: false, fitted: null};
+        report = {clamped: false, fitted: null, blockers: []};
         return changed;
     };
 

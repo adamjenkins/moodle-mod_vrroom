@@ -1022,19 +1022,6 @@ const run = (p) => { // eslint-disable-line complexity
         }
     };
 
-    /**
-     * What is open in the room, for the bag to stand beside: a talk, else a question.
-     *
-     * @returns {Object|null} placeBag()'s taken
-     */
-    const openInRoom = () => {
-        const talk = xrtalk && xrtalk.where();
-        if (talk || !xrpanels || !xrpanels.isOpen() || xrpanels.isMessage()) {
-            return talk || null;
-        }
-        return xrpanels.where();
-    };
-
     /** Open or close the bag in the room. @returns {boolean} whether there is one (in XR). */
     const toggleXrBag = () => {
         if (!xrbag) {
@@ -4993,7 +4980,7 @@ const run = (p) => { // eslint-disable-line complexity
             }
             if (inventory) {
                 xrbag = createXrBag(THREE, {parent: scene3, camera: camera, floor: () => walkerFeet()[1],
-                    items: () => session.getItems(), taken: openInRoom, clear: openBetween, words: () => inventory.words()});
+                    items: () => session.getItems(), taken: () => openInRoom(xrtalk, xrpanels), clear: openBetween, words: () => inventory.words()});
             }
             ensureXrPanels().then(() => {
                 if (xrmode && !placed) {

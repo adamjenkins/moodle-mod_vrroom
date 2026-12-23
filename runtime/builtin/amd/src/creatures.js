@@ -92,6 +92,11 @@ const PLEASED = 5;
 const ROUND = 1.5;
 /** @var {number} How often a parrot with words says one when somebody comes near, or while it sits (0 to 1). */
 const TALKS = 0.4;
+/**
+ * @var {number[]} What is sent for an animal that talks, by which of its (up to three) words it says: "talk", and two
+ * numbers from the end of those a relay passes on (0 to 31), clear of STATES, which grows from the front.
+ */
+const TALKING = Object.freeze([STATES.indexOf('talk'), 30, 31]);
 /** @var {number} Its word is shown to a visitor this near (m). */
 const HEARD = 6;
 
@@ -255,7 +260,7 @@ export const createCreatures = (THREE, env) => {
     };
 
     /**
-     * Show the next of a creature's words over it, to a visitor who is near.
+     * Show the word a creature is saying over it, to a visitor who is near.
      *
      * @param {Object} c The creature.
      */
@@ -267,8 +272,8 @@ export const createCreatures = (THREE, env) => {
             return;
         }
         hush(c);
-        c.word = createWord(THREE, String(words[c.said % words.length]));
-        c.said++;
+        const text = String(words[c.saying % words.length]);
+        c.word = Object.assign(createWord(THREE, text), {text: text});
         c.worduntil = c.clock + STAYS;
         c.word.object.position.set(at[0], at[1] + 0.5, at[2]);
         room.root.add(c.word.object);
@@ -283,6 +288,8 @@ export const createCreatures = (THREE, env) => {
     const talk = (c, target) => {
         c.body.setState('talk', target ? {target: target} : {});
         c.talkuntil = c.clock + STAYS;
+        // The next of its words, near or not: in a live room others may be near.
+        c.saying = c.said++ % Math.max(1, (c.def.says || []).length);
         showWord(c);
     };
 
@@ -851,7 +858,8 @@ export const createCreatures = (THREE, env) => {
         const shown = c.body.status().position || c.position;
         let yaw = Math.round(((c.yaw * 180 / Math.PI) % 360 + 540) % 360 - 180);
         yaw = Math.max(-180, Math.min(180, yaw));
-        const st = Math.max(0, STATES.indexOf(c.body.status().state));
+        const state = c.body.status().state;
+        const st = (state === 'talk' && TALKING[c.saying]) || Math.max(0, STATES.indexOf(state));
         return [c.def.name, shown[0], shown[1], shown[2], yaw, Math.min(31, st)];
     });
 
@@ -893,9 +901,11 @@ export const createCreatures = (THREE, env) => {
                 c.position = c.position.map((v, i) => v + (r.position[i] - v) * f);
             }
             c.yaw = r.yaw;
-            const name = STATES[r.st] || 'stand';
-            if (name !== c.shownstate) {
+            const word = TALKING.indexOf(r.st);
+            const name = word >= 0 ? 'talk' : STATES[r.st] || 'stand';
+            if (name !== c.shownstate || (word >= 0 && word !== c.saying)) {
                 c.shownstate = name;
+                c.saying = Math.max(0, word);
                 if (name === 'run') {
                     c.body.setState('run', {flee: true});
                 } else if (name === 'jump' || name === 'walk' || name === 'trot') {
@@ -1197,7 +1207,7 @@ export const createCreatures = (THREE, env) => {
             const stands = (def.perches || []).filter((pl) => pl.stand).map((pl) => createStand(THREE, pl.stand));
             stands.forEach((stand) => room.root.add(stand.object));
             const c = {def: def, body: body, ways: ways, stands: stands, word: null, worduntil: 0, talkuntil: 0,
-                said: 0, rnd: random(def.name + ':' + i), position: def.home.slice(), yaw: 0,
+                said: 0, saying: 0, rnd: random(def.name + ':' + i), position: def.home.slice(), yaw: 0,
                 mode: 'start', clock: 0, until: 0, path: null, then: null, perch: null, landed: null, goal: null,
                 speed: 0.5, fleeing: false, fails: 0, calmuntil: 0, glanced: false, remote: null,
                 watch: createChaseWatch(def.behaviour), stall: createStallWatch(), goalend: null, chaser: null,
@@ -1366,7 +1376,8 @@ export const createCreatures = (THREE, env) => {
          * @returns {Object[]} [{name, mode, position, perch (where it sits, or null), state}]
          */
         list: () => creatures.map((c) => ({name: c.def.name, mode: c.mode, position: c.position.slice(),
-            perch: c.perch ? c.perch.slice() : null, state: c.body.status().state, levels: room ? room.levels.slice() : [],
+            perch: c.perch ? c.perch.slice() : null, state: c.body.status().state,
+            word: c.word ? c.word.text : '', levels: room ? room.levels.slice() : [],
             refuge: c.lastrefuge || null})),
 
         /**

@@ -265,3 +265,33 @@ test('bug: an animal placed in a yard lower than the room\'s floors goes about t
     assert.ok(outdoors > 600, 'in the yard for ' + outdoors + ' of the last 3000 frames');
     assert.ok(moved > 5, 'it goes about: ' + moved.toFixed(1) + ' m');
 });
+
+test('bug: in a live room everybody sees the word that the parrot says', async() => {
+    // A canvas to write the word on; only its being there matters.
+    const pen = new Proxy({}, {get: (target, key) => (key === 'measureText' ? () => ({width: 40}) : () => undefined), set: () => true});
+    globalThis.document = Object.assign({}, globalThis.document, {createElement: () => ({getContext: () => pen, width: 0, height: 0})});
+    const own = [{kind: 'parrot', position: [0, 0, 0], says: ['One', 'Two', 'Three']}];
+    let sent = null;
+    let near = false;
+    const driver = await placed(own, {publish: (list) => {
+        sent = list || sent;
+    }, people: () => [{id: 'me', pos: near ? [1, 0, 1] : [60, 0, 60]}]}, HANDLE, [[0, 0, 0], [2, 0, 2]]);
+    const other = await placed(own, {drives: () => false, people: () => [{id: 'you', pos: [1, 0, 1]}]}, HANDLE,
+        [[0, 0, 0], [2, 0, 2]]);
+    const heard = [];
+    let last = '';
+    for (let i = 1; i < 40000; i++) {
+        near = i > 8000;
+        driver.creatures.update(0.05, i * 50);
+        other.creatures.applyRemote(sent);
+        other.creatures.update(0.05, i * 50);
+        const [mine, theirs] = [driver, other].map((one) => one.creatures.list()[0].word);
+        if (near && theirs && mine && theirs !== last) {
+            heard.push([mine, theirs]);
+        }
+        last = theirs;
+    }
+    assert.ok(heard.length > 3, 'it spoke: ' + heard.length);
+    assert.deepEqual(heard.filter(([mine, theirs]) => mine !== theirs), []);
+    assert.equal(new Set(heard.map(([mine]) => mine)).size, 3, 'each of its words');
+});

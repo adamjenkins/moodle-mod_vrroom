@@ -839,7 +839,17 @@ export const createInventory = (root, stage, session, options = {}) => {
         empty.textContent = words.empty;
         empty.hidden = n > 0;
         list.hidden = n === 0;
+        // A note that stands out stays so, with the keyboard on it, though the list is drawn anew.
+        const shown = Array.from(list.children).find((one) => one.classList.contains('vrroom-item-shown'));
+        const focused = !!shown && document.activeElement === shown;
         fillItemList(list, held);
+        const again = shown && Array.from(list.children).find((one) => one.dataset.item === shown.dataset.item);
+        if (again) {
+            markItem(again);
+        }
+        if (focused) {
+            (again || heading).focus({preventScroll: true});
+        }
     };
     const update = () => {
         const had = new Set(held.map((item) => item.id));
