@@ -422,6 +422,10 @@ JSON
         }
         $scene['characters'] = $person($line, ['leads' => 1]);
         $this->assertSame([get_string('scenecheck_leads', 'mod_vrroom', 'characters[0]')], scene_validator::validate($scene));
+        $scene['characters'] = $person($line, ['guide' => true]);
+        $this->assertSame([], scene_validator::validate($scene));
+        $scene['characters'] = $person($line, ['guide' => 'yes']);
+        $this->assertSame([get_string('scenecheck_guide', 'mod_vrroom', 'characters[0]')], scene_validator::validate($scene));
         $wrong = [
             'to a spot' => ['point' => [1, 0, 1]] + $line,
             'to nothing' => array_diff_key($line, ['point' => 1]),

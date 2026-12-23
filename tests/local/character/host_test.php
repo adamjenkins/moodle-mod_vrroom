@@ -459,6 +459,70 @@ final class host_test extends \advanced_testcase {
     }
 
     /**
+     * Where the student is in the story: tasks done (the newest first), things carried, people met, the next open main task for
+     * a guide only, and whether a character's own goal still waits. Nothing for a preview or another activity's attempt.
+     *
+     * @return void
+     */
+    public function test_story(): void {
+        global $DB;
+        $fx = $this->setup_activity(self::character(['guide' => true]));
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $fx->vrroom->id], '*', IGNORE_MULTIPLE);
+        $scene = json_decode($row->scenejson, true);
+        $scene['interactables'][] = ['id' => 't-vase', 'kind' => 'hotspot', 'name' => 'The blue vase', 'position' => [0, 1, 0]];
+        $scene['characters'][] = array_merge(self::character(), ['id' => 'c-other', 'name' => 'Ana', 'dialogue' => ['start' => 'a',
+            'lines' => ['a' => ['text' => 'Listen.', 'replies' => [['text' => 'Yes.', 'end' => 'Told']]]]]]);
+        $scene['items'] = [['id' => 'coin', 'name' => 'A coin', 'text' => 'Silver.'], ['id' => 'key', 'name' => 'A key']];
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+        $graph = instance_manager::get_graph((int)$fx->vrroom->id);
+        $task = fn(string $id, string $title, string $target, array $more = []): array => $more + ['id' => $id,
+            'type' => 'interact', 'title' => $title, 'target' => $target, 'points' => 1, 'required' => true];
+        $graph['objectives'] = [
+            $task('side', 'A side task', 't-vase', ['required' => false]),
+            $task('meet', 'Hear Ana out', 'c-other-Told'),
+            $task('find', 'Find the vase', 't-vase'),
+            $task('ask', 'Tell the officer', 'c-officer-goal', ['unlock' => ['after' => ['meet', 'find']]]),
+            $task('last', 'Say goodbye to Ana', 'c-other-goal', ['unlock' => ['after' => ['ask']]]),
+        ];
+        $graph['rules'] = [['id' => 'r', 'on' => ['on' => 'objective_completed', 'objective' => 'meet'],
+            'actions' => [['do' => 'give', 'item' => 'coin']]]];
+        $DB->set_field('vrroom', 'graphjson', json_encode($graph), ['id' => $fx->vrroom->id]);
+        $DB->set_field('vrroom_graphs', 'graphjson', json_encode($graph), ['vrroomid' => $fx->vrroom->id]);
+        [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id);
+
+        $story = host::story($fx->cm, 'c-officer', $attempt);
+        $this->assertSame([[], [], [], ''], [$story['done'], $story['carries'], $story['met'], $story['ending']]);
+        $this->assertSame('Hear Ana out', $story['next']['title'], 'a side task is not what comes next');
+        $this->assertSame(
+            ['c-other', 'Ana', true, false],
+            [$story['next']['target'], $story['next']['name'], $story['next']['here'], $story['next']['self']]
+        );
+        $this->assertTrue($story['guide']);
+        $this->assertTrue($story['waits']);
+
+        // The thing is found before Ana is heard: the newest first is not the author's order.
+        $this->assertTrue($this->browser_says($fx, (int)$attempt->id, 't-vase'));
+        $this->assertTrue($this->browser_says($fx, (int)$attempt->id, 'c-other-Told'));
+        $story = host::story($fx->cm, 'c-officer', $attempt);
+        $this->assertSame(['Hear Ana out', 'Find the vase', 'A side task'], $story['done']);
+        $this->assertSame([['name' => 'A coin', 'text' => 'Silver.']], $story['carries']);
+        $this->assertSame([['name' => 'Ana', 'ending' => 'Told']], $story['met']);
+        $this->assertSame(['Tell the officer', true], [$story['next']['title'], $story['next']['self']]);
+        $this->assertFalse($story['waits']);
+
+        // Somebody who is no guide is not told what comes next, only who knows it.
+        $other = host::story($fx->cm, 'c-other', $attempt);
+        $this->assertSame([false, null, true, 'Told'], [$other['guide'], $other['next'], $other['waits'], $other['ending']]);
+        $this->assertCount(1, $other['guides']);
+        $this->assertSame([], $other['met']);
+
+        $this->assertNull(host::story($fx->cm, 'c-officer', null));
+        $this->assertNull(host::story($fx->cm, 'c-nobody', $attempt));
+        $elsewhere = $this->setup_activity(self::character(['guide' => true]));
+        $this->assertNull(host::story($elsewhere->cm, 'c-officer', $attempt), 'an attempt of another activity');
+    }
+
+    /**
      * record_ending() refuses a character that is not in the activity and an ending that is not an id, and records
      * nothing for an attempt that is not open.
      *

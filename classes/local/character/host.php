@@ -368,9 +368,9 @@ final class host {
 
     /**
      * What a character may point at now: ids of zones, things and people of its own scene in this activity. Empty for a
-     * character that does not give directions, is not in the activity, or for an attempt of another activity. The targets
-     * of find-it tasks not done yet are left out, as is what the attempt has hidden; with no attempt (a teacher's
-     * preview) no task is done.
+     * character that neither gives directions nor is a guide, is not in the activity, or for an attempt of another
+     * activity. The targets of find-it tasks not done yet are left out, as is what the attempt has hidden; with no attempt
+     * (a teacher's preview) no task is done.
      *
      * The caller (a brain's web service) has already checked the user, the capability and the attempt.
      *
@@ -390,7 +390,7 @@ final class host {
                 if ((string)($character['id'] ?? '') !== $characterid) {
                     continue;
                 }
-                if (($character['directions'] ?? false) !== true) {
+                if (($character['directions'] ?? false) !== true && ($character['guide'] ?? false) !== true) {
                     return [];
                 }
                 if ($attempt === null) {
@@ -411,6 +411,21 @@ final class host {
             }
         }
         return [];
+    }
+
+    /**
+     * Where a student is in the story, for the prompt of a character a brain runs: the tasks done, what they carry, whom they
+     * talked to, and for a guide what comes next (story::for_character()). From the server's own record only.
+     *
+     * The caller (a brain's web service) has already checked the user, the capability and the attempt.
+     *
+     * @param \cm_info $cm the activity
+     * @param string $characterid the character's id
+     * @param \stdClass|null $attempt the attempt (vrroom_attempts row); null in a preview, which has no record
+     * @return array|null null in a preview, or for a character or an attempt that is not of this activity
+     */
+    public static function story(\cm_info $cm, string $characterid, ?\stdClass $attempt): ?array {
+        return $attempt === null ? null : story::for_character((int)$cm->instance, $characterid, $attempt);
     }
 
     /** @var string[] Field types a brain's editor card may use (brain::editor_fields()). */

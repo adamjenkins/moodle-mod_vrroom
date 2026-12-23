@@ -67,7 +67,7 @@ const STRINGS = ['editorcharacterai', 'editorcharacterai_help', 'editorcharacter
     'editorcharactercostume', 'editorcharacterplace', 'editorcharacterhere', 'editorcharacterline', 'editorcharacterremove',
     'editorcharacterdefaultline', 'editorcharacterstaff', 'editorcats', 'editorcats_help', 'editorcatcount',
     'editorcatcoat', 'editorcatsurprise', 'editorcatn', 'editorconversation', 'editorconversationlines', 'editorlinetext',
-    'editorcharacterdirections', 'editorlinepoint', 'editorlinepointnone', 'editorlinepointposition',
+    'editorcharacterdirections', 'editorcharacterguide', 'editorlinepoint', 'editorlinepointnone', 'editorlinepointposition',
     'editorlinegesture', 'editorgesturenone', 'editorlineremove', 'editorlineadd', 'editorreplytext', 'editorreplygoesto',
     'editorreplyends', 'editorendingname', 'editorreplyadd', 'editorreplyremove', 'editorlineunreached', 'editorproblem_text',
     'editorproblem_long', 'editorproblem_ending', 'editorproblem_next', 'editorbubblepreview', 'editorpreviewrestart',
@@ -491,7 +491,7 @@ export const init = (region, model, context, deps) => {
                 c.dialogue.lines[normalise(c.dialogue).start].text = value;
             } else if (['routine', 'addpoint', 'pointat', 'pointcoord', 'removepoint', 'pause'].includes(field)) {
                 return editRoutine(c, field, value);
-            } else if (field === 'directions' || field === 'leads') {
+            } else if (field === 'directions' || field === 'leads' || field === 'guide') {
                 c[field] = value === true;
             } else if (field === 'nametag') {
                 // Shown unless the teacher takes it away: nothing is stored for a name tag that shows.
@@ -1778,6 +1778,12 @@ export const init = (region, model, context, deps) => {
             leads.checked = c.leads === true;
             leads.dataset.key = `${c.id}|leads`;
             leads.addEventListener('change', () => edit(c.id, 'leads', leads.checked));
+            const guide = document.createElement('input');
+            guide.type = 'checkbox';
+            guide.className = 'form-check-input';
+            guide.checked = c.guide === true;
+            guide.dataset.key = `${c.id}|guide`;
+            guide.addEventListener('change', () => edit(c.id, 'guide', guide.checked));
             const nametag = document.createElement('input');
             nametag.type = 'checkbox';
             nametag.className = 'form-check-input';
@@ -1785,7 +1791,8 @@ export const init = (region, model, context, deps) => {
             nametag.dataset.key = `${c.id}|nametag`;
             nametag.addEventListener('change', () => edit(c.id, 'nametag', nametag.checked));
             li.append(field(str.editorcharacterline, line), field(str.editorcharacterdirections, directions),
-                field(str.editorcharacterleads, leads), field(str.editorcharacternametag, nametag), del);
+                field(str.editorcharacterleads, leads), field(str.editorcharacterguide, guide),
+                field(str.editorcharacternametag, nametag), del);
             const near = crowdedWith(scene.characters || [], c);
             if (near.length) {
                 const warn = document.createElement('p');

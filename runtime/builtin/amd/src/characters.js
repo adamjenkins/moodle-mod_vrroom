@@ -3099,7 +3099,7 @@ export const createCharacters = (THREE, env) => {
         const context = Object.assign({}, typeof env.brainContext === 'function' ? env.brainContext() : {},
             {characterid: String(person.data.id), name: person.name, opening: opening, places: () => {
                 // Read by the source as each line is sent; the turn may point only at one of these.
-                const places = person.data.directions === true ? placesNow(person) : [];
+                const places = person.data.directions === true || person.data.guide === true ? placesNow(person) : [];
                 sent = new Set(places.map((place) => place.id));
                 return places.map(({id, name, words: where}) => ({id: id, name: name, words: where}));
             }});

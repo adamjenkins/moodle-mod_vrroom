@@ -1273,6 +1273,10 @@ final class scene_validator {
                 // Whether they give directions ("Where is...?"); missing: no.
                 $errors[] = get_string('scenecheck_directions', 'mod_vrroom', $where);
             }
+            if (array_key_exists('guide', $c) && !is_bool($c['guide'])) {
+                // Whether they know what the student is to do next and say so; missing: no.
+                $errors[] = get_string('scenecheck_guide', 'mod_vrroom', $where);
+            }
             if (array_key_exists('leads', $c) && !is_bool($c['leads'])) {
                 // Whether they walk someone to a place ("Lead the way"); missing: no, they point.
                 $errors[] = get_string('scenecheck_leads', 'mod_vrroom', $where);
