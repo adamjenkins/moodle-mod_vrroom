@@ -52,6 +52,7 @@ import * as MOTION from '../../../runtime/builtin/amd/src/live/avatarmotion-lazy
 import * as WARDROBE from '../../../runtime/builtin/amd/src/live/avatarwardrobe-lazy.js';
 import {createCreature} from '../../../runtime/builtin/amd/src/live/creature-lazy.js';
 import * as ACC from '../../../runtime/builtin/amd/src/live/avataraccessory-lazy.js';
+import * as HOLDING from '../../../runtime/builtin/amd/src/live/avatarholding-lazy.js';
 
 /** @var {number|null} The part the test file runs (avatarmodel-<part>.test.mjs, ?part=<n>), or null for all of them. */
 const WANTED = Number(new URL(import.meta.url).searchParams.get('part')) || null;
@@ -82,7 +83,8 @@ const test = (...args) => (WANTED === null || WANTED === part ? nodeTest(...args
 const DELTA = 1e-9;
 
 /** The appearance keys the face, hair, headwear and accessory modules add or extend: key → {values, default}. */
-const MODULE_KEYS = {...FACE.APPEARANCE, ...HAIR.APPEARANCE, ...WEAR.APPEARANCE, ...ACC.APPEARANCE};
+const MODULE_KEYS = {...FACE.APPEARANCE, ...HAIR.APPEARANCE, ...WEAR.APPEARANCE, ...ACC.APPEARANCE,
+    ...HOLDING.APPEARANCE};
 
 /** A full, valid appearance that differs from the default everywhere. */
 const FULL = {
@@ -132,6 +134,7 @@ const FULL = {
     wristright: 'beads',
     ankleleft: 'chain',
     ankleright: 'bells',
+    holding: 'lamp',
     metal: 'silver',
     fabric: 'teal',
 };

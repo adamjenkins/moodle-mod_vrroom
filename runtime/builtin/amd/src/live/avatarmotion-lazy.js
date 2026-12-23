@@ -2062,15 +2062,16 @@ export const actionFrame = (name, elapsed, body = {}, options = {}) => {
 /**
  * Small things people do while idle (an avatar no one is moving): name → {duration (ms), seated, standing (whether it
  * is done in a chair, standing), needs ('hat' or 'glasses': only when worn), not (flags of the fidget's context: never
- * with one of them; 'audience' there, 'nophone' and 'nowatch' in the clothes of a time without them)}.
+ * with one of them; 'audience' there, 'nophone' and 'nowatch' in the clothes of a time without them, 'holding' with
+ * something in the right hand)}.
  */
 export const FIDGETS = Object.freeze({
     wrist: Object.freeze({duration: 2400, seated: true, standing: true, not: ['nowatch']}),
-    scratch: Object.freeze({duration: 2200, seated: true, standing: true}),
-    hat: Object.freeze({duration: 1700, seated: true, standing: true, needs: 'hat'}),
-    glasses: Object.freeze({duration: 1300, seated: true, standing: true, needs: 'glasses'}),
-    fold: Object.freeze({duration: 5200, seated: true, standing: true}),
-    stretch: Object.freeze({duration: 2800, standing: true}),
+    scratch: Object.freeze({duration: 2200, seated: true, standing: true, not: ['holding']}),
+    hat: Object.freeze({duration: 1700, seated: true, standing: true, needs: 'hat', not: ['holding']}),
+    glasses: Object.freeze({duration: 1300, seated: true, standing: true, needs: 'glasses', not: ['holding']}),
+    fold: Object.freeze({duration: 5200, seated: true, standing: true, not: ['holding']}),
+    stretch: Object.freeze({duration: 2800, standing: true, not: ['holding']}),
     shift: Object.freeze({duration: 3200, standing: true}),
     settle: Object.freeze({duration: 1800, seated: true}),
     ankles: Object.freeze({duration: 7000, seated: true}),
@@ -2131,7 +2132,7 @@ const hash01 = (a, b) => {
  * @param {number} seed 0..1 (seedOf()).
  * @param {number} now Time (ms).
  * @param {Object} ctx {seated, hat, glasses, audience (seated in audience seating), nophone, nowatch (clothes of a time without a
- *     phone, a wristwatch)} (booleans).
+ *     phone, a wristwatch), holding (something in the right hand)} (booleans).
  * @returns {Object|null} {name, start (ms)}
  */
 export const fidgetAt = (seed, now, ctx = {}) => {

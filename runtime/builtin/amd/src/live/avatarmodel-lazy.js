@@ -128,6 +128,7 @@ import * as MOTION from 'vrroomruntime_builtin/live/avatarmotion-lazy';
 import {entryOf, needsTarget} from 'vrroomruntime_builtin/actions';
 import * as HANDS from 'vrroomruntime_builtin/live/avatarhands-lazy';
 import * as ACC from 'vrroomruntime_builtin/live/avataraccessory-lazy';
+import * as HOLDING from 'vrroomruntime_builtin/live/avatarholding-lazy';
 import {torsoRadiusAt, limbThickness, TORSO_DEPTH, WAIST, restPole, lastGeometry} from 'vrroomruntime_builtin/live/avatarbody-lazy';
 
 /** Schema name of the appearance document. */
@@ -247,7 +248,7 @@ const BASE_CHOICES = Object.freeze({
 
 /** Appearance keys of the face, hair and headwear modules: key → {values, default}. */
 const MODULE_KEYS = Object.freeze(Object.assign({}, FACE.APPEARANCE, HAIR.APPEARANCE, WEAR.APPEARANCE,
-    ACC.APPEARANCE));
+    ACC.APPEARANCE, HOLDING.APPEARANCE));
 
 /**
  * The allowed values of each choice of the appearance document: the first versions' values, the
@@ -3173,6 +3174,9 @@ export const createAvatar = (THREE, appearance, options) => {
     let seatweight = 0;
     // The way of sitting now (MOTION.seatPostureAt(): {from, to, k}), set at each placement.
     let posture = null;
+    // What the right hand holds (HOLDING.buildHolding()), or null, and how much the arm has it out now (0..1).
+    let inhand = null;
+    let inhandout = 0;
     // The ways of sitting as somebody in a skirt sits (skirtWay()), and whether this person wears one.
     const skirtways = new Map();
     const wears = (costumes) => !!look && costumes.indexOf(look.outfit) >= 0;
@@ -4998,6 +5002,14 @@ export const createAvatar = (THREE, appearance, options) => {
         }
         accessories = look ? ACC.buildAccessories(kit(), look, {body: BODIES[bodyshape] || BODIES.capsule, shape: shape,
             accent: accentcss, torso: torso ? torso.group : null, head: headparts, root: group}) : null;
+        // What the right hand holds (live/avatarholding-lazy), shown by gestureHand().
+        if (inhand) {
+            inhand.group.removeFromParent();
+        }
+        inhand = look ? HOLDING.buildHolding(kit(), look.holding, accentcss) : null;
+        if (inhand) {
+            hands[1].holder.add(inhand.group);
+        }
         // A drawn face lies on the skin, bent with the face; the face screen is a device, a plain rounded
         // rectangle standing in front of the face, not bent to its outline.
         const bent = !!look && look.face === 'drawn';
@@ -5757,6 +5769,36 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
+     * Where the right arm is for what the hand holds.
+     *
+     * @returns {Object} A target for reachHand().
+     */
+    function holdingArm() {
+        const spec = BODIES[bodyshape] || BODIES.capsule;
+        const sp = shoulderPoint(spec, 0);
+        return inhand.arm({shoulder: [Math.abs(sp[0]), sp[1], sp[2]], reach: armReach(), front: torsoFront(look)});
+    }
+
+    /**
+     * What the hand holds, upright as the person stands, where the closed fingers are; put away while the hand does
+     * something else. After the arms: a wrist only bends so far, and turns the hand.
+     *
+     * @param {boolean} immersive The peer is in VR, MR or AR (the hand is their own).
+     * @param {number} at Now (ms).
+     */
+    function placeHolding(immersive, at) {
+        const hand = hands[1];
+        const away = immersive || dance || actframe || inhandout < 0.6 || holds[1].weight > 0 || raiseAmount(at) > 0.2 ||
+            gesturesNow(at).some((g) => handTargets(hand, at).length > 1 && g.left > 0.2);
+        inhand.group.visible = !away && hand.holder.visible;
+        if (inhand.group.visible) {
+            inhand.group.position.set(HOLD.palm[0], HOLD.palm[1], HOLD.palm[2]);
+            inhand.group.quaternion.copy(hand.holder.quaternion).invert()
+                .multiply(yawturn.setFromAxisAngle(yaxis, bodyyaw));
+        }
+    }
+
+    /**
      * What a hand reaches for this frame, one over the other (the last on top): a move's alone; else a fidget's (which
      * goes round the shoulder: arc) or, the right hand, the talking loop's, then the gestures'.
      *
@@ -5772,8 +5814,14 @@ export const createAvatar = (THREE, appearance, options) => {
             return [{target: danceframe.hands[hand.side], weight: danceframe.weight, arc: 0}];
         }
         const reaches = [];
-        const talks = hand.side === 1 && !reducedMotion() ? talkAmount(at) : 0;
-        if (talks < 1 && idleframe && idleframe.hands[hand.side]) {
+        inhandout = hand.side === 1 ? 1 - seatweight : inhandout;
+        const full = hand.side === 1 && inhand && inhandout > 0;
+        if (full) {
+            reaches.push({target: holdingArm(), weight: inhandout, arc: 0});
+        }
+        // A hand with something in it does not fidget or talk along.
+        const talks = hand.side === 1 && !reducedMotion() && !full ? talkAmount(at) : 0;
+        if (talks < 1 && !full && idleframe && idleframe.hands[hand.side]) {
             const target = idleframe.hands[hand.side];
             reaches.push({target: target, weight: idleframe.weight, arc: Number(target.arc) || 0});
         }
@@ -6010,12 +6058,13 @@ export const createAvatar = (THREE, appearance, options) => {
      * What the fidgets may use: seated or standing, a hat, glasses, whether the seat is audience seating, and whether the
      * clothes are of a time without phones (and without a pocket watch to take out instead) or wristwatches.
      *
-     * @returns {Object} {seated, hat, glasses, audience, nophone, nowatch}
+     * @returns {Object} {seated, hat, glasses, audience, nophone, nowatch, holding}
      */
     function fidgetContext() {
         const glasses = !!look && ((look.eyewear && look.eyewear !== 'none') || look.glasses === true);
         return {seated: !!seat, hat: !!(builthat || modelhat), glasses: glasses, audience: !!(seat && seat.audience),
-            nophone: wears(WARDROBE.BEFORE_PHONES) && !wears(WARDROBE.POCKET_WATCHES), nowatch: wears(WARDROBE.BEFORE_WATCHES)};
+            nophone: wears(WARDROBE.BEFORE_PHONES) && !wears(WARDROBE.POCKET_WATCHES), nowatch: wears(WARDROBE.BEFORE_WATCHES),
+            holding: !!inhand && !seat};
     }
 
     /**
@@ -7910,6 +7959,9 @@ export const createAvatar = (THREE, appearance, options) => {
                     // The torso's sideways tilt (the idle weight shift and a move's), as torso.update() turns it.
                     tilt: bodyIdle(idle, depth, sway).tilt + (Number(tilt) || 0)});
             }
+        }
+        if (inhand) {
+            placeHolding(immersive, now());
         }
     }
 
