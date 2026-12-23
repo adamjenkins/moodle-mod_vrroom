@@ -15,7 +15,8 @@
 
 /**
  * The amber rim round what is pointed at (vrroomruntime_builtin/stations): a machine whose grips are within reach of the mouse
- * or finger has none, its grips light up themselves; from a distance, in a headset and round anything else it stays.
+ * or finger has none, its grips light up themselves; from a distance, in a headset and round anything else it stays. Whoever
+ * walks by keyboard sees it round the exhibit in the middle of the view, the one that Enter opens.
  *
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -52,12 +53,19 @@ const room = (how) => {
         stage: {classList: {contains: () => !!how.touch}, appendChild: () => undefined}, getHandle: () => handle, pick: () => at,
         reach: () => 6, isXr: () => !!how.xr, onComplete: () => undefined, announce: () => undefined, openZones: () => [],
         inHand: (item) => item.id === 'machine' && how.reachable()});
+    const rims = () => {
+        stations.update(1, []);
+        return scene3.getObjectByName('vrroom-outline').children.length;
+    };
     return {point: (id) => {
         at = id ? {id, kind: 'exhibit'} : null;
         listeners.pointermove({pointerType: 'mouse', clientX: 50, clientY: 50});
-        stations.update(1, []);
-        return scene3.getObjectByName('vrroom-outline').children.length;
-    }};
+        return rims();
+    }, press: (key, id, kind = 'exhibit') => {
+        at = id ? {id, kind} : null;
+        (listeners.keydown || (() => undefined))({key, code: key});
+        return rims();
+    }, cursor: () => canvas.style.cursor};
 };
 
 test('a machine within reach of the mouse has no rim, a vase has', () => {
@@ -80,4 +88,18 @@ test('from a distance the machine has its rim, and loses it as one comes near', 
     assert.equal(point('machine'), 0);
     near = false;
     assert.equal(point('machine'), 1);
+});
+
+test('by keyboard the exhibit in the middle has its rim, near too, until the mouse moves', () => {
+    const {point, press, cursor} = room({reachable: () => true});
+    assert.equal(press('ArrowUp', 'machine'), 1);
+    assert.notEqual(cursor(), 'pointer');
+    assert.equal(point('machine'), 0, 'the mouse sees the grips');
+    assert.equal(press('w', 'machine'), 1);
+    assert.equal(press('w', null), 0, 'nothing in the middle');
+});
+
+test('by keyboard only exhibits get a rim, and a finger\'s screen keeps its own', () => {
+    assert.equal(room({reachable: () => true}).press('ArrowUp', 'vase', 'model'), 0);
+    assert.equal(room({touch: true, reachable: () => true}).press('ArrowUp', 'machine'), 1);
 });

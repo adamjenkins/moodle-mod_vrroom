@@ -131,6 +131,8 @@ export const createStations = (THREE, env) => {
 
     // The pointer over the canvas (mouse or pen), as normalised device coordinates, or null.
     let ndc = null;
+    // Whether the room is worked by the keyboard now: a key was the last thing used, not the mouse.
+    let bykey = false;
     let hoverclock = 0;
     // What is outlined now: {handle, id} of the item (bare: it has no outline of its own), and its hulls.
     let hovered = {handle: null, id: null, bare: false};
@@ -146,6 +148,7 @@ export const createStations = (THREE, env) => {
     });
 
     const onPointerMove = (e) => {
+        bykey = false;
         if (e.pointerType === 'touch') {
             return;
         }
@@ -158,8 +161,13 @@ export const createStations = (THREE, env) => {
     const onPointerLeave = () => {
         ndc = null;
     };
+    const onKeyDown = () => {
+        bykey = true;
+    };
     canvas.addEventListener('pointermove', onPointerMove);
+    canvas.addEventListener('pointerdown', onPointerMove);
     canvas.addEventListener('pointerleave', onPointerLeave);
+    canvas.addEventListener('keydown', onKeyDown);
 
     // The done card: a small glass card in the middle of the view for CARD_TIME.
     let card = null;
@@ -277,8 +285,9 @@ export const createStations = (THREE, env) => {
             canvas.style.cursor = mouse ? 'pointer' : '';
             cursorset = mouse;
         }
-        // Whoever steps up to a machine, or back from it, points at the same item still.
-        const bare = !!item && typeof env.inHand === 'function' && !!env.inHand(item);
+        // Whoever steps up to a machine, or back from it, points at the same item still. By keyboard nothing else shows which
+        // one Enter opens, so there it always has its outline.
+        const bare = !!item && !bykey && typeof env.inHand === 'function' && !!env.inHand(item);
         if (hovered.handle === handle && hovered.id === id && hovered.bare === bare) {
             return;
         }
@@ -317,7 +326,10 @@ export const createStations = (THREE, env) => {
             (document.pointerLockElement && document.pointerLockElement === canvas);
         let item = null;
         try {
-            if (gaze) {
+            if (bykey && !gaze) {
+                const middle = env.pick({x: 0, y: 0}, env.reach());
+                item = middle && middle.kind === 'exhibit' ? middle : null;
+            } else if (gaze) {
                 item = env.pick({x: 0, y: 0}, env.reach());
             } else if (ndc) {
                 item = env.pick(ndc, Infinity);
@@ -325,7 +337,7 @@ export const createStations = (THREE, env) => {
         } catch (error) {
             item = null;
         }
-        setHover(handle, item, !!item && !gaze);
+        setHover(handle, item, !!item && !gaze && !bykey);
         followOutline();
     };
 
@@ -553,6 +565,8 @@ export const createStations = (THREE, env) => {
             disposed = true;
             canvas.removeEventListener('pointermove', onPointerMove);
             canvas.removeEventListener('pointerleave', onPointerLeave);
+            canvas.removeEventListener('pointerdown', onPointerMove);
+            canvas.removeEventListener('keydown', onKeyDown);
             if (cursorset) {
                 canvas.style.cursor = '';
             }

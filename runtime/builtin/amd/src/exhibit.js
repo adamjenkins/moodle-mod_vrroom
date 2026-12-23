@@ -78,6 +78,9 @@ const SIM_SEND_EVERY = 250;
 /** @var {number} From how far (m) a handle can be taken: a machine one stands before, not one across the square. */
 const HANDS_REACH = 4;
 
+/** @var {number} An exhibit in the middle of the view is the one faced from this near (m; as far as Enter reaches). */
+const FACED = 6;
+
 /** @var {number} How far beside a grip (CSS px) a finger may come down and still take it. */
 const FINGER = 22;
 
@@ -1018,8 +1021,8 @@ export const createExhibits = (THREE, env) => {
         }
     }
     /**
-     * The toolbar's button: hide the controls while they are open, open them out while folded, else open the last
-     * exhibit's (or the nearest one's) controls.
+     * The toolbar's button: hide the controls while they are open, open them out while folded, else open those of the
+     * exhibit one faces, of the last one, or of the nearest.
      */
     const onReopen = () => {
         if (open && panel && !panel.classList.contains('vrroom-exhibit-collapsed')) {
@@ -1031,7 +1034,10 @@ export const createExhibits = (THREE, env) => {
             foldPanel(false);
             return;
         }
-        let x = lastOpen && exhibits.get(lastOpen.id) === lastOpen ? lastOpen : null;
+        // The one in the middle of the view, else the last one open, else the nearest.
+        const faced = pick({x: 0, y: 0});
+        let x = faced && faced.distance <= FACED ? faced.x : null;
+        x = x || (lastOpen && exhibits.get(lastOpen.id) === lastOpen ? lastOpen : null);
         const feet = typeof env.position === 'function' ? env.position() : null;
         if (!x && Array.isArray(feet)) {
             let best = Infinity;

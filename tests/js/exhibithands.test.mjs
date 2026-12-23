@@ -250,6 +250,9 @@ const room = (more = {}) => {
     play.setAttribute('data-action', 'vrroom-exhibit-play');
     panel.append(play);
     root.append(panel);
+    const reopen = element('button');
+    reopen.setAttribute('data-action', 'vrroom-exhibit-reopen');
+    root.append(reopen);
     const recorded = [];
     const said = [];
     const drawn = [];
@@ -287,7 +290,19 @@ const room = (more = {}) => {
                 params: [{id: 'a', title: 'A', unit: '', min: 0, max: 10, step: 1, default: 0}],
                 outputs: [{id: 'a', title: 'A'}]},
             time: {loop: 0, speeds: [1], clips: []}}};
-    exhibits.setRoom({items: new Map([['machine', record]]), pickTargets: () => [], root: new THREE.Group()});
+    const items = new Map([['machine', record]]);
+    // Another exhibit, beside the visitor: nearer to the feet, but not looked at.
+    if (more.beside) {
+        const other = new THREE.Group();
+        other.add(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), new THREE.MeshBasicMaterial()));
+        const place = new THREE.Group();
+        place.add(other);
+        place.position.set(1.5, 0, 3);
+        place.updateMatrixWorld(true);
+        items.set('beside', {kind: 'exhibit', item: {id: 'beside', name: 'Beside'}, model: other, group: place, clips: [],
+            exhibit: {title: 'Beside', size: [1, 1, 1], builtin: true, readouts: [], time: {loop: 0, speeds: [1], clips: []}}});
+    }
+    exhibits.setRoom({items: items, pickTargets: () => [], root: new THREE.Group()});
     exhibits.update();
     const send = (type, y, how = {}) => {
         // Metres up from the middle of the view, 3 m away.
@@ -300,7 +315,7 @@ const room = (more = {}) => {
         exhibits.update();
         return e;
     };
-    return {exhibits, panel, recorded, said, drawn, grip, calls, send, value: () => outputs[0]};
+    return {exhibits, panel, reopen, recorded, said, drawn, grip, calls, send, value: () => outputs[0]};
 };
 
 test('Working a machine by its handle records the exhibit as used', () => {
@@ -479,5 +494,21 @@ test('Enter opens the panel of the machine one looks at: it is a thing of the ro
     assert.equal(hidden(), true);
     assert.equal(r.exhibits.activate({x: 0, y: 0}, {kind: 'exhibit', id: 'machine'}, 6), true);
     assert.equal(hidden(), false);
+    r.exhibits.dispose();
+});
+
+test('The toolbar\'s button opens the exhibit one faces, before the last one and the nearest', () => {
+    const r = room({beside: true});
+    const title = () => r.panel.querySelector('[data-region="vrroom-exhibit-title"]').textContent;
+    const press = () => r.reopen.listeners.click.forEach((fn) => fn({}));
+    press();
+    assert.equal(title(), 'Machine', 'the other one is nearer to the feet, but it is not in view');
+    press();
+    // The last one opened was the other; one still faces the machine.
+    r.exhibits.clickItem('beside');
+    assert.equal(title(), 'Beside');
+    press();
+    press();
+    assert.equal(title(), 'Machine');
     r.exhibits.dispose();
 });
