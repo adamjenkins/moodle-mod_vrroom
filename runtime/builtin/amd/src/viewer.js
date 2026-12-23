@@ -52,6 +52,7 @@ import {createTalkQuestions} from 'vrroomruntime_builtin/talkquestion';
 import {briefOf as liveFallbackBrief} from 'vrroomruntime_builtin/live/fallback';
 import {createStagebar, isStageFullscreen} from 'vrroomruntime_builtin/stagebar';
 import {createKeyCapture} from 'vrroomruntime_builtin/keycapture';
+import {goesBefore} from 'vrroomruntime_builtin/clickorder';
 import {createCoach} from 'vrroomruntime_builtin/coach';
 import {createRolePlay, spotsOf} from 'vrroomruntime_builtin/rolecard';
 import {createRoleChoice} from 'vrroomruntime_builtin/rolechoice';
@@ -1189,7 +1190,8 @@ const run = (p) => { // eslint-disable-line complexity
         const local = current.handle.root.worldToLocal(hit.point.clone());
         return [local.x, local.y, local.z];
     };
-    const pick = (ndc, far) => {
+    // What a click meets that does something, {item, object (its group), distance (m)}, or null.
+    const meets = (ndc, far) => {
         camera.updateMatrixWorld(true);
         raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), camera);
         raycaster.far = far;
@@ -1200,7 +1202,9 @@ const run = (p) => { // eslint-disable-line complexity
             }
             const found = current.handle.findPickable(hit.object);
             if (found && found.kind === 'interactable') {
-                return findItem(found.id);
+                const record = current.handle.items.get(found.id);
+                return {item: findItem(found.id), distance: hit.distance,
+                    object: record && record.group ? record.group : hit.object};
             }
             if (hit.object.isSprite) {
                 continue;
@@ -1209,6 +1213,10 @@ const run = (p) => { // eslint-disable-line complexity
             return null;
         }
         return null;
+    };
+    const pick = (ndc, far) => {
+        const met = meets(ndc, far);
+        return met ? met.item : null;
     };
 
     /**
@@ -2142,7 +2150,7 @@ const run = (p) => { // eslint-disable-line complexity
         }
         return null;
     };
-    const pickPad = (ndc) => {
+    const meetsPad = (ndc) => {
         if (!pads.length) {
             return null;
         }
@@ -2151,7 +2159,11 @@ const run = (p) => { // eslint-disable-line complexity
         raycaster.far = REACH * 3;
         const hit = raycaster.intersectObjects(pads.map((pad) => pad.disc), false)[0];
         raycaster.far = Infinity;
-        return hit ? padOf(hit.object) : null;
+        return hit ? {pad: padOf(hit.object), distance: hit.distance} : null;
+    };
+    const pickPad = (ndc) => {
+        const met = meetsPad(ndc);
+        return met ? met.pad : null;
     };
     const padUnderfoot = () => {
         const position = controls.getPosition();
@@ -3251,6 +3263,15 @@ const run = (p) => { // eslint-disable-line complexity
         tooFar: (name) => getString('characterfar', 'vrroomruntime_builtin', name).then((text) => notify(text, 'info'))
             .catch((e) => Log.debug(e)),
         filming: () => cutscene.playing(),
+        // Something to use before them on the click's way: a thing, a door's disc, a free seat.
+        thingBefore: (ndc, along, at) => {
+            const thing = meets(ndc, Infinity);
+            return goesBefore(THREE, camera.getWorldPosition(new THREE.Vector3()), {along: along, at: at}, {
+                thing: thing && thing.item ? thing : null,
+                pad: tourride.riding() ? null : meetsPad(ndc),
+                seat: tourride.riding() ? null : seats.meets(ndc),
+            });
+        },
         follow: (id) => {
             leadfollow.start(id);
             canvas.focus({preventScroll: true});

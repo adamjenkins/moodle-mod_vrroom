@@ -776,6 +776,22 @@ export const createSeats = (THREE, env) => {
         },
 
         /**
+         * The seat for visitors a click really meets first, by its own part of the room (not one it only passes).
+         *
+         * @param {Object} ndc {x, y}.
+         * @returns {Object|null} {distance (m), position}
+         */
+        meets(ndc) {
+            if (!roomroot || !seats.length) {
+                return null;
+            }
+            raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), camera);
+            const hit = raycaster.intersectObject(roomroot, true).find((h) => !seeThrough(h.object));
+            const i = hit ? seatOfHit(hit) : -1;
+            return i < 0 || seats[i].staff ? null : {distance: hit.distance, position: seats[i].position};
+        },
+
+        /**
          * The seat at a point of the view (a test hook): its index, or -1.
          *
          * @param {Object} ndc {x, y}.

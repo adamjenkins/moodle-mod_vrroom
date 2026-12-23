@@ -997,7 +997,9 @@ export const bubbleCovers = (at, size, box) => box.right > box.left && box.botto
  *     what a group wears), seatHeld(name) (whether a visitor sits on that seat of the room now), view() (the camera
  *     the room is drawn from now, when not camera: a cut scene's, the follow view's), facts() (optional: the
  *     condition facts now, for a conversation that starts by condition), voices (optional: voices.js createVoices(), which
- *     reads the script's lines aloud), fill(text) (optional: the room clock's
+ *     reads the script's lines aloud), thingBefore(ndc, along, at) (optional: whether a click meets something to use nearer than
+ *     along (m), where that person stands),
+ *     fill(text) (optional: the room clock's
  *     {time:name} written out), showItem(itemid) (optional: a reply that shows an item was chosen; records "showed
  *     item <id>"), hint(text, dismissed) (optional: the room's own notice while a talk goes on, '' takes it away;
  *     dismissed() when the visitor closes it), item(itemid) (optional: {name, text, icon} of an item, for its card beside the
@@ -4552,6 +4554,11 @@ export const createCharacters = (THREE, env) => {
                 return false;
             }
             const {person, at} = found;
+            // What stands before them and can be used has the click (a form on their counter).
+            if (typeof env.thingBefore === 'function'
+                    && env.thingBefore(ndc, at.distanceTo(raycaster.ray.origin), person.at)) {
+                return false;
+            }
             // Talk first; quick clicks while it talks poke it (poke.js isRepeat(): the owner, 2026-12-05).
             const t = performance.now();
             const talking = !!open && open.person === person && !open.line;
