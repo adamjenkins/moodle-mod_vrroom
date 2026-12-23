@@ -21,8 +21,9 @@ use mod_vrroom\local\decks\deck_manager;
 /**
  * Turn an uploaded slide deck into pages for a room's screen (deck_manager::render()), away from the upload.
  *
- * Custom data: {deckid}. While a document converter is still working the task runs again a minute later, at
- * most RETRIES times.
+ * Custom data: {deckid, version (the upload to render; missing in a task queued before 0.2.9 or by a restore), tries}.
+ * While a document converter is still working the task runs again a minute later, at most RETRIES times. A run that
+ * ended without an answer (the process was stopped) is not repeated: the deck becomes 'failed'.
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -36,22 +37,27 @@ class render_deck extends \core\task\adhoc_task {
      * Render the deck.
      */
     public function execute() {
-        global $DB;
         $data = $this->get_custom_data();
         $deckid = (int)($data->deckid ?? 0);
         $tries = (int)($data->tries ?? 0);
-        $result = deck_manager::render($deckid);
+        $version = (string)($data->version ?? '');
+        if ($this->get_fail_delay() > 0) {
+            // An earlier run of this task died on the deck: it would again.
+            deck_manager::fail($deckid, 'deckrenderfailed', $version);
+            mtrace("vrroom deck {$deckid}: not tried again");
+            return;
+        }
+        $result = deck_manager::render($deckid, $version);
         mtrace("vrroom deck {$deckid}: {$result}");
         if ($result !== 'waiting') {
             return;
         }
         if ($tries >= self::RETRIES) {
-            $DB->set_field('vrroom_decks', 'state', 'failed', ['id' => $deckid]);
-            $DB->set_field('vrroom_decks', 'error', 'decknoconverter', ['id' => $deckid]);
+            deck_manager::fail($deckid, 'decknoconverter', $version);
             return;
         }
         $next = new self();
-        $next->set_custom_data(['deckid' => $deckid, 'tries' => $tries + 1]);
+        $next->set_custom_data(['deckid' => $deckid, 'version' => $version, 'tries' => $tries + 1]);
         $next->set_next_run_time(time() + 60);
         \core\task\manager::queue_adhoc_task($next);
     }
