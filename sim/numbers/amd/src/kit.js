@@ -152,7 +152,7 @@ export const createKit = (THREE) => {
             index.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
         }
         const c = 1 + 3 * n;
-        index.push(c, c + 1, c + 2, c, c + 2, c + 3, c + 4, c + 6, c + 5, c + 4, c + 7, c + 6);
+        index.push(c, c + 2, c + 1, c, c + 3, c + 2, c + 4, c + 5, c + 6, c + 4, c + 6, c + 7);
         const geometry = new THREE.BufferGeometry();
         geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
         geometry.setAttribute('normal', new THREE.BufferAttribute(normal, 3));

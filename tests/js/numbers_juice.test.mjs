@@ -23,7 +23,9 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {colourOf, measure, OUTPUTS, PARAMS} from '../../sim/numbers/amd/src/machines/juice.js';
+import {colourOf, create, measure, OUTPUTS, PARAMS} from '../../sim/numbers/amd/src/machines/juice.js';
+import * as THREE from '../../runtime/builtin/amd/src/three-lazy.js';
+import {createKit} from '../../sim/numbers/amd/src/kit.js';
 
 test('two red to three yellow is the sample, in one row and in four', () => {
     assert.deepEqual(measure({red: 2, yellow: 3, size: 1}), {red: 2, yellow: 3, all: 5, ratio: 0.4, same: 1});
@@ -60,4 +62,34 @@ test('the more red, the redder: green falls all the way, and neighbours of the s
     }
     const far = (a, b) => Math.hypot(...colourOf(a).map((c, i) => c - colourOf(b)[i]));
     [3 / 7, 3 / 8, 2 / 4, 2 / 6].forEach((other) => assert.ok(far(0.4, other) > 0.03, String(other)));
+});
+
+test('the cups are sent to the screen when they change, not at every frame', () => {
+    const pen = new Proxy({}, {get: (o, k) => (k in o ? o[k] : () => ({width: 10})), set: (o, k, x) => {
+        o[k] = x;
+        return true;
+    }});
+    globalThis.document = {createElement: () => ({width: 0, height: 0, getContext: () => pen})};
+    const parent = new THREE.Group();
+    const it = create(THREE, {parent, kit: createKit(THREE)});
+    const sent = () => {
+        let all = 0;
+        parent.traverse((o) => {
+            all += o.isInstancedMesh ? o.instanceMatrix.version : 0;
+        });
+        return all;
+    };
+    const row = {red: 2, yellow: 3, size: 2};
+    it.draw(row, 0.016, false);
+    const before = sent();
+    for (let k = 0; k < 10; k++) {
+        it.draw(row, 0.016, false);
+    }
+    assert.equal(sent(), before, 'ten frames without a change');
+    [{red: 2.4}, {yellow: 4}, {size: 3}].forEach((change) => {
+        const was = sent();
+        it.draw(Object.assign(row, change), 0.016, false);
+        assert.ok(sent() > was, JSON.stringify(change));
+    });
+    delete globalThis.document;
 });

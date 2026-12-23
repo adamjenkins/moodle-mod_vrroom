@@ -202,11 +202,17 @@ export const create = (THREE, {parent, kit}) => {
 
     const target = new THREE.Color();
     const empty = new THREE.Color(0xf4f8f8);
+    let poured = '';
     const draw = (v, seconds = 0, still = false) => {
         const m = measure(v);
         const [r, y] = [Math.round(v.red), Math.round(v.yellow)];
-        pour(kinds.red, v.red, v.size);
-        pour(kinds.yellow, v.yellow, v.size);
+        // The cups go to the screen only when one of them has changed.
+        const key = [v.red, v.yellow, v.size].join('|');
+        if (key !== poured) {
+            poured = key;
+            pour(kinds.red, v.red, v.size);
+            pour(kinds.yellow, v.yellow, v.size);
+        }
         slides.red(v.red);
         slides.yellow(v.yellow);
         wheel.rotation.z = -1.5 * Math.PI * (v.size - 1) / (rows - 1);
