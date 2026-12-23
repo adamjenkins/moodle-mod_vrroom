@@ -889,3 +889,74 @@ test('a talk waits for an answer as long as it offers one: not a line nobody ask
     room.replies()[0].click();
     assert.equal(room.c.isAsking(), false, 'nothing is left to answer');
 });
+
+test('bug: whoever has said their line stops talking and waits for the answer, though the bubble stays; a new line starts it again', async() => {
+    const talk = {start: 'a', lines: {a: {text: 'Yes? What are you looking for?', replies: [{text: 'You.', next: 'b'},
+        {text: 'Sorry?', next: 'a'}]}, b: {text: 'Me? Here I am.', replies: [{text: 'Bye', end: 'Bye'}]}}};
+    const room = await roomOf([person('kai', [0, 0, -2], {dialogue: talk})]);
+    room.c.click(MIDDLE);
+    room.frames(500);
+    assert.equal(room.talking.kai, true, 'while they say it');
+    room.frames(6000);
+    assert.equal(room.line(), 'Yes? What are you looking for?', 'it still stands there');
+    assert.equal(room.talking.kai, false, 'said');
+    room.replies()[1].click();
+    room.frames(100);
+    assert.equal(room.talking.kai, true, 'the same line again');
+    room.frames(6000);
+    room.replies()[0].click();
+    room.frames(100);
+    assert.equal(room.talking.kai, true, 'another line');
+    room.frames(6000);
+    assert.equal(room.talking.kai, false);
+    room.c.close();
+    room.c.warn('kai', 'Mind the step!');
+    room.frames(100);
+    assert.equal(room.talking.kai, true, 'a line nobody asked for');
+    room.c.close();
+    assert.equal(room.talking.kai, false, 'closed in the middle of it');
+});
+
+test('bug: somebody with a voice talks as long as it sounds: past the time the words take, and not after it', async() => {
+    let sounds = true;
+    const room = await roomOf([person('kai', [0, 0, -2])], () => ({voices: {line: () => (sounds = true), stop: noop, room: noop,
+        free: noop, speaks: (who) => who === 'kai' && sounds}}));
+    room.c.click(MIDDLE);
+    room.frames(9000);
+    assert.equal(room.talking.kai, true, 'a slow voice');
+    sounds = false;
+    room.frames(200);
+    assert.equal(room.talking.kai, false, 'it has ended');
+    // Nothing to hear after all (no recording, the sound off): the words take their time all the same.
+    room.c.close();
+    room.c.click(MIDDLE);
+    room.frames(100);
+    sounds = false;
+    room.frames(200);
+    assert.equal(room.talking.kai, true);
+    room.frames(6000);
+    assert.equal(room.talking.kai, false);
+});
+
+test('an AI that still writes its answer does not move its mouth; it does once the answer is there', async() => {
+    let answer = null;
+    const room = await roomOf([person('ada', [0, 0, -2], {brain: {type: 'free', module: 'x/ada', config: {}}})], () => ({
+        brainContext: () => ({}), loadBrain: () => Promise.resolve({createSource: () => ({
+            start: () => Promise.resolve({text: 'Hello, I am Ada. Ask me something.', done: false}),
+            say: () => new Promise((resolve) => (answer = resolve))})})}));
+    room.c.click(MIDDLE);
+    await settled();
+    room.frames(200);
+    assert.equal(room.line(), 'Hello, I am Ada. Ask me something.');
+    assert.equal(room.talking.ada, true);
+    room.bubble.querySelector('textarea').value = 'What is this?';
+    room.bubble.querySelector('form').dispatchEvent({type: 'submit', preventDefault: noop});
+    await settled();
+    room.frames(200);
+    assert.equal(typeof answer, 'function', 'asked');
+    assert.equal(room.talking.ada, false, 'it writes');
+    answer({text: 'An engine.', done: false});
+    await settled();
+    room.frames(100);
+    assert.equal(room.talking.ada, true);
+});
