@@ -204,6 +204,8 @@ const wipe = (frame, elapsed, options) => {
         pole: [0.7, -0.1, 1], up: -0.2, grip: 0, inward: 0}, via, on);
     frame.hands[1 - lead] = handTo(options, 1 - lead, {at: [0.06, -0.41, -0.17], pole: [0.8, -0.1, 1], up: -0.2, grip: 0,
         inward: 0}, via, there(t, end, 1.1, 0.12));
+    // A cloth lies on the table under the hand.
+    frame.hands[lead].flat = on;
     frame.lean = LOW.table * on;
     frame.head.pitch = bow(options, -0.36) * on;
     // The head follows the hand a little.

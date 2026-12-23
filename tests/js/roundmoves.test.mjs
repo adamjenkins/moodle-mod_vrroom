@@ -272,3 +272,11 @@ test('bug: who has something in the right hand works with that hand, every time,
     }
     assert.ok(!entryOf('gesture', 'stretch').keeps);
 });
+
+test('bug: wiping, the cloth lies under the hand that leads, and hangs again at the end; bending and working it hangs', () => {
+    const at = (id, part) => gestureFrame(id, ROUND_ACTS[id].ms * part, {holding: true, seed: 3});
+    assert.ok(at('wipe', 0.5).hands[1].flat > 0.99);
+    assert.ok(at('wipe', 0.01).hands[1].flat < 0.01);
+    assert.ok(at('wipe', 0.995).hands[1].flat < 0.01);
+    assert.ok(!at('bend', 0.5).hands[1].flat && !at('work', 0.5).hands[1].flat);
+});
