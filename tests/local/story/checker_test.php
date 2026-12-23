@@ -280,6 +280,28 @@ final class checker_test extends \basic_testcase {
     }
 
     /**
+     * Whether another activity is done is not followed: the openings after one that waits for it (or that is said until then)
+     * are offered too, and what they lead to can be done.
+     */
+    public function test_an_opening_that_waits_for_another_activity_hides_none_after_it(): void {
+        foreach ([['not' => ['activity' => 12]], ['activity' => 12], ['any' => [['not' => ['cleared' => 'desk']]]]] as $first) {
+            $story = self::lamp_story('show');
+            $story['graph']['rules'] = [];
+            $story['scenes'][0]['characters'][0]['dialogue'] = ['start' => [
+                ['when' => $first, 'line' => 'not_yet'],
+                ['when' => ['ending' => 'nerys-Told'], 'line' => 'bye'],
+                ['line' => 'hello'],
+            ], 'lines' => ['not_yet' => ['text' => 'Come back later.'], 'bye' => ['text' => 'Bye.'],
+                'hello' => ['text' => 'Light the lamp!', 'replies' => [['text' => 'Yes', 'end' => 'Told']]]]];
+            $this->assertSame([], self::found($story), json_encode($first));
+        }
+        // What is followed still decides: nobody lights the lamp before they were asked to.
+        $story['scenes'][0]['characters'][0]['dialogue']['start'][0]['when'] =
+            ['all' => [['not' => ['objective' => 'light']], ['any' => [['activity' => 12], ['not' => ['objective' => 'light']]]]]];
+        $this->assertContains('error task_unreachable objective:ask', self::found($story));
+    }
+
+    /**
      * The action "finish" ends the visit in an escape room only (launch.js attemptEndsNow()); elsewhere it opens Finish, and
      * the student may go on talking.
      */

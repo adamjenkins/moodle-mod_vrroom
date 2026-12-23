@@ -50,7 +50,7 @@ final class checker {
     private const AI_EFFORT = 'effort';
 
     /** @var string The checker's version: a change of what it reports changes this (cached results are keyed by it). */
-    const VERSION = '2026122402';
+    const VERSION = '2026122403';
 
     /** @var int Most story states walked before the checker stops and says so. */
     const MAX_STATES = 20000;
@@ -1065,7 +1065,7 @@ final class checker {
             ) {
                 continue;
             }
-            foreach (self::endings_from($character['lines'], [$this->opening_line($character, $facts)]) as $end) {
+            foreach (self::endings_from($character['lines'], $this->opening_lines($character, $facts)) as $end) {
                 $made[] = 'u:' . $id . '-' . $end;
             }
             if ($character['ai']) {
@@ -1079,7 +1079,7 @@ final class checker {
                 }
             }
             // What a reply counts as, where something waits for it (else it would only add orders to walk).
-            $within = self::lines_from($character['lines'], [$this->opening_line($character, $facts)]);
+            $within = self::lines_from($character['lines'], $this->opening_lines($character, $facts));
             foreach (counted::names(['ai' => ['enabled' => $character['ai']], 'dialogue' => ['lines' => $within]]) as $name) {
                 if (isset($this->usedendings[$id . '-' . $name])) {
                     $made[] = 'u:' . $id . '-' . $name;
@@ -1206,7 +1206,7 @@ final class checker {
             return true;
         }
         foreach ($paths['endings'][$end] as $way) {
-            if ($way === null || conditions::holds($way, $facts)) {
+            if ($way === null || self::may_be($way, $facts)[0]) {
                 return true;
             }
         }
@@ -1214,27 +1214,67 @@ final class checker {
     }
 
     /**
-     * The line a conversation opens with now: the first start entry whose condition holds.
+     * The lines a conversation may open with now: that of the first start entry whose condition holds, and those of the entries
+     * before it whose condition would hold if something the check does not follow were otherwise (may_be()).
      *
      * @param array $character
      * @param array $facts
-     * @return string
+     * @return string[]
      */
-    private function opening_line(array $character, array $facts): string {
+    private function opening_lines(array $character, array $facts): array {
         $start = $character['start'];
         if (!is_array($start)) {
-            return (string)$start;
+            return [(string)$start];
         }
         $start = array_values($start);
+        $lines = [];
         foreach ($start as $k => $entry) {
             if (!is_array($entry)) {
                 continue;
             }
-            if ($k === count($start) - 1 || conditions::holds($entry['when'] ?? [], $facts)) {
-                return (string)($entry['line'] ?? '');
+            [$yes, $no] = $k === count($start) - 1 ? [true, false] : self::may_be($entry['when'] ?? [], $facts);
+            if ($yes) {
+                $lines[] = (string)($entry['line'] ?? '');
+            }
+            if (!$no) {
+                break;
             }
         }
-        return '';
+        return $lines;
+    }
+
+    /**
+     * Whether a condition may hold and whether it may fail, as other course activities and role-play clearances, which the
+     * check does not follow, may be done or not.
+     *
+     * @param mixed $condition a condition or a list of them (all of which must hold)
+     * @param array $facts
+     * @return bool[] [may hold, may fail]
+     */
+    private static function may_be($condition, array $facts): array {
+        if (!is_array($condition) || $condition === []) {
+            $holds = conditions::holds($condition, $facts);
+            return [$holds, !$holds];
+        }
+        if (array_is_list($condition)) {
+            $each = array_map(fn($child) => self::may_be($child, $facts), $condition);
+            return [!in_array(false, array_column($each, 0), true), in_array(true, array_column($each, 1), true)];
+        }
+        if (isset($condition['activity']) || isset($condition['cleared'])) {
+            return [true, true];
+        }
+        if (isset($condition['not'])) {
+            return array_reverse(self::may_be($condition['not'], $facts));
+        }
+        if (isset($condition['all'])) {
+            return self::may_be($condition['all'], $facts);
+        }
+        if (isset($condition['any']) && is_array($condition['any'])) {
+            $each = array_map(fn($child) => self::may_be($child, $facts), $condition['any']);
+            return [in_array(true, array_column($each, 0), true), !in_array(false, array_column($each, 1), true)];
+        }
+        $holds = conditions::holds($condition, $facts);
+        return [$holds, !$holds];
     }
 
     /**
