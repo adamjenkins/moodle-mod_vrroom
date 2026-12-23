@@ -41,9 +41,10 @@ const box = (w, h, d, x, y, z, material = new THREE.MeshStandardMaterial()) => {
  *
  * @param {Object[]} walls What stands in the room.
  * @param {number} [floor] How high the floor is where the arc comes down.
+ * @param {number} [ends] Where (z) the floor ends.
  * @returns {Object} {jumps: THREE.Vector3[], ring (shown), dot (THREE.Vector3|null, in the world), end (the arc's last point)}
  */
-const pull = (walls, floor = 0) => {
+const pull = (walls, floor = 0, ends = -50) => {
     const controllers = [new THREE.Group(), new THREE.Group()];
     const renderer = {xr: {getController: (i) => controllers[i], getControllerGrip: () => new THREE.Group(),
         getHand: () => new THREE.Group(), getCamera: () => camera}};
@@ -56,7 +57,7 @@ const pull = (walls, floor = 0) => {
     const walk = {heightAt: (x, z) => (z < -1.5 ? floor : 0), intersectSegment: (a, b) => {
         const point = new THREE.Line3(a, b).at(0, new THREE.Vector3());
         const hit = b.y < a.y && plane.intersectLine(new THREE.Line3(a, b), point);
-        return hit && hit.z < -1.5 ? {point: hit.clone()} : null;
+        return hit && hit.z < -1.5 && hit.z > ends ? {point: hit.clone()} : null;
     }};
     const input = createXrInput(THREE, renderer, rig, {camera: camera, getTargets: () => [], getBlockers: () => [],
         getWalls: () => walls, walk: () => walk, bounds: () => ({min: [-20, 0, -20], max: [20, 5, 20]}), teleportAllowed: () => true,
@@ -116,4 +117,17 @@ test('up a stair and onto a gallery one still jumps', () => {
     const steps = [0, 1, 2, 3].map((i) => box(1.4, 0.18 * (i + 1), 0.28, 0, 0, -1.7 - 0.28 * i));
     const gallery = box(6, 0.7, 6, 0, 0, -5.8);
     assert.equal(pull([...steps, gallery], 0.7).jumps.length, 1);
+});
+
+test('bug: a wall with no floor behind it (the outside of a room) ends the arc in the same way; a bench or the open does not', () => {
+    const r = pull([box(8, 2.6, 0.2, 0, 0, -2)], 0, -2);
+    assert.equal(r.jumps.length, 0);
+    assert.ok(r.end.z > -2.05 && r.end.z < -1.6, 'the arc ends at it: ' + r.end.z.toFixed(2));
+    assert.ok(r.dot && r.dot.distanceTo(r.end) < 0.05, 'a dot where it ends');
+    [[], [box(4, 0.9, 1, 0, 0, -4)]].forEach((things) => {
+        const open = pull(things, 0, -2);
+        assert.equal(open.jumps.length, 0);
+        assert.equal(open.dot, null);
+        assert.ok(open.end.z < -3);
+    });
 });

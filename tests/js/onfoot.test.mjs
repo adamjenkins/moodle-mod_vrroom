@@ -32,6 +32,7 @@ globalThis.vrroomTestStrings = {...globalThis.vrroomTestStrings, persongone: '{$
 const THREE = await import('../../runtime/builtin/amd/src/three.js');
 const {createCharacters} = await import('../../runtime/builtin/amd/src/characters.js');
 const {waysOf, FOOT} = await import('../../runtime/builtin/amd/src/onfoot.js');
+const {createXrInput} = await import('../../runtime/builtin/amd/src/xrinput.js');
 const {createLate, MAX_WALK_WAIT} = await import('../../runtime/builtin/amd/src/late.js');
 const {onFootWords} = await import('../../runtime/builtin/amd/src/listpeople.js');
 
@@ -581,4 +582,42 @@ test('the 3D view is closed: what waits for a walk is done, and nothing waits fo
     all.late.walks(null);
     assert.deepEqual(all.did, ['word']);
     assert.deepEqual(all.late.keep([word], SEEN), [word]);
+});
+
+test('a headset\'s ray meets them where they are seen on the way, takes one they only walk past, and nobody once gone', async() => {
+    const room = await roomOf([person('kai', [-1.5, 0, -1.5]), person('leo', [0, 0, -3])], {isXr: () => true});
+    const bodies = () => room.c.rayTargets().map((body) => new THREE.Vector3().setFromMatrixPosition(body.matrixWorld));
+    const controllers = [new THREE.Group(), new THREE.Group()];
+    let pointed = [];
+    const input = createXrInput(THREE, {xr: {getController: (i) => controllers[i], getControllerGrip: () => new THREE.Group(),
+        getHand: () => new THREE.Group(), getCamera: () => new THREE.PerspectiveCamera()}}, new THREE.Group(), {
+        getTargets: () => room.c.rayTargets(), getBlockers: () => [], teleportAllowed: () => false, onPoint: (objects) => {
+            pointed = objects;
+        }});
+    controllers[0].position.set(0, 1.2, 0);
+    controllers[0].dispatchEvent({type: 'connected', data: {targetRayMode: 'tracked-pointer', handedness: 'right'}});
+    // Kai walks across the line to Leo, at whom the hand is held all the time.
+    room.do([WALK], [], {kai: 's-2'});
+    const met = [];
+    const [his] = room.c.rayTargets();
+    room.until(() => !room.c.isWalking('kai'), 60, () => {
+        const at = room.one('kai').at;
+        const near = bodies().map((body) => Math.hypot(body.x - at[0], body.z - at[2]));
+        // (Further than 4 m off nobody is talked to.)
+        assert.ok(Math.min(...near) < 0.01 || Math.hypot(at[0], at[2]) > 4, `the body for the ray goes along: ${near} from him at ${at}`);
+        input.update(0.05);
+        const kai = pointed[0] === his;
+        const off = Math.abs(at[0]);
+        assert.equal(kai, at[2] > -3 && off <= 0.18, `Kai ${off.toFixed(2)} m from the line`);
+        met.push(kai);
+    });
+    assert.ok(met.includes(true) && met.includes(false), 'he did cross it');
+    assert.equal(met[met.length - 1], false);
+    room.feet = [2, 0, -2];
+    assert.equal(bodies().length, 2);
+    room.do([{do: 'hide', target: 'kai', by: 'z-door'}], ['kai'], {kai: 's-2'});
+    room.until(() => !room.c.isWalking('kai'));
+    room.until(() => false, 1);
+    assert.equal(bodies().length, 1, 'gone through the door: no aim any more');
+    input.dispose();
 });

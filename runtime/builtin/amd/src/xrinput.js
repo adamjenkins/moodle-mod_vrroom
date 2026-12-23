@@ -356,6 +356,25 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
     };
 
     /**
+     * Where an arc that lands nowhere would come down, were there floor: behind the outside wall of a room there is none.
+     *
+     * @param {Object[]} points THREE.Vector3
+     * @param {number} count How many of them the arc has.
+     * @returns {Object|null} THREE.Vector3
+     */
+    const comesDown = (points, count) => {
+        const floor = rig.position.y;
+        for (let i = 1; i < count; i++) {
+            const above = points[i - 1].y - floor;
+            const below = floor - points[i].y;
+            if (above >= 0 && below > 0) {
+                return points[i - 1].clone().lerp(points[i], above / (above + below));
+            }
+        }
+        return null;
+    };
+
+    /**
      * The teleport arc of a controller: ARC_SEGMENTS segments of a throw at ARC_SPEED along the ray,
      * ending where it first lands on the walk mesh (or the y = 0 plane without one).
      *
@@ -402,7 +421,8 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
                 points[count - 1].copy(landing);
             }
         }
-        const wall = landing ? cutAtWall(entry, count, landing, sure) : null;
+        const goal = landing || comesDown(points, count);
+        const wall = goal ? cutAtWall(entry, count, goal, sure) : null;
         const valid = !!landing && !wall && inBounds(landing) && (!walk || headroomFree(entry, landing));
         return {count: wall ? wall.count : count, landing: landing, valid: valid, wall: wall ? wall.point : null};
     };
