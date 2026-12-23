@@ -30,6 +30,7 @@
  */
 
 import {forgetPlaces, targets} from 'mod_vrroom/editor_dialogue-lazy';
+import {isExhibitUntouched, isPlaceUntouched} from 'mod_vrroom/editor_model-lazy';
 
 /**
  * How far (metres) start points and zone centres stay inside the bounds: the 3D room's own
@@ -472,87 +473,178 @@ const remember = (memory, from, before, after) => {
     memory.set(from, {placements: before, left: left});
 };
 
+/** @var {number} A thing this little (m) above or below its floor is left alone. */
+const FLOORSLACK = 0.05;
+/** @var {number} How far (m) from a spot without a floor one is looked for. */
+const FLOORSEARCH = 6;
+
 /**
- * Bring people who would stand or walk outside the new surroundings inside (changes the scene).
+ * The floors of some surroundings.
+ *
+ * @param {Object|null} walk Their walk mesh (createWalk()), or null when it is not there.
+ * @param {Array<{y: number}>} [levels] The heights of their floors; without both, the floor is flat at 0.
+ * @returns {Object} {at(x, z, y) → the height of the floor there nearest to y, or of the nearest floor where there is none;
+ *     under(x, z, y) → of the one a thing at height y stands on or hangs over}
+ */
+export const floorOf = (walk, levels) => {
+    const heights = list(levels).map((level) => Number(level && level.y)).filter(Number.isFinite);
+    const flat = heights.length ? heights : [0];
+    const isHeight = (y) => y !== null && y !== undefined && Number.isFinite(y);
+    const closest = (ys, y) => ys.slice().sort((a, b) => Math.abs(a - y) - Math.abs(b - y))[0];
+    const at = (x, z, y) => {
+        if (!walk) {
+            return closest(flat, y);
+        }
+        for (let away = 0; away <= FLOORSEARCH; away += 0.25) {
+            const found = Array.from({length: away ? 16 : 1}, (v, i) => i * Math.PI / 8)
+                .map((a) => walk.heightAt(x + away * Math.cos(a), z + away * Math.sin(a), y)).filter(isHeight);
+            if (found.length) {
+                return closest(found, y);
+            }
+        }
+        return closest(flat, y);
+    };
+    return {at: at, under: (x, z, y) => {
+        if (walk) {
+            const below = walk.heightBelow(x, z, y + FLOORSLACK);
+            return isHeight(below) ? below : at(x, z, y);
+        }
+        const lower = flat.filter((one) => one <= y + FLOORSLACK);
+        return lower.length ? Math.max(...lower) : closest(flat, y);
+    }};
+};
+
+/**
+ * A point brought into new surroundings: inside their bounds when it is outside, and on the floor there.
+ *
+ * @param {number[]} point Where it was.
+ * @param {number[]} inside Where it is in the new surroundings, its height still the old one.
+ * @param {Object|null} floors {from, to} (floorOf()); null: the height stays.
+ * @param {boolean} [stands] Whether it stands on the floor; else it is as high above it as before.
+ * @returns {number[]}
+ */
+const onFloor = (point, inside, floors, stands = false) => {
+    if (!floors) {
+        return inside;
+    }
+    const [x, y, z] = point.map(Number);
+    const was = floors.from.under(x, z, y);
+    const height = floors.to.at(inside[0], inside[2], was) + (stands ? 0 : y - was);
+    return Math.abs(height - inside[1]) > FLOORSLACK ? [inside[0], r3(height), inside[2]] : inside;
+};
+
+/**
+ * Whether two points differ.
+ *
+ * @param {number[]} a
+ * @param {number[]} b
+ * @returns {boolean}
+ */
+const hasMoved = (a, b) => !samePlace(a.map(Number), b.map(Number));
+
+/**
+ * Bring people who would stand or walk outside the new surroundings inside, and everybody onto the floor there (changes the
+ * scene).
  *
  * @param {Object} scene Scene.
  * @param {Object|null} oldbounds The old bounds.
  * @param {Object} bounds The new ones.
  * @param {Set} kept Who was put back already.
+ * @param {Object|null} floors {from, to} (floorOf()).
  * @returns {Array<{kind: string, object: Object}>} Who was moved.
  */
-const fitPeople = (scene, oldbounds, bounds, kept) => {
+const fitPeople = (scene, oldbounds, bounds, kept, floors) => {
     const inset = insetFor('character');
     const outside = (point) => clampPoint(point, bounds, inset).clamped;
-    const fitted = (point) => clampPoint(mapPoint(point, oldbounds, bounds), bounds, inset).point;
     return peopleOf(scene).filter((person) => {
-        const points = patrolOf(person);
-        if (kept.has(person) || !(outside(person.place.position) || (points && points.some(outside)))) {
+        if (kept.has(person)) {
             return false;
         }
-        person.place = {...person.place, position: fitted(person.place.position)};
+        const points = patrolOf(person);
+        const all = outside(person.place.position) || (points && points.some(outside));
+        const fitted = (point, stands) => onFloor(point, all ? clampPoint(mapPoint(point, oldbounds, bounds), bounds, inset).point
+            : point.map(Number), floors, stands);
+        const place = fitted(person.place.position, true);
+        const walk = points ? points.map((point) => fitted(point, true)) : [];
+        if (!all && !hasMoved(place, person.place.position) && !walk.some((point, i) => hasMoved(point, points[i]))) {
+            return false;
+        }
+        person.place = {...person.place, position: place};
         if (points) {
             looksOf(person).forEach((look, i) => {
                 if (look) {
-                    person.routine.stops[i].look = fitted(look);
+                    person.routine.stops[i].look = fitted(look, false);
                 }
             });
-            person.routine.points = points.map(fitted);
+            person.routine.points = walk;
         }
         return true;
     }).map((person) => ({kind: 'character', object: person}));
 };
 
 /**
- * Bring role-play places outside the new surroundings inside (changes the scene). The two sides of a pair move as one, so that
- * they stand as far apart, and look at each other, as before; only a room too small for that brings them closer.
+ * Bring role-play places outside the new surroundings inside, and all onto the floor there (changes the scene). The two sides
+ * of a pair move as one, so that they stand as far apart, and look at each other, as before; only a room too small for that
+ * brings them closer. Whoever stands on a place comes along.
  *
  * @param {Object} scene Scene.
  * @param {Object|null} oldbounds The old bounds.
  * @param {Object} bounds The new ones.
- * @param {Set} kept What was put back already.
+ * @param {Set} kept What was put back already, or is the new surroundings' own.
+ * @param {Object|null} floors {from, to} (floorOf()).
  * @returns {Array<{kind: string, object: Object}>} What was moved.
  */
-const fitRolePlaces = (scene, oldbounds, bounds, kept) => {
+const fitRolePlaces = (scene, oldbounds, bounds, kept, floors) => {
     const pairs = new Map();
     list(scene.roleplaces).filter((place) => place && isVector(place.position) && !kept.has(place)).forEach((place) => {
         pairs.set(place.pair, (pairs.get(place.pair) || []).concat([place]));
     });
     const moved = [];
     pairs.forEach((places) => {
-        if (places.every((place) => isInside('roleplace', place, bounds))) {
-            return;
-        }
+        const before = places.map((place) => place.position.map(Number));
         const shift = (by) => places.forEach((place) => {
             place.position = place.position.map((v, i) => r3(Number(v) + by[i]));
         });
-        const first = places[0].position.map(Number);
-        shift(mapPoint(first, oldbounds, bounds).map((v, i) => v - first[i]));
-        places.forEach((place) => {
-            const inside = clampPoint(place.position, bounds, insetFor('roleplace')).point;
-            shift(inside.map((v, i) => v - place.position[i]));
-        });
-        places.forEach((place) => {
-            keepInside('roleplace', place, bounds);
+        if (!places.every((place) => isInside('roleplace', place, bounds))) {
+            shift(mapPoint(before[0], oldbounds, bounds).map((v, i) => v - before[0][i]));
+            places.forEach((place) => {
+                const inside = clampPoint(place.position, bounds, insetFor('roleplace')).point;
+                shift(inside.map((v, i) => v - place.position[i]));
+            });
+            places.forEach((place) => keepInside('roleplace', place, bounds));
+        }
+        places.forEach((place, i) => {
+            place.position = onFloor(before[i], place.position, floors, true);
+            if (!hasMoved(place.position, before[i])) {
+                return;
+            }
             moved.push({kind: 'roleplace', object: place});
+            peopleOf(scene).filter((person) => person.place.spot === `roleplay:${place.pair}:${place.side}`
+                && samePlace(person.place.position, before[i])).forEach((person) => {
+                person.place = {...person.place, position: place.position.slice()};
+                if (!patrolOf(person)) {
+                    kept.add(person);
+                }
+            });
         });
     });
     return moved;
 };
 
 /**
- * Put the animals back where they were in these surroundings, or bring those outside them inside (changes the scene). They
- * have no names, so the note to the teacher does not list them.
+ * Put the animals back where they were in these surroundings, or bring those outside them inside and all onto the floor there
+ * (changes the scene). They have no names, so the note to the teacher does not list them.
  *
  * @param {Object} scene Scene.
  * @param {Object|null} oldbounds The old bounds.
  * @param {Object|null} bounds The new ones, or null (anything goes).
  * @param {Object|null} back What is remembered of these surroundings: {placements, left}.
  * @param {Object|null} now layoutOf() the scene before the switch.
+ * @param {Object|null} floors {from, to} (floorOf()).
  */
-const fitAnimals = (scene, oldbounds, bounds, back, now) => {
-    const fitted = (point, kind) => (bounds && clampPoint(point, bounds, insetFor(kind)).clamped
-        ? clampPoint(mapPoint(point, oldbounds, bounds), bounds, insetFor(kind)).point : point);
+const fitAnimals = (scene, oldbounds, bounds, back, now, floors) => {
+    const fitted = (point, kind) => (bounds ? onFloor(point, clampPoint(point, bounds, insetFor(kind)).clamped
+        ? clampPoint(mapPoint(point, oldbounds, bounds), bounds, insetFor(kind)).point : point, floors) : point);
     animalsOf(scene).forEach(({key, animal}) => {
         const then = back && isUntouched(back, now, key) ? back.placements[key] : null;
         animal.position = then ? then.position.slice() : fitted(animal.position, 'character');
@@ -574,10 +666,13 @@ const fitAnimals = (scene, oldbounds, bounds, back, now) => {
  * back to surroundings the room was in before, after any number of others, puts back everything the switches moved and the
  * teacher has not moved since, the first start point and the people included.
  *
+ * With options.floors everything also comes onto the floor of the new surroundings, or as high above it as it was above the old
+ * one; what the new surroundings themselves brought (options.own) is left as it came.
+ *
  * @param {Object} scene Draft scene with its new environment.
  * @param {Object|null} oldbounds The bounds of the old surroundings.
  * @param {Object|null} start {position, yaw} of the new surroundings, or null.
- * @param {Object} [options] {memory: Map, from: old key, to: new key}.
+ * @param {Object} [options] {memory: Map, from: old key, to: new key, floors: {from, to} (floorOf()), own: {roleplaces, exhibits}}.
  * @returns {Object} {start: boolean (the first start point was set), moved: [{kind, object}], restored: [objects]}
  */
 export const fitToEnvironment = (scene, oldbounds, start, options = {}) => {
@@ -589,8 +684,11 @@ export const fitToEnvironment = (scene, oldbounds, start, options = {}) => {
     if (back) {
         result.restored = putBack(scene, back, before);
     }
-    fitAnimals(scene, oldbounds, bounds, back, before);
+    const floors = (options && options.floors) || null;
+    fitAnimals(scene, oldbounds, bounds, back, before, floors);
     const kept = new Set(result.restored);
+    list(scene.roleplaces).filter((place) => isPlaceUntouched(place, options.own)).forEach((place) => kept.add(place));
+    list(scene.interactables).filter((item) => isExhibitUntouched(item, options.own)).forEach((item) => kept.add(item));
     const spawns = list(scene.spawn);
     if (start && isVector(start.position) && spawns.length && spawns[0] && !kept.has(spawns[0])) {
         const yaw = Number(start.yaw);
@@ -609,11 +707,19 @@ export const fitToEnvironment = (scene, oldbounds, start, options = {}) => {
     }
     const fit = (kind, object) => {
         const key = positionKey(kind);
-        if (!object || kept.has(object) || !isVector(object[key]) || isInside(kind, object, bounds)) {
+        if (!object || kept.has(object) || !isVector(object[key]) || object.kind === 'paint') {
             return false;
         }
-        object[key] = mapPoint(object[key], oldbounds, bounds);
-        keepInside(kind, object, bounds);
+        const was = object[key].map(Number);
+        const inside = isInside(kind, object, bounds);
+        if (!inside) {
+            object[key] = mapPoint(was, oldbounds, bounds);
+            keepInside(kind, object, bounds);
+        }
+        object[key] = onFloor(was, object[key], floors, kind === 'spawn');
+        if (inside && !hasMoved(object[key], was)) {
+            return false;
+        }
         result.moved.push({kind: kind, object: object});
         return true;
     };
@@ -646,7 +752,8 @@ export const fitToEnvironment = (scene, oldbounds, start, options = {}) => {
             fit('interactable', item);
         }
     });
-    result.moved.push(...fitRolePlaces(scene, oldbounds, bounds, kept), ...fitPeople(scene, oldbounds, bounds, kept));
+    result.moved.push(...fitRolePlaces(scene, oldbounds, bounds, kept, floors),
+        ...fitPeople(scene, oldbounds, bounds, kept, floors));
     return done();
 };
 

@@ -36,7 +36,7 @@
 import * as THREE from 'vrroomruntime_builtin/three-lazy';
 import {GLTFLoader, OrbitControls, TransformControls} from 'vrroomruntime_builtin/three-lazy';
 import {buildScene, readTransform} from 'vrroomruntime_builtin/scenebuilder';
-import {viewDistance} from 'vrroomruntime_builtin/environment';
+import {createWalk, viewDistance} from 'vrroomruntime_builtin/environment';
 import {GAP as PAINTGAP, scalePaint} from 'vrroomruntime_builtin/paint';
 import {isDecal} from 'vrroomruntime_builtin/util';
 import {boardPlaces, boardsBlocked} from 'vrroomruntime_builtin/exhibitreadouts';
@@ -98,6 +98,9 @@ const CLEARANCE = 0.5;
 
 /** Heights (metres above the start point) of the rays that look for walls around it: knee and chest. */
 const CLEARANCEHEIGHTS = [0.5, 1.2];
+
+/** @var {number} How long (ms) a change of surroundings waits for a room's walk mesh. */
+const WALKWAIT = 4000;
 
 /** Eye height (metres) of the ray that looks for furniture under a start point. */
 const EYEHEIGHT = 1.6;
@@ -273,7 +276,7 @@ const writeTransform = (draft, ref, t, mode, report) => { // eslint-disable-line
  * @param {Object} model The editor model.
  * @param {Object} context Editor context ({assets, actions: {deleteSelection, onMode, showMessage, keptInside,
  *     onClearance, openPerson(id, point)}}).
- * @returns {Object} {setMode(mode), getMode(), getPlacement(), getLookDirection(), isPhotoMode(), frame(), goTo(),
+ * @returns {Object} {setMode(mode), getMode(), getPlacement(), loadWalk(url), getLookDirection(), isPhotoMode(), frame(), goTo(),
  *     goStart(), putHere(), startPlacing(), startPainting(), pickPoint(), getView(), setView(view), setSlots(slots), destroy()}
  */
 export const init = (stage, model, context) => {
@@ -820,6 +823,17 @@ export const init = (stage, model, context) => {
         const p = handle ? handle.root.worldToLocal(world) : world;
         return [r3(p.x), r3(p.y), r3(p.z)];
     };
+
+    /**
+     * The walk mesh of a room that need not be the one shown.
+     *
+     * @param {string} url
+     * @returns {Promise<Object|null>} createWalk(), or null when it has none or does not come in time
+     */
+    const loadWalk = (url) => Promise.race([
+        loader.loadAsync(url).then((gltf) => (gltf.scene ? createWalk(THREE, gltf.scene) : null)),
+        new Promise((resolve) => window.setTimeout(() => resolve(null), WALKWAIT)),
+    ]);
 
     /**
      * Draw the active room from scratch.
@@ -2092,6 +2106,7 @@ export const init = (stage, model, context) => {
         setMode: setMode,
         getMode: () => mode,
         getPlacement: getPlacement,
+        loadWalk: loadWalk,
         getLookDirection: getLookDirection,
         isPhotoMode: () => photomode,
         frame: frame,

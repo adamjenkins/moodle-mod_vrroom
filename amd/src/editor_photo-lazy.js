@@ -211,10 +211,11 @@ export const setPlacement = (item, yaw, pitch, distance = DEFAULT_DISTANCE) => {
  * @param {Object} scene Draft scene.
  * @param {Object} fileref The photo's file reference.
  * @param {Object|null} from The surroundings it has now {roleplaces, exhibits}.
+ * @param {Object} [graph] The tasks and rules.
  * @returns {boolean} Whether it is a photo room now.
  */
-export const makePhotoScene = (scene, fileref, from) => {
-    if (teachersOwn(scene, from).length) {
+export const makePhotoScene = (scene, fileref, from, graph) => {
+    if (teachersOwn(scene, from, graph).length) {
         return false;
     }
     scene.interactables = (Array.isArray(scene.interactables) ? scene.interactables : [])

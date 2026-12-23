@@ -25,8 +25,8 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createModel, swapRolePlaces, swapRoomExhibits} from '../../amd/src/editor_model-lazy.js';
-import {fitToEnvironment} from '../../amd/src/editor_layout-lazy.js';
+import {createModel, namedInRoom, swapRolePlaces, swapRoomExhibits, teachersOwn} from '../../amd/src/editor_model-lazy.js';
+import {fitToEnvironment, floorOf} from '../../amd/src/editor_layout-lazy.js';
 
 globalThis.window = globalThis;
 
@@ -51,13 +51,16 @@ const copy = (what) => JSON.parse(JSON.stringify(what));
  * @param {Object} from The old ones.
  * @param {Object} to The new ones.
  * @param {Map} memory
+ * @param {Object} [graph] The tasks and rules.
  * @returns {Object} what was moved and put back
  */
-const change = (scene, [a, b], from, to, memory) => {
+const change = (scene, [a, b], from, to, memory, graph = {}) => {
     scene.environment = {type: 'pack', pack: 'p', room: b, bounds: copy(to.bounds)};
-    scene.roleplaces = swapRolePlaces(scene.roleplaces, to.roleplaces, from);
-    scene.interactables = swapRoomExhibits(scene.interactables, to.exhibits, from);
-    return fitToEnvironment(scene, from.bounds, null, {memory: memory, from: a, to: b});
+    const named = namedInRoom(scene, graph);
+    scene.roleplaces = swapRolePlaces(scene.roleplaces, to.roleplaces, from, named);
+    scene.interactables = swapRoomExhibits(scene.interactables, to.exhibits, from, named);
+    return fitToEnvironment(scene, from.bounds, null, {memory: memory, from: a, to: b, own: to,
+        floors: {from: floorOf(from.walk, from.levels), to: floorOf(to.walk, to.levels)}});
 };
 const room = (places, items) => ({id: 's', environment: {type: 'pack', pack: 'p', room: 'fair', bounds: copy(BIG)}, spawn: [],
     interactables: copy(items), roleplaces: copy(places)});
@@ -120,4 +123,91 @@ test('one Undo brings back the room as it was, also after a save', () => {
     model.markSaved('r2');
     model.undo();
     assert.equal(JSON.stringify(model.getDocument().scenes), before);
+});
+
+/** A hall with a stage at 0.6 m where x is over 5, and a gallery over it all at 3 m. */
+const floorAt = (x) => (x > 5 ? [0.6, 3] : [0, 3]);
+const nearest = (list, y) => list.slice().sort((a, b) => Math.abs(a - y) - Math.abs(b - y))[0];
+const HALL = {bounds: BIG, levels: [{y: 0}, {y: 0.6}, {y: 3}], exhibits: [machine('gas', 1)], roleplaces: [
+    Object.assign(place('desk', 'a', 7, 0, 'Speaker'), {position: [7, 0.62, 0]}), place('desk', 'b', 4, 0, 'Listener')],
+    // No floor at all where z is over 9: a wall stands there.
+    walk: {heightAt: (x, z, y) => (z > 9 ? null : nearest(floorAt(x), y)),
+        heightBelow: (x, z, y) => (z > 9 ? null : floorAt(x).filter((one) => one <= y).pop() ?? null)}};
+const FLAT = {bounds: BIG, exhibits: [], roleplaces: []};
+
+test('bug: a role-play place that moves stands on the floor of the new surroundings, and the note names it', () => {
+    const places = [place('talk', 'a', 7, 1, 'Host'), place('talk', 'b', 8.2, 1, 'Visitor')];
+    const scene = room(places, []);
+    const memory = new Map();
+    const said = change(scene, ['flat', 'hall'], FLAT, HALL, memory);
+    assert.deepEqual(scene.roleplaces.slice(0, 2).map((one) => one.position), [[7, 0.6, 1], [8.2, 0.6, 1]], 'up on the stage');
+    assert.deepEqual(said.moved.map((one) => one.object.name), ['Host', 'Visitor'], 'moved by their height alone, and named');
+    assert.deepEqual(scene.roleplaces.slice(2), HALL.roleplaces, 'the hall\'s own places are left alone');
+    change(scene, ['hall', 'flat'], HALL, FLAT, memory);
+    assert.deepEqual(scene.roleplaces, places);
+    // From a stage to where only the floors' heights are known, and to a plain hall.
+    const speaker = Object.assign({}, HALL.roleplaces[0], {prompt: 'Speak up.'});
+    [CAFE, FLAT].forEach((to) => {
+        const next = room([speaker, HALL.roleplaces[1]], []);
+        change(next, ['hall', 'next'], HALL, to, new Map());
+        assert.equal(next.roleplaces[0].position[1], 0);
+    });
+});
+
+test('bug: where no floor is under a place it has the height of the nearest floor; upstairs stays upstairs', () => {
+    const scene = room([place('wall', 'a', 8, 9.5, 'A'), place('wall', 'b', 8, 8.5, 'B'),
+        Object.assign(place('up', 'a', 0, 0, 'C'), {position: [0, 3.4, 0]}), Object.assign(place('up', 'b', 1, 0, 'D'),
+            {position: [1, 3.4, 0]})], []);
+    change(scene, ['two', 'hall'], Object.assign({}, FLAT, {levels: [{y: 0}, {y: 3.4}]}), HALL, new Map());
+    assert.deepEqual(scene.roleplaces.slice(0, 4).map((one) => one.position[1]), [0.6, 0.6, 3, 3]);
+});
+
+test('bug: people and machines come onto the floor of the new surroundings too, a thing as high above it as before', () => {
+    const mine = {id: 'x-1', kind: 'exhibit', builtin: 'numbers', name: 'Fractions', position: [7, 0, 0]};
+    const sign = {id: 't-1', kind: 'text', name: 'Welcome', position: [7, 1.6, 2]};
+    const low = {id: 't-2', kind: 'text', name: 'Below', position: [0, 1.6, 2]};
+    const scene = room([], [mine, sign, low]);
+    scene.characters = [{id: 'c', name: 'Ann', place: {position: [7, 0, 3], yaw: 0}, routine: {kind: 'patrol',
+        points: [[7, 0, 3], [0, 0, 3]]}}, {id: 'd', name: 'Ben', place: {position: [0, 0, 0], yaw: 0}}];
+    const said = change(scene, ['flat', 'hall'], FLAT, HALL, new Map());
+    assert.deepEqual(scene.interactables.slice(0, 3).map((one) => one.position[1]), [0.6, 2.2, 1.6]);
+    assert.equal(scene.interactables[3].position[1], 0, 'the hall\'s own machine as the hall has it');
+    assert.equal(scene.characters[0].place.position[1], 0.6);
+    assert.deepEqual(scene.characters[0].routine.points, [[7, 0.6, 3], [0, 0, 3]]);
+    assert.deepEqual(said.moved.map((one) => one.object.name), ['Fractions', 'Welcome', 'Ann']);
+});
+
+test('bug: a pair that somebody stands on, or that a rule, a task or a role names, stays although nobody changed it', () => {
+    const uses = {
+        person: (scene) => {
+            scene.characters = [{id: 'c', name: 'Ann', place: {spot: 'roleplay:till:a', position: [8, 0, 8], yaw: -90}}];
+        },
+        houserule: (scene) => {
+            scene.houserules = [{id: 'h', until: {cleared: 'roleplay:till:b'}}];
+        },
+        role: (scene, graph) => {
+            graph.roles = [{id: 'clerk', name: 'Clerk', spot: 'till#a'}];
+        },
+        rule: (scene, graph) => {
+            graph.rules = [{when: {type: 'at', place: 'roleplay:till:a'}, then: []}];
+        },
+    };
+    Object.keys(uses).forEach((how) => {
+        const [scene, graph] = [room(FAIR.roleplaces, FAIR.exhibits), {}];
+        uses[how](scene, graph);
+        assert.deepEqual(teachersOwn(scene, FAIR, graph).map((one) => one.name), ['Clerk', 'Customer'], how + ', for a photo');
+        change(scene, ['fair', 'cafe'], FAIR, CAFE, new Map(), graph);
+        assert.deepEqual(names(scene), ['Clerk', 'Customer', 'Waiter', 'Diner'], how);
+        if (how === 'person') {
+            assert.deepEqual(scene.characters[0].place.position, scene.roleplaces[0].position, 'and whoever stands there comes along');
+        }
+    });
+});
+
+test('bug: a machine of the room that a task names stays as well', () => {
+    const graph = {objectives: [{id: 'o', type: 'interact', target: 'room-orrery-goal-g1'}]};
+    const scene = room([], FAIR.exhibits);
+    assert.deepEqual(teachersOwn(scene, FAIR, graph).map((one) => one.id), ['room-orrery']);
+    change(scene, ['fair', 'cafe'], FAIR, CAFE, new Map(), graph);
+    assert.deepEqual(scene.interactables.map((one) => one.id), ['room-orrery', 'room-gas']);
 });
