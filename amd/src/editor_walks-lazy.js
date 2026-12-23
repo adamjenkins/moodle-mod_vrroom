@@ -24,7 +24,7 @@
 
 /** @var {string[]} The settings' strings. */
 export const WALK_STRINGS = ['logicdoneby', 'logiccomesby', 'logiccomesbynone', 'logicleavesby',
-    'logicleavesbynone', 'logicgoeson', 'logicslow', 'logicwalk', 'logicwalkplaces'];
+    'logicleavesbynone', 'logicgoeson', 'logicslow', 'logicwalk', 'logicwalkplaces', 'logicwalkstarts'];
 
 const list = (value) => (Array.isArray(value) ? value.filter((one) => one && typeof one === 'object') : []);
 const named = (one) => ({value: String(one.id), label: String(one.name || one.id)});
@@ -62,9 +62,9 @@ export const walkerOf = (action) => {
  * The places somebody can leave or come in by: the zones of their room (its doors among them), then its start points.
  *
  * @param {Object|null} room
- * @returns {Object[]} [{value, label}]
+ * @returns {Object[][]} two lists of {value, label}
  */
-const placesOf = (room) => (room ? list(room.zones).concat(list(room.spawn)).map(named) : []);
+const placesOf = (room) => (room ? [list(room.zones).map(named), list(room.spawn).map(named)] : [[], []]);
 
 /**
  * A choice of one, with what it is without any; one that is no longer there stays listed, so that it can be changed.
@@ -103,10 +103,12 @@ export const walkFields = (doc, action, str) => {
     }
     const comes = action.do === 'show';
     const by = action.by ? String(action.by) : '';
+    const [zones, starts] = placesOf(room);
     const others = comes ? list(room.characters).filter((c) => String(c.id) !== String(action.target)).map(named) : [];
     return [{key: 'by', label: comes ? str.logiccomesby : str.logicleavesby, spec: {select: choice(
         comes ? str.logiccomesbynone : str.logicleavesbynone,
-        [{label: str.logicwalkplaces, options: placesOf(room)}, {label: str.logicgoeson, options: others}], by)}}]
+        [{label: str.logicwalkplaces, options: zones}, {label: str.logicwalkstarts, options: starts},
+            {label: str.logicgoeson, options: others}], by)}}]
         .concat(by ? [slow] : []);
 };
 
@@ -161,7 +163,7 @@ export const settleWalk = (doc, action, key, was = '') => {
     }
     const room = roomOf(doc, action.target);
     if (key === 'target') {
-        const places = placesOf(room);
+        const places = placesOf(room).flat();
         const stays = room && action.by && places.some((place) => place.value === String(action.by));
         if (!stays && (action.by || !roomOf(doc, was)) && places.length) {
             action.by = places[0].value;

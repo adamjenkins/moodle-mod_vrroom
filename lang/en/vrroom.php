@@ -1686,6 +1686,7 @@ $string['logicvalue'] = 'Value';
 $string['logicverb'] = 'Action';
 $string['logicwalk'] = 'Walks there';
 $string['logicwalkplaces'] = 'Doors and places';
+$string['logicwalkstarts'] = 'Start points';
 $string['logicweather'] = 'Weather';
 $string['logicwhen'] = 'When';
 $string['logicwhich'] = 'Which';

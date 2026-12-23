@@ -126,9 +126,8 @@ const rove = (list, hintid, position) => {
             // Only when missing: re-adding would be a change the observer below answers, again and again.
             item.classList.add('vrroom-roving-item');
         }
-        if (item.dataset.rovingInside !== '1' || !item.contains(document.activeElement)) {
-            setInside(item, false);
-        }
+        // Drawn anew while a control in it had the focus, it is still gone into (the focus came back before this list listened).
+        setInside(item, document.activeElement !== item && item.contains(document.activeElement));
     });
     if (list.dataset.rovingReady) {
         return;

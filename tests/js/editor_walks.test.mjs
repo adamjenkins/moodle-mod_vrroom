@@ -67,7 +67,7 @@ test('one who is hidden or shown goes by a door of their room: the first one, un
     assert.deepEqual(kuba, {do: 'hide', target: 'kuba', by: 'z-door'});
     const [by, slow] = walkFields(DOC, kuba, str);
     assert.deepEqual([by.label, slow.key], ['logicleavesby', 'slow']);
-    assert.deepEqual(shown(by), [[['', ['']], ['logicwalkplaces', ['z-door', 's-1']]], ['z-door']]);
+    assert.deepEqual(shown(by), [[['', ['']], ['logicwalkplaces', ['z-door']], ['logicwalkstarts', ['s-1']]], ['z-door']]);
     const gone = change({...kuba, slow: true}, 'by', undefined);
     assert.deepEqual([gone.by, 'slow' in gone, walkFields(DOC, gone, str).length], [undefined, false, 1]);
     assert.equal(change({do: 'hide', target: 'kuba'}, 'target', 'kuba-2').by, undefined, 'simply gone stays so for another one');
@@ -80,7 +80,7 @@ test('one who is hidden or shown goes by a door of their room: the first one, un
 test('one who comes in can also go on from where another person of the room stands', () => {
     const [by] = walkFields(DOC, {do: 'show', target: 'kuba-2', by: 'kuba'}, str);
     assert.equal(by.label, 'logiccomesby');
-    assert.deepEqual(shown(by), [[['', ['']], ['logicwalkplaces', ['z-door', 's-1']], ['logicgoeson', ['kuba']]], ['kuba']]);
+    assert.deepEqual(shown(by), [[['', ['']], ['logicwalkplaces', ['z-door']], ['logicwalkstarts', ['s-1']], ['logicgoeson', ['kuba']]], ['kuba']]);
     // A door that is gone stays listed, to be changed.
     assert.deepEqual(shown(walkFields(DOC, {do: 'show', target: 'kuba', by: 'old'}, str)[0])[1], ['old']);
 });
