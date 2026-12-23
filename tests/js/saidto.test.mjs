@@ -51,6 +51,7 @@ globalThis.vrroomTestStrings = {};
 
 const THREE = await import('../../runtime/builtin/amd/src/three.js');
 const {createCharacters} = await import('../../runtime/builtin/amd/src/characters.js');
+const {waysOf} = await import('../../runtime/builtin/amd/src/onfoot.js');
 
 const DIALOGUE = {start: 'a', lines: {a: {text: 'Yes?', replies: [{text: 'Bye', end: 'Bye'}]}}};
 const one = (id, position, more = {}) => ({id, name: id, place: {position}, dialogue: DIALOGUE, ...more});
@@ -82,7 +83,8 @@ const roomOf = async(characters, o = {}) => {
                     looks[id] = point;
                 }};
         }}), ...o.env});
-    c.setRoom(new THREE.Group(), {characters, environment: o.environment});
+    c.setRoom(new THREE.Group(), {characters, environment: o.environment,
+        zones: [{id: 'z-door', name: 'the door', center: [6, 1, 0], size: [1, 2, 1]}]});
     await new Promise((resolve) => setTimeout(resolve, 0));
     const at = Object.fromEntries(characters.map((p) => [p.id, p.place.position]));
     const api = {c, feet, looks, at,
@@ -226,4 +228,35 @@ test('who walks a round stands still to listen, and walks on after it', async() 
     assert.ok(room.off('tesla', room.at.west) < 10);
     room.frames(12);
     assert.ok(room.c.placeOf('tesla')[0] > x + 1, 'walks on');
+});
+
+test('nobody looks at the empty place of somebody who is hidden', async() => {
+    const room = await roomOf(PAIR);
+    room.c.setState(new Set(['tesla']), {});
+    room.c.warn('west', LINE, '', 'tesla');
+    room.frames(1.5);
+    assert.ok(room.off('west', room.feet) < 10, `the speaker is ${room.off('west', room.feet)} degrees off the student`);
+    assert.equal(room.sees('west', 'tesla'), false);
+});
+
+test('the listener is hidden, or walks out by the door, while the line is said: looked at until gone, no longer', async() => {
+    for (const by of ['', 'z-door']) {
+        const room = await roomOf(PAIR);
+        room.c.warn('west', LINE.repeat(6), '', 'tesla');
+        room.frames(1.5);
+        assert.ok(room.sees('west', 'tesla'), by);
+        room.c.setState(new Set(['tesla']), {}, {}, new Set(), by ? waysOf([{do: 'hide', target: 'tesla', by}]) : {});
+        if (by) {
+            room.frames(1);
+            assert.ok(room.looks.west[0] > 1.2, 'follows them with the eyes on their way');
+        }
+        for (let k = 0; room.c.isLeaving('tesla') && k < 400; k++) {
+            room.frames(0.05);
+        }
+        assert.equal(room.c.isLeaving('tesla'), false);
+        room.frames(2.5);
+        assert.ok(room.c.isBusy('west'), 'the line is still there');
+        assert.ok(room.off('west', room.feet) < 10, `${by}: ${room.off('west', room.feet)} degrees off the student`);
+        assert.ok(Math.hypot(room.looks.west[0], room.looks.west[2] - 2) < 0.05);
+    }
 });
