@@ -35,6 +35,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {wallBetween} from 'vrroomruntime_builtin/arcwall';
+
 /** Length of a ray that hits nothing (m). */
 const RAY = 5;
 
@@ -71,6 +73,12 @@ const HEADROOM = 1.8;
 
 /** A landing point that moved less than this keeps its headroom answer (m). */
 const HEADROOM_CACHE = 0.1;
+
+/**
+ * @var {number} The wall before a landing is looked for once the hand has rested on it this long (ms), not while it sweeps: a
+ *     look tests the whole room, too much for each frame of a headset. A jump always looks.
+ */
+const WALL_REST = 120;
 
 /** Highest step the rig follows up or down under the head on a walk mesh (m), as controls' WALK_STEP. */
 const STEP = 0.35;
@@ -171,7 +179,8 @@ export const sceneryOf = (doc, graph) => {
  * ({min, max} or a function returning them); camera (the camera inside the rig); onConnect(handedness, grip,
  * inputsource); onDisconnect(handedness);
  * walk() → the room's walk API or null (environment.createWalk); getBlockers() → Object3D[] that stop
- * a select ray and give headroom (the room model), tested on select only; movement() → 'walk', 'fly'
+ * a select ray and give headroom (the room model), tested on select only; getWalls() → Object3D[] that end a jump
+ * (arcwall.js); movement() → 'walk', 'fly'
  * or 'noclip'; scenery() → Object3D[] among the targets that are only there to be seen: a ray goes through them;
  * onFlyToggle() (the B or Y button was pressed). While flying, the left stick flies along
  * the left controller's pointing direction, the right stick's y flies up and down, its x snap-turns.
@@ -290,13 +299,59 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
     };
 
     /**
+     * End a controller's arc at a wall that stands before its landing.
+     *
+     * @param {Object} entry Controller entry (its arc points are cut).
+     * @param {number} count The points the arc has.
+     * @param {Object} landing THREE.Vector3
+     * @param {boolean} sure Look afresh, however short ago the last time was.
+     * @returns {Object|null} {count, point (THREE.Vector3)}, or null when no wall is in the way.
+     */
+    const cutAtWall = (entry, count, landing, sure) => {
+        const known = entry.wall;
+        const now = Date.now();
+        const moved = !!known && known.landing.distanceTo(landing) >= HEADROOM_CACHE;
+        if (moved && !(entry.resting && entry.resting.at.distanceTo(landing) < HEADROOM_CACHE)) {
+            entry.resting = {at: landing.clone(), since: now};
+        }
+        if (sure || !known || (moved && now - entry.resting.since >= WALL_REST)) {
+            const head = (camera || renderer.xr.getCamera()).getWorldPosition(new THREE.Vector3());
+            const walk = getWalk();
+            const under = walk && typeof walk.heightAt === 'function' ? walk.heightAt(head.x, head.z, rig.position.y, STEP) : null;
+            const feet = head.clone().setY(Number.isFinite(under) ? under : rig.position.y);
+            const far = wallBetween(THREE, options.getWalls ? options.getWalls() : [], feet, landing, camera);
+            entry.wall = {landing: landing.clone(), feet: feet, far: far};
+            entry.resting = null;
+        }
+        const {feet, far} = entry.wall;
+        if (far === null || entry.wall.landing.distanceTo(landing) >= HEADROOM_CACHE) {
+            // (While the hand sweeps, what was found for another landing says nothing about this one.)
+            return null;
+        }
+        const points = entry.arcpoints;
+        const along = (p) => Math.hypot(p.x - feet.x, p.z - feet.z);
+        for (let i = 1; i < count; i++) {
+            const before = along(points[i - 1]);
+            const after = along(points[i]);
+            if (after >= far) {
+                const part = after > before ? Math.max(0, (far - before) / (after - before)) : 0;
+                points[i].lerpVectors(points[i - 1], points[i], part);
+                return {count: i + 1, point: points[i].clone()};
+            }
+        }
+        return {count: count, point: points[count - 1].clone()};
+    };
+
+    /**
      * The teleport arc of a controller: ARC_SEGMENTS segments of a throw at ARC_SPEED along the ray,
      * ending where it first lands on the walk mesh (or the y = 0 plane without one).
      *
      * @param {Object} entry Controller entry (its arc points are filled in).
-     * @returns {Object} {count (points used), landing (THREE.Vector3|null), valid}
+     * @param {boolean} [sure] For the jump itself: the wall is looked for afresh.
+     * @returns {Object} {count (points used), landing (THREE.Vector3|null), valid, wall (THREE.Vector3|null: where a wall
+     *     ends it)}
      */
-    const computeArc = (entry) => {
+    const computeArc = (entry, sure = false) => {
         aim(entry, REACH);
         const origin = raycaster.ray.origin;
         const velocity = raycaster.ray.direction.clone().multiplyScalar(ARC_SPEED);
@@ -334,8 +389,9 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
                 points[count - 1].copy(landing);
             }
         }
-        const valid = !!landing && inBounds(landing) && (!walk || headroomFree(entry, landing));
-        return {count: count, landing: landing, valid: valid};
+        const wall = landing ? cutAtWall(entry, count, landing, sure) : null;
+        const valid = !!landing && !wall && inBounds(landing) && (!walk || headroomFree(entry, landing));
+        return {count: wall ? wall.count : count, landing: landing, valid: valid, wall: wall ? wall.point : null};
     };
 
     /**
@@ -360,8 +416,13 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         }
         attribute.needsUpdate = true;
         entry.arc.geometry.setDrawRange(0, arc.count);
-        entry.arc.material.color.set(arc.valid ? 0x7fd4ff : 0xff6b6b);
-        entry.arc.material.opacity = arc.valid ? 0.9 : 0.5;
+        // At a wall it keeps its colour and ends there, with a dot on the wall: so far, and no further.
+        entry.arc.material.color.set(arc.valid || arc.wall ? 0x7fd4ff : 0xff6b6b);
+        entry.arc.material.opacity = arc.valid || arc.wall ? 0.9 : 0.5;
+        if (arc.wall) {
+            entry.reticle.position.copy(entry.controller.worldToLocal(arc.wall.clone()));
+            entry.reticle.visible = true;
+        }
         entry.arc.visible = true;
         if (arc.valid) {
             local.copy(arc.landing);
@@ -755,7 +816,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         if (handled || !teleportAllowed()) {
             return;
         }
-        const arc = computeArc(entry);
+        const arc = computeArc(entry, true);
         if (arc.valid && options.onTeleport) {
             options.onTeleport(arc.landing.clone());
         }

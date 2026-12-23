@@ -4487,6 +4487,8 @@ const run = (p) => { // eslint-disable-line complexity
                 const env = current.handle.environment;
                 return env && !env.panorama && env.group ? [env.group] : [];
             },
+            // What stops the walker ends a jump too, when it is as high as one is: a wall, a shut door.
+            getWalls: () => obstacleMeshes(),
             walk: () => currentWalk(),
             movement: () => controls.getMovement(),
             onFlyToggle: () => vrFlyToggle(),
