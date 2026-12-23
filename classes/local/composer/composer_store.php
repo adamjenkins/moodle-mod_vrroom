@@ -110,10 +110,21 @@ final class composer_store {
                     ?? get_string('erroreditorbadglb', 'mod_vrroom', $file->get_filename());
                 throw new \moodle_exception('composermodelbad', 'mod_vrroom', '', s($problem));
             }
+            // Before the model is read: reading it takes most of the memory (up to composer_model::MAX_TRIANGLES).
+            raise_memory_limit(MEMORY_HUGE);
+            \core_php_time_limit::raise(300);
             $roomglb = $file->get_content();
             // A model room's places reach as far as its model does (its bounds + composer_document::MODEL_REACH): the
             // composition is checked again now that they are known.
             $read = composer_model::read_glb($roomglb);
+            if (in_array('toomany', array_column($read['problems'], 'code'), true)) {
+                throw new \moodle_exception(
+                    'composermodelbad',
+                    'mod_vrroom',
+                    '',
+                    get_string('composermodeltoomany', 'mod_vrroom', composer_model::MAX_TRIANGLES)
+                );
+            }
             $modelbounds = $read['bounds'];
             $id = $doc['id'];
             [$doc, $errors] = composer_document::check($compositionjson, $modelbounds);
@@ -129,8 +140,6 @@ final class composer_store {
             // Measured 2026-12-15 on the airport and campsite room models (500 m ground planes and sky domes): about
             // 2.3 to 2.7 s and 80 to 90 MB in PHP 8.4 for the read, the walk and walk.glb. MEMORY_HUGE and five minutes
             // stay as a safety net for larger models (1.5 million triangles are allowed).
-            raise_memory_limit(MEMORY_HUGE);
-            \core_php_time_limit::raise(300);
             $walk = self::model_walk($doc, $read);
         } else {
             $walk = composer_walk::walk($doc, $catalogue);

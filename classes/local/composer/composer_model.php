@@ -106,6 +106,9 @@ final class composer_model {
     /** @var float Tolerance for comparisons (m), and for barycentric coordinates. */
     private const EPS = 1e-9;
 
+    /** @var int The most triangles a model for a composed room may draw: about 650 MB and 10 s to read and walk. */
+    public const MAX_TRIANGLES = 1500000;
+
     /** @var float How far past a triangle's plan projection a cell centre still takes its span, in cells. */
     private const GROW = 0.71;
 
@@ -443,6 +446,48 @@ final class composer_model {
     }
 
     /**
+     * How many triangles a model says it draws, by its accessors' counts: a mesh counts for every node that uses it, as it
+     * is read. Nothing but the JSON is looked at.
+     *
+     * @param array $json The model's JSON.
+     * @return float
+     */
+    private static function count_triangles(array $json): float {
+        $lists = [];
+        foreach (['nodes', 'meshes', 'accessors'] as $key) {
+            $lists[$key] = self::is_list($json[$key] ?? null) ? $json[$key] : [];
+        }
+        $permesh = [];
+        foreach ($lists['meshes'] as $i => $mesh) {
+            $permesh[$i] = 0.0;
+            foreach (is_array($mesh) && self::is_list($mesh['primitives'] ?? null) ? $mesh['primitives'] : [] as $prim) {
+                if (is_array($prim) && self::num($prim['mode'] ?? null, 4.0) === 4.0) {
+                    $index = self::integer($prim['indices'] ?? $prim['attributes']['POSITION'] ?? null);
+                    $permesh[$i] += max(0.0, self::num($lists['accessors'][$index ?? -1]['count'] ?? null, 0.0)) / 3;
+                }
+            }
+        }
+        $total = 0.0;
+        $visited = [];
+        $stack = self::root_nodes($json);
+        while ($stack) {
+            $index = array_pop($stack);
+            if (isset($visited[$index]) || !is_array($lists['nodes'][$index] ?? null)) {
+                continue;
+            }
+            $visited[$index] = true;
+            $node = $lists['nodes'][$index];
+            $total += $permesh[self::integer($node['mesh'] ?? null) ?? -1] ?? 0.0;
+            foreach (self::is_list($node['children'] ?? null) ? $node['children'] : [] as $child) {
+                if (($child = self::integer($child)) !== null) {
+                    $stack[] = $child;
+                }
+            }
+        }
+        return $total;
+    }
+
+    /**
      * Read a .glb into world-space triangles: the default scene walked from its root nodes (world = parent * local), every
      * primitive of mode 4 (triangles) with its POSITION (FLOAT, or a BYTE/UNSIGNED_BYTE/SHORT/UNSIGNED_SHORT accessor,
      * normalized or not) and its indices (UNSIGNED_BYTE/SHORT/INT, or none). Other modes are skipped; a primitive that
@@ -452,7 +497,8 @@ final class composer_model {
      * @param string $bytes The file.
      * @return array ['triangles' => ['positions' => float[] (x, y, z per vertex, 3 vertices per triangle), 'decal' =>
      *     int[] (1 per triangle whose material's name starts "decal-")], 'bounds' => ['min' => float[3], 'max' =>
-     *     float[3]] ([0, 0, 0] both when there is no triangle), 'problems' => [['code' => 'unreadable']] or []]
+     *     float[3]] ([0, 0, 0] both when there is no triangle), 'problems' => [['code' => 'unreadable']], [['code' =>
+     *     'toomany']] (more than MAX_TRIANGLES: none is read) or []]
      */
     public static function read_glb(string $bytes): array {
         $positions = [];
@@ -466,6 +512,8 @@ final class composer_model {
         $glb = self::parse_glb($bytes);
         if ($glb === null) {
             $unreadable();
+        } else if (self::count_triangles($glb[0]) > self::MAX_TRIANGLES) {
+            $problems[] = ['code' => 'toomany'];
         } else {
             [$json, $bin] = $glb;
             $nodes = self::is_list($json['nodes'] ?? null) ? $json['nodes'] : [];

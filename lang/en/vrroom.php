@@ -239,6 +239,7 @@ $string['composermodelready'] = '{$a->name} is ready: about {$a->area} m² of fl
 $string['composermodelreadyparts'] = 'The rest of its walkable surfaces are in {$a->count} more parts that can\'t be reached from the start: about {$a->sizes} m², largest first. Each is listed under "Walking round the room", with where it is and how high.';
 $string['composermodelreadystart'] = '{$a->name} is ready. The start is in the middle of its largest floor, at x {$a->x}, z {$a->z}: about {$a->area} m² of floor can be reached from it.';
 $string['composermodelsavedwith'] = '{$a} (the copy saved with this room)';
+$string['composermodeltoomany'] = 'it draws more than {$a} triangles. Make it simpler in a 3D program such as Blender (Decimate), and upload it again. A part used many times counts each time.';
 $string['composermodelupload'] = 'Upload a model';
 $string['composermoved'] = '{$a->name} moved to x {$a->x}, z {$a->z}';
 $string['composermovedy'] = '{$a->name} now stands at y {$a->y}';
