@@ -7843,7 +7843,7 @@ export const createAvatar = (THREE, appearance, options) => {
         head.position.set(h[0], h[1] + grown.lift * headscale, h[2]);
         const designed = look && !outfit ? DESIGNED_HEAD : 1;
         head.scale.setScalar(grown.scale * headscale * designed);
-        placeShadow(bent && !(seatweight > 0) ? raw : h);
+        placeShadow(shadowHead(raw, h));
         quaternion.set(h[3], h[4], h[5], h[6]).normalize();
         head.quaternion.copy(quaternion);
         forward.set(0, 0, -1).applyQuaternion(quaternion);
@@ -8090,7 +8090,7 @@ export const createAvatar = (THREE, appearance, options) => {
                 planttilt: shifts.planttilt + flybank * flyBlend(),
                 plantlean: bodylean - shifts.idlelean,
                 feet: plantedFeet(),
-                base: bent ? bent.base : null,
+                base: bentBase(),
                 kneeup: kneeUp(),
                 fly: flyBlend(),
             });
@@ -8109,6 +8109,26 @@ export const createAvatar = (THREE, appearance, options) => {
         if (inhand) {
             placeHolding(immersive, now());
         }
+    }
+
+    /**
+     * The head pose the shadow lies under: a standing person's own when a gesture bends the body, as the feet stay.
+     *
+     * @param {number[]} raw The head pose given.
+     * @param {number[]} h The head pose drawn.
+     * @returns {number[]}
+     */
+    function shadowHead(raw, h) {
+        return bent && !(seatweight > 0) ? raw : h;
+    }
+
+    /**
+     * What the feet stand under while a gesture bends the body.
+     *
+     * @returns {number[]|null} [x, z]; null: the body's centre.
+     */
+    function bentBase() {
+        return bent ? bent.base : null;
     }
 
     /**
