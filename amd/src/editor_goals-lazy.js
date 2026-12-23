@@ -116,6 +116,17 @@ export const newGoalId = (taken = []) => {
 };
 
 /**
+ * The lines that lead to a goal, as typed: one a line.
+ *
+ * @param {string} text What was typed.
+ * @param {number} most Most lines.
+ * @param {number} length Most characters of one.
+ * @returns {string[]}
+ */
+export const leadsIn = (text, most, length) => text.split('\n').map((line) => line.trim().slice(0, length).trim())
+    .filter((line) => line !== '').slice(0, most);
+
+/**
  * What the server would refuse in one talk's rows.
  *
  * @param {Object[]} rows The rows.
@@ -136,7 +147,8 @@ export const problemsOf = (rows, maxlength) => {
 };
 
 /**
- * Lines taken out of a person's conversation: the goals and last lines (closing) of the talks they opened go too. Kept, they
+ * Lines taken out of a person's conversation: the goals, last lines (closing) and wishes (wants) of the talks
+ * they opened go too. Kept, they
  * would go to the next line that gets the same id.
  *
  * @param {Object} c The person (changed).
@@ -146,7 +158,7 @@ export const forgetTalks = (c, gone) => {
     if (!gone.length) {
         return;
     }
-    Object.values(c).filter(isObject).forEach((own) => ['goals', 'closing'].filter((key) => Array.isArray(own[key]))
+    Object.values(c).filter(isObject).forEach((own) => ['goals', 'closing', 'wants'].filter((key) => Array.isArray(own[key]))
         .forEach((key) => {
             const kept = own[key].filter((entry) => !gone.includes(openingOf(entry)));
             if (kept.length) {
@@ -279,6 +291,28 @@ export const goalRows = (deps) => {
             });
             optional.append(box, el('span', '', str.editorgoaloptional));
             line.append(label, optional);
+            if (o.leads > 0) {
+                const lead = el('label', 'd-flex flex-column small w-100 order-last');
+                const says = el('textarea', 'form-control form-control-sm');
+                says.rows = 2;
+                says.value = (Array.isArray(row.leads) ? row.leads : []).join('\n');
+                says.dataset.key = keyOf(row, 'leads');
+                says.setAttribute('aria-label', `${str.editorgoalleads}: ${name}`);
+                says.addEventListener('change', () => {
+                    const leads = leadsIn(says.value, o.leads, o.leadlength);
+                    says.value = leads.join('\n');
+                    if (leads.length) {
+                        row.leads = leads;
+                    } else {
+                        delete row.leads;
+                    }
+                    if (textOf(row)) {
+                        commit();
+                    }
+                });
+                lead.append(el('span', '', str.editorgoalleads), says);
+                line.append(lead);
+            }
             if (rows.length > 1) {
                 const remove = el('button', 'btn btn-sm btn-outline-secondary',
                     str.editorgoalremove.replace('{$a}', String(i + 1)));
@@ -334,7 +368,8 @@ export const goalRows = (deps) => {
      * The field: the goals of every opening without a list of its own, then each talk that has one.
      *
      * @param {Object} o {key: the field's name in data-key, label, help, max: most goals of a list, maxlength: most characters of
-     *     one, list: the stored list, old: the person's old goal text, lines: the conversation's lines by id,
+     *     one, leads: most lines that lead to a goal (0: none), leadlength: most characters of one, list: the stored
+     *     list, old: the person's old goal text, lines: the conversation's lines by id,
      *     store(opening, rows): stores them and draws the list again; false when nothing changed}
      * @returns {HTMLElement}
      */

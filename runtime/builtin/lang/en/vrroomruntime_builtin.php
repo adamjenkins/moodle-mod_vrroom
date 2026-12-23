@@ -69,6 +69,7 @@ $string['carrysomeonehas'] = '{$a} has it.';
 $string['carryspilt'] = 'Poured out on the floor: nothing below to catch it.';
 $string['carrytaken'] = 'Picked up. Click a surface or press X to put it down, Backspace to drop it, V to push it. J, L, I, K, U and O turn it, or drag with the right button; the wheel holds it nearer or further.';
 $string['carrywaiting'] = 'Too heavy to carry alone: it moves once {$a} more take hold of it.';
+$string['characterask'] = 'Hint';
 $string['characterclose'] = 'Close the conversation';
 $string['charactercontinue'] = 'Continue';
 $string['characterfar'] = '{$a} is too far away to talk to.';

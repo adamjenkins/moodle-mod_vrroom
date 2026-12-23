@@ -275,7 +275,7 @@ final class host {
             // A key whose brain is not installed stays on the character, but never its goals and last lines.
             foreach ($character as $key => $own) {
                 if (is_array($own)) {
-                    unset($character[$key]['goals'], $character[$key]['closing']);
+                    unset($character[$key]['goals'], $character[$key]['closing'], $character[$key]['wants']);
                 }
             }
             $stored = is_array($characters[$i] ?? null) ? $characters[$i] : $character;
@@ -565,6 +565,9 @@ final class host {
                 // A list of goals (brain::editor_fields()): the brain gives the value's keys their meaning.
                 $out['max'] = min(20, max(1, (int)($field['max'] ?? 8)));
                 $out['maxlength'] = min(1000, max(1, (int)($field['maxlength'] ?? 120)));
+                // What the person says to lead to a goal: so many lines, each so long; 0 when the brain knows none.
+                $out['leads'] = min(10, max(0, (int)($field['leads'] ?? 0)));
+                $out['leadlength'] = min(1000, max(1, (int)($field['leadlength'] ?? 200)));
                 $out['default'] = [];
                 break;
             default:

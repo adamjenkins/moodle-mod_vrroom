@@ -87,7 +87,8 @@ const STRINGS = ['editorcharacterai', 'editorcharacterai_help', 'editorcharacter
     'editortourthanks', 'editortourtry', 'editortourtryfrom', 'editortourup', 'editortourvisitors', 'editortourwait',
     'editortourwaitnone', 'editortourwaitother', 'editorreplycounts', 'editorreplycountsno', 'editorglitch', 'editorglitchnone',
     'editorglitchtext', 'editorglitchlang', 'editorglitchhelp', 'editorproblem_glitch',
-    'editorgoaladd', 'editorgoallong', 'editorgoaln', 'editorgoaloptional', 'editorgoalremove', 'editorgoalsopening',
+    'editorgoaladd', 'editorgoalleads', 'editorgoallong', 'editorgoaln', 'editorgoaloptional', 'editorgoalremove',
+    'editorgoalsopening',
     'editorgoalsrequired', 'editorgoaltwice',
     'editorasks', 'editorasksgone', 'editorasksnewline', 'editorasksnone', 'editorasksnotask', 'editorasksnowhere',
     'editorasksright', 'editoraskswrong', 'editorproblem_asks', 'editorproblem_way', 'logicobjective', 'logicslotoption']
@@ -1678,6 +1679,8 @@ export const init = (region, model, context, deps) => {
         help: f.help,
         max: Number(f.max) || 8,
         maxlength: Number(f.maxlength) || 120,
+        leads: Number(f.leads) || 0,
+        leadlength: Number(f.leadlength) || 200,
         list: (c[brain.key] || {})[f.name],
         old: c.goal,
         lines: (c.dialogue || {}).lines,

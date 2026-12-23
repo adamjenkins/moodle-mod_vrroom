@@ -95,6 +95,7 @@ const editor = async(person, fields = [{name: 'enabled', type: 'checkbox', label
         removes: () => keyed('|remove').filter((one) => one.dataset.key.includes('|goals|')),
         adds: () => keyed('|add').filter((one) => one.dataset.key.includes('|goals|')),
         key: (end) => keyed(end)[0],
+        leads: () => keyed('|leads').find((one) => one.dataset.key.includes('|goals|')),
         shows: (text) => all(region).some((one) => one.textContent === text),
         write: (input, text) => {
             input.value = text;
@@ -237,4 +238,19 @@ test('what the server refuses, and lists that are none', () => {
     const c = {ai: {goals: [{id: 'g1', text: 'Asks', opening: 'l2'}]}, look: {}};
     forgetTalks(c, ['l2']);
     assert.deepEqual(c, {ai: {}, look: {}}, 'an empty list is no list');
+});
+
+test('the lines that lead to a goal: one a line, kept with the goal, only so many; no field where the brain knows none', async() => {
+    const fields = [{...GOALS, leads: 2, leadlength: 20}];
+    const goals = [{id: 'g1', text: 'Asks if he is OK', leads: ['My hands are shaking.']}];
+    const e = await editor({ai: {enabled: true, goals: goals}}, fields);
+    assert.equal(e.leads().value, 'My hands are shaking.');
+    e.write(e.leads(), ' Look at me. \n\nI feel terrible.\nOne too many');
+    assert.deepEqual(e.goals(), [{id: 'g1', text: 'Asks if he is OK', leads: ['Look at me.', 'I feel terrible.']}]);
+    e.write(e.leads(), ' ');
+    assert.deepEqual(e.goals(), [{id: 'g1', text: 'Asks if he is OK'}]);
+    const without = await editor({ai: {enabled: true, goals: goals}});
+    assert.equal(without.leads(), undefined);
+    without.write(without.texts()[0], 'Asks how he is');
+    assert.deepEqual(without.goals()[0].leads, ['My hands are shaking.'], 'kept all the same');
 });

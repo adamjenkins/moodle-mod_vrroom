@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="mod/vrroom/db" VERSION="2026112702" COMMENT="XMLDB file for Moodle mod/vrroom"
+<XMLDB PATH="mod/vrroom/db" VERSION="2026122401" COMMENT="XMLDB file for Moodle mod/vrroom"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="../../../lib/xmldb/xmldb.xsd"
 >
@@ -43,6 +43,7 @@
         <FIELD NAME="daycycle" TYPE="int" LENGTH="4" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Minutes of a whole day when days cycle (day, dusk, night), 0 when the light stays at the start."/>
         <FIELD NAME="weather" TYPE="char" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="The weather laid over the room's time of day, in rooms that declare weathers: empty or null (clear), rain, snow or autumn."/>
         <FIELD NAME="characterai" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="1" SEQUENCE="false" COMMENT="Whether the characters with a brain switched on talk through it (1), or every character keeps to its script (0)."/>
+        <FIELD NAME="characterhint" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="1" SEQUENCE="false" COMMENT="Whether a talk with goals shows the Hint button (1) or not (0)."/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
       </FIELDS>

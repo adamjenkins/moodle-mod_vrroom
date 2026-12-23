@@ -268,6 +268,10 @@ class mod_vrroom_mod_form extends moodleform_mod {
             ]);
             $mform->setDefault('characterai', 1);
             $mform->addHelpButton('characterai', 'characterai', 'vrroom');
+            $mform->addElement('selectyesno', 'characterhint', get_string('characterhint', 'vrroom'));
+            $mform->setDefault('characterhint', 1);
+            $mform->addHelpButton('characterhint', 'characterhint', 'vrroom');
+            $mform->hideIf('characterhint', 'characterai', 'eq', 0);
         }
 
         $this->standard_grading_coursemodule_elements();

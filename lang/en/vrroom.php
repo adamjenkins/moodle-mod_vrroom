@@ -67,6 +67,8 @@ $string['characterai_help'] = 'One switch for every character in this activity.
 * Scripted: every character keeps to its script. The AI cards are kept, so you can switch back at any time.';
 $string['characterai_off'] = 'Scripted';
 $string['characterai_on'] = 'AI, where a character is set up for it';
+$string['characterhint'] = 'Hint button';
+$string['characterhint_help'] = 'In a talk with an AI character that has a list of goals, a student may press Hint. The character then brings up what comes next, in their own words. It costs no points.';
 $string['characterbrain_check_failed'] = 'The character brain could not check this character.';
 $string['choosetemplatebutton'] = 'Show this template\'s settings';
 $string['completiondetail:objectives'] = 'Complete all required objectives';
@@ -826,6 +828,7 @@ $string['editorglitchlang'] = 'Language code of those words (for screen readers,
 $string['editorglitchnone'] = 'No';
 $string['editorglitchtext'] = 'What is shown instead';
 $string['editorgoaladd'] = 'Add another goal';
+$string['editorgoalleads'] = 'The person says (one line each)';
 $string['editorgoallong'] = 'This goal is too long: at most {$a} characters.';
 $string['editorgoaln'] = 'Goal {$a}';
 $string['editorgoaloptional'] = 'Optional';

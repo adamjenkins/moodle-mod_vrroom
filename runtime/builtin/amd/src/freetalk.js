@@ -49,6 +49,8 @@ export const SPEAK_STILL = 5000;
 export const SPEAK_UNTOLD = 30000;
 /** @var {number} How long (ms) others may be first before the character asks for a moment. */
 export const MOMENT_AFTER = 8000;
+/** @var {number} After how long a silence (ms) the character goes on by themselves, once, where the brain can. */
+export const SILENCE = 25000;
 /** @var {number} The most characters of a student's line sent (the web service takes at most 1000). */
 export const MAX_SAY = 1000;
 /** @var {number} The most characters of a hint shown. */
@@ -362,8 +364,9 @@ export const cleanLine = (text) => Array.from(String(text === null || text === u
  *     pointable() (the ids of the places offered for this turn), onTurn(turn),
  *     onFail(error, stage ('start' or 'say')), onBusy(busy) (optional), onMoment() (optional: the student has
  *     waited MOMENT_AFTER because others are first; once for each line), timers (optional, {setTimeout, clearTimeout}),
- *     timeout (optional ms)}
+ *     timeout (optional ms), writing() (optional: whether the student has a line begun; they are not silent then)}
  * @returns {Object} {begin(), say(text) → bool (sent), close(), canListen(), listen() → Promise<string>, stopListening(),
+ *     canHint() → bool, hint() → bool (asked: the character brings up what comes next), stir() (the student does something),
  *     speak(turn) → Promise, over when it was heard, or null, hush() (the room's sound was switched off), isBusy(), isDone()}
  */
 export const createFreeTalk = (options) => {
@@ -377,11 +380,40 @@ export const createFreeTalk = (options) => {
     let done = false;
     let failed = false;
 
+    // The student's silence: its clock, and whether the character has gone on by themselves since they last said something.
+    let silence = null;
+    let wenton = false;
+    const listening = () => {
+        timers.clearTimeout(silence);
+        silence = null;
+        if (closed || failed || done || busy || wenton || !source || typeof source.goOn !== 'function') {
+            return;
+        }
+        silence = timers.setTimeout(() => {
+            if (closed || failed || done || busy || wenton) {
+                return;
+            }
+            if (typeof options.writing === 'function' && options.writing()) {
+                listening();
+                return;
+            }
+            wenton = true;
+            // Nobody waits for it: what fails here changes nothing, and what comes after the student's own line is dropped.
+            withTimeout(Promise.resolve().then(() => source.goOn()), timeout, timers).then((raw) => {
+                if (raw && raw.text && wenton && !busy && !closed && !failed) {
+                    options.onTurn(normaliseTurn(raw));
+                }
+                return undefined;
+            }).catch(() => undefined);
+        }, SILENCE);
+    };
+
     // Since when the student waits for an answer, and whether they were asked for a moment.
     let since = 0;
     let asked = false;
     // The voice that speaks now: gives it so many milliseconds until its next sign.
     let lives = () => undefined;
+    let speaking = false;
 
     const setBusy = (on) => {
         busy = on;
@@ -431,6 +463,9 @@ export const createFreeTalk = (options) => {
         done = turn.done !== false || turn.over === true;
         options.onTurn(turn);
         tellCounted(turn.counted);
+        if (!speaking) {
+            listening();
+        }
     };
     const ask = (fn) => timed(fn).then((turn) => normaliseTurn(turn,
         typeof options.pointable === 'function' ? options.pointable() : undefined));
@@ -467,8 +502,26 @@ export const createFreeTalk = (options) => {
                 return false;
             }
             setBusy(true);
+            wenton = false;
             ask(() => source.say(line)).then(take).catch((error) => fail(error, 'say'));
             return true;
+        },
+        canHint() {
+            return !!source && typeof source.hint === 'function' && !closed && !failed && !done;
+        },
+        hint() {
+            if (busy || !this.canHint()) {
+                return false;
+            }
+            setBusy(true);
+            wenton = false;
+            ask(() => source.hint()).then(take).catch((error) => fail(error, 'say'));
+            return true;
+        },
+        stir() {
+            if (silence !== null) {
+                listening();
+            }
         },
         /**
          * The student's answer to a glitch: the brain says whether they asked for the line again, and counts it. Nothing
@@ -491,6 +544,7 @@ export const createFreeTalk = (options) => {
                 return;
             }
             closed = true;
+            timers.clearTimeout(silence);
             closeSource();
         },
         canListen() {
@@ -500,7 +554,9 @@ export const createFreeTalk = (options) => {
             if (!this.canListen()) {
                 return Promise.reject(new Error('This character cannot listen'));
             }
-            return withTimeout(Promise.resolve().then(() => source.listen()), LISTEN_TIMEOUT, timers).then(cleanLine);
+            timers.clearTimeout(silence);
+            return withTimeout(Promise.resolve().then(() => source.listen()), LISTEN_TIMEOUT, timers).then(cleanLine)
+                .finally(listening);
         },
         stopListening() {
             if (source && typeof source.listen === 'function' && typeof source.listen.stop === 'function') {
@@ -527,6 +583,8 @@ export const createFreeTalk = (options) => {
                     timers.clearTimeout(most);
                     if (lives === mine) {
                         lives = () => undefined;
+                        speaking = false;
+                        listening();
                     }
                     resolve();
                 };
@@ -539,6 +597,8 @@ export const createFreeTalk = (options) => {
                     }
                 };
                 lives = mine;
+                speaking = true;
+                timers.clearTimeout(silence);
                 most = timers.setTimeout(stop, SPEAK_TIMEOUT);
                 mine(SPEAK_UNTOLD);
                 // Called at once (a browser's voice may need the student's own action, this tick) and never waited on: a voice

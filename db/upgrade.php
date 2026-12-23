@@ -354,5 +354,15 @@ function xmldb_vrroom_upgrade(int $oldversion): bool {
         upgrade_mod_savepoint(true, 2026122300, 'vrroom');
     }
 
+    if ($oldversion < 2026122401) {
+        // The Hint button in talks with goals.
+        $table = new xmldb_table('vrroom');
+        $field = new xmldb_field('characterhint', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '1', 'characterai');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_mod_savepoint(true, 2026122401, 'vrroom');
+    }
+
     return true;
 }

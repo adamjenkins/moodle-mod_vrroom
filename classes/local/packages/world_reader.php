@@ -89,7 +89,7 @@ final class world_reader {
     /** @var string[] The settings settings.json may hold (columns of the activity). */
     public const SETTINGS = ['intro', 'introformat', 'livemode', 'liverooms', 'livemaxusers', 'livevideo', 'livedance',
         'stagevoice', 'startmood', 'daycycle', 'weather', 'timepressure', 'failgrade', 'failretry', 'completionobjectives',
-        'characterai'];
+        'characterai', 'characterhint'];
 
     /** @var string[] Settings whose value is a name from a list that grows (room_looks' moods and weathers): a name this
      * site does not have is left out with a notice, not a refused world. */
@@ -698,6 +698,7 @@ final class world_reader {
             'failretry' => fn($v) => in_array($v, [mechanics::FAILRETRY_NOW, mechanics::FAILRETRY_TEACHER], true),
             'completionobjectives' => $flag,
             'characterai' => $flag,
+            'characterhint' => $flag,
         ];
         $settings = [];
         foreach ($data as $key => $value) {

@@ -32,7 +32,7 @@ import {writeGlitch} from 'vrroomruntime_builtin/glitch';
  * Start the conversation in a person's box of the list.
  *
  * @param {Object} options {box (the element to draw in, a live region), load() → Promise of the brain's module, config,
- *     context (freetalk.js), words {thinking, moment, send, saybox, progress, close, and loadGoalWords()'s},
+ *     context (freetalk.js), words {thinking, moment, send, ask (Hint), saybox, progress, close, and loadGoalWords()'s},
  *     glitchwords (glitch.js glitchWords()),
  *     onCounted(name) (a strategy the server counted), onEnd(ending) ('goal' or 'effort'),
  *     onOver() (the talk is over without an ending: nothing to record),
@@ -79,12 +79,26 @@ export const createListFree = (options) => {
     send.type = 'submit';
     send.className = 'btn btn-primary btn-sm';
     send.textContent = words.send;
+    // The person brings up what comes next, where the activity has it.
+    const ask = document.createElement('button');
+    ask.type = 'button';
+    ask.className = 'vrroom-list-ask btn btn-secondary btn-sm ms-1';
+    ask.textContent = words.ask || '';
     form.append(saybox, send);
     box.replaceChildren(said, progress, goalcount, status, form);
 
+    let talk = null;
+    // A turn that came through wrong, held back until the student answers.
+    let held = null;
     const taking = (on) => {
         saybox.disabled = !on;
         send.disabled = !on;
+        ask.disabled = !on;
+        if (talk && !held && talk.canHint()) {
+            form.append(ask);
+        } else {
+            ask.remove();
+        }
     };
     const showProgress = (turn) => {
         const percent = percentOf(turn);
@@ -110,7 +124,6 @@ export const createListFree = (options) => {
     const again = document.createElement('button');
     again.type = 'button';
     again.className = 'btn btn-primary btn-sm mb-1';
-    let held = null;
     const showTurn = (turn) => {
         said.textContent = turn.text;
         showProgress(turn);
@@ -133,7 +146,8 @@ export const createListFree = (options) => {
         taking(turn.listen);
         saybox.focus();
     };
-    const talk = createFreeTalk({
+    talk = createFreeTalk({
+        writing: () => !!held || saybox.value.trim() !== '',
         load: options.load,
         config: options.config,
         context: options.context,
@@ -191,6 +205,8 @@ export const createListFree = (options) => {
             saybox.value = '';
         }
     });
+    ask.addEventListener('click', () => talk.hint());
+    saybox.addEventListener('input', () => talk.stir());
     saybox.addEventListener('keydown', (e) => {
         // Enter sends, Shift+Enter starts a new line, as in the 3D bubble.
         if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {

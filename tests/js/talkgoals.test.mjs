@@ -29,7 +29,7 @@ import assert from 'node:assert/strict';
 import {El} from './support/bubblepage.mjs';
 
 globalThis.vrroomTestStrings = {charactergoals: '{met} of {total} goals', charactergoalsone: '{met} of {total} goal',
-    characterhint: 'Hint: {hint}', characterthinking: 'Thinking', charactermoment: 'One moment, please.'};
+    characterhint: 'Hint: {hint}', characterthinking: 'Thinking', charactermoment: 'One moment, please.', characterask: 'Hint'};
 const THREE = await import('../../runtime/builtin/amd/src/three.js');
 const {besideHint, bubbleCovers, createCharacters, placeBubble, TALK_HINT} =
     await import('../../runtime/builtin/amd/src/characters.js');
@@ -80,9 +80,10 @@ test('the words count the goals', () => {
  * A talk with an AI person in the 3D room, begun.
  *
  * @param {Object[]} turns The turns: the first opens the talk, each line said brings the next.
+ * @param {Object} [more] What else the brain's source can do.
  * @returns {Promise<Object>} {c, part(name), say(text), ended, hints, dismiss(), bubble}
  */
-const inroom = async(turns) => {
+const inroom = async(turns, more = {}) => {
     document.activeElement = null;
     const left = turns.slice();
     const next = () => Promise.resolve(left.shift());
@@ -98,7 +99,7 @@ const inroom = async(turns) => {
             lookAt: noop, dispose: noop, setTalking: noop})}),
         loadBrain: () => Promise.resolve({createSource: (config, context) => {
             room.context = context;
-            return {start: next, say: next};
+            return {start: next, say: next, ...more};
         }}),
         brainEnded: (id) => room.ended.push(id),
         hint: (text, dismissed) => {
@@ -223,16 +224,17 @@ test('a notice\'s cross says that it was pressed; taken away by the room it says
  * A talk in the list view, begun.
  *
  * @param {Object[]} turns As inroom()'s.
+ * @param {Object} [more] As inroom()'s.
  * @returns {Promise<Object>} {box, part(name), say(text), ends, over}
  */
-const inlist = async(turns) => {
+const inlist = async(turns, more = {}) => {
     const left = turns.slice();
     const next = () => Promise.resolve(left.shift());
     const list = {box: new El('div'), ends: [], over: 0};
     createListFree({box: list.box, load: () => Promise.resolve({createSource: (config, context) => {
         list.context = context;
-        return {start: next, say: next};
-    }}), config: {}, context: {}, words: {thinking: 'Thinking', moment: 'One moment, please.', send: 'Send', saybox: 'Words', progress: 'Progress', close: 'Close', ...words},
+        return {start: next, say: next, ...more};
+    }}), config: {}, context: {}, words: {ask: 'Hint', thinking: 'Thinking', moment: 'One moment, please.', send: 'Send', saybox: 'Words', progress: 'Progress', close: 'Close', ...words},
         onEnd: (ending) => list.ends.push(ending), onOver: () => list.over++, onFail: (error) => assert.fail(error)});
     await settled();
     list.part = (what) => list.box.querySelector(what);
@@ -325,4 +327,117 @@ test('others are first, in the list view: the same words, where the person\'s wo
     answer({text: 'Here you are.'});
     await settled();
     assert.equal(list.box.textContent.includes('One moment, please.'), false);
+});
+
+test('Hint, in the room: a button the keyboard reaches; the person goes on, with nothing said by the student and no notice', async() => {
+    let asked = 0;
+    const hint = () => {
+        asked++;
+        return Promise.resolve({text: 'My hands are shaking.', goals: {met: 0, total: 2}});
+    };
+    const room = await inroom([{text: 'Hello.', goals: {met: 0, total: 2}}, {text: 'Bye.', done: 'goal'}], {hint: hint});
+    assert.deepEqual([room.shown('ask'), room.part('ask').textContent, room.part('ask').type], [true, 'Hint', 'button']);
+    room.part('saybox').value = 'I am';
+    room.part('ask').click();
+    room.part('ask').click();
+    await settled();
+    assert.equal(asked, 1, 'not while the person answers');
+    assert.equal(room.part('text').textContent, 'My hands are shaking.');
+    assert.equal(room.part('saybox').value, 'I am', 'what they had begun stays');
+    assert.deepEqual(room.hints, []);
+    await room.say('Bye');
+    assert.equal(room.shown('ask'), false);
+    room.c.close();
+});
+
+test('Hint, in the list view; and no button where the activity has none', async() => {
+    const list = await inlist([{text: 'Hello.'}], {hint: () => Promise.resolve({text: 'Look at me.'})});
+    const button = list.part('.vrroom-list-ask');
+    assert.deepEqual([button.textContent, button.type], ['Hint', 'button']);
+    button.click();
+    await settled();
+    assert.ok(list.box.textContent.includes('Look at me.'));
+    const without = await inlist([{text: 'Hello.'}]);
+    assert.equal(without.part('.vrroom-list-ask'), null);
+    const room = await inroom([{text: 'Hello.'}]);
+    assert.equal(room.shown('ask'), false);
+    room.c.close();
+});
+
+/**
+ * A talk with a clock of the test's own.
+ *
+ * @param {Object} more What the source can do, beside start and say.
+ * @param {Object} options More for createFreeTalk().
+ * @returns {Promise<Object>} {talk, texts, pass(ms)}
+ */
+const clocked = async(more, options = {}) => {
+    let now = 0;
+    let id = 0;
+    const due = new Map();
+    const timers = {setTimeout: (fn, ms) => {
+        due.set(++id, {at: now + ms, fn: fn});
+        return id;
+    }, clearTimeout: (which) => due.delete(which)};
+    const texts = [];
+    const talk = createFreeTalk({load: () => Promise.resolve({createSource: () => ({start: () => ({text: 'Hello.'}),
+        say: () => ({text: 'Hm.'}), ...more})}), onTurn: (turn) => texts.push(turn.text), onFail: assert.fail, timers: timers, ...options});
+    talk.begin();
+    await settled();
+    return {talk: talk, texts: texts, pass: async(ms) => {
+        now += ms;
+        Array.from(due).filter(([, one]) => one.at <= now).forEach(([which, one]) => {
+            due.delete(which);
+            one.fn();
+        });
+        await settled();
+    }};
+};
+
+test('a silence of 25 seconds: the person goes on once, and again only after the student has spoken', async() => {
+    let went = 0;
+    const {talk, texts, pass} = await clocked({goOn: () => ({text: 'Line ' + (++went)})});
+    await pass(24000);
+    assert.deepEqual(texts, ['Hello.']);
+    talk.stir();
+    await pass(24000);
+    assert.deepEqual(texts, ['Hello.'], 'they are typing');
+    await pass(1000);
+    assert.deepEqual(texts, ['Hello.', 'Line 1']);
+    await pass(60000);
+    assert.equal(went, 1);
+    talk.say('Oh');
+    await settled();
+    await pass(25000);
+    assert.deepEqual(texts, ['Hello.', 'Line 1', 'Hm.', 'Line 2']);
+    talk.close();
+});
+
+test('no silence while a line is begun, the person speaks or the student records; nothing left to say changes nothing', async() => {
+    let writing = true;
+    let went = 0;
+    let quiet = null;
+    const more = {goOn: () => {
+        went++;
+        return {text: ''};
+    }, speak: () => new Promise((resolve) => {
+        quiet = resolve;
+    }), listen: () => new Promise(noop)};
+    const {talk, texts, pass} = await clocked(more, {writing: () => writing});
+    await pass(25000);
+    assert.equal(went, 0, 'a line stands in the box');
+    writing = false;
+    talk.speak({text: 'Hello.'});
+    await pass(20000);
+    quiet();
+    await settled();
+    await pass(24000);
+    assert.equal(went, 0, 'counted from the end of the voice');
+    talk.listen().catch(noop);
+    await pass(30000);
+    assert.equal(went, 0, 'recording');
+    const second = await clocked(more);
+    await second.pass(25000);
+    assert.deepEqual([went, second.texts, texts], [1, ['Hello.'], ['Hello.']]);
+    await clocked({goOn: () => Promise.reject(new Error('gone'))}).then((third) => third.pass(25000));
 });

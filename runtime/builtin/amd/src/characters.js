@@ -1167,7 +1167,11 @@ export const createCharacters = (THREE, env) => {
     const micbutton = document.createElement('button');
     micbutton.type = 'button';
     micbutton.className = 'btn btn-sm btn-secondary vrroom-npc-mic d-none';
-    sayform.append(saybox, saybutton, micbutton);
+    // The character brings up what comes next, where the activity has it.
+    const askbutton = document.createElement('button');
+    askbutton.type = 'button';
+    askbutton.className = 'btn btn-sm btn-secondary vrroom-npc-ask d-none';
+    sayform.append(saybox, saybutton, askbutton, micbutton);
     const continuebutton = document.createElement('button');
     continuebutton.type = 'button';
     continuebutton.className = 'btn btn-sm btn-primary vrroom-npc-continue d-none';
@@ -1202,9 +1206,10 @@ export const createCharacters = (THREE, env) => {
     const placewords = {};
     loadWords(getStrings).then((loaded) => Object.assign(placewords, loaded)).catch((e) => Log.debug(e));
     getStrings(['characterthinking', 'charactersend', 'charactermic', 'charactersaybox', 'charactercontinue',
-        'characterprogress', 'characterlistening', 'charactermoment'].map((key) => ({key: key,
+        'characterprogress', 'characterlistening', 'charactermoment', 'characterask'].map((key) => ({key: key,
             component: 'vrroomruntime_builtin'})))
-        .then(([thinking, send, mic, sayboxlabel, cont, progresslabel, listening, moment]) => {
+        .then(([thinking, send, mic, sayboxlabel, cont, progresslabel, listening, moment, ask]) => {
+            askbutton.textContent = ask;
             words.thinking = thinking;
             words.moment = moment;
             words.listening = listening;
@@ -3657,6 +3662,7 @@ export const createCharacters = (THREE, env) => {
         saybox.disabled = waiting;
         saybutton.disabled = waiting;
         micbutton.disabled = waiting;
+        askbutton.disabled = waiting;
     };
 
     /**
@@ -3672,6 +3678,7 @@ export const createCharacters = (THREE, env) => {
         sayform.classList.remove('d-none');
         continuebutton.classList.add('d-none');
         micbutton.classList.toggle('d-none', !convo.free.canListen());
+        askbutton.classList.add('d-none');
         freeWaiting(false);
         showGlitch(convo.person, turn.glitch, () => hearAgain(convo, ''));
     };
@@ -3723,6 +3730,7 @@ export const createCharacters = (THREE, env) => {
         sayform.classList.toggle('d-none', ended);
         continuebutton.classList.toggle('d-none', !ended);
         micbutton.classList.toggle('d-none', ended || !convo.free.canListen());
+        askbutton.classList.toggle('d-none', ended || !convo.free.canHint());
         freeWaiting(false);
         saybox.disabled = !turn.listen;
         saybutton.disabled = !turn.listen;
@@ -3758,6 +3766,7 @@ export const createCharacters = (THREE, env) => {
         sayform.classList.remove('d-none');
         continuebutton.classList.add('d-none');
         micbutton.classList.add('d-none');
+        askbutton.classList.add('d-none');
         free.classList.remove('d-none');
         bubble.classList.remove('d-none');
         freeWaiting(true);
@@ -3766,6 +3775,7 @@ export const createCharacters = (THREE, env) => {
             config: brain.config || {},
             context: context,
             pointable: () => sent,
+            writing: () => !!convo.held || saybox.value.trim() !== '',
             onBusy: (busy) => {
                 if (open === convo) {
                     freeWaiting(busy);
@@ -3826,6 +3836,16 @@ export const createCharacters = (THREE, env) => {
             } else {
                 sayform.dispatchEvent(new Event('submit', {cancelable: true}));
             }
+        }
+    });
+    askbutton.addEventListener('click', () => {
+        if (open && open.free && !open.held) {
+            open.free.hint();
+        }
+    });
+    saybox.addEventListener('input', () => {
+        if (open && open.free) {
+            open.free.stir();
         }
     });
     micbutton.addEventListener('click', () => {

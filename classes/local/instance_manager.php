@@ -106,6 +106,7 @@ final class instance_manager {
         $vrroom->weather = weather::clean_weather($data->weather ?? null);
         // The characters with a brain switched on talk through it, unless the teacher chose the scripts.
         $vrroom->characterai = isset($data->characterai) ? (empty($data->characterai) ? 0 : 1) : 1;
+        $vrroom->characterhint = isset($data->characterhint) ? (empty($data->characterhint) ? 0 : 1) : 1;
         $vrroom->customised = 0;
         $vrroom->timecreated = $now;
         $vrroom->timemodified = $now;
@@ -273,7 +274,7 @@ final class instance_manager {
             }
             $vrroom->$setting = (int)!empty($vrroom->$setting ?? 1);
         }
-        foreach (['teachermute' => 0, 'onetoone' => 1, 'characterai' => 1] as $setting => $default) {
+        foreach (['teachermute' => 0, 'onetoone' => 1, 'characterai' => 1, 'characterhint' => 1] as $setting => $default) {
             if (property_exists($data, $setting)) {
                 $vrroom->$setting = (int)!empty($data->$setting);
             }
@@ -333,6 +334,7 @@ final class instance_manager {
                     'daycycle' => $vrroom->daycycle,
                     'weather' => $vrroom->weather,
                     'characterai' => $vrroom->characterai,
+                    'characterhint' => $vrroom->characterhint,
                     'timemodified' => $vrroom->timemodified,
                 ]);
             } else {
