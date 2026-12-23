@@ -1999,7 +1999,8 @@ export const createExhibits = (THREE, env) => {
     };
     // [ and ] move the cut while the controls are open (keyboard users).
     const onKey = (e) => {
-        if (open && e.key === 'Escape' && !e.defaultPrevented && panel && panel.contains(e.target)) {
+        if (open && e.key === 'Escape' && !e.defaultPrevented && panel &&
+                (e.target === canvas || panel.contains(e.target))) {
             // Back to the room, before the same exhibit (the room keeps the keyboard: keycapture.js).
             e.preventDefault();
             closePanel();

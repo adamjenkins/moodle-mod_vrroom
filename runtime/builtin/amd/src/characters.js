@@ -3595,6 +3595,15 @@ export const createCharacters = (THREE, env) => {
     /** Whether the keyboard is in the bubble. */
     const holdsFocus = () => typeof bubble.contains === 'function' && bubble.contains(document.activeElement);
 
+    /** The room has the keyboard again; but who works a slider in a machine's panel keeps it, whoever says something meanwhile. */
+    const keysToRoom = () => {
+        const at = document.activeElement;
+        const working = at && typeof at.closest === 'function' && at.closest('[data-region="vrroom-exhibit"]');
+        if (env.canvas && !working) {
+            env.canvas.focus({preventScroll: true});
+        }
+    };
+
     /**
      * Show the room's hint for this talk, or take it away.
      *
@@ -3746,8 +3755,8 @@ export const createCharacters = (THREE, env) => {
         if (typeof env.foldRole === 'function') {
             env.foldRole(false);
         }
-        if (env.canvas && !keeps) {
-            env.canvas.focus({preventScroll: true});
+        if (!keeps) {
+            keysToRoom();
         }
         if (closed) {
             closed(typeof why === 'string' ? why : 'asked');

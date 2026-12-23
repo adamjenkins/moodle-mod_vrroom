@@ -315,7 +315,7 @@ const room = (more = {}) => {
         exhibits.update();
         return e;
     };
-    return {exhibits, root, panel, reopen, recorded, said, drawn, grip, calls, send, value: () => outputs[0]};
+    return {exhibits, root, canvas, panel, reopen, recorded, said, drawn, grip, calls, send, value: () => outputs[0]};
 };
 
 test('Working a machine by its handle records the exhibit as used', () => {
@@ -682,6 +682,10 @@ test('bug: Enter at a machine gives its first slider the keyboard, so that the a
     assert.ok(r.panel.classList.contains('d-none'));
     assert.deepEqual(r.calls, ['focus']);
     assert.equal(press('Escape', input), false, 'nothing is open');
+    // With the keys back in the room meanwhile (a talk, a click there): Escape closes the open panel first all the same.
+    r.exhibits.activate({x: 0, y: 0});
+    assert.equal(press('Escape', r.canvas), true);
+    assert.ok(r.panel.classList.contains('d-none'));
     r.exhibits.dispose();
 });
 
