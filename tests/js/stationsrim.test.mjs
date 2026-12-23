@@ -1,0 +1,83 @@
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * The amber rim round what is pointed at (vrroomruntime_builtin/stations): a machine whose grips are within reach of the mouse
+ * or finger has none, its grips light up themselves; from a distance, in a headset and round anything else it stays.
+ *
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from '../../runtime/builtin/amd/src/three-lazy.js';
+import {createStations} from '../../runtime/builtin/amd/src/stations.js';
+
+/**
+ * A room with a machine and a vase, and the helper that gives the rim.
+ *
+ * @param {Object} how {touch, xr, reachable() → whether the machine's grips are within reach}
+ * @returns {Object} {point(item) → how many rims there are after it}
+ */
+const room = (how) => {
+    const listeners = {};
+    globalThis.document = {pointerLockElement: null, createElement: () => ({style: {}, classList: {}, setAttribute: () => undefined})};
+    const canvas = {style: {}, getBoundingClientRect: () => ({left: 0, top: 0, width: 100, height: 100}),
+        addEventListener: (type, f) => {
+            listeners[type] = f;
+        }, removeEventListener: () => undefined};
+    const scene3 = new THREE.Scene();
+    const items = new Map(['machine', 'vase'].map((id) => {
+        const group = new THREE.Group();
+        group.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial()));
+        scene3.add(group);
+        return [id, {id, group, item: {id}}];
+    }));
+    const handle = {items, setHover: () => undefined};
+    let at = null;
+    const stations = createStations(THREE, {canvas, scene3, camera: new THREE.PerspectiveCamera(),
+        stage: {classList: {contains: () => !!how.touch}, appendChild: () => undefined}, getHandle: () => handle, pick: () => at,
+        reach: () => 6, isXr: () => !!how.xr, onComplete: () => undefined, announce: () => undefined, openZones: () => [],
+        inHand: (item) => item.id === 'machine' && how.reachable()});
+    return {point: (id) => {
+        at = id ? {id, kind: 'exhibit'} : null;
+        listeners.pointermove({pointerType: 'mouse', clientX: 50, clientY: 50});
+        stations.update(1, []);
+        return scene3.getObjectByName('vrroom-outline').children.length;
+    }};
+};
+
+test('a machine within reach of the mouse has no rim, a vase has', () => {
+    const {point} = room({reachable: () => true});
+    assert.equal(point('machine'), 0);
+    assert.equal(point('vase'), 1);
+    assert.equal(point('machine'), 0);
+    assert.equal(point(null), 0);
+});
+
+test('a finger, too, sees the grips only', () => {
+    assert.equal(room({touch: true, reachable: () => true}).point('machine'), 0);
+});
+
+test('from a distance the machine has its rim, and loses it as one comes near', () => {
+    let near = false;
+    const {point} = room({reachable: () => near});
+    assert.equal(point('machine'), 1);
+    near = true;
+    assert.equal(point('machine'), 0);
+    near = false;
+    assert.equal(point('machine'), 1);
+});

@@ -1262,6 +1262,8 @@ const run = (p) => { // eslint-disable-line complexity
         viewOf: (record) => stationView(THREE, current.doc, current.handle, record.item),
         rangeDwell: () => !isPanorama() && (!xrmode || xrmode === 'vr'),
         openZones: () => zonesOf(current.doc).map((z) => z.id).filter((id) => zoneOpen(id) && stations.isStationZone(id)),
+        // A machine's grips light up themselves for a mouse or finger that can reach them (exhibit.js).
+        inHand: (item) => !xrmode && exhibits.inHand(item.id),
     });
     // A dwell finished outside the zone box: the visit counts as a click from outside the zone does.
     const dwellVisit = (zoneid) => {

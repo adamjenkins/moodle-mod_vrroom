@@ -329,7 +329,7 @@ export const newer = (a, b) => !b || a.n > b.n || (a.n === b.n && String(a.from)
  *     hint(text, by) (a goal's hint is said, by a person of the room or nobody),
  *     position() (feet),
  *     live (the live controller or null), mayPresent(atExhibit), canFollow (bool: live)}
- * @returns {Object} {setRoom(handle), update(), click(ndc), isOpen(), state(id), gaugeAt(id, readout), dispose()}
+ * @returns {Object} {setRoom(handle), update(), click(ndc), isOpen(), inHand(id), state(id), gaugeAt(id, readout), dispose()}
  */
 /**
  * Arrange the exhibit panel for a simulation: play and the time just above the part that scrolls (always in view),
@@ -2817,6 +2817,19 @@ export const createExhibits = (THREE, env) => {
          * @returns {Object|null}
          */
         get: (id) => exhibits.get(id) || null,
+
+        /**
+         * Whether an exhibit is a machine with a handle that a mouse or finger can take from here.
+         *
+         * @param {string} id The item id.
+         * @returns {boolean}
+         */
+        inHand(id) {
+            const x = exhibits.get(id);
+            const eyes = camera.getWorldPosition(new THREE.Vector3());
+            return !!(x && x.machine) && x.machine.handles.some((handle) =>
+                handle.object.getWorldPosition(new THREE.Vector3()).distanceTo(eyes) <= HANDS_REACH);
+        },
 
         /**
          * An exhibit's record (for tests).

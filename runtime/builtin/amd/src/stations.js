@@ -114,7 +114,8 @@ const isShown = (object) => {
  * (the viewer records the visit), announce(text) → says a text in the live region; optional:
  * viewOf(record) → {look: [x, y, z]} (guide3d stationView: the content's middle) or null, rangeDwell() →
  * whether dwells count by range from the content (screen and VR), openZones() → ids of the station zones
- * whose visit is still open.
+ * whose visit is still open, inHand(item) → whether the item shows by itself where to take hold of it (a machine
+ * whose grips are within reach of a mouse or finger): it has no outline then.
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} env Env.
@@ -131,8 +132,8 @@ export const createStations = (THREE, env) => {
     // The pointer over the canvas (mouse or pen), as normalised device coordinates, or null.
     let ndc = null;
     let hoverclock = 0;
-    // What is outlined now: {handle, id} of the item, and its hulls.
-    let hovered = {handle: null, id: null};
+    // What is outlined now: {handle, id} of the item (bare: it has no outline of its own), and its hulls.
+    let hovered = {handle: null, id: null, bare: false};
     let hulls = [];
     let cursorset = false;
     const outline = new THREE.Group();
@@ -276,11 +277,13 @@ export const createStations = (THREE, env) => {
             canvas.style.cursor = mouse ? 'pointer' : '';
             cursorset = mouse;
         }
-        if (hovered.handle === handle && hovered.id === id) {
+        // Whoever steps up to a machine, or back from it, points at the same item still.
+        const bare = !!item && typeof env.inHand === 'function' && !!env.inHand(item);
+        if (hovered.handle === handle && hovered.id === id && hovered.bare === bare) {
             return;
         }
         clearOutline();
-        hovered = {handle: handle, id: id};
+        hovered = {handle: handle, id: id, bare: bare};
         let marker = null;
         if (item && item.kind === 'hotspot') {
             marker = item.id;
@@ -292,7 +295,7 @@ export const createStations = (THREE, env) => {
             handle.setHover(marker);
         }
         const record = item && item.kind !== 'hotspot' ? handle.items.get(item.id) : null;
-        if (record) {
+        if (record && !bare) {
             buildOutline(record);
         }
     };
@@ -302,7 +305,7 @@ export const createStations = (THREE, env) => {
         if (hovered.handle && hovered.handle !== handle) {
             // Another room: the old meshes are gone.
             clearOutline();
-            hovered = {handle: null, id: null};
+            hovered = {handle: null, id: null, bare: false};
         }
         hoverclock -= dt;
         if (hoverclock > 0) {
