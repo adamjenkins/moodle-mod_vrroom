@@ -48,6 +48,57 @@ export const hashSeed = () => 0;
 export const accumulate = () => [];
 
 /**
+ * A list of values by the parameters' names.
+ *
+ * @param {Object} machine The machine's module.
+ * @param {number[]} values
+ * @returns {Object}
+ */
+const named = (machine, values) => Object.fromEntries(
+    machine.PARAMS.map((p, i) => [p.id, values[i] === undefined ? p.start : values[i]]));
+
+/**
+ * The values that count, of those a hand, a slider or a field wants.
+ *
+ * @param {Object} machine The machine's module.
+ * @param {number[]} values
+ * @param {number[]} before
+ * @returns {number[]}
+ */
+const limited = (machine, values, before) => {
+    if (typeof machine.limit !== 'function') {
+        return values;
+    }
+    const kept = machine.limit(named(machine, values), named(machine, before));
+    return machine.PARAMS.map((p) => Math.min(p.max, Math.max(p.min, kept[p.id])));
+};
+
+/**
+ * A machine without the 3D room (the simulation contract's optional reader(): the list view works it by its settings).
+ *
+ * @param {Object} [options] {variant (which machine)}
+ * @returns {Object} {outputs(acc, values), limit(values, before), ready (a Promise: the machine's file has come)}
+ */
+export const reader = (options = {}) => {
+    let machine = null;
+    const ready = new Promise((resolve, reject) => {
+        if (!VARIANTS.includes(options.variant)) {
+            reject(new Error(`no machine ${options.variant}`));
+            return;
+        }
+        window.require([`vrroomsim_numbers/machines/${options.variant}`], (made) => {
+            machine = made;
+            resolve();
+        }, reject);
+    });
+    return {
+        outputs: (acc, values) => (machine ? machine.measure(named(machine, values)) : {}),
+        limit: (values, before) => (machine ? limited(machine, values, before) : values),
+        ready: ready,
+    };
+};
+
+/**
  * A machine at work: its module's functions, which speak of parameters by name, behind the engine's lists of values.
  *
  * @param {Object} THREE three.js namespace.
@@ -58,8 +109,6 @@ export const accumulate = () => [];
 export const run = (THREE, machine, parent) => {
     const kit = createKit(THREE);
     const made = machine.create(THREE, {parent: parent, kit: kit});
-    const named = (values) => Object.fromEntries(
-        machine.PARAMS.map((p, i) => [p.id, values[i] === undefined ? p.start : values[i]]));
     let last = null;
     return {
         handles: made.handles || [],
@@ -76,10 +125,10 @@ export const run = (THREE, machine, parent) => {
             const seconds = last === null ? 0 : Math.min(0.1, (now - last) / 1000);
             const first = last === null;
             last = now;
-            made.draw(named(values), seconds, !!how.still || first, how.hand || {held: null, over: null, drag: 0});
+            made.draw(named(machine, values), seconds, !!how.still || first, how.hand || {held: null, over: null, drag: 0});
         },
 
-        outputs: (acc, values) => machine.measure(named(values)),
+        outputs: (acc, values) => machine.measure(named(machine, values)),
 
         /**
          * The values that count, of those a hand or a slider wants.
@@ -88,13 +137,7 @@ export const run = (THREE, machine, parent) => {
          * @param {number[]} before
          * @returns {number[]}
          */
-        limit(values, before) {
-            if (typeof machine.limit !== 'function') {
-                return values;
-            }
-            const kept = machine.limit(named(values), named(before));
-            return machine.PARAMS.map((p) => Math.min(p.max, Math.max(p.min, kept[p.id])));
-        },
+        limit: (values, before) => limited(machine, values, before),
 
         /** Release it. */
         dispose() {

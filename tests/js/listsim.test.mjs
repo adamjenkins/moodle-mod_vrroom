@@ -152,3 +152,84 @@ test('a readout cell is found whatever its output id holds, and only a value is 
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.deepEqual(cells.map((c) => c.textContent), ['3', '', '14.4 h']);
 });
+
+/** The mixer as the server describes it (vrroomsim_numbers\\machine), with a goal and a job of the fair. */
+const machineItem = async(name, goals, words = {}) => {
+    const machine = await import(`../../sim/numbers/amd/src/machines/${name}.js`);
+    return {id: 'm', kind: 'exhibit', name: name, goals: goals, exhibit: {title: name, builtin: 'numbers', variant: name,
+        sim: {module: 'numbers', variant: name, available: true, params: machine.PARAMS.map((p) => Object.assign({id: p.id,
+            title: p.id, min: p.min, max: p.max, step: p.step, default: p.start, unit: ''}, words[p.id] || {}))},
+        readouts: machine.OUTPUTS.map((id) => ({id: id, title: id, source: 'sim', output: id, unit: ''}))}};
+};
+
+test('a machine for numbers can be worked in the list, and its goals are reached there', async() => {
+    const numbers = await import('../../sim/numbers/amd/src/sim.js');
+    const item = await machineItem('juice', [{id: 'g1', when: [{of: 'red', is: 2}, {of: 'yellow', is: 3}], asked: 'otto-Job'},
+        {id: 'g2', when: [{of: 'all', is: 10}], set: {size: 1}, hint: {text: 'Two rows?', after: 20}}]);
+    const before = globalThis.window;
+    globalThis.window = Object.assign(Object.create(before || null), {require: (names, done, fail) =>
+        import(`../../sim/numbers/amd/src/${names[0].replace('vrroomsim_numbers/', '')}.js`).then(done, fail)});
+    try {
+        const sim = listview.listSim(item);
+        const {list, cells} = fakeList(item.exhibit.readouts);
+        const inputs = sim.controls.map((c) => ({dataset: {index: String(c.index)}, value: String(c.value),
+            addEventListener(type, handler) {
+                this.change = handler;
+            }}));
+        const input = (id) => inputs[sim.controls.findIndex((c) => c.id === id)];
+        const said = [];
+        const block = {hidden: true, appendChild: () => null, querySelectorAll: (sel) => (sel.includes('simparam') ? inputs : [])};
+        const closest = list.closest;
+        list.closest = (sel) => ({'[data-region="vrroom-list-sim"]': block, '[hidden]': block.hidden ? block : null}[sel]
+            || (sel === '[hidden]' ? null : closest(sel)));
+        const events = [];
+        let tick = null;
+        let now = 0;
+        listview.wireSim(list, {item: item, timezone: '', live: () => true, read: () => null, load: (name, done) => done(numbers),
+            recorded: (id) => events.includes(id), record: (id) => events.push(id) > 0, hint: (text) => said.push(text),
+            often: (step) => {
+                tick = step;
+            }});
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        const set = (id, value) => {
+            input(id).value = String(value);
+            input(id).change();
+        };
+        const wait = (seconds) => {
+            for (let t = 0; t < seconds; t += 0.25) {
+                now += 250;
+                tick(now);
+            }
+        };
+        assert.equal(cells.find((c) => c.dataset.output === 'red').textContent, '1', 'its readouts are shown');
+        assert.equal(typeof tick, 'function', 'its goals are followed');
+        set('red', 2);
+        set('yellow', 3);
+        wait(3);
+        assert.deepEqual(events, [], 'the card is closed, and nobody has given the job');
+        block.hidden = false;
+        events.push('otto-Job');
+        wait(3);
+        assert.deepEqual(events, ['otto-Job', 'm-goal-g1']);
+        wait(30);
+        assert.deepEqual(said, ['Two rows?']);
+        set('size', 2);
+        wait(2);
+        assert.deepEqual(events.slice(1), ['m-goal-g1', 'm-goal-g2']);
+        assert.equal(cells.find((c) => c.dataset.output === 'all').textContent, '10');
+    } finally {
+        globalThis.window = before;
+    }
+});
+
+test('settings that have names are chosen by name, and hundredths are written as decimals', async() => {
+    const pizza = listview.listSim(await machineItem('pizza', [], {cut: {names: ['2', '3', '4', '6', '8', '12']}}));
+    const cut = pizza.controls.find((c) => c.id === 'cut');
+    assert.deepEqual(cut.options.map((o) => o.label), ['2', '3', '4', '6', '8', '12']);
+    assert.deepEqual(cut.options.filter((o) => o.selected).map((o) => o.value), [cut.value]);
+    const hundredths = {scale: 0.01, decimals: 2};
+    const coins = listview.listSim(await machineItem('coins', [], {amount: hundredths}));
+    const amount = coins.controls.find((c) => c.id === 'amount');
+    assert.deepEqual([amount.min, amount.max, amount.step], ['0.00', '10.00', '0.01']);
+    assert.equal(amount.options, undefined);
+});

@@ -48,7 +48,8 @@ import {renderQuestion} from 'vrroomruntime_builtin/question';
 import {askInList} from 'vrroomruntime_builtin/listquestion';
 import {createTalkQuestions, saidOf} from 'vrroomruntime_builtin/talkquestion';
 import {mediaItems} from 'vrroomruntime_builtin/media';
-import {valueAt, shown, withUnit} from 'vrroomruntime_builtin/exhibitreadouts';
+import {valueAt, shown, shownValue, withUnit} from 'vrroomruntime_builtin/exhibitreadouts';
+import {goalsAt} from 'vrroomruntime_builtin/exhibitgoals';
 import {eventId} from 'vrroomruntime_builtin/exhibit';
 import {createNotices} from 'vrroomruntime_builtin/notices';
 import {BADGES, region, plainText, announce, showMessage, clearMessage, startScene} from 'vrroomruntime_builtin/util';
@@ -211,6 +212,34 @@ const insideContext = (inside) => ({
  * @returns {Object}
  */
 /**
+ * A setting's value as its field in the list holds it: hundredths kept as whole numbers are written as decimals.
+ *
+ * @param {Object} p The parameter.
+ * @param {number} value Its value.
+ * @returns {number|string}
+ */
+const inField = (p, value) => (p.scale && !Array.isArray(p.names) ? (value * p.scale).toFixed(p.decimals || 0) : value);
+
+/**
+ * A setting's field in the list: a number, or a choice by name where its steps have names (a gear's steps).
+ *
+ * @param {Object} p The parameter.
+ * @param {number} value Its value.
+ * @returns {Object} {min, max, step, value, options (with names only: [{value, label, selected}])}
+ */
+const fieldOf = (p, value) => {
+    const field = {min: inField(p, p.min), max: inField(p, p.max), step: p.step ? inField(p, p.step) : 'any',
+        value: inField(p, value)};
+    if (Array.isArray(p.names)) {
+        field.options = p.names.map((name, i) => {
+            const v = p.min + i * (p.step || 1);
+            return {value: v, label: plainText(name), selected: v === value};
+        });
+    }
+    return field;
+};
+
+/**
  * A simulation exhibit's part of the list view (the list is the accessible way through a room: every task in it must
  * be doable there, a simulation's readouts too): the settings the student can change in the list (a number each: a
  * parameter that is not a choice and not the student's own view), its readouts (source 'sim'), their event ids, and the
@@ -219,7 +248,7 @@ const insideContext = (inside) => ({
  * the settings as text only, as before.
  *
  * @param {Object} item Interactable.
- * @returns {Object|null} {module, values, controls: [{index, id, title, min, max, step, value}],
+ * @returns {Object|null} {module, variant, values, controls: [{index, id, title, min, max, step, value, options}],
  *     readouts: [{id, title, unit, output}], events: [event id]}
  */
 export const listSim = (item) => {
@@ -235,12 +264,12 @@ export const listSim = (item) => {
     const readouts = offered ? (ex.readouts || []).filter((r) => r.source === 'sim' && r.output) : [];
     return {
         module: String(sim.module),
+        variant: sim.variant,
         values: values,
         controls: sim.params.map((p, index) => ({p: p, index: index}))
             .filter(({p}) => !(Array.isArray(p.choices) && p.choices.length) && !p.local)
-            .map(({p, index}) => ({index: index, id: p.id,
-                title: plainText(p.unit ? `${p.title || p.id} (${p.unit})` : p.title || p.id),
-                min: p.min, max: p.max, step: p.step || 'any', value: values[index]})),
+            .map(({p, index}) => Object.assign({index: index, id: p.id,
+                title: plainText(p.unit ? `${p.title || p.id} (${p.unit})` : p.title || p.id)}, fieldOf(p, values[index]))),
         readouts: readouts.map((r) => ({id: r.id, title: plainText(r.title || r.id), unit: r.unit || '', output: r.output})),
         events: readouts.map((r) => eventId(item.id, 'readout', r.id)),
     };
@@ -249,7 +278,9 @@ export const listSim = (item) => {
 const simContext = (sim) => ({
     hassim: !!sim,
     simparams: sim ? sim.params.map((p) => ({title: plainText(p.title || p.id),
-        range: plainText(`${p.min}–${p.max} ${p.unit || ''}`.trim()), start: plainText(`${p.default} ${p.unit || ''}`.trim())}))
+        range: plainText(p.names || p.scale ? `${shownValue(p, p.min)}–${shownValue(p, p.max)}`
+            : `${p.min}–${p.max} ${p.unit || ''}`.trim()),
+        start: plainText(p.names || p.scale ? shownValue(p, p.default) : `${p.default} ${p.unit || ''}`.trim())}))
         : [],
 });
 
@@ -263,7 +294,7 @@ const simReadoutsContext = (item) => {
     const sim = listSim(item);
     return {
         hassimreadouts: !!sim && sim.readouts.length > 0,
-        simcontrols: sim ? sim.controls : [],
+        simcontrols: sim ? sim.controls.map((c) => Object.assign({}, c, {isnumber: !c.options, options: c.options || []})) : [],
         simreadouts: sim ? sim.readouts : [],
         simevents: sim ? sim.events.join(' ') : '',
     };
@@ -273,10 +304,13 @@ const simReadoutsContext = (item) => {
  * One simulation exhibit's settings and readouts in the list (listSim(), the listview template's
  * vrroom-list-simreadouts): its module's reader() gives the values, again as the student changes a setting (the module's
  * rebase() as in 3D: a new date starts the days from it). Shown once there are values; read then if its card is open
- * (else when it is opened, readTables()).
+ * (else when it is opened, readTables()). The goals set for the exhibit are followed as at the machine itself, while its card is
+ * open: the list is a way through the room of its own.
  *
  * @param {Element} list The readouts list (dl data-region="vrroom-list-simreadouts").
- * @param {Object} how {item, timezone, read(block, sceneid), live() still running, load(name, done) the AMD loader}
+ * @param {Object} how {item, timezone, read(block, sceneid), live() still running, load(name, done) the AMD loader; for its goals:
+ *     recorded(event), record(event, sceneid) → false when not taken, hint(text, by), resets(), often(step(now)): call it a few
+ *     times a second}
  */
 export const wireSim = (list, how) => {
     const block = list.closest('[data-region="vrroom-list-sim"]');
@@ -292,7 +326,7 @@ export const wireSim = (list, how) => {
         if (!live() || typeof module.reader !== 'function') {
             return;
         }
-        const reader = module.reader({timezone: how.timezone || ''});
+        const reader = module.reader({timezone: how.timezone || '', variant: sim.variant});
         let values = sim.values.slice();
         let acc = [];
         if (typeof module.opening === 'function') {
@@ -318,21 +352,56 @@ export const wireSim = (list, how) => {
                 }
             });
         };
-        block.querySelectorAll('[data-region="vrroom-list-simparam"]').forEach((input) => {
+        const params = item.exhibit.sim.params;
+        const inputs = Array.from(block.querySelectorAll('[data-region="vrroom-list-simparam"]'));
+        const limit = typeof reader.limit === 'function' ? reader.limit : null;
+        let touched = false;
+        // The machine stands so now: its fields say it, and its readouts.
+        const put = (next) => {
+            acc = typeof module.rebase === 'function' ? module.rebase(acc, values, next) : acc;
+            values = next;
+            inputs.forEach((input) => {
+                const i = Number(input.dataset.index);
+                if (params[i]) {
+                    input.value = String(inField(params[i], values[i]));
+                }
+            });
+            fill();
+        };
+        inputs.forEach((input) => {
             input.addEventListener('change', () => {
                 const i = Number(input.dataset.index);
-                const p = item.exhibit.sim.params[i];
-                const v = Number(input.value);
+                const p = params[i];
+                const typed = Number(input.value);
+                const v = p && p.scale && !Array.isArray(p.names) ? Math.round(typed / p.scale) : typed;
                 if (!p || !Number.isFinite(v)) {
                     return;
                 }
-                const before = values.slice();
-                values[i] = Math.min(p.max, Math.max(p.min, v));
-                input.value = String(values[i]);
-                acc = typeof module.rebase === 'function' ? module.rebase(acc, before, values) : acc;
-                fill();
+                const next = values.slice();
+                next[i] = Math.min(p.max, Math.max(p.min, v));
+                touched = true;
+                put(limit ? limit(next, values) : next);
             });
         });
+        const follow = () => {
+            if (!Array.isArray(item.goals) || !item.goals.length || typeof how.often !== 'function') {
+                return;
+            }
+            const scene = list.closest('[data-scene]');
+            const goals = goalsAt(item.goals, {params: params, values: () => values, shows: () => reader.outputs(acc, values),
+                limit: limit, put: put, untouched: () => !touched}, {
+                idOf: (id) => eventId(item.id, 'goal', id),
+                recorded: how.recorded,
+                record: (id) => how.record(id, scene ? scene.dataset.scene : null),
+                hint: how.hint,
+                resets: how.resets,
+            });
+            how.often((now) => {
+                if (live() && !list.closest('[hidden]')) {
+                    goals.step(false, now);
+                }
+            });
+        };
         reader.ready.then(() => {
             if (!live()) {
                 return null;
@@ -341,6 +410,7 @@ export const wireSim = (list, how) => {
             block.querySelectorAll('.d-none[data-region="vrroom-list-simset"], .d-none[data-region='
                 + '"vrroom-list-simreadouts"]').forEach((e) => e.classList.remove('d-none'));
             delete list.dataset.pending;
+            follow();
             const body = list.closest('[hidden]');
             const scene = list.closest('[data-scene]');
             if (!body && scene) {
@@ -1410,7 +1480,14 @@ export const start = (root, session, config) => {
                     }
                 });
             };
+            // What somebody of the room says, as a message (the list has no speech bubbles), the room clock's times written.
+            const sayLine = (effect) => {
+                const line = session.saidBy(effect.target, session.fill(String(effect.text)));
+                announce(root, line);
+                story.say(line, {story: true, holds: voices.call(effect, 0)});
+            };
             // Each simulation exhibit's settings and readouts (wireSim()), read only while the list view runs.
+            const simtimers = [];
             const wireSims = (within) => {
                 within.querySelectorAll('[data-region="vrroom-list-simreadouts"]').forEach((list) => {
                     const item = scenes.flatMap((sc) => (Array.isArray(sc.interactables) ? sc.interactables : []))
@@ -1420,6 +1497,12 @@ export const start = (root, session, config) => {
                         timezone: config.timezone || '',
                         read: readTables,
                         live: () => !stopped,
+                        recorded: (id) => session.wasUsed(id),
+                        record: (id, sceneid) => !['locked', 'closed'].includes(
+                            session.record('interacted', 'object', id, sceneid)),
+                        hint: (text, by) => sayLine({text: text, target: by}),
+                        resets: () => session.resets(),
+                        often: (step) => simtimers.push(window.setInterval(() => step(Date.now()), 250)),
                         load: typeof window.require === 'function'
                             ? (name, done) => window.require([name], done, () => null) : null,
                     });
@@ -1615,10 +1698,7 @@ export const start = (root, session, config) => {
                         if (effect.target && current.hidden.has(String(effect.target))) {
                             return;
                         }
-                        // The room's line, as a message (the list has no speech bubbles), the room clock's times written.
-                        const line = session.saidBy(effect.target, session.fill(String(effect.text)));
-                        announce(root, line);
-                        story.say(line, {story: true, holds: voices.call(effect, 0)});
+                        sayLine(effect);
                         return;
                     }
                     if (effect.do !== 'open_question') {
@@ -1690,6 +1770,7 @@ export const start = (root, session, config) => {
             const stopmessages = unsubscribe;
             unsubscribe = () => {
                 window.clearInterval(talktimer);
+                simtimers.forEach((timer) => window.clearInterval(timer));
                 stopmessages();
             };
 
