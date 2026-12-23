@@ -309,6 +309,9 @@ const VIEW_IDEAL = 1.7;
 const LEVEL_HALF = 0.49;
 /** @var {number} Nearest a walk to a station may stop (m). */
 const VIEW_MIN = 1.5;
+
+/** @var {number} How far (m) the floor before a thing may be from where it was thought to be: another storey is further. */
+const STOREY = 1.6;
 /** @var {number} Farthest a walk to a station may stop when the ideal spot is taken (m). */
 const VIEW_MAX = 2.2;
 /** @var {number} A walker this near a station's content (and not nearer than VIEW_NEAR) already sees it (m). */
@@ -2284,6 +2287,29 @@ export const attach = (camera, canvas, options = {}) => {
     };
 
     /**
+     * The floor one stands on before something that hangs where no floor is under it (a marker on a wall, over a rack): the
+     * nearest round it, of the height that fits best to where its floor was thought to be.
+     *
+     * @param {number[]} ground [x, y, z] under it.
+     * @param {number} near The height its floor was thought to have: a guess from its own.
+     * @param {number[]|null} front The way it faces, [x, z].
+     * @returns {number}
+     */
+    const floorBefore = (ground, near, front) => {
+        const ways = (front ? [front] : []).concat(Array.from({length: 8},
+            (none, i) => [Math.sin(i * Math.PI / 4), Math.cos(i * Math.PI / 4)]));
+        for (const far of [0.5, 1, VIEW_MIN]) {
+            const heights = ways.map((way) => floorUnder(Number(ground[0]) + way[0] * far, Number(ground[2]) + way[1] * far, near))
+                .filter((height) => height !== null && Math.abs(height - near) < STOREY)
+                .sort((a, b) => Math.abs(a - near) - Math.abs(b - near));
+            if (heights.length) {
+                return heights[0];
+            }
+        }
+        return near;
+    };
+
+    /**
      * A view's front direction [x, z], or null.
      *
      * @param {Object} view The view.
@@ -2327,11 +2353,11 @@ export const attach = (camera, canvas, options = {}) => {
         }
         const near = Number.isFinite(Number(view.floor)) ? Number(view.floor) : look.y - 1.3;
         const ground = Array.isArray(view.ground) && view.ground.length >= 3 ? view.ground : [look.x, near, look.z];
+        const front = viewFront(view);
         let floory = floorUnder(Number(ground[0]), Number(ground[2]), near);
         if (floory === null) {
-            floory = walkmesh() ? near : 0;
+            floory = floorBefore(ground, near, front);
         }
-        const front = viewFront(view);
         // How far away it is seen well (an exhibit asks for more, to see all of it): VIEW_IDEAL, VIEW_MIN, VIEW_MAX.
         const far = (value, fallback) => (Number(value) > 0 ? Number(value) : fallback);
         const ideal = viewIdeal(view, floory, far(view.ideal, VIEW_IDEAL));
