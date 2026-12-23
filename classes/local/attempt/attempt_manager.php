@@ -149,6 +149,20 @@ final class attempt_manager {
     }
 
     /**
+     * Whether a student cannot start another attempt because one failed and the activity waits for a teacher to delete it.
+     *
+     * @param \stdClass $vrroom vrroom row
+     * @param int $userid the student
+     * @return bool
+     */
+    public static function waits_for_teacher(\stdClass $vrroom, int $userid): bool {
+        global $DB;
+        return mechanics::clean_failretry($vrroom->failretry ?? null) === mechanics::FAILRETRY_TEACHER
+            && $DB->record_exists('vrroom_attempts', ['vrroomid' => $vrroom->id, 'userid' => $userid,
+                'state' => self::STATE_FAILED]);
+    }
+
+    /**
      * Create a new attempt with its question usage (the caller holds the start lock).
      *
      * The usage, the attempt row and its first statement are written in one transaction, which is
@@ -169,11 +183,7 @@ final class attempt_manager {
             throw new \moodle_exception('errornomoreattempts', 'mod_vrroom');
         }
         // After a failed attempt, the activity may wait for a teacher to delete it.
-        if (
-            mechanics::clean_failretry($vrroom->failretry ?? null) === mechanics::FAILRETRY_TEACHER
-                && $DB->record_exists('vrroom_attempts', ['vrroomid' => $vrroom->id, 'userid' => $userid,
-                    'state' => self::STATE_FAILED])
-        ) {
+        if (self::waits_for_teacher($vrroom, $userid)) {
             throw new \moodle_exception('errorfailedwaitteacher', 'mod_vrroom');
         }
         // Attempt numbers continue after the highest one, so a deleted attempt never causes a clash.
