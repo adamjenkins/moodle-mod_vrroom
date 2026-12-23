@@ -163,12 +163,13 @@ const pointFrame = (frame, options) => {
  *     right shoulder in the body's frame, side: the arm that points (0 left, 1 right; else the target's side),
  *     listener: whether a point is made to someone (POINT_OUT)}
  * @returns {Object} {weight (0..1), hands: [left, right] each {wrist [x, y, z], up (fingers up 0..1),
- *     forward (fingers forward 0..1), grip (0..1), point (0..1)} or null, head: {yaw, pitch, roll}}
+ *     forward (fingers forward 0..1), grip (0..1), point (0..1)} or null, head: {yaw, pitch, roll},
+ *     lean (radians, the trunk forwards about the hips), drop (m, the hips down, the knees bent and the feet planted)}
  */
 export const gestureFrame = (name, elapsed, options = {}) => {
     const weight = targetSteps(name, elapsed, !!options.listener).arm;
     const s = elapsed / 1000;
-    const frame = {weight: weight, hands: [null, null], head: {yaw: 0, pitch: 0, roll: 0}};
+    const frame = {weight: weight, hands: [null, null], head: {yaw: 0, pitch: 0, roll: 0}, lean: 0, drop: 0};
     if (!weight) {
         return frame;
     }
