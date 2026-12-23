@@ -63,8 +63,13 @@ export const MODULE = 0.0058;
 export const CRANK = {x: -0.49, y: 1.12};
 export const AXLE = {x: 0.226, y: 1.12};
 
-/** The crank's arm (m). */
+/** The crank's arm (m), its hub and how thick the arm is: slim, so that the smallest gear is seen behind them. */
 const ARM = 0.22;
+const HUB = 0.02;
+const SLIM = 0.022;
+
+/** The ring of beads round the crank: outside the ball that the hand holds. */
+const RING = 0.335;
 
 /** The track: its left end, the length of one whole, height, distance to the front, and its slope (radians). */
 const RAIL = {x: -0.90, unit: 0.32, y: 0.63, z: 0.36, tilt: 0.95};
@@ -76,7 +81,14 @@ const SLOT = {x: 0.61, y: 1.02, step: 0.085, z: 0.20, grip: 0.16};
 const THUMB = 1.5;
 
 /** Each gear's colour (never red: red is what a hand takes). */
-const GEARS = [0xf2c230, 0xf08a3c, 0x2f9fa8, 0xb65fc4, 0x4a7fd6, 0x3f9f6c];
+export const GEARS = [0xf2c230, 0xf08a3c, 0xe57fa6, 0xb65fc4, 0x4a7fd6, 0x7fb53c];
+
+/** The colours of the turns of the hand and of the wheel's turns, wherever they stand: no gear has them. */
+export const HAND = 0x7a4a2c;
+export const ROUND = 0x1f8f8a;
+
+/** The figures' colour. */
+export const DARK = 0x3a2a20;
 
 /** The middle of the track along x. */
 const MIDDLE = RAIL.x + TRACK * RAIL.unit / 2;
@@ -195,6 +207,27 @@ export const mesh = (angle, teeth, own, towards) => {
 export const figure = (x) => String(Math.round(x * 1000) / 1000);
 
 /**
+ * A colour with some white in it.
+ *
+ * @param {number} colour
+ * @param {number} white 0 for none, 1 for white
+ * @returns {number}
+ */
+const lighter = (colour, white) => [16, 8, 0].reduce((sum, shift) => {
+    const part = Math.floor(colour / 2 ** shift) % 256;
+    return sum + Math.round(part + (255 - part) * white) * 2 ** shift;
+}, 0);
+
+/**
+ * The colour of a piece of track: its gear's, every other one lighter, so that one sees where a turn ends.
+ *
+ * @param {number} gear Which gear laid it
+ * @param {number} k Its place in the row, from 0
+ * @returns {number}
+ */
+export const pieceColour = (gear, k) => lighter(GEARS[gear], k % 2 ? 0.55 : 0.2);
+
+/**
  * All meshes of a group that share a material as one mesh: what does not move against each other costs one drawing.
  *
  * @param {Object} THREE three.js namespace.
@@ -245,7 +278,7 @@ export const create = (THREE, {parent, kit}) => {
     top.name = 'numbers-engine';
     parent.add(top);
     const textures = [];
-    const M = {wood: kit.wood(), cream: kit.cream(), brass: kit.brass(), dark: kit.paint(0x6d4427), teal: kit.paint(0x1f8f8a),
+    const M = {wood: kit.wood(), cream: kit.cream(), brass: kit.brass(), dark: kit.paint(0x6d4427), teal: kit.paint(ROUND),
         orange: kit.paint(0xf08a3c), green: kit.paint(0x3f8f5c), ink: kit.paint(0x3a2a20),
         steel: kit.paint(0x9aa3ad, {metal: 0.5, rough: 0.35})};
     const put = (geometry, material, x, y, z, into) => {
@@ -325,12 +358,14 @@ export const create = (THREE, {parent, kit}) => {
     box(TRACK * RAIL.unit + 0.16, 0.25, 0.03, M.wood, MIDDLE, 0.10, -0.018, desk);
     box(0.03, 0.09, 0.07, M.dark, RAIL.x + TRACK * RAIL.unit + 0.055, 0.20, 0.03, desk);
     // A brass ring round the crank with ten beads: the tenths of a turn.
-    put(new THREE.TorusGeometry(0.295, 0.007, 8, 60), M.brass, CRANK.x, CRANK.y, 0.10, still0);
-    box(0.03, CRANK.y - 0.295 - 0.6, 0.02, M.brass, CRANK.x, (CRANK.y - 0.295 + 0.6) / 2, 0.10, still0);
+    put(new THREE.TorusGeometry(RING, 0.007, 8, 60), M.brass, CRANK.x, CRANK.y, 0.10, still0);
+    box(0.03, CRANK.y - RING - 0.6, 0.02, M.brass, CRANK.x, (CRANK.y - RING + 0.6) / 2, 0.10, still0);
+    // The post of the figure that counts the turns, on top of it.
+    box(0.02, 0.05, 0.02, M.brass, CRANK.x, CRANK.y + RING + 0.025, 0.10, still0);
     for (let k = 0; k < 10; k++) {
         const a = k * TAU / 10;
-        put(new THREE.SphereGeometry(k ? 0.015 : 0.024, 12, 8), k ? M.dark : M.orange, CRANK.x + Math.sin(a) * 0.295,
-            CRANK.y + Math.cos(a) * 0.295, 0.104, still0);
+        put(new THREE.SphereGeometry(k ? 0.015 : 0.024, 12, 8), k ? M.dark : M.orange, CRANK.x + Math.sin(a) * RING,
+            CRANK.y + Math.cos(a) * RING, 0.104, still0);
     }
     join(THREE, still0);
 
@@ -391,9 +426,20 @@ export const create = (THREE, {parent, kit}) => {
     });
 
     // What the hands take.
-    const crank = kit.grip('crank', {radius: ARM});
+    const crank = kit.grip('crank', {radius: ARM, hub: HUB, arm: SLIM});
     crank.position.set(CRANK.x, CRANK.y, 0.12);
     top.add(crank);
+    // A pointer in the plane of the beads: it meets the right one from wherever one looks.
+    const pointer = group(0, 0, -0.018, crank);
+    box(0.012, RING - 0.075, 0.006, M.ink, 0, (RING - 0.075) / 2, 0, pointer);
+    const tip = put(new THREE.ConeGeometry(0.022, 0.055, 4), M.ink, 0, RING - 0.048, 0, pointer);
+    tip.scale.z = 0.3;
+    join(THREE, pointer);
+    // The turns, counted where the eyes are.
+    const count = kit.figure({height: 0.19, plate: null, colour: '#ffffff'});
+    count.position.set(CRANK.x, CRANK.y + RING + 0.12, 0.125);
+    top.add(count);
+    box(0.29, 0.15, 0.02, kit.paint(HAND), CRANK.x, CRANK.y + RING + 0.12, 0.11, top);
     const lever = kit.grip('slide', {width: 0.15});
     lever.scale.setScalar(THUMB);
     top.add(lever);
@@ -408,9 +454,14 @@ export const create = (THREE, {parent, kit}) => {
         for (let k = 0; k <= TRACK * 10; k++) {
             const x = (0.05 + k * RAIL.unit / 10) * 700;
             const whole = k % 10 === 0;
+            if (k < TRACK * 10) {
+                // The wheel's own ten parts, rolled out: one round is one whole.
+                c.fillStyle = k % 2 ? CREAM : css(ROUND);
+                c.fillRect(x, h * 0.42, RAIL.unit * 70, h * 0.13);
+            }
             c.fillStyle = INK;
             const long = k % 5 === 0 ? 0.16 : 0.10;
-            c.fillRect(x - (whole ? 3 : 1.4), h * 0.44, whole ? 6 : 2.8, h * (whole ? 0.22 : long));
+            c.fillRect(x - (whole ? 5 : 1), h * 0.42, whole ? 10 : 2, h * (whole ? 0.26 : 0.10 + long));
             if (whole) {
                 write(c, String(k / 10), x, h * 0.83, h * 0.32, INK);
             }
@@ -433,8 +484,9 @@ export const create = (THREE, {parent, kit}) => {
     // A needle on the ruler itself, under the locomotive's nose: it reads the same from every side.
     const needle = group(0, 0.146, 0.007, plate);
     box(0.007, 0.125, 0.006, M.ink, 0, 0, 0, needle);
-    const flag = kit.figure({height: 0.10});
-    flag.position.set(0, 0.215, 0.02);
+    // Before the boiler, so that it passes under the lever's figures.
+    const flag = kit.figure({height: 0.085});
+    flag.position.set(-0.085, 0.135, 0.065);
     loco.add(flag);
 
     let index = -1;
@@ -498,10 +550,10 @@ export const create = (THREE, {parent, kit}) => {
             for (let k = 0; k < turns; k++) {
                 const from = k * ratio / TRACK * w;
                 const to = Math.min(k + 1, turns) * ratio / TRACK * w;
-                c.fillStyle = k % 2 ? '#1f8f8a' : '#f08a3c';
+                c.fillStyle = css(pieceColour(index, k));
                 c.fillRect(from + 1.5, 0, Math.max(0, to - from - 3), h);
                 if (turns >= k + 1 - 1e-6) {
-                    write(c, String(k + 1), (from + to) / 2, h * 0.54, h * 0.80, '#ffffff');
+                    write(c, String(k + 1), (from + to) / 2, h * 0.54, h * 0.80, INK);
                 }
             }
         });
@@ -559,8 +611,9 @@ export const create = (THREE, {parent, kit}) => {
             if (text.join() !== shown) {
                 shown = text.join();
                 flag.set(text[2]);
+                count.set(text[0]);
                 board((c, w, h) => {
-                    [css(0xf08a3c), css(GEARS[index]), css(0x1f8f8a)].forEach((colour, k) => {
+                    [css(HAND), css(GEARS[index]), css(ROUND)].forEach((colour, k) => {
                         const x = [0.01, 0.36, 0.71][k] * w;
                         c.fillStyle = CREAM;
                         c.beginPath();

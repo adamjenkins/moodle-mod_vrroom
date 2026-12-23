@@ -24,8 +24,8 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {AXLE, CRANK, MODULE, OUTPUTS, PARAMS, TEETH, TRACK, WHEEL, factor, figure, limit, measure, mesh,
-    middle, reckon, wayhome} from '../../sim/numbers/amd/src/machines/engine.js';
+import {AXLE, CRANK, DARK, GEARS, HAND, MODULE, OUTPUTS, PARAMS, ROUND, TEETH, TRACK, WHEEL, factor, figure, limit,
+    measure, mesh, middle, pieceColour, reckon, wayhome} from '../../sim/numbers/amd/src/machines/engine.js';
 
 const TAU = Math.PI * 2;
 
@@ -100,4 +100,23 @@ test('a tooth stands in a gap where two gears touch, however far they have turne
 
 test('figures are said without empty noughts', () => {
     assert.deepEqual([2, 0.25, 4.8, 0.575, 1.2000000000000002].map(figure), ['2', '0.25', '4.8', '0.575', '1.2']);
+});
+
+test('no gear looks like the turns or the wheel, and every piece of track lets its figure be read', () => {
+    const parts = (colour) => [16, 8, 0].map((shift) => Math.floor(colour / 2 ** shift) % 256);
+    const apart = (a, b) => Math.hypot(...parts(a).map((x, i) => x - parts(b)[i]));
+    const all = [...GEARS, HAND, ROUND];
+    all.forEach((one, i) => all.slice(i + 1).forEach((other) => assert.ok(apart(one, other) > 50,
+        `${one.toString(16)} and ${other.toString(16)} look alike`)));
+    // Contrast as WCAG counts it.
+    const light = (colour) => parts(colour).map((x) => x / 255)
+        .map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4))
+        .reduce((sum, x, i) => sum + x * [0.2126, 0.7152, 0.0722][i], 0);
+    TEETH.forEach((teeth, gear) => {
+        [0, 1].forEach((k) => assert.ok((light(pieceColour(gear, k)) + 0.05) / (light(DARK) + 0.05) > 4.5,
+            `piece ${k} of gear ${gear} is too dark`));
+        // And a piece is of its own gear's colour, no other's.
+        const near = GEARS.map((colour) => apart(pieceColour(gear, 0), colour));
+        assert.equal(near.indexOf(Math.min(...near)), gear);
+    });
 });

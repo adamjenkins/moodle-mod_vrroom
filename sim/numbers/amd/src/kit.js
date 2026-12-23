@@ -262,7 +262,7 @@ export const createKit = (THREE) => {
      * What a hand takes: its red part lights up while it is pointed at or held (userData.light(how), 0 to 1; the engine calls it).
      *
      * @param {string} kind crank, knob, lever, ring, ball or slide.
-     * @param {Object} [size] {radius, length, width, colour}
+     * @param {Object} [size] {radius, length, width, colour; a crank's hub (its radius) and arm (how wide)}
      * @returns {Object} THREE.Group, its origin on its axis, which is its own z
      */
     // eslint-disable-next-line complexity
@@ -274,10 +274,10 @@ export const createKit = (THREE) => {
         const ball = (rad, at) => group.add(mesh(new THREE.SphereGeometry(rad, 24, 16), red, at));
         const r = size.radius || 0.2;
         if (kind === 'crank') {
-            const hub = cylinder(0.05, 0.08, brass());
+            const hub = cylinder(size.hub || 0.05, 0.08, brass());
             hub.rotation.x = Math.PI / 2;
             hub.position.z = 0.02;
-            const arm = box(0.045, r + 0.03, 0.025, brass());
+            const arm = box(size.arm || 0.045, r + 0.03, 0.025, brass());
             arm.position.set(0, r / 2, 0.05);
             const pin = cylinder(0.014, 0.12, brass());
             pin.rotation.x = Math.PI / 2;
