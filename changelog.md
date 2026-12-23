@@ -3,6 +3,17 @@
 All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- Source headers: the "This file is part of Moodle" banner in `runtime/builtin/amd/src/mozlightmap.js` (adapted from
+  Hubs, still MPL-2.0, its notice and copyright lines kept) and the full header in five files of `tests/js`. Reported
+  by Volodymyr Dovhan (`@volodymyrdovhan`) in #1.
+- One `thirdpartylibs.xml` at the plugin's root instead of one each in `runtime/builtin` and `sim/orrery`; it also names
+  `runtime/builtin/thirdparty/rapier`. Reported by Volodymyr Dovhan (`@volodymyrdovhan`) in #2.
+- `tests/js/file_headers.test.mjs` checks both: headers in every PHP and JavaScript file, and the list against the files.
+
 ## [0.2.8] - 2026-12-15
 
 Version 2026121501, with database changes: `vrroom` gains `timepressure`, `failgrade`, `failretry`, `startmood`,

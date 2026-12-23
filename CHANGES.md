@@ -1,5 +1,16 @@
 # Changes
 
+## Unreleased
+
+### Fixed
+
+- **Every source file has its header.** Six files lacked all or part of the Moodle header, among them the adapted
+  `mozlightmap.js`, which stays under the Mozilla Public License 2.0 and now says so at its top. Reported by
+  Volodymyr Dovhan (`@volodymyrdovhan`) in #1.
+- **The third-party libraries are listed at the plugin's root.** `thirdpartylibs.xml` names every bundled library and
+  picture in one place; before, two sub-plugins had a list of their own. Reported by Volodymyr Dovhan
+  (`@volodymyrdovhan`) in #2.
+
 ## 0.2.8 (2026-12-15) — BETA
 
 Needs Moodle 5.3 (5.3.0 or later). The room composer, the story editor and checker, the story library, room
