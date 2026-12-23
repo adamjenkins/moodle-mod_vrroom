@@ -106,7 +106,8 @@ export const pathInWords = (path, graph, strings) => {
         } else if (called) {
             words.push(`"${called}"`);
         } else if (FIELDS[name] && strings[FIELDS[name]]) {
-            field = strings[FIELDS[name]];
+            // Without what stands in brackets ("After (seconds, 0 to 10)"): the problem says the range itself.
+            field = strings[FIELDS[name]].replace(/\s*\([^()]*\)$/, '');
         }
     });
     return words.concat(field ? [field] : []).join(', ');

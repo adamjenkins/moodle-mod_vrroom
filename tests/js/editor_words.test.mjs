@@ -38,7 +38,7 @@ const graphOf = (actions, objectives = []) => ({schema: 'vrroom-graph/1', object
 
 test('bug: a delay that is too long names the rule, the action and the field as the page does', () => {
     assert.deepEqual(say(graphOf([{do: 'finish'}, {do: 'show', target: 'a', delay: 20}])),
-        ['Rule 1, Action 2, After (seconds, 0 to 10) must be a number of seconds from 0 to 10']);
+        ['Rule 1, Action 2, After must be a number of seconds from 0 to 10']);
 });
 
 test('a task is named by its title, a missing choice said as one', () => {
