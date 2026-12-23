@@ -26,6 +26,8 @@ import {PARAMS, OUTPUTS, limit, measure, named, written} from '../../sim/numbers
 
 const start = Object.fromEntries(PARAMS.map((p) => [p.id, p.start]));
 const of = (values) => measure({...start, ...values});
+/** Where a blind rests: halves, thirds and quarters. */
+const RESTS = [0, 1 / 4, 1 / 3, 1 / 2, 2 / 3, 3 / 4, 1];
 
 test('every start is a step of its parameter, and every output is a number', () => {
     PARAMS.forEach((p) => {
@@ -42,12 +44,11 @@ test('the crossing is the product, in panes one can count', () => {
     assert.deepEqual([half.panes, half.of, half.product], [3, 8, 0.375]);
     const swapped = of({across: 0.75, up: 0.5});
     assert.deepEqual([swapped.panes, swapped.of], [3, 8]);
-    for (let a = 0; a <= 12; a++) {
-        for (let b = 0; b <= 12; b++) {
-            const now = of({across: a / 12, up: b / 12});
-            assert.ok(Math.abs(now.panes / now.of - a * b / 144) < 1e-9, `${a}/12 x ${b}/12`);
-        }
-    }
+    RESTS.forEach((a) => RESTS.forEach((b) => {
+        const now = of({across: a, up: b});
+        assert.ok(Math.abs(now.panes / now.of - a * b) < 1e-9, `${a} x ${b}`);
+        assert.ok(now.of <= 16, `${a} x ${b}: ${now.of} panes are too many to count`);
+    }));
 });
 
 test('a blind held between two places counts as the nearer one', () => {
@@ -163,4 +164,54 @@ test('the sign never says a false sum: a ribbon held between two marks has no na
             }
         }
     }
+});
+
+test('a blind comes to rest only at halves, thirds and quarters', () => {
+    const near = (x, y) => Math.abs(x - y) < 1e-6;
+    // The hand holds it a little past one half and lets go: the engine settles it on 7/12, which nobody can count.
+    [[0.55, 0.5], [0.6, 2 / 3], [0.44, 0.5], [0.4, 1 / 3], [0.07, 0], [0.96, 1], [0.17, 0.25]].forEach(([held, rest]) => {
+        ['across', 'up'].forEach((id) => {
+            const before = limit({...start, [id]: held}, start);
+            const after = limit({...before, [id]: Math.round(held * 12) / 12}, before)[id];
+            assert.ok(near(after, rest), `${id} let go at ${held}: ${after}, not ${rest}`);
+        });
+    });
+    // By the keyboard, a twelfth a time: each press goes on to the next rest, up and down, and never sticks.
+    let now = {...start, across: 0};
+    const way = [];
+    for (let press = 0; press < 12 && now.across < 1; press++) {
+        now = limit({...now, across: Math.min(1, now.across + 1 / 12)}, now);
+        way.push(now.across);
+    }
+    assert.ok(way.length === 6 && way.every((x, i) => near(x, RESTS[i + 1])), String(way));
+    for (let i = 5; i >= 0; i--) {
+        now = limit({...now, across: now.across - 1 / 12}, now);
+        assert.ok(near(now.across, RESTS[i]), `down to ${RESTS[i]}: ${now.across}`);
+    }
+});
+
+test('panes are cut only where both blinds rest; on the way the crossing is one piece', async() => {
+    const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
+    const {createKit} = await import('../../sim/numbers/amd/src/kit.js');
+    const {create} = await import('../../sim/numbers/amd/src/machines/ribbons.js');
+    const parent = new THREE.Group();
+    const kit = createKit(THREE);
+    const machine = create(THREE, {parent, kit});
+    const green = [];
+    parent.traverse((o) => {
+        if (o.isInstancedMesh && o.material.color.getHex() === new THREE.Color(kit.SUM).getHex()) {
+            green.push(o);
+        }
+    });
+    assert.equal(green.length, 1);
+    const panes = (across, up) => {
+        machine.draw({...start, across, up}, 0, true);
+        return green[0].count;
+    };
+    assert.equal(panes(1 / 2, 3 / 4), 3);
+    assert.equal(panes(3 / 4, 2 / 3), 6);
+    // Held between two rests, one blind or both: no slivers.
+    assert.equal(panes(0.58, 3 / 4), 1);
+    assert.equal(panes(0.42, 0.56), 1);
+    assert.equal(panes(0, 0.56), 0);
 });

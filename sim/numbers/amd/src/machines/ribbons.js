@@ -18,18 +18,25 @@
  * two stands on the stage at a time, the other waits below it; a lever between a × and a ÷ exchanges them (part).
  *
  * - Windows: a square pane is one whole. One coloured glass blind is drawn across it from the left, another up from the
- *   sill. Where a blind rests, its cuts run through the whole pane; where both colours cross lies the product, in equal
- *   small panes one can count: 1/2 across, 3/4 up: 3 panes of 8.
+ *   sill. They rest at halves, thirds and quarters. Where both rest, their cuts run through the whole pane, and where both
+ *   colours cross lies the product, in equal small panes one can count: 1/2 across, 3/4 up: 3 panes of 8.
  * - Wheel: a small wheel whose way round is one piece (1/8, 1/4, 1/2 or 1) rolls along a ribbon without slipping and lays a
- *   numbered piece at every turn; the dial above it shows how much of the turn is still to come. 3 ÷ 1/4: 12 pieces.
+ *   numbered piece at every turn; before it lies the piece still to come, as long as it will be. 3 ÷ 1/4: 12 pieces.
  *
  * @module     vrroomsim_numbers/machines/ribbons
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-/** @var {number} The blinds rest at twelfths: halves, thirds, quarters, sixths and twelfths all lie on them. */
+/** @var {number} The blinds' step is a twelfth: halves, thirds and quarters all lie on them. */
 const TWELVE = 12;
+
+/** Where a blind comes to rest: nothing finer than quarters, so never more than 16 panes to count. */
+const RESTS = [{num: 0, den: 1}, {num: 1, den: 4}, {num: 1, den: 3}, {num: 1, den: 2}, {num: 2, den: 3}, {num: 3, den: 4},
+    {num: 1, den: 1}];
+
+/** @var {number} This near to a rest a blind that is held already lies on it (a click one feels). */
+const STICKY = 0.02;
 
 /** @var {number[]} The wheel's way round (in wholes) at each notch of the size slide, from below. */
 const ROUNDS = [0.125, 0.25, 0.5, 1];
@@ -63,15 +70,45 @@ export const OUTPUTS = ['across', 'up', 'product', 'panes', 'of', 'length', 'pie
 const clean = (x) => Math.round(x * 1e6) / 1e6;
 
 /**
- * The fraction of a blind's nearest resting place, in its simplest form.
+ * The fraction of a blind's nearest rest.
  *
  * @param {number} x 0 to 1.
  * @returns {Object} {num, den}
  */
-export const named = (x) => {
-    const twelfths = Math.round(x * TWELVE);
-    const den = [1, 2, 3, 4, 6, 12].find((d) => (twelfths * d) % TWELVE === 0);
-    return {num: twelfths * den / TWELVE, den: den};
+export const named = (x) => RESTS.reduce((best, rest) =>
+    (Math.abs(x - rest.num / rest.den) < Math.abs(x - best.num / best.den) ? rest : best));
+
+/**
+ * Whether a blind lies on a rest.
+ *
+ * @param {number} x 0 to 1.
+ * @returns {boolean}
+ */
+const isResting = (x) => Math.abs(x - named(x).num / named(x).den) < 1e-3;
+
+/**
+ * Where a blind may be: anywhere while a hand holds it, but on a rest near one, and never left on a twelfth that is none. The
+ * engine settles a blind that is let go on the next twelfth, and a slider moves by twelfths: from a rest it goes on to the
+ * next one that way, else to the rest nearest to where it was held.
+ *
+ * @param {number} x The value asked for.
+ * @param {number|undefined} before The value before.
+ * @returns {number}
+ */
+const rested = (x, before) => {
+    const near = named(x).num / named(x).den;
+    if (Math.abs(x - near) <= STICKY) {
+        return near;
+    }
+    if (Math.abs(x * TWELVE - Math.round(x * TWELVE)) > 1e-5) {
+        return x;
+    }
+    if (before !== undefined && before !== x && isResting(before)) {
+        const on = RESTS.map((rest) => rest.num / rest.den).filter((rest) => (x > before ? rest > x : rest < x));
+        return x > before ? Math.min(...on) : Math.max(...on);
+    }
+    const held = named(before === undefined ? x : before);
+    return held.num / held.den;
 };
 
 /**
@@ -87,13 +124,18 @@ const round = (v) => ROUNDS[Math.max(0, Math.min(ROUNDS.length - 1, Math.round(v
  * again: the pieces are there to be rolled, not to jump.
  *
  * While a hand holds the ribbon's end between two marks the wheel keeps to a step of its own, the first at or past the end:
- * it is shown at the end (measure() and the drawing go no further), and stands right when the hand lets go.
+ * it is shown at the end (measure() and the drawing go no further), and stands right when the hand lets go. The blinds come to
+ * rest only where one can count (rested()).
  *
- * @param {Object} v The values asked for.
+ * @param {Object} wanted The values asked for.
  * @param {Object} [before] The values before.
  * @returns {Object} The values that can be.
  */
-export const limit = (v, before) => {
+export const limit = (wanted, before) => {
+    const v = Object.assign({}, wanted, {
+        across: rested(wanted.across, before && before.across),
+        up: rested(wanted.up, before && before.up),
+    });
     // Only the size was moved; a job may well set the size and the roll together.
     if (before && round(v) !== round(before) && v.roll === before.roll) {
         return Object.assign({}, v, {roll: 0});
@@ -167,7 +209,7 @@ export const written = (x) => {
 const PANE = {side: 0.8, left: -0.9, sill: 0.94, z: 0.06, hang: 0.25};
 
 /** The ribbon's board: its left end, metres for one whole, foot, slope (radians); on it the ribbon's lower edge and width. */
-const BOARD = {x: -0.82, unit: 0.41, y: 0.66, z: 0.36, tilt: 0.72, low: 0.145, wide: 0.15};
+const BOARD = {x: -0.82, unit: 0.41, y: 0.66, z: 0.36, tilt: 0.72, low: 0.145, wide: 0.15, figures: -0.035};
 
 /** The size slide: x of its board, lowest notch, the way from notch to notch, its front. */
 const SLOT = {x: 0.695, y: 0.82, step: 0.125, z: 0.2, grip: 0.095, names: -0.075};
@@ -175,8 +217,8 @@ const SLOT = {x: 0.695, y: 0.82, step: 0.125, z: 0.2, grip: 0.095, names: -0.075
 /** @var {number} The size grip is larger than the toolbox makes it: a thumb on a tablet held upright takes it from 2.6 m away. */
 const THUMB = 1.3;
 
-/** The dial over the wheel: height of its middle, radius, depth. */
-const DIAL = {y: 1.21, r: 0.14, z: 0.2};
+/** The wheel's carriage: heights of its grip and of the count above it, its depth; height and lift of the piece to come. */
+const CARRIAGE = {grip: 1.1, count: 1.225, z: 0.2, high: 0.07, lift: 0.035};
 
 /** The lever that exchanges the parts: where it hangs, its length, how far it leans to the × and to the ÷ (radians). */
 const CHANGE = {x: 0.52, y: 1.72, z: -0.2, reach: 0.36, lean: 0.61};
@@ -237,7 +279,8 @@ export const create = (THREE, {parent, kit}) => {
     const boxes = (most, material, into) => {
         const mesh = new THREE.InstancedMesh(unit, material, most);
         mesh.count = 0;
-        mesh.frustumCulled = false;
+        // Its own sphere would be reckoned once, and its boxes change: one round the whole machine is always right.
+        mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.1, 0), 3);
         into.add(mesh);
         return mesh;
     };
@@ -263,7 +306,7 @@ export const create = (THREE, {parent, kit}) => {
      * @param {number} px Dots a metre.
      * @param {number[]} place Its middle.
      * @param {Object} into Its parent.
-     * @returns {Object} {mesh, paint(function (context, width, height))}
+     * @returns {Object} {mesh, paint(function (context, width, height), key: what it shows; the same key is not painted again)}
      */
     const sign = (w, h, px, place, into) => {
         const canvas = typeof document === 'undefined' ? null : document.createElement('canvas');
@@ -280,8 +323,10 @@ export const create = (THREE, {parent, kit}) => {
         const geometry = new THREE.PlaneGeometry(w, h);
         own.push(geometry);
         const mesh = put(new THREE.Mesh(geometry, material), place, into);
-        return {mesh: mesh, paint: (how) => {
-            if (canvas) {
+        let painted = null;
+        return {mesh: mesh, paint: (how, key = null) => {
+            if (canvas && (key === null || key !== painted)) {
+                painted = key;
                 const c = canvas.getContext('2d');
                 c.clearRect(0, 0, canvas.width, canvas.height);
                 how(c, canvas.width, canvas.height);
@@ -373,7 +418,7 @@ export const create = (THREE, {parent, kit}) => {
             }
             x += wide[i];
         });
-    });
+    }, JSON.stringify(parts));
 
     // The lever that exchanges the parts, between its two signs.
     const change = put(kit.grip('lever', {length: CHANGE.reach, width: 0.15}), [CHANGE.x, CHANGE.y, CHANGE.z], top);
@@ -397,7 +442,7 @@ export const create = (THREE, {parent, kit}) => {
         c.stroke();
         write(c, text, x + h / 2, h * 0.53, h * 0.85, INK);
         c.globalAlpha = 1;
-    }));
+    }), part);
 
     // PART ONE, the windows. Glass drawn off two brass rollers; each blind hangs on a bar, and the bar goes with the grip.
     const windows = put(new THREE.Group(), [0, 0, 0], top);
@@ -414,17 +459,19 @@ export const create = (THREE, {parent, kit}) => {
     kit.merge(casing);
     const glass = [kit.A, kit.B].map((colour) =>
         put(new THREE.Mesh(unit, kit.paint(colour, {glass: 0.6, rough: 0.15})), [0, 0, 0], windows));
-    const cuts = boxes(2 * TWELVE, paints.ink, windows);
-    const panes = boxes(TWELVE * TWELVE, kit.paint(kit.SUM), windows);
+    const cuts = boxes(6, paints.ink, windows);
+    const panes = boxes(16, kit.paint(kit.SUM), windows);
     const across = put(kit.grip('slide', {width: 0.16}), [PANE.left, PANE.sill - 0.13, PANE.z + 0.05], windows);
-    put(kit.box(0.018, PANE.side + 0.14, 0.012, kit.brass()), [0, 0.06 + PANE.side / 2, -0.03], across);
+    put(kit.box(0.026, PANE.side + 0.14, 0.012, kit.brass()), [0, 0.06 + PANE.side / 2, -0.03], across);
+    kit.merge(across);
     const up = put(kit.grip('slide', {width: 0.16}), [PANE.left + PANE.side + 0.17, 0, PANE.z + 0.05], windows);
-    const bars = boxes(2, kit.brass(), up);
-    box(bars, [-(PANE.side + 0.17) / 2, PANE.hang, -0.02], [PANE.side + 0.18, 0.018, 0.012]);
-    box(bars, [0, PANE.hang / 2, -0.01], [0.018, PANE.hang, 0.018]);
+    // The bar is the blind's edge, and stronger than the rod: the eye goes to it, not to the grip below.
+    put(kit.box(PANE.side + 0.18, 0.034, 0.014, kit.brass()), [-(PANE.side + 0.17) / 2, PANE.hang, -0.02], up);
+    put(kit.box(0.014, PANE.hang, 0.014, kit.brass()), [0, PANE.hang / 2, -0.01], up);
+    kit.merge(up);
     const crossing = sign(0.5, 0.62, 420, [0.54, 0.98, -0.21], windows);
 
-    // PART TWO, the ribbon on its sloping board, the wheel on the ribbon's upper edge, the dial above it.
+    // PART TWO, the ribbon on its sloping board, the wheel on the ribbon's upper edge, the count above it.
     const bench = put(new THREE.Group(), [0, 0, 0], top);
     const slope = put(new THREE.Group(), [0, BOARD.y, BOARD.z], bench);
     slope.rotation.x = -BOARD.tilt;
@@ -443,7 +490,8 @@ export const create = (THREE, {parent, kit}) => {
             c.fillStyle = INK;
             c.fillRect(x - (k % 8 ? 1.5 : 3), edge(BOARD.low - 0.004), k % 8 ? 3 : 6, tall * 640);
             if (k % 8 === 0) {
-                write(c, String(k / 8), x, edge(0.045), 0.085 * 640, INK);
+                // Beside its mark, so that the rod at the ribbon's end leaves it free.
+                write(c, String(k / 8), x + (k ? BOARD.figures * 640 : 0), edge(0.045), 0.085 * 640, INK);
             }
         }
     });
@@ -494,21 +542,23 @@ export const create = (THREE, {parent, kit}) => {
     put(kit.box(0.014, BOARD.low + BOARD.wide + 0.09, 0.02, kit.brass()),
         [0, (BOARD.low + BOARD.wide + 0.09) / 2, 0.005], length);
 
+    kit.merge(length);
+    // Every whole is marked across the ribbon, over the pieces: four quarters lie between two marks.
+    const wholes = boxes(LONGEST - 1, paints.ink, slope);
+
     // The wheel's carriage. The ribbon's upper edge is where the small wheel touches.
     const edge = {
         y: BOARD.y + (BOARD.low + BOARD.wide) * Math.cos(BOARD.tilt),
         z: BOARD.z - (BOARD.low + BOARD.wide) * Math.sin(BOARD.tilt),
     };
-    const roll = put(kit.grip('slide', {width: 0.16}), [BOARD.x, 1.0, DIAL.z], bench);
-    const carriage = put(new THREE.Group(), [0, 0, 0], roll);
-    put(kit.box(0.02, DIAL.y - edge.y, 0.02, kit.brass()), [0, (DIAL.y + edge.y) / 2 - 1.0, -0.02], carriage);
-    put(new THREE.Mesh(new THREE.TorusGeometry(DIAL.r, 0.01, 8, 48), kit.brass()), [0, DIAL.y - 1.0, 0.01], carriage);
-    kit.merge(carriage);
-    const face = kit.disc(DIAL.r, 0, 1, 0.006, kit.cream());
-    put(face, [0, DIAL.y - 1.0, 0], roll);
-    const arc = put(kit.slice(DIAL.r - 0.008, 0.006, paints.teal), [0, DIAL.y - 1.0, 0.007], roll);
-    const count = put(kit.figure({height: 0.13, plate: CREAM}), [0, DIAL.y - 1.0, 0.03], roll);
-    const wheel = put(new THREE.Group(), [0, 0, edge.z - DIAL.z], roll);
+    const roll = put(kit.grip('slide', {width: 0.16}), [BOARD.x, CARRIAGE.grip, CARRIAGE.z], bench);
+    put(kit.box(0.02, CARRIAGE.count - edge.y, 0.02, kit.brass()), [0, (CARRIAGE.count + edge.y) / 2 - CARRIAGE.grip, -0.02], roll);
+    kit.merge(roll);
+    const count = put(kit.figure({height: 0.13, plate: CREAM}), [0, CARRIAGE.count - CARRIAGE.grip, 0.01], roll);
+    // The piece to come lies before the wheel, over the place it will have: one sees how long it is, and whether it still fits.
+    const coming = put(new THREE.Mesh(unit, paints.teal), [0, 0, edge.z], bench);
+    const colours = [kit.paint(0xf08a3c), paints.teal];
+    const wheel = put(new THREE.Group(), [0, 0, edge.z - CARRIAGE.z + 0.03], roll);
     const tyre = put(kit.cylinder(1, 0.04, kit.brass()), [0, 0, 0], wheel);
     tyre.rotation.x = Math.PI / 2;
     const spoke = put(new THREE.Mesh(unit, paints.ink), [0, 0, 0.022], wheel);
@@ -530,29 +580,30 @@ export const create = (THREE, {parent, kit}) => {
         glass[1].visible = v.up > 0.002;
         glass[1].scale.set(side, Math.max(side * v.up, 0.001), 0.006);
         glass[1].position.set(middle[0], PANE.sill + side * v.up / 2, 0.038);
-        // The cuts of both run through the whole pane.
+        // Where both blinds rest their cuts run through the whole pane, and the crossing falls into panes one can count; on the
+        // way it is one piece that grows.
+        const rests = [v.across, v.up].map(isResting);
+        const cut = rests[0] && rests[1];
         cuts.count = 0;
-        for (let i = 1; i < a.den; i++) {
+        const [columns, rows] = cut ? [a.den, b.den] : [1, 1];
+        for (let i = 1; i < columns; i++) {
             box(cuts, [PANE.left + side * i / a.den, middle[1], 0.043], [0.006, side, 0.004]);
         }
-        for (let j = 1; j < b.den; j++) {
+        for (let j = 1; j < rows; j++) {
             box(cuts, [middle[0], PANE.sill + side * j / b.den, 0.043], [side, 0.006, 0.004]);
         }
-        // The crossing, pane by pane; one covered in part is lit in part.
         panes.count = 0;
-        const gap = Math.min(0.014, side * 0.09 / Math.max(a.den, b.den));
-        for (let i = 0; i < a.den; i++) {
-            const wide = Math.min(1 / a.den, v.across - i / a.den) * side - 2 * gap;
-            for (let j = 0; j < b.den; j++) {
-                const high = Math.min(1 / b.den, v.up - j / b.den) * side - 2 * gap;
-                if (wide > 0.001 && high > 0.001) {
-                    box(panes, [PANE.left + side * i / a.den + gap + wide / 2,
-                        PANE.sill + side * j / b.den + gap + high / 2, 0.048], [wide, high, 0.008]);
+        const [wide, high] = cut ? [side / a.den, side / b.den] : [side * v.across, side * v.up];
+        const gap = 0.012;
+        for (let i = 0; i < (cut ? a.num : 1); i++) {
+            for (let j = 0; j < (cut ? b.num : 1); j++) {
+                if (wide > 2 * gap && high > 2 * gap) {
+                    box(panes, [PANE.left + wide * (i + 0.5), PANE.sill + high * (j + 0.5), 0.048],
+                        [wide - 2 * gap, high - 2 * gap, 0.008]);
                 }
             }
         }
-        // A blind between two places has no name; the product has one when both rest.
-        const rests = [v.across, v.up].map((x) => Math.abs(x * TWELVE - Math.round(x * TWELVE)) < 0.02);
+        // A blind between two rests has no name; the product has one when both rest.
         const product = rests[0] && rests[1] ? {num: a.num * b.num, den: a.den * b.den} : null;
         const known = product && short(product);
         const plainer = product && simplest(product);
@@ -564,7 +615,7 @@ export const create = (THREE, {parent, kit}) => {
                 write(c, '=', w * 0.3, h * 0.86, h * 0.16, INK);
                 amount(c, short(plainer), [w * 0.58, h * 0.85], h * 0.27, ink.sum);
             }
-        });
+        }, JSON.stringify(product));
         return [{is: rests[0] ? short(a) : null, colour: ink.a}, '×', {is: rests[1] ? short(b) : null, colour: ink.b}, '=',
             {is: known, colour: ink.sum}];
     };
@@ -627,17 +678,27 @@ export const create = (THREE, {parent, kit}) => {
         length.position.x = BOARD.x + BOARD.unit * v.length;
         lay(0, 0, done * way);
         lay(1, done * way, rolled);
-        // The small wheel stands on the ribbon's edge and turns as it must; the dial shows what of the turn is still to come.
+        wholes.count = 0;
+        for (let k = 1; k < LONGEST; k++) {
+            if (v.length > k + 0.01) {
+                box(wholes, [BOARD.x + BOARD.unit * k, BOARD.low + BOARD.wide / 2 + 0.008, 0.018],
+                    [0.016, BOARD.wide + 0.03, 0.006]);
+            }
+        }
+        // The small wheel stands on the ribbon's edge and turns as it must.
         const radius = way * BOARD.unit / (2 * Math.PI);
         roll.position.x = BOARD.x + BOARD.unit * rolled;
-        wheel.position.y = edge.y + radius - 1.0;
+        wheel.position.y = edge.y + radius - CARRIAGE.grip;
         wheel.rotation.z = -2 * Math.PI * rolled / way;
         tyre.scale.set(radius, 1, radius);
         spoke.scale.set(radius * 0.25, radius * 1.7, 0.006);
-        const atend = v.length - rolled < 1e-4 && v.length > 1e-4;
-        // At the ribbon's end a wheel that has just come round has nothing left to lay; else its open rest is what is over.
-        arc.set(atend && part < 1e-4 ? 0.5 : part - 0.5, 0.5);
-        arc.material = done % 2 ? paints.teal : kit.paint(0xf08a3c);
+        const atend = v.length - rolled < 1e-4;
+        // What of the piece is still to come. With the ribbon full to its end there is none; a rest sticks out over the end.
+        const left = atend && part < 1e-4 ? 0 : 1 - part;
+        coming.visible = left > 1e-3;
+        coming.scale.set(Math.max(BOARD.unit * way * left - 0.004, 0.001), CARRIAGE.high, 0.012);
+        coming.position.set(BOARD.x + BOARD.unit * (rolled + way * left / 2), edge.y + CARRIAGE.lift + CARRIAGE.high / 2, edge.z);
+        coming.material = colours[done % 2];
         count.set(done || null);
         lever.position.y = SLOT.y + SLOT.step * v.size;
         // A ribbon whose end is held between two marks has no name yet, and no answer: rounded they would not agree.
@@ -645,7 +706,7 @@ export const create = (THREE, {parent, kit}) => {
         const rests = Math.abs(v.length - whole) < 0.005;
         const sum = [{is: rests ? written(whole) : null, colour: ink.a}, '÷', {is: written(way), colour: ink.b}];
         // The answer comes with the ribbon's end, not before: 12, or 1 1/2 where the last piece is a part of one.
-        return atend && rests ? [...sum, '=', {is: written(whole / way), colour: ink.sum}] : sum;
+        return atend && rests && whole ? [...sum, '=', {is: written(whole / way), colour: ink.sum}] : sum;
     };
 
     let shown = '';
@@ -653,9 +714,9 @@ export const create = (THREE, {parent, kit}) => {
     return {
         handles: [
             {param: 'across', object: across, kind: 'slide', axis: [1, 0, 0], from: PANE.left, to: PANE.left + PANE.side,
-                sticky: 0.3, clicks: (v) => Math.round(v.across * TWELVE)},
+                clicks: (v) => RESTS.indexOf(named(v.across))},
             {param: 'up', object: up, kind: 'slide', axis: [0, 1, 0], from: PANE.sill - PANE.hang,
-                to: PANE.sill - PANE.hang + PANE.side, sticky: 0.3, clicks: (v) => Math.round(v.up * TWELVE)},
+                to: PANE.sill - PANE.hang + PANE.side, clicks: (v) => RESTS.indexOf(named(v.up))},
             {param: 'roll', object: roll, kind: 'slide', axis: [1, 0, 0], from: BOARD.x, to: BOARD.x + long,
                 clicks: (v) => Math.floor(Math.min(v.roll, v.length) / round(v) + 1e-6)},
             {param: 'length', object: length, kind: 'slide', axis: [1, 0, 0], from: BOARD.x, to: BOARD.x + long, sticky: 0.3,
