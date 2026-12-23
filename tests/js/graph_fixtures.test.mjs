@@ -93,7 +93,7 @@ test('the fixture set is complete', () => {
         'counted_replies', 'empty_graph', 'escape_chain',
         'finish_on_all_required', 'gallery_ordered', 'hide_keeps_done', 'hide_keeps_done_late', 'hint_locked_completed',
         'hint_penalty', 'house_rule_cleared', 'house_rule_reset',
-        'interacted_zone_counts', 'items_after_end', 'items_give_take', 'items_reset_clears', 'items_showed', 'laid_wrong',
+        'interacted_zone_counts', 'items_after_end', 'items_give_take', 'items_reset_clears', 'items_show_note', 'items_showed', 'laid_wrong',
         'locked_until_after', 'meter_effects', 'meter_kept_going', 'meter_max_rate', 'meter_runs_out',
         'meter_time_pressure', 'move_and_size_times',
         'pass_fraction_retry', 'people_by_rule', 'people_come_and_go', 'people_reset', 'people_walk',

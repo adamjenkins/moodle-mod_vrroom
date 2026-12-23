@@ -32,7 +32,7 @@ import {MAX_DELAY} from 'vrroomruntime_builtin/graph';
 export const MAX_WALK_WAIT = 20;
 
 /** @var {string[]} The actions that pass: too late for them, nothing is left to do. */
-const PASSING = ['say', 'sound', 'play_media', 'open_question'];
+const PASSING = ['say', 'sound', 'play_media', 'open_question', 'show_item'];
 
 /** @var {Object} The actions that change what the student sees or holds: the set each changes, and whether it adds to it. */
 const CHANGES = {

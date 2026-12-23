@@ -175,5 +175,10 @@ final class room_items_test extends \advanced_testcase {
             ['rules[0].actions[2].item "room_key" is not an item of any room'],
             $items(editor_manager::cross_check([self::scene()], $graph, []))
         );
+        $graph['rules'][0]['actions'][2] = ['do' => 'show_item', 'item' => 'room_key'];
+        $this->assertSame(
+            ['rules[0].actions[2].item "room_key" is not an item of any room'],
+            $items(editor_manager::cross_check([self::scene()], $graph, []))
+        );
     }
 }

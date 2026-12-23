@@ -4909,6 +4909,9 @@ export const createCharacters = (THREE, env) => {
                 head: root.localToWorld(new THREE.Vector3(at[0], eyeOf(at, seated), at[2])).toArray()};
         },
 
+        /** @returns {boolean} Whether a talk is open, asked for or not. */
+        isTalking: () => !!open,
+
         /** @returns {HTMLElement|null} The caption of a line in passing, while there is one. */
         passing: () => (aside.speaker() ? aside.element : null),
 

@@ -40,7 +40,7 @@ import {answerOf, nextTask, withGuide} from 'vrroomruntime_builtin/guide';
 import {guidanceOf, loadWords, placesOf, withDirections} from 'vrroomruntime_builtin/places';
 import {screensOf, chooseFields, screenLines} from 'vrroomruntime_builtin/textscreens';
 import {getString, getStrings} from 'core/str';
-import {createProgress, fillItemList} from 'vrroomruntime_builtin/panels';
+import {createProgress, fillItemList, markItem} from 'vrroomruntime_builtin/panels';
 import {itemChangeTexts} from 'vrroomruntime_builtin/announcer';
 import {createItemIcon} from 'vrroomruntime_builtin/inventory';
 import {cleanGlitch, glitchWords, writeGlitch} from 'vrroomruntime_builtin/glitch';
@@ -804,7 +804,8 @@ const buildCarry = (root, listview, session, scenes) => {
  * @param {HTMLElement} root The VR room root.
  * @param {HTMLElement} listview The list view.
  * @param {Object} session The session.
- * @returns {Function|null} change(message): a session change message; null when the rooms declare no items
+ * @returns {Object|null} {change(message): a session change message, show(id): a rule shows this item}; null when the rooms
+ *     declare no items
  */
 const buildItems = (root, listview, session) => {
     if (typeof session.hasItems !== 'function' || !session.hasItems()) {
@@ -841,7 +842,7 @@ const buildItems = (root, listview, session) => {
         return undefined;
     }).catch(() => undefined);
     draw();
-    return (message) => {
+    const change = (message) => {
         const before = message.previous && message.previous.items;
         const now = message.state && message.state.items;
         if ((before || []).join(',') === (now || []).join(',')) {
@@ -856,6 +857,23 @@ const buildItems = (root, listview, session) => {
             }
             return undefined;
         }).catch(() => undefined);
+    };
+    return {
+        change: change,
+        // Beside a talk, which stands in the list itself: nothing is covered and the keyboard stays where it is.
+        show: (id) => {
+            const item = session.getItems().find((one) => one.id === id);
+            Array.from(list.children).forEach((entry) => {
+                entry.classList.remove('vrroom-item-shown');
+                if (entry.dataset.item === id) {
+                    markItem(entry);
+                    entry.scrollIntoView({block: 'nearest'});
+                }
+            });
+            if (item) {
+                announce(root, [item.name, item.text].filter((part) => part).join(': '));
+            }
+        },
     };
 };
 
@@ -1787,7 +1805,7 @@ export const start = (root, session, config) => {
             showRoles();
             buildCarry(root, listview, session, Array.isArray(config.scenes) ? config.scenes : []);
             // Carry and show (DESIGN-carry-and-show §4): the things carried, under the carry buttons.
-            const itemschanged = buildItems(root, listview, session);
+            const itemsview = buildItems(root, listview, session);
             const weatherchanged = buildWeather(root, listview, Array.isArray(config.scenes) ? config.scenes : [],
                 config.weather, session);
             stopclock = buildClock(root, listview, session, scenes);
@@ -1804,8 +1822,11 @@ export const start = (root, session, config) => {
                     updateTalks();
                     showRoles();
                     weatherchanged();
-                    if (itemschanged) {
-                        itemschanged(message);
+                    if (itemsview) {
+                        itemsview.change(message);
+                        // After the list is drawn again: a rule may show what it has just given.
+                        message.effects.filter((effect) => effect.do === 'show_item')
+                            .forEach((effect) => itemsview.show(String(effect.target)));
                     }
                 }
             });

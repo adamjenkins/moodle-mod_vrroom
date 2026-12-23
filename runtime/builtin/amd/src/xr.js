@@ -273,14 +273,55 @@ export const createXr = (renderer, options = {}) => {
 const BOARD = {width: 512, row: 58, rows: 7, edge: 18, gap: 18, bar: 20};
 
 /**
- * The wrist panel: a small canvas board with progress, time left and the room's meters, and an Exit button.
- *
- * It is attached to the left controller grip by the viewer; the button plane carries
- * userData.vrroomWristAction = 'exit'.
+ * A button on the wrist.
  *
  * @param {Object} THREE three.js namespace.
- * @param {Object} options {exitlabel}
- * @returns {Object} {object, getTargets(), isExit(object3d), setLines(lines), dispose()}
+ * @param {Object} look {action, width (m), y, fill}
+ * @returns {Object} {mesh, write(label)}
+ */
+const wristButton = (THREE, look) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(256 * look.width / 0.07);
+    canvas.height = 96;
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const mesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(look.width, 0.026),
+        new THREE.MeshBasicMaterial({map: texture, depthTest: false})
+    );
+    mesh.position.set(0, look.y, 0.001);
+    mesh.renderOrder = 11;
+    mesh.userData.vrroomWristAction = look.action;
+    let written = null;
+    return {
+        mesh: mesh,
+        write(label) {
+            if (label === written) {
+                return;
+            }
+            written = label;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = look.fill;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 44px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(label, canvas.width / 2, 50, canvas.width - 20);
+            texture.needsUpdate = true;
+        },
+    };
+};
+
+/**
+ * The wrist panel: a small canvas board with progress, time left and the room's meters, and an Exit button.
+ *
+ * It is attached to the left controller grip by the viewer; a button's plane carries
+ * userData.vrroomWristAction = 'exit' or 'bag'.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} options {exitlabel, bag (whether the student can carry things: a button opens them)}
+ * @returns {Object} {object, getTargets(), isExit(object3d), isBag(object3d), setBag(label), setLines(lines), dispose()}
  */
 export const createWristPanel = (THREE, options = {}) => {
     const group = new THREE.Group();
@@ -304,27 +345,15 @@ export const createWristPanel = (THREE, options = {}) => {
     board.renderOrder = 10;
     group.add(board);
 
-    const buttoncanvas = document.createElement('canvas');
-    buttoncanvas.width = 256;
-    buttoncanvas.height = 96;
-    const bctx = buttoncanvas.getContext('2d');
-    bctx.fillStyle = '#ca3120';
-    bctx.fillRect(0, 0, 256, 96);
-    bctx.fillStyle = '#ffffff';
-    bctx.font = 'bold 44px sans-serif';
-    bctx.textAlign = 'center';
-    bctx.textBaseline = 'middle';
-    bctx.fillText(String(options.exitlabel || ''), 128, 50, 236);
-    const buttontexture = new THREE.CanvasTexture(buttoncanvas);
-    buttontexture.colorSpace = THREE.SRGBColorSpace;
-    const button = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.07, 0.026),
-        new THREE.MeshBasicMaterial({map: buttontexture, depthTest: false})
-    );
-    button.position.set(0, -0.048, 0.001);
-    button.renderOrder = 11;
-    button.userData.vrroomWristAction = 'exit';
-    group.add(button);
+    const exit = wristButton(THREE, {action: 'exit', width: 0.07, y: -0.048, fill: '#ca3120'});
+    exit.write(String(options.exitlabel || ''));
+    group.add(exit.mesh);
+    // The student's notes, a finger's breadth from Exit.
+    const bag = options.bag ? wristButton(THREE, {action: 'bag', width: 0.12, y: -0.084, fill: '#0f6cbf'}) : null;
+    if (bag) {
+        group.add(bag.mesh);
+    }
+    const buttons = [exit, bag].filter((one) => one).map((one) => one.mesh);
 
     let current = '';
     const draw = (lines) => {
@@ -378,7 +407,7 @@ export const createWristPanel = (THREE, options = {}) => {
          *
          * @returns {Object[]}
          */
-        getTargets: () => (group.parent ? [button] : []),
+        getTargets: () => (group.parent ? buttons.slice() : []),
 
         /**
          * Whether a hit object is the Exit button.
@@ -387,6 +416,21 @@ export const createWristPanel = (THREE, options = {}) => {
          * @returns {boolean}
          */
         isExit: (object3d) => !!object3d && object3d.userData.vrroomWristAction === 'exit',
+
+        /**
+         * Whether a hit object is the button of the things the student carries.
+         *
+         * @param {Object} object3d Hit object.
+         * @returns {boolean}
+         */
+        isBag: (object3d) => !!object3d && object3d.userData.vrroomWristAction === 'bag',
+
+        /**
+         * What that button says (drawn again only when it changes).
+         *
+         * @param {string} label "Things you carry (2)".
+         */
+        setBag: (label) => (bag ? bag.write(String(label)) : undefined),
 
         /**
          * Show lines of plain text and meters (redrawn only when they change).
@@ -407,7 +451,7 @@ export const createWristPanel = (THREE, options = {}) => {
             if (group.parent) {
                 group.parent.remove(group);
             }
-            [board, button].forEach((mesh) => {
+            [board, ...buttons].forEach((mesh) => {
                 mesh.geometry.dispose();
                 mesh.material.map.dispose();
                 mesh.material.dispose();

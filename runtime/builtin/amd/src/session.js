@@ -417,7 +417,7 @@ class Session {
             return null;
         }
         const before = {hidden: Array.isArray(this.graph.hidden) ? this.graph.hidden.map(String) : [], items: [], people: {}};
-        const passing = ['say', 'sound', 'play_media', 'open_question'];
+        const passing = ['say', 'sound', 'play_media', 'open_question', 'show_item'];
         return this.late.keep(effects, before, true).filter((effect) => passing.includes(effect.do)
             || (effect.do === 'teleport' && !effect.character));
     }

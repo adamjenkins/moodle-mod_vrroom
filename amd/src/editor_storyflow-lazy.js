@@ -461,7 +461,7 @@ export const screenName = (id) => {
 /** The rule actions that have words of their own (graph_validator ACTIONS); others are said by their name. */
 const ACTION_WORDS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add',
     'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'weather',
-    'moveperson', 'turn', 'walkperson', 'leaveperson', 'comeperson'];
+    'moveperson', 'turn', 'show_item', 'walkperson', 'leaveperson', 'comeperson'];
 
 /**
  * What a box says: its name, and a second line where one helps (how a rule starts and what it does, the people in the

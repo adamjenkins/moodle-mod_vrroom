@@ -48,6 +48,8 @@ import {detect, createXr, createWristPanel} from 'vrroomruntime_builtin/xr';
 import {createXrInput, sceneryOf} from 'vrroomruntime_builtin/xrinput';
 import {createXrPanels, openWhenReady} from 'vrroomruntime_builtin/xrpanel';
 import {createXrTalk} from 'vrroomruntime_builtin/xrtalk';
+import {createXrBag} from 'vrroomruntime_builtin/xrbag';
+import {createNotes} from 'vrroomruntime_builtin/notes';
 import {createTalkQuestions} from 'vrroomruntime_builtin/talkquestion';
 import {briefOf as liveFallbackBrief} from 'vrroomruntime_builtin/live/fallback';
 import {createStagebar, isStageFullscreen} from 'vrroomruntime_builtin/stagebar';
@@ -701,6 +703,8 @@ const run = (p) => { // eslint-disable-line complexity
     let xrpanelspromise = null;
     // What the room's people say, in a headset (xrtalk.js).
     let xrtalk = null;
+    // What the student carries, there (xrbag.js).
+    let xrbag = null;
     let wrist = null;
     let wristclock = 0;
     let xr = null;
@@ -996,6 +1000,36 @@ const run = (p) => { // eslint-disable-line complexity
             xrtalk.dispose();
             xrtalk = null;
         }
+        if (xrbag) {
+            xrbag.dispose();
+            xrbag = null;
+        }
+    };
+
+    /**
+     * What is open in the room, for the bag to stand beside: a talk, else a question.
+     *
+     * @returns {Object|null} placeBag()'s taken
+     */
+    const openInRoom = () => {
+        const talk = xrtalk && xrtalk.where();
+        if (talk || !xrpanels || !xrpanels.isOpen() || xrpanels.isMessage()) {
+            return talk || null;
+        }
+        return xrpanels.where();
+    };
+
+    /** Open or close the bag in the room. @returns {boolean} whether there is one (in XR). */
+    const toggleXrBag = () => {
+        if (!xrbag) {
+            return false;
+        }
+        if (xrbag.isOpen()) {
+            xrbag.close();
+        } else {
+            xrbag.open();
+        }
+        return true;
     };
 
     /**
@@ -4508,6 +4542,12 @@ const run = (p) => { // eslint-disable-line complexity
         if ((xrpanels && xrpanels.select(object)) || (xrtalk && xrtalk.select(object))) {
             return true;
         }
+        if (xrbag && xrbag.select(object)) {
+            return true;
+        }
+        if (wrist && wrist.isBag(object)) {
+            return toggleXrBag();
+        }
         if (wrist && wrist.isExit(object)) {
             xr.exit();
             return true;
@@ -4549,6 +4589,9 @@ const run = (p) => { // eslint-disable-line complexity
                 if (xrtalk) {
                     targets.push(...xrtalk.getTargets());
                 }
+                if (xrbag) {
+                    targets.push(...xrbag.getTargets());
+                }
                 targets.push(...characters.rayTargets());
                 if (wrist) {
                     targets.push(...wrist.getTargets());
@@ -4589,7 +4632,7 @@ const run = (p) => { // eslint-disable-line complexity
             onFlyToggle: () => vrFlyToggle(),
             onSelect: (object) => onXrSelect(object),
             // A button that is pointed at shows it, and so does the name of somebody.
-            onPoint: (objects) => [xrtalk, xrpanels, characters].forEach((shown) => shown && shown.point(objects)),
+            onPoint: (objects) => [xrtalk, xrpanels, xrbag, characters].forEach((shown) => shown && shown.point(objects)),
             // The landing point of the teleport arc: on the walk mesh (any level) or the floor at y = 0.
             onTeleport: (point) => {
                 const chest = walkerChest();
@@ -4653,6 +4696,10 @@ const run = (p) => { // eslint-disable-line complexity
         }
         if (timeleft !== null && timeleft !== undefined) {
             requests.push(getString('timeleft', 'vrroomruntime_builtin', clockText(timeleft)));
+        }
+        if (inventory) {
+            getString('inventorybutton', 'vrroomruntime_builtin', session.getItems().length)
+                .then((label) => (wrist ? wrist.setBag(label) : undefined)).catch((e) => Log.debug(e));
         }
         Promise.all(requests).then((lines) => {
             if (wrist) {
@@ -4752,7 +4799,7 @@ const run = (p) => { // eslint-disable-line complexity
                 avatars.setMode(mode);
             }
             if (mode === 'vr' || mode === 'mr') {
-                wrist = createWristPanel(THREE, {exitlabel: strings.exitxr});
+                wrist = createWristPanel(THREE, {exitlabel: strings.exitxr, bag: !!inventory});
                 const grip = xrinput.getGrip('left');
                 if (grip) {
                     grip.add(wrist.object);
@@ -4764,6 +4811,10 @@ const run = (p) => { // eslint-disable-line complexity
                 xrtalk = createXrTalk(THREE, {parent: scene3, camera: camera, floor: () => walkerFeet()[1],
                     talk: () => characters.speaking(), passing: () => characters.passing(), clear: openBetween,
                     reducedMotion: () => reducedMotion()});
+            }
+            if (inventory) {
+                xrbag = createXrBag(THREE, {parent: scene3, camera: camera, floor: () => walkerFeet()[1],
+                    items: () => session.getItems(), taken: openInRoom, clear: openBetween, words: () => inventory.words()});
             }
             ensureXrPanels().then(() => {
                 if (xrmode && !placed) {
@@ -4998,7 +5049,14 @@ const run = (p) => { // eslint-disable-line complexity
     // Carry and show (DESIGN-carry-and-show §4): "Things you carry (N)" among the room's buttons (none when the rooms
     // declare no items), and each item given or taken back said once, politely: a notice in the stage's live region,
     // or in a headset the in-world message. The page's first state says nothing (only a change message does).
-    inventory = createInventory(root, stage, session);
+    inventory = createInventory(root, stage, session, {inRoom: () => toggleXrBag()});
+    // The note a rule shows: never over a talk, a question or a cut scene.
+    const notes = createNotes({
+        free: () => !switching && !cutscene.playing() && !panels.isOpen() && !characters.isTalking()
+            && !(xrpanels && xrpanels.isOpen() && !xrpanels.isMessage()),
+        held: (id) => session.getItems().some((item) => item.id === id),
+        open: (id) => (xrbag ? xrbag.open(id) : inventory.show(id)),
+    });
     const ITEM_NOTICE_TIME = 6000;
     const sayItemChanges = (message) => {
         const before = message.previous && message.previous.items;
@@ -5007,6 +5065,9 @@ const run = (p) => { // eslint-disable-line complexity
             return;
         }
         inventory.update();
+        if (xrbag) {
+            xrbag.refresh();
+        }
         itemChangeTexts(before, after, session.getItemDefs()).then((texts) => {
             if (stopped) {
                 return undefined;
@@ -5098,6 +5159,8 @@ const run = (p) => { // eslint-disable-line complexity
             looks.apply(effect, true);
         } else if (effect.do === 'turn') {
             turning.apply(effect, true);
+        } else if (effect.do === 'show_item' && inventory) {
+            notes.show(effect.target);
         }
     };
     // Whether an effect takes the visitor into another room.
@@ -5136,6 +5199,7 @@ const run = (p) => { // eslint-disable-line complexity
         }
         if (message.type === 'restart') {
             turning.dispose();
+            notes.forget();
             // The way back to the first room, if there is one, begins only now: what the start says waits for it.
             unseen.arrive();
             return;
@@ -5462,7 +5526,7 @@ const run = (p) => { // eslint-disable-line complexity
             if (xrinput) {
                 xrinput.update(dt);
             }
-            [xrtalk, xrpanels].forEach((shown) => shown && shown.update(dt));
+            [xrtalk, xrpanels, xrbag].forEach((shown) => shown && shown.update(dt));
             wristclock += dt;
             if (wristclock >= WRIST_INTERVAL) {
                 wristclock = 0;
@@ -5471,6 +5535,7 @@ const run = (p) => { // eslint-disable-line complexity
         }
         updateFade(dt);
         director.update(dt);
+        notes.update();
         look3d.update(dt);
         updateDaylight();
         duckAmbient();
@@ -5620,6 +5685,8 @@ const run = (p) => { // eslint-disable-line complexity
         people: () => (personview ? personview.testState() : null),
         // A headset's talk (xrtalk.js): its buttons, and where a point of the room is for one who holds a controller.
         xrTalk: () => (xrtalk ? xrtalk.state() : null),
+        // And the bag there (xrbag.js).
+        xrBag: () => (xrbag ? xrbag.state() : null),
         xrReach: (point) => rig.worldToLocal(new THREE.Vector3(...point)).toArray(),
         // Stand at a floor position facing a yaw (degrees), as a start point does: for pictures from a set place.
         teleport: (position, yaw) => controls.teleport(position, yaw),

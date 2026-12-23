@@ -3405,6 +3405,14 @@ html[data-a11y-colour] .vrroom-keycapture.vrroom-keycapture-faded {
     margin-bottom: 0;
 }
 
+/* The one a rule shows. */
+.vrroom-item-list .vrroom-item-shown {
+    padding: 0.5rem;
+    border-radius: 0.5rem;
+    box-shadow: 0 0 0 0.15rem currentColor;
+    outline: none;
+}
+
 .vrroom-item .vrroom-item-icon {
     flex: 0 0 auto;
     margin-top: 0.1rem;
@@ -3466,6 +3474,11 @@ html[data-a11y-colour] .vrroom-keycapture.vrroom-keycapture-faded {
 .vrroom-xr-overlay .vrroom-inventory,
 .vrroom-xr-overlay .vrroom-npc-itemcard {
     display: none;
+}
+
+/* Over the camera's picture its button opens the card in the room (xrbag.js); there is no More menu there. */
+.vrroom-stage.vrroom-xr-overlay .vrroom-hud-buttons .vrroom-inventory-toggle {
+    display: inline-flex;
 }
 
 .vrroom-stage.vrroom-cutscene .vrroom-inventory,
