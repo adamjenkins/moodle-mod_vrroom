@@ -92,6 +92,40 @@ const parts = (kit) => {
     };
 };
 
+/** The cloth on a table: how wide and deep (m), and how far under the place the hand has it the table is (m). */
+const LYING = Object.freeze({wide: 0.21, deep: 0.2, under: 0.024});
+
+/**
+ * The cloth spread under a hand that wipes: level, a little rumpled, its hem not straight, two stripes along one side.
+ *
+ * @param {Object} kit The avatar's kit.
+ * @returns {Object} THREE.Mesh
+ */
+const lyingCloth = (kit) => {
+    const p = parts(kit);
+    const sheet = (from, to, colour, off) => {
+        const g = new kit.THREE.PlaneGeometry(1, 1, 14, 12);
+        const pos = g.attributes.position;
+        for (let k = 0; k < pos.count; k++) {
+            const x = from + (to - from) * (pos.getX(k) + 0.5) - 0.5;
+            const z = pos.getY(k);
+            const fold = 0.5 + 0.5 * Math.sin(x * 11 + 3 * z) * Math.cos(z * 9 - 2 * x);
+            pos.setXYZ(k, LYING.wide * x * (1 + 0.07 * Math.sin(z * 8 + 1)), off - LYING.under + 0.007 * fold,
+                LYING.deep * z * (1 + 0.08 * Math.sin(x * 7)) - 0.01);
+        }
+        g.computeVertexNormals();
+        p.add(g, colour);
+    };
+    sheet(0, 1, COLOURS.linen, 0);
+    [0.8, 0.88].forEach((at) => sheet(at, at + 0.035, COLOURS.stripe, 0.0012));
+    const mesh = p.mesh({roughness: 0.95});
+    mesh.visible = false;
+    return mesh;
+};
+
+/** The things that can lie under the hand: their second mesh does. */
+const LIES = Object.freeze(['cloth']);
+
 /**
  * The makers: thing → (kit, accent '#rrggbb') → its meshes. The origin is where the hand has it.
  */
@@ -204,7 +238,7 @@ const MAKERS = {
         });
         return [p.mesh({roughness: 0.6})];
     },
-    // A kitchen cloth hanging from the hand, folded once, two stripes near its hem.
+    // A kitchen cloth hanging from the hand, folded once, two stripes near its hem; the second lies under the palm (lay()).
     cloth: (kit) => {
         const p = parts(kit);
         const THREE = kit.THREE;
@@ -225,7 +259,7 @@ const MAKERS = {
             sheet(0, 1, COLOURS.linen, 0);
             [0.8, 0.88].forEach((at) => [-0.0012, 0.0012].forEach((off) => sheet(at, at + 0.035, COLOURS.stripe, off)));
         });
-        return [p.mesh({roughness: 0.95})];
+        return [p.mesh({roughness: 0.95}), lyingCloth(kit)];
     },
     // A pen, its nib ahead and down, a little bigger than life so that it is seen.
     pen: (kit, accent) => {
@@ -359,7 +393,7 @@ const HANDS = Object.freeze({
  * @param {Object} kit The avatar's kit.
  * @param {string} id What.
  * @param {string} accent The person's accent colour ('#rrggbb').
- * @returns {Object|null} {group (THREE.Group, hidden), arm(body)}, or null for nothing.
+ * @returns {Object|null} {group (THREE.Group, hidden), arm(body), lay(flat)}, or null for nothing.
  */
 export const buildHolding = (kit, id, accent) => {
     if (!Object.prototype.hasOwnProperty.call(MAKERS, id)) {
@@ -386,6 +420,25 @@ export const buildHolding = (kit, id, accent) => {
             return {wrist: [body.shoulder[0] + hand.out, body.shoulder[1] - body.reach * hand.down,
                 hand.beyond === null ? 0 : -body.front - hand.beyond], facing: hand.facing, palm: hand.palm,
             grip: hand.grip || 0, cup: hand.cup || 0};
+        },
+        /**
+         * Lay it under the hand: what hangs is gathered up while the rest spreads out on the table.
+         *
+         * @param {number} flat 0 as the hand has it .. 1 lying.
+         * @returns {boolean} Whether it is shown: what cannot lie is put away.
+         */
+        lay(flat) {
+            if (LIES.indexOf(id) < 0) {
+                return flat < 0.5;
+            }
+            const [hanging, lying] = group.children;
+            const left = Math.max(0, 1 - 1.7 * flat);
+            const spread = Math.min(1, Math.max(0, (flat - 0.25) * 2));
+            hanging.visible = left > 0;
+            hanging.scale.y = left || 1;
+            lying.visible = spread > 0;
+            lying.scale.set(spread || 1, 1, spread || 1);
+            return true;
         },
     };
 };

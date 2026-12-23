@@ -157,3 +157,39 @@ test('a gesture registered with keeps: true leaves it in the hand, and knows tha
         out.forEach((f) => f());
     }
 });
+
+test('a gesture lays a cloth flat under the hand (flat: 1 of the frame\'s hand); what cannot lie is put away', () => {
+    const out = register('lays', {ms: 3000, keeps: true, motion: (frame) => {
+        frame.hands[1] = {wrist: [0.15, -0.12, -0.35], up: -0.2, forward: 0, grip: 0, point: 0, flat: 1};
+    }});
+    // The shown parts, as a box round their points, from where the hand has the thing.
+    const size = (a) => {
+        const box = new THREE.Box3();
+        a.thing().children.filter((o) => o.visible).forEach((o) => box.expandByObject(o, true));
+        const at = a.thing().getWorldPosition(new THREE.Vector3());
+        return {up: box.max.y - at.y, down: at.y - box.min.y, wide: box.max.x - box.min.x, deep: box.max.z - box.min.z};
+    };
+    try {
+        const a = person('cloth');
+        a.step(600);
+        assert.ok(size(a).down > 0.2, 'it hangs');
+        a.gesture('lays', {});
+        a.step(1500);
+        assert.equal(a.thing().visible, true);
+        const flat = size(a);
+        assert.ok(flat.down < 0.027 && flat.down > 0.015, `on the table under the hand, not in it: ${flat.down}`);
+        assert.ok(flat.up < 0, `under the fingers: ${flat.up}`);
+        assert.ok(flat.wide > 0.15 && flat.deep > 0.15, 'spread out');
+        a.step(3000);
+        assert.ok(size(a).down > 0.2, 'and it hangs again');
+        const b = person('lamp');
+        b.step(600);
+        b.gesture('lays', {});
+        b.step(1500);
+        assert.equal(b.thing().visible, false, 'a lamp is put away');
+        b.step(3000);
+        assert.equal(b.thing().visible, true, 'and comes back');
+    } finally {
+        out();
+    }
+});
