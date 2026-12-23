@@ -233,6 +233,10 @@ final class registry {
             if (!empty($p['said'])) {
                 $param['said'] = array_values(array_map('strval', $p['said']));
             }
+            // The big step of Page up and down, where a tenth of the way means nothing (a quarter turn, ten pence).
+            if (!empty($p['page'])) {
+                $param['page'] = (float)$p['page'];
+            }
             $param['local'] = !empty($p['local']);
             // A choice only a screen can show (the orrery's diagram view: a projection a headset cannot have) is greyed
             // out in a headset.
@@ -269,6 +273,10 @@ final class registry {
             if (!empty($o['group'])) {
                 // The heading over it and those after it that have the same one.
                 $output['group'] = (string)$o['group'];
+            }
+            // The words to say a part of a whole with ("1 sixth" for 0.167).
+            if (!empty($o['words'])) {
+                $output['words'] = $o['words'];
             }
             $view['outputs'][] = $output;
         }

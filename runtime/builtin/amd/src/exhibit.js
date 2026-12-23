@@ -53,7 +53,7 @@ import {attachScrollCue} from 'vrroomruntime_builtin/scrollcue';
 import {placesFor, choosePlace} from 'vrroomruntime_builtin/exhibitplaces';
 import {slid, usable} from 'vrroomruntime_builtin/handles';
 import {createHolds} from 'vrroomruntime_builtin/handleholds';
-import {attachTips, fitRows, iconFor, keyboardScroll, panelSections, setTip, speedChange, speedLabel, speedMarks,
+import {attachTips, bigStep, fitRows, iconFor, keyboardScroll, panelSections, setTip, speedChange, speedLabel, speedMarks,
     speedStep, speedSteps, SECTION_ICONS}
     from 'vrroomruntime_builtin/exhibitpanel';
 
@@ -1525,6 +1525,12 @@ export const createExhibits = (THREE, env) => {
             const line = list.querySelector(`[data-action="vrroom-exhibit-readout"][data-readout="${v.id}"]`);
             if (line && line.textContent !== v.text) {
                 line.textContent = v.text;
+                // Read out in words where the figure reads badly (1 sixth, not 0.167).
+                if (v.said !== v.text) {
+                    line.setAttribute('aria-label', v.said);
+                } else {
+                    line.removeAttribute('aria-label');
+                }
             }
             const readout = (x.ex.readouts || []).find((r) => r.id === v.id);
             const tip = readout && readout.source === 'sim' ? tips[readout.output] : '';
@@ -1560,7 +1566,7 @@ export const createExhibits = (THREE, env) => {
                 dd.classList.toggle('vrroom-exhibit-readout-focus', dd.dataset.readout === id);
             });
         }
-        say('exhibitreadoutnow', {title: v.title || v.id, value: v.text});
+        say('exhibitreadoutnow', {title: v.title || v.id, value: v.said});
         if (x.strip) {
             x.strip.showCard(v.title || v.id, v.text);
         }
@@ -2293,14 +2299,37 @@ export const createExhibits = (THREE, env) => {
             CHANGES[name](open, t);
         }
     };
-    // [ and ] move the cut while the controls are open (keyboard users).
-    const onKey = (e) => {
-        if (open && e.key === 'Escape' && !e.defaultPrevented && panel &&
-                (e.target === canvas || panel.contains(e.target))) {
+    /**
+     * The keys of an open panel: Escape closes it; Page up and down, Home and End take its slider a big step or to an end.
+     *
+     * @param {KeyboardEvent} e
+     * @returns {boolean} Whether it was one of them.
+     */
+    const panelKey = (e) => {
+        const t = e.target;
+        if (e.key === 'Escape') {
+            if (e.defaultPrevented || !panel || (t !== canvas && !panel.contains(t))) {
+                return false;
+            }
             // Back to the room, before the same exhibit (the room keeps the keyboard: keycapture.js).
             e.preventDefault();
             closePanel();
             canvas.focus({preventScroll: true});
+            return true;
+        }
+        const slider = t && t.dataset && t.dataset.region === 'vrroom-exhibit-simparam';
+        const to = slider ? bigStep(open.ex.sim.params[Number(t.dataset.index)], Number(t.value), e.key) : null;
+        if (to === null) {
+            return false;
+        }
+        e.preventDefault();
+        t.value = String(to);
+        onPanelChange({target: t});
+        return true;
+    };
+    // [ and ] move the cut while the controls are open (keyboard users).
+    const onKey = (e) => {
+        if (open && !e.ctrlKey && !e.altKey && !e.metaKey && panelKey(e)) {
             return;
         }
         if (!open || e.ctrlKey || e.altKey || e.metaKey || !['BracketLeft', 'BracketRight'].includes(e.code)) {

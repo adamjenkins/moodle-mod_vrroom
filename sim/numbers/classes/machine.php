@@ -64,6 +64,16 @@ final class machine implements builtin_exhibit, module {
         return (new sim())->version();
     }
 
+    /** @var array The results that are parts of a whole, on the machines that teach fractions: said in words. */
+    private const FRACTIONS = [
+        'pizza' => ['first', 'second', 'sum', 'missing'],
+        'ribbons' => ['across', 'up', 'product', 'length', 'piece', 'turns', 'rest'],
+        'crank' => ['turns'],
+    ];
+
+    /** @var int[] The parts of a whole that have a word of their own. */
+    private const PARTS = [2, 3, 4, 5, 6, 8, 10, 12, 20, 24];
+
     /**
      * Its parameters, in the live record's order; string: which of the module's titles.
      *
@@ -121,7 +131,7 @@ final class machine implements builtin_exhibit, module {
      * @return string
      */
     private static function part(float $amount): string {
-        foreach ([1, 2, 3, 4, 5, 6, 8, 10, 12, 20, 24] as $in) {
+        foreach ([1, ...self::PARTS] as $in) {
             $count = (int)round($amount * $in);
             if (abs($count / $in - $amount) > 0.0001) {
                 continue;
@@ -138,6 +148,26 @@ final class machine implements builtin_exhibit, module {
     }
 
     /**
+     * The words for a result that is a part of a whole, for the viewer to put together: {n} parts, {whole}, {part}, {in}.
+     *
+     * @return array {and, over, parts: how many make a whole to [one, more]}
+     */
+    private static function words(): array {
+        $parts = [];
+        foreach (self::PARTS as $in) {
+            $parts[$in] = [
+                get_string("part_{$in}_one", 'vrroomsim_numbers', '{n}'),
+                get_string("part_{$in}_more", 'vrroomsim_numbers', '{n}'),
+            ];
+        }
+        return [
+            'and' => get_string('part_and', 'vrroomsim_numbers', ['whole' => '{whole}', 'part' => '{part}']),
+            'over' => get_string('part_over', 'vrroomsim_numbers', ['count' => '{n}', 'in' => '{in}']),
+            'parts' => $parts,
+        ];
+    }
+
+    /**
      * Its outputs.
      *
      * @return array
@@ -145,7 +175,8 @@ final class machine implements builtin_exhibit, module {
     public function outputs(): array {
         return array_map(
             fn($id) => ['id' => $id, 'unit' => '', 'string' => "{$this->name}_{$id}"]
-                + (in_array($id, self::YESNO, true) ? ['names' => [get_string('no'), get_string('yes')]] : []),
+                + (in_array($id, self::YESNO, true) ? ['names' => [get_string('no'), get_string('yes')]] : [])
+                + (in_array($id, self::FRACTIONS[$this->name] ?? [], true) ? ['words' => self::words()] : []),
             $this->data['outputs']
         );
     }

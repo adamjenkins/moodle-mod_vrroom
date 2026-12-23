@@ -92,7 +92,8 @@ const room = (more = {}) => {
     const record = {kind: 'exhibit', item: {id: 'machine', name: 'Machine', goals: more.goals, drives: more.drives, stuck: more.stuck}, model: model, group: group,
         clips: [], exhibit: {title: 'Machine', size: [1, 1, 1], builtin: true, readouts: [],
             sim: {module: 'test', available: true, box: {size: [1, 1, 1], centre: [0, 0, 0]},
-                params: [{id: 'a', title: 'A', unit: '', min: 0, max: 10, step: 1, default: 0, said: more.said}],
+                params: [{id: 'a', title: 'A', unit: '', min: 0, max: 10, step: 1, default: 0, said: more.said,
+                    page: more.page}],
                 outputs: [{id: 'a', title: 'A'}]},
             time: {loop: 0, speeds: [1], clips: []}}};
     const items = new Map([['machine', record]]);
@@ -568,5 +569,25 @@ test('Records of exhibits that are not there yet: the last three of a person are
     say('x-later');
     tell('peerleft', {peerid: 'teacher'});
     assert.deepEqual(load(['x-later']), [0]);
+    r.exhibits.dispose();
+});
+
+test('Page up and down take a big step on a slider, Home and End go to its ends, the same in every browser', () => {
+    const r = room({most: 10, page: 3});
+    r.exhibits.activate({x: 0, y: 0});
+    const input = r.panel.querySelector('[data-region="vrroom-exhibit-simparam"]');
+    const press = (key) => {
+        const e = {key: key, code: key, target: input, defaultPrevented: false, preventDefault: () => (e.defaultPrevented = true)};
+        (r.root.listeners.keydown || []).forEach((fn) => fn(e));
+        r.exhibits.update();
+        return [e.defaultPrevented, r.value()];
+    };
+    assert.deepEqual(press('PageUp'), [true, 3]);
+    assert.deepEqual(press('PageUp'), [true, 6]);
+    assert.deepEqual(press('End'), [true, 10]);
+    assert.deepEqual(press('PageDown'), [true, 7]);
+    assert.deepEqual(press('Home'), [true, 0]);
+    assert.deepEqual(press('PageDown'), [true, 0], 'never beyond the end');
+    assert.deepEqual(press('ArrowUp'), [false, 0], 'a single step is the browser\'s own');
     r.exhibits.dispose();
 });

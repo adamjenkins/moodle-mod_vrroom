@@ -153,6 +153,50 @@ export const saidValue = (p, value) => {
 };
 
 /**
+ * How exactly a machine gives a part of a whole: to three places at least (0.583 is 7 twelfths). A part without a word of its
+ * own (5 over 72: twelfths of twelfths, 144 at most) is taken for one only where the number is given to six.
+ */
+const ROUGHLY = 6e-4;
+const EXACTLY = 2e-6;
+const MOST_PARTS = 144;
+
+/**
+ * An amount as a whole number and parts of one, in words.
+ *
+ * @param {number} value The amount.
+ * @param {Object} words {and, over, parts: {in: [one, more]}} with {n}, {in}, {whole}, {part}
+ * @returns {string} '' when it is no such part
+ */
+const partWords = (value, words) => {
+    const fits = (off) => (parts) => Math.abs(Math.round(value * parts) / parts - value) < off;
+    const named = Object.keys(words.parts || {}).map(Number).sort((a, b) => a - b);
+    const parts = value < 0 ? 0 : [1, ...named].find(fits(ROUGHLY)) ||
+        Array.from({length: MOST_PARTS}, (none, i) => i + 1).find(fits(EXACTLY));
+    if (!parts) {
+        return '';
+    }
+    const count = Math.round(value * parts);
+    const whole = Math.floor(count / parts);
+    const rest = count % parts;
+    if (!rest) {
+        return String(whole);
+    }
+    const own = (words.parts || {})[parts];
+    const part = (own ? own[rest === 1 ? 0 : 1] : words.over).replace('{n}', String(rest)).replace('{in}', String(parts));
+    return whole ? words.and.replace('{whole}', String(whole)).replace('{part}', part) : part;
+};
+
+/**
+ * A readout's value as a screen reader says it: a part of a whole in words where its module gives them, else as shown.
+ *
+ * @param {Object} readout {unit, names, words (both optional)}
+ * @param {number|string|null} value
+ * @returns {string}
+ */
+export const saidReadout = (readout, value) =>
+    (readout.words && !readout.names && Number.isFinite(value) && partWords(value, readout.words)) || readoutText(readout, value);
+
+/**
  * A dial's range: from the table's least to its greatest value, widened to round numbers.
  *
  * @param {number[][]} table The rows.
@@ -409,12 +453,13 @@ export const createGauges = (THREE, x, record, room = null) => {
          * Every readout's value at t (the panel's lines, tests).
          *
          * @param {number} t The exhibit's time (s).
-         * @returns {Object[]} [{id, title, unit, value, text}]
+         * @returns {Object[]} [{id, title, unit, value, text, said}]
          */
         values(t) {
             return readouts.map((r) => {
                 const value = valueOf(r, t);
-                return {id: r.id, title: r.title, unit: r.unit, value: value, text: readoutText(r, value), group: r.group || '',
+                return {id: r.id, title: r.title, unit: r.unit, value: value, text: readoutText(r, value),
+                    said: saidReadout(r, value), group: r.group || '',
                     card: (r.show || []).includes('card')};
             });
         },

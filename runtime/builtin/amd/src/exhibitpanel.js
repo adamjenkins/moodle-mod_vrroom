@@ -202,6 +202,28 @@ export const speedMarks = (steps) => {
 };
 
 /**
+ * Where a key takes a parameter's slider that goes further than one step: Page up and down a big step (the parameter's own, else
+ * a tenth of the way, two steps at least), Home and End to its ends. Browsers differ here, or do nothing.
+ *
+ * @param {Object} p The parameter {min, max, step, page (optional)}.
+ * @param {number} value Its value now.
+ * @param {string} key KeyboardEvent.key
+ * @returns {number|null} The new value; null for any other key.
+ */
+export const bigStep = (p, value, key) => {
+    if (key === 'Home' || key === 'End') {
+        return key === 'Home' ? p.min : p.max;
+    }
+    if (key !== 'PageUp' && key !== 'PageDown') {
+        return null;
+    }
+    const step = p.step || (p.max - p.min) / 100;
+    const steps = Math.max(1, Math.round((p.page || Math.max(2 * step, (p.max - p.min) / 10)) / step));
+    const at = Math.round((value - p.min) / step) + (key === 'PageUp' ? steps : -steps);
+    return Math.max(p.min, Math.min(p.max, p.min + at * step));
+};
+
+/**
  * The slider's step for an exhibit's clock: Stopped while paused, else its speed's (1×'s for a speed not offered).
  *
  * @param {number[]} steps The slider's steps (speedSteps()).

@@ -131,4 +131,37 @@ final class sim_test extends \advanced_testcase {
         $this->assertSame(['1 eighth', '1 quarter', '1 half', '1'], $said('ribbons')['size']);
         $this->assertNull($said('coins')['amount']);
     }
+
+    /**
+     * Results that are parts of a whole come with the words to say them, where fractions are taught; decimals stay figures.
+     */
+    public function test_results_are_said_in_words(): void {
+        $words = fn($name) => array_column(exhibit_view::describe_builtin('numbers', $name)['readouts'], 'words', 'output');
+        $ribbons = $words('ribbons');
+        $this->assertSame(['{n} sixth', '{n} sixths'], $ribbons['product']['parts'][6] ?? null);
+        $this->assertSame('{whole} and {part}', $ribbons['product']['and']);
+        $this->assertArrayNotHasKey('panes', $ribbons);
+        $this->assertSame(['first', 'second', 'sum', 'missing'], array_keys($words('pizza')));
+        $this->assertSame(['turns'], array_keys($words('crank')));
+        foreach (['coins', 'engine', 'juice'] as $name) {
+            $this->assertSame([], $words($name), $name);
+        }
+    }
+
+    /**
+     * A big step (Page up and down) is one that means something on that machine, and a whole number of its steps.
+     */
+    public function test_big_steps(): void {
+        $page = fn($name) => array_column(exhibit_view::describe_builtin('numbers', $name)['sim']['params'], 'page', 'id');
+        $this->assertSame(10.0, $page('coins')['amount'] ?? null);
+        $this->assertSame(0.25, $page('crank')['turns'] ?? null);
+        foreach (machine::all() as $name => $data) {
+            foreach ($data['params'] as $p) {
+                if (isset($p['page'])) {
+                    $steps = $p['page'] / $p['step'];
+                    $this->assertEqualsWithDelta(round($steps), $steps, 0.0001, "{$name} {$p['id']}");
+                }
+            }
+        }
+    }
 }

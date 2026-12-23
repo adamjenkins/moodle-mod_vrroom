@@ -99,6 +99,7 @@ $string['part_6_one'] = '{$a} sixth';
 $string['part_8_more'] = '{$a} eighths';
 $string['part_8_one'] = '{$a} eighth';
 $string['part_and'] = '{$a->whole} and {$a->part}';
+$string['part_over'] = '{$a->count} over {$a->in}';
 $string['pluginname'] = 'Number machines';
 $string['privacy:metadata'] = 'The Number machines simulation stores no personal data.';
 $string['said_pizza_take_0'] = 'Add';
