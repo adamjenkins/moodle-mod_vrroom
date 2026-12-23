@@ -709,8 +709,14 @@ const CANVAS_WIDTH = 256;
 const CANVAS_HEIGHT = 64;
 const CANVAS_PIXELS = 2;
 
-/** Longest name shown on the label (characters, then an ellipsis). */
-const NAME_MAX = 24;
+/** The label canvas's height (drawing units) for a name on two lines. */
+const CANVAS_TWO_LINES = 96;
+
+/** Longest line of a name on the label (characters); a name longer than two such lines ends in an ellipsis. */
+const LINE_MAX = 24;
+
+/** The letters of a name (drawing units): the largest, the least, and the least on one line before it goes on two. */
+const NAME_SIZE = Object.freeze({most: 30, least: 14, oneline: 20});
 
 /** Room left between the top of a model hat or an outfit and the middle of the name label (m). */
 const LABEL_CLEAR = 0.1;
@@ -1562,14 +1568,33 @@ export const hueOf = (peerid) => {
 };
 
 /**
- * A name cut to the label length.
+ * A name as it stands on the label: on one line, or on two where one would be cut or its letters small. It breaks at the
+ * space nearest the middle, and without one (Japanese) in the middle.
  *
  * @param {string} name Plain text name.
- * @returns {string}
+ * @param {Function} width The width of a text in letters of a size: (text, size) => drawing units.
+ * @param {number} space The room for a line (drawing units).
+ * @returns {Object} {lines: string[], size}
  */
-const shortName = (name) => {
+export const nameLines = (name, width, space) => {
     const chars = Array.from(String(name || '').replace(/\s+/g, ' ').trim());
-    return chars.length > NAME_MAX ? chars.slice(0, NAME_MAX).join('') + '…' : chars.join('');
+    const fitting = (lines) => {
+        let size = NAME_SIZE.most;
+        while (size > NAME_SIZE.least && lines.some((line) => width(line, size) > space)) {
+            size -= 2;
+        }
+        return {lines, size};
+    };
+    const one = fitting([chars.join('')]);
+    if (chars.length < 2 || (chars.length <= LINE_MAX && one.size >= NAME_SIZE.oneline)) {
+        return one;
+    }
+    const kept = chars.length > 2 * LINE_MAX ? chars.slice(0, 2 * LINE_MAX).concat('…') : chars;
+    const middle = kept.length / 2;
+    const breaks = kept.map((c, i) => i).filter((i) => kept[i] === ' ' && Math.max(i, kept.length - i - 1) <= LINE_MAX + 1);
+    const at = breaks.sort((i, j) => Math.abs(i + 0.5 - middle) - Math.abs(j + 0.5 - middle))[0];
+    const first = at === undefined ? Math.ceil(middle) : at;
+    return fitting([kept.slice(0, first).join('').trim(), kept.slice(first).join('').trim()]);
 };
 
 /**
@@ -3012,7 +3037,7 @@ export const createAvatar = (THREE, appearance, options) => {
     let markgrow = 1;
     const marksShown = () => MARKS.order.some((w) => markstate[w] !== null);
     const placeMarks = () => {
-        const top = label.position.y + LABEL_TALL * (labelgrow - 0.5);
+        const top = label.position.y + labeltall * labelgrow - LABEL_TALL / 2;
         markgroup.position.y = top + (MARKS.lift + MARKS.size / 2) * markgrow;
         markgroup.scale.setScalar(markgrow);
     };
@@ -3071,7 +3096,13 @@ export const createAvatar = (THREE, appearance, options) => {
     const labelat = new THREE.Vector3();
     const viewerat = new THREE.Vector3();
     let labelgrow = 1;
-    const ringAboveLabel = () => label.position.y + RING_HEIGHT - LABEL_HEIGHT + LABEL_TALL * (labelgrow - 1);
+    // The label's height at its own size: more for a name on two lines. Its foot stays where one line has it.
+    let labeltall = LABEL_TALL;
+    const sizeLabel = () => {
+        label.scale.set(LABEL_WIDTH * labelgrow, labeltall * labelgrow, 1);
+        label.center.set(0.5, LABEL_TALL / 2 / (labeltall * labelgrow));
+    };
+    const ringAboveLabel = () => label.position.y + RING_HEIGHT - LABEL_HEIGHT + labeltall * labelgrow - LABEL_TALL;
     label.onBeforeRender = (renderer, scene, camera) => {
         label.getWorldPosition(labelat);
         viewerat.setFromMatrixPosition(camera.matrixWorld);
@@ -3083,8 +3114,7 @@ export const createAvatar = (THREE, appearance, options) => {
             return;
         }
         labelgrow = grow;
-        label.scale.set(LABEL_WIDTH * grow, LABEL_TALL * grow, 1);
-        label.center.set(0.5, 0.5 / grow);
+        sizeLabel();
         label.updateMatrixWorld(true);
         placeMarks();
         placeRing();
@@ -3303,33 +3333,44 @@ export const createAvatar = (THREE, appearance, options) => {
         if (!ctx) {
             return;
         }
+        // Name, shrunk to fit, a long one on two lines; the plate is only as wide as the name, centred, so names side by
+        // side across a room do not run into each other.
+        const space = CANVAS_WIDTH - 48;
+        const width = (text, size) => {
+            ctx.font = `600 ${size}px sans-serif`;
+            return ctx.measureText(text).width;
+        };
+        const {lines, size} = nameLines(name, width, space);
+        const high = lines.length > 1 ? CANVAS_TWO_LINES : CANVAS_HEIGHT;
+        if (canvas.height !== high * CANVAS_PIXELS) {
+            // The picture's size on the graphics card is fixed once drawn: a new one is made for the new height.
+            canvas.height = high * CANVAS_PIXELS;
+            texture.dispose();
+            labeltall = LABEL_TALL * high / CANVAS_HEIGHT;
+            sizeLabel();
+            placeMarks();
+            placeRing();
+        }
         // Drawn in CANVAS_WIDTH × CANVAS_HEIGHT units on a canvas CANVAS_PIXELS times as sharp.
         ctx.setTransform(CANVAS_PIXELS, 0, 0, CANVAS_PIXELS, 0, 0);
-        ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-        // Name, shrunk to fit; the plate is only as wide as the name, centred, so names side by side
-        // across a room do not run into each other.
-        const text = shortName(name);
-        const space = CANVAS_WIDTH - 48;
-        let size = 30;
-        ctx.font = `600 ${size}px sans-serif`;
-        while (size > 14 && ctx.measureText(text).width > space) {
-            size -= 2;
-            ctx.font = `600 ${size}px sans-serif`;
-        }
-        const plate = Math.min(CANVAS_WIDTH, 42 + Math.min(space, ctx.measureText(text).width) + 18);
+        ctx.clearRect(0, 0, CANVAS_WIDTH, high);
+        const widest = Math.max(...lines.map((line) => width(line, size)));
+        const plate = Math.min(CANVAS_WIDTH, 42 + Math.min(space, widest) + 18);
         const left = (CANVAS_WIDTH - plate) / 2;
         ctx.fillStyle = 'rgba(20, 24, 28, 0.8)';
-        roundRect(ctx, left, 4, plate, CANVAS_HEIGHT - 8, 14);
+        roundRect(ctx, left, 4, plate, high - 8, 14);
         ctx.fill();
         // Microphone dot.
         ctx.fillStyle = MIC_COLOURS[micstate] || MIC_COLOURS.off;
         ctx.beginPath();
-        ctx.arc(left + 24, CANVAS_HEIGHT / 2, 9, 0, Math.PI * 2);
+        ctx.arc(left + 24, high / 2, 9, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#ffffff';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText(text, left + 42, CANVAS_HEIGHT / 2 + 1, space);
+        lines.forEach((line, i) => {
+            ctx.fillText(line, left + 42, high / 2 + 1 + (i - (lines.length - 1) / 2) * size * 1.15, space);
+        });
         texture.needsUpdate = true;
     };
 
