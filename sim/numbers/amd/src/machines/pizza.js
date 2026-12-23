@@ -63,13 +63,14 @@ export const state = (v) => {
  * The numbers a set of values gives.
  *
  * @param {Object} v The values.
- * @returns {Object} first, second and sum of a whole pizza (below 0: more is taken than there is); cut: the pieces of a
+ * @returns {Object} first, second and sum of a whole pizza (sum null: more is taken than there is); cut: the pieces of a
  *     whole; fits: 1 when both amounts are whole pieces
  */
 export const measure = (v) => {
     const s = state(v);
     const round = (x) => Math.round(x / WHOLE * 1000) / 1000;
-    return {first: round(s.a), second: round(s.b), cut: s.n, sum: round(s.total - s.owed), fits: s.fits ? 1 : 0};
+    return {first: round(s.a), second: round(s.b), cut: s.n, sum: s.enough ? round(s.total) : null,
+        fits: s.fits ? 1 : 0};
 };
 
 /**

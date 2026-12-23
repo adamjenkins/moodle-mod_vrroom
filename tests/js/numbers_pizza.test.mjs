@@ -31,7 +31,7 @@ test('three quarters less an eighth are five eighths, only from eighths on', () 
 test('a third and a quarter need twelfths', () => { CUTS.forEach((n) => assert.equal(measure(v(n, 1 / 3, .25)).fits, n === 12 ? 1 : 0)); const s = state(v(12, 1 / 3, .25)); assert.deepEqual(counted(s.total, 12), {num: 7, den: 12}); });
 test('a value between two steps, as a hand gives it, is counted whole', () => assert.equal(measure(v(4, .2553, .49)).first, .25));
 test('more cannot be taken than is there', () => { const s = state(v(4, .25, .5, 1)); assert.equal(s.enough, false); assert.equal(s.total, 0); assert.equal(measure(v(4, .25, .5, 1)).fits, 0); });
-test('every output is a number at every setting', () => { for (let c = 0; c < 6; c++) for (let a = 0; a <= WHOLE; a++) for (let b = 0; b <= WHOLE; b += 3) for (const t of [0, 1]) { const m = measure({cut: c, first: a / WHOLE, second: b / WHOLE, take: t}); OUTPUTS.forEach((o) => assert.ok(Number.isFinite(m[o]))); } });
+test('every output is a number at every setting, but the sum when more is taken than there is', () => { for (let c = 0; c < 6; c++) for (let a = 0; a <= WHOLE; a++) for (let b = 0; b <= WHOLE; b += 3) for (const t of [0, 1]) { const m = measure({cut: c, first: a / WHOLE, second: b / WHOLE, take: t}); OUTPUTS.forEach((o) => (o === 'sum' && t && b > a ? assert.equal(m[o], null) : assert.ok(Number.isFinite(m[o])))); } });
 test('the parameters start in their steps', () => PARAMS.forEach((p) => assert.ok(Math.abs((p.start - p.min) / p.step - Math.round((p.start - p.min) / p.step)) < 1e-9)));
 
 /**
@@ -65,7 +65,10 @@ test('no figure ever vanishes: an amount that no cut names is a question', () =>
     assert.equal(m.figures()[0], '?');
 });
 
-test('what is taken without being there is owed, not nothing', () => assert.equal(measure(v(4, 0.25, 0.5, 1)).sum, -0.25));
+test('when more is taken than there is, there is no sum: neither nothing nor a number below it', () => {
+    assert.equal(measure(v(4, 0.25, 0.5, 1)).sum, null);
+    assert.equal(measure(v(4, 0.5, 0.5, 1)).sum, 0);
+});
 
 test('a whole pizza is one, and more than one is said so too', () => {
     const m = built();
