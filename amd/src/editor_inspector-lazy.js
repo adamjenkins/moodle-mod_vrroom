@@ -42,6 +42,7 @@ import {boundsOf, envKey, fitToEnvironment, floorOf, keepInside, moveStation} fr
 import {LIMITS, dropPlacements, isPhotoScene, makePhotoScene, placementOf, setPlacement} from 'mod_vrroom/editor_photo-lazy';
 import {KIND as ROOMLABEL, MAX_COORD, MAX_SIZE, MAX_TEXT, MIN_SIZE, clampSize, setLabelField}
     from 'mod_vrroom/editor_roomlabels-lazy';
+import {drawHelp} from 'mod_vrroom/editor_help';
 
 /** Lang strings the inspector uses, by key (component mod_vrroom unless given). */
 const STRINGKEYS = [
@@ -953,7 +954,7 @@ const start = (container, model, context, str) => {
                 {ischeckbox: true, checked: isObject(scene.physics) && scene.physics.calm === true}));
             const arscale = scene.xr && scene.xr.arscale !== null && scene.xr.arscale !== undefined ? num(scene.xr.arscale) : '';
             fields.push(field('xr-arscale', str.editorarscale, 'xr.arscale', 'numbernull', {value: arscale, step: '0.01',
-                min: '0.01', max: '1', hint: str.editorarscalehint, hintid: 'vrroom-insp-xr-arscale-hint'}));
+                min: '0.01', max: '1', help: str.editorarscalehint}));
             return {heading: kindlabels.environment, fields: fields, candelete: false, canduplicate: false};
         }
 
@@ -986,7 +987,7 @@ const start = (container, model, context, str) => {
             // A room label (DESIGN-room-labels §2): its text, its height and where its centre is, within room_labels'
             // limits; every field goes through editor_roomlabels setLabelField().
             fields.push(field('text', str.editorroomlabeltext, 'text', ROOMLABEL, {istext: true, value: object.text || '',
-                maxlength: MAX_TEXT, hint: str.editorroomlabelhelp, hintid: 'vrroom-insp-roomlabel-hint'}));
+                maxlength: MAX_TEXT, help: str.editorroomlabelhelp}));
             fields.push(field('size', str.editorroomlabelsize, 'size', ROOMLABEL, {isnumber: true,
                 value: String(clampSize(object.size)), step: '0.05', min: String(MIN_SIZE), max: String(MAX_SIZE)}));
             POSITION.forEach((label, i) => fields.push(field(`position-${i}`, label, `position.${i}`, ROOMLABEL,
@@ -1105,7 +1106,7 @@ const start = (container, model, context, str) => {
         } else if (kind === 'orb') {
             // A group talk orb: its label names the group; its colour rings its members (scene_validator orb).
             fields.push(field('orblabel', str.editororblabel, 'label', 'text', {value: object.label || '', maxlength: 40,
-                hint: str.editororbhelp, hintid: 'vrroom-insp-orblabel-hint'}));
+                help: str.editororbhelp}));
             fields.push(field('orbcolour', str.editorcolour, 'colour', 'colour',
                 {value: /^#[0-9a-fA-F]{6}$/.test(object.colour || '') ? object.colour.toLowerCase() : '#3d8bfd'}));
         } else if (kind === 'text') {
@@ -1662,6 +1663,7 @@ const start = (container, model, context, str) => {
                 return null;
             }
             Templates.replaceNodeContents(container, html, js);
+            drawHelp(container);
             if (pendingfocus) {
                 const field = document.getElementById(pendingfocus);
                 pendingfocus = null;

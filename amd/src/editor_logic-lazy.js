@@ -36,9 +36,11 @@ import {getStrings} from 'core/str';
 import {carryablesOf, lookablesOf, rolesOf, setTaskRoles} from 'mod_vrroom/editor_mechanics-lazy';
 import {itemOptions} from 'mod_vrroom/editor_items-lazy';
 import {WALK_STRINGS, afterField, saidToField, settleWalk, walkFields} from 'mod_vrroom/editor_walks-lazy';
-import {validate, PROBLEM_KEYS, MAX_CLIP_SPEED, MAX_DELAY, MAX_MIN_INTERVAL, MAX_SCALE, MAX_TURN_SPEED} from 'vrroomruntime_builtin/graph';
+import {validate, PROBLEM_KEYS, MAX_CLIP_SPEED, MAX_DELAY, MAX_MIN_INTERVAL, MAX_SCALE,
+    MAX_TURN_SPEED} from 'vrroomruntime_builtin/graph';
 import {numberWithin, problemInWords, WORD_KEYS} from 'mod_vrroom/editor_words-lazy';
 import {forgetTask} from 'mod_vrroom/editor_tour-lazy';
+import {drawHelp} from 'mod_vrroom/editor_help';
 
 /** Objective types, in menu order. */
 const TYPES = ['visit_zone', 'interact', 'answer_question', 'collect', 'sequence', 'meter_reached', 'together'];
@@ -543,8 +545,10 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                     selected: a === axis}))}], col: 'col-6 col-md-3'})])
             .concat([f('clip', str.logicturnclip, {text: clip, maxlength: 100}),
                 f('speed', clip ? str.logicclipspeed : str.logicturnspeed, {number: num('speed'),
-                    min: clip ? -MAX_CLIP_SPEED : -MAX_TURN_SPEED, max: clip ? MAX_CLIP_SPEED : MAX_TURN_SPEED, col: 'col-6 col-md-3'}),
-                f('over', str.logicover, {number: num('over'), min: 0, max: 10, placeholder: 0, col: 'col-6 col-md-3'})]);
+                    min: clip ? -MAX_CLIP_SPEED : -MAX_TURN_SPEED,
+                    max: clip ? MAX_CLIP_SPEED : MAX_TURN_SPEED, col: 'col-6 col-md-3'}),
+                f('over', str.logicover, {number: num('over'), min: 0, max: 10,
+                        placeholder: 0, col: 'col-6 col-md-3'})]);
     };
 
     /**
@@ -632,7 +636,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                     fields.push(f('value', str.logicsize, {number: num('value'), min: 0, max: MAX_SCALE, col: 'col-6 col-md-3'}));
                 }
                 if (kind === 'scale') {
-                    fields.push(f('over', str.logicover, {number: num('over'), min: 0, max: 10, placeholder: 0, col: 'col-6 col-md-3'}));
+                    fields.push(f('over', str.logicover, {number: num('over'), min: 0, max: 10,
+                        placeholder: 0, col: 'col-6 col-md-3'}));
                 }
                 if (kind === 'light') {
                     fields.push(f('color', str.logiccolor, {color: v('color') || '#ffa040', col: 'col-6 col-md-3'}));
@@ -648,7 +653,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                     return [];
                 }
                 return walkFields(doc, node, str).map((one) => f(one.key, one.label, one.spec)).concat(v('by') ? []
-                    : [f('over', str.logicover, {number: num('over'), min: 0, max: 10, placeholder: 0, col: 'col-6 col-md-3'})]);
+                    : [f('over', str.logicover, {number: num('over'), min: 0, max: 10,
+                        placeholder: 0, col: 'col-6 col-md-3'})]);
             case 'teleport':
                 return [f('character', str.logicwho, {select: [{label: '', options: [{value: '', label: str.logicstudent,
                     selected: !v('character')}]}].concat(groups(doc, peopleOptionsOf, v('character') || null, false))})]
@@ -1072,6 +1078,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                     return undefined;
                 }
                 Templates.replaceNodeContents(container, html, js);
+                drawHelp(container);
                 if (focusid) {
                     const target = document.getElementById(focusid);
                     if (target && container.contains(target)) {
@@ -1852,7 +1859,7 @@ const setup = (container, model, context) => {
         'logicinvalid', 'logicnoquestion', 'editorchange_add', 'editorchange_delete', 'editorchange_edit',
         'logicroom', 'logicslotoption', 'editorgoaln',
         // The task graph check's problems (graph.js validate()), shown in words by problemsOf().
-        ...PROBLEM_KEYS,
+        ...PROBLEM_KEYS, ...WORD_KEYS,
     ];
     const pending = new Pending('mod_vrroom/editor_logic:init');
 

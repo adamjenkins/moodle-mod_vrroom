@@ -35,6 +35,7 @@ import {findScene} from 'mod_vrroom/editor_model-lazy';
 import {idsOf} from 'vrroomruntime_builtin/actions';
 import {PROBLEM_KEYS, sceneOf, validateScript} from 'vrroomruntime_builtin/cutscene';
 import {text as problemText} from 'vrroomruntime_builtin/problems';
+import {helpFor, withHelp} from 'mod_vrroom/editor_help';
 
 /** @var {string[]} The built-in cut scenes, by name (cutscene.js registry). */
 export const BUILTINS = Object.freeze(['airport-thrown-out']);
@@ -1649,11 +1650,15 @@ export const init = (region, model, context, deps) => {
             'btn btn-sm btn-primary');
         play.dataset.key = `${currentid}-preview`;
         play.disabled = !url || problems.length > 0;
-        const help = el('span', 'small text-body-secondary', url ? str.editorcutscenepreview_help
-            : str.editorcutscenepreviewnone);
-        help.id = `${region.id || 'vrroom-editor-cutscenes'}-previewhelp`;
-        play.setAttribute('aria-describedby', help.id);
-        foot.append(play, help);
+        if (url) {
+            foot.append(play, helpFor(str.editorcutscenepreview, str.editorcutscenepreview_help));
+        } else {
+            // Why the button is off is no help but the state of things: it stays in view.
+            const why = el('span', 'small text-body-secondary', str.editorcutscenepreviewnone);
+            why.id = `${region.id || 'vrroom-editor-cutscenes'}-previewhelp`;
+            play.setAttribute('aria-describedby', why.id);
+            foot.append(play, why);
+        }
         out.push(foot);
         return out;
     };
@@ -1675,7 +1680,7 @@ export const init = (region, model, context, deps) => {
         const heading = el('h3', 'h6 mt-2 mb-1', str.editorcutscenes);
         heading.id = (region.id || 'vrroom-editor-cutscenes') + '-heading';
         region.setAttribute('aria-labelledby', heading.id);
-        region.append(heading, el('p', 'small text-body-secondary mb-1', str.editorcutscenes_help));
+        region.append(withHelp(heading, str.editorcutscenes_help));
         const entries = entriesOf(scene);
         const entry = entryOf(scene);
         currentid = entry ? entry.id : '';

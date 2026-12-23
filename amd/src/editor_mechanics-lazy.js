@@ -43,6 +43,7 @@ import {getStrings} from 'core/str';
 import {carryable, piecesOf} from 'vrroomruntime_builtin/listcarry';
 import {init as initItems} from 'mod_vrroom/editor_items-lazy';
 import {COSTUMES} from 'mod_vrroom/editor_characters-lazy';
+import {helpFor, withHelp} from 'mod_vrroom/editor_help';
 
 /** @var {number} Most meters in a graph (graph.js MAX_METERS). */
 export const MAX_METERS = 8;
@@ -678,18 +679,14 @@ export const init = (container, model, hooks = {}) => {
     };
 
     /**
-     * The "In a live room" choice, with its help line read with it.
+     * The "In a live room" choice, with its help.
      *
      * @param {string} selected 'personal' or 'room'
      * @returns {Object} {control, wrap}: the select, and the field holding it and its help
      */
     const scopeField = (selected) => {
         const control = select(SCOPES.map((s) => ({value: s, label: str[`mechanicsscope_${s}`]})), selected);
-        const help = el('p', 'small text-body-secondary mb-0', str.mechanicsscope_help);
-        help.id = `${uid}-${n++}`;
-        control.setAttribute('aria-describedby', help.id);
-        const wrap = field(str.mechanicsscope, control, 'col-12');
-        wrap.append(help);
+        const wrap = helped(str.mechanicsscope, control, str.mechanicsscope_help, 'col-12');
         return {control, wrap};
     };
 
@@ -780,7 +777,7 @@ export const init = (container, model, hooks = {}) => {
     };
 
     /**
-     * A field with a line of help read with its control.
+     * A field with a help icon beside its label.
      *
      * @param {string} label
      * @param {HTMLElement} control
@@ -789,11 +786,8 @@ export const init = (container, model, hooks = {}) => {
      * @returns {HTMLElement}
      */
     const helped = (label, control, text, col) => {
-        const help = el('p', 'small text-body-secondary mb-0', text);
-        help.id = `${uid}-${n++}`;
-        control.setAttribute('aria-describedby', help.id);
         const wrap = field(label, control, col);
-        wrap.append(help);
+        control.before(helpFor(label, text));
         return wrap;
     };
 
@@ -896,7 +890,7 @@ export const init = (container, model, hooks = {}) => {
         const heading = el('h4', 'h6', str.mechanicsroles);
         heading.id = `${uid}-roles`;
         section.setAttribute('aria-labelledby', heading.id);
-        section.append(heading, el('p', 'small text-body-secondary', str.mechanicsroles_help));
+        section.append(withHelp(heading, str.mechanicsroles_help));
         const roles = list(graph.roles);
         const spots = roleSpotsOf(scenes(), {role: str.mechanicsrolespot_role, side: str.mechanicsrolespot_side});
         if (roles.length) {
@@ -962,7 +956,7 @@ export const init = (container, model, hooks = {}) => {
         const heading = el('h4', 'h6', title);
         heading.id = `${uid}-${n++}`;
         card.setAttribute('aria-labelledby', heading.id);
-        body.append(heading, el('p', 'small text-body-secondary', help));
+        body.append(withHelp(heading, help));
         card.append(body);
         return {card, body};
     };
@@ -1105,7 +1099,7 @@ export const init = (container, model, hooks = {}) => {
         const heading = el('h3', 'h5', str.mechanics);
         heading.id = `${uid}-heading`;
         container.setAttribute('aria-labelledby', heading.id);
-        container.append(heading, el('p', 'small text-body-secondary', str.mechanics_help));
+        container.append(withHelp(heading, str.mechanics_help));
         // Group tasks (stage 4): about how many people the room needs at once, and the override for those alone.
         const groups = groupTasksOf(graph, scenes());
         if (groups.length) {

@@ -34,6 +34,7 @@ import Templates from 'core/templates';
 import {getString, getStrings} from 'core/str';
 import {findScene} from 'mod_vrroom/editor_model-lazy';
 import {toRef} from 'mod_vrroom/editor_assets-lazy';
+import {drawHelp} from 'mod_vrroom/editor_help';
 
 /** @var {string[]} Lang strings (mod_vrroom) without a parameter. */
 const STRINGS = ['editorslots', 'editorslots_help', 'editorslotempty', 'editorslotfill', 'editorslotswap',
@@ -409,6 +410,7 @@ export const init = (region, model, context, deps) => {
         }).then(({html, js}) => {
             if (!destroyed) {
                 Templates.replaceNodeContents(region, html, js);
+                drawHelp(region);
                 // Named by its heading once the heading is there (the page's template has none to point at).
                 region.setAttribute('aria-labelledby', region.id ? region.id + '-heading' : 'vrroom-editor-slots-heading');
             }

@@ -59,7 +59,7 @@ import {idsOf, needsTarget} from 'vrroomruntime_builtin/actions';
 import {placeOf} from 'vrroomruntime_builtin/characters';
 import {ROUND_ACTS} from 'vrroomruntime_builtin/roundmoves';
 import {nameablePlaces} from 'vrroomruntime_builtin/places';
-import {helpIcon, withHelp} from 'mod_vrroom/editor_help';
+import {helpFor, withHelp} from 'mod_vrroom/editor_help';
 import {placesOf} from 'mod_vrroom/editor_people-lazy';
 import {registerAtoms as registerItemAtoms, replyControls} from 'mod_vrroom/editor_items-lazy';
 
@@ -513,8 +513,6 @@ export const init = (region, model, context, deps) => {
             return true;
         });
     };
-    // The help icon beside the animals' heading, once it is there.
-    let animalhelp = '';
     // Where the teacher stands in the preview, to the centimetre: always a floor; the place in front, where other things go,
     // may be a fountain. That one only without a place to stand (seen from above).
     const hereNow = () => {
@@ -656,7 +654,7 @@ export const init = (region, model, context, deps) => {
             });
             focusOn(`animal|${animals.length}|kind`);
         });
-        block.append(withHelp(heading, animalhelp), ...animals.map((animal, i) => animalRow(animal, i, templates)));
+        block.append(withHelp(heading, str.editorcats_help), ...animals.map((animal, i) => animalRow(animal, i, templates)));
         if (animals.length < MAX_CATS) {
             block.append(more);
         }
@@ -1101,10 +1099,8 @@ export const init = (region, model, context, deps) => {
                 delete x.lines[lineid].glitch.lang;
             }
         }));
-        const help = document.createElement('p');
-        help.className = 'small text-body-secondary mb-1';
-        help.textContent = str.editorglitchhelp;
-        wrap.append(field(str.editorglitchtext, text), field(str.editorglitchlang, lang), help);
+        wrap.append(field(str.editorglitchtext, text), field(str.editorglitchlang, lang),
+            helpFor(str.editorglitchtext, str.editorglitchhelp));
         return wrap;
     };
 
@@ -1247,10 +1243,8 @@ export const init = (region, model, context, deps) => {
         const legend = document.createElement('legend');
         legend.className = 'small fw-bold float-none w-auto px-1 mb-0';
         legend.textContent = str.storyopenings;
-        const help = document.createElement('p');
-        help.className = 'small text-muted mb-1';
-        help.textContent = str.storyopeningshelp;
-        fieldset.append(legend, help);
+        legend.append(' ', helpFor(str.storyopenings, str.storyopeningshelp));
+        fieldset.append(legend);
         const store = (list, other) => talk(c.id, (x) => setOpenings(x, list, other));
         const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
         const lineSelect = (current, key, onchange) => {
@@ -2157,10 +2151,7 @@ export const init = (region, model, context, deps) => {
         const summary = document.createElement('summary');
         summary.className = 'small';
         summary.textContent = str.editorcharacterai;
-        const help = document.createElement('p');
-        help.className = 'small text-body-secondary mb-1';
-        help.textContent = str.editorcharacterai_help;
-        card.append(summary, help);
+        card.append(summary, helpFor(str.editorcharacterai, str.editorcharacterai_help));
         const area = (key, label, hint) => {
             const box = document.createElement('textarea');
             box.className = 'form-control form-control-sm';
@@ -2169,12 +2160,12 @@ export const init = (region, model, context, deps) => {
             box.value = typeof c[key] === 'string' ? c[key] : '';
             box.dataset.key = `${c.id}|${key}`;
             box.addEventListener('change', () => edit(c.id, key, box.value.trim()));
-            const wrap = field(label, box);
-            wrap.classList.add('w-100');
-            const note = document.createElement('span');
-            note.className = 'text-body-secondary';
-            note.textContent = hint;
-            wrap.append(note);
+            // Beside the label, not in it: the icon is a button of its own.
+            const wrap = document.createElement('div');
+            wrap.className = 'd-flex align-items-start w-100';
+            const labelled = field(label, box);
+            labelled.classList.add('flex-grow-1');
+            wrap.append(labelled, helpFor(label, hint));
             return wrap;
         };
         card.append(area('persona', str.editorcharacterpersona, str.editorcharacterpersona_help));
@@ -2303,9 +2294,6 @@ export const init = (region, model, context, deps) => {
         // Named by its heading once the heading is there (the page's template has none to point at).
         region.setAttribute('aria-labelledby', heading.id);
         heading.textContent = str.editorcharacters;
-        const help = document.createElement('p');
-        help.className = 'small text-body-secondary mb-1';
-        help.textContent = str.editorcharacters_help;
         const list = document.createElement('ul');
         list.className = 'list-unstyled mb-2';
         list.setAttribute('aria-labelledby', heading.id);
@@ -2483,24 +2471,12 @@ export const init = (region, model, context, deps) => {
             examples.addEventListener('click', addExamples);
             buttons.append(examples);
         }
-        region.append(heading, help, list, crowd, buttons, catblock);
+        region.append(withHelp(heading, str.editorcharacters_help), list, crowd, buttons, catblock);
         if (focused) {
             const again = region.querySelector(`[data-key="${CSS.escape(focused)}"]`);
             if (again) {
                 again.focus();
             }
-        }
-    };
-
-    /**
-     * Fetch the help icon beside the animals' heading; without it the list works as well.
-     */
-    const fetchHelp = async() => {
-        try {
-            animalhelp = await helpIcon(str.editorcats, str.editorcats_help);
-            refresh();
-        } catch (e) {
-            animalhelp = '';
         }
     };
 
@@ -2510,7 +2486,6 @@ export const init = (region, model, context, deps) => {
         });
         ready = true;
         refresh();
-        fetchHelp();
         // The costumes' names, when the avatar designer (local_vravatar) is there to give them.
         return getStrings(COSTUMES.map((id) => ({key: 'costume_' + id, component: 'local_vravatar'})));
     }).then((names) => {

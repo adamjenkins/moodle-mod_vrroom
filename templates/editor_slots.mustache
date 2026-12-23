@@ -68,7 +68,7 @@
     }
 }}
 <h3 class="h6 mt-2 mb-1" id="{{headingid}}">{{labels.editorslots}}</h3>
-<p class="small text-body-secondary mb-1">{{labels.editorslots_help}}</p>
+<span data-region="vrroom-help" data-title="{{labels.editorslots}}" hidden>{{labels.editorslots_help}}</span>
 {{#hasrows}}
 <ul class="list-unstyled mb-2" aria-labelledby="{{headingid}}">
     {{#rows}}
@@ -111,7 +111,7 @@
 {{/hasrows}}
 {{#hasgone}}
 <h4 class="h6 mb-1">{{labels.editorslotgone}}</h4>
-<p class="small text-body-secondary mb-1">{{labels.editorslotgone_help}}</p>
+<span data-region="vrroom-help" data-title="{{labels.editorslotgone}}" hidden>{{labels.editorslotgone_help}}</span>
 <ul class="list-unstyled mb-2">
     {{#gone}}
     <li class="d-flex flex-wrap align-items-center gap-1 py-1 border-bottom">

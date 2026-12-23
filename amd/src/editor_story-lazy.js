@@ -33,6 +33,7 @@ import {getStrings} from 'core/str';
 import {BACKGROUND, COLUMNS, clip, describeCondition, layoutFlow, linksOf, namesOf, nodeWords, storyFlow, wrapLabel}
     from 'mod_vrroom/editor_storyflow-lazy';
 import {draw as drawClock} from 'mod_vrroom/editor_clock-lazy';
+import {helpFor, withHelp} from 'mod_vrroom/editor_help';
 
 /** The words the tab uses (mod_vrroom strings). */
 const KEYS = [
@@ -535,7 +536,7 @@ export const init = (root, model, context, deps) => {
         const box = make('details', 'small mb-2');
         box.dataset.region = 'vrroom-story-dismissed';
         box.append(make('summary', '', t('storydismissed', {count: hidden.length})),
-            make('p', 'text-muted mb-1', t('storydismissedhelp')));
+            helpFor(t('storydismissed', {count: hidden.length}), t('storydismissedhelp')));
         const ul = make('ul', 'mb-0');
         hidden.forEach((p) => {
             const li = make('li', 'text-muted');
@@ -669,14 +670,12 @@ export const init = (root, model, context, deps) => {
             words[key] = loaded[i];
         });
         root.replaceChildren();
-        root.append(make('p', 'text-muted', t('storyintro')));
         const problemsbox = make('section', 'vrroom-story-problemsbox mb-3');
         problemsbox.dataset.region = 'vrroom-story-problems';
         problemsbox.setAttribute('aria-live', 'polite');
         const empty = make('p', 'd-none', t('storyempty'));
         empty.dataset.region = 'vrroom-story-empty';
         const diagramhead = make('h3', 'h5', t('storydiagram'));
-        const diagramhelp = make('p', 'small text-muted', t('storydiagramhelp'));
         const diagram = make('div', 'vrroom-story-diagramwrap mb-3');
         diagram.dataset.region = 'vrroom-story-diagram';
         const legend = drawLegend();
@@ -691,7 +690,8 @@ export const init = (root, model, context, deps) => {
         diagram.dataset.skip = t('storydiagram');
         list.dataset.skip = t('storylist');
         clock.dataset.skip = t('storyclock');
-        root.append(problemsbox, empty, diagramhead, diagramhelp, legend, diagram, listhead, list, clockhead, clock);
+        const diagramtitle = withHelp(diagramhead, `${t('storyintro')} ${t('storydiagramhelp')}`);
+        root.append(problemsbox, empty, diagramtitle, legend, diagram, listhead, list, clockhead, clock);
         render();
         model.on('change', () => {
             render();

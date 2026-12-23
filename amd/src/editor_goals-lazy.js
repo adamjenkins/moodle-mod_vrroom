@@ -28,6 +28,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {helpFor} from 'mod_vrroom/editor_help';
+
 /** @var {number} Characters of a line shown as a group's heading. */
 const HEADING = 80;
 
@@ -383,12 +385,10 @@ export const goalRows = (deps) => {
         const openings = (Array.isArray(o.list) ? o.list : []).map(openingOf)
             .concat(Array.from(own.keys()).filter((id) => own.get(id).touched && lines[id]));
         const box = el('fieldset', 'w-100 mb-2 vrroom-editor-goals');
-        box.append(el('legend', 'small fw-bold float-none w-auto mb-0', o.label));
+        const legend = el('legend', 'small fw-bold float-none w-auto mb-0', o.label);
+        box.append(legend);
         if (o.help) {
-            const help = el('p', 'small text-body-secondary mb-1', o.help);
-            help.id = `vrroom-goals-${o.key}-help`.replace(/[^A-Za-z0-9_-]+/g, '-');
-            box.setAttribute('aria-describedby', help.id);
-            box.append(help);
+            legend.append(' ', helpFor(o.label, o.help));
         }
         box.append(...talk(o, '', draftOf(own, o, '')));
         Array.from(new Set(openings)).filter((opening) => opening !== '').forEach((opening) => {

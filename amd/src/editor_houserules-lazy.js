@@ -35,6 +35,7 @@ import {getStrings} from 'core/str';
 import {findScene} from 'mod_vrroom/editor_model-lazy';
 import {picker as cutscenePicker} from 'mod_vrroom/editor_cutscenes-lazy';
 import {conditionPicker} from 'mod_vrroom/editor_conditions-lazy';
+import {withHelp} from 'mod_vrroom/editor_help';
 
 /** The condition kinds a house rule's from may test (scene_validator: the usual ones and another rule cleared). */
 export const FROM_ATOMS = Object.freeze(['ending', 'objective', 'time', 'activity', 'object', 'has', 'rule']);
@@ -724,9 +725,6 @@ export const init = (region, model, context, deps) => {
         heading.id = (region.id || 'vrroom-editor-houserules') + '-heading';
         region.setAttribute('aria-labelledby', heading.id);
         heading.textContent = str.editorhouserules;
-        const help = document.createElement('p');
-        help.className = 'small text-body-secondary mb-1';
-        help.textContent = str.editorhouserules_help;
         const list = document.createElement('ul');
         list.className = 'list-unstyled mb-2';
         list.setAttribute('aria-labelledby', heading.id);
@@ -752,7 +750,7 @@ export const init = (region, model, context, deps) => {
             examples.addEventListener('click', addExamples);
             buttons.append(examples);
         }
-        region.append(heading, help, list, buttons);
+        region.append(withHelp(heading, str.editorhouserules_help), list, buttons);
         if (focused) {
             const again = region.querySelector(`[data-key="${CSS.escape(focused)}"]`);
             if (again) {

@@ -66,11 +66,10 @@
                 <input type="number" class="form-control" id="vrroom-logic-{{uid}}-timelimit" min="0" max="10080" step="1"
                        value="{{timelimit}}" data-field="timelimit">
                 <div class="form-check mt-3">
-                    <input type="checkbox" class="form-check-input" id="vrroom-logic-{{uid}}-hidelocked" data-field="hidelocked"
-                           aria-describedby="vrroom-logic-{{uid}}-hidelocked-help"{{#hidelocked}} checked{{/hidelocked}}>
+                    <input type="checkbox" class="form-check-input" id="vrroom-logic-{{uid}}-hidelocked" data-field="hidelocked"{{#hidelocked}} checked{{/hidelocked}}>
                     <label class="form-check-label" for="vrroom-logic-{{uid}}-hidelocked">{{#str}}logichidelocked, mod_vrroom{{/str}}</label>
                 </div>
-                <p class="small text-body-secondary mb-0" id="vrroom-logic-{{uid}}-hidelocked-help">{{#str}}logichidelockedhelp, mod_vrroom{{/str}}</p>
+                <span data-region="vrroom-help" data-title="{{#str}}logichidelocked, mod_vrroom{{/str}}" hidden>{{#str}}logichidelockedhelp, mod_vrroom{{/str}}</span>
             </div>
             <div class="col-12 col-md-8">
                 <label class="form-label" for="vrroom-logic-{{uid}}-hidden">{{#str}}logichidden, mod_vrroom{{/str}}</label>

@@ -25,6 +25,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {helpFor} from 'mod_vrroom/editor_help';
+
 /** A time's name, as conditions.php TIME_PATTERN. */
 export const TIME_PATTERN = /^[a-z][a-z0-9_]{0,23}$/;
 /** Most times on a clock (conditions.php MAX_TIMES). */
@@ -251,7 +253,7 @@ export const draw = (container, api) => {
     const deadlines = scene.clock && Array.isArray(scene.clock.deadlines) ? scene.clock.deadlines : [];
     const sort = api.sort;
     const rows = sortTimes(Object.keys(times).map((n) => ({name: n, minutes: Number(times[n])})), sort);
-    container.append(make('p', 'text-muted small', w('storyclockintro')));
+    container.append(helpFor(w('storyclock'), w('storyclockintro')));
     if (rows.length) {
         const table = make('table', 'table table-sm vrroom-story-table w-auto');
         const caption = make('caption', 'visually-hidden', w('storyclock'));

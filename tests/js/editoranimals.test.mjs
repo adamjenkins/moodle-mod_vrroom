@@ -145,9 +145,9 @@ test('only titles: what a teacher may want to know is behind Moodle\'s help icon
     const words = STRINGS.editorcats_help;
     assert.equal(all(e.region).filter((one) => one.textContent === words).length, 0, 'no paragraph');
     const icons = all(e.region).filter((one) => String(one.innerHTML || '').startsWith('core/help_icon|'));
-    assert.equal(icons.length, 1);
-    assert.ok(icons[0].innerHTML.endsWith(words), 'its words are in the help');
-    assert.ok(icons[0].innerHTML.includes('|Help with Animals|'), icons[0].innerHTML);
+    const animals = icons.filter((one) => one.innerHTML.includes('|Help with Animals|'));
+    assert.equal(animals.length, 1);
+    assert.ok(animals[0].innerHTML.endsWith(words), 'its words are in the help');
 });
 
 test('words are read with commas of any script, three at most, 40 letters each', () => {

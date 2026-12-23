@@ -39,20 +39,58 @@ export const helpIcon = async(title, text) => {
     return html;
 };
 
+/** @var {Map<string, string>} The icons made so far, by title and text: a list drawn anew shows them at once. */
+const made = new Map();
+
 /**
- * A heading with its help icon beside it.
+ * The place of a help icon, which comes as soon as it is made. Without it the page works as well.
  *
- * @param {HTMLElement} heading The heading (its own margins go to the row).
- * @param {string} icon The icon's HTML (helpIcon()); '' until it is there.
+ * @param {string} title What it is about (the heading or the field's label).
+ * @param {string} text The help.
  * @returns {HTMLElement}
  */
-export const withHelp = (heading, icon) => {
+export const helpFor = (title, text) => {
+    const place = document.createElement('span');
+    const key = JSON.stringify([title, text]);
+    const fill = async() => {
+        try {
+            made.set(key, await helpIcon(title, text));
+            place.innerHTML = made.get(key);
+        } catch (e) {
+            place.innerHTML = '';
+        }
+    };
+    if (made.has(key)) {
+        place.innerHTML = made.get(key);
+    } else {
+        fill();
+    }
+    return place;
+};
+
+/**
+ * A heading (or a list's title) with its help icon beside it.
+ *
+ * @param {HTMLElement} heading The heading, its words set (its own margins go to the row).
+ * @param {string} text The help.
+ * @returns {HTMLElement}
+ */
+export const withHelp = (heading, text) => {
     const row = document.createElement('div');
     row.className = 'd-flex align-items-center gap-1 mt-3 mb-1';
     heading.classList.remove('mt-3', 'mt-2', 'mb-1');
     heading.classList.add('mb-0');
-    const place = document.createElement('span');
-    place.innerHTML = icon;
-    row.append(heading, place);
+    row.append(heading, helpFor(heading.textContent, text));
     return row;
+};
+
+/**
+ * Put the help icons into a drawn template: each <span data-region="vrroom-help" data-title="..." hidden>help</span>.
+ *
+ * @param {HTMLElement} root What was drawn.
+ */
+export const drawHelp = (root) => {
+    root.querySelectorAll('[data-region="vrroom-help"]').forEach((place) => {
+        place.replaceWith(helpFor(place.dataset.title, place.textContent.trim()));
+    });
 };

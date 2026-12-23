@@ -116,9 +116,9 @@
             <div class="col-12 col-md-6">
                 <div class="form-check mt-md-4">
                     <input type="checkbox" class="form-check-input" id="vrroom-logic-{{uid}}-o{{index}}-passfraction"
-                           data-field="passfraction" aria-describedby="vrroom-logic-{{uid}}-o{{index}}-passfractionhint"{{#passfraction}} checked{{/passfraction}}>
+                           data-field="passfraction"{{#passfraction}} checked{{/passfraction}}>
                     <label class="form-check-label" for="vrroom-logic-{{uid}}-o{{index}}-passfraction">{{#str}}logicpassfraction, mod_vrroom{{/str}}</label>
-                    <p class="form-text mb-0" id="vrroom-logic-{{uid}}-o{{index}}-passfractionhint">{{#str}}logicpassfractionhint, mod_vrroom{{/str}}</p>
+                    <span data-region="vrroom-help" data-title="{{#str}}logicpassfraction, mod_vrroom{{/str}}" hidden>{{#str}}logicpassfractionhint, mod_vrroom{{/str}}</span>
                 </div>
             </div>
             {{/isquestion}}

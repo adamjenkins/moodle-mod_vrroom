@@ -29,6 +29,7 @@ import {getStrings} from 'core/str';
 import {findScene} from 'mod_vrroom/editor_model-lazy';
 import {conditionPicker} from 'mod_vrroom/editor_conditions-lazy';
 import {screenName} from 'mod_vrroom/editor_storyflow-lazy';
+import {withHelp} from 'mod_vrroom/editor_help';
 
 /** @var {number} Most entries of one screen (conditions::MAX_CHOICES). */
 export const MAX_ENTRIES = 8;
@@ -438,7 +439,7 @@ export const init = (region, model, context) => {
         const heading = make('h3', 'h6 mt-2 mb-1', str.storyscreens);
         heading.id = (region.id || 'vrroom-editor-screens') + '-heading';
         region.setAttribute('aria-labelledby', heading.id);
-        region.append(heading, make('p', 'small text-muted mb-1', str.storyscreenshelp));
+        region.append(withHelp(heading, str.storyscreenshelp));
         names.forEach((name) => {
             const def = room.find((s) => s.name === name);
             region.append(screenBox(scene, name, def ? def.today : null, !!def));

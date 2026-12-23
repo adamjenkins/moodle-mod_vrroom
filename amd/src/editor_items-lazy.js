@@ -36,6 +36,7 @@
 import Notification from 'core/notification';
 import {getStrings} from 'core/str';
 import {registerAtom} from 'mod_vrroom/editor_conditions-lazy';
+import {helpFor, withHelp} from 'mod_vrroom/editor_help';
 
 /** @var {number} Most items a room declares (room_items::MAX_ITEMS). */
 export const MAX_ITEMS = 32;
@@ -679,13 +680,7 @@ export const init = (container, model, hooks = {}) => {
             const wrap = el('div', col);
             const lab = el('label', 'form-label', label);
             lab.htmlFor = control.id;
-            wrap.append(lab, control);
-            if (help) {
-                const note = el('div', 'form-text', help);
-                note.id = `${control.id}-help`;
-                control.setAttribute('aria-describedby', note.id);
-                wrap.append(note);
-            }
+            wrap.append(lab, ...(help ? [helpFor(label, help)] : []), control);
             return wrap;
         };
 
@@ -780,7 +775,7 @@ export const init = (container, model, hooks = {}) => {
         const heading = el('h4', 'h6', str.items);
         heading.id = `${uid}-heading`;
         container.setAttribute('aria-labelledby', heading.id);
-        container.append(heading, el('p', 'small text-body-secondary', str.items_help));
+        container.append(withHelp(heading, str.items_help));
         if (!scene) {
             return;
         }
