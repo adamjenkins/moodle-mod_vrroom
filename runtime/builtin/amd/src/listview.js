@@ -808,7 +808,7 @@ const buildCarry = (root, listview, session, scenes) => {
  * @returns {Object|null} {change(message): a session change message, show(id): a rule shows this item}; null when the rooms
  *     declare no items
  */
-const buildItems = (root, listview, session) => {
+export const buildItems = (root, listview, session) => {
     if (typeof session.hasItems !== 'function' || !session.hasItems()) {
         return null;
     }
@@ -843,6 +843,9 @@ const buildItems = (root, listview, session) => {
         return undefined;
     }).catch(() => undefined);
     draw();
+    // Changes whose words are still coming, and the notes shown meanwhile, read out with them.
+    let waiting = 0;
+    const notes = [];
     const change = (message) => {
         const before = message.previous && message.previous.items;
         const now = message.state && message.state.items;
@@ -850,12 +853,14 @@ const buildItems = (root, listview, session) => {
             return;
         }
         draw();
-        itemChangeTexts(before, now, session.getItemDefs()).then((texts) => {
+        waiting++;
+        itemChangeTexts(before, now, session.getItemDefs()).catch(() => []).then((texts) => {
+            waiting--;
             if (texts.length) {
-                const text = texts.join(' ');
-                showMessage(root, text, 'info');
-                announce(root, text);
+                showMessage(root, texts.join(' '), 'info');
             }
+            // The live region holds one message: what was given and the note shown with it are one.
+            announce(root, texts.concat(notes.splice(0)).join(' '));
             return undefined;
         }).catch(() => undefined);
     };
@@ -872,7 +877,10 @@ const buildItems = (root, listview, session) => {
                 }
             });
             if (item) {
-                announce(root, [item.name, item.text].filter((part) => part).join(': '));
+                notes.push([item.name, item.text].filter((part) => part).join(': '));
+                if (!waiting) {
+                    announce(root, notes.splice(0).join(' '));
+                }
             }
         },
     };

@@ -32,7 +32,8 @@ const drawn = [];
 const context = new Proxy({}, {get: (target, key) => (key === 'measureText' ? (text) => ({width: text.length * 16})
     : key === 'fillText' ? (text) => drawn.push(text) : target[key] || noop), set: () => true});
 const make = document.createElement;
-document.createElement = (tag) => (tag === 'canvas' ? {getContext: () => context, width: 0, height: 0} : make(tag));
+document.createElement = (tag) => (tag === 'canvas' ? {getContext: () => context, width: 0, height: 0}
+    : Object.assign(make(tag), {scrollIntoView: noop}));
 document.createElementNS = (ns, tag) => make(tag);
 document.documentElement = {getAttribute: () => 'ltr'};
 
@@ -41,6 +42,7 @@ const {createXrBag, placeBag} = await import('../../runtime/builtin/amd/src/xrba
 const {placeTalk} = await import('../../runtime/builtin/amd/src/xrtalk.js');
 const {createNotes} = await import('../../runtime/builtin/amd/src/notes.js');
 const {createInventory} = await import('../../runtime/builtin/amd/src/panels.js');
+const {buildItems} = await import('../../runtime/builtin/amd/src/listview.js');
 
 const LONG = Array.from({length: 120}, (one, i) => 'word' + i).join(' ');
 const CARD = {id: 'card', name: 'Biscuit\'s card', text: 'Age: 4\nWeight: 12 kg', icon: 'card'};
@@ -200,4 +202,25 @@ test('On the page the bag opens at the note a rule shows, with the keyboard on i
     elsewhere.on = true;
     inventory.key({code: 'KeyI', preventDefault: noop});
     assert.deepEqual([inventory.isOpen(), elsewhere.toggled], [false, 1]);
+});
+
+test('bug: in the list view a note that a rule gives and shows at once is read out whole, after what was given', async() => {
+    const [root, live, listview] = [element(), element(), element()];
+    globalThis.vrroomTestStrings = {itemgiven: 'You now have: Biscuit\'s card'};
+    root.querySelector = (selector) => (selector.includes('"vrroom-live"') ? live : null);
+    const said = [];
+    const at = {items: []};
+    const session = {hasItems: () => true, getItems: () => at.items, getItemDefs: () => [STORY, CARD]};
+    const view = buildItems(root, listview, session);
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 160)).then(() => said.push(live.textContent));
+    at.items = [CARD];
+    view.change({previous: {items: []}, state: {items: ['card']}});
+    view.show('card');
+    await settled();
+    assert.ok(said[0].includes('Weight: 12 kg'), `the note's text in "${said[0]}"`);
+    assert.ok(said[0].startsWith('You now have: '), `and first what was given: "${said[0]}"`);
+    // A note shown by itself is read out at once.
+    view.show('card');
+    await settled();
+    assert.equal(said[1], 'Biscuit\'s card: Age: 4\nWeight: 12 kg');
 });

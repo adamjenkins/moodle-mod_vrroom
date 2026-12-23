@@ -24,7 +24,6 @@ use mod_vrroom\local\scene\environment_registry;
 defined('MOODLE_INTERNAL') || die();
 
 global $CFG;
-require_once($CFG->dirroot . '/course/lib.php');
 require_once($CFG->dirroot . '/mod/vrroom/lib.php');
 require_once($CFG->dirroot . '/mod/vrroom/tests/fixtures/panorama_test_image.php');
 
@@ -447,7 +446,7 @@ final class unused_files_test extends \advanced_testcase {
         $model = $this->upload($fx, 'cube.glb', 'x');
         $this->clear();
         $this->assertSame(2, $DB->count_records('vrroom_unused', ['vrroomid' => $fx->vrroomid]));
-        course_delete_module($fx->cm->id);
+        \core_courseformat\formatactions::cm($fx->course->id)->delete($fx->cm->id);
         $this->assertFalse($this->room_there($fx, $id));
         $this->assertFalse($this->there($fx, $model));
         $this->assertSame(0, $DB->count_records('vrroom_unused'));
