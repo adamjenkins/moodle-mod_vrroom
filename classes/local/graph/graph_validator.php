@@ -87,6 +87,9 @@ final class graph_validator {
      */
     public const WALKS = true;
 
+    /** @var bool Such a walk can be a hesitating one, at half the pace (slow). */
+    public const WALKS_SLOWLY = true;
+
     /** @var string[] The actions the page can keep back for some seconds: what a student sees, hears or is told. */
     public const DELAYED = ['show', 'hide', 'give', 'take', 'teleport', 'play_media', 'open_question', 'say', 'sound', 'light',
         'scale', 'turn'];
@@ -1036,6 +1039,9 @@ final class graph_validator {
                 }
                 if ($do === 'teleport' && array_key_exists('walk', $action) && !is_bool($action['walk'])) {
                     $errors[] = get_string('graphcheck_notbool', 'mod_vrroom', "{$where}.walk");
+                }
+                if ($do !== 'play_media' && array_key_exists('slow', $action) && !is_bool($action['slow'])) {
+                    $errors[] = get_string('graphcheck_notbool', 'mod_vrroom', "{$where}.slow");
                 }
                 if (in_array($do, ['show', 'hide'], true) && array_key_exists('by', $action) && !self::is_id($action['by'])) {
                     $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.by");

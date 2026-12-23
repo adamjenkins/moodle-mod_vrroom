@@ -21,7 +21,8 @@
                     {
                         "do": "hide",
                         "target": "kuba-lab",
-                        "by": "frame"
+                        "by": "frame",
+                        "slow": true
                     },
                     {
                         "do": "teleport",
@@ -73,13 +74,15 @@
                         "do": "teleport",
                         "character": "mika",
                         "target": "window",
-                        "walk": true
+                        "walk": true,
+                        "slow": true
                     },
                     {
                         "do": "teleport",
                         "character": "kai",
                         "target": "window",
-                        "walk": false
+                        "walk": false,
+                        "slow": true
                     },
                     {
                         "do": "show",
@@ -151,7 +154,8 @@
                 "rule": "through",
                 "do": "hide",
                 "target": "kuba-lab",
-                "by": "frame"
+                "by": "frame",
+                "slow": true
             },
             {
                 "event": 0,
@@ -189,7 +193,8 @@
                 "do": "teleport",
                 "target": "window",
                 "character": "mika",
-                "walk": true
+                "walk": true,
+                "slow": true
             },
             {
                 "event": 2,

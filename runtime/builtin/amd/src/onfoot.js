@@ -29,13 +29,15 @@
 import {lengthOf} from 'vrroomruntime_builtin/lead';
 
 /**
- * How people walk by themselves: m/s at least and at most, the seconds a long way should not take longer than, the last step
+ * How people walk by themselves: m/s of one who hesitates, and of the others at least and at most,
+ * the seconds a long way should not take longer than, the last step
  * through a door (m), the longest way walked (m), how long one without a way waits to be out of sight (s), how far off a way
  * may end (m; the last stretch of a way out goes straight into the door), how long a way may take beyond its length (s),
  * how far from its direction somebody sets off (degrees; they turn first, and do not slide sideways), how near to their
  * place they come while someone stands on it (m), and how far before the door they stop while they still speak (m).
  */
-export const FOOT = Object.freeze({slow: 1.2, fast: 2, soon: 14, step: 0.5, far: 40, unseen: 4, apart: 0.6, into: 1.7,
+export const FOOT = Object.freeze({hesitant: 0.6, slow: 1.2, fast: 2, soon: 14, step: 0.5, far: 40, unseen: 4,
+    apart: 0.6, into: 1.7,
     late: 20, turned: 40, beside: 1, says: 0.9});
 
 const flat = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
@@ -44,16 +46,17 @@ const flat = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
  * How a rule's effects let people come, go and move on foot.
  *
  * @param {Object[]} effects
- * @returns {Object} Person id → {walk: true} or {by: id}
+ * @returns {Object} Person id → {walk: true} or {by: id}, and {slow: true} for one who hesitates
  */
 export const waysOf = (effects) => {
     const ways = {};
+    const slow = (effect) => (effect.slow ? {slow: true} : {});
     effects.forEach((effect) => {
         if (effect.do === 'teleport' && effect.character) {
             // How they come in goes before where to.
-            ways[effect.character] = {...ways[effect.character], ...(effect.walk ? {walk: true} : {})};
+            ways[effect.character] = {...ways[effect.character], ...(effect.walk ? {walk: true, ...slow(effect)} : {})};
         } else if ((effect.do === 'show' || effect.do === 'hide') && effect.by) {
-            ways[effect.target] = {...ways[effect.target], by: effect.by};
+            ways[effect.target] = {...ways[effect.target], by: effect.by, ...slow(effect)};
         }
     });
     return ways;
@@ -111,7 +114,7 @@ export const createOnFoot = (env) => {
             walk.jump = 0;
             return;
         }
-        walk.pace = Math.min(FOOT.fast, Math.max(FOOT.slow, length / FOOT.soon));
+        walk.pace = walk.slow ? FOOT.hesitant : Math.min(FOOT.fast, Math.max(FOOT.slow, length / FOOT.soon));
         walk.left = length / walk.pace + FOOT.late;
         if (walk.comes && walk.path.length) {
             person.facing = env.bearing(person, walk.path[0]);
@@ -162,7 +165,7 @@ export const createOnFoot = (env) => {
         }
         walk.held = null;
         env.show(person, true);
-        env.fade(person, true, FOOT.step / FOOT.slow);
+        env.fade(person, true, FOOT.step / (walk.slow ? FOOT.hesitant : FOOT.slow));
         return true;
     };
 
@@ -237,11 +240,12 @@ export const createOnFoot = (env) => {
          *
          * @param {Object} person
          * @param {Object} how {from: {at, facing}, home: {at, facing, seated, floor, seat}, goal ([x, y, z]: where the way
-         *     ends), leaves, comes}
+         *     ends), leaves, comes, slow}
          */
         begin(person, how) {
             Object.assign(person, {at: how.from.at.slice(), facing: how.from.facing, seated: false, near: 0});
-            person.walk = {home: how.home, goal: how.goal.slice(), leaves: !!how.leaves, comes: !!how.comes, path: null, pace: 0,
+            person.walk = {home: how.home, goal: how.goal.slice(), leaves: !!how.leaves, comes: !!how.comes,
+                slow: !!how.slow, path: null, pace: 0,
                 left: 0, blocked: 0, walks: false, off: !!how.comes, fades: false,
                 near: false, jump: null, held: how.comes ? 0 : null};
             env.pose(person);

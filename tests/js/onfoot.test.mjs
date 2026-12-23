@@ -361,6 +361,30 @@ test('a change of parts that waits is one change; and back to the first part aga
     assert.deepEqual(room.at('yard'), [0, 0, -2]);
 });
 
+test('one who hesitates walks at half the pace, also in and out by a door', async() => {
+    const time = async(effect, hidden, more = {}) => {
+        const room = await roomOf([person('kai', [0, 0, -2])]);
+        if (effect.do === 'show') {
+            room.do([], ['kai']);
+        }
+        room.do([{...effect, ...more}], hidden, effect.do === 'teleport' ? {kai: 's-2'} : {});
+        let fastest = 0;
+        let last = room.one('kai').at.slice();
+        const took = room.until(() => !room.c.isWalking('kai'), 60, () => {
+            const {at} = room.one('kai');
+            fastest = room.c.isWalking('kai') ? Math.max(fastest, far(at, last) / 0.05) : fastest;
+            last = at.slice();
+        });
+        return [took, fastest];
+    };
+    for (const [effect, hidden] of [[WALK, []], [{do: 'hide', target: 'kai', by: 'z-door'}, ['kai']],
+        [{do: 'show', target: 'kai', by: 'z-door'}, []]]) {
+        const [took, fastest] = await time(effect, hidden);
+        const [slowly, pace] = await time(effect, hidden, {slow: true});
+        assert.ok(fastest > 1.1 && pace < 0.8 && slowly > took * 1.6, `${effect.do}: ${took} s, ${slowly} s, ${pace} m/s`);
+    }
+});
+
 test('"after" waits for the last walk above it: the first line for her way out, the next one for her way in again', () => {
     const lines = {out: {do: 'hide', target: 'edith', by: 'd', delay: 8},
         in: {do: 'show', target: 'edith', by: 'd', after: 'edith'},

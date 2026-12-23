@@ -4132,14 +4132,14 @@ export const createCharacters = (THREE, env) => {
      * @param {Object} person The character.
      * @param {Object} now changeOne()
      * @returns {Object} {leaves, comes (standAt() of the door they go out or come in by, else null), part (where the one stands
-     *     whom they were until now, else null), walks (whether they walk to where they are sent)}
+     *     whom they were until now, else null), walks (whether they walk to where they are sent), slow}
      */
     const wayOf = (person, now) => {
         const way = now.way || {};
         const door = way.by && now.hide !== !!person.hidden && !now.taken ? standAt(String(way.by)) : null;
         return {leaves: now.hide ? door : null, comes: now.hide ? null : door,
             part: way.by && !door && !now.hide && person.hidden ? now.stood[way.by] || null : null,
-            walks: way.walk === true && now.moves && !now.hide && !person.hidden};
+            slow: way.slow === true, walks: way.walk === true && now.moves && !now.hide && !person.hidden};
     };
 
     /**
@@ -4175,7 +4175,7 @@ export const createCharacters = (THREE, env) => {
         }
         person.avatar.group.visible = true;
         onfoot.begin(person, {from: from, home: home, goal: way.leaves ? way.leaves.at : onFeet(person, home),
-            leaves: !!way.leaves, comes: !!way.comes});
+            leaves: !!way.leaves, comes: !!way.comes, slow: way.slow});
     };
 
     /**

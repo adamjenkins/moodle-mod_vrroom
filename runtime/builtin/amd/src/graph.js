@@ -371,12 +371,20 @@ const secondsOf = (action, key) => (num(action[key], 0) > 0 ? {[key]: num(action
 const waitOf = (action) => (str(action.after) !== '' ? {after: str(action.after)} : secondsOf(action, 'delay'));
 
 /**
+ * How slowly somebody walks: hesitating, or as everybody.
+ *
+ * @param {Object} action an action that sends somebody on a walk
+ * @returns {Object} {slow: true} or {}
+ */
+const slowOf = (action) => (action.slow === true ? {slow: true} : {});
+
+/**
  * The way somebody comes or goes: the place they walk from or to, or the person they were until now.
  *
  * @param {Object} action a show or a hide
- * @returns {Object} {by: id}, or {} when they come or go where they stand
+ * @returns {Object} {by: id} (slow: true), or {} when they come or go where they stand
  */
-const byOf = (action) => (str(action.by) !== '' ? {by: str(action.by)} : {});
+const byOf = (action) => (str(action.by) !== '' ? {by: str(action.by), ...slowOf(action)} : {});
 
 /**
  * A together task's or trigger's definition (evaluator.php together_def()), clamped as validated.
@@ -1389,7 +1397,7 @@ class Run {
             this.people.set(who, effect.target);
             effect.character = who;
             if (action.walk === true) {
-                effect.walk = true;
+                Object.assign(effect, {walk: true, ...slowOf(action)});
             }
         }
         this.effects.push(effect);
@@ -2721,9 +2729,10 @@ const validateMoveOrFade = (action, where, errors) => {
     if (action.do === 'teleport' && Object.hasOwn(action, 'character') && !isId(action.character)) {
         errors.push({key: 'graphcheck_notid', a: `${where}.character`});
     }
-    if (action.do === 'teleport' && Object.hasOwn(action, 'walk') && typeof action.walk !== 'boolean') {
-        errors.push({key: 'graphcheck_notbool', a: `${where}.walk`});
-    }
+    const known = {teleport: ['walk', 'slow'], show: ['slow'], hide: ['slow']}[action.do] || [];
+    known.filter((key) => Object.hasOwn(action, key) && typeof action[key] !== 'boolean').forEach((key) => {
+        errors.push({key: 'graphcheck_notbool', a: `${where}.${key}`});
+    });
     if (['show', 'hide'].includes(action.do) && Object.hasOwn(action, 'by') && !isId(action.by)) {
         errors.push({key: 'graphcheck_notid', a: `${where}.by`});
     }

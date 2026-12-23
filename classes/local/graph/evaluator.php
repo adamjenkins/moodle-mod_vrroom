@@ -2029,6 +2029,16 @@ final class evaluator {
     }
 
     /**
+     * How slowly somebody walks: hesitating, or as everybody.
+     *
+     * @param array $action an action that sends somebody on a walk
+     * @return array ['slow' => true] or []
+     */
+    private static function slow_of(array $action): array {
+        return ($action['slow'] ?? null) === true ? ['slow' => true] : [];
+    }
+
+    /**
      * Run one rule action. Its delay is the page's alone: here it is done at once, and the effect tells the page how many
      * seconds to keep it back, or whose walk it waits for (after). Showing, hiding, giving and taking are effects only then,
      * when a person is to come or go slowly (over) or on foot (by), or when another action does it to the same thing after a
@@ -2056,7 +2066,7 @@ final class evaluator {
         }
         if ($changes) {
             $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do, 'target' => self::str($action['target'] ?? '')]
-                + ($over > 0 ? ['over' => $over] : []) + ($by !== '' ? ['by' => $by] : []);
+                + ($over > 0 ? ['over' => $over] : []) + ($by !== '' ? ['by' => $by] + self::slow_of($action) : []);
         } else if (in_array($do, ['give', 'take'], true)) {
             $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do, 'target' => self::str($action['item'] ?? '')];
         }
@@ -2120,7 +2130,7 @@ final class evaluator {
                     $this->people[$who] = $effect['target'];
                     $effect['character'] = $who;
                     if (($action['walk'] ?? null) === true) {
-                        $effect['walk'] = true;
+                        $effect += ['walk' => true] + self::slow_of($action);
                     }
                 }
                 $this->effects[] = $effect;
