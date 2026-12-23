@@ -559,6 +559,23 @@ const labelOf = (button) => {
 };
 
 /**
+ * The buttons that are rows of the More menu: the less used ones; all but the microphone while the bar is folded to its "..."
+ * button for a machine somebody works at (workview.js), as styles.css hides them there.
+ *
+ * @param {HTMLElement} root The viewer root.
+ * @param {boolean} folded Whether it is.
+ * @returns {HTMLElement[]}
+ */
+export const menuButtons = (root, folded) => {
+    const live = root.querySelector('.vrroom-hud-buttons .vrroom-hud-live');
+    const isJoined = !!live && window.getComputedStyle(live).display !== 'none';
+    return Array.from(root.querySelectorAll(folded ? '.vrroom-hud-buttons button' : '.vrroom-hud-buttons .vrroom-hud-extra'))
+        .filter((button) => !button.classList.contains('d-none') && !button.disabled && !!button.dataset.action
+            && !['vrroom-more-toggle', 'vrroom-hud-mic'].includes(button.dataset.action)
+            && (isJoined || !live || !live.contains(button)));
+};
+
+/**
  * Wire the More menu: on a phone the room's less used buttons (.vrroom-hud-extra, hidden there) are
  * rows of a glass popover inside the stage. Each row has the button's icon and label and presses it.
  *
@@ -578,10 +595,7 @@ const createMoreMenu = (root) => {
     const rows = () => Array.from(menu.querySelectorAll('[data-more-for]'));
     const build = () => {
         menu.replaceChildren();
-        root.querySelectorAll('.vrroom-hud-buttons .vrroom-hud-extra').forEach((original) => {
-            if (original.classList.contains('d-none') || original.disabled || !original.dataset.action) {
-                return;
-            }
+        menuButtons(root, stage.classList.contains('vrroom-working')).forEach((original) => {
             const row = document.createElement('button');
             row.type = 'button';
             row.className = 'vrroom-moremenu-row';

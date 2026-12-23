@@ -85,6 +85,7 @@ import {createCarry} from 'vrroomruntime_builtin/carry';
 import {createRide} from 'vrroomruntime_builtin/ride';
 import {createDeliveries} from 'vrroomruntime_builtin/deliveries';
 import {keepClear} from 'vrroomruntime_builtin/hudlayout';
+import {createWorkview} from 'vrroomruntime_builtin/workview';
 import {releaseRenderer, startRenderer} from 'vrroomruntime_builtin/glcontext';
 import {createWorldSync, KEEPALIVE_MS} from 'vrroomruntime_builtin/live/worldsync';
 import {stairAt, stairTarget} from 'vrroomruntime_builtin/stairs';
@@ -3006,6 +3007,11 @@ const run = (p) => { // eslint-disable-line complexity
         mayPresent: (atexhibit) => !p.live || !!config.canpresent || (Number(config.presenters) === 1 && atexhibit),
         presentersAtExhibit: () => Number(config.presenters) === 1,
     });
+    // What of the interface makes way for the machine one works at.
+    const work = stage ? createWorkview(THREE, {stage: stage, canvas: canvas, camera: () => viewCamera(),
+        eyes: () => controls.getPosition(),
+        machines: () => (xrmode || isPanorama() || cutscene.playing() ? [] : exhibits.machines())}) : null;
+
     /**
      * An exhibit's follow view carries the visitor (contract C3), once a frame after exhibits.update(): a cut scene
      * wins; on a screen a ride round something orbits it and a view held on a turning body (the orrery's pin) keeps
@@ -3274,7 +3280,7 @@ const run = (p) => { // eslint-disable-line complexity
                 stage.classList.toggle('vrroom-touring-held', !!state && state.aboard && state.along === 'stay');
             },
         },
-        camera: camera, canvas: canvas, stage: stage,
+        camera: camera, canvas: canvas, stage: stage, work: work,
         // A bubble with no room beside the role-play card folds it to its badge until the bubble closes.
         foldRole: (on, fresh) => roleplay.setFolded(on, fresh),
         // Quick clicks on a character whose bubble is open poke it (poke.js); false: they talk as before.
@@ -5552,6 +5558,9 @@ const run = (p) => { // eslint-disable-line complexity
         exhibits.update();
         followStep();
         seats.update(dt);
+        if (work) {
+            work.update(performance.now());
+        }
         characters.update(dt, performance.now());
         session.late.arrived();
         creatures.update(dt, performance.now());
@@ -6061,6 +6070,9 @@ const run = (p) => { // eslint-disable-line complexity
                 offPeerRoles();
             }
             stopClear();
+            if (work) {
+                work.dispose();
+            }
             if (resetbutton) {
                 resetbutton.removeEventListener('click', onResetRoom);
             }

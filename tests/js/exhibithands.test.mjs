@@ -328,6 +328,15 @@ test('Working a machine by its handle records the exhibit as used', () => {
     r.exhibits.dispose();
 });
 
+test('A machine a simulation brings itself, as all those of a fair, is among those worked by hand; one without a grip is not', () => {
+    const r = room({beside: true});
+    const machines = r.exhibits.machines();
+    assert.deepEqual(machines.map((machine) => machine.id), ['machine']);
+    assert.equal(machines[0].handles[0].object, r.grip);
+    assert.ok(machines[0].front > 0);
+    r.exhibits.dispose();
+});
+
 test('What is said after a change is what the machine holds, not what was asked for; its slider goes back there', () => {
     const r = room();
     r.exhibits.clickItem('machine');
