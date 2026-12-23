@@ -26,8 +26,9 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createXrInput} from '../../runtime/builtin/amd/src/xrinput.js';
+import * as input from '../../runtime/builtin/amd/src/xrinput.js';
 
+const {createXrInput} = input;
 const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
 
 /**
@@ -143,4 +144,60 @@ test('The dot has a dark rim, so it shows on a white panel too, and the room is 
     input.update(1 / 72);
     assert.deepEqual(pointed, []);
     input.dispose();
+});
+
+test('bug: a thing that is only there to be seen (the light in a doorway) does not stop the jump behind it, nor show a dot', () => {
+    const renderer = fakeRenderer();
+    const rig = new THREE.Group();
+    const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 300);
+    camera.position.set(0, 1.6, 0);
+    rig.add(camera);
+    const thing = (z) => {
+        const group = new THREE.Group();
+        group.add(new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.2, 0.05), new THREE.MeshBasicMaterial()));
+        group.position.set(0, 1.1, z);
+        group.updateMatrixWorld(true);
+        return group;
+    };
+    const light = thing(-1.4);
+    const door = thing(-1.4);
+    const at = {targets: [light], scenery: [light]};
+    const jumps = [];
+    const selected = [];
+    const input = createXrInput(THREE, renderer, rig, {camera: camera, getTargets: () => at.targets, scenery: () => at.scenery,
+        getBlockers: () => [], bounds: () => ({min: [-10, 0, -10], max: [10, 3, 10]}), teleportAllowed: () => true,
+        onTeleport: (point) => jumps.push(point), onSelect: (object) => {
+            selected.push(object);
+            return !!object;
+        }});
+    const right = renderer.controllers[0];
+    right.position.set(0, 1.2, 0);
+    right.rotation.set(-Math.PI / 4, 0, 0);
+    right.dispatchEvent({type: 'connected', data: {targetRayMode: 'tracked-pointer', handedness: 'right'}});
+    input.update(1 / 72);
+    assert.equal(right.getObjectByName('vrroom-xr-reticle').visible, false, 'no dot on it');
+    right.dispatchEvent({type: 'select'});
+    assert.equal(jumps.length, 1, 'one jumps');
+    // What can be used still takes the ray, also right behind the light.
+    at.targets = [light, door];
+    door.position.z = -1.5;
+    door.updateMatrixWorld(true);
+    right.rotation.set(0, 0, 0);
+    input.update(1 / 72);
+    right.dispatchEvent({type: 'select'});
+    assert.equal(selected.pop(), door.children[0]);
+    assert.equal(jumps.length, 1);
+    input.dispose();
+});
+
+test('only to be seen: a model no task, no rule\'s cause and no talk asks about; a rule that shows, hides or lights it does not count', () => {
+    const scenery = typeof input.sceneryOf === 'function' ? input.sceneryOf : () => [];
+    const model = (id, more = {}) => ({id: id, kind: 'model', ...more});
+    const doc = {interactables: [model('light'), model('sheet'), model('wire'), model('book'), model('box', {opens: 'info'}),
+        model('ball', {physics: {mass: 1}}), {id: 'info', kind: 'hotspot'}, model('asked')],
+    characters: [{id: 'kuba', dialogue: {lines: {hello: {text: 'Look.', point: 'light', replies: [{text: 'Yes', when: {object: 'asked'}}]}}}}]};
+    const graph = {hidden: ['light'], objectives: [{id: 'q', type: 'interact', target: 'sheet'}],
+        rules: [{id: 'r', on: {on: 'objective_completed', objective: 'q'}, actions: [{do: 'show', target: 'light'}, {do: 'hide', target: 'sheet'}]},
+            {id: 's', on: {on: 'event', verb: 'interacted', type: 'object', id: 'wire'}, actions: []}]};
+    assert.deepEqual(scenery(doc, graph), ['light', 'book']);
 });

@@ -125,6 +125,40 @@ const isShown = (object) => {
 };
 
 /**
+ * Every word in a value: its own, or in its lists and fields, but for the fields left out.
+ *
+ * @param {*} value
+ * @param {string[]} without
+ * @param {Set<string>} into
+ * @returns {Set<string>}
+ */
+const wordsIn = (value, without, into) => {
+    if (typeof value === 'string') {
+        into.add(value);
+    } else if (value && typeof value === 'object') {
+        Object.keys(value).filter((key) => !without.includes(key)).forEach((key) => wordsIn(value[key], without, into));
+    }
+    return into;
+};
+
+/**
+ * The models of a room that are only there to be seen (the light in a doorway): no task asks for them, no rule waits for them,
+ * no talk asks whether they were used, and they open and carry nothing. What a rule does to one (shows, hides, lights it) or
+ * who points at it doesn't count.
+ *
+ * @param {Object} doc The room.
+ * @param {Object} graph Its tasks and rules.
+ * @returns {string[]} Ids.
+ */
+export const sceneryOf = (doc, graph) => {
+    const list = (value) => (Array.isArray(value) ? value : []);
+    const asked = wordsIn({objectives: (graph || {}).objectives, rules: (graph || {}).rules}, ['actions'], new Set());
+    wordsIn(list(doc.characters), ['point'], asked);
+    return list(doc.interactables).filter((item) => item.kind === 'model' && !item.opens && !item.physics && !item.content
+        && !asked.has(item.id)).map((item) => item.id);
+};
+
+/**
  * Create the XR input of a rig.
  *
  * Options: getTargets() → Object3D[]; onSelect(object3d|null, controller) → true when handled
@@ -138,7 +172,8 @@ const isShown = (object) => {
  * inputsource); onDisconnect(handedness);
  * walk() → the room's walk API or null (environment.createWalk); getBlockers() → Object3D[] that stop
  * a select ray and give headroom (the room model), tested on select only; movement() → 'walk', 'fly'
- * or 'noclip'; onFlyToggle() (the B or Y button was pressed). While flying, the left stick flies along
+ * or 'noclip'; scenery() → Object3D[] among the targets that are only there to be seen: a ray goes through them;
+ * onFlyToggle() (the B or Y button was pressed). While flying, the left stick flies along
  * the left controller's pointing direction, the right stick's y flies up and down, its x snap-turns.
  *
  * @param {Object} THREE three.js namespace (with XRHandModelFactory).
@@ -201,7 +236,9 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
     const cast = (entry, far, withblockers = false) => {
         aim(entry, far);
         const targets = (options.getTargets ? options.getTargets() : []).concat(withblockers ? getBlockers() : []);
-        const hits = raycaster.intersectObjects(targets, true);
+        const scenery = options.scenery ? options.scenery() : [];
+        const seen = scenery.length ? targets.filter((target) => !scenery.includes(target)) : targets;
+        const hits = raycaster.intersectObjects(seen, true);
         for (const hit of hits) {
             if (!isShown(hit.object) || hit.object.isSprite || hit.object.isLine || hit.object.isLineSegments) {
                 continue;

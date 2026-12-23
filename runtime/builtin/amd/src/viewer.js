@@ -45,7 +45,7 @@ import {createGuide, placeOf as placeOfObjective, stationView, viewNear} from 'v
 import {restartRoom, startSpot} from 'vrroomruntime_builtin/previewstate';
 import {createPanels, nextObjective, createInventory} from 'vrroomruntime_builtin/panels';
 import {detect, createXr, createWristPanel} from 'vrroomruntime_builtin/xr';
-import {createXrInput} from 'vrroomruntime_builtin/xrinput';
+import {createXrInput, sceneryOf} from 'vrroomruntime_builtin/xrinput';
 import {createXrPanels, openWhenReady} from 'vrroomruntime_builtin/xrpanel';
 import {createXrTalk} from 'vrroomruntime_builtin/xrtalk';
 import {createTalkQuestions} from 'vrroomruntime_builtin/talkquestion';
@@ -682,6 +682,9 @@ const run = (p) => { // eslint-disable-line complexity
     let placement = null;
     let lasthit = null;
     let xrinput = null;
+    // The room whose scenery is known (xrinput.js sceneryOf()), and its ids.
+    let sceneryroom = null;
+    let sceneryids = [];
     let xrpanels = null;
     let xrpanelspromise = null;
     // What the room's people say, in a headset (xrtalk.js).
@@ -4453,6 +4456,15 @@ const run = (p) => { // eslint-disable-line complexity
                 const envgroup = current.handle.environment ? current.handle.environment.group : null;
                 return targets.concat(current.handle.pickTargets().filter((target) => target !== envgroup))
                     .concat(physics.carryables());
+            },
+            // The light in a doorway must not stop the jump into it: worked out once for each room.
+            scenery: () => {
+                if (sceneryroom !== current.handle) {
+                    sceneryroom = current.handle;
+                    sceneryids = sceneryOf(current.doc, session.graph);
+                }
+                return sceneryids.map((id) => current.handle.items.get(id)).filter((record) => record)
+                    .map((record) => record.group);
             },
             getBlockers: () => {
                 const env = current.handle.environment;
