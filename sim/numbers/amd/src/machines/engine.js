@@ -60,8 +60,8 @@ const TAU = Math.PI * 2;
 export const MODULE = 0.0058;
 
 /** Where the axles are: the crank's, and the wheel's. */
-export const CRANK = {x: -0.44, y: 1.12};
-export const AXLE = {x: 0.276, y: 1.12};
+export const CRANK = {x: -0.49, y: 1.12};
+export const AXLE = {x: 0.226, y: 1.12};
 
 /** The crank's arm (m). */
 const ARM = 0.22;
@@ -70,7 +70,10 @@ const ARM = 0.22;
 const RAIL = {x: -0.90, unit: 0.32, y: 0.63, z: 0.36, tilt: 0.95};
 
 /** The lever's slot: x of the board, the lowest notch, the way from notch to notch, and its front. */
-const SLOT = {x: 0.85, y: 0.955, step: 0.095, z: 0.20};
+const SLOT = {x: 0.61, y: 1.02, step: 0.085, z: 0.20, grip: 0.16};
+
+/** How much larger than the toolbox makes it the lever's grip is: a thumb on a tablet takes it from 2.6 m away. */
+const THUMB = 1.5;
 
 /** Each gear's colour (never red: red is what a hand takes). */
 const GEARS = [0xf2c230, 0xf08a3c, 0x2f9fa8, 0xb65fc4, 0x4a7fd6, 0x3f9f6c];
@@ -109,16 +112,25 @@ const geared = (v) => Math.round(sound(v.gear, TEETH.length - 1));
 export const factor = (gear) => TEETH[gear] / WHEEL;
 
 /**
+ * What so many turns of the hand come to.
+ *
+ * @param {number} turns Turns of the hand
+ * @param {number} ratio Turns of the wheel for each
+ * @returns {Object} {turns, ratio, wheel}, exact to a thousandth
+ */
+export const reckon = (turns, ratio) => ({
+    turns: Math.round(turns * 1000) / 1000,
+    ratio,
+    wheel: Math.round(Math.round(turns * 1000) * ratio) / 1000,
+});
+
+/**
  * What the machine measures.
  *
  * @param {Object} v {turns, gear}
  * @returns {Object} {turns, ratio, wheel}, exact to a thousandth
  */
-export const measure = (v) => {
-    const turns = Math.round(sound(v.turns, TURNS) * 1000) / 1000;
-    const ratio = factor(geared(v));
-    return {turns, ratio, wheel: Math.round(turns * ratio * 1000) / 1000};
-};
+export const measure = (v) => reckon(sound(v.turns, TURNS), factor(geared(v)));
 
 /**
  * What may not be: a locomotive beyond the buffer, and one half way when the gear is exchanged: it goes home.
@@ -136,6 +148,15 @@ export const limit = (v, before) => {
     const most = Math.floor(TRACK / factor(geared(v)) * 10 + 1e-9) / 10;
     return {...v, turns: Math.min(sound(v.turns, TURNS), most)};
 };
+
+/**
+ * How many turns of the hand with a new gear lead home from where the locomotive stood with the old one.
+ *
+ * @param {Object} before {turns, ratio}: how it stood
+ * @param {number} ratio The new gear's
+ * @returns {number} Turns of the hand, more than TURNS where the new gear is much smaller
+ */
+export const wayhome = (before, ratio) => before.turns * before.ratio / ratio;
 
 /**
  * Where the middle gear hangs: touching both the crank's gear and the wheel gear, above them.
@@ -294,11 +315,11 @@ export const create = (THREE, {parent, kit}) => {
         rod(0.028, 0.36, M.steel, x, y, -0.05, still0);
     }
     const slotmiddle = SLOT.y + 2.5 * SLOT.step;
-    box(0.40, 0.64, 0.05, M.wood, SLOT.x + 0.03, slotmiddle, SLOT.z - 0.045, still0);
+    box(0.42, 0.58, 0.05, M.wood, SLOT.x + 0.065, slotmiddle, SLOT.z - 0.045, still0);
     for (const x of [-0.10, 0.10]) {
-        box(0.05, slotmiddle + 0.32 - 0.6, 0.04, M.dark, SLOT.x + x, (slotmiddle + 0.32 + 0.6) / 2, SLOT.z - 0.09, still0);
+        box(0.05, slotmiddle + 0.28 - 0.6, 0.04, M.dark, SLOT.x + 0.065 + x, (slotmiddle + 0.28 + 0.6) / 2, SLOT.z - 0.09, still0);
     }
-    box(0.026, 5 * SLOT.step + 0.05, 0.012, M.ink, SLOT.x + 0.14, slotmiddle, SLOT.z - 0.016, still0);
+    box(0.026, 5 * SLOT.step + 0.05, 0.012, M.ink, SLOT.x + SLOT.grip, slotmiddle, SLOT.z - 0.016, still0);
     const desk = group(0, RAIL.y, RAIL.z, still0);
     desk.rotation.x = -RAIL.tilt;
     box(TRACK * RAIL.unit + 0.16, 0.25, 0.03, M.wood, MIDDLE, 0.10, -0.018, desk);
@@ -374,10 +395,11 @@ export const create = (THREE, {parent, kit}) => {
     crank.position.set(CRANK.x, CRANK.y, 0.12);
     top.add(crank);
     const lever = kit.grip('slide', {width: 0.15});
+    lever.scale.setScalar(THUMB);
     top.add(lever);
 
     // Figures and the track.
-    const names = sign(0.20, 6 * SLOT.step, 560, SLOT.x - 0.05, slotmiddle, SLOT.z - 0.016, top);
+    const names = sign(0.17, 6 * SLOT.step, 640, SLOT.x - 0.05, slotmiddle, SLOT.z - 0.016, top);
     const plate = group(0, RAIL.y, RAIL.z);
     plate.rotation.x = -RAIL.tilt;
     sign(TRACK * RAIL.unit + 0.10, 0.23, 700, MIDDLE, 0.10, 0.001, plate)((c, w, h) => {
@@ -505,7 +527,7 @@ export const create = (THREE, {parent, kit}) => {
             const ratio = factor(now);
             if (now !== index) {
                 // The locomotive starts home from where it stood, and the crank spins back with it.
-                left = index < 0 ? 0 : Math.min(before.turns * before.ratio / ratio, TURNS);
+                left = index < 0 ? 0 : wayhome(before, ratio);
                 index = now;
                 exchange();
             }
@@ -526,13 +548,13 @@ export const create = (THREE, {parent, kit}) => {
             drivers[index].rotation.z = angle.driver;
             // The gear sits fast on the crank's axle: what it has turned since 0 is what the hand has turned.
             crank.rotation.z = angle.driver - offset;
-            lever.position.set(SLOT.x + 0.14, SLOT.y + sound(v.gear, TEETH.length - 1) * SLOT.step, SLOT.z - 0.01);
+            lever.position.set(SLOT.x + SLOT.grip, SLOT.y + sound(v.gear, TEETH.length - 1) * SLOT.step, SLOT.z - 0.01);
 
             loco.position.x = RAIL.x + turns * ratio * RAIL.unit;
             needle.position.x = loco.position.x;
             lay(turns, ratio);
             // The figures go in tenths of a turn, so that the sum on the board is always exactly true.
-            const m = measure({turns: Math.round(turns * 10) / 10, gear: index});
+            const m = reckon(Math.round(turns * 10) / 10, ratio);
             const text = [m.turns, m.ratio, m.wheel].map(figure);
             if (text.join() !== shown) {
                 shown = text.join();

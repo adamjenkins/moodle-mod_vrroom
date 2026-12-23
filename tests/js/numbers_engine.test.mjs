@@ -25,7 +25,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {AXLE, CRANK, MODULE, OUTPUTS, PARAMS, TEETH, TRACK, WHEEL, factor, figure, limit, measure, mesh,
-    middle} from '../../sim/numbers/amd/src/machines/engine.js';
+    middle, reckon, wayhome} from '../../sim/numbers/amd/src/machines/engine.js';
 
 const TAU = Math.PI * 2;
 
@@ -57,6 +57,18 @@ test('the locomotive stops at the buffer, and goes home when the gear is exchang
     assert.equal(limit({turns: 3, gear: 1.3}, {turns: 3, gear: 1}).turns, 3);
     assert.equal(limit({turns: -1, gear: 0}, {turns: 0, gear: 0}).turns, 0);
     assert.ok(PARAMS.every((p) => p.start >= p.min && p.start <= p.max));
+});
+
+test('with another gear the locomotive starts home from where it stood', () => {
+    TEETH.forEach((from, old) => TEETH.forEach((to, gear) => {
+        const {turns} = limit({turns: 10, gear: old}, {turns: 0, gear: old});
+        const stood = turns * factor(old);
+        const starts = wayhome({turns, ratio: factor(old)}, factor(gear));
+        assert.ok(Math.abs(starts * factor(gear) - stood) < 1e-9,
+            `${factor(old)} to ${factor(gear)}: ${starts * factor(gear)}, not ${stood}`);
+        // The board tells the way home truly, too.
+        assert.ok(Math.abs(reckon(starts, factor(gear)).wheel - stood) < 0.05 * factor(gear) + 0.001);
+    }));
 });
 
 test('the middle gear touches both its neighbours, with every gear', () => {
