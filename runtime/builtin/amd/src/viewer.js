@@ -1103,7 +1103,8 @@ const run = (p) => { // eslint-disable-line complexity
      * @param {string} text
      * @param {string} [level] info or warning
      * @param {boolean} [sticky] It stands until it is closed.
-     * @param {Object} [how] {story: a rule says it, not an answer to the visitor; holds() → whether a voice still says it}
+     * @param {Object} [how] {story: a rule says it, not an answer to the visitor; holds() → whether a voice still says it;
+     *     still, minor: notices.js}
      * @returns {Function} fn() → whether it is still to be read, or heard
      */
     const notify = (text, level = 'warning', sticky = false, how = {}) => {
@@ -1120,7 +1121,8 @@ const run = (p) => { // eslint-disable-line complexity
             return unread;
         }
         if (!(xrmode && xrstatus)) {
-            return notices.say(text, {level: level, sticky: sticky, story: how.story === true, holds: how.holds});
+            return notices.say(text, {level: level, sticky: sticky, story: how.story === true, holds: how.holds,
+                still: how.still, minor: how.minor});
         }
         xrstatus.textContent = text;
         xrstatus.classList.remove('d-none');
@@ -5281,6 +5283,12 @@ const run = (p) => { // eslint-disable-line complexity
         playAnnouncement(chimeFrom([point.x, point.y, point.z]));
     };
 
+    /**
+     * @param {string} [id] A character's id.
+     * @returns {boolean} Whether a rule has hidden them.
+     */
+    const isGone = (id) => !!id && session.getState().hidden.has(String(id));
+
     // (still: warn()'s, for a goal's hint.)
     const sayEffect = (effect, still = null) => {
         // The room clock's times written out (a PA call: "Boarding at {time:boarding}").
@@ -5292,10 +5300,14 @@ const run = (p) => { // eslint-disable-line complexity
             announceFrom(String(effect.from), text);
             return;
         }
-        if (effect.target && session.getState().hidden.has(String(effect.target)) && !characters.isLeaving(effect.target)) {
+        if (isGone(effect.target) && !characters.isLeaving(effect.target)) {
             // Nobody hears somebody who is not there (one who is on the way out still is).
             return;
         }
+        // Late (after a talk) it is said only while it is true: not once a hint's goal is reached, nor for somebody a later rule
+        // has sent away (the same rule may: then these are their last words).
+        const goes = isGone(effect.target);
+        const stands = () => (!still || still()) && (goes || !isGone(effect.target));
         const away = effect.target ? characters.distanceOf(effect.target) : null;
         const seen = !!effect.target && characters.warn(effect.target, text, '', effect.to, still);
         const holds = away !== null ? voices.call(effect, away) : null;
@@ -5305,7 +5317,8 @@ const run = (p) => { // eslint-disable-line complexity
             return;
         }
         // Too far off for a speech bubble, or in another room: the notice says who speaks.
-        const unread = notify(session.saidBy(effect.target, text), 'info', false, {story: true, holds: holds});
+        const unread = notify(session.saidBy(effect.target, text), 'info', false, {story: true, holds: holds, still: stands,
+            minor: !!effect.to});
         if (effect.target) {
             heard.set(String(effect.target), unread);
             characters.address(effect.target, effect.to, unread);
@@ -5769,6 +5782,7 @@ const run = (p) => { // eslint-disable-line complexity
             work.update(performance.now());
         }
         characters.update(dt, performance.now());
+        notices.hold(characters.isAsking());
         session.late.arrived();
         creatures.update(dt, performance.now());
         showPathShown();

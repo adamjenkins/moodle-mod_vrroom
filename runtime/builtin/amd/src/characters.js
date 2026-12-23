@@ -4184,6 +4184,7 @@ export const createCharacters = (THREE, env) => {
         const held = !!open.tour && holdsFocus();
         replies.replaceChildren();
         replynews.textContent = '';
+        open.last = !turn.replies.length && !turn.asks;
         turn.replies.forEach((label, index) => replies.appendChild(replyButton(turn, index)));
         // A line nobody asked for: a click on it opens the talk.
         bubble.classList.toggle('vrroom-npc-line', !!open.line);
@@ -5590,6 +5591,9 @@ export const createCharacters = (THREE, env) => {
 
         /** @returns {boolean} Whether a talk is open, asked for or not. */
         isTalking: () => !!open,
+
+        /** @returns {boolean} Whether the visitor is in a talk they asked for that still waits for an answer of theirs. */
+        isAsking: () => !!open && !open.unasked && !open.last,
 
         /** @returns {HTMLElement|null} The caption of a line in passing, while there is one. */
         passing: () => (aside.speaker() ? aside.element : null),

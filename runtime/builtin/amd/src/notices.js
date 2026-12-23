@@ -15,7 +15,8 @@
 
 /**
  * What the room says in writing: every notice stands as long as a learner needs to read it. When the next comes earlier, both
- * stand, the older above; only a third waits. What answers the visitor (a locked door) comes at once.
+ * stand, the older above; only a third waits. What answers the visitor (a locked door) comes at once. While the visitor is in a
+ * talk, what a rule says waits until it is over: it would lie under the talk's card, unread.
  *
  * @module     vrroomruntime_builtin/notices
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -24,6 +25,9 @@
 
 /** @var {number} How many stand at a time. */
 export const MOST = 2;
+
+/** @var {number} How many may wait for the end of a talk before the oldest minor ones are left out. */
+const MOST_WAIT = 3;
 
 /** Milliseconds to find a notice, for each word, and for each sign of a writing without spaces between words. */
 const READ = {find: 1000, word: 400, sign: 200};
@@ -55,7 +59,9 @@ export const readingMs = (text) => {
  *     now() → ms, set(fn, ms), clear(timer): the clock, for tests}
  * @returns {Object} {say(text, options) → fn() → whether it still waits or is still to be read, close(text)};
  *     options: story (a rule says it: it may wait; else it answers the visitor),
- *     sticky (stands until it is closed), holds() → whether a voice still says it; close() without a text closes them all
+ *     sticky (stands until it is closed), holds() → whether a voice still says it; close() without a text closes them all;
+ *     still() → whether it is still true: one that is not is dropped while it waits, minor (others say it to each other),
+ *     hold(on): the visitor is in a talk, or no longer
  */
 export const createNotices = (env) => {
     const now = env.now || (() => Date.now());
@@ -63,7 +69,9 @@ export const createNotices = (env) => {
     const clear = env.clear || ((timer) => window.clearTimeout(timer));
     let standing = [];
     let waiting = [];
-    const isRead = (entry) => now() - entry.since >= entry.needs && !(entry.options.holds && entry.options.holds());
+    let held = false;
+    const isSpoken = (entry) => !!entry.options.holds && entry.options.holds();
+    const isRead = (entry) => now() - entry.since >= entry.needs && !isSpoken(entry);
     const unread = (entry) => () => waiting.includes(entry) || (standing.includes(entry) && !isRead(entry));
     const drop = (entry) => {
         clear(entry.timer);
@@ -84,14 +92,23 @@ export const createNotices = (env) => {
         });
     };
     const next = () => {
-        while (waiting.length && standing.length < MOST) {
-            put(waiting.shift());
-        }
+        waiting = waiting.filter((entry) => !entry.options.still || entry.options.still());
+        waiting.splice(0, held ? 0 : Math.max(0, MOST - standing.length)).forEach(put);
         arrange();
+    };
+    /** Too many wait for the end of a talk: what others say to each other is left out, the oldest first. */
+    const thin = () => {
+        while (waiting.length > MOST_WAIT) {
+            const at = waiting.findIndex((entry) => entry.options.minor);
+            if (at < 0) {
+                return;
+            }
+            waiting.splice(at, 1);
+        }
     };
     const watch = (entry, ms) => {
         entry.timer = set(() => {
-            if (entry.options.holds && entry.options.holds()) {
+            if (isSpoken(entry)) {
                 watch(entry, LISTEN);
                 return;
             }
@@ -128,8 +145,11 @@ export const createNotices = (env) => {
             const entry = {text: text, options: options, needs: readingMs(text), since: 0, timer: null, view: null};
             // What was read makes room; of what answers the visitor only the latest counts.
             standing.filter((one) => isRead(one) || (!options.story && !one.options.story)).forEach(leave);
-            if (options.story && (waiting.length || standing.length >= MOST)) {
+            if (options.story && (held ? !isSpoken(entry) : waiting.length || standing.length >= MOST)) {
                 waiting.push(entry);
+                if (held) {
+                    thin();
+                }
                 // Nobody stands longer than it takes to read while another waits.
                 standing.forEach((one) => {
                     clear(one.timer);
@@ -141,6 +161,20 @@ export const createNotices = (env) => {
             put(entry);
             arrange();
             return unread(entry);
+        },
+
+        hold(on) {
+            if (on === held) {
+                return;
+            }
+            held = on;
+            if (on) {
+                const back = standing.filter((entry) => entry.options.story && !isSpoken(entry));
+                waiting = back.filter((entry) => !isRead(entry)).concat(waiting);
+                back.forEach(leave);
+                thin();
+            }
+            next();
         },
 
         close(text) {

@@ -876,3 +876,16 @@ test('a hint said to somebody of the room: they look at each other for as long a
     assert.equal(room.line(), 'Pull open three quarters.');
     assert.ok(Math.abs(room.facing('pia') - before) < 5, `and back: ${room.facing('pia')}`);
 });
+
+test('a talk waits for an answer as long as it offers one: not a line nobody asked for, nor somebody\'s last words', async() => {
+    const room = await roomOf([{id: 'kai', name: 'Kai', place: {position: [0, 0, -2]}, dialogue: {start: 'a', lines: {
+        a: {text: 'Yes?', replies: [{text: 'Who are you?', next: 'b'}]}, b: {text: 'Kai.'}}}}]);
+    assert.equal(room.c.isAsking(), false);
+    room.c.warn('kai', 'Mind the step.');
+    assert.equal(room.c.isAsking(), false, 'nobody asked for it');
+    room.c.close();
+    room.c.activate();
+    assert.equal(room.c.isAsking(), true);
+    room.replies()[0].click();
+    assert.equal(room.c.isAsking(), false, 'nothing is left to answer');
+});

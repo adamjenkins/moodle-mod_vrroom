@@ -179,3 +179,85 @@ test('in the list view they stand until the next comes and they were read', () =
     s.say('It is cold.', {story: true});
     assert.deepEqual(s.shown(), ['The light goes out.', 'It is cold.']);
 });
+
+test('bug: what a rule says does not pile up under an open talk: it waits, and what lies there comes again after it', () => {
+    const s = stage();
+    s.say('A paper lies there.', {story: true});
+    s.run(500);
+    s.notices.hold(true);
+    assert.deepEqual(s.shown(), [], 'the talk is all there is to read');
+    const unread = s.say('Jehl calls out.', {story: true});
+    s.say('The lamp goes out.', {story: true});
+    s.run(60000);
+    assert.deepEqual(s.shown(), []);
+    assert.ok(unread());
+    s.notices.hold(false);
+    assert.deepEqual(s.shown(), ['A paper lies there.', 'Jehl calls out.'], 'in their order');
+    s.run(readingMs('A paper lies there.'));
+    assert.ok(s.shown().includes('The lamp goes out.'));
+    s.run(60000);
+    assert.deepEqual(s.shown(), []);
+    assert.ok(!unread());
+});
+
+test('another talk soon after keeps the queue as it is; what was read does not come again', () => {
+    const s = stage();
+    s.say('One word.', {story: true});
+    s.say('Two words.', {story: true});
+    s.run(readingMs('One word.') - 100);
+    s.say('Three more words.', {story: true});
+    s.notices.hold(true);
+    s.notices.hold(false);
+    s.run(100);
+    s.notices.hold(true);
+    s.notices.hold(false);
+    assert.deepEqual(s.shown(), ['One word.', 'Two words.']);
+    s.run(readingMs('Two words.') + 100);
+    assert.ok(s.shown().includes('Three more words.'));
+    s.notices.hold(true);
+    s.notices.hold(false);
+    assert.ok(!s.shown().includes('One word.'));
+});
+
+test('during a talk an answer to the visitor and what a voice says come at once', () => {
+    const s = stage();
+    s.notices.hold(true);
+    let speaks = true;
+    s.say('It is locked.');
+    s.say('Out, now!', {story: true, holds: () => speaks});
+    assert.deepEqual(s.shown(), ['It is locked.', 'Out, now!']);
+    speaks = false;
+    s.run(60000);
+    assert.deepEqual(s.shown(), []);
+});
+
+test('what is no longer true as the talk ends is not said late', () => {
+    const s = stage();
+    let still = true;
+    s.say('Turn the handle.', {story: true, still: () => still});
+    s.notices.hold(true);
+    const unread = s.say('Come and see me.', {story: true, still: () => still});
+    s.say('A bell rings.', {story: true});
+    still = false;
+    s.notices.hold(false);
+    assert.deepEqual(s.shown(), ['A bell rings.']);
+    assert.ok(!unread(), 'nobody waits for it to be read');
+});
+
+test('of more than three that wait, the oldest that others say to each other go; what is said to the visitor stays', () => {
+    const s = stage();
+    s.notices.hold(true);
+    s.say('Room 1.', {story: true});
+    s.say('Aside 1.', {story: true, minor: true});
+    s.say('Aside 2.', {story: true, minor: true});
+    s.say('Room 2.', {story: true});
+    s.say('Room 3.', {story: true});
+    s.say('Room 4.', {story: true});
+    s.notices.hold(false);
+    const seen = [];
+    for (let i = 0; i < 400; i++) {
+        s.shown().filter((text) => !seen.includes(text)).forEach((text) => seen.push(text));
+        s.run(100);
+    }
+    assert.deepEqual(seen, ['Room 1.', 'Room 2.', 'Room 3.', 'Room 4.']);
+});
