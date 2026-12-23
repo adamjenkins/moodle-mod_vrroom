@@ -282,7 +282,7 @@ export const envKey = (env) => {
 };
 
 /**
- * Every placed thing of a scene with its kind: start points, zones, blocks and objects.
+ * Every placed thing of a scene with its kind: start points, zones, blocks, objects and role-play places.
  *
  * @param {Object} scene Scene.
  * @returns {Array<{kind: string, object: Object}>}
@@ -292,6 +292,7 @@ const placedThings = (scene) => [].concat(
     list(scene.zones).map((o) => ({kind: 'zone', object: o})),
     list(scene.props).map((o) => ({kind: 'prop', object: o})),
     list(scene.interactables).map((o) => ({kind: 'interactable', object: o})),
+    list(scene.roleplaces).map((o) => ({kind: 'roleplace', object: o})),
 ).filter((t) => t.object && typeof t.object === 'object' && t.object.id && isVector(t.object[positionKey(t.kind)]));
 
 /**
@@ -503,6 +504,43 @@ const fitPeople = (scene, oldbounds, bounds, kept) => {
 };
 
 /**
+ * Bring role-play places outside the new surroundings inside (changes the scene). The two sides of a pair move as one, so that
+ * they stand as far apart, and look at each other, as before; only a room too small for that brings them closer.
+ *
+ * @param {Object} scene Scene.
+ * @param {Object|null} oldbounds The old bounds.
+ * @param {Object} bounds The new ones.
+ * @param {Set} kept What was put back already.
+ * @returns {Array<{kind: string, object: Object}>} What was moved.
+ */
+const fitRolePlaces = (scene, oldbounds, bounds, kept) => {
+    const pairs = new Map();
+    list(scene.roleplaces).filter((place) => place && isVector(place.position) && !kept.has(place)).forEach((place) => {
+        pairs.set(place.pair, (pairs.get(place.pair) || []).concat([place]));
+    });
+    const moved = [];
+    pairs.forEach((places) => {
+        if (places.every((place) => isInside('roleplace', place, bounds))) {
+            return;
+        }
+        const shift = (by) => places.forEach((place) => {
+            place.position = place.position.map((v, i) => r3(Number(v) + by[i]));
+        });
+        const first = places[0].position.map(Number);
+        shift(mapPoint(first, oldbounds, bounds).map((v, i) => v - first[i]));
+        places.forEach((place) => {
+            const inside = clampPoint(place.position, bounds, insetFor('roleplace')).point;
+            shift(inside.map((v, i) => v - place.position[i]));
+        });
+        places.forEach((place) => {
+            keepInside('roleplace', place, bounds);
+            moved.push({kind: 'roleplace', object: place});
+        });
+    });
+    return moved;
+};
+
+/**
  * Put the animals back where they were in these surroundings, or bring those outside them inside (changes the scene). They
  * have no names, so the note to the teacher does not list them.
  *
@@ -608,7 +646,7 @@ export const fitToEnvironment = (scene, oldbounds, start, options = {}) => {
             fit('interactable', item);
         }
     });
-    result.moved.push(...fitPeople(scene, oldbounds, bounds, kept));
+    result.moved.push(...fitRolePlaces(scene, oldbounds, bounds, kept), ...fitPeople(scene, oldbounds, bounds, kept));
     return done();
 };
 

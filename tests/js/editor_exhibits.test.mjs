@@ -27,6 +27,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {exhibitKey, exhibitTargets, swapRoomExhibits} from '../../amd/src/editor_model-lazy.js';
 
+globalThis.window = globalThis;
+
 const LIST = [
     {key: 'builtin:numbers/pizza', title: 'Fraction wheels', readouts: [{id: 'sum', title: 'Together'}]},
     {key: 'builtin:orrery', title: 'Orrery', readouts: [{id: 'date', title: 'Date'}]},
@@ -61,11 +63,11 @@ test('new surroundings take only the old ones\' own exhibits away: machines a ro
     const pump = {id: 'p', kind: 'exhibit', package: 'pkg7'};
     const sign = {id: 'h', kind: 'hotspot'};
     const items = [machine, placed, own, pump, sign];
-    assert.deepEqual(swapRoomExhibits(items, []).map((i) => i.id), ['pizza-machine', 'x-1', 'p', 'h']);
-    // The same exhibit in the new ones stays as the teacher set it up; another comes.
+    assert.deepEqual(swapRoomExhibits(items, [], {exhibits: [own]}).map((i) => i.id), ['pizza-machine', 'x-1', 'p', 'h']);
+    // The same exhibit in the new ones comes as they have it, unless the teacher set it up; another comes.
     const news = [{id: 'room-orrery', kind: 'exhibit', builtin: 'orrery'}, {id: 'room-gas', kind: 'exhibit', builtin: 'gas'}];
-    assert.deepEqual(swapRoomExhibits(items, news).map((i) => i.id), ['pizza-machine', 'x-1', 'room-orrery', 'p', 'h', 'room-gas']);
-    assert.equal(swapRoomExhibits([{...own, name: 'Mine'}], news)[0].name, 'Mine');
+    assert.deepEqual(swapRoomExhibits(items, news, {exhibits: [own]}).map((i) => i.id), ['pizza-machine', 'x-1', 'p', 'h', 'room-orrery', 'room-gas']);
+    assert.equal(swapRoomExhibits([{...own, name: 'Mine'}], news, {exhibits: [own]})[0].name, 'Mine');
 });
 
 test('a machine\'s goals are offered as targets, by their number', () => {

@@ -25,8 +25,8 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createModel} from '../../amd/src/editor_model-lazy.js';
-import {isPhotoScene, makePhotoScene, photoBlockers} from '../../amd/src/editor_photo-lazy.js';
+import {createModel, teachersOwn} from '../../amd/src/editor_model-lazy.js';
+import {isPhotoScene, makePhotoScene} from '../../amd/src/editor_photo-lazy.js';
 
 globalThis.window = globalThis;
 
@@ -36,6 +36,10 @@ const PHOTO = {area: 'assets', itemid: 1, filepath: '/', filename: 'yard.jpg'};
 const place = (pair, side, x, name) => ({id: `rp-${pair}-${side}`, pair: pair, side: side, position: [x, 0, 1], yaw: 90,
     staff: false, name: name, prompt: `You are the ${name}.`});
 const OWN = [place('till', 'a', 1, 'Clerk'), place('till', 'b', 2, 'Customer')];
+
+/** Its own machine, as the server lists it (scene_formatter::room_exhibit_item()). */
+const ORRERY = {id: 'room-orrery', kind: 'exhibit', builtin: 'orrery', name: '', position: [1, 0, -2], rotation: [0, 30, 0]};
+const ROOM = {roleplaces: OWN, exhibits: [ORRERY]};
 
 /**
  * A room of a room pack with things in it.
@@ -51,14 +55,14 @@ const scene = (interactables, places = OWN) => ({id: 's', environment: {type: 'p
 test('bug: a room with a machine in it does not become a photo, which the save would refuse', () => {
     const room = scene([{id: 'wheels', kind: 'exhibit', package: 'pkg7', name: 'The fraction wheels', position: [0, 0, -2]}]);
     const before = JSON.stringify(room);
-    assert.equal(makePhotoScene(room, PHOTO, OWN), false);
+    assert.equal(makePhotoScene(room, PHOTO, ROOM), false);
     assert.equal(JSON.stringify(room), before, 'nothing is changed');
 });
 
 test('bug: the old surroundings\' own machines and role-play places do not come along into a photo', () => {
-    const room = scene([{id: 'room-orrery', kind: 'exhibit', builtin: 'orrery', position: [0, 0, -2]},
+    const room = scene([ORRERY,
         {id: 'sign', kind: 'text', text: 'Hello', position: [0, 1.5, -2]}]);
-    assert.equal(makePhotoScene(room, PHOTO, OWN), true);
+    assert.equal(makePhotoScene(room, PHOTO, ROOM), true);
     assert.ok(isPhotoScene(room));
     assert.deepEqual(room.interactables.map((item) => item.id), ['sign']);
     assert.deepEqual(room.roleplaces, []);
@@ -77,21 +81,32 @@ test('bug: role-play places the teacher made, moved or put into words are not ta
     Object.keys(changes).forEach((how) => {
         const room = scene([], changes[how]);
         const before = JSON.stringify(room);
-        assert.deepEqual(photoBlockers(room, OWN).map((one) => one.name), named[how], how);
-        assert.equal(makePhotoScene(room, PHOTO, OWN), false, how);
+        assert.deepEqual(teachersOwn(room, ROOM).map((one) => one.name), named[how], how);
+        assert.equal(makePhotoScene(room, PHOTO, ROOM), false, how);
         assert.equal(JSON.stringify(room), before, how);
     });
     // As the server counts it, half a centimetre is no move; without surroundings of its own, every place is the teacher's.
-    assert.deepEqual(photoBlockers(scene([], [Object.assign({}, OWN[0], {position: [1.001, 0, 1]}), OWN[1]]), OWN), []);
-    assert.equal(photoBlockers(scene([]), []).length, 2);
+    assert.deepEqual(teachersOwn(scene([], [Object.assign({}, OWN[0], {position: [1.001, 0, 1]}), OWN[1]]), ROOM), []);
+    assert.equal(teachersOwn(scene([]), null).length, 2);
 });
 
-test('one Undo brings back the places and the room\'s own machine as the teacher had them, also after a save', () => {
-    const machine = {id: 'room-orrery', kind: 'exhibit', builtin: 'orrery', name: 'Our planets', position: [1, 0, -2],
-        rotation: [0, 30, 0], goals: {1: 'Find Mars'}};
-    const model = createModel({revision: 'r1', scenes: [scene([machine])], graph: {}});
+test('bug: the room\'s own machine is the teacher\'s once they have changed it: a photo does not take it away silently', () => {
+    const changes = [{name: 'Our planets'}, {position: [2, 0, -2]}, {rotation: [0, 90, 0]}, {goals: [{id: 'g1'}]}, {scale: [2, 2, 2]}];
+    changes.forEach((change) => {
+        const room = scene([Object.assign({}, ORRERY, change)]);
+        const before = JSON.stringify(room);
+        assert.deepEqual(teachersOwn(room, ROOM).map((one) => one.id), ['room-orrery'], JSON.stringify(change));
+        assert.equal(makePhotoScene(room, PHOTO, ROOM), false);
+        assert.equal(JSON.stringify(room), before);
+    });
+    // An empty field that the details panel leaves behind is no change.
+    assert.deepEqual(teachersOwn(scene([Object.assign({}, ORRERY, {goals: [], opens_with: {}})]), ROOM), []);
+});
+
+test('one Undo brings back the places and the room\'s own machine, also after a save', () => {
+    const model = createModel({revision: 'r1', scenes: [scene([ORRERY])], graph: {}});
     const before = JSON.stringify(model.getDocument().scenes);
-    assert.ok(model.transact('photo', (draft) => makePhotoScene(draft.scenes[0], PHOTO, OWN)));
+    assert.ok(model.transact('photo', (draft) => makePhotoScene(draft.scenes[0], PHOTO, ROOM)));
     assert.deepEqual([model.getDocument().scenes[0].interactables, model.getDocument().scenes[0].roleplaces], [[], []]);
     model.markSaved('r2');
     model.undo();

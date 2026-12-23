@@ -123,17 +123,90 @@ export const exhibitKey = (item) => {
 };
 
 /**
- * A room's things as its surroundings change: the old surroundings' own exhibits go (their id says so: scene_formatter
- * room_exhibit_item()), the new ones' come (each once). What a teacher placed stays.
+ * Whether two placed things are the same in their place, as the server counts it (roleplaces::normalise()).
+ *
+ * @param {number[]} a
+ * @param {number[]} b
+ * @returns {boolean}
+ */
+const sameNumbers = (a, b) => [0, 1, 2].every((i) => Math.abs((Number((a || [])[i]) || 0) - (Number((b || [])[i]) || 0)) <= 0.005);
+
+/**
+ * Whether a value of a thing says nothing: an empty text, list or object, as a field cleared in the details panel leaves it.
+ *
+ * @param {*} value
+ * @returns {boolean}
+ */
+const isNothing = (value) => !value || (typeof value === 'object' && !Object.keys(value).length);
+
+/**
+ * Whether a role-play place is as its surroundings brought it.
+ *
+ * @param {Object} place The room's place.
+ * @param {Object|null} from The surroundings {roleplaces}; null when they are not known: then it counts as the teacher's.
+ * @returns {boolean}
+ */
+const isPlaceUntouched = (place, from) => ((from && from.roleplaces) || []).some((o) => o.pair === place.pair
+    && o.side === place.side && !!o.staff === !!place.staff
+    && ['name', 'prompt'].every((key) => (o[key] || '') === (place[key] || ''))
+    && Math.abs((Number(o.yaw) || 0) - (Number(place.yaw) || 0)) <= 0.05 && sameNumbers(o.position, place.position));
+
+/**
+ * Whether a thing is an exhibit that its surroundings brought (its id says so: scene_formatter room_exhibit_item()) and the
+ * teacher has left as it came.
+ *
+ * @param {Object} item The room's thing.
+ * @param {Object|null} from The surroundings {exhibits}; null when they are not known: then it counts as the teacher's.
+ * @returns {boolean}
+ */
+const isExhibitUntouched = (item, from) => {
+    if (!item || item.kind !== 'exhibit' || !item.builtin || item.id !== `room-${item.builtin}`) {
+        return false;
+    }
+    const own = ((from && from.exhibits) || []).find((o) => o.builtin === item.builtin);
+    return !!own && sameNumbers(own.position, item.position) && sameNumbers(own.rotation, item.rotation)
+        && Object.keys(item).every((key) => ['position', 'rotation'].includes(key) || item[key] === own[key]
+            || (isNothing(item[key]) && isNothing(own[key])));
+};
+
+/**
+ * What of a room the teacher has made or changed and a room without role-play places and exhibits (a photo) would lose.
+ *
+ * @param {Object} scene The room.
+ * @param {Object|null} from Its surroundings {roleplaces, exhibits}.
+ * @returns {Object[]}
+ */
+export const teachersOwn = (scene, from) => (Array.isArray(scene.interactables) ? scene.interactables : [])
+    .filter((item) => item && item.kind === 'exhibit' && !isExhibitUntouched(item, from))
+    .concat((Array.isArray(scene.roleplaces) ? scene.roleplaces : []).filter((place) => place && !isPlaceUntouched(place, from)));
+
+/**
+ * A room's things as its surroundings change: the old surroundings' own exhibits go, the new ones' come (each once). What a
+ * teacher placed or changed stays.
  *
  * @param {Object[]} items The room's things.
  * @param {Object[]} own The new surroundings' own exhibits.
+ * @param {Object|null} from The old surroundings {exhibits}.
  * @returns {Object[]}
  */
-export const swapRoomExhibits = (items, own) => items
-    .filter((i) => !(i && i.kind === 'exhibit' && i.builtin && i.id === `room-${i.builtin}`)
-        || own.some((o) => o.builtin === i.builtin))
-    .concat(own.filter((o) => !items.some((i) => i && i.builtin === o.builtin)).map((o) => JSON.parse(JSON.stringify(o))));
+export const swapRoomExhibits = (items, own, from) => {
+    const stay = items.filter((item) => !isExhibitUntouched(item, from));
+    return stay.concat(clone(own.filter((o) => !stay.some((i) => i && i.builtin === o.builtin))));
+};
+
+/**
+ * A room's role-play places as its surroundings change: the old ones' own go, the new ones' come. A pair of which the teacher
+ * made or changed a side stays, both sides, also before a pair of the same name in the new surroundings.
+ *
+ * @param {Object[]} places The room's places.
+ * @param {Object[]} own The new surroundings' own places.
+ * @param {Object|null} from The old surroundings {roleplaces}.
+ * @returns {Object[]}
+ */
+export const swapRolePlaces = (places, own, from) => {
+    const touched = new Set(places.filter((place) => place && !isPlaceUntouched(place, from)).map((place) => place.pair));
+    return places.filter((place) => place && touched.has(place.pair)).concat(clone(own.filter((o) => !touched.has(o.pair))));
+};
 
 /**
  * What a room's exhibits offer as targets: their parts ("looked at the outlet valve"), marked moments ("reached delivery") and

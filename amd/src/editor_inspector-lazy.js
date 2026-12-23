@@ -35,10 +35,10 @@ import Notification from 'core/notification';
 import Pending from 'core/pending';
 import {getStrings, getString} from 'core/str';
 import {keyOf, labelOf} from 'mod_vrroom/editor_labels-lazy';
-import {exhibitKey, findRef, findScene, swapRoomExhibits} from 'mod_vrroom/editor_model-lazy';
+import {exhibitKey, findRef, findScene, swapRolePlaces, swapRoomExhibits, teachersOwn} from 'mod_vrroom/editor_model-lazy';
 import {assetsOfKind, findAsset, parseKey, refKey, toRef} from 'mod_vrroom/editor_assets-lazy';
 import {boundsOf, envKey, fitToEnvironment, keepInside, moveStation} from 'mod_vrroom/editor_layout-lazy';
-import {LIMITS, dropPlacements, isPhotoScene, makePhotoScene, photoBlockers, placementOf, setPlacement} from 'mod_vrroom/editor_photo-lazy';
+import {LIMITS, dropPlacements, isPhotoScene, makePhotoScene, placementOf, setPlacement} from 'mod_vrroom/editor_photo-lazy';
 import {KIND as ROOMLABEL, MAX_COORD, MAX_SIZE, MAX_TEXT, MIN_SIZE, clampSize, setLabelField}
     from 'mod_vrroom/editor_roomlabels-lazy';
 
@@ -1349,6 +1349,26 @@ const start = (container, model, context, str) => {
     };
 
     /**
+     * What the editor knows of a room from a room pack.
+     *
+     * @param {Object} [env] The surroundings.
+     * @returns {Object|null} The room {roleplaces, exhibits, ...}; null for other surroundings, or when the pack has gone.
+     */
+    const roomOf = (env) => (env && env.type === 'pack' && context.presets[`${env.pack}/${env.room}`]) || null;
+
+    /**
+     * A thing's name for a note; a machine without a name of its own has the title of its kind.
+     *
+     * @param {Object} object
+     * @returns {string}
+     */
+    const nameOf = (object) => {
+        const ex = object.kind === 'exhibit' && !object.name
+            ? (Array.isArray(context.info.exhibits) ? context.info.exhibits : []).find((e) => e.key === exhibitKey(object)) : null;
+        return (ex && ex.title) || displayName(object);
+    };
+
+    /**
      * Change a room's surroundings to a preset, a room from a room pack or an uploaded model.
      *
      * @param {Object} scene Draft scene.
@@ -1356,27 +1376,26 @@ const start = (container, model, context, str) => {
      * @returns {boolean}
      */
     const applyEnvironment = (scene, value) => {
+        // What the room has of its present surroundings: only that goes with them.
+        const from = roomOf(scene.environment);
         if (value.startsWith('photo:')) {
             const ref = parseKey(value.slice(6));
-            const now = scene.environment || {};
-            const old = now.type === 'pack' ? context.presets[`${now.pack}/${now.room}`] : null;
-            const places = old && Array.isArray(old.roleplaces) ? old.roleplaces : [];
-            report.blockers = photoBlockers(scene, places);
-            return ref ? makePhotoScene(scene, ref, places) : false;
+            report.blockers = teachersOwn(scene, from);
+            return ref ? makePhotoScene(scene, ref, from) : false;
         }
         const wasphoto = isPhotoScene(scene);
         const before = boundsOf(scene);
         const fromkey = envKey(scene.environment);
         const changed = changeEnvironment(scene, value);
         if (changed) {
-            // New surroundings bring their own role-play places (none for a photo or a plain hall).
-            const env = scene.environment || {};
-            const preset = env.type === 'pack' ? context.presets[`${env.pack}/${env.room}`] : null;
-            scene.roleplaces = preset && Array.isArray(preset.roleplaces) ? JSON.parse(JSON.stringify(preset.roleplaces)) : [];
+            // New surroundings bring their own role-play places (none in a plain hall); the teacher's stay.
+            const preset = roomOf(scene.environment);
+            scene.roleplaces = swapRolePlaces(Array.isArray(scene.roleplaces) ? scene.roleplaces : [],
+                preset && Array.isArray(preset.roleplaces) ? preset.roleplaces : [], from);
             // Their own exhibits too (contract C1): the old room's go, the new room's come (each once).
             const items = Array.isArray(scene.interactables) ? scene.interactables : [];
             const own = preset && Array.isArray(preset.exhibits) ? preset.exhibits : [];
-            scene.interactables = swapRoomExhibits(items, own);
+            scene.interactables = swapRoomExhibits(items, own, from);
             if (wasphoto) {
                 // Positions stand; directions only mean something in a photo room.
                 dropPlacements(scene);
@@ -1461,15 +1480,15 @@ const start = (container, model, context, str) => {
         report = {clamped: false, fitted: null, blockers: []};
         const changed = model.transact(label, mutate);
         if (!changed && report.blockers.length && context.actions.photoBlocked) {
-            context.actions.photoBlocked(report.blockers.map((item) => displayName(item)));
+            context.actions.photoBlocked(report.blockers.map(nameOf));
         }
         if (changed && report.clamped && context.actions.keptInside) {
             context.actions.keptInside([name]);
         }
         if (changed && report.fitted && context.actions.environmentFitted) {
             context.actions.environmentFitted({start: report.fitted.start,
-                moved: report.fitted.moved.map((m) => displayName(m.object)),
-                restored: report.fitted.restored.map((o) => displayName(o))});
+                moved: report.fitted.moved.map((m) => nameOf(m.object)),
+                restored: report.fitted.restored.map(nameOf)});
         }
         report = {clamped: false, fitted: null, blockers: []};
         return changed;
