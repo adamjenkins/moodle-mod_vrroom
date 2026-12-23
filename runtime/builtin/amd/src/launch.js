@@ -1016,16 +1016,20 @@ export class Controller {
      *
      * @returns {Promise<Object>}
      */
-    finishSession() {
-        return this.session.finish().catch((error) => {
+    async finishSession() {
+        try {
+            return await this.session.finish();
+        } catch (error) {
             if (!error || error.errorcode !== NOT_SENT) {
                 throw error;
             }
-            return Notification.saveCancelPromise(this.strings.finishattempt, this.strings.notsentyet, this.strings.tryagain)
-                .then(() => this.finishSession(), () => {
-                    throw error;
-                });
-        });
+            try {
+                await Notification.saveCancelPromise(this.strings.finishattempt, this.strings.notsentyet, this.strings.tryagain);
+            } catch (e) {
+                throw error;
+            }
+            return this.finishSession();
+        }
     }
 
     /**

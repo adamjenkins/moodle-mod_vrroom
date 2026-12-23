@@ -77,7 +77,7 @@ const rider = () => {
     // A key down on the canvas; up, by the canvas losing focus (keyup is the window's, a no-op here), which lets go of all.
     const key = (code, up = false) => (up ? fire('blur', {}) : fire('keydown', {code: code, repeat: false,
         preventDefault: noop}));
-    return {controls, camera, handler, inputs, left, key, eye};
+    return {controls, camera, handler, inputs, left, key, eye, fire};
 };
 
 test('mount: the eyes go to the seat, facing its front, and the walker is mounted', () => {
@@ -160,4 +160,20 @@ test('a walk to somebody ends with a turn to them: the controls say so until the
         r.controls.update(1 / 60);
     }
     assert.ok(away() < 2, 'at rest facing ' + r.controls.getYaw());
+});
+
+test('the visitor\'s own mouse breaks the turn off: it is over, so nobody waits for it', () => {
+    const r = rider();
+    r.controls.teleport([0, 0, 0], 0);
+    r.controls.walkToGoal([0, 0, -1.5], {face: [3, 1.5, -1.5], nojump: true});
+    for (let frames = 0; r.controls.isWalking() && frames < 600; frames++) {
+        r.controls.update(1 / 60);
+    }
+    assert.equal(r.controls.isTurning(), true);
+    const pointer = (x) => ({pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1, isPrimary: true, clientX: x, clientY: 300,
+        movementX: 0, movementY: 0, preventDefault: noop, stopPropagation: noop});
+    r.fire('pointerdown', pointer(400));
+    r.fire('pointermove', pointer(440));
+    r.controls.update(1 / 60);
+    assert.equal(r.controls.isTurning(), false);
 });

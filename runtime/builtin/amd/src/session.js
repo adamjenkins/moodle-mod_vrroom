@@ -2041,18 +2041,14 @@ class Session {
      *
      * @returns {Promise} rejected with the errorcode NOT_SENT when something is still unsent then
      */
-    sendAll() {
+    async sendAll() {
         const until = Date.now() + FINISH_WAIT;
-        const again = () => this.flush().then((sent) => {
-            if (sent || this.closed) {
-                return undefined;
-            }
+        while (!(await this.flush()) && !this.closed) {
             if (Date.now() >= until) {
-                return Promise.reject({errorcode: NOT_SENT, message: NOT_SENT});
+                throw Object.assign(new Error(NOT_SENT), {errorcode: NOT_SENT});
             }
-            return new Promise((resolve) => window.setTimeout(resolve, FINISH_PAUSE)).then(again);
-        });
-        return again();
+            await new Promise((resolve) => window.setTimeout(resolve, FINISH_PAUSE));
+        }
     }
 
     /**

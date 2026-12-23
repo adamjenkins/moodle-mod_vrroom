@@ -232,6 +232,24 @@ test('walked up to somebody, the talk opens when the view has turned to them, no
     assert.deepEqual([room.who(), room.records], ['Mika', ['mika']]);
 });
 
+test('the voice of somebody walked up to starts with the bubble, not on the way nor while the view turns', async() => {
+    const walk = {on: false, turns: false};
+    const heard = [];
+    const room = await roomOf([person('mika', [0, 0, -9])], (r) => ({findPath: (from, to) => ({points: [from, to]}),
+        walkTo: (goal) => (walk.on = !!(walk.goal = goal)), walking: () => walk.on, turning: () => walk.turns,
+        voices: {line: (who, words) => heard.push([who.id, words, r.who()]), stop: noop, room: noop, free: noop}}));
+    room.c.click(MIDDLE);
+    room.frames(200);
+    room.feet = walk.goal;
+    walk.on = false;
+    walk.turns = true;
+    room.frames(400);
+    assert.deepEqual(heard, []);
+    walk.turns = false;
+    room.frames(50);
+    assert.deepEqual(heard, [['mika', 'Yes?', 'Mika']], 'said once, with the bubble there');
+});
+
 test('a walk up that is given up for something else opens nothing; where no walk goes, the page says so', async() => {
     const walk = {on: false, far: []};
     const env = {findPath: (from, to) => ({points: [from, to]}), walkTo: () => (walk.on = !walk.none), walking: () => walk.on,
