@@ -1473,6 +1473,15 @@ export const createCharacters = (THREE, env) => {
     const inWay = (person) => !person.hidden || isLive();
 
     /**
+     * Whether somebody is to be seen in the room: also one who is on the way out by a rule, but not yet one who waits in the
+     * door for the one before them (onfoot.js).
+     *
+     * @param {Object} person The character.
+     * @returns {boolean}
+     */
+    const isThere = (person) => (person.walk ? person.walk.held === null : !person.hidden);
+
+    /**
      * Run a patrol for one frame (the driving browser): pause at a point, stop for a talker, wait for or step round a
      * person in the way, else walk on along the path to the next point.
      *
@@ -2606,7 +2615,8 @@ export const createCharacters = (THREE, env) => {
      */
     const turnToSay = (person) => {
         if (!person.seated && !person.lead && !person.away) {
-            person.warned = person.warned || {home: person.facing};
+            // On a walk they turn once they are there, and then back to the way they stand there.
+            person.warned = person.warned || {home: person.walk ? person.walk.home.facing : person.facing};
         }
     };
 
@@ -3688,7 +3698,7 @@ export const createCharacters = (THREE, env) => {
         walkup.since = gap < walkup.best - 0.3 ? 0 : walkup.since + step;
         walkup.best = Math.min(walkup.best, walkup.since ? walkup.best : gap);
         // Only one who goes on can lead the visitor about; the way to somebody who stays may well go round a building.
-        const goes = !!person.patrol || !!outing(person) || !!person.away;
+        const goes = !!person.patrol || !!outing(person) || !!person.away || !!person.walk;
         const late = goes && walkup.since >= WALK_UP;
         // (The walk ends with a turn to them: a bubble opened before it stood over a wall, then slid off under the mouse.)
         const comes = env.walking() || (typeof env.turning === 'function' && env.turning());
@@ -3968,13 +3978,14 @@ export const createCharacters = (THREE, env) => {
      *
      * @param {Object} person The character.
      * @param {boolean} [silent] Without a word of it: they go on as another part, or their going is told by itself.
+     * @param {boolean} [leaves] They leave on foot: what they are saying goes on until they are gone.
      */
-    const endWith = (person, silent = false) => {
+    const endWith = (person, silent = false, leaves = false) => {
         const group = env.tour && env.tour.group;
         if (tour.running() === String(person.data.id) && !(group && group.active())) {
             tour.leave();
         }
-        if (open && open.person === person && !open.tour) {
+        if (open && open.person === person && !open.tour && !(leaves && open.unasked)) {
             closeBubble('gone');
             if (!silent) {
                 env.announce(turnwords.gone.replace('{name}', () => person.name));
@@ -3983,7 +3994,9 @@ export const createCharacters = (THREE, env) => {
         if (asking && asking.person === person) {
             asking = null;
         }
-        aside.clear(person);
+        if (!leaves) {
+            aside.clear(person);
+        }
         if (walkup && walkup.person === person) {
             endWalkUp();
         }
@@ -4001,10 +4014,11 @@ export const createCharacters = (THREE, env) => {
      * @param {boolean} hide
      * @param {number} seconds How long they take to go or come.
      * @param {boolean} [silent] endWith()
+     * @param {boolean} [leaves] endWith()
      */
-    const hideOrShow = (person, hide, seconds, silent = false) => {
+    const hideOrShow = (person, hide, seconds, silent = false, leaves = false) => {
         if (hide) {
-            endWith(person, silent);
+            endWith(person, silent, leaves);
         }
         person.hidden = hide;
         if (!hide) {
@@ -4059,6 +4073,8 @@ export const createCharacters = (THREE, env) => {
             person.avatar.group.visible = visible;
         },
         talks: (person) => !!open && open.person === person && !open.unasked && !person.hidden,
+        speaks: (person) => aside.speaker() === person || (!!open && open.person === person && !!open.line
+            && (moment < open.until || open.next.length > 0)),
         listen: (person, dt) => faceVisitor(person, dt),
         pose: pose,
         fade: (person, comes, seconds) => {
@@ -4082,6 +4098,9 @@ export const createCharacters = (THREE, env) => {
             }
             pose(person);
             person.avatar.group.visible = !person.hidden;
+            if (person.hidden) {
+                endWith(person, true);
+            }
         },
     });
 
@@ -4148,6 +4167,9 @@ export const createCharacters = (THREE, env) => {
      */
     const setOffOnFoot = (person, way, from) => {
         const home = {at: person.at.slice(), facing: person.facing, seated: person.seated, floor: person.floor, seat: person.seat};
+        if (person.warned) {
+            person.warned.home = home.facing;
+        }
         if (home.seated && person.avatar.stand) {
             person.avatar.stand();
         }
@@ -4175,11 +4197,13 @@ export const createCharacters = (THREE, env) => {
         const moved = now.moves && moveTo(person, now.to);
         const door = way.leaves || way.comes;
         if (turns) {
-            hideOrShow(person, now.hide, door ? 0 : now.over, now.taken || !!door);
+            hideOrShow(person, now.hide, door ? 0 : now.over, now.taken || !!door, !!way.leaves && canWalk(person));
         }
         const from = way.comes ? {at: way.comes.at, facing: person.facing} : way.part || now.stood[person.data.id];
-        if ((door || way.part || (moved && way.walks)) && from && canWalk(person)) {
-            setOffOnFoot(person, way, from);
+        if ((door || way.part || (moved && way.walks)) && from) {
+            if (canWalk(person)) {
+                setOffOnFoot(person, way, from);
+            }
             tellWalk(person, way, now.to);
         }
         return moved || turns;
@@ -4192,7 +4216,7 @@ export const createCharacters = (THREE, env) => {
      * @returns {Object|null} {person, at (THREE.Vector3, the point hit)}
      */
     const characterAt = (ndc) => {
-        const shown = people.filter((p) => p.avatar && !p.hidden);
+        const shown = people.filter((p) => p.avatar && !p.hidden && isThere(p));
         if (!shown.length || !ndc) {
             return null;
         }
@@ -4555,7 +4579,7 @@ export const createCharacters = (THREE, env) => {
          */
         speaking() {
             // The guide of a class's tour goes on speaking to a student from whom alone a rule hides them (endWith()).
-            if (!open || (open.person.hidden && !open.tour)) {
+            if (!open || (!isThere(open.person) && !open.tour)) {
                 return null;
             }
             const {at, seated} = open.person;
@@ -4655,7 +4679,7 @@ export const createCharacters = (THREE, env) => {
          *     shows a notice instead)
          */
         warn(id, line, gesture = 'shake') {
-            const person = people.find((p) => p.avatar && !p.hidden && String(p.data.id) === String(id));
+            const person = people.find((p) => p.avatar && isThere(p) && String(p.data.id) === String(id));
             // Out of earshot (a seat refused from across the hall): the bubble would close at the next frame (AWAY), so
             // the page's notice says it instead.
             if (!person || distance(person) > AWAY) {
@@ -4712,7 +4736,7 @@ export const createCharacters = (THREE, env) => {
          * @returns {number|null} Metres, or null when they are not in this room.
          */
         distanceOf(id) {
-            const person = people.find((p) => !p.hidden && String(p.data.id) === String(id));
+            const person = people.find((p) => isThere(p) && String(p.data.id) === String(id));
             return person ? distance(person) : null;
         },
 
@@ -4780,6 +4804,14 @@ export const createCharacters = (THREE, env) => {
          * @returns {boolean}
          */
         isHidden: (id) => people.some((q) => String(q.data.id) === String(id) && !!q.hidden),
+
+        /**
+         * Whether a person is on the way out of the room: gone for the rules, and still to be seen and heard.
+         *
+         * @param {string} id
+         * @returns {boolean}
+         */
+        isLeaving: (id) => people.some((q) => String(q.data.id) === String(id) && !!q.hidden && !!q.walk),
 
         /**
          * Whether a person is on a walk a rule has sent them on.

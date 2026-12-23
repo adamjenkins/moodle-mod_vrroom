@@ -448,12 +448,15 @@ class Session {
      */
     seen() {
         const effects = this.opening;
-        if (!effects || this.closed) {
+        if (this.closed) {
+            return;
+        }
+        this.late.begin();
+        if (!effects) {
             return;
         }
         this.opening = null;
         this.startDue(false);
-        this.late.begin();
         if (effects.length) {
             this.update(true, effects);
         }

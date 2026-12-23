@@ -447,3 +447,114 @@ test('the list says who walks, leaves and comes in, and nothing of the same man\
     assert.deepEqual(say({do: 'show', target: 'kai', by: 's-1'}), [['Kai comes in.'], ['kai']]);
     assert.deepEqual(say({do: 'hide', target: 'kai'}, {do: 'show', target: 'kai-2', by: 'kai'}), [[], ['kai-2', 'kai']]);
 });
+
+// What VR Companion's reading of this feature found (2026-12-23).
+
+const LEAVE = {do: 'hide', target: 'kai', by: 'z-door'};
+const text = (room) => (room.open() ? room.bubble.querySelector('.vrroom-npc-text').textContent : '');
+
+test('a line said as they leave is seen and heard, whether it comes just before or after', async() => {
+    const room = await roomOf([person('kai', [0, 0, -2])]);
+    room.do([LEAVE], ['kai']);
+    assert.equal(room.c.warn('kai', 'See you there.', ''), true);
+    assert.deepEqual([text(room), room.c.distanceOf('kai')], ['See you there.', 2]);
+    assert.equal(room.c.isLeaving('kai'), true);
+    room.until(() => false, 1);
+    assert.ok(room.at('kai')[0] < -0.3, 'they walk as they speak');
+    room.until(() => !room.c.isWalking('kai'));
+    assert.deepEqual([room.open(), room.seen('kai'), room.c.distanceOf('kai'), room.c.isLeaving('kai')],
+        [false, false, null, false]);
+    assert.equal(room.c.warn('kai', 'Too late.', ''), false);
+    const before = await roomOf([person('kai', [0, 0, -2])]);
+    before.c.warn('kai', 'See you there.', '');
+    before.do([LEAVE], ['kai']);
+    assert.equal(text(before), 'See you there.');
+});
+
+test('a line longer than the way: they wait before the door until it is said, and only then step through', async() => {
+    const room = await roomOf([person('kai', [-3, 0, -2.6])]);
+    const long = 'I have to tell you something before I go through there. '.repeat(5);
+    room.do([LEAVE], ['kai']);
+    room.c.warn('kai', long, '');
+    room.until(() => false, 6);
+    assert.deepEqual([room.seen('kai'), text(room)], [true, long]);
+    const gap = far(room.one('kai').at, [-3, 0, -4]);
+    assert.ok(gap > FOOT.step && gap < 1.1, `${gap} m from the door`);
+    assert.ok(room.until(() => !room.c.isWalking('kai'), 60) < 40);
+    assert.equal(room.seen('kai'), false);
+});
+
+test('the visitor who walks up to somebody on a walk goes after them, as after one on a round', async() => {
+    const ways = [];
+    const room = await roomOf([person('kai', [0, 0, -9])], {walking: () => false, findPath: (from, to) => ({points: [from, to]}),
+        walkTo: (to) => ways.push(to)});
+    room.c.click({x: 0, y: 0});
+    assert.equal(ways.length, 1);
+    room.do([{...WALK, target: 'z-door'}], [], {kai: 'z-door'});
+    room.until(() => ways.length > 1, 4);
+    assert.ok(ways.length > 1 && ways[1][0] < ways[0][0], `${JSON.stringify(ways)}`);
+    assert.equal(room.said.some((one) => one.includes('far')), false);
+});
+
+test('called out on the way: arrived, they turn to the visitor while they speak, and then the way they stand there', async() => {
+    const room = await roomOf([person('kai', [2, 0, -2])]);
+    room.do([WALK], [], {kai: 's-2'});
+    room.until(() => false, 1);
+    room.c.warn('kai', 'I am coming, I am coming.', '');
+    room.until(() => !room.c.isWalking('kai'));
+    room.c.close();
+    room.until(() => false, 3);
+    assert.ok(Math.abs(((room.one('kai').facing - 270 + 540) % 360) - 180) < 1, `${room.one('kai').facing}`);
+});
+
+test('no motion wanted: the going is still said; and one who waits in the door is not there yet', async() => {
+    const still = await roomOf([person('kai', [0, 0, -2])], {reduced: () => true});
+    still.c.click({x: 0, y: 0});
+    still.said.length = 0;
+    still.do([LEAVE], ['kai']);
+    assert.deepEqual([still.said, still.seen('kai')], [['Kai leaves.'], false]);
+    const room = await roomOf([person('edith', [0, 0, -2]), person('turing', [-1, 0, -2])]);
+    room.do([], ['edith', 'turing']);
+    room.do([{do: 'show', target: 'edith', by: 'z-door'}, {do: 'show', target: 'turing', by: 'z-door'}]);
+    assert.deepEqual([room.c.warn('turing', 'Hello.', ''), room.c.distanceOf('turing')], [false, null]);
+});
+
+test('before the room is seen a walk waits for it, in a start rule too, and what comes after it waits as well', () => {
+    const come = {do: 'show', target: 'kai', by: 'd'};
+    const word = {do: 'say', target: 'word', after: 'kai'};
+    // A rule on entering: the view says that its room is not seen yet.
+    const all = lateOf(['kai']);
+    let unseen = true;
+    all.late.holds(() => unseen);
+    assert.deepEqual(all.late.keep([come, word, {do: 'light', target: 'lamp'}], {hidden: new Set(['kai']), items: [], people: {}})
+        .map((e) => e.target), ['lamp']);
+    all.tick(30);
+    assert.deepEqual([all.did, all.late.before('hidden', [])], [[], ['kai']]);
+    unseen = false;
+    all.late.begin();
+    all.tick(0.1);
+    assert.deepEqual(all.did, ['kai']);
+    all.walking.clear();
+    all.tick(0.1);
+    assert.deepEqual(all.did, ['kai', 'word']);
+    // The start: made before any view says that it shows people walking.
+    const start = lateOf();
+    const leave = {do: 'hide', target: 'kai', by: 'd', delay: 3};
+    assert.deepEqual(start.late.keep([leave, word], SEEN, true), []);
+    start.late.walks((id) => start.walking.has(id));
+    start.late.begin();
+    start.tick(2.9);
+    assert.deepEqual(start.did, []);
+    start.tick(0.2);
+    assert.deepEqual(start.did, ['kai', 'word'], 'nobody was shown walking here: at once after it');
+});
+
+test('the 3D view is closed: what waits for a walk is done, and nothing waits for one any more', () => {
+    const word = {do: 'say', target: 'word', after: 'kai'};
+    const all = lateOf(['kai']);
+    all.walking.add('kai');
+    all.late.keep([word], SEEN);
+    all.late.walks(null);
+    assert.deepEqual(all.did, ['word']);
+    assert.deepEqual(all.late.keep([word], SEEN), [word]);
+});

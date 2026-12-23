@@ -32,11 +32,11 @@ import {lengthOf} from 'vrroomruntime_builtin/lead';
  * How people walk by themselves: m/s at least and at most, the seconds a long way should not take longer than, the last step
  * through a door (m), the longest way walked (m), how long one without a way waits to be out of sight (s), how far off a way
  * may end (m; the last stretch of a way out goes straight into the door), how long a way may take beyond its length (s),
- * how far from its direction somebody sets off (degrees; they turn first, and do not slide sideways), and how near to their
- * place they come while someone stands on it (m).
+ * how far from its direction somebody sets off (degrees; they turn first, and do not slide sideways), how near to their
+ * place they come while someone stands on it (m), and how far before the door they stop while they still speak (m).
  */
 export const FOOT = Object.freeze({slow: 1.2, fast: 2, soon: 14, step: 0.5, far: 40, unseen: 4, apart: 0.6, into: 1.7,
-    late: 20, turned: 40, beside: 1});
+    late: 20, turned: 40, beside: 1, says: 0.9});
 
 const flat = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
 
@@ -84,7 +84,8 @@ export const placeCalled = (scene, id) => {
  * @param {Object} env {path(from, to) → [[x, y, z]] without the first, or null; walkOn(person, dt, pace) → whether they are
  *     there; turn(person, yaw, dt) → whether they face it; bearing(person, point) → yaw; seen(point) → whether the visitor sees
  *     it; free(point) → whether nobody stands there; clear(person) →
- *     whether nobody is in the door they come in by; talks(person) → whether the visitor talks
+ *     whether nobody is in the door they come in by; speaks(person) → whether they still say a line;
+ *     talks(person) → whether the visitor talks
  *     to them; listen(person, dt); pose(person); settle(person, home) puts them
  *     at their post; fade(person, comes, seconds); show(person, visible)}
  * @returns {Object} {begin(person, how), end(person), step(person, dt)}
@@ -206,6 +207,12 @@ export const createOnFoot = (env) => {
         walk.near = !walk.leaves && flat(person.at, walk.goal) < FOOT.beside && !env.free(walk.goal);
         if (walk.near) {
             env.turn(person, walk.home.facing, dt);
+            return;
+        }
+        if (walk.leaves && !walk.fades && env.speaks(person) && lengthOf([person.at].concat(walk.path)) <= FOOT.says) {
+            // They finish what they say before they step through.
+            walk.off = false;
+            env.listen(person, dt);
             return;
         }
         walk.left -= dt;

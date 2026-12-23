@@ -4953,8 +4953,8 @@ const run = (p) => { // eslint-disable-line complexity
             announceFrom(String(effect.from), text);
             return;
         }
-        if (effect.target && session.getState().hidden.has(String(effect.target))) {
-            // Nobody hears somebody who is not there.
+        if (effect.target && session.getState().hidden.has(String(effect.target)) && !characters.isLeaving(effect.target)) {
+            // Nobody hears somebody who is not there (one who is on the way out still is).
             return;
         }
         const away = effect.target ? characters.distanceOf(effect.target) : null;
@@ -5014,6 +5014,7 @@ const run = (p) => { // eslint-disable-line complexity
         seen: () => session.seen(),
         run: runEffect,
     });
+    session.late.holds(() => unseen.waits());
 
     // What the room says of a talk that did not count, until the student talks to that person again.
     let refusednotice = '';
@@ -6002,6 +6003,9 @@ const run = (p) => { // eslint-disable-line complexity
                 wrist = null;
             }
             session.stop();
+            // The list view shows nobody walking.
+            session.late.holds(null);
+            session.late.walks(null);
             if (avatars) {
                 avatars.dispose();
             }

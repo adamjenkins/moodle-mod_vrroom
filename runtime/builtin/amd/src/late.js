@@ -58,15 +58,18 @@ const isMove = (effect) => effect.do === 'teleport' && !effect.character;
  * @returns {Object} {keep(effects, sets, held) → the effects to do at once, begin(), waits(effect),
  *     before(set, ids) → ids as they were,
  *     places(places) → where moved people stand as they were, move() → where a waiting move leads or null, now(), forget(),
- *     walks(fn): a view that shows people walking says so, arrived(): some of them may have come to the end}
+ *     walks(fn): a view that shows people walking says so, holds(fn): and whether its room is not seen yet,
+ *     arrived(): some of them may have come to the end}
  */
 export const createLate = (due, timers = {set: (fn, ms) => window.setTimeout(fn, ms), clear: (id) => window.clearTimeout(id)}) => {
     // In the order they came: {effect, timer, was (whether the id was in its set before)}.
     let waiting = [];
     // Whether somebody walks now, in a view that shows it; without one nobody does, and nothing waits for a walk.
     let walking = null;
+    // Whether the room is not seen yet: nobody walks unseen.
+    let holding = null;
     // The seconds an effect waits.
-    const seconds = (effect) => (effect.after && walking ? MAX_WALK_WAIT : Math.min(MAX_DELAY, effect.delay));
+    const seconds = (effect) => (effect.after && walking ? MAX_WALK_WAIT : Math.min(MAX_DELAY, effect.delay || 0));
     // Whom an effect sends on a walk.
     const sends = (effect) => (effect.walk && effect.character) || (effect.by && effect.target) || '';
     const run = (entry) => timers.set(() => done(entry), seconds(entry.effect) * 1000);
@@ -121,8 +124,9 @@ export const createLate = (due, timers = {set: (fn, ms) => window.setTimeout(fn,
             const seen = {hidden: new Set(sets.hidden), items: new Set(sets.items), people: Object.assign({}, sets.people)};
             return effects.filter((effect) => {
                 const change = CHANGES[effect.do];
-                const walks = !!effect.after && !!walking;
-                if (!(effect.delay > 0) && !walks) {
+                // Who comes or goes on foot does so before the visitor's eyes, and what follows it follows it there.
+                const unseen = (held || (!!holding && holding())) && !!(sends(effect) || effect.after);
+                if (!(effect.delay > 0) && !unseen && !(effect.after && walking)) {
                     atOnce(effect, seen);
                     return true;
                 }
@@ -135,7 +139,7 @@ export const createLate = (due, timers = {set: (fn, ms) => window.setTimeout(fn,
                         && CHANGES[other.effect.do].set === change.set && other.effect.target === effect.target).pop();
                     entry.was = earlier ? CHANGES[earlier.effect.do].adds : seen[change.set].has(effect.target);
                 }
-                entry.timer = held ? null : run(entry);
+                entry.timer = held || unseen ? null : run(entry);
                 waiting.push(entry);
                 return false;
             });
@@ -220,6 +224,18 @@ export const createLate = (due, timers = {set: (fn, ms) => window.setTimeout(fn,
         /** @param {Function|null} fn fn(person id) → whether they are on a walk now; null: this view shows no walks. */
         walks(fn) {
             walking = fn;
+            if (!fn) {
+                waiting.filter(({effect, timer}) => timer !== null && effect.after).forEach((entry) => {
+                    if (waiting.includes(entry)) {
+                        done(entry);
+                    }
+                });
+            }
+        },
+
+        /** @param {Function|null} fn fn() → whether the room is not seen yet: walks wait for it, until begin(). */
+        holds(fn) {
+            holding = fn;
         },
 
         /** Do what has waited for a walk that is over now, or that never began. */
