@@ -163,6 +163,22 @@ final class asset_upload_test extends \advanced_testcase {
     }
 
     /**
+     * The reason a model is refused may quote the file: a name in it is shown as it is written, never as markup.
+     */
+    public function test_refusal_quotes_the_file_as_text(): void {
+        $fx = $this->setup_activity();
+        $this->setUser($fx->teacher);
+        $json = json_encode(['asset' => ['version' => '2.0'], 'extensionsRequired' => ['<b title="x">NAME</b>']]);
+        $json .= str_repeat(' ', (4 - strlen($json) % 4) % 4);
+        $glb = pack('a4VV', 'glTF', 2, 20 + strlen($json)) . pack('VV', strlen($json), 0x4E4F534A) . $json;
+        $result = self::submit((int)$fx->module->cmid, 'model', self::draft_with('marked.glb', $glb));
+        $this->assertFalse($result['submitted']);
+        $this->assertStringContainsString('&lt;b title=&quot;x&quot;&gt;NAME&lt;/b&gt;', $result['html']);
+        $this->assertStringNotContainsString('<b title="x">', $result['html']);
+        $this->assertStringNotContainsString('&amp;lt;b', $result['html']);
+    }
+
+    /**
      * A student cannot upload.
      */
     public function test_capability(): void {

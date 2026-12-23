@@ -1415,7 +1415,8 @@ final class editor_manager {
      * too many extras (glb_inspector, the same checks as a room package's models).
      *
      * @param \stored_file $file The file.
-     * @return string|null The first reason, plain text.
+     * @return string|null The first reason: plain text that quotes the file (its name, names in it). Whoever shows it as
+     *     HTML escapes it, once: a form's errors and an exception's message are HTML.
      */
     public static function glb_problem(\stored_file $file): ?string {
         $path = make_request_directory() . '/model.glb';

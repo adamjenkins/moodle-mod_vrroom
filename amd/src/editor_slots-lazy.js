@@ -35,6 +35,7 @@ import {getString, getStrings} from 'core/str';
 import {findScene} from 'mod_vrroom/editor_model-lazy';
 import {toRef} from 'mod_vrroom/editor_assets-lazy';
 import {drawHelp} from 'mod_vrroom/editor_help';
+import {plainMessage} from 'mod_vrroom/plainmessage';
 
 /** @var {string[]} Lang strings (mod_vrroom) without a parameter. */
 const STRINGS = ['editorslots', 'editorslots_help', 'editorslotempty', 'editorslotfill', 'editorslotswap',
@@ -280,7 +281,7 @@ export const init = (region, model, context, deps) => {
             })
             .then(() => null, (error) => {
                 // Not stored (or not put there): say why, and what always works instead.
-                const reason = error && error.message ? error.message : String(error);
+                const reason = plainMessage(error && error.message ? error.message : String(error));
                 return getString('editorslotdropfailed', 'mod_vrroom', reason);
             })
             .then((text) => {

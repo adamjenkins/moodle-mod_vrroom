@@ -65,6 +65,7 @@ import {PHOTO_EXCLUDED, isPhotoScene, newPhotoScene, placementOf, setPlacement} 
 import {boundsOf, forgetIds, graphReferences, idsOfScene, isNetworkError, keepInside, tooLarge, portalsInto,
     retargetPortals} from 'mod_vrroom/editor_layout-lazy';
 import {displayName, init as initInspector, propLabel} from 'mod_vrroom/editor_inspector-lazy';
+import {plainMessage} from 'mod_vrroom/plainmessage';
 import {init as initOutline} from 'mod_vrroom/editor_outline-lazy';
 import {init as initView, isWebGLAvailable} from 'mod_vrroom/editor_view-lazy';
 import {init as initLogic, removeObjectiveRefs} from 'mod_vrroom/editor_logic-lazy';
@@ -132,17 +133,6 @@ const LIMITS = {interactable: 'maxinteractables', zone: 'maxzones'};
  * @returns {HTMLElement|null}
  */
 const region = (root, name) => root.querySelector(`[data-region="${name}"]`);
-
-/**
- * Plain text of an HTML message (exception messages are HTML).
- *
- * @param {string} html Message.
- * @returns {string}
- */
-const plain = (html) => {
-    const parsed = new DOMParser().parseFromString(String(html || ''), 'text/html');
-    return (parsed.body.textContent || '').trim();
-};
 
 /**
  * Text made safe to place in HTML.
@@ -1929,7 +1919,7 @@ const start = (root, api, response, strings) => {
             return getString('editortoolarge', 'mod_vrroom', {size: displaySize(sentbytes), most: displaySize(most)});
         }
         return isNetworkError(error) ? getString('editornetworkerror', 'mod_vrroom')
-            : getString('editorsavefailed', 'mod_vrroom', plain(error && error.message));
+            : getString('editorsavefailed', 'mod_vrroom', plainMessage(error && error.message));
     };
 
     /**

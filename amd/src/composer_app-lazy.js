@@ -71,6 +71,7 @@ import {createPlainView, createView, drawSign, faceSize} from 'mod_vrroom/compos
 import {STEP as WALKSTEP, heightAt, modelPlaceProblems, modelWalk, modelWalkMesh, readGlb} from 'mod_vrroom/composer_model-lazy';
 import {largestFloor} from 'mod_vrroom/composer_floor-lazy';
 import {DEFAULT_FORM, upload as uploadAsset} from 'mod_vrroom/editor_assets-lazy';
+import {plainMessage} from 'mod_vrroom/plainmessage';
 import {APPROACH, GRID, LEVELNAMEMOST, MOSTSCREEN, PLACEKINDS, STEP, ZONEHEIGHT, addLevel, applyEdit, changeText,
     chairTurn, copyDoc, defaultName, fieldInput, fieldLabels, fill, flightOf, forward, isModelDoc, levelEmpty, levelLabel,
     levelRules, levelsOf, normaliseYaw, placeFloorY, setPlaceFloorY,
@@ -2865,7 +2866,7 @@ const start = (viewregion, config, str) => { // eslint-disable-line complexity
             return null;
         }).catch((error) => {
             const message = (error && (error.message || error.error)) || String(error);
-            showSaved(fill(str.composersaveerror, {message: message}), 'danger');
+            showSaved(fill(str.composersaveerror, {message: plainMessage(message)}), 'danger');
         }).then(() => {
             saving = false;
             if (savebutton) {

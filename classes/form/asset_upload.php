@@ -100,7 +100,8 @@ class asset_upload extends \core_form\dynamic_form {
                     fclose($handle);
                 }
                 $problem = $magic === 'glTF' ? editor_manager::glb_problem($file) : null;
-                $errors['assetfile'] = $problem !== null ? $problem
+                // Plain text that quotes the file; a form prints its errors as HTML.
+                $errors['assetfile'] = $problem !== null ? s($problem)
                     : get_string('erroreditorbadglb', 'mod_vrroom', s($file->get_filename()));
             }
         }

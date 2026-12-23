@@ -361,7 +361,8 @@ class template extends \mod_vrroom\local\template\base {
             if (!self::draft_has_files((int)($data['gallery_environmentfile'] ?? 0))) {
                 $errors['gallery_environmentfile'] = get_string('errorenvironmentfile', self::COMPONENT);
             } else if ($problem = package_form::draft_model_problem((int)$data['gallery_environmentfile'])) {
-                $errors['gallery_environmentfile'] = $problem;
+                // Plain text that quotes the file; a form prints its errors as HTML.
+                $errors['gallery_environmentfile'] = s($problem);
             }
         } else {
             $def = environment_registry::resolve($environment, $this->stored_snapshot($environment, $courseid));
@@ -411,7 +412,7 @@ class template extends \mod_vrroom\local\template\base {
                 $mediatype === self::MEDIA_MODEL
                     && ($problem = package_form::draft_model_problem((int)$data['gallery_model'][$i]))
             ) {
-                $errors["gallery_model[{$i}]"] = $problem;
+                $errors["gallery_model[{$i}]"] = s($problem);
             }
             if ($mediatype === self::MEDIA_IMAGE && !self::draft_has_files((int)($data['gallery_image'][$i] ?? 0))) {
                 $errors["gallery_image[{$i}]"] = get_string('errorimagerequired', self::COMPONENT);

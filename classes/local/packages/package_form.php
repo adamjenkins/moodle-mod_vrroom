@@ -128,7 +128,8 @@ final class package_form {
      * Why a model in a draft area cannot be used (data outside the file, a codec VR room lacks, ...), or null.
      *
      * @param int $draftitemid The draft area.
-     * @return string|null The first reason.
+     * @return string|null The first reason: plain text that quotes the file (editor_manager::glb_problem()), to be escaped
+     *     where it is shown.
      */
     public static function draft_model_problem(int $draftitemid): ?string {
         global $USER;

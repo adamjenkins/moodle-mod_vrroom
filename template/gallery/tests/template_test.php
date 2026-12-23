@@ -797,6 +797,29 @@ final class template_test extends \advanced_testcase {
     }
 
     /**
+     * The reason a model is refused may quote the file: a name in it is escaped, once, for the form that prints it.
+     */
+    public function test_refused_model_is_quoted_as_text(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $json = json_encode(['asset' => ['version' => '2.0'], 'extensionsRequired' => ['<b title="x">NAME</b>']]);
+        $json .= str_repeat(' ', (4 - strlen($json) % 4) % 4);
+        $glb = pack('a4VV', 'glTF', 2, 20 + strlen($json)) . pack('VV', strlen($json), 0x4E4F534A) . $json;
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $errors = (new template())->validation([
+            'gallery_environment' => 'upload',
+            'gallery_environmentfile' => $this->make_draft('room.glb', $glb),
+            'gallery_title' => ['Skull'],
+            'gallery_mediatype' => ['model'],
+            'gallery_model' => [$this->make_draft('marked.glb', $glb)],
+        ], [], (int)$course->id);
+        foreach (['gallery_environmentfile', 'gallery_model[0]'] as $field) {
+            $this->assertStringContainsString('&lt;b title=&quot;x&quot;&gt;NAME&lt;/b&gt;', $errors[$field]);
+            $this->assertStringNotContainsString('<b', $errors[$field]);
+        }
+    }
+
+    /**
      * Points that cannot be stored (infinite, too large for the question slot, too small to keep)
      * are validation errors, never a failed save.
      */
