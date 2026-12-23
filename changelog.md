@@ -14,7 +14,8 @@ type `vrroomcharacter` (folder `character/`; none is bundled) and new bundled si
 - Guided tours: a person's Tour in the room editor (stops, what is said and waited for, visitors on their own, with the
   guide or taken along, "Counts as a task", "Try the tour"), for one visitor or a whole live room.
 - Directions ("Where is...?"), Lead the way, and a guide's reply about the next open task.
-- Rounds with something to do at each stop (work, wipe, bend, carry), a line in passing, or a person who stays silent.
+- Rounds with something to do at each stop (look, reach, wipe, work, bend, stretch), a thing carried in the hand, a line in
+  passing, or a person who stays silent.
 - Rule actions on people: show, hide and move them, walk there, leave or come in by a door, fast or slowly.
 - Questions of the activity asked in a person's talk, in 3D, in a headset, in the list view and in the editor.
 - Character brains: persona, goals with lead lines, the activity settings Characters (AI or scripted) and Hint button,
@@ -48,7 +49,8 @@ type `vrroomcharacter` (folder `character/`; none is bundled) and new bundled si
 - What is locked names the task that comes first, unless that one is hidden from the student.
 - Unused room files, photos and models go by a daily task after 30 days without use; a save no longer deletes them, and a save
   that names a missing room file is refused.
-- An exhibit's panel opens with Enter or the toolbar's button; a slider keeps the keyboard and is read out in words.
+- Enter at an exhibit opens its panel and puts the keyboard on its first control; Escape closes the panel and goes back to
+  the room. A slider of the number machines that shows a part of a whole is read out in words (3 quarters).
 - A long name stands on two lines over a person's head.
 
 ### Fixed
@@ -68,6 +70,8 @@ type `vrroomcharacter` (folder `character/`; none is bundled) and new bundled si
 - Models without normals get them in the viewer and both editors, instead of black squares.
 - Follow view: the own figure fades when it would fill the view; the camera slips past posts.
 - Live rooms: a character's gestures are seen in the browser that drives the room too, and are not lost when the driver changes.
+- A slider in an exhibit's panel no longer loses the keyboard after each press, nor when a person's line goes away.
+- A person's mouth stops when their line is over, not when the bubble closes.
 - Click walking goes on over shadow strips, and a station clicked from afar opens after a long walk.
 - Rods: a slid rod is stopped by walls and by other rods along its whole way.
 - Story checker: things shown and items given by rules, and openings said between tasks, no longer read as dead ends; a page

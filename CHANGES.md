@@ -20,8 +20,8 @@ and rules can do more; walls can be painted. The upgrade changes the database an
   the whole activity between AI and script.
 - **Talks in a headset.** Point at a person to talk to them on a panel beside their head. Notes, meters and Exit are within
   reach of a hand.
-- **Machines worked by hand.** Handles, wheels and cranks turn and slide by mouse or finger; sliders do the same by keyboard
-  and in the list view. A new set teaches fractions, ratios, decimals and gears. A machine can have goals that count as
+- **Machines worked by hand.** Handles, wheels and cranks turn and slide by mouse or finger; the sliders in the
+  machine's panel do the same by keyboard, and the list view has them too. A new set teaches fractions, ratios, decimals and gears. A machine can have goals that count as
   tasks.
 - **Paint on walls and floors.** Spray can, chalk, brush or marker, with ready-made marks, words and your own pictures.
 - **More for rules.** An action can wait up to 10 seconds, turn a part of a thing or show an item. A rule can answer a thing
@@ -57,6 +57,8 @@ and rules can do more; walls can be painted. The upgrade changes the database an
   tasks use its own exhibit package.
 - **3D models without surface directions** are no longer drawn with black squares.
 - **The follow view** is no longer filled by your own back near a wall, and slips past posts.
+- **Machines and other exhibits with sliders** can be worked by keyboard alone.
+- **A person's mouth** stops when their line is over, not when the bubble closes.
 - **The story checker** raises fewer false alarms.
 
 ## 0.2.8 (2026-12-15) — BETA
