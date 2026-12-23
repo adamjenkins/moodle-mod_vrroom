@@ -44,6 +44,26 @@ const textOf = (row) => String(row.text || '').trim();
 export const openingOf = (entry) => (isObject(entry) && typeof entry.opening === 'string' ? entry.opening : '');
 
 /**
+ * An old goal text as one goal: as it is when it fits, else its first sentence, else as many whole words as fit.
+ *
+ * @param {string} text The text, on one line.
+ * @param {number} maxlength Most characters of a goal.
+ * @returns {string}
+ */
+export const asGoal = (text, maxlength) => {
+    if (text.length <= maxlength) {
+        return text;
+    }
+    const sentence = (text.match(/^.*?(?:[.!?](?=\s|$)|[。！？])/) || [text])[0];
+    if (sentence.length <= maxlength) {
+        return sentence;
+    }
+    const cut = text.slice(0, maxlength + 1);
+    const space = cut.lastIndexOf(' ');
+    return space > 0 ? cut.slice(0, space) : text.slice(0, maxlength);
+};
+
+/**
  * The rows that are goals: those with something written in them.
  *
  * @param {Object[]} rows The rows.
@@ -177,7 +197,7 @@ export const goalRows = (deps) => {
         }
         const draft = {rows: stored, offered: old, touched: false};
         if (!stored.length) {
-            draft.rows.push(newRow(o, opening, old));
+            draft.rows.push(newRow(o, opening, asGoal(old, o.maxlength)));
         }
         own.set(opening, draft);
         return draft;

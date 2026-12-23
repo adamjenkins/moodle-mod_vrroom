@@ -713,6 +713,31 @@ final class editor_manager_test extends \advanced_testcase {
     }
 
     /**
+     * A person whose brain refuses its card: the message names the person and says why, in the brain's own words.
+     */
+    public function test_invalid_brain_card_says_why(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/mod/vrroom/tests/fixtures/character/test_brain.php');
+        $fx = $this->setup_activity();
+        $document = $this->load_document($fx);
+        $document['scenes'][0]['characters'] = [['id' => 'c-ann', 'name' => 'Ann', 'place' => ['position' => [0, 0, 0], 'yaw' => 0],
+            'routine' => ['kind' => 'stand'], 'test' => ['enabled' => true]]];
+        \vrroomcharacter_test\brain::reset();
+        \vrroomcharacter_test\brain::$errors = ['One goal is needed.'];
+        \mod_vrroom\local\character\host::set_brains_for_testing(['test' => new \vrroomcharacter_test\brain()]);
+        try {
+            $this->save_document($fx, $document);
+            $this->fail('saving did not fail.');
+        } catch (\moodle_exception $e) {
+            $this->assertStringContainsString('Ann', $e->a);
+            $this->assertStringContainsString('One goal is needed.', $e->a);
+        } finally {
+            \mod_vrroom\local\character\host::set_brains_for_testing(null);
+            \vrroomcharacter_test\brain::reset();
+        }
+    }
+
+    /**
      * File references must name files of this activity; unused editor uploads are deleted on save.
      */
     public function test_file_references_and_pruning(): void {

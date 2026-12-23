@@ -3222,6 +3222,8 @@ export const createCharacters = (THREE, env) => {
         replies.replaceChildren();
         replynews.textContent = '';
         turn.replies.forEach((label, index) => replies.appendChild(replyButton(turn, index)));
+        // A line nobody asked for: a click on it opens the talk.
+        bubble.classList.toggle('vrroom-npc-line', !!open.line);
         bubble.classList.remove('d-none');
         playLine(person, turn);
         if (turn.lead && (person.lead || (asking && asking.person === person))) {
@@ -3647,7 +3649,39 @@ export const createCharacters = (THREE, env) => {
         walkUpTo(person);
     };
 
+    /**
+     * Go to a character to talk: at once, or walking up to it first where it is too far off.
+     *
+     * @param {Object} person The character.
+     */
+    const talkOrWalkUp = (person) => {
+        const talking = !!open && open.person === person && !open.line;
+        if (!talking && !tour.isOn(String(person.data.id)) && distance(person) > EARSHOT) {
+            endWalkUp();
+            walkUpTo(person);
+        } else {
+            talk(person);
+        }
+    };
+
     close.addEventListener('click', () => closeBubble());
+    // "Come here a second.": the line of somebody nobody asked may stand over a face, their own or another's (a small window, a
+    // phone), so a click or tap on it is one on whoever stands behind it near enough to talk to, else on the one who says it.
+    // The replies of an open talk are its buttons: there its words do nothing.
+    bubble.addEventListener('click', (e) => {
+        if (!open || !open.line || e.target.closest('button')) {
+            return;
+        }
+        const talks = (person) => !!(person.data.dialogue || person.data.brain);
+        const box = env.canvas.getBoundingClientRect();
+        const behind = characterAt({x: (e.clientX - box.left) / box.width * 2 - 1, y: 1 - (e.clientY - box.top) / box.height * 2});
+        const person = behind && talks(behind.person) && distance(behind.person) <= EARSHOT ? behind.person : open.person;
+        if (talks(person)) {
+            talkOrWalkUp(person);
+        } else {
+            closeBubble();
+        }
+    });
     const onKey = (e) => {
         if (!open) {
             return;
@@ -4240,11 +4274,8 @@ export const createCharacters = (THREE, env) => {
             const d = raycaster.ray.direction;
             if (repeat && typeof env.poke === 'function') {
                 env.poke(person.data.id, person.avatar, at.toArray(), [d.x, d.y, d.z]);
-            } else if (!talking && !tour.isOn(String(person.data.id)) && distance(person) > EARSHOT) {
-                endWalkUp();
-                walkUpTo(person);
             } else {
-                talk(person);
+                talkOrWalkUp(person);
             }
             return true;
         },

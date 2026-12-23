@@ -204,6 +204,17 @@ test('an old goal text stands in the first row, and becomes a list only with a c
     assert.equal(e.person().goal, 'Asks for\nthe key', 'what the old field held stays');
 });
 
+test('an old goal text too long for one goal: its first sentence stands in the row, and nothing is said to be wrong', async() => {
+    const first = 'Orders a hot drink politely.';
+    const long = `${first} ${'Then pays for it and says thank you. '.repeat(6)}`;
+    const e = await editor({goal: long, ai: {enabled: true}});
+    assert.equal(e.texts()[0].value, first);
+    assert.ok(!e.shows(STRINGS.editorgoallong.replace('{$a}', '120')), 'too long, before anything is touched');
+    assert.equal(e.goals(), undefined, 'nothing is stored before a change');
+    const words = await editor({goal: 'orders a drink and '.repeat(20), ai: {enabled: true}});
+    assert.ok(words.texts()[0].value.length <= 120 && /(orders|a|drink|and)$/.test(words.texts()[0].value), 'cut between words');
+});
+
 test('the last goal emptied: no list is stored, and the form says one is needed', async() => {
     const e = await editor({ai: {enabled: true, goals: [{id: 'g1', text: 'Asks'}]}});
     e.write(e.texts()[0], '');

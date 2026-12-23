@@ -1815,7 +1815,13 @@ final class editor_manager {
             $a = (object)['item' => get_string($itemstring, 'mod_vrroom'), 'name' => $name, 'field' => $fieldlabel,
                 'room' => is_array($scene) ? self::label($scene['name'] ?? '', $context) : ''];
             $key = 'erroreditorinvaliditem' . ($a->room !== '' ? 'room' : '') . ($fieldlabel !== '' ? 'field' : '');
-            return get_string($key, 'mod_vrroom', $a);
+            $said = get_string($key, 'mod_vrroom', $a);
+            if ($m[2] === 'characters' && $field === '' && is_array($item)) {
+                // What a brain says about its own card is written for teachers.
+                $why = \mod_vrroom\local\character\host::validate_character($item, '');
+                $said .= $why ? ' ' . ltrim($why[0], ': ') : '';
+            }
+            return $said;
         }
         return null;
     }
