@@ -312,3 +312,42 @@ test('the source reads the places as each line is sent, and its turn is checked 
     await settle();
     assert.deepEqual(seen.turns.map((t) => t.point), [undefined, 'a', 'b']);
 });
+
+test('a voice is never let go while it still sounds: it has time to come late, and is stopped when its time is over', async() => {
+    const timers = [];
+    const fake = {setTimeout: (fn, ms) => timers.push({fn, ms}), clearTimeout: (id) => {
+        if (timers[id - 1]) {
+            timers[id - 1].fn = () => undefined;
+        }
+    }};
+    let hushed = 0;
+    const ends = [];
+    const c = conversation({start: () => ({text: 'Hi'}), say: () => ({text: 'Yes'}), hush: () => hushed++,
+        speak: () => new Promise((resolve) => ends.push(resolve))}, {options: {timers: fake}});
+    c.talk.begin();
+    await settle();
+    const speak = () => {
+        const over = {is: false};
+        c.talk.speak(c.turns[0]).then(() => {
+            over.is = true;
+            return undefined;
+        });
+        return Object.assign(over, {timer: timers.at(-1)});
+    };
+    const first = speak();
+    assert.ok(first.timer.ms >= 60000, 'a late voice: ' + first.timer.ms);
+    first.timer.fn();
+    await settle();
+    assert.deepEqual([first.is, hushed], [true, 1], 'let go, and silent');
+    // One that has ended is not stopped again, nor does an old one's time stop the next.
+    speak();
+    ends[1]();
+    await settle();
+    assert.equal(hushed, 1);
+    const third = speak();
+    speak();
+    third.timer.fn();
+    await settle();
+    assert.equal(hushed, 1, 'the newer one speaks on');
+    c.talk.close();
+});

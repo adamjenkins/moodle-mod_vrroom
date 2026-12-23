@@ -41,8 +41,10 @@ import {cleanGlitch} from 'vrroomruntime_builtin/glitch';
 export const TIMEOUT = 45000;
 /** @var {number} How long (ms) a recording (listen()) may take. */
 export const LISTEN_TIMEOUT = 60000;
-/** @var {number} How long (ms) speaking a turn may take before it is let go. */
-export const SPEAK_TIMEOUT = 30000;
+/** @var {number} How long (ms) speaking a turn may take before it is stopped: in a busy class a voice comes late, part by part. */
+export const SPEAK_TIMEOUT = 90000;
+/** @var {number} How long (ms) others may be first before the character asks for a moment. */
+export const MOMENT_AFTER = 8000;
 /** @var {number} The most characters of a student's line sent (the web service takes at most 1000). */
 export const MAX_SAY = 1000;
 /** @var {number} The most characters of a hint shown. */
@@ -349,9 +351,11 @@ export const cleanLine = (text) => Array.from(String(text === null || text === u
  * A conversation with one brain's source.
  *
  * @param {Object} options {load() → Promise of the brain's AMD module, config (its launch config), context ({cmid,
- *     attemptid, characterid, sceneid, name, preview, places()}; the source gets it with hold(promise) added),
+ *     attemptid, characterid, sceneid, name, preview, places()}; the source gets it with hold(promise) and waiting() added:
+ *     others are first, told again and again while it is so),
  *     pointable() (the ids of the places offered for this turn), onTurn(turn),
- *     onFail(error, stage ('start' or 'say')), onBusy(busy) (optional), timers (optional, {setTimeout, clearTimeout}),
+ *     onFail(error, stage ('start' or 'say')), onBusy(busy) (optional), onMoment() (optional: the student has
+ *     waited MOMENT_AFTER because others are first; once for each line), timers (optional, {setTimeout, clearTimeout}),
  *     timeout (optional ms)}
  * @returns {Object} {begin(), say(text) → bool (sent), close(), canListen(), listen() → Promise<string>, stopListening(),
  *     speak(turn) → Promise, over when it was heard, or null, hush() (the room's sound was switched off), isBusy(), isDone()}
@@ -367,8 +371,15 @@ export const createFreeTalk = (options) => {
     let done = false;
     let failed = false;
 
+    // Since when the student waits for an answer, and whether they were asked for a moment.
+    let since = 0;
+    let asked = false;
+    let speeches = 0;
+
     const setBusy = (on) => {
         busy = on;
+        since = Date.now();
+        asked = false;
         if (typeof options.onBusy === 'function' && !closed) {
             options.onBusy(on);
         }
@@ -390,6 +401,15 @@ export const createFreeTalk = (options) => {
         failed = true;
         closeSource();
         options.onFail(error, stage);
+    };
+    const othersFirst = () => {
+        if (!busy || asked || closed || failed || Date.now() - since < MOMENT_AFTER) {
+            return;
+        }
+        asked = true;
+        if (typeof options.onMoment === 'function') {
+            options.onMoment();
+        }
     };
     const tellCounted = (name) => {
         if (name && typeof options.onCounted === 'function') {
@@ -416,7 +436,8 @@ export const createFreeTalk = (options) => {
                     if (!module || typeof module.createSource !== 'function') {
                         throw new Error('The brain module has no createSource()');
                     }
-                    const context = Object.assign({}, options.context || {}, {hold: (promise) => clock.hold(promise)});
+                    const context = Object.assign({}, options.context || {}, {hold: (promise) => clock.hold(promise),
+                        waiting: othersFirst});
                     return timed(() => module.createSource(options.config || {}, context));
                 })
                 .then((made) => {
@@ -495,7 +516,18 @@ export const createFreeTalk = (options) => {
             } catch (e) {
                 return null;
             }
-            return withTimeout(speaking, SPEAK_TIMEOUT, timers).catch(() => undefined);
+            const mine = ++speeches;
+            let over = false;
+            const heard = Promise.resolve(speaking).catch(() => undefined).then(() => {
+                over = true;
+                return undefined;
+            });
+            return withTimeout(heard, SPEAK_TIMEOUT, timers).catch(() => {
+                // Never let go while it may still sound: the next voice would speak over it, and the sound switch not reach it.
+                if (!over && mine === speeches && !closed) {
+                    this.hush();
+                }
+            });
         },
         hush() {
             if (source && typeof source.hush === 'function') {

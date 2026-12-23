@@ -77,6 +77,7 @@ $string['charactergoalsone'] = '{$a->met} of {$a->total} goal';
 $string['characterhint'] = 'Hint: {$a}';
 $string['characterlistening'] = 'Listening…';
 $string['charactermic'] = 'Speak';
+$string['charactermoment'] = 'One moment, please.';
 $string['characternotcounted'] = 'Something went wrong, so your talk with {$a} did not count. Please talk to {$a} again.';
 $string['characterprogress'] = 'Progress towards the goal of this conversation';
 $string['characterreplies'] = 'Your answer';

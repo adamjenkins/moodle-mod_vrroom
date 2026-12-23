@@ -29,7 +29,7 @@ import assert from 'node:assert/strict';
 import {El} from './support/bubblepage.mjs';
 
 globalThis.vrroomTestStrings = {charactergoals: '{met} of {total} goals', charactergoalsone: '{met} of {total} goal',
-    characterhint: 'Hint: {hint}'};
+    characterhint: 'Hint: {hint}', characterthinking: 'Thinking', charactermoment: 'One moment, please.'};
 const THREE = await import('../../runtime/builtin/amd/src/three.js');
 const {besideHint, bubbleCovers, createCharacters, placeBubble, TALK_HINT} =
     await import('../../runtime/builtin/amd/src/characters.js');
@@ -96,7 +96,10 @@ const inroom = async(turns) => {
         announce: (text) => room.announced.push(text), record: noop, isXr: () => false, onPosts: noop,
         loadModel: () => Promise.resolve({createAvatar: () => ({group: new THREE.Group(), setPose: noop, update: noop,
             lookAt: noop, dispose: noop, setTalking: noop})}),
-        loadBrain: () => Promise.resolve({createSource: () => ({start: next, say: next})}),
+        loadBrain: () => Promise.resolve({createSource: (config, context) => {
+            room.context = context;
+            return {start: next, say: next};
+        }}),
         brainEnded: (id) => room.ended.push(id),
         hint: (text, dismissed) => {
             room.hints.push(text);
@@ -226,8 +229,10 @@ const inlist = async(turns) => {
     const left = turns.slice();
     const next = () => Promise.resolve(left.shift());
     const list = {box: new El('div'), ends: [], over: 0};
-    createListFree({box: list.box, load: () => Promise.resolve({createSource: () => ({start: next, say: next})}), config: {},
-        context: {}, words: {thinking: 'Thinking', send: 'Send', saybox: 'Words', progress: 'Progress', close: 'Close', ...words},
+    createListFree({box: list.box, load: () => Promise.resolve({createSource: (config, context) => {
+        list.context = context;
+        return {start: next, say: next};
+    }}), config: {}, context: {}, words: {thinking: 'Thinking', moment: 'One moment, please.', send: 'Send', saybox: 'Words', progress: 'Progress', close: 'Close', ...words},
         onEnd: (ending) => list.ends.push(ending), onOver: () => list.over++, onFail: (error) => assert.fail(error)});
     await settled();
     list.part = (what) => list.box.querySelector(what);
@@ -265,4 +270,59 @@ test('the list view without goals is as it was', async() => {
     assert.equal(list.part('.progress').attributes['aria-valuenow'], '50');
     await list.say('Here');
     assert.deepEqual([list.ends, list.over], [['goal'], 0]);
+});
+
+/**
+ * A line said to somebody while others are before one: the brain's source tells of it at these seconds.
+ *
+ * @param {Object} t The test's context.
+ * @param {Object} talk inroom()'s or inlist()'s.
+ * @param {number[]} seconds After the line was said.
+ * @param {Function} look Called after each.
+ */
+const queue = async(t, talk, seconds, look) => {
+    const from = 1e12;
+    let now = from;
+    const mocked = t.mock.method(Date, 'now', () => now);
+    await talk.say('A latte, please');
+    seconds.forEach((s) => {
+        now = from + s * 1000;
+        talk.context.waiting();
+        look(s);
+    });
+    mocked.mock.restore();
+};
+
+test('others are first: the person asks for a moment after some 8 seconds, once, and the answer takes its place', async(t) => {
+    let answer = null;
+    const room = await inroom([{text: 'Hello.'}, new Promise((resolve) => {
+        answer = resolve;
+    })]);
+    assert.equal(typeof room.context.waiting, 'function');
+    const seen = [];
+    await queue(t, room, [5, 7, 9, 11], () => seen.push(room.part('text').textContent));
+    assert.deepEqual(seen, ['Hello.', 'Hello.', 'One moment, please.', 'One moment, please.']);
+    assert.deepEqual(room.announced, ['Sam: Hello.', 'Sam: One moment, please.'], 'said to a screen reader once');
+    assert.equal(room.part('status').textContent, 'Thinking', 'the usual sign stays');
+    answer({text: 'Here you are.'});
+    await settled();
+    assert.equal(room.part('text').textContent, 'Here you are.');
+    room.context.waiting();
+    assert.equal(room.part('text').textContent, 'Here you are.', 'nobody waits any more');
+    room.c.close();
+});
+
+test('others are first, in the list view: the same words, where the person\'s words stand', async(t) => {
+    let answer = null;
+    const list = await inlist([{text: 'Hello.'}, new Promise((resolve) => {
+        answer = resolve;
+    })]);
+    assert.equal(typeof list.context.waiting, 'function');
+    const seen = [];
+    await queue(t, list, [6, 9], () => seen.push(list.box.textContent.includes('One moment, please.')));
+    assert.deepEqual(seen, [false, true]);
+    assert.ok(list.box.textContent.includes('Thinking'));
+    answer({text: 'Here you are.'});
+    await settled();
+    assert.equal(list.box.textContent.includes('One moment, please.'), false);
 });

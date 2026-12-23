@@ -1061,7 +1061,7 @@ export const start = (root, session, config) => {
     // The people a character brain runs here (their launch config), and their free conversations (listfree.js).
     const brains = new Map();
     const freetalks = new Map();
-    const freewords = {thinking: '', send: '', saybox: '', progress: '', close: ''};
+    const freewords = {thinking: '', moment: '', send: '', saybox: '', progress: '', close: ''};
     // Somebody a rule sends off on foot (onfoot.js): the list says it.
     const footwords = {walks: '', walksto: '', leaves: '', comes: ''};
     Object.keys(footwords).forEach((key) => getString('person' + key, 'vrroomruntime_builtin',
@@ -1070,6 +1070,10 @@ export const start = (root, session, config) => {
         return undefined;
     }).catch((e) => Log.debug(e)));
     loadGoalWords(getStrings).then((loaded) => Object.assign(freewords, loaded)).catch((e) => Log.debug(e));
+    getString('charactermoment', 'vrroomruntime_builtin').then((word) => {
+        freewords.moment = word;
+        return undefined;
+    }).catch((e) => Log.debug(e));
     getString('closebuttontitle', 'core').then((word) => {
         freewords.close = word;
         return undefined;

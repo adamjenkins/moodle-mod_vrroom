@@ -1183,7 +1183,7 @@ export const createCharacters = (THREE, env) => {
     tail.className = 'vrroom-npc-tail d-none';
     tail.setAttribute('aria-hidden', 'true');
     bubble.append(close, waitsign, heading, note, text, replies, replynews, free);
-    const words = {thinking: '', listening: ''};
+    const words = {thinking: '', listening: '', moment: ''};
     const glitchwords = glitchWords();
     const goalwords = {};
     loadGoalWords(getStrings).then((loaded) => Object.assign(goalwords, loaded)).catch((e) => Log.debug(e));
@@ -1194,9 +1194,11 @@ export const createCharacters = (THREE, env) => {
     const placewords = {};
     loadWords(getStrings).then((loaded) => Object.assign(placewords, loaded)).catch((e) => Log.debug(e));
     getStrings(['characterthinking', 'charactersend', 'charactermic', 'charactersaybox', 'charactercontinue',
-        'characterprogress', 'characterlistening'].map((key) => ({key: key, component: 'vrroomruntime_builtin'})))
-        .then(([thinking, send, mic, sayboxlabel, cont, progresslabel, listening]) => {
+        'characterprogress', 'characterlistening', 'charactermoment'].map((key) => ({key: key,
+            component: 'vrroomruntime_builtin'})))
+        .then(([thinking, send, mic, sayboxlabel, cont, progresslabel, listening, moment]) => {
             words.thinking = thinking;
+            words.moment = moment;
             words.listening = listening;
             saybutton.textContent = send;
             micbutton.textContent = mic;
@@ -3581,6 +3583,14 @@ export const createCharacters = (THREE, env) => {
             onBusy: (busy) => {
                 if (open === convo) {
                     freeWaiting(busy);
+                }
+            },
+            onMoment: () => {
+                if (open === convo && words.moment) {
+                    text.textContent = words.moment;
+                    if (env.announce) {
+                        env.announce(person.name + ': ' + words.moment);
+                    }
                 }
             },
             onTurn: (turn) => {

@@ -32,7 +32,7 @@ import {writeGlitch} from 'vrroomruntime_builtin/glitch';
  * Start the conversation in a person's box of the list.
  *
  * @param {Object} options {box (the element to draw in, a live region), load() → Promise of the brain's module, config,
- *     context (freetalk.js), words {thinking, send, saybox, progress, close, and loadGoalWords()'s},
+ *     context (freetalk.js), words {thinking, moment, send, saybox, progress, close, and loadGoalWords()'s},
  *     glitchwords (glitch.js glitchWords()),
  *     onCounted(name) (a strategy the server counted), onEnd(ending) ('goal' or 'effort'),
  *     onOver() (the talk is over without an ending: nothing to record),
@@ -141,6 +141,10 @@ export const createListFree = (options) => {
         onBusy: (busy) => {
             status.textContent = busy ? words.thinking : '';
             taking(!busy);
+        },
+        onMoment: () => {
+            // (The box is a live region: read out.)
+            said.textContent = words.moment || said.textContent;
         },
         onCounted: options.onCounted,
         onTurn: (turn) => {
