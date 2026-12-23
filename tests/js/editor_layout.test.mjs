@@ -223,6 +223,32 @@ test('bug: several surroundings tried one after the other: back in the first, al
     assert.deepEqual(withoutRoom(scene), cell);
 });
 
+test('bug: the animals a teacher placed come inside new surroundings, and stand where they stood back in the first', () => {
+    const scene = galleryRoom();
+    const {max} = boundsOf(scene);
+    const far = [max[0] - 0.5, 0, max[2] - 0.5];
+    scene.creatures = [
+        {template: 'cat', coat: 'surprise'},
+        {kind: 'dog', position: far.slice(), coat: 'shiba'},
+        {kind: 'parrot', position: [0, 0, 0], perches: [[max[0] - 0.4, 1.5, 0]], coat: 'green'},
+    ];
+    const before = withoutRoom(scene);
+    const go = trying(scene);
+    go('cell');
+    const inside = ([x, , z]) => x >= -1.5 && x <= 1 && z >= -1 && z <= 1.5;
+    assert.ok(inside(scene.creatures[1].position), `the dog at ${scene.creatures[1].position}`);
+    assert.ok(inside(scene.creatures[2].perches[0]), `the perch at ${scene.creatures[2].perches[0]}`);
+    go('kitchen');
+    go('gallery');
+    assert.deepEqual(withoutRoom(scene), before);
+    // One the teacher has moved since stays where they put it, as far as it is inside.
+    go('cell');
+    scene.creatures[1].position = [0.1, 0, 0.1];
+    go('gallery');
+    assert.deepEqual(scene.creatures[1].position, [0.1, 0, 0.1]);
+    assert.deepEqual(scene.creatures[2], before.creatures[2]);
+});
+
 test('bug: surroundings without bounds are remembered too: the start point goes back', () => {
     const scene = galleryRoom();
     const before = withoutRoom(scene);

@@ -349,8 +349,18 @@ const looksOf = (person) => (patrolOf(person) || []).map((point, i) => {
 const peopleOf = (scene) => list(scene.characters).filter((c) => c && c.id && c.place && isVector(c.place.position));
 
 /**
+ * The animals the scene places itself, by a key of their own (they have no id): their turn in the list and their kind.
+ *
+ * @param {Object} scene Scene.
+ * @returns {Array<{key: string, animal: Object}>}
+ */
+const animalsOf = (scene) => list(scene.creatures)
+    .map((animal, i) => ({key: `animal:${i}:${animal && animal.kind}`, animal: animal}))
+    .filter(({animal}) => animal && animal.kind && isVector(animal.position));
+
+/**
  * Where everything of a room is, people included: {'<kind>:<id>': {position, yaw} or, for a person, {position, place, points,
- * looks}}.
+ * looks}, for an animal {position, points (its further perches)}}.
  *
  * @param {Object} scene Scene.
  * @returns {Object}
@@ -361,6 +371,9 @@ const layoutOf = (scene) => {
         const points = patrolOf(person);
         out[`character:${person.id}`] = {position: person.place.position.map(Number), place: {...person.place},
             points: points ? points.map((point) => point.map(Number)) : null, looks: looksOf(person)};
+    });
+    animalsOf(scene).forEach(({key, animal}) => {
+        out[key] = {position: animal.position.map(Number), points: list(animal.perches).map((perch) => perch.map(Number))};
     });
     return out;
 };
@@ -381,6 +394,16 @@ const sameSpot = (a, b) => {
 };
 
 /**
+ * Whether something remembered still stands where the editor put it.
+ *
+ * @param {Object} back An entry of the memory: {placements, left}.
+ * @param {Object} now layoutOf() the scene.
+ * @param {string} key The thing's key.
+ * @returns {boolean}
+ */
+const isUntouched = (back, now, key) => !!back.placements[key] && list(back.left[key]).some((place) => sameSpot(place, now[key]));
+
+/**
  * Put back what still stands where the editor put it (changes the scene).
  *
  * @param {Object} scene Scene.
@@ -389,7 +412,7 @@ const sameSpot = (a, b) => {
  * @returns {Object[]} What was put back.
  */
 const putBack = (scene, back, now) => {
-    const untouched = (key) => !!back.placements[key] && list(back.left[key]).some((place) => sameSpot(place, now[key]));
+    const untouched = (key) => isUntouched(back, now, key);
     const restored = [];
     placedThings(scene).forEach(({kind, object}) => {
         const key = `${kind}:${object.id}`;
@@ -480,6 +503,29 @@ const fitPeople = (scene, oldbounds, bounds, kept) => {
 };
 
 /**
+ * Put the animals back where they were in these surroundings, or bring those outside them inside (changes the scene). They
+ * have no names, so the note to the teacher does not list them.
+ *
+ * @param {Object} scene Scene.
+ * @param {Object|null} oldbounds The old bounds.
+ * @param {Object|null} bounds The new ones, or null (anything goes).
+ * @param {Object|null} back What is remembered of these surroundings: {placements, left}.
+ * @param {Object|null} now layoutOf() the scene before the switch.
+ */
+const fitAnimals = (scene, oldbounds, bounds, back, now) => {
+    const fitted = (point, kind) => (bounds && clampPoint(point, bounds, insetFor(kind)).clamped
+        ? clampPoint(mapPoint(point, oldbounds, bounds), bounds, insetFor(kind)).point : point);
+    animalsOf(scene).forEach(({key, animal}) => {
+        const then = back && isUntouched(back, now, key) ? back.placements[key] : null;
+        animal.position = then ? then.position.slice() : fitted(animal.position, 'character');
+        if (list(animal.perches).length) {
+            animal.perches = then ? then.points.map((perch) => perch.slice())
+                : animal.perches.map((perch) => fitted(perch, 'prop'));
+        }
+    });
+};
+
+/**
  * Fit a room's contents to new surroundings (changes the scene; its environment is already the new one).
  *
  * The first start point goes to the new surroundings' own start (when they have one). Every other
@@ -505,6 +551,7 @@ export const fitToEnvironment = (scene, oldbounds, start, options = {}) => {
     if (back) {
         result.restored = putBack(scene, back, before);
     }
+    fitAnimals(scene, oldbounds, bounds, back, before);
     const kept = new Set(result.restored);
     const spawns = list(scene.spawn);
     if (start && isVector(start.position) && spawns.length && spawns[0] && !kept.has(spawns[0])) {
