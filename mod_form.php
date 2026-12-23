@@ -760,14 +760,14 @@ class mod_vrroom_mod_form extends moodleform_mod {
                 get_string('packagedownload', 'vrroom'),
                 ['aria-label' => get_string('packagedownload', 'vrroom') . ': ' . $title]
             );
-            if ($canlicence) {
+            if ($canlicence && $row->readable) {
                 $links .= ' · ' . html_writer::link(
                     new moodle_url('/mod/vrroom/packagelicence.php', ['id' => $row->id]),
                     get_string('packagelicencechange', 'vrroom'),
                     ['aria-label' => get_string('packagelicencechange', 'vrroom') . ': ' . $title]
                 );
             }
-            return html_writer::tag('li', $title . ' ' . $links);
+            return html_writer::tag('li', $title . package_store::unreadable_mark($row) . ' ' . $links);
         }, array_values($rows));
         $mform->addElement(
             'static',

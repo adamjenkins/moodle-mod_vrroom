@@ -159,6 +159,11 @@ final class world_reader {
         if ($this->errors) {
             return ['errors' => $this->errors] + $result;
         }
+        // Its rooms are unpacked, packed again each as a package of its own, and read from that.
+        if (!package_limits::fits(3 * array_sum($entries), $workdir)) {
+            $this->fail('', '', get_string('pkgread_nospace', 'mod_vrroom', display_size(3 * array_sum($entries))));
+            return ['errors' => $this->errors] + $result;
+        }
         $files = $this->extract($zip, $entries, $workdir);
         if ($this->errors) {
             return ['errors' => $this->errors] + $result;

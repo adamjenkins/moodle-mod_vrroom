@@ -117,6 +117,10 @@ final class package_reader {
         if ($this->errors) {
             return ['errors' => $this->errors] + $result;
         }
+        if (!package_limits::fits(array_sum($entries), $workdir)) {
+            $this->fail('', '', get_string('pkgread_nospace', 'mod_vrroom', display_size(array_sum($entries))));
+            return ['errors' => $this->errors] + $result;
+        }
         $files = $this->extract($zip, $entries, $workdir);
         if ($this->errors) {
             return ['errors' => $this->errors] + $result;
@@ -127,6 +131,11 @@ final class package_reader {
         }
         [$package, $content, $texts] = $this->package($files, $stats);
         $exhibit = ($package['kind'] ?? null) === 'exhibit';
+        // What is stored of it, with room for the keys the store adds (package_store::manifest()).
+        $description = json_encode([$package, $content, $texts, package_store::stored_stats($stats)], package_store::JSON_FLAGS);
+        if (!$this->errors && strlen((string)$description) > package_limits::DESCRIPTION - 1024) {
+            $this->fail('', '', get_string('pkgread_descriptionlarge', 'mod_vrroom', display_size(package_limits::DESCRIPTION)));
+        }
         return ['ok' => !$this->errors, 'errors' => $this->errors, 'warnings' => $this->warnings, 'package' => $package,
             'room' => $exhibit ? [] : $content, 'exhibit' => $exhibit ? $content : null,
             'texts' => $texts, 'files' => $files, 'stats' => $stats];
@@ -206,9 +215,13 @@ final class package_reader {
             }
             $declared = (int)($stat['size'] ?? 0);
             $packed = (int)($stat['comp_size'] ?? 0);
-            // No size limit: only the zip-bomb guard (package_limits).
+            // No size limit on content: only the zip-bomb guard, and what describes the package (package_limits).
             if ($declared > 0 && ($packed === 0 || $declared / $packed > package_limits::RATIO)) {
                 $this->fail($name, '', get_string('pkgread_ratio', 'mod_vrroom', package_limits::RATIO));
+                continue;
+            }
+            if (self::type_of($name) === 'json' && $declared > package_limits::DESCRIPTION) {
+                $this->fail($name, '', get_string('pkgread_jsonlarge', 'mod_vrroom', display_size(package_limits::DESCRIPTION)));
                 continue;
             }
             $entries[$name] = $declared;

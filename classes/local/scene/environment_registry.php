@@ -207,6 +207,9 @@ final class environment_registry {
     /** @var array|null Parsed manifests: pack => ['dir' => string, 'rooms' => id => room, 'errors' => string[]]. */
     private static ?array $packs = null;
 
+    /** @var array Uploaded packages already read, as packs: row id => pack info, or null when there is none. */
+    private static array $uploaded = [];
+
     /** @var array|null PHPUnit only: pack => dir replacing discovery. */
     private static ?array $testpacks = null;
 
@@ -226,10 +229,7 @@ final class environment_registry {
         foreach (presets::get_all() as $id => $preset) {
             $all[$id] = self::preset_def($id, $preset);
         }
-        foreach (self::get_packs() as $pack => $info) {
-            if (!self::offered($info, $vrroomid)) {
-                continue;
-            }
+        foreach (self::offered_packs($vrroomid) as $pack => $info) {
             foreach ($info['rooms'] as $room => $raw) {
                 $all["{$pack}/{$room}"] = self::pack_def($pack, $room, $raw, $info['dir']);
             }
@@ -308,11 +308,11 @@ final class environment_registry {
      * @return array|null the definition, or null when the pack or the room is not installed
      */
     public static function get_pack_room(string $pack, string $room, ?int $vrroomid = null): ?array {
-        $packs = self::get_packs();
-        if (!isset($packs[$pack]['rooms'][$room]) || ($vrroomid !== null && !self::offered($packs[$pack], $vrroomid))) {
+        $info = self::get_pack($pack);
+        if (!isset($info['rooms'][$room]) || ($vrroomid !== null && !self::offered($info, $vrroomid))) {
             return null;
         }
-        return self::pack_def($pack, $room, $packs[$pack]['rooms'][$room], $packs[$pack]['dir']);
+        return self::pack_def($pack, $room, $info['rooms'][$room], $info['dir']);
     }
 
     /**
@@ -523,10 +523,7 @@ final class environment_registry {
             $bycategory = array_fill_keys(self::CATEGORIES, []);
             $library = [];
             $own = [];
-            foreach (self::get_packs() as $pack => $info) {
-                if (!self::offered($info, $vrroomid) && "{$pack}/" !== substr((string)$keep, 0, strlen($pack) + 1)) {
-                    continue;
-                }
+            foreach (self::offered_packs($vrroomid, $keep) as $pack => $info) {
                 foreach ($info['rooms'] as $room => $raw) {
                     $name = self::room_name($pack, $room, $raw);
                     if (!isset($info['package'])) {
@@ -578,12 +575,12 @@ final class environment_registry {
      * @return array|null ['path' => absolute path, 'mimetype' => string], or null
      */
     public static function get_file(string $pack, string $room, string $filename): ?array {
-        $packs = self::get_packs();
-        if (!isset($packs[$pack]['rooms'][$room])) {
+        $info = self::get_pack($pack);
+        if (!isset($info['rooms'][$room])) {
             return null;
         }
-        $raw = $packs[$pack]['rooms'][$room];
-        $dir = $packs[$pack]['dir'];
+        $raw = $info['rooms'][$room];
+        $dir = $info['dir'];
         if ($filename === self::MODEL_NAME) {
             $path = self::inside($dir, $raw['file']);
             return $path === null ? null : ['path' => $path, 'mimetype' => 'model/gltf-binary'];
@@ -625,10 +622,10 @@ final class environment_registry {
      * @return \moodle_url
      */
     public static function file_url(string $pack, string $room, string $filename): \moodle_url {
-        $packs = self::get_packs();
-        if (isset($packs[$pack]['package'])) {
+        $info = self::get_pack($pack);
+        if (isset($info['package'])) {
             // An uploaded package: served from the File API, its hash in the address so it caches for good.
-            $package = $packs[$pack]['package'];
+            $package = $info['package'];
             return \moodle_url::make_file_url(
                 '/mod/vrroom/packagefile.php',
                 '/' . $package['id'] . '/' . substr($package['sha256'], 0, 16) . '/' . $filename
@@ -684,8 +681,7 @@ final class environment_registry {
      * @return int the pack's version, 0 when not installed (1 for a PHPUnit test pack without one)
      */
     public static function get_revision(string $pack): int {
-        $packs = self::get_packs();
-        if (!isset($packs[$pack])) {
+        if (self::get_pack($pack) === null) {
             return 0;
         }
         $version = (int)get_config(self::component($pack), 'version');
@@ -816,6 +812,7 @@ final class environment_registry {
      */
     public static function reset_caches(): void {
         self::$packs = null;
+        self::$uploaded = [];
         self::$reported = false;
     }
 
@@ -868,10 +865,6 @@ final class environment_registry {
                 : self::parse_manifest($json, (string)$name, $dir);
             $packs[(string)$name] = ['dir' => $dir] + $parsed;
         }
-        // Uploaded room packages (.vrpack), checked when they were uploaded: packs named pkg<id>.
-        if (self::$testpacks === null) {
-            $packs += self::package_packs();
-        }
         ksort($packs, SORT_STRING);
         self::$packs = $packs;
         return self::$packs;
@@ -885,11 +878,11 @@ final class environment_registry {
      * @return array|null ['raw' => manifest room, 'dir' => string, 'component' => string], or null
      */
     public static function raw_pack_room(string $pack, string $room): ?array {
-        $packs = self::get_packs();
-        if (!isset($packs[$pack]['rooms'][$room]) || empty($packs[$pack]['dir'])) {
+        $info = self::get_pack($pack);
+        if (!isset($info['rooms'][$room]) || empty($info['dir'])) {
             return null;
         }
-        return ['raw' => $packs[$pack]['rooms'][$room], 'dir' => $packs[$pack]['dir'], 'component' => self::component($pack)];
+        return ['raw' => $info['rooms'][$room], 'dir' => $info['dir'], 'component' => self::component($pack)];
     }
 
     /**
@@ -906,29 +899,78 @@ final class environment_registry {
     }
 
     /**
-     * The uploaded room packages as packs: 'pkg<id>' => ['dir' => '', 'rooms' => [id => room], 'errors' => [],
-     * 'package' => ['id', 'vrroomid', 'sha256', 'texts']]. None while the table does not exist yet (an upgrade).
+     * One pack: an installed one, or an uploaded room package (pkg<id>), of which only its own row is read.
      *
+     * @param string $pack pack name
+     * @return array|null as get_packs() has them, an uploaded one with 'package' (package_info()); null when there is none
+     */
+    private static function get_pack(string $pack): ?array {
+        $packs = self::get_packs();
+        if (isset($packs[$pack])) {
+            return $packs[$pack];
+        }
+        if (self::$testpacks !== null || preg_match('/^' . self::PACKAGE_PREFIX . '([1-9]\d{0,17})\z/', $pack, $m) !== 1) {
+            return null;
+        }
+        $id = (int)$m[1];
+        if (!array_key_exists($id, self::$uploaded)) {
+            try {
+                $row = \mod_vrroom\local\packages\package_store::get($id);
+            } catch (\dml_exception $e) {
+                // The table does not exist yet (an upgrade).
+                return null;
+            }
+            self::$uploaded[$id] = $row && $row->kind === 'room' ? self::package_info($row) : null;
+        }
+        return self::$uploaded[$id];
+    }
+
+    /**
+     * The packs whose rooms an activity is offered: the installed ones, the site library's room packages and the
+     * activity's own (offered()).
+     *
+     * @param int $vrroomid the activity, or 0
+     * @param string|null $keep a room key whose pack is listed too
+     * @return array pack name => pack info, by name
+     */
+    private static function offered_packs(int $vrroomid, ?string $keep = null): array {
+        $packs = self::get_packs();
+        if (self::$testpacks === null) {
+            try {
+                foreach (\mod_vrroom\local\packages\package_store::rooms($vrroomid) as $row) {
+                    self::$uploaded[(int)$row->id] = self::package_info($row);
+                    $packs += [self::PACKAGE_PREFIX . $row->id => self::$uploaded[(int)$row->id]];
+                }
+            } catch (\dml_exception $e) {
+                // The table does not exist yet (an upgrade).
+                return $packs;
+            }
+        }
+        $kept = $keep === null ? null : self::split_key($keep);
+        if ($kept !== null && !isset($packs[$kept[0]]) && ($info = self::get_pack($kept[0])) !== null) {
+            $packs[$kept[0]] = $info;
+        }
+        ksort($packs, SORT_STRING);
+        return $packs;
+    }
+
+    /**
+     * An uploaded room package as a pack: ['dir' => '', 'rooms' => [id => room], 'errors' => [], 'package' => ['id',
+     * 'vrroomid', 'sha256', 'texts', 'title']]. One whose manifest cannot be read has no rooms.
+     *
+     * @param \stdClass $row package_store::get()'s row
      * @return array
      */
-    private static function package_packs(): array {
-        try {
-            $rows = \mod_vrroom\local\packages\package_store::all_rooms();
-        } catch (\dml_exception $e) {
-            return [];
-        }
-        $packs = [];
-        foreach ($rows as $row) {
-            $room = $row->data['room'] ?? null;
-            if (!is_array($room)) {
-                continue;
-            }
+    private static function package_info(\stdClass $row): array {
+        $room = $row->data['room'] ?? null;
+        $rooms = [];
+        if (is_array($room) && $room) {
             $room['sitelicence'] = \mod_vrroom\local\packages\licences::held($row->data);
-            $packs[self::PACKAGE_PREFIX . $row->id] = ['dir' => '', 'rooms' => [$row->packageid => $room], 'errors' => [],
-                'package' => ['id' => (int)$row->id, 'vrroomid' => (int)$row->vrroomid, 'sha256' => $row->sha256,
-                    'texts' => $row->data['texts'] ?? [], 'title' => (string)($row->data['package']['title'] ?? 'title')]];
+            $rooms[$row->packageid] = $room;
         }
-        return $packs;
+        return ['dir' => '', 'rooms' => $rooms, 'errors' => [], 'package' => ['id' => (int)$row->id,
+            'vrroomid' => (int)$row->vrroomid, 'sha256' => $row->sha256, 'texts' => $row->data['texts'] ?? [],
+            'title' => (string)($row->data['package']['title'] ?? 'title')]];
     }
 
     /**
@@ -940,15 +982,15 @@ final class environment_registry {
      * @return bool
      */
     public static function pack_owned(string $pack, int $vrroomid): bool {
-        $packs = self::get_packs();
-        return !isset($packs[$pack]) || self::offered($packs[$pack], $vrroomid);
+        $info = self::get_pack($pack);
+        return $info === null || self::offered($info, $vrroomid);
     }
 
     /**
      * Whether a pack's rooms are offered to an activity: installed packs always; an uploaded package when it is in the
      * site library or the activity's own copy.
      *
-     * @param array $info a pack from get_packs()
+     * @param array $info a pack from get_pack()
      * @param int $vrroomid the activity, or 0
      * @return bool
      */
@@ -971,8 +1013,8 @@ final class environment_registry {
         if ($parsed === null) {
             return 0;
         }
-        $info = self::get_packs()[$parsed[0]] ?? null;
-        return isset($info['package']) && $info['package']['vrroomid'] === 0 ? $info['package']['id'] : 0;
+        $info = self::get_pack($parsed[0]);
+        return isset($info['package']) && $info['rooms'] && $info['package']['vrroomid'] === 0 ? $info['package']['id'] : 0;
     }
 
     /**
@@ -984,9 +1026,9 @@ final class environment_registry {
      * @return string|null plain text
      */
     private static function pack_text(string $pack, string $key): ?string {
-        $packs = self::get_packs();
-        if (isset($packs[$pack]['package'])) {
-            $texts = $packs[$pack]['package']['texts'];
+        $info = self::get_pack($pack);
+        if (isset($info['package'])) {
+            $texts = $info['package']['texts'];
             $text = \mod_vrroom\local\packages\package_reader::text($texts, $key);
             return $text === null ? null : clean_param($text, PARAM_TEXT);
         }
@@ -2729,9 +2771,9 @@ final class environment_registry {
      * @return string plain text
      */
     private static function room_name(string $pack, string $room, array $raw): string {
-        $packs = self::get_packs();
-        if (isset($packs[$pack]['package'])) {
-            return self::pack_text($pack, $packs[$pack]['package']['title']) ?? $room;
+        $info = self::get_pack($pack);
+        if (isset($info['package'])) {
+            return self::pack_text($pack, $info['package']['title']) ?? $room;
         }
         return self::pack_text($pack, $raw['name']) ?? $room;
     }

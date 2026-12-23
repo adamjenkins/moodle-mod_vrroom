@@ -176,7 +176,7 @@ final class composer_store {
         } else {
             $transaction = $DB->start_delegated_transaction();
             $id = package_store::keep_checked($read, $zip, $vrroomid, $userid, $context);
-            $manifest = json_decode((string)$DB->get_field('vrroom_packages', 'manifest', ['id' => $id]), true) ?: [];
+            $manifest = package_store::get($id)->data;
             $manifest['composer'] = true;
             $DB->set_field(
                 'vrroom_packages',
@@ -402,16 +402,11 @@ final class composer_store {
      * @return \stdClass[] {id, packageid (the room's id), title, key (pkg<id>/<room id>), timecreated}
      */
     public static function list(int $vrroomid): array {
-        global $DB;
         $rooms = [];
-        $rows = $DB->get_records(
-            'vrroom_packages',
-            ['vrroomid' => $vrroomid, 'kind' => 'room'],
-            'timecreated DESC, id DESC',
-            'id, packageid, title, manifest, timecreated'
-        );
+        $rows = package_store::own($vrroomid);
+        usort($rows, fn($a, $b) => [(int)$b->timecreated, (int)$b->id] <=> [(int)$a->timecreated, (int)$a->id]);
         foreach ($rows as $row) {
-            if (!package_store::composed($row)) {
+            if ($row->kind !== 'room' || !package_store::composed($row)) {
                 continue;
             }
             $rooms[] = (object)[

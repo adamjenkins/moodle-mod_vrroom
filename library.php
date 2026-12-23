@@ -154,14 +154,14 @@ if (!$rows) {
             ['class' => 'btn btn-sm btn-outline-secondary me-2', 'aria-label' => get_string('packagedownload', 'mod_vrroom')
             . ': ' . format_string($row->title)]
         );
-        $changelicence = html_writer::link(
+        $changelicence = !$row->readable ? '' : html_writer::link(
             new moodle_url('/mod/vrroom/packagelicence.php', ['id' => $row->id]),
             get_string('packagelicencechange', 'mod_vrroom'),
             ['class' => 'd-block small', 'aria-label' => get_string('packagelicencechange', 'mod_vrroom') . ': '
             . format_string($row->title)]
         );
-        $table->add_data([format_string($row->title), s($row->packageid), s($row->version),
-            package_store::licence_html($row) . $changelicence,
+        $table->add_data([format_string($row->title) . package_store::unreadable_mark($row), s($row->packageid), s($row->version),
+            ($row->readable ? package_store::licence_html($row) : '') . $changelicence,
             userdate($row->timecreated, get_string('strftimedatetimeshort', 'langconfig')),
             $download . $button]);
     }
@@ -192,7 +192,7 @@ if (!$stories) {
     $table->setup();
     // The rooms' titles, as the story library describes the story (its manifest).
     foreach ($stories as $row) {
-        $data = json_decode((string)$DB->get_field('vrroom_packages', 'manifest', ['id' => $row->id]), true);
+        $data = package_store::get((int)$row->id)->data ?? [];
         $rooms = is_array($data['story']['rooms'] ?? null) ? array_filter($data['story']['rooms'], 'is_string') : [];
         $row->roomtitles = implode(', ', $rooms);
     }
@@ -216,7 +216,7 @@ if (!$stories) {
             ['class' => 'btn btn-sm btn-outline-secondary me-2', 'aria-label' => get_string('packagedownload', 'mod_vrroom')
             . ': ' . $name]
         );
-        $table->add_data([$name, s($row->roomtitles), s($row->version),
+        $table->add_data([$name . package_store::unreadable_mark($row), s($row->roomtitles), s($row->version),
             userdate($row->timecreated, get_string('strftimedatetimeshort', 'langconfig')), $download . $remove]);
     }
     $table->finish_output();

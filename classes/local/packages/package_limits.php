@@ -43,6 +43,46 @@ final class package_limits {
     ];
 
     /**
+     * @var int The most a package's description may hold, in bytes: package.json or one language's texts, and all of it
+     * together as it is stored. The largest of our own rooms has 43 KB. Models, pictures and sounds do not count.
+     */
+    public const DESCRIPTION = 524288;
+
+    /** @var int The most the stored description of a story (a whole activity, site library only) may hold, in bytes. */
+    public const STORY = 16777216;
+
+    /** @var int What stays free on the disk when a package is unpacked, in bytes. */
+    public const KEEP_FREE = 268435456;
+
+    /** @var int|null The free space a test sets (phpunit_set_free_space()). */
+    private static ?int $freespace = null;
+
+    /**
+     * Whether files of so many bytes fit into a directory, with KEEP_FREE to spare. Not a limit on content: only what the
+     * site's disk can hold.
+     *
+     * @param int $bytes The size of the files.
+     * @param string $dir The directory.
+     * @return bool True also when the free space cannot be told.
+     */
+    public static function fits(int $bytes, string $dir): bool {
+        $free = self::$freespace ?? @disk_free_space($dir);
+        return $free === false || $bytes + self::KEEP_FREE <= $free;
+    }
+
+    /**
+     * PHPUnit only: the free space fits() counts with.
+     *
+     * @param int|null $bytes The space, or null for the disk's own.
+     */
+    public static function phpunit_set_free_space(?int $bytes): void {
+        if (!defined('PHPUNIT_TEST') || !PHPUNIT_TEST) {
+            throw new \coding_exception('package_limits::phpunit_set_free_space() is for PHPUnit only.');
+        }
+        self::$freespace = $bytes;
+    }
+
+    /**
      * Whether a zip's entries overlap: the packed sizes of its entries add up to more than the file itself. Honest
      * entries each have their own bytes, so they never do; a central directory that points many names at one packed
      * entry does, and then every name unpacks the same bytes again (a zip bomb that the ratio of each entry misses).

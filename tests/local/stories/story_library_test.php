@@ -190,7 +190,7 @@ final class story_library_test extends \advanced_testcase {
         $this->assertNull(package_store::file($row, 'scenes/hall.json'));
         $this->assertNull(package_store::file($row, 'preview.png'));
         // Never a room for the room lists.
-        $this->assertNotContains((int)$row->id, array_map(fn($r) => (int)$r->id, package_store::all_rooms()));
+        $this->assertNotContains((int)$row->id, array_map(fn($r) => (int)$r->id, package_store::rooms(0)));
         $this->assertSame(0, environment_registry::library_package(environment_registry::PACKAGE_PREFIX . $row->id
             . '/hall-story'));
 

@@ -209,7 +209,7 @@ final class story_library {
             'timecreated DESC, id DESC'
         );
         foreach ($rows as $row) {
-            $data = json_decode((string)$row->manifest, true);
+            $data = package_store::decode((string)$row->manifest, world_reader::KIND);
             $story = is_array($data) && is_array($data['story'] ?? null) ? self::clean($data['story']) : null;
             if ($story === null) {
                 continue;

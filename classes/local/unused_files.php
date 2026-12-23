@@ -201,10 +201,9 @@ final class unused_files {
         }
         $unused = [];
         $area = package_store::ACTIVITY_AREA;
-        foreach ($DB->get_records('vrroom_packages', ['vrroomid' => $vrroomid], 'id', 'id, manifest') as $row) {
+        foreach (package_store::own($vrroomid) as $row) {
             // One whose manifest cannot be read may be a composer's room.
-            $readable = is_array(json_decode((string)$row->manifest, true));
-            if (!isset($packages[(int)$row->id]) && $readable && !package_store::composed($row)) {
+            if (!isset($packages[(int)$row->id]) && $row->readable && !package_store::composed($row)) {
                 $unused[$area . '/' . $row->id] = [$area, (int)$row->id];
             }
         }

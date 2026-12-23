@@ -38,6 +38,124 @@ final class package_store {
     /** @var string File area of an activity's packages (module context). */
     public const ACTIVITY_AREA = 'packages';
 
+    /** @var int How a manifest is written. */
+    public const JSON_FLAGS = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE;
+
+    /** @var string A row's columns without its manifest. */
+    private const COLUMNS = 'id, vrroomid, packageid, version, kind, title, sha256, userid, timecreated';
+
+    /**
+     * What is stored of a checked package, beside its files.
+     *
+     * @param array $read package_reader::read()'s result, ok.
+     * @param string $held The site licence it is held under.
+     * @return array The manifest.
+     */
+    private static function manifest(array $read, string $held): array {
+        return ['package' => $read['package'], 'room' => $read['room'], 'exhibit' => $read['exhibit'] ?? null,
+            'texts' => $read['texts'], 'stats' => self::stored_stats($read['stats']), 'moodlelicence' => $held,
+            'preview' => package_reader::preview_name($read['files'])];
+    }
+
+    /**
+     * The models' numbers as they are stored: the counts, without the names of nodes and clips and the list of pictures,
+     * which only the checks need.
+     *
+     * @param array $stats [path => glb_inspector stats]
+     * @return array
+     */
+    public static function stored_stats(array $stats): array {
+        return array_map(fn($model) => array_diff_key($model, array_flip(['nodenames', 'clipnames', 'images'])), $stats);
+    }
+
+    /**
+     * The most a stored manifest may hold and still be read, in bytes.
+     *
+     * @param string $kind The package's kind.
+     * @return int
+     */
+    private static function limit(string $kind): int {
+        return $kind === world_reader::KIND ? package_limits::STORY : package_limits::DESCRIPTION;
+    }
+
+    /**
+     * A stored manifest, decoded.
+     *
+     * @param string|null $manifest The JSON.
+     * @param string $kind The package's kind.
+     * @return array|null Null when it is too large (stored before there was a limit) or not a manifest.
+     */
+    public static function decode(?string $manifest, string $kind = 'room'): ?array {
+        if ($manifest === null || strlen($manifest) > self::limit($kind)) {
+            return null;
+        }
+        $data = json_decode($manifest, true);
+        return is_array($data) ? $data : null;
+    }
+
+    /**
+     * Package rows with their manifests decoded one by one. A manifest that is too large is not even fetched.
+     *
+     * @param string $select The condition.
+     * @param array $params Its named parameters.
+     * @param string $sort The order.
+     * @return \stdClass[] Rows with data (the decoded manifest, [] when it cannot be read) and readable, by id.
+     */
+    private static function read_rows(string $select, array $params, string $sort = 'id ASC'): array {
+        global $DB;
+        $rows = [];
+        $found = $DB->get_recordset_select('vrroom_packages', $select, $params, $sort, self::COLUMNS . ', CASE WHEN '
+            . self::fits_sql() . ' THEN manifest ELSE NULL END AS manifest');
+        foreach ($found as $row) {
+            $data = self::decode($row->manifest, $row->kind);
+            unset($row->manifest);
+            $row->data = $data ?? [];
+            $row->readable = $data !== null;
+            $rows[(int)$row->id] = $row;
+        }
+        $found->close();
+        return $rows;
+    }
+
+    /**
+     * SQL for "the manifest is within the limit of its kind".
+     *
+     * @return string
+     */
+    private static function fits_sql(): string {
+        global $DB;
+        return $DB->sql_length('manifest') . " <= CASE WHEN kind = '" . world_reader::KIND . "' THEN " . package_limits::STORY
+            . ' ELSE ' . package_limits::DESCRIPTION . ' END';
+    }
+
+    /**
+     * A line under the name of a package that cannot be read, for the lists of packages.
+     *
+     * @param \stdClass $row The package, as list() has it.
+     * @return string HTML; '' for one that can be read.
+     */
+    public static function unreadable_mark(\stdClass $row): string {
+        return !empty($row->readable) ? '' : \html_writer::span(
+            s(get_string('packageunreadablemark', 'mod_vrroom')),
+            'd-block small text-danger'
+        );
+    }
+
+    /**
+     * Refuse a package whose manifest cannot be read.
+     *
+     * @param \stdClass $row The whole row.
+     * @return array Its decoded manifest.
+     * @throws \moodle_exception packageunreadable
+     */
+    private static function require_readable(\stdClass $row): array {
+        $data = self::decode($row->manifest, $row->kind);
+        if ($data === null) {
+            throw new \moodle_exception('packageunreadable', 'mod_vrroom', '', s($row->title));
+        }
+        return $data;
+    }
+
     /**
      * Read, check and keep an uploaded package. A world package (world.json at its root) is kept only in the site
      * library, as a story (kind 'world', keep_world()); uploaded to an activity it is refused here as before.
@@ -125,7 +243,7 @@ final class package_store {
             'sha256' => hash_file('sha256', $zip),
             'manifest' => json_encode(
                 ['package' => $package, 'world' => $world['world'], 'story' => $story, 'moodlelicence' => $held],
-                JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+                self::JSON_FLAGS
             ),
             'userid' => $userid,
             'timecreated' => time(),
@@ -169,12 +287,7 @@ final class package_store {
             'kind' => ($package['kind'] ?? 'room') === 'exhibit' ? 'exhibit' : 'room',
             'title' => \core_text::substr(trim($title ?? $package['id']), 0, 255),
             'sha256' => hash_file('sha256', $zip),
-            'manifest' => json_encode(
-                ['package' => $package, 'room' => $read['room'], 'exhibit' => $read['exhibit'] ?? null,
-                    'texts' => $read['texts'], 'stats' => $read['stats'], 'moodlelicence' => $held,
-                    'preview' => package_reader::preview_name($read['files'])],
-                JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
-            ),
+            'manifest' => json_encode(self::manifest($read, $held), self::JSON_FLAGS),
             'userid' => $userid,
             'timecreated' => time(),
         ];
@@ -214,6 +327,7 @@ final class package_store {
         if ($existing) {
             return (int)$existing->id;
         }
+        self::require_readable($source);
         $row = clone $source;
         unset($row->id);
         $row->vrroomid = $vrroomid;
@@ -261,6 +375,7 @@ final class package_store {
         if ($existing) {
             return (int)$existing->id;
         }
+        self::require_readable($source);
         [$from, $fromarea] = self::place((int)$source->vrroomid);
         [$to, $toarea] = self::place(0);
         $transaction = $DB->start_delegated_transaction();
@@ -307,16 +422,10 @@ final class package_store {
      * A package's row with its manifest decoded.
      *
      * @param int $id The row's id.
-     * @return \stdClass|null
+     * @return \stdClass|null With data (the decoded manifest, [] when it cannot be read) and readable.
      */
     public static function get(int $id): ?\stdClass {
-        global $DB;
-        $row = $DB->get_record('vrroom_packages', ['id' => $id]);
-        if (!$row) {
-            return null;
-        }
-        $row->data = json_decode($row->manifest, true) ?: [];
-        return $row;
+        return self::read_rows('id = :id', ['id' => $id])[$id] ?? null;
     }
 
     /**
@@ -324,7 +433,7 @@ final class package_store {
      * stories (kind 'world').
      *
      * @param int $vrroomid The activity, or 0.
-     * @return \stdClass[]
+     * @return \stdClass[] Without their manifests; readable (0 or 1) says whether the manifest is within the limit.
      */
     public static function list(int $vrroomid): array {
         global $DB;
@@ -332,7 +441,7 @@ final class package_store {
             'vrroom_packages',
             ['vrroomid' => $vrroomid],
             'timecreated DESC, id DESC',
-            'id, vrroomid, packageid, version, kind, title, sha256, userid, timecreated'
+            self::COLUMNS . ', CASE WHEN ' . self::fits_sql() . ' THEN 1 ELSE 0 END AS readable'
         ));
     }
 
@@ -343,9 +452,7 @@ final class package_store {
      * @return array
      */
     private static function data(\stdClass $row): array {
-        global $DB;
-        $data = $row->data ?? json_decode((string)$DB->get_field('vrroom_packages', 'manifest', ['id' => $row->id]), true);
-        return is_array($data) ? $data : [];
+        return $row->data ?? self::get((int)$row->id)->data ?? [];
     }
 
     /**
@@ -406,13 +513,13 @@ final class package_store {
             throw new \invalid_parameter_exception('not a licence of this site: ' . $choice);
         }
         $row = $DB->get_record('vrroom_packages', ['id' => $id], '*', MUST_EXIST);
-        $data = json_decode($row->manifest, true) ?: [];
+        $data = self::require_readable($row);
         $held = licences::resolve($choice, licences::stated($data));
         $data['moodlelicence'] = $held;
         $DB->set_field(
             'vrroom_packages',
             'manifest',
-            json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            json_encode($data, self::JSON_FLAGS),
             ['id' => $id]
         );
         [$place, $area] = self::place((int)$row->vrroomid);
@@ -433,30 +540,34 @@ final class package_store {
     public static function exhibits(int $vrroomid): array {
         global $DB;
         [$in, $params] = $DB->get_in_or_equal([$vrroomid, 0], SQL_PARAMS_NAMED);
-        $rows = $DB->get_records_select(
-            'vrroom_packages',
+        $rows = self::read_rows(
             "kind = :kind AND vrroomid {$in}",
             ['kind' => 'exhibit'] + $params,
             'vrroomid DESC, title ASC, id DESC'
         );
-        foreach ($rows as $row) {
-            $row->data = json_decode($row->manifest, true) ?: [];
-        }
-        return array_values($rows);
+        return array_values(array_filter($rows, fn($row) => $row->readable));
     }
 
     /**
-     * Every room package (the registry's packs 'pkg<id>').
+     * The room packages an activity may use (the registry's packs 'pkg<id>'): its own, and the site library's.
      *
+     * @param int $vrroomid The activity, or 0 for the library's only.
      * @return \stdClass[] rows with data (the decoded manifest)
      */
-    public static function all_rooms(): array {
+    public static function rooms(int $vrroomid): array {
         global $DB;
-        $rows = $DB->get_records('vrroom_packages', ['kind' => 'room'], 'id');
-        foreach ($rows as $row) {
-            $row->data = json_decode($row->manifest, true) ?: [];
-        }
-        return array_values($rows);
+        [$in, $params] = $DB->get_in_or_equal(array_unique([$vrroomid, 0]), SQL_PARAMS_NAMED);
+        return array_values(self::read_rows("kind = :kind AND vrroomid {$in}", ['kind' => 'room'] + $params));
+    }
+
+    /**
+     * An activity's own packages, rooms and exhibits.
+     *
+     * @param int $vrroomid The activity.
+     * @return \stdClass[] rows with data (the decoded manifest) and readable
+     */
+    public static function own(int $vrroomid): array {
+        return array_values(self::read_rows('vrroomid = :vrroomid', ['vrroomid' => $vrroomid]));
     }
 
     /**
@@ -469,7 +580,7 @@ final class package_store {
         if (isset($row->data) && is_array($row->data)) {
             $data = $row->data;
         } else if (isset($row->manifest)) {
-            $data = json_decode((string)$row->manifest, true);
+            $data = self::decode((string)$row->manifest, $row->kind ?? 'room');
         } else {
             $data = self::data($row);
         }
@@ -497,15 +608,13 @@ final class package_store {
         if ((int)$place->id !== (int)$context->id) {
             throw new \coding_exception('A package is replaced only in the context it is kept in');
         }
-        $old = json_decode((string)$row->manifest, true) ?: [];
+        $old = self::decode($row->manifest, $row->kind) ?? [];
         $package = $read['package'];
         $held = is_string($old['moodlelicence'] ?? null) && $old['moodlelicence'] !== ''
             ? $old['moodlelicence']
             : licences::resolve(licences::FROM_PACKAGE, is_string($package['licence'] ?? null) ? $package['licence'] : '');
         $title = package_reader::text($read['texts'], (string)($package['title'] ?? ''), 'en');
-        $manifest = ['package' => $package, 'room' => $read['room'], 'exhibit' => $read['exhibit'] ?? null,
-            'texts' => $read['texts'], 'stats' => $read['stats'], 'moodlelicence' => $held,
-            'preview' => package_reader::preview_name($read['files'])];
+        $manifest = self::manifest($read, $held);
         if (!empty($old['composer'])) {
             $manifest['composer'] = true;
         }
@@ -516,7 +625,7 @@ final class package_store {
             'version' => $package['version'],
             'title' => \core_text::substr(trim($title ?? $package['id']), 0, 255),
             'sha256' => hash_file('sha256', $zip),
-            'manifest' => json_encode($manifest, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            'manifest' => json_encode($manifest, self::JSON_FLAGS),
             'userid' => $userid,
         ]);
         $fs = get_file_storage();

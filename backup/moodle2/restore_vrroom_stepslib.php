@@ -271,7 +271,7 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
         $oldid = $data->id;
         unset($data->id);
         $data->vrroomid = $this->get_new_parentid('vrroom');
-        $manifest = json_decode((string)($data->manifest ?? ''), true);
+        $manifest = \mod_vrroom\local\packages\package_store::decode((string)($data->manifest ?? ''));
         if (
             !is_string($data->packageid ?? null)
                 || preg_match(\mod_vrroom\local\scene\environment_registry::ROOM_PATTERN, $data->packageid) !== 1
@@ -683,7 +683,7 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
             if ($row->kind === 'exhibit') {
                 $errors = $this->check_exhibit($row, $context);
             } else {
-                $room = json_decode($row->manifest, true)['room'] ?? null;
+                $room = \mod_vrroom\local\packages\package_store::decode($row->manifest)['room'] ?? null;
                 $errors = is_array($room) ? \mod_vrroom\local\scene\environment_registry::check_package_room(
                     $row->packageid,
                     $room,
@@ -727,10 +727,11 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
             return array_map(fn($e) => $e['file'] . ': ' . $e['message'], $read['errors']) ?: ['not an exhibit'];
         }
         // The site licence chosen when it was uploaded stays (the package's own statement is read again with it).
-        $held = json_decode((string)$row->manifest, true)['moodlelicence'] ?? null;
+        $held = \mod_vrroom\local\packages\package_store::decode((string)$row->manifest)['moodlelicence'] ?? null;
         $DB->set_field('vrroom_packages', 'manifest', json_encode(
             ['package' => $read['package'], 'room' => [],
-            'exhibit' => $read['exhibit'], 'texts' => $read['texts'], 'stats' => $read['stats']]
+            'exhibit' => $read['exhibit'], 'texts' => $read['texts'],
+            'stats' => \mod_vrroom\local\packages\package_store::stored_stats($read['stats'])]
                 + (is_string($held) && $held !== '' ? ['moodlelicence' => $held] : []),
             JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
         ), ['id' => $row->id]);

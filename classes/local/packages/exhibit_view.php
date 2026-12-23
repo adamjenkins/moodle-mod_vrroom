@@ -54,7 +54,7 @@ final class exhibit_view {
             return null;
         }
         $row = package_store::get((int)substr($package, strlen(environment_registry::PACKAGE_PREFIX)));
-        if (!$row || $row->kind !== 'exhibit' || !in_array((int)$row->vrroomid, [$vrroomid, 0], true)) {
+        if (!$row || !$row->readable || $row->kind !== 'exhibit' || !in_array((int)$row->vrroomid, [$vrroomid, 0], true)) {
             return null;
         }
         return $row;
@@ -67,7 +67,7 @@ final class exhibit_view {
      * @return array {key, id, version, title, summary, size, url, previewurl, layers, parts, time, cut, explode, open, readouts}
      */
     public static function describe(\stdClass $row): array {
-        $data = $row->data ?? (json_decode($row->manifest, true) ?: []);
+        $data = $row->data ?? package_store::decode($row->manifest, 'exhibit') ?? [];
         $exhibit = $data['exhibit'] ?? [];
         $text = fn($key) => self::text($data, $key);
         $url = fn($path) => \moodle_url::make_file_url(
