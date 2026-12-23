@@ -249,15 +249,18 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
     };
 
     // Of people the ray meets one behind the other: the first it is really held at, else the one it passes nearest to. Their bodies
-    // for the ray are wide (userData.vrroomWide), so that one still hits them from afar.
-    const heldAt = (hits) => {
+    // for the ray are wide (userData.vrroomWide), so that one still hits them from afar; but a panel behind them, which the ray
+    // really meets, goes before somebody it only brushes: its buttons can be seen past them.
+    const heldAt = (hits, behind) => {
         const {origin, direction} = raycaster.ray;
         const level = Math.hypot(direction.x, direction.z) || 1;
         const beside = (hit) => {
             middle.setFromMatrixPosition(hit.object.matrixWorld).sub(origin);
             return Math.abs(middle.x * direction.z - middle.z * direction.x) / level;
         };
-        return hits.find((hit) => beside(hit) <= FIGURE) || hits.reduce((best, hit) => (beside(hit) < beside(best) ? hit : best));
+        const panel = behind && behind.object.userData.vrroomPanelAction ? behind : null;
+        return hits.find((hit) => beside(hit) <= FIGURE) || panel
+            || hits.reduce((best, hit) => (beside(hit) < beside(best) ? hit : best));
     };
 
     // The first visible thing a controller's ray hits (sprites are see-through); with blockers the room model too.
@@ -270,7 +273,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             .filter(({object}) => isShown(object) && !object.isSprite && !object.isLine && !object.isLineSegments);
         const solid = hits.findIndex((hit) => !hit.object.userData.vrroomWide);
         const people = solid < 0 ? hits : hits.slice(0, solid);
-        return people.length ? heldAt(people) : hits[0] || null;
+        return people.length ? heldAt(people, hits[solid]) : hits[0] || null;
     };
 
     const inBounds = (point) => {

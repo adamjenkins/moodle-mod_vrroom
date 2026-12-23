@@ -367,8 +367,8 @@ const hand = (r) => {
     let pointed = [];
     const input = createXrInput(THREE, {xr: {getController: (i) => controllers[i], getControllerGrip: () => new THREE.Group(),
         getHand: () => new THREE.Group(), getCamera: () => new THREE.PerspectiveCamera()}}, new THREE.Group(), {
-        getTargets: () => r.c.rayTargets(), getBlockers: () => [], teleportAllowed: () => false,
-        onSelect: (object) => r.c.selectRay(object), onPoint: (objects) => {
+        getTargets: () => r.c.rayTargets().concat(r.talk.getTargets()), getBlockers: () => [], teleportAllowed: () => false,
+        onSelect: (object) => r.talk.select(object) || r.c.selectRay(object), onPoint: (objects) => {
             pointed = objects;
             if (r.c.point) {
                 r.c.point(objects);
@@ -430,4 +430,28 @@ test('The name of the one the trigger would talk to is bigger, theirs only, and 
     right.aim([-1, 1.2, -1.2]);
     assert.deepEqual(names.map((label) => label.scale.x), [1.05, 1]);
     right.dispose();
+});
+
+test('bug: a reply on the panel is taken though the ray brushes somebody who sits before it; not through themselves', async() => {
+    // Kuba's panel is open, and the hand is held at its second reply.
+    const held = async(...others) => {
+        const r = await room([person('kuba', [0, 0, -2]), ...others]);
+        const right = hand(r);
+        r.c.selectRay(r.c.rayTargets()[0]);
+        r.run(0.2);
+        const reply = r.talk.getTargets().find((mesh) => mesh.userData.vrroomPanelAction === 'choice:1');
+        const at = reply.getWorldPosition(new THREE.Vector3());
+        return {r, right, reply, at, met: right.aim(at.toArray())};
+    };
+    const {at} = await held();
+    // Leonardo half way to it, so far beside the line.
+    const l = Math.hypot(at.x, at.z);
+    const leonardo = (off) => person('leonardo', [at.x / 2 - at.z / l * off, 0, at.z / 2 + at.x / l * off]);
+    assert.equal((await held(leonardo(0.05))).met.name, 'vrroom-raybody', 'he himself is before it');
+    const {r, right, reply, met} = await held(leonardo(0.24));
+    right.pull();
+    r.run(0.2);
+    assert.deepEqual(r.recorded, ['kuba', 'kuba-Left']);
+    assert.equal(met, reply);
+    assert.equal(r.talk.isOpen(), false, 'the reply ended the talk');
 });
