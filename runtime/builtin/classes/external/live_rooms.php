@@ -109,7 +109,8 @@ class live_rooms extends external_api {
     public static function room_structure(): external_single_structure {
         return new external_single_structure([
             'number' => new external_value(PARAM_INT, 'Room number, 1 upwards'),
-            'name' => new external_value(PARAM_TEXT, 'Plain name of the room, made by the server'),
+            // Decoded plain text: PARAM_TEXT would refuse a name that says "<video>".
+            'name' => new external_value(PARAM_RAW, 'Plain name of the room, made by the server (shown as text, not HTML)'),
             'count' => new external_value(PARAM_INT, 'People in the room now, not counting the user'),
             'capacity' => new external_value(PARAM_INT, 'Most people in the room'),
             'joinable' => new external_value(PARAM_BOOL, 'Whether the user can join the room now'),

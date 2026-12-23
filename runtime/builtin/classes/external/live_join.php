@@ -115,7 +115,8 @@ class live_join extends external_api {
             'peerid' => new external_value(PARAM_ALPHANUM, 'Own peer id for poll, send and leave'),
             'groupid' => new external_value(PARAM_INT, 'The room\'s group, 0 without groups'),
             'room' => new external_value(PARAM_INT, 'The room number joined (the new number after a start)'),
-            'roomname' => new external_value(PARAM_TEXT, 'Plain label of the room'),
+            // Decoded plain text: PARAM_TEXT would refuse a name that says "<video>".
+            'roomname' => new external_value(PARAM_RAW, 'Plain label of the room (shown as text, not HTML)'),
             'maxpeers' => new external_value(PARAM_INT, 'Most people in the room'),
             'interval' => new external_value(PARAM_INT, 'Milliseconds until the first poll'),
             'peers' => new external_multiple_structure(self::peer_structure(), 'The others in the room'),
