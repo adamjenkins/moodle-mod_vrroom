@@ -1929,6 +1929,16 @@ export const init = (stage, model, context) => {
     };
 
     /**
+     * Where the teacher stands in the walking view (animals are put there).
+     *
+     * @returns {number[]|null} [x, y, z]; null in the other views and in a photo.
+     */
+    const getStanding = () => {
+        const feet = photomode ? null : mover.getFeet();
+        return feet ? feet.position.map(r3) : null;
+    };
+
+    /**
      * Where a new object goes: two metres in front of the walker (on its floor) or of the camera, inside the room.
      *
      * @returns {number[]} [x, y, z]
@@ -2106,6 +2116,7 @@ export const init = (stage, model, context) => {
         setMode: setMode,
         getMode: () => mode,
         getPlacement: getPlacement,
+        getStanding: getStanding,
         loadWalk: loadWalk,
         getLookDirection: getLookDirection,
         isPhotoMode: () => photomode,

@@ -73,9 +73,11 @@ const editor = async(presets = {}, creatures = undefined) => {
     const region = make('div');
     region.querySelector = (what) => all(region).find((one) => `[data-key="${one.dataset.key}"]` === what) || null;
     document.activeElement = null;
+    // Two metres in front of the teacher, where the other things go: into a fountain, from the garden's start point.
+    const front = [9, 0, 9];
     const here = [1.234, 0, -2];
     const list = init(region, model, {info: {brains: []}, presets: presets},
-        {announce: () => undefined, view: {getPlacement: () => here}});
+        {announce: () => undefined, view: {getPlacement: () => front, getStanding: () => here}});
     for (let i = 0; i < 5; i++) {
         await new Promise((resolve) => setTimeout(resolve, 0));
     }

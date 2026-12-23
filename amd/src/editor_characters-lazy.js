@@ -511,9 +511,11 @@ export const init = (region, model, context, deps) => {
             return true;
         });
     };
-    // Where the teacher stands in the preview, to the centimetre.
+    // Where the teacher stands in the preview, to the centimetre: always a floor; the place in front, where other things go,
+    // may be a fountain. That one only without a place to stand (seen from above).
     const hereNow = () => {
-        const p = deps.view && deps.view.getPlacement ? deps.view.getPlacement() : [0, 0, 0];
+        const view = deps.view || {};
+        const p = (view.getStanding && view.getStanding()) || (view.getPlacement ? view.getPlacement() : [0, 0, 0]);
         return [0, 1, 2].map((k) => Math.round((Number(p[k]) || 0) * 100) / 100);
     };
     // The list is drawn again after a change: the field with this key gets the focus.

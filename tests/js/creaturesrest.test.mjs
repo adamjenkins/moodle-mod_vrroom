@@ -190,6 +190,38 @@ test('every kind lives for five minutes without leaving the room or the floor', 
     }));
 });
 
+test('bug: an animal put where no floor is (a fountain) goes to the nearest floor, and two put in one place part', async() => {
+    // The garden's fountain, from its start point (2026-12-24): the dog stood in the water, in the parrot's stand, for good.
+    const ground = new THREE.Shape([[-6, -6], [6, -6], [6, 6], [-6, 6]].map(([x, z]) => new THREE.Vector2(x, z)));
+    ground.holes.push(new THREE.Path().absarc(0, 0, 1.5, 0, Math.PI * 2));
+    const paving = new THREE.Mesh(new THREE.ShapeGeometry(ground, 24), new THREE.MeshStandardMaterial());
+    paving.rotation.x = -Math.PI / 2;
+    paving.updateMatrixWorld(true);
+    const root = new THREE.Group();
+    const creatures = createCreatures(THREE, {loader: {}, obstacles: () => [],
+        loadModel: (bird) => Promise.resolve(bird ? birds : beasts), people: () => [{id: 'me', pos: [5.5, 0, 5.5]}]});
+    creatures.setRoom(root, {environment: {levels: [{y: 0}]}, creatures: [{kind: 'dog', position: [0, 0, 0]},
+        {kind: 'parrot', position: [4, 0, 4]}, {kind: 'hen', position: [4, 0, 4]}, {kind: 'dog', position: [-4, 0, 3]}]}, {bounds: HANDLE.bounds, walk: createWalk(THREE, paving)});
+    for (let i = 0; i < 300 && !(creatures.list().length && creatures.path([4, 0, 0], [4, 0, 2])); i++) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    creatures.update(0.05, 50);
+    const [wet, parrot, hen, dry] = creatures.list().map((c) => c.position);
+    const out = Math.hypot(wet[0], wet[2]);
+    assert.ok(out > 1.5 && out < 2.5, `the dog stands beside the fountain: ${out.toFixed(2)} m from its middle`);
+    assert.deepEqual([parrot[0], parrot[2]], [4, 4], 'the parrot stays on its stand');
+    const apart = Math.hypot(hen[0] - 4, hen[2] - 4);
+    assert.ok(apart >= 0.6 && apart < 1.5, `the hen beside the stand, not in it: ${apart.toFixed(2)} m`);
+    assert.deepEqual(dry, [-4, 0, 3], 'an animal on free floor stays where it was put');
+    let far = 0;
+    for (let i = 2; i < 3600; i++) {
+        creatures.update(0.05, i * 50);
+        const at = creatures.list()[0].position;
+        far = Math.max(far, Math.hypot(at[0] - wet[0], at[2] - wet[2]));
+    }
+    assert.ok(far > 1, `and it goes about: ${far.toFixed(1)} m`);
+});
+
 /**
  * Animals of the scene's own in a room, once they are there and have ways to go.
  *
