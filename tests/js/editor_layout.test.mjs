@@ -170,6 +170,128 @@ test('switching to other surroundings and back puts back what the switch moved, 
     assert.ok(back.restored.includes(scene.zones[0]));
 });
 
+/** A room and its surroundings as the inspector changes them: go(name) is one choice in the list, with the page's memory. */
+const trying = (scene) => {
+    const rooms = {
+        gallery: JSON.parse(JSON.stringify(scene.environment)),
+        kitchen: {type: 'pack', pack: 'rooms', room: 'kitchen', bounds: JSON.parse(JSON.stringify(KITCHEN))},
+        open: {type: 'pack', pack: 'rooms', room: 'open'},
+        cell: {type: 'pack', pack: 'rooms', room: 'cell', bounds: {min: [-1.5, 0, -1], max: [1, 2.4, 1.5]}},
+    };
+    const starts = {gallery: null, open: {position: [3, 0, 3], yaw: 5}, kitchen: {position: [-1, 0, 1.4], yaw: 90}, cell: {position: [0, 0, 1], yaw: 0}};
+    const memory = new Map();
+    return (name) => {
+        const old = boundsOf(scene);
+        const from = envKey(scene.environment);
+        scene.environment = JSON.parse(JSON.stringify(rooms[name]));
+        return fitToEnvironment(scene, old, starts[name], {memory: memory, from: from, to: envKey(scene.environment)});
+    };
+};
+
+/** The gallery with people: one who stands far out, one seated, one who walks up and down, one in the middle. */
+const peopledRoom = () => {
+    const scene = galleryRoom();
+    const {max} = boundsOf(scene);
+    const far = [max[0] - 0.5, 0, max[2] - 0.5];
+    scene.characters = [
+        {id: 'pia', name: 'Pia', place: {position: far.slice(), yaw: 40}, routine: {kind: 'stand'}},
+        {id: 'otto', name: 'Otto', place: {spot: 'seat:bench', position: [max[0] - 1, 0.47, 0], yaw: -90}, routine: {kind: 'sit'}},
+        {id: 'bea', name: 'Bea', place: {position: [0, 0, 0], yaw: 0},
+            routine: {kind: 'patrol', points: [[0, 0, 0], [0, 0, max[2] - 0.5]], pause: 3}},
+        {id: 'kai', name: 'Kai', place: {position: [0.2, 0, 0.3], yaw: 10}, routine: {kind: 'stand'}},
+    ];
+    return scene;
+};
+
+const withoutRoom = (scene) => ({...JSON.parse(JSON.stringify(scene)), environment: null});
+
+test('bug: several surroundings tried one after the other: back in the first, all stands where it stood', () => {
+    const scene = galleryRoom();
+    const before = withoutRoom(scene);
+    const go = trying(scene);
+    go('kitchen');
+    go('cell');
+    go('gallery');
+    assert.deepEqual(withoutRoom(scene), before);
+    // And each of the others has its own layout again too.
+    go('cell');
+    const cell = withoutRoom(scene);
+    go('kitchen');
+    go('gallery');
+    go('cell');
+    assert.deepEqual(withoutRoom(scene), cell);
+});
+
+test('bug: surroundings without bounds are remembered too: the start point goes back', () => {
+    const scene = galleryRoom();
+    const before = withoutRoom(scene);
+    const go = trying(scene);
+    go('open');
+    assert.deepEqual(scene.spawn[0].position, [3, 0, 3]);
+    go('gallery');
+    assert.deepEqual(withoutRoom(scene), before);
+});
+
+test('what the teacher moved on the way stays moved, however many surroundings follow', () => {
+    const scene = galleryRoom();
+    const before = withoutRoom(scene);
+    const go = trying(scene);
+    go('kitchen');
+    scene.spawn[1].position = [0.5, 0, 0.5];
+    go('cell');
+    go('gallery');
+    assert.deepEqual(scene.spawn[1].position, [0.5, 0, 0.5]);
+    assert.deepEqual(scene.zones, before.zones);
+    assert.deepEqual(scene.spawn[0], before.spawn[0]);
+});
+
+test('undo between two tries does not lose the layout', () => {
+    const scene = peopledRoom();
+    const before = withoutRoom(scene);
+    const go = trying(scene);
+    go('kitchen');
+    const kitchen = JSON.parse(JSON.stringify(scene));
+    go('cell');
+    // Undo puts the room as it was in the kitchen; the page's memory knows nothing of it.
+    Object.assign(scene, JSON.parse(JSON.stringify(kitchen)));
+    go('gallery');
+    assert.deepEqual(withoutRoom(scene), before);
+    Object.assign(scene, JSON.parse(JSON.stringify(kitchen)));
+    go('gallery');
+    assert.deepEqual(withoutRoom(scene), before);
+});
+
+test('bug: people come inside smaller surroundings with everything else, and go back to their places', () => {
+    const scene = peopledRoom();
+    const before = withoutRoom(scene);
+    const go = trying(scene);
+    const result = go('kitchen');
+    const {min, max} = boundsOf(scene);
+    const inside = (p) => p[0] >= min[0] && p[0] <= max[0] && p[2] >= min[2] && p[2] <= max[2];
+    const [pia, otto, bea, kai] = scene.characters;
+    [pia, otto, bea, kai].forEach((c) => assert.ok(inside(c.place.position), `${c.id} ${c.place.position}`));
+    assert.ok(bea.routine.points.every(inside), 'the walk up and down too');
+    assert.equal(otto.place.position[1], 0.47, 'the height stays');
+    assert.deepEqual(kai, before.characters[3], 'who stands inside stays');
+    const moved = result.moved.filter((m) => m.kind === 'character').map((m) => m.object.name);
+    assert.deepEqual(moved, ['Pia', 'Otto', 'Bea'], 'the teacher is told who');
+    go('cell');
+    const back = go('gallery');
+    assert.deepEqual(scene.characters, before.characters);
+    assert.ok(back.restored.includes(pia));
+});
+
+test('a person the teacher put somewhere else in the new surroundings stays there', () => {
+    const scene = peopledRoom();
+    const go = trying(scene);
+    go('kitchen');
+    scene.characters[0].place = {position: [0.4, 0, 0.4], yaw: 5};
+    scene.characters[2].routine = {kind: 'stand'};
+    go('gallery');
+    assert.deepEqual(scene.characters[0].place, {position: [0.4, 0, 0.4], yaw: 5});
+    assert.deepEqual(scene.characters[2].routine, {kind: 'stand'});
+});
+
 test('new surroundings without a start of their own keep the start point inside', () => {
     const scene = galleryRoom();
     const old = boundsOf(scene);

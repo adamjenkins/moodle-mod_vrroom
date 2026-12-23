@@ -108,10 +108,10 @@ export const positionKey = (kind) => (kind === 'zone' ? 'center' : 'position');
 /**
  * How far inside (positive) or outside (negative) the bounds a kind of thing must stay.
  *
- * @param {string} kind spawn, zone, prop, interactable or roleplace (a role-play place stands inside, as a start point).
+ * @param {string} kind spawn, zone, prop, interactable, or roleplace and character (they stand inside, as a start point).
  * @returns {number}
  */
-export const insetFor = (kind) => (['spawn', 'zone', 'roleplace'].includes(kind) ? INSET : -WALLSLACK);
+export const insetFor = (kind) => (['spawn', 'zone', 'roleplace', 'character'].includes(kind) ? INSET : -WALLSLACK);
 
 /**
  * A floor point (x and z) moved inside bounds.
@@ -319,15 +319,152 @@ const samePlace = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length ===
     && a.every((v, i) => Math.abs(Number(v) - Number(b[i])) < 0.0005);
 
 /**
+ * The points a person walks between, or null for one who stays in place.
+ *
+ * @param {Object} person A person of the room.
+ * @returns {Array|null}
+ */
+const patrolOf = (person) => {
+    const points = person.routine && person.routine.kind === 'patrol' ? list(person.routine.points) : [];
+    return points.length && points.every(isVector) ? points : null;
+};
+
+/**
+ * The people of a room who have a place.
+ *
+ * @param {Object} scene Scene.
+ * @returns {Object[]}
+ */
+const peopleOf = (scene) => list(scene.characters).filter((c) => c && c.id && c.place && isVector(c.place.position));
+
+/**
+ * Where everything of a room is, people included: {'<kind>:<id>': {position, yaw} or, for a person, {position, place, points}}.
+ *
+ * @param {Object} scene Scene.
+ * @returns {Object}
+ */
+const layoutOf = (scene) => {
+    const out = placementsOf(scene);
+    peopleOf(scene).forEach((person) => {
+        const points = patrolOf(person);
+        out[`character:${person.id}`] = {position: person.place.position.map(Number), place: {...person.place},
+            points: points ? points.map((point) => point.map(Number)) : null};
+    });
+    return out;
+};
+
+/**
+ * Whether something is still where it was: a person's walk too.
+ *
+ * @param {Object} a A place of layoutOf().
+ * @param {Object} b Another.
+ * @returns {boolean}
+ */
+const sameSpot = (a, b) => {
+    const walk = a.points || [];
+    const other = b.points || [];
+    return samePlace(a.position, b.position) && walk.length === other.length && walk.every((p, i) => samePlace(p, other[i]));
+};
+
+/**
+ * Put back what still stands where the editor put it (changes the scene).
+ *
+ * @param {Object} scene Scene.
+ * @param {Object} back An entry of the memory: {placements, left}.
+ * @param {Object} now layoutOf() the scene.
+ * @returns {Object[]} What was put back.
+ */
+const putBack = (scene, back, now) => {
+    const untouched = (key) => !!back.placements[key] && list(back.left[key]).some((place) => sameSpot(place, now[key]));
+    const restored = [];
+    placedThings(scene).forEach(({kind, object}) => {
+        const key = `${kind}:${object.id}`;
+        if (untouched(key)) {
+            const then = back.placements[key];
+            object[positionKey(kind)] = then.position.slice();
+            if (then.yaw !== undefined) {
+                object.yaw = then.yaw;
+            }
+            restored.push(object);
+        }
+    });
+    peopleOf(scene).forEach((person) => {
+        const key = `character:${person.id}`;
+        if (untouched(key)) {
+            const then = back.placements[key];
+            person.place = {...then.place, position: then.position.slice()};
+            if (then.points) {
+                person.routine.points = then.points.map((point) => point.slice());
+            }
+            restored.push(person);
+        }
+    });
+    return restored;
+};
+
+/**
+ * Remember a switch of surroundings: where things were in the old ones, and where the editor has put each since. A place it
+ * put something at is not one the teacher chose, so the next switches are followed too; earlier places stay known, as an
+ * undo brings them back.
+ *
+ * @param {Map} memory The editor's memory, by envKey().
+ * @param {string} from The old surroundings.
+ * @param {Object} before layoutOf() the room before the switch.
+ * @param {Object} after The same after it.
+ */
+const remember = (memory, from, before, after) => {
+    memory.forEach((entry) => {
+        Object.keys(entry.left).forEach((key) => {
+            const known = entry.left[key];
+            if (before[key] && after[key] && known.some((place) => sameSpot(place, before[key]))
+                    && !known.some((place) => sameSpot(place, after[key]))) {
+                known.push(after[key]);
+            }
+        });
+    });
+    const left = {};
+    Object.keys(after).forEach((key) => {
+        left[key] = [after[key]];
+    });
+    memory.set(from, {placements: before, left: left});
+};
+
+/**
+ * Bring people who would stand or walk outside the new surroundings inside (changes the scene).
+ *
+ * @param {Object} scene Scene.
+ * @param {Object|null} oldbounds The old bounds.
+ * @param {Object} bounds The new ones.
+ * @param {Set} kept Who was put back already.
+ * @returns {Array<{kind: string, object: Object}>} Who was moved.
+ */
+const fitPeople = (scene, oldbounds, bounds, kept) => {
+    const inset = insetFor('character');
+    const outside = (point) => clampPoint(point, bounds, inset).clamped;
+    const fitted = (point) => clampPoint(mapPoint(point, oldbounds, bounds), bounds, inset).point;
+    return peopleOf(scene).filter((person) => {
+        const points = patrolOf(person);
+        if (kept.has(person) || !(outside(person.place.position) || (points && points.some(outside)))) {
+            return false;
+        }
+        person.place = {...person.place, position: fitted(person.place.position)};
+        if (points) {
+            person.routine.points = points.map(fitted);
+        }
+        return true;
+    }).map((person) => ({kind: 'character', object: person}));
+};
+
+/**
  * Fit a room's contents to new surroundings (changes the scene; its environment is already the new one).
  *
  * The first start point goes to the new surroundings' own start (when they have one). Every other
- * start point, zone, block and object that lies outside the new bounds is moved to the same place
- * relative to the old bounds, then kept inside; a zone takes its station along.
+ * start point, zone, block, object and person that lies outside the new bounds is moved to the same place
+ * relative to the old bounds, then kept inside; a zone takes its station along, a person their walk.
  *
  * With options.memory (a Map kept by the editor) and the keys of the old and new surroundings (envKey()), a switch
- * back to surroundings the room was in before puts back every thing the earlier switch moved and the teacher has not
- * moved since, the first start point included (2026-12-14: switching rooms and back lost the stations' places).
+ * back to surroundings the room was in before, after any number of others, puts back everything the switches moved and the
+ * teacher has not moved since, the first start point and the people included.
  *
  * @param {Object} scene Draft scene with its new environment.
  * @param {Object|null} oldbounds The bounds of the old surroundings.
@@ -339,24 +476,12 @@ export const fitToEnvironment = (scene, oldbounds, start, options = {}) => {
     const bounds = boundsOf(scene);
     const result = {start: false, moved: [], restored: []};
     const memory = options && options.memory instanceof Map ? options.memory : null;
-    const before = memory ? placementsOf(scene) : null;
+    const before = memory ? layoutOf(scene) : null;
     const back = memory && options.to ? memory.get(options.to) : null;
-    const kept = new Set();
     if (back) {
-        placedThings(scene).forEach(({kind, object}) => {
-            const key = `${kind}:${object.id}`;
-            const then = back.placements[key];
-            const left = back.left[key];
-            if (then && left && samePlace(object[positionKey(kind)], left.position)) {
-                object[positionKey(kind)] = then.position.slice();
-                if (then.yaw !== undefined) {
-                    object.yaw = then.yaw;
-                }
-                kept.add(object);
-                result.restored.push(object);
-            }
-        });
+        result.restored = putBack(scene, back, before);
     }
+    const kept = new Set(result.restored);
     const spawns = list(scene.spawn);
     if (start && isVector(start.position) && spawns.length && spawns[0] && !kept.has(spawns[0])) {
         const yaw = Number(start.yaw);
@@ -364,8 +489,14 @@ export const fitToEnvironment = (scene, oldbounds, start, options = {}) => {
         spawns[0].yaw = Number.isFinite(yaw) ? yaw : 0;
         result.start = true;
     }
-    if (!bounds) {
+    const done = () => {
+        if (memory && options.from) {
+            remember(memory, options.from, before, layoutOf(scene));
+        }
         return result;
+    };
+    if (!bounds) {
+        return done();
     }
     const fit = (kind, object) => {
         const key = positionKey(kind);
@@ -406,10 +537,8 @@ export const fitToEnvironment = (scene, oldbounds, start, options = {}) => {
             fit('interactable', item);
         }
     });
-    if (memory && options.from) {
-        memory.set(options.from, {placements: before, left: placementsOf(scene)});
-    }
-    return result;
+    result.moved.push(...fitPeople(scene, oldbounds, bounds, kept));
+    return done();
 };
 
 /**
