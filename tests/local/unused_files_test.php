@@ -311,6 +311,9 @@ final class unused_files_test extends \advanced_testcase {
      * Nothing is deleted while the activity's settings are being saved: they may be choosing an old file again.
      */
     public function test_settings_being_saved_keep_everything(): void {
+        global $CFG;
+        // PostgreSQL gives one connection the same lock twice, so within one test it would hold nobody back: file locks do.
+        $CFG->lock_factory = '\\core\\lock\\file_lock_factory';
         $clock = $this->mock_clock_with_frozen();
         $fx = $this->activity();
         [$id] = $this->room($fx);
@@ -318,8 +321,9 @@ final class unused_files_test extends \advanced_testcase {
         $clock->bump(31 * DAYSECS);
         $lock = unused_files::lock($fx->vrroomid, 0);
         $this->clear();
-        $this->assertTrue($this->room_there($fx, $id));
+        $kept = $this->room_there($fx, $id);
         $lock->release();
+        $this->assertTrue($kept);
         $this->clear();
         $this->assertFalse($this->room_there($fx, $id));
     }
