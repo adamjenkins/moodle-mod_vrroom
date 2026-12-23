@@ -111,6 +111,11 @@ const drawn = () => {
     const it = {
         words,
         sees: (name) => parent.getObjectByName(name).visible,
+        place(name) {
+            parent.updateMatrixWorld(true);
+            const o = parent.getObjectByName(name);
+            return Object.assign(o.getWorldPosition(new THREE.Vector3()), {parent: o.position});
+        },
         films(from, to) {
             it.boxes({amount: from});
             return Array.from({length: 180}, () => {
@@ -271,5 +276,15 @@ test('the outline of what is to be matched is dark: it stands out from blue cell
         && b.x0 > 0.2);
     assert.ok(round.length >= 4);
     round.forEach((b) => assert.ok(Math.max(...b.ink) < 0.12, `dark: ${b.ink.map((c) => c.toFixed(2))}`));
+    machine.dispose();
+});
+
+test('the point in the window is a decimal point: at the foot of the figures, close behind the ones', () => {
+    const machine = drawn();
+    const point = machine.place('point');
+    const [ones, tenths] = [machine.place('ones'), machine.place('tenths')];
+    assert.ok((point.x - ones.x) / (tenths.x - ones.x) < 0.3, 'nearer to the ones');
+    // The figures stand 5 cm to either side of the window's middle line.
+    assert.ok(point.parent.y < -0.03 && point.parent.y > -0.05, `at their foot: ${point.parent.y}`);
     machine.dispose();
 });

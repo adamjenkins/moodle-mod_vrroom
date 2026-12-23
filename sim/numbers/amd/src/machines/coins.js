@@ -366,7 +366,8 @@ export const create = (THREE, {parent, kit}) => {
         return {worth: wheel.worth, holder: holder, turner: turner, bars: bars, glows: false, at: 0, write: write, nought: '0'};
     });
 
-    // The window before the front figures: a brass frame across all three, plain between them, the point after the ones.
+    // The window before the front figures: a brass frame across all three, plain between them, the point at
+    // the figures' foot, close behind the ones.
     const pane = new THREE.Group();
     pane.position.set(0, W.y, W.z);
     pane.rotation.x = -W.face;
@@ -380,9 +381,10 @@ export const create = (THREE, {parent, kit}) => {
         frame.put(2 + k, [side * 0.924, 0, W.radius + 0.035], [0.013, 0.147, 0.018]);
     });
     frame.show(4);
-    const point = new THREE.Mesh(keep(new THREE.CylinderGeometry(0.03, 0.03, 0.02, 24).rotateX(Math.PI / 2)),
+    const point = new THREE.Mesh(keep(new THREE.CylinderGeometry(0.019, 0.019, 0.02, 24).rotateX(Math.PI / 2)),
         kit.paint(0x27324a));
-    point.position.set(-0.32, -0.024, W.radius + 0.03);
+    point.position.set(-0.474, -0.036, W.radius + 0.03);
+    point.name = 'point';
     pane.add(plain.mesh, frame.mesh, point);
     // One takes the wheel through it.
     [plain.mesh, frame.mesh, point].forEach((mesh) => {
