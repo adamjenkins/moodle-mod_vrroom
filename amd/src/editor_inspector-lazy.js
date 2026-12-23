@@ -35,7 +35,7 @@ import Notification from 'core/notification';
 import Pending from 'core/pending';
 import {getStrings, getString} from 'core/str';
 import {keyOf, labelOf} from 'mod_vrroom/editor_labels-lazy';
-import {findRef, findScene} from 'mod_vrroom/editor_model-lazy';
+import {exhibitKey, findRef, findScene} from 'mod_vrroom/editor_model-lazy';
 import {assetsOfKind, findAsset, parseKey, refKey, toRef} from 'mod_vrroom/editor_assets-lazy';
 import {boundsOf, envKey, fitToEnvironment, keepInside, moveStation} from 'mod_vrroom/editor_layout-lazy';
 import {LIMITS, dropPlacements, isPhotoScene, makePhotoScene, placementOf, setPlacement} from 'mod_vrroom/editor_photo-lazy';
@@ -356,14 +356,6 @@ const num = (value, fallback = 0) => {
  */
 const getPath = (object, path) => path.split('.').reduce((o, key) => (o === null || o === undefined ? undefined : o[key]),
     object);
-
-/**
- * The key of an exhibit item's description in the editor's list: its package's, or builtin:<module> for a room's own.
- *
- * @param {Object} item The exhibit item.
- * @returns {string}
- */
-const exhibitKey = (item) => (item && item.builtin ? `builtin:${item.builtin}` : (item && item.package) || '');
 
 /**
  * Write a value at a dot path, creating objects and 3-vectors on the way.

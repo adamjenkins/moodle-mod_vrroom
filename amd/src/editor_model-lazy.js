@@ -27,6 +27,7 @@
  */
 
 import Log from 'core/log';
+import {eventId} from 'vrroomruntime_builtin/exhibit';
 
 /** Most undo steps kept. */
 export const MAXHISTORY = 100;
@@ -106,6 +107,42 @@ export const getCollection = (scene, kind) => {
  * @returns {Object|null}
  */
 export const findScene = (doc, sceneid) => (doc.scenes || []).find((s) => s && s.id === sceneid) || null;
+
+/**
+ * The key of an exhibit item's description in the editor's list, as the server makes it (exhibit_view): its package's, or
+ * builtin:<module> for a room's own, with /<variant> for one of a module's several.
+ *
+ * @param {Object|null} item The exhibit item.
+ * @returns {string}
+ */
+export const exhibitKey = (item) => {
+    if (item && item.builtin) {
+        return `builtin:${item.builtin}${item.variant ? `/${item.variant}` : ''}`;
+    }
+    return (item && item.package) || '';
+};
+
+/**
+ * What a room's exhibits offer as targets: their parts ("looked at the outlet valve"), marked moments ("reached delivery") and
+ * readouts ("read the hours of daylight"), as their events; a room's own exhibit (builtin) as well as an uploaded one.
+ *
+ * @param {Object} scene The room.
+ * @param {Object[]} exhibits The editor's list of exhibits, described by the server.
+ * @returns {Object[]} [{value, label}]
+ */
+export const exhibitTargets = (scene, exhibits) => {
+    const list = (value) => (Array.isArray(value) ? value : []);
+    const found = [];
+    list(scene.interactables).filter((item) => item && item.kind === 'exhibit').forEach((item) => {
+        const ex = list(exhibits).find((e) => e.key === exhibitKey(item));
+        const name = String(item.name || (ex && ex.title) || item.id);
+        const offer = (what, id, title) => found.push({value: eventId(String(item.id), what, id), label: `${name}: ${title || id}`});
+        list(ex && ex.parts).forEach((part) => offer('part', part.node, part.title));
+        list(ex && ex.time && ex.time.markers).forEach((m) => offer('marker', m.id, m.title));
+        list(ex && ex.readouts).forEach((o) => offer('readout', o.id, o.title));
+    });
+    return found;
+};
 
 /**
  * The object a selection reference points at.

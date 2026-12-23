@@ -30,7 +30,7 @@
 import Notification from 'core/notification';
 import {forgetQuestion, targets as dialogueTargets} from 'mod_vrroom/editor_dialogue-lazy';
 import Pending from 'core/pending';
-import {eventId} from 'vrroomruntime_builtin/exhibit';
+import {exhibitTargets} from 'mod_vrroom/editor_model-lazy';
 import Templates from 'core/templates';
 import {getStrings} from 'core/str';
 import {carryablesOf, lookablesOf, rolesOf, setTaskRoles} from 'mod_vrroom/editor_mechanics-lazy';
@@ -455,23 +455,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         .map((z) => ({value: String(z.id), label: String(z.name || z.id)}));
     const interactablesOf = (scene) => list(scene.interactables).filter(isObject)
         .map((item) => ({value: String(item.id), label: String(item.name || item.id)}));
-    // An exhibit's parts ("looked at the outlet valve"), marked moments ("reached delivery") and readouts ("read the
-    // hours of daylight"), as their events; a room's own exhibit (builtin) as well as an uploaded one.
-    const exhibitTargetsOf = (scene) => {
-        const found = [];
-        list(scene.interactables).filter((i) => isObject(i) && i.kind === 'exhibit').forEach((item) => {
-            const key = item.builtin ? `builtin:${item.builtin}` : item.package;
-            const ex = list(exhibits()).find((e) => e.key === key);
-            const name = String(item.name || (ex && ex.title) || item.id);
-            list(ex && ex.parts).forEach((part) => found.push({value: eventId(String(item.id), 'part', part.node),
-                label: `${name}: ${part.title || part.node}`}));
-            list(ex && ex.time && ex.time.markers).forEach((m) => found.push({value: eventId(String(item.id), 'marker', m.id),
-                label: `${name}: ${m.title || m.id}`}));
-            list(ex && ex.readouts).forEach((r) => found.push({value: eventId(String(item.id), 'readout', r.id),
-                label: `${name}: ${r.title || r.id}`}));
-        });
-        return found;
-    };
+    const exhibitTargetsOf = (scene) => exhibitTargets(scene, exhibits());
     // What an "interact" task can name: the room's objects, its people ("talk to") and its exhibits' parts and moments.
     // A person is "talk to"; each ending of their conversation is "reach this ending", by the name the teacher gave it.
     // Only the people the room holds (a teacher places them; the room's examples are an offer in the people list).

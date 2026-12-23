@@ -45,7 +45,7 @@ import {register as registerMozLightmap} from 'vrroomruntime_builtin/mozlightmap
 import Log from 'core/log';
 import Notification from 'core/notification';
 import {getString} from 'core/str';
-import {COLLECTIONS, clone, findRef, findScene} from 'mod_vrroom/editor_model-lazy';
+import {COLLECTIONS, clone, exhibitKey, findRef, findScene} from 'mod_vrroom/editor_model-lazy';
 import {findAsset} from 'mod_vrroom/editor_assets-lazy';
 import {displayName} from 'mod_vrroom/editor_inspector-lazy';
 import {boundsOf, keepInside, moveStation} from 'mod_vrroom/editor_layout-lazy';
@@ -855,7 +855,7 @@ export const init = (stage, model, context) => {
             editor: true,
             // An exhibit's package, from the editor's list of exhibits (its model's address and size).
             exhibit: (item) => (Array.isArray(context.info.exhibits) ? context.info.exhibits : [])
-                .find((e) => e.key === (item.builtin ? `builtin:${item.builtin}` : item.package)) || null,
+                .find((e) => e.key === exhibitKey(item)) || null,
             maxTextureSize: renderer.capabilities.maxTextureSize,
             hidden: hiddenSet(),
             roomName: (sceneid) => {
