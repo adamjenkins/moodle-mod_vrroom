@@ -56,6 +56,7 @@ const fake = () => {
         showFinishCard: () => {
             seen.cards++;
         },
+        finishSession: Controller.prototype.finishSession,
         session: {finish: () => Promise.resolve({}), closed: false},
         refreshSummary: () => {
             seen.refreshes++;
