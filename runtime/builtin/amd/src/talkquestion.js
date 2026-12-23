@@ -31,7 +31,7 @@
 const ROUNDED = 0.00001;
 
 /** @var {string} Where the engine's page says what it thinks of an answer. */
-const FEEDBACK = '.specificfeedback, .numpartscorrect, .generalfeedback, .rightanswer';
+const FEEDBACK = '.specificfeedback, .numpartscorrect, .generalfeedback';
 
 /**
  * The slot of the question a line asks.
@@ -45,15 +45,40 @@ export const asksOf = (line) => (line && Number.isInteger(line.asks) && line.ask
  * What the engine's page says about an answer, as plain text.
  *
  * @param {string} html The graded question.
- * @returns {string} '' when it says nothing.
+ * @returns {Object} {feedback (what the question's writer says to the answer), answer (the engine's "The correct answer is: ...")},
+ *     each '' when there is none
  */
 export const feedbackOf = (html) => {
     if (!html || typeof window === 'undefined' || typeof window.DOMParser !== 'function') {
-        return '';
+        return {feedback: '', answer: ''};
     }
     const page = new window.DOMParser().parseFromString(String(html), 'text/html');
-    return Array.from(page.querySelectorAll(FEEDBACK)).map((part) => part.textContent.replace(/\s+/g, ' ').trim())
-        .filter((words) => words).join(' ');
+    const words = (parts) => Array.from(page.querySelectorAll(parts)).map((part) => part.textContent.replace(/\s+/g, ' ').trim())
+        .filter((said) => said).join(' ');
+    return {feedback: words(FEEDBACK), answer: words('.rightanswer')};
+};
+
+/**
+ * Words alone, for a comparison: no capitals and no marks, a space at each end.
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+const bare = (text) => ' ' + String(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() + ' ';
+
+/**
+ * What stands above the person's next line of an answer just given. Which one was right is told after a wrong one only, and not
+ * when the person says it in that line.
+ *
+ * @param {Object} result {right, feedback, answer} (answer())
+ * @param {string} line The person's next line.
+ * @returns {string}
+ */
+export const saidOf = (result, line) => {
+    const colon = result.answer.search(/[:：]/);
+    const named = colon < 0 ? '' : bare(result.answer.slice(colon + 1));
+    const told = result.right || (named.trim() && bare(line).includes(named)) ? '' : result.answer;
+    return [result.feedback, told].filter((words) => words).join(' ');
 };
 
 /**
@@ -63,7 +88,8 @@ export const feedbackOf = (html) => {
  * @returns {Object} {prepare(slot) (it is asked soon: fetch it now), state(slot) → 'open' (to be answered now), 'right' or
  *     'wrong' (answered, no further try), 'locked', or
  *     'preview' (no attempt: nothing to answer), locked(slot) → why, ask(slot) → Promise<{text, choices: [{label, response}]}>
- *     (no choices: only the page can show it), answer(slot, response) → Promise<{right, feedback}> (right null: not graded)}
+ *     (no choices: only the page can show it), answer(slot, response) →
+ *     Promise<{right, feedback, answer}> (right null: not graded; feedbackOf())}
  */
 export const createTalkQuestions = (session) => {
     const taskOf = (slot) => (session.objectivedefs || []).find((o) => o && o.type === 'answer_question'
@@ -108,7 +134,7 @@ export const createTalkQuestions = (session) => {
         answer: (slot, response) => session.submitResponses(slot, [response]).then((result) => {
             // Another try has answers of its own.
             fetched.delete(slot);
-            return {right: result.answered ? enough(slot, result.fraction) : null, feedback: feedbackOf(result.html)};
+            return Object.assign({right: result.answered ? enough(slot, result.fraction) : null}, feedbackOf(result.html));
         }),
     };
     return questions;

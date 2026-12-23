@@ -81,7 +81,7 @@ import {isRepeat} from 'vrroomruntime_builtin/poke';
 import {firstHolding} from 'vrroomruntime_builtin/conditions';
 import {offeredReplies, createItemIcon} from 'vrroomruntime_builtin/inventory';
 import {refreshReplies, replyKey} from 'vrroomruntime_builtin/replies';
-import {asksOf} from 'vrroomruntime_builtin/talkquestion';
+import {asksOf, saidOf} from 'vrroomruntime_builtin/talkquestion';
 import {brainTalks, createFreeTalk, cleanLine, goalText, hintText, loadGoalWords, percentOf, MAX_SAY}
     from 'vrroomruntime_builtin/freetalk';
 import {entryOf, needsTarget} from 'vrroomruntime_builtin/actions';
@@ -3110,7 +3110,8 @@ export const createCharacters = (THREE, env) => {
                 wait(false);
                 return undefined;
             }
-            show(open.source.answered(result.right), result.feedback);
+            const next = open.source.answered(result.right);
+            show(next, saidOf(result, next ? next.text : ''));
             return undefined;
         }).catch((e) => {
             Log.debug(e);

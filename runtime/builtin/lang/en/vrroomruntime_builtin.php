@@ -386,6 +386,7 @@ $string['listslides'] = 'Slides: {$a}';
 $string['listtalk'] = 'Talk to {$a}';
 $string['listtalkagain'] = 'Start the conversation again';
 $string['listtalkended'] = 'The conversation has ended: {$a}';
+$string['listtalkover'] = 'The conversation has ended.';
 $string['listtextscreen'] = '{$a->name}: {$a->text}';
 $string['listtextscreens'] = 'Signs and screens';
 $string['listviewheading'] = 'Stations';
