@@ -537,7 +537,7 @@ final class checker {
      * The items a condition asks for.
      *
      * @param mixed $condition a condition or a list of them
-     * @param array<string,bool> $items by id (out)
+     * @param array $items the items by id (out)
      */
     private static function collect_items($condition, array &$items): void {
         foreach (is_array($condition) ? $condition : [] as $key => $value) {
