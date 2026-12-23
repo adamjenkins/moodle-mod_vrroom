@@ -224,6 +224,12 @@ final class host {
                 unset($character[$name]);
             }
             unset($character[self::LAUNCH_KEY], $character['persona'], $character['goal']);
+            // A key whose brain is not installed stays on the character, but never its goals and last lines.
+            foreach ($character as $key => $own) {
+                if (is_array($own)) {
+                    unset($character[$key]['goals'], $character[$key]['closing']);
+                }
+            }
             $stored = is_array($characters[$i] ?? null) ? $characters[$i] : $character;
             $brain = self::brain_for($cm, $stored, $attempt);
             if ($brain !== null) {
@@ -429,7 +435,7 @@ final class host {
     }
 
     /** @var string[] Field types a brain's editor card may use (brain::editor_fields()). */
-    public const FIELD_TYPES = ['checkbox', 'number', 'text', 'textarea', 'select'];
+    public const FIELD_TYPES = ['checkbox', 'number', 'text', 'textarea', 'select', 'goals'];
 
     /**
      * The AI cards of the room editor's character panel: one per enabled brain, its fields checked (DESIGN
@@ -506,6 +512,12 @@ final class host {
                 $out['options'] = $options;
                 $values = array_column($options, 'value');
                 $out['default'] = in_array((string)$default, $values, true) ? (string)$default : $values[0];
+                break;
+            case 'goals':
+                // A list of goals (brain::editor_fields()): the brain gives the value's keys their meaning.
+                $out['max'] = min(20, max(1, (int)($field['max'] ?? 8)));
+                $out['maxlength'] = min(1000, max(1, (int)($field['maxlength'] ?? 120)));
+                $out['default'] = [];
                 break;
             default:
                 $max = (int)($field['maxlength'] ?? 0);
@@ -629,6 +641,32 @@ final class host {
             }
         }
         return $nodes;
+    }
+
+    /**
+     * What the enabled brains tell the teachers on the activity page (brain::activity_notice()), in brain order. Empty for
+     * a user without mod/vrroom:viewreports, so no page can show it to a student. A brain that throws is logged and skipped.
+     *
+     * @param \cm_info $cm the activity
+     * @return string[] HTML, each the brain's own (trusted plugin output)
+     */
+    public static function activity_notices(\cm_info $cm): array {
+        if (!has_capability('mod/vrroom:viewreports', \context_module::instance($cm->id))) {
+            return [];
+        }
+        $notices = [];
+        foreach (self::enabled() as $name => $brain) {
+            try {
+                $notice = $brain->activity_notice($cm);
+            } catch (\Throwable $e) {
+                debugging("vrroomcharacter_{$name} activity_notice() failed: " . $e->getMessage(), DEBUG_DEVELOPER);
+                continue;
+            }
+            if (trim($notice) !== '') {
+                $notices[] = $notice;
+            }
+        }
+        return $notices;
     }
 
     /**

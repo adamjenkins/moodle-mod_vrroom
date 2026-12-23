@@ -25,6 +25,7 @@
 require_once(__DIR__ . '/../../config.php');
 require_once($CFG->dirroot . '/mod/vrroom/lib.php');
 
+use mod_vrroom\local\character\host;
 use mod_vrroom\local\grading\grader;
 use mod_vrroom\local\live_settings;
 use mod_vrroom\local\runtime\preflight;
@@ -291,6 +292,11 @@ if ($canpreview) {
         'mod_vrroom/story_problems',
         \mod_vrroom\local\story\checker::template_context(\mod_vrroom\external\check_story::problems_of((int)$vrroom->id))
     );
+}
+// What the character brains tell teachers (a goal that looks hard to reach); none for anyone else (host checks it).
+foreach (host::activity_notices($cm) as $notice) {
+    // The brain's own HTML, escaped by the brain.
+    echo $OUTPUT->notification($notice, \core\output\notification::NOTIFY_WARNING, false);
 }
 echo $OUTPUT->render_from_template('mod_vrroom/view_page', $templatecontext);
 echo $OUTPUT->footer();

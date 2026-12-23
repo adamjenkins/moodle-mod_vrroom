@@ -44,6 +44,9 @@ class brain extends \mod_vrroom\local\character\brain {
     /** @var array[] What navigation_nodes() returns. */
     public static array $nodes = [];
 
+    /** @var string What activity_notice() returns. */
+    public static string $notice = '';
+
     /** @var bool What script_stands_in() returns. */
     public static bool $standsin = false;
 
@@ -63,6 +66,7 @@ class brain extends \mod_vrroom\local\character\brain {
         self::$calls = [];
         self::$fields = [];
         self::$nodes = [];
+        self::$notice = '';
         self::$standsin = false;
     }
 
@@ -136,5 +140,18 @@ class brain extends \mod_vrroom\local\character\brain {
             throw new \coding_exception('test brain fails');
         }
         return self::$nodes;
+    }
+
+    /**
+     * The message set in $notice.
+     *
+     * @param \cm_info $cm the activity
+     * @return string
+     */
+    public function activity_notice(\cm_info $cm): string {
+        if (self::$throws) {
+            throw new \coding_exception('test brain fails');
+        }
+        return self::$notice;
     }
 }

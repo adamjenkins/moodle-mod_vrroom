@@ -50,6 +50,7 @@ import {ALONG, MAX_STOPS, addStop, dropTask, endingOf, moveStop, passBy, questio
     standAt, stopsOf, taskOf, waitFor} from 'mod_vrroom/editor_tour-lazy';
 import {conditionPicker, registerAtom} from 'mod_vrroom/editor_conditions-lazy';
 import {forgetPerson} from 'mod_vrroom/editor_houserules-lazy';
+import {forgetTalks, goalRows, withGoals} from 'mod_vrroom/editor_goals-lazy';
 import {idsOf, needsTarget} from 'vrroomruntime_builtin/actions';
 import {placeOf} from 'vrroomruntime_builtin/characters';
 import {nameablePlaces} from 'vrroomruntime_builtin/places';
@@ -86,6 +87,8 @@ const STRINGS = ['editorcharacterai', 'editorcharacterai_help', 'editorcharacter
     'editortourthanks', 'editortourtry', 'editortourtryfrom', 'editortourup', 'editortourvisitors', 'editortourwait',
     'editortourwaitnone', 'editortourwaitother', 'editorreplycounts', 'editorreplycountsno', 'editorglitch', 'editorglitchnone',
     'editorglitchtext', 'editorglitchlang', 'editorglitchhelp', 'editorproblem_glitch',
+    'editorgoaladd', 'editorgoallong', 'editorgoaln', 'editorgoaloptional', 'editorgoalremove', 'editorgoalsopening',
+    'editorgoalsrequired', 'editorgoaltwice',
     'editorasks', 'editorasksgone', 'editorasksnewline', 'editorasksnone', 'editorasksnotask', 'editorasksnowhere',
     'editorasksright', 'editoraskswrong', 'editorproblem_asks', 'editorproblem_way', 'logicobjective', 'logicslotoption']
     .concat(STRATEGIES.map((name) => `editorcounts_${name}`), GLITCHES.map((kind) => `editorglitch_${kind}`))
@@ -581,6 +584,7 @@ export const init = (region, model, context, deps) => {
                 return false;
             }
             c.dialogue = saved(normalise(c.dialogue, str.editorcharacterdefaultline));
+            const before = Object.keys(c.dialogue.lines);
             const ending = endingOf(c);
             if (mutate(c, draft) === false) {
                 return false;
@@ -592,6 +596,7 @@ export const init = (region, model, context, deps) => {
             }
             // The tour writes ordinary replies: a line that asks keeps only its two ways on.
             c.dialogue = saved(normalise(c.dialogue));
+            forgetTalks(c, before.filter((line) => !c.dialogue.lines[line]));
             return true;
         });
     };
@@ -612,10 +617,12 @@ export const init = (region, model, context, deps) => {
             const d = normalise(c.dialogue, str.editorcharacterdefaultline);
             const was = stopsOf(c).map((stop) => stop.line);
             const had = endingOf(c);
+            const before = Object.keys(d.lines);
             if (mutate(d) === false) {
                 return false;
             }
             c.dialogue = saved(d);
+            forgetTalks(c, before.filter((line) => !d.lines[line]));
             if (was.length) {
                 // The tour runs over these lines: its stops still lead on to each other.
                 retour(c, was, tourWords(), had, ending ? endingOf(c) : '');
@@ -1648,9 +1655,54 @@ export const init = (region, model, context, deps) => {
         return box;
     };
 
+    // The goal lists of the AI cards, with their rows not filled in yet.
+    const goals = goalRows({str: str, redraw: () => refresh(), announce: (text) => deps.announce(text), focus: (key) => {
+        const input = region.querySelector(`[data-key="${CSS.escape(key)}"]`);
+        if (input) {
+            input.focus();
+        }
+    }});
+
+    /**
+     * A brain's field of type "goals": the person's goal list (editor_goals). With no goal left the list goes.
+     *
+     * @param {Object} c The person.
+     * @param {Object} brain The brain {key}.
+     * @param {Object} f The field {name, label, help, max, maxlength}.
+     * @param {Object} defaults The defaults of the brain's other fields, stored with the card's first change.
+     * @returns {HTMLElement}
+     */
+    const goalsField = (c, brain, f, defaults) => goals.field({
+        key: `${c.id}|${brain.key}|${f.name}`,
+        label: f.label,
+        help: f.help,
+        max: Number(f.max) || 8,
+        maxlength: Number(f.maxlength) || 120,
+        list: (c[brain.key] || {})[f.name],
+        old: c.goal,
+        lines: (c.dialogue || {}).lines,
+        store: (opening, rows) => change(str.editorcharacters, (characters) => {
+            const person = characters.find((x) => x.id === c.id);
+            if (!person) {
+                return false;
+            }
+            const now = person[brain.key];
+            const own = Object.assign({}, defaults, now && typeof now === 'object' && !Array.isArray(now) ? now : {});
+            const list = withGoals(own[f.name], opening, rows);
+            if (list.length) {
+                own[f.name] = list;
+            } else {
+                delete own[f.name];
+            }
+            person[brain.key] = own;
+            return true;
+        }),
+    });
+
     /**
      * A person's AI card: persona and goal, and each enabled character brain's own fields (context.info.brains, from
      * brain::editor_fields()). Shown only while a brain is enabled; the scripted conversation stays as the fallback.
+     * With a brain that has a goal list the old goal text is not shown: it stands in the list's first row until there is one.
      *
      * @param {Object} c The person.
      * @returns {HTMLElement|null}
@@ -1689,12 +1741,15 @@ export const init = (region, model, context, deps) => {
             wrap.append(note);
             return wrap;
         };
-        card.append(area('persona', str.editorcharacterpersona, str.editorcharacterpersona_help),
-            area('goal', str.editorcharactergoal, str.editorcharactergoal_help));
+        card.append(area('persona', str.editorcharacterpersona, str.editorcharacterpersona_help));
+        if (!brains.some((brain) => brain.fields.some((f) => f.type === 'goals'))) {
+            card.append(area('goal', str.editorcharactergoal, str.editorcharactergoal_help));
+        }
         brains.forEach((brain) => {
             const own = c[brain.key] && typeof c[brain.key] === 'object' ? c[brain.key] : {};
             const defaults = {};
-            brain.fields.forEach((f) => {
+            // Never a goal list: an empty one is no list.
+            brain.fields.filter((f) => f.type !== 'goals').forEach((f) => {
                 defaults[f.name] = f.default;
             });
             const group = document.createElement('fieldset');
@@ -1705,6 +1760,10 @@ export const init = (region, model, context, deps) => {
             legend.textContent = brain.label;
             group.append(legend);
             brain.fields.forEach((f) => {
+                if (f.type === 'goals') {
+                    group.append(goalsField(c, brain, f, defaults));
+                    return;
+                }
                 const now = Object.prototype.hasOwnProperty.call(own, f.name) ? own[f.name] : f.default;
                 const store = (value) => edit(c.id, 'brain', {key: brain.key, name: f.name, value: value, defaults: defaults});
                 let input;

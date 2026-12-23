@@ -112,10 +112,15 @@ abstract class brain {
      * draws and stores under key() on the character. Persona and goal are drawn by mod_vrroom itself whenever a brain
      * is enabled, so they are not listed here.
      *
-     * Each field: ['name' => key inside the brain's object, 'type' => 'checkbox'|'number'|'text'|'textarea'|'select',
+     * Each field: ['name' => key inside the brain's object, 'type' => 'checkbox'|'number'|'text'|'textarea'|'select'|'goals',
      * 'label' => text, 'help' => optional text, 'default' => value, and by type: 'min'/'max' (number),
-     * 'maxlength' (text, textarea), 'options' => value => label (select)]. Labels and help are plain text in the
-     * user's language. Values are checked again by validate() when the room is saved.
+     * 'maxlength' (text, textarea), 'options' => value => label (select), 'max' and 'maxlength' (goals: most goals of a
+     * list, most characters of one)]. Labels and help are plain text in the user's language. Values are checked again by
+     * validate() when the room is saved.
+     *
+     * The value of a field of type 'goals' is a list [['id' => string, 'text' => string, 'optional' => true (or missing),
+     * 'opening' => id of the line a talk opens with (or missing)]]; the key is missing while there is no list. The old goal
+     * text (the character's `goal`) is then no longer drawn on its own: it stands in the first row of a missing list.
      *
      * @return array[] the fields in display order; empty = no card (the default)
      */
@@ -137,5 +142,17 @@ abstract class brain {
      */
     public function navigation_nodes(\cm_info $cm): array {
         return [];
+    }
+
+    /**
+     * A short message for the teachers on the activity page ("Two goals look hard to reach", with a link to the report),
+     * shown above the room to users with mod/vrroom:viewreports only (host::activity_notices()), never to students.
+     *
+     * @param \cm_info $cm the activity
+     * @return string HTML that is safe to print (a sentence and links; mod_vrroom puts the box round it); '' = none (the
+     *     default)
+     */
+    public function activity_notice(\cm_info $cm): string {
+        return '';
     }
 }
