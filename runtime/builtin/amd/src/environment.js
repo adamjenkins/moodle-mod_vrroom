@@ -35,6 +35,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {quicken} from 'vrroomruntime_builtin/quickrays';
+
 /** Wall thickness of the hall preset in metres. */
 const WALL = 0.2;
 
@@ -871,6 +873,8 @@ export const buildEnvironment = (THREE, environment, loader, resolveUrl = null, 
             if (model) {
                 model.name = 'vrroom-environment-model';
                 addShell(model, group, shell);
+                // Walking, the gaze and every pointer cast rays at the room all the time.
+                quicken(model);
             }
             let bounds = readBounds(env.bounds);
             if (!bounds && model) {

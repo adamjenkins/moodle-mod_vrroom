@@ -41,6 +41,7 @@ import {buildEnvironment, buildPanoramaPlaceholder, isPhone} from 'vrroomruntime
 import {buildPortalMarker} from 'vrroomruntime_builtin/markers';
 import {paintMesh} from 'vrroomruntime_builtin/paint';
 import {placementTransform} from 'vrroomruntime_builtin/placement';
+import {quicken} from 'vrroomruntime_builtin/quickrays';
 import {plainText} from 'vrroomruntime_builtin/util';
 
 /** Degrees to radians. */
@@ -991,6 +992,7 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
                 return;
             }
             placeModel(model, fit, centred);
+            quicken(model);
             if (placeholder) {
                 record.group.remove(placeholder);
                 disposeTree(placeholder);
@@ -1079,6 +1081,7 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
                 disposeTree(placeholder);
             }
             model.name = 'vrroom-exhibit-model';
+            quicken(model);
             mount.add(model);
             record.model = model;
             record.clips = Array.isArray(gltf.animations) ? gltf.animations : [];
