@@ -3506,6 +3506,17 @@ export const createCharacters = (THREE, env) => {
     };
 
     /**
+     * Whoever one is talking to is drawn fully, however far away (avatarplain-lazy).
+     *
+     * @param {Object} person A character record with an avatar.
+     */
+    const stayFull = (person) => {
+        if (person.avatar.setFull) {
+            person.avatar.setFull(!!open && open.person === person);
+        }
+    };
+
+    /**
      * A free conversation that reached an ending is over: the room catches up with what the server recorded.
      *
      * @param {string} ended <character>-<ending>, or '' for none.
@@ -5967,6 +5978,7 @@ export const createCharacters = (THREE, env) => {
                 if (!person.avatar || person.unseen) {
                     return;
                 }
+                stayFull(person);
                 if (onTheMove(person, dt) || turnToPoint(person, dt) || lookAcross(person, dt, attends(person, listener))) {
                     animate(person, nowms);
                     return;
