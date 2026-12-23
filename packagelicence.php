@@ -52,7 +52,7 @@ if ((int)$row->vrroomid === 0) {
     $back = new moodle_url('/course/modedit.php', ['update' => $cm->id]);
 }
 
-$form = new \mod_vrroom\form\package_licence($PAGE->url, ['title' => format_string($row->title)]);
+$form = new \mod_vrroom\form\package_licence($PAGE->url, ['title' => $row->title]);
 if ($form->is_cancelled()) {
     redirect($back);
 }
