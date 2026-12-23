@@ -279,8 +279,7 @@ export const create = (THREE, {parent, kit}) => {
     const boxes = (most, material, into) => {
         const mesh = new THREE.InstancedMesh(unit, material, most);
         mesh.count = 0;
-        // Its own sphere would be reckoned once, and its boxes change: one round the whole machine is always right.
-        mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.1, 0), 3);
+        // (sim.js run() says when it may be left out of the picture.)
         into.add(mesh);
         return mesh;
     };
