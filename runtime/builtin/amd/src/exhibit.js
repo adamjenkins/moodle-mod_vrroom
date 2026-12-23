@@ -754,6 +754,10 @@ export const createExhibits = (THREE, env) => {
         if (feet && Math.hypot(feet[0] - goalAt.x, feet[2] - goalAt.z) > GOAL_FAR + Math.max(x.ex.size[0], x.ex.size[2]) / 2) {
             return;
         }
+        if (x.drive && x.drive.held) {
+            // It cannot be turned yet: no hint asks for it.
+            return;
+        }
         // (What has caught runs on without the hand: it need not let go first.)
         const [turned] = x.record.sim.values;
         x.goals.step(!!x.held && !(drivesOf(x) && turned >= x.ex.sim.params[0].max), now);

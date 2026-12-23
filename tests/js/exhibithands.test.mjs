@@ -545,9 +545,9 @@ test('The toolbar\'s button opens the exhibit one faces, before the last one and
 });
 
 /** A machine that sets a wheel going: turned from 0 to 10, held as the crank is. */
-const driver = (env) => {
+const driver = (env, hint) => {
     const wheel = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
-    const room1 = room({goals: [{id: 'runs', when: [{of: 'a', min: 10}], hold: 0, set: {a: 0}}],
+    const room1 = room({goals: [{id: 'runs', when: [{of: 'a', min: 10}], hold: 0, set: {a: 0}, hint: hint}],
         drives: [{object: 'wheel', axis: 'z', speed: 120}],
         limit: (v, before, how = {}) => (how.locked ? [how.letgo ? 0 : Math.min(0.5, v[0])] : v),
         env: Object.assign({objectOf: (id) => (id === 'wheel' ? wheel : null), reducedMotion: () => false}, env)});
@@ -599,4 +599,23 @@ test('Coming back after the goal was reached: it stands turned, and what it driv
     r.exhibits.update();
     assert.ok(one.angleTo(r.wheel.quaternion) > 0.3, 'at its speed at once');
     r.exhibits.dispose();
+});
+
+test('The hint of a machine that is held is not said: it would ask for what cannot be done yet', () => {
+    const clock = Date.now;
+    const hintsWhen = (locked) => {
+        const hints = [];
+        const r = driver({locked: () => locked, recorded: () => false, hint: (text) => hints.push(text)}, {text: 'Pull it round.', after: 5});
+        let now = clock();
+        Date.now = () => now;
+        for (let i = 0; i < 30; i++) {
+            now += 400;
+            r.exhibits.update();
+        }
+        Date.now = clock;
+        r.exhibits.dispose();
+        return hints;
+    };
+    assert.deepEqual(hintsWhen(true), []);
+    assert.deepEqual(hintsWhen(false), ['Pull it round.']);
 });
