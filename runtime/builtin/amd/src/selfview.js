@@ -997,7 +997,10 @@ export const createSelfView = (THREE, env) => {
         if (moving && (slip.todo.length || !slip.place)) {
             Object.assign(slip, {looks: null, todo: [], wait: 0});
         }
-        while (!(moving && !slip.place) && nowms >= slip.wait && slip.rays > 0) {
+        if (moving && !slip.place) {
+            return;
+        }
+        while (nowms >= slip.wait && slip.rays > 0) {
             lookOn(from, towards, nowms);
         }
     };
