@@ -622,13 +622,15 @@ export const create = (THREE, {parent, kit}) => {
         wheel.rotation.z = -2 * Math.PI * rolled / way;
         tyre.scale.set(radius, 1, radius);
         spoke.scale.set(radius * 0.25, radius * 1.7, 0.006);
-        const full = part < 1e-4 && v.length - rolled < 1e-4;
-        arc.set(full ? 0.5 : part - 0.5, 0.5);
+        const atend = v.length - rolled < 1e-4 && v.length > 1e-4;
+        // At the ribbon's end a wheel that has just come round has nothing left to lay; else its open rest is what is over.
+        arc.set(atend && part < 1e-4 ? 0.5 : part - 0.5, 0.5);
         arc.material = done % 2 ? paints.teal : kit.paint(0xf08a3c);
         count.set(done || null);
         lever.position.y = SLOT.y + SLOT.step * v.size;
         const sum = [{is: written(v.length), colour: ink.a}, '÷', {is: written(way), colour: ink.b}];
-        return full && done ? [...sum, '=', {is: done, colour: ink.sum}] : sum;
+        // The answer comes with the ribbon's end, not before: 12, or 1 1/2 where the last piece is a part of one.
+        return atend ? [...sum, '=', {is: written(rolled / way), colour: ink.sum}] : sum;
     };
 
     let shown = '';

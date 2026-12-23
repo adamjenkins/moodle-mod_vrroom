@@ -24,6 +24,9 @@
  * matched or compared: two pieces laid end to end. Nothing is asked and no answer is written: the bars are as long as each
  * other, or they are not.
  *
+ * The open whole is also the machine's lens: on the bar a hundredth is less than 2 mm, so there nobody sees 5.13 from 5.15.
+ * As soon as the last whole of the target is being filled, its end stands round the cells of the open whole.
+ *
  * All amounts are whole numbers of hundredths, so nothing is ever 0.1 + 0.2.
  *
  * What stands still is drawn from a few boxes copied many times, and so are the pieces: the whole machine is some twenty
@@ -94,12 +97,13 @@ export const nearest = (now, figure) => figure + NOTCHES * Math.round((now - fig
  * What can be read off the machine.
  *
  * @param {Object} v {amount, start, first, second} in hundredths
- * @returns {Object} {total, added, target, gap (below 0 when there is too much)} in units
+ * @returns {Object} {total, added, target, gap (below 0 when there is too much; 0 without a target)} in units
  */
 export const measure = (v) => {
     const amount = clean(v.amount);
     const target = clean((Number(v.first) || 0) + (Number(v.second) || 0));
-    return {total: amount / 100, added: (amount - clean(v.start)) / 100, target: target / 100, gap: (target - amount) / 100};
+    return {total: amount / 100, added: (amount - clean(v.start)) / 100, target: target / 100,
+        gap: target ? (target - amount) / 100 : 0};
 };
 
 /** @var {Object} The machine's measures (m): the wheels, the bars (length of ten wholes), the open whole, the wholes, the sign. */
@@ -226,10 +230,22 @@ const cabinet = (THREE, kit, box) => {
 };
 
 /**
+ * How much of the target lies in the open whole, while the amount fills it.
+ *
+ * @param {number} target Hundredths (0: none).
+ * @param {number} amount Hundredths.
+ * @returns {number} Cells, 1 to 100, or 0: no target, or it ends in another whole
+ */
+export const within = (target, amount) => {
+    const rest = target - Math.floor(amount / 100 + 1e-9) * 100;
+    return target > 0 && rest > 0 && rest <= 100 ? rest : 0;
+};
+
+/**
  * The outline of the first so many cells of the open whole (columns from the left, each from the bottom): straight pieces from
  * corner to corner.
  *
- * @param {number} count Cells, 1 to 99.
+ * @param {number} count Cells, 1 to 100.
  * @returns {number[][]} [[x, y, to x, to y], ...] in cells from the lower left corner
  */
 export const outline = (count) => {
@@ -328,15 +344,18 @@ export const create = (THREE, {parent, kit}) => {
         }
         const figures = board(THREE, 1280, 128);
         keep(figures.texture);
-        figures.paint((c, w, h) => {
-            c.font = 'bold 108px ' + FONT;
+        // The ones' wheel comes round to its 0 at ten: then ten is written there.
+        const write = (nought) => figures.paint((c, w, h) => {
             c.fillStyle = wheel.ink;
             for (let k = 0; k < NOTCHES; k++) {
-                c.fillText(String(k), (k + 0.5) * w / NOTCHES, h / 2 + 7);
+                const text = k ? String(k) : nought;
+                c.font = 'bold ' + (text.length > 1 ? 84 : 108) + 'px ' + FONT;
+                c.fillText(text, (k + 0.5) * w / NOTCHES, h / 2 + 7);
             }
         });
+        write('0');
         turner.add(new THREE.Mesh(drum, kit.paint(wheel.colour)), bars, new THREE.Mesh(ring, figured(figures.texture)));
-        return {worth: wheel.worth, holder: holder, turner: turner, bars: bars, glows: false, at: 0};
+        return {worth: wheel.worth, holder: holder, turner: turner, bars: bars, glows: false, at: 0, write: write, nought: '0'};
     });
 
     // The rail's figures, 0 to 10.
@@ -489,7 +508,7 @@ export const create = (THREE, {parent, kit}) => {
      * Fill the open whole: ten cells grow together into a column.
      *
      * @param {number} rest Hundredths in it (0 to 100, also between two).
-     * @param {number} target What is to be matched, when it is less than a whole (else 0): it shows behind.
+     * @param {number} target How many of its cells belong to what is to be matched: they show behind.
      * @param {number} seconds Since the last time.
      */
     const fill = (rest, target, seconds) => {
@@ -511,10 +530,10 @@ export const create = (THREE, {parent, kit}) => {
     };
 
     /**
-     * Lay the bars: the amount in its pieces, what is to be matched over it, a line where that ends, a pin at the start. What
-     * is to be matched and less than a whole is too short to be read off the bar: it stands round its cells in the open whole.
+     * Lay the bars: the amount in its pieces, what is to be matched over it, a thin line that begins where that ends, a pin at
+     * the start; and round the cells of the open whole, where the target ends in it (within()).
      *
-     * @param {Object} v {start, first, target}, clean
+     * @param {Object} v {start, first, target, within}, clean
      */
     const layBars = (v) => {
         const ones = Math.floor(shown / 100 + 1e-9) * 100;
@@ -534,13 +553,13 @@ export const create = (THREE, {parent, kit}) => {
             lying.put(n++, [along(k), B.y, 0.031], [0.004, B.high * 1.02, 0.053], colours.dark);
         }
         if (v.target) {
-            lying.put(n++, [along(v.target), (B.y + B.second) / 2, 0.06], [0.008, B.second - B.y + B.high + 0.02, 0.012],
+            lying.put(n++, [along(v.target) + 0.001, (B.y + B.second) / 2, 0.06], [0.002, B.second - B.y + B.high + 0.02, 0.012],
                 colours.dark);
         }
         if (v.start) {
             lying.put(n++, [along(v.start), B.y, 0.035], [0.012, B.high + 0.04, 0.066], colours.brass);
         }
-        (v.target && v.target < 100 ? outline(v.target) : []).forEach(([x, y, tox, toy]) => {
+        (v.within ? outline(v.within) : []).forEach(([x, y, tox, toy]) => {
             lying.put(n++, [P.x - half + (x + tox) / 2 * P.cell, P.y - half + (y + toy) / 2 * P.cell, 0.06],
                 [(tox - x) * P.cell + 0.011, (toy - y) * P.cell + 0.011, 0.012], colours.first);
         });
@@ -573,6 +592,11 @@ export const create = (THREE, {parent, kit}) => {
                 follow(amount, dt);
             }
             const figures = digits(amount);
+            const nought = amount === MOST ? '10' : '0';
+            if (nought !== wheels[0].nought) {
+                wheels[0].nought = nought;
+                wheels[0].write(nought);
+            }
             wheels.forEach((wheel, i) => {
                 const held = hand.held === wheel.holder;
                 const drag = held ? Math.max(-0.5, Math.min(0.5, Number(hand.drag) || 0)) : 0;
@@ -591,8 +615,9 @@ export const create = (THREE, {parent, kit}) => {
             });
             const count = Math.min(10, Math.floor(shown / 100 + 1e-9));
             layWholes(count, dt);
-            fill(shown - count * 100, target < 100 ? target : 0, dt);
-            layBars({start: clean(v.start), first: first, target: target});
+            const rest = within(target, shown);
+            fill(shown - count * 100, rest, dt);
+            layBars({start: clean(v.start), first: first, target: target, within: rest});
             write(amount);
         },
 

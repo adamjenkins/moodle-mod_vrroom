@@ -132,7 +132,9 @@ export const limit = (v, before) => {
     if (before && geared(v) !== geared(before) && v.turns === before.turns) {
         return {...v, turns: 0};
     }
-    return {...v, turns: Math.min(sound(v.turns, TURNS), TRACK / factor(geared(v)))};
+    // The last whole tenth of a turn before the buffer: every figure on the machine is one of a tenth.
+    const most = Math.floor(TRACK / factor(geared(v)) * 10 + 1e-9) / 10;
+    return {...v, turns: Math.min(sound(v.turns, TURNS), most)};
 };
 
 /**
@@ -406,8 +408,11 @@ export const create = (THREE, {parent, kit}) => {
     put(new THREE.SphereGeometry(0.017, 12, 8), M.brass, -0.066, 0.104, 0, loco);
     [-0.145, -0.085, -0.025].forEach((x) => [0.042, -0.042].forEach((z) => rod(0.021, 0.014, M.brass, x, 0.021, z, loco, 14)));
     join(THREE, loco);
+    // A needle on the ruler itself, under the locomotive's nose: it reads the same from every side.
+    const needle = group(0, 0.146, 0.007, plate);
+    box(0.007, 0.125, 0.006, M.ink, 0, 0, 0, needle);
     const flag = kit.figure({height: 0.10});
-    flag.position.set(-0.085, 0.215, 0.02);
+    flag.position.set(0, 0.215, 0.02);
     loco.add(flag);
 
     let index = -1;
@@ -461,7 +466,8 @@ export const create = (THREE, {parent, kit}) => {
      * @param {number} ratio Turns of the wheel for each.
      */
     const lay = (turns, ratio) => {
-        const key = `${Math.round(turns * 200)}|${ratio}`;
+        // Its number comes with the whole turn, however little the piece has grown since.
+        const key = `${Math.round(turns * 200)}|${Math.floor(turns + 1e-6)}|${ratio}`;
         if (key === laid) {
             return;
         }
@@ -523,6 +529,7 @@ export const create = (THREE, {parent, kit}) => {
             lever.position.set(SLOT.x + 0.14, SLOT.y + sound(v.gear, TEETH.length - 1) * SLOT.step, SLOT.z - 0.01);
 
             loco.position.x = RAIL.x + turns * ratio * RAIL.unit;
+            needle.position.x = loco.position.x;
             lay(turns, ratio);
             // The figures go in tenths of a turn, so that the sum on the board is always exactly true.
             const m = measure({turns: Math.round(turns * 10) / 10, gear: index});

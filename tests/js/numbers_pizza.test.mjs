@@ -21,7 +21,9 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {test} from 'node:test'; import assert from 'node:assert/strict'; import {counted, CUTS, measure, OUTPUTS, PARAMS, state, WHOLE} from '../../sim/numbers/amd/src/machines/pizza.js';
+import {test} from 'node:test'; import assert from 'node:assert/strict';
+import * as THREE from '../../runtime/builtin/amd/src/three-lazy.js';
+import {createKit} from '../../sim/numbers/amd/src/kit.js'; import {counted, create, CUTS, measure, OUTPUTS, PARAMS, state, WHOLE} from '../../sim/numbers/amd/src/machines/pizza.js';
 const v = (n, first, second, take = 0) => ({cut: CUTS.indexOf(n), first, second, take});
 test('a quarter and a half are three quarters', () => assert.deepEqual(measure(v(4, .25, .5)), {first: .25, second: .5, cut: 4, sum: .75, fits: 1}));
 test('in halves a quarter is no whole piece', () => assert.equal(measure(v(2, .25, .5)).fits, 0));
@@ -31,3 +33,45 @@ test('a value between two steps, as a hand gives it, is counted whole', () => as
 test('more cannot be taken than is there', () => { const s = state(v(4, .25, .5, 1)); assert.equal(s.enough, false); assert.equal(s.total, 0); assert.equal(measure(v(4, .25, .5, 1)).fits, 0); });
 test('every output is a number at every setting', () => { for (let c = 0; c < 6; c++) for (let a = 0; a <= WHOLE; a++) for (let b = 0; b <= WHOLE; b += 3) for (const t of [0, 1]) { const m = measure({cut: c, first: a / WHOLE, second: b / WHOLE, take: t}); OUTPUTS.forEach((o) => assert.ok(Number.isFinite(m[o]))); } });
 test('the parameters start in their steps', () => PARAMS.forEach((p) => assert.ok(Math.abs((p.start - p.min) / p.step - Math.round((p.start - p.min) / p.step)) < 1e-9)));
+
+/**
+ * The machine built without a page: its figures from left to right, as they are set, and what is drawn.
+ *
+ * @returns {Object} {draw(v), figures() (texts), third (the drawn things on the third plate, by their colours)}
+ */
+const built = () => {
+    const pen = new Proxy({}, {get: (o, k) => (k in o ? o[k] : () => ({width: 10})), set: (o, k, x) => {
+        o[k] = x;
+        return true;
+    }});
+    globalThis.document = {createElement: () => ({width: 0, height: 0, getContext: () => pen})};
+    const parent = new THREE.Group();
+    const it = create(THREE, {parent, kit: createKit(THREE)});
+    delete globalThis.document;
+    return {parent, draw: (v) => it.draw(v, 0, true), figures: () => {
+        const all = [];
+        parent.traverse((o) => 'figure' in o.userData && o.position.y > 1.5 && all.push([o.position.x, o.userData.figure]));
+        return all.sort((p, q) => p[0] - q[0]).map((f) => f[1]);
+    }};
+};
+
+test('no figure ever vanishes: an amount that no cut names is a question', () => {
+    const m = built();
+    for (let a = 0; a <= WHOLE; a++) {
+        m.draw(v(4, a / WHOLE, 0.5));
+        assert.notEqual(m.figures()[0], '', a + '/24');
+    }
+    m.draw(v(4, 7 / WHOLE, 0.5));
+    assert.equal(m.figures()[0], '?');
+});
+
+test('what is taken without being there is owed, not nothing', () => assert.equal(measure(v(4, 0.25, 0.5, 1)).sum, -0.25));
+
+test('a whole pizza is one, and more than one is said so too', () => {
+    const m = built();
+    m.draw(v(4, 0.75, 0.25));
+    assert.deepEqual(m.figures().slice(-3), ['/4/4', '=', '1']);
+    m.draw(v(4, 0.75, 0.5));
+    assert.deepEqual(m.figures().slice(-3), ['/5/4', '=', '1/1/4']);
+});
+

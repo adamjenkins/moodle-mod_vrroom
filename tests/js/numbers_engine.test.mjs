@@ -49,6 +49,8 @@ test('the locomotive stops at the buffer, and goes home when the gear is exchang
     assert.equal(limit({turns: 9, gear: 5}, {turns: 2, gear: 5}).turns, TRACK / 2);
     assert.equal(limit({turns: 9, gear: 0}, {turns: 8, gear: 0}).turns, 9);
     assert.equal(limit({turns: 8, gear: 2}, {turns: 8, gear: 0}).turns, 0);
+    // Whole tenths only, so that the board, the locomotive and the panel say the same at the end of the track.
+    assert.deepEqual(TEETH.map((teeth, gear) => limit({turns: 10, gear}, {turns: 0, gear}).turns), [10, 10, 8.3, 5, 3.3, 2.5]);
     // A job that sets the gear and the turns together keeps both.
     assert.equal(limit({turns: 2.5, gear: 5}, {turns: 8, gear: 0}).turns, 2.5);
     // The lever a little out of its notch is not another gear yet.

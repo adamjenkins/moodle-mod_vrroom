@@ -117,8 +117,10 @@ final class machine implements builtin_exhibit, module {
         return [
             'size' => [$w, $h, $d],
             'box' => ['centre' => [0.0, $h / 2, 0.0], 'size' => [$w, $h, $d]],
-            'readouts' => array_map(fn($id) => ['id' => $id, 'unit' => '', 'output' => $id, 'range' => null, 'show' => ['card']],
-                $this->data['outputs']),
+            'readouts' => array_map(
+                fn($id) => ['id' => $id, 'unit' => '', 'output' => $id, 'range' => null, 'show' => ['card']],
+                $this->data['outputs']
+            ),
             'clock' => false,
             'title' => get_string("machine_{$this->name}", 'vrroomsim_numbers'),
             'summary' => get_string("summary_{$this->name}", 'vrroomsim_numbers'),

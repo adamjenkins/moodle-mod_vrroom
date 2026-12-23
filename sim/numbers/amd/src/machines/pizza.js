@@ -47,7 +47,8 @@ export const OUTPUTS = ['first', 'second', 'cut', 'sum', 'fits'];
  * The machine's state in whole 24ths.
  *
  * @param {Object} v The values.
- * @returns {Object} {n (pieces of the whole), a, b, total, enough (nothing is taken that is not there), edges (24ths), fits}
+ * @returns {Object} {n (pieces of the whole), a, b, total, owed (taken without being there),
+ *     enough (nothing is owed), fits}
  */
 export const state = (v) => {
     const n = CUTS[Math.max(0, Math.min(CUTS.length - 1, Math.round(v.cut)))];
@@ -55,20 +56,20 @@ export const state = (v) => {
     const take = v.take >= 0.5;
     const enough = !take || a >= b;
     const total = Math.max(0, take ? a - b : a + b);
-    const edges = [a, total];
-    return {n, a, b, take, total, enough, edges, fits: enough && [a, b].every((x) => x % (WHOLE / n) === 0)};
+    return {n, a, b, take, total, owed: enough ? 0 : b - a, enough, fits: enough && [a, b].every((x) => x % (WHOLE / n) === 0)};
 };
 
 /**
  * The numbers a set of values gives.
  *
  * @param {Object} v The values.
- * @returns {Object} first, second and sum of a whole pizza; cut: the pieces of a whole; fits: 1 when both amounts are whole pieces
+ * @returns {Object} first, second and sum of a whole pizza (below 0: more is taken than there is); cut: the pieces of a
+ *     whole; fits: 1 when both amounts are whole pieces
  */
 export const measure = (v) => {
     const s = state(v);
     const round = (x) => Math.round(x / WHOLE * 1000) / 1000;
-    return {first: round(s.a), second: round(s.b), cut: s.n, sum: round(s.total), fits: s.fits ? 1 : 0};
+    return {first: round(s.a), second: round(s.b), cut: s.n, sum: round(s.total - s.owed), fits: s.fits ? 1 : 0};
 };
 
 /**
@@ -81,12 +82,15 @@ export const measure = (v) => {
 export const counted = (parts, n) => (parts % (WHOLE / n) ? null : {num: parts / (WHOLE / n), den: n});
 
 /** @var {number} A pizza's radius and thickness (m). */
-const RADIUS = 0.25;
+const RADIUS = 0.23;
 const THICK = 0.035;
 
 /** @var {Object} The middles of the three pizzas, and the height of the sum over them. */
-const AT = {a: [-0.82, 1.08], b: [-0.07, 1.08], c: [0.68, 1.08]};
+const AT = {a: [-0.88, 1.08], b: [-0.06, 1.08], c: [0.72, 1.08]};
 const FIGURES = 1.8;
+
+/** @var {number} How large two pizzas are drawn that share the answer's ring. */
+const SMALL = 0.56;
 
 /**
  * A whole pizza in 24 equal parts, one after the other clockwise from the top: the first k can be drawn alone, in one drawn
@@ -210,36 +214,46 @@ export const create = (THREE, {parent, kit}) => {
         };
     };
 
-    // The plates, and the cuts on them: one thin bar a piece, on all three alike.
-    const ids = Object.keys(AT);
+    // The plates, and the cuts on them: one thin bar a piece, on all alike. More than one pizza needs a second plate: then
+    // the answer's plate makes room, and both stand side by side in the ring.
     const plates = {};
-    const dish = new THREE.CylinderGeometry(RADIUS + 0.035, RADIUS + 0.035, 0.03, 48).rotateX(Math.PI / 2);
-    const dishes = new THREE.InstancedMesh(dish, kit.cream(), ids.length);
-    ids.forEach((id, k) => {
-        plates[id] = put(new THREE.Group(), AT[id][0], AT[id][1], 0);
-        dishes.setMatrixAt(k, new THREE.Matrix4().setPosition(AT[id][0], AT[id][1], -0.06));
+    Object.keys(AT).concat('d').forEach((id) => {
+        plates[id] = put(new THREE.Group(), ...(AT[id] || AT.c), 0);
     });
-    dishes.frustumCulled = false;
-    top.add(dishes);
-    const bars = new THREE.InstancedMesh(new THREE.BoxGeometry(0.008, RADIUS + 0.02, 0.006), kit.paint(0x4a2a17),
-        ids.length * CUTS[CUTS.length - 1]);
-    bars.frustumCulled = false;
-    top.add(bars);
+    const dish = new THREE.CylinderGeometry(RADIUS + 0.035, RADIUS + 0.035, 0.03, 48).rotateX(Math.PI / 2);
+    const dishes = new THREE.InstancedMesh(dish, kit.cream(), 4);
+    const bars = new THREE.InstancedMesh(new THREE.BoxGeometry(0.008, RADIUS + 0.02, 0.006), kit.paint(0x4a2a17), 4 * 12);
+    [dishes, bars].forEach((mesh) => {
+        mesh.frustumCulled = false;
+        top.add(mesh);
+    });
     const spin = new THREE.Matrix4();
-    const out = new THREE.Matrix4().makeTranslation(0, (RADIUS + 0.02) / 2, 0);
-    const cutAll = (n) => {
-        bars.count = ids.length * n;
-        ids.forEach((id, i) => {
+    const place = new THREE.Matrix4();
+    const out = new THREE.Matrix4().makeTranslation(0, (RADIUS + 0.02) / 2, THICK * 1.4 - 0.012);
+    const lay = (n, two) => {
+        [['c', -1], ['d', 1]].forEach(([id, side]) => {
+            plates[id].position.x = AT.c[0] + (two ? side * SMALL * (RADIUS + 0.04) : 0);
+            plates[id].scale.setScalar(two ? SMALL : 1);
+        });
+        const there = two ? ['a', 'b', 'c', 'd'] : ['a', 'b', 'c'];
+        there.forEach((id, i) => {
+            plates[id].updateMatrix();
+            dishes.setMatrixAt(i, place.copy(plates[id].matrix).multiply(spin.makeTranslation(0, 0, -0.06)));
             for (let k = 0; k < n; k++) {
-                spin.makeRotationZ(-2 * Math.PI * k / n).setPosition(AT[id][0], AT[id][1], THICK * 1.4 - 0.012).multiply(out);
-                bars.setMatrixAt(i * n + k, spin);
+                bars.setMatrixAt(i * n + k, place.copy(plates[id].matrix).multiply(spin.makeRotationZ(-2 * Math.PI * k / n))
+                    .multiply(out));
             }
         });
+        dishes.count = there.length;
+        bars.count = there.length * n;
+        dishes.instanceMatrix.needsUpdate = true;
         bars.instanceMatrix.needsUpdate = true;
     };
     const open = {a: portion(plates.a, 'tomato', -0.03), b: portion(plates.b, 'olive', -0.03)};
     const third = {a: portion(plates.c, 'tomato', -0.03), b: portion(plates.c, 'olive', -0.03),
-        over: portion(plates.c, 'olive', 0.025), gone: portion(plates.c, 'olive', -0.028, ghost)};
+        over: portion(plates.d, 'olive', -0.03), gone: portion(plates.c, 'olive', -0.028, ghost)};
+    // What is taken without being there: an empty red place, as large as what is missing.
+    const lack = put(kit.slice(RADIUS, 0.02, kit.paint(0xff2a1a, {ghost: 0.45})), 0, 0, -0.04, plates.c);
 
     // The slices' edges: an arm from the middle with a red knob outside the crust, to pull the slice open.
     const handles = [];
@@ -298,31 +312,35 @@ export const create = (THREE, {parent, kit}) => {
     handles.push({param: 'take', object: sign, kind: 'turn', axis: [0, 0, 1], from: 0.6, to: -0.6});
     // The sum in figures, each over its pizza, counted in pieces of the cut.
     const figure = (id, height) => put(kit.figure({height}), AT[id][0], FIGURES, 0.02);
-    const figures = {a: figure('a', 0.3), b: figure('b', 0.3), c: figure('c', 0.34)};
+    const figures = {a: figure('a', 0.3), b: figure('b', 0.3), c: figure('c', 0.3)};
     const symbol = put(kit.figure({height: 0.15}), (AT.a[0] + AT.b[0]) / 2, FIGURES, 0.02);
-    const equals = put(kit.figure({height: 0.15}), (AT.b[0] + AT.c[0]) / 2, FIGURES, 0.02);
+    const equals = put(kit.figure({height: 0.15}), 0.23, FIGURES, 0.02);
     equals.set('=');
+    // A whole and more has a second name: 4/4 = 1, 5/4 = 1 1/4.
+    const again = put(kit.figure({height: 0.11}), 0.665, FIGURES, 0.02);
+    const mixed = put(kit.figure({height: 0.22}), 0.875, FIGURES, 0.02);
     // The lever's two ends.
     [[-0.21, '+'], [0.21, '−']].forEach(([x, mark]) => put(kit.figure({height: 0.15}), sign.position.x + x, 0.43, 0.15).set(mark));
 
     // An edge between two cuts glows; so does the rim when everything can be counted.
     const wrong = kit.paint(0xff2a1a, {glow: 1});
     const miss = (id) => {
-        const hand = put(new THREE.Group(), AT[id][0], AT[id][1], 0);
+        const hand = put(new THREE.Group(), 0, 0, 0, plates[id]);
         put(kit.box(0.016, RADIUS, 0.012, wrong), 0, RADIUS / 2, THICK * 1.4, hand);
         return hand;
     };
-    const misses = {a: miss('a'), b: miss('b'), c: miss('c'), d: miss('c')};
+    const misses = {a: miss('a'), b: miss('b'), c: miss('c'), end: miss('c'), d: miss('d')};
     const glow = put(new THREE.Mesh(new THREE.TorusGeometry(RADIUS + 0.02, 0.012, 8, 64), kit.paint(0x8dff6a, {glow: 1})),
         AT.c[0], AT.c[1], 0);
 
-    let cutNow = null;
+    let laid = null;
     const draw = (v) => {
         const s = state(v);
         const unit = WHOLE / s.n;
-        if (cutNow !== s.n) {
-            cutNow = s.n;
-            cutAll(s.n);
+        const two = s.total > WHOLE;
+        if (laid !== `${s.n}/${two}`) {
+            laid = `${s.n}/${two}`;
+            lay(s.n, two);
         }
         ring.rotation.z = -v.cut * sixth;
         arms.first.rotation.z = -2 * Math.PI * v.first;
@@ -334,22 +352,32 @@ export const create = (THREE, {parent, kit}) => {
         // The answer: side by side, or the second taken off the end of the first (what is gone stays as a pale trace).
         third.a(0, s.take ? s.total : s.a);
         third.b(s.a, s.take ? 0 : Math.min(s.b, WHOLE - s.a));
-        third.over(0, s.take ? 0 : Math.max(0, s.total - WHOLE));
+        third.over(0, two ? s.total - WHOLE : 0);
         third.gone(s.total, s.take ? s.a - s.total : 0);
-        const off = (hand, parts) => {
-            hand.visible = parts % unit !== 0;
+        lack.set(s.a / WHOLE, (s.a + s.owed) / WHOLE);
+        const off = (hand, parts, there = true) => {
+            hand.visible = there && parts % unit !== 0;
             hand.rotation.z = -2 * Math.PI * parts / WHOLE;
         };
         off(misses.a, s.a);
         off(misses.b, s.b);
         off(misses.c, s.a);
-        off(misses.d, s.total);
+        off(misses.end, s.total, !two);
+        off(misses.d, s.total, two);
         glow.visible = s.fits && s.a > 0 && s.b > 0;
-        const name = (parts) => counted(parts, s.n) || kit.fraction(parts / WHOLE);
+        glow.scale.setScalar(two ? 1.24 : 1);
+        const name = (parts) => counted(parts, s.n) || kit.fraction(parts / WHOLE) || '?';
         figures.a.set(s.a ? name(s.a) : 0);
         figures.b.set(s.b ? name(s.b) : 0);
         const together = s.total ? counted(s.total, s.n) : 0;
         figures.c.set(s.fits ? together : '?');
+        const more = s.fits && s.total >= WHOLE;
+        const rest = (s.total % WHOLE) / unit;
+        // The sum stands over its pizza, and moves aside for its second name.
+        figures.c.position.x = more ? 0.47 : AT.c[0];
+        again.set(more ? '=' : null);
+        const ones = Math.floor(s.total / WHOLE);
+        mixed.set(more ? (rest && {whole: ones, num: rest, den: s.n}) || ones : null);
     };
     draw(Object.fromEntries(PARAMS.map((p) => [p.id, p.start])));
     return {handles, draw, dispose() {

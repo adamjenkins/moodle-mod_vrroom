@@ -25,7 +25,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {PARAMS, OUTPUTS, digits, nearest, measure, outline} from '../../sim/numbers/amd/src/machines/coins.js';
+import {PARAMS, OUTPUTS, digits, nearest, measure, outline, within} from '../../sim/numbers/amd/src/machines/coins.js';
 
 const at = (values) => Object.assign(Object.fromEntries(PARAMS.map((p) => [p.id, p.start])), values);
 
@@ -43,6 +43,7 @@ test('what it measures, for the shop\'s three jobs', () => {
     assert.deepEqual(measure(at({amount: 1000, start: 515, first: 1000})), {total: 10, added: 4.85, target: 10, gap: 0});
     assert.deepEqual(measure(at({amount: 45, first: 60})), {total: 0.45, added: 0.45, target: 0.6, gap: 0.15});
     assert.deepEqual(Object.keys(measure(at({}))), OUTPUTS);
+    assert.equal(measure(at({amount: 515})).gap, 0, 'nothing is missing where nothing is to be matched');
 });
 
 test('no amount is off by a hair: every hundredth from 0 to 10', () => {
@@ -62,7 +63,7 @@ test('a wheel takes the nearest way: on past nine, back past nought, and not at 
 });
 
 test('the outline of what is to be matched goes once round its cells', () => {
-    for (let count = 1; count < 100; count++) {
+    for (let count = 1; count <= 100; count++) {
         const pieces = outline(count);
         // Every corner joins two pieces: a closed line.
         const ends = new Map();
@@ -71,4 +72,13 @@ test('the outline of what is to be matched goes once round its cells', () => {
         }));
         assert.ok([...ends.values()].every((many) => many === 2), `${count}: ${JSON.stringify(pieces)}`);
     }
+});
+
+test('the open whole shows where the target ends, to the hundredth, in the whole it ends in and in no other', () => {
+    // 5.13 is not 5.15: two cells are missing (2026-12-23: on the bar both looked the same).
+    assert.equal(within(515, 513) - 13, 2);
+    assert.equal(within(515, 517) - 17, -2);
+    assert.deepEqual([within(515, 499), within(515, 500), within(515, 600)], [0, 15, 0]);
+    assert.deepEqual([within(60, 45), within(0, 45)], [60, 0]);
+    assert.deepEqual([within(1000, 515), within(1000, 900), within(1000, 1000)], [0, 100, 0]);
 });
