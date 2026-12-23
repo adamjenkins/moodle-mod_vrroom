@@ -382,8 +382,11 @@ export const createPersonMenu = (stage, options) => {
      *
      * @param {string} text Plain text.
      * @param {Object[]} [actions] [{label, run()}]
-     * @param {Object} [kind] {rank (TOAST; a plain one if not given), key (another with the same key is this one again),
-     *     adds (its words are one more line of that one), still() → whether it still holds when it has waited}
+     * @param {Object} [kind] What kind of notice it is.
+     * @param {number} [kind.rank] TOAST; a plain one if not given.
+     * @param {string} [kind.key] Another with the same key is this one again.
+     * @param {boolean} [kind.adds] Its words are one more line of that one.
+     * @param {Function} [kind.still] still() → whether it still holds when it has waited.
      */
     const toast = (text, actions = [], {rank = TOAST.plain, key = '', adds = false, still = null} = {}) => {
         const same = key ? shown.concat(waiting).find((one) => one.key === key) : null;

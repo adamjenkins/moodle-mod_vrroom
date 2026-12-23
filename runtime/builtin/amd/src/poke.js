@@ -219,7 +219,7 @@ export const createPoke = (env) => {
      * @param {Object} pk Their record.
      */
     const fromPeer = (peerid, pk) => {
-        if (!env.allowed || !pk || env.reduced() || (env.hidden && env.hidden(peerid))) {
+        if (!env.allowed || !pk || env.reduced()) {
             return;
         }
         const t = now();
@@ -245,7 +245,8 @@ export const createPoke = (env) => {
     };
 
     const unsubscribe = live && live.on ? [
-        live.on('peerstate', ({peerid, state}) => fromPeer(peerid, state ? state.pk || null : null)),
+        live.on('peerstate', ({peerid, state}) => (env.hidden && env.hidden(peerid) ? undefined
+            : fromPeer(peerid, state ? state.pk || null : null))),
         live.on('peerleft', ({peerid}) => played.delete(peerid)),
     ] : [];
 
