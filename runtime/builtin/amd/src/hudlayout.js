@@ -108,7 +108,7 @@ export const beside = (o) => {
 };
 
 /** @var {string} The stylesheet's phone layout (styles.css), where the notices go under the buttons at the top. */
-const PHONE = '(max-width: 575.98px), (pointer: coarse) and (max-height: 500px)';
+export const PHONE = '(max-width: 575.98px), (pointer: coarse) and (max-height: 500px)';
 
 /**
  * A CSS length a gap below a measured edge (pixels from the stage's top), or '' (the stylesheet's own place) when there

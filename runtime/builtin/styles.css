@@ -2281,6 +2281,49 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
     right: 0.75rem;
 }
 
+/* Somebody works at a machine on a small screen (workview.js): what would lie over it folds away until they step back. The
+   button bar is its "..." button, which then has all the others; in a live room the microphone stays in sight. */
+.vrroom-stage.vrroom-working .vrroom-hud-buttons > :not(.vrroom-hud-more):not(.vrroom-hud-live),
+.vrroom-stage.vrroom-working .vrroom-hud-live > :not([data-action="vrroom-hud-mic"]),
+.vrroom-viewport .vrroom-stage.vrroom-working .vrroom-hud-buttons > .vrroom-gbtn.vrroom-hud-livejoin,
+.vrroom-stage.vrroom-working .vrroom-nextarrow {
+    display: none;
+}
+
+/* The meters are still there for a screen reader. */
+.vrroom-stage.vrroom-working .vrroom-hud-pills > .vrroom-meter {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* A notice, an announcement or a role's badge: where the machine, the buttons and the bubble leave room. */
+.vrroom-stage.vrroom-working .vrroom-besidework {
+    top: var(--vrroom-work-top);
+    right: auto;
+    bottom: auto;
+    left: var(--vrroom-work-left);
+    width: var(--vrroom-work-width);
+    max-width: none;
+    max-height: var(--vrroom-work-height);
+    overflow-y: auto;
+    transform: none;
+}
+
+/* On an upright phone the machine reaches down to where the joystick is: that goes further down. */
+@media (max-width: 575.98px) and (orientation: portrait) {
+    .vrroom-stage.vrroom-working .vrroom-stick,
+    .vrroom-stage.vrroom-working .vrroom-fly-pad {
+        bottom: 12%;
+    }
+}
+
 /* A character's speech bubble (characters.js): above the head, readable at a glance, wrapping long lines. */
 .vrroom-npc-bubble {
     position: absolute;
@@ -2296,6 +2339,14 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
     box-shadow: var(--vrroom-page-shadow);
     pointer-events: auto;
     /* Held to the room under the role badge on a phone (characters.js bubbleHeight()). */
+    overflow-y: auto;
+}
+
+/* Beside a machine somebody works at (workview.js), as wide and as high as there is room; the rest is scrolled to. */
+.vrroom-stage .vrroom-npc-besidework {
+    width: var(--vrroom-work-width);
+    max-width: none;
+    max-height: var(--vrroom-work-height) !important; /* stylelint-disable-line declaration-no-important */
     overflow-y: auto;
 }
 

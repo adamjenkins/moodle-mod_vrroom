@@ -4628,7 +4628,7 @@ export const createCharacters = (THREE, env) => {
                 bubble.style.maxHeight = held;
             }
         }
-        const size = {width: element.offsetWidth, height: element.offsetHeight};
+        const size = env.work ? env.work.size(element) : {width: element.offsetWidth, height: element.offsetHeight};
         const place = () => placeBubble({x: x, y: y, behind: head.z > 1}, size, room,
             clearOf(holder, stage).concat(boxesOf(clear), also), face);
         let at = place();
@@ -4642,6 +4642,10 @@ export const createCharacters = (THREE, env) => {
         if (shown) {
             // A guide's line keeps off what the guide shows.
             at = offThing(at, size, room, shown, clearOf(holder, stage).concat(face || []));
+        }
+        if (env.work) {
+            // Beside the machine somebody works at, never over it.
+            at = env.work.clear(element, at, size, {face: face, boxes: boxesOf(clear).concat(also)});
         }
         element.style.left = at.left + 'px';
         element.style.top = at.top + 'px';
