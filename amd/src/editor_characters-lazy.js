@@ -2489,17 +2489,25 @@ export const init = (region, model, context, deps) => {
         }
     };
 
+    /**
+     * Fetch the help icon beside the animals' heading; without it the list works as well.
+     */
+    const fetchHelp = async() => {
+        try {
+            animalhelp = await helpIcon(str.editorcats, str.editorcats_help);
+            refresh();
+        } catch (e) {
+            animalhelp = '';
+        }
+    };
+
     getStrings(STRINGS.map((key) => ({key: key, component: 'mod_vrroom'}))).then((values) => {
         STRINGS.forEach((key, i) => {
             str[key] = values[i];
         });
         ready = true;
         refresh();
-        helpIcon(str.editorcats, str.editorcats_help).then((html) => {
-            animalhelp = html;
-            refresh();
-            return null;
-        }).catch(() => null);
+        fetchHelp();
         // The costumes' names, when the avatar designer (local_vravatar) is there to give them.
         return getStrings(COSTUMES.map((id) => ({key: 'costume_' + id, component: 'local_vravatar'})));
     }).then((names) => {
