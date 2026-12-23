@@ -737,7 +737,9 @@ final class world_reader {
             // (format_module_intro(): noclean): cleaned here as any text from outside the site is. Markdown is cleaned
             // as what it becomes, HTML (its source has no tags for the cleaner to see: a [link](javascript:...) went
             // through), and kept as that HTML.
-            $format = (string)($settings['introformat'] ?? FORMAT_HTML);
+            // Without a format it is HTML, and says so: the activity it is put into may have had another.
+            $settings['introformat'] = (int)($settings['introformat'] ?? FORMAT_HTML);
+            $format = (string)$settings['introformat'];
             if ($format === FORMAT_MARKDOWN) {
                 $settings['intro'] = markdown_to_html($settings['intro']);
                 $settings['introformat'] = (int)FORMAT_HTML;

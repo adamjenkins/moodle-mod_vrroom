@@ -476,4 +476,16 @@ final class world_story_test extends \advanced_testcase {
         $this->assertStringNotContainsStringIgnoringCase('javascript:', $shown);
         $this->assertStringContainsString('<em>enjoy</em>', $shown);
     }
+
+    /**
+     * A description that does not say its format is HTML, as it was cleaned, whatever the activity it is put into had.
+     */
+    public function test_description_without_a_format_is_html(): void {
+        $this->resetAfterTest();
+        $read = world_reader::read($this->world(null, function (\ZipArchive $zip): void {
+            $zip->addFromString('settings.json', json_encode(['intro' => 'Start [here](javascript:alert(1)).']));
+        }), make_request_directory());
+        $this->assertTrue($read['ok'], json_encode($read['errors']));
+        $this->assertSame((int)FORMAT_HTML, $read['settings']['introformat'] ?? null);
+    }
 }
