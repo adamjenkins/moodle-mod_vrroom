@@ -25,6 +25,7 @@ const ROOT = new URL('../../../', import.meta.url);
 const PREFIXES = [
     ['vrroomruntime_builtin/', 'runtime/builtin/amd/src/'],
     ['mod_vrroom/', 'amd/src/'],
+    ['vrroomsim_numbers/', 'sim/numbers/amd/src/'],
 ];
 
 /**

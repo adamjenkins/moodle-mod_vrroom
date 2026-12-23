@@ -116,12 +116,14 @@ export const moved = (handle, start, way) => {
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} handle One of usable().
- * @param {number} start The parameter's value now.
+ * @param {number} first The parameter's value now.
  * @param {Object} ray THREE.Ray that points at it (world).
  * @param {Object} point THREE.Vector3 where it meets it (world).
- * @returns {Object} {handle, move(ray) → {value (as it is held), drag}, end() → the value it settles on}
+ * @returns {Object} {handle, from(value) (what the parameter really holds now: the machine's stop, another hand, somebody else),
+ *     move(ray) → {value (as it is held), drag}, end() → the value it settles on}
  */
-export const grab = (THREE, handle, start, ray, point) => {
+export const grab = (THREE, handle, first, ray, point) => {
+    let start = first;
     const frame = handle.object.parent;
     if (frame) {
         frame.updateWorldMatrix(true, false);
@@ -172,6 +174,19 @@ export const grab = (THREE, handle, start, ray, point) => {
     last = read(ray);
     return {
         handle: handle,
+        from(value) {
+            if (Math.abs(value - now.value) < 1e-6) {
+                return;
+            }
+            if (isEndless(handle)) {
+                // What this hand has turned so far stays in it.
+                start += value - now.value;
+            } else {
+                start = value;
+                way = 0;
+            }
+            now = {value: value, drag: now.drag};
+        },
         move(r) {
             const here = read(r);
             if (here !== null) {

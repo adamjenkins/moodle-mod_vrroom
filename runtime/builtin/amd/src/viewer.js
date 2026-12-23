@@ -2969,6 +2969,9 @@ const run = (p) => { // eslint-disable-line complexity
         position: () => controls.getPosition(),
         announce: (text) => announce(root, text),
         record: (objectid) => session.record('interacted', 'object', objectid, roomScene()),
+        // What hides a machine's handle: walls and things, and the people of the room.
+        obstacles: () => obstacleMeshes(),
+        bodies: () => (characters ? characters.rayTargets() : []),
         // Whether it was recorded before, on this page or an earlier one of the same attempt.
         recorded: (objectid) => session.allEvents().some((e) => e.verb === 'interacted' && e.type === 'object'
             && e.id === objectid),

@@ -78,6 +78,9 @@ const SIM_SEND_EVERY = 250;
 /** @var {number} From how far (m) a handle can be taken: a machine one stands before, not one across the square. */
 const HANDS_REACH = 4;
 
+/** @var {number} How far beside a grip (CSS px) a finger may come down and still take it. */
+const FINGER = 22;
+
 /** @var {number} Milliseconds of a follow view's glide to its place on a screen. */
 const GLIDE_MS = 1500;
 
@@ -541,6 +544,7 @@ export const createExhibits = (THREE, env) => {
             value: (index) => x.record.sim.values[index],
             named: () => Object.fromEntries(x.ex.sim.params.map((p, i) => [p.id, x.record.sim.values[i]])),
             set: (index, value, final) => {
+                once(x.id);
                 changeSim(x, index, value, final);
                 if (open === x) {
                     showSim(x);
@@ -624,11 +628,13 @@ export const createExhibits = (THREE, env) => {
             return;
         }
         const acc = simAcc(x, x.record.sim, t);
-        const key = x.record.sim.values.join('|');
+        // (A machine under a hand is drawn as it is held, and once more when it is let go.)
+        const hand = x.machine ? x.machine.hand : null;
+        const key = x.record.sim.values.concat(hand ? [hand.drag].concat([hand.held, hand.over].map((o) => (o ? o.id : ''))) : [])
+            .join('|');
         const still = typeof env.reducedMotion === 'function' && env.reducedMotion();
-        // (While a hand is on it a machine is always drawn: it lights up.)
-        if (!still || x.simdrawn !== key || (x.machine && x.machine.hand.over)) {
-            x.sim.run.draw(acc, x.record.sim.values, {still: still, hand: x.machine ? x.machine.hand : null});
+        if (!still || x.simdrawn !== key) {
+            x.sim.run.draw(acc, x.record.sim.values, {still: still, hand: hand});
             x.simdrawn = key;
         }
         x.simout = x.sim.run.outputs(acc, x.record.sim.values);
@@ -659,8 +665,11 @@ export const createExhibits = (THREE, env) => {
             hint: (text, by) => typeof env.hint === 'function' && env.hint(text, by),
             untouched: () => !(x.record.n > 0),
             put: (set) => {
-                const values = x.ex.sim.params.map((p, i) => (typeof set[p.id] === 'number'
+                let values = x.ex.sim.params.map((p, i) => (typeof set[p.id] === 'number'
                     ? Math.min(p.max, Math.max(p.min, set[p.id])) : x.record.sim.values[i]));
+                if (typeof x.sim.run.limit === 'function') {
+                    values = x.sim.run.limit(values, x.record.sim.values);
+                }
                 const t = Math.round(clockAt(x.record, x.ex.time.loop, Date.now()) * 1000) / 1000;
                 change(x, {sim: carrySim(x.sim.module, x.record.sim, t, x.ex.time.loop, x.record.rate, values, x.ex.sim.box.size)});
             },
@@ -731,8 +740,9 @@ export const createExhibits = (THREE, env) => {
         const sim = carrySim(x.sim.module, x.record.sim, t, x.ex.time.loop, x.record.rate, values, x.ex.sim.box.size);
         const p = x.ex.sim.params[index];
         if (final) {
-            const choice = Array.isArray(p.choices) && p.choices.some((c) => c.value === value);
-            say('exhibitsimset', {title: p.title, value: choice ? choiceTitle(p, value) : shownValue(p, value)});
+            const got = values[index];
+            const choice = Array.isArray(p.choices) && p.choices.some((c) => c.value === got);
+            say('exhibitsimset', {title: p.title, value: choice ? choiceTitle(p, got) : shownValue(p, got)});
         }
         if (p.local) {
             // Each person's own (the heat map): shown here only, never sent, kept when the others' records come.
@@ -1881,10 +1891,18 @@ export const createExhibits = (THREE, env) => {
             }
         },
     };
+    // A slider that asked for more than the machine lets it have goes back to what there is.
+    const keepSlider = (input) => {
+        const got = open.record.sim ? open.record.sim.values[Number(input.dataset.index)] : undefined;
+        if (input.type === 'range' && Number.isFinite(got) && Math.abs(got - Number(input.value)) > 1e-6) {
+            input.value = String(got);
+        }
+    };
     const onPanelChange = (e) => {
         const t = e.target;
         if (open && t.dataset.region === 'vrroom-exhibit-simparam') {
             changeSim(open, Number(t.dataset.index), Number(t.value), true);
+            keepSlider(t);
             return;
         }
         const name = (t.dataset.region || t.dataset.action || '').replace(/^vrroom-exhibit-/, '');
@@ -1911,6 +1929,7 @@ export const createExhibits = (THREE, env) => {
         }
         if (open && e.target.dataset.region === 'vrroom-exhibit-simparam') {
             changeSim(open, Number(e.target.dataset.index), Number(e.target.value), false);
+            keepSlider(e.target);
             showSim(open);
         }
     };
@@ -2362,23 +2381,67 @@ export const createExhibits = (THREE, env) => {
     };
 
     // The hands on the machines' handles (handleholds.js).
+    // What stands between a pointer and a handle.
+    const between = new THREE.Raycaster();
+    const isPart = (object, whole) => {
+        for (let o = object; o; o = o.parent) {
+            if (o === whole) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const isSolid = (object) => {
+        for (let o = object; o; o = o.parent) {
+            if (!o.visible) {
+                return false;
+            }
+        }
+        return [].concat(object.material || []).some((m) => m.visible !== false && !m.transparent);
+    };
+    /**
+     * Whether something one can't see through lies on a ray before a handle: the room, what stands in it, somebody, an exhibit
+     * (the machine's own back, too).
+     *
+     * @param {Object} ray THREE.Ray
+     * @param {number} distance How far the handle is (m).
+     * @param {Object} grip The handle's object: no part of it is in its way.
+     * @returns {boolean}
+     */
+    const standsBefore = (ray, distance, grip) => {
+        between.ray.copy(ray);
+        between.near = 0;
+        between.far = distance;
+        const things = Array.from(exhibits.values()).filter((x) => x.group.visible).map((x) => x.model)
+            .concat(typeof env.obstacles === 'function' ? env.obstacles() : []);
+        // (Somebody is met as their body, which is never drawn.)
+        const bodies = typeof env.bodies === 'function' ? env.bodies() : [];
+        return between.intersectObjects(bodies, false).length > 0
+            || between.intersectObjects(things, true).some((hit) => !isPart(hit.object, grip) && isSolid(hit.object));
+    };
     const holds = createHolds(THREE, {reach: HANDS_REACH,
         machines: () => Array.from(exhibits.values()).filter((x) => x.machine).map((x) => x.machine),
-        click: (handle, holder) => (typeof env.notch === 'function' ? env.notch(holder) : undefined)});
+        click: (handle, holder) => (typeof env.notch === 'function' ? env.notch(holder) : undefined),
+        blocked: (ray, distance, grip) => standsBefore(ray, distance, grip)});
     let gripped = false;
 
     /**
      * The ray of a mouse or a finger through the picture.
      *
      * @param {PointerEvent} e
+     * @param {number} [dx] So many pixels beside it.
+     * @param {number} [dy]
      * @returns {Object} THREE.Ray
      */
-    const rayOf = (e) => {
+    const rayOf = (e, dx = 0, dy = 0) => {
         const rect = canvas.getBoundingClientRect();
-        raycaster.setFromCamera(new THREE.Vector2((e.clientX - rect.left) / rect.width * 2 - 1,
-            1 - (e.clientY - rect.top) / rect.height * 2), camera);
+        raycaster.setFromCamera(new THREE.Vector2((e.clientX + dx - rect.left) / rect.width * 2 - 1,
+            1 - (e.clientY + dy - rect.top) / rect.height * 2), camera);
         return raycaster.ray.clone();
     };
+    // Round a finger: it is some 44 px wide, and hides the grip it is meant for.
+    const besideFinger = (e) => (e.pointerType !== 'touch' ? [] : [FINGER / 2, FINGER].flatMap((r) =>
+        Array.from({length: 8}, (_, i) => rayOf(e, r * Math.cos(i * Math.PI / 4), r * Math.sin(i * Math.PI / 4)))));
 
     /**
      * The pointer moved: light the part under it up (a mouse, not while dragging).
@@ -2425,7 +2488,8 @@ export const createExhibits = (THREE, env) => {
     const round = canvas.parentElement || canvas;
     const byhand = (e) => `p${e.pointerId}`;
     const onTake = (e) => {
-        if (e.target !== canvas || (e.pointerType === 'mouse' && e.button !== 0) || !holds.take(byhand(e), rayOf(e))) {
+        if (e.target !== canvas || (e.pointerType === 'mouse' && e.button !== 0)
+                || !holds.take(byhand(e), rayOf(e), besideFinger(e))) {
             return;
         }
         e.stopPropagation();
@@ -2438,6 +2502,12 @@ export const createExhibits = (THREE, env) => {
         }
     };
     const onLead = (e) => {
+        if (e.pointerType === 'mouse' && !e.buttons && holds.holding(byhand(e))) {
+            // Let go where the page could not hear it.
+            holds.drop(byhand(e));
+            canvas.style.cursor = '';
+            return;
+        }
         if (holds.holding(byhand(e))) {
             e.stopPropagation();
             holds.move(byhand(e), rayOf(e));
@@ -2450,7 +2520,8 @@ export const createExhibits = (THREE, env) => {
             canvas.style.cursor = '';
         }
     };
-    const handlers = [['pointerdown', onTake], ['pointermove', onLead], ['pointerup', onDrop], ['pointercancel', onDrop]];
+    const handlers = [['pointerdown', onTake], ['pointermove', onLead], ['pointerup', onDrop], ['pointercancel', onDrop],
+        ['lostpointercapture', onDrop]];
     handlers.forEach(([type, handler]) => round.addEventListener(type, handler, true));
 
     // A follow view's glide on a screen: {id, from: [x, y, z], at: ms} (a headset fades instead, in the viewer).

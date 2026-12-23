@@ -1,0 +1,381 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * Tests of a machine worked by hand in its exhibit (vrroomruntime_builtin/exhibit): what is recorded, said and drawn, and a hand
+ * whose end the page never hears of.
+ *
+ * Run from the repository root: node --import ./tests/js/support/amd-names.mjs --test tests/js/exhibithands.test.mjs
+ *
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+
+/** A small page: elements in a tree, simple selectors ([attr="v"], tag, both), closest(), click events that bubble. */
+const nothing = new Proxy(function() {
+    return undefined;
+}, {get: (target, key) => (key === 'width' || key === 'height' ? 10 : nothing), apply: () => nothing});
+const matches = (el, selector) => selector.split(',').some((one) => {
+    if (one.trim().startsWith('.')) {
+        return el.classList.contains(one.trim().slice(1));
+    }
+    const m = one.trim().match(/^([a-z0-9]*)((?:\[[a-z-]+(?:="[^"]*")?\])*)$/i);
+    if (!m) {
+        return false;
+    }
+    if (m[1] && el.tagName !== m[1].toUpperCase()) {
+        return false;
+    }
+    return [...m[2].matchAll(/\[([a-z-]+)(?:="([^"]*)")?\]/gi)].every(([, name, value]) =>
+        (value === undefined ? el.getAttribute(name) !== null : el.getAttribute(name) === value));
+});
+const element = (tag) => {
+    const classes = new Set();
+    const attrs = new Map();
+    const el = {
+        tagName: String(tag).toUpperCase(), children: [], parentNode: null, listeners: {}, style: {}, hidden: false,
+        textContent: '', value: '', checked: false, disabled: false, type: '', tabIndex: 0, offsetWidth: 100,
+        offsetHeight: 20, scrollTop: 0, scrollHeight: 0, clientHeight: 0,
+        get className() {
+            return [...classes].join(' ');
+        },
+        set className(v) {
+            classes.clear();
+            String(v).split(/\s+/).filter((c) => c).forEach((c) => classes.add(c));
+        },
+        classList: {
+            add: (...c) => c.forEach((x) => classes.add(x)), remove: (...c) => c.forEach((x) => classes.delete(x)),
+            contains: (c) => classes.has(c),
+            toggle: (c, on) => {
+                const v = on === undefined ? !classes.has(c) : !!on;
+                if (v) {
+                    classes.add(c);
+                } else {
+                    classes.delete(c);
+                }
+                return v;
+            },
+        },
+        dataset: new Proxy({}, {
+            get: (t, k) => attrs.get('data-' + String(k).replace(/[A-Z]/g, (c) => '-' + c.toLowerCase())),
+            set: (t, k, v) => {
+                attrs.set('data-' + String(k).replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()), String(v));
+                return true;
+            },
+            deleteProperty: (t, k) => {
+                attrs.delete('data-' + String(k).replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()));
+                return true;
+            },
+            has: (t, k) => attrs.has('data-' + String(k).replace(/[A-Z]/g, (c) => '-' + c.toLowerCase())),
+        }),
+        setAttribute: (n, v) => attrs.set(n, String(v)),
+        getAttribute: (n) => (attrs.has(n) ? attrs.get(n) : null),
+        removeAttribute: (n) => attrs.delete(n),
+        hasAttribute: (n) => attrs.has(n),
+        append(...kids) {
+            kids.forEach((k) => {
+                if (k && typeof k === 'object') {
+                    if (k.parentNode) {
+                        k.remove();
+                    }
+                    k.parentNode = el;
+                    el.children.push(k);
+                }
+            });
+        },
+        appendChild(k) {
+            el.append(k);
+            return k;
+        },
+        prepend(...kids) {
+            el.append(...kids);
+        },
+        before() {
+            return undefined;
+        },
+        after(...kids) {
+            if (el.parentNode) {
+                el.parentNode.append(...kids);
+            }
+        },
+        insertBefore(k) {
+            el.append(k);
+            return k;
+        },
+        replaceChildren(...kids) {
+            el.children.forEach((k) => {
+                k.parentNode = null;
+            });
+            el.children = [];
+            el.append(...kids);
+        },
+        remove() {
+            if (el.parentNode) {
+                el.parentNode.children = el.parentNode.children.filter((k) => k !== el);
+                el.parentNode = null;
+            }
+        },
+        get firstChild() {
+            return el.children[0] || null;
+        },
+        get firstElementChild() {
+            return el.children[0] || null;
+        },
+        get lastElementChild() {
+            return el.children[el.children.length - 1] || null;
+        },
+        get nextElementSibling() {
+            const sibs = el.parentNode ? el.parentNode.children : [];
+            return sibs[sibs.indexOf(el) + 1] || null;
+        },
+        get previousElementSibling() {
+            const sibs = el.parentNode ? el.parentNode.children : [];
+            return sibs[sibs.indexOf(el) - 1] || null;
+        },
+        get isConnected() {
+            return true;
+        },
+        get ownerDocument() {
+            return globalThis.document;
+        },
+        all() {
+            return el.children.flatMap((k) => [k, ...k.all()]);
+        },
+        querySelectorAll: (s) => el.all().filter((k) => matches(k, s)),
+        querySelector: (s) => el.all().find((k) => matches(k, s)) || null,
+        closest(s) {
+            for (let n = el; n; n = n.parentNode) {
+                if (matches(n, s)) {
+                    return n;
+                }
+            }
+            return null;
+        },
+        contains(k) {
+            for (let n = k; n; n = n.parentNode) {
+                if (n === el) {
+                    return true;
+                }
+            }
+            return false;
+        },
+        addEventListener(type, fn) {
+            (el.listeners[type] = el.listeners[type] || []).push(fn);
+        },
+        removeEventListener(type, fn) {
+            el.listeners[type] = (el.listeners[type] || []).filter((f) => f !== fn);
+        },
+        click() {
+            const e = {type: 'click', target: el, preventDefault() {}, stopPropagation() {}};
+            for (let n = el; n; n = n.parentNode) {
+                (n.listeners.click || []).forEach((fn) => fn(e));
+            }
+        },
+        focus() {
+            globalThis.document.activeElement = el;
+        },
+        blur() {},
+        scrollIntoView() {},
+        scrollTo() {},
+        getBoundingClientRect: () => ({left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600}),
+        getContext: () => nothing,
+        animate: () => ({finished: Promise.resolve(), cancel() {}}),
+    };
+    return el;
+};
+class Observer {
+    observe() {}
+    disconnect() {}
+    unobserve() {}
+    takeRecords() {
+        return [];
+    }
+}
+globalThis.MutationObserver = Observer;
+globalThis.ResizeObserver = Observer;
+globalThis.IntersectionObserver = Observer;
+const docel = element('html');
+globalThis.document = {
+    createElement: element, createElementNS: (ns, tag) => element(tag), documentElement: docel, body: element('body'),
+    activeElement: null, addEventListener() {}, removeEventListener() {}, querySelector: () => null,
+    querySelectorAll: () => [], getElementById: () => null, hidden: false,
+};
+globalThis.window = globalThis.window || globalThis;
+globalThis.window.addEventListener = globalThis.window.addEventListener || (() => undefined);
+globalThis.window.removeEventListener = globalThis.window.removeEventListener || (() => undefined);
+globalThis.window.matchMedia = globalThis.window.matchMedia || (() => ({matches: false, addEventListener() {}}));
+globalThis.requestAnimationFrame = globalThis.requestAnimationFrame || ((fn) => setTimeout(fn, 0));
+globalThis.getComputedStyle = globalThis.getComputedStyle || (() => ({}));
+
+const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
+const {createExhibits} = await import('../../runtime/builtin/amd/src/exhibit.js');
+
+/** The panel's regions (shell.mustache's data-region="vrroom-exhibit-<name>"). */
+const REGIONS = ['title', 'body', 'time', 'scrub', 'readouts', 'speed', 'simlist', 'sim', 'markers', 'clock', 'card',
+    'xraylist', 'xray', 'speedvalue', 'speedticks', 'simnote', 'playlabel', 'partsbox', 'parts', 'layers', 'layerlist',
+    'insidecount', 'insidebox', 'following', 'followbox', 'follow', 'explodebox', 'explode', 'cuton', 'cutat', 'cut',
+    'cardtitle', 'cardtext'];
+
+/**
+ * A room with a machine: one grip in the middle of the view, slid upwards, 0 to 10; the machine itself stops at 4.
+ *
+ * @param {Object} [more] {env, goals}
+ * @returns {Object} {exhibits, panel, recorded, said, drawn, grip, send(type, y, more), value(), machine}
+ */
+const room = (more = {}) => {
+    const root = element('div');
+    const panel = element('section');
+    panel.setAttribute('data-region', 'vrroom-exhibit');
+    REGIONS.forEach((name) => {
+        const r = element('div');
+        r.setAttribute('data-region', `vrroom-exhibit-${name}`);
+        panel.append(r);
+    });
+    const play = element('button');
+    play.setAttribute('data-action', 'vrroom-exhibit-play');
+    panel.append(play);
+    root.append(panel);
+    const recorded = [];
+    const said = [];
+    const drawn = [];
+    const grip = new THREE.Group();
+    grip.add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), new THREE.MeshBasicMaterial()));
+    let outputs = [];
+    window.require = (names, ready) => ready({ACCUMULATORS: [], hashSeed: () => 1, accumulate: () => [], create: (T, {parent}) => {
+        parent.add(grip);
+        parent.updateMatrixWorld(true);
+        return {handles: [{object: grip, param: 'a', kind: 'slide', axis: [0, 1, 0], from: 0, to: 1}],
+            draw: (acc, values, how) => drawn.push([values[0], how.hand && how.hand.held]), dispose() {},
+            limit: (v) => [Math.min(4, v[0])], outputs: (acc, values) => {
+                outputs = values.slice();
+                return {a: values[0]};
+            }};
+    }});
+    const camera = new THREE.PerspectiveCamera(60, 800 / 600, 0.1, 50);
+    camera.position.set(0, 0, 3);
+    camera.updateMatrixWorld(true);
+    const canvas = element('canvas');
+    const exhibits = createExhibits(THREE, Object.assign({camera: camera, canvas: canvas, root: root,
+        announce: (text) => said.push(text), record: (id) => recorded.push(id), position: () => [0, 0, 3], live: null,
+        renderer: null}, more.env));
+    const model = new THREE.Group();
+    const group = new THREE.Group();
+    group.add(model);
+    const record = {kind: 'exhibit', item: {id: 'machine', name: 'Machine', goals: more.goals}, model: model, group: group,
+        clips: [], exhibit: {title: 'Machine', size: [1, 1, 1], builtin: true, readouts: [],
+            sim: {module: 'test', available: true, box: {size: [1, 1, 1], centre: [0, 0, 0]},
+                params: [{id: 'a', title: 'A', unit: '', min: 0, max: 10, step: 1, default: 0}],
+                outputs: [{id: 'a', title: 'A'}]},
+            time: {loop: 0, speeds: [1], clips: []}}};
+    exhibits.setRoom({items: new Map([['machine', record]]), pickTargets: () => [], root: new THREE.Group()});
+    exhibits.update();
+    const send = (type, y, how = {}) => {
+        // Metres up from the middle of the view, 3 m away.
+        const e = Object.assign({type: type, target: canvas, pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1, clientX: 400,
+            clientY: 300 - y / (3 * Math.tan(Math.PI / 6)) * 300, stopped: false, preventDefault() {}, stopPropagation() {
+                e.stopped = true;
+            }}, how);
+        (canvas.listeners[type] || []).slice().forEach((fn) => e.stopped || fn(e));
+        exhibits.update();
+        return e;
+    };
+    return {exhibits, panel, recorded, said, drawn, grip, send, value: () => outputs[0]};
+};
+
+test('Working a machine by its handle records the exhibit as used', () => {
+    const r = room();
+    r.send('pointerdown', 0);
+    r.send('pointermove', 0.2);
+    r.send('pointerup', 0.2);
+    assert.equal(r.value(), 2);
+    assert.deepEqual(r.recorded, ['machine']);
+    r.exhibits.dispose();
+});
+
+test('What is said after a change is what the machine holds, not what was asked for; its slider goes back there', () => {
+    const r = room();
+    r.exhibits.clickItem('machine');
+    r.exhibits.update();
+    const input = r.panel.querySelector('[data-region="vrroom-exhibit-simparam"]');
+    input.focus();
+    input.value = '8';
+    (r.panel.listeners.input || []).forEach((fn) => fn({target: input}));
+    assert.equal(input.value, '4');
+    input.value = '8';
+    r.said.length = 0;
+    (r.panel.listeners.change || []).forEach((fn) => fn({target: input}));
+    assert.equal(input.value, '4');
+    assert.equal(r.value(), 4);
+    assert.ok(!JSON.stringify(r.said).includes('8'), JSON.stringify(r.said));
+    r.exhibits.dispose();
+});
+
+test('A mouse button let go outside the page: the handle is let go, and the next press is a new one', () => {
+    const r = room();
+    r.send('pointerdown', 0);
+    r.send('pointermove', 0.2);
+    const back = r.send('pointermove', 0.35, {buttons: 0});
+    assert.equal(r.value(), 2, 'it follows no hand');
+    assert.equal(back.stopped, false);
+    assert.equal(r.send('pointermove', 0.1, {buttons: 0}).stopped, false);
+    r.send('pointerdown', 0);
+    r.send('lostpointercapture', 0);
+    assert.equal(r.send('pointerup', 0).stopped, false, 'its end is the page\'s again');
+    r.exhibits.dispose();
+});
+
+test('With reduced motion a handle under a finger is drawn as it is held, and once more when it is let go', () => {
+    const r = room({env: {reducedMotion: () => true}});
+    const finger = {pointerType: 'touch'};
+    r.send('pointerdown', 0, finger);
+    assert.equal(r.drawn[r.drawn.length - 1][1], r.grip);
+    r.send('pointerup', 0, finger);
+    assert.equal(r.drawn[r.drawn.length - 1][1], null);
+    r.exhibits.dispose();
+});
+
+test('What a goal sets goes through the machine\'s own limit', () => {
+    const r = room({goals: [{id: 'g1', when: [{of: 'a', is: 9}], set: {a: 7}, asked: 'anna-Job'}], env: {recorded: (id) => id === 'anna-Job'}});
+    for (let i = 0; i < 5; i++) {
+        r.exhibits.update();
+    }
+    assert.equal(r.value(), 4);
+    r.exhibits.dispose();
+});
+
+test('A handle behind a wall or a person is not taken: the press is the page\'s', () => {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 0.1), new THREE.MeshBasicMaterial());
+    wall.position.set(0, 0, 1);
+    wall.updateMatrixWorld(true);
+    const r = room({env: {obstacles: () => [wall]}});
+    assert.equal(r.send('pointerdown', 0).stopped, false);
+    r.exhibits.dispose();
+});
+
+test('A finger beside a grip takes it (a mouse does not); one far from it turns the view', () => {
+    const r = room();
+    // The grip is 0.1 m high on each side of the middle, some 18 px; a finger comes down 12 px above it.
+    const beside = 0.1 + 12 / 300 * 3 * Math.tan(Math.PI / 6);
+    assert.equal(r.send('pointerdown', beside).stopped, false);
+    assert.equal(r.send('pointerdown', beside + 0.3, {pointerType: 'touch'}).stopped, false);
+    assert.equal(r.send('pointerdown', beside, {pointerType: 'touch'}).stopped, true);
+    r.send('pointermove', beside + 0.2, {pointerType: 'touch'});
+    r.send('pointerup', beside + 0.2, {pointerType: 'touch'});
+    assert.equal(r.value(), 2);
+    r.exhibits.dispose();
+});
