@@ -901,14 +901,15 @@ export const createSelfView = (THREE, env) => {
         probe.lookAt(towards);
         probe.updateMatrixWorld(true);
         const things = env.obstacles();
-        const at = new THREE.Vector2();
         const own = avatar.group;
+        const counts = (h) => !h.object.isSprite && !isIn(h.object, own);
+        const at = new THREE.Vector2();
         for (const end = Math.min(count, looks.done + SLIP.rays); looks.done < end; looks.done++) {
             const row = Math.floor(looks.done / SLIP.across);
             at.set((looks.done % SLIP.across + 0.5) / SLIP.across * 2 - 1, (row + 0.5) / SLIP.down * 2 - 1);
             raycaster.setFromCamera(at, probe);
             raycaster.far = there.point.distanceTo(from.middle);
-            const hit = raycaster.intersectObjects(things, true).find((h) => !h.object.isSprite && !isIn(h.object, own));
+            const hit = raycaster.intersectObjects(things, true).find(counts);
             if (hit) {
                 (looks.rows[row] = looks.rows[row] || []).push([hit.point.x, hit.point.z]);
             }
