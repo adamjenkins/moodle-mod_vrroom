@@ -36,7 +36,7 @@ import {createQueue, buildStatement} from 'vrroomruntime_builtin/statements';
 import {createPreviewClock} from 'vrroomruntime_builtin/previewstate';
 import {createLate} from 'vrroomruntime_builtin/late';
 import {ASK_AGAIN} from 'vrroomruntime_builtin/glitch';
-import {plainText, isClosedError} from 'vrroomruntime_builtin/util';
+import {plainText, isClosedError, NOT_SENT} from 'vrroomruntime_builtin/util';
 import {heldItems, itemsOf, itemName, heldList, showSceneOf} from 'vrroomruntime_builtin/inventory';
 
 /**
@@ -77,6 +77,10 @@ const RANK = {locked: 0, available: 1, completed: 2};
 
 /** Resume position is saved this often (ms), and also when the page is hidden or left. */
 const RESUME_INTERVAL = 10000;
+
+/** How long (ms) finishing waits for the last steps to be sent, and the pause between two tries. */
+const FINISH_WAIT = 20000;
+const FINISH_PAUSE = 2000;
 
 /** The deadline is checked this often (ms). */
 const TIMER_INTERVAL = 1000;
@@ -2033,19 +2037,39 @@ class Session {
     }
 
     /**
-     * Finish the attempt: stop, send everything, then ask the server to finish.
+     * Send everything, trying again for FINISH_WAIT.
      *
-     * @returns {Promise<Object>} {attemptid, state, score, redirecturl}
+     * @returns {Promise} rejected with the errorcode NOT_SENT when something is still unsent then
+     */
+    sendAll() {
+        const until = Date.now() + FINISH_WAIT;
+        const again = () => this.flush().then((sent) => {
+            if (sent || this.closed) {
+                return undefined;
+            }
+            if (Date.now() >= until) {
+                return Promise.reject({errorcode: NOT_SENT, message: NOT_SENT});
+            }
+            return new Promise((resolve) => window.setTimeout(resolve, FINISH_PAUSE)).then(again);
+        });
+        return again();
+    }
+
+    /**
+     * Finish the attempt: stop, send everything, then ask the server to finish. Never finished with steps unsent.
+     *
+     * @returns {Promise<Object>} {attemptid, state, score, redirecturl}; rejected with NOT_SENT (sendAll())
      */
     finish() {
         if (this.preview || !this.config.attemptid) {
             return Promise.resolve({redirecturl: this.config.finishurl});
         }
         this.stop();
-        return this.flush()
+        return this.sendAll()
             .then(() => call('mod_vrroom_finish_attempt', {attemptid: this.config.attemptid}))
             .then((result) => {
                 this.closed = true;
+                this.queue.forget();
                 this.destroy();
                 return result;
             }, (error) => this.checkClosed(error));

@@ -38,6 +38,9 @@ const BACKOFF = [2, 4, 8, 16, 32];
  */
 const NOT_NOW = ['upgraderunning', 'dbconnectionfailed', 'sessionwaiterr'];
 
+/** Where this tab keeps what is not sent yet: this, the user and the attempt. */
+const KEPT = 'vrroom-unsent-';
+
 /** Regular flush interval in milliseconds. */
 const FLUSH_INTERVAL = 2000;
 
@@ -152,21 +155,121 @@ export const buildStatement = (config, verb, type, sceneid, id, name, channel, p
 };
 
 /**
+ * This tab's store, or null where the browser allows none. Never localStorage: school computers are shared.
+ *
+ * @returns {Storage|null}
+ */
+const tabStore = () => {
+    try {
+        return window.sessionStorage || null;
+    } catch (e) {
+        return null;
+    }
+};
+
+/**
+ * The statements kept under a key.
+ *
+ * @param {string} key
+ * @returns {Object[]}
+ */
+const keptUnder = (key) => {
+    try {
+        const list = JSON.parse(tabStore().getItem(key));
+        return Array.isArray(list) ? list.filter((statement) => statement && statement.id) : [];
+    } catch (e) {
+        return [];
+    }
+};
+
+/**
+ * Keep these statements under a key, or nothing (the key goes).
+ *
+ * @param {string} key
+ * @param {Object[]} list
+ */
+const keepUnder = (key, list) => {
+    try {
+        if (list.length) {
+            tabStore().setItem(key, JSON.stringify(list));
+        } else {
+            tabStore().removeItem(key);
+        }
+    } catch (e) {
+        // No store, or a full one: what waits is still in the queue.
+        Log.debug(e);
+    }
+};
+
+/**
+ * Post statements.
+ *
+ * @param {Object[]} batch
+ * @returns {Promise<boolean[]>}
+ */
+const post = (batch) => Promise.resolve(Ajax.call([{
+    methodname: 'core_xapi_statement_post',
+    args: {component: 'mod_vrroom', requestjson: JSON.stringify(batch)},
+}])[0]);
+
+/**
+ * Whether an error is the server's last word on what was sent (not "not now", nor a network failure).
+ *
+ * @param {*} error
+ * @returns {boolean}
+ */
+const isRefusal = (error) => !!(error && error.errorcode && !NOT_NOW.includes(error.errorcode));
+
+/**
+ * Before a room opens: send what this user's earlier pages in this tab could not (a reload during an upgrade). The server
+ * ignores what it has already, by statement id. What cannot be sent now stays kept.
+ *
+ * @param {number} userid
+ * @param {number} [maxbatch]
+ * @returns {Promise} never rejected
+ */
+export const sendKept = (userid, maxbatch = 50) => {
+    const store = tabStore();
+    const keys = [];
+    const many = store ? store.length : 0;
+    for (let i = 0; i < many; i++) {
+        const key = store.key(i);
+        if (key && key.startsWith(`${KEPT}${userid}-`)) {
+            keys.push(key);
+        }
+    }
+    const sendKey = (key) => {
+        const list = keptUnder(key);
+        const batch = list.slice(0, maxbatch);
+        const rest = () => {
+            keepUnder(key, list.slice(maxbatch));
+            return list.length > maxbatch ? sendKey(key) : undefined;
+        };
+        return batch.length ? post(batch).then(rest, (error) => (isRefusal(error) ? rest() : undefined)) : Promise.resolve(rest());
+    };
+    return keys.reduce((before, key) => before.then(() => sendKey(key)), Promise.resolve()).catch((e) => Log.debug(e));
+};
+
+/**
  * Create the statement queue.
  *
  * One request in flight; flushes every 2 s, at 10 queued statements, at once for interacted and
  * when the page is hidden. A server error (an object with errorcode) drops the batch; a network
  * failure, or a server that says "not now" (NOT_NOW), keeps it and retries after 2, 4, 8, 16 and
- * 32 s, then reports failure and keeps trying every 32 s.
+ * 32 s, then reports failure and keeps trying every 32 s. What the server has not answered is kept in this tab too
+ * (KEPT), so that a reload does not lose it.
  *
  * @param {Object} config Launch config.
  * @param {Function} onBatchDone Called with {batch, accepted, error}; may return a promise.
  * @param {Object} options {onFailure(failing: boolean)}.
- * @returns {Object} {push, flush, pending, flushBeacon, stop}
+ * @returns {Object} {push, flush, pending, flushBeacon, forget, stop}
  */
 export const createQueue = (config, onBatchDone, options = {}) => {
     const maxbatch = Math.max(1, parseInt(config.maxbatch, 10) || 50);
-    const queue = [];
+    const key = `${KEPT}${config.userid}-${config.attemptid}`;
+    const queue = keptUnder(key);
+    // What the server has not answered: a beacon's answer nobody hears, so what it took stays here.
+    const unanswered = new Map(queue.map((statement) => [statement.id, statement]));
     let inflight = null;
     let failures = 0;
     let retryat = 0;
@@ -180,6 +283,12 @@ export const createQueue = (config, onBatchDone, options = {}) => {
                 queue.splice(index, 1);
             }
         });
+    };
+
+    const answered = (batch) => {
+        removeBatch(batch);
+        batch.forEach((statement) => unanswered.delete(statement.id));
+        keepUnder(key, Array.from(unanswered.values()));
     };
 
     const recovered = () => {
@@ -216,19 +325,15 @@ export const createQueue = (config, onBatchDone, options = {}) => {
             return Promise.resolve();
         }
         const batch = queue.slice(0, maxbatch);
-        const request = Ajax.call([{
-            methodname: 'core_xapi_statement_post',
-            args: {component: 'mod_vrroom', requestjson: JSON.stringify(batch)},
-        }])[0];
-        const promise = Promise.resolve(request)
+        const promise = post(batch)
             .then((accepted) => {
-                removeBatch(batch);
+                answered(batch);
                 recovered();
                 return onBatchDone({batch: batch, accepted: accepted, error: null});
             }, (error) => {
-                if (error && error.errorcode && !NOT_NOW.includes(error.errorcode)) {
+                if (isRefusal(error)) {
                     // The server answered and refused the whole batch: never resend it.
-                    removeBatch(batch);
+                    answered(batch);
                     recovered();
                     return onBatchDone({batch: batch, accepted: null, error: error});
                 }
@@ -290,6 +395,8 @@ export const createQueue = (config, onBatchDone, options = {}) => {
                 return;
             }
             queue.push(statement);
+            unanswered.set(statement.id, statement);
+            keepUnder(key, Array.from(unanswered.values()));
             const isinteracted = statement.verb && statement.verb.display && statement.verb.display.en === 'interacted';
             if (isinteracted || queue.length >= FLUSH_THRESHOLD) {
                 send(false);
@@ -332,6 +439,12 @@ export const createQueue = (config, onBatchDone, options = {}) => {
 
         /** Send what is left with navigator.sendBeacon (page is going away). */
         flushBeacon: flushBeacon,
+
+        /** The attempt is finished: nothing of it stays in this tab. */
+        forget() {
+            unanswered.clear();
+            keepUnder(key, []);
+        },
 
         /** Stop timers and listeners. */
         stop() {

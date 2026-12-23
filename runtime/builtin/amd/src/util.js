@@ -133,6 +133,9 @@ export const CLOSED_ERRORS = [
     'servicerequireslogin',
 ];
 
+/** The errorcode of finishing an attempt whose last steps could not be sent (session.js finish()). */
+export const NOT_SENT = 'vrroomnotsent';
+
 /**
  * Whether a web service error means the attempt is closed for this page (see CLOSED_ERRORS).
  *

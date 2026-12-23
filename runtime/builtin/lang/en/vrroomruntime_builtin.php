@@ -519,6 +519,7 @@ $string['nolaunch'] = 'You cannot open this room.';
 $string['nomorehints'] = 'There are no more hints.';
 $string['noticeclose'] = 'Close this notice';
 $string['notimelimit'] = 'no time limit';
+$string['notsentyet'] = 'Your last steps are not saved yet.';
 $string['objectivenext'] = 'Next';
 $string['objectivestatus_available'] = 'To do';
 $string['objectivestatus_completed'] = 'Done';

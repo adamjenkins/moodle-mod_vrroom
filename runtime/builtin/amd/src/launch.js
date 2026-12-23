@@ -40,18 +40,21 @@
  */
 
 import Ajax from 'core/ajax';
+import MoodleConfig from 'core/config';
 import Log from 'core/log';
 import Notification from 'core/notification';
 import Pending from 'core/pending';
 import Templates from 'core/templates';
 import {getString, getStrings} from 'core/str';
 import {createSession} from 'vrroomruntime_builtin/session';
+import {sendKept} from 'vrroomruntime_builtin/statements';
 import * as Viewer from 'vrroomruntime_builtin/viewer';
 import * as ListView from 'vrroomruntime_builtin/listview';
 import {createProgress} from 'vrroomruntime_builtin/panels';
 import {createLiveController} from 'vrroomruntime_builtin/live/controller';
 import {enterStageFullscreen, isStageFullscreen, leaveStageFullscreen} from 'vrroomruntime_builtin/stagebar';
-import {region, announce, showMessage, showMessageWithLink, clearMessage, formatPoints} from 'vrroomruntime_builtin/util';
+import {region, announce, showMessage, showMessageWithLink, clearMessage, formatPoints, NOT_SENT}
+    from 'vrroomruntime_builtin/util';
 
 /**
  * Call one web service and return a native promise.
@@ -401,9 +404,10 @@ export class Controller {
         this.setLaunchDisabled(true);
         const pending = new Pending('vrroomruntime_builtin/launch:launch');
         const draft = preview && this.storystart && this.storystart.document ? JSON.stringify(this.storystart.document) : '';
+        // What a reload during an upgrade left unsent goes first, so that the attempt opens with it.
         const request = preview
             ? call('mod_vrroom_get_preview', draft ? {cmid: this.boot.cmid, documentjson: draft} : {cmid: this.boot.cmid})
-            : call('mod_vrroom_start_attempt', {cmid: this.boot.cmid});
+            : sendKept(MoodleConfig.userId).then(() => call('mod_vrroom_start_attempt', {cmid: this.boot.cmid}));
         return request.then((result) => {
             const descriptor = JSON.parse(result.launchjson);
             if (descriptor.type === 'external' && descriptor.url) {
@@ -1007,6 +1011,24 @@ export class Controller {
     }
 
     /**
+     * Finish the session. While its last steps cannot be sent, the student is told and can try again, or go back into
+     * the room (restoreAfterFailure()).
+     *
+     * @returns {Promise<Object>}
+     */
+    finishSession() {
+        return this.session.finish().catch((error) => {
+            if (!error || error.errorcode !== NOT_SENT) {
+                throw error;
+            }
+            return Notification.saveCancelPromise(this.strings.finishattempt, this.strings.notsentyet, this.strings.tryagain)
+                .then(() => this.finishSession(), () => {
+                    throw error;
+                });
+        });
+    }
+
+    /**
      * Finish the attempt and go back to the activity page.
      *
      * @returns {Promise}
@@ -1021,7 +1043,7 @@ export class Controller {
         const leaving = this.live ? this.live.destroy() : Promise.resolve();
         return leaving.catch(() => undefined).then(() => {
             this.live = null;
-            return this.session.finish();
+            return this.finishSession();
         }).then((result) => {
             window.location.href = (result && result.redirecturl) || this.config.finishurl;
             return undefined;
@@ -1052,7 +1074,7 @@ export class Controller {
         const leaving = this.live ? this.live.destroy() : Promise.resolve();
         return leaving.catch(() => undefined).then(() => {
             this.live = null;
-            return this.session.finish();
+            return this.finishSession();
         }).then((result) => {
             this.showFinishCard(result || {});
             this.refreshSummary();
@@ -1219,6 +1241,10 @@ export class Controller {
      */
     restoreAfterFailure(mode, error) {
         return this.showLiveAndView(mode).then(() => {
+            if (error && error.errorcode === NOT_SENT) {
+                // Already said (finishSession()), and what is unsent is sent as soon as it can be.
+                return undefined;
+            }
             throw error;
         });
     }
@@ -1242,7 +1268,7 @@ export const init = (boot) => {
     let strings = null;
     const keys = ['previewnotice', 'webglunavailable', 'loadfailed', 'allrequireddone', 'statementsfailed',
         'attemptnotopen', 'backtoactivity', 'finishconfirmtitle', 'finishconfirm', 'finishattempt', 'exitpreview',
-        'headsetready', 'attemptfailedroom'];
+        'headsetready', 'attemptfailedroom', 'notsentyet', 'tryagain'];
     // The failed attempt's message is filled with the room's reason when it comes ({reason}), at once: no blank page.
     const params = {attemptfailedroom: '{reason}'};
     return getStrings(keys.map((key) => ({key: key, component: 'vrroomruntime_builtin', param: params[key]})))
