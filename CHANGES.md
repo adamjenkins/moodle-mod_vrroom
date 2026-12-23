@@ -2,6 +2,46 @@
 
 ## Unreleased
 
+Needs Moodle 5.3 (5.3.0 or later). People in a room can walk, guide, work and talk; machines are worked by hand; tasks
+and rules can do more; walls can be painted. The upgrade changes the database and runs on install.
+
+### New
+
+- **Guided tours.** A person takes a visitor, or a whole live room, from stop to stop, on foot or carried along. The
+  teacher sets the stops, what is said at each and what it waits for, and can make the tour a task.
+- **People who know the way.** Ask a person "Where is...?" and they point at the place, or walk there with you. A person
+  set as a guide says what to do next.
+- **People with something to do.** On their rounds people work, wipe, carry or pick something up, stop for whoever talks
+  to them and give way. Rules can show, hide or move them, or send them through a door.
+- **Questions inside a talk.** A person can ask one of the activity's questions. The replies are its answers, graded as
+  usual, and the talk goes on by right or wrong.
+- **Talks with an AI (needs an extra plugin).** With a character brain installed, a person can talk freely towards goals the
+  teacher sets, with a Hint button. The scripted talk stays and steps in when the AI cannot answer. One setting switches
+  the whole activity between AI and script.
+- **Talks in a headset.** Point at a person to talk to them on a panel beside their head. Notes, meters and Exit are within
+  reach of a hand.
+- **Machines worked by hand.** Handles, wheels and cranks turn and slide by mouse or finger; sliders do the same by keyboard
+  and in the list view. A new set teaches fractions, ratios, decimals and gears. A machine can have goals that count as
+  tasks.
+- **Paint on walls and floors.** Spray can, chalk, brush or marker, with ready-made marks, words and your own pictures.
+- **More for rules.** An action can wait up to 10 seconds, turn a part of a thing or show an item. A rule can answer a thing
+  laid in the wrong place. A task can stay hidden until a rule shows it, and the names of locked tasks can be kept back.
+- **Portals are walked through**, and one with no way back asks first. **A bicycle or a cart** can be ridden where a room
+  has one.
+- **Animals.** A dog, a parrot, small birds and a hen join the cat, in any room.
+- **Avatars.** Historical costumes from ancient Greece to 1958, more hats and hairstyles, things to hold, and any colour for
+  skin, hair, eyes and clothes. A role can dress the student who takes it.
+
+### Changed
+
+- **The room editor shows titles only.** Explanations wait behind Moodle's help icon. A refused save says in the page's own
+  words which task, rule or field is wrong.
+- **Dark mode and colour schemes.** Speech bubbles, panels and the toolbar follow the page's colours.
+- **Faster rooms.** People, machines and large rooms take less work to draw, and the next room is made ready ahead.
+- **On a phone** nothing covers the machine you work at, and the joystick stays under your thumb.
+- **Locked things say what comes first**, by the task's name.
+- **Unused files** of an activity are deleted by a daily task once nothing has used them for 30 days, no longer by a save.
+
 ### Fixed
 
 - **Every source file has its header.** Six files lacked all or part of the Moodle header, among them the adapted
@@ -10,6 +50,15 @@
 - **The third-party libraries are listed at the plugin's root.** `thirdpartylibs.xml` names every bundled library and
   picture in one place; before, two sub-plugins had a list of their own. Reported by Volodymyr Dovhan
   (`@volodymyrdovhan`) in #2.
+- **A finished attempt has every step.** Finishing waits until all steps are saved. Steps not yet sent survive a reload of the
+  page and a site upgrade.
+- **Trying other surroundings in the editor** keeps the role-play places and machines a teacher made or changed, and puts
+  everything on the floor of the new room.
+- **Stories and copies come in whole.** An imported story keeps its roles, and a restored activity keeps a room whose
+  tasks use its own exhibit package.
+- **3D models without surface directions** are no longer drawn with black squares.
+- **The follow view** is no longer filled by your own back near a wall, and slips past posts.
+- **The story checker** raises fewer false alarms.
 
 ## 0.2.8 (2026-12-15) — BETA
 

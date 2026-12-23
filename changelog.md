@@ -5,6 +5,51 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+Database changes: `vrroom` gains `characterai` and `characterhint`; `vrroom_attempts` gains `brains`; a new table
+`vrroom_unused` notes since when a room package or an upload is unused. New daily task `clear_unused_files`. New sub-plugin
+type `vrroomcharacter` (folder `character/`; none is bundled) and new bundled simulation `vrroomsim_numbers`.
+
+### Added
+
+- Guided tours: a person's Tour in the room editor (stops, what is said and waited for, visitors on their own, with the
+  guide or taken along, "Counts as a task", "Try the tour"), for one visitor or a whole live room.
+- Directions ("Where is...?"), Lead the way, and a guide's reply about the next open task.
+- Rounds with something to do at each stop (work, wipe, bend, carry), a line in passing, or a person who stays silent.
+- Rule actions on people: show, hide and move them, walk there, leave or come in by a door, fast or slowly.
+- Questions of the activity asked in a person's talk, in 3D, in a headset, in the list view and in the editor.
+- Character brains: persona, goals with lead lines, the activity settings Characters (AI or scripted) and Hint button,
+  the scripted talk as the fallback, a brain's data in backup, restore and privacy, its own links and settings page.
+- Lines read aloud where a character brain offers voices, one voice at a time.
+- Headset: talks with people by ray or pinch on a panel beside their head, lines from afar as a strip low in the view, the
+  bag as a card, meters as bars on the wrist, and a jump that ends at a wall or a shut door.
+- Exhibits with handles for mouse and finger, resting places, goals as events that tasks wait for, hints, a crank that sets
+  other things in the room going; all of it in the list view and by keyboard too.
+- `vrroomsim_numbers`: machines for fractions, ratios, decimals and gears, and a crank.
+- Painting in the room editor: spray can, chalk, brush, marker, marks, words and pictures.
+- Rules: a delay of 0 to 10 seconds, "Show an item", turning a thing or a part of it, the trigger "a thing is laid in the
+  goal of another", tasks hidden at the start, a finished task kept in the list when a rule hides it, locked names kept back.
+- Portals are walked through, with a question before a way of no return; things to ride (bicycle, cart) where a room has them.
+- Animals in any room: dog, parrot, small birds and hen beside the cat, placed by the teacher.
+- Avatars: costumes of ancient Greece, Milan 1490, England 1684, London 1843, workshops of 1880 to 1900, the 1940s and
+  Japan 1958; hats; the Shaggy hairstyle; things for the right hand; any colour for skin, hair, eyes and clothes; several
+  parts of one kind worn together; costumes for roles.
+
+### Changed
+
+- Room editor: titles only, with the explanations behind Moodle's help icons; a refused save names the task, rule, action and
+  field; the list of keys is behind "?" over the preview; after a change Tab goes on to the next field.
+- Speech bubbles, panels, toolbar and chips follow dark mode and the accessibility plugin's colour schemes.
+- Speech bubbles and notices keep clear of the meters, the joystick, "Join the live room" and the person who speaks; a
+  notice stays as long as it takes to read.
+- Drawing: a person in 5 to 7 pieces, fewer triangles far away, rays tested only against the triangles near them, the next room
+  made ready while the visitor is still in this one.
+- Phone: the live room's join panel is one low bar, buttons are 44 px high, and nothing lies over a machine in use.
+- What is locked names the task that comes first, unless that one is hidden from the student.
+- Unused room files, photos and models go by a daily task after 30 days without use; a save no longer deletes them, and a save
+  that names a missing room file is refused.
+- An exhibit's panel opens with Enter or the toolbar's button; a slider keeps the keyboard and is read out in words.
+- A long name stands on two lines over a person's head.
+
 ### Fixed
 
 - Source headers: the "This file is part of Moodle" banner in `runtime/builtin/amd/src/mozlightmap.js` (adapted from
@@ -13,6 +58,19 @@ All notable changes to this plugin are documented here. The format follows
 - One `thirdpartylibs.xml` at the plugin's root instead of one each in `runtime/builtin` and `sim/orrery`; it also names
   `runtime/builtin/thirdparty/rapier`. Reported by Volodymyr Dovhan (`@volodymyrdovhan`) in #2.
 - `tests/js/file_headers.test.mjs` checks both: headers in every PHP and JavaScript file, and the list against the files.
+- Attempts: finishing waits for unsent steps, unsent steps outlive a reload in the same tab, and steps refused while the site is
+  being upgraded are sent again.
+- Import: a world keeps its roles, `roles_alone` and movement; `import_world_package.php --replace` applies the world's settings;
+  a room from a newer version comes in without the actions this version does not know.
+- Restore keeps a room whose task names a part of the activity's own exhibit package.
+- Room editor: other surroundings remove only what the old ones brought, and what moves stands on the new floor.
+- Models without normals get them in the viewer and both editors, instead of black squares.
+- Follow view: the own figure fades when it would fill the view; the camera slips past posts.
+- Live rooms: a character's gestures are seen in the browser that drives the room too, and are not lost when the driver changes.
+- Click walking goes on over shadow strips, and a station clicked from afar opens after a long walk.
+- Rods: a slid rod is stopped by walls and by other rods along its whole way.
+- Story checker: things shown and items given by rules, and openings said between tasks, no longer read as dead ends; a page
+  waits at most two seconds for it.
 
 ## [0.2.8] - 2026-12-15
 
