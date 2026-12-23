@@ -14,12 +14,12 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * A small four-legged creature made by script for the live rooms: for now a house cat, in the style
+ * A small four-legged creature made by script for the live rooms: a house cat or a dog, in the style
  * of the avatars (smooth low-poly shapes, soft colours).
  *
  * Contract for the behaviour code (VRRoom owns paths, chasing, placement and sync):
  *
- * - createCreature(THREE, {kind: 'cat', coat, seed, shadow, cull}) returns
+ * - createCreature(THREE, {kind: 'cat' or 'dog', coat, seed, shadow, cull}) returns
  *   {group, setPose(pose), setState(name, options), update(now, force), setCoat(coat), status(), dispose()}.
  *   The group's origin is on the floor under the middle of the creature; it faces -Z. Add it to the
  *   room (metres); the creature places itself in the group's parent with setPose().
@@ -40,7 +40,9 @@
  *   face; loops), look (looks round; options {target: [x, y, z] in the parent's frame to look at
  *   one point, posture: 'stand'|'sit'|'lie'}), stretch (a play-bow and a back-leg stretch, then
  *   stand), jump (options {target: [x, y, z]}: crouches, turns to the target, leaps along an arc and
- *   lands; up to a perch or down from it). stand, sit and lie also take {target} to watch a point.
+ *   lands; up to a perch or down from it), sniff (the nose along the floor), wag (options {target,
+ *   posture: 'stand'|'sit'}: pleased to see somebody, the tail going, a dog's mouth open).
+ *   stand, sit and lie also take {target} to watch a point.
  *   One-shot states (stop, stretch, jump) go on to options.then (default 'stand') and call
  *   options.onend() when they finish. During a jump the creature moves itself and setPose
  *   positions are ignored; afterwards it stands at the target until the next setPose.
@@ -48,6 +50,9 @@
  *   It is cheap when the creature is not seen: the mesh is rewritten only when the renderer drew it
  *   since the last update (onBeforeRender), so a creature out of view costs a few scalar sums.
  *   update(now, true) rewrites it anyway (pictures); createCreature option cull: false always does.
+ * - setStill(true) is for a visitor who wants less motion: the creature is shown only where it rests
+ *   (standing, sitting or lying), put there at once, and turns its head at most; while it walks or
+ *   jumps it stays shown at the last such place. What it does, and status(), go on as ever.
  * - status() gives {state, coat, busy (a one-shot is running), position (where it is shown), speed
  *   (m/s measured), gait, triangles}.
  *
@@ -57,7 +62,8 @@
  * shoulder, knee or elbow, hock or wrist, paw: two bones solved as a chain plus a foot), thick at
  * the top so the haunches and the shoulders bulge over the legs, with no joints showing; the tail is
  * a tube swept along a chain. The head is a round skull with cheek fluff, a short muzzle and large
- * upright ears. A kind is a table of sizes, poses and coats (SPECS); only the cat exists now.
+ * upright ears. A dog has a long muzzle with a jaw and a tongue, and ears that stand
+ * or hang by its coat. A kind is a table of sizes, poses, gaits and coats (SPECS).
  *
  * Cost: one mesh with vertex colours (one draw call, one material) of about 2400 triangles,
  * written on the CPU from the pose (no skinning, no textures), and a soft shadow disc under it (one
@@ -73,21 +79,33 @@
 export const CREATURE_API = 1;
 
 /** The kinds of creature that can be made. */
-export const KINDS = Object.freeze(['cat']);
+export const KINDS = Object.freeze(['cat', 'dog']);
 
 /** The cat's coats, in the order a picker should show them. */
 export const COATS = Object.freeze(['tabby', 'black', 'ginger', 'tuxedo', 'calico', 'grey', 'siamese']);
 
+/** The dog's coats, in the order a picker should show them. */
+export const DOG_COATS = Object.freeze(['shiba', 'golden', 'brown', 'black', 'white', 'spotted']);
+
 /** What the creature can be told to do (setState()). */
 export const STATES = Object.freeze(['stand', 'move', 'walk', 'trot', 'run', 'stop', 'sit', 'lie', 'groom', 'look',
-    'stretch', 'jump']);
+    'stretch', 'jump', 'sniff', 'wag']);
 
 /** States that end by themselves. */
 const ONESHOT = ['stop', 'stretch', 'jump'];
 
+/** States on the way from one place to another: not shown to whoever wants less motion (setStill()). */
+const MOVING = ['move', 'walk', 'trot', 'run', 'stop', 'jump'];
+
+/** What is shown of a restless state to whoever wants less motion. */
+const CALM = Object.freeze({groom: 'sit', stretch: 'stand'});
+
+/** Slower than this (m/s) a creature counts as being where it rests (setStill()). */
+const RESTING = 0.02;
+
 /** Blend time into each state (s). */
 const BLEND = Object.freeze({stand: 0.35, move: 0.25, walk: 0.25, trot: 0.25, run: 0.2, stop: 0.2, sit: 0.5, lie: 0.6,
-    groom: 0.45, look: 0.35, stretch: 0.4, jump: 0.15});
+    groom: 0.45, look: 0.35, stretch: 0.4, jump: 0.15, sniff: 0.5, wag: 0.35});
 
 /** A full turn (radians). */
 const TAU = Math.PI * 2;
@@ -292,13 +310,14 @@ const LEGS = Object.freeze([
  * (lift), z of the paw on the floor, a (the foot's angle from upright, top towards the back
  * positive) and c (the paw's curl, toes down positive); the tail's base angle up from backwards,
  * curl per joint up, side curl per joint, sway, sway rate (Hz) and puff; ears (0 up, 1 flat back),
- * blink (0 open, 1 shut), squash (1 lying, the body spreads), pitch (the whole body, nose up) and
+ * blink (0 open, 1 shut), mouth (1 open, a dog panting), reach (1: the neck stretched out), squash (1 lying,
+ * the body spreads), pitch (the whole body, nose up) and
  * ground (1: the paws stand on the floor; 0: they move with the body, in the air).
  */
 const POSE_KEYS = ['rearh', 'rearz', 'fronth', 'frontz', 'arch', 'neck', 'headyaw', 'headpitch', 'headroll',
     'lfx', 'lfy', 'lfz', 'lfa', 'lfc', 'rfx', 'rfy', 'rfz', 'rfa', 'rfc',
     'lhx', 'lhy', 'lhz', 'lha', 'lhc', 'rhx', 'rhy', 'rhz', 'rha', 'rhc',
-    'tailbase', 'tailcurl', 'tailside', 'tailwave', 'tailrate', 'tailpuff', 'ears', 'blink', 'squash', 'pitch',
+    'tailbase', 'tailcurl', 'tailside', 'tailwave', 'tailrate', 'tailpuff', 'ears', 'blink', 'mouth', 'reach', 'squash', 'pitch',
     'ground'];
 
 /**
@@ -345,7 +364,7 @@ const CAT_STAND = Object.freeze({
     lfx: -0.031, lfy: 0, lfz: -0.093, lfa: 0.05, lfc: 0, rfx: 0.031, rfy: 0, rfz: -0.093, rfa: 0.05, rfc: 0,
     lhx: -0.038, lhy: 0, lhz: 0.096, lha: 0.2, lhc: 0, rhx: 0.038, rhy: 0, rhz: 0.096, rha: 0.2, rhc: 0,
     tailbase: -0.55, tailcurl: 0.11, tailside: 0, tailwave: 0.22, tailrate: 0.3, tailpuff: 0,
-    ears: 0, blink: 0, squash: 0, pitch: 0, ground: 1,
+    ears: 0, blink: 0, mouth: 0, reach: 0, squash: 0, pitch: 0, ground: 1,
 });
 
 /**
@@ -469,9 +488,132 @@ const CAT_COATS = Object.freeze({
         iris: '#5d9fd8'},
 });
 
-/** The kinds' tables (a dog or a fox would add its own here). */
-const SPECS = Object.freeze({cat: {size: CAT, stand: CAT_STAND, sit: CAT_SIT, lie: CAT_LIE, groom: CAT_GROOM,
-    coats: CAT_COATS}});
+/** The cat with its nose to the floor. */
+const CAT_SNIFF = catPose({fronth: 0.2, neck: -0.75, headpitch: -0.55, tailbase: 0.4, tailcurl: -0.04});
+
+/** The dog standing: about 0.38 m at the shoulder. */
+const DOG_STAND = Object.freeze({
+    rearh: 0.362, rearz: 0.155, fronth: 0.372, frontz: -0.14, arch: 0.004, neck: 0.92,
+    headyaw: 0, headpitch: -0.08, headroll: 0,
+    lfx: -0.052, lfy: 0, lfz: -0.15, lfa: 0.08, lfc: 0, rfx: 0.052, rfy: 0, rfz: -0.15, rfa: 0.08, rfc: 0,
+    lhx: -0.06, lhy: 0, lhz: 0.185, lha: 0.12, lhc: 0, rhx: 0.06, rhy: 0, rhz: 0.185, rha: 0.12, rhc: 0,
+    tailbase: -0.62, tailcurl: 0.05, tailside: 0, tailwave: 0.16, tailrate: 0.7, tailpuff: 0,
+    ears: 0, blink: 0, mouth: 0, reach: 0, squash: 0, pitch: 0, ground: 1,
+});
+
+/**
+ * A pose: the standing dog with some keys changed.
+ *
+ * @param {Object} over Keys to change.
+ * @returns {Object} Pose.
+ */
+const dogPose = (over) => Object.freeze(Object.assign({}, DOG_STAND, over));
+
+/** Keys of a pose that are lengths (m): they grow with the animal; the others are angles and shares. */
+const LENGTHS = /^(rearh|rearz|fronth|frontz|arch|[lr][fh][xyz])$/;
+
+/**
+ * A pose of the cat as the dog takes it: as far from the standing dog as it is from the standing cat, in the dog's size.
+ *
+ * @param {Object} pose The cat's pose.
+ * @param {Object} over Keys to change.
+ * @returns {Object} Pose.
+ */
+const fromCat = (pose, over = {}) => {
+    const out = {};
+    POSE_KEYS.forEach((k) => {
+        out[k] = DOG_STAND[k] + (pose[k] - CAT_STAND[k]) * (LENGTHS.test(k) ? 1.75 : 1);
+    });
+    return Object.freeze(Object.assign(out, over));
+};
+
+/** The dog sitting: upright on straight front legs. */
+const DOG_SIT = dogPose({rearh: 0.16, rearz: 0.14, fronth: 0.342, frontz: -0.07, arch: 0.016, neck: 1.0, headpitch: -0.04,
+    lfx: -0.046, lfz: -0.115, rfx: 0.046, rfz: -0.115, lhx: -0.088, lhz: 0.03, lha: 1.45, rhx: 0.088, rhz: 0.03, rha: 1.45,
+    tailbase: -0.7, tailcurl: 0.03, tailside: 0.05, tailwave: 0.12, tailrate: 0.9});
+
+/** The dog lying on its belly, the front legs out before it. */
+const DOG_LIE = dogPose({rearh: 0.165, rearz: 0.16, fronth: 0.185, frontz: -0.15, arch: 0.01, neck: 0.95, squash: 0.7,
+    lfx: -0.06, lfz: -0.33, lfa: 1.5, rfx: 0.06, rfz: -0.31, rfa: 1.5, lhx: -0.115, lhz: 0.06, lha: 1.5, rhx: 0.115,
+    rhz: 0.06, rha: 1.5, tailbase: -0.75, tailcurl: 0, tailside: 0.12, tailwave: 0.05, tailrate: 0.5});
+
+/** The dog dozing: lying, the chin on its front legs. */
+const DOG_DOZE = Object.freeze(Object.assign({}, DOG_LIE, {neck: -0.32, headpitch: -0.02, reach: 0.35, blink: 1, ears: 0.3,
+    tailwave: 0, fronth: 0.17}));
+
+/** The dog's nose on the floor. */
+const DOG_SNIFF = dogPose({fronth: 0.3, frontz: -0.17, neck: -0.95, headpitch: -0.7, reach: 1, lfz: -0.2, rfz: -0.135,
+    tailbase: 0.1, tailwave: 0.3, tailrate: 1.5});
+
+/** The dog's gaits. */
+const DOG_GAITS = Object.freeze({
+    walk: {duty: 0.62, stride: 0.26, grow: 0.12, lift: 0.05, offsets: [0.25, 0.75, 0, 0.5], bob: 0.006, speed: 0.8,
+        pose: {neck: 0.72, headpitch: -0.12, tailbase: -0.05, tailcurl: 0.05, tailwave: 0.22, tailrate: 1.2}},
+    trot: {duty: 0.44, stride: 0.31, grow: 0.08, lift: 0.075, offsets: [0, 0.5, 0.5, 0], bob: 0.012, speed: 1.6,
+        pose: {neck: 0.7, headpitch: -0.08, tailbase: 0.25, tailcurl: 0.05, tailwave: 0.16, tailrate: 2, mouth: 0.5}},
+    run: {duty: 0.3, stride: 0.46, grow: 0.05, lift: 0.1, offsets: [0.55, 0.45, 0, 0.1], bob: 0.022, speed: 3.6,
+        pose: {rearh: 0.34, fronth: 0.345, neck: 0.5, headpitch: 0, ears: 0.5, tailbase: 0.25, tailcurl: 0.02,
+            tailwave: 0.08, tailrate: 2.5, mouth: 0.7}},
+});
+
+/** The dog's speeds between the gaits. */
+const DOG_SPEEDS = Object.freeze({start: 0.06, stop: 0.03, trot: 1.15, run: 2.6, hysteresis: 0.12});
+
+/** The dog's sizes (m), as the cat's; its muzzle is the pads' (padsize), with a jaw (chin) and a tongue. */
+const DOG = Object.freeze({
+    body: {rings: 26, around: 16, rumpout: 0.07, profile: [
+        [0, 0.03, 0.03, 0.05], [0.06, 0.07, 0.075, 0.056], [0.14, 0.09, 0.1, 0.064], [0.22, 0.091, 0.102, 0.068],
+        [0.32, 0.082, 0.09, 0.064], [0.42, 0.084, 0.1, 0.072], [0.52, 0.092, 0.118, 0.084], [0.6, 0.092, 0.122, 0.08],
+        [0.68, 0.084, 0.106, 0.054], [0.78, 0.07, 0.084, 0.02], [0.9, 0.063, 0.069, 0.004], [1, 0.052, 0.054, 0]]},
+    hip: {down: 0.085, out: 0.05},
+    shoulder: {down: 0.125, out: 0.046, fwd: 0.006},
+    front: {upper: 0.094, lower: 0.1, foot: 0.045, rings: 14, around: 12,
+        radii: [[0.03, 0.04], [0.043, 0.057], [0.036, 0.042], [0.025, 0.027], [0.025, 0.026]],
+        paw: [0.034, 0.024, 0.044], pole: [0, -0.35, 1]},
+    hind: {upper: 0.115, lower: 0.108, foot: 0.092, rings: 15, around: 12,
+        radii: [[0.02, 0.028], [0.05, 0.072], [0.044, 0.056], [0.024, 0.029], [0.025, 0.026]],
+        paw: [0.034, 0.023, 0.044], pole: [0, -0.2, -1]},
+    neck: {length: 0.125, reach: 0.09},
+    head: {radius: 0.064, shape: [1.06, 0.97, 1.0], scale: 1.34,
+        cheek: [0.031, -0.02, -0.022, 0.034], pad: [0.013, -0.0175, -0.068, 0.03], padsize: [0.027, 0.0265, 0.046],
+        chin: [0, -0.04, -0.058, 0.02], chinsize: [0.0235, 0.0115, 0.041], nose: [0, -0.005, -0.111, 0.0125],
+        eye: [0.03, 0.014, -0.0545, 0.0115], ear: [0.037, 0.044, 0.004], earsize: [0.028, 0.054, 0.014],
+        flap: [0.052, 0.034, 0.008], flapsize: [0.012, 0.05, 0.03], tongue: [0.0145, 0.0035, 0.029]},
+    tail: {length: 0.27, joints: 12, around: 8, radius: [0.036, 0.02]},
+});
+
+/** A tail that curls this much (radians a joint) is carried over the back. */
+const CURLED = 0.1;
+
+/**
+ * The dog's coats: as the cat's, with ears 'up' or 'down' and how much the tail curls; one that curls over
+ * the back (CURLED or more) is carried there at rest too, the others hang.
+ */
+const DOG_COATS_TABLE = Object.freeze({
+    shiba: {pattern: 'cream', base: '#c9833f', dark: '#9c5f2b', light: '#f3e4cb', nose: '#231f20', ear: '#e2b79a',
+        iris: '#3a241a', ears: 'up', curl: 0.27},
+    golden: {pattern: 'feather', base: '#d5a55f', dark: '#b98544', light: '#ecd2a0', nose: '#2b2323', ear: '#c08f50',
+        iris: '#3b2417', ears: 'down', curl: 0},
+    brown: {pattern: 'solid', base: '#6d452c', dark: '#54331f', light: '#7d5236', nose: '#4a3026', ear: '#5b3823',
+        iris: '#22120c', ears: 'down', curl: 0},
+    black: {pattern: 'tan', base: '#2b2829', dark: '#1d1b1c', light: '#b4713a', nose: '#171516', ear: '#3a3334',
+        iris: '#3a2214', ears: 'up', curl: 0.02},
+    white: {pattern: 'solid', base: '#f0eadf', dark: '#ddd3c3', light: '#f8f4ec', nose: '#262223', ear: '#e6bfb0',
+        iris: '#33221a', ears: 'up', curl: 0.2},
+    spotted: {pattern: 'patches', base: '#f3eee4', dark: '#3a2c26', light: '#8d5630', nose: '#262122', ear: '#8d5630',
+        iris: '#38241a', ears: 'down', curl: 0.02},
+});
+
+/** The kinds' tables. eyeheight: how high (m) its eyes are, standing; pivot: how high the body turns when it pitches. */
+const SPECS = Object.freeze({
+    cat: {size: CAT, stand: CAT_STAND, sit: CAT_SIT, lie: CAT_LIE, groom: CAT_GROOM, sniff: CAT_SNIFF, crouch: CAT_CROUCH,
+        launch: CAT_LAUNCH, reach: CAT_REACH, stretch: CAT_STRETCH, gaits: GAITS, speeds: SPEEDS, coats: CAT_COATS,
+        eyeheight: 0.28, pivot: 0.15, shadow: [0.1, 0.21], extent: 0.62},
+    dog: {size: DOG, stand: DOG_STAND, sit: DOG_SIT, lie: DOG_LIE, groom: DOG_DOZE, sniff: DOG_SNIFF,
+        crouch: fromCat(CAT_CROUCH), launch: fromCat(CAT_LAUNCH), reach: fromCat(CAT_REACH),
+        stretch: Object.freeze(CAT_STRETCH.map(([t, pose]) => [t, fromCat(pose)])), gaits: DOG_GAITS, speeds: DOG_SPEEDS,
+        coats: DOG_COATS_TABLE, eyeheight: 0.49, pivot: 0.24, shadow: [0.16, 0.36], extent: 1.05},
+});
 
 /**
  * Solve a two-bone limb: where the middle joint goes.
@@ -665,11 +807,112 @@ const coatColour = (coat, region, at) => {
     return c.base;
 };
 
+/** Whether a point of a dog's head has the coat's light (feather: soft) colour, a rule a pattern: (region, x, y, z). */
+const HEAD_LIGHT = {
+    // A white blaze between two coloured sides.
+    patches: (region, x, y, z) => region === 'head' && Math.abs(x) > 0.22 && y > -0.35 && z > -0.95,
+    // Two spots over the eyes, and the muzzle's sides.
+    tan: (region, x, y, z) => {
+        const spot = Math.abs(x) > 0.22 && Math.abs(x) < 0.55 && y > 0.32 && y < 0.62;
+        return {head: spot && z < -0.6, chin: true, pad: y < 0.35, cheek: y < -0.1}[region];
+    },
+    cream: (region, x, y) => ({head: y < -0.35, chin: true, pad: true, cheek: y < 0.45}[region]),
+    feather: (region) => region === 'chin' || region === 'pad',
+};
+
+/**
+ * The colour of one point of a dog's head.
+ *
+ * @param {Object} coat As coatColour().
+ * @param {string} region head, cheek, pad, chin, ear or flap.
+ * @param {number[]} at As coatColour().
+ * @returns {Object} THREE.Color
+ */
+const dogHead = (coat, region, at) => {
+    const c = coat.colours;
+    const kind = coat.pattern;
+    if (region === 'ear' && at[3] < -0.35) {
+        return c.ear;
+    }
+    if (region === 'ear' || region === 'flap') {
+        return ['patches', 'feather', 'solid'].includes(kind) ? c.earback : c.base;
+    }
+    if (!HEAD_LIGHT[kind] || !HEAD_LIGHT[kind](region, at[0], at[1], at[2])) {
+        return c.base;
+    }
+    return kind === 'feather' ? c.soft : c.light;
+};
+
+/**
+ * Whether a point of the body is on the belly or the chest.
+ *
+ * @param {number} u Along the body, 0..1.
+ * @param {number} e Up (1) or down (-1).
+ * @returns {boolean}
+ */
+const isUnder = (u, e) => e < -0.5 || (u > 0.62 && e < -0.05);
+
+/** The colour of one point of a dog's body, a rule a pattern: (coat, u along, x, e up) => THREE.Color. */
+const BODY_COLOUR = {
+    patches: (coat, u, x, e) => {
+        const hit = coat.patches.slice(0, 4).find((p) => {
+            const da = Math.atan2(e, x) - p.a;
+            return Math.hypot((u - p.u) * 0.8, Math.atan2(Math.sin(da), Math.cos(da)) * 0.09) < p.r * 1.7;
+        });
+        return hit ? coat.colours[hit.colour] : coat.colours.base;
+    },
+    tan: (coat, u, x, e) => (u > 0.6 && u < 0.76 && e < -0.35 ? coat.colours.light : coat.colours.base),
+    cream: (coat, u, x, e) => (isUnder(u, e) ? coat.colours.light : coat.colours.base),
+    feather: (coat, u, x, e) => (isUnder(u, e) ? coat.colours.soft : coat.colours.base),
+};
+
+/**
+ * The colour of one point of a dog's tail, leg or paw.
+ *
+ * @param {Object} coat As coatColour().
+ * @param {string} region tail, leg or paw.
+ * @param {number[]} at As coatColour().
+ * @returns {Object} THREE.Color
+ */
+const dogLimb = (coat, region, at) => {
+    const c = coat.colours;
+    const kind = coat.pattern;
+    if (region === 'tail') {
+        // Under a curled tail (turned up over the back) the light side shows.
+        return (kind === 'cream' && at[2] > 0.25) || (kind === 'feather' && at[2] < -0.1) ? c.light : c.base;
+    }
+    const low = region === 'paw' || at[0] > (kind === 'tan' ? 0.55 : 0.7);
+    return low && (kind === 'tan' || kind === 'cream') ? c.light : c.base;
+};
+
+/**
+ * The colour of one point of a dog's coat.
+ *
+ * @param {Object} coat As coatColour().
+ * @param {string} region As coatColour(), and flap (a hanging ear) and tongue.
+ * @param {number[]} at As coatColour().
+ * @returns {Object} THREE.Color
+ */
+const dogColour = (coat, region, at) => {
+    const c = coat.colours;
+    if (region === 'nose' || region === 'tongue') {
+        return c[region];
+    }
+    if (region === 'eye') {
+        return at[2] < 0.05 ? c.iris : c.lid;
+    }
+    if (region === 'body') {
+        const paint = BODY_COLOUR[coat.pattern];
+        return paint ? paint(coat, at[0], at[1], at[2]) : c.base;
+    }
+    return ['tail', 'leg', 'paw'].includes(region) ? dogLimb(coat, region, at) : dogHead(coat, region, at);
+};
+
 /**
  * Create one creature.
  *
  * @param {Object} THREE three.js namespace.
- * @param {Object} options {kind ('cat'), coat (one of COATS; default from the seed), seed (text: the
+ * @param {Object} options {kind (one of KINDS), coat (one of the kind's; default from the seed), seed (text: the
  *     coat's markings, the size within ±4%, which way the tail wraps), shadow (false: no shadow disc),
  *     cull (false: rewrite the mesh every update even when not seen)}
  * @returns {Object} {group, setPose(pose), setState(name, options), update(now, force), setCoat(coat),
@@ -811,6 +1054,10 @@ export const createCreature = (THREE, options = {}) => {
     const eyes = [-1, 1].map(() => rigid(sphere(10, 6, Math.PI * 1.4), 'eye', onSphere, false));
     const ears = [-1, 1].map((side) => rigid(new THREE.ConeGeometry(1, 1, 6, 1, false), 'ear',
         (p, n) => [p[0] * side, p[1], p[2], n[2]], false));
+    // A dog's hanging ears (a coat's ears: 'down') and its tongue.
+    const flaps = S.head.flap ? [-1, 1].map(() => rigid(sphere(8, 6), 'flap', onSphere, false)) : [];
+    const tongue = S.head.tongue ? rigid(sphere(8, 4), 'tongue', onSphere, false) : null;
+    const colourOf = kindname === 'dog' ? dogColour : coatColour;
     const legs = LEGS.map((leg) => {
         const L = leg.front ? S.front : S.hind;
         const f = leg.front ? 1 : 0;
@@ -835,8 +1082,9 @@ export const createCreature = (THREE, options = {}) => {
     geometry.setAttribute('normal', nrmattr);
     geometry.setAttribute('color', colattr);
     // A fixed sphere round every pose (the body's own frame), for culling.
-    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.2, 0), 0.62);
-    geometry.boundingBox = new THREE.Box3(new THREE.Vector3(-0.62, -0.42, -0.62), new THREE.Vector3(0.62, 0.82, 0.62));
+    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.2, 0), spec.extent);
+    geometry.boundingBox = new THREE.Box3(new THREE.Vector3(-spec.extent, 0.2 - spec.extent, -spec.extent),
+        new THREE.Vector3(spec.extent, 0.2 + spec.extent, spec.extent));
     const material = new THREE.MeshStandardMaterial({vertexColors: true, roughness: 0.9, metalness: 0});
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = 'creature-body';
@@ -891,7 +1139,9 @@ export const createCreature = (THREE, options = {}) => {
          */
         const col = (hex) => new THREE.Color(hex);
         const colours0 = {base: col(def.base), dark: col(def.dark), light: col(def.light), nose: col(def.nose),
-            ear: col(def.ear), iris: col(def.iris), pupil: col('#141214'), lid: col(def.dark)};
+            ear: col(def.ear), iris: col(def.iris), pupil: col('#141214'), lid: col(def.dark), tongue: col('#d9828a'),
+            earback: col(def.pattern === 'patches' ? def.light : def.dark)};
+        colours0.soft = colours0.base.clone().lerp(colours0.light, 0.6);
         colours0.mid = colours0.base.clone().lerp(colours0.dark, 0.5);
         colours0.shade = colours0.base.clone().lerp(colours0.dark, 0.18);
         // The calico's patches on the back and flanks, from the seed.
@@ -918,7 +1168,7 @@ export const createCreature = (THREE, options = {}) => {
                     // eslint-disable-next-line no-nested-ternary
                     const u = pole ? (r === -1 ? 0 : 1) : r / (part.total - 1);
                     const at = part.where(u, pole ? 0 : part.cos[v], pole ? 0 : part.sin[v]);
-                    write(part.start + v, coatColour(coat, part.region, at));
+                    write(part.start + v, colourOf(coat, part.region, at));
                 }
                 return;
             }
@@ -931,10 +1181,10 @@ export const createCreature = (THREE, options = {}) => {
                         n[k] += part.nrm[(f * 3 + v) * 3 + k] / 3;
                     }
                 }
-                const face = coatColour(coat, part.region, part.where(p, n));
+                const face = colourOf(coat, part.region, part.where(p, n));
                 for (let v = 0; v < 3; v++) {
                     const i = (f * 3 + v) * 3;
-                    const corner = part.soft ? coatColour(coat, part.region,
+                    const corner = part.soft ? colourOf(coat, part.region,
                         part.where([part.pos[i], part.pos[i + 1], part.pos[i + 2]], n)) : face;
                     write(part.start + f * 3 + v, corner);
                 }
@@ -1126,7 +1376,8 @@ export const createCreature = (THREE, options = {}) => {
         const nd = [-Math.sin(yaw * 0.5) * Math.cos(neckangle), Math.sin(neckangle),
             -Math.cos(yaw * 0.5) * Math.cos(neckangle)];
         const base = add(F, scale(dir, 0.03));
-        const head = add(base, scale(nd, S.neck.length));
+        const necklength = S.neck.length + pose.reach * (S.neck.reach || 0);
+        const head = add(base, scale(nd, necklength));
         euler.set(pose.headpitch - tilt * 0.6, yaw, pose.headroll, 'YXZ');
         quat.setFromEuler(euler);
         headmatrix.compose(pvec.set(head[0], head[1], head[2]), quat, scl.setScalar(H.scale));
@@ -1141,10 +1392,10 @@ export const createCreature = (THREE, options = {}) => {
             hm[1] * p[0] + hm[5] * p[1] + hm[9] * p[2] + hm[13], hm[2] * p[0] + hm[6] * p[1] + hm[10] * p[2] + hm[14]];
 
         // One body: rump, hips, middle, shoulders, neck, the back of the skull.
-        const neckmid = add(add(base, scale(nd, S.neck.length * 0.45)), scale(dir, -0.004));
+        const neckmid = add(add(base, scale(nd, necklength * 0.45)), scale(dir, -0.004));
         const skull = inHead([0, -0.012, 0.012]);
         const sq = pose.squash;
-        const breath = 1 + 0.018 * Math.sin(T * TAU * 0.45);
+        const breath = still ? 1 : 1 + 0.018 * Math.sin(T * TAU * 0.45);
         laySweep(body, [rump, R, middle, F, neckmid, skull], (u) => {
             const [w, h, drop] = tableAt(S.body.profile, u);
             const chest = u > 0.45 && u < 0.66 ? breath : 1;
@@ -1183,7 +1434,7 @@ export const createCreature = (THREE, options = {}) => {
             laySweep(L.tube, [inside, top, mid, solved.end, pawc], (u) => {
                 const x = u * (radii.length - 1);
                 const i = Math.min(radii.length - 2, Math.floor(x));
-                const f = x - i;
+                const f = tongue ? smooth(x - i) : x - i;
                 return [lerp(radii[i][0], radii[i + 1][0], f), lerp(radii[i][1], radii[i + 1][1], f), 0];
             });
             const curl = level - pose[k + 'c'];
@@ -1196,23 +1447,39 @@ export const createCreature = (THREE, options = {}) => {
             const ck = H.cheek;
             headPart(cheeks[i], [side * ck[0], ck[1], ck[2]], [0, side * 0.3, 0], [ck[3], ck[3] * 0.8, ck[3] * 0.95]);
             const pad = H.pad;
-            headPart(pads[i], [side * pad[0], pad[1], pad[2]], [0, 0, 0], [pad[3], pad[3] * 0.85, pad[3]]);
+            headPart(pads[i], [side * pad[0], pad[1], pad[2]], [0, 0, 0], H.padsize || [pad[3], pad[3] * 0.85, pad[3]]);
             const e = H.eye;
             const shut = clamp(pose.blink, 0, 1);
             headPart(eyes[i], [side * e[0], e[1], e[2] + 0.006 * shut], [0, -side * 0.32, side * 0.2],
                 [e[3], e[3] * 0.8 * (1 - 0.88 * shut), e[3] * 0.55]);
             // Ears: up and a little out; back and flat with pose.ears; now and then one twitches.
             const beat = (T + phases[i]) % (i ? 7.3 : 6.1);
-            const twitch = beat < 0.25 ? Math.sin((beat / 0.25) * Math.PI) : 0;
+            const twitch = beat < 0.25 && !still ? Math.sin((beat / 0.25) * Math.PI) : 0;
             const back = pose.ears;
             const er = H.ear;
             const es = H.earsize;
+            const down = flaps.length > 0 && spec.coats[coatname].ears === 'down';
+            if (flaps.length) {
+                const fl = H.flap;
+                const swing = side * (0.2 + twitch * 0.3 + back * 0.25);
+                headPart(flaps[i], [side * (fl[0] + 0.006), fl[1] - H.flapsize[1] * 0.75, fl[2] + back * 0.02],
+                    [back * 0.5, 0, swing],
+                    down ? H.flapsize : [1e-5, 1e-5, 1e-5]);
+            }
             const rot = [-0.1 - back * 0.9, -side * (0.3 + back * 0.7 + twitch * 0.5), -side * (0.22 + back * 0.4)];
             euler.set(rot[0], rot[1], rot[2], 'XYZ');
             const lift = new THREE.Vector3(0, es[1] * 0.42, 0).applyEuler(euler);
-            headPart(ears[i], [side * er[0] + lift.x, er[1] + lift.y, er[2] + lift.z], rot, es);
+            headPart(ears[i], [side * er[0] + lift.x, er[1] + lift.y, er[2] + lift.z], rot, down ? [1e-5, 1e-5, 1e-5] : es);
         });
-        headPart(chin, [H.chin[0], H.chin[1], H.chin[2]], [0, 0, 0], [H.chin[3] * 1.1, H.chin[3] * 0.8, H.chin[3]]);
+        // The jaw drops when the mouth opens, and a dog's tongue shows over it.
+        const open = clamp(pose.mouth, 0, 1);
+        headPart(chin, [H.chin[0], H.chin[1] - 0.012 * open, H.chin[2]], [-0.28 * open, 0, 0],
+            H.chinsize || [H.chin[3] * 1.1, H.chin[3] * 0.8, H.chin[3]]);
+        if (tongue) {
+            const out = smooth((open - 0.15) / 0.5);
+            headPart(tongue, [0, H.chin[1] + 0.004 - 0.014 * open, H.chin[2] - 0.006 - 0.024 * out], [-0.4 * open, 0, 0],
+                H.tongue.map((v) => Math.max(1e-5, v * out)));
+        }
         headPart(nose, [H.nose[0], H.nose[1], H.nose[2]], [0, 0, 0], [H.nose[3] * 1.3, H.nose[3] * 0.8, H.nose[3] * 0.9]);
 
         // The tail: a chain from the top of the rump, swept as a tube, kept above the floor.
@@ -1220,14 +1487,17 @@ export const createCreature = (THREE, options = {}) => {
         const seg = TL.length / TL.joints;
         let joint = add(add(R, scale(dir, -0.035)), scale(U, -0.012));
         const points = [joint];
+        // Some dogs carry the tail curled over the back.
+        const curl = spec.coats[coatname].curl || 0;
+        const tailbase = curl >= CURLED ? Math.max(pose.tailbase, 0.5) : pose.tailbase;
         for (let i = 0; i < TL.joints; i++) {
             const f = i / TL.joints;
-            const sway = pose.tailwave * Math.sin(TAU * pose.tailrate * T - 0.5 * i) * (0.35 + f);
-            const flick = 0.5 * Math.max(0, Math.sin(TAU * (T * 0.21 + phases[2]))) ** 12 * f * f;
+            const sway = still ? 0 : pose.tailwave * Math.sin(TAU * pose.tailrate * T - 0.5 * i) * (0.35 + f);
+            const flick = still ? 0 : 0.5 * Math.max(0, Math.sin(TAU * (T * 0.21 + phases[2]))) ** 12 * f * f;
             // A tail flick (move 'tailflick'): three quick lashes from side to side, the tip most.
             const lash = T - flickat < 1.4 ? 0.55 * Math.sin(TAU * (T - flickat) / 0.45) * Math.sin(Math.PI * (T - flickat) / 1.4) *
                 (0.2 + f) : 0;
-            const pitch = pose.tailbase + pose.tailcurl * i + flick + Math.abs(lash) * 0.4;
+            const pitch = tailbase + (pose.tailcurl + curl) * i + flick + Math.abs(lash) * 0.4;
             const side = pose.tailside * i * wrap + sway + lash;
             const d = [Math.sin(side) * Math.cos(pitch), Math.sin(pitch), Math.cos(side) * Math.cos(pitch)];
             let next = add(joint, scale(d, i === 0 ? seg * 1.4 : seg));
@@ -1254,6 +1524,8 @@ export const createCreature = (THREE, options = {}) => {
             const t = unit(sub(after, before));
             let side = cross([0, 1, 0], t);
             side = length(side) < 0.2 ? prevside : unit(side);
+            // Past the vertical (a tail curled over the back) the same side goes on, or the tube would pinch there.
+            side = dot(side, prevside) < 0 ? scale(side, -1) : side;
             prevside = side;
             const f = i / TL.joints;
             const r = lerp(TL.radius[0], TL.radius[1], Math.sqrt(f)) * (1 + pose.tailpuff * (0.6 + 0.6 * f)) *
@@ -1277,17 +1549,19 @@ export const createCreature = (THREE, options = {}) => {
             shadow.position.set(mid[0], -mid[2] * Math.tan(slope) + 0.003 - air.height / sizefactor, mid[2]);
             shadow.rotation.x = slope;
             const fade = clamp(1 - air.height * 2, 0.15, 1);
-            shadow.scale.set(0.1 * (1 + 0.3 * sq) * fade + 0.02, 1, 0.21 * fade + 0.02);
+            shadow.scale.set(spec.shadow[0] * (1 + 0.3 * sq) * fade + 0.02, 1, spec.shadow[1] * fade + 0.02);
         }
     };
 
     /** The point the body's own pitch turns about (m, body frame). */
-    const PIVOT = [0, 0.15, 0];
+    const PIVOT = [0, spec.pivot, 0];
 
     /** How high the creature is above the floor under it (m): in the air during a jump. */
     const air = {height: 0};
 
     // ---- State and motion. ----
+    // Whether less motion is wanted (setStill()).
+    let still = false;
     let clock = null;
     let T = 0;
     // When the last tail flick started (s, the creature's clock).
@@ -1318,9 +1592,17 @@ export const createCreature = (THREE, options = {}) => {
         const lz = d[0] * s + d[2] * c;
         const yaw = Math.atan2(-lx, -lz);
         pose.headyaw = clamp(yaw, -1.5, 1.5);
-        pose.headpitch = clamp(Math.atan2(d[1] - 0.28, Math.hypot(lx, lz)), -0.8, 0.9);
+        pose.headpitch = clamp(Math.atan2(d[1] - spec.eyeheight, Math.hypot(lx, lz)), -0.8, 0.9);
         pose.ears = Math.min(pose.ears, 0);
     };
+
+    /**
+     * A panting mouth.
+     *
+     * @param {number} much 0 shut to 1.
+     * @returns {number} How far it is open now.
+     */
+    const pant = (much) => much * (still ? 0.6 : 0.65 + 0.2 * Math.sin(T * TAU * 2.6));
 
     /**
      * The calm life of a still creature: breathing, blinks, glances and a tail that sways.
@@ -1344,6 +1626,10 @@ export const createCreature = (THREE, options = {}) => {
         const wander = Math.sin(T * 0.53 + phases[0]) * Math.sin(T * 0.21 + phases[1]);
         pose.headyaw += 0.3 * wander;
         pose.headpitch += 0.08 * Math.sin(T * 0.41 + phases[2]);
+        if (tongue && posture !== 'stand') {
+            // A dog pants now and then.
+            pose.mouth = pant(smooth(Math.sin(T * 0.17 + phases[1]) * 2 - 0.4));
+        }
         return pose;
     };
 
@@ -1356,7 +1642,7 @@ export const createCreature = (THREE, options = {}) => {
      * @returns {Object} Pose.
      */
     const gaitPose = (name, speed, opts) => {
-        const G = GAITS[name];
+        const G = spec.gaits[name];
         const pose = Object.assign({}, spec.stand, G.pose);
         const stride = clamp(G.stride + G.grow * (speed - G.speed), G.stride * 0.6, G.stride * 1.4);
         const stairs = 1 + 2.5 * Math.abs(Math.sin(where.slope));
@@ -1428,8 +1714,24 @@ export const createCreature = (THREE, options = {}) => {
             case 'lie':
                 pose = idle(Object.assign({}, spec.lie), 'lie');
                 break;
+            case 'sniff':
+                // Along the floor, a little from side to side, with quick breaths.
+                pose = Object.assign({}, spec.sniff);
+                pose.headyaw = 0.35 * Math.sin(t * 1.5 + phases[0]) + 0.1 * Math.sin(t * 3.7);
+                pose.headpitch += 0.03 * Math.sin(TAU * 4 * t) * (Math.sin(t * 1.9) > 0 ? 1 : 0);
+                break;
+            case 'wag':
+                pose = Object.assign({}, opts.posture === 'sit' ? spec.sit : spec.stand);
+                Object.assign(pose, {ears: 0.2, mouth: tongue ? pant(1) : 0, tailwave: tongue ? 0.75 : 0.2,
+                    tailrate: tongue ? 2.6 : 0.8, tailbase: opts.posture === 'sit' ? pose.tailbase : 0.8});
+                break;
             case 'groom': {
                 pose = Object.assign({}, spec.groom);
+                if (tongue) {
+                    // A dog dozes instead: slow breaths.
+                    pose.fronth += 0.003 * Math.sin(t * 1.6);
+                    break;
+                }
                 const x = t % 3.4;
                 if (x < 2.2) {
                     // Licks: the head bobs to the paw.
@@ -1474,7 +1776,7 @@ export const createCreature = (THREE, options = {}) => {
                 break;
             }
             case 'stretch':
-                pose = keyframes(t, CAT_STRETCH);
+                pose = keyframes(t, spec.stretch);
                 break;
             case 'stop': {
                 pose = Object.assign({}, spec.stand);
@@ -1512,7 +1814,7 @@ export const createCreature = (THREE, options = {}) => {
             default:
                 pose = idle(Object.assign({}, spec.stand), 'stand');
         }
-        if (opts.target && ['stand', 'sit', 'lie', 'look'].includes(st.name)) {
+        if (opts.target && ['stand', 'sit', 'lie', 'look', 'wag'].includes(st.name)) {
             lookAt(pose, opts.target);
         }
         return pose;
@@ -1530,13 +1832,13 @@ export const createCreature = (THREE, options = {}) => {
         }
         const j = jump;
         if (t < j.crouch) {
-            const pose = mixPose(spec.stand, CAT_CROUCH, smooth(t / 0.25));
+            const pose = mixPose(spec.stand, spec.crouch, smooth(t / 0.25));
             pose.headpitch = clamp(Math.atan2(j.rise, Math.max(j.reach, 0.2)) * 0.8, -0.6, 0.8);
             return pose;
         }
         if (t < j.crouch + j.air) {
             const tau = (t - j.crouch) / j.air;
-            const pose = mixPose(CAT_LAUNCH, CAT_REACH, smooth((tau - 0.3) / 0.45));
+            const pose = mixPose(spec.launch, spec.reach, smooth((tau - 0.3) / 0.45));
             const dy = j.rise + j.bump * 4 * (1 - 2 * tau);
             pose.pitch = clamp(Math.atan2(dy, Math.max(j.reach, 0.3)) * 0.55, -0.6, 0.6);
             pose.ground = smooth((tau - 0.85) / 0.15);
@@ -1544,7 +1846,7 @@ export const createCreature = (THREE, options = {}) => {
             return pose;
         }
         const x = (t - j.crouch - j.air) / j.land;
-        const pose = mixPose(CAT_CROUCH, spec.stand, smooth(x));
+        const pose = mixPose(spec.crouch, spec.stand, smooth(x));
         pose.fronth -= 0.025 * Math.sin(Math.PI * clamp(x * 1.6, 0, 1));
         pose.tailwave = 0.3;
         return pose;
@@ -1606,7 +1908,7 @@ export const createCreature = (THREE, options = {}) => {
                 crouch: 0.45, air: clamp(0.3 + 0.15 * Math.abs(rise) + 0.1 * reach, 0.3, 0.7), land: 0.35};
             current.length = jump.crouch + jump.air + jump.land;
         } else if (name === 'stretch') {
-            current.length = CAT_STRETCH[CAT_STRETCH.length - 1][0];
+            current.length = spec.stretch[spec.stretch.length - 1][0];
         } else if (name === 'stop') {
             current.length = 0.7;
         }
@@ -1681,26 +1983,26 @@ export const createCreature = (THREE, options = {}) => {
         // The gait.
         const name = current.name;
         const forced = name === 'walk' || name === 'trot' || name === 'run';
-        const chase = T - chaseat < CHASE.length && current.name !== 'jump' ? T - chaseat : -1;
+        const chase = !still && T - chaseat < CHASE.length && current.name !== 'jump' ? T - chaseat : -1;
         let speed = where.speed;
         if (chase >= 0) {
             // Chasing its tail: the legs step as if walking quickly round.
             speed = Math.max(speed, CHASE.speed);
         }
         if (forced && speed < 0.05) {
-            speed = Number(current.opts.speed) > 0 ? Number(current.opts.speed) : GAITS[name].speed;
+            speed = Number(current.opts.speed) > 0 ? Number(current.opts.speed) : spec.gaits[name].speed;
         }
         if (name === 'move') {
             const v = where.speed;
-            const h = SPEEDS.hysteresis;
-            gait.active = v > (gait.active ? SPEEDS.stop : SPEEDS.start);
-            if (gait.choice === 'walk' && v > SPEEDS.trot + h) {
+            const h = spec.speeds.hysteresis;
+            gait.active = v > (gait.active ? spec.speeds.stop : spec.speeds.start);
+            if (gait.choice === 'walk' && v > spec.speeds.trot + h) {
                 gait.choice = 'trot';
-            } else if (gait.choice === 'trot' && v > SPEEDS.run + h) {
+            } else if (gait.choice === 'trot' && v > spec.speeds.run + h) {
                 gait.choice = 'run';
-            } else if (gait.choice === 'run' && v < SPEEDS.run - h) {
+            } else if (gait.choice === 'run' && v < spec.speeds.run - h) {
                 gait.choice = 'trot';
-            } else if (gait.choice === 'trot' && v < SPEEDS.trot - h) {
+            } else if (gait.choice === 'trot' && v < spec.speeds.trot - h) {
                 gait.choice = 'walk';
             }
         } else {
@@ -1716,7 +2018,7 @@ export const createCreature = (THREE, options = {}) => {
             const w = gait.weights[g];
             // At the target it stays there (not a step back down and up again every other frame).
             gait.weights[g] = target >= w ? Math.min(target, w + rate) : Math.max(target, w - rate);
-            const G = GAITS[g];
+            const G = spec.gaits[g];
             const stride = clamp(G.stride + G.grow * (speed - G.speed), G.stride * 0.6, G.stride * 1.4);
             freq += gait.weights[g] * Math.min(4.5, speed * G.duty / stride);
             wsum += gait.weights[g];
@@ -1733,7 +2035,7 @@ export const createCreature = (THREE, options = {}) => {
         if (ONESHOT.includes(current.name) && T - current.t0 >= current.length) {
             finish();
         }
-        // Where it is shown.
+        // Where it is.
         let yaw = where.yaw;
         if (current.name === 'jump' && jump) {
             const placed = jumpPlace(T - current.t0);
@@ -1748,12 +2050,16 @@ export const createCreature = (THREE, options = {}) => {
             // Round twice to its right, after the tail, ending where it faced.
             yaw -= CHASE.turns * TAU * smooth(chase / CHASE.length);
         }
+        if (still && written && (MOVING.includes(current.name) || where.speed > RESTING)) {
+            // On its way, and less motion is wanted: it stays shown where it rested last.
+            return;
+        }
         group.position.set(where.shown[0], where.shown[1], where.shown[2]);
         group.rotation.set(0, yaw, 0);
 
-        // The pose: the state's, blended in from the one it had.
-        let pose = statePose(current);
-        const w = smooth((T - blendstart) / blendtime);
+        // The pose: the state's, blended in from the one it had (at once when less motion is wanted).
+        let pose = statePose(still && CALM[current.name] ? Object.assign({}, current, {name: CALM[current.name]}) : current);
+        const w = still ? 1 : smooth((T - blendstart) / blendtime);
         if (from && w < 1) {
             pose = mixPose(from, pose, w);
         } else {
@@ -1810,6 +2116,15 @@ export const createCreature = (THREE, options = {}) => {
         },
 
         setState: setState,
+
+        /**
+         * Show it only where it rests, turning its head at most (for a visitor who wants less motion), or as it is.
+         *
+         * @param {boolean} on Whether less motion is wanted.
+         */
+        setStill(on) {
+            still = !!on;
+        },
 
         /**
          * Play one of the cat's moves (avatarmotion CAT_MOVES): 'stretch' (the stretch, then stand),

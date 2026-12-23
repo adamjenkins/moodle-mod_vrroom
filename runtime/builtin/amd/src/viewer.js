@@ -39,7 +39,7 @@ import Pending from 'core/pending';
 import {getString, getStrings} from 'core/str';
 import {setUserPreference} from 'core_user/repository';
 import {buildScene, DEG, orbColourOf} from 'vrroomruntime_builtin/scenebuilder';
-import {VIEW_FAR_LEAST, viewDistance} from 'vrroomruntime_builtin/environment';
+import {VIEW_FAR_LEAST, isPhone, viewDistance} from 'vrroomruntime_builtin/environment';
 import {attach, createPeerLead, movementAllowed} from 'vrroomruntime_builtin/controls';
 import {createGuide, placeOf as placeOfObjective, stationView, viewNear} from 'vrroomruntime_builtin/guide3d';
 import {restartRoom, startSpot} from 'vrroomruntime_builtin/previewstate';
@@ -68,7 +68,7 @@ import {createHands} from 'vrroomruntime_builtin/raisehand';
 import {createDance} from 'vrroomruntime_builtin/dance';
 import {createPoke} from 'vrroomruntime_builtin/poke';
 import {createScreens} from 'vrroomruntime_builtin/screens';
-import {createTextScreens} from 'vrroomruntime_builtin/textscreens';
+import {createTextScreens, screenMaterial, screensOf} from 'vrroomruntime_builtin/textscreens';
 import {createFadeVeil} from 'vrroomruntime_builtin/fadeveil';
 import {createExhibits, insideSceneId, insideEventId} from 'vrroomruntime_builtin/exhibit';
 import {createInside} from 'vrroomruntime_builtin/exhibitinside';
@@ -109,6 +109,8 @@ import {createPersonView} from 'vrroomruntime_builtin/personview';
 import {createTurning} from 'vrroomruntime_builtin/turning';
 import {createApproach} from 'vrroomruntime_builtin/approach';
 import {createUnseen} from 'vrroomruntime_builtin/unseen';
+import {AGAIN, ENOUGH, askFinished, certainEnd, createCalm, createDoors, createNextRoom, drawnWith, peopleIn}
+    from 'vrroomruntime_builtin/nextroom';
 import {createNotices, readingMs} from 'vrroomruntime_builtin/notices';
 import {createMeterHud, createMeterLooks, meterBar, shownMeters} from 'vrroomruntime_builtin/meterview';
 import {createDaylight, weatherOf} from 'vrroomruntime_builtin/daylight';
@@ -127,6 +129,9 @@ const REACH = 6;
 
 /** Eye height of the desktop camera (m). */
 const EYE = 1.6;
+
+/** How often it is asked which room comes next (s). */
+const AHEAD_INTERVAL = 0.5;
 
 /** Height of a visitor's chest above their feet (m): what goes through a portal (portals.js). */
 const CHEST = 1;
@@ -1649,6 +1654,140 @@ const run = (p) => { // eslint-disable-line complexity
         };
     };
 
+    // The next room, made ready while the visitor stands in this one (nextroom.js).
+    const roomOfSpawn = (spawnid) => (scenes.find((s) => spawnsOf(s).some((sp) => sp.id === spawnid)) || {}).id || null;
+    // What the room kept ahead is lit by while its shaders are built: a scene of its own.
+    let aheadlight = null;
+    const dropAheadLight = () => {
+        if (aheadlight && aheadlight.sheet) {
+            aheadlight.sheet.geometry.dispose();
+            aheadlight.sheet.material.dispose();
+        }
+        aheadlight = null;
+    };
+    const nextroom = createNextRoom({
+        build: (id, onerror) => {
+            const doc = scenes.find((s) => s.id === id);
+            return doc ? buildScene(THREE, doc, Object.assign(roomOptions(), {ahead: true, onLoadError: onerror})) : null;
+        },
+        prepare: (handle, id) => {
+            const doc = scenes.find((s) => s.id === id);
+            const env = doc.environment || {};
+            const panorama = env.type === 'panorama';
+            const lit = new THREE.Scene();
+            const {meshes, textures} = drawnWith([handle.root]);
+            // The next room's people come only with the visitor: these here are drawn with the same, but for the room's lights.
+            const people = drawnWith(peopleIn(current.handle.root)).meshes;
+            lit.add(handle.root);
+            aheadlight = {scene: lit, root: handle.root, sheet: null};
+            if (screensOf(doc).length) {
+                // Its text screens are put up only as the visitor comes: a sheet like them stands for them.
+                aheadlight.sheet = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), screenMaterial(THREE, new THREE.Texture()));
+                meshes.push(aheadlight.sheet);
+            }
+            const light = () => {
+                // Its look now, as startDaylight() draws it: whether there is fog is part of a shader.
+                let moodenv = null;
+                const look = createDaylight(THREE, {environment: env, group: null, model: null, scene: lit,
+                    daylight: config.daylight, since: daySince, reduced: () => reducedMotion(),
+                    weather: weatherOf(env, weatherName()), setEnv: (e) => {
+                        moodenv = e;
+                    }});
+                if (look) {
+                    look.update();
+                }
+                lit.environment = look3d.prepareEnvironment(moodenv ? {env: moodenv} : env);
+                // How many lamps there are is part of a shader too: one for each thing there that a rule has made shine.
+                const lamps = session.standing().filter((effect) => effect.do === 'light' && handle.objectOf(effect.target));
+                new Set(lamps.map((effect) => effect.target)).forEach(() => lit.add(new THREE.PointLight()));
+            };
+            const programs = [];
+            const compile = (mesh) => () => {
+                const known = new Set(renderer.info.programs);
+                look3d.asDrawn(() => {
+                    // This mesh alone, without what hangs under it.
+                    renderer.compile({traverse: (fn) => fn(mesh), traverseVisible: () => undefined}, camera, lit);
+                }, panorama);
+                const added = renderer.info.programs.filter((program) => !known.has(program));
+                programs.push(...added);
+                return added.length ? ENOUGH : '';
+            };
+            // A picture a frame.
+            const picture = () => {
+                if (textures.length) {
+                    renderer.initTexture(textures.shift());
+                }
+                return textures.length ? AGAIN : ENOUGH;
+            };
+            // Without this a shader is built while the page waits for it (nextroom.js).
+            const beside = renderer.extensions.has('KHR_parallel_shader_compile');
+            return [light].concat(beside ? meshes.concat(people).map(compile) : [], picture, askFinished(programs));
+        },
+        done: (taken) => {
+            if (aheadlight) {
+                aheadlight.scene.remove(aheadlight.root);
+                if (!taken) {
+                    look3d.dropEnvironment();
+                    dropAheadLight();
+                }
+            }
+        },
+        later: (error) => Log.debug(error),
+    });
+    // Which room comes next as things stand: a rule's move that waits its seconds, a conversation whose every way on ends
+    // in a move there, a door that asks whether to leave, or (not on a phone, whose memory is small) a door come up to.
+    const doors = createDoors();
+    let endingskey = '';
+    let endingsroom = null;
+    const roomAhead = () => {
+        const move = session.late.move();
+        if (move !== null) {
+            return roomOfSpawn(move);
+        }
+        const endings = characters.endings();
+        const key = JSON.stringify(endings);
+        if (key !== endingskey) {
+            endingskey = key;
+            const spawn = certainEnd(endings, (id) => session.movesTo(id));
+            endingsroom = spawn === null ? null : roomOfSpawn(spawn);
+        }
+        if (endingsroom) {
+            return endingsroom;
+        }
+        if (asking && asking.scene) {
+            return asking.scene;
+        }
+        return isPhone() || isPanorama() || session.closed ? null : doors.ahead(Array.from(current.handle.items.values())
+            .filter((record) => record.kind === 'portal' && record.item.target && isShown(record.group)
+                && !session.isObjectLocked(record.item.id))
+            .map((record) => ({id: record.item.id, scene: record.item.target.scene,
+                at: record.group.getWorldPosition(new THREE.Vector3()).toArray()})),
+            walkerFeet());
+    };
+    let aheadclock = 0;
+    const calm = createCalm();
+    const tickNextRoom = (dt) => {
+        if (switching || fade) {
+            return;
+        }
+        aheadclock += dt;
+        const iscalm = calm.step(dt, walkerFeet(), characters.isTalking());
+        if (aheadclock >= AHEAD_INTERVAL) {
+            aheadclock = 0;
+            let id = null;
+            try {
+                id = roomAhead();
+            } catch (error) {
+                // Then the room is built as the visitor goes there.
+                Log.debug(error);
+            }
+            nextroom.want(id === sceneid() ? null : id, iscalm);
+        }
+        if (iscalm) {
+            nextroom.step();
+        }
+    };
+
     // Change room (portal or teleport effect), then go to a start point; after(handle), when given, runs once the room
     // shows (an exhibit's inside, or the way back out of it, places the visitor itself).
     const goTo = (targetscene, spawnid, after = null) => {
@@ -1682,7 +1821,9 @@ const run = (p) => { // eslint-disable-line complexity
             xrinput.releaseAll();
         }
         unseen.leave();
-        switching = buildScene(THREE, doc, roomOptions()).then((handle) => {
+        const options = roomOptions();
+        switching = nextroom.take(doc.id, options.onLoadError).then((ready) => ready || buildScene(THREE, doc, options))
+        .then((handle) => {
             if (stopped) {
                 handle.dispose();
                 return undefined;
@@ -1693,12 +1834,18 @@ const run = (p) => { // eslint-disable-line complexity
                 worldsync.resendHeld();
             }
             leaveWorld();
+            look3d.leaveRoom();
+            // Its shader is held now.
+            dropAheadLight();
             current.handle.dispose();
             current = {doc: doc, handle: handle};
             // The new room's world: nothing of the old one, and not ready to drive until the new room has loaded.
             worldsync.enterRoom();
             approaching.stop();
             followRoomMedia(handle);
+            handle.enter();
+            doors.arrive();
+            calm.arrive();
             refreshObstaclesWhenLoaded(handle);
             grabbed.clear();
             scene3.add(handle.root);
@@ -1718,6 +1865,8 @@ const run = (p) => { // eslint-disable-line complexity
             buildPads();
             applyLook();
             applyState();
+            // Its lamps are there from the first picture on: another number of lights means other shaders.
+            looks.frame(session.getMeters(), objectOf);
             applyRoomKind();
             placeAtSpawn(spawnid);
             if (typeof after === 'function') {
@@ -1792,7 +1941,7 @@ const run = (p) => { // eslint-disable-line complexity
         const handle = current.handle;
         const pending = new Pending('vrroomruntime_builtin/viewer:portal');
         // Overtaken: the room or a teacher has put the visitor somewhere else meanwhile (markPlaced).
-        const mine = {close: () => undefined, overtaken: false};
+        const mine = {close: () => undefined, overtaken: false, scene: item.target.scene};
         asking = mine;
         const kept = !!keycapture && keycapture.captured();
         const names = {from: plainText(current.doc.name || ''),
@@ -4388,13 +4537,14 @@ const run = (p) => { // eslint-disable-line complexity
     const creatures = createCreatures(THREE, {
         loader: new GLTFLoader(),
         obstacles: () => obstacleMeshes(),
-        loadModel: () => new Promise((resolve, reject) => {
-            window.require(['vrroomruntime_builtin/live/creature-lazy'], resolve, reject);
+        loadModel: (bird) => new Promise((resolve, reject) => {
+            window.require(['vrroomruntime_builtin/live/' + (bird ? 'bird-lazy' : 'creature-lazy')], resolve, reject);
         }),
         // In a live room one browser drives the creatures (the lowest peer id in the room) and the others show
         // what it sends with its poses ("actors1").
         drives: () => !p.live || !p.live.isJoined() || p.live.drivesActors(sceneid()),
         publish: (actors) => publishActors('creatures', actors),
+        reduced: () => reducedMotion(),
         // Who is in the room: the visitor's feet and the others' (live), for the creatures to keep away from.
         people: () => [{id: 'me', pos: controls.getPosition()}].concat(avatars
             ? avatars.getPeerPositions3D().map((pos, i) => ({id: 'peer' + i, pos: [pos[0], pos[1] - EYE, pos[2]]})) : []),
@@ -5690,6 +5840,7 @@ const run = (p) => { // eslint-disable-line complexity
         } finally {
             director.afterRender();
         }
+        tickNextRoom(dt);
     });
 
     session.start('builtin-3d', sceneid());
@@ -6230,6 +6381,7 @@ const run = (p) => { // eslint-disable-line complexity
             if (avatars) {
                 avatars.dispose();
             }
+            nextroom.dispose();
             current.handle.dispose();
             reticle.geometry.dispose();
             reticle.material.dispose();

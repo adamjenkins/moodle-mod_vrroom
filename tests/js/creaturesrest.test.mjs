@@ -1,0 +1,190 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * Tests for the animals of a room: they go about, each kind in its way, and rest when the visitor wants less motion,
+ * while nobody else's animals stand still for it.
+ *
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from '../../runtime/builtin/amd/src/three-lazy.js';
+import * as beasts from '../../runtime/builtin/amd/src/live/creature-lazy.js';
+import * as birds from '../../runtime/builtin/amd/src/live/bird-lazy.js';
+import {STAND, STATES} from '../../runtime/builtin/amd/src/creatureways.js';
+import {createCreatures} from '../../runtime/builtin/amd/src/creatures.js';
+
+const DOC = {environment: {levels: [{y: 0}], creatures: [{name: 'tama', kind: 'cat', coat: 'tabby', home: [0, 0, 0],
+    behaviour: {walk: 0.5, trot: 1.2, run: 3.5, chase: 1, flee: 2.5, rest: [2, 4]}}]}};
+const HANDLE = {bounds: {min: [-6, 0, -6], max: [6, 3, 6]}, walk: null};
+
+/**
+ * A bare room of 12 by 12 m with one cat, a visitor in the corner, and a clock.
+ *
+ * @param {Object} env What differs: reduced, people, drives, publish.
+ * @param {Object[]} [own] Animals the scene places itself, instead of the room's cat.
+ * @returns {Promise<Object>} {creatures, run(seconds, each)}: each(the cat's group) after every frame
+ */
+const room = async(env, own) => {
+    const root = new THREE.Group();
+    const creatures = createCreatures(THREE, Object.assign({loader: {}, obstacles: () => [],
+        loadModel: (bird) => Promise.resolve(bird ? birds : beasts), people: () => [{id: 'me', pos: [5.5, 0, 5.5]}]}, env));
+    creatures.setRoom(root, own ? {environment: {levels: [{y: 0}]}, creatures: own} : DOC, HANDLE);
+    for (let i = 0; i < 200 && !(creatures.list().length && creatures.path([0, 0, 0], [2, 0, 2])); i++) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(creatures.list().length, own ? own.length : 1, 'the animals are in the room');
+    assert.ok(creatures.path([0, 0, 0], [2, 0, 2]), 'and has ways to go');
+    let now = 0;
+    return {creatures: creatures, run: (seconds, each) => {
+        for (let t = 0; t < seconds; t += 0.05) {
+            now += 50;
+            creatures.update(0.05, now);
+            each(root.children.find((o) => o.name.startsWith('creature-') && o.name !== 'creature-stand'));
+        }
+    }};
+};
+
+/**
+ * The longest step a shown animal makes in one frame, and how many frames it moves in.
+ *
+ * @returns {Object} {see(group), steps, far}
+ */
+const watcher = () => {
+    let last = null;
+    const seen = {steps: 0, far: 0, see: (group) => {
+        const at = group.position.clone();
+        const d = last ? at.distanceTo(last) : 0;
+        seen.steps += d > 1e-6 ? 1 : 0;
+        seen.far = Math.max(seen.far, d);
+        last = at;
+    }};
+    return seen;
+};
+
+test('an animal goes about when nothing speaks against it', async() => {
+    const {run} = await room({});
+    const seen = watcher();
+    run(60, seen.see);
+    assert.ok(seen.steps > 40, `it walked in ${seen.steps} frames`);
+});
+
+test('with less motion wanted, an animal rests where it is', async() => {
+    const {run} = await room({reduced: () => true});
+    const seen = watcher();
+    run(120, seen.see);
+    assert.equal(seen.steps, 0);
+});
+
+test('with less motion wanted, nobody chases an animal away', async() => {
+    let x = 5;
+    const {run} = await room({reduced: () => true, people: () => [{id: 'me', pos: [x, 0, 0]}]});
+    const seen = watcher();
+    run(8, (group) => {
+        x = Math.max(0.6, x - 0.1);
+        seen.see(group);
+    });
+    assert.equal(seen.steps, 0);
+});
+
+test('in a live room it still goes about for the others; whoever wants less motion sees it only where it rests', async() => {
+    const sent = [];
+    const {run} = await room({reduced: () => true, publish: (actors) => actors && sent.push(actors[0].slice(1, 4)),
+        people: () => [{id: 'me', pos: [5.5, 0, 5.5]}, {id: 'peer0', pos: [-5.5, 0, 5.5]}]});
+    const seen = watcher();
+    run(120, seen.see);
+    const moved = sent.filter((p, i) => i && Math.hypot(p[0] - sent[i - 1][0], p[2] - sent[i - 1][2]) > 1e-6).length;
+    assert.ok(moved > 40, `the others were sent ${moved} steps`);
+    assert.ok(seen.steps > 0 && seen.steps < 40, `shown in new places ${seen.steps} times, not in between`);
+});
+
+test('an animal another browser moves is shown only where it rests', async() => {
+    const {creatures, run} = await room({reduced: () => true, drives: () => false});
+    const seen = watcher();
+    const walk = STATES.indexOf('walk');
+    const sit = STATES.indexOf('sit');
+    let x = 0;
+    creatures.applyRemote([['tama', 0, 0, 0, 0, sit]]);
+    run(2, () => undefined);
+    run(4, (group) => {
+        x += 0.025;
+        creatures.applyRemote([['tama', x, 0, 0, 90, walk]]);
+        seen.see(group);
+    });
+    assert.equal(seen.steps, 0, 'not on its way');
+    creatures.applyRemote([['tama', x, 0, 0, 90, sit]]);
+    run(3, seen.see);
+    assert.equal(seen.steps, 1, 'then at once where it sits');
+});
+
+test('a dog runs from nobody: it looks up and is pleased, once for each meeting', async() => {
+    let x = 5;
+    const {creatures, run} = await room({people: () => [{id: 'me', pos: [x, 0, 0]}]},
+        [{kind: 'dog', position: [0, 0, 0], coat: 'golden'}]);
+    let wags = 0;
+    let last = '';
+    run(2, () => undefined);
+    run(6, () => {
+        const [dog] = creatures.list();
+        x = Math.max(dog.position[0] + 1, x - 0.1);
+        wags += dog.state === 'wag' && last !== 'wag' ? 1 : 0;
+        last = dog.state;
+        assert.notEqual(dog.state, 'run');
+    });
+    assert.equal(wags, 1);
+});
+
+test('a parrot sits on its stand, and goes to its other perch only through the air', async() => {
+    const {creatures, run} = await room({}, [{kind: 'parrot', position: [0, 0, 0], perches: [[2, 0, 1]]}]);
+    const seen = new Set();
+    let lowest = 9;
+    run(150, (group) => {
+        const [parrot] = creatures.list();
+        lowest = Math.min(lowest, group.position.y);
+        if (parrot.perch) {
+            seen.add(parrot.perch[0]);
+        }
+    });
+    assert.deepEqual(Array.from(seen).sort(), [0, 2], 'both its perches');
+    assert.ok(lowest > STAND - 0.05, `never on the floor (lowest ${lowest})`);
+});
+
+test('a small bird flies off when somebody comes close', async() => {
+    const here = [5.5, 0, 5.5];
+    const {creatures, run} = await room({people: () => [{id: 'me', pos: here}]}, [{kind: 'songbird', position: [0, 0, 0]}]);
+    run(1, () => undefined);
+    const [bird] = creatures.list();
+    here[0] = bird.position[0] + 0.8;
+    here[2] = bird.position[2];
+    let highest = 0;
+    run(4, (group) => {
+        highest = Math.max(highest, group.position.y);
+    });
+    const [now] = creatures.list();
+    assert.ok(highest > 0.2, `it was in the air (${highest})`);
+    assert.ok(Math.hypot(now.position[0] - here[0], now.position[2] - here[2]) > 2, 'and is well away');
+});
+
+test('every kind lives for five minutes without leaving the room or the floor', async() => {
+    const own = ['dog', 'parrot', 'songbird', 'hen', 'cat'].map((kind, i) => ({kind: kind, position: [i - 2, 0, i % 2]}));
+    const {creatures, run} = await room({}, own);
+    run(300, () => creatures.list().forEach((c) => {
+        assert.ok(c.position.every(Number.isFinite), c.name);
+        assert.ok(Math.abs(c.position[0]) <= 6 && Math.abs(c.position[2]) <= 6 && c.position[1] >= -0.01, c.name);
+    }));
+});

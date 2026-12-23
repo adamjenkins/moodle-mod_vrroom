@@ -1619,7 +1619,7 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
             record.group.add(label);
             record.label = label;
         }
-        if (record.media && item.autoplay) {
+        if (record.media && item.autoplay && !options.ahead) {
             Promise.resolve(record.media.play()).catch(() => null);
         }
     };
@@ -2601,6 +2601,15 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
                 handle.environment = env;
                 root.add(env.group);
                 return undefined;
+            });
+        },
+
+        /** The visitor comes into a room built ahead (options.ahead): what plays by itself begins now. */
+        enter() {
+            items.forEach((record) => {
+                if (options.ahead && record.media && record.item.autoplay) {
+                    Promise.resolve(record.media.play()).catch(() => null);
+                }
             });
         },
 

@@ -269,6 +269,15 @@ export const drawScreen = (ctx, width, height, bg, fields, lines) => {
 };
 
 /**
+ * What a text screen is drawn with.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} texture Its picture.
+ * @returns {Object} THREE.Material.
+ */
+export const screenMaterial = (THREE, texture) => new THREE.MeshBasicMaterial({map: texture, toneMapped: false});
+
+/**
  * The text screens of the room shown.
  *
  * @param {Object} THREE three.js namespace.
@@ -328,7 +337,7 @@ export const createTextScreens = (THREE, env) => {
                     texture.anisotropy = env.anisotropy;
                 }
                 const mesh = new THREE.Mesh(new THREE.PlaneGeometry(screen.size[0], screen.size[1]),
-                    new THREE.MeshBasicMaterial({map: texture, toneMapped: false}));
+                    screenMaterial(THREE, texture));
                 mesh.name = 'vrroom-textscreen-' + screen.name;
                 mesh.position.set(screen.position[0], screen.position[1], screen.position[2]);
                 mesh.rotation.y = screen.yaw * DEG;

@@ -69,6 +69,15 @@ final class scene_validator {
     /** @var int Most creatures (cats) in one room: they and the patrols (MAX_PATROLS) share the live room's 12 actors
      * (codec.js MAX_ACTORS; viewer.js drops any past the 12th). */
     public const MAX_CREATURES = 6;
+
+    /** @var int Most further perches of a parrot the scene places. */
+    public const MAX_CREATURE_PERCHES = 4;
+
+    /** @var int Most words a parrot has, and MAX_CREATURE_WORD the most letters of one. */
+    public const MAX_CREATURE_WORDS = 3;
+
+    /** @var int Most letters of a parrot's word. */
+    public const MAX_CREATURE_WORD = 40;
     /** @var string[] Routines of a character. */
     public const ROUTINES = ['stand', 'sit', 'patrol'];
     /** @var int Most points a patrolling character walks between. */
@@ -1141,7 +1150,10 @@ final class scene_validator {
 
     /**
      * Check a room's creatures as the activity chooses them: a list of at most MAX_CREATURES
-     * {template: the name of one of the room's creature templates, coat: one of CREATURE_COATS or "surprise" (optional)}.
+     * {template: the name of one of the room's creature templates, coat: one of its kind's or "surprise" (optional)}, or
+     * an animal of the scene's own, {kind: one of CREATURE_KINDS, position: [x, y, z] on the floor, coat (optional)} and
+     * for a parrot perches (places of further stands) and says (its words). A template's coat may be any kind's, as the
+     * room's templates are not known here (the viewer gives a coat of the wrong kind another).
      * An empty list means none (the room's default is one of each template, when the key is absent). Whether the
      * template exists in the room is not checked here: a creature whose template the room lacks is left out at launch.
      *
@@ -1154,6 +1166,10 @@ final class scene_validator {
             return;
         }
         foreach ($creatures as $i => $creature) {
+            if (is_array($creature) && array_key_exists('kind', $creature)) {
+                self::validate_own_creature($creature, $i, $errors);
+                continue;
+            }
             if (
                 !is_array($creature) || !is_string($creature['template'] ?? null)
                     || preg_match('/^[A-Za-z0-9_-]{1,40}$/', $creature['template']) !== 1
@@ -1161,15 +1177,72 @@ final class scene_validator {
                 $errors[] = get_string('scenecheck_creatures_template_name_one', 'mod_vrroom', $i);
                 continue;
             }
-            $coat = $creature['coat'] ?? null;
-            if ($coat !== null && $coat !== 'surprise' && !in_array($coat, environment_registry::CREATURE_COATS, true)) {
-                $errors[] = get_string(
-                    'scenecheck_creatures_coat_one_surprise',
-                    'mod_vrroom',
-                    (object)['index' => $i, 'list' => implode(', ', environment_registry::CREATURE_COATS)]
-                );
-            }
+            $all = array_values(array_unique(array_merge(...array_values(environment_registry::CREATURE_COATS))));
+            self::validate_coat($creature['coat'] ?? null, $all, $i, $errors);
         }
+    }
+
+    /**
+     * Check a creature's coat: one of a list, "surprise" or none.
+     *
+     * @param mixed $coat The coat.
+     * @param string[] $coats The coats it may be.
+     * @param int $i Which creature.
+     * @param string[] $errors Errors, appended to.
+     */
+    private static function validate_coat($coat, array $coats, int $i, array &$errors): void {
+        if ($coat !== null && $coat !== 'surprise' && !in_array($coat, $coats, true)) {
+            $errors[] = get_string(
+                'scenecheck_creatures_coat_one_surprise',
+                'mod_vrroom',
+                (object)['index' => $i, 'list' => implode(', ', $coats)]
+            );
+        }
+    }
+
+    /**
+     * Check an animal the scene places itself (validate_creatures()).
+     *
+     * @param array $creature The animal.
+     * @param int $i Which creature.
+     * @param string[] $errors Errors, appended to.
+     */
+    private static function validate_own_creature(array $creature, int $i, array &$errors): void {
+        $kind = $creature['kind'];
+        if (!in_array($kind, environment_registry::CREATURE_KINDS, true)) {
+            $errors[] = get_string(
+                'roomcheck_oneof',
+                'mod_vrroom',
+                (object)['where' => "creatures[{$i}].kind", 'list' => implode(', ', environment_registry::CREATURE_KINDS)]
+            );
+            return;
+        }
+        $point = fn($p) => is_array($p) && array_is_list($p) && count($p) === 3
+            && array_filter($p, fn($v) => (is_int($v) || is_float($v)) && is_finite($v) && abs($v) <= 1000) === $p;
+        $perches = $creature['perches'] ?? [];
+        if (
+            !$point($creature['position'] ?? null) || !is_array($perches) || !array_is_list($perches)
+                || count($perches) > self::MAX_CREATURE_PERCHES || array_filter($perches, $point) !== $perches
+        ) {
+            $errors[] = get_string(
+                'scenecheck_creatures_place',
+                'mod_vrroom',
+                (object)['index' => $i, 'most' => self::MAX_CREATURE_PERCHES]
+            );
+        }
+        $says = $creature['says'] ?? [];
+        $word = fn($w) => is_string($w) && trim($w) !== '' && \core_text::strlen($w) <= self::MAX_CREATURE_WORD;
+        if (
+            !is_array($says) || !array_is_list($says) || count($says) > self::MAX_CREATURE_WORDS
+                || array_filter($says, $word) !== $says
+        ) {
+            $errors[] = get_string(
+                'scenecheck_creatures_says',
+                'mod_vrroom',
+                (object)['index' => $i, 'most' => self::MAX_CREATURE_WORDS, 'letters' => self::MAX_CREATURE_WORD]
+            );
+        }
+        self::validate_coat($creature['coat'] ?? null, environment_registry::creature_coats($kind), $i, $errors);
     }
 
     /**
