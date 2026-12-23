@@ -24,7 +24,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {usable, grab, handleOf} from '../../runtime/builtin/amd/src/handles.js';
+import {usable, grab, handleOf, resting, settled} from '../../runtime/builtin/amd/src/handles.js';
 
 const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
 const PARAMS = [{id: 'a', min: 0, max: 12, step: 1}, {id: 'amount', min: 0, max: 1000, step: 1}];
@@ -126,4 +126,18 @@ test('A sticky handle rests near a step; what cannot be used is left out; a hand
     assert.equal(list.length, 1);
     assert.equal(handleOf(list, part), list[0]);
     assert.equal(handleOf(list, new THREE.Mesh()), null);
+});
+
+test('A handle with places to rest at settles on the nearest of them, and never between; without them on every step', () => {
+    const object = new THREE.Group();
+    const params = [{id: 'part', min: 0, max: 1, step: 1 / 24}];
+    const slice = {param: 'part', object, kind: 'turn', axis: [0, 0, 1], from: 0, to: -2 * Math.PI, sticky: 0.3};
+    const [plain] = usable([slice], params);
+    const [chosen] = usable([{...slice, rests: [0, 1 / 4, 1 / 3, 1]}], params);
+    assert.equal(settled(plain, 0.21), 0.208333);
+    assert.equal(settled(chosen, 0.21), 0.25);
+    assert.equal(settled(chosen, 0.3), 0.333333);
+    assert.equal(resting(chosen, 0.21), 0.21, 'on the way it follows the hand');
+    assert.equal(resting(chosen, 0.255), 0.25);
+    assert.equal(settled(chosen, 0.9), 1);
 });

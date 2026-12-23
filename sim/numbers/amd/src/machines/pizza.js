@@ -41,7 +41,7 @@ export const PARAMS = [
 ];
 
 /** What the machine measures. */
-export const OUTPUTS = ['first', 'second', 'cut', 'sum', 'fits'];
+export const OUTPUTS = ['first', 'second', 'cut', 'sum', 'missing', 'fits'];
 
 /**
  * The machine's state in whole 24ths.
@@ -63,13 +63,13 @@ export const state = (v) => {
  * The numbers a set of values gives.
  *
  * @param {Object} v The values.
- * @returns {Object} first, second and sum of a whole pizza (sum null: more is taken than there is); cut: the pieces of a
- *     whole; fits: 1 when both amounts are whole pieces
+ * @returns {Object} first, second and sum of a whole pizza (sum '?': its pieces cannot be counted, as the machine shows it);
+ *     missing: what is taken without being there; cut: the pieces of a whole; fits: 1 when both amounts are whole pieces
  */
 export const measure = (v) => {
     const s = state(v);
     const round = (x) => Math.round(x / WHOLE * 1000) / 1000;
-    return {first: round(s.a), second: round(s.b), cut: s.n, sum: s.enough ? round(s.total) : null,
+    return {first: round(s.a), second: round(s.b), cut: s.n, sum: s.fits ? round(s.total) : '?', missing: round(s.owed),
         fits: s.fits ? 1 : 0};
 };
 
@@ -90,7 +90,7 @@ const THICK = 0.035;
 const AT = {a: [-0.88, 1.08], b: [-0.06, 1.08], c: [0.72, 1.08]};
 const FIGURES = 1.8;
 
-/** @var {number} How large two pizzas are drawn that share the answer's ring. */
+/** @var {number} How large every pizza is drawn when the answer needs two of them in its ring: equal pieces stay equally large. */
 const SMALL = 0.56;
 
 /**
@@ -203,14 +203,18 @@ export const create = (THREE, {parent, kit}) => {
     // Pizzas: whole ones as geometry, of which the first k parts are drawn.
     const whole = {tomato: pizzaGeometry(THREE, RADIUS, 'tomato'), olive: pizzaGeometry(THREE, RADIUS, 'olive')};
     const skin = kit.paint(0xffffff, {vertex: true, rough: 0.75});
-    const ghost = kit.paint(0xfff8e8, {ghost: 0.4});
-    const portion = (into, topping, z, material = skin) => {
+    const leaving = kit.paint(0xffffff, {vertex: true, rough: 0.75, ghost: 0.88});
+    const portion = (into, topping, z, material = skin, aside = 0) => {
         const geometry = whole[topping].clone();
         const mesh = put(new THREE.Mesh(geometry, material), 0, 0, z, into);
         const part = whole[topping].userData.part;
         return (from, parts) => {
             mesh.visible = parts > 0;
             mesh.rotation.z = -2 * Math.PI * from / WHOLE;
+            // A piece that leaves stands a little outside its place.
+            const middle = 2 * Math.PI * (from + parts / 2) / WHOLE;
+            const away = parts < WHOLE ? aside : 0;
+            mesh.position.set(away * Math.sin(middle), away * Math.cos(middle), z);
             geometry.setDrawRange(0, Math.round(parts) * part);
         };
     };
@@ -234,8 +238,8 @@ export const create = (THREE, {parent, kit}) => {
     const lay = (n, two) => {
         [['c', -1], ['d', 1]].forEach(([id, side]) => {
             plates[id].position.x = AT.c[0] + (two ? side * SMALL * (RADIUS + 0.04) : 0);
-            plates[id].scale.setScalar(two ? SMALL : 1);
         });
+        Object.values(plates).forEach((plate) => plate.scale.setScalar(two ? SMALL : 1));
         const there = two ? ['a', 'b', 'c', 'd'] : ['a', 'b', 'c'];
         there.forEach((id, i) => {
             plates[id].updateMatrix();
@@ -250,21 +254,51 @@ export const create = (THREE, {parent, kit}) => {
         dishes.instanceMatrix.needsUpdate = true;
         bars.instanceMatrix.needsUpdate = true;
     };
+    // Once every edge meets a cut, the pieces of the answer stand apart: gaps in the plate's colour, to count them by; the
+    // finer the cut, the narrower, so that enough of each piece is left.
+    const gaps = new THREE.InstancedMesh(new THREE.BoxGeometry(1, RADIUS + 0.008, 0.006), kit.cream(), 2 * 13);
+    gaps.name = 'gaps';
+    gaps.frustumCulled = false;
+    top.add(gaps);
+    let parted = '';
+    const part = (n, pieces) => {
+        const key = `${n}/${pieces}`;
+        gaps.visible = pieces > 0;
+        if (key === parted || !gaps.visible) {
+            return;
+        }
+        parted = key;
+        let count = 0;
+        [['c', Math.min(n, pieces)], ['d', Math.max(0, pieces - n)]].forEach(([id, here]) => {
+            // A whole pizza's last side is its first.
+            const sides = here > 0 ? Math.min(n, here + 1) : 0;
+            for (let k = 0; k < sides; k++) {
+                gaps.setMatrixAt(count++, place.copy(plates[id].matrix).multiply(spin.makeRotationZ(-2 * Math.PI * k / n))
+                    .multiply(spin.makeScale(Math.min(0.02, 0.12 / n), 1, 1)
+                        .setPosition(0, (RADIUS + 0.008) / 2, THICK * 1.4 - 0.008)));
+            }
+        });
+        gaps.count = count;
+        gaps.instanceMatrix.needsUpdate = true;
+    };
     const open = {a: portion(plates.a, 'tomato', -0.03), b: portion(plates.b, 'olive', -0.03)};
     const third = {a: portion(plates.c, 'tomato', -0.03), b: portion(plates.c, 'olive', -0.03),
-        over: portion(plates.d, 'olive', -0.03), gone: portion(plates.c, 'olive', -0.028, ghost)};
+        over: portion(plates.d, 'olive', -0.03), gone: portion(plates.c, 'olive', 0, leaving, 0.04)};
     // What is taken without being there: an empty red place, as large as what is missing.
     const lack = put(kit.slice(RADIUS, 0.02, kit.paint(0xff2a1a, {ghost: 0.45})), 0, 0, -0.04, plates.c);
 
     // The slices' edges: an arm from the middle with a red knob outside the crust, to pull the slice open.
     const handles = [];
+    // A slice comes to rest only where some cut of the ring can meet it.
+    const rests = Array.from({length: WHOLE + 1}, (_, k) => k).filter((k) => CUTS.some((n) => k % (WHOLE / n) === 0))
+        .map((k) => k / WHOLE);
     const arm = (id, param) => {
         const hub = put(new THREE.Group(), AT[id][0], AT[id][1], 0);
         put(kit.box(0.02, RADIUS, 0.014, kit.brass()), 0, RADIUS / 2, 0.036, hub);
         const grip = put(kit.grip('ball', {radius: 0.09}), 0, RADIUS + 0.045, 0.06, hub);
         hub.userData.light = grip.userData.light;
         hub.userData.hold = [0, RADIUS + 0.045, 0.14];
-        handles.push({param, object: hub, kind: 'turn', axis: [0, 0, 1], from: 0, to: -2 * Math.PI, sticky: 0.3});
+        handles.push({param, object: hub, kind: 'turn', axis: [0, 0, 1], from: 0, to: -2 * Math.PI, sticky: 0.3, rests});
         return hub;
     };
     const arms = {first: arm('a', 'first'), second: arm('b', 'second')};
@@ -274,33 +308,46 @@ export const create = (THREE, {parent, kit}) => {
     ring.userData.light = put(kit.grip('ring', {radius: RADIUS + 0.115}), 0, 0, -0.05, ring).userData.light;
     ring.userData.hold = [0, -(RADIUS + 0.115), 0.0];
     const sixth = 2 * Math.PI / CUTS.length;
-    // Its numbers, all on one sheet before the ring: clockwise cuts finer.
-    const SIDE = 2 * (RADIUS + 0.19);
+    // Its numbers, one drawn piece of six squares before the ring, each of which stays upright as the ring turns (a 6 on its
+    // head would be a 9). Clockwise cuts finer.
     const canvas = document.createElement('canvas');
-    [canvas.width, canvas.height] = [1024, 1024];
+    [canvas.width, canvas.height] = [CUTS.length * 256, 256];
     const pen = canvas.getContext('2d');
     CUTS.forEach((n, k) => {
-        pen.setTransform(1, 0, 0, 1, 512, 512);
-        pen.rotate(-k * sixth);
-        pen.translate(0, -(RADIUS + 0.115) / SIDE * 1024);
         pen.beginPath();
-        pen.arc(0, 0, 62, 0, 2 * Math.PI);
+        pen.arc(k * 256 + 128, 128, 108, 0, 2 * Math.PI);
         pen.fillStyle = css(kit.PART[n]);
         pen.fill();
-        pen.lineWidth = 9;
+        pen.lineWidth = 16;
         pen.strokeStyle = '#33271c';
         pen.stroke();
         pen.fillStyle = '#33271c';
         pen.textAlign = 'center';
         pen.textBaseline = 'middle';
-        pen.font = `800 ${n > 9 ? 72 : 88}px "Trebuchet MS", "Segoe UI", system-ui, sans-serif`;
-        pen.fillText(String(n), 0, 5);
+        pen.font = `800 ${n > 9 ? 126 : 154}px "Trebuchet MS", "Segoe UI", system-ui, sans-serif`;
+        pen.fillText(String(n), k * 256 + 128, 136);
     });
     const map = new THREE.CanvasTexture(canvas);
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 4;
     const sheet = new THREE.MeshBasicMaterial({map, transparent: true, alphaTest: 0.05});
-    put(new THREE.Mesh(new THREE.PlaneGeometry(SIDE, SIDE), sheet), 0, 0, 0.12, ring);
+    const squares = new THREE.BufferGeometry();
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+    squares.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(CUTS.length * 12), 3));
+    squares.setAttribute('uv', new THREE.Float32BufferAttribute(CUTS.flatMap((_, k) =>
+        corners.flatMap(([x, y]) => [(k + (x + 1) / 2) / CUTS.length, (y + 1) / 2])), 2));
+    squares.setIndex(CUTS.flatMap((_, k) => [0, 1, 2, 0, 2, 3].map((c) => 4 * k + c)));
+    const numbers = put(new THREE.Mesh(squares, sheet), 0, 0, 0.12, ring);
+    numbers.name = 'ring-numbers';
+    numbers.frustumCulled = false;
+    const upright = (turn) => {
+        const [c, d] = [Math.cos(turn), Math.sin(turn)];
+        CUTS.forEach((_, k) => corners.forEach(([x, y], i) => squares.attributes.position.setXYZ(4 * k + i,
+            -(RADIUS + 0.115) * Math.sin(k * sixth) + 0.062 * (x * c + y * d),
+            (RADIUS + 0.115) * Math.cos(k * sixth) + 0.062 * (y * c - x * d), 0)));
+        squares.attributes.position.needsUpdate = true;
+        squares.computeBoundingSphere();
+    };
     handles.push({param: 'cut', object: ring, kind: 'turn', axis: [0, 0, 1], from: 0, to: -5 * sixth, sticky: 0.25});
     const pointer = put(new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.06, 4), kit.brass()), AT.c[0],
         AT.c[1] + RADIUS + 0.23, 0.02);
@@ -323,7 +370,7 @@ export const create = (THREE, {parent, kit}) => {
     // The lever's two ends.
     [[-0.21, '+'], [0.21, '−']].forEach(([x, mark]) => put(kit.figure({height: 0.15}), sign.position.x + x, 0.43, 0.15).set(mark));
 
-    // An edge between two cuts glows; so does the rim when everything can be counted.
+    // An edge between two cuts glows. No light says that everything fits: it is not yet the sum that was asked for.
     const wrong = kit.paint(0xff2a1a, {glow: 1});
     const miss = (id) => {
         const hand = put(new THREE.Group(), 0, 0, 0, plates[id]);
@@ -331,10 +378,9 @@ export const create = (THREE, {parent, kit}) => {
         return hand;
     };
     const misses = {a: miss('a'), b: miss('b'), c: miss('c'), end: miss('c'), d: miss('d')};
-    const glow = put(new THREE.Mesh(new THREE.TorusGeometry(RADIUS + 0.02, 0.012, 8, 64), kit.paint(0x8dff6a, {glow: 1})),
-        AT.c[0], AT.c[1], 0);
 
     let laid = null;
+    let turned = null;
     const draw = (v) => {
         const s = state(v);
         const unit = WHOLE / s.n;
@@ -343,14 +389,18 @@ export const create = (THREE, {parent, kit}) => {
             laid = `${s.n}/${two}`;
             lay(s.n, two);
         }
-        ring.rotation.z = -v.cut * sixth;
+        if (turned !== v.cut) {
+            turned = v.cut;
+            ring.rotation.z = -v.cut * sixth;
+            upright(ring.rotation.z);
+        }
         arms.first.rotation.z = -2 * Math.PI * v.first;
         arms.second.rotation.z = -2 * Math.PI * v.second;
         sign.rotation.z = 0.6 - 1.2 * v.take;
         symbol.set(s.take ? '−' : '+');
         open.a(0, s.a);
         open.b(0, s.b);
-        // The answer: side by side, or the second taken off the end of the first (what is gone stays as a pale trace).
+        // The answer: side by side, or the second taken off the end of the first (what is gone is seen leaving).
         third.a(0, s.take ? s.total : s.a);
         third.b(s.a, s.take ? 0 : Math.min(s.b, WHOLE - s.a));
         third.over(0, two ? s.total - WHOLE : 0);
@@ -365,8 +415,7 @@ export const create = (THREE, {parent, kit}) => {
         off(misses.c, s.a);
         off(misses.end, s.total, !two);
         off(misses.d, s.total, two);
-        glow.visible = s.fits && s.a > 0 && s.b > 0;
-        glow.scale.setScalar(two ? 1.24 : 1);
+        part(s.n, s.fits ? s.total / unit : 0);
         const name = (parts) => counted(parts, s.n) || kit.fraction(parts / WHOLE) || '?';
         figures.a.set(s.a ? name(s.a) : 0);
         figures.b.set(s.b ? name(s.b) : 0);

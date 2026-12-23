@@ -118,3 +118,35 @@ test('a thumb finds both grips: 16 cm and more across and upright, and they neve
     });
     assert.ok(boxes[0].max.x < boxes[1].min.x, 'apart when both rows are empty');
 });
+
+test('every row that is not the sample looks different from it, 3 : 4 and 5 : 7 as well', () => {
+    const far = (a, b) => Math.hypot(...colourOf(a).map((c, i) => c - colourOf(b)[i]));
+    for (let red = 0; red <= PARAMS[0].max; red++) {
+        for (let yellow = 0; yellow <= PARAMS[1].max; yellow++) {
+            const m = measure({red, yellow, size: 1});
+            if (m.all && !m.same) {
+                assert.ok(far(0.4, m.ratio) > 0.065, `${red} : ${yellow} is ${far(0.4, m.ratio).toFixed(3)} away`);
+            }
+        }
+    }
+});
+
+test('the sample is above one\'s own mixture in the ball, not beside it over the red pipe', () => {
+    const pen = new Proxy({}, {get: (o, k) => (k in o ? o[k] : () => ({width: 10})), set: (o, k, x) => {
+        o[k] = x;
+        return true;
+    }});
+    globalThis.document = {createElement: () => ({width: 0, height: 0, getContext: () => pen})};
+    const parent = new THREE.Group();
+    const it = create(THREE, {parent, kit: createKit(THREE)});
+    it.draw({red: 4, yellow: 0, size: 1}, 0, true);
+    delete globalThis.document;
+    parent.updateMatrixWorld(true);
+    const halves = [];
+    parent.traverse((o) => o.isMesh && o.material.side === THREE.DoubleSide && halves.push(o));
+    assert.equal(halves.length, 2);
+    const [sample, mine] = halves.sort((a, b) => b.material.color.g - a.material.color.g)
+        .map((o) => new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3()));
+    assert.ok(Math.abs(sample.x - mine.x) < 1e-3, `beside each other: ${sample.x.toFixed(3)} and ${mine.x.toFixed(3)}`);
+    assert.ok(sample.y > mine.y + 0.1);
+});

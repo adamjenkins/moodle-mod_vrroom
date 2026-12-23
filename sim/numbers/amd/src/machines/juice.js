@@ -61,8 +61,8 @@ export const measure = (v) => {
  */
 export const colourOf = (share) => {
     // Steps between which a neighbour is told from the sample at a glance.
-    const stops = [[0, [1, 0.86, 0.16]], [0.25, [1, 0.7, 0.13]], [0.4, [1, 0.5, 0.1]], [0.55, [0.95, 0.3, 0.12]],
-        [1, [0.78, 0.07, 0.2]]];
+    const stops = [[0, [1, 0.86, 0.16]], [0.3, [1, 0.73, 0.14]], [0.37, [1, 0.62, 0.12]], [0.4, [1, 0.5, 0.1]],
+        [0.42, [0.97, 0.41, 0.1]], [0.55, [0.93, 0.28, 0.12]], [1, [0.78, 0.07, 0.2]]];
     const at = Math.max(0, Math.min(1, share));
     const k = Math.max(1, stops.findIndex(([x]) => at <= x));
     const [[x0, c0], [x1, c1]] = [stops[k - 1], stops[k]];
@@ -158,15 +158,18 @@ export const create = (THREE, {parent, kit}) => {
     const rail = put(kit.cylinder(0.014, 1.84, kit.brass()), MIDDLE + 0.12, LOW - 0.075, 0.33);
     rail.rotation.z = Math.PI / 2;
     const handles = [];
-    const slide = (param, side, max) => {
+    const slide = (param, side, max, colour) => {
         const grip = put(kit.grip('ball', {radius: 0.085}), 0, LOW - 0.075, 0.32);
+        // A band in the colour of the cups it brings.
+        const band = put(kit.cylinder(0.05, 0.06, kit.paint(colour, {rough: 0.3})), side * 0.115, 0, 0.01, grip);
+        band.rotation.z = Math.PI / 2;
         const from = MIDDLE + side * 0.1;
         handles.push({param, object: grip, kind: 'slide', axis: [1, 0, 0], from, to: from + side * max * PITCH, sticky: 0.3});
         return (value) => {
             grip.position.x = from + side * value * PITCH;
         };
     };
-    const slides = {red: slide('red', -1, most), yellow: slide('yellow', 1, wide)};
+    const slides = {red: slide('red', -1, most, 0xc7123a), yellow: slide('yellow', 1, wide, 0xffd81f)};
 
     // The wheel that sets the row out again, with its number before it.
     const wheel = put(new THREE.Group(), 0.88, 1.03, 0.04);
@@ -175,28 +178,34 @@ export const create = (THREE, {parent, kit}) => {
     handles.push({param: 'size', object: wheel, kind: 'turn', axis: [0, 0, 1], from: 0, to: -1.5 * Math.PI, sticky: 0.3});
     const times = put(kit.figure({height: 0.17}), 0.88, 1.36, 0.0);
 
-    // The ball: the left half the sample, the right half one's own.
+    // The ball: the sample above, like a lid with a brass knob; below it one's own, into which both pipes lead. (Side by side
+    // the halves looked like a red side and a yellow side.)
     const [bx, by, bz, radius] = [MIDDLE, 1.86, -0.04, 0.21];
     const paintOf = (share) => new THREE.Color().setRGB(...colourOf(share), THREE.SRGBColorSpace);
-    const half = (colour, turn) => {
+    const half = (colour, from) => {
         const material = new THREE.MeshStandardMaterial({color: colour, roughness: 0.22, side: THREE.DoubleSide});
-        const mesh = put(new THREE.Mesh(new THREE.SphereGeometry(radius, 32, 24, turn, Math.PI), material), bx, by, bz);
+        const shape = new THREE.SphereGeometry(radius, 40, 14, 0, 2 * Math.PI, from, Math.PI / 2);
+        const mesh = put(new THREE.Mesh(shape, material), bx, by, bz);
         return {mesh, material};
     };
-    const sample = half(paintOf(SAMPLE[0] / (SAMPLE[0] + SAMPLE[1])), Math.PI * 1.5);
+    const sample = half(paintOf(SAMPLE[0] / (SAMPLE[0] + SAMPLE[1])), 0);
+    put(new THREE.Mesh(new THREE.SphereGeometry(0.03, 16, 12), kit.brass()), bx, by + radius + 0.015, bz);
     const mine = half(new THREE.Color(0xf4f8f8), Math.PI / 2);
     // The line between both halves: gone only when the ratio is exactly the sample's, not when the colour nearly is.
     const seam = put(new THREE.Mesh(new THREE.TorusGeometry(radius, 0.007, 8, 64), kit.paint(0x33271c)), bx, by, bz);
-    seam.rotation.y = Math.PI / 2;
+    seam.rotation.x = Math.PI / 2;
     const collar = put(new THREE.Mesh(new THREE.TorusGeometry(radius * 0.42, 0.022, 10, 32), kit.brass()), bx,
         by - radius * 0.93, bz);
     collar.rotation.x = Math.PI / 2;
-    // Two pipes, from the cups' steps up to the ball.
-    [[-0.36, 0xc7123a], [0.36, 0xffd81f]].forEach(([x, colour]) => put(kit.tube([[x, -0.3, 0], [x, -0.12, 0], [x * 0.55, -0.02, 0],
-        [x * 0.2, -0.04, 0]], 0.02, kit.paint(colour, {rough: 0.3})), bx, by - radius * 0.62, -0.14));
+    // Two pipes, from behind the first red and the first yellow cup of every row up into one's own half of the ball.
+    [[-1, 0xc7123a], [1, 0xffd81f]].forEach(([side, colour]) => {
+        const x = side * 0.62 * PITCH;
+        put(kit.tube([[x, 0.62, -0.24], [x, 1.1, -0.24], [x, 1.5, -0.24], [x * 0.7, by - radius + 0.02, bz]], 0.022,
+            kit.paint(colour, {rough: 0.3})), bx, 0, 0);
+    });
 
-    // Figures: the row on the left, all rows together on the right.
-    const row = put(kit.figure({height: 0.2}), -0.82, 1.9, 0);
+    // Figures: the row on the bench's front, where the hands are; all rows together above.
+    const row = put(kit.figure({height: 0.2}), MIDDLE, 0.42, 0.33);
     const total = put(kit.figure({height: 0.2}), 0.24, 1.94, 0);
     const sum = put(kit.figure({height: 0.15}), 0.72, 1.94, 0);
 

@@ -24,10 +24,20 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {shown} from '../../runtime/builtin/amd/src/exhibitreadouts.js';
+import {createGauges, shown} from '../../runtime/builtin/amd/src/exhibitreadouts.js';
 
 test('three figures at most, no trailing zeros: an eighth is 0.125, not 0.13', () => {
     [[1 / 8, '0.125'], [5 / 8, '0.625'], [0.075, '0.075'], [-0.375, '-0.375'], [0.5, '0.5'], [0, '0'], [0.1 + 0.2, '0.3'], [1.25, '1.25'],
         [4.8, '4.8'], [61.34, '61.3'], [240.4, '240'], [null, '-'], ['1 Jan', '1 Jan']]
         .forEach(([v, text]) => assert.equal(shown(v), text));
+});
+
+test('The panel writes a simulation\'s text as it is (a sum that cannot be counted is "?"), and a number beside it', () => {
+    const readouts = [{id: 'sum', title: 'Result', unit: '', source: 'sim', output: 'sum'},
+        {id: 'missing', title: 'Missing', unit: '', source: 'sim', output: 'missing'}];
+    const x = {ex: {readouts: readouts, size: [2.2, 2.1, 1.1]}, simout: {sum: '?', missing: 0.25}};
+    const gauges = createGauges({}, x, {group: {add: () => null}, viewDistance: 1.7});
+    assert.deepEqual(gauges.values(0).map((v) => v.text), ['?', '0.25']);
+    x.simout = {sum: 0.75, missing: 0};
+    assert.deepEqual(gauges.values(0).map((v) => v.text), ['0.75', '0']);
 });

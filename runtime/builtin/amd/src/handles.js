@@ -66,14 +66,18 @@ export const usable = (handles, params) => (Array.isArray(handles) ? handles : [
 }).filter((handle) => !!handle);
 
 /**
- * A value on its parameter's steps and within its range.
+ * A value on its parameter's steps and within its range; a handle that names its places to rest at (rests: values on those
+ * steps) settles on the nearest of them.
  *
  * @param {Object} handle One of usable().
  * @param {number} value
  * @returns {number}
  */
 export const settled = (handle, value) => {
-    const steps = handle.grain > 0 ? handle.min + Math.round((value - handle.min) / handle.grain) * handle.grain : value;
+    let steps = handle.grain > 0 ? handle.min + Math.round((value - handle.min) / handle.grain) * handle.grain : value;
+    if (Array.isArray(handle.rests) && handle.rests.length) {
+        steps = handle.rests.reduce((best, x) => (Math.abs(x - value) < Math.abs(best - value) ? x : best));
+    }
     return Math.min(handle.max, Math.max(handle.min, Math.round(steps * 1e6) / 1e6));
 };
 
