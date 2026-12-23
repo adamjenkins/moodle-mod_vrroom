@@ -5562,7 +5562,7 @@ export const createAvatar = (THREE, appearance, options) => {
         const playing = immersive || dance || action || flying || flyweight > 0 ? [] : gesturesNow(now());
         const sum = {lean: 0, drop: 0};
         playing.forEach((g) => {
-            const frame = MOTION.gestureFrame(g.gesture.name, g.elapsed, g.gesture.options);
+            const frame = MOTION.gestureFrame(g.gesture.name, g.elapsed, toldOptions(g.gesture));
             sum.lean += (Number(frame.lean) || 0) * frame.weight * g.left;
             sum.drop += (Number(frame.drop) || 0) * frame.weight * g.left;
         });
@@ -5634,6 +5634,16 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
+     * A gesture's options as its motion is told them: with holding, whether the right hand has something in it (not seated).
+     *
+     * @param {Object} given The gesture.
+     * @returns {Object}
+     */
+    function toldOptions(given) {
+        return Object.assign({}, given.options, {holding: !!inhand && !seat});
+    }
+
+    /**
      * How much of the avatar the gestures have now: it looks round by itself, and talks with its hands, the less.
      *
      * @param {number} at Now (ms).
@@ -5641,7 +5651,7 @@ export const createAvatar = (THREE, appearance, options) => {
      */
     function gestureAmount(at) {
         return gesturesNow(at).reduce((most, g) => Math.max(most,
-            MOTION.gestureFrame(g.gesture.name, g.elapsed, g.gesture.options).weight * g.left), 0);
+            MOTION.gestureFrame(g.gesture.name, g.elapsed, toldOptions(g.gesture)).weight * g.left), 0);
     }
 
     /**
@@ -5668,7 +5678,7 @@ export const createAvatar = (THREE, appearance, options) => {
      */
     function gestureHead(turn, at) {
         gesturesNow(at).filter((g) => !pointTarget(g.gesture)).forEach((g) => {
-            const frame = MOTION.gestureFrame(g.gesture.name, g.elapsed, g.gesture.options);
+            const frame = MOTION.gestureFrame(g.gesture.name, g.elapsed, toldOptions(g.gesture));
             turn.yaw += frame.head.yaw * frame.weight * g.left;
             turn.pitch += frame.head.pitch * frame.weight * g.left;
             turn.roll += frame.head.roll * frame.weight * g.left;
@@ -5908,7 +5918,8 @@ export const createAvatar = (THREE, appearance, options) => {
 
     /**
      * What the hand holds, upright as the person stands, where the closed fingers are; put away while the hand does
-     * something else. After the arms: a wrist only bends so far, and turns the hand.
+     * something else, unless that is a gesture that keeps it (actions.js, keeps). After the arms: a wrist only bends so
+     * far, and turns the hand.
      *
      * @param {boolean} immersive The peer is in VR, MR or AR (the hand is their own).
      * @param {number} at Now (ms).
@@ -5916,7 +5927,8 @@ export const createAvatar = (THREE, appearance, options) => {
     function placeHolding(immersive, at) {
         const hand = hands[1];
         const away = immersive || dance || actframe || inhandout < 0.6 || holds[1].weight > 0 || raiseAmount(at) > 0.2 ||
-            gesturesNow(at).some((g) => handTargets(hand, at).length > 1 && g.left > 0.2);
+            gesturesNow(at).some((g) => !(entryOf('gesture', g.gesture.name) || {}).keeps && handTargets(hand, at).length > 1
+                && g.left > 0.2);
         inhand.group.visible = !away && hand.holder.visible;
         if (inhand.group.visible) {
             inhand.group.position.set(HOLD.palm[0], HOLD.palm[1], HOLD.palm[2]);
@@ -5959,7 +5971,7 @@ export const createAvatar = (THREE, appearance, options) => {
         const own = shoulderPoint(BODIES[bodyshape] || BODIES.capsule, 0);
         const shoulder = torsoFrame([-own[0], own[1], 0], 0, bent ? bent.lean : 0);
         gesturesNow(at).forEach((g) => {
-            const options = g.gesture.options;
+            const options = toldOptions(g.gesture);
             const frame = MOTION.gestureFrame(g.gesture.name, g.elapsed, Object.assign({
                 shoulder: shoulder}, options, {target: options.target ? toBody(options.target) : undefined}));
             if (frame.hands[hand.side]) {
