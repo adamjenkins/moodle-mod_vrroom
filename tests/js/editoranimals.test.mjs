@@ -29,7 +29,9 @@ import {STRINGS} from './support/lang-en.mjs';
 import {createModel} from 'mod_vrroom/editor_model-lazy';
 import {ANIMALS, init, wordsFrom} from 'mod_vrroom/editor_characters-lazy';
 
-globalThis.vrroomTestStrings = STRINGS;
+globalThis.vrroomTestStrings = Object.assign({helpprefix2: 'Help with {$a}'}, STRINGS);
+// Moodle's help icon, as its template is asked for: what it was given.
+globalThis.vrroomTestCore = {renderForPromise: (name, data) => Promise.resolve({html: `${name}|${data.alt}|${data.text}`})};
 globalThis.CSS = {escape: (text) => text};
 
 /**
@@ -46,6 +48,7 @@ const make = (tag) => {
     one.querySelector = () => null;
     return one;
 };
+document.documentElement = {dir: 'ltr'};
 document.createElement = make;
 document.createDocumentFragment = () => make('fragment');
 globalThis.Option = function(text, value) {
@@ -83,7 +86,7 @@ const editor = async(presets = {}, creatures = undefined) => {
     }
     list.refresh();
     const key = (name) => region.querySelector(`[data-key="animal|${name}"]`);
-    return {here: here, key: key, stored: () => model.getDocument().scenes[0].creatures,
+    return {here: here, key: key, region: region, stored: () => model.getDocument().scenes[0].creatures,
         choose: (name, value) => {
             key(name).value = value;
             key(name).fire('change');
@@ -130,11 +133,21 @@ test('the room\'s own cat stays, may go, and there are at most six animals', asy
     }
     assert.equal(e.stored().length, 6);
     assert.deepEqual(e.stored()[0], {template: 'tama', coat: 'calico'});
-    assert.equal(e.key('add').disabled, true);
+    assert.equal(e.key('add'), null, 'six are all: no button for one more');
     e.key('0|remove').click();
     assert.equal(e.stored().length, 5);
     assert.ok(e.stored().every((one) => one.kind === 'dog'));
     assert.equal(document.activeElement, e.key('add'));
+});
+
+test('only titles: what a teacher may want to know is behind Moodle\'s help icon', async() => {
+    const e = await editor();
+    const words = STRINGS.editorcats_help;
+    assert.equal(all(e.region).filter((one) => one.textContent === words).length, 0, 'no paragraph');
+    const icons = all(e.region).filter((one) => String(one.innerHTML || '').startsWith('core/help_icon|'));
+    assert.equal(icons.length, 1);
+    assert.ok(icons[0].innerHTML.endsWith(words), 'its words are in the help');
+    assert.ok(icons[0].innerHTML.includes('|Help with Animals|'), icons[0].innerHTML);
 });
 
 test('words are read with commas of any script, three at most, 40 letters each', () => {

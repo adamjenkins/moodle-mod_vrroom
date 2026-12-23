@@ -59,6 +59,7 @@ import {idsOf, needsTarget} from 'vrroomruntime_builtin/actions';
 import {placeOf} from 'vrroomruntime_builtin/characters';
 import {ROUND_ACTS} from 'vrroomruntime_builtin/roundmoves';
 import {nameablePlaces} from 'vrroomruntime_builtin/places';
+import {helpIcon, withHelp} from 'mod_vrroom/editor_help';
 import {placesOf} from 'mod_vrroom/editor_people-lazy';
 import {registerAtoms as registerItemAtoms, replyControls} from 'mod_vrroom/editor_items-lazy';
 
@@ -511,6 +512,8 @@ export const init = (region, model, context, deps) => {
             return true;
         });
     };
+    // The help icon beside the animals' heading, once it is there.
+    let animalhelp = '';
     // Where the teacher stands in the preview, to the centimetre: always a floor; the place in front, where other things go,
     // may be a fountain. That one only without a place to stand (seen from above).
     const hereNow = () => {
@@ -644,9 +647,6 @@ export const init = (region, model, context, deps) => {
         const heading = document.createElement('h3');
         heading.className = 'h6 mt-3 mb-1';
         heading.textContent = str.editorcats;
-        const help = document.createElement('p');
-        help.className = 'small text-body-secondary mb-1';
-        help.textContent = str.editorcats_help;
         const animals = catsOf(scene);
         const templates = templatesOf(scene);
         const more = button(str.editoranimaladd, 'vrroom-animal-add', 'animal|add', () => {
@@ -655,8 +655,10 @@ export const init = (region, model, context, deps) => {
             });
             focusOn(`animal|${animals.length}|kind`);
         });
-        more.disabled = animals.length >= MAX_CATS;
-        block.append(heading, help, ...animals.map((animal, i) => animalRow(animal, i, templates)), more);
+        block.append(withHelp(heading, animalhelp), ...animals.map((animal, i) => animalRow(animal, i, templates)));
+        if (animals.length < MAX_CATS) {
+            block.append(more);
+        }
         return block;
     };
     // Where a character can stand: the room's seats, and the role-play places as this activity has them
@@ -2493,6 +2495,11 @@ export const init = (region, model, context, deps) => {
         });
         ready = true;
         refresh();
+        helpIcon(str.editorcats, str.editorcats_help).then((html) => {
+            animalhelp = html;
+            refresh();
+            return null;
+        }).catch(() => null);
         // The costumes' names, when the avatar designer (local_vravatar) is there to give them.
         return getStrings(COSTUMES.map((id) => ({key: 'costume_' + id, component: 'local_vravatar'})));
     }).then((names) => {
