@@ -257,3 +257,33 @@ test('with the room\'s "Avatars react to pokes" off nothing is poked, nothing se
     }
     assert.equal(shouldPlayPoke(null, {at: [0, 0, 0], d: [0, 0, 1], n: 1}, 1500, 0), false, 'too old');
 });
+
+test('the pokes of somebody I muted are not shown to me', () => {
+    const doc = fakeDocument();
+    const realdoc = globalThis.document;
+    globalThis.document = doc;
+    try {
+        const handlers = {};
+        const live = {setPoke: () => undefined, carries: () => true, localTime: (p, s) => s, on: (name, fn) => {
+            handlers[name] = fn;
+            return () => undefined;
+        }};
+        let played = 0;
+        const avatar = {pokeLocal: () => {
+            played++;
+            return {part: 'chest', side: -1};
+        }, group: {parent: {}}};
+        const poke = createPoke({THREE: THREE, camera: new THREE.PerspectiveCamera(), stage: doc.stage, canvas: doc.stage,
+            live: live, allowed: true, reduced: () => false, hidden: (id) => id === 'muted', avatars: () => null,
+            character: () => avatar, now: () => 10000, random: () => 0.5});
+        const state = {pk: {p: 'c:anna', at: [0, 0.1, -0.15], d: [0, 0, 1], s: 10000, n: 1, b: 3}};
+        handlers.peerstate({peerid: 'muted', state: state});
+        assert.equal(played, 0);
+        assert.equal(poke.state().bubble, null, 'nor the bubble');
+        handlers.peerstate({peerid: 'other', state: state});
+        assert.equal(played, 1);
+        poke.dispose();
+    } finally {
+        globalThis.document = realdoc;
+    }
+});

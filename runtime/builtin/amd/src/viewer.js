@@ -3097,6 +3097,7 @@ const run = (p) => { // eslint-disable-line complexity
     poke = Number((p.config || {}).allowpoke ?? 1) !== 0 ? createPoke({
         THREE: THREE, camera: camera, viewCamera: () => viewCamera(), canvas: canvas, stage: stage, live: p.live || null,
         allowed: true,
+        hidden: (peerid) => !!(p.live && p.live.persons) && p.live.persons.people.isHidden(peerid),
         reduced: () => reducedMotion(),
         avatars: () => avatars || null,
         character: (id) => (characters.isHidden(id) ? null : characters.avatarOf(id)),
