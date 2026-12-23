@@ -705,3 +705,54 @@ test('bug: a slider is read out as its name and its value in words, not as a dec
     assert.equal(plain.panel.querySelector('[data-region="vrroom-exhibit-simparam"]').getAttribute('aria-valuetext'), '0');
     plain.exhibits.dispose();
 });
+
+/**
+ * A live room as the exhibits hear it: people who stand at the machine, one of whom may present.
+ *
+ * @returns {Object} {live, tell(type, event)}
+ */
+const liveRoom = () => {
+    const heard = {};
+    return {tell: (type, event) => (heard[type] || []).forEach((fn) => fn(event)), live: {
+        on: (type, fn) => {
+            (heard[type] = heard[type] || []).push(fn);
+            return () => undefined;
+        },
+        canPresent: (id) => id === 'teacher', setExhibit() {}, nameOf: (id) => id}};
+};
+const record = (id, n) => ({i: id, n: n, t: [0, 1, 1000], l: 255, h: -1, m: -1});
+
+test('Who may present only by standing at the machine cannot count so far ahead that nobody\'s change comes after it', () => {
+    const {live, tell} = liveRoom();
+    const r = room({env: {live: live, presentersAtExhibit: () => true}});
+    ['student', 'teacher'].forEach((id) => tell('pose', {peerid: id, pose: {h: [0, 1.6, 0.6]}}));
+    tell('peerstate', {peerid: 'student', state: {ex: [record('machine', 1)]}});
+    assert.equal(r.exhibits.get('machine').latest.from, 'student', 'an honest change counts');
+    tell('peerstate', {peerid: 'student', state: {ex: [record('machine', 2147483647)]}});
+    tell('peerstate', {peerid: 'teacher', state: {ex: [record('machine', 2)]}});
+    assert.equal(r.exhibits.get('machine').latest.from, 'teacher');
+    assert.equal(r.exhibits.get('machine').seen, 2);
+    r.exhibits.dispose();
+});
+
+test('Records of exhibits that are not there yet: the last three of a person are kept, and none once they have left', () => {
+    const {live, tell} = liveRoom();
+    const r = room({env: {live: live}});
+    const say = (id) => tell('peerstate', {peerid: 'teacher', state: {ex: [record(id, 7)]}});
+    const load = (ids) => {
+        const items = new Map(ids.map((id) => [id, {kind: 'exhibit', item: {id: id, name: id}, model: new THREE.Group(),
+            group: new THREE.Group(), clips: [], exhibit: {title: id, size: [1, 1, 1], builtin: true, readouts: [],
+                time: {loop: 0, speeds: [1], clips: []}}}]));
+        r.exhibits.setRoom({items: items, pickTargets: () => [], root: new THREE.Group()});
+        r.exhibits.update();
+        return ids.map((id) => r.exhibits.get(id).seen);
+    };
+    for (let i = 0; i < 100; i++) {
+        say(`x-${i}`);
+    }
+    assert.deepEqual(load(['x-0', 'x-50', 'x-97', 'x-99']), [0, 0, 7, 7]);
+    say('x-later');
+    tell('peerleft', {peerid: 'teacher'});
+    assert.deepEqual(load(['x-later']), [0]);
+    r.exhibits.dispose();
+});

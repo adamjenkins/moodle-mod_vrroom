@@ -326,6 +326,15 @@ export const zoneShown = (given) => {
     }
 };
 
+/**
+ * How far ahead of the newest record known a record may count, from somebody who presents only by standing at the exhibit: each
+ * change counts one, so an honest one is next. Further ahead, nobody's change would come after it any more.
+ */
+const AHEAD = 1000;
+
+/** The most records kept for one person whose exhibits have not loaded yet: as many as one state carries (codec MAX_EXHIBITS). */
+const WAITING = 3;
+
 export const newer = (a, b) => !b || a.n > b.n || (a.n === b.n && String(a.from) > String(b.from));
 
 /**
@@ -2119,6 +2128,7 @@ export const createExhibits = (THREE, env) => {
         unsubscribe.push(env.live.on('peerleft', ({peerid}) => {
             heads.delete(peerid);
             goals.delete(peerid);
+            forget(peerid);
         }));
         unsubscribe.push(env.live.on('peerstate', ({peerid, state}) => {
             (state && Array.isArray(state.ex) ? state.ex : []).forEach((r) => receive(peerid, r));
@@ -2144,15 +2154,21 @@ export const createExhibits = (THREE, env) => {
     const receive = (peerid, r) => {
         const x = exhibits.get(r.i);
         if (!x) {
-            pending.set(`${peerid}|${r.i}`, {peerid: peerid, r: r});
+            // The newest of each exhibit, and of the exhibits the last ones named.
+            const key = `${peerid}|${r.i}`;
+            pending.delete(key);
+            pending.set(key, {peerid: peerid, r: r});
+            const theirs = Array.from(pending.keys()).filter((k) => pending.get(k).peerid === peerid);
+            theirs.slice(0, -WAITING).forEach((k) => pending.delete(k));
             return;
         }
         const head = heads.get(peerid);
         const feet = head ? [head[0], head[1] - 1.6, head[2]] : null;
         const live = env.live;
-        const allowed = (typeof live.canPresent === 'function' && live.canPresent(peerid))
+        const presents = typeof live.canPresent === 'function' && live.canPresent(peerid);
+        const allowed = presents
             || (typeof env.presentersAtExhibit === 'function' && env.presentersAtExhibit() && atExhibit(x, feet));
-        if (!allowed) {
+        if (!allowed || (!presents && r.n > x.seen + AHEAD)) {
             return;
         }
         const rec = {n: r.n, from: peerid, t: [r.t[0], r.t[1], typeof live.localTime === 'function'
@@ -2168,6 +2184,7 @@ export const createExhibits = (THREE, env) => {
     };
     // Records that came before their exhibit had loaded.
     const pending = new Map();
+    const forget = (peerid) => pending.forEach((entry, key) => entry.peerid === peerid && pending.delete(key));
 
     /**
      * A headset button's action (exhibitxr.js), as the panel's controls do it.
