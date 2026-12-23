@@ -126,7 +126,9 @@ const read = (html) => {
         task.append(new Part('chip ' + o.status), ...buttons, new Part('hints ' + o.hints.length));
         tasks.append(task);
     });
-    return [new Part('points ' + context.scoretext + (context.counttext ? ' · ' + context.counttext : '')), tasks]
+    // The template's heading has neither an action nor a region.
+    const title = globalThis.vrroomTestTitle ? [Object.assign(new Part('title'), {tagName: 'H2'})] : [];
+    return title.concat(new Part('points ' + context.scoretext + (context.counttext ? ' · ' + context.counttext : '')), tasks)
         .concat(context.canfinish ? [new Part(FINISH, FINISH)] : []);
 };
 
@@ -280,4 +282,24 @@ test('bug: "Take me there" and "Get hint" of a task stay where they are while th
     assert.equal(button('b', 'vrroom-get-hint'), hint);
     assert.equal(hint.disabled, false);
     assert.ok(list().childNodes[2].childNodes.some((node) => node.name === 'hints 1'), 'and the hint is there');
+});
+
+test('bug: the heading that gets the keyboard when the panel opens keeps it while the panel is brought up to date', async() => {
+    globalThis.vrroomTestTitle = true;
+    try {
+        const p = await panel();
+        const title = p.host.childNodes[0];
+        assert.equal(title.tagName, 'H2');
+        // As launch.js toggleProgress() does; the refresh of the opening follows.
+        title.setAttribute('tabindex', '-1');
+        title.focus();
+        const left = title.left;
+        await p.change('completed');
+        assert.deepEqual(p.names(), ['title', 'points Points', 'tasks completed', FINISH]);
+        assert.ok(document.activeElement === title, 'the keyboard is still on it');
+        assert.equal(title.left, left, 'it never left the page');
+        assert.equal(title.getAttribute('tabindex'), '-1', 'without it the browser takes the keyboard away');
+    } finally {
+        delete globalThis.vrroomTestTitle;
+    }
 });

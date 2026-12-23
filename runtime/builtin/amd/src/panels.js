@@ -355,7 +355,9 @@ export const createProgress = (host, session, options = {}) => getStrings([
  */
 const nameOf = (node) => {
     const {objective, action, region} = node.dataset || {};
-    return objective || action || region ? [node.tagName, objective, action, region].join('|') : '';
+    // A heading stays too: the panel's own has the keyboard when it opens (launch.js toggleProgress()).
+    const stays = objective || action || region || /^H[1-6]$/.test(node.tagName);
+    return stays ? [node.tagName, objective, action, region].join('|') : '';
 };
 
 /**
@@ -391,7 +393,7 @@ const renew = (old, fresh) => {
                 old.append(node);
             }
         } else if (same.tagName !== 'BUTTON') {
-            same.getAttributeNames().filter((name) => node.getAttribute(name) === null)
+            same.getAttributeNames().filter((name) => node.getAttribute(name) === null && name !== 'tabindex')
                 .forEach((name) => same.removeAttribute(name));
             node.getAttributeNames().forEach((name) => same.setAttribute(name, node.getAttribute(name)));
             renew(same, node);
