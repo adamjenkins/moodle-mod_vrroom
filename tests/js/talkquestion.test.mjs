@@ -30,7 +30,7 @@ import {El} from './support/bubblepage.mjs';
 
 const THREE = await import('../../runtime/builtin/amd/src/three.js');
 const {createCharacters, scriptedSource} = await import('../../runtime/builtin/amd/src/characters.js');
-const {createTalkQuestions} = await import('../../runtime/builtin/amd/src/talkquestion.js');
+const {createTalkQuestions, saidOf} = await import('../../runtime/builtin/amd/src/talkquestion.js');
 const {withDirections} = await import('../../runtime/builtin/amd/src/places.js');
 const {brainTalks} = await import('../../runtime/builtin/amd/src/freetalk.js');
 const {askInList} = await import('../../runtime/builtin/amd/src/listquestion.js');
@@ -62,7 +62,8 @@ const questions = (more = {}) => {
             q.sent.push([slot, response.value]);
             const right = response.value === '0';
             q.is = right || !q.retry ? (right ? 'right' : 'wrong') : 'open';
-            return Promise.resolve({right: right, feedback: right ? 'Your answer is correct.' : 'Your answer is incorrect.'});
+            return Promise.resolve({right: right, feedback: right ? 'Your answer is correct.' : 'Your answer is incorrect.',
+                answer: 'The correct answer is: Four'});
         },
     });
 };
@@ -282,7 +283,7 @@ const listOf = (q) => {
     const list = {said: new El('p'), note: new El('p'), group: new El('div'), home: new El('button'), shown: 0, on: []};
     document.activeElement = list.home;
     list.asking = askInList(3, {questions: q, ...list, words: {right: 'R', wrong: 'W', failed: 'Again, please.'}, page: () => list.shown++,
-        goOn: (right, feedback) => list.on.push([right, feedback])});
+        goOn: (right, result) => list.on.push([right, result ? result.feedback : ''])});
     list.labels = () => list.group.querySelectorAll('button').map((b) => b.textContent);
     return list;
 };
@@ -340,4 +341,15 @@ test('a question made ready is fetched once, anew for another try, and again aft
     fails = false;
     assert.ok(await q.ask(3));
     assert.equal(calls, 4);
+});
+
+test('the right answer is told after a wrong one, unless the person says it in the next line', () => {
+    const answer = 'The correct answer is: Monos';
+    assert.equal(saidOf({right: true, feedback: '', answer: answer}, 'Yes, he did.'), '', 'a right one needs no telling');
+    assert.equal(saidOf({right: true, feedback: 'Well remembered.', answer: answer}, 'Yes.'), 'Well remembered.', 'what the teacher wrote stays');
+    assert.equal(saidOf({right: false, feedback: '', answer: answer}, 'No. A foreign name: MONOS.'), '');
+    assert.equal(saidOf({right: false, feedback: '', answer: answer}, 'No. Think again.'), answer);
+    assert.equal(saidOf({right: false, feedback: 'Read it again.', answer: answer}, 'No.'), 'Read it again. ' + answer);
+    assert.equal(saidOf({right: false, feedback: '', answer: 'Monos'}, 'No. Monos.'), 'Monos', 'words we cannot take apart are told');
+    assert.equal(saidOf({right: false, feedback: '', answer: 'The correct answer is: a'}, 'Not that one.'), 'The correct answer is: a');
 });

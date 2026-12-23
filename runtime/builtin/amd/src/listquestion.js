@@ -29,17 +29,17 @@
  * @param {number} slot The question's slot.
  * @param {Object} how {questions (talkquestion.js createTalkQuestions()), said and note (elements: the line, and what is said of
  *     an answer or why there is none), group (holds the answers), home (has the focus until there are answers), words {right,
- *     wrong, failed}, page(host) (shows the whole question in an element), goOn(right, feedback, from) (the talk goes on; from:
- *     the element pressed, or the group)}
+ *     wrong, failed}, page(host) (shows the whole question in an element), goOn(right, result, from) (the talk goes on;
+ *     result: talkquestion.js answer(), or null; from: the element pressed, or the group)}
  * @returns {Object} {check(): the question may have been answered elsewhere, stop(): the talk has gone on without it}
  */
 export const askInList = (slot, how) => {
     const {questions, said, note, group, home, words} = how;
     let over = false;
     let busy = false;
-    const goOn = (right, feedback, from) => {
+    const goOn = (right, result, from) => {
         over = true;
-        how.goOn(right, feedback, from);
+        how.goOn(right, result, from);
     };
     const offer = (answers) => {
         const held = document.activeElement === home;
@@ -63,7 +63,7 @@ export const askInList = (slot, how) => {
         wait(true);
         questions.answer(slot, response).then((result) => {
             if (!over && result.right !== null) {
-                goOn(result.right, result.feedback, button);
+                goOn(result.right, result, button);
             } else {
                 wait(false);
             }
@@ -76,7 +76,7 @@ export const askInList = (slot, how) => {
     const state = questions.state(slot);
     if (state === 'preview') {
         offer([true, false].map((right) => ({label: words[right ? 'right' : 'wrong'],
-            press: (button) => goOn(right, '', button)})));
+            press: (button) => goOn(right, null, button)})));
     } else if (state !== 'open') {
         note.textContent = questions.locked(slot);
     } else {
@@ -102,7 +102,7 @@ export const askInList = (slot, how) => {
         check: () => {
             const now = over || busy || state !== 'open' ? '' : questions.state(slot);
             if (now === 'right' || now === 'wrong') {
-                goOn(now === 'right', '', group);
+                goOn(now === 'right', null, group);
             }
         },
         stop: () => {

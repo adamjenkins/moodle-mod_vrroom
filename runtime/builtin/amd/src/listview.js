@@ -44,7 +44,7 @@ import {createItemIcon} from 'vrroomruntime_builtin/inventory';
 import {cleanGlitch, glitchWords, writeGlitch} from 'vrroomruntime_builtin/glitch';
 import {renderQuestion} from 'vrroomruntime_builtin/question';
 import {askInList} from 'vrroomruntime_builtin/listquestion';
-import {createTalkQuestions} from 'vrroomruntime_builtin/talkquestion';
+import {createTalkQuestions, saidOf} from 'vrroomruntime_builtin/talkquestion';
 import {mediaItems} from 'vrroomruntime_builtin/media';
 import {valueAt, shown, withUnit} from 'vrroomruntime_builtin/exhibitreadouts';
 import {eventId} from 'vrroomruntime_builtin/exhibit';
@@ -973,6 +973,7 @@ export const start = (root, session, config) => {
         {key: 'talkquestionright', component: 'vrroomruntime_builtin'},
         {key: 'talkquestionwrong', component: 'vrroomruntime_builtin'},
         {key: 'talkquestionfailed', component: 'vrroomruntime_builtin'},
+        {key: 'listtalkover', component: 'vrroomruntime_builtin'},
     ];
     // Each person's conversation by their id (played in the list by "Talk to").
     const dialogues = new Map();
@@ -989,7 +990,8 @@ export const start = (root, session, config) => {
         [freewords.thinking, freewords.send, freewords.saybox, freewords.progress] = strings.slice(8, 12);
         const [persongone, personhere] = strings.slice(12, 14);
         const askwords = {right: strings[14], wrong: strings[15], failed: strings[16]};
-        const roomlabels = strings.slice(17);
+        const talkover = strings[17];
+        const roomlabels = strings.slice(18);
         const labels = {locked: locked, available: available, completed: completed};
         const state = session.getState();
         const usable = usableIds(session.graph);
@@ -1256,9 +1258,10 @@ export const start = (root, session, config) => {
             // The line just shown asks a question: its answers under it, then the talk goes on.
             const askUnder = (id, slot, parts) => askings.set(id, askInList(slot, Object.assign({
                 questions: questions, words: askwords, page: (host) => renderQuestion(host, session, slot),
-                goOn: (right, feedback, from) => {
+                goOn: (right, result, from) => {
                     const source = talks.get(id);
-                    talkTo(from, false, {turn: source ? source.answered(right) : null, said: feedback});
+                    const turn = source ? source.answered(right) : null;
+                    talkTo(from, false, {turn: turn, said: result ? saidOf(result, turn ? turn.text : '') : ''});
                 }}, parts)));
             // What a button of a person's talk leads to: the talk begun, the line again, or on by the reply chosen.
             const nextTurn = (button, id, sceneid, scripted) => {
@@ -1326,7 +1329,9 @@ export const start = (root, session, config) => {
                     if (isGone(id)) {
                         return;
                     }
-                    said.textContent = talkended.replace('{$a}', turn.ending.replace(/_/g, ' '));
+                    // "goal" and "effort" are the story's own words, nothing to a student.
+                    said.textContent = ['goal', 'effort'].includes(turn.ending) ? talkover
+                        : talkended.replace('{$a}', turn.ending.replace(/_/g, ' '));
                 } else if (turn.glitch) {
                     // It comes through wrong: one button asks for the line itself.
                     writeGlitch(said, Object.assign({}, turn.glitch, {text: plainText(turn.glitch.text)}), glitchwords);
