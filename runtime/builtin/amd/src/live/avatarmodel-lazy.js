@@ -3260,6 +3260,14 @@ export const createAvatar = (THREE, appearance, options) => {
     const npc = opts.mode === 'npc';
     // Drawn in few pieces (avatarjoin-lazy), in a room; null: each part draws itself.
     let join = null;
+    // Drawn fully however far away: one talks to them (setFull()), or hears them speak.
+    let spokento = false;
+    let heard = false;
+    const stayFull = () => {
+        if (join) {
+            join.setFull(spokento || heard);
+        }
+    };
     const motionseed = MOTION.seedOf(seed);
     let gesture = null;
     // The gestures given up for another, or ended early, still fading: as gesture, with left (when) and over (ms).
@@ -8901,6 +8909,16 @@ export const createAvatar = (THREE, appearance, options) => {
         },
 
         /**
+         * Draw them fully however far away they are (avatarplain-lazy): somebody one is talking to.
+         *
+         * @param {boolean} value
+         */
+        setFull(value) {
+            spokento = !!value;
+            stayFull();
+        },
+
+        /**
          * Idle looking: the head drifts and glances while the person's real head is still (on by default for a
          * character; the avatar layer turns it on for the others in a live room; breathing and blinking are always on).
          *
@@ -9075,6 +9093,8 @@ export const createAvatar = (THREE, appearance, options) => {
                 return;
             }
             const value = Math.min(1, Math.max(0, Number(level) || 0));
+            heard = value > 0.02;
+            stayFull();
             ring.visible = value > 0.02;
             ring.scale.setScalar(1 + value * 0.8);
             ringmaterial.opacity = 0.25 + 0.75 * value;
@@ -9244,7 +9264,7 @@ export const createAvatar = (THREE, appearance, options) => {
     build();
     if (opts.joined === undefined ? npc : opts.joined) {
         layerDepths();
-        join = joinParts(THREE, group, {skip: GHOST.keep, layer: layerSteps});
+        join = joinParts(THREE, group, {skip: GHOST.keep, layer: layerSteps, alone: [facescreen]});
         join.sync();
     }
     loadPicture();

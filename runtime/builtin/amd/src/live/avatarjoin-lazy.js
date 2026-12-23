@@ -26,10 +26,14 @@
  * A part this cannot draw as it was (see-through, cut out, another kind of material: the face, the name, the shadow, a
  * costume's model) is left alone and draws itself.
  *
+ * Somebody far away is drawn with fewer triangles (avatarplain-lazy): another list of them, between the same points.
+ *
  * @module     vrroomruntime_builtin/live/avatarjoin-lazy
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+
+import {dotsAMetre, isPlain, liftOf, pictureHeight, plainRun, workOn} from 'vrroomruntime_builtin/live/avatarplain-lazy';
 
 /**
  * @var {Object} How many parts are joined at most (a bone each), how many finishes they may have between them (a column of
@@ -149,6 +153,20 @@ const runsOf = (o) => {
 };
 
 /**
+ * A part's name; a hat's, whatever its pieces are called: hat.
+ *
+ * @param {Object} o THREE.Mesh
+ * @returns {string}
+ */
+const nameOf = (o) => {
+    let on = o;
+    while (on && on.name !== 'hat') {
+        on = on.parent;
+    }
+    return on ? on.name : o.name;
+};
+
+/**
  * How a part's normals are to be written so that its bone, which turns them as it turns points, leaves them upright on a
  * part stretched more one way than another: the inverse of (MᵀM), or null for a part that is not.
  *
@@ -177,8 +195,9 @@ const stretchOf = (THREE, matrix) => {
  * @param {Object} group The avatar's group: whenever its matrices are brought up to date (each frame, before it is drawn),
  *     so is this.
  * @param {Object} options {skip: names of things whose meshes are left alone, layer(level, away): how far a part lying close
- *     over another comes towards the viewer, in steps of the depth buffer, for its level (userData.depthlevel) and distance}
- * @returns {Object} {sync(), apart(), dispose(), parts()}
+ *     over another comes towards the viewer, in steps of the depth buffer, for its level (userData.depthlevel) and distance,
+ *     alone: meshes that draw themselves and are thinned out far away too (the face)}
+ * @returns {Object} {sync(), setFull(on), isPlain(), apart(), dispose(), parts()}
  */
 export const joinParts = (THREE, group, options = {}) => {
     const skip = new Set(options.skip || []);
@@ -212,6 +231,13 @@ export const joinParts = (THREE, group, options = {}) => {
     // Where it was last looked at from.
     const eye = new THREE.Vector3();
     let near = 0;
+    // Far away they are drawn plain, unless they are to stay full; seen: how large they looked at most since the last
+    // frame (dotsAMetre()).
+    let plain = false;
+    let full = false;
+    let seen = 0;
+    const middle = new THREE.Vector3();
+    const alone = new Map((options.alone || []).map((mesh) => [mesh, {own: null, far: null, version: ''}]));
     const spot = new THREE.Vector3();
     const matrix = new THREE.Matrix4();
     const sphere = new THREE.Sphere();
@@ -239,8 +265,9 @@ export const joinParts = (THREE, group, options = {}) => {
                 spot.set(eye.x - e[12], eye.y - e[13], eye.z - e[14]);
                 const away = spot.length();
                 const steps = layer(level, away);
-                if (steps > 0 && away > 0) {
-                    spot.multiplyScalar(steps * away / near / 16777216);
+                const out = steps * away / near / 16777216 + (plain ? liftOf(p.mesh.name, level) / Math.max(away, 1) : 0);
+                if (out > 0 && away > 0) {
+                    spot.multiplyScalar(out);
                     e[12] += spot.x;
                     e[13] += spot.y;
                     e[14] += spot.z;
@@ -281,6 +308,7 @@ export const joinParts = (THREE, group, options = {}) => {
             mesh.onBeforeRender = (renderer, scene, camera) => {
                 eye.setFromMatrixPosition(camera.matrixWorld);
                 near = camera.near || 0;
+                seen = Math.max(seen, dotsAMetre(eye.distanceTo(middle), camera, pictureHeight(THREE, renderer, camera)));
                 new Set(drawer.parts.filter((p) => p.shown).map((p) => p.mesh)).forEach((o) =>
                     o.onBeforeRender(renderer, scene, camera, o.geometry, null, null));
             };
@@ -599,7 +627,7 @@ export const joinParts = (THREE, group, options = {}) => {
     const pick = (drawer) => {
         const shown = drawer.parts.filter((p) => p.shown);
         const key = shown.map((p) => [p.bone, p.geometry.id, p.run.start, p.run.count,
-            p.geometry.index ? p.geometry.index.version : '', p.mesh.matrixWorld.determinant() < 0].join(':')).join();
+            p.geometry.index ? p.geometry.index.version : '', !!p.plain, p.mesh.matrixWorld.determinant() < 0].join(':')).join();
         if (key === drawer.drawn) {
             return;
         }
@@ -610,7 +638,15 @@ export const joinParts = (THREE, group, options = {}) => {
             const own = p.geometry.index;
             const off = p.at - p.first;
             const last = p.mesh.matrixWorld.determinant() < 0 ? [0, 2, 1] : [0, 1, 2];
-            for (let i = p.run.start; i + 2 < p.run.start + p.run.count; i += 3) {
+            const some = p.plain || [];
+            for (let i = 0; i < some.length; i += 3) {
+                index.array[n] = some[i] + off;
+                index.array[n + 1] = some[i + last[1]] + off;
+                index.array[n + 2] = some[i + last[2]] + off;
+                n += 3;
+            }
+            const end = p.plain ? 0 : p.run.start + p.run.count;
+            for (let i = p.run.start; i + 2 < end; i += 3) {
                 index.array[n] = (own ? own.array[i] : i) + off;
                 index.array[n + 1] = (own ? own.array[i + last[1]] : i + last[1]) + off;
                 index.array[n + 2] = (own ? own.array[i + last[2]] : i + last[2]) + off;
@@ -646,11 +682,58 @@ export const joinParts = (THREE, group, options = {}) => {
         if (all.isEmpty()) {
             sphere.center.set(0, 0, 0);
             sphere.radius = Infinity;
+            middle.setFromMatrixPosition(group.matrixWorld);
         } else {
             all.expandByScalar(JOIN.pad).getBoundingSphere(sphere);
+            middle.copy(sphere.center);
             sphere.applyMatrix4(matrix.copy(group.matrixWorld).invert());
         }
         drawers.forEach((drawer) => drawer.mesh.boundingSphere.copy(sphere));
+    };
+
+    /**
+     * Draw what draws itself (the face) plain too, or fully again.
+     *
+     * @param {Object} mesh THREE.Mesh
+     * @param {Object} kept {own: its geometry, far: the plain one or null, version}
+     */
+    const thin = (mesh, kept) => {
+        if (mesh.geometry !== kept.far) {
+            // Another shape of head since: a face of its own.
+            if (kept.own !== mesh.geometry && kept.far) {
+                kept.far.dispose();
+                kept.far = null;
+            }
+            kept.own = mesh.geometry;
+        }
+        if (!kept.far && mesh.visible && !Array.isArray(mesh.material)) {
+            const count = (kept.own.index || kept.own.attributes.position).count;
+            const some = plainRun(kept.own, 0, count, mesh.matrixWorld.elements, mesh.name);
+            if (some) {
+                kept.far = new THREE.BufferGeometry();
+                Object.entries(kept.own.attributes).forEach(([name, attribute]) => kept.far.setAttribute(name, attribute));
+                kept.far.setIndex(some);
+            }
+        }
+        mesh.geometry = plain && kept.far ? kept.far : kept.own;
+    };
+
+    /** Whether they are far enough away now to be drawn plain, and which of their parts are ready for it. */
+    const choose = () => {
+        if (full) {
+            plain = false;
+        } else if (seen > 0) {
+            plain = isPlain(plain, seen);
+        }
+        seen = 0;
+        workOn();
+        parts.forEach((p) => {
+            // Asked for near by too: it is worked out before they walk off.
+            const list = p.shown ? plainRun(p.geometry, p.run.start, p.run.count, p.mesh.matrixWorld.elements,
+                nameOf(p.mesh)) : null;
+            p.plain = plain ? list : null;
+        });
+        alone.forEach((kept, mesh) => thin(mesh, kept));
     };
 
     /** Bring it all up to date with the parts. Cheap when nothing changed. */
@@ -688,6 +771,7 @@ export const joinParts = (THREE, group, options = {}) => {
             p.shown = shown && run.material.visible;
             refresh(p, run);
         }));
+        choose();
         drawers.forEach(pick);
         measure();
     };
@@ -704,6 +788,8 @@ export const joinParts = (THREE, group, options = {}) => {
         [...drawers.keys()].forEach(removeDrawer);
         parts = [];
         shape = '';
+        plain = false;
+        alone.forEach((kept, mesh) => thin(mesh, kept));
     };
 
     return {
@@ -711,6 +797,18 @@ export const joinParts = (THREE, group, options = {}) => {
 
         /** @returns {Object[]} What is joined now [{mesh, shown}], a part for each material of a mesh. */
         parts: () => parts.map((p) => ({mesh: p.mesh, shown: p.shown})),
+
+        /**
+         * Always draw them fully, however far away: somebody one is talking to.
+         *
+         * @param {boolean} on
+         */
+        setFull(on) {
+            full = !!on;
+        },
+
+        /** @returns {boolean} Whether they are drawn plain now. */
+        isPlain: () => plain,
 
         /** Every part draws itself again (until the next sync()). */
         apart: apart,
@@ -723,6 +821,7 @@ export const joinParts = (THREE, group, options = {}) => {
             over = true;
             group.updateMatrixWorld = own;
             apart();
+            alone.forEach((kept) => kept.far && kept.far.dispose());
             skeleton.dispose();
             finish.dispose();
             glow.dispose();
