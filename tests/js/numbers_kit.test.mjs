@@ -43,3 +43,18 @@ test('every face of a slice looks the way its light falls: the front, the crust 
         assert.deepEqual(wrong, [], `faces turned away from their normals at ${from}..${to}`);
     });
 });
+
+test('what is joined into one piece keeps its shared corners: the same triangles with far fewer of them', () => {
+    const kit = createKit(THREE);
+    ['crank', 'knob', 'lever', 'ring', 'ball'].forEach((kind) => {
+        let corners = 0;
+        let triangles = 0;
+        kit.grip(kind).traverse((o) => {
+            if (o.isMesh) {
+                corners += o.geometry.attributes.position.count;
+                triangles += (o.geometry.index || o.geometry.attributes.position).count / 3;
+            }
+        });
+        assert.ok(corners < triangles, `${kind}: ${corners} corners for ${triangles} triangles`);
+    });
+});

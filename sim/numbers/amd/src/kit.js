@@ -35,6 +35,39 @@ const PART = Object.fromEntries([[1, 0xfff3d2], [2, 0xf4675b], [3, 0xf79a3e], [4
     [8, 0x5fa8f5], [10, 0xb48bee], [12, 0xb98a5e]]);
 
 /**
+ * Several shapes as one, which keeps the corners its triangles share.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object[]} parts BufferGeometries, where they are to be; they are disposed of.
+ * @returns {Object} One BufferGeometry: positions, normals, and colours if every part has them.
+ */
+export const join = (THREE, parts) => {
+    const joined = new THREE.BufferGeometry();
+    ['position', 'normal'].concat(parts.every((p) => p.attributes.color) ? ['color'] : []).forEach((name) => {
+        const size = parts[0].attributes[name].itemSize;
+        const all = new Float32Array(parts.reduce((n, p) => n + p.attributes[name].count * size, 0));
+        let at = 0;
+        parts.forEach((p) => {
+            all.set(p.attributes[name].array, at);
+            at += p.attributes[name].count * size;
+        });
+        joined.setAttribute(name, new THREE.BufferAttribute(all, size));
+    });
+    const corners = [];
+    let first = 0;
+    parts.forEach((p) => {
+        const count = p.attributes.position.count;
+        for (let i = 0; i < (p.index ? p.index.count : count); i++) {
+            corners.push(first + (p.index ? p.index.getX(i) : i));
+        }
+        first += count;
+        p.dispose();
+    });
+    joined.setIndex(corners);
+    return joined;
+};
+
+/**
  * The greatest common divisor.
  *
  * @param {number} a
@@ -231,23 +264,7 @@ export const createKit = (THREE) => {
             }
         });
         const shapes = Array.from(by, ([material, list]) => {
-            const parts = list.map((o) => {
-                const flat = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
-                return flat.applyMatrix4(home.clone().multiply(o.matrixWorld));
-            });
-            const joined = new THREE.BufferGeometry();
-            const names = ['position', 'normal'].concat(parts.every((p) => p.attributes.color) ? ['color'] : []);
-            names.forEach((name) => {
-                const size = parts[0].attributes[name].itemSize;
-                const all = new Float32Array(parts.reduce((n, p) => n + p.attributes[name].count * size, 0));
-                let at = 0;
-                parts.forEach((p) => {
-                    all.set(p.attributes[name].array, at);
-                    at += p.attributes[name].count * size;
-                });
-                joined.setAttribute(name, new THREE.BufferAttribute(all, size));
-            });
-            parts.forEach((p) => p.dispose());
+            const joined = join(THREE, list.map((o) => o.geometry.clone().applyMatrix4(home.clone().multiply(o.matrixWorld))));
             return mesh(joined, material);
         });
         old.forEach((o) => {

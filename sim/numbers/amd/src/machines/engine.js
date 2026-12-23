@@ -33,6 +33,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {join as joinShapes} from 'vrroomsim_numbers/kit';
+
 /** @var {number} Teeth of the wheel gear (and of the middle gear). */
 export const WHEEL = 40;
 
@@ -243,21 +245,8 @@ const join = (THREE, group) => {
         }
     });
     const joined = [...parts].map(([material, list]) => {
-        const all = {position: [], normal: []};
-        list.forEach((m) => {
-            const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
-            g.applyMatrix4(home.clone().multiply(m.matrixWorld));
-            Object.keys(all).forEach((name) => {
-                const from = g.getAttribute(name).array;
-                for (let i = 0; i < from.length; i++) {
-                    all[name].push(from[i]);
-                }
-            });
-            g.dispose();
-            m.geometry.dispose();
-        });
-        const geometry = new THREE.BufferGeometry();
-        Object.entries(all).forEach(([name, list_]) => geometry.setAttribute(name, new THREE.Float32BufferAttribute(list_, 3)));
+        const geometry = joinShapes(THREE, list.map((m) => m.geometry.clone().applyMatrix4(home.clone().multiply(m.matrixWorld))));
+        list.forEach((m) => m.geometry.dispose());
         return new THREE.Mesh(geometry, material);
     });
     group.clear();
