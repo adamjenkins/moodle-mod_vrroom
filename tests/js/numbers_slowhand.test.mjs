@@ -79,13 +79,14 @@ for (const variant of VARIANTS) {
             const hub = handle.object.getWorldPosition(new THREE.Vector3());
             const axis = new THREE.Vector3(...handle.axis).transformDirection(handle.object.parent.matrixWorld);
             const edge = Math.abs(axis.z) < 0.35;
-            const flat = handle.kind === 'slide' || edge;
+            const flat = handle.kind === 'slide';
             const {hold} = handle.object.userData;
-            const at = hold ? handle.object.localToWorld(new THREE.Vector3(...hold)) : hub.clone().add(new THREE.Vector3(0, 0, 0.19));
+            const front = hold ? handle.object.localToWorld(new THREE.Vector3(...hold)) : hub.clone().add(new THREE.Vector3(0, 0, 0.19));
             const way = isEndless(handle) ? 3 * handle.travel : (to - from) * (handle.to - handle.from) / (p.max - p.min);
-            const arm = at.clone().sub(hub);
-            const along = handle.kind === 'slide' ? axis : new THREE.Vector3().crossVectors(axis, arm.clone().normalize());
-            const place = (part) => (flat ? at.clone().addScaledVector(along, way * part * (handle.kind === 'slide' ? 1 : arm.length()))
+            // (Round a rim seen from its edge as far below its front as above it.)
+            const arm = front.clone().sub(hub).applyAxisAngle(axis, edge && !flat ? -way / 2 : 0);
+            const at = arm.clone().add(hub);
+            const place = (part) => (flat ? at.clone().addScaledVector(axis, way * part)
                 : arm.clone().applyAxisAngle(axis, way * part).add(hub));
             const ray = (point) => new THREE.Ray(point.clone().add(new THREE.Vector3(0, 0, 2)), new THREE.Vector3(0, 0, -1));
             assert.ok(holds.take(1, ray(at)), `${p.id}: taken`);

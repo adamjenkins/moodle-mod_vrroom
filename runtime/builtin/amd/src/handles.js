@@ -30,7 +30,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-/** @var {number} Under this (the cosine between a ray and a turn's axis) one sees a wheel from its edge: it is rolled. */
+/** @var {number} Under this (the cosine between a ray and a turn's axis) one sees a wheel from its edge. */
 const EDGE = 0.35;
 
 /** @var {number} A hand nearer to the axis than this (m) gives no angle. */
@@ -149,8 +149,8 @@ export const grab = (THREE, handle, first, ray, point) => {
     out.addScaledVector(axis, -out.dot(axis));
     const radius = Math.max(out.length(), 0.05);
     const edge = handle.kind === 'turn' && Math.abs(ray.direction.dot(axis)) < EDGE;
-    // A slide, and a wheel seen from its edge: how far the pointer has gone along a line through the place it was grabbed at.
-    const along = handle.kind === 'slide' ? axis.clone() : new THREE.Vector3().crossVectors(axis, out.clone().normalize());
+    // A slide: how far the pointer has gone along its line, through the place it was grabbed at.
+    const along = axis.clone();
     const line = (r) => {
         // On the plane that holds the line and faces the ray best.
         const normal = r.direction.clone().addScaledVector(along, -r.direction.dot(along));
@@ -173,8 +173,24 @@ export const grab = (THREE, handle, first, ray, point) => {
         const y = spot.dot(v);
         return Math.hypot(x, y) < HUB ? null : Math.atan2(y, x);
     };
-    const flat = handle.kind === 'slide' || edge;
-    const read = flat ? line : angle;
+    // A wheel seen from its edge: the angle at which the pointer meets its rim, as far out as it was grabbed; past the rim it
+    // goes on as if the rim were rolled out there.
+    const short = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+    const rim = (r) => {
+        const into = r.direction.clone();
+        into.addScaledVector(axis, -into.dot(axis)).normalize();
+        const near = r.origin.clone().sub(hub);
+        near.addScaledVector(axis, -near.dot(axis));
+        near.addScaledVector(into, -near.dot(into));
+        const off = near.length();
+        const front = Math.atan2(-into.dot(v), -into.dot(u));
+        const met = off < radius ? near.addScaledVector(into, -Math.sqrt(radius * radius - off * off)) : near;
+        const side = short(Math.atan2(met.dot(v), met.dot(u)) - front);
+        return front + side + (off < radius ? 0 : Math.sign(side) * (off - radius) / radius);
+    };
+    const slides = handle.kind === 'slide';
+    const seen = edge ? rim : angle;
+    const read = slides ? line : seen;
     last = read(ray);
     return {
         handle: handle,
@@ -195,13 +211,8 @@ export const grab = (THREE, handle, first, ray, point) => {
             const here = read(r);
             if (here !== null) {
                 if (last !== null) {
-                    let step = here - last;
-                    if (flat) {
-                        step = handle.kind === 'turn' ? step * scale / radius : step;
-                    } else {
-                        // Over the seam the short way.
-                        step = Math.atan2(Math.sin(step), Math.cos(step));
-                    }
+                    // (A turn over the seam goes the short way.)
+                    const step = slides ? here - last : short(here - last);
                     const next = moved(handle, start, way + step);
                     way = next.way;
                     now = {value: isEndless(handle) ? next.value : resting(handle, next.value), drag: next.drag};

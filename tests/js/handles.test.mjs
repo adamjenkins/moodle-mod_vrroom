@@ -109,7 +109,7 @@ test('A handle without end: a notch at a time, another step for each wheel of th
 test('A wheel seen from its edge is rolled', () => {
     // Its axis goes across the view; the hand moves up its rim.
     const held = machine({param: 'a', kind: 'turn', axis: [1, 0, 0], from: 0, to: -Math.PI}).grab(0, 0, 0.2);
-    const value = held.to(0, 0.2 * Math.PI / 4, 0.2).value;
+    const value = held.to(0, 0.2 * Math.sin(Math.PI / 4), 0.2 * Math.cos(Math.PI / 4)).value;
     assert.ok(Math.abs(value - 3) < 0.05, String(value));
 });
 
@@ -140,4 +140,32 @@ test('A handle with places to rest at settles on the nearest of them, and never 
     assert.equal(resting(chosen, 0.21), 0.21, 'on the way it follows the hand');
     assert.equal(resting(chosen, 0.255), 0.25);
     assert.equal(settled(chosen, 0.9), 1);
+});
+
+test('A wheel seen from its edge stays under the finger, from wherever one looks down on it, and turns on past its rim', () => {
+    const parent = new THREE.Group();
+    const wheel = new THREE.Group();
+    wheel.position.set(0, 0.82, 0.27);
+    parent.add(wheel);
+    parent.updateMatrixWorld(true);
+    const [handle] = usable([{param: 'a', object: wheel, kind: 'turn', axis: [-1, 0, 0], step: 1, travel: Math.PI / 180}],
+        [{id: 'a', min: -1000, max: 1000, step: 1}]);
+    [[0, 1.6, 2.3], [0, 1.2, 2.3], [0, 1.6, 1.4], [0.5, 1.6, 2.3]].forEach((eye) => {
+        const from = new THREE.Vector3(...eye);
+        const on = (degrees) => new THREE.Vector3(0, 0.82 + 0.2 * Math.sin(degrees * Math.PI / 180),
+            0.27 + 0.2 * Math.cos(degrees * Math.PI / 180));
+        const ray = (place) => new THREE.Ray(from, place.clone().sub(from).normalize());
+        const hold = grab(THREE, handle, 0, ray(on(-16)), on(-16));
+        let last = 0;
+        for (let degrees = -15; degrees <= 56; degrees++) {
+            last = hold.move(ray(on(degrees))).value;
+            assert.ok(Math.abs(last - (degrees + 16)) <= 1, `from ${eye}: ${last} for ${degrees + 16} degrees`);
+        }
+        // Over the rim, where the finger is on it no more, it goes on the same way.
+        for (let up = 0; up < 6; up++) {
+            const next = hold.move(ray(new THREE.Vector3(0, 1.1 + up * 0.05, 0.27))).value;
+            assert.ok(next > last, `past the rim from ${eye}: ${next} after ${last}`);
+            last = next;
+        }
+    });
 });
