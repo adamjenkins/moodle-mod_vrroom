@@ -31,3 +31,12 @@ test('the pills row does not stretch its items to the tallest one', () => {
     assert.ok(rule, 'the .vrroom-hud-pills rule');
     assert.match(rule[1], /align-items:\s*flex-start;/);
 });
+
+test('a meter only shows: a tap on it reaches the room (it lay over the middle of a phone held sideways, 2026-12-23)', () => {
+    const css = readFileSync(new URL('../../runtime/builtin/styles.css', import.meta.url), 'utf8');
+    // Of the rules for a pill in the row, the one that counts for a meter (.vrroom-meter): the last of the most exact ones.
+    const rules = [...css.matchAll(/\n(\.vrroom-hud-pills > (\*|\.vrroom-meter)) \{([^}]*pointer-events:\s*(\w+);[^}]*)\}/g)]
+        .map((m) => ({exact: m[2] !== '*', value: m[4]}));
+    const counts = rules.filter((r) => r.exact).pop() || rules.pop();
+    assert.equal(counts.value, 'none');
+});

@@ -660,6 +660,11 @@ html.vrroom-noscroll body {
     pointer-events: auto;
 }
 
+/* A meter only shows something: a tap on it is meant for the room behind it. */
+.vrroom-hud-pills > .vrroom-meter {
+    pointer-events: none;
+}
+
 .vrroom-stage .vrroom-hud-pills .vrroom-glass {
     display: inline-flex;
     align-items: center;
