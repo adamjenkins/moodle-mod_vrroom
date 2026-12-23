@@ -477,8 +477,18 @@ const remember = (memory, from, before, after) => {
 const FLOORSLACK = 0.05;
 /** @var {number} How far (m) from a spot without a floor one is looked for. */
 const FLOORSEARCH = 6;
-/** @var {number} So near (m) a floor is still under a person: a walk mesh ends a little before walls and furniture. */
-const FLOORNEAR = 0.5;
+/** @var {number} So near (m) in height a floor is of the storey one looks for. */
+const STOREY = 1;
+/** @var {number} So much (m) the two sides of a pair may differ in height: one on a low stage. */
+const PAIRSTEP = 0.7;
+/** @var {number} A step this high (m) at most from one bit of floor to the next between two people. */
+const FLOORSTEP = 0.3;
+/** @var {number} How far (m) a free place to stand is looked for. */
+const STANDSEARCH = 12;
+/** @var {number} So near (m) to the middle of a thing one may stand on it. */
+const PODIUM = 1.5;
+/** @var {number} So near (m) another place is taken. */
+const CROWDED = 0.6;
 
 /**
  * The floors of some surroundings.
@@ -486,17 +496,18 @@ const FLOORNEAR = 0.5;
  * @param {Object|null} walk Their walk mesh (createWalk()), or null when it is not there.
  * @param {Array<{y: number}>} [levels] The heights of their floors; without both, the floor is flat at 0.
  * @returns {Object} {at(x, z, y) → the height of the floor there nearest to y, or of the nearest floor where there is none;
- *     under(x, z, y) → of the one a thing at height y stands on or hangs over; isBare(point) → whether no floor is near}
+ *     under(x, z, y) → of the one a thing at height y stands on or hangs over; here(x, z, y, within) → of the one
+ *     right there that near to y, or null (null itself where only heights are known)}
  */
 export const floorOf = (walk, levels) => {
     const heights = list(levels).map((level) => Number(level && level.y)).filter(Number.isFinite);
     const flat = heights.length ? heights : [0];
     const isHeight = (y) => y !== null && y !== undefined && Number.isFinite(y);
     const closest = (ys, y) => ys.slice().sort((a, b) => Math.abs(a - y) - Math.abs(b - y))[0];
-    const search = (x, z, y, far) => {
-        for (let away = 0; away <= far; away += 0.25) {
+    const search = (x, z, y, within) => {
+        for (let away = 0; away <= FLOORSEARCH; away += 0.25) {
             const found = Array.from({length: away ? 16 : 1}, (v, i) => i * Math.PI / 8)
-                .map((a) => walk.heightAt(x + away * Math.cos(a), z + away * Math.sin(a), y)).filter(isHeight);
+                .map((a) => walk.heightAt(x + away * Math.cos(a), z + away * Math.sin(a), y, within)).filter(isHeight);
             if (found.length) {
                 return closest(found, y);
             }
@@ -504,11 +515,15 @@ export const floorOf = (walk, levels) => {
         return null;
     };
     const at = (x, z, y) => {
-        const found = walk ? search(x, z, y, FLOORSEARCH) : null;
+        // The storey one looks for, a little further off, before another one right here.
+        const found = walk ? [STOREY, Infinity].reduce((y0, within) => (y0 === null ? search(x, z, y, within) : y0), null) : null;
         return found === null ? closest(flat, y) : found;
     };
-    const isBare = (point) => !!walk && search(Number(point[0]), Number(point[2]), Number(point[1]), FLOORNEAR) === null;
-    return {at: at, isBare: isBare, under: (x, z, y) => {
+    const here = walk ? (x, z, y, within) => {
+        const found = walk.heightAt(x, z, y, within);
+        return isHeight(found) ? found : null;
+    } : null;
+    return {at: at, here: here, under: (x, z, y) => {
         if (walk) {
             const below = walk.heightBelow(x, z, y + FLOORSLACK);
             return isHeight(below) ? below : at(x, z, y);
@@ -547,6 +562,100 @@ const onFloor = (point, inside, floors, stands = false) => {
 const hasMoved = (a, b) => !samePlace(a.map(Number), b.map(Number));
 
 /**
+ * The nearest free place where people can stand in new surroundings: on the floor, on one storey, as they stood to each other,
+ * with nothing between them.
+ *
+ * @param {number[][]} points Where they would be: one, or the two sides of a pair.
+ * @param {number} y The height of the floor that the first stood on.
+ * @param {Object} room {bounds, floors ({from, to}), taken (points where others stand already)}
+ * @returns {Object|null} {points, turn (degrees that the pair is turned by)}; null: there is none
+ */
+const findStand = (points, y, {bounds, floors, taken}) => {
+    const here = floors.to.here;
+    const inset = insetFor('character');
+    const isFree = (point) => !clampPoint(point, bounds, inset).clamped
+        && !taken.some((other) => Math.hypot(...point.map((v, i) => v - other[i])) < CROWDED);
+    const isOpen = (a, b) => {
+        const steps = Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / 0.1);
+        let floor = a[1];
+        for (let i = 1; i <= steps; i++) {
+            const next = here(a[0] + (b[0] - a[0]) * i / steps, a[2] + (b[2] - a[2]) * i / steps, floor, FLOORSTEP);
+            if (next === null) {
+                return false;
+            }
+            floor = next;
+        }
+        return Math.abs(floor - b[1]) < FLOORSTEP;
+    };
+    const [first, ...others] = points;
+    const stand = (x, z, angle, within) => {
+        const height = here(x, z, y, within);
+        if (height === null) {
+            return null;
+        }
+        const found = [[r3(x), r3(height), r3(z)]];
+        others.forEach((other) => {
+            const [dx, dz] = [other[0] - first[0], other[2] - first[2]];
+            const to = [r3(x + dx * Math.cos(angle) + dz * Math.sin(angle)), 0, r3(z - dx * Math.sin(angle) + dz * Math.cos(angle))];
+            const floor = here(to[0], to[2], height, PAIRSTEP);
+            if (floor !== null) {
+                found.push([to[0], r3(floor), to[2]]);
+            }
+        });
+        return found.length === points.length && found.every(isFree)
+            && found.slice(1).every((point) => isOpen(found[0], point)) ? found : null;
+    };
+    // The nearest first; a pair is turned only where that saves more than a metre.
+    const tries = [];
+    for (let away = 0; away <= STANDSEARCH; away += 0.25) {
+        (others.length ? [0, 45, -45, 90, -90, 135, -135, 180] : [0]).forEach((turn) => {
+            tries.push({away: away, turn: turn, cost: away + (turn ? 1 : 0)});
+        });
+    }
+    tries.sort((a, b) => a.cost - b.cost);
+    for (const within of [STOREY, Infinity]) {
+        for (const {away, turn} of tries) {
+            for (let i = 0; i < (away ? 16 : 1); i++) {
+                const way = i * Math.PI / 8;
+                const found = stand(first[0] + away * Math.cos(way), first[2] + away * Math.sin(way), turn * Math.PI / 180, within);
+                if (found) {
+                    return {points: found, turn: turn};
+                }
+            }
+        }
+    }
+    return null;
+};
+
+/**
+ * Where people stand in new surroundings.
+ *
+ * @param {number[][]} was Where they stood: one, or the two sides of a pair.
+ * @param {number[][]} inside Where they are inside the new bounds, their heights still the old ones.
+ * @param {Object} room {bounds, floors, taken, props (what the teacher placed, where it was)}
+ * @returns {Object} {points, turn, nofloor (no free place was found)}
+ */
+const standAt = (was, inside, room) => {
+    const {floors, props} = room;
+    if (!floors) {
+        return {points: inside, turn: 0, nofloor: false};
+    }
+    const under = was.map((point) => floors.from.under(point[0], point[2], point[1]));
+    const isUp = was.some((point, i) => point[1] - under[i] > FLOORSLACK
+        && props.some((at) => Math.hypot(at[0] - point[0], at[2] - point[2]) < PODIUM));
+    if (isUp) {
+        // On a podium of the teacher's: as high above the floor as before.
+        return {points: inside.map((point, i) => onFloor(was[i], point, floors)), turn: 0, nofloor: false};
+    }
+    const found = floors.to.here ? findStand(inside, under[0], room) : null;
+    if (found) {
+        return {points: found.points.map((point, i) => (samePlace([point[0], 0, point[2]], [inside[i][0], 0, inside[i][2]])
+            && Math.abs(point[1] - inside[i][1]) <= FLOORSLACK ? inside[i] : point)), turn: found.turn, nofloor: false};
+    }
+    return {points: inside.map((point, i) => onFloor(was[i], point, floors, true)), turn: 0, nofloor: !!floors.to.here};
+};
+
+/**
  * Bring people who would stand or walk outside the new surroundings inside, and everybody onto the floor there (changes the
  * scene).
  *
@@ -554,53 +663,62 @@ const hasMoved = (a, b) => !samePlace(a.map(Number), b.map(Number));
  * @param {Object|null} oldbounds The old bounds.
  * @param {Object} bounds The new ones.
  * @param {Set} kept Who was put back already.
- * @param {Object|null} floors {from, to} (floorOf()).
- * @returns {Array<{kind: string, object: Object}>} Who was moved.
+ * @param {Object} room {bounds, floors, taken, props} (standAt()).
+ * @returns {Array<{kind: string, object: Object, nofloor: boolean}>} Who was moved.
  */
-const fitPeople = (scene, oldbounds, bounds, kept, floors) => {
+const fitPeople = (scene, oldbounds, bounds, kept, room) => {
     const inset = insetFor('character');
     const outside = (point) => clampPoint(point, bounds, inset).clamped;
-    const isBare = (point) => !!floors && floors.to.isBare(point);
-    return peopleOf(scene).filter((person) => {
-        if (kept.has(person)) {
-            return false;
-        }
+    const moved = [];
+    peopleOf(scene).filter((person) => !kept.has(person)).forEach((person) => {
         const points = patrolOf(person);
         const all = outside(person.place.position) || (points && points.some(outside));
-        const fitted = (point, stands) => onFloor(point, all
-            ? clampPoint(mapPoint(point, oldbounds, bounds), bounds, inset).point : point.map(Number), floors, stands);
-        const place = fitted(person.place.position, true);
-        const walk = points ? points.map((point) => fitted(point, true)) : [];
-        if (!all && !isBare(place) && !hasMoved(place, person.place.position)
-                && !walk.some((point, i) => hasMoved(point, points[i]))) {
-            return false;
+        const inside = (point) => (all ? clampPoint(mapPoint(point, oldbounds, bounds), bounds, inset).point : point.map(Number));
+        const was = person.place.position.map(Number);
+        const {points: [place], nofloor} = standAt([was], [inside(was)], room);
+        room.taken.push(place);
+        // On a round one may come by where others stand.
+        const walk = (points || []).map((point) => (samePlace(point, was) ? place.slice()
+            : standAt([point.map(Number)], [inside(point)], Object.assign({}, room, {taken: []})).points[0]));
+        if (!all && !nofloor && !hasMoved(place, was) && !walk.some((point, i) => hasMoved(point, points[i]))) {
+            return;
         }
         person.place = {...person.place, position: place};
         if (points) {
             looksOf(person).forEach((look, i) => {
                 if (look) {
-                    person.routine.stops[i].look = fitted(look, false);
+                    person.routine.stops[i].look = onFloor(look, inside(look), room.floors);
                 }
             });
             person.routine.points = walk;
         }
-        return true;
-    }).map((person) => ({kind: 'character', object: person, nofloor: isBare(person.place.position)}));
+        moved.push({kind: 'character', object: person, nofloor: nofloor});
+    });
+    return moved;
 };
 
 /**
+ * A yaw turned by some degrees, from -180 to 180.
+ *
+ * @param {number} yaw
+ * @param {number} by
+ * @returns {number}
+ */
+const turned = (yaw, by) => r3((((Number(yaw) || 0) + by + 540) % 360 + 360) % 360 - 180);
+
+/**
  * Bring role-play places outside the new surroundings inside, and all onto the floor there (changes the scene). The two sides
- * of a pair move as one, so that they stand as far apart, and look at each other, as before; only a room too small for that
- * brings them closer. Whoever stands on a place comes along.
+ * of a pair move as one, to the nearest free place, so that they stand as far apart, and look at each other, as before; only a
+ * room too small for that brings them closer. Whoever stands on a place comes along.
  *
  * @param {Object} scene Scene.
  * @param {Object|null} oldbounds The old bounds.
  * @param {Object} bounds The new ones.
  * @param {Set} kept What was put back already, or is the new surroundings' own.
- * @param {Object|null} floors {from, to} (floorOf()).
- * @returns {Array<{kind: string, object: Object}>} What was moved.
+ * @param {Object} room {bounds, floors, taken, props} (standAt()).
+ * @returns {Array<{kind: string, object: Object, nofloor: boolean}>} What was moved.
  */
-const fitRolePlaces = (scene, oldbounds, bounds, kept, floors) => {
+const fitRolePlaces = (scene, oldbounds, bounds, kept, room) => {
     const pairs = new Map();
     list(scene.roleplaces).filter((place) => place && isVector(place.position) && !kept.has(place)).forEach((place) => {
         pairs.set(place.pair, (pairs.get(place.pair) || []).concat([place]));
@@ -619,16 +737,20 @@ const fitRolePlaces = (scene, oldbounds, bounds, kept, floors) => {
             });
             places.forEach((place) => keepInside('roleplace', place, bounds));
         }
+        const stand = standAt(before, places.map((place) => place.position.map(Number)), room);
+        room.taken.push(...stand.points);
         places.forEach((place, i) => {
-            place.position = onFloor(before[i], place.position, floors, true);
-            const nofloor = !!floors && floors.to.isBare(place.position);
+            place.position = stand.points[i];
+            place.yaw = stand.turn ? turned(place.yaw, stand.turn) : place.yaw;
+            const nofloor = stand.nofloor;
             if (!nofloor && !hasMoved(place.position, before[i])) {
                 return;
             }
             moved.push({kind: 'roleplace', object: place, nofloor: nofloor});
             peopleOf(scene).filter((person) => person.place.spot === `roleplay:${place.pair}:${place.side}`
                 && samePlace(person.place.position, before[i])).forEach((person) => {
-                person.place = {...person.place, position: place.position.slice()};
+                person.place = {...person.place, position: place.position.slice(), yaw: stand.turn
+                    ? turned(person.place.yaw, stand.turn) : person.place.yaw};
                 if (!patrolOf(person)) {
                     kept.add(person);
                 }
@@ -681,7 +803,8 @@ const fitAnimals = (scene, oldbounds, bounds, back, now, floors) => {
  * @param {Object|null} start {position, yaw} of the new surroundings, or null.
  * @param {Object} [options] {memory: Map, from: old key, to: new key, floors: {from, to} (floorOf()), own: {roleplaces, exhibits}}.
  * @returns {Object} {start: boolean (the first start point was set), moved: [{kind, object,
- *     nofloor (a place or a person: no floor is near)}], restored: [objects]}
+ *     nofloor (a place, a person or a start point: no free
+ *     floor was found for it)}], restored: [objects]}
  */
 export const fitToEnvironment = (scene, oldbounds, start, options = {}) => {
     const bounds = boundsOf(scene);
@@ -692,11 +815,16 @@ export const fitToEnvironment = (scene, oldbounds, start, options = {}) => {
     if (back) {
         result.restored = putBack(scene, back, before);
     }
-    const floors = (options && options.floors) || null;
+    // The same surroundings chosen again: everything is on its floor already.
+    const floors = options && options.floors && !(options.from && options.from === options.to) ? options.floors : null;
     fitAnimals(scene, oldbounds, bounds, back, before, floors);
     const kept = new Set(result.restored);
     list(scene.roleplaces).filter((place) => isPlaceUntouched(place, options.own)).forEach((place) => kept.add(place));
     list(scene.interactables).filter((item) => isExhibitUntouched(item, options.own)).forEach((item) => kept.add(item));
+    const room = {bounds: bounds, floors: floors, taken: list(scene.roleplaces).filter((place) => kept.has(place))
+        .map((place) => place.position.map(Number)), props: placedThings(scene)
+        .filter(({kind, object}) => kind === 'prop' || (kind === 'interactable' && ['model', 'grabbable', 'exhibit'].includes(object.kind)))
+        .map(({object}) => object.position.map(Number))};
     const spawns = list(scene.spawn);
     if (start && isVector(start.position) && spawns.length && spawns[0] && !kept.has(spawns[0])) {
         const yaw = Number(start.yaw);
@@ -724,11 +852,13 @@ export const fitToEnvironment = (scene, oldbounds, start, options = {}) => {
             object[key] = mapPoint(was, oldbounds, bounds);
             keepInside(kind, object, bounds);
         }
-        object[key] = onFloor(was, object[key], floors, kind === 'spawn');
-        if (inside && !hasMoved(object[key], was)) {
+        const stand = kind === 'spawn' ? standAt([was], [object[key].map(Number)], Object.assign({}, room, {taken: []})) : null;
+        object[key] = stand ? stand.points[0] : onFloor(was, object[key], floors);
+        const nofloor = !!stand && stand.nofloor;
+        if (inside && !nofloor && !hasMoved(object[key], was)) {
             return false;
         }
-        result.moved.push({kind: kind, object: object});
+        result.moved.push({kind: kind, object: object, nofloor: nofloor});
         return true;
     };
     spawns.forEach((spawn, i) => {
@@ -744,7 +874,10 @@ export const fitToEnvironment = (scene, oldbounds, start, options = {}) => {
         const before = zone.center.map(Number);
         if (fit('zone', zone)) {
             const delta = zone.center.map((v, i) => Number(v) - before[i]);
+            // Up or down with it only for another floor: else a zone's height says where feet count (moveStation()).
+            const up = floors ? delta[1] : 0;
             moveStation(scene, zone.id, delta, bounds).forEach((m) => {
+                m.object.position[1] = r3(m.object.position[1] + up);
                 carried.add(m.object);
                 result.moved.push(m);
             });
@@ -760,8 +893,8 @@ export const fitToEnvironment = (scene, oldbounds, start, options = {}) => {
             fit('interactable', item);
         }
     });
-    result.moved.push(...fitRolePlaces(scene, oldbounds, bounds, kept, floors),
-        ...fitPeople(scene, oldbounds, bounds, kept, floors));
+    result.moved.push(...fitRolePlaces(scene, oldbounds, bounds, kept, room),
+        ...fitPeople(scene, oldbounds, bounds, kept, room));
     return done();
 };
 

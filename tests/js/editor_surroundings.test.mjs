@@ -131,7 +131,8 @@ const nearest = (list, y) => list.slice().sort((a, b) => Math.abs(a - y) - Math.
 const HALL = {bounds: BIG, levels: [{y: 0}, {y: 0.6}, {y: 3}], exhibits: [machine('gas', 1)], roleplaces: [
     Object.assign(place('desk', 'a', 7, 0, 'Speaker'), {position: [7, 0.62, 0]}), place('desk', 'b', 4, 0, 'Listener')],
     // No floor at all where z is over 9: a wall stands there.
-    walk: {heightAt: (x, z, y) => (z > 9 ? null : nearest(floorAt(x), y)),
+    walk: {heightAt: (x, z, y, within = Infinity) => (z > 9 ? null
+        : nearest(floorAt(x).filter((one) => Math.abs(one - y) <= within), y) ?? null),
         heightBelow: (x, z, y) => (z > 9 ? null : floorAt(x).filter((one) => one <= y).pop() ?? null)}};
 const FLAT = {bounds: BIG, exhibits: [], roleplaces: []};
 
@@ -154,12 +155,14 @@ test('bug: a role-play place that moves stands on the floor of the new surroundi
     });
 });
 
-test('bug: where no floor is under a place it has the height of the nearest floor; upstairs stays upstairs', () => {
+test('bug: a place without a floor under it goes to the nearest free one; upstairs stays upstairs', () => {
     const scene = room([place('wall', 'a', 8, 9.5, 'A'), place('wall', 'b', 8, 8.5, 'B'),
         Object.assign(place('up', 'a', 0, 0, 'C'), {position: [0, 3.4, 0]}), Object.assign(place('up', 'b', 1, 0, 'D'),
             {position: [1, 3.4, 0]})], []);
     change(scene, ['two', 'hall'], Object.assign({}, FLAT, {levels: [{y: 0}, {y: 3.4}]}), HALL, new Map());
-    assert.deepEqual(scene.roleplaces.slice(0, 4).map((one) => one.position[1]), [0.6, 0.6, 3, 3]);
+    const [a, b, c, d] = scene.roleplaces.map((one) => one.position);
+    assert.deepEqual([a, b], [[8, 0.6, 9], [8, 0.6, 8]], 'the pair together, by no more than it takes');
+    assert.deepEqual([c, d], [[0, 3, 0], [1, 3, 0]]);
 });
 
 test('bug: people and machines come onto the floor of the new surroundings too, a thing as high above it as before', () => {
@@ -212,14 +215,37 @@ test('bug: a machine of the room that a task names stays as well', () => {
     assert.deepEqual(scene.interactables.map((one) => one.id), ['room-orrery', 'room-gas']);
 });
 
-test('who or what would stand where no floor is near is named so, moved or not', () => {
-    // No floor from z = 9 on: the first two are right at its edge (behind a counter, say), the others well beyond it.
-    const scene = room([place('edge', 'a', 0, 9.3, 'A'), place('edge', 'b', 1, 9.3, 'B'),
-        place('wall', 'a', 0, 9.7, 'C'), place('wall', 'b', 1, 9.7, 'D')], []);
-    scene.characters = [{id: 'c', name: 'Ann', place: {position: [2, 0, 9.7], yaw: 0}},
-        {id: 'd', name: 'Ben', place: {position: [2, 0, 5], yaw: 0}}];
-    const said = change(scene, ['flat', 'hall'], FLAT, HALL, new Map());
-    assert.deepEqual(said.moved.map((one) => [one.object.name, one.nofloor]), [['C', true], ['D', true], ['Ann', true]]);
-    assert.deepEqual(change(room(scene.roleplaces, []), ['hall', 'flat'], HALL, FLAT, new Map()).moved.length, 0,
+test('who or what finds no free floor anywhere is named so', () => {
+    const nowhere = Object.assign({}, HALL, {roleplaces: [], walk: {heightAt: () => null, heightBelow: () => null}});
+    const scene = room([place('talk', 'a', 0, 0, 'A'), place('talk', 'b', 1, 0, 'B')], []);
+    scene.characters = [{id: 'c', name: 'Ann', place: {position: [2, 0, 3], yaw: 0}}];
+    const said = change(scene, ['flat', 'nowhere'], FLAT, nowhere, new Map());
+    assert.deepEqual(said.moved.map((one) => [one.object.name, one.nofloor]), [['A', true], ['B', true], ['Ann', true]]);
+    assert.deepEqual(change(room(scene.roleplaces, []), ['nowhere', 'flat'], nowhere, FLAT, new Map()).moved, [],
         'where the floors are not known, nothing is claimed');
+});
+
+test('bug: the things of a station go up onto a stage with it', () => {
+    const scene = room([], [{id: 'i1', name: 'Sign', kind: 'text', zone: 'z-1', position: [7, 1.5, 0.3]}]);
+    scene.zones = [{id: 'z-1', name: 'Desk', center: [7, 1, 0], size: [2, 2, 2]}];
+    scene.props = [{id: 'p-1', position: [7, 0.5, 0], size: [1, 1, 1]}];
+    change(scene, ['flat', 'hall'], FLAT, HALL, new Map());
+    assert.deepEqual([scene.zones[0].center[1], scene.props[0].position[1], scene.interactables[0].position[1]], [1.6, 1.1, 2.1]);
+});
+
+test('bug: whoever stands on something the teacher placed stays on it', () => {
+    const scene = room([], []);
+    scene.props = [{id: 'box', name: 'Podium', position: [0, 0.25, 0], size: [2, 0.5, 2]}];
+    scene.characters = [{id: 'c', name: 'Ann', place: {position: [0, 0.5, 0], yaw: 0}}];
+    scene.spawn = [{id: 'a', position: [1, 0, 3]}, {id: 'b', position: [0, 0.5, 0.2]}];
+    const other = Object.assign({}, FLAT);
+    assert.deepEqual(change(scene, ['flat', 'other'], FLAT, other, new Map()).moved, []);
+    assert.deepEqual([scene.characters[0].place.position, scene.spawn[1].position], [[0, 0.5, 0], [0, 0.5, 0.2]]);
+});
+
+test('bug: the same surroundings chosen again move nobody, not even who sits', () => {
+    const scene = room([], []);
+    scene.characters = [{id: 'c', name: 'Kuba', place: {spot: 'seat:stool', position: [0, 0.34, 0], yaw: 0}}];
+    assert.deepEqual(change(scene, ['hall', 'hall'], HALL, HALL, new Map()).moved, []);
+    assert.deepEqual(scene.characters[0].place.position, [0, 0.34, 0]);
 });
