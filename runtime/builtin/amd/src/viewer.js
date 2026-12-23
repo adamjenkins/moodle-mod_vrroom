@@ -100,6 +100,7 @@ import {guidanceOf} from 'vrroomruntime_builtin/places';
 import {askToLeave, createOpenBetween, createPortalWalk, isOneWay, tasksLeftIn} from 'vrroomruntime_builtin/portals';
 import {createPersonView} from 'vrroomruntime_builtin/personview';
 import {createTurning} from 'vrroomruntime_builtin/turning';
+import {createApproach} from 'vrroomruntime_builtin/approach';
 import {createUnseen} from 'vrroomruntime_builtin/unseen';
 import {createNotices, readingMs} from 'vrroomruntime_builtin/notices';
 import {createMeterHud, createMeterLooks, meterBar, shownMeters} from 'vrroomruntime_builtin/meterview';
@@ -202,9 +203,6 @@ const POST_RADIUS = 0.5;
  * of its content); farther away the walker walks to its viewing spot first (controls.walkToView).
  */
 const APPROACH_NEAR = 1.6;
-
-/** The longest walk up to a clicked station before it opens anyway (ms). */
-const APPROACH_TIMEOUT = 10000;
 
 /** How long the way out of an escape room takes: the door opening and the light coming up (s). */
 const CELEBRATE_TIME = 1.1;
@@ -1613,7 +1611,7 @@ const run = (p) => { // eslint-disable-line complexity
             current = {doc: doc, handle: handle};
             // The new room's world: nothing of the old one, and not ready to drive until the new room has loaded.
             worldsync.enterRoom();
-            approaching = null;
+            approaching.stop();
             followRoomMedia(handle);
             refreshObstaclesWhenLoaded(handle);
             grabbed.clear();
@@ -2139,8 +2137,12 @@ const run = (p) => { // eslint-disable-line complexity
     buildPads();
 
     // A click on a station far away (its marker or its content): walk to its viewing spot, 1.7 m in
-    // front of the content facing it (controls.walkToView), and open it there. {item, handle, until, view}.
-    let approaching = null;
+    // front of the content facing it (controls.walkToView), and open it there.
+    const approaching = createApproach({isRoom: (handle) => handle === current.handle && !switching,
+        // (The controls are made further down.)
+        controls: {isWalking: () => controls.isWalking(), isTurning: () => controls.isTurning(),
+            inView: (view) => controls.inView(view)},
+        open: (item) => activate(item)});
     /**
      * The station a clicked interactable belongs to: itself (a marker) or the one it opens (content).
      *
@@ -2180,19 +2182,7 @@ const run = (p) => { // eslint-disable-line complexity
             activate(item);
             return;
         }
-        approaching = {item: item, handle: current.handle, until: Date.now() + APPROACH_TIMEOUT, view: view};
-    };
-    /** Each frame: open the station walked up to once the walk is over and one faces it. */
-    const checkApproach = () => {
-        if (!approaching || ((controls.isWalking() || controls.isTurning()) && Date.now() < approaching.until)) {
-            return;
-        }
-        const {item, handle, view} = approaching;
-        approaching = null;
-        // A walk cut short by a key, the stick or another click is not an arrival: open nothing.
-        if (handle === current.handle && !switching && controls.inView(view)) {
-            activate(item);
-        }
+        approaching.begin(item, current.handle, view);
     };
     /**
      * A clicked floor point right at a station (controls retarget): the station's view, so the walk
@@ -4779,7 +4769,7 @@ const run = (p) => { // eslint-disable-line complexity
             turnToNext();
         } else if (button.dataset.action === 'vrroom-home') {
             e.preventDefault();
-            approaching = null;
+            approaching.stop();
             goHome();
             canvas.focus({preventScroll: true});
         } else if (button.dataset.action === 'vrroom-sound-toggle') {
@@ -5398,7 +5388,7 @@ const run = (p) => { // eslint-disable-line complexity
         testZones();
         watchPortals();
         stations.update(dt, awaiting);
-        checkApproach();
+        approaching.update(dt);
         spreadIfJoined(dt);
         current.handle.update(dt, timer.getElapsed());
         updatePhysics(dt);
@@ -5895,7 +5885,7 @@ const run = (p) => { // eslint-disable-line complexity
                 return false;
             }
             const place = placeOfObjective(THREE, current.doc, current.handle, task, controls.getPosition());
-            approaching = null;
+            approaching.stop();
             panels.close();
             if (!guide.takeMeThere(place)) {
                 return false;
