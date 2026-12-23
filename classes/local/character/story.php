@@ -45,7 +45,7 @@ final class story {
      * @return array|null null when the character is not in the activity, else
      *     - guide: bool, whether the character is a guide;
      *     - done: string[], titles of the tasks done, the newest first;
-     *     - carries: [['name' => , 'text' => ]], the items the student has;
+     *     - carries: [['id' => , 'name' => , 'text' => ]], the items the student has;
      *     - met: [['name' => , 'ending' => ]], the other people talked with to an ending, the newest first, one entry each;
      *     - ending: string, the ending of the student's last talk with this character ('' for none);
      *     - next: the next open main task, for a guide only: ['title' => , 'target' => id or '', 'name' => its person, thing or
@@ -121,14 +121,15 @@ final class story {
      *
      * @param array $scenes
      * @param string[] $held ids
-     * @return array[] {name, text}
+     * @return array[] {id, name, text}
      */
     private static function carries(array $scenes, array $held): array {
         $items = array_column(room_items::of_scenes($scenes), null, 'id');
         $out = [];
         foreach ($held as $id) {
             if (isset($items[$id])) {
-                $out[] = ['name' => (string)($items[$id]['name'] ?? ''), 'text' => (string)($items[$id]['text'] ?? '')];
+                $out[] = ['id' => $id, 'name' => (string)($items[$id]['name'] ?? ''),
+                    'text' => (string)($items[$id]['text'] ?? '')];
             }
         }
         return $out;

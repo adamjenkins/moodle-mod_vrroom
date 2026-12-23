@@ -505,7 +505,7 @@ final class host_test extends \advanced_testcase {
         $this->assertTrue($this->browser_says($fx, (int)$attempt->id, 'c-other-Told'));
         $story = host::story($fx->cm, 'c-officer', $attempt);
         $this->assertSame(['Hear Ana out', 'Find the vase', 'A side task'], $story['done']);
-        $this->assertSame([['name' => 'A coin', 'text' => 'Silver.']], $story['carries']);
+        $this->assertSame([['id' => 'coin', 'name' => 'A coin', 'text' => 'Silver.']], $story['carries']);
         $this->assertSame([['name' => 'Ana', 'ending' => 'Told']], $story['met']);
         $this->assertSame(['Tell the officer', true], [$story['next']['title'], $story['next']['self']]);
         $this->assertFalse($story['waits']);
