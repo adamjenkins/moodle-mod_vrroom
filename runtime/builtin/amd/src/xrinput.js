@@ -219,6 +219,9 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         return head;
     };
 
+    // Where the headset has the head, in the rig's space: {position, quaternion} as of the last frame, or null before the first.
+    let worn = null;
+
     // Point a raycaster along a controller's ray.
     const aim = (entry, far) => {
         entry.controller.updateMatrixWorld(true);
@@ -540,6 +543,12 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
          * @param {number|null} yawdeg Yaw in degrees, or null to keep the facing.
          */
         moveHeadTo(position, yawdeg) {
+            // A room made ready sets the camera as on a screen (controls.js setBounds()): the head is where it was worn last.
+            if (worn) {
+                camera.position.copy(worn.position);
+                camera.quaternion.copy(worn.quaternion);
+                camera.updateMatrix();
+            }
             if (yawdeg !== null && yawdeg !== undefined && Number.isFinite(Number(yawdeg)) && camera) {
                 const dir = camera.getWorldDirection(new THREE.Vector3());
                 const current = Math.atan2(-dir.x, -dir.z);
@@ -609,6 +618,9 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         update(dt) {
             if (disposed || !(dt >= 0)) {
                 return;
+            }
+            if (camera) {
+                worn = {position: camera.position.clone(), quaternion: camera.quaternion.clone()};
             }
             followFloor(dt);
             const pointed = [];

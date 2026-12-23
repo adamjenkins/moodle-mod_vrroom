@@ -201,3 +201,32 @@ test('only to be seen: a model no task, no rule\'s cause and no talk asks about;
             {id: 's', on: {on: 'event', verb: 'interacted', type: 'object', id: 'wire'}, actions: []}]};
     assert.deepEqual(scenery(doc, graph), ['light', 'book']);
 });
+
+test('bug: who has really turned round or stepped aside is put where the next room says all the same, facing its way', () => {
+    const renderer = fakeRenderer();
+    const rig = new THREE.Group();
+    const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 300);
+    rig.add(camera);
+    // What three.js does before each picture: the headset's own place and turn go onto the camera.
+    const worn = () => {
+        camera.position.set(0.5, 1.65, 0.3);
+        camera.rotation.set(-0.1, 3, 0, 'YXZ');
+        rig.updateMatrixWorld(true);
+    };
+    const input = createXrInput(THREE, renderer, rig, {camera: camera, getTargets: () => [], getBlockers: () => []});
+    worn();
+    input.update(1 / 72);
+    // The next room is made ready: controls.js setBounds() puts rig and camera as on a screen (apply()).
+    rig.position.set(1, 0, 1);
+    rig.rotation.set(0, 0, 0);
+    camera.position.set(0, 1.6, 0);
+    camera.rotation.set(0, 0, 0, 'YXZ');
+    rig.updateMatrixWorld(true);
+    input.moveHeadTo([2, 0, -0.1], -16);
+    worn();
+    const head = camera.getWorldPosition(new THREE.Vector3());
+    const dir = camera.getWorldDirection(new THREE.Vector3());
+    assert.ok(Math.abs(Math.atan2(-dir.x, -dir.z) * 180 / Math.PI + 16) < 0.01, 'looks the way it says');
+    assert.ok(Math.hypot(head.x - 2, head.z + 0.1) < 0.001, 'stands where it says: ' + head.toArray().map((v) => v.toFixed(2)));
+    input.dispose();
+});
