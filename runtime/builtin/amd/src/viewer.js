@@ -88,6 +88,7 @@ import {createSelfView} from 'vrroomruntime_builtin/selfview';
 import {createPointer} from 'vrroomruntime_builtin/pointer';
 import {createStations} from 'vrroomruntime_builtin/stations';
 import {layoutKey, spreadOffset} from 'vrroomruntime_builtin/spawn';
+import {createUnderfoot} from 'vrroomruntime_builtin/underfoot';
 import {region, plainText, announce, clearMessage, startScene, showStageNotice, closeStageNotice, zoneContains}
     from 'vrroomruntime_builtin/util';
 import {showLoading, previewUrlOf} from 'vrroomruntime_builtin/loading';
@@ -1214,6 +1215,21 @@ const run = (p) => { // eslint-disable-line complexity
         return true;
     };
 
+    // Places whose task opened under the visitor's feet: the visit waits for their next step.
+    let herenotice = '';
+    const underfoot = createUnderfoot({
+        say: (title, zoneid) => {
+            getString('taskunderfoot', 'vrroomruntime_builtin', plainText(title || '')).then((text) => {
+                if (!stopped && underfoot.waits(zoneid)) {
+                    herenotice = text;
+                    notify(text, 'info');
+                }
+                return undefined;
+            }).catch((error) => Log.debug(error));
+        },
+        hush: () => unnotify(herenotice),
+    });
+
     // Zones the player is in, and leaving them all (room change, XR mode change).
     const leaveZones = () => {
         inside.forEach((zoneid) => {
@@ -1224,6 +1240,7 @@ const run = (p) => { // eslint-disable-line complexity
         inside.clear();
         enteredrecorded.clear();
         awaiting.clear();
+        underfoot.clear();
         instantzones.clear();
     };
 
@@ -4305,9 +4322,12 @@ const run = (p) => { // eslint-disable-line complexity
             if (isinside && !inside.has(zone.id)) {
                 inside.add(zone.id);
                 arriveInZone(zone);
+            } else if (isinside && underfoot.stepped(zone.id, p)) {
+                arriveInZone(zone);
             } else if (!isinside && inside.has(zone.id)) {
                 inside.delete(zone.id);
                 awaiting.delete(zone.id);
+                underfoot.drop(zone.id);
                 if (enteredrecorded.has(zone.id)) {
                     enteredrecorded.delete(zone.id);
                     session.record('exited', 'zone', zone.id, sceneid());
@@ -4948,7 +4968,7 @@ const run = (p) => { // eslint-disable-line complexity
                 xrstatus.classList.add('d-none');
             }
         }
-        // A zone unlocked while the walker stands in it is entered now. Where the walker stands is
+        // A zone unlocked while the walker stands in it is entered with their next step (underfoot.js). Where they stand is
         // read again: this message can arrive in the middle of testZones (entering one zone unlocks
         // the next), when the set of zones the walker is in is not up to date yet, and a teleport
         // must not credit a zone left behind.
@@ -4960,8 +4980,12 @@ const run = (p) => { // eslint-disable-line complexity
             }
             const zone = zonesOf(current.doc).find((z) => z.id === objective.zone);
             if (zone && zoneContains(zone, point)) {
-                // A station's zone waits for the deliberate act, as on walking in.
-                arriveInZone(zone);
+                // A station's zone waits for the deliberate act, as on walking in; in a photo room nobody can step.
+                if (stations.isStationZone(zone.id) || isPanorama()) {
+                    arriveInZone(zone);
+                } else {
+                    underfoot.wait(zone.id, objective.title, point);
+                }
             }
         });
         deliveries.effects(message.effects);
