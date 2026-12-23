@@ -32,6 +32,20 @@ const listOf = (value) => (Array.isArray(value) ? value.filter((v) => v && typeo
 export const GUIDE_KEYS = Object.freeze(['guideask', 'guidenext', 'guidenextat', 'guidenextwith', 'guidenextroom']);
 
 /**
+ * The thing a task's target is: the target itself, or the machine whose goal it is ("pizza-machine-goal-g3", the event a
+ * machine sends when a goal of its is reached: exhibit.js eventId()). What really has such an id keeps it.
+ *
+ * @param {string|null} target The task's target.
+ * @param {Object[]} things A room's things ({id, kind}).
+ * @returns {Object|null}
+ */
+export const thingOf = (target, things) => {
+    const id = String(target || '');
+    return things.find((thing) => String(thing.id) === id)
+        || things.find((thing) => thing.kind === 'exhibit' && id.startsWith(`${thing.id}-goal-`)) || null;
+};
+
+/**
  * The person, thing or place a task is done with.
  *
  * @param {Object[]} scenes The activity's rooms.
@@ -47,7 +61,7 @@ const whereOf = (scenes, task) => {
         for (const scene of scenes) {
             const found = listOf(scene.characters).find((c) => String(c.id) === id)
                 || listOf(scene.characters).find((c) => String(c.id) === person)
-                || listOf(scene.interactables).concat(listOf(scene.zones)).find((t) => String(t.id) === id);
+                || thingOf(id, listOf(scene.interactables).concat(listOf(scene.zones)));
             if (found) {
                 return {target: String(found.id), name: String(found.name || ''), scene: scene};
             }
