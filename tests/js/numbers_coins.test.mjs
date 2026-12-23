@@ -88,7 +88,8 @@ test('the open whole shows where the target ends, to the hundredth, in the whole
 /**
  * The machine as it is drawn, in Node (its pictures of figures are not painted).
  *
- * @returns {Object} {boxes(values) → every box drawn [{x0, x1, y0, y1, back, front}], dispose()}
+ * @returns {Object} {boxes(values, seconds) → every box drawn [{x0, x1, y0, y1, back, front}], at once, or that many seconds
+ *     after the last time, films(from, to) → what is seen on the way, a frame each 1/60 s: {cells, plates}, dispose()}
  */
 const drawn = () => {
     const pen = new Proxy({}, {get: (t, k) => (k === 'measureText' ? () => ({width: 10}) : () => undefined), set: () => true});
@@ -97,9 +98,18 @@ const drawn = () => {
     const machine = create(THREE, {parent, kit: createKit(THREE)});
     const matrix = new THREE.Matrix4();
     const [middle, turn, size] = [new THREE.Vector3(), new THREE.Quaternion(), new THREE.Vector3()];
-    return {
-        boxes(values) {
-            machine.draw(at(values), 0, true, {});
+    const it = {
+        films(from, to) {
+            it.boxes({amount: from});
+            return Array.from({length: 180}, () => {
+                const list = it.boxes({amount: to}, 1 / 60).filter((b) => b.back > 0);
+                const deep = (depth) => list.filter((b) => Math.abs(b.front - b.back - depth) < 1e-6);
+                // Pieces of the open whole are 36 mm deep, wholes 40 mm.
+                return {cells: deep(0.036), plates: deep(0.04)};
+            });
+        },
+        boxes(values, seconds = 0) {
+            machine.draw(at(values), seconds, seconds === 0, {});
             const list = [];
             parent.traverse((o) => {
                 for (let k = 0; o.isInstancedMesh && o.geometry.type === 'BoxGeometry' && k < o.count; k++) {
@@ -111,11 +121,13 @@ const drawn = () => {
             });
             return list;
         },
+        handles: machine.handles,
         dispose() {
             machine.dispose();
             delete globalThis.document;
         },
     };
+    return it;
 };
 
 test('the last hundredth of the bar is always seen: no line, mark or pin stands before it', () => {
@@ -146,4 +158,61 @@ test('the last hundredth of the bar is always seen: no line, mark or pin stands 
     });
     machine.dispose();
     assert.deepEqual(hidden, []);
+});
+
+/** @var {number} A cell of the open whole (m); one that lies alone is smaller, ten that are a tenth touch. */
+const CELL = 0.057;
+const middle = (b) => [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2];
+const single = (b) => b.y1 - b.y0 < CELL * 0.95;
+
+test('a notch of the ones wheel is one whole that comes from its wheel, not a hundred hundredths', () => {
+    const machine = drawn();
+    const more = machine.films(300, 400);
+    assert.equal(Math.max(...more.map((f) => f.cells.length)), 0, 'the open whole stays empty');
+    assert.deepEqual([...new Set(more.map((f) => f.plates.length))], [4], 'the fourth whole is there from the first frame on');
+    const [x, y] = middle(more[0].plates[3]);
+    assert.ok(x < -0.5 && y < 1.2, `it comes up from the ones wheel: ${x.toFixed(2)}, ${y.toFixed(2)}`);
+    const less = machine.films(400, 300);
+    assert.equal(Math.max(...less.map((f) => f.cells.length)), 0, 'and empty backwards');
+    const last = less.filter((f) => f.plates.length === 4).at(-1).plates[3];
+    assert.ok(middle(last)[0] < -0.5 && middle(last)[1] < 1.3, 'it goes back down to its wheel');
+    assert.equal(less.at(-1).plates.length, 3);
+    // With something in the open whole: that stays as it is.
+    const beside = machine.films(275, 375);
+    assert.deepEqual([...new Set(beside.map((f) => f.cells.length))], [beside.at(-1).cells.length], '0.75 lies there all the time');
+    machine.dispose();
+});
+
+test('a notch of the tenths wheel is one tenth, not ten hundredths; one of the hundredths wheel is one hundredth', () => {
+    const machine = drawn();
+    [[340, 350], [350, 340], [345, 355], [355, 345]].forEach(([from, to]) => {
+        const loose = machine.films(from, to).map((f) => f.cells.filter(single).length);
+        assert.deepEqual([...new Set(loose)], [to % 10], `${from} to ${to}: only its own hundredths lie alone`);
+    });
+    const film = machine.films(341, 342);
+    assert.deepEqual([...new Set(film.map((f) => f.cells.filter(single).length))], [2]);
+    machine.dispose();
+});
+
+test('carrying: what fills the open whole leaves it as a whole, and a whole that is broken up goes into it', () => {
+    const machine = drawn();
+    [[395, 405], [399, 400]].forEach(([from, to]) => {
+        const start = machine.films(from, to).find((f) => f.plates.length === 4);
+        assert.ok(middle(start.plates[3])[0] > 0.3, `${from} to ${to}: out of the open whole`);
+    });
+    const broken = machine.films(300, 290).filter((f) => f.plates.length === 3).at(-1);
+    assert.ok(middle(broken.plates[2])[0] > 0.3, '3.00 to 2.90: into the open whole');
+    machine.dispose();
+});
+
+test('the wheels: the front up is more, a tenth of a turn a notch, worth a one, a tenth, a hundredth', () => {
+    const machine = drawn();
+    assert.deepEqual(machine.handles.map((h) => [h.param, h.kind, h.step]), [100, 10, 1].map((step) => ['amount', 'turn', step]));
+    machine.handles.forEach((h) => {
+        assert.ok(Math.abs(h.travel * 10 - 2 * Math.PI) < 1e-9);
+        // Where the front of the wheel goes as the hand turns it by a notch.
+        const front = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(...h.axis), h.travel);
+        assert.ok(front.y > 0.5, 'up');
+    });
+    machine.dispose();
 });

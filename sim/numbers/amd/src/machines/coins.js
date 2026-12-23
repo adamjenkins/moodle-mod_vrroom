@@ -115,8 +115,11 @@ const SIZE = Object.freeze({
     sign: {y: 2.09, wide: 0.86, high: 0.24},
 });
 
-/** @var {Object} How it moves: notches a second the pieces and the wheels follow, seconds a whole flies, cells grow together. */
-const PACE = Object.freeze({notch: 9, wheel: 14, flight: 1, fuse: 0.18});
+/**
+ * @var {Object} How it moves: notches a second the hundredths and the wheels follow, how fast the bar does (1/s), seconds a
+ *     whole flies, a tenth, cells grow together.
+ */
+const PACE = Object.freeze({notch: 9, wheel: 14, bar: 9, flight: 1, tenth: 0.45, fuse: 0.18});
 
 /** @var {string} The figures' type. */
 const FONT = '"Trebuchet MS", "Hiragino Sans", "Noto Sans", sans-serif';
@@ -410,7 +413,7 @@ export const create = (THREE, {parent, kit}) => {
     const square = keep(new THREE.PlaneGeometry(1, 1));
     const lined = keep(new THREE.MeshBasicMaterial({map: lines.texture, transparent: true}));
     const grids = boxes(THREE, square, lined, 11);
-    const cells = boxes(THREE, box, white, 200);
+    const cells = boxes(THREE, box, white, 220);
     const plates = boxes(THREE, box, kit.paint(WHEELS[0].colour), 10);
     top.add(cells.mesh, plates.mesh, grids.mesh);
 
@@ -444,32 +447,76 @@ export const create = (THREE, {parent, kit}) => {
         });
     };
 
-    // What is shown now: it follows the amount, so that one sees every piece come and go.
+    // What lies there now. What a wheel brings comes from it in one piece, a whole or a tenth, and is counted at once; only
+    // hundredths, less than a tenth of them, come one by one.
     let shown = null;
+    let known = 0;
     const flights = new Map();
+    const tenths = new Map();
     const fused = new Array(10).fill(1);
+    const long = [0, 0, 0];
     const colour = new THREE.Color();
+    const over = (i) => [W.x[i], W.y + W.radius, 0.2];
 
     /**
-     * Move the picture towards the amount, and send wholes on their way when their number changes: out of the open whole
-     * when it filled up (or back into it, to be broken up), else up from their wheel (or down to it).
+     * Send wholes on their way when their number changes: out of the open whole when it filled up (or back into it, to be
+     * broken up), else up from their wheel (or down to it).
      *
-     * @param {number} amount Hundredths.
-     * @param {number} seconds Since the last time.
+     * @param {number} before Hundredths before.
+     * @param {number} now Hundredths now.
+     * @param {boolean} filled Whether the open whole filled up or is broken up.
+     * @returns {boolean} Whether their number changed.
      */
-    const follow = (amount, seconds) => {
-        const before = shown;
-        const away = Math.abs(amount - shown);
-        // A notch of a wheel takes as long whatever it is worth; many at once go faster.
-        const worth = [100, 10, 1].find((one) => away >= one) || 1;
-        const go = PACE.notch * worth * seconds * Math.max(1, away / worth / 3);
-        shown = away <= go ? amount : shown + Math.sign(amount - shown) * go;
-        const [from, to] = [before, shown].map((one) => Math.floor(one / 100 + 1e-9));
-        const filled = away < 100 && Math.abs(amount % 100 - before % 100) > 0.5;
+    const send = (before, now, filled) => {
+        const [from, to] = [before, now].map((one) => Math.floor(one / 100 + 1e-9));
         for (let k = Math.min(from, to); k < Math.max(from, to); k++) {
-            flights.set(k, {t: 0, comes: to > from, from: filled ? [P.x, P.y, 0.05] : [W.x[0], W.y + W.radius, 0.2],
+            flights.set(k, {t: 0, comes: to > from, from: filled ? [P.x, P.y, 0.05] : over(0),
                 size: filled ? half * 2 / SIZE.whole.side : 0.4});
         }
+        return from !== to;
+    };
+
+    /**
+     * The amount has changed: its wholes and tenths come (or go) each in one piece.
+     *
+     * @param {number} amount Hundredths.
+     */
+    const bring = (amount) => {
+        const change = amount - known;
+        known = amount;
+        const wholes = Math.trunc(change / 100) * 100;
+        const rest = Math.trunc((change - wholes) / 10) * 10;
+        const held = (value) => Math.max(0, Math.min(MOST, value));
+        const before = held(shown + wholes);
+        send(shown, before, false);
+        shown = held(before + rest);
+        if (!rest) {
+            return;
+        }
+        const [from, to] = [before, shown].map((one) => Math.floor(one % 100 / 10 + 1e-9));
+        if (!send(before, shown, true)) {
+            for (let k = Math.min(from, to); k < Math.max(from, to); k++) {
+                tenths.set(k, {t: 0, comes: to > from});
+            }
+        }
+        fused.fill(1, 0, to);
+    };
+
+    /**
+     * The last hundredths come one by one; the bar grows (or shrinks) to its length, each kind of piece by itself.
+     *
+     * @param {number} seconds Since the last time.
+     */
+    const follow = (seconds) => {
+        const before = shown;
+        const away = Math.abs(known - shown);
+        const go = PACE.notch * seconds * Math.max(1, away / 3);
+        shown = away <= go ? known : shown + Math.sign(known - shown) * go;
+        send(before, shown, true);
+        [Math.floor(known / 100) * 100, Math.floor(known / 10) % 10 * 10, known % 10].forEach((goal, i) => {
+            const next = long[i] + (goal - long[i]) * (1 - Math.exp(-PACE.bar * seconds));
+            long[i] = Math.abs(goal - next) < 0.2 ? goal : next;
+        });
     };
 
     /**
@@ -507,7 +554,8 @@ export const create = (THREE, {parent, kit}) => {
     };
 
     /**
-     * Fill the open whole: ten cells grow together into a column.
+     * Fill the open whole: ten cells grow together into a column; a tenth that comes from its wheel is a column already, and its
+     * place is kept free for it.
      *
      * @param {number} rest Hundredths in it (0 to 100, also between two).
      * @param {number} target How many of its cells belong to what is to be matched: they show behind.
@@ -522,7 +570,24 @@ export const create = (THREE, {parent, kit}) => {
         for (let column = 0; column < 10; column++) {
             fused[column] = rest >= (column + 1) * 10 - 1e-6 ? Math.min(1, fused[column] + seconds / PACE.fuse) : 0;
         }
+        for (const [column, flight] of tenths) {
+            flight.t += seconds / PACE.tenth;
+            const go = smooth(flight.comes ? flight.t : 1 - flight.t);
+            const home = [P.x - half + (column + 0.5) * P.cell, P.y, 0.036];
+            if (flight.t >= 1) {
+                tenths.delete(column);
+            } else {
+                const at = home.map((v, axis) => over(1)[axis] + (v - over(1)[axis]) * go);
+                const size = 0.5 + 0.5 * go;
+                cells.put(n++, [at[0], at[1], at[2] + Math.sin(go * Math.PI) * 0.1], [P.cell * 0.94 * size, P.cell * 10 * size,
+                    0.036], colours.pieces[1]);
+            }
+        }
         for (let k = 0; k < Math.min(100, Math.ceil(rest - 1e-6)); k++) {
+            const flight = tenths.get(Math.floor(k / 10));
+            if (flight && flight.comes) {
+                continue;
+            }
             const together = smooth(fused[Math.floor(k / 10)]);
             const grown = Math.min(1, rest - k);
             cells.put(n++, middle(k, 0.036), [P.cell * (0.8 + 0.14 * together) * grown, P.cell * (0.8 + 0.2 * together) * grown,
@@ -539,8 +604,8 @@ export const create = (THREE, {parent, kit}) => {
      * @param {Object} v {start, first, target, within}, clean
      */
     const layBars = (v) => {
-        const ones = Math.floor(shown / 100 + 1e-9) * 100;
-        const tenths = Math.floor(shown / 10 + 1e-9) * 10;
+        const ones = long[0];
+        const upto = ones + long[1];
         let n = 0;
         const piece = (from, to, y, ink) => {
             if (to - from > 1e-3) {
@@ -548,11 +613,11 @@ export const create = (THREE, {parent, kit}) => {
             }
         };
         piece(0, ones, B.y, colours.pieces[0]);
-        piece(ones, tenths, B.y, colours.pieces[1]);
-        piece(tenths, shown, B.y, colours.pieces[2]);
+        piece(ones, upto, B.y, colours.pieces[1]);
+        piece(upto, upto + long[2], B.y, colours.pieces[2]);
         piece(0, v.first, B.second, colours.first);
         piece(v.first, v.target, B.second, colours.second);
-        for (let k = 100; k <= ones; k += 100) {
+        for (let k = 100; k <= ones + 1e-6; k += 100) {
             lying.put(n++, [along(k) - 0.002, B.y, 0.031], [0.004, B.high * 1.02, 0.053], colours.dark);
         }
         if (v.target) {
@@ -589,10 +654,14 @@ export const create = (THREE, {parent, kit}) => {
             const dt = Math.max(0, Math.min(0.1, Number(seconds) || 0));
             if (still || shown === null) {
                 shown = amount;
+                known = amount;
                 flights.clear();
+                tenths.clear();
                 fused.fill(1);
+                [long[0], long[1], long[2]] = [Math.floor(amount / 100) * 100, Math.floor(amount / 10) % 10 * 10, amount % 10];
             } else {
-                follow(amount, dt);
+                bring(amount);
+                follow(dt);
             }
             const figures = digits(amount);
             const nought = amount === MOST ? '10' : '0';
