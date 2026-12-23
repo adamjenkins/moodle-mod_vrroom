@@ -783,6 +783,29 @@ test('bug: the whole avatar with a wall close behind never fills the view: see-t
     assert.equal(await shown(0.9, 'noclip', 16 / 9), 1);
 });
 
+test('the own avatar hidden by a wall close behind comes back within a second of a step forwards', async() => {
+    // The Element Hotel's start point (2026-12-24): the wall right behind, the whole-avatar view.
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.7, 0.2), new THREE.MeshStandardMaterial());
+    const f = make({follow: 3});
+    f.avatar.group.add(mesh);
+    Object.assign(f.state, {movement: 'walk', obstacles: [wall(0.9)]});
+    f.view.update(1000);
+    await wait();
+    let now = 1016;
+    const run = (frames) => {
+        for (let i = 0; i < frames; i++) {
+            f.view.update(now += 16);
+        }
+        return f.avatar.group.visible ? mesh.material.opacity : 0;
+    };
+    assert.equal(run(120), 0, 'hidden at the wall');
+    f.state.feet = [0, 0, -2.4];
+    assert.equal(run(63), 1, 'three steps on: there, and solid');
+    f.state.feet = [0, 0, 0];
+    assert.equal(run(120), 0, 'back at the wall: out of the way again');
+    f.view.dispose();
+});
+
 test('bug: over the shoulder on an upright phone, a wall behind: the own avatar goes see-through as it covers more', async() => {
     const shown = async(back) => {
         const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.7, 0.2), new THREE.MeshStandardMaterial());
@@ -870,6 +893,59 @@ for (const level of [1, 2, 3]) {
             assert.ok(camera.position.distanceTo(there) < 0.01, 'and it stays there');
             f.view.dispose();
         });
+}
+
+for (const [fps, most] of [[60, 2], [10, 2], [2, 4]]) {
+    test(`bug: with ${fps} pictures a second the camera is past the post within ${most} s of standing still`, async() => {
+        // It looked six rays a picture, however long the picture took: 3.6 s on a slow phone, 15 s at two (2026-12-24).
+        const f = make({follow: 1});
+        const things = [post(0.1, 0.72)];
+        f.view.update(1000);
+        await wait();
+        let now = 1016;
+        f.view.update(now);
+        f.state.obstacles = things;
+        const camera = f.view.camera();
+        const head = new THREE.Vector3(0, 1.6, 0);
+        for (let i = 0; i < most * fps; i++) {
+            f.view.update(now += 1000 / fps);
+        }
+        const share = covered(camera, things, camera.position.distanceTo(head));
+        assert.ok(share < 0.06, `${share.toFixed(2)} of the view`);
+        f.view.dispose();
+    });
+}
+
+for (const fps of [60, 10]) {
+    test(`bug: among several posts the camera chooses once and moves over without a jump (${fps} pictures a second)`, async() => {
+        // Places that are all a little covered must not take turns; and gliding past a second post the camera sprang 0.7 m
+        // forwards, as for a wall, and glided back.
+        const groves = [[[0.1, 0.72], [0.45, 0.8]], [[0.1, 0.72], [-0.2, 0.8], [0.45, 0.8]],
+            [[0.1, 0.72], [0.35, 0.72], [0.6, 0.72], [-0.15, 0.72], [-0.4, 0.72]], [[0.25, 1], [-0.1, 0.6]],
+            [[0.1, 0.5], [0.5, 1.1], [-0.3, 0.9], [0.9, 0.7]]];
+        for (const [n, grove] of groves.entries()) {
+            const f = make({follow: 1});
+            f.view.update(1000);
+            await wait();
+            let now = 1016;
+            f.view.update(now);
+            f.state.obstacles = grove.map(([x, z]) => post(x, z));
+            const camera = f.view.camera();
+            let last = camera.position.clone();
+            let [jump, way] = [0, 0];
+            for (let i = 0; i < 23 * fps; i++) {
+                f.view.update(now += 1000 / fps);
+                const step = camera.position.distanceTo(last);
+                // The posts come out of nowhere in the first picture: that one may bring the camera in at once.
+                jump = Math.max(jump, i < fps / 4 ? 0 : step);
+                way += i >= 3 * fps ? step : 0;
+                last = camera.position.clone();
+            }
+            f.view.dispose();
+            assert.ok(jump < (fps === 60 ? 0.08 : 0.32), `posts ${n}: ${jump.toFixed(2)} m in one picture`);
+            assert.ok(way < 0.03, `posts ${n}: ${way.toFixed(2)} m to and fro in 20 s`);
+        }
+    });
 }
 
 test('a post beside a fence stands out above it; things as wide as a wall do not count', () => {

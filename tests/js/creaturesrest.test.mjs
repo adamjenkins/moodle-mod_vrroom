@@ -222,6 +222,40 @@ test('bug: an animal put where no floor is (a fountain) goes to the nearest floo
     assert.ok(far > 1, `and it goes about: ${far.toFixed(1)} m`);
 });
 
+test('bug: an animal put on something solid stays there; in water, in the air or inside something it is moved', async() => {
+    // The first cure of the fountain moved a cat from the table it was put on to the floor beside it (2026-12-24).
+    const box = (name, [x, y, z], [w, h, d], material = name) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({name: material}));
+        mesh.name = name;
+        mesh.position.set(x, y, z);
+        mesh.updateMatrixWorld(true);
+        return mesh;
+    };
+    const things = [box('table', [-3, 0.72, -3], [1.4, 0.06, 1]), box('leg', [-3, 0.35, -3], [0.1, 0.7, 0.1]),
+        box('basin', [3, 0.2, -3], [2, 0.4, 2]), box('pool', [3, 0.41, -3], [1.8, 0.02, 1.8], 'water'),
+        box('cupboard', [-3, 1, 3], [1.2, 2, 1.2]), box('shelf', [-3, 0.9, 3], [1.1, 0.04, 1.1])];
+    const root = new THREE.Group();
+    const creatures = createCreatures(THREE, {loader: {}, obstacles: () => things,
+        loadModel: (bird) => Promise.resolve(bird ? birds : beasts), people: () => [{id: 'me', pos: [-3, 0, -1.8]}]});
+    creatures.setRoom(root, {environment: {levels: [{y: 0}]}, creatures: [{kind: 'cat', position: [-3, 0.75, -3]},
+        {kind: 'dog', position: [3, 0.42, -3]}, {kind: 'dog', position: [0, 1.2, 0]},
+        {kind: 'cat', position: [-3, 0.92, 3]}]}, HANDLE);
+    for (let i = 0; i < 300 && !(creatures.list().length && creatures.path([4, 0, 2], [4, 0, 4])); i++) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    creatures.update(0.05, 50);
+    const [table, water, air, inside] = creatures.list().map((c) => c.position);
+    assert.deepEqual(table, [-3, 0.75, -3], 'the cat is on the table');
+    assert.equal(water[1], 0, 'the dog is out of the water');
+    assert.equal(air[1], 0, 'the dog in the air is on the floor');
+    assert.equal(inside[1], 0, 'the cat is out of the cupboard');
+    assert.ok(Math.abs(inside[0] + 3) > 0.6 || Math.abs(inside[2] - 3) > 0.6, `and beside it: ${inside}`);
+    for (let i = 2; i < 6000; i++) {
+        creatures.update(0.05, i * 50);
+        assert.deepEqual(creatures.list()[0].position, [-3, 0.75, -3], 'it stays there, whoever comes near');
+    }
+});
+
 /**
  * Animals of the scene's own in a room, once they are there and have ways to go.
  *
