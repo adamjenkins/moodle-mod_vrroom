@@ -90,6 +90,9 @@ final class graph_validator {
     /** @var bool Such a walk can be a hesitating one, at half the pace (slow). */
     public const WALKS_SLOWLY = true;
 
+    /** @var bool An action that waits for somebody (after) waits for what they say as well, not only for their walk. */
+    public const WAITS_FOR_WORDS = true;
+
     /** @var string[] The actions the page can keep back for some seconds: what a student sees, hears or is told. */
     public const DELAYED = ['show', 'hide', 'give', 'take', 'teleport', 'play_media', 'open_question', 'say', 'sound', 'light',
         'scale', 'turn'];
