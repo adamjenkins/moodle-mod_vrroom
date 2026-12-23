@@ -1786,15 +1786,10 @@ const run = (p) => { // eslint-disable-line complexity
             director.arrive();
             return Promise.resolve();
         }
+        const doc = scenes.find((s) => s.id === targetscene) || insideDocs.get(targetscene);
         // Leaving the room while something waits its seconds (late.js): it is done now. A move among it is the way to go: its
         // rule may fire only once, so dropping it could leave the visitor behind for good.
-        const move = session.late.move();
-        session.late.now();
-        if (move !== null) {
-            return switching || Promise.resolve();
-        }
-        const doc = scenes.find((s) => s.id === targetscene) || insideDocs.get(targetscene);
-        if (!doc || switching) {
+        if (session.late.leave(!!doc) || !doc || switching) {
             return switching || Promise.resolve();
         }
         const pending = new Pending('vrroomruntime_builtin/viewer:room');

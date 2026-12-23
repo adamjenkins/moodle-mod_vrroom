@@ -57,7 +57,8 @@ const isMove = (effect) => effect.do === 'teleport' && !effect.character;
  * @param {Object} [timers] {set(fn, ms), clear(id)}: the clock, for tests.
  * @returns {Object} {keep(effects, sets, held) → the effects to do at once, begin(), waits(effect),
  *     before(set, ids) → ids as they were,
- *     places(places) → where moved people stand as they were, move() → where a waiting move leads or null, now(), forget(),
+ *     places(places) → where moved people stand as they were, move() → where a waiting move leads or null, leave(there), now(),
+ *     forget(),
  *     walks(fn): a view that shows people walking says so, holds(fn): and whether its room is not seen yet,
  *     arrived(): some of them may have come to the end}
  */
@@ -217,6 +218,21 @@ export const createLate = (due, timers = {set: (fn, ms) => window.setTimeout(fn,
         move() {
             const last = waiting.filter((entry) => isMove(entry.effect)).pop();
             return last ? last.effect.target : null;
+        },
+
+        /**
+         * The student goes to another room: what waits is done now. A move among it is the way to go, since its rule may
+         * fire only once.
+         *
+         * @param {boolean} there Whether that room is there; if not they stay, and everything goes on waiting.
+         * @returns {boolean} Whether a move that waited took them elsewhere.
+         */
+        leave(there) {
+            const moves = there && this.move() !== null;
+            if (there) {
+                this.now();
+            }
+            return moves;
         },
 
         /** Everything that waits is done now, in silence; of several moves the last. */
