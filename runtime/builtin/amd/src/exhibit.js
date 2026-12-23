@@ -2904,6 +2904,15 @@ export const createExhibits = (THREE, env) => {
         get: (id) => exhibits.get(id) || null,
 
         /**
+         * The machines of the room that can be worked by hand now (workview.js keeps the one worked at free).
+         *
+         * @returns {Object[]} [{id, parent (its frame), handles, size ([w, h, d], m), front (how far off its ring is, m)}]
+         */
+        machines: () => Array.from(exhibits.values()).filter((x) => isWorked(x) && x.machine.shown())
+            .map((x) => ({id: x.id, parent: x.sim.parent, handles: x.machine.handles, size: x.ex.size || [1, 1, 1],
+                front: x.viewDistance || 1.7})),
+
+        /**
          * Whether an exhibit is a machine with a handle that a mouse or finger can take from here.
          *
          * @param {string} id The item id.

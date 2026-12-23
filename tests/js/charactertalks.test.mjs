@@ -355,6 +355,24 @@ test('a ring lies under the one who listens, and only while they do', async() =>
     assert.equal(ring.visible, false);
 });
 
+test('the bubble of somebody behind a wall or out of the picture never points at whoever stands before them', async() => {
+    // The vet's: the parrot called from the next room, and its bubble pointed at the receptionist before the wall.
+    let isOpen = false;
+    const pointsAt = async(at) => {
+        const room = await roomOf([person('gwen', [0, 0, -2]), person('biscuit', at)], {seesPast: () => isOpen});
+        room.c.warn('biscuit', 'Since Wednesday!', '');
+        room.frames(100);
+        assert.equal(room.who(), 'Biscuit');
+        const tail = room.stage.querySelector('.vrroom-npc-tail');
+        return tail.classList.contains('d-none') ? '' : tail.dataset.side;
+    };
+    assert.equal(await pointsAt([0, 0, -4]), '', 'behind the wall, straight ahead');
+    assert.equal(await pointsAt([1.5, 0, 1]), 'right', 'behind the visitor, to their right');
+    assert.equal(await pointsAt([-3, 0, -1]), 'left', 'out of the picture on the left');
+    isOpen = true;
+    assert.notEqual(await pointsAt([0, 0, -4]), '', 'in sight');
+});
+
 test('the bubble points at the head from the edge that faces it', () => {
     const box = {left: 100, top: 100, width: 200, height: 80};
     assert.deepEqual(tailSide({x: 210, y: 230}, box), {side: 'bottom', left: 110, top: 80});

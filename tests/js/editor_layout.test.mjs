@@ -282,6 +282,23 @@ test('bug: people come inside smaller surroundings with everything else, and go 
     assert.ok(back.restored.includes(pia));
 });
 
+test('the spots a walker looks at move with the walk and come back with it; what is looked at by its id stays', () => {
+    const scene = peopledRoom();
+    const bea = scene.characters[2];
+    const {max} = boundsOf(scene);
+    bea.routine.stops = [{do: 'reach', look: [max[0], 1.8, max[2]]}, {look: 'pia'}];
+    const before = withoutRoom(scene);
+    const go = trying(scene);
+    go('kitchen');
+    const small = boundsOf(scene);
+    const look = bea.routine.stops[0].look;
+    assert.ok(look[0] <= small.max[0] && look[2] <= small.max[2], `${look}`);
+    assert.equal(look[1], 1.8, 'the height stays');
+    assert.deepEqual(bea.routine.stops[1], {look: 'pia'});
+    go('gallery');
+    assert.deepEqual(scene.characters, before.characters);
+});
+
 test('a person the teacher put somewhere else in the new surroundings stays there', () => {
     const scene = peopledRoom();
     const go = trying(scene);

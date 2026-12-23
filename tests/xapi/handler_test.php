@@ -470,6 +470,33 @@ final class handler_test extends \advanced_testcase {
     }
 
     /**
+     * Nobody talks to somebody without a conversation: a statement that says so is refused.
+     *
+     * @return void
+     */
+    public function test_a_silent_person_is_not_talked_to(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $fx->vrroom->id], '*', IGNORE_MULTIPLE);
+        $scene = json_decode($row->scenejson, true);
+        $scene['characters'] = [
+            ['id' => 'ann', 'name' => 'Ann', 'place' => ['position' => [1, 0, 1]],
+                'dialogue' => ['start' => 'a', 'lines' => ['a' => ['text' => 'Hello.']]]],
+            ['id' => 'jogger', 'name' => 'Jogger', 'place' => ['position' => [2, 0, 1]], 'passing' => 'I must go!'],
+        ];
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+        [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id);
+        $this->setUser($fx->student);
+        $say = fn(string $who) => $this->statement($fx->student, 'interacted', iri::for_object(
+            (int)$fx->cm->id,
+            'object',
+            $fx->sceneid,
+            $who
+        ), (int)$attempt->id);
+        $this->assertSame([true, false], handler::create('mod_vrroom')->process_statements([$say('ann'), $say('jogger')]));
+    }
+
+    /**
      * Core refuses a statement whose actor is not the current user.
      *
      * @return void

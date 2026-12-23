@@ -275,6 +275,9 @@ final class scene_formatter {
             }
             unset($character['persona'], $character['goal']);
             $character['name'] = self::plain((string)($character['name'] ?? ''), $context);
+            if (array_key_exists('passing', $character)) {
+                $character['passing'] = is_string($character['passing']) ? self::plain($character['passing'], $context) : '';
+            }
             $lines = $character['dialogue']['lines'] ?? [];
             if (is_array($lines)) {
                 foreach ($lines as $id => $line) {

@@ -50,7 +50,7 @@ final class checker {
     private const AI_EFFORT = 'effort';
 
     /** @var string The checker's version: a change of what it reports changes this (cached results are keyed by it). */
-    const VERSION = '2026122301';
+    const VERSION = '2026122401';
 
     /** @var int Most story states walked before the checker stops and says so. */
     const MAX_STATES = 20000;
@@ -147,6 +147,7 @@ final class checker {
         $checker->check_groups();
         $checker->check_tours();
         $checker->check_hidden_tasks();
+        $checker->check_silent();
         $checker->check_moves();
         $checker->walk();
         $order = ['error' => 0, 'warning' => 1, 'notice' => 2];
@@ -257,6 +258,7 @@ final class checker {
                         ? $character['place']['position'] : null,
                     'name' => self::text($character['name'] ?? $character['id']),
                     'start' => $character['dialogue']['start'] ?? null, 'lines' => $lines,
+                    'silent' => room_characters::is_silent($character),
                     'tour' => is_array($character['tour'] ?? null) ? $character['tour'] : null,
                     // A seat is the place's spot; the routine of a seated person may say stand (characters.js placeOf()).
                     'stands' => ($character['routine']['kind'] ?? 'stand') === 'stand'
@@ -1496,6 +1498,30 @@ final class checker {
     private function check_hidden_tasks(): void {
         foreach (array_intersect($this->required, $this->hidden) as $id) {
             $this->problem('task_hidden', 'warning', ['task' => $this->task_name($id)], [['objective', $id]]);
+        }
+    }
+
+    /**
+     * Tasks to talk to somebody who has no conversation, and rules that start with such a talk: nobody can do the ones or
+     * set off the others.
+     */
+    private function check_silent(): void {
+        foreach ($this->objectives as $id => $objective) {
+            $target = ($objective['type'] ?? '') === 'interact' ? ($objective['target'] ?? null) : null;
+            $character = is_string($target) ? ($this->characters[$target] ?? null) : null;
+            if ($character !== null && $character['silent']) {
+                $a = ['task' => $this->task_name((string)$id), 'person' => $character['name']];
+                $this->problem('task_silent', 'error', $a, [['objective', $id], ['person', $target]]);
+            }
+        }
+        foreach ($this->rules as $rule) {
+            $fact = (string)$this->trigger_fact($rule['on'] ?? null);
+            $target = str_starts_with($fact, 'u:') ? substr($fact, 2) : '';
+            if (!empty($this->characters[$target]['silent'])) {
+                $id = is_string($rule['id'] ?? null) ? $rule['id'] : '';
+                $a = ['rule' => $this->rule_name($id), 'person' => $this->characters[$target]['name']];
+                $this->problem('rule_silent', 'warning', $a, [['rule', $id], ['person', $target]]);
+            }
         }
     }
 

@@ -347,4 +347,13 @@ final class scene_formatter_test extends \advanced_testcase {
         $this->assertSame(['text' => 'Cut & look', 'by' => 'pia'], $goals[0]['hint']);
         $this->assertArrayNotHasKey('hint', $goals[1]);
     }
+
+    /**
+     * A line in passing is plain text too, and somebody silent stays without a conversation.
+     */
+    public function test_a_line_in_passing_is_plain(): void {
+        $jogger = ['id' => 'c-jogger', 'name' => 'Jogger', 'passing' => '<b>I must</b> go &amp; run'];
+        $people = scene_formatter::prepare_characters([$jogger], \context_system::instance());
+        $this->assertSame([['id' => 'c-jogger', 'name' => 'Jogger', 'passing' => 'I must go & run']], $people);
+    }
 }

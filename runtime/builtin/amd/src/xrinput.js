@@ -158,7 +158,7 @@ const wordsIn = (value, without, into) => {
 /**
  * The models of a room that are only there to be seen (the light in a doorway): no task asks for them, no rule waits for them,
  * no talk asks whether they were used, and they open and carry nothing. What a rule does to one (shows, hides, lights it) or
- * who points at it doesn't count.
+ * who points at it or looks at it on their round doesn't count.
  *
  * @param {Object} doc The room.
  * @param {Object} graph Its tasks and rules.
@@ -167,7 +167,7 @@ const wordsIn = (value, without, into) => {
 export const sceneryOf = (doc, graph) => {
     const list = (value) => (Array.isArray(value) ? value : []);
     const asked = wordsIn({objectives: (graph || {}).objectives, rules: (graph || {}).rules}, ['actions'], new Set());
-    wordsIn(list(doc.characters), ['point'], asked);
+    wordsIn(list(doc.characters), ['point', 'look'], asked);
     return list(doc.interactables).filter((item) => item.kind === 'model' && !item.opens && !item.physics && !item.content
         && !asked.has(item.id)).map((item) => item.id);
 };

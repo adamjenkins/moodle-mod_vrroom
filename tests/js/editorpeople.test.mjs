@@ -15,7 +15,8 @@
 
 /**
  * People in the room editor's 3D view (editor_people-lazy.js): each person where the room puts them (placeOf, a seat
- * by name, one person a seat), and patrol points as dots and a loop.
+ * by name, one person a seat), and patrol points as dots and a loop; the people list's changes to a walker's round and to
+ * whether somebody talks (editor_characters-lazy.js).
  * Run from the repository root: node --import ./tests/js/support/amd-names.mjs --test tests/js/editorpeople.test.mjs
  *
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -26,7 +27,10 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {peopleOf, createPeopleLayer, personOfHit} from 'mod_vrroom/editor_people-lazy';
-import {placePatrolPoint} from 'mod_vrroom/editor_characters-lazy';
+import {MAX_PASSING, ROUND_GESTURES, lookablesOf, placePatrolPoint, removePatrolPoint, setStop,
+    setTalks} from 'mod_vrroom/editor_characters-lazy';
+import {ROUND_ACTS} from 'vrroomruntime_builtin/roundmoves';
+import {STRINGS} from './support/lang-en.mjs';
 
 const THREE = await import('../../runtime/builtin/amd/src/three.js');
 const airport = JSON.parse(readFileSync(new URL('../fixtures/story/airport-cm1146.json', import.meta.url))).scenes[0];
@@ -162,4 +166,83 @@ test('a patrol point from a point clicked in the room: moved, or added at the en
     c.routine.points = [[0, 0, 0], [1, 0, 0], [2, 0, 0], [3, 0, 0], [4, 0, 0], [5, 0, 0]];
     assert.equal(placePatrolPoint(c, 6, [6, 0, 0]), false);
     assert.equal(placePatrolPoint({id: 'c2'}, 0, [1, 0, 1]), false);
+});
+
+const walker = (stops) => ({id: 'c1', routine: Object.assign({kind: 'patrol', points: [[0, 0, 0], [1, 0, 1], [2, 0, 2]], pause: 6},
+    stops ? {stops} : {})});
+
+test('what a walker does at a point is set and taken away; nothing is stored for a point where nothing is said', () => {
+    const c = walker();
+    assert.equal(setStop(c, 1, 'do', 'reach'), true);
+    assert.deepEqual(c.routine.stops, [null, {do: 'reach'}]);
+    assert.equal(setStop(c, 1, 'look', 'lamp-1'), true);
+    assert.equal(setStop(c, 2, 'look', [1.234, 0.5, -0.001]), true);
+    assert.equal(setStop(c, 0, 'pause', '2,5'), true);
+    assert.deepEqual(c.routine.stops, [{pause: 2.5}, {do: 'reach', look: 'lamp-1'}, {look: [1.23, 0.5, 0]}]);
+    setStop(c, 0, 'pause', '500');
+    assert.equal(c.routine.stops[0].pause, 120);
+    setStop(c, 0, 'pause', '0');
+    assert.equal(c.routine.stops[0].pause, 0, 'no pause is one of its own');
+    assert.equal(setStop(c, 0, 'pause', 'long'), false);
+    assert.equal(setStop(c, 3, 'do', 'reach'), false, 'no such point');
+    assert.equal(setStop(c, 0, 'say', 'Hi'), false);
+    assert.equal(setStop(c, 0, 'look', [NaN, 0, 0]), false);
+    assert.equal(setStop({id: 'c2'}, 0, 'do', 'reach'), false);
+    setStop(c, 2, 'look', '');
+    setStop(c, 1, 'look', '');
+    setStop(c, 1, 'do', '');
+    assert.deepEqual(c.routine.stops, [{pause: 0}]);
+    setStop(c, 0, 'pause', '');
+    assert.equal('stops' in c.routine, false);
+});
+
+test('a point taken out of the round takes what is done there with it; the other points keep theirs', () => {
+    const c = walker([{do: 'wipe'}, {do: 'reach'}, {do: 'bend'}]);
+    assert.equal(removePatrolPoint(c, 1), true);
+    assert.deepEqual(c.routine.points, [[0, 0, 0], [2, 0, 2]]);
+    assert.deepEqual(c.routine.stops, [{do: 'wipe'}, {do: 'bend'}]);
+    // Fewer stops than points: the points after the last stop have none.
+    const few = walker([null, {do: 'reach'}]);
+    removePatrolPoint(few, 0);
+    assert.deepEqual(few.routine.stops, [{do: 'reach'}]);
+    removePatrolPoint(few, 0);
+    assert.equal('stops' in few.routine, false);
+    assert.equal(removePatrolPoint(few, 5), false);
+    const plain = walker();
+    removePatrolPoint(plain, 0);
+    assert.equal('stops' in plain.routine, false);
+    // A point put somewhere else keeps what is done there.
+    const moved = walker([null, {do: 'reach'}]);
+    placePatrolPoint(moved, 1, [5, 0, 5]);
+    assert.deepEqual(moved.routine.stops, [null, {do: 'reach'}]);
+});
+
+test('a walker looks at the things, the other people and the zones of the room, by name', () => {
+    const scene = {interactables: [{id: 'lamp', name: 'Lamp'}, {id: 'x1'}], characters: [{id: 'c1', name: 'Theano'},
+        {id: 'c2', name: 'Milon'}], zones: [{id: 'z', name: 'Door'}]};
+    assert.deepEqual(lookablesOf(scene, 'c1'), [{id: 'lamp', name: 'Lamp'}, {id: 'x1', name: 'x1'}, {id: 'c2', name: 'Milon'},
+        {id: 'z', name: 'Door'}]);
+    assert.deepEqual(lookablesOf(null, 'c1'), []);
+});
+
+test('somebody who no longer talks has no conversation, tour or directions; one who talks again has no line in passing', () => {
+    const c = {id: 'c1', name: 'Jogger', directions: true, leads: true, guide: true, nametag: false,
+        dialogue: {start: 'a', lines: {a: {text: 'Hello', replies: [{text: 'Bye', end: 'End'}]}}},
+        tour: {along: 'own', stops: [{line: 'a'}]}};
+    setTalks(c, false);
+    assert.deepEqual(c, {id: 'c1', name: 'Jogger', nametag: false});
+    c.passing = 'I must go!';
+    setTalks(c, true, 'Hello!');
+    assert.deepEqual(c, {id: 'c1', name: 'Jogger', nametag: false, dialogue: {start: 'a', lines: {a: {text: 'Hello!'}}}});
+    setTalks(c, true, 'Something else');
+    assert.equal(c.dialogue.lines.a.text, 'Hello!', 'a conversation that is there stays');
+});
+
+test('the editor offers what the server takes, each with its words', () => {
+    const php = readFileSync(new URL('../../classes/local/scene/scene_validator.php', import.meta.url), 'utf8');
+    const list = /const ROUND_GESTURES = \[([^\]]*)\]/.exec(php)[1];
+    assert.deepEqual(Array.from(list.matchAll(/'([a-z]+)'/g), (m) => m[1]), [...ROUND_GESTURES]);
+    assert.equal(Number(/const MAX_PASSING = (\d+)/.exec(php)[1]), MAX_PASSING);
+    Object.keys(ROUND_ACTS).forEach((id) => assert.ok(STRINGS['editorroundact_' + id], id));
+    ROUND_GESTURES.forEach((id) => assert.ok(STRINGS['editorgesture_' + id], id));
 });

@@ -2405,6 +2405,8 @@ const start = (root, api, response, strings) => {
             }
             return refs.length > 0;
         },
+        tellTalkUses: (refs, name) => describeRefs(refs)
+            .then((uses) => noteString('editortalksneeded', {name: name, uses: uses})).catch(Notification.exception),
         forget: (draft, id) => forgetIds(draft, new Set([String(id)])),
         forgetTask: removeObjectiveRefs, tryTour: tourTrier(api, context.info, () => model.getDocument())});
     // The room's house rules (a zone not to walk into yet: warnings, then a reset).
@@ -2446,7 +2448,7 @@ const start = (root, api, response, strings) => {
             objective: 'vrroom-editor-logic', rule: 'vrroom-editor-logic'}[kind];
         showTab(kind === 'objective' || kind === 'rule' ? 'tasks' : 'room');
         const target = place ? region(root, place) : null;
-        // A person: open their conversation in the people list and go to it.
+        // A person: open their conversation in the people list and go to it; without one, go to their name.
         const summary = kind === 'person' && target
             ? target.querySelector(`summary[data-key="${CSS.escape(String(id))}|summary"]`) : null;
         if (summary) {
@@ -2455,7 +2457,8 @@ const start = (root, api, response, strings) => {
             summary.focus();
         } else if (target) {
             target.scrollIntoView({block: 'start'});
-            const first = target.querySelector('input, select, button, textarea');
+            const first = (kind === 'person' && target.querySelector(`[data-key="${CSS.escape(String(id))}|name"]`))
+                || target.querySelector('input, select, button, textarea');
             if (first) {
                 first.focus();
             }

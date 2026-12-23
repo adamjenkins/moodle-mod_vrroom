@@ -38,9 +38,9 @@ final class actions {
 
     /**
      * A scene without the actions this version does not know, for one that comes in from a site with a newer version (a
-     * world package, a course restore): a line keeps its words and loses the gesture, a cut scene loses the cue, and a tour
-     * whose visitors go along in a way of a newer version lets them walk on their own. Saving in the room editor still
-     * refuses them (scene_validator).
+     * world package, a course restore): a line keeps its words and loses the gesture, a cut scene loses the cue, a walker
+     * does nothing at that point of the round, and a tour whose visitors go along in a way of a newer version lets them walk
+     * on their own. Saving in the room editor still refuses them (scene_validator).
      *
      * @param array $scene The scene document.
      * @return array [the scene, the unknown names (string[], each once)]
@@ -58,6 +58,14 @@ final class actions {
         foreach (is_array($scene['characters'] ?? null) ? $scene['characters'] : [] as $i => $character) {
             if (is_array($character) && !$known($character['tour']['along'] ?? null, tours::ALONG)) {
                 $scene['characters'][$i]['tour']['along'] = 'own';
+            }
+            $stops = is_array($character) ? ($character['routine']['stops'] ?? null) : null;
+            $acts = array_merge(scene_validator::ROUND_ACTS, scene_validator::ROUND_GESTURES);
+            foreach (is_array($stops) ? $stops : [] as $n => $stop) {
+                if (is_array($stop) && !$known($stop['do'] ?? null, $acts)) {
+                    unset($stop['do']);
+                    $scene['characters'][$i]['routine']['stops'][$n] = $stop ?: null;
+                }
             }
             $lines = is_array($character) ? ($character['dialogue']['lines'] ?? null) : null;
             foreach (is_array($lines) ? $lines : [] as $id => $line) {

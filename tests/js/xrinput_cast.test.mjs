@@ -195,7 +195,8 @@ test('only to be seen: a model no task, no rule\'s cause and no talk asks about;
     const model = (id, more = {}) => ({id: id, kind: 'model', ...more});
     const doc = {interactables: [model('light'), model('sheet'), model('wire'), model('book'), model('box', {opens: 'info'}),
         model('ball', {physics: {mass: 1}}), {id: 'info', kind: 'hotspot'}, model('asked')],
-    characters: [{id: 'kuba', dialogue: {lines: {hello: {text: 'Look.', point: 'light', replies: [{text: 'Yes', when: {object: 'asked'}}]}}}}]};
+    characters: [{id: 'kuba', dialogue: {lines: {hello: {text: 'Look.', point: 'light', replies: [{text: 'Yes', when: {object: 'asked'}}]}}}},
+        {id: 'walker', routine: {kind: 'patrol', points: [[0, 0, 0], [1, 0, 0]], stops: [{do: 'reach', look: 'light'}]}}]};
     const graph = {hidden: ['light'], objectives: [{id: 'q', type: 'interact', target: 'sheet'}],
         rules: [{id: 'r', on: {on: 'objective_completed', objective: 'q'}, actions: [{do: 'show', target: 'light'}, {do: 'hide', target: 'sheet'}]},
             {id: 's', on: {on: 'event', verb: 'interacted', type: 'object', id: 'wire'}, actions: []}]};

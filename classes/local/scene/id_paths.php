@@ -123,6 +123,8 @@ final class id_paths {
             // What things name.
             // What a line points at, and the scene's own word on its places (DESIGN-directions): a zone, thing or person.
             ['characters[].dialogue.lines.*.point', 'place'],
+            // What a walker looks at on the round.
+            ['characters[].routine.stops[].look', 'place'],
             ['places[].id', 'place'],
             ['interactables[].zone', 'zone'],
             ['interactables[].opens', 'object'],

@@ -27,7 +27,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {forgetPlaces, normalise, order, lineTitle, endingId, endingName, addLine, removeLine, countedNames, endings, unreachable, problems, targets,
-    saved, setAsks, clearAsks, forgetQuestion,
+    isSilent, putStops, saved, setAsks, clearAsks, forgetQuestion,
     MAX_LINES} from '../../amd/src/editor_dialogue-lazy.js';
 
 const checkin = () => normalise({start: 'a', lines: {
@@ -83,8 +83,10 @@ test('what the server would refuse is found before saving', () => {
     assert.deepEqual(problems(checkin()), []);
 });
 
-test('task targets: each person, and each of their endings by name', () => {
-    const people = [{id: 'c-1', name: 'Check-in agent', dialogue: checkin()}, {id: 'c-2', name: 'Porter'}];
+test('task targets: each person who talks, and each of their endings by name', () => {
+    const people = [{id: 'c-1', name: 'Check-in agent', dialogue: checkin()},
+        {id: 'c-2', name: 'Porter', dialogue: {start: 'a', lines: {a: {text: 'Hello'}}}},
+        {id: 'c-3', name: 'Jogger', passing: 'Bye!'}];
     assert.deepEqual(targets(people).map((t) => [t.value, t.label]), [
         ['c-1', 'Check-in agent'], ['c-1-Not_flying', 'Check-in agent: Not flying'],
         ['c-1-Checked_in', 'Check-in agent: Checked in'], ['c-2', 'Porter']]);
@@ -127,6 +129,30 @@ test('a thing taken out of the room: no line points at it or leads there, and th
     assert.deepEqual(lines, {a: {text: 'There.', gesture: 'point'}, b: {text: 'Here.', point: [1, 2, 3]},
         c: {text: 'That.', gesture: 'point', point: 'lamp'}});
     assert.deepEqual(scene.places, [{id: 'lamp'}]);
+});
+
+test('silent: no conversation, and no AI that talks', () => {
+    assert.equal(isSilent({id: 'x'}), true);
+    assert.equal(isSilent({id: 'x', dialogue: null, ai: {enabled: false}}), true);
+    assert.equal(isSilent({id: 'x', ai: {enabled: true}}), false);
+    assert.equal(isSilent({id: 'x', dialogue: {start: 'a', lines: {a: {text: 'Hi'}}}}), false);
+});
+
+test('a thing taken out of the room: no walker looks at it, and what they do there stays', () => {
+    const routine = (stops) => ({kind: 'patrol', points: [[0, 0, 0], [1, 0, 0], [2, 0, 0]], stops});
+    const scene = {characters: [{id: 'x', routine: routine([{look: 'lamp'}, {do: 'reach', look: 'vase'}, {look: 'vase'}])},
+        {id: 'y', routine: routine([{look: 'vase'}])}, {id: 'z', routine: routine([null, {look: [1, 2, 3]}])}, {id: 'w'}]};
+    forgetPlaces([scene], ['vase']);
+    assert.deepEqual(scene.characters.map((c) => (c.routine || {}).stops),
+        [[{look: 'lamp'}, {do: 'reach'}], undefined, [null, {look: [1, 2, 3]}], undefined]);
+});
+
+test('the stops of a round: an empty one is null, none after the last that says something', () => {
+    const routine = {};
+    putStops(routine, [{}, {pause: 0}, null, {}]);
+    assert.deepEqual(routine, {stops: [null, {pause: 0}]});
+    putStops(routine, [{}, null]);
+    assert.deepEqual(routine, {});
 });
 
 test('a line that comes through wrong and a reply that counts are kept by the form; a reply made an ending counts nothing', () => {
