@@ -25,7 +25,9 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {PARAMS, OUTPUTS, digits, nearest, measure, outline, within} from '../../sim/numbers/amd/src/machines/coins.js';
+import * as THREE from '../../runtime/builtin/amd/src/three-lazy.js';
+import {createKit} from '../../sim/numbers/amd/src/kit.js';
+import {PARAMS, OUTPUTS, create, digits, nearest, measure, outline, within} from '../../sim/numbers/amd/src/machines/coins.js';
 
 const at = (values) => Object.assign(Object.fromEntries(PARAMS.map((p) => [p.id, p.start])), values);
 
@@ -81,4 +83,67 @@ test('the open whole shows where the target ends, to the hundredth, in the whole
     assert.deepEqual([within(515, 499), within(515, 500), within(515, 600)], [0, 15, 0]);
     assert.deepEqual([within(60, 45), within(0, 45)], [60, 0]);
     assert.deepEqual([within(1000, 515), within(1000, 900), within(1000, 1000)], [0, 100, 0]);
+});
+
+/**
+ * The machine as it is drawn, in Node (its pictures of figures are not painted).
+ *
+ * @returns {Object} {boxes(values) → every box drawn [{x0, x1, y0, y1, back, front}], dispose()}
+ */
+const drawn = () => {
+    const pen = new Proxy({}, {get: (t, k) => (k === 'measureText' ? () => ({width: 10}) : () => undefined), set: () => true});
+    globalThis.document = {createElement: () => ({width: 0, height: 0, getContext: () => pen})};
+    const parent = new THREE.Group();
+    const machine = create(THREE, {parent, kit: createKit(THREE)});
+    const matrix = new THREE.Matrix4();
+    const [middle, turn, size] = [new THREE.Vector3(), new THREE.Quaternion(), new THREE.Vector3()];
+    return {
+        boxes(values) {
+            machine.draw(at(values), 0, true, {});
+            const list = [];
+            parent.traverse((o) => {
+                for (let k = 0; o.isInstancedMesh && o.geometry.type === 'BoxGeometry' && k < o.count; k++) {
+                    o.getMatrixAt(k, matrix);
+                    matrix.decompose(middle, turn, size);
+                    list.push({x0: middle.x - size.x / 2, x1: middle.x + size.x / 2, y0: middle.y - size.y / 2,
+                        y1: middle.y + size.y / 2, back: middle.z - size.z / 2, front: middle.z + size.z / 2});
+                }
+            });
+            return list;
+        },
+        dispose() {
+            machine.dispose();
+            delete globalThis.document;
+        },
+    };
+};
+
+test('the last hundredth of the bar is always seen: no line, mark or pin stands before it', () => {
+    // 2026-12-23: the line at the end of the target was 8 mm wide, a hundredth is 1.84 mm: 5.13 to 5.17 all looked like 5.15.
+    const machine = drawn();
+    // The bar's pieces: 5 cm deep, before the wall; the lower of the two rows.
+    const row = (list) => {
+        const pieces = list.filter((b) => Math.abs(b.front - b.back - 0.05) < 1e-6 && b.back > 0);
+        const low = Math.min(...pieces.map((b) => b.y0));
+        return pieces.filter((b) => b.y0 < low + 1e-6);
+    };
+    const end = (amount) => Math.max(...row(machine.boxes({amount})).map((b) => b.x1));
+    const one = (end(300) - end(100)) / 200;
+    const nought = end(100) - 100 * one;
+    const hidden = [];
+    [{start: 0, first: 375, second: 140}, {start: 515, first: 1000, second: 0}].forEach((job) => {
+        for (let amount = job.start + 1; amount < 1000; amount++) {
+            const list = machine.boxes({...job, amount});
+            const bar = row(list);
+            const [from, to] = [nought + (amount - 1) * one, nought + amount * one];
+            const before = list.filter((b) => b.front > bar[0].front + 1e-6 && b.y1 > bar[0].y0 + 1e-3 && b.y0 < bar[0].y1 - 1e-3
+                && Math.min(b.x1, to) - Math.max(b.x0, from) > one * 0.05);
+            // A whole that has just become full has its mark on its own end.
+            if (before.length && amount % 100) {
+                hidden.push((job.start + '+' + (amount - job.start) + ' = ' + amount / 100));
+            }
+        }
+    });
+    machine.dispose();
+    assert.deepEqual(hidden, []);
 });

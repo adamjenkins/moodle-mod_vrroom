@@ -533,7 +533,8 @@ export const create = (THREE, {parent, kit}) => {
 
     /**
      * Lay the bars: the amount in its pieces, what is to be matched over it, a thin line that begins where that ends, a pin at
-     * the start; and round the cells of the open whole, where the target ends in it (within()).
+     * the start; and round the cells of the open whole, where the target ends in it (within()). A hundredth is less than 2 mm
+     * long, so nothing stands before the end of the amount: marks and pin end where they belong, the line stays over the bar.
      *
      * @param {Object} v {start, first, target, within}, clean
      */
@@ -552,14 +553,14 @@ export const create = (THREE, {parent, kit}) => {
         piece(0, v.first, B.second, colours.first);
         piece(v.first, v.target, B.second, colours.second);
         for (let k = 100; k <= ones; k += 100) {
-            lying.put(n++, [along(k), B.y, 0.031], [0.004, B.high * 1.02, 0.053], colours.dark);
+            lying.put(n++, [along(k) - 0.002, B.y, 0.031], [0.004, B.high * 1.02, 0.053], colours.dark);
         }
         if (v.target) {
-            lying.put(n++, [along(v.target) + 0.001, (B.y + B.second) / 2, 0.06], [0.002, B.second - B.y + B.high + 0.02, 0.012],
-                colours.dark);
+            const [low, high] = [B.y + B.high / 2, B.second + B.high / 2 + 0.01];
+            lying.put(n++, [along(v.target) + 0.001, (low + high) / 2, 0.06], [0.002, high - low, 0.012], colours.dark);
         }
         if (v.start) {
-            lying.put(n++, [along(v.start), B.y, 0.035], [0.012, B.high + 0.04, 0.066], colours.brass);
+            lying.put(n++, [along(v.start) - 0.006, B.y, 0.035], [0.012, B.high + 0.04, 0.066], colours.brass);
         }
         (v.within ? outline(v.within) : []).forEach(([x, y, tox, toy]) => {
             lying.put(n++, [P.x - half + (x + tox) / 2 * P.cell, P.y - half + (y + toy) / 2 * P.cell, 0.06],
