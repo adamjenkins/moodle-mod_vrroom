@@ -64,6 +64,8 @@ const WET = /(^|[-_ ])(water|liquid|sea|lagoon|lava)(?![a-z])/i;
 const OVERHEAD = 4;
 /** @var {number} How near (m) under an animal's feet a thing is that carries it. */
 const CARRIES = 0.08;
+/** @var {number} How far (m) to the side the wall of a thing an animal is in may be. */
+const SIDES = 2.5;
 /** @var {number} Farther than this (m) from home, it goes home. */
 const HOME_FAR = 15;
 /** @var {number} Highest step (m) between neighbouring nodes of the cat's grid. */
@@ -417,14 +419,35 @@ export const createCreatures = (THREE, env) => {
         .filter((hit, i, all) => !all.slice(0, i).some((o) => o.object === hit.object && hit.distance - o.distance < 0.001));
 
     /**
-     * Whether a point is inside a thing (a closed cupboard): more tops over it than undersides.
+     * Whether what a point meets first to one side is the inner side of a thing it is in (a cupboard's wall), not the
+     * outside of another one.
+     *
+     * @param {THREE.Vector3} from The point.
+     * @param {number[]} way [x, z] A level direction, of length 1.
+     * @returns {boolean}
+     */
+    const walled = (from, [x, z]) => {
+        const way = new THREE.Vector3(x, 0, z);
+        const things = env.obstacles().filter((mesh) => !isDecal(mesh));
+        // Only a face's front is met: a wall's outside from beyond it, another thing's side from here.
+        const out = new THREE.Raycaster(from.clone().addScaledVector(way, SIDES), way.clone().negate(), 0, SIDES)
+            .intersectObjects(things, false).pop();
+        const [next] = new THREE.Raycaster(from, way, 0, SIDES).intersectObjects(things, false);
+        return !!out && (!next || SIDES - out.distance < next.distance - 0.001);
+    };
+
+    /**
+     * Whether a point is inside a thing (a closed cupboard): more tops over it than undersides, and walls all round (a lamp's
+     * shade over a table is a top without an underside too).
      *
      * @param {number[]} p [x, y, z]
      * @returns {boolean}
      */
     const inside = ([x, y, z]) => {
         const above = OVERHEAD - CARRIES;
-        return meets([x, y + OVERHEAD, z], -above).length > meets([x, y + CARRIES, z], above).length;
+        const from = [x, y + CARRIES, z];
+        return meets([x, y + OVERHEAD, z], -above).length > meets(from, above).length &&
+            [[1, 0], [0, 1], [-1, 0], [0, -1]].every((way) => walled(new THREE.Vector3(...from), way));
     };
 
     /**
