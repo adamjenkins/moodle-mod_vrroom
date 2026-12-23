@@ -110,13 +110,16 @@ test('bug: the joystick stays where the thumb is when the panel at the foot open
     Object.assign(window, {ResizeObserver: seer, MutationObserver: seer, getComputedStyle: () => ({top: '62px', bottom: '12px'}),
         matchMedia: () => ({matches: false}), requestAnimationFrame: (f) => f()});
     const css = readFileSync(new URL('../../runtime/builtin/styles.css', import.meta.url), 'utf8');
-    // How far up the screen the foot of the joystick is, with a panel so high under a stage in a page 374 px high.
-    const up = (selector, panel) => {
+    // How far up the screen the foot of the joystick is, with a panel so high under a stage in a page 390 px high, and a strip
+    // under the panel (its margin: 16 px on the site).
+    const up = (selector, panel, strip = 0) => {
         const set = {};
-        const viewport = {querySelector: () => (panel === null ? null : {offsetHeight: panel})};
+        const viewport = {querySelector: () => (panel === null ? null : {getBoundingClientRect: () => (panel
+                ? rect(0, 390 - strip - panel, 844, 390 - strip) : rect(0, 0, 0, 0))}),
+            getBoundingClientRect: () => rect(0, 0, 844, 390)};
         const parts = {'.vrroom-hud-buttons': element(rect(312, 12, 832, 66)),
             '.vrroom-hud-topleft': element(rect(12, 72, 170, 116))};
-        const height = 374 - (panel || 0);
+        const height = 390 - (panel || 0) - strip;
         const stage = Object.assign(element(rect(0, 0, 844, height)), {closest: () => viewport,
             querySelector: (one) => parts[one] || null});
         stage.style.setProperty = (name, value) => {
@@ -126,10 +129,11 @@ test('bug: the joystick stays where the thumb is when the panel at the foot open
         const rule = css.match(new RegExp('\\n\\' + selector + ' \\{[^}]*?\\n    bottom: ([^;]*);'))[1];
         const shift = rule.match(/^max\(0\.5rem, calc\(25% - 0\.75 \* var\((--[a-z-]+), 0px\)\)\)$/);
         const foot = shift ? Math.max(8, height * 0.25 - 0.75 * parseFloat(set[shift[1]] || 0)) : height * 0.25;
-        return (panel || 0) + foot;
+        return (panel || 0) + strip + foot;
     };
     ['.vrroom-stick', '.vrroom-fly-pad'].forEach((selector) => {
         assert.equal(up(selector, 70), up(selector, null), selector + ' has moved');
+        assert.equal(up(selector, 70, 16), up(selector, null), selector + ' has moved by the strip under the panel');
         assert.equal(up(selector, 0), up(selector, null), 'a folded panel takes nothing');
     });
 });

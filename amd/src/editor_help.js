@@ -51,6 +51,7 @@ const made = new Map();
  */
 export const helpFor = (title, text) => {
     const place = document.createElement('span');
+    place.className = 'ms-1';
     const key = JSON.stringify([title, text]);
     const fill = async() => {
         try {
@@ -77,7 +78,7 @@ export const helpFor = (title, text) => {
  */
 export const withHelp = (heading, text) => {
     const row = document.createElement('div');
-    row.className = 'd-flex align-items-center gap-1 mt-3 mb-1';
+    row.className = 'd-flex align-items-center mt-3 mb-1';
     heading.classList.remove('mt-3', 'mt-2', 'mb-1');
     heading.classList.add('mb-0');
     row.append(heading, helpFor(heading.textContent, text));

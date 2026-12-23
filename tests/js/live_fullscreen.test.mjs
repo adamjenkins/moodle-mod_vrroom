@@ -92,6 +92,8 @@ test('bug: on a low screen the opened live room panel is one low bar, so notices
     // The second notice beside a bubble ends 303 px from the top, the bar 374 px (measured on 844 x 390).
     const most = low[1].match(/max-height: ([\d.]+)rem;/);
     assert.ok(most && Number(most[1]) * 16 <= 70, 'and it is no higher than the notices leave');
+    // Its space below it in the page (mb-3) wins over m-0: it goes in fullscreen, or a dark strip shows under the bar (16 px).
+    assert.match(read('amd/src/stagebar.js'), /liveroom\.classList\.remove\(LIVE_PAGE_CLASS\)/);
     // A height the script writes on the panel itself would win over it (seen on the site, 2026-12-24: 99 px).
     assert.doesNotMatch(read('amd/src/stagebar.js'), /liveroom\.style\.maxHeight = [^'\s]/);
     assert.match(css, /\n\.vrroom-viewport\.vrroom-fullscreen > \.vrroom-liveroom \{[^}]*max-height: 12rem;/, 'on a higher screen as before');

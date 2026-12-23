@@ -84,6 +84,8 @@ const PREFLOCK = 'mod_vrroom_locky';
 const PREFGUIDE = 'mod_vrroom_controlsseen';
 /** @var {boolean} The guide was closed with "Got it" in this page (the launch config is not reloaded). */
 let guidedismissed = false;
+/** @var {string} The live room panel's space below it in the page; in fullscreen it would be a dark strip under the panel. */
+const LIVE_PAGE_CLASS = 'mb-3';
 /** @var {string[]} Bootstrap classes of the live room panel while it is inside the fullscreen viewport. */
 const LIVE_FULLSCREEN_CLASSES = ['overflow-auto', 'flex-shrink-0', 'rounded-0', 'm-0'];
 
@@ -1032,6 +1034,7 @@ export const createStagebar = (root, controls, look) => {
             liveroom.parentNode.insertBefore(liveplace, liveroom);
             // After the bar: the tab order runs room, bar, live panel.
             viewport.appendChild(liveroom);
+            liveroom.classList.remove(LIVE_PAGE_CLASS);
             liveroom.classList.add(...LIVE_FULLSCREEN_CLASSES);
             // A live room (its panel shown): folded behind the HUD's join button until that opens it.
             syncLiveFold();
@@ -1046,6 +1049,7 @@ export const createStagebar = (root, controls, look) => {
             liveplace = null;
             syncLiveFold();
             liveroom.classList.remove(...LIVE_FULLSCREEN_CLASSES);
+            liveroom.classList.add(LIVE_PAGE_CLASS);
             if (refocus && typeof refocus.focus === 'function') {
                 refocus.focus({preventScroll: true});
             }

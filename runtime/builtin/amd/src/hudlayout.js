@@ -150,8 +150,8 @@ const clearStick = (stage, el) => {
 };
 
 /**
- * How high the live room's panel is at the foot of a fullscreen room. It takes that from the stage: the joystick and the fly
- * buttons go down by as much (styles.css) and stay under the thumb.
+ * How much the live room's panel takes from the stage at the foot of a fullscreen room, with what is under it: the
+ * joystick and the fly buttons go down by as much (styles.css) and stay under the thumb.
  *
  * @param {HTMLElement} stage The room's stage.
  * @returns {number} Pixels, 0 while none shows there.
@@ -159,7 +159,8 @@ const clearStick = (stage, el) => {
 const panelHeight = (stage) => {
     const viewport = typeof stage.closest === 'function' ? stage.closest('.vrroom-viewport.vrroom-fullscreen') : null;
     const panel = viewport ? viewport.querySelector(':scope > .vrroom-liveroom') : null;
-    return panel ? panel.offsetHeight : 0;
+    const box = panel ? panel.getBoundingClientRect() : null;
+    return box && box.height > 0 ? Math.max(0, viewport.getBoundingClientRect().bottom - box.top) : 0;
 };
 
 /**
