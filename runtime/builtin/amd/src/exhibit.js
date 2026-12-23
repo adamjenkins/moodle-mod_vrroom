@@ -40,7 +40,7 @@ import Log from 'core/log';
 import {getString, getStrings} from 'core/str';
 import {createTools} from 'vrroomruntime_builtin/exhibittools';
 import {createStrip} from 'vrroomruntime_builtin/exhibitxr';
-import {createGauges, shownValue} from 'vrroomruntime_builtin/exhibitreadouts';
+import {createGauges, saidValue, shownValue} from 'vrroomruntime_builtin/exhibitreadouts';
 import {createDrives} from 'vrroomruntime_builtin/drives';
 import {goalsAt, heldBy} from 'vrroomruntime_builtin/exhibitgoals';
 import {createLens} from 'vrroomruntime_builtin/exhibitlens';
@@ -813,7 +813,7 @@ export const createExhibits = (THREE, env) => {
         } else if (final) {
             const got = values[index];
             const choice = Array.isArray(p.choices) && p.choices.some((c) => c.value === got);
-            say('exhibitsimset', {title: p.title, value: choice ? choiceTitle(p, got) : shownValue(p, got)});
+            say('exhibitsimset', {title: p.title, value: choice ? choiceTitle(p, got) : saidValue(p, got)});
         }
         if (p.local) {
             // Each person's own (the heat map): shown here only, never sent, kept when the others' records come.
@@ -1654,6 +1654,8 @@ export const createExhibits = (THREE, env) => {
         input.type = 'range';
         input.className = 'vrroom-exhibit-scrub';
         input.dataset.region = 'vrroom-exhibit-simparam';
+        // Its label shows the value too: read out, the name alone, and the value in words (aria-valuetext).
+        input.setAttribute('aria-label', p.title);
         input.dataset.index = String(i);
         input.min = String(p.min);
         input.max = String(p.max);
@@ -1773,7 +1775,7 @@ export const createExhibits = (THREE, env) => {
             const value = document.activeElement !== input && x.simshown ? x.simshown[i] : values[i];
             input.previousElementSibling.querySelector('.vrroom-exhibit-nametext').textContent =
                 `${p.title}: ${shownValue(p, value)}`;
-            input.setAttribute('aria-valuetext', shownValue(p, value));
+            input.setAttribute('aria-valuetext', saidValue(p, value));
             if (document.activeElement !== input) {
                 input.value = String(value);
             }
@@ -1994,6 +1996,13 @@ export const createExhibits = (THREE, env) => {
     };
     // [ and ] move the cut while the controls are open (keyboard users).
     const onKey = (e) => {
+        if (open && e.key === 'Escape' && !e.defaultPrevented && panel && panel.contains(e.target)) {
+            // Back to the room, before the same exhibit (the room keeps the keyboard: keycapture.js).
+            e.preventDefault();
+            closePanel();
+            canvas.focus({preventScroll: true});
+            return;
+        }
         if (!open || e.ctrlKey || e.altKey || e.metaKey || !['BracketLeft', 'BracketRight'].includes(e.code)) {
             return;
         }
@@ -2802,7 +2811,8 @@ export const createExhibits = (THREE, env) => {
         },
 
         /**
-         * Enter on what one looks at: an exhibit opens its panel (a machine's sliders do what its handles do).
+         * Enter on what one looks at: an exhibit opens its panel. A machine's sliders do what its handles do: the first of its
+         * controls gets the keyboard.
          *
          * @param {Object} ndc {x, y}
          * @param {Object|null} [met] The thing of the room there (an exhibit is one too): anything else comes first.
@@ -2815,6 +2825,12 @@ export const createExhibits = (THREE, env) => {
                 return false;
             }
             openPanel(hit.x);
+            const first = panel && panel.querySelector(
+                '[data-region="vrroom-exhibit-simparam"], [data-region="vrroom-exhibit-simchoice"]');
+            if (first) {
+                foldPanel(false);
+                first.focus({preventScroll: true});
+            }
             return true;
         },
 

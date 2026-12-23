@@ -110,4 +110,25 @@ final class sim_test extends \advanced_testcase {
             $this->assertSame([], array_column($readouts, 'names'));
         }
     }
+
+    /**
+     * A slider set to a part of a whole, or by a sign, is read out in words, one for each of its steps.
+     */
+    public function test_parts_are_said_in_words(): void {
+        $said = fn($name) => array_map(
+            fn($p) => $p['said'] ?? null,
+            array_column(exhibit_view::describe_builtin('numbers', $name)['sim']['params'], null, 'id')
+        );
+        $crank = $said('crank')['turns'];
+        $this->assertCount(61, $crank);
+        $this->assertSame(['0', '1 twentieth', '3 quarters', '1', '1 and 1 half', '3'], [
+            $crank[0], $crank[1], $crank[15], $crank[20], $crank[30], $crank[60]]);
+        $pizza = $said('pizza');
+        $this->assertCount(25, $pizza['first']);
+        $this->assertSame(['5 twenty-fourths', '2 thirds'], [$pizza['second'][5], $pizza['second'][16]]);
+        $this->assertSame(['Add', 'Take away'], $pizza['take']);
+        $this->assertNull($pizza['cut']);
+        $this->assertSame(['1 eighth', '1 quarter', '1 half', '1'], $said('ribbons')['size']);
+        $this->assertNull($said('coins')['amount']);
+    }
 }

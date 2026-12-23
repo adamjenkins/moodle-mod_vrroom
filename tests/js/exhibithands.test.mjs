@@ -287,7 +287,7 @@ const room = (more = {}) => {
     const record = {kind: 'exhibit', item: {id: 'machine', name: 'Machine', goals: more.goals, drives: more.drives, stuck: more.stuck}, model: model, group: group,
         clips: [], exhibit: {title: 'Machine', size: [1, 1, 1], builtin: true, readouts: [],
             sim: {module: 'test', available: true, box: {size: [1, 1, 1], centre: [0, 0, 0]},
-                params: [{id: 'a', title: 'A', unit: '', min: 0, max: 10, step: 1, default: 0}],
+                params: [{id: 'a', title: 'A', unit: '', min: 0, max: 10, step: 1, default: 0, said: more.said}],
                 outputs: [{id: 'a', title: 'A'}]},
             time: {loop: 0, speeds: [1], clips: []}}};
     const items = new Map([['machine', record]]);
@@ -315,7 +315,7 @@ const room = (more = {}) => {
         exhibits.update();
         return e;
     };
-    return {exhibits, panel, reopen, recorded, said, drawn, grip, calls, send, value: () => outputs[0]};
+    return {exhibits, root, panel, reopen, recorded, said, drawn, grip, calls, send, value: () => outputs[0]};
 };
 
 test('Working a machine by its handle records the exhibit as used', () => {
@@ -659,4 +659,45 @@ test('Whoever tries a machine that is held sees why, at the first pull and then 
     assert.equal(shown.length, 2);
     Date.now = clock;
     r.exhibits.dispose();
+});
+
+test('bug: Enter at a machine gives its first slider the keyboard, so that the arrow keys work it; Escape there closes the panel and '
+        + 'goes back to the room', () => {
+    const r = room();
+    document.activeElement = null;
+    assert.equal(r.exhibits.activate({x: 0, y: 0}), true);
+    const input = r.panel.querySelector('[data-region="vrroom-exhibit-simparam"]');
+    assert.ok(input);
+    // (Not assert.equal(): to print two elements of this page has no end.)
+    assert.ok(document.activeElement === input, 'the slider has the keyboard');
+    const press = (key, target, prevented = false) => {
+        const e = {key: key, code: key, target: target, defaultPrevented: prevented, preventDefault: () => (e.defaultPrevented = true)};
+        (r.root.listeners.keydown || []).forEach((fn) => fn(e));
+        return e.defaultPrevented;
+    };
+    r.calls.length = 0;
+    press('Escape', input, true);
+    assert.ok(!r.panel.classList.contains('d-none'), 'something in the panel used it (a tip)');
+    assert.equal(press('Escape', input), true, 'used: the room keeps the keyboard');
+    assert.ok(r.panel.classList.contains('d-none'));
+    assert.deepEqual(r.calls, ['focus']);
+    assert.equal(press('Escape', input), false, 'nothing is open');
+    r.exhibits.dispose();
+});
+
+test('bug: a slider is read out as its name and its value in words, not as a decimal number twice', () => {
+    const said = ['0', '1 quarter', '1 half', '3 quarters', '1', '5', '6', '7', '8', '9', '10'];
+    const r = room({said: said});
+    r.exhibits.activate({x: 0, y: 0});
+    const input = r.panel.querySelector('[data-region="vrroom-exhibit-simparam"]');
+    assert.equal(input.getAttribute('aria-label'), 'A');
+    input.value = '3';
+    (r.panel.listeners.change || []).forEach((fn) => fn({target: input}));
+    r.exhibits.update();
+    assert.equal(input.getAttribute('aria-valuetext'), '3 quarters');
+    r.exhibits.dispose();
+    const plain = room();
+    plain.exhibits.activate({x: 0, y: 0});
+    assert.equal(plain.panel.querySelector('[data-region="vrroom-exhibit-simparam"]').getAttribute('aria-valuetext'), '0');
+    plain.exhibits.dispose();
 });

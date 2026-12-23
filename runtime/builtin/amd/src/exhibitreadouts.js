@@ -128,6 +128,20 @@ export const shownValue = (p, value) => {
 };
 
 /**
+ * A parameter's value as a screen reader says it: in words where its module has them for its steps ("3 quarters"), else as shown.
+ *
+ * @param {Object} p The parameter.
+ * @param {number} value Its value.
+ * @returns {string}
+ */
+export const saidValue = (p, value) => {
+    const step = (value - p.min) / (p.step || 1);
+    const near = Math.round(step);
+    const words = Array.isArray(p.said) && Math.abs(step - near) < 0.01 ? p.said[near] : undefined;
+    return words === undefined ? shownValue(p, value) : words;
+};
+
+/**
  * A dial's range: from the table's least to its greatest value, widened to round numbers.
  *
  * @param {number[][]} table The rows.
