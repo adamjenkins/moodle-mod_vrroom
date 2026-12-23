@@ -14,21 +14,29 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Creatures of a room (its manifest's 'creatures': for now a house cat) living on their own.
+ * Creatures of a room (its manifest's 'creatures', and those a scene places itself) living on their own: cats, dogs,
+ * parrots, small birds and hens. What each kind is like is in creatureways.js.
  *
- * Each creature is VR Avatar's live/creature-lazy.js body (built in code, loaded only for a room that has one), moved
+ * Each creature is VR Avatar's live/creature-lazy.js or live/bird-lazy.js body (built in code, loaded only
+ * for a room that has one), moved
  * by a small state machine:
  *
  * - rest: sits, lies, grooms or looks about for a random while (the creature's behaviour.rest, seconds);
  * - wander: picks a goal: a perch (1 in 5, when it has perches), the other floor (1 in 4, when behaviour.floors),
  *   home (when farther than HOME_FAR) or a random place RANGE metres away;
  * - walk: follows the path at its walk pace (a trot now and then), up and down stairs, then rests;
- * - jump: up to a perch at the end of a walk, or down from it to the floor below when it leaves.
+ * - jump: up to a perch at the end of a walk, or down from it to the floor below when it leaves; a bird flies.
+ *
+ * A dog runs from nobody: it stops, looks up and wags its tail at whoever comes near. A parrot keeps to its perches,
+ * looks at whoever is near, and may say a word its author gave it. A small bird flies off when somebody comes close.
  *
  * Paths come from a second nav grid (nav.js) made for a cat: its body radius as the clearance, blocked only by
  * what is in the way at a cat's height (RAYS), so it goes under tables and chairs; on the room's uncut floor
  * (manifest 'floor', every level and stair) when there is one, else on the walk mesh. The grid is built in idle
- * time, once per room. It ignores people (H2 adds fleeing) and is not live-synced: each browser has its own cat.
+ * time, once per room.
+ *
+ * Whoever wants less motion (env.reduced) sees the creatures at rest: alone in the room they stay where they are and
+ * run from nobody; in a live room they go on for the others, and are shown to this visitor only where they rest.
  *
  * @module     vrroomruntime_builtin/creatures
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -39,13 +47,13 @@ import Log from 'core/log';
 import {isDecal} from 'vrroomruntime_builtin/util';
 import {createNav} from 'vrroomruntime_builtin/nav';
 import {createWalk} from 'vrroomruntime_builtin/environment';
+import {STAND, STATES, waysOf} from 'vrroomruntime_builtin/creatureways';
+import {createWord, STAYS} from 'vrroomruntime_builtin/creatureword';
 import {createChaseWatch, chooseRefuge, creatureInstances, createStallWatch, dropReached, passStep, pathLeft, PASS}
     from 'vrroomruntime_builtin/creaturechase';
 
 /** @var {number[]} Heights (m) above its floor where an obstacle stops a cat: over a stair riser, under a table. */
 export const RAYS = [0.24, 0.32];
-/** @var {number[]} Least and most distance (m) of a random goal. */
-const RANGE = [3, 12];
 /** @var {number} Farther than this (m) from home, it goes home. */
 const HOME_FAR = 15;
 /** @var {number} Highest step (m) between neighbouring nodes of the cat's grid. */
@@ -76,10 +84,14 @@ const SPREAD = 3;
 const PER_FLOOR = 6;
 /** @var {number} A dash past a cornering chaser goes this far (m) to its side. */
 const DASH = 1.2;
-/** @var {number} Someone passing nearer than this (m) gets a glance. */
-const GLANCE = 1.5;
-/** @var {string[]} What it does at rest. */
-const POSTURES = ['sit', 'lie', 'groom', 'look', 'sit', 'lie'];
+/** @var {number} How long (s) a dog is pleased to see somebody. */
+const PLEASED = 5;
+/** @var {number} A way round this many times longer than the straight line has a wall in it: nothing flies there. */
+const ROUND = 1.5;
+/** @var {number} How often a parrot with words says one when somebody comes near, or while it sits (0 to 1). */
+const TALKS = 0.4;
+/** @var {number} Its word is shown to a visitor this near (m). */
+const HEARD = 6;
 
 /**
  * A random number generator from a seed (Park and Miller's minimal standard).
@@ -127,13 +139,42 @@ const shuffle = (list, rnd) => {
 export const yawOf = (dx, dz) => Math.atan2(-dx, -dz);
 
 /**
+ * A parrot's stand: a foot, a pole and a bar across, its top at STAND.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {number[]} at Its place on the floor.
+ * @returns {Object} {object, dispose()}
+ */
+const createStand = (THREE, at) => {
+    const wood = new THREE.MeshStandardMaterial({color: '#7a5230', roughness: 0.8});
+    const group = new THREE.Group();
+    group.name = 'creature-stand';
+    const foot = new THREE.CylinderGeometry(0.17, 0.2, 0.03, 20);
+    const pole = new THREE.CylinderGeometry(0.016, 0.02, STAND - 0.03, 10);
+    const bar = new THREE.CylinderGeometry(0.0125, 0.0125, 0.46, 10);
+    bar.rotateZ(Math.PI / 2);
+    [[foot, 0.015], [pole, 0.03 + (STAND - 0.045) / 2], [bar, STAND - 0.0125]].forEach(([geometry, y]) => {
+        const mesh = new THREE.Mesh(geometry, wood);
+        mesh.position.y = y;
+        mesh.raycast = () => undefined;
+        group.add(mesh);
+    });
+    group.position.set(at[0], at[1], at[2]);
+    return {object: group, dispose: () => {
+        group.removeFromParent();
+        [foot, pole, bar, wood].forEach((x) => x.dispose());
+    }};
+};
+
+/**
  * Create the creatures of the rooms.
  *
  * @param {Object} THREE three.js namespace.
- * @param {Object} env {loader (GLTFLoader), obstacles() (meshes), loadModel() → Promise of live/creature-lazy, people() →
+ * @param {Object} env {loader (GLTFLoader), obstacles() (meshes), loadModel(bird) → Promise of live/creature-lazy, or of
+ *     live/bird-lazy for a bird, people() →
  *     [{id, pos: [x, y, z] feet}] (the visitor and the others in the room), drives() → whether this browser drives
  *     the room's creatures (live: the lowest peer id in the room; alone: always), publish(actors or null) (what the
- *     driver sends)}
+ *     driver sends), reduced() → whether the visitor wants less motion (optional)}
  * @returns {Object} {setRoom(root, doc, handle), update(dt, nowms), list(), goTo(name, point), dispose()}
  */
 export const createCreatures = (THREE, env) => {
@@ -142,8 +183,6 @@ export const createCreatures = (THREE, env) => {
     let nav = null;
     let floor = null;
     let token = 0;
-    // The creature module's state names (live/creature-lazy STATES): the codes sent to followers.
-    let statenames = [];
     // Driving (this browser runs the behaviour) or following (another browser's actor state is shown).
     let driving = true;
     // Milliseconds spent in update(), over the last frames (the measurement of how heavy the cats are).
@@ -152,6 +191,8 @@ export const createCreatures = (THREE, env) => {
     const clearRoom = () => {
         token++;
         creatures.forEach((c) => {
+            hush(c);
+            c.stands.forEach((stand) => stand.dispose());
             if (c.body) {
                 if (c.body.group.parent) {
                     c.body.group.parent.remove(c.body.group);
@@ -175,6 +216,13 @@ export const createCreatures = (THREE, env) => {
     };
 
     /**
+     * Whether the visitor wants less motion.
+     *
+     * @returns {boolean}
+     */
+    const lessMotion = () => typeof env.reduced === 'function' && !!env.reduced();
+
+    /**
      * The floor under a point, near a height.
      *
      * @param {number} x X.
@@ -185,20 +233,76 @@ export const createCreatures = (THREE, env) => {
     const floorAt = (x, z, y) => (floor ? floor.heightAt(x, z, y, 1.5) : 0);
 
     /**
+     * Put a creature's body where it is; a bird off the floor holds on to its perch.
+     *
+     * @param {Object} c The creature.
+     */
+    const place = (c) => c.body.setPose({position: c.position.slice(), yaw: c.yaw,
+        perch: c.ways.flies && !onLevel(c.position[1])});
+
+    /**
+     * Take a creature's word away.
+     *
+     * @param {Object} c The creature.
+     */
+    const hush = (c) => {
+        if (c.word) {
+            c.word.dispose();
+            c.word = null;
+        }
+    };
+
+    /**
+     * Show the next of a creature's words over it, to a visitor who is near.
+     *
+     * @param {Object} c The creature.
+     */
+    const showWord = (c) => {
+        const words = c.def.says || [];
+        const me = typeof env.people === 'function' ? env.people()[0] : null;
+        const at = c.body.status().position || c.position;
+        if (!words.length || !room || !me || Math.hypot(me.pos[0] - at[0], me.pos[2] - at[2]) > HEARD) {
+            return;
+        }
+        hush(c);
+        c.word = createWord(THREE, String(words[c.said % words.length]));
+        c.said++;
+        c.worduntil = c.clock + STAYS;
+        c.word.object.position.set(at[0], at[1] + 0.5, at[2]);
+        room.root.add(c.word.object);
+    };
+
+    /**
+     * Say a word (a parrot whose author gave it some).
+     *
+     * @param {Object} c The creature.
+     * @param {number[]} [target] Whom it looks at.
+     */
+    const talk = (c, target) => {
+        c.body.setState('talk', target ? {target: target} : {});
+        c.talkuntil = c.clock + STAYS;
+        showWord(c);
+    };
+
+    /**
      * Rest: a posture for a while.
      *
      * @param {Object} c The creature.
      * @param {number} [seconds] How long (default: from its behaviour).
      */
     const rest = (c, seconds) => {
-        if (offFloor(c)) {
+        if (!c.perch && offFloor(c)) {
             return;
         }
         const [least, most] = c.def.behaviour.rest || [8, 40];
         c.mode = 'rest';
         c.path = null;
         c.until = c.clock + (Number.isFinite(seconds) ? seconds : least + c.rnd() * (most - least));
-        const posture = POSTURES[Math.floor(c.rnd() * POSTURES.length)];
+        if ((c.def.says || []).length && c.rnd() < TALKS) {
+            talk(c);
+            return;
+        }
+        const posture = c.ways.rests[Math.floor(c.rnd() * c.ways.rests.length)];
         c.body.setState(posture, posture === 'look' ? {posture: c.rnd() < 0.5 ? 'sit' : 'stand'} : {});
     };
 
@@ -212,9 +316,9 @@ export const createCreatures = (THREE, env) => {
     const jump = (c, target, then) => {
         c.mode = 'jump';
         c.path = null;
-        c.body.setState('jump', {target: target.slice(), onend: () => {
+        c.body.setState(c.ways.flies ? 'fly' : 'jump', {target: target.slice(), perch: !onLevel(target[1]), onend: () => {
             c.position = target.slice();
-            c.body.setPose({position: c.position.slice(), yaw: c.yaw});
+            place(c);
             then();
         }});
     };
@@ -238,7 +342,7 @@ export const createCreatures = (THREE, env) => {
             c.speed = c.def.behaviour.run || 3.5;
             c.body.setState('run', {flee: true});
         } else {
-            c.speed = c.rnd() < 0.15 ? (c.def.behaviour.trot || 1.2) : (c.def.behaviour.walk || 0.5);
+            c.speed = c.rnd() < c.ways.trots ? (c.def.behaviour.trot || 1.2) : (c.def.behaviour.walk || 0.5);
             c.body.setState('move', {});
         }
     };
@@ -407,7 +511,7 @@ export const createCreatures = (THREE, env) => {
         const b = room.bounds;
         for (let i = 0; i < TRIES; i++) {
             const angle = c.rnd() * Math.PI * 2;
-            const distance = RANGE[0] + c.rnd() * (RANGE[1] - RANGE[0]);
+            const distance = c.ways.range[0] + c.rnd() * (c.ways.range[1] - c.ways.range[0]);
             const x = c.position[0] + Math.sin(angle) * distance;
             const z = c.position[2] + Math.cos(angle) * distance;
             if (b && (x < b.min[0] || x > b.max[0] || z < b.min[2] || z > b.max[2])) {
@@ -423,29 +527,118 @@ export const createCreatures = (THREE, env) => {
     };
 
     /**
+     * Whether nothing but air is between a flier and a place: a perch (its author put it in the same room), or a point
+     * the way on foot to which is no long way round.
+     *
+     * @param {Object} c The creature.
+     * @param {number[]} to The point on a floor.
+     * @returns {boolean}
+     */
+    const openTo = (c, to) => {
+        const from = c.perch ? c.landed : c.position;
+        const path = from ? nav.findPath(from, to) : null;
+        return !!path && path.points.length > 1 && path.length <= ROUND * Math.hypot(to[0] - from[0], to[2] - from[2]) + 0.3;
+    };
+
+    /**
+     * Fly to a perch, or down to a floor point, and rest there.
+     *
+     * @param {Object} c The creature.
+     * @param {Object|null} place The perch {at, from}, or null.
+     * @param {number[]} [point] The floor point.
+     */
+    const flyTo = (c, place, point) => {
+        const to = place ? place.at : point;
+        const foot = place ? place.from || perchFoot(place.at) : null;
+        const landed = foot || c.landed || c.position.slice();
+        c.perch = null;
+        c.goal = place ? place.at : null;
+        c.yaw = yawOf(to[0] - c.position[0], to[2] - c.position[2]);
+        jump(c, to, () => {
+            c.goal = null;
+            c.perch = place ? place.at : null;
+            c.landed = place ? landed : null;
+            rest(c);
+        });
+    };
+
+    /**
+     * A flier's next place: another perch, or (a small bird) down to the floor under it. Away from somebody: the perch
+     * farthest from them, else a floor point well away.
+     *
+     * @param {Object} c The creature.
+     * @param {number[]} [from] Whom it flies from.
+     * @returns {boolean} whether it set off
+     */
+    const flutter = (c, from) => {
+        const away = (p) => (from ? Math.hypot(p[0] - from[0], p[2] - from[2]) : 0);
+        const free = (c.def.perches || []).filter((pl) => pl.at !== c.perch && !taken(c, pl.at)
+            && Math.hypot(pl.at[0] - c.position[0], pl.at[2] - c.position[2]) > 0.3 && (!from || away(pl.at) > away(c.position)));
+        if (free.length && (from || c.rnd() < c.ways.perches)) {
+            flyTo(c, from ? free.sort((a, b) => away(b.at) - away(a.at))[0] : free[Math.floor(c.rnd() * free.length)]);
+            return true;
+        }
+        if (from) {
+            const spot = shuffle(levelSpots(nearestLevel(c.position[1])).slice(), c.rnd)
+                .slice(0, TRIES).find((p) => away(p) > 3 && openTo(c, p));
+            if (spot) {
+                flyTo(c, null, spot);
+            }
+            return !!spot;
+        }
+        // Down from its perch now and then, if it is a bird of the floor too (one that always goes to perches stays up).
+        if (c.perch && c.landed && c.ways.perches < 1) {
+            flyTo(c, null, c.landed);
+            return true;
+        }
+        return false;
+    };
+
+    /**
+     * The room's floor nearest a height.
+     *
+     * @param {number} y Height.
+     * @returns {number}
+     */
+    const nearestLevel = (y) => room.levels.reduce((best, l) => (Math.abs(l - y) < Math.abs(best - y) ? l : best), room.levels[0]);
+
+    /**
+     * Off to another floor now and then, if it is one that goes there.
+     *
+     * @param {Object} c The creature.
+     * @returns {boolean} Whether it set off.
+     */
+    const otherFloor = (c) => {
+        if (!c.def.behaviour.floors || room.levels.length < 2 || c.rnd() >= 0.25) {
+            return false;
+        }
+        const others = room.levels.filter((y) => Math.abs(y - c.position[1]) > 1);
+        return others.length > 0 && randomGoal(c, others[Math.floor(c.rnd() * others.length)]);
+    };
+
+    /**
      * Wander: pick the next goal.
      *
      * @param {Object} c The creature.
      */
     const wander = (c) => {
+        if (c.ways.flies && flutter(c)) {
+            return;
+        }
         if (c.perch) {
-            leavePerch(c);
+            (c.ways.flies ? rest : leavePerch)(c);
             return;
         }
         const home = c.def.home;
         const perches = c.def.perches || [];
-        const levels = room.levels;
         let gone = false;
         if (Math.hypot(home[0] - c.position[0], home[2] - c.position[2]) > HOME_FAR) {
             gone = toPoint(c, home);
         }
-        if (!gone && perches.length && c.rnd() < 0.2) {
+        if (!gone && !c.ways.flies && perches.length && c.rnd() < c.ways.perches) {
             gone = toPerch(c, perches[Math.floor(c.rnd() * perches.length)]);
         }
-        if (!gone && c.def.behaviour.floors && levels.length > 1 && c.rnd() < 0.25) {
-            const others = levels.filter((y) => Math.abs(y - c.position[1]) > 1);
-            gone = others.length > 0 && randomGoal(c, others[Math.floor(c.rnd() * others.length)]);
-        }
+        gone = gone || otherFloor(c);
         if (!gone) {
             gone = randomGoal(c, c.position[1]);
         }
@@ -564,7 +757,7 @@ export const createCreatures = (THREE, env) => {
                 }
             });
         });
-        (c.def.perches || []).forEach((place) => {
+        (c.ways.flies || !c.ways.perches ? [] : c.def.perches || []).forEach((place) => {
             if (taken(c, place.at)) {
                 return;
             }
@@ -637,7 +830,7 @@ export const createCreatures = (THREE, env) => {
         const shown = c.body.status().position || c.position;
         let yaw = Math.round(((c.yaw * 180 / Math.PI) % 360 + 540) % 360 - 180);
         yaw = Math.max(-180, Math.min(180, yaw));
-        const st = Math.max(0, statenames.indexOf(c.body.status().state));
+        const st = Math.max(0, STATES.indexOf(c.body.status().state));
         return [c.def.name, shown[0], shown[1], shown[2], yaw, Math.min(31, st)];
     });
 
@@ -667,14 +860,14 @@ export const createCreatures = (THREE, env) => {
         const r = c.remote;
         if (r) {
             const d = Math.hypot(r.position[0] - c.position[0], r.position[1] - c.position[1], r.position[2] - c.position[2]);
-            if (d > FOLLOW_SNAP) {
+            if (d > FOLLOW_SNAP || lessMotion()) {
                 c.position = r.position.slice();
             } else if (d > 1e-3) {
                 const f = Math.min(1, dt / FOLLOW_LAG);
                 c.position = c.position.map((v, i) => v + (r.position[i] - v) * f);
             }
             c.yaw = r.yaw;
-            const name = statenames[r.st] || 'stand';
+            const name = STATES[r.st] || 'stand';
             if (name !== c.shownstate) {
                 c.shownstate = name;
                 if (name === 'run') {
@@ -683,9 +876,12 @@ export const createCreatures = (THREE, env) => {
                     c.body.setState('move', {});
                 } else {
                     c.body.setState(name, {});
+                    if (name === 'talk') {
+                        showWord(c);
+                    }
                 }
             }
-            c.body.setPose({position: c.position.slice(), yaw: c.yaw});
+            place(c);
         }
         c.body.update(nowms);
     };
@@ -727,20 +923,117 @@ export const createCreatures = (THREE, env) => {
     };
 
     /**
+     * What a look at somebody near is: a dog is pleased (its tail going, its eyes on them), a parrot with words may say
+     * one, the others look.
+     *
+     * @param {Object} c The creature.
+     * @param {number[]} eyes Where to look.
+     */
+    const notice = (c, eyes) => {
+        if (c.ways.greets) {
+            c.body.setState('wag', {target: eyes, posture: c.rnd() < 0.5 ? 'sit' : 'stand'});
+            c.until = Math.max(c.until, c.clock + PLEASED);
+        } else if ((c.def.says || []).length && c.rnd() < TALKS * 2) {
+            talk(c, eyes);
+        } else {
+            c.body.setState('look', {target: eyes, posture: 'sit'});
+        }
+    };
+
+    /**
+     * A word said has been there long enough: its sign goes, and the beak shuts.
+     *
+     * @param {Object} c The creature.
+     */
+    const pipeDown = (c) => {
+        if (c.word && c.clock >= c.worduntil) {
+            hush(c);
+        }
+        if (c.talkuntil && c.clock >= c.talkuntil) {
+            c.talkuntil = 0;
+            if (c.mode === 'rest') {
+                c.body.setState('stand', {});
+            }
+        }
+    };
+
+    /**
      * At rest, a look at someone passing close (once per pass).
      *
      * @param {Object} c The creature.
      * @param {Object[]} people [{id, pos}]
      */
     const glance = (c, people) => {
+        if (!c.ways.sees) {
+            return;
+        }
         // People, and now and then another creature walking by.
         const others = creatures.filter((o) => o !== c && o.mode === 'walk').map((o) => ({pos: o.position, cat: true}));
-        const near = people.concat(others).find(({pos}) => Math.abs(pos[1] - c.position[1]) < 1.5
-            && Math.hypot(pos[0] - c.position[0], pos[2] - c.position[2]) < GLANCE);
+        const near = people.concat(others).find(({pos}) => Math.abs(pos[1] - c.position[1]) < 2
+            && Math.hypot(pos[0] - c.position[0], pos[2] - c.position[2]) < c.ways.sees);
         if (near && !c.glanced) {
             c.glanced = true;
             const height = near.cat ? 0.2 : 1.5;
-            c.body.setState('look', {target: [near.pos[0], near.pos[1] + height, near.pos[2]], posture: 'sit'});
+            notice(c, [near.pos[0], near.pos[1] + height, near.pos[2]]);
+        } else if (!near) {
+            c.glanced = false;
+        }
+    };
+
+    /**
+     * Whom a creature must get away from now, if anybody: somebody who chases it, or (a small bird) who comes close, on
+     * its perch too.
+     *
+     * @param {Object} c The creature.
+     * @param {Object[]} people [{id, pos}]
+     * @param {number} nowms Milliseconds.
+     * @returns {number[]|null} Their feet.
+     */
+    const chaserOf = (c, people, nowms) => {
+        if (!c.ways.flees || c.mode === 'jump' || c.fleeing || c.clock < c.calmuntil) {
+            return null;
+        }
+        if (c.ways.flees === 'near') {
+            const close = people.find(({pos}) => Math.hypot(pos[0] - c.position[0], pos[2] - c.position[2]) < c.def.behaviour.flee
+                && Math.abs(pos[1] - c.position[1]) < 1.7);
+            return close ? close.pos : null;
+        }
+        return c.perch ? null : c.watch.see(people, c.position, nowms);
+    };
+
+    /**
+     * Get away from somebody: a small bird flies, the others run.
+     *
+     * @param {Object} c The creature.
+     * @param {number[]} chaser Their feet.
+     */
+    const escape = (c, chaser) => {
+        if (!c.ways.flies) {
+            flee(c, chaser);
+            return;
+        }
+        c.calmuntil = c.clock + CALM;
+        if (!flutter(c, chaser) && !c.perch) {
+            flee(c, chaser);
+        }
+    };
+
+    /**
+     * A dog on its way stops for whoever comes near (once per meeting), and looks up at them at rest.
+     *
+     * @param {Object} c The creature.
+     * @param {Object[]} people [{id, pos}]
+     */
+    const meet = (c, people) => {
+        const near = people.find(({pos}) => Math.abs(pos[1] - c.position[1]) < 1
+            && Math.hypot(pos[0] - c.position[0], pos[2] - c.position[2]) < c.ways.sees * 0.7);
+        if (near && !c.glanced && onLevel(c.position[1])) {
+            c.path = null;
+            c.then = null;
+            c.yaw = yawOf(near.pos[0] - c.position[0], near.pos[2] - c.position[2]);
+            place(c);
+            rest(c);
+            glance(c, people);
         } else if (!near) {
             c.glanced = false;
         }
@@ -762,7 +1055,7 @@ export const createCreatures = (THREE, env) => {
             const y = floorAt(res.to[0], res.to[2], c.position[1]);
             c.position = [res.to[0], y === null ? c.position[1] : y, res.to[2]];
         }
-        c.body.setPose({position: c.position.slice(), yaw: c.yaw});
+        place(c);
         if (c.stall.see(pathLeft(c.position, c.path), c.clock * 1000, true)) {
             unstick(c);
         }
@@ -836,7 +1129,7 @@ export const createCreatures = (THREE, env) => {
         if (y !== null) {
             c.position[1] = y;
         }
-        c.body.setPose({position: c.position.slice(), yaw: c.yaw});
+        place(c);
         if (c.path && c.path.length && c.stall.see(pathLeft(c.position, c.path), c.clock * 1000, true)) {
             unstick(c);
             return;
@@ -862,31 +1155,41 @@ export const createCreatures = (THREE, env) => {
      * @param {number} mine The room's token.
      * @returns {Promise}
      */
-    const start = (defs, mine) => env.loadModel().then((model) => {
+    const start = (defs, mine) => Promise.all([false, true].map((bird) => (
+        defs.some((def) => waysOf(def.kind).bird === bird) ? env.loadModel(bird) : null))).then(([beasts, birds]) => {
         if (mine !== token || !room) {
             return null;
         }
-        statenames = Array.isArray(model.STATES) ? model.STATES : [];
         const perches = (defs[0] && defs[0].perches) || [];
         const spots = levelSpots(room.levels[0] || 0);
-        creatures = defs.map((def, i) => {
-            const body = model.createCreature(THREE, {kind: def.kind, coat: def.coat || undefined, seed: def.name});
+        creatures = defs.map((given, i) => {
+            const ways = waysOf(given.kind);
+            const def = Object.assign({}, given, {behaviour: Object.assign({}, ways.behaviour, given.behaviour)});
+            const body = (ways.bird ? birds : beasts).createCreature(THREE,
+                {kind: def.kind, coat: def.coat || undefined, seed: def.name});
             room.root.add(body.group);
-            const c = {def: def, body: body, rnd: random(def.name + ':' + i), position: def.home.slice(), yaw: 0,
+            const stands = (def.perches || []).filter((pl) => pl.stand).map((pl) => createStand(THREE, pl.stand));
+            stands.forEach((stand) => room.root.add(stand.object));
+            const c = {def: def, body: body, ways: ways, stands: stands, word: null, worduntil: 0, talkuntil: 0,
+                said: 0, rnd: random(def.name + ':' + i), position: def.home.slice(), yaw: 0,
                 mode: 'start', clock: 0, until: 0, path: null, then: null, perch: null, landed: null, goal: null,
                 speed: 0.5, fleeing: false, fails: 0, calmuntil: 0, glanced: false, remote: null,
                 watch: createChaseWatch(def.behaviour), stall: createStallWatch(), goalend: null, chaser: null,
                 replans: 0, avoid: null};
             // Several cats start in different places: home, then the perches, then spots spread over the floor.
-            if (i > 0 && perches[i - 1] && perches[i - 1].from) {
+            const perched = ways.flies && (def.perches || []).find((pl) => pl.at.every((v, k) => Math.abs(v - def.home[k]) < 0.05));
+            if (perched && !onLevel(def.home[1])) {
+                c.perch = perched.at;
+                c.landed = perched.from || perchFoot(perched.at);
+            } else if (i > 0 && !def.own && !ways.bird && perches[i - 1] && perches[i - 1].from) {
                 c.position = perches[i - 1].at.slice();
                 c.perch = perches[i - 1].at;
                 c.landed = perches[i - 1].from.slice();
-            } else if (i > 0 && spots.length) {
+            } else if (i > 0 && !def.own && spots.length) {
                 c.position = spots[Math.floor(c.rnd() * spots.length)].slice();
             }
             c.yaw = c.rnd() * Math.PI * 2;
-            body.setPose({position: c.position.slice(), yaw: c.yaw});
+            place(c);
             // Out of step: each rests a different while first.
             rest(c, 2 + c.rnd() * 10);
             return c;
@@ -956,6 +1259,8 @@ export const createCreatures = (THREE, env) => {
                 return;
             }
             const began = performance.now();
+            const less = lessMotion();
+            creatures.forEach((c) => c.body.setStill(less));
             const drives = typeof env.drives !== 'function' || env.drives();
             if (drives !== driving) {
                 driving = drives;
@@ -965,27 +1270,35 @@ export const createCreatures = (THREE, env) => {
                 if (typeof env.publish === 'function') {
                     env.publish(null);
                 }
-                creatures.forEach((c) => follow(c, dt, nowms));
+                creatures.forEach((c) => {
+                    c.clock += dt;
+                    follow(c, dt, nowms);
+                    pipeDown(c);
+                });
                 measure(began);
                 return;
             }
             const ready = nav && nav.isReady();
             const people = ready && typeof env.people === 'function' ? env.people() : [];
+            // Less motion wanted, and nobody else there to see them go about: they rest.
+            const resting = less && people.length < 2;
             creatures.forEach((c) => {
                 c.clock += dt;
                 // Chased: run (not from a perch, where nobody can reach it, and not while already running).
-                const chaser = ready && !c.perch && c.mode !== 'jump' && !c.fleeing && c.clock >= c.calmuntil
-                    ? c.watch.see(people, c.position, nowms) : null;
+                const chaser = ready && !resting ? chaserOf(c, people, nowms) : null;
                 if (chaser) {
-                    flee(c, chaser);
+                    escape(c, chaser);
                 } else if (c.mode === 'rest') {
                     glance(c, people);
+                } else if (c.mode === 'walk' && c.ways.greets) {
+                    meet(c, people);
                 }
                 if (c.mode === 'walk') {
                     step(c, dt);
-                } else if (c.mode === 'rest' && c.clock >= c.until && ready) {
+                } else if (c.mode === 'rest' && c.clock >= c.until && ready && !resting) {
                     wander(c);
                 }
+                pipeDown(c);
                 c.body.update(nowms);
             });
             if (typeof env.publish === 'function') {
@@ -1051,7 +1364,7 @@ export const createCreatures = (THREE, env) => {
                 c.perch = null;
                 c.fleeing = false;
                 c.position = where.at.map(Number);
-                c.body.setPose({position: c.position.slice(), yaw: c.yaw});
+                place(c);
                 rest(c, 60);
                 return true;
             }

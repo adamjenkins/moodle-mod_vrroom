@@ -4498,13 +4498,14 @@ const run = (p) => { // eslint-disable-line complexity
     const creatures = createCreatures(THREE, {
         loader: new GLTFLoader(),
         obstacles: () => obstacleMeshes(),
-        loadModel: () => new Promise((resolve, reject) => {
-            window.require(['vrroomruntime_builtin/live/creature-lazy'], resolve, reject);
+        loadModel: (bird) => new Promise((resolve, reject) => {
+            window.require(['vrroomruntime_builtin/live/' + (bird ? 'bird-lazy' : 'creature-lazy')], resolve, reject);
         }),
         // In a live room one browser drives the creatures (the lowest peer id in the room) and the others show
         // what it sends with its poses ("actors1").
         drives: () => !p.live || !p.live.isJoined() || p.live.drivesActors(sceneid()),
         publish: (actors) => publishActors('creatures', actors),
+        reduced: () => reducedMotion(),
         // Who is in the room: the visitor's feet and the others' (live), for the creatures to keep away from.
         people: () => [{id: 'me', pos: controls.getPosition()}].concat(avatars
             ? avatars.getPeerPositions3D().map((pos, i) => ({id: 'peer' + i, pos: [pos[0], pos[1] - EYE, pos[2]]})) : []),

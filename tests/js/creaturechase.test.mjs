@@ -317,3 +317,16 @@ test('three cats up a 0.6 m stair flight together go single file and all get to 
     assert.ok(r.arrived.every((a) => a !== null && a < 6), JSON.stringify(r));
     assert.ok(r.touching <= 0.25, JSON.stringify(r));
 });
+
+test('a scene places animals of its own in any room, each with a coat of its kind', () => {
+    const list = creatureInstances(undefined, [{kind: 'dog', position: [1, 0, 2], coat: 'surprise'},
+        {kind: 'dog', position: [2, 0, 2]}, {kind: 'parrot', position: [0, 0, 0], perches: [[3, 0, 0]], says: ['Hello']},
+        {kind: 'cow', position: [0, 0, 0]}, {kind: 'hen'}, {kind: 'hen', position: [1, 0, 1], coat: 'tabby'}]);
+    assert.deepEqual(list.map((c) => [c.name, c.kind, c.coat]), [['dog', 'dog', 'shiba'], ['dog-2', 'dog', 'golden'],
+        ['parrot', 'parrot', 'scarlet'], ['hen', 'hen', 'brown']]);
+    const parrot = list[2];
+    assert.equal(parrot.perches.length, 2, 'a perch where it was put, and the further one');
+    assert.deepEqual(parrot.home, parrot.perches[0].at);
+    assert.ok(parrot.home[1] > 1, 'it sits on its stand, not on the floor');
+    assert.deepEqual(parrot.says, ['Hello']);
+});

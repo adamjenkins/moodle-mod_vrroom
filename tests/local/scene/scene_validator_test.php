@@ -270,6 +270,57 @@ JSON
     }
 
     /**
+     * Animals a scene places itself, in any room: a kind and a place, a coat of that kind, and a parrot's words and further
+     * perches; what is missing, too much or of another kind is reported.
+     */
+    public function test_own_creatures(): void {
+        $scene = self::valid_scene();
+        $scene['creatures'] = [
+            ['kind' => 'dog', 'position' => [1, 0, 2.5], 'coat' => 'shiba'],
+            ['kind' => 'parrot', 'position' => [0, 0, 0], 'perches' => [[2, 0, 1]], 'says' => ['Hello!', 'こんにちは']],
+            ['kind' => 'songbird', 'position' => [0, 0, 1], 'coat' => 'surprise'],
+            ['kind' => 'hen', 'position' => [0, 0, 1]],
+            ['template' => 'cat', 'coat' => 'ginger'],
+        ];
+        $this->assertSame([], scene_validator::validate($scene));
+        $scene['creatures'] = [
+            ['kind' => 'cow', 'position' => [0, 0, 0]],
+            ['kind' => 'dog'],
+            ['kind' => 'dog', 'position' => [0, 0, 0], 'coat' => 'siamese'],
+            ['kind' => 'parrot', 'position' => [0, 0, 0], 'perches' => array_fill(0, 5, [0, 0, 0])],
+            ['kind' => 'parrot', 'position' => [0, 0, 0], 'says' => ['a', 'b', 'c', 'd']],
+            ['kind' => 'parrot', 'position' => [0, 0, 0], 'says' => [str_repeat('a', 41)]],
+        ];
+        $errors = scene_validator::validate($scene);
+        $this->assertCount(6, $errors);
+        $this->assertStringStartsWith('creatures[0].kind must be one of', $errors[0]);
+        $this->assertStringStartsWith('creatures[1] needs a position', $errors[1]);
+        $this->assertStringStartsWith('creatures[2].coat must be one of', $errors[2]);
+        $this->assertStringStartsWith('creatures[3] needs a position', $errors[3]);
+        $this->assertStringStartsWith('creatures[4].says must be', $errors[4]);
+        $this->assertStringStartsWith('creatures[5].says must be', $errors[5]);
+    }
+
+    /**
+     * The kinds and coats are the same on the server, in the viewer and in the editor.
+     */
+    public function test_creature_kinds_and_coats_are_the_same_everywhere(): void {
+        $ways = file_get_contents(__DIR__ . '/../../../runtime/builtin/amd/src/creatureways.js');
+        $editor = file_get_contents(__DIR__ . '/../../../amd/src/editor_characters-lazy.js');
+        $this->assertSame(environment_registry::CREATURE_KINDS, array_keys(environment_registry::CREATURE_COATS));
+        foreach (environment_registry::CREATURE_COATS as $kind => $coats) {
+            $line = "    {$kind}: ['" . implode("', '", $coats) . "'],";
+            $this->assertStringContainsString($line, $ways);
+            $this->assertStringContainsString($line, $editor);
+            $this->assertTrue(get_string_manager()->string_exists('animal_' . $kind, 'mod_vrroom'));
+            foreach ($coats as $coat) {
+                $key = $kind === 'cat' ? 'catcoat_' . $coat : "animalcoat_{$kind}_{$coat}";
+                $this->assertTrue(get_string_manager()->string_exists($key, 'mod_vrroom'), $key);
+            }
+        }
+    }
+
+    /**
      * A character with a dialogue: replies lead to another line or end; what breaks the rules is reported.
      */
     public function test_characters(): void {
