@@ -954,7 +954,8 @@ final class editor_manager {
             }
         }
 
-        // Whom an action waits for (after), and from or to where, or as whom, somebody comes or goes on foot (by).
+        // Whom an action waits for (after), whom a line is said to (to), and from or to where, or as whom, somebody comes or
+        // goes on foot (by).
         foreach ($rules as $k => $rule) {
             foreach ($rule['actions'] ?? [] as $a => $action) {
                 $by = array_key_exists('by', $action) ? (string)$action['by'] : null;
@@ -965,6 +966,12 @@ final class editor_manager {
                 $wrong = $by !== null && !$was && !isset($standsof[$who][$by]) ? (isset($standsof[$who]) ? $by : $who) : null;
                 if ($wrong === null && array_key_exists('after', $action) && !isset($standsof[(string)$action['after']])) {
                     $wrong = (string)$action['after'];
+                }
+                if (
+                    $wrong === null && ($action['do'] ?? null) === 'say' && array_key_exists('to', $action)
+                        && !isset($standsof[(string)$action['to']])
+                ) {
+                    $wrong = (string)$action['to'];
                 }
                 if ($wrong !== null) {
                     $add(

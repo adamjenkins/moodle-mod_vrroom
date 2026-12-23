@@ -30,7 +30,7 @@ const MOST = 20000;
  * @param {HTMLElement|null} stage What the caption is placed in.
  * @param {Function} readingTime (text) → ms.
  * @param {Function} [onSay] (person, gesture): their line shows now.
- * @returns {Object} {element, say(person, text, gesture), speaker() (whose caption shows, or null), tick(nowms),
+ * @returns {Object} {element, say(person, text, gesture, to), speaker() (whose caption shows, or null), to(), tick(nowms),
  *     clear(person), remove()}
  */
 export const createAside = (stage, readingTime, onSay = () => null) => {
@@ -64,13 +64,15 @@ export const createAside = (stage, readingTime, onSay = () => null) => {
     };
     return {
         element: element,
-        say(person, line, gesture = '') {
-            lines.push({person: person, text: line, gesture: String(gesture || '')});
+        say(person, line, gesture = '', to = '') {
+            lines.push({person: person, text: line, gesture: String(gesture || ''), to: String(to || '')});
             if (lines.length === 1) {
                 next();
             }
         },
         speaker: () => (lines.length ? lines[0].person : null),
+        // Whom that caption is said to (a person's id, or '').
+        to: () => (lines.length ? lines[0].to : ''),
         // Whether one of them has a line here, now or in a moment.
         speaks: (person) => lines.some((one) => one.person === person),
         tick(nowms) {

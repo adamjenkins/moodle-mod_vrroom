@@ -1,0 +1,55 @@
+{
+    "name": "said_to_invalid",
+    "intent": "to is the id of a person, and only of a line that a person says to somebody else.",
+    "graph": {
+        "schema": "vrroom-graph/1",
+        "objectives": [],
+        "rules": [
+            {
+                "id": "r",
+                "on": {
+                    "on": "start"
+                },
+                "actions": [
+                    {
+                        "do": "say",
+                        "text": "Go.",
+                        "character": "kai",
+                        "to": "mika"
+                    },
+                    {
+                        "do": "say",
+                        "text": "Go.",
+                        "character": "kai",
+                        "to": ""
+                    },
+                    {
+                        "do": "say",
+                        "text": "Go.",
+                        "character": "kai",
+                        "to": [
+                            "mika"
+                        ]
+                    },
+                    {
+                        "do": "say",
+                        "text": "Go.",
+                        "to": "mika"
+                    },
+                    {
+                        "do": "say",
+                        "text": "Go.",
+                        "character": "kai",
+                        "to": "kai"
+                    }
+                ]
+            }
+        ]
+    },
+    "errors": [
+        "rules[0].actions[1].to must be the id of another person than the one who says the line",
+        "rules[0].actions[2].to must be the id of another person than the one who says the line",
+        "rules[0].actions[3].to must be the id of another person than the one who says the line",
+        "rules[0].actions[4].to must be the id of another person than the one who says the line"
+    ]
+}

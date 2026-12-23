@@ -1231,6 +1231,13 @@ final class graph_validator {
                 if (array_key_exists('character', $action) && !self::is_id($action['character'])) {
                     $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.character");
                 }
+                // Whom it is said to: both look at each other while it is said.
+                if (
+                    array_key_exists('to', $action) && (!self::is_id($action['to']) || !self::is_id($action['character'] ?? null)
+                        || $action['to'] === $action['character'])
+                ) {
+                    $errors[] = get_string('graphcheck_saidto', 'mod_vrroom', "{$where}.to");
+                }
                 // An announcement from a named spot of the room (an airport's "pa"): a banner, read once, and a chime there.
                 if (array_key_exists('from', $action) && !self::is_id($action['from'])) {
                     $errors[] = get_string('graphcheck_notspot', 'mod_vrroom', "{$where}.from");

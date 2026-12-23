@@ -642,6 +642,12 @@ export const besideSeat = (place) => ({position: place.approach.slice(), yaw: pl
  * @param {boolean} seated Whether it sits on a seat of the room.
  * @returns {number} y
  */
+/** @var {number} How long (ms) two people still look at each other after a line between them: the answer comes in it. */
+const LINGER = 500;
+
+/** @var {number} How fast (degrees a second) somebody turns to the person of the room they speak or listen to, and back. */
+const ACROSS_TURN = 180;
+
 /** @var {number} Time constant (s) of a warning enforcer's turn: eased this way it is all but done in 0.4 s. */
 const WARN_TURN = 0.12;
 
@@ -1104,6 +1110,8 @@ export const createCharacters = (THREE, env) => {
     let wanted = {hidden: new Set(), places: {}};
     // The time of the last frame (ms).
     let moment = 0;
+    // A line said to somebody of the room that is read in a notice: {id, to, there()} (address()).
+    let told = null;
     // The ring on the floor under the one who listens.
     const ring = createListenRing(THREE);
 
@@ -2566,7 +2574,7 @@ export const createCharacters = (THREE, env) => {
      */
     const holds = (person, t, dt, nowms) => {
         const [talker] = turns.get(person.data.id) || [];
-        const talkedto = (open && open.person === person) || waitsForMe(person)
+        const talkedto = (open && open.person === person) || waitsForMe(person) || !!(person.gaze && person.gaze.body)
             || (!!talker && talker.who !== 'me' && talker.quiet < TALK_QUIET);
         const infront = t.state !== STATES.walking && everyone().some((q) => inFront(person, q, STOP_FOR)
             && Math.abs(q[1] - person.at[1]) < 1.5);
@@ -2724,6 +2732,133 @@ export const createCharacters = (THREE, env) => {
             // On a walk they turn once they are there, and then back to the way they stand there.
             person.warned = person.warned || {home: person.walk ? person.walk.home.facing : person.facing};
         }
+    };
+
+    /**
+     * Whether another person is near somebody and no great turn of the head away.
+     *
+     * @param {Object} person
+     * @param {Object} other
+     * @param {number} [facing] The way their body faces (degrees).
+     * @returns {boolean}
+     */
+    const inReach = (person, other, facing = person.facing) =>
+        Math.hypot(other.at[0] - person.at[0], other.at[2] - person.at[2]) <= NEAR
+            && Math.abs(((bearingTo(person, other.at) - facing) % 360 + 540) % 360 - 180) <= HEAD_TURN;
+
+    /**
+     * Who looks at whom now because a line is said to somebody of the room (to): the speaker and the listener at each other
+     * (gaze: {at: the other, body: true}), and those who stand by, near and with nothing else to do, at the speaker with the
+     * head alone. Kept for a moment after the line, so that nobody turns away before the answer. Somebody who is gone, moved
+     * by a cut scene or in a talk with the visitor is not looked at: the line is said as without "to".
+     *
+     * @param {Object|null} listener Whom the visitor talks to.
+     */
+    const pairUp = (listener) => {
+        const free = (person) => !!person && !!person.avatar && isThere(person) && !person.scripted && !person.lead
+            && person !== listener;
+        const known = (id) => people.find((person) => String(person.data.id) === String(id));
+        if (told && !told.there()) {
+            told = null;
+        }
+        const now = new Map();
+        const lines = [open && open.line && moment < open.until ? [open.person, open.to] : null,
+            [aside.speaker(), aside.to()], told ? [known(told.id), told.to] : null]
+            .filter((line) => line && line[1]).map(([speaker, to]) => [speaker, known(to)])
+            .filter(([speaker, other]) => speaker !== other && free(speaker) && free(other));
+        lines.forEach(([speaker, other]) => now.set(speaker, {at: other, body: true}));
+        lines.filter(([, other]) => !now.has(other)).forEach(([speaker, other]) => now.set(other, {at: speaker, body: true}));
+        lines.slice(0, 1).forEach(([speaker]) => people.filter((q) => !now.has(q) && free(q) && !speaks(q) && inReach(q, speaker))
+            .forEach((q) => now.set(q, {at: speaker, body: false})));
+        people.forEach((person) => {
+            const gaze = now.get(person);
+            if (gaze) {
+                person.gaze = Object.assign(gaze, {until: moment + LINGER});
+            } else if (person.gaze && (moment >= person.gaze.until || !free(person) || !free(person.gaze.at))) {
+                person.gaze = null;
+            }
+        });
+    };
+
+    /**
+     * One frame of somebody who looks at another person of the room (pairUp()), or goes back to their post after it. Who sits
+     * or walks turns the head alone; the avatar turns it as far as a neck goes.
+     *
+     * @param {Object} person The character (person.gazed: {home}, while turned away from the post for it).
+     * @param {number} dt Seconds.
+     * @param {boolean} wanted Whether somebody else has their attention now, so that they need not go back first.
+     * @returns {boolean} false when they have nothing to do with it
+     */
+    const lookAcross = (person, dt, wanted) => {
+        const {gaze} = person;
+        if (!gaze && !person.gazed) {
+            return false;
+        }
+        // A frame's turn towards a yaw; whether it is reached.
+        const turnTo = (yaw) => {
+            const delta = ((yaw - person.facing) % 360 + 540) % 360 - 180;
+            const most = typeof env.reduced === 'function' && env.reduced() ? 180 : ACROSS_TURN * dt;
+            person.facing += Math.max(-most, Math.min(most, delta));
+            pose(person);
+            return Math.abs(delta) <= most;
+        };
+        if (gaze) {
+            const {at} = gaze;
+            person.beside = true;
+            if (person.avatar.lookAt) {
+                person.avatar.lookAt([at.at[0], eyeOf(at.at, at.seated), at.at[2]]);
+            }
+            if (gaze.body && !person.seated && !person.walk) {
+                person.gazed = person.gazed || {home: person.warned ? person.warned.home : person.facing};
+                person.warned = null;
+                turnTo(bearingTo(person, at.at));
+            }
+            return true;
+        }
+        // On a round it walks on from here; whom somebody has come to turns to them.
+        if (person.patrol || person.walk || wanted) {
+            person.gazed = null;
+            return false;
+        }
+        if (person.avatar.lookAt) {
+            person.avatar.lookAt(null);
+        }
+        if (turnTo(person.gazed.home)) {
+            person.gazed = null;
+        }
+        return true;
+    };
+
+    /**
+     * Somebody who looked at another has nobody to look at now.
+     *
+     * @param {Object} person The character.
+     */
+    const lookAhead = (person) => {
+        if (person.near > 0 || person.beside) {
+            person.near = 0;
+            person.beside = false;
+            if (person.avatar.lookAt) {
+                person.avatar.lookAt(null);
+            }
+        }
+    };
+
+    /**
+     * Somebody who is moved by something else (isMoved()): on foot they look at whom they speak or listen to, and ahead again
+     * after it.
+     *
+     * @param {Object} person The character.
+     * @param {number} dt Seconds.
+     * @returns {boolean} false when nothing moves them
+     */
+    const onTheMove = (person, dt) => {
+        if (person.walk && person.gaze) {
+            lookAcross(person, dt, true);
+        } else if (person.walk) {
+            lookAhead(person);
+        }
+        return isMoved(person);
     };
 
     /**
@@ -3150,14 +3285,15 @@ export const createCharacters = (THREE, env) => {
      * @param {Object} person Who says it.
      * @param {string} line
      * @param {string} gesture Their gesture as they say it ('' for none).
-     * @param {Object[]} [next] What they say after it: [{line, gesture, still (warn())}].
+     * @param {Object[]} [next] What they say after it: [{line, gesture, to, still (warn())}].
+     * @param {string} [to] Whom of the room they say it to (an id; '': the visitor).
      * @param {boolean} [again] They have said it before: it only stands there again, and nothing waits until it is read.
      */
-    const sayUnasked = (person, line, gesture, next = [], again = false) => {
+    const sayUnasked = (person, line, gesture, next = [], to = '', again = false) => {
         if (open) {
             closeBubble();
         }
-        open = {person: person, unasked: true, line: true, text: line, again: again, next: next,
+        open = {person: person, unasked: true, line: true, text: line, to: String(to || ''), again: again, next: next,
             until: moment + (again ? 0 : readingTime(line, false)),
             source: {start: () => null, choose: () => null}};
         turnToSay(person);
@@ -3172,12 +3308,12 @@ export const createCharacters = (THREE, env) => {
      */
     const watchTalk = (nowms) => {
         if (open.line && open.next.length && nowms >= open.until) {
-            const [{line, gesture, still}, ...next] = open.next;
+            const [{line, gesture, to, still}, ...next] = open.next;
             if (still && !still()) {
                 open.next = next;
                 return;
             }
-            sayUnasked(open.person, line, gesture, next, !!still);
+            sayUnasked(open.person, line, gesture, next, to, !!still);
             return;
         }
         if (nowms - (open.checkedat || 0) >= REFRESH) {
@@ -3951,6 +4087,7 @@ export const createCharacters = (THREE, env) => {
         walkup = null;
         tour.end();
         aside.clear();
+        told = null;
         closeBubble();
         people.forEach((person) => {
             if (person.fade) {
@@ -4061,7 +4198,7 @@ export const createCharacters = (THREE, env) => {
         if (kept) {
             Object.assign(kept, {at: post.at.slice(), facing: post.yaw});
         } else {
-            Object.assign(person, {at: post.at.slice(), facing: post.yaw, near: 0, warned: null});
+            Object.assign(person, {at: post.at.slice(), facing: post.yaw, near: 0, warned: null, gaze: null, gazed: null});
         }
         if (person.patrol) {
             Object.assign(person.patrol, {path: null, resume: true});
@@ -4342,6 +4479,9 @@ export const createCharacters = (THREE, env) => {
         if (person.warned) {
             person.warned.home = home.facing;
         }
+        if (person.gazed) {
+            person.gazed.home = home.facing;
+        }
         if (home.seated && person.avatar.stand) {
             person.avatar.stand();
         }
@@ -4551,9 +4691,7 @@ export const createCharacters = (THREE, env) => {
         }
         person.near = 0;
         person.beside = true;
-        const faces = person.patrol ? person.facing : person.yaw;
-        const to = Math.abs(((bearingTo(person, listener.at) - faces) % 360 + 540) % 360 - 180);
-        const looks = Math.hypot(listener.at[0] - person.at[0], listener.at[2] - person.at[2]) <= NEAR && to <= HEAD_TURN;
+        const looks = inReach(person, listener, person.patrol ? person.facing : person.yaw);
         if (person.avatar.lookAt) {
             person.avatar.lookAt(looks ? [listener.at[0], eyeOf(listener.at, listener.seated), listener.at[2]] : null);
         }
@@ -4574,6 +4712,17 @@ export const createCharacters = (THREE, env) => {
      */
     const hears = (person, listener) => person === listener || waitsForMe(person)
         || (distance(person) <= NEAR && Math.abs(feet()[1] - person.at[1]) < 1.5);
+
+    /**
+     * Whether somebody has a person's attention: the one the driver chose in a shared world, else the visitor, or the one the
+     * visitor talks to (besideTalk() turns them back to their post itself).
+     *
+     * @param {Object} person
+     * @param {Object|null} listener
+     * @returns {boolean}
+     */
+    const attends = (person, listener) => (sharedFacing() ? !!whereIs(faces.get(person.data.id) || '')
+        : !!listener || hears(person, listener));
 
     return {
         /**
@@ -4846,12 +4995,13 @@ export const createCharacters = (THREE, env) => {
          * @param {string} id The character's id.
          * @param {string} line What they say.
          * @param {string} gesture Their gesture as they say it ('' for none).
+         * @param {string} [to] Whom of the room they say it to (an id): both look at each other for as long as it lasts.
          * @param {Function} [still] For a hint: once it can be read, the line they said before it stands there again, if this
          *     says so then and they have said nothing since.
          * @returns {boolean} false when the room has no such character, or they are more than AWAY metres off (the viewer
          *     shows a notice instead)
          */
-        warn(id, line, gesture = 'shake', still = null) {
+        warn(id, line, gesture = 'shake', to = '', still = null) {
             const person = people.find((p) => p.avatar && isThere(p) && String(p.data.id) === String(id));
             // Out of earshot (a seat refused from across the hall): the bubble would close at the next frame (AWAY), so
             // the page's notice says it instead.
@@ -4859,23 +5009,35 @@ export const createCharacters = (THREE, env) => {
                 return false;
             }
             const before = still ? lastLine(person) : '';
-            const back = before && before !== String(line) ? [{line: before, gesture: '', still: still}] : [];
+            const back = before && before !== String(line) ? [{line: before, gesture: '', to: '', still: still}] : [];
             if (open && open.line && open.person === person) {
                 open.next = open.next.filter((one) => !one.still);
             }
             const unread = !!open && open.line && open.text !== String(line) && moment < open.until;
             if (unread && open.person === person) {
                 // Their own next line: in the same bubble, once this one is read (watchTalk()).
-                open.next.push({line: String(line), gesture: gesture}, ...back);
+                open.next.push({line: String(line), gesture: gesture, to: to}, ...back);
                 return true;
             }
             if (unread || (open && !open.line && !open.said)) {
                 // The visitor talks to somebody, or has only just been told something else: that stays, and this shows beside it.
-                aside.say(person, String(line), gesture);
+                aside.say(person, String(line), gesture, to);
                 return true;
             }
-            sayUnasked(person, String(line), gesture, back);
+            sayUnasked(person, String(line), gesture, back, to);
             return true;
+        },
+
+        /**
+         * A line that is read somewhere else (a notice: its speaker is too far off for a bubble) is said to somebody of the
+         * room: both look at each other for as long as it is there.
+         *
+         * @param {string} id Who says it.
+         * @param {string} to Whom they say it to.
+         * @param {Function} there () => whether it can still be read or heard.
+         */
+        address(id, to, there) {
+            told = to && typeof there === 'function' ? {id: String(id), to: String(to), there: there} : null;
         },
 
         /**
@@ -5085,6 +5247,7 @@ export const createCharacters = (THREE, env) => {
             handOver(driving);
             tour.update(dt);
             keepAsking(nowms);
+            pairUp(listenerNow());
             const guides = people.filter((person) => person.lead && !person.scripted && person.avatar);
             guides.forEach((person) => guide(person, dt));
             const sentoff = people.filter((person) => person.walk);
@@ -5106,11 +5269,7 @@ export const createCharacters = (THREE, env) => {
                 if (!person.avatar) {
                     return;
                 }
-                if (isMoved(person)) {
-                    person.avatar.update(nowms);
-                    return;
-                }
-                if (turnToPoint(person, dt)) {
+                if (onTheMove(person, dt) || turnToPoint(person, dt) || lookAcross(person, dt, attends(person, listener))) {
                     person.avatar.update(nowms);
                     return;
                 }
@@ -5148,12 +5307,8 @@ export const createCharacters = (THREE, env) => {
                             pose(person);
                         }
                     }
-                } else if (person.near > 0 || person.beside) {
-                    person.near = 0;
-                    person.beside = false;
-                    if (person.avatar.lookAt) {
-                        person.avatar.lookAt(null);
-                    }
+                } else {
+                    lookAhead(person);
                 }
                 person.avatar.update(nowms);
             });

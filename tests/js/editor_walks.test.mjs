@@ -24,6 +24,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import * as walks from '../../amd/src/editor_walks-lazy.js';
 import {afterField, settleWalk, walkFields, walkerOf, WALK_STRINGS} from '../../amd/src/editor_walks-lazy.js';
 import {nodeWords, storyFlow} from '../../amd/src/editor_storyflow-lazy.js';
 import {validate} from '../../runtime/builtin/amd/src/graph.js';
@@ -113,4 +114,20 @@ test('the story tells who walks, leaves and comes in', () => {
     assert.deepEqual(rule.actions, ['walkperson', 'moveperson', 'leaveperson', 'comeperson', 'hide']);
     const words = nodeWords(rule, {objective: new Map()}, (key) => key);
     assert.equal(words.sub, 'storydo_walkperson, storydo_moveperson, storydo_leaveperson, storydo_comeperson, storydo_hide');
+});
+
+test('whom a line is said to: the others of the speaker\'s room; nobody for a notice', () => {
+    assert.deepEqual(walks.saidToField(DOC, {do: 'say', text: 'Hi.'}, str), []);
+    const line = {do: 'say', character: 'kuba', text: 'Hi.'};
+    const [to] = walks.saidToField(DOC, line, str);
+    assert.deepEqual([to.key, to.label], ['to', 'logicsaidto']);
+    assert.deepEqual(shown(to), [[['', ['']], ['', ['kuba-2']]], ['']]);
+    const said = change(line, 'to', 'kuba-2');
+    assert.deepEqual(shown(walks.saidToField(DOC, said, str)[0])[1], ['kuba-2']);
+    assert.deepEqual(valid(line, said), []);
+    assert.deepEqual(shown(walks.saidToField(DOC, {...line, to: 'gone'}, str)[0])[1], ['gone'], 'one who is gone stays, to be changed');
+    assert.equal('to' in change(said, 'character', 'mika'), false, 'a speaker of another room');
+    assert.equal('to' in change(said, 'character', 'kuba-2'), false, 'nobody speaks to themselves');
+    assert.equal('to' in change(said, 'character', undefined), false, 'a notice');
+    assert.equal(change({do: 'weather', to: 'rain'}, 'to', 'snow').to, 'snow');
 });

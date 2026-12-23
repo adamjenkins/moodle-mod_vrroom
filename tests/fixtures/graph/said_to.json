@@ -1,0 +1,84 @@
+{
+    "name": "said_to",
+    "intent": "A line may name whom it is said to (to). It is passed on with the line; a line without it has none, and a weather's \"to\" is something else.",
+    "graph": {
+        "schema": "vrroom-graph/1",
+        "objectives": [],
+        "rules": [
+            {
+                "id": "ask",
+                "on": {
+                    "on": "event",
+                    "verb": "interacted",
+                    "type": "object",
+                    "id": "motor"
+                },
+                "actions": [
+                    {
+                        "do": "say",
+                        "character": "west",
+                        "to": "tesla",
+                        "text": "Will it run?"
+                    },
+                    {
+                        "do": "say",
+                        "character": "tesla",
+                        "to": "west",
+                        "text": "It runs.",
+                        "after": "west"
+                    },
+                    {
+                        "do": "say",
+                        "character": "west",
+                        "text": "You saw it.",
+                        "after": "tesla"
+                    }
+                ]
+            }
+        ]
+    },
+    "events": [
+        {
+            "verb": "interacted",
+            "type": "object",
+            "id": "motor",
+            "scene": null,
+            "fraction": null
+        }
+    ],
+    "expect": {
+        "eventstatus": [
+            "ignored"
+        ],
+        "effects": [
+            {
+                "event": 0,
+                "rule": "ask",
+                "do": "say",
+                "target": "west",
+                "text": "Will it run?",
+                "from": "",
+                "to": "tesla"
+            },
+            {
+                "event": 0,
+                "rule": "ask",
+                "do": "say",
+                "target": "tesla",
+                "text": "It runs.",
+                "from": "",
+                "to": "west",
+                "after": "west"
+            },
+            {
+                "event": 0,
+                "rule": "ask",
+                "do": "say",
+                "target": "west",
+                "text": "You saw it.",
+                "from": "",
+                "after": "tesla"
+            }
+        ]
+    }
+}

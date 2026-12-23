@@ -452,6 +452,8 @@ final class editor_manager_test extends \advanced_testcase {
             ['do' => 'show', 'target' => 'mika', 'by' => 'kai'],
             ['do' => 'hide', 'target' => 'box', 'by' => 'z-1'],
             ['do' => 'teleport', 'target' => 's-1', 'after' => 'nobody'],
+            ['do' => 'say', 'character' => 'kai', 'to' => 'mika', 'text' => 'Hi.'],
+            ['do' => 'say', 'character' => 'kai', 'to' => 'nobody', 'text' => 'Hi.'],
         ];
         $graph = ['objectives' => [], 'rules' => [['id' => 'x', 'on' => ['on' => 'start'], 'actions' => $actions]]];
         $problems = array_filter(
@@ -465,6 +467,7 @@ final class editor_manager_test extends \advanced_testcase {
             "rules[0].actions[6]: \"kai\" {$what}",
             "rules[0].actions[7]: \"box\" {$what}",
             "rules[0].actions[8]: \"nobody\" {$what}",
+            "rules[0].actions[10]: \"nobody\" {$what}",
         ], array_values($problems));
     }
 

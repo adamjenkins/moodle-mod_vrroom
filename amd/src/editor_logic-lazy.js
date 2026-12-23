@@ -35,7 +35,7 @@ import Templates from 'core/templates';
 import {getStrings} from 'core/str';
 import {carryablesOf, lookablesOf, rolesOf, setTaskRoles} from 'mod_vrroom/editor_mechanics-lazy';
 import {itemOptions} from 'mod_vrroom/editor_items-lazy';
-import {WALK_STRINGS, afterField, settleWalk, walkFields} from 'mod_vrroom/editor_walks-lazy';
+import {WALK_STRINGS, afterField, saidToField, settleWalk, walkFields} from 'mod_vrroom/editor_walks-lazy';
 import {validate, PROBLEM_KEYS} from 'vrroomruntime_builtin/graph';
 import {text} from 'vrroomruntime_builtin/problems';
 import {forgetTask} from 'mod_vrroom/editor_tour-lazy';
@@ -656,9 +656,10 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                     {value: 'pa', label: str.logicfrompa, selected: from === 'pa'}]
                     .concat(from && from !== 'pa' ? [{value: from, label: from, selected: true}] : []);
                 return [f('character', str.logicperson, {select: [{label: '', options: [{value: '', label: str.logicnotice,
-                    selected: !v('character')}]}].concat(groups(doc, peopleOptionsOf, v('character') || null, false))}),
+                    selected: !v('character')}]}].concat(groups(doc, peopleOptionsOf, v('character') || null, false))})]
+                    .concat(saidToField(doc, node, str).map((one) => f(one.key, one.label, one.spec)), [
                     f('from', str.logicfrom, {select: [{label: '', options: fromoptions}]}),
-                    f('text', str.logictext, {text: v('text'), maxlength: 500, col: 'col-12 col-md-8'})];
+                    f('text', str.logictext, {text: v('text'), maxlength: 500, col: 'col-12 col-md-8'})]);
             }
             case 'weather': {
                 // The room's weathers (clear always); a weather the rooms no longer have stays listed, to be changed.

@@ -2208,9 +2208,14 @@ final class evaluator {
                 $this->effects[] = $effect;
                 break;
             case 'say':
-                $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do,
+                $effect = ['event' => $i, 'rule' => $ruleid, 'do' => $do,
                     'target' => self::str($action['character'] ?? ''), 'text' => self::str($action['text'] ?? ''),
                     'from' => self::str($action['from'] ?? '')];
+                if (self::str($action['to'] ?? '') !== '') {
+                    // Whom it is said to: another person of the room.
+                    $effect['to'] = self::str($action['to']);
+                }
+                $this->effects[] = $effect;
                 break;
             case 'sound':
                 $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do,

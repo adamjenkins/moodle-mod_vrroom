@@ -24,7 +24,7 @@
 
 /** @var {string[]} The settings' strings. */
 export const WALK_STRINGS = ['logicdoneby', 'logiccomesby', 'logiccomesbynone', 'logicleavesby',
-    'logicleavesbynone', 'logicgoeson', 'logicslow', 'logicwalk', 'logicwalkplaces', 'logicwalkstarts'];
+    'logicleavesbynone', 'logicgoeson', 'logicsaidto', 'logicslow', 'logicwalk', 'logicwalkplaces', 'logicwalkstarts'];
 
 const list = (value) => (Array.isArray(value) ? value.filter((one) => one && typeof one === 'object') : []);
 const named = (one) => ({value: String(one.id), label: String(one.name || one.id)});
@@ -134,12 +134,42 @@ export const afterField = (doc, actions, index, str) => {
 };
 
 /**
+ * Whom a line is said to: another person of the speaker's room; both look at each other while it is said. No setting for a
+ * notice, or in a room with nobody else.
+ *
+ * @param {Object} doc The document.
+ * @param {Object} action A say action.
+ * @param {Object} str WALK_STRINGS and logicnone
+ * @returns {Object[]} [{key, label, spec}]
+ */
+export const saidToField = (doc, action, str) => {
+    const speaker = String(action.character || '');
+    const to = String(action.to || '');
+    const others = speaker ? list((roomOf(doc, speaker) || {}).characters).filter((c) => String(c.id) !== speaker).map(named) : [];
+    return !others.length && !to ? []
+        : [{key: 'to', label: str.logicsaidto, spec: {select: choice(str.logicnone, [{label: '', options: others}], to)}}];
+};
+
+/**
+ * Somebody else says a line: it is still said to the same person only when that is another one of the new speaker's room.
+ *
+ * @param {Object} doc The document.
+ * @param {Object} action The action, changed.
+ */
+const settleSaidTo = (doc, action) => {
+    const others = list((roomOf(doc, action.character) || {}).characters).filter((c) => c.id !== action.character);
+    if (action.do === 'say' && !others.some((c) => String(c.id) === String(action.to))) {
+        delete action.to;
+    }
+};
+
+/**
  * Put an action's settings in order after one of them has changed. Somebody chosen walks, unless the author says otherwise:
  * one who is moved walks there, one who is hidden or shown goes by the first place of their room.
  *
  * @param {Object} doc The document.
  * @param {Object} action The action, changed.
- * @param {string} key What has changed: target, character, walk, by, slow or after.
+ * @param {string} key What has changed: target, character, to, walk, by, slow or after.
  * @param {string} was What it was before.
  */
 export const settleWalk = (doc, action, key, was = '') => {
@@ -157,6 +187,9 @@ export const settleWalk = (doc, action, key, was = '') => {
             drop('slow');
         }
         return;
+    }
+    if (key === 'character') {
+        settleSaidTo(doc, action);
     }
     if (action.do !== 'show' && action.do !== 'hide') {
         return;

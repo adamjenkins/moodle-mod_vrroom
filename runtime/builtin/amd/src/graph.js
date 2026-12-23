@@ -171,7 +171,7 @@ export const PROBLEM_KEYS = Object.freeze([
     'graphcheck_numberfromzero', 'graphcheck_numberornull', 'graphcheck_numberpositive', 'graphcheck_objectives',
     'graphcheck_partorclip', 'graphcheck_passfraction', 'graphcheck_passfractiononly', 'graphcheck_rolecostume',
     'graphcheck_roles', 'graphcheck_rolesalone', 'graphcheck_rolespot', 'graphcheck_roomneedsinto',
-    'graphcheck_rules', 'graphcheck_scalevalue', 'graphcheck_schema', 'graphcheck_slotnoquestion',
+    'graphcheck_rules', 'graphcheck_saidto', 'graphcheck_scalevalue', 'graphcheck_schema', 'graphcheck_slotnoquestion',
     'graphcheck_stepsself', 'graphcheck_stepssequence', 'graphcheck_taskroles', 'graphcheck_text',
     'graphcheck_textlength', 'graphcheck_thresholds', 'graphcheck_timelimit', 'graphcheck_timename',
     'graphcheck_togetherpeople', 'graphcheck_togetherwhat', 'graphcheck_togetherwithin', 'graphcheck_turnspeed',
@@ -1446,7 +1446,9 @@ class Run {
             Object.assign(effect, {target: str(action.object), part: str(action.part), clip: str(action.clip),
                 axis: str(action.axis ?? 'z'), speed: num(action.speed, 0), ...secondsOf(action, 'over')});
         } else if (what === 'say') {
-            Object.assign(effect, {target: str(action.character), text: str(action.text), from: str(action.from)});
+            // Whom it is said to (to): another person of the room.
+            Object.assign(effect, {target: str(action.character), text: str(action.text), from: str(action.from)},
+                str(action.to) ? {to: str(action.to)} : {});
         } else if (what === 'sound') {
             Object.assign(effect, {target: str(action.media), loop: action.loop === true});
         } else if (what === 'weather') {
@@ -2878,6 +2880,30 @@ const validateWeather = (action, where, errors) => {
 };
 
 /**
+ * Validate a say action: who says it, to whom, from which spot, and the text.
+ *
+ * @param {Object} action the action
+ * @param {string} where path for messages
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
+ */
+const validateSay = (action, where, errors) => {
+    const has = (key) => Object.hasOwn(action, key);
+    if (has('character') && !isId(action.character)) {
+        errors.push({key: 'graphcheck_notid', a: `${where}.character`});
+    }
+    if (has('to') && (!isId(action.to) || !isId(action.character) || action.to === action.character)) {
+        errors.push({key: 'graphcheck_saidto', a: `${where}.to`});
+    }
+    if (has('from') && !isId(action.from)) {
+        errors.push({key: 'graphcheck_notspot', a: `${where}.from`});
+    }
+    const text = action.text;
+    if (typeof text !== 'string' || text.trim() === '' || Array.from(text).length > MAX_SAY) {
+        errors.push({key: 'graphcheck_textlength', a: {where: `${where}.text`, max: MAX_SAY}});
+    }
+};
+
+/**
  * Validate an action that changes only what the student sees or hears: scale and light (from a meter, or a fixed
  * size), say, weather and sound.
  *
@@ -2894,16 +2920,7 @@ const validatePresentationAction = (action, what, where, meters, errors) => {
     } else if (what === 'turn') {
         validateTurn(action, where, errors);
     } else if (what === 'say') {
-        if (has('character') && !isId(action.character)) {
-            errors.push({key: 'graphcheck_notid', a: `${where}.character`});
-        }
-        if (has('from') && !isId(action.from)) {
-            errors.push({key: 'graphcheck_notspot', a: `${where}.from`});
-        }
-        const text = action.text;
-        if (typeof text !== 'string' || text.trim() === '' || Array.from(text).length > MAX_SAY) {
-            errors.push({key: 'graphcheck_textlength', a: {where: `${where}.text`, max: MAX_SAY}});
-        }
+        validateSay(action, where, errors);
     } else if (what === 'weather') {
         validateWeather(action, where, errors);
     } else if (what === 'sound') {

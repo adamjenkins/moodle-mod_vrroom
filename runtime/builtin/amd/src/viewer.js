@@ -5051,7 +5051,7 @@ const run = (p) => { // eslint-disable-line complexity
             return;
         }
         const away = effect.target ? characters.distanceOf(effect.target) : null;
-        const seen = !!effect.target && characters.warn(effect.target, text, '', still);
+        const seen = !!effect.target && characters.warn(effect.target, text, '', effect.to, still);
         const holds = away !== null ? voices.call(effect, away) : null;
         if (seen) {
             // Said to screen readers there, with the speaker's name.
@@ -5062,6 +5062,7 @@ const run = (p) => { // eslint-disable-line complexity
         const unread = notify(session.saidBy(effect.target, text), 'info', false, {story: true, holds: holds});
         if (effect.target) {
             heard.set(String(effect.target), unread);
+            characters.address(effect.target, effect.to, unread);
         }
     };
 

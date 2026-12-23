@@ -777,7 +777,7 @@ test('a hint does not take the job away: once it can be read, the line before it
     const run = async(work) => {
         const room = await roomOf([person('pia', [0, 0, -2])]);
         room.goal = true;
-        room.hint = () => room.c.warn('pia', HINT, '', () => room.goal);
+        room.hint = () => room.c.warn('pia', HINT, '', '', () => room.goal);
         room.c.warn('pia', JOB, '');
         room.frames(12000);
         await work(room);
@@ -842,4 +842,19 @@ test('a hint does not take the job away: once it can be read, the line before it
         room.frames(12000);
     });
     assert.equal(away.line(), JOB);
+});
+
+test('a hint said to somebody of the room: they look at each other for as long as it lasts, not while the job stands there again',
+        async() => {
+    const room = await roomOf([person('pia', [0, 0, -2]), person('otto', [1.5, 0, -2])]);
+    room.c.warn('pia', 'Pull open three quarters.', '');
+    room.frames(12000);
+    const before = room.facing('pia');
+    room.c.warn('pia', 'Otto, what would you do?', '', 'otto', () => true);
+    room.frames(1500);
+    const during = room.facing('pia');
+    assert.ok(Math.abs(during - before) > 45, `turned to Otto: ${before}, ${during}`);
+    room.frames(12000);
+    assert.equal(room.line(), 'Pull open three quarters.');
+    assert.ok(Math.abs(room.facing('pia') - before) < 5, `and back: ${room.facing('pia')}`);
 });
