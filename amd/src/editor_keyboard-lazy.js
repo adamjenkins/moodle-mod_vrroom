@@ -202,7 +202,7 @@ const skipLinks = (panel, label) => {
     if (!nav) {
         nav = document.createElement('nav');
         nav.dataset.region = 'vrroom-editor-skiplinks';
-        nav.className = 'vrroom-editor-skiplinks w-100';
+        nav.className = 'vrroom-editor-skiplinks';
         nav.setAttribute('aria-label', label(''));
         panel.prepend(nav);
     }

@@ -951,6 +951,18 @@
     outline-offset: 2px;
 }
 
+.vrroom-editor-skiplinks {
+    width: 100%;
+}
+
+/* While hidden they leave no room: no line above the preview, and no gap of the row. */
+.vrroom-editor-skiplinks:not(:focus-within) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+}
+
 .vrroom-editor-skiplinks .list-inline-item a:focus {
     display: inline-block;
     padding: 0.25rem 0.5rem;
