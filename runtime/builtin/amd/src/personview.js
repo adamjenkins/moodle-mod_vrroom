@@ -28,7 +28,7 @@
 import Ajax from 'core/ajax';
 import {getStrings} from 'core/str';
 import Log from 'core/log';
-import {createPersonMenu} from 'vrroomruntime_builtin/personmenu';
+import {createPersonMenu, TOAST} from 'vrroomruntime_builtin/personmenu';
 import {createFollower} from 'vrroomruntime_builtin/follow';
 import {createXrBar} from 'vrroomruntime_builtin/xrbar';
 import {createOrbTalk} from 'vrroomruntime_builtin/orbtalk';
@@ -329,8 +329,14 @@ export const createPersonView = (THREE, options) => {
         }
         return xrbar;
     };
-    const xrToast = (text, actions) => {
+    // In a headset there is one at a time: one that matters less does not take its place.
+    let edgerank = TOAST.follower;
+    const xrToast = (text, actions, rank = TOAST.plain) => {
         bars();
+        if (xredge.isOpen() && rank < edgerank) {
+            return;
+        }
+        edgerank = rank;
         window.clearTimeout(edgetimer);
         xredge.show({title: text, anchor: null, items: actions.map((action, i) => ({id: i, label: action.label})),
             onPress: (i) => {
@@ -340,11 +346,12 @@ export const createPersonView = (THREE, options) => {
         edgetimer = window.setTimeout(() => xredge.hide(), XR_TOAST_MS);
     };
     const menu = Object.assign({}, domenu, {
-        toast: (text, actions = []) => {
-            if (inXr()) {
-                xrToast(text, actions);
+        toast: (text, actions = [], kind = {}) => {
+            const el = domenu.toast(text, actions, kind);
+            if (el && inXr()) {
+                xrToast(text, actions, kind.rank);
             }
-            return domenu.toast(text, actions);
+            return el;
         },
     });
 
@@ -387,16 +394,17 @@ export const createPersonView = (THREE, options) => {
             } else {
                 arriveNear(action.at, false, slot);
             }
-            menu.toast(str('personbrought', from));
+            menu.toast(str('personbrought', from), [], {rank: TOAST.teacher});
         } else if (action.do === 'follow') {
             follower.reset();
-            menu.toast(str('persongather', from), [{label: str('personstop'), run: () => persons.follow(null)}]);
+            menu.toast(str('persongather', from), [{label: str('personstop'), run: () => persons.follow(null)}],
+                {rank: TOAST.teacher});
         } else if (action.self && action.do === 'mute') {
             const actions = config.canmoderate === true ? [{label: str('personunmuteself'), run: () => persons.unmuteSelf()}]
                 : [];
-            menu.toast(str('personmutedyou', from), actions);
+            menu.toast(str('personmutedyou', from), actions, {rank: TOAST.teacher});
         } else if (action.self && action.do === 'unmute') {
-            menu.toast(str('personunmutedyou', from));
+            menu.toast(str('personunmutedyou', from), [], {rank: TOAST.teacher});
         }
     };
 
@@ -406,7 +414,7 @@ export const createPersonView = (THREE, options) => {
             menu.toast(str('personinvited', who), [
                 {label: str('personaccept'), run: () => persons.answer(from, true)},
                 {label: str('persondecline'), run: () => persons.answer(from, false)},
-            ]);
+            ], {rank: TOAST.invitation, key: 'invited ' + from});
         } else if (what === 'accepted') {
             menu.toast(str('persontalking', who), [{label: str('personend'), run: () => persons.endTalk()}]);
         } else if (what === 'declined') {
@@ -418,7 +426,8 @@ export const createPersonView = (THREE, options) => {
 
     const onFollow = ({what, from}) => {
         if (what === 'followed') {
-            menu.toast(str('personfollowsyou', name(from)), [{label: str('personstop'), run: () => persons.stopFollower(from)}]);
+            menu.toast(str('personfollowsyou', name(from)), [{label: str('personstop'), run: () => persons.stopFollower(from)}],
+                {rank: TOAST.follower, key: 'follows ' + from});
         } else if (what === 'stop') {
             follower.reset();
             menu.toast(str('personstopfollowing', name(from)));
@@ -511,8 +520,8 @@ export const createPersonView = (THREE, options) => {
             }
         }),
         // Removed by a teacher: said in the room too (the live panel is not in view in full screen or a headset).
-        live.on('state', ({state, reason}) => (state === 'left' && reason === 'removed' ? menu.toast(str('liveremoved'))
-            : undefined)),
+        live.on('state', ({state, reason}) => (state === 'left' && reason === 'removed'
+            ? menu.toast(str('liveremoved'), [], {rank: TOAST.teacher}) : undefined)),
         live.on('persontalk', onTalk),
         live.on('personfollow', onFollow),
         live.on('personmarks', marks),

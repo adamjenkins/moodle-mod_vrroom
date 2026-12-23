@@ -269,3 +269,32 @@ test('hover picks only the nearest: a person behind a character is not picked (r
     clear.hover();
     assert.equal(clear.menus().length, 1, 'nothing nearer: her menu');
 });
+
+test('at most four notices: "is following you" gives way first, an invitation last, a teacher\'s never', () => {
+    const {stage, emit} = room();
+    const shown = () => stage.querySelectorAll('.vrroom-person-toast').map((el) => el.children[0].textContent);
+    for (let i = 0; i < 30; i++) {
+        emit('personfollow', {what: 'followed', from: 'p' + i});
+    }
+    assert.equal(shown().length, 4, 'a class that follows its teacher');
+    emit('persontalk', {what: 'invited', from: 'p1'});
+    emit('personmoderate', {do: 'follow', from: 't1'});
+    emit('persontalk', {what: 'declined', from: 'p2'});
+    emit('persontalk', {what: 'ended', from: 'p3'});
+    assert.deepEqual(shown(), ['personinvited', 'persongather', 'persondeclined', 'persontalkended']);
+    emit('personfollow', {what: 'followed', from: 'p40'});
+    assert.deepEqual(shown(), ['personinvited', 'persongather', 'persondeclined', 'persontalkended'],
+        'nothing goes for one more follower');
+    for (let i = 0; i < 5; i++) {
+        emit('persontalk', {what: 'invited', from: 'q' + i});
+    }
+    assert.deepEqual(shown(), ['persongather', 'personinvited', 'personinvited', 'personinvited'], 'the teacher\'s stays');
+});
+
+test('a second invitation from the same person is the same notice', () => {
+    const {stage, emit} = room();
+    emit('persontalk', {what: 'invited', from: 'p1'});
+    emit('persontalk', {what: 'invited', from: 'p1'});
+    emit('persontalk', {what: 'invited', from: 'p2'});
+    assert.equal(stage.querySelectorAll('.vrroom-person-toast').length, 2);
+});

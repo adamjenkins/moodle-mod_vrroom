@@ -36,6 +36,12 @@ const MAX_REASON = 1000;
 /** How long a toast stays (ms). */
 const TOAST_MS = 12000;
 
+/** Most toasts at once. */
+const MAX_TOASTS = 4;
+
+/** What a toast is, least first: when there are too many, the least of them goes, the oldest first; a teacher's never. */
+export const TOAST = Object.freeze({follower: 0, plain: 1, invitation: 2, teacher: 3});
+
 /** The string key of each action's button label ({$a}: the person's name). */
 const LABELS = Object.freeze({
     follow: 'personfollow', unfollow: 'personunfollow', message: 'personmessage', moodlemessage: 'personmoodlemessage',
@@ -95,6 +101,8 @@ export const createPersonMenu = (stage, options) => {
     stage.appendChild(live);
     const toasts = make('div', 'vrroom-person-toasts');
     stage.appendChild(toasts);
+    // The toasts there now, the oldest first: {el, rank, key, timer}.
+    let shown = [];
     let menu = null;
     let opener = null;
     let current = null;
@@ -253,13 +261,47 @@ export const createPersonMenu = (stage, options) => {
     };
 
     /**
-     * A toast in the stage, with optional buttons; it goes after TOAST_MS, or when a button is pressed.
+     * Make room for one more toast. One that holds the keyboard's focus stays.
+     *
+     * @param {number} rank The new one's (TOAST).
+     * @returns {boolean} Whether it may be shown: not when only more important ones could go for it.
+     */
+    const roomFor = (rank) => {
+        shown = shown.filter((one) => toasts.contains(one.el));
+        if (shown.length < MAX_TOASTS) {
+            return true;
+        }
+        const least = shown.filter((one) => one.rank < TOAST.teacher && !one.el.contains(document.activeElement))
+            .reduce((a, b) => (a && a.rank <= b.rank ? a : b), null);
+        if (rank < TOAST.teacher && (!least || least.rank > rank)) {
+            return false;
+        }
+        if (least) {
+            least.el.remove();
+        }
+        return true;
+    };
+
+    /**
+     * A toast in the stage, with optional buttons; it goes after TOAST_MS, or when a button is pressed. At most MAX_TOASTS
+     * are there at once, and only what is shown is announced.
      *
      * @param {string} text Plain text.
      * @param {Object[]} [actions] [{label, run()}]
-     * @returns {HTMLElement}
+     * @param {Object} [kind] {rank (TOAST; a plain one if not given), key (another with the same key is this one again)}
+     * @returns {HTMLElement|null} null when it is not shown
      */
-    const toast = (text, actions = []) => {
+    const toast = (text, actions = [], {rank = TOAST.plain, key = ''} = {}) => {
+        const same = key ? shown.find((one) => one.key === key && toasts.contains(one.el)) : null;
+        if (same) {
+            window.clearTimeout(same.timer);
+            same.timer = window.setTimeout(() => same.el.remove(), TOAST_MS);
+            announce(text);
+            return same.el;
+        }
+        if (!roomFor(rank)) {
+            return null;
+        }
         const el = make('div', 'vrroom-person-toast');
         el.appendChild(make('span', '', text));
         actions.forEach((action) => {
@@ -272,7 +314,7 @@ export const createPersonMenu = (stage, options) => {
             el.appendChild(button);
         });
         toasts.appendChild(el);
-        window.setTimeout(() => el.remove(), TOAST_MS);
+        shown.push({el: el, rank: rank, key: key, timer: window.setTimeout(() => el.remove(), TOAST_MS)});
         announce(text);
         return el;
     };

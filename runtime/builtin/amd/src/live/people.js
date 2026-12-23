@@ -67,6 +67,12 @@ export const hears = (room, listener, speaker, options = {}) => {
     return partner(speaker) === null && !groupOf(speaker);
 };
 
+/** An invitation from the same person is told again only this long after the last one told (ms). */
+const INVITE_AGAIN_MS = 10000;
+
+/** That the same person follows me is told once in this time (ms). */
+const FOLLOWED_AGAIN_MS = 60000;
+
 /** Messages taken from one person: a burst of this many, then one a second. */
 const MESSAGE_BURST = 3;
 
@@ -111,6 +117,32 @@ export const createPeople = (options = {}) => {
     // Message buckets by sender: {tokens, at}.
     const buckets = new Map();
     const lastmoderate = new Map();
+    // When a person's invitation, and that they follow me, was last told: peer id => time. Kept when they leave, so that
+    // coming in again is no new start.
+    const invitetold = new Map();
+    const followtold = new Map();
+
+    /**
+     * Whether something of a person's is told now, or was told too short a time ago.
+     *
+     * @param {Map} told When it was last told, by peer id.
+     * @param {string} peerid Peer id.
+     * @param {number} now Milliseconds.
+     * @param {number} again How long it is not told again.
+     * @returns {boolean}
+     */
+    const tells = (told, peerid, now, again) => {
+        told.forEach((at, id) => {
+            if (now - at >= again) {
+                told.delete(id);
+            }
+        });
+        if (told.has(peerid)) {
+            return false;
+        }
+        told.set(peerid, now);
+        return true;
+    };
 
     const entry = (peerid) => roster.get(peerid) || null;
 
@@ -501,7 +533,8 @@ export const createPeople = (options = {}) => {
          * @param {Object} message {t: 'o', do, to, n}
          * @param {number} now Milliseconds.
          * @returns {string|null} What it means: 'invited' (ask me), 'accepted' (we talk now: name them in ot), 'declined',
-         *     'ended' (clear ot), or null when ignored.
+         *     'ended' (clear ot), or null when ignored, or when an invitation told a moment ago comes again (it is open all
+         *     the same).
          */
         acceptTalk(peerid, message, now) {
             const peer = entry(peerid);
@@ -513,7 +546,7 @@ export const createPeople = (options = {}) => {
                     return null;
                 }
                 invites.set(peerid, now);
-                return 'invited';
+                return tells(invitetold, peerid, now, INVITE_AGAIN_MS) ? 'invited' : null;
             }
             if (message.do === 'accept' || message.do === 'decline') {
                 if (!invited || invited.to !== peerid || now - invited.at > INVITE_MS) {
@@ -593,14 +626,16 @@ export const createPeople = (options = {}) => {
          *
          * @param {string} peerid Peer id.
          * @param {Object} state Their state.
-         * @returns {{followed: boolean, unfollowed: boolean, stop: boolean}} They started or stopped following me, and
+         * @param {number} [now] Milliseconds.
+         * @returns {{followed: boolean, unfollowed: boolean, stop: boolean}} They started (told once a minute, and not of
+         *     somebody I muted or blocked: getFollowers() has them all the same) or stopped following me, and
          *     whether I must stop following them (they listed me in nf, or they left the room I am in is not known here).
          */
-        onState(peerid, state) {
+        onState(peerid, state, now = Date.now()) {
             const me = selfId();
             const was = followers.has(peerid);
-            const now = !!state && state.fl === me && !!me;
-            if (now) {
+            const follows = !!state && state.fl === me && !!me;
+            if (follows) {
                 followers.add(peerid);
             } else {
                 followers.delete(peerid);
@@ -619,7 +654,9 @@ export const createPeople = (options = {}) => {
             if (stop) {
                 following = null;
             }
-            return {followed: now && !was, unfollowed: was && !now, stop: stop};
+            const told = follows && !was && !muted.has(peerid) && !(entry(peerid) || {}).blocked
+                && tells(followtold, peerid, now, FOLLOWED_AGAIN_MS);
+            return {followed: told, unfollowed: was && !follows, stop: stop};
         },
 
         /**
