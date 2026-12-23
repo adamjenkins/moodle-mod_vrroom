@@ -109,6 +109,14 @@ export const reader = (options = {}) => {
 export const run = (THREE, machine, parent) => {
     const kit = createKit(THREE);
     const made = machine.create(THREE, {parent: parent, kit: kit});
+    // Many copies in one piece: their own bounds do not follow the copies, so they get the whole machine's, and are not drawn
+    // behind one's back.
+    parent.traverse((o) => {
+        if (o.isInstancedMesh && !o.frustumCulled) {
+            o.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.1, 0), 3);
+            o.frustumCulled = true;
+        }
+    });
     let last = null;
     return {
         handles: made.handles || [],
