@@ -36,10 +36,14 @@ const MAX_REASON = 1000;
 /** How long a toast stays (ms). */
 const TOAST_MS = 12000;
 
-/** Most toasts at once. */
-const MAX_TOASTS = 4;
+/** Most toasts at once, and how many of them may be invitations. */
+export const MAX_TOASTS = 4;
+const MAX_INVITATIONS = 2;
 
-/** What a toast is, least first: when there are too many, the least of them goes, the oldest first; a teacher's never. */
+/** Most lines of one toast (a person's messages). */
+const MAX_LINES = 10;
+
+/** What a toast is: that somebody follows gives way or is left out, a teacher's is there at once, others wait for a place. */
 export const TOAST = Object.freeze({follower: 0, plain: 1, invitation: 2, teacher: 3});
 
 /** The string key of each action's button label ({$a}: the person's name). */
@@ -101,8 +105,10 @@ export const createPersonMenu = (stage, options) => {
     stage.appendChild(live);
     const toasts = make('div', 'vrroom-person-toasts');
     stage.appendChild(toasts);
-    // The toasts there now, the oldest first: {el, rank, key, timer}.
+    // The toasts there now, the oldest first, and those that wait for a place: {rank, key, lines, actions, still, el, words,
+    // timer}.
     let shown = [];
+    let waiting = [];
     let menu = null;
     let opener = null;
     let current = null;
@@ -261,62 +267,145 @@ export const createPersonMenu = (stage, options) => {
     };
 
     /**
-     * Make room for one more toast. One that holds the keyboard's focus stays.
+     * Whether a notice has a place now. That somebody follows gives way to anything; of invitations only so many are there
+     * at once; a teacher's has a place always.
      *
-     * @param {number} rank The new one's (TOAST).
-     * @returns {boolean} Whether it may be shown: not when only more important ones could go for it.
+     * @param {Object} one The notice.
+     * @returns {boolean}
      */
-    const roomFor = (rank) => {
-        shown = shown.filter((one) => toasts.contains(one.el));
-        if (shown.length < MAX_TOASTS) {
-            return true;
-        }
-        const least = shown.filter((one) => one.rank < TOAST.teacher && !one.el.contains(document.activeElement))
-            .reduce((a, b) => (a && a.rank <= b.rank ? a : b), null);
-        if (rank < TOAST.teacher && (!least || least.rank > rank)) {
+    const hasPlace = (one) => {
+        const places = options.places ? options.places() : MAX_TOASTS;
+        if (one.rank === TOAST.invitation
+                && shown.filter((other) => other.rank === TOAST.invitation).length >= Math.min(places, MAX_INVITATIONS)) {
             return false;
         }
-        if (least) {
-            least.el.remove();
+        if (shown.length < places) {
+            return true;
         }
-        return true;
+        const least = one.rank === TOAST.follower ? null
+            : shown.find((other) => other.rank === TOAST.follower && !other.el.contains(document.activeElement));
+        if (least) {
+            takeOff(least);
+        } else if (one.rank === TOAST.teacher && places === 1) {
+            // One at a time, as in a headset: what was there comes again after it.
+            waiting.unshift(...shown.filter((other) => other.rank !== TOAST.follower));
+            shown.slice().forEach(takeOff);
+        }
+        return !!least || one.rank === TOAST.teacher;
     };
 
     /**
-     * A toast in the stage, with optional buttons; it goes after TOAST_MS, or when a button is pressed. At most MAX_TOASTS
-     * are there at once, and only what is shown is announced.
+     * Off the screen; nothing comes in its place yet.
+     *
+     * @param {Object} one The notice.
+     */
+    const takeOff = (one) => {
+        window.clearTimeout(one.timer);
+        one.el.remove();
+        shown = shown.filter((other) => other !== one);
+    };
+
+    /**
+     * Its time is over, or it was answered: those that wait come, as far as there are places.
+     *
+     * @param {Object} one The notice.
+     */
+    const finish = (one) => {
+        if (!shown.includes(one)) {
+            return;
+        }
+        takeOff(one);
+        if (options.onGone) {
+            options.onGone();
+        }
+        const waited = waiting;
+        waiting = [];
+        waited.forEach((next) => {
+            if (next.still && !next.still()) {
+                return;
+            }
+            if (hasPlace(next)) {
+                show(next);
+            } else {
+                waiting.push(next);
+            }
+        });
+    };
+
+    /**
+     * Begin a notice's time, and tell it.
+     *
+     * @param {Object} one The notice.
+     * @param {string} text What is new in it.
+     */
+    const tell = (one, text) => {
+        window.clearTimeout(one.timer);
+        one.timer = window.setTimeout(() => finish(one), TOAST_MS);
+        announce(text);
+        if (options.onShown) {
+            options.onShown(text, one.actions.map((action) => ({label: action.label, run: () => press(one, action)})));
+        }
+    };
+
+    const press = (one, action) => {
+        // What it does first, so that an invitation that is over with it does not come any more.
+        takeOff(one);
+        shown.push(one);
+        action.run();
+        finish(one);
+    };
+
+    const addLine = (one, text) => {
+        one.words.appendChild(make('span', one.words.children.length ? 'd-block' : '', text));
+    };
+
+    const show = (one) => {
+        one.el = make('div', 'vrroom-person-toast');
+        one.words = make('span', '');
+        one.lines.forEach((text) => addLine(one, text));
+        one.el.appendChild(one.words);
+        one.actions.forEach((action) => {
+            const button = make('button', 'btn btn-link btn-sm p-0 ms-2', action.label);
+            button.type = 'button';
+            button.addEventListener('click', () => press(one, action));
+            one.el.appendChild(button);
+        });
+        toasts.appendChild(one.el);
+        shown.push(one);
+        tell(one, one.lines.join(' '));
+    };
+
+    /**
+     * A notice in the stage, with optional buttons; it goes after TOAST_MS, or when a button is pressed. Only MAX_TOASTS are
+     * there at once: any other waits for its place, except that somebody follows, which is left out. It is announced when it
+     * is shown.
      *
      * @param {string} text Plain text.
      * @param {Object[]} [actions] [{label, run()}]
-     * @param {Object} [kind] {rank (TOAST; a plain one if not given), key (another with the same key is this one again)}
-     * @returns {HTMLElement|null} null when it is not shown
+     * @param {Object} [kind] {rank (TOAST; a plain one if not given), key (another with the same key is this one again),
+     *     adds (its words are one more line of that one), still() → whether it still holds when it has waited}
      */
-    const toast = (text, actions = [], {rank = TOAST.plain, key = ''} = {}) => {
-        const same = key ? shown.find((one) => one.key === key && toasts.contains(one.el)) : null;
+    const toast = (text, actions = [], {rank = TOAST.plain, key = '', adds = false, still = null} = {}) => {
+        const same = key ? shown.concat(waiting).find((one) => one.key === key) : null;
         if (same) {
-            window.clearTimeout(same.timer);
-            same.timer = window.setTimeout(() => same.el.remove(), TOAST_MS);
-            announce(text);
-            return same.el;
+            if (adds) {
+                same.lines = same.lines.concat([text]).slice(-MAX_LINES);
+            }
+            if (shown.includes(same)) {
+                if (adds) {
+                    addLine(same, text);
+                    Array.from(same.words.children).slice(0, -MAX_LINES).forEach((line) => line.remove());
+                }
+                tell(same, text);
+            }
+            return;
         }
-        if (!roomFor(rank)) {
-            return null;
+        const one = {rank: rank, key: key, lines: [text], actions: actions, still: still, el: null, words: null, timer: 0};
+        if (hasPlace(one)) {
+            show(one);
+        } else if (rank !== TOAST.follower) {
+            waiting.push(one);
         }
-        const el = make('div', 'vrroom-person-toast');
-        el.appendChild(make('span', '', text));
-        actions.forEach((action) => {
-            const button = make('button', 'btn btn-link btn-sm p-0 ms-2', action.label);
-            button.type = 'button';
-            button.addEventListener('click', () => {
-                el.remove();
-                action.run();
-            });
-            el.appendChild(button);
-        });
-        toasts.appendChild(el);
-        shown.push({el: el, rank: rank, key: key, timer: window.setTimeout(() => el.remove(), TOAST_MS)});
-        announce(text);
-        return el;
     };
 
     return {
@@ -329,6 +418,8 @@ export const createPersonMenu = (stage, options) => {
         announce: announce,
         dispose() {
             close();
+            waiting = [];
+            shown.slice().forEach(takeOff);
             live.remove();
             toasts.remove();
         },

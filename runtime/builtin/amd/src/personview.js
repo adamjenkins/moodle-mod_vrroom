@@ -28,7 +28,7 @@
 import Ajax from 'core/ajax';
 import {getStrings} from 'core/str';
 import Log from 'core/log';
-import {createPersonMenu, TOAST} from 'vrroomruntime_builtin/personmenu';
+import {createPersonMenu, MAX_TOASTS, TOAST} from 'vrroomruntime_builtin/personmenu';
 import {createFollower} from 'vrroomruntime_builtin/follow';
 import {createXrBar} from 'vrroomruntime_builtin/xrbar';
 import {createOrbTalk} from 'vrroomruntime_builtin/orbtalk';
@@ -76,9 +76,6 @@ const PAGE_ONLY = ['moodlemessage'];
 /** A headset has no keyboard: a message is one of these (MAVR, 2026-12-05). */
 const QUICK = ['personquickcomehere', 'personquickhelp', 'personquickthanks', 'personquickfollowme',
     'personquickmoment'];
-
-/** A toast's bar in a headset stays this long (ms). */
-const XR_TOAST_MS = 12000;
 
 /** The in-world bar's labels: shorter than the page's, with the name in the bar's title. */
 const LABELS_XR = Object.freeze({message: 'personxrmessage', follow: 'personxrfollow', unfollow: 'personxrunfollow',
@@ -308,12 +305,16 @@ export const createPersonView = (THREE, options) => {
         }
     };
 
-    const domenu = createPersonMenu(options.stage, {
+    const menu = createPersonMenu(options.stage, {
         str: str,
         actionsFor: actionsFor,
         nameOf: name,
         messageUrlOf: (peerid) => (people.peer(peerid) || {}).messageurl || '',
         onAction: onAction,
+        // In a headset one at a time, in the world: the page cannot be seen there.
+        places: () => (inXr() ? 1 : MAX_TOASTS),
+        onShown: (text, actions) => (inXr() ? xrToast(text, actions) : undefined),
+        onGone: () => (inXr() && xredge ? xredge.hide() : undefined),
     });
 
     // A headset (immersive session): the page cannot be seen, so the menu and the toasts' questions are in-world bars.
@@ -321,7 +322,6 @@ export const createPersonView = (THREE, options) => {
     const inXr = () => !!xr && xr.active();
     let xrbar = null;
     let xredge = null;
-    let edgetimer = null;
     const bars = () => {
         if (!xrbar && xr) {
             xrbar = createXrBar(THREE, {scene: xr.scene, camera: options.camera});
@@ -329,31 +329,15 @@ export const createPersonView = (THREE, options) => {
         }
         return xrbar;
     };
-    // In a headset there is one at a time: one that matters less does not take its place.
-    let edgerank = TOAST.follower;
-    const xrToast = (text, actions, rank = TOAST.plain) => {
+    // The toasts of the page, one at a time (places), each with its buttons.
+    const xrToast = (text, actions) => {
         bars();
-        if (xredge.isOpen() && rank < edgerank) {
-            return;
-        }
-        edgerank = rank;
-        window.clearTimeout(edgetimer);
         xredge.show({title: text, anchor: null, items: actions.map((action, i) => ({id: i, label: action.label})),
             onPress: (i) => {
                 xredge.hide();
                 actions[i].run();
             }});
-        edgetimer = window.setTimeout(() => xredge.hide(), XR_TOAST_MS);
     };
-    const menu = Object.assign({}, domenu, {
-        toast: (text, actions = [], kind = {}) => {
-            const el = domenu.toast(text, actions, kind);
-            if (el && inXr()) {
-                xrToast(text, actions, kind.rank);
-            }
-            return el;
-        },
-    });
 
     /**
      * Arrive near a point (a teacher's Bring everyone here, or a jump while following someone): a free spot about
@@ -414,7 +398,7 @@ export const createPersonView = (THREE, options) => {
             menu.toast(str('personinvited', who), [
                 {label: str('personaccept'), run: () => persons.answer(from, true)},
                 {label: str('persondecline'), run: () => persons.answer(from, false)},
-            ], {rank: TOAST.invitation, key: 'invited ' + from});
+            ], {rank: TOAST.invitation, key: 'invited ' + from, still: () => people.isInvitedBy(from, Date.now())});
         } else if (what === 'accepted') {
             menu.toast(str('persontalking', who), [{label: str('personend'), run: () => persons.endTalk()}]);
         } else if (what === 'declined') {
@@ -511,7 +495,7 @@ export const createPersonView = (THREE, options) => {
         live.on('persongroup', (event) => orbtalk.news(event)),
         live.on('personmessage', ({from, text}) => menu.toast(str('personmessagefrom', {name: name(from), text: text}),
             [{label: str('personreply'), run: () => (inXr() ? showQuick(from)
-                : menu.open(from, headOnStage(from), null, 'message'))}])),
+                : menu.open(from, headOnStage(from), null, 'message'))}], {key: 'message ' + from, adds: true})),
         live.on('personmoderate', onModerate),
         // Let through a house rule by a student at its role-play place: the viewer checks where they stand.
         live.on('personrule', ({from, rules}) => {
@@ -938,7 +922,7 @@ export const createPersonView = (THREE, options) => {
                 group: orbtalk.state(),
                 grouplines: grouppanel.lines(),
                 selfmark: people.mutedMarkFor(live.selfId()),
-                menu: domenu.isOpen() ? domenu.openFor() : null,
+                menu: menu.isOpen() ? menu.openFor() : null,
                 toasts: Array.from(options.stage.querySelectorAll('.vrroom-person-toast')).map((el) => el.textContent),
                 peers: live.getPeers().map((peer) => ({
                     peerid: peer.peerid,
@@ -1011,12 +995,11 @@ export const createPersonView = (THREE, options) => {
             if (press) {
                 window.clearTimeout(press.timer);
             }
-            domenu.dispose();
+            menu.dispose();
             grouppanel.dispose();
             if (xrgroup) {
                 xrgroup.dispose();
             }
-            window.clearTimeout(edgetimer);
             if (xrbar) {
                 xrbar.dispose();
                 xredge.dispose();

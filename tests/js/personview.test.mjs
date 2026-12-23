@@ -115,9 +115,10 @@ const THREE = {Vector3: Vector, Vector2: Vector, Raycaster: class {
 /**
  * A visitor's room with the person view, over a live controller that only passes events on.
  *
- * @returns {Object} {stage, emit}
+ * @param {Object} [extra] More person view options.
+ * @returns {Object} {stage, emit, controller, view}
  */
-const room = () => {
+const room = (extra = {}) => {
     const listeners = new Map();
     const controller = {
         config: {canmoderate: false}, joined: true, selfId: () => 'me', carries: () => true, transport: null,
@@ -135,10 +136,10 @@ const room = () => {
     };
     controller.persons = createPersonLive(controller);
     const stage = element('div');
-    createPersonView(THREE, {stage: stage, canvas: element('canvas'), camera: {}, live: controller, config: {},
+    const view = createPersonView(THREE, {stage: stage, canvas: element('canvas'), camera: {}, live: controller, config: {},
         controls: {}, avatars: () => null, sceneid: () => 's1', peerFeet: () => null, goTo: () => undefined,
-        travel: (fn) => fn(), orbColour: () => null});
-    return {stage: stage, emit: (type, detail) => controller.emit(type, detail)};
+        travel: (fn) => fn(), orbColour: () => null, ...extra});
+    return {stage: stage, emit: (type, detail) => controller.emit(type, detail), controller: controller, view: view};
 };
 
 test('removed by a teacher: told in the room, not only in the live panel (run 2026-12-05)', () => {
@@ -270,7 +271,68 @@ test('hover picks only the nearest: a person behind a character is not picked (r
     assert.equal(clear.menus().length, 1, 'nothing nearer: her menu');
 });
 
-test('at most four notices: "is following you" gives way first, an invitation last, a teacher\'s never', () => {
+/**
+ * Run with a clock of our own for the page's timers.
+ *
+ * @param {Function} fn fn(pass): pass(seconds) lets so much time go by.
+ */
+const withClock = (fn) => {
+    const saved = Object.assign({}, globalThis.window);
+    const realnow = Date.now;
+    let now = 1000000;
+    let timers = [];
+    let next = 1;
+    Date.now = () => now;
+    Object.assign(globalThis.window, {
+        setTimeout: (run, ms) => {
+            timers.push({id: next, at: now + ms, run: run});
+            return next++;
+        },
+        clearTimeout: (id) => {
+            timers = timers.filter((t) => t.id !== id);
+        },
+    });
+    try {
+        fn((seconds) => {
+            const end = now + seconds * 1000;
+            for (;;) {
+                const due = timers.filter((t) => t.at <= end).sort((a, b) => a.at - b.at || a.id - b.id)[0];
+                if (!due) {
+                    break;
+                }
+                now = due.at;
+                timers = timers.filter((t) => t !== due);
+                due.run();
+            }
+            now = end;
+        });
+    } finally {
+        Date.now = realnow;
+        Object.assign(globalThis.window, saved);
+    }
+};
+
+/**
+ * A room full of people who can write to me and invite me, with what is on the screen.
+ *
+ * @returns {Object} {emit, invite(from), shown() → the strings' names, buttons(i), say(from, text)}
+ */
+const busyRoom = () => {
+    const {stage, emit, controller} = room();
+    const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
+    controller.persons.people.setRoster(ids.map((id) => ({peerid: id, name: id})));
+    const all = () => stage.querySelectorAll('.vrroom-person-toast');
+    return {
+        emit: emit,
+        invite: (from) => controller.persons.onMessage(from, {t: 'o', 'do': 'invite', to: 'me', n: 1}),
+        shown: () => all().map((el) => el.children[0].textContent),
+        press: (i, button) => all()[i].children[button + 1].listeners.click.forEach((fn) => fn()),
+        words: () => all().map((el) => el.textContent),
+        say: (from) => emit('personmessage', {from: from, text: 'x'}),
+    };
+};
+
+test('at most four notices: "is following you" gives way or is left out, a teacher\'s is there at once', () => {
     const {stage, emit} = room();
     const shown = () => stage.querySelectorAll('.vrroom-person-toast').map((el) => el.children[0].textContent);
     for (let i = 0; i < 30; i++) {
@@ -278,18 +340,65 @@ test('at most four notices: "is following you" gives way first, an invitation la
     }
     assert.equal(shown().length, 4, 'a class that follows its teacher');
     emit('persontalk', {what: 'invited', from: 'p1'});
-    emit('personmoderate', {do: 'follow', from: 't1'});
+    emit('persontalk', {what: 'accepted', from: 'p1'});
     emit('persontalk', {what: 'declined', from: 'p2'});
     emit('persontalk', {what: 'ended', from: 'p3'});
-    assert.deepEqual(shown(), ['personinvited', 'persongather', 'persondeclined', 'persontalkended']);
+    const four = ['personinvited', 'persontalking', 'persondeclined', 'persontalkended'];
+    assert.deepEqual(shown(), four);
     emit('personfollow', {what: 'followed', from: 'p40'});
-    assert.deepEqual(shown(), ['personinvited', 'persongather', 'persondeclined', 'persontalkended'],
-        'nothing goes for one more follower');
-    for (let i = 0; i < 5; i++) {
-        emit('persontalk', {what: 'invited', from: 'q' + i});
-    }
-    assert.deepEqual(shown(), ['persongather', 'personinvited', 'personinvited', 'personinvited'], 'the teacher\'s stays');
+    assert.deepEqual(shown(), four, 'nothing goes for one more follower');
+    emit('personmoderate', {do: 'follow', from: 't1'});
+    assert.deepEqual(shown(), four.concat(['persongather']), 'and nothing goes for the teacher\'s');
 });
+
+test('four invitations and a message: two invitations at most, and the message is there', () => withClock((pass) => {
+    const {invite, shown, say, emit, press} = busyRoom();
+    ['a', 'b', 'c', 'd'].forEach(invite);
+    assert.deepEqual(shown(), ['personinvited', 'personinvited']);
+    say('e');
+    emit('persontalk', {what: 'accepted', from: 'f'});
+    assert.deepEqual(shown(), ['personinvited', 'personinvited', 'personmessagefrom', 'persontalking']);
+    // A place among the invitations comes free: the next one has it.
+    press(0, 1);
+    assert.deepEqual(shown(), ['personinvited', 'personmessagefrom', 'persontalking', 'personinvited']);
+    pass(12);
+    assert.deepEqual(shown(), ['personinvited'], 'the fourth had waited');
+}));
+
+test('an invitation that is over by the time a place is free is not shown', () => withClock((pass) => {
+    const {invite, shown, press} = busyRoom();
+    ['a', 'b', 'c'].forEach(invite);
+    // With a now: the others' invitations are gone.
+    press(0, 0);
+    pass(12);
+    assert.deepEqual(shown(), []);
+}));
+
+test('six people write within twelve seconds: every message is seen, none is pushed out', () => withClock((pass) => {
+    const {shown, say} = busyRoom();
+    ['a', 'b', 'c', 'd', 'e', 'f'].forEach((id) => {
+        say(id);
+        pass(1);
+    });
+    assert.equal(shown().length, 4, 'the first four');
+    pass(6);
+    assert.equal(shown().length, 4, 'the first one\'s twelve seconds are over: the fifth has its place');
+    pass(11.5);
+    assert.equal(shown().length, 2, 'the last two, for their own twelve seconds');
+    pass(2);
+    assert.equal(shown().length, 0);
+}));
+
+test('one person who writes line after line has one place, and every line is there', () => withClock(() => {
+    const {shown, words, say} = busyRoom();
+    say('b');
+    for (let i = 0; i < 5; i++) {
+        say('a');
+    }
+    say('c');
+    assert.equal(shown().length, 3);
+    assert.equal(words()[1], 'personmessagefrom'.repeat(5) + 'personreply');
+}));
 
 test('a second invitation from the same person is the same notice', () => {
     const {stage, emit} = room();

@@ -344,9 +344,6 @@ test('invitations: one notice, a repeat only after 10 s, and it can be accepted 
     assert.equal(invite('s2', 1500), 'invited', 'somebody else is another notice');
     assert.equal(invite('s1', 10999), null);
     assert.equal(invite('s1', 11000), 'invited', '10 s after the last one shown');
-    // Out of the room and in again is no way round it.
-    p.forget('s1');
-    p.setRoster(ROSTER);
     assert.equal(invite('s1', 12000), null);
     assert.equal(p.answer('s1', true, 12500), true, 'an invitation without a new notice is still open');
     assert.equal(p.ownTalk(), 's1');

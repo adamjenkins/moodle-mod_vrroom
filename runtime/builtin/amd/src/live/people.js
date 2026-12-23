@@ -117,8 +117,8 @@ export const createPeople = (options = {}) => {
     // Message buckets by sender: {tokens, at}.
     const buckets = new Map();
     const lastmoderate = new Map();
-    // When a person's invitation, and that they follow me, was last told: peer id => time. Kept when they leave, so that
-    // coming in again is no new start.
+    // When a person's invitation, and that they follow me, was last told: peer id => time. One who comes in again has a new
+    // peer id, so for them it starts anew, as a mute does.
     const invitetold = new Map();
     const followtold = new Map();
 
@@ -250,6 +250,8 @@ export const createPeople = (options = {}) => {
                 partner = null;
             }
             buckets.delete(peerid);
+            invitetold.delete(peerid);
+            followtold.delete(peerid);
             lastmoderate.delete(peerid);
             if (following === peerid) {
                 following = null;
@@ -513,6 +515,17 @@ export const createPeople = (options = {}) => {
                 invites.clear();
             }
             return true;
+        },
+
+        /**
+         * Whether a person's invitation to talk is still open.
+         *
+         * @param {string} peerid Peer id.
+         * @param {number} now Milliseconds.
+         * @returns {boolean}
+         */
+        isInvitedBy(peerid, now) {
+            return invites.has(peerid) && now - invites.get(peerid) <= INVITE_MS && oneToOne();
         },
 
         /**
