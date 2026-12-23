@@ -2978,8 +2978,8 @@ const run = (p) => { // eslint-disable-line complexity
         obstacles: () => obstacleMeshes(),
         bodies: () => (characters ? characters.rayTargets() : []),
         // Whether it was recorded before, on this page or an earlier one of the same attempt.
-        recorded: (objectid) => session.allEvents().some((e) => e.verb === 'interacted' && e.type === 'object'
-            && e.id === objectid),
+        recorded: (objectid) => session.wasUsed(objectid),
+        resets: () => session.resets(),
         // A goal's hint: said as a rule's words are.
         hint: (text, by) => sayEffect({text: text, target: by}),
         live: p.live,

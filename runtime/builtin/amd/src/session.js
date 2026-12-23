@@ -1247,6 +1247,28 @@ class Session {
     }
 
     /**
+     * Whether something of the room was used (its 'interacted' recorded), on this page or an earlier one of the same attempt; since
+     * a house rule last started the room again, as conditionFacts() counts it.
+     *
+     * @param {string} id The thing's, a goal's or an ending's id.
+     * @returns {boolean}
+     */
+    wasUsed(id) {
+        const events = this.allEvents();
+        const since = events.map((e) => e.type === 'rule' && e.verb === 'reset').lastIndexOf(true) + 1;
+        return events.slice(since).some((e) => e.verb === 'interacted' && e.type === 'object' && e.id === id);
+    }
+
+    /**
+     * How often a house rule has started the room again in this attempt.
+     *
+     * @returns {number}
+     */
+    resets() {
+        return this.allEvents().filter((e) => e.type === 'rule' && e.verb === 'reset').length;
+    }
+
+    /**
      * Whether a line would come through wrong now: the first time in the attempt, as far as this page and the record know.
      *
      * @param {string} person The person's id.

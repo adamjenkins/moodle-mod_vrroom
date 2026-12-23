@@ -40,8 +40,8 @@ import Log from 'core/log';
 import {getString, getStrings} from 'core/str';
 import {createTools} from 'vrroomruntime_builtin/exhibittools';
 import {createStrip} from 'vrroomruntime_builtin/exhibitxr';
-import {createGauges, withUnit} from 'vrroomruntime_builtin/exhibitreadouts';
-import {createGoals, valuesSet} from 'vrroomruntime_builtin/exhibitgoals';
+import {createGauges, shownValue} from 'vrroomruntime_builtin/exhibitreadouts';
+import {goalsAt} from 'vrroomruntime_builtin/exhibitgoals';
 import {createLens} from 'vrroomruntime_builtin/exhibitlens';
 import {attachScrollCue} from 'vrroomruntime_builtin/scrollcue';
 import {placesFor, choosePlace} from 'vrroomruntime_builtin/exhibitplaces';
@@ -325,7 +325,8 @@ export const newer = (a, b) => !b || a.n > b.n || (a.n === b.n && String(a.from)
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} env {camera, canvas, root (the viewer root), announce(text), record(objectid),
- *     recorded(objectid) (whether it was before), hint(text, by) (a goal's hint is said, by a person of the room or nobody),
+ *     recorded(objectid) (whether it was before), resets() (how often a house rule has started the room again),
+ *     hint(text, by) (a goal's hint is said, by a person of the room or nobody),
  *     position() (feet),
  *     live (the live controller or null), mayPresent(atExhibit), canFollow (bool: live)}
  * @returns {Object} {setRoom(handle), update(), click(ndc), isOpen(), state(id), gaugeAt(id, readout), dispose()}
@@ -413,15 +414,37 @@ export const createExhibits = (THREE, env) => {
         .catch((e) => Log.debug(e));
 
     /**
-     * Record an event once per visit.
+     * Record an event.
+     *
+     * @param {string} id The object id.
+     * @returns {boolean} false: not taken (its task is still locked, or the attempt is over)
+     */
+    const tell = (id) => typeof env.record !== 'function' || !['locked', 'closed'].includes(env.record(id));
+
+    /**
+     * Record an event once per visit; one not taken may come again.
      *
      * @param {string} id The object id.
      */
     const once = (id) => {
-        if (!recorded.has(id) && typeof env.record === 'function') {
+        if (!recorded.has(id) && tell(id)) {
             recorded.add(id);
-            env.record(id);
         }
+    };
+
+    // How often the room has started again; what was recorded before that may be recorded once more. Looked for twice a second.
+    let runs = typeof env.resets === 'function' ? env.resets() : 0;
+    let runsat = Date.now();
+    const lookForReset = (now) => {
+        if (typeof env.resets !== 'function' || now - runsat < 500) {
+            return;
+        }
+        runsat = now;
+        const n = env.resets();
+        if (n > runs) {
+            recorded.clear();
+        }
+        runs = n;
     };
 
     /**
@@ -652,43 +675,35 @@ export const createExhibits = (THREE, env) => {
         if (!Array.isArray(x.item.goals) || !x.sim || !x.record.sim || !x.group.visible) {
             return;
         }
-        const idOf = (id) => eventId(x.id, 'goal', id);
-        const changedSince = (before) => (before ? x.record.sim.values.map((v, i) => i).filter((i) =>
-            x.record.sim.values[i] !== before[i]) : []);
-        x.goals = x.goals || createGoals(x.item.goals, {
-            done: (id) => typeof env.recorded === 'function' && env.recorded(idOf(id)),
-            reached: (id) => {
-                once(idOf(id));
-                x.goalvalues = x.record.sim.values.slice();
-                if (typeof x.sim.run.goal === 'function') {
-                    x.sim.run.goal(id);
-                }
+        x.goals = x.goals || goalsAt(x.item.goals, {
+            params: x.ex.sim.params,
+            values: () => x.record.sim.values,
+            shows: () => x.simout,
+            limit: x.sim.run.limit,
+            inhand: () => {
+                const handle = x.machine ? x.machine.handles.find((h) => h.object === x.machine.hand.held) : null;
+                return handle ? handle.index : -1;
             },
-            asked: (id) => typeof env.recorded === 'function' && env.recorded(id),
-            hint: (text, by) => typeof env.hint === 'function' && env.hint(text, by),
             untouched: () => !(x.record.n > 0),
-            begun: () => changedSince(x.goalvalues).length > 0,
-            put: (set, early) => {
-                const mine = early ? changedSince(x.goalvalues) : [];
-                const inhand = x.machine ? x.machine.handles.find((h) => h.object === x.machine.hand.held) : null;
-                const values = valuesSet(x.ex.sim.params, x.record.sim.values, set, {limit: x.sim.run.limit,
-                    keep: (i) => mine.includes(i) || (!!inhand && inhand.index === i)});
+            put: (values) => {
                 const t = Math.round(clockAt(x.record, x.ex.time.loop, Date.now()) * 1000) / 1000;
-                change(x, {sim: carrySim(x.sim.module, x.record.sim, t, x.ex.time.loop, x.record.rate, values, x.ex.sim.box.size)});
+                const sim = carrySim(x.sim.module, x.record.sim, t, x.ex.time.loop, x.record.rate, values, x.ex.sim.box.size);
+                change(x, {sim: sim}, false);
             },
+        }, {
+            idOf: (id) => eventId(x.id, 'goal', id),
+            recorded: (id) => typeof env.recorded === 'function' && env.recorded(id),
+            record: tell,
+            resets: () => runs,
+            hint: (text, by) => typeof env.hint === 'function' && env.hint(text, by),
+            lit: (id) => typeof x.sim.run.goal === 'function' && x.sim.run.goal(id),
         });
         const feet = typeof env.position === 'function' ? env.position() : null;
         x.group.getWorldPosition(goalAt);
         if (feet && Math.hypot(feet[0] - goalAt.x, feet[2] - goalAt.z) > GOAL_FAR + Math.max(x.ex.size[0], x.ex.size[2]) / 2) {
             return;
         }
-        x.goals.step((id) => {
-            if (x.simout && typeof x.simout[id] === 'number') {
-                return x.simout[id];
-            }
-            const i = x.ex.sim.params.findIndex((p) => p.id === id);
-            return i < 0 ? undefined : x.record.sim.values[i];
-        }, !!x.held, now);
+        x.goals.step(!!x.held, now);
     };
 
     /**
@@ -701,21 +716,6 @@ export const createExhibits = (THREE, env) => {
     const choiceTitle = (p, value) => {
         const choice = Array.isArray(p.choices) ? p.choices.find((c) => c.value === value) : null;
         return choice ? choice.title : String(value);
-    };
-
-    /**
-     * A parameter's number as shown: with its unit; hundredths kept as whole numbers in units (its scale and decimals).
-     *
-     * @param {Object} p The parameter.
-     * @param {number} value Its value.
-     * @returns {string}
-     */
-    const shownValue = (p, value) => {
-        if (Array.isArray(p.names)) {
-            return withUnit(p.names[Math.round((value - p.min) / (p.step || 1))] || value, p.unit);
-        }
-        const number = p.scale ? (value * p.scale).toFixed(p.decimals || 0) : Math.round(value * 1000) / 1000;
-        return withUnit(number, p.unit);
     };
 
     /**
@@ -826,8 +826,9 @@ export const createExhibits = (THREE, env) => {
      *
      * @param {Object} x The exhibit.
      * @param {Object} change Fields of the record.
+     * @param {boolean} [own] Whether the student does it (a goal's set is not theirs: they go on following).
      */
-    const change = (x, change) => {
+    const change = (x, change, own = true) => {
         const now = Date.now();
         const record = Object.assign({}, x.record, change);
         if (!('phase' in change) && ('rate' in change)) {
@@ -864,7 +865,7 @@ export const createExhibits = (THREE, env) => {
                     record.sim.values.map((value, i) => (params[i] && params[i].local ? params[i].default : value)));
             }
             live.setExhibit(sent);
-        } else if (live && !onlyLooking(change) && x.item.follow !== false) {
+        } else if (live && own && !onlyLooking(change) && x.item.follow !== false) {
             // Not presenting: exploring alone until following again (reading a part is no exploring; and a teacher
             // may keep students following, when their own changes last until the presenter's next one).
             x.following = false;
@@ -2632,6 +2633,7 @@ export const createExhibits = (THREE, env) => {
 
         /** Once a frame: set up loaded exhibits, move each clock on. */
         update() {
+            lookForReset(Date.now());
             if (handle && handle.items) {
                 handle.items.forEach((record) => {
                     if (record.kind === 'exhibit' && record.model && record.exhibit && !exhibits.has(record.item.id)) {

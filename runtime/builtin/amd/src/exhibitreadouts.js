@@ -100,6 +100,22 @@ export const withUnit = (v, unit) => {
 };
 
 /**
+ * A parameter's number as shown: with its unit; hundredths kept as whole numbers in units (its scale and decimals); by its name,
+ * where its steps have names.
+ *
+ * @param {Object} p The parameter.
+ * @param {number} value Its value.
+ * @returns {string}
+ */
+export const shownValue = (p, value) => {
+    if (Array.isArray(p.names)) {
+        return withUnit(p.names[Math.round((value - p.min) / (p.step || 1))] || value, p.unit);
+    }
+    const number = p.scale ? (value * p.scale).toFixed(p.decimals || 0) : Math.round(value * 1000) / 1000;
+    return withUnit(number, p.unit);
+};
+
+/**
  * A dial's range: from the table's least to its greatest value, widened to round numbers.
  *
  * @param {number[][]} table The rows.

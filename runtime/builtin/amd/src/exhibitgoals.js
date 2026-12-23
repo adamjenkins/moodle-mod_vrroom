@@ -87,14 +87,16 @@ export const valuesSet = (params, values, set, how) => {
  * Follow a placed exhibit's goals.
  *
  * @param {Object[]} goals The exhibit's goals, in their order.
- * @param {Object} env {done(id) → whether that goal was reached before (an earlier visit), reached(id): it is reached now,
+ * @param {Object} env {done(id) → whether that goal was reached before (an earlier visit), reached(id): it is reached now (false:
+ *     not taken, its task is still locked; asked again as long as it stays so),
  *     asked(id) → whether that event has been recorded (a goal's asked: from when on it counts), hint(text, by): somebody
  *     says it, put(values, early): set the machine so (a goal's set: what it begins with), but never what is in a hand, and
  *     when early not what has been changed since the last goal either; begun() → whether anything has been changed since then
  *     (optional), untouched() → whether it still stands as the room opened it}
+ * @param {boolean} [again] The room has started again: the machine stands as it was left, and is set for the first goal.
  * @returns {Object} {step(valueOf, held, now): once a frame, current() → the goal waited for, or null}
  */
-export const createGoals = (goals, env) => {
+export const createGoals = (goals, env, again = false) => {
     const list = Array.isArray(goals) ? goals.filter((g) => g && Array.isArray(g.when) && g.when.length) : [];
     let at = 0;
     while (at < list.length && env.done(list[at].id)) {
@@ -105,17 +107,22 @@ export const createGoals = (goals, env) => {
     let since = null;
     // When the machine is set to what the open goal begins with (its set), or null: once, a while after the goal before; as its
     // job is given; and as the page opens, whose machine is new (a first job somebody gives waits for them).
-    let begins = list[at] && list[at].set && (at > 0 || !list[at].asked) && env.untouched() ? -Infinity : null;
+    let begins = list[at] && list[at].set && (at > 0 || !list[at].asked) && (again || env.untouched()) ? -Infinity : null;
     // A goal that somebody asks for first (a job given in a talk) counts from then on; looked for twice a second.
     let asked = null;
     let lookedat = -Infinity;
+    // The goal the page opened with, until its job was looked for once.
+    let opened = again ? -1 : at;
     const isAsked = (goal, valueOf, now) => {
         if (goal.asked && asked !== goal.id && now - lookedat >= 500) {
             lookedat = now;
+            // A job given on an earlier visit, at a machine others have in work: it stays as they have it.
+            const inwork = opened === at && typeof env.untouched === 'function' && !env.untouched();
+            opened = -1;
             if (env.asked(goal.asked)) {
                 asked = goal.id;
                 // What the job asks for stands there already: left as it is.
-                begins = goal.set && !isRight(goal, valueOf) ? now : null;
+                begins = goal.set && !inwork && !isRight(goal, valueOf) ? now : null;
             }
         }
         return (!goal.asked || asked === goal.id) && begins === null;
@@ -165,7 +172,7 @@ export const createGoals = (goals, env) => {
                 begin(goal, valueOf, held, now);
                 return;
             }
-            armed = armed || (typeof env.untouched === 'function' && !env.untouched());
+            armed = armed || (!again && typeof env.untouched === 'function' && !env.untouched());
             if (!isRight(goal, valueOf)) {
                 armed = true;
                 since = null;
@@ -180,14 +187,78 @@ export const createGoals = (goals, env) => {
             }
             since = since === null ? now : since;
             if (now - since >= (typeof goal.hold === 'number' ? goal.hold : HOLD) * 1000) {
+                if (env.reached(goal.id) === false) {
+                    since = now;
+                    return;
+                }
                 at++;
                 tried = 0;
                 last = null;
                 due = null;
                 since = null;
                 begins = list[at] && list[at].set ? now + LOOK * 1000 : null;
-                env.reached(goal.id);
             }
+        },
+    };
+};
+
+/**
+ * Follow the goals set for a machine in this room, wherever one works it: at the exhibit itself (exhibit.js) or in the list view.
+ *
+ * @param {Object[]} goals The exhibit's goals.
+ * @param {Object} machine {params, values(), shows() → {output's id: number}, put(values), limit(values, before) (optional),
+ *     inhand() → the index of the parameter a hand holds or -1 (optional), untouched()}
+ * @param {Object} env {idOf(goal) → its event's id, recorded(event) → whether it has been recorded, record(event) → false when it
+ *     was not taken, hint(text, by), lit(goal) (a lamp; optional), resets() → how often the room has started again (optional)}
+ * @returns {Object} {step(held, now)}
+ */
+export const goalsAt = (goals, machine, env) => {
+    // The values as the last goal was reached.
+    let before = null;
+    const changed = (i) => before !== null && machine.values()[i] !== before[i];
+    const resets = () => (typeof env.resets === 'function' ? env.resets() : 0);
+    let runs = resets();
+    const begin = (again) => createGoals(goals, {
+        done: (id) => env.recorded(env.idOf(id)),
+        reached: (id) => {
+            if (env.record(env.idOf(id)) === false) {
+                return false;
+            }
+            before = machine.values().slice();
+            if (typeof env.lit === 'function') {
+                env.lit(id);
+            }
+            return true;
+        },
+        asked: (id) => env.recorded(id),
+        hint: (text, by) => env.hint(text, by),
+        untouched: () => machine.untouched(),
+        begun: () => machine.params.some((p, i) => changed(i)),
+        put: (set, early) => {
+            const inhand = typeof machine.inhand === 'function' ? machine.inhand() : -1;
+            machine.put(valuesSet(machine.params, machine.values(), set, {limit: machine.limit,
+                keep: (i) => i === inhand || (early && changed(i))}));
+        },
+    }, again);
+    let steps = begin(false);
+    const valueOf = (id) => {
+        const shows = machine.shows();
+        if (shows && typeof shows[id] === 'number') {
+            return shows[id];
+        }
+        const i = machine.params.findIndex((p) => p.id === id);
+        return i < 0 ? undefined : machine.values()[i];
+    };
+    return {
+        step(held, now) {
+            const n = resets();
+            if (n > runs) {
+                // What was reached before a house rule's reset counts as not reached.
+                runs = n;
+                before = null;
+                steps = begin(true);
+            }
+            steps.step(valueOf, held, now);
         },
     };
 };

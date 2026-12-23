@@ -411,3 +411,61 @@ test('A click beside the grips of a machine opens no panel, and counts as its us
     assert.equal(r.exhibits.activate({x: 0.9, y: 0.9}), false);
     r.exhibits.dispose();
 });
+
+test('After a house rule has started the room again, a machine is recorded as used again', async() => {
+    let resets = 0;
+    const r = room({env: {resets: () => resets}});
+    const work = () => {
+        r.send('pointerdown', 0);
+        r.send('pointermove', 0.2);
+        r.send('pointerup', 0.2);
+    };
+    work();
+    work();
+    assert.deepEqual(r.recorded, ['machine']);
+    resets = 1;
+    // It looks for a reset twice a second.
+    await new Promise((resolve) => setTimeout(resolve, 550));
+    r.exhibits.update();
+    work();
+    assert.deepEqual(r.recorded, ['machine', 'machine']);
+    r.exhibits.dispose();
+});
+
+test('A machine that was still locked when it was worked is recorded once it has opened', () => {
+    let open = false;
+    const got = [];
+    const r = room({env: {record: (id) => {
+        if (open) {
+            got.push(id);
+        }
+        return open ? 'applied' : 'locked';
+    }}});
+    const work = () => {
+        r.send('pointerdown', 0);
+        r.send('pointermove', 0.2);
+        r.send('pointerup', 0.2);
+    };
+    work();
+    open = true;
+    work();
+    work();
+    assert.deepEqual(got, ['machine']);
+    r.exhibits.dispose();
+});
+
+test('A machine set for a goal goes on following the teacher; one worked by hand explores alone', () => {
+    const live = {setExhibit: () => null};
+    const r = room({goals: [{id: 'g1', when: [{of: 'a', is: 9}], set: {a: 3}, asked: 'anna-Job'}],
+        env: {live: live, mayPresent: () => false, canFollow: true, recorded: (id) => id === 'anna-Job'}});
+    for (let i = 0; i < 5; i++) {
+        r.exhibits.update();
+    }
+    assert.equal(r.value(), 3, 'set');
+    assert.equal(r.exhibits.state('machine').following, true);
+    r.send('pointerdown', 0);
+    r.send('pointermove', 0.2);
+    r.send('pointerup', 0.2);
+    assert.equal(r.exhibits.state('machine').following, false);
+    r.exhibits.dispose();
+});
