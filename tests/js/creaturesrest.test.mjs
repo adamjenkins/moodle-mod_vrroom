@@ -28,6 +28,7 @@ import * as beasts from '../../runtime/builtin/amd/src/live/creature-lazy.js';
 import * as birds from '../../runtime/builtin/amd/src/live/bird-lazy.js';
 import {STAND, STATES} from '../../runtime/builtin/amd/src/creatureways.js';
 import {createCreatures} from '../../runtime/builtin/amd/src/creatures.js';
+import {createWalk} from '../../runtime/builtin/amd/src/environment.js';
 
 const DOC = {environment: {levels: [{y: 0}], creatures: [{name: 'tama', kind: 'cat', coat: 'tabby', home: [0, 0, 0],
     behaviour: {walk: 0.5, trot: 1.2, run: 3.5, chase: 1, flee: 2.5, rest: [2, 4]}}]}};
@@ -187,4 +188,80 @@ test('every kind lives for five minutes without leaving the room or the floor', 
         assert.ok(c.position.every(Number.isFinite), c.name);
         assert.ok(Math.abs(c.position[0]) <= 6 && Math.abs(c.position[2]) <= 6 && c.position[1] >= -0.01, c.name);
     }));
+});
+
+/**
+ * Animals of the scene's own in a room, once they are there and have ways to go.
+ *
+ * @param {Object[]} own The animals.
+ * @param {Object} env What differs: drives, publish.
+ * @param {Object} handle The room: {bounds, walk}.
+ * @param {number[][]} way A way that exists: [from, to].
+ * @returns {Promise<Object>} {creatures, at() → the first animal's place as drawn}
+ */
+const placed = async(own, env, handle, way) => {
+    const root = new THREE.Group();
+    const creatures = createCreatures(THREE, Object.assign({loader: {}, obstacles: () => [],
+        loadModel: (bird) => Promise.resolve(bird ? birds : beasts), people: () => [{id: 'me', pos: [5.5, 0, 5.5]}]}, env));
+    creatures.setRoom(root, {environment: {levels: [{y: 0}]}, creatures: own}, handle);
+    for (let i = 0; i < 300 && !(creatures.list().length && creatures.path(...way)); i++) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.ok(creatures.path(...way), 'the animals have ways to go');
+    return {creatures: creatures, at: () => root.children.find((o) => o.name.startsWith('creature-')
+        && o.name !== 'creature-stand').position.toArray()};
+};
+
+for (const top of [3, 0]) {
+    test('bug: in a live room everybody sees a bird as high as its driver does, bounds up to ' + top + ' m', async() => {
+        // Most rooms' bounds are flat: the followers showed a parrot on the floor inside its stand.
+        const handle = {bounds: {min: [-6, 0, -6], max: [6, top, 6]}, walk: null};
+        const way = [[0, 0, 0], [2, 0, 2]];
+        const own = [{kind: 'parrot', position: [0, 0, 0], perches: [[3, 0, 3]]}];
+        let sent = null;
+        const driver = await placed(own, {publish: (list) => {
+            sent = list || sent;
+        }}, handle, way);
+        const other = await placed(own, {drives: () => false}, handle, way);
+        let off = 0;
+        for (let i = 1; i < 4000; i++) {
+            driver.creatures.update(0.05, i * 50);
+            if (sent) {
+                other.creatures.applyRemote(sent);
+            }
+            other.creatures.update(0.05, i * 50);
+            off = i > 40 ? Math.max(off, Math.abs(driver.at()[1] - other.at()[1])) : 0;
+        }
+        assert.ok(driver.at()[1] > 1, 'the driver sees it up on a stand: ' + driver.at()[1].toFixed(2));
+        assert.ok(off < 0.4, 'the others see it within the lag of a flight: ' + off.toFixed(2) + ' m off');
+        // Whatever arrives, nobody is shown an animal outside the room or far above it.
+        const name = other.creatures.list()[0].name;
+        other.creatures.applyRemote([[name, 99, 1e6, -99, 0, 0]]);
+        other.creatures.update(0.05, 300000);
+        assert.ok(other.at()[1] < 20 && other.at()[0] <= 6 && other.at()[2] >= -6, other.at().join());
+    });
+}
+
+test('bug: an animal placed in a yard lower than the room\'s floors goes about there, and comes back when it has been in the house', async() => {
+    // The house at 0 (a level), the yard 0.45 m lower (none), a ramp between them.
+    const flat = (x0, x1, y0, y1) => new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position',
+        new THREE.Float32BufferAttribute([x0, y0, -5, x0, y0, 5, x1, y1, 5, x0, y0, -5, x1, y1, 5, x1, y1, -5], 3)));
+    const ground = new THREE.Group();
+    ground.add(flat(-6, -1, 0, 0), flat(-1, 1, 0, -0.45), flat(1, 9, -0.45, -0.45));
+    const handle = {bounds: {min: [-6, 0, -5], max: [9, 0, 5]}, walk: createWalk(THREE, ground)};
+    const yard = await placed([{kind: 'dog', position: [5, -0.45, 0]}], {people: () => []}, handle,
+        [[5, -0.45, 0], [-4, 0, 0]]);
+    let outdoors = 0;
+    let moved = 0;
+    let last = yard.at();
+    for (let i = 1; i < 6000; i++) {
+        yard.creatures.update(0.05, i * 50);
+        const at = yard.at();
+        // In the second half of five minutes: it has been in the house by then.
+        outdoors += i > 3000 && at[1] < -0.4 ? 1 : 0;
+        moved += Math.hypot(at[0] - last[0], at[2] - last[2]);
+        last = at;
+    }
+    assert.ok(outdoors > 600, 'in the yard for ' + outdoors + ' of the last 3000 frames');
+    assert.ok(moved > 5, 'it goes about: ' + moved.toFixed(1) + ' m');
 });

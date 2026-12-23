@@ -72,6 +72,8 @@ const CALM = 2;
 const SPOT_GRID = 1;
 /** @var {number} Such a place has its floor this far (m) round it (no stair head or foot, no edge). */
 const SPOT_CLEAR = 0.6;
+/** @var {number} How far (m) over the room's highest and under its lowest place another browser may show an animal. */
+const ABOVE = 4;
 /** @var {number} Most new ways a fleeing creature tries after stalling, before it gives up and rests. */
 const REPLANS = 3;
 /** @var {number} A follower snaps to the driver's position beyond this (m). */
@@ -354,6 +356,25 @@ export const createCreatures = (THREE, env) => {
      * @returns {boolean}
      */
     const onLevel = (y) => room.levels.some((l) => Math.abs(l - y) < 0.12);
+
+    /**
+     * The flat ground an author put an animal on is a floor of the room too, though the room does not name it (a yard lower
+     * than the house): else the animal would go indoors, to the nearest floor it knows, and never come back.
+     *
+     * @param {Object[]} defs The room's creatures.
+     */
+    const addGrounds = (defs) => {
+        defs.filter((def) => def.own && !(def.perches || []).length).forEach(({home}) => {
+            const y = floorAt(home[0], home[2], home[1]);
+            const flat = y !== null && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([dx, dz]) => {
+                const beside = floorAt(home[0] + dx * SPOT_CLEAR / 2, home[2] + dz * SPOT_CLEAR / 2, y);
+                return beside === null || Math.abs(beside - y) < 0.05;
+            });
+            if (flat && !onLevel(y)) {
+                room.levels.push(y);
+            }
+        });
+    };
 
     /**
      * The floor point below a perch to jump from: the level just under it.
@@ -835,7 +856,8 @@ export const createCreatures = (THREE, env) => {
     });
 
     /**
-     * A point kept inside the room's bounds (followers never show an actor outside the room).
+     * A point kept inside the room's bounds (followers never show an actor outside the room). Its height only within
+     * reason: most rooms' bounds are flat (up to 0), and a bird sits on a perch or flies above them.
      *
      * @param {number[]} p [x, y, z]
      * @returns {number[]}
@@ -845,7 +867,11 @@ export const createCreatures = (THREE, env) => {
         if (!b) {
             return p.slice();
         }
-        return p.map((v, i) => Math.max(b.min[i], Math.min(b.max[i], Number(v) || 0)));
+        const heights = [b.min[1], b.max[1]].concat(room.levels,
+            ...creatures.map((c) => (c.def.perches || []).map((place) => place.at[1])));
+        const least = [b.min[0], Math.min(...heights) - ABOVE, b.min[2]];
+        const most = [b.max[0], Math.max(...heights) + ABOVE, b.max[2]];
+        return p.map((v, i) => Math.max(least[i], Math.min(most[i], Number(v) || 0)));
     };
 
     /**
@@ -1234,6 +1260,7 @@ export const createCreatures = (THREE, env) => {
                     return null;
                 }
                 floor = made || (handle && handle.walk) || null;
+                addGrounds(defs);
                 nav = createNav(THREE, {
                     // Decals (the kit's "decal-" materials: shadow strips, marks) are pictures, not things in the way.
                     obstacles: () => env.obstacles().filter((mesh) => !isDecal(mesh)),
