@@ -25,7 +25,8 @@
  * chip, so a notice is never under the Stand up bar. While it runs, the stage carries data-vrroom-hudlayout and keycapture.js
  * does not place the chip itself (one placer, 2026-12-15).
  * On a touch screen none of the things placed here covers the joystick or the fly buttons beside it: one that would (a
- * phone held sideways, where the room is low) moves to their right (2026-12-22).
+ * phone held sideways, where the room is low) moves to their right (2026-12-22). When the live room's panel opens under the
+ * room, they stay where the thumb is (--vrroom-panel-height, 2026-12-24).
  *
  * @module     vrroomruntime_builtin/hudlayout
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -149,6 +150,19 @@ const clearStick = (stage, el) => {
 };
 
 /**
+ * How high the live room's panel is at the foot of a fullscreen room. It takes that from the stage: the joystick and the fly
+ * buttons go down by as much (styles.css) and stay under the thumb.
+ *
+ * @param {HTMLElement} stage The room's stage.
+ * @returns {number} Pixels, 0 while none shows there.
+ */
+const panelHeight = (stage) => {
+    const viewport = typeof stage.closest === 'function' ? stage.closest('.vrroom-viewport.vrroom-fullscreen') : null;
+    const panel = viewport ? viewport.querySelector(':scope > .vrroom-liveroom') : null;
+    return panel ? panel.offsetHeight : 0;
+};
+
+/**
  * Keep the corners clear while the room is shown.
  *
  * @param {HTMLElement} stage The room's stage.
@@ -174,6 +188,7 @@ export const keepClear = (stage) => {
             return;
         }
         busy = true;
+        stage.style.setProperty('--vrroom-panel-height', panelHeight(stage) + 'px');
         // Measure at its own place first (the stylesheet's), then move it if the bar is in the way.
         corner.style.top = '';
         const own = parseFloat(window.getComputedStyle(corner).top) || 0;

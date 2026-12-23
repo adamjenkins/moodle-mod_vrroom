@@ -250,12 +250,12 @@ html.vrroom-noscroll body {
 }
 
 /* The stick sits above the bottom quarter of the view, where the path on the floor usually runs, and
-   above the coach's tip at the bottom. */
+   above the coach's tip at the bottom. A panel opened under the room does not move it on the screen (hudlayout.js). */
 .vrroom-stick {
     display: none;
     position: absolute;
     left: 1rem;
-    bottom: 25%;
+    bottom: max(0.5rem, calc(25% - 0.75 * var(--vrroom-panel-height, 0px)));
     width: 120px;
     height: 120px;
     border-radius: 50%;
@@ -403,7 +403,7 @@ html.vrroom-noscroll body {
 .vrroom-fly-pad {
     position: absolute;
     left: calc(1rem + 132px);
-    bottom: 25%;
+    bottom: max(0.5rem, calc(25% - 0.75 * var(--vrroom-panel-height, 0px)));
     display: flex;
     flex-direction: column;
     gap: 0.5rem;

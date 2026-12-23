@@ -736,6 +736,12 @@ export const postOf = (person) => {
 const KEEP_CLEAR = '.vrroom-hud-buttons, [data-action="vrroom-toggle-progress"], .vrroom-progress, .vrroom-rolebadge, ' +
     '.vrroom-rolecard, .vrroom-preview-docked, .vrroom-meter, [data-notice="' + TALK_HINT + '"]';
 
+/** The button that opens the live room's panel (stagebar.js), while there is a room to join. */
+const JOIN_LIVE = '.vrroom-hud-livejoin';
+
+/** @var {number} How much worse covering that button is than covering anything else (offThing()). */
+const MUST = 1000;
+
 /**
  * Move a bubble off the thing it is about, when it covers it: to where it covers least of that, of the speaker's face and of
  * what else is to stay clear, the nearest such place.
@@ -745,9 +751,10 @@ const KEEP_CLEAR = '.vrroom-hud-buttons, [data-action="vrroom-toggle-progress"],
  * @param {Object} stage {width, height}
  * @param {Object} thing The thing as seen {left, top, right, bottom}.
  * @param {Object[]} others Boxes to keep clear of as well.
+ * @param {number} [weight] How much worse it is to cover the thing than to cover another.
  * @returns {Object} {left, top}
  */
-export const offThing = (at, size, stage, thing, others) => {
+export const offThing = (at, size, stage, thing, others, weight = 1) => {
     const covered = (spot, box) => Math.max(0, Math.min(spot.left + size.width / 2, box.right)
             - Math.max(spot.left - size.width / 2, box.left))
         * Math.max(0, Math.min(spot.top, box.bottom) - Math.max(spot.top - size.height, box.top));
@@ -760,7 +767,7 @@ export const offThing = (at, size, stage, thing, others) => {
     const xs = [at.left].concat(boxes.flatMap((box) => [box.left - BUBBLE_GAP - size.width / 2,
         box.right + BUBBLE_GAP + size.width / 2])).map(inx);
     const ys = [at.top].concat(boxes.flatMap((box) => [box.top - BUBBLE_GAP, box.bottom + BUBBLE_GAP + size.height])).map(iny);
-    const cost = (spot) => boxes.reduce((sum, box) => sum + covered(spot, box), 0) * 1000
+    const cost = (spot) => boxes.reduce((sum, box) => sum + covered(spot, box) * (box === thing ? weight : 1), 0) * 1000
         + Math.hypot(spot.left - at.left, spot.top - at.top);
     return xs.flatMap((x) => ys.map((y) => ({left: x, top: y}))).reduce((best, spot) => (cost(spot) < cost(best) ? spot : best));
 };
@@ -5267,8 +5274,11 @@ export const createCharacters = (THREE, env) => {
         const eye = eyeOf(person.at, person.seated);
         const face = head.z <= 1 ? seen(0.15, eye - 0.15, eye + 0.15) : null;
         const body = head.z <= 1 ? seen(BODY, floorOf(person), eye + 0.15) : null;
+        // "Join the live room" is pressed while somebody talks: on a low screen the bubble may cover the tasks, not this.
+        const join = boxes(JOIN_LIVE)[0] || null;
         if (element === bubble) {
-            const limits = [bubbleHeight(room, bubble.offsetWidth, boxes('.vrroom-rolebadge')[0] || null), hinted]
+            const limits = [boxes('.vrroom-rolebadge')[0] || null, join].map((one) => bubbleHeight(room, bubble.offsetWidth, one))
+                .concat(hinted)
                 .filter((most) => most !== null);
             const held = limits.length ? Math.min(...limits) + 'px' : '';
             if (bubble.style.maxHeight !== held) {
@@ -5289,6 +5299,9 @@ export const createCharacters = (THREE, env) => {
         if (shown) {
             // A guide's line keeps off what the guide shows.
             at = offThing(at, size, room, shown, clearOf(holder, stage).concat(face || []));
+        }
+        if (join) {
+            at = offThing(at, size, room, join, clearOf(holder, stage).concat(face || []), MUST);
         }
         if (env.work) {
             // Beside the machine somebody works at, never over it.
