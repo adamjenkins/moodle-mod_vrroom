@@ -1902,7 +1902,7 @@ export const createCharacters = (THREE, env) => {
      * @param {number} nowms Milliseconds.
      * @param {boolean} driving Whether this browser drives them: the others' turns come with their poses.
      */
-    const atStop = (person, dt, nowms, driving) => {
+    const atStop = (person, dt, nowms, driving) => { // eslint-disable-line complexity
         const t = person.patrol;
         const stop = t.state === STATES.pausing && t.here >= 0 ? t.stops[t.here] : null;
         // Talked to in this browser before the driver has heard of it, or saying a line: nothing else meanwhile.
@@ -5166,7 +5166,7 @@ export const createCharacters = (THREE, env) => {
      * @returns {Object} {at: {left, top} (its middle and its foot), face (the head as seen), body (from head to foot; both
      *     null: behind the view)}
      */
-    const putBy = (element, person, clear = [], also = []) => {
+    const putBy = (element, person, clear = [], also = []) => { // eslint-disable-line complexity
         // Keep the bubble over the head.
         const head = new THREE.Vector3(person.at[0], eyeOf(person.at, person.seated) + 0.45, person.at[2]);
         head.project(viewing());

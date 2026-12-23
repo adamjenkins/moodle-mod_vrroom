@@ -457,7 +457,7 @@ export const createWorkview = (THREE, env) => {
          *
          * @param {number} now ms
          */
-        update(now) {
+        update(now) { // eslint-disable-line complexity
             if (now - looked >= EVERY) {
                 looked = now;
                 const machine = nearest(now);

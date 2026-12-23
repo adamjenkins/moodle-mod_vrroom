@@ -75,10 +75,10 @@ const MEET = Object.freeze({close: 0.75, soon: 1.2});
 
 /**
  * Somebody who stands is in the way when it goes by nearer than this (close, m; the paths go round people already, and a table
- * beside them may leave no more) in the next bit of it (ahead, m). One who comes this near (short, m) to a point where somebody
+ * beside them may leave no more) in the next bit of it (ahead, m). One who comes this near (last, m) to a point where somebody
  * stands stops there.
  */
-const STAND = Object.freeze({close: 0.5, ahead: 2, short: 1.2});
+const STAND = Object.freeze({close: 0.5, ahead: 2, last: 1.2});
 
 /**
  * A talk in the way: seen this far ahead (m); one this near its line steps out of it; gone round an end this far off (round), and
@@ -417,7 +417,7 @@ export const inTheWay = (at, path, other) => {
  * @returns {boolean}
  */
 export const isTaken = (at, path, other) => path.length > 0 && Math.abs(other[1] - at[1]) < STOREY
-    && flat(other, path[path.length - 1]) < STAND.close && flat(at, path[path.length - 1]) < STAND.short;
+    && flat(other, path[path.length - 1]) < STAND.close && flat(at, path[path.length - 1]) < STAND.last;
 
 /**
  * Whether one can walk straight from one point to another.
@@ -471,7 +471,7 @@ const roundEnd = (at, end, other, canStand, onward) => {
         from = bow[i];
         // From behind their back on, the way may be clear.
         const rest = i < 2 ? [] : onward(from);
-        if (rest.length && rest.every((p, k) => isClear(k ? rest[k - 1] : from, p))) {
+        if (rest.length && isClear(bow[i], rest[0]) && rest.every((p, k) => !k || isClear(rest[k - 1], p))) {
             return way.concat(rest);
         }
     }

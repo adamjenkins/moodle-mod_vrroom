@@ -2153,7 +2153,7 @@ export const init = (region, model, context, deps) => {
                 li.append(field(label, n));
             });
         };
-        peopleOf(scene).forEach((c) => {
+        peopleOf(scene).forEach((c) => { // eslint-disable-line complexity
             const li = document.createElement('li');
             li.className = 'd-flex flex-wrap align-items-end py-1 border-bottom';
             li.dataset.character = c.id;
