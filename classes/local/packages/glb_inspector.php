@@ -20,7 +20,9 @@ namespace mod_vrroom\local\packages;
  * What a binary glTF (GLB) file holds, and whether VR room may show it (DESIGN-exhibit-framework-BUILD section 6).
  *
  * Reads the 12-byte header, the JSON chunk and the image headers in the BIN chunk; decodes nothing else. Refuses:
- * - a file that is not glTF 2.0 binary, or whose chunks do not fit it;
+ * - a file that is not glTF 2.0 binary, or whose chunks do not fill it or hold more than one JSON or BIN chunk;
+ * - nodes that are not a tree (a node with two parents, or below itself);
+ * - an accessor whose data is not all in the file;
  * - any buffer or image with a uri (external addresses would be fetched by every student's browser; data URIs hide
  *   content from these checks): all data must be in the file's own BIN chunk;
  * - a required extension the viewer cannot decode (Draco, Meshopt, KTX2 and anything not in ALLOWED_EXTENSIONS),
@@ -63,6 +65,15 @@ final class glb_inspector {
      */
     public const MAX_JSON = 134217728;
 
+    /** @var int[] The numbers in one element of each accessor type. */
+    private const TYPE_WIDTHS = ['SCALAR' => 1, 'VEC2' => 2, 'VEC3' => 3, 'VEC4' => 4, 'MAT2' => 4, 'MAT3' => 9, 'MAT4' => 16];
+
+    /** @var int[] The bytes of a number of each component type. */
+    private const COMPONENT_BYTES = [5120 => 1, 5121 => 1, 5122 => 2, 5123 => 2, 5125 => 4, 5126 => 4];
+
+    /** @var int Most steps open_edges() takes: each is a little work in PHP, and the upload waits for the answer. */
+    public const MAX_STEPS = 50000000;
+
     /**
      * Inspect a GLB file.
      *
@@ -97,26 +108,26 @@ final class glb_inspector {
                 $result['errors'][] = get_string('glbcheck_nojsonchunk', 'mod_vrroom', self::MAX_JSON);
                 return $result;
             }
-            $json = (string)fread($handle, $chunk['length']);
+            $chunks = self::chunks($size, function (int $at, int $length) use ($handle): string {
+                fseek($handle, $at);
+                return (string)fread($handle, $length);
+            });
+            if (!$chunks) {
+                $result['errors'][] = get_string('glbcheck_chunks', 'mod_vrroom');
+                return $result;
+            }
+            fseek($handle, $chunks['json'][0]);
+            $json = $chunks['json'][1] ? (string)fread($handle, $chunks['json'][1]) : '';
             $gltf = json_decode($json, true, 64);
             if (!is_array($gltf)) {
                 $result['errors'][] = get_string('glbcheck_badjson', 'mod_vrroom');
                 return $result;
             }
-            // The BIN chunk, if any: where the embedded images are.
-            $binat = null;
-            $binlength = 0;
-            $next = 20 + $chunk['length'];
-            if ($next + 8 <= $header['length']) {
-                fseek($handle, $next);
-                $bin = unpack('Vlength/Vtype', (string)fread($handle, 8));
-                if ($bin && $bin['type'] === 0x004E4942 && $next + 8 + $bin['length'] <= $header['length']) {
-                    $binat = $next + 8;
-                    $binlength = $bin['length'];
-                }
-            }
+            [$binat, $binlength] = $chunks['bin'] ?? [null, 0];
             self::check_uris($gltf, $result['errors']);
             self::check_extensions($gltf, $result['errors']);
+            self::check_tree($gltf, $result['errors']);
+            self::check_accessors($gltf, $binlength, $result['errors']);
             self::count($gltf, $result);
             self::images($gltf, $handle, $binat, $binlength, $result);
         } finally {
@@ -126,40 +137,66 @@ final class glb_inspector {
     }
 
     /**
+     * Where a GLB's chunks are, or null when it is not laid out as VR room reads it: the 12-byte header of a glTF 2.0
+     * file whose length is the file's, one JSON chunk first, at most one BIN chunk, and nothing after the last chunk. The
+     * viewer keeps the last chunk of each kind, so with two of a kind what is checked here could differ from what is
+     * shown. Chunks of other kinds are passed over, as glTF asks and as the viewer does.
+     *
+     * @param int $size The file's size in bytes.
+     * @param callable $read Gets an offset and a length, returns those bytes of the file as a string.
+     * @return array|null {json: [offset, length], bin: [offset, length] or null}
+     */
+    public static function chunks(int $size, callable $read): ?array {
+        $header = $size >= 20 ? unpack('a4magic/Vversion/Vlength', $read(0, 12)) : false;
+        if (!$header || $header['magic'] !== 'glTF' || $header['version'] !== 2 || $header['length'] !== $size) {
+            return null;
+        }
+        $json = null;
+        $bin = null;
+        $at = 12;
+        while ($at < $size) {
+            $chunk = $at + 8 <= $size ? unpack('Vlength/Vtype', $read($at, 8)) : false;
+            if (!$chunk || $at + 8 + $chunk['length'] > $size) {
+                return null;
+            }
+            $isjson = $chunk['type'] === 0x4E4F534A;
+            $isbin = $chunk['type'] === 0x004E4942;
+            // The first chunk is the JSON, and no other is; there is one BIN chunk at most.
+            if ($isjson !== ($json === null) || ($isbin && $bin !== null)) {
+                return null;
+            }
+            if ($isjson) {
+                $json = [$at + 8, $chunk['length']];
+            } else if ($isbin) {
+                $bin = [$at + 8, $chunk['length']];
+            }
+            $at += 8 + $chunk['length'];
+        }
+        return ['json' => $json, 'bin' => $bin];
+    }
+
+    /**
      * How many open edges each named node's meshes have (and its children's): edges used by one triangle only, after
      * vertices at the same place are joined. A part with open edges is not closed: cut, it shows gaps where the
-     * viewer's back-face cap has nothing to draw. Only triangle lists with indices are counted (others count as 0).
+     * viewer's back-face cap has nothing to draw. Only triangle lists with indices are counted (others count as 0), and
+     * only those whose data lies within the file (see values()).
      *
      * @param string $path A GLB file that inspect() accepted.
      * @param string[] $names The nodes to count.
+     * @param int $most Most steps to take (a node, a primitive or an accessor's element is one): a few bytes can use the
+     *     same mesh any number of times. Past it, only the nodes counted by then are returned.
      * @return int[] node name => open edges
      */
-    public static function open_edges(string $path, array $names): array {
+    public static function open_edges(string $path, array $names, int $most = self::MAX_STEPS): array {
         $data = (string)file_get_contents($path);
-        $header = unpack('Vlength', substr($data, 12, 4));
-        $gltf = json_decode(substr($data, 20, $header['length']), true, 64) ?: [];
-        $binat = 20 + $header['length'] + 8;
+        $chunks = self::chunks(strlen($data), fn(int $at, int $length): string => substr($data, $at, $length));
+        if (!$chunks) {
+            return [];
+        }
+        $gltf = json_decode(substr($data, ...$chunks['json']), true, 64);
+        $gltf = is_array($gltf) ? $gltf : [];
         $nodes = is_array($gltf['nodes'] ?? null) ? $gltf['nodes'] : [];
-        $read = function (int $index) use ($gltf, $data, $binat): array {
-            $accessor = $gltf['accessors'][$index] ?? null;
-            $view = is_array($accessor) ? ($gltf['bufferViews'][$accessor['bufferView'] ?? -1] ?? null) : null;
-            if (!$view || ($view['buffer'] ?? 0) !== 0) {
-                return [];
-            }
-            $formats = [5121 => ['C', 1], 5123 => ['v', 2], 5125 => ['V', 4], 5126 => ['g', 4]];
-            [$format, $bytes] = $formats[$accessor['componentType']] ?? [null, 0];
-            $width = ['SCALAR' => 1, 'VEC2' => 2, 'VEC3' => 3, 'VEC4' => 4][$accessor['type']] ?? 0;
-            if (!$format || !$width) {
-                return [];
-            }
-            $stride = (int)($view['byteStride'] ?? $bytes * $width);
-            $start = $binat + (int)($view['byteOffset'] ?? 0) + (int)($accessor['byteOffset'] ?? 0);
-            $values = [];
-            for ($i = 0; $i < (int)$accessor['count']; $i++) {
-                $values[] = array_values(unpack($format . $width, $data, $start + $i * $stride));
-            }
-            return $values;
-        };
+        $steps = 0;
         $counts = [];
         foreach ($nodes as $index => $node) {
             $name = $node['name'] ?? null;
@@ -168,16 +205,36 @@ final class glb_inspector {
             }
             $edges = [];
             $stack = [$index];
+            $visited = [$index => true];
             while ($stack) {
-                $at = $nodes[array_pop($stack)] ?? [];
-                foreach (is_array($at['children'] ?? null) ? $at['children'] : [] as $child) {
-                    $stack[] = (int)$child;
+                $at = $nodes[array_pop($stack)];
+                if (++$steps > $most) {
+                    return $counts;
                 }
-                $mesh = $gltf['meshes'][$at['mesh'] ?? -1] ?? null;
+                foreach (is_array($at['children'] ?? null) ? $at['children'] : [] as $child) {
+                    $child = self::whole($child);
+                    if ($child !== null && isset($nodes[$child]) && !isset($visited[$child])) {
+                        $visited[$child] = true;
+                        $stack[] = $child;
+                    }
+                }
+                $mesh = $gltf['meshes'][self::whole($at['mesh'] ?? null) ?? -1] ?? null;
                 foreach (is_array($mesh['primitives'] ?? null) ? $mesh['primitives'] : [] as $primitive) {
-                    $triangles = (int)($primitive['mode'] ?? 4) === 4;
+                    if (++$steps > $most) {
+                        return $counts;
+                    }
+                    $triangles = self::whole($primitive['mode'] ?? 4) === 4;
                     if (!$triangles || !isset($primitive['indices'], $primitive['attributes']['POSITION'])) {
                         continue;
+                    }
+                    $places = self::accessor($gltf, $chunks['bin'], $primitive['attributes']['POSITION'], 'VEC3');
+                    $corners = self::accessor($gltf, $chunks['bin'], $primitive['indices'], 'SCALAR');
+                    if (!$places || !$corners) {
+                        continue;
+                    }
+                    $steps += $places['count'] + $corners['count'];
+                    if ($steps > $most) {
+                        return $counts;
                     }
                     // Rounded, and -0 made 0, so the same corner is one key whatever side of zero it came from.
                     $positions = array_map(
@@ -187,9 +244,9 @@ final class glb_inspector {
                             round($p[1], 4) + 0.0,
                             round($p[2], 4) + 0.0
                         ),
-                        $read((int)$primitive['attributes']['POSITION'])
+                        self::values($data, $places)
                     );
-                    $indices = array_map(fn($i) => $i[0], $read((int)$primitive['indices']));
+                    $indices = array_map(fn($i) => $i[0], self::values($data, $corners));
                     for ($t = 0; $t + 2 < count($indices); $t += 3) {
                         for ($e = 0; $e < 3; $e++) {
                             $a = $positions[$indices[$t + $e]] ?? '';
@@ -203,6 +260,153 @@ final class glb_inspector {
             $counts[$name] = count(array_filter($edges, fn($used) => $used === 1));
         }
         return $counts;
+    }
+
+    /**
+     * Where an accessor's elements are in the BIN chunk, or null when it is not a proper accessor: its type and component
+     * type are glTF's, and its count, stride and offsets keep every element inside its buffer view, and the view inside
+     * the BIN chunk. As in composer_model's read_accessor(), a stride of 0 means elements packed one after the other.
+     *
+     * @param array $gltf The JSON.
+     * @param int $binlength The BIN chunk's length.
+     * @param mixed $accessor The accessor.
+     * @return array|null {start: int (null with no buffer view: its values are zeros or sparse), stride: int, count: int}
+     */
+    private static function placement(array $gltf, int $binlength, $accessor): ?array {
+        $type = is_array($accessor) ? ($accessor['type'] ?? null) : null;
+        $width = is_string($type) ? (self::TYPE_WIDTHS[$type] ?? null) : null;
+        $bytes = self::COMPONENT_BYTES[self::whole($accessor['componentType'] ?? null) ?? -1] ?? null;
+        $count = self::whole($accessor['count'] ?? null);
+        if ($width === null || $bytes === null || $count === null) {
+            return null;
+        }
+        $element = $bytes * $width;
+        if (!isset($accessor['bufferView'])) {
+            return ['start' => null, 'stride' => $element, 'count' => $count];
+        }
+        $view = $gltf['bufferViews'][self::whole($accessor['bufferView']) ?? -1] ?? null;
+        if (!is_array($view)) {
+            return null;
+        }
+        $offset = self::whole($accessor['byteOffset'] ?? 0);
+        $viewat = self::whole($view['byteOffset'] ?? 0);
+        $viewlength = self::whole($view['byteLength'] ?? null);
+        $stride = self::whole($view['byteStride'] ?? 0);
+        // All the data is in the file's own BIN chunk, which is buffer 0.
+        $own = self::whole($view['buffer'] ?? 0) === 0;
+        if (!$own || $offset === null || $viewat === null || $viewlength === null || $stride === null) {
+            return null;
+        }
+        $stride = $stride ?: $element;
+        if (
+            $stride < $element || $viewat + $viewlength > $binlength
+                || ($count > 0 && $offset + $stride * ($count - 1) + $element > $viewlength)
+        ) {
+            return null;
+        }
+        return ['start' => $viewat + $offset, 'stride' => $stride, 'count' => $count];
+    }
+
+    /**
+     * Where an accessor's elements are in the file and how to read them, or null when open_edges() cannot.
+     *
+     * @param array $gltf The JSON.
+     * @param int[]|null $bin The BIN chunk: [offset, length].
+     * @param mixed $index The accessor's index.
+     * @param string $type The accessor type wanted ('VEC3' for positions, 'SCALAR' for indices).
+     * @return array|null {start: int, stride: int, count: int, format: string (for unpack())}
+     */
+    private static function accessor(array $gltf, ?array $bin, $index, string $type): ?array {
+        $accessor = $gltf['accessors'][self::whole($index) ?? -1] ?? null;
+        $placed = $bin ? self::placement($gltf, $bin[1], $accessor) : null;
+        if (!$placed || $placed['start'] === null || $accessor['type'] !== $type) {
+            return null;
+        }
+        $formats = [5121 => 'C', 5123 => 'v', 5125 => 'V'] + ($type === 'VEC3' ? [5126 => 'g'] : []);
+        $format = $formats[self::whole($accessor['componentType'])] ?? null;
+        if ($format === null) {
+            return null;
+        }
+        $placed['start'] += $bin[0];
+        return $placed + ['format' => $format . self::TYPE_WIDTHS[$type]];
+    }
+
+    /**
+     * An accessor's elements, each a list of its numbers.
+     *
+     * @param string $data The file.
+     * @param array $accessor What accessor() found.
+     * @return array[]
+     */
+    private static function values(string $data, array $accessor): array {
+        $values = [];
+        for ($i = 0; $i < $accessor['count']; $i++) {
+            $values[] = array_values(unpack($accessor['format'], $data, $accessor['start'] + $i * $accessor['stride']));
+        }
+        return $values;
+    }
+
+    /**
+     * A JSON number as a whole number of 0 or more (JSON may write 3 as 3.0), or null when it is not one.
+     *
+     * @param mixed $value The value.
+     * @return int|null
+     */
+    private static function whole($value): ?int {
+        if (is_float($value) && $value >= 0 && $value < 2 ** 53 && floor($value) === $value) {
+            return (int)$value;
+        }
+        return is_int($value) && $value >= 0 ? $value : null;
+    }
+
+    /**
+     * Refuse an accessor (a list of numbers of the model) that is not a proper one or whose data is not all in the file.
+     *
+     * @param array $gltf The JSON.
+     * @param int $binlength The BIN chunk's length.
+     * @param string[] $errors Errors, appended to.
+     */
+    private static function check_accessors(array $gltf, int $binlength, array &$errors): void {
+        foreach (is_array($gltf['accessors'] ?? null) ? $gltf['accessors'] : [] as $i => $accessor) {
+            if (self::placement($gltf, $binlength, $accessor) === null) {
+                $errors[] = get_string('glbcheck_accessordamaged', 'mod_vrroom', $i);
+                return;
+            }
+        }
+    }
+
+    /**
+     * Refuse nodes that are not a tree, or several, as glTF asks: every child is a node of the file, named once, by one
+     * parent only, and no node is below itself. Nodes in no scene, and several scenes, are fine.
+     *
+     * @param array $gltf The JSON.
+     * @param string[] $errors Errors, appended to.
+     */
+    private static function check_tree(array $gltf, array &$errors): void {
+        $nodes = is_array($gltf['nodes'] ?? null) ? $gltf['nodes'] : [];
+        $parents = [];
+        foreach ($nodes as $index => $node) {
+            $children = is_array($node) ? ($node['children'] ?? []) : [];
+            foreach (is_array($children) && array_is_list($children) ? $children : [null] as $child) {
+                $child = self::whole($child);
+                if ($child === null || !isset($nodes[$child]) || isset($parents[$child])) {
+                    $errors[] = get_string('glbcheck_nottree', 'mod_vrroom', $index);
+                    return;
+                }
+                $parents[$child] = $index;
+            }
+        }
+        // With one parent each, the way up from a node either ends at a root or comes back to a node of the same way.
+        $seen = [];
+        foreach ($nodes as $index => $node) {
+            for ($at = $index; $at !== null && !isset($seen[$at]); $at = $parents[$at] ?? null) {
+                $seen[$at] = $index;
+            }
+            if ($at !== null && $seen[$at] === $index) {
+                $errors[] = get_string('glbcheck_nottree', 'mod_vrroom', $at);
+                return;
+            }
+        }
     }
 
     /**
@@ -256,22 +460,33 @@ final class glb_inspector {
         $nodes = is_array($gltf['nodes'] ?? null) ? $gltf['nodes'] : [];
         $meshes = is_array($gltf['meshes'] ?? null) ? $gltf['meshes'] : [];
         $result['stats']['nodes'] = count($nodes);
+        // Each mesh is counted once, however many nodes use it: [draw calls, triangles].
+        $counted = [];
         foreach ($nodes as $node) {
             if (is_array($node) && is_string($node['name'] ?? null) && $node['name'] !== '') {
                 $result['nodes'][] = $node['name'];
             }
-            $mesh = is_array($node) && is_int($node['mesh'] ?? null) ? ($meshes[$node['mesh']] ?? null) : null;
-            foreach (is_array($mesh['primitives'] ?? null) ? $mesh['primitives'] : [] as $primitive) {
-                $result['stats']['drawcalls']++;
-                $mode = (int)($primitive['mode'] ?? 4);
-                $vertices = isset($primitive['indices']) ? $countof($primitive['indices'])
-                    : $countof($primitive['attributes']['POSITION'] ?? null);
-                if ($mode === 4) {
-                    $result['stats']['triangles'] += intdiv($vertices, 3);
-                } else if ($mode === 5 || $mode === 6) {
-                    $result['stats']['triangles'] += max(0, $vertices - 2);
+            $index = is_array($node) && is_int($node['mesh'] ?? null) ? $node['mesh'] : null;
+            if ($index === null || !isset($meshes[$index])) {
+                continue;
+            }
+            if (!isset($counted[$index])) {
+                $counted[$index] = [0, 0];
+                $primitives = $meshes[$index]['primitives'] ?? null;
+                foreach (is_array($primitives) ? $primitives : [] as $primitive) {
+                    $counted[$index][0]++;
+                    $mode = (int)($primitive['mode'] ?? 4);
+                    $vertices = isset($primitive['indices']) ? $countof($primitive['indices'])
+                        : $countof($primitive['attributes']['POSITION'] ?? null);
+                    if ($mode === 4) {
+                        $counted[$index][1] += intdiv($vertices, 3);
+                    } else if ($mode === 5 || $mode === 6) {
+                        $counted[$index][1] += max(0, $vertices - 2);
+                    }
                 }
             }
+            $result['stats']['drawcalls'] += $counted[$index][0];
+            $result['stats']['triangles'] += $counted[$index][1];
         }
         foreach (is_array($gltf['animations'] ?? null) ? $gltf['animations'] : [] as $i => $animation) {
             $result['stats']['clips']++;

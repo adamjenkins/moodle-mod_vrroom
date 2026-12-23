@@ -16,6 +16,8 @@
 
 namespace mod_vrroom\local\composer;
 
+use mod_vrroom\local\packages\glb_inspector;
+
 /**
  * The room composer's uploaded model, the server's authoritative copy (DESIGN-room-composer.md, "Module contracts,
  * stage 3: an uploaded model"): a .glb read into world-space triangles, its walk floor found from the triangles
@@ -275,22 +277,18 @@ final class composer_model {
     }
 
     /**
-     * The JSON and the binary chunk of a GLB, or null when it is not one.
+     * The JSON and the binary chunk of a GLB, or null when it is not one (glb_inspector::chunks(), the check every model
+     * passes).
      *
      * @param string $bytes
      * @return array|null [json array, binary chunk string or null]
      */
     private static function parse_glb(string $bytes): ?array {
-        $length = strlen($bytes);
-        if ($length < 20 || substr($bytes, 0, 4) !== 'glTF' || unpack('V', $bytes, 4)[1] !== 2) {
+        $chunks = glb_inspector::chunks(strlen($bytes), fn(int $at, int $length): string => substr($bytes, $at, $length));
+        if ($chunks === null) {
             return null;
         }
-        $total = min(unpack('V', $bytes, 8)[1], $length);
-        $jsonlength = unpack('V', $bytes, 12)[1];
-        if (substr($bytes, 16, 4) !== 'JSON' || 20 + $jsonlength > $total) {
-            return null;
-        }
-        $text = substr($bytes, 20, $jsonlength);
+        $text = substr($bytes, ...$chunks['json']);
         // The browser's TextDecoder drops a byte order mark and replaces bytes that are not UTF-8.
         if (str_starts_with($text, "\xEF\xBB\xBF")) {
             $text = substr($text, 3);
@@ -302,14 +300,7 @@ final class composer_model {
         if (!is_array($json)) {
             return null;
         }
-        $bin = null;
-        $at = 20 + $jsonlength;
-        if ($at + 8 <= $total && substr($bytes, $at + 4, 4) === "BIN\0") {
-            $binlength = unpack('V', $bytes, $at)[1];
-            if ($at + 8 + $binlength <= $total) {
-                $bin = substr($bytes, $at + 8, $binlength);
-            }
-        }
+        $bin = $chunks['bin'] ? substr($bytes, ...$chunks['bin']) : null;
         return [$json, $bin];
     }
 
