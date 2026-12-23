@@ -112,6 +112,76 @@ test('a tap on someone who has just said a line nobody asked for opens their tal
     assert.deepEqual(room.records, ['mika']);
 });
 
+/**
+ * A click or tap on the speech bubble itself: on its words, or on a button of it.
+ *
+ * @param {Object} room
+ * @param {Object|null} [button] The button, or null for the words.
+ * @param {number[]} [at] Where on the page, [x, y]; the picture is 800 x 600 (the default: up in the sky, nobody behind it).
+ */
+const tapBubble = (room, button = null, at = [400, 5]) => {
+    const event = {target: {closest: (what) => (what === 'button' ? button : null)}, preventDefault: noop,
+        clientX: at[0], clientY: at[1]};
+    if (button) {
+        button.click();
+    }
+    if (room.bubble.on.click) {
+        room.bubble.on.click(event);
+    }
+};
+
+test('a tap on the bubble of a line nobody asked for opens the talk with whoever says it, as a tap on them does', async() => {
+    // The Inventors' Timeline, week 12: "Come here a second." stood over Kuba's face in a small window, and a tap on it did nothing.
+    const room = await roomOf([person('mika', [0, 0, -2]), person('tesla', [1.5, 0, -2])]);
+    room.c.warn('tesla', 'Come here a second.', '');
+    assert.equal(room.line(), 'Come here a second.');
+    tapBubble(room);
+    assert.equal(room.who(), 'Tesla');
+    assert.equal(room.line(), 'Yes?', 'the talk is open');
+    assert.deepEqual(room.records, ['tesla'], 'and counts as talking to them');
+});
+
+test('the bubble of one person\'s line over somebody else: a tap there is one on whoever stands behind it', async() => {
+    // Week 4: Kuba\'s line covered Mr Babbage, and twelve clicks in a row opened nothing.
+    const room = await roomOf([person('mika', [0, 0, -2]), person('tesla', [1.5, 0, -2])]);
+    room.c.warn('tesla', 'Over here!', '');
+    tapBubble(room, null, [400, 300]);
+    assert.equal(room.who(), 'Mika');
+    assert.deepEqual(room.records, ['mika']);
+});
+
+test('the cross of such a bubble only closes it', async() => {
+    const room = await roomOf([person('mika', [0, 0, -2])]);
+    room.c.warn('mika', 'Hello!', '');
+    tapBubble(room, room.bubble.querySelector('.vrroom-npc-close'));
+    assert.deepEqual([room.who(), room.records], ['', []]);
+});
+
+test('a tap on the words of an open talk changes nothing', async() => {
+    const room = await roomOf([person('mika', [0, 0, -2])]);
+    room.c.click(MIDDLE);
+    tapBubble(room);
+    assert.deepEqual([room.line(), room.records], ['Yes?', ['mika']]);
+});
+
+test('a tap on the bubble of somebody across the room: the visitor walks up first, as with a tap on them', async() => {
+    const walk = {goal: null, on: false};
+    const room = await roomOf([person('mika', [0, 0, -2])], {findPath: (from, to) => ({points: [from, to]}),
+        walkTo: (goal) => (walk.on = !!(walk.goal = goal)), walking: () => walk.on});
+    room.c.warn('mika', 'Over here!', '');
+    room.feet = [0, 0, 2.3];       // near enough to hear (4.5 m), too far to talk (4 m)
+    tapBubble(room);
+    assert.ok(walk.goal, 'on the way');
+    assert.deepEqual(room.records, [], 'not talked to yet');
+});
+
+test('somebody with nothing to say but that line: a tap on it only closes it', async() => {
+    const room = await roomOf([person('mika', [0, 0, -2], {dialogue: null})]);
+    room.c.warn('mika', 'Mind the step.', '');
+    tapBubble(room);
+    assert.deepEqual([room.who(), room.records], ['', []]);
+});
+
 test('going from an AI person to somebody else ends the first talk as the cross does', async() => {
     const closed = [];
     const brain = {loadBrain: () => Promise.resolve({createSource: () => ({close: () => closed.push('edison'),

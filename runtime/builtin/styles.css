@@ -2262,6 +2262,11 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
     vertical-align: text-bottom;
 }
 
+/* The line of somebody nobody asked: a click on it opens the talk with them (characters.js). */
+.vrroom-npc-line {
+    cursor: pointer;
+}
+
 .vrroom-npc-bubble::after {
     content: "";
     position: absolute;
