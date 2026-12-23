@@ -910,13 +910,20 @@ final class scene_validator {
 
     /**
      * Check what a placed exhibit sets going (the page's drives.js): [{object, part?, axis?, speed (turns a minute, not 0),
-     * lamps? (they come on one after the other)}, ...], the fields of a rule's turn action (graph_validator validate_turn()).
+     * lamps? (they come on one after the other)}, ...], the fields of a rule's turn action (graph_validator validate_turn());
+     * and what it says while it is held (stuck).
      *
      * @param array $item The interactable.
      * @param string $where Its place, for the errors.
      * @param string[] $errors Errors, appended to.
      */
     private static function validate_drives(array $item, string $where, array &$errors): void {
+        // What it says while its goal's task is locked, instead of what comes first.
+        $stuck = $item['stuck'] ?? '';
+        if (!is_string($stuck) || mb_strlen($stuck, 'UTF-8') > self::MAX_GOAL_HINT) {
+            $a = (object)['where' => $where, 'max' => self::MAX_GOAL_HINT];
+            $errors[] = get_string('scenecheck_stuck', 'mod_vrroom', $a);
+        }
         if (!array_key_exists('drives', $item)) {
             return;
         }

@@ -169,6 +169,9 @@ final class scene_formatter {
      * @return array
      */
     private static function prepare_exhibit(array $item, \context $context): array {
+        if (is_string($item['stuck'] ?? null)) {
+            $item['stuck'] = self::plain($item['stuck'], $context);
+        }
         // What is said to help with a goal: plain, as all that people say.
         foreach (is_array($item['goals'] ?? null) ? $item['goals'] : [] as $i => $goal) {
             if (is_string($goal['hint']['text'] ?? null)) {

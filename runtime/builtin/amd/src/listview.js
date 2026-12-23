@@ -311,7 +311,7 @@ const simReadoutsContext = (item) => {
  * @param {Element} list The readouts list (dl data-region="vrroom-list-simreadouts").
  * @param {Object} how {item, timezone, read(block, sceneid), live() still running, load(name, done) the AMD loader,
  *     say(title, value) a number was not taken as it was typed; for its goals: recorded(event), locked(event) and
- *     refused(event) (its task is still locked: say so), record(event, sceneid) → false when not taken, hint(text, by),
+ *     refused(event, text) (its task is still locked: say so), record(event, sceneid) → false when not taken, hint(text, by),
  *     resets(), often(step(now)): call it a few times a second}
  */
 export const wireSim = (list, how) => {
@@ -399,7 +399,7 @@ export const wireSim = (list, how) => {
                 const got = shownValue(p, values[i]);
                 // One thing is said: what comes first, or else where the number came to rest.
                 if (held && typeof how.refused === 'function') {
-                    how.refused(held);
+                    how.refused(held, item.stuck || '');
                 } else if (got !== shownValue(p, v) && typeof how.say === 'function') {
                     how.say(plainText(p.title || p.id), got);
                 }
@@ -1247,8 +1247,8 @@ export const start = (root, session, config) => {
             host.classList.remove('d-none');
 
             let lockedsaid = '';
-            const showLocked = (station, id) => {
-                lockedsaid = session.lockedText({id: id}) || stationlocked;
+            const showLocked = (station, id, text = '') => {
+                lockedsaid = text || session.lockedText({id: id}) || stationlocked;
                 const note = station ? station.querySelector('[data-region="vrroom-station-locked"]') : null;
                 if (note) {
                     note.textContent = lockedsaid;
@@ -1539,7 +1539,7 @@ export const start = (root, session, config) => {
                         live: () => !stopped,
                         recorded: (id) => session.wasUsed(id),
                         locked: (id) => session.isObjectLocked(id),
-                        refused: (id) => announce(root, session.lockedText({id: id})),
+                        refused: (id, text) => showLocked(null, id, text),
                         record: (id, sceneid) => !['locked', 'closed'].includes(
                             session.record('interacted', 'object', id, sceneid)),
                         say: (title, value) => announceSet(root, title, value),

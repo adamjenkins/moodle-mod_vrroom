@@ -70,7 +70,7 @@ const STRINGKEYS = [
     'editorexhibitopenlayer', 'editorexhibitfollow', 'editorexhibittool_cut', 'editorexhibittool_xray',
     'editorexhibittool_readouts', 'editorexhibittool_explode', 'editorexhibitopencut', 'editorexhibitopenexplode',
     'editorexhibitopensim', 'editorexhibitroom', 'editorexhibitdrive', 'editorexhibitdrivenone', 'editorexhibitdrivespeed',
-    'editorexhibitdrivelamps', 'logicturnpart', 'logicturnaxis',
+    'editorexhibitdrivelamps', 'editorexhibitstuck', 'logicturnpart', 'logicturnaxis',
     'editorexhibitopenxray', 'editorexhibitplinth', 'editorexhibitopenparts', 'editorexhibittool_inside',
     'editorphysical', 'editorphysicalon', 'editorphysicsbody', 'editorphysicsbody_dynamic', 'editorphysicsbody_fixed',
     'editorphysicsmass', 'editorphysicsshape', 'editorphysicsshape_item', 'editorphysicscalm', 'editorphysicssnap',
@@ -613,7 +613,7 @@ const start = (container, model, context, str) => {
         }
         const things = driveTargets(scene, object);
         const rows = set.concat(set.length < MAX_DRIVES ? [null] : []);
-        return rows.flatMap((drive, i) => {
+        return [textField(str.editorexhibitstuck, 'stuck', object.stuck)].concat(rows.flatMap((drive, i) => {
             const at = (key, label, extra) => field(`drives-${i}-${key}`, label, `drives.${i}.${key}`, 'drive', extra);
             const chosen = drive ? String(drive.object) : '';
             const name = str.editorexhibitdrive.replace('{$a}', String(i + 1));
@@ -628,7 +628,7 @@ const start = (container, model, context, str) => {
                     min: String(-MAX_TURN_SPEED), max: String(MAX_TURN_SPEED)}),
                 at('lamps', own(str.editorexhibitdrivelamps), {ischeckbox: true, checked: drive.lamps === true}),
             ]);
-        });
+        }));
     };
 
     /**

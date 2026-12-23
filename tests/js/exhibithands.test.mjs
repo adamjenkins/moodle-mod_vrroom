@@ -284,7 +284,7 @@ const room = (more = {}) => {
     const model = new THREE.Group();
     const group = new THREE.Group();
     group.add(model);
-    const record = {kind: 'exhibit', item: {id: 'machine', name: 'Machine', goals: more.goals, drives: more.drives}, model: model, group: group,
+    const record = {kind: 'exhibit', item: {id: 'machine', name: 'Machine', goals: more.goals, drives: more.drives, stuck: more.stuck}, model: model, group: group,
         clips: [], exhibit: {title: 'Machine', size: [1, 1, 1], builtin: true, readouts: [],
             sim: {module: 'test', available: true, box: {size: [1, 1, 1], centre: [0, 0, 0]},
                 params: [{id: 'a', title: 'A', unit: '', min: 0, max: 10, step: 1, default: 0}],
@@ -548,7 +548,7 @@ test('The toolbar\'s button opens the exhibit one faces, before the last one and
 const driver = (env, hint) => {
     const wheel = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
     const room1 = room({goals: [{id: 'runs', when: [{of: 'a', min: 10}], hold: 0, set: {a: 0}, hint: hint}],
-        drives: [{object: 'wheel', axis: 'z', speed: 120}],
+        drives: [{object: 'wheel', axis: 'z', speed: 120}], stuck: 'The crank is stuck.',
         limit: (v, before, how = {}) => (how.locked ? [how.letgo ? 0 : Math.min(0.5, v[0])] : v),
         env: Object.assign({objectOf: (id) => (id === 'wheel' ? wheel : null), reducedMotion: () => false}, env)});
     return Object.assign(room1, {wheel});
@@ -557,15 +557,14 @@ const wait = (ms) => new Promise((resolve) => {
     setTimeout(resolve, ms);
 });
 
-test('A machine that drives something is held while its goal\'s task is locked, and says why when it is let go', () => {
+test('A machine that drives something is held while its goal\'s task is locked', () => {
     let locked = true;
-    const r = driver({locked: (id) => locked && id === 'machine-goal-runs', lockedText: () => 'First: light the lamps', recorded: () => false});
+    const r = driver({locked: (id) => locked && id === 'machine-goal-runs', recorded: () => false});
     r.send('pointerdown', 0);
     r.send('pointermove', 0.8);
     assert.equal(r.value(), 0.5);
     r.send('pointerup', 0.8);
     assert.equal(r.value(), 0);
-    assert.ok(r.said.includes('First: light the lamps'));
     locked = false;
     r.exhibits.dispose();
     const free = driver({locked: () => false, recorded: () => false});
@@ -618,4 +617,26 @@ test('The hint of a machine that is held is not said: it would ask for what cann
     };
     assert.deepEqual(hintsWhen(true), []);
     assert.deepEqual(hintsWhen(false), ['Pull it round.']);
+});
+
+test('Whoever tries a machine that is held sees why, at the first pull and then not more often than every ten seconds', () => {
+    const clock = Date.now;
+    let now = clock();
+    Date.now = () => now;
+    const shown = [];
+    const r = driver({locked: () => true, recorded: () => false, showLocked: (id, text) => shown.push([id, text])});
+    const pull = () => {
+        r.send('pointerdown', 0);
+        r.send('pointermove', 0.8);
+        r.send('pointerup', 0.8);
+    };
+    pull();
+    now += 3000;
+    pull();
+    assert.deepEqual(shown, [['machine-goal-runs', 'The crank is stuck.']]);
+    now += 8000;
+    pull();
+    assert.equal(shown.length, 2);
+    Date.now = clock;
+    r.exhibits.dispose();
 });

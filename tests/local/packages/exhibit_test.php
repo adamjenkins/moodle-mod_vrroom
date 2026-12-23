@@ -304,11 +304,11 @@ final class exhibit_test extends \advanced_testcase {
      */
     public function test_drives_are_checked(): void {
         $this->resetAfterTest();
-        $errors = function ($drives): array {
+        $errors = function ($drives, $stuck = 'The crank is stuck.'): array {
             $scene = ['id' => 'scene1', 'name' => 'Fair', 'environment' => ['type' => 'preset', 'preset' => 'hall'],
                 'spawn' => [['id' => 's1', 'position' => [0, 0, 0], 'yaw' => 0]],
                 'interactables' => [['id' => 'crank', 'kind' => 'exhibit', 'builtin' => 'numbers', 'variant' => 'crank',
-                'name' => 'Crank', 'position' => [0, 0, 0], 'drives' => $drives]]];
+                'name' => 'Crank', 'position' => [0, 0, 0], 'drives' => $drives, 'stuck' => $stuck]]];
             return array_values(array_filter(scene_validator::validate($scene), fn($e) => str_contains($e, 'interactables')));
         };
         $drive = ['object' => 'wheel', 'part' => 'rotor', 'axis' => 'z', 'speed' => -2, 'lamps' => true];
@@ -327,6 +327,9 @@ final class exhibit_test extends \advanced_testcase {
         ];
         foreach ($wrong as $what => $drives) {
             $this->assertCount(1, $errors($drives), $what);
+        }
+        foreach ([7, ['Stuck'], str_repeat('a', scene_validator::MAX_GOAL_HINT + 1)] as $stuck) {
+            $this->assertCount(1, $errors([$drive], $stuck));
         }
         $this->assertContains(['interactables[].drives[].object', 'object'], \mod_vrroom\local\scene\id_paths::scene());
         $this->assertTrue(exhibit_view::describe_builtin('numbers', 'crank')['drives']);

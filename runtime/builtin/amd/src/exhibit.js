@@ -70,6 +70,9 @@ const PANEL_SHIFT = 0.18;
 /** @var {number} How near (m) the walker's feet must be to a standing place to stand on it. */
 const ON_PLACE = 0.4;
 
+/** @var {number} How long (ms) until it is said again that a machine is stuck. */
+const STUCK_AGAIN = 10000;
+
 /** @var {number} How far (m) from an exhibit's edge somebody may stand for its goals to count for them. */
 const GOAL_FAR = 3;
 
@@ -329,9 +332,9 @@ export const newer = (a, b) => !b || a.n > b.n || (a.n === b.n && String(a.from)
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} env {camera, canvas, root (the viewer root), announce(text), record(objectid),
- *     recorded(objectid) (whether it was before), locked(objectid) (whether its task is still
- *     locked), lockedText(objectid) (what is said of that), objectOf(id) (the Object3D of a thing of the room: what a machine
- *     drives), resets() (how often a house rule has started the room again),
+ *     recorded(objectid) (whether it was before), locked(objectid) (whether its task is still locked), showLocked(objectid, text)
+ *     (says so: the text, or what comes first), objectOf(id) (the Object3D of a thing of the room: what a machine drives),
+ *     resets() (how often a house rule has started the room again),
  *     hint(text, by) (a goal's hint is said, by a person of the room or nobody),
  *     position() (feet),
  *     live (the live controller or null), mayPresent(atExhibit), canFollow (bool: live)}
@@ -801,10 +804,11 @@ export const createExhibits = (THREE, env) => {
         // A module may start its accumulators again on a change (the orrery's date: the day set is the day shown).
         const sim = carrySim(x.sim.module, x.record.sim, t, x.ex.time.loop, x.record.rate, values, x.ex.sim.box.size);
         const p = x.ex.sim.params[index];
-        if (final && held) {
-            const why = typeof env.lockedText === 'function' ? env.lockedText(held) : '';
-            if (why && typeof env.announce === 'function') {
-                env.announce(why);
+        if (held) {
+            // Why it does not turn, for all to see: at the first pull, and not again at each one.
+            if (typeof env.showLocked === 'function' && now - (x.toldat || 0) >= STUCK_AGAIN) {
+                x.toldat = now;
+                env.showLocked(held, x.item.stuck || '');
             }
         } else if (final) {
             const got = values[index];

@@ -1093,8 +1093,8 @@ const run = (p) => { // eslint-disable-line complexity
 
     // What the last locked thing said (lockedText()): taken away once something opens.
     let lockedsaid = '';
-    const showLocked = (id) => {
-        lockedsaid = session.lockedText({id: id}) || strings.locked;
+    const showLocked = (id, text = '') => {
+        lockedsaid = text || session.lockedText({id: id}) || strings.locked;
         notify(lockedsaid, 'warning');
     };
 
@@ -2982,9 +2982,9 @@ const run = (p) => { // eslint-disable-line complexity
         bodies: () => (characters ? characters.rayTargets() : []),
         // Whether it was recorded before, on this page or an earlier one of the same attempt.
         recorded: (objectid) => session.wasUsed(objectid),
-        // Whether its task is still locked, and what is said of that.
+        // Whether its task is still locked, and saying so.
         locked: (objectid) => session.isObjectLocked(objectid),
-        lockedText: (objectid) => session.lockedText({id: objectid}),
+        showLocked: (objectid, text) => showLocked(objectid, text),
         // What a machine drives elsewhere in the room.
         objectOf: (id) => objectOf(id),
         resets: () => session.resets(),

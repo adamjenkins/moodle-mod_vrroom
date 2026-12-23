@@ -337,11 +337,13 @@ final class scene_formatter_test extends \advanced_testcase {
     public function test_goal_hint_is_plain(): void {
         $fx = $this->setup_activity();
         $scene = ['id' => 'room', 'name' => 'Room', 'interactables' => [['id' => 'machine', 'kind' => 'exhibit',
-            'name' => 'Orrery', 'position' => [0, 0, 0], 'builtin' => 'orrery', 'goals' => [
+            'name' => 'Orrery', 'position' => [0, 0, 0], 'builtin' => 'orrery', 'stuck' => '<i>Stuck</i> &amp; shut', 'goals' => [
                 ['id' => 'g1', 'when' => [['of' => 'day', 'is' => 1]],
                     'hint' => ['text' => '<b>Cut</b> &amp; look', 'by' => 'pia']],
                 ['id' => 'g2', 'when' => [['of' => 'day', 'is' => 2]]]]]]];
-        $goals = scene_formatter::prepare_scene($scene, $fx->context)['interactables'][0]['goals'];
+        $item = scene_formatter::prepare_scene($scene, $fx->context)['interactables'][0];
+        $this->assertSame('Stuck & shut', $item['stuck']);
+        $goals = $item['goals'];
         $this->assertSame(['text' => 'Cut & look', 'by' => 'pia'], $goals[0]['hint']);
         $this->assertArrayNotHasKey('hint', $goals[1]);
     }
