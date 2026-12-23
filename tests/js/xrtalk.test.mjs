@@ -40,6 +40,7 @@ const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
 const {createCharacters} = await import('../../runtime/builtin/amd/src/characters.js');
 const {openWhenReady} = await import('../../runtime/builtin/amd/src/xrpanel.js');
 const {createXrTalk, placeTalk} = await import('../../runtime/builtin/amd/src/xrtalk.js');
+const {createXrInput} = await import('../../runtime/builtin/amd/src/xrinput.js');
 
 const LONG = Array.from({length: 120}, (one, i) => 'word' + i).join(' ');
 const LINES = {hello: {text: 'Good morning.', replies: [{text: 'Good morning!', next: 'more'}, {text: 'Bye.', end: 'Left'}]},
@@ -339,4 +340,80 @@ test('The reply a ray points at is lit up, that one only, and not once the ray h
     aim(button('choice:0'));
     r.press('choice:0');
     assert.deepEqual(lit(), [], 'nothing of the last line stays lit');
+});
+
+/**
+ * A hand of a visitor in a headset among people, with the real ray (xrinput.js).
+ *
+ * @param {Object} r room()
+ * @returns {Object} {aim(point) (what it points at now), pull(), dispose()}
+ */
+const hand = (r) => {
+    const controllers = [new THREE.Group(), new THREE.Group()];
+    let pointed = [];
+    const input = createXrInput(THREE, {xr: {getController: (i) => controllers[i], getControllerGrip: () => new THREE.Group(),
+        getHand: () => new THREE.Group(), getCamera: () => new THREE.PerspectiveCamera()}}, new THREE.Group(), {
+        getTargets: () => r.c.rayTargets(), getBlockers: () => [], teleportAllowed: () => false,
+        onSelect: (object) => r.c.selectRay(object), onPoint: (objects) => {
+            pointed = objects;
+            if (r.c.point) {
+                r.c.point(objects);
+            }
+        }});
+    controllers[0].position.set(0, 1.2, 0);
+    controllers[0].dispatchEvent({type: 'connected', data: {targetRayMode: 'tracked-pointer', handedness: 'right'}});
+    return {aim: (point) => {
+        // (lookAt() of a thing that is no camera turns its +z there; the ray is its -z.)
+        controllers[0].lookAt(new THREE.Vector3(0, 2.4, 0).sub(new THREE.Vector3(...point)));
+        input.update(1 / 72);
+        return pointed[0] || null;
+    }, pull: () => controllers[0].dispatchEvent({type: 'select'}), dispose: () => input.dispose()};
+};
+
+test('bug: the ray takes whom it is held at, not somebody nearer whom it only brushes', async() => {
+    // Leonardo sits between the visitor and Kuba, a metre from him, a little to the right.
+    const people = [person('leonardo', [0.25, 0, -1.2]), person('kuba', [0, 0, -2.2])];
+    const talkedTo = async(point, who = people) => {
+        const r = await room(who);
+        const right = hand(r);
+        right.aim(point);
+        right.pull();
+        r.run(0.2);
+        right.dispose();
+        return r.recorded;
+    };
+    assert.deepEqual(await talkedTo([0, 1.2, -2.2]), ['kuba']);
+    assert.deepEqual(await talkedTo([0.25, 1.2, -1.2]), ['leonardo']);
+    assert.deepEqual(await talkedTo([0.12, 1.2, -1.2]), ['leonardo'], 'met himself, though Kuba stands behind');
+    assert.deepEqual(await talkedTo([0, 1.2, -1.2], [people[0]]), ['leonardo'], 'beside him, and nobody else there');
+    assert.deepEqual(await talkedTo([-1, 1.2, -1.2]), []);
+});
+
+test('The name of the one the trigger would talk to is bigger, theirs only, and not once the ray has gone', async() => {
+    const names = [];
+    const avatar = () => {
+        const group = new THREE.Group();
+        const label = new THREE.Object3D();
+        label.name = 'label';
+        group.add(label);
+        names.push(label);
+        return {group: group, setPose: noop, update: noop, setTalking: noop, lookAt: noop, dispose: noop, gesture: noop,
+            stopPointing: noop, isPointing: () => false};
+    };
+    const r = await room([person('leonardo', [0.25, 0, -1.2]), person('kuba', [0, 0, -2.2])],
+        {loadModel: () => Promise.resolve({createAvatar: avatar})});
+    const right = hand(r);
+    const sizes = () => names.map((label) => label.scale.x > 1.1);
+    right.aim([0, 1.2, -2.2]);
+    assert.deepEqual(sizes(), [false, true]);
+    const once = names[1].scale.x;
+    right.aim([0, 1.2, -2.2]);
+    assert.equal(names[1].scale.x, once, 'it does not go on growing');
+    right.aim([0.25, 1.2, -1.2]);
+    assert.deepEqual(sizes(), [true, false]);
+    // The avatar has given it another size meanwhile (names grow with the distance): that one stays.
+    names[0].scale.set(1.05, 1.05, 1);
+    right.aim([-1, 1.2, -1.2]);
+    assert.deepEqual(names.map((label) => label.scale.x), [1.05, 1]);
+    right.dispose();
 });

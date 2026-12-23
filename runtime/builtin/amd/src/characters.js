@@ -904,6 +904,37 @@ export const showTag = (person, shown) => {
     }
 };
 
+/** @var {number} How much bigger the name of somebody pointed at is. */
+const POINTED = 1.35;
+
+/**
+ * Make a character's name tag bigger, or as it was. The avatar sets its size too, by the distance (avatarmodel-lazy.js): a size
+ * it has given meanwhile is the one to start from, and stays.
+ *
+ * @param {Object} person The character.
+ * @param {boolean} bigger
+ */
+const enlargeTag = (person, bigger) => {
+    if (!bigger && !person.tagsize) {
+        return;
+    }
+    const label = person.avatar ? person.avatar.group.getObjectByName('label') : null;
+    if (!label) {
+        person.tagsize = null;
+        return;
+    }
+    const mine = person.tagsize && label.scale.x === person.tagsize.x * POINTED;
+    if (bigger && !mine) {
+        person.tagsize = label.scale.clone();
+        label.scale.set(label.scale.x * POINTED, label.scale.y * POINTED, 1);
+    } else if (!bigger) {
+        if (mine) {
+            label.scale.copy(person.tagsize);
+        }
+        person.tagsize = null;
+    }
+};
+
 /** The least height (px) a speech bubble is held to: its words and a reply, the rest scrolled to. */
 const BUBBLE_LEAST = 120;
 
@@ -4544,6 +4575,8 @@ export const createCharacters = (THREE, env) => {
                     person.raybody = new THREE.Mesh(new THREE.CylinderGeometry(BODY, BODY, 1, 8),
                         new THREE.MeshBasicMaterial({visible: false}));
                     person.raybody.name = 'vrroom-raybody';
+                    // Wider than they are: xrinput.js chooses among several.
+                    person.raybody.userData.vrroomWide = true;
                     // Not in the room, or a click on a seat behind it would meet it: only its matrix says where it is.
                     person.raybody.matrixAutoUpdate = false;
                     person.raybody.matrixWorldAutoUpdate = false;
@@ -4556,6 +4589,15 @@ export const createCharacters = (THREE, env) => {
                 person.raybody.matrixWorld.multiplyMatrices(root.matrixWorld, person.raybody.matrix);
                 return person.raybody;
             });
+        },
+
+        /**
+         * What a headset's rays point at now: the name of whom the trigger would talk to is bigger.
+         *
+         * @param {Object[]} objects
+         */
+        point(objects) {
+            people.forEach((person) => enlargeTag(person, !!person.raybody && !person.hidden && objects.includes(person.raybody)));
         },
 
         /**

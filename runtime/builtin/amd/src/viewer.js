@@ -983,6 +983,8 @@ const run = (p) => { // eslint-disable-line complexity
 
     /** The headset comes off: a talk goes on in the page's bubble. */
     const endXrTalk = () => {
+        // Nobody is pointed at any more: their name is as it was.
+        characters.point([]);
         if (xrtalk) {
             xrtalk.dispose();
             xrtalk = null;
@@ -4493,8 +4495,8 @@ const run = (p) => { // eslint-disable-line complexity
             movement: () => controls.getMovement(),
             onFlyToggle: () => vrFlyToggle(),
             onSelect: (object) => onXrSelect(object),
-            // A button that is pointed at shows it.
-            onPoint: (objects) => [xrtalk, xrpanels].forEach((shown) => shown && shown.point(objects)),
+            // A button that is pointed at shows it, and so does the name of somebody.
+            onPoint: (objects) => [xrtalk, xrpanels, characters].forEach((shown) => shown && shown.point(objects)),
             // The landing point of the teleport arc: on the walk mesh (any level) or the floor at y = 0.
             onTeleport: (point) => {
                 const chest = walkerChest();
