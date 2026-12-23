@@ -200,6 +200,7 @@ final class attempt_manager {
                 'graphversion' => (int)$vrroom->graphversion,
                 'score' => null,
                 'requireddone' => 0,
+                'brains' => null,
                 'timestart' => $timenow,
                 'timefinish' => 0,
                 'timedue' => $timelimit > 0 ? $timenow + $timelimit : 0,

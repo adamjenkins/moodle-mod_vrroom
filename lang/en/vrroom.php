@@ -2028,6 +2028,7 @@ $string['privacy:metadata:preference:mod_vrroom_movement'] = 'How the user chose
 $string['privacy:metadata:preference:mod_vrroom_storydismissed'] = 'The story checker\'s warnings and notes the user dismissed in an activity\'s Story tab (one preference per activity).';
 $string['privacy:metadata:vrroom_attempts'] = 'Each attempt a user makes at a VR room activity.';
 $string['privacy:metadata:vrroom_attempts:attempt'] = 'The attempt number.';
+$string['privacy:metadata:vrroom_attempts:brains'] = 'Which characters talked through an AI, not their script, when the user last opened the room.';
 $string['privacy:metadata:vrroom_attempts:failreason'] = 'Why a failed attempt failed, as the room said it.';
 $string['privacy:metadata:vrroom_attempts:requireddone'] = 'Whether the user has completed every required objective in the attempt.';
 $string['privacy:metadata:vrroom_attempts:score'] = 'The score calculated for the attempt.';

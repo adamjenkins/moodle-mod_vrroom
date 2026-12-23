@@ -113,6 +113,22 @@ final class upgrade_test extends \advanced_testcase {
     }
 
     /**
+     * 2026122300 adds what an attempt's page was loaded with: nothing known for an attempt made before it.
+     */
+    public function test_attempts_page_mode_added(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $dbman = $DB->get_manager();
+        $dbman->drop_field(new \xmldb_table('vrroom_attempts'), new \xmldb_field('brains'));
+        set_config('version', 2026122200, 'mod_vrroom');
+
+        $this->assertTrue(xmldb_vrroom_upgrade(2026122200));
+
+        $this->assertTrue($dbman->field_exists('vrroom_attempts', 'brains'));
+        $this->assertGreaterThanOrEqual(2026122300, (int)get_config('mod_vrroom', 'version'));
+    }
+
+    /**
      * 2026121301 adds the piece a statement is about (relatedid) to the stored statements; rows stored before it keep
      * theirs, with none.
      */

@@ -139,8 +139,8 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         }
         $this->assertEqualsCanonicalizing(
             [
-                'userid', 'attempt', 'state', 'failreason', 'score', 'requireddone', 'timestart', 'timefinish', 'timedue',
-                'timemodified',
+                'userid', 'attempt', 'state', 'failreason', 'score', 'requireddone', 'brains', 'timestart', 'timefinish',
+                'timedue', 'timemodified',
             ],
             array_keys($fields['vrroom_attempts'])
         );

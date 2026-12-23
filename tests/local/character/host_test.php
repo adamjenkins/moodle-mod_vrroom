@@ -685,6 +685,35 @@ final class host_test extends \advanced_testcase {
     }
 
     /**
+     * Bug (2026-12-23): the teacher switches while a student plays. The page goes on as it was loaded, so the server takes the
+     * goal the way that page reaches it, until the student loads the page again.
+     *
+     * @return void
+     */
+    public function test_a_loaded_page_keeps_its_mode_when_the_switch_turns(): void {
+        global $DB;
+        $character = self::character(['test' => ['enabled' => true]]);
+        $fx = $this->setup_activity($character);
+        [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id);
+        $id = (int)$attempt->id;
+        $load = fn() => config_builder::build($fx->cm, $fx->context, $fx->vrroom, $attempt, $fx->student);
+        $switch = fn(int $on) => $DB->set_field('vrroom', 'characterai', $on, ['id' => $fx->vrroom->id]);
+
+        // Loaded scripted, then switched to the AI: the page still plays the script, and its goal counts.
+        $switch(0);
+        $load();
+        $switch(1);
+        $this->assertTrue($this->browser_says($fx, $id, 'c-officer-goal'), 'the page plays the script');
+        $status = array_column(attempt_manager::get_state($attempt)['objectives'], 'status', 'id');
+        $this->assertSame('completed', $status['talk']);
+        // Loaded again, the brain talks and its goal is the server's; also after a switch to the script.
+        $load();
+        $this->assertFalse($this->browser_says($fx, $id, 'c-officer-goal'));
+        $switch(0);
+        $this->assertFalse($this->browser_says($fx, $id, 'c-officer-goal'), 'the page talks through the brain');
+    }
+
+    /**
      * The attempt's state and the launch data name the endings the server recorded itself, and only those, so that the
      * page can do what they do in the room.
      *

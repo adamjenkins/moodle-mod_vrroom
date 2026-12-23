@@ -132,6 +132,44 @@ final class host {
     }
 
     /**
+     * Keep which characters of an attempt's page talk through a brain, as the page is loaded: it goes on so until the student
+     * loads it again, whatever the teacher switches meanwhile.
+     *
+     * @param \stdClass $attempt the attempt
+     * @param array[] $scenes the page's rooms, their characters from prepare_characters()
+     */
+    public static function remember_launch(\stdClass $attempt, array $scenes): void {
+        global $DB;
+        $ids = [];
+        foreach ($scenes as $scene) {
+            foreach (is_array($scene['characters'] ?? null) ? $scene['characters'] : [] as $character) {
+                if (isset($character[self::LAUNCH_KEY])) {
+                    $ids[] = (string)($character['id'] ?? '');
+                }
+            }
+        }
+        $brains = json_encode($ids);
+        if ($DB->get_field('vrroom_attempts', 'brains', ['id' => (int)$attempt->id]) !== $brains) {
+            $DB->set_field('vrroom_attempts', 'brains', $brains, ['id' => (int)$attempt->id]);
+        }
+    }
+
+    /**
+     * Whether a character may talk through its brain in an attempt: as the student's page was loaded (remember_launch()), and
+     * by the room's switch when none has been.
+     *
+     * @param \stdClass $attempt the attempt
+     * @param string $characterid the character's id
+     * @return bool
+     */
+    public static function attempt_allows(\stdClass $attempt, string $characterid): bool {
+        global $DB;
+        $brains = $DB->get_field('vrroom_attempts', 'brains', ['id' => (int)$attempt->id]);
+        $ids = is_string($brains) ? json_decode($brains, true) : null;
+        return is_array($ids) ? in_array($characterid, $ids, true) : self::room_allows((int)$attempt->vrroomid);
+    }
+
+    /**
      * The brain that runs one character here, with its launch config: the first enabled brain whose key the character
      * carries and which gives a config. Null = the character runs its scripted dialogue, as all do
      * in a room whose switch says so (room_allows()).
@@ -142,11 +180,19 @@ final class host {
      * @return array|null ['name' => string, 'module' => string, 'config' => array]
      */
     public static function brain_for(\cm_info $cm, array $character, ?\stdClass $attempt): ?array {
-        $brains = array_intersect_key(self::enabled(), $character);
-        if (!$brains || !self::room_allows((int)$cm->instance)) {
-            return null;
-        }
-        foreach ($brains as $name => $brain) {
+        return self::room_allows((int)$cm->instance) ? self::able_brain($cm, $character, $attempt) : null;
+    }
+
+    /**
+     * The brain that can run a character here, whatever the room's switch says.
+     *
+     * @param \cm_info $cm the activity
+     * @param array $character the character as stored
+     * @param \stdClass|null $attempt the attempt, or null in a teacher's preview
+     * @return array|null as brain_for()
+     */
+    private static function able_brain(\cm_info $cm, array $character, ?\stdClass $attempt): ?array {
+        foreach (array_intersect_key(self::enabled(), $character) as $name => $brain) {
             try {
                 $config = $brain->launch_config($cm, $character, $attempt);
                 $module = $config === null ? '' : $brain->amd_module();
@@ -175,7 +221,8 @@ final class host {
 
     /**
      * Whether the goal and effort endings of a character are the server's alone to record for this attempt: a brain runs
-     * it here (brain_for()) and its script does not stand in for the brain now (brain::script_stands_in()).
+     * it in the student's page (attempt_allows()) and still can, and its script
+     * does not stand in for the brain now (brain::script_stands_in()).
      *
      * @param \cm_info $cm the activity
      * @param array $character the character as stored
@@ -183,7 +230,8 @@ final class host {
      * @return bool
      */
     public static function keeps_endings(\cm_info $cm, array $character, \stdClass $attempt): bool {
-        $running = self::brain_for($cm, $character, $attempt);
+        $running = self::attempt_allows($attempt, (string)($character['id'] ?? ''))
+            ? self::able_brain($cm, $character, $attempt) : null;
         if ($running === null) {
             return false;
         }

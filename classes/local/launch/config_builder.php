@@ -87,6 +87,9 @@ final class config_builder {
             }
             $scenes[] = $prepared;
         }
+        if (!$preview) {
+            \mod_vrroom\local\character\host::remember_launch($attempt, $scenes);
+        }
 
         if ($preview) {
             $events = [];

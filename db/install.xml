@@ -114,6 +114,7 @@
         <FIELD NAME="graphversion" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Graph version the attempt is played under."/>
         <FIELD NAME="score" TYPE="number" LENGTH="10" NOTNULL="false" SEQUENCE="false" DECIMALS="5" COMMENT="Score as a fraction 0..1, recomputed from the events."/>
         <FIELD NAME="requireddone" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="1 when every required objective has been completed."/>
+        <FIELD NAME="brains" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="JSON list of the characters that talk through a brain in the page as last loaded; null before the first load."/>
         <FIELD NAME="timestart" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timefinish" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timedue" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="When the attempt's time runs out (timestart + graph timelimit); 0 = no limit."/>

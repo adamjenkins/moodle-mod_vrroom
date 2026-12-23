@@ -344,5 +344,15 @@ function xmldb_vrroom_upgrade(int $oldversion): bool {
         upgrade_mod_savepoint(true, 2026122200, 'vrroom');
     }
 
+    if ($oldversion < 2026122300) {
+        // Which characters talk through a brain in an attempt's page as it was last loaded.
+        $table = new xmldb_table('vrroom_attempts');
+        $field = new xmldb_field('brains', XMLDB_TYPE_TEXT, null, null, null, null, null, 'requireddone');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_mod_savepoint(true, 2026122300, 'vrroom');
+    }
+
     return true;
 }
