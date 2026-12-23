@@ -165,17 +165,30 @@ jobs:
         with:
           node-version: '22'
 
-      # moodle-plugin-ci grunt covers mod/vrroom's own amd/ only. The bundled built-in run mode
-      # (runtime/builtin) has its own AMD modules: lint them by directory (eslint skips the vendored
-      # three-lazy.js, declared in thirdpartylibs.xml, and includes the live/ subdirectory), rebuild them
-      # with this branch's toolchain, and fail if the committed amd/build differs.
-      - name: Grunt (built-in run mode)
+      # moodle-plugin-ci grunt covers mod/vrroom's own amd/ and styles.css only. Every bundled sub-plugin (each
+      # folder with a version.php: no list to keep) is linted here (eslint skips the vendored libraries declared in
+      # thirdpartylibs.xml), rebuilt with this branch's toolchain, and fails if its committed amd/build differs.
+      - name: Grunt (bundled sub-plugins)
         if: ${{ !cancelled() }}
         working-directory: moodle
         run: |
-          npx eslint --max-warnings 0 public/mod/vrroom/runtime/builtin/amd/src
-          npx grunt rollup --root=public/mod/vrroom/runtime/builtin
-          diff -r ../plugin/runtime/builtin/amd/build public/mod/vrroom/runtime/builtin/amd/build
+          checked=0
+          for version in ../plugin/*/*/version.php; do
+            dir=${version#../plugin/}; dir=${dir%/version.php}; root=public/mod/vrroom/$dir
+            if [ -f "../plugin/$dir/styles.css" ]; then
+              echo "== $dir: styles.css"
+              npx stylelint "$root/styles.css"
+            fi
+            if [ -d "../plugin/$dir/amd/src" ]; then
+              echo "== $dir: amd"
+              npx eslint --max-warnings 0 "$root/amd/src"
+              npx grunt rollup --root="$root"
+              diff -r "../plugin/$dir/amd/build" "$root/amd/build"
+              checked=$((checked + 1))
+            fi
+          done
+          echo "Sub-plugins with JavaScript checked: $checked"
+          [ "$checked" -gt 0 ]
 
       # The task graph is evaluated twice, in PHP (authoritative) and in JavaScript (in the
       # browser); both are tested against the same golden fixtures in tests/fixtures/graph.
@@ -188,16 +201,23 @@ jobs:
         if: ${{ !cancelled() }}
         run: moodle-plugin-ci phpunit --fail-on-warning
 
-      # moodle-plugin-ci phpunit runs mod_vrroom_testsuite only; the bundled sub-plugins have their own
-      # (every runtime/, template/ and sim/ plugin with tests).
+      # moodle-plugin-ci phpunit runs mod_vrroom_testsuite only; the bundled sub-plugins have their own. Every one
+      # with test files is run (no list to keep), and a suite in which no test ran fails.
       - name: PHPUnit tests (bundled sub-plugins)
         if: ${{ !cancelled() }}
         working-directory: moodle
         run: |
-          for suite in vrroomruntime_builtin vrroomtemplate_blank vrroomtemplate_escape vrroomtemplate_gallery \
-              vrroomtemplate_tour vrroomsim_orrery vrroomsim_particles; do
-            vendor/bin/phpunit --fail-on-warning --testsuite "${suite}_testsuite"
+          suites=0
+          for version in ../plugin/*/*/version.php; do
+            dir=$(dirname "$version")
+            [ -d "$dir/tests" ] && [ -n "$(find "$dir/tests" -name '*_test.php' -print -quit)" ] || continue
+            component=$(grep -oP "\\\$plugin->component\s*=\s*'\K[a-z0-9_]+" "$version")
+            echo "== $component"
+            vendor/bin/phpunit --fail-on-warning --fail-on-empty-test-suite --testsuite "${component}_testsuite"
+            suites=$((suites + 1))
           done
+          echo "Sub-plugin suites run: $suites"
+          [ "$suites" -gt 0 ]
 
       # The two @mod_vrroom_webgl scenarios walk the 3D room and need WebGL, which the CI Chrome
       # container does not provide (the room falls back to the list view). They run locally with a

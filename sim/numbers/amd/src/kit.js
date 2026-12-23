@@ -265,6 +265,7 @@ export const createKit = (THREE) => {
      * @param {Object} [size] {radius, length, width, colour}
      * @returns {Object} THREE.Group, its origin on its axis, which is its own z
      */
+    // eslint-disable-next-line complexity
     const grip = (kind, size = {}) => {
         const group = new THREE.Group();
         const red = new THREE.MeshStandardMaterial({color: size.colour || RED, roughness: 0.35, emissive: 0xff5a30,
@@ -330,8 +331,8 @@ export const createKit = (THREE) => {
         }
         // One drawn piece for each paint; where a hand takes it best (its own frame).
         merge(group);
-        group.userData.hold = kind === 'crank' ? [0, r, 0.17] : kind === 'knob' || kind === 'ring' ? [0, r, 0.09]
-            : kind === 'lever' ? [0, size.length || 0.3, 0.05] : [0, 0, 0.1];
+        group.userData.hold = {crank: [0, r, 0.17], knob: [0, r, 0.09], ring: [0, r, 0.09],
+            lever: [0, size.length || 0.3, 0.05]}[kind] || [0, 0, 0.1];
         group.userData.light = (how) => {
             red.emissiveIntensity = DIM + 0.5 * Math.max(0, Math.min(1, how));
         };

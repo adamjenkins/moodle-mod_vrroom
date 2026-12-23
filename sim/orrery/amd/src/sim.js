@@ -54,7 +54,7 @@ export const PARAMS = ['day', 'view', 'moon', 'latitude', 'heat', 'longitude', '
     'shadows', 'diagram', 'seasons', 'axis'];
 
 /** @var {Object} The axis lengths by name (each person's own): a short stub through the Earth, or out to the sky's poles. */
-export const AXIS_LENGTH = {short: 0, poles: 1};
+export const AXIS_LENGTH = {'short': 0, 'poles': 1};
 
 /** @var {number} How far the short axis reaches from the Earth's centre, in its radii (1.5 diameters end to end). */
 export const AXIS_STUB = 1.5;
@@ -950,15 +950,16 @@ export const moonPlace = (d) => {
     const ecc = 1 - 0.002516 * t - 0.0000074 * t * t;
     let sl = 0;
     let sr = 0;
+    const eccPower = (b) => [1, ecc, ecc * ecc][Math.abs(b)];
     MOON_LR.forEach(([a, b, c, e, l, r]) => {
         const arg = a * el + b * ms + c * ma + e * f;
-        const k = Math.abs(b) === 1 ? ecc : (Math.abs(b) === 2 ? ecc * ecc : 1);
+        const k = eccPower(b);
         sl += l * k * Math.sin(arg);
         sr += r * k * Math.cos(arg);
     });
     let sb = 0;
     MOON_B.forEach(([a, b, c, e, l]) => {
-        const k = Math.abs(b) === 1 ? ecc : (Math.abs(b) === 2 ? ecc * ecc : 1);
+        const k = eccPower(b);
         sb += l * k * Math.sin(a * el + b * ms + c * ma + e * f);
     });
     // The additive terms (Venus, Jupiter, the Earth's flattening).
@@ -2416,7 +2417,7 @@ export const create = (THREE, options) => {
      * @param {Object} place {lift: how far above the anchor its centre sits, in label heights (negative: below);
      *     clear: a radius (m) round the anchor to keep clear, putting the label beside it on the side away from away;
      *     away: a point in the exhibit's frame (the Sun) the label keeps to the other side of; avoid, avoidRadius: a mesh
- *     (the Moon) and its radius the label must not cover on the screen}
+     *     (the Moon) and its radius the label must not cover on the screen}
      * @returns {Object|null} {mesh, canvas, texture}, null without a page.
      */
     // The sky's labels, and a rectangle's place on the screen (null when any corner is behind the eye).
@@ -2468,6 +2469,7 @@ export const create = (THREE, options) => {
         if (place.sky) {
             mesh.material.onBeforeCompile = (shader) => skyLens(shader, false);
         }
+        // eslint-disable-next-line complexity
         mesh.onBeforeRender = (renderer, scene, camera) => {
             const xr = renderer.xr && renderer.xr.isPresenting ? renderer.xr.getCamera() : null;
             skyCamera(camera);
@@ -2823,6 +2825,7 @@ export const create = (THREE, options) => {
          * @param {number[]} acc The accumulators now.
          * @param {number[]} values The values.
          */
+        // eslint-disable-next-line complexity
         draw(acc, values) {
             const v = clampValues(values);
             touchRoom(v);
@@ -3017,8 +3020,8 @@ export const create = (THREE, options) => {
             });
             // Short: a stub through the Earth; to the poles: to infinity, or far out in the diagram view (no vanishing
             // point there).
-            axisLine.material.uniforms.uReach.value = v[12] === AXIS_LENGTH.short ? SIZES.earth * AXIS_STUB
-                : (v[10] === 1 ? SIZES.orbit * 40 : 0);
+            const topoles = v[10] === 1 ? SIZES.orbit * 40 : 0;
+            axisLine.material.uniforms.uReach.value = v[12] === AXIS_LENGTH.short ? SIZES.earth * AXIS_STUB : topoles;
             holder.children.forEach((child) => {
                 if (child.name === 'vrroomsim-orrery-corona' || skyLabels.includes(child) || child === label) {
                     child.visible = !eclipseSky.visible;
