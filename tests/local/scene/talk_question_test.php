@@ -14,7 +14,6 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
-
 namespace mod_vrroom\local\scene;
 
 use mod_vrroom\local\editor\editor_manager;
@@ -94,7 +93,8 @@ final class talk_question_test extends \advanced_testcase {
         $this->assertSame([], self::said(self::asking()));
         $this->assertSame([], self::said(self::asking(['text' => ''])));
         $ways = self::asking()['replies'];
-        $this->assertSame([], self::said(self::asking(['replies' => [['on' => 'right', 'text' => '', 'end' => 'goal'], $ways[1]]])));
+        $quiet = ['on' => 'right', 'text' => '', 'end' => 'goal'];
+        $this->assertSame([], self::said(self::asking(['replies' => [$quiet, $ways[1]]])));
         $bad = [
             'no slot' => ['asks' => 0], 'a slot in words' => ['asks' => '3'], 'one way' => ['replies' => [$ways[0]]],
             'the ways turned round' => ['replies' => [$ways[1], $ways[0]]], 'ordinary replies' => ['replies' => [
