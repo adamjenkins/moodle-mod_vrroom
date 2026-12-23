@@ -22,6 +22,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 
 const noop = () => undefined;
 const page = {reduced: false};
@@ -45,7 +46,7 @@ const HELMET = {look: [-7.83, 1.93, 5.15], floor: 0, ground: [-7.83, 0, 5.15], f
  * @param {number[]} from Where the visitor stands, [x, y, z].
  * @param {number} yaw The way they look (degrees).
  * @param {Object} [more] {during(fire): once, as the turn at the end begins, frame (seconds, 1/30), walk: the floor (none: endless),
- *     view: what is walked up to (the helmet)}
+ *     view: what is walked up to (the helmet), bounds: the room's}
  * @returns {Object} {opened: how often, off: degrees off the helmet as it opened, seconds}
  */
 const walkUp = (from, yaw, more = {}) => {
@@ -55,7 +56,7 @@ const walkUp = (from, yaw, more = {}) => {
         getBoundingClientRect: () => ({left: 0, top: 0, width: 800, height: 600}), setPointerCapture: noop,
         releasePointerCapture: noop, focus: noop, style: {}, classList: {add: noop, remove: noop, contains: () => false}};
     const controls = attach(new THREE.PerspectiveCamera(70, 4 / 3, 0.05, 500), canvas, {obstacles: () => [], walkmesh: () => more.walk || null,
-        isRoom: () => true, eyeHeight: 1.6, bounds: {min: [-12, 0, -60], max: [12, 6, 14]}});
+        isRoom: () => true, eyeHeight: 1.6, bounds: more.bounds || {min: [-12, 0, -60], max: [12, 6, 14]}});
     const result = {opened: 0, off: null, seconds: 0};
     const approach = createApproach({controls: controls, isRoom: (room) => room === 'fire station', open: () => {
         const at = controls.getPosition();
@@ -132,4 +133,59 @@ test('bug: a marker high on a wall, where the floor does not reach under it, ope
     // Upstairs the same.
     const above = {...helmet, look: [-7.83, 5.53, 5.15], floor: 4.23, ground: [-7.83, 4.23, 5.15]};
     assert.equal(walkUp([-2.6, 3.6, 4.4], 0, {walk: floorTo(-7.35, 3.6), view: above}).opened, 1);
+});
+
+/** Places over furniture in the two-storey gallery: x, z, their floor, the one under them, where the visitor stands. */
+const PLACES = [[1.75, -6.25, 0, 3.6, [1.75, 0, -2]], [-9, -4.5, 3.6, 0, [-8.5, 3.6, 2.5]]];
+
+/**
+ * Level floors, one over the other.
+ *
+ * @param {number[][]} plates [minx, maxx, minz, maxz, y] each.
+ * @returns {Object} the walk API
+ */
+const floorsOf = (plates) => {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(plates.flatMap(([a, b, c, d, y]) => [a, y, c, a, y, d, b, y, d,
+        a, y, c, b, y, d, b, y, c]), 3));
+    const root = new THREE.Group();
+    root.add(new THREE.Mesh(geometry));
+    return createWalk(THREE, root);
+};
+
+test('bug: a marker over a hole in its floor is not taken for one of the storey below', () => {
+    // The beacon on the roof of the Dragon's Keep: no floor within a metre of it but the hall's, 4.59 m further down.
+    const walk = floorsOf([[-2, 9, -30, -22, 21.25], [3.7, 5.4, -25.1, -22, 25.84]]);
+    const bounds = {min: [-20, 0, -40], max: [20, 40, 10]};
+    for (const height of [27.7, 27.84]) {
+        const floor = height - 1.3;
+        const view = {look: [3.749, height, -26.192], floor: floor, ground: [3.749, floor, -26.192], front: null, strict: false};
+        assert.equal(walkUp([4.6, 25.84, -22.4], 0, {walk: walk, view: view, bounds: bounds}).opened, 1, 'at ' + height);
+    }
+});
+
+test('bug: a marker over furniture opens on either level of the two-storey gallery', async() => {
+    const buf = readFileSync(new URL('../../environments/builtin/rooms/twostorey-gallery/walk.glb', import.meta.url));
+    const gltf = await new Promise((resolve, reject) => new THREE.GLTFLoader()
+        .parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), '', resolve, reject));
+    const walk = createWalk(THREE, gltf.scene);
+    const bounds = {min: [-10, 0, -7], max: [10, 8, 7]};
+    for (const [x, z, floor, other, from] of PLACES) {
+        assert.ok(Math.abs(walk.heightAt(x, z, floor) - other) < 0.1, 'only the other level is under it');
+        const view = {look: [x, floor + 1.5, z], floor: floor + 0.2, ground: [x, floor + 0.2, z], front: null, strict: false};
+        assert.equal(walkUp(from, 0, {walk: walk, view: view, bounds: bounds}).opened, 1, 'on the floor at ' + floor);
+    }
+});
+
+test('a marker so high that no floor is near where its own was thought to be keeps the one under it', () => {
+    const view = {look: [0, 4.2, 0], floor: 2.9, ground: [0, 2.9, 0], front: null, strict: false};
+    assert.equal(walkUp([4, 0, 3], 0, {walk: floorsOf([[-9, 9, -9, 9, 0]]), view: view}).opened, 1);
+});
+
+test('bug: with no way up to a marker\'s storey one is taken there, not walked to the place under it', () => {
+    const walk = floorsOf([[-9, 9, -9, 9, 0], [-9, 9, -9, 9, 3.6]]);
+    const view = {look: [0, 5, 0], floor: 3.7, ground: [0, 3.7, 0], front: null, strict: false};
+    assert.equal(walkUp([4, 0, 3], 0, {walk: walk, view: view}).opened, 1, 'from below');
+    const below = {look: [0, 1.4, 0], floor: 0.1, ground: [0, 0.1, 0], front: null, strict: false};
+    assert.equal(walkUp([4, 3.6, 3], 0, {walk: walk, view: below}).opened, 1, 'from above');
 });

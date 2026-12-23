@@ -2293,7 +2293,7 @@ export const attach = (camera, canvas, options = {}) => {
      * @param {number[]} ground [x, y, z] under it.
      * @param {number} near The height its floor was thought to have: a guess from its own.
      * @param {number[]|null} front The way it faces, [x, z].
-     * @returns {number}
+     * @returns {number|null} null: none of its storey round it
      */
     const floorBefore = (ground, near, front) => {
         const ways = (front ? [front] : []).concat(Array.from({length: 8},
@@ -2306,7 +2306,7 @@ export const attach = (camera, canvas, options = {}) => {
                 return heights[0];
             }
         }
-        return near;
+        return null;
     };
 
     /**
@@ -2355,8 +2355,10 @@ export const attach = (camera, canvas, options = {}) => {
         const ground = Array.isArray(view.ground) && view.ground.length >= 3 ? view.ground : [look.x, near, look.z];
         const front = viewFront(view);
         let floory = floorUnder(Number(ground[0]), Number(ground[2]), near);
-        if (floory === null) {
-            floory = floorBefore(ground, near, front);
+        if (floory === null || Math.abs(floory - near) >= STOREY) {
+            // None under it, or another storey's (a hole in its own, over furniture): the floor round it, where there is one.
+            const before = floorBefore(ground, near, front);
+            floory = [before, floory, near].find((height) => height !== null);
         }
         // How far away it is seen well (an exhibit asks for more, to see all of it): VIEW_IDEAL, VIEW_MIN, VIEW_MAX.
         const far = (value, fallback) => (Number(value) > 0 ? Number(value) : fallback);
@@ -2780,8 +2782,9 @@ export const attach = (camera, canvas, options = {}) => {
 
     /**
      * Whether the walker can walk straight to a floor point along the walk mesh: no step on the way
-     * higher than WALK_STEP and no gap, up and down stairs and ramps included. Walls and furniture are
-     * left to the walk itself, which stops at them as on the flat floor.
+     * higher than WALK_STEP and no gap, up and down stairs and ramps included, and it ends on the point's
+     * own storey, not under or over it. Walls and furniture are left to the walk itself, which stops at
+     * them as on the flat floor.
      *
      * @param {Object} wm Walk API.
      * @param {Object} goal THREE.Vector3 on the walk mesh.
@@ -2791,11 +2794,8 @@ export const attach = (camera, canvas, options = {}) => {
         const dx = goal.x - position.x;
         const dz = goal.z - position.z;
         const distance = Math.hypot(dx, dz);
-        if (distance < 1e-3) {
-            return true;
-        }
         let y = position.y;
-        const steps = Math.ceil(distance / PATHSTEP);
+        const steps = distance < 1e-3 ? 0 : Math.ceil(distance / PATHSTEP);
         for (let i = 1; i <= steps; i++) {
             const f = i / steps;
             y = wm.heightAt(position.x + dx * f, position.z + dz * f, y, WALK_STEP);
@@ -2803,7 +2803,7 @@ export const attach = (camera, canvas, options = {}) => {
                 return false;
             }
         }
-        return true;
+        return Math.abs(y - goal.y) < SAMELEVEL;
     };
 
     /**
