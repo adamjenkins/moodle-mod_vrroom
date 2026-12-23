@@ -107,7 +107,7 @@ import {createPersonView} from 'vrroomruntime_builtin/personview';
 import {createTurning} from 'vrroomruntime_builtin/turning';
 import {createApproach} from 'vrroomruntime_builtin/approach';
 import {createUnseen} from 'vrroomruntime_builtin/unseen';
-import {AGAIN, ENOUGH, askFinished, certainEnd, createDoors, createNextRoom, drawnWith, peopleIn}
+import {AGAIN, ENOUGH, askFinished, certainEnd, createCalm, createDoors, createNextRoom, drawnWith, peopleIn}
     from 'vrroomruntime_builtin/nextroom';
 import {createNotices, readingMs} from 'vrroomruntime_builtin/notices';
 import {createMeterHud, createMeterLooks, meterBar, shownMeters} from 'vrroomruntime_builtin/meterview';
@@ -1756,11 +1756,13 @@ const run = (p) => { // eslint-disable-line complexity
             walkerFeet());
     };
     let aheadclock = 0;
+    const calm = createCalm();
     const tickNextRoom = (dt) => {
         if (switching || fade) {
             return;
         }
         aheadclock += dt;
+        const iscalm = calm.step(dt, walkerFeet(), characters.isTalking());
         if (aheadclock >= AHEAD_INTERVAL) {
             aheadclock = 0;
             let id = null;
@@ -1770,9 +1772,11 @@ const run = (p) => { // eslint-disable-line complexity
                 // Then the room is built as the visitor goes there.
                 Log.debug(error);
             }
-            nextroom.want(id === sceneid() ? null : id);
+            nextroom.want(id === sceneid() ? null : id, iscalm);
         }
-        nextroom.step();
+        if (iscalm) {
+            nextroom.step();
+        }
     };
 
     // Change room (portal or teleport effect), then go to a start point; after(handle), when given, runs once the room
@@ -1832,6 +1836,7 @@ const run = (p) => { // eslint-disable-line complexity
             followRoomMedia(handle);
             handle.enter();
             doors.arrive();
+            calm.arrive();
             refreshObstaclesWhenLoaded(handle);
             grabbed.clear();
             scene3.add(handle.root);

@@ -22,6 +22,9 @@
  * stands in. Going there takes the room as far as it is ready. At most one
  * room is kept ahead; one nobody goes to is let go again after LINGER seconds. Its files stay in the browser's cache.
  *
+ * Building it can halt the picture for a moment. So it waits for a calm one (createCalm()): not the visitor's first steps in
+ * a room, and never an open talk.
+ *
  * Nothing of it shows or sounds: a file that fails is not reported, and the room is then built the ordinary way.
  *
  * Imports nothing, so that node --test loads it.
@@ -36,6 +39,15 @@ export const LINGER = 20;
 
 /** @var {number} How near a door its room is made ready, in metres. */
 export const DOOR_NEAR = 3;
+
+/** @var {number} How long the visitor has stood still when a room may be made ready, in seconds. */
+export const STILL = 1.5;
+
+/** @var {number} How long the visitor has been in a room when the next may be made ready though they walk, in seconds. */
+export const SETTLED = 15;
+
+/** @var {number} Moving no further than this is standing still, in metres (a head sways). */
+const SWAY = 0.3;
 
 /** @var {string} What a piece says that is not done yet. */
 export const AGAIN = 'again';
@@ -86,6 +98,33 @@ export const createDoors = (near = DOOR_NEAR) => {
         },
         arrive() {
             left = new Set();
+        },
+    };
+};
+
+/**
+ * Tells when a short halt of the picture would disturb least.
+ *
+ * @returns {Object} {step(dt, feet, talking) → whether now is such a moment, arrive(): the visitor comes into a room}
+ */
+export const createCalm = () => {
+    let here = 0;
+    let still = 0;
+    let from = null;
+    return {
+        step(dt, feet, talking) {
+            here += dt;
+            still += dt;
+            if (!from || Math.hypot(feet[0] - from[0], feet[2] - from[2]) > SWAY) {
+                from = Array.from(feet);
+                still = 0;
+            }
+            return !talking && (still >= STILL || here >= SETTLED);
+        },
+        arrive() {
+            here = 0;
+            still = 0;
+            from = null;
         },
     };
 };
@@ -161,7 +200,7 @@ export const askFinished = (programs, now = () => performance.now()) => () => {
  *     more is to be done in this one, done(taken) (optional: the
  *     visitor goes there, or the room was let go: what prepare() made for itself goes too), later(error) (optional), now()
  *     (optional: milliseconds)}
- * @returns {Object} {want(id|null), step(), take(id) → Promise of a handle or null, id(), dispose()}
+ * @returns {Object} {want(id|null, calm), step(), take(id) → Promise of a handle or null, id(), dispose()}
  */
 export const createNextRoom = (env) => {
     const now = typeof env.now === 'function' ? env.now : () => performance.now();
@@ -239,13 +278,14 @@ export const createNextRoom = (env) => {
          * The room that comes next as things stand (asked now and then).
          *
          * @param {string|null} id
+         * @param {boolean} [calm] Whether one may be begun now; one begun already is kept.
          */
-        want(id) {
+        want(id, calm = true) {
             if (ahead && id === ahead.id) {
                 ahead.since = null;
                 return;
             }
-            if (id !== null && !failed.has(id)) {
+            if (id !== null && calm && !failed.has(id)) {
                 drop();
                 begin(id);
             } else if (ahead) {

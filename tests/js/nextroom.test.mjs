@@ -11,7 +11,7 @@ globalThis.document = globalThis.document || {addEventListener: () => null, remo
     visibilityState: 'visible'};
 const {createSession} = await import('../../runtime/builtin/amd/src/session.js');
 const {scriptedSource} = await import('../../runtime/builtin/amd/src/characters.js');
-const {AGAIN, ENOUGH, LINGER, askFinished, certainEnd, createDoors, createNextRoom, drawnWith,
+const {AGAIN, ENOUGH, LINGER, SETTLED, STILL, askFinished, certainEnd, createCalm, createDoors, createNextRoom, drawnWith,
     peopleIn} = await import('../../runtime/builtin/amd/src/nextroom.js');
 const {gradientKey, holdShaders} = await import('../../runtime/builtin/amd/src/render.js');
 
@@ -257,4 +257,46 @@ test('a light map made ahead is used only for a room with the same light', () =>
     assert.notEqual(gradientKey(lab), gradientKey({sky: '#aabbcc'}));
     assert.notEqual(gradientKey(lab), gradientKey({env: lab.env}));
     assert.equal(gradientKey(null), gradientKey({}));
+});
+
+test('no room is begun in the first steps in a room, nor in an open talk; then once they stand still or stay', () => {
+    const calm = createCalm();
+    // Walking at 1 m/s from the moment they come in.
+    let at = 0;
+    const walk = (seconds, talking = false) => {
+        let now = null;
+        for (let i = 0; i < seconds * 10; i++) {
+            at += 0.1;
+            now = calm.step(0.1, [at, 0, 0], talking);
+        }
+        return now;
+    };
+    const stand = (seconds, talking = false) => {
+        let now = null;
+        for (let i = 0; i < seconds * 10; i++) {
+            now = calm.step(0.1, [at + (i % 2) * 0.05, 0, 0], talking);
+        }
+        return now;
+    };
+    assert.equal(walk(5), false);
+    assert.equal(stand(1), false);
+    assert.equal(stand(STILL), true, 'a head that sways stands still');
+    assert.equal(stand(5, true), false, 'a talk is open');
+    assert.equal(walk(1), false);
+    assert.equal(walk(SETTLED), true);
+    calm.arrive();
+    assert.equal(walk(5), false, 'the first steps in the next room');
+});
+
+test('a room wanted at a bad moment is begun at the next good one; one begun already is kept', async() => {
+    const {next, log, waiting} = made();
+    next.want('lab', false);
+    assert.deepEqual(log, []);
+    next.want('lab', true);
+    waiting.lab.come();
+    await settle();
+    next.want('lab', false);
+    next.want('yard', false);
+    assert.equal(next.id(), 'lab');
+    assert.deepEqual(log, ['build lab']);
 });
