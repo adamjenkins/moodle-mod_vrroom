@@ -1,3 +1,7 @@
+// This file is part of Moodle - https://moodle.org/
+//
+// This file itself is under the Mozilla Public License 2.0, not under the GNU GPL of the rest of the plugin:
+//
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.

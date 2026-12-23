@@ -206,7 +206,7 @@ then records the plate's task. Do not use a plate task as the only evidence for 
 ## Licence
 
 GNU GPL v3 or later; see `LICENSE`. Bundled third-party code is listed in
-`runtime/builtin/thirdpartylibs.xml`. Some grading and reporting code was adapted from
+`thirdpartylibs.xml`. Some grading and reporting code was adapted from
 [mod_gear](https://moodle.org/plugins/mod_gear) by Boban Blagojevic (GPL v3); the files concerned
 carry his copyright line. The viewer's `MOZ_lightmap` loader plugin
 (`runtime/builtin/amd/src/mozlightmap.js`, baked lighting of Hubs rooms) is adapted from

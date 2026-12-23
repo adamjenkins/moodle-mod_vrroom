@@ -20,7 +20,7 @@
 #
 # Usage: runtime/builtin/tools/build-rapier.sh
 #   The npm work happens in a temporary directory (mktemp -d under ${TMPDIR:-/tmp}) that is removed on exit. Nothing is
-#   written into the repository except amd/src/rapier-lazy.js. After running it, update thirdpartylibs.xml if the
+#   written into the repository except amd/src/rapier-lazy.js. After running it, update the plugin's thirdpartylibs.xml if the
 #   version changed, then rebuild amd/build.
 #
 # @copyright  2026 Adam Jenkins <adam@wisecat.net>

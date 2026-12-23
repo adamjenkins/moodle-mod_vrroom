@@ -7,7 +7,7 @@ markers and the axis's length.
 
 ## Credits
 
-The maps are NASA's. They ship in `textures/`, listed in `thirdpartylibs.xml`; `textures/README.md` says how each was
+The maps are NASA's. They ship in `textures/`, listed in the plugin's `thirdpartylibs.xml` (at its root); `textures/README.md` says how each was
 made from its source.
 
 - **Earth:** *Blue Marble: Next Generation*, produced by Reto Stöckli, NASA Earth Observatory (NASA Goddard Space
