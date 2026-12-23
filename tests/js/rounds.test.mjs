@@ -512,6 +512,25 @@ test('nobody sees them: not posed, not drawn, no act, and where they should be w
     assert.ok(room.poses.theano > before[0] && room.draws.theano > before[1]);
 });
 
+test('bug: the visitor turns to where somebody was last drawn, and they have walked on: no double stands there', async() => {
+    let sees = () => true;
+    const room = await roomOf([walker('theano', [[0, 0, 0], [9, 0, 0]], {pause: 0.1})], {sees: (at) => sees(at)});
+    const until = (x) => {
+        for (let i = 0; i < 400 && room.one('theano').at[0] < x; i++) {
+            room.frames(0.05);
+        }
+    };
+    until(1);
+    const drawn = room.one('theano').at[0];
+    sees = () => false;
+    until(5);
+    const before = room.poses.theano;
+    sees = (at) => Math.abs(at[0] - drawn) < 0.5;
+    room.frames(0.1);
+    assert.ok(room.one('theano').at[0] >= 5, 'they are not in the picture themselves');
+    assert.ok(room.poses.theano > before, 'drawn where they are, not where they were');
+});
+
 test('far off but in the picture: moved in every frame, and only the avatar\'s own frames are fewer', async() => {
     const room = await roomOf([walker('theano', [[0, 0, -40], [9, 0, -40]], {pause: 0.05})],
         {sees: (at) => inSight(apart(at, [0, 0, 0]), {x: 0, y: 0, z: 0.9})});

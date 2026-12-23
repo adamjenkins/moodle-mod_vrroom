@@ -1878,7 +1878,8 @@ export const createCharacters = (THREE, env) => {
                 return;
             }
             const was = person.unseen;
-            person.unseen = !!person.avatar && isByThemselves(person) && (!!person.hidden || !env.sees(person.at));
+            person.unseen = !!person.avatar && isByThemselves(person) && (!!person.hidden || !(env.sees(person.at)
+                || (person.drawn && env.sees(person.drawn))));
             if (was && !person.unseen) {
                 pose(person);
             }
@@ -3497,6 +3498,8 @@ export const createCharacters = (THREE, env) => {
         }
         const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, person.facing * Math.PI / 180 + Math.PI, 0, 'YXZ'));
         const y = eyeOf(person.at, person.seated);
+        // Where they are seen to stand (watchSight()).
+        person.drawn = person.at.slice();
         person.avatar.setPose({h: [person.at[0], y, person.at[2], q.x, q.y, q.z, q.w], l: null, r: null}, '3d');
     };
 
