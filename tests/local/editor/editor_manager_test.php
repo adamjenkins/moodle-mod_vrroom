@@ -763,7 +763,8 @@ final class editor_manager_test extends \advanced_testcase {
         $document = $this->load_document($fx);
         $delay = $document;
         $delay['graph']['rules'][] = ['id' => 'r-late', 'on' => ['on' => 'start'], 'actions' => [
-            ['do' => 'finish'], ['do' => 'finish', 'delay' => 20]]];
+            ['do' => 'give', 'item' => 'card'], ['do' => 'give', 'item' => 'card', 'delay' => 20]]];
+        $delay['scenes'][0]['items'] = [['id' => 'card', 'name' => 'Library card', 'icon' => 'ticket']];
         $icon = $document;
         $icon['scenes'][0]['items'] = [['id' => 'note', 'name' => 'Note from the guard', 'icon' => 'letter']];
         $animal = $document;
