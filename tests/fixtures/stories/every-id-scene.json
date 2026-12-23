@@ -147,6 +147,14 @@
             "by": "guard"
           }
         }
+      ],
+      "drives": [
+        {
+          "object": "box",
+          "part": "wheel",
+          "axis": "z",
+          "speed": 4
+        }
       ]
     }
   ],
