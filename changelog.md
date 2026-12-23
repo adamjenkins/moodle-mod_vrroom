@@ -28,7 +28,8 @@ type `vrroomcharacter` (folder `character/`; none is bundled) and new bundled si
 - Painting in the room editor: spray can, chalk, brush, marker, marks, words and pictures.
 - Rules: a delay of 0 to 10 seconds, "Show an item", turning a thing or a part of it, the trigger "a thing is laid in the
   goal of another", tasks hidden at the start, a finished task kept in the list when a rule hides it, locked names kept back.
-- Portals are walked through, with a question before a way of no return; things to ride (bicycle, cart) where a room has them.
+- Portals are walked through, with a question before a way of no return.
+- For room makers: a thing in a room can be one to ride (a bicycle, a cart).
 - Animals in any room: dog, parrot, small birds and hen beside the cat, placed by the teacher.
 - Avatars: costumes of ancient Greece, Milan 1490, England 1684, London 1843, workshops of 1880 to 1900, the 1940s and
   Japan 1958; hats; the Shaggy hairstyle; things for the right hand; any colour for skin, hair, eyes and clothes; several

@@ -26,8 +26,7 @@ and rules can do more; walls can be painted. The upgrade changes the database an
 - **Paint on walls and floors.** Spray can, chalk, brush or marker, with ready-made marks, words and your own pictures.
 - **More for rules.** An action can wait up to 10 seconds, turn a part of a thing or show an item. A rule can answer a thing
   laid in the wrong place. A task can stay hidden until a rule shows it, and the names of locked tasks can be kept back.
-- **Portals are walked through**, and one with no way back asks first. **A bicycle or a cart** can be ridden where a room
-  has one.
+- **Portals are walked through**, and one with no way back asks first.
 - **Animals.** A dog, a parrot, small birds and a hen join the cat, in any room.
 - **Avatars.** Historical costumes from ancient Greece to 1958, more hats and hairstyles, things to hold, and any colour for
   skin, hair, eyes and clothes. A role can dress the student who takes it.
