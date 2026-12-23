@@ -872,6 +872,27 @@ for (const level of [1, 2, 3]) {
         });
 }
 
+for (const [fps, most] of [[60, 2], [10, 2], [2, 4]]) {
+    test(`bug: with ${fps} pictures a second the camera is past the post within ${most} s of standing still`, async() => {
+        // It looked six rays a picture, however long the picture took: 3.6 s on a slow phone, 15 s at two (2026-12-24).
+        const f = make({follow: 1});
+        const things = [post(0.1, 0.72)];
+        f.view.update(1000);
+        await wait();
+        let now = 1016;
+        f.view.update(now);
+        f.state.obstacles = things;
+        const camera = f.view.camera();
+        const head = new THREE.Vector3(0, 1.6, 0);
+        for (let i = 0; i < most * fps; i++) {
+            f.view.update(now += 1000 / fps);
+        }
+        const share = covered(camera, things, camera.position.distanceTo(head));
+        assert.ok(share < 0.06, `${share.toFixed(2)} of the view`);
+        f.view.dispose();
+    });
+}
+
 test('a post beside a fence stands out above it; things as wide as a wall do not count', () => {
     assert.equal(slimHits([[0, 0], [0.1, 0.1], [0.2, 0]]), 3, 'a post');
     assert.equal(slimHits([[0, 0], [0.3, 0], [0.6, 0], [0.9, 0]]), 0, 'a wall');

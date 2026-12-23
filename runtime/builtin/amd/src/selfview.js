@@ -184,14 +184,15 @@ const FOLLOW_CHOICES = Object.freeze([0, 1, 2, 3]);
 /**
  * @var {Object} The follow camera slips past a slim thing (a lamp post, a tent pole) between it and the own avatar. Rooms
  * join many things into one mesh, so the thing itself cannot be made see-through. across and down: the rays looked with,
- * rays: how many of them a frame; wide: how wide a thing may be and still be slim (m; a wall alongside is not), apart: how
+ * rays: how many of them a frame at least, second: how many a second (a slow phone's frames look more each), most: how many
+ * a frame at most; wide: how wide a thing may be and still be slim (m; a wall alongside is not), apart: how
  * far apart (m) two hits of one thing are at most; start: the share of the view slim things cover from which it slips,
  * clear: the share that counts as free, better: how much less must be covered from another place; still: how long the
  * visitor must have stood (ms) before it slips, and how long the usual place must be free before it goes back: walking
  * past a row of posts moves nothing; again: how long until it looks anew (ms); ease (s).
  */
-const SLIP = Object.freeze({across: 9, down: 4, rays: 6, wide: 0.6, apart: 0.35, start: 0.08, clear: 0.03, better: 0.07,
-    still: 300, again: 700, ease: 0.3});
+const SLIP = Object.freeze({across: 9, down: 4, rays: 6, second: 360, most: 144, wide: 0.6, apart: 0.35, start: 0.08,
+    clear: 0.03, better: 0.07, still: 300, again: 700, ease: 0.3});
 /**
  * @var {number[][]} The places it tries, the nearest to the usual one first: [m outwards over the shoulder (less than 0:
  * inwards), how much nearer to the avatar (share of the way)], for a step of FOLLOW's length; longer steps in proportion.
@@ -882,7 +883,7 @@ export const createSelfView = (THREE, env) => {
     };
 
     /**
-     * Go on looking from a place for what is nearer than the own avatar: SLIP.rays rays a frame.
+     * Go on looking from a place for what is nearer than the own avatar, with the rays this frame has left (slip.rays).
      *
      * @param {Object} looks {place (one of SLIP_PLACES; null: the usual place), done (rays so far), rows (hits by row)}
      * @param {Object} from As slipPoint()'s.
@@ -904,7 +905,7 @@ export const createSelfView = (THREE, env) => {
         const own = avatar.group;
         const counts = (h) => !h.object.isSprite && !isIn(h.object, own);
         const at = new THREE.Vector2();
-        for (const end = Math.min(count, looks.done + SLIP.rays); looks.done < end; looks.done++) {
+        for (const end = Math.min(count, looks.done + slip.rays); looks.done < end; looks.done++, slip.rays--) {
             const row = Math.floor(looks.done / SLIP.across);
             at.set((looks.done % SLIP.across + 0.5) / SLIP.across * 2 - 1, (row + 0.5) / SLIP.down * 2 - 1);
             raycaster.setFromCamera(at, probe);
@@ -962,6 +963,28 @@ export const createSelfView = (THREE, env) => {
     };
 
     /**
+     * Go on with the look that is under way, or begin the next; what it says once it is done.
+     *
+     * @param {Object} from As slipPoint()'s.
+     * @param {Object} towards THREE.Vector3 the point the camera looks at.
+     * @param {number} nowms Milliseconds.
+     */
+    const lookOn = (from, towards, nowms) => {
+        slip.looks = slip.looks || {place: slip.todo.shift() || null, done: 0, rows: []};
+        const seen = lookFrom(slip.looks, from, towards);
+        if (!seen) {
+            return;
+        }
+        const place = slip.looks.place;
+        slip.looks = null;
+        if (place) {
+            seenOther(seen, place, nowms);
+        } else {
+            seenUsual(seen, nowms);
+        }
+    };
+
+    /**
      * Look a little further for where to slip to: from the usual place, then, when a slim thing is in the way and the visitor
      * stands still, from the others. Nothing is looked at while the visitor moves and the camera is in its usual place.
      *
@@ -974,20 +997,8 @@ export const createSelfView = (THREE, env) => {
         if (moving && (slip.todo.length || !slip.place)) {
             Object.assign(slip, {looks: null, todo: [], wait: 0});
         }
-        if ((moving && !slip.place) || nowms < slip.wait) {
-            return;
-        }
-        slip.looks = slip.looks || {place: slip.todo.shift() || null, done: 0, rows: []};
-        const seen = lookFrom(slip.looks, from, towards);
-        if (!seen) {
-            return;
-        }
-        const place = slip.looks.place;
-        slip.looks = null;
-        if (place) {
-            seenOther(seen, place, nowms);
-        } else {
-            seenUsual(seen, nowms);
+        while (!(moving && !slip.place) && nowms >= slip.wait && slip.rays > 0) {
+            lookOn(from, towards, nowms);
         }
     };
 
@@ -1006,6 +1017,7 @@ export const createSelfView = (THREE, env) => {
         slip.since = moved ? nowms : slip.since;
         slip.feet = from.middle.clone();
         slip.yaw = from.yaw;
+        slip.rays = Math.min(SLIP.most, Math.max(SLIP.rays, Math.round(SLIP.second * dt)));
         chooseSlip(from, towards, nowms);
         const [side, near] = slip.place || [0, 0];
         const part = typeof env.reduced === 'function' && env.reduced() ? 1 : 1 - Math.exp(-dt / SLIP.ease);
