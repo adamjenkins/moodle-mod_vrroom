@@ -92,6 +92,7 @@ import {brainTalks, createFreeTalk, cleanLine, goalText, hintText, loadGoalWords
 import {entryOf, needsTarget} from 'vrroomruntime_builtin/actions';
 import {createTour, readingTime} from 'vrroomruntime_builtin/tour';
 import {createAside} from 'vrroomruntime_builtin/aside';
+import {createSpeaking} from 'vrroomruntime_builtin/speaking';
 import {fadePerson, prepareFade} from 'vrroomruntime_builtin/personfade';
 import {createOnFoot, placeCalled} from 'vrroomruntime_builtin/onfoot';
 import {ASK_AGAIN as ASKED_AGAIN, cleanGlitch, glitchWords, writeGlitch} from 'vrroomruntime_builtin/glitch';
@@ -1157,6 +1158,8 @@ export const createCharacters = (THREE, env) => {
     let wanted = {hidden: new Set(), places: {}};
     // The time of the last frame (ms).
     let moment = 0;
+    // Whoever says a line of a talk now.
+    const mouth = createSpeaking((id) => !!env.voices && typeof env.voices.speaks === 'function' && env.voices.speaks(id));
     // A line said to somebody of the room that is read in a notice: {id, to, there()} (address()).
     let told = null;
     // The ring on the floor under the one who listens.
@@ -3578,9 +3581,7 @@ export const createCharacters = (THREE, env) => {
             open.free.close();
             open.free = null;
         }
-        if (open.person.avatar && open.person.avatar.setTalking) {
-            open.person.avatar.setTalking(false);
-        }
+        mouth.stop();
         letPoint(open.person);
     };
 
@@ -3986,9 +3987,7 @@ export const createCharacters = (THREE, env) => {
         // (Measured, so that the pulse starts anew for the next one.)
         bubble.classList.toggle('vrroom-npc-glitching', bubble.offsetWidth >= 0);
         stopPointing(person);
-        if (person.avatar && person.avatar.setTalking) {
-            person.avatar.setTalking(true);
-        }
+        mouth.start(person, glitch.text);
         showWaiting(person.name + ' (' + glitchwords[glitch.kind] + '): ' + glitch.text);
         if (!open.unasked) {
             button.focus({preventScroll: true});
@@ -4017,9 +4016,7 @@ export const createCharacters = (THREE, env) => {
         if (!open.tour) {
             gestureLine(person, turn);
         }
-        if (person.avatar.setTalking) {
-            person.avatar.setTalking(true);
-        }
+        mouth.start(person, turn.text);
     };
 
     /**
@@ -4264,9 +4261,7 @@ export const createCharacters = (THREE, env) => {
             if (turn.mood && typeof person.avatar.setMood === 'function') {
                 person.avatar.setMood(turn.mood);
             }
-            if (person.avatar.setTalking) {
-                person.avatar.setTalking(true);
-            }
+            mouth.start(person, turn.text);
         }
         if (env.announce && turn.text) {
             env.announce(person.name + ': ' + turn.text);
@@ -4399,6 +4394,9 @@ export const createCharacters = (THREE, env) => {
             writing: () => !!convo.held || saybox.value.trim() !== '',
             onBusy: (busy) => {
                 if (open === convo) {
+                    if (busy) {
+                        mouth.stop();
+                    }
                     freeWaiting(busy);
                 }
             },
@@ -5964,6 +5962,7 @@ export const createCharacters = (THREE, env) => {
         update(dt, nowms) {
             const p = feet();
             moment = nowms;
+            mouth.tick(nowms);
             countTurns(nowms);
             watchWalkUp(dt);
             moveLate();
