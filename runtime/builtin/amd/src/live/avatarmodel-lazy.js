@@ -6636,6 +6636,9 @@ export const createAvatar = (THREE, appearance, options) => {
                 depthmaterial);
             if (o.isSkinnedMesh) {
                 depth.bind(o.skeleton, o.bindMatrix);
+                // Seen and measured as the mesh is (else three.js measures it point by point, by its bones).
+                depth.boundingSphere = o.boundingSphere;
+                depth.boundingBox = o.boundingBox;
             }
             depth.userData.ghostdepth = true;
             depth.renderOrder = GHOST.depthorder;

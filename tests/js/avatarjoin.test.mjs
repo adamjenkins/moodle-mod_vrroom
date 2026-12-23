@@ -337,6 +337,18 @@ test('a ghost is joined too, with one depth pass each, and is solid again after'
     const depth = [];
     a.group.traverse((o) => o.userData.ghostdepth && depth.push(o.parent));
     assert.ok(drawers(a).every((o) => depth.indexOf(o) >= 0 && o.material.transparent), 'what draws the parts is the ghost');
+    // The renderer measures everything it draws: a depth pass too, by its own bounds (2026-12-23: it had none, was measured by
+    // its bones, and drawing a ghost failed).
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 100);
+    camera.position.set(0.3, 1.2, 4);
+    camera.updateMatrixWorld(true);
+    const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,
+        camera.matrixWorldInverse));
+    a.group.traverse((o) => {
+        if (o.userData.ghostdepth) {
+            assert.ok(frustum.intersectsObject(o), 'its depth pass is seen where it is');
+        }
+    });
     joinedParts(a).forEach((o) => {
         assert.ok(depth.indexOf(o) < 0 && ![o.material].flat().some((m) => m.transparent), `${o.name} is none of its own`);
     });
