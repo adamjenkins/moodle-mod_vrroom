@@ -110,6 +110,9 @@ final class scene_validator {
     /** @var int Most other ways to reach a goal. */
     public const MAX_GOAL_OR = 4;
 
+    /** @var int Longest hint of a goal, in characters. */
+    public const MAX_GOAL_HINT = 500;
+
     /** @var int Longest a goal must stay so to count (s). */
     public const MAX_GOAL_HOLD = 10;
 
@@ -840,9 +843,10 @@ final class scene_validator {
     /**
      * Check the goals set for a placed exhibit: what its simulation is to show, one goal after the other (the page's
      * exhibitgoals.js). A goal: {id, when: [{of (a parameter's or an output's id), is, within?} or {of, min?, max?}, ...],
-     * or? (more lists like when: any of them will do), hold? (s), set? ({parameter id: number}, what the machine is set to
-     * as the goal becomes the open one)}. Whether the
-     * simulation has those names is checked against the exhibit as the room is saved (exhibit_view::goal_fault()).
+     * or? (more lists like when: any of them will do), hold? (s), set? ({parameter id: number}: what the machine is set to as
+     * the goal becomes the open one), asked? (what must have been recorded before it counts: the ending of the talk that
+     * gives the job), hint? ({text, by?, after?}: said when somebody has been at it for a while)}. Whether the simulation
+     * has those names is checked against the exhibit as the room is saved (exhibit_view::goal_fault()).
      *
      * @param array $item The interactable.
      * @param string $where Its place, for the errors.
@@ -880,6 +884,13 @@ final class scene_validator {
             ) {
                 $errors[] = get_string('scenecheck_goal_set', 'mod_vrroom', $at);
             }
+            if (array_key_exists('asked', $goal) && !self::is_event_id($goal['asked'])) {
+                $errors[] = get_string('scenecheck_goal_asked', 'mod_vrroom', $at);
+            }
+            if (array_key_exists('hint', $goal) && !self::is_goal_hint($goal['hint'])) {
+                $a = (object)['where' => $at, 'max' => self::MAX_GOAL_HINT];
+                $errors[] = get_string('scenecheck_goal_hint', 'mod_vrroom', $a);
+            }
             $or = $goal['or'] ?? [];
             if (!is_array($or) || !array_is_list($or) || count($or) > self::MAX_GOAL_OR) {
                 $errors[] = get_string('scenecheck_goal_or', 'mod_vrroom', (object)['where' => $at, 'max' => self::MAX_GOAL_OR]);
@@ -890,6 +901,30 @@ final class scene_validator {
                 self::validate_goal_way($way, "{$at}.or[{$k}]", $errors);
             }
         }
+    }
+
+    /**
+     * Whether a value can be the id of something recorded (an object's, a talk's ending: a person's id and the ending's name).
+     *
+     * @param mixed $id The value.
+     * @return bool
+     */
+    private static function is_event_id($id): bool {
+        return is_string($id) && preg_match('/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/D', $id) === 1;
+    }
+
+    /**
+     * Whether a goal's hint is well formed: {text, by? (who says it), after? (s at the machine)}.
+     *
+     * @param mixed $hint The hint.
+     * @return bool
+     */
+    private static function is_goal_hint($hint): bool {
+        return is_array($hint) && is_string($hint['text'] ?? null) && trim($hint['text']) !== ''
+            && mb_strlen($hint['text'], 'UTF-8') <= self::MAX_GOAL_HINT
+            && (!array_key_exists('by', $hint) || self::is_event_id($hint['by']))
+            && (!array_key_exists('after', $hint)
+                || (self::is_number($hint['after']) && $hint['after'] >= 5 && $hint['after'] <= 3600));
     }
 
     /**

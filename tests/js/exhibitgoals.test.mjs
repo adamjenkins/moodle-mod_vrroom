@@ -25,7 +25,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createGoals, holds, LOOK} from '../../runtime/builtin/amd/src/exhibitgoals.js';
+import {createGoals, HINT, HINT_AGAIN, holds, LOOK} from '../../runtime/builtin/amd/src/exhibitgoals.js';
 
 const PIZZA = [
     {id: 'g1', when: [{of: 'a', is: 0.25}, {of: 'b', is: 0.5}, {of: 'cut', is: 4}]},
@@ -153,6 +153,59 @@ test('what a goal begins with is put once, after a look at the last one, never o
     goals = createGoals(list, env(['g1'], false));
     wait(0.1);
     assert.equal(log.length, 4, 'somebody has it in work: left alone');
+});
+
+test('a job somebody has to give first: played freely before it nothing counts, made already it counts as it is given', () => {
+    let given = false;
+    let now = 0;
+    const log = [];
+    const values = {a: 0};
+    const goals = createGoals([{id: 'g', when: [{of: 'a', is: 1}], asked: 'pia-Job', hint: {text: 'Look!', by: 'pia'}}], {
+        done: () => false, reached: (id) => log.push(id), asked: (id) => id === 'pia-Job' && given,
+        hint: (text, by) => log.push(`${by}: ${text}`)});
+    const wait = (seconds) => {
+        for (let t = 0; t < seconds - 1e-9; t += 0.05) {
+            now += 50;
+            goals.step((id) => values[id], false, now);
+        }
+    };
+    wait(HINT + 10);
+    values.a = 1;
+    wait(5);
+    assert.deepEqual(log, [], 'neither the goal nor a hint');
+    given = true;
+    wait(1.8);
+    assert.deepEqual(log, ['g']);
+});
+
+test('the hint: after a while at the machine without success, again later, not for one who walked away, and new for each goal', () => {
+    const log = [];
+    let now = 0;
+    const values = {a: 0};
+    const goals = createGoals([{id: 'g1', when: [{of: 'a', is: 1}], hint: {text: 'one', by: 'pia'}},
+        {id: 'g2', when: [{of: 'a', is: 2}], hint: {text: 'two', after: 20}}], {done: () => false,
+        reached: (id) => log.push(id), hint: (text, by) => log.push(`${by}: ${text}`)});
+    const wait = (seconds) => {
+        for (let t = 0; t < seconds - 1e-9; t += 0.05) {
+            now += 50;
+            goals.step((id) => values[id], false, now);
+        }
+    };
+    wait(HINT - 1);
+    now += 600000;
+    wait(0.4);
+    assert.deepEqual(log, [], 'ten minutes elsewhere are not ten minutes of trying');
+    wait(2);
+    assert.deepEqual(log, ['pia: one']);
+    wait(HINT_AGAIN + 1);
+    assert.deepEqual(log, ['pia: one', 'pia: one']);
+    values.a = 1;
+    wait(1.2);
+    values.a = 0;
+    wait(19);
+    assert.deepEqual(log.slice(2), ['g1']);
+    wait(2);
+    assert.deepEqual(log.slice(2), ['g1', ': two']);
 });
 
 test('either way round is right, a mixture is not', () => {

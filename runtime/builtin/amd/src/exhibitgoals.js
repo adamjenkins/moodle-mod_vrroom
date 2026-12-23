@@ -32,6 +32,12 @@ export const HOLD = 1;
 /** @var {number} How long (s) what the last goal asked for stands to be looked at, before the machine is set for the next. */
 export const LOOK = 4;
 
+/** @var {number} How long (s) at the machine without reaching a goal, before its hint is said, when it does not say. */
+export const HINT = 45;
+
+/** @var {number} How long (s) until the hint is said again. */
+export const HINT_AGAIN = 90;
+
 /**
  * Whether one thing a goal asks for is so.
  *
@@ -55,7 +61,9 @@ export const holds = (want, value) => {
  *
  * @param {Object[]} goals The exhibit's goals, in their order.
  * @param {Object} env {done(id) → whether that goal was reached before (an earlier visit), reached(id): it is reached now,
- *     put(values): set the machine so (a goal's set: what it begins with), untouched() → whether it still stands as the room
+ *     asked(id) → whether that event has been recorded (a goal's asked: from when on it counts), hint(text, by): somebody
+ *     says it, put(values): set the machine so (a goal's set: what it begins with), untouched() → whether it still
+ *     stands as the room
  *     opened it}
  * @returns {Object} {step(valueOf, held, now): once a frame, current() → the goal waited for, or null}
  */
@@ -69,6 +77,33 @@ export const createGoals = (goals, env) => {
     let armed = false;
     let since = null;
     // What the next goal begins with is put once, as it becomes the open one; and in a page opened again, whose machine is new.
+    // A goal that somebody asks for first (a job given in a talk) counts from then on; looked for twice a second.
+    let asked = null;
+    let lookedat = -Infinity;
+    // How long one has been at it (steps come only while they stand there), and when the hint is due.
+    let tried = 0;
+    let last = null;
+    let due = null;
+    const isAsked = (goal, now) => {
+        if (!goal.asked || asked === goal.id) {
+            return true;
+        }
+        if (now - lookedat >= 500) {
+            lookedat = now;
+            asked = env.asked(goal.asked) ? goal.id : null;
+        }
+        return asked === goal.id;
+    };
+    const helpAfter = (goal, now) => {
+        tried += last === null ? 0 : Math.min(0.5, (now - last) / 1000);
+        last = now;
+        const hint = goal.hint && goal.hint.text ? goal.hint : null;
+        due = due === null && hint ? hint.after || HINT : due;
+        if (hint && tried >= due) {
+            due = tried + HINT_AGAIN;
+            env.hint(hint.text, hint.by || '');
+        }
+    };
     let begins = at > 0 && list[at] && list[at].set && env.untouched() ? -Infinity : null;
     return {
         current: () => list[at] || null,
@@ -94,9 +129,12 @@ export const createGoals = (goals, env) => {
             if (!ways.some((way) => way.every((want) => holds(want, valueOf(want.of))))) {
                 armed = true;
                 since = null;
+                if (isAsked(goal, now)) {
+                    helpAfter(goal, now);
+                }
                 return;
             }
-            if (!armed || held) {
+            if (!armed || held || !isAsked(goal, now)) {
                 since = null;
                 return;
             }
@@ -104,6 +142,9 @@ export const createGoals = (goals, env) => {
             if (now - since >= (typeof goal.hold === 'number' ? goal.hold : HOLD) * 1000) {
                 at++;
                 armed = false;
+                tried = 0;
+                last = null;
+                due = null;
                 since = null;
                 begins = list[at] && list[at].set ? now + LOOK * 1000 : null;
                 env.reached(goal.id);

@@ -322,7 +322,8 @@ export const newer = (a, b) => !b || a.n > b.n || (a.n === b.n && String(a.from)
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} env {camera, canvas, root (the viewer root), announce(text), record(objectid),
- *     recorded(objectid) (whether it was before), position() (feet),
+ *     recorded(objectid) (whether it was before), hint(text, by) (a goal's hint is said, by a person of the room or nobody),
+ *     position() (feet),
  *     live (the live controller or null), mayPresent(atExhibit), canFollow (bool: live)}
  * @returns {Object} {setRoom(handle), update(), click(ndc), isOpen(), state(id), gaugeAt(id, readout), dispose()}
  */
@@ -654,6 +655,8 @@ export const createExhibits = (THREE, env) => {
                     x.sim.run.goal(id);
                 }
             },
+            asked: (id) => typeof env.recorded === 'function' && env.recorded(id),
+            hint: (text, by) => typeof env.hint === 'function' && env.hint(text, by),
             untouched: () => !(x.record.n > 0),
             put: (set) => {
                 const values = x.ex.sim.params.map((p, i) => (typeof set[p.id] === 'number'

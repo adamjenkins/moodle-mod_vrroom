@@ -274,7 +274,8 @@ final class exhibit_test extends \advanced_testcase {
             return array_values(array_filter(scene_validator::validate($scene), fn($e) => str_contains($e, 'interactables')));
         };
         $goal = ['id' => 'g1', 'when' => [['of' => 'temperature', 'is' => 300, 'within' => 5], ['of' => 'pressure', 'min' => 2]],
-            'hold' => 2, 'set' => ['temperature' => 200]];
+            'hold' => 2, 'set' => ['temperature' => 200], 'asked' => 'pia-Job',
+            'hint' => ['text' => 'Look at the gauge.', 'by' => 'pia', 'after' => 30]];
         $this->assertSame([], $errors([$goal, ['id' => 'g2', 'or' => [$goal['when']]] + $goal]));
         $this->assertSame([], $errors([]));
         $wrong = [
@@ -290,6 +291,9 @@ final class exhibit_test extends \advanced_testcase {
             'nothing compared' => [['when' => [['of' => 'pressure']]] + $goal],
             'set' => [['set' => ['temperature' => 'hot']] + $goal],
             'or, not a list of lists' => [['or' => $goal['when'][0]] + $goal],
+            'asked by nobody' => [['asked' => 'pia Job'] + $goal],
+            'hint without words' => [['hint' => ['by' => 'pia']] + $goal],
+            'hint at once' => [['hint' => ['text' => 'Look!', 'after' => 0]] + $goal],
             'an empty other way' => [['or' => [[]]] + $goal],
         ];
         foreach ($wrong as $what => $goals) {

@@ -2972,6 +2972,8 @@ const run = (p) => { // eslint-disable-line complexity
         // Whether it was recorded before, on this page or an earlier one of the same attempt.
         recorded: (objectid) => session.allEvents().some((e) => e.verb === 'interacted' && e.type === 'object'
             && e.id === objectid),
+        // A goal's hint: said as a rule's words are.
+        hint: (text, by) => sayEffect({text: text, target: by}),
         live: p.live,
         // The room's own model: a readout board goes on a side clear of its furniture.
         room: () => (current.handle && current.handle.environment ? current.handle.environment.group || null : null),
