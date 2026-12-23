@@ -18,7 +18,8 @@
  *
  * A piece is a carryable physical thing (physics.js): its own id, or <id>#<n> for a copy of a set. Picking one up
  * records "took" on its thing (object <id>), naming the piece. Let go (put down, dropped, thrown, pushed), it is watched
- * for WATCH_SECONDS: the first zone it is in meanwhile records "carried" on that zone, naming the piece, once. A graph's
+ * for WATCH_SECONDS of the room's own time: the first zone it is in meanwhile records "carried" on that zone, naming the
+ * piece, once. A graph's
  * remove_object effect uses the one piece it names up (a thing's own id is its first piece): it is hidden, and comes back where it
  * stood when the room was built after its thing's physics.respawn.every seconds, or never without it. The server
  * refuses a took of a used-up piece before then (xapi handler), so the two agree.
@@ -32,6 +33,12 @@
 
 /** @var {number} How long (s) a piece let go of is watched for landing in a zone. */
 export const WATCH_SECONDS = 3;
+
+/**
+ * @var {number} The most (s) one frame counts for: physics.js moves things on by no more in one, so on a slow computer a piece
+ * is still falling long after WATCH_SECONDS by the clock.
+ */
+export const FRAME_SECONDS = 0.25;
 
 /**
  * The thing a piece belongs to: "wood" for "wood#3", the piece itself otherwise.
@@ -85,8 +92,10 @@ export const usedUp = (effects, events, pieces, respawnOf, now) => {
  *     usedUp(), reset()}
  */
 export const createDeliveries = (o) => {
-    // Pieces let go of: piece => until (seconds into the attempt).
+    // Pieces let go of: piece => how long (s) it is still watched.
     const watching = new Map();
+    // When the last frame was (seconds into the attempt).
+    let last = null;
     // Used-up pieces: piece => when it comes back (Infinity: never).
     const gone = new Map();
 
@@ -116,7 +125,7 @@ export const createDeliveries = (o) => {
          */
         released(piece) {
             if (!gone.has(piece)) {
-                watching.set(piece, o.now() + WATCH_SECONDS);
+                watching.set(piece, WATCH_SECONDS);
             }
         },
 
@@ -125,13 +134,17 @@ export const createDeliveries = (o) => {
          */
         step() {
             const now = o.now();
-            watching.forEach((until, piece) => {
+            const passed = last === null ? 0 : Math.min(FRAME_SECONDS, Math.max(0, now - last));
+            last = now;
+            watching.forEach((left, piece) => {
                 const zone = o.zoneAt(piece);
                 if (zone) {
                     watching.delete(piece);
                     o.record('carried', 'zone', zone, piece);
-                } else if (now >= until) {
+                } else if (left <= passed) {
                     watching.delete(piece);
+                } else {
+                    watching.set(piece, left - passed);
                 }
             });
             gone.forEach((back, piece) => {
@@ -206,6 +219,7 @@ export const createDeliveries = (o) => {
          * Forget everything (another room).
          */
         reset() {
+            last = null;
             watching.clear();
             gone.clear();
         },

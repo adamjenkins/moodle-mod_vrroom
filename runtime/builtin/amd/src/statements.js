@@ -32,6 +32,12 @@ const VOCAB = 'vrroom-vocab/1';
 /** Retry delays in seconds after network failures. */
 const BACKOFF = [2, 4, 8, 16, 32];
 
+/**
+ * Answers that say "not now", not "no": the site is being upgraded, its database or the session's lock could not be had.
+ * What was sent is kept and sent again, as after a network failure (a student's finished talk was lost to a plugin install).
+ */
+const NOT_NOW = ['upgraderunning', 'dbconnectionfailed', 'sessionwaiterr'];
+
 /** Regular flush interval in milliseconds. */
 const FLUSH_INTERVAL = 2000;
 
@@ -150,8 +156,8 @@ export const buildStatement = (config, verb, type, sceneid, id, name, channel, p
  *
  * One request in flight; flushes every 2 s, at 10 queued statements, at once for interacted and
  * when the page is hidden. A server error (an object with errorcode) drops the batch; a network
- * failure keeps it and retries after 2, 4, 8, 16 and 32 s, then reports failure and keeps trying
- * every 32 s.
+ * failure, or a server that says "not now" (NOT_NOW), keeps it and retries after 2, 4, 8, 16 and
+ * 32 s, then reports failure and keeps trying every 32 s.
  *
  * @param {Object} config Launch config.
  * @param {Function} onBatchDone Called with {batch, accepted, error}; may return a promise.
@@ -220,7 +226,7 @@ export const createQueue = (config, onBatchDone, options = {}) => {
                 recovered();
                 return onBatchDone({batch: batch, accepted: accepted, error: null});
             }, (error) => {
-                if (error && error.errorcode) {
+                if (error && error.errorcode && !NOT_NOW.includes(error.errorcode)) {
                     // The server answered and refused the whole batch: never resend it.
                     removeBatch(batch);
                     recovered();

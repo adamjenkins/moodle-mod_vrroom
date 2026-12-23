@@ -111,11 +111,29 @@ test('a piece let go of that does not reach a zone within the watch is not carri
     const {d, world} = room();
     d.taken('wood');
     d.released('wood');
-    world.clock = WATCH_SECONDS + 0.1;
-    d.step();
+    for (let i = 0; i <= (WATCH_SECONDS + 0.2) * 10; i++) {
+        world.clock = i / 10;
+        d.step();
+    }
     world.at.set('wood', 'pit');
     d.step();
     assert.deepEqual(world.sent.map((s) => s[0]), ['took']);
+});
+
+test('on a slow computer a piece still falling when the watch is over by the clock is carried all the same', () => {
+    const {d, world} = room();
+    d.taken('bucket');
+    d.released('bucket');
+    // Two seconds between frames; physics.js moves things on by a quarter of a second at most in each. The piece needs
+    // three frames (0.75 s of its own time) to fall into the zone.
+    for (let frame = 1; frame <= 4; frame++) {
+        world.clock = frame * 2;
+        if (frame === 3) {
+            world.at.set('bucket', 'pit');
+        }
+        d.step();
+    }
+    assert.deepEqual(world.sent.map((s) => s[0]), ['took', 'carried']);
 });
 
 test('a burst of put-downs without picking up again is refused by the evaluator and uses nothing up', () => {
