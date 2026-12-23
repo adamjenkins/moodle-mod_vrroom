@@ -58,6 +58,12 @@ export const RAYS = [0.24, 0.32];
 const APART = 0.7;
 /** @var {Object} Where an animal put off the floor looks for one: rings step (m) apart up to far (m), round places in each. */
 const SETTLE = Object.freeze({step: 0.35, far: 7, round: 16});
+/** @var {RegExp} The names of the materials nothing stands on. */
+const WET = /(^|[-_ ])(water|liquid|sea|lagoon|lava)(?![a-z])/i;
+/** @var {number} How far up (m) it is looked for the thing an animal may be inside of. */
+const OVERHEAD = 4;
+/** @var {number} How near (m) under an animal's feet a thing is that carries it. */
+const CARRIES = 0.08;
 /** @var {number} Farther than this (m) from home, it goes home. */
 const HOME_FAR = 15;
 /** @var {number} Highest step (m) between neighbouring nodes of the cat's grid. */
@@ -304,7 +310,8 @@ export const createCreatures = (THREE, env) => {
      * @param {number} [seconds] How long (default: from its behaviour).
      */
     const rest = (c, seconds) => {
-        if (!c.perch && offFloor(c)) {
+        // An author's animal is settled first.
+        if (!c.perch && !c.stays && (c.settled || !c.def.own) && offFloor(c)) {
             return;
         }
         const [least, most] = c.def.behaviour.rest || [8, 40];
@@ -398,8 +405,44 @@ export const createCreatures = (THREE, env) => {
         && Math.hypot(o.position[0] - p[0], o.position[2] - p[2]) < APART);
 
     /**
+     * What a vertical line meets, nearest first (no decals); a surface once, though the line may run along two triangles' seam.
+     *
+     * @param {number[]} p [x, y, z] Where it starts.
+     * @param {number} far How far (m); below zero: downwards.
+     * @returns {Object[]} three.js's intersections
+     */
+    const meets = (p, far) => new THREE.Raycaster(new THREE.Vector3(...p), new THREE.Vector3(0, Math.sign(far), 0), 0,
+        Math.abs(far))
+        .intersectObjects(env.obstacles().filter((mesh) => !isDecal(mesh)), false)
+        .filter((hit, i, all) => !all.slice(0, i).some((o) => o.object === hit.object && hit.distance - o.distance < 0.001));
+
+    /**
+     * Whether a point is inside a thing (a closed cupboard): more tops over it than undersides.
+     *
+     * @param {number[]} p [x, y, z]
+     * @returns {boolean}
+     */
+    const inside = ([x, y, z]) => {
+        const above = OVERHEAD - CARRIES;
+        return meets([x, y + OVERHEAD, z], -above).length > meets([x, y + CARRIES, z], above).length;
+    };
+
+    /**
+     * Whether something solid that is no floor (a table, a wall's top) carries an animal at a point: right under it, and
+     * not water.
+     *
+     * @param {number[]} p [x, y, z]
+     * @returns {boolean}
+     */
+    const carried = (p) => {
+        const [under] = meets([p[0], p[1] + CARRIES, p[2]], -CARRIES * 2);
+        return !!under && !WET.test((under.object.material && under.object.material.name) || '') && !inside(p);
+    };
+
+    /**
      * An author's animal put where it cannot stand (in a fountain, in a table, in another animal or its stand) starts
-     * from the nearest place where it can, and calls that its home: from the first one it had no way to anywhere. Once.
+     * from the nearest place where it can, and calls that its home: from the first one it had no way to anywhere. One put
+     * on something solid, a cat on a table, stays there. Once.
      *
      * @param {Object} c The creature.
      */
@@ -409,6 +452,10 @@ export const createCreatures = (THREE, env) => {
         if (!c.def.own || c.perch || standsAt(c, home)) {
             return;
         }
+        c.stays = !onLevel(home[1]) && carried(home);
+        if (c.stays) {
+            return;
+        }
         const count = Math.round(SETTLE.far / SETTLE.step) * SETTLE.round;
         for (let i = SETTLE.round; i < count; i++) {
             const r = Math.floor(i / SETTLE.round) * SETTLE.step;
@@ -416,7 +463,7 @@ export const createCreatures = (THREE, env) => {
             const x = home[0] + Math.sin(a) * r;
             const z = home[2] + Math.cos(a) * r;
             const y = floorAt(x, z, home[1]);
-            if (y !== null && onLevel(y) && standsAt(c, [x, y, z])) {
+            if (y !== null && onLevel(y) && standsAt(c, [x, y, z]) && !inside([x, y, z])) {
                 c.position = [x, y, z];
                 c.def.home = c.position.slice();
                 place(c);
@@ -693,6 +740,10 @@ export const createCreatures = (THREE, env) => {
      */
     const wander = (c) => {
         if (c.ways.flies && flutter(c)) {
+            return;
+        }
+        if (c.stays) {
+            rest(c);
             return;
         }
         if (c.perch) {
@@ -1068,7 +1119,7 @@ export const createCreatures = (THREE, env) => {
      * @returns {number[]|null} Their feet.
      */
     const chaserOf = (c, people, nowms) => {
-        if (!c.ways.flees || c.mode === 'jump' || c.fleeing || c.clock < c.calmuntil) {
+        if (!c.ways.flees || (c.stays && !c.ways.flies) || c.mode === 'jump' || c.fleeing || c.clock < c.calmuntil) {
             return null;
         }
         if (c.ways.flees === 'near') {
@@ -1253,7 +1304,7 @@ export const createCreatures = (THREE, env) => {
                 mode: 'start', clock: 0, until: 0, path: null, then: null, perch: null, landed: null, goal: null,
                 speed: 0.5, fleeing: false, fails: 0, calmuntil: 0, glanced: false, remote: null,
                 watch: createChaseWatch(def.behaviour), stall: createStallWatch(), goalend: null, chaser: null,
-                replans: 0, avoid: null};
+                replans: 0, avoid: null, settled: false, stays: false};
             // Several cats start in different places: home, then the perches, then spots spread over the floor.
             const perched = ways.flies && (def.perches || []).find((pl) => pl.at.every((v, k) => Math.abs(v - def.home[k]) < 0.05));
             if (perched && !onLevel(def.home[1])) {
