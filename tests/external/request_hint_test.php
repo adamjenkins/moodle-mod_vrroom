@@ -167,4 +167,32 @@ final class request_hint_test extends \advanced_testcase {
         }
         $this->assertFalse($DB->record_exists('vrroom_events', ['attemptid' => $fx->attemptid, 'verb' => 'requested']));
     }
+
+    /**
+     * A meter that ran out while nothing was sent fails the attempt on the next request: a hint asked for then is refused,
+     * and none is recorded.
+     */
+    public function test_no_hint_once_a_meter_ran_out(): void {
+        global $DB;
+        $fx = $this->setup_attempt();
+        $attempt = attempt_manager::get_attempt($fx->attemptid);
+        $graph = instance_manager::get_graph((int)$attempt->vrroomid, (int)$attempt->graphversion);
+        $graph['meters'] = [['id' => 'fire', 'name' => 'The fire', 'start' => 60, 'min' => 0, 'max' => 100, 'decay' => 1,
+            'shown' => 'bar', 'thresholds' => [['id' => 'out', 'at' => 0, 'direction' => 'down']]]];
+        $graph['rules'] = [['id' => 'dark', 'once' => true, 'on' => ['on' => 'meter', 'meter' => 'fire', 'threshold' => 'out'],
+            'actions' => [['do' => 'fail_attempt', 'reason' => 'The fire went out']]]];
+        $DB->set_field('vrroom_graphs', 'graphjson', json_encode($graph), ['vrroomid' => $attempt->vrroomid,
+            'version' => $attempt->graphversion]);
+        $DB->set_field('vrroom_attempts', 'timestart', time() - 90, ['id' => $attempt->id]);
+        $DB->set_field('vrroom_events', 'timecreated', time() - 90, ['attemptid' => $attempt->id]);
+
+        try {
+            request_hint::execute($fx->attemptid, 'v-1');
+            $this->fail('A hint was given in an attempt that had failed');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('errorattemptclosed', $e->errorcode);
+        }
+        $this->assertSame(attempt_manager::STATE_FAILED, attempt_manager::get_attempt($fx->attemptid)->state);
+        $this->assertFalse($DB->record_exists('vrroom_events', ['attemptid' => $fx->attemptid, 'objecttype' => 'hint']));
+    }
 }

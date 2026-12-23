@@ -396,7 +396,11 @@ final class attempt_manager {
 
         // The room failed the attempt (a fail_attempt action): it ends now, as failed.
         if ($result->failed !== null && !self::$finishing && $attempt->state === self::STATE_INPROGRESS) {
-            $attempt = self::finish($attempt, $now);
+            $ended = self::finish($attempt, $now);
+            // The caller's own row says so too: it must not go on as if the attempt were open.
+            foreach (get_object_vars($ended) as $field => $value) {
+                $attempt->$field = $value;
+            }
             return self::evaluate($attempt);
         }
 

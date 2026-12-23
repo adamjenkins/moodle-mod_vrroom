@@ -175,12 +175,13 @@ final class helper {
     /**
      * Find the answer_question objective of a graph slot and its status after a server replay.
      *
-     * Throws errorinvalidslot when the slot is not in the attempt's usage or has no objective.
+     * Throws errorinvalidslot when the slot is not in the attempt's usage or has no objective, and errorattemptclosed when
+     * the replay ends the attempt as failed.
      *
      * @param \stdClass $attempt attempt row (open)
      * @param int $slot graph slot
      * @return array{0: string, 1: array, 2: \mod_vrroom\local\graph\evaluation_result} [status, objective, result]
-     * @throws \moodle_exception errorinvalidslot
+     * @throws \moodle_exception errorinvalidslot, errorattemptclosed
      */
     public static function question_status(\stdClass $attempt, int $slot): array {
         $slotmap = json_decode((string)$attempt->slotmap, true) ?: [];
@@ -199,6 +200,10 @@ final class helper {
             throw new \moodle_exception('errorinvalidslot', 'mod_vrroom');
         }
         $result = attempt_manager::recompute($attempt);
+        if ($attempt->state !== attempt_manager::STATE_INPROGRESS) {
+            // A meter ran out meanwhile: the room failed the attempt just now.
+            throw new \moodle_exception('errorattemptclosed', 'mod_vrroom');
+        }
         $status = (string)($result->objectives[(string)$objective['id']]['status'] ?? 'locked');
         return [$status, $objective, $result];
     }
