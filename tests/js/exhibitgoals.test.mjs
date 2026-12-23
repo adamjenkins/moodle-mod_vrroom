@@ -25,7 +25,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createGoals, HINT, HINT_AGAIN, holds, LOOK, valuesSet} from '../../runtime/builtin/amd/src/exhibitgoals.js';
+import {createGoals, HINT, HINT_AGAIN, holds, LOOK, LOOK_MOST, valuesSet} from '../../runtime/builtin/amd/src/exhibitgoals.js';
 
 const PIZZA = [
     {id: 'g1', when: [{of: 'a', is: 0.25}, {of: 'b', is: 0.5}, {of: 'cut', is: 4}]},
@@ -138,7 +138,7 @@ test('what a goal begins with is put once, after a look at the last one or as a 
     values.a = 1;
     wait(1.2);
     assert.deepEqual([log, values.a], [['g1'], 1], 'what they made is still to be seen');
-    wait(LOOK - 1);
+    wait(LOOK_MOST - 1);
     assert.deepEqual(log, ['g1']);
     wait(1);
     assert.deepEqual([log, values], [['g1', 'put'], {a: 0, b: 7}]);
@@ -227,7 +227,7 @@ test('what play has left standing right counts when its goal opens: nobody waits
     values.turns = 12;
     wait(1.2);
     assert.deepEqual(log, ['g1']);
-    wait(LOOK + 1.3);
+    wait(LOOK_MOST + 1.3);
     assert.deepEqual(log, ['g1', 'g2']);
 });
 
@@ -330,7 +330,7 @@ test('the next job begun before its set is put is not wiped: the set comes as th
         m.values.a = 2;
         m.wait(1);
         m.held = false;
-        m.wait(LOOK);
+        m.wait(LOOK_MOST);
     });
     assert.deepEqual(half, {log: ['g1', 'put early'], values: {a: 2, b: 7}});
     // With the panel's slider no handle is held.
@@ -338,13 +338,13 @@ test('the next job begun before its set is put is not wiped: the set comes as th
         m.wait(1);
         m.values.a = 2;
         m.begun = true;
-        m.wait(LOOK);
+        m.wait(LOOK_MOST);
     });
     assert.deepEqual(slider, {log: ['g1', 'put early'], values: {a: 2, b: 7}});
     // Right already as it would be put: it counts, nothing is wiped.
     const right = run((m) => {
         m.values.a = 3;
-        m.wait(LOOK + 1.3);
+        m.wait(LOOK_MOST + 1.3);
     });
     assert.deepEqual(right, {log: ['g1', 'g2'], values: {a: 3, b: 1}});
 });
@@ -370,4 +370,54 @@ test('a goal\'s set goes through the machine\'s own limit, within the parameters
     assert.deepEqual(valuesSet(params, [8, 0], {gear: 5}, {limit}), [2.5, 5]);
     assert.deepEqual(valuesSet(params, [8, 0], {gear: 9, turns: -1}, {}), [0, 5]);
     assert.deepEqual(valuesSet(params, [8, 1], {turns: 0, gear: 2}, {keep: (i) => i === 0}), [8, 2]);
+});
+
+test('the machine is not set anew while somebody still says why the last goal is right: it is as their next line comes', () => {
+    const run = (line) => {
+        const m = {values: {a: 0}, now: 0, line: null, puts: []};
+        const goals = createGoals([{id: 'g1', when: [{of: 'a', is: 1}]}, {id: 'g2', when: [{of: 'a', is: 3}], set: {a: 0}}], {
+            done: () => false, untouched: () => false, begun: () => false, nextLine: () => m.line, reached: () => {
+                m.line = line;
+            }, put: (set) => {
+                m.puts.push(m.now);
+                m.values = {...m.values, ...set};
+            }});
+        m.wait = (seconds) => {
+            for (let t = 0; t < seconds - 1e-9; t += 0.05) {
+                m.now += 50;
+                goals.step((id) => m.values[id], false, m.now);
+            }
+        };
+        m.wait(0.1);
+        m.values.a = 1;
+        m.wait(1.2);
+        return m;
+    };
+    // A long reason, read out: 14 s.
+    const long = run({do: 'say', text: 'Now one third.'});
+    long.wait(13);
+    assert.deepEqual([long.puts.length, long.values.a], [0, 1], 'what they made stands beside the words about it');
+    long.line = null;
+    long.wait(0.1);
+    assert.deepEqual([long.puts.length, long.values.a], [1, 0], 'with the next job');
+    // Another line that waits behind it does not keep the machine.
+    const two = run({do: 'say', text: 'Now one third.'});
+    two.wait(6);
+    two.line = {do: 'say', text: 'Good luck!'};
+    two.wait(0.1);
+    assert.equal(two.puts.length, 1);
+    // The reason clicked away at once: there is still a moment to look.
+    const short = run({do: 'say', text: 'Now one third.'});
+    short.wait(1);
+    short.line = null;
+    short.wait(1);
+    assert.equal(short.puts.length, 0);
+    short.wait(3);
+    assert.equal(short.puts.length, 1);
+    // Nobody has a line to come: time enough to read one.
+    const none = run(null);
+    none.wait(9);
+    assert.equal(none.puts.length, 0);
+    none.wait(1.2);
+    assert.equal(none.puts.length, 1);
 });

@@ -238,3 +238,17 @@ test('a size or a light the start changes some seconds later is not there when t
     assert.deepEqual(a.done, ['scale lamp']);
     assert.deepEqual(drawn(), [0.1, 2]);
 });
+
+test('the line that comes after somebody\'s last one is known until it is said', () => {
+    const {session, done, ring: touch} = made([LOOK, {do: 'say', character: 'okada', text: 'Next.', after: 'okada'}]);
+    let speaks = true;
+    session.late.walks(() => speaks);
+    assert.equal(session.late.nextLine(), null);
+    touch();
+    const next = session.late.nextLine();
+    assert.equal(next.text, 'Next.');
+    assert.equal(session.late.nextLine(), next, 'the same one');
+    speaks = false;
+    session.late.arrived();
+    assert.deepEqual([session.late.nextLine(), done.at(-1)], [null, 'say Next.']);
+});

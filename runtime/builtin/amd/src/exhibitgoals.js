@@ -29,8 +29,11 @@ export const WITHIN = 0.001;
 /** @var {number} How long (s) it must stay so, when a goal does not say. */
 export const HOLD = 1;
 
-/** @var {number} How long (s) what the last goal asked for stands to be looked at, before the machine is set for the next. */
+/** @var {number} How long (s) what the last goal asked for can be looked at at least, before the next one sets the machine. */
 export const LOOK = 4;
+
+/** @var {number} And how long (s) when nobody has a next line to say, with which it is set: time to read why it was right. */
+export const LOOK_MOST = 10;
 
 /** @var {number} How long (s) at the machine without reaching a goal, before its hint is said, when it does not say. */
 export const HINT = 45;
@@ -92,7 +95,8 @@ export const valuesSet = (params, values, set, how) => {
  *     asked(id) → whether that event has been recorded (a goal's asked: from when on it counts), hint(text, by): somebody
  *     says it, put(values, early): set the machine so (a goal's set: what it begins with), but never what is in a hand, and
  *     when early not what has been changed since the last goal either; begun() → whether anything has been changed since then
- *     (optional), untouched() → whether it still stands as the room opened it}
+ *     (optional), untouched() → whether it still stands as the room opened it, nextLine() → the line somebody says once they have
+ *     finished the one before it, or null (optional)}
  * @param {boolean} [again] The room has started again: the machine stands as it was left, and is set for the first goal.
  * @returns {Object} {step(valueOf, held, now): once a frame, current() → the goal waited for, or null}
  */
@@ -141,16 +145,28 @@ export const createGoals = (goals, env, again = false) => {
             env.hint(hint.text, hint.by || '');
         }
     };
+    // The look at what the last goal asked for: {least, most (ms), line: the next line, which says the next job}, or null.
+    let look = null;
+    const isLooking = (now) => {
+        if (!look) {
+            return false;
+        }
+        const line = typeof env.nextLine === 'function' ? env.nextLine() : null;
+        look.line = look.line || line;
+        // While they still say why it was right, it stands there beside their words.
+        return now < look.least || (look.line ? line === look.line : now < look.most);
+    };
     // Set the machine for the open goal, once it is time.
     const begin = (goal, valueOf, held, now) => {
         // Who goes on to the next job before the look is over gets what it begins with at once: put later, it would wipe what
         // they have done by then.
-        const early = now < begins && (held || (typeof env.begun === 'function' && env.begun()));
-        if (now < begins && !early) {
+        const early = isLooking(now) && (held || (typeof env.begun === 'function' && env.begun()));
+        if (!early && isLooking(now)) {
             return;
         }
         const opening = begins === -Infinity;
         begins = null;
+        look = null;
         // What stands there right already is left as it is; in a page just opened nobody has made it.
         if (opening || !isRight(goal, valueOf)) {
             env.put(goal.set, early);
@@ -196,7 +212,8 @@ export const createGoals = (goals, env, again = false) => {
                 last = null;
                 due = null;
                 since = null;
-                begins = list[at] && list[at].set ? now + LOOK * 1000 : null;
+                begins = list[at] && list[at].set ? now : null;
+                look = begins === null ? null : {least: now + LOOK * 1000, most: now + LOOK_MOST * 1000, line: null};
             }
         },
     };
@@ -209,7 +226,8 @@ export const createGoals = (goals, env, again = false) => {
  * @param {Object} machine {params, values(), shows() → {output's id: number}, put(values), limit(values, before) (optional),
  *     inhand() → the index of the parameter a hand holds or -1 (optional), untouched()}
  * @param {Object} env {idOf(goal) → its event's id, recorded(event) → whether it has been recorded, record(event) → false when it
- *     was not taken, hint(text, by), lit(goal) (a lamp; optional), resets() → how often the room has started again (optional)}
+ *     was not taken, hint(text, by), lit(goal) (a lamp; optional), resets() → how often the room has started again (optional),
+ *     nextLine() as createGoals()'s (optional)}
  * @returns {Object} {step(held, now)}
  */
 export const goalsAt = (goals, machine, env) => {
@@ -234,6 +252,7 @@ export const goalsAt = (goals, machine, env) => {
         hint: (text, by) => env.hint(text, by),
         untouched: () => machine.untouched(),
         begun: () => machine.params.some((p, i) => changed(i)),
+        nextLine: () => (typeof env.nextLine === 'function' ? env.nextLine() : null),
         put: (set, early) => {
             const inhand = typeof machine.inhand === 'function' ? machine.inhand() : -1;
             machine.put(valuesSet(machine.params, machine.values(), set, {limit: machine.limit,

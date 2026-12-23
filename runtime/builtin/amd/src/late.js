@@ -164,6 +164,16 @@ export const createLate = (due, timers = {set: (fn, ms) => window.setTimeout(fn,
         },
 
         /**
+         * The line that is said next, once somebody has finished the one before it.
+         *
+         * @returns {Object|null} Its effect, the same one as long as it waits.
+         */
+        nextLine() {
+            const next = waiting.find(({effect}) => effect.do === 'say' && effect.after);
+            return next ? next.effect : null;
+        },
+
+        /**
          * A set of ids as the student still sees it: without the changes that wait.
          *
          * @param {string} set 'hidden' or 'items'.

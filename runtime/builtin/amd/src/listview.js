@@ -395,6 +395,7 @@ export const wireSim = (list, how) => {
                 record: (id) => how.record(id, scene ? scene.dataset.scene : null),
                 hint: how.hint,
                 resets: how.resets,
+                nextLine: how.nextLine,
             });
             how.often((now) => {
                 if (live() && !list.closest('[hidden]')) {
@@ -1502,6 +1503,7 @@ export const start = (root, session, config) => {
                             session.record('interacted', 'object', id, sceneid)),
                         hint: (text, by) => sayLine({text: text, target: by}),
                         resets: () => session.resets(),
+                        nextLine: () => session.late.nextLine(),
                         often: (step) => simtimers.push(window.setInterval(() => step(Date.now()), 250)),
                         load: typeof window.require === 'function'
                             ? (name, done) => window.require([name], done, () => null) : null,

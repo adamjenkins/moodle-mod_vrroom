@@ -695,6 +695,7 @@ export const createExhibits = (THREE, env) => {
             recorded: (id) => typeof env.recorded === 'function' && env.recorded(id),
             record: tell,
             resets: () => runs,
+            nextLine: () => (typeof env.nextLine === 'function' ? env.nextLine() : null),
             hint: (text, by) => typeof env.hint === 'function' && env.hint(text, by),
             lit: (id) => typeof x.sim.run.goal === 'function' && x.sim.run.goal(id),
         });

@@ -2983,6 +2983,7 @@ const run = (p) => { // eslint-disable-line complexity
         // Whether it was recorded before, on this page or an earlier one of the same attempt.
         recorded: (objectid) => session.wasUsed(objectid),
         resets: () => session.resets(),
+        nextLine: () => session.late.nextLine(),
         // A goal's hint: said as a rule's words are.
         hint: (text, by) => sayEffect({text: text, target: by}),
         live: p.live,
