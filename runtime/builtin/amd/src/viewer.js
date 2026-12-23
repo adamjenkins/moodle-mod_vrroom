@@ -2499,12 +2499,13 @@ const run = (p) => { // eslint-disable-line complexity
             if (slides.click({x: 0, y: 0}) || screens.click({x: 0, y: 0})) {
                 return;
             }
-            const item = pick({x: 0, y: 0}, isPanorama() ? PANORAMA_REACH : REACH);
-            if (item) {
-                activate(item);
+            const reach = isPanorama() ? PANORAMA_REACH : REACH;
+            const item = pick({x: 0, y: 0}, reach);
+            if (exhibits.activate({x: 0, y: 0}, item, reach)) {
                 return;
             }
-            if (exhibits.activate({x: 0, y: 0})) {
+            if (item) {
+                activate(item);
                 return;
             }
             if (characters.activate() || seats.click({x: 0, y: 0})) {

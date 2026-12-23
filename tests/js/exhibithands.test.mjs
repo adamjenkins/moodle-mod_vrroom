@@ -469,3 +469,15 @@ test('A machine set for a goal goes on following the teacher; one worked by hand
     assert.equal(r.exhibits.state('machine').following, false);
     r.exhibits.dispose();
 });
+
+test('Enter opens the panel of the machine one looks at: it is a thing of the room too; not from afar, nor behind a nearer thing', () => {
+    const r = room();
+    const hidden = () => r.panel.classList.contains('d-none');
+    r.panel.classList.add('d-none');
+    assert.equal(r.exhibits.activate({x: 0, y: 0}, {kind: 'model', id: 'vase'}, 6), false);
+    assert.equal(r.exhibits.activate({x: 0, y: 0}, null, 1), false);
+    assert.equal(hidden(), true);
+    assert.equal(r.exhibits.activate({x: 0, y: 0}, {kind: 'exhibit', id: 'machine'}, 6), true);
+    assert.equal(hidden(), false);
+    r.exhibits.dispose();
+});

@@ -2718,14 +2718,16 @@ export const createExhibits = (THREE, env) => {
         },
 
         /**
-         * Enter on what one looks at: a machine with handles opens its panel, whose sliders do what the handles do.
+         * Enter on what one looks at: an exhibit opens its panel (a machine's sliders do what its handles do).
          *
          * @param {Object} ndc {x, y}
+         * @param {Object|null} [met] The thing of the room there (an exhibit is one too): anything else comes first.
+         * @param {number} [reach] From how far (m).
          * @returns {boolean} Whether there was one.
          */
-        activate(ndc) {
-            const hit = pick(ndc);
-            if (!hit || !isWorked(hit.x)) {
+        activate(ndc, met = null, reach = Infinity) {
+            const hit = met && met.kind !== 'exhibit' ? null : pick(ndc);
+            if (!hit || hit.distance > reach) {
                 return false;
             }
             openPanel(hit.x);
