@@ -1013,3 +1013,23 @@ test('a wide thing the rays meet far apart is no row of posts: the floor by a wa
     const [first, last] = await settle([box(8, 0.9, 0.3, 0.45, 1.6)]);
     assert.ok(Math.abs(last - first) < 0.05, 'a counter between moves nothing: ' + first + ' to ' + last);
 });
+
+test('the camera does not go out through the gap between two door leaves', async() => {
+    // The supermarket's start (2026-12-24): exactly in the middle of a closed double door, 4 cm between its leaves.
+    const leaf = (x) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 2.6, 0.04), new THREE.MeshStandardMaterial());
+        mesh.position.set(x, 1.3, 0.9);
+        mesh.updateMatrixWorld(true);
+        return mesh;
+    };
+    const f = make({follow: 3});
+    f.state.obstacles = [leaf(-0.52), leaf(0.52)];
+    f.view.update(1000);
+    await wait();
+    for (let now = 1016; now < 4000; now += 16) {
+        f.view.update(now);
+    }
+    const {z} = f.view.camera().position;
+    f.view.dispose();
+    assert.ok(z < 0.9, 'on this side of the door: ' + z);
+});

@@ -176,6 +176,8 @@ export const coverOpacity = (cover) => {
     const seen = Math.max(0, Math.min(1, (SELF_COVER.near - cover) / (SELF_COVER.near - SELF_COVER.start)));
     return SELF_FADE.least + (1 - SELF_FADE.least) * seen;
 };
+/** @var {number} How far beside the follow camera's way walls are felt for as well (m): wider than a gap between door leaves. */
+const GAP = 0.05;
 /**
  * @var {number[]} The preference's values: off, over the right shoulder (the avatar left of the middle), the left, the
  * whole avatar from further back.
@@ -772,6 +774,24 @@ export const createSelfView = (THREE, env) => {
     };
 
     /**
+     * What is in the way of the raycaster's ray, and of one GAP to each side of it: the one ray alone went out between the
+     * two leaves of a closed door.
+     *
+     * @param {Object} right THREE.Vector3 to the right (unit).
+     * @param {Function} mine fn(hit) → whether it counts.
+     * @returns {Object[]} The hits, the nearest first.
+     */
+    const wallHits = (right, mine) => {
+        const middle = raycaster.ray.origin.clone();
+        const hits = [0, GAP, -GAP].flatMap((aside) => {
+            raycaster.ray.origin.copy(middle).addScaledVector(right, aside);
+            return raycaster.intersectObjects(env.obstacles(), true).filter(mine);
+        });
+        raycaster.ray.origin.copy(middle);
+        return hits.sort((a, b) => a.distance - b.distance);
+    };
+
+    /**
      * How much of the portrait step the walls leave room for: 1 the whole of it, 0 no more than FOLLOW's own step back.
      * Pulled in by a wall and still looking down, the portrait camera showed the own back large, faded, over the whole
      * view (the rods room's start, a wall 0.7 m behind; frames of 2026-12-22).
@@ -812,7 +832,7 @@ export const createSelfView = (THREE, env) => {
             // A sprite (a label, a sign) is hit only with a camera to face (three.js Sprite.raycast() throws without).
             raycaster.camera = view;
             raycaster.far = length + MARGIN;
-            const hits = raycaster.intersectObjects(env.obstacles(), true).filter(mine);
+            const hits = wallHits(right, mine);
             let reach = ghost || !hits.length ? length : Math.max(FOLLOW.least, Math.min(length, hits[0].distance - MARGIN));
             let point = head.clone().addScaledVector(way, reach);
             if (reach < length && side !== 0) {
@@ -898,7 +918,8 @@ export const createSelfView = (THREE, env) => {
         raycaster.set(from.middle, way.normalize());
         raycaster.camera = view;
         raycaster.far = length + MARGIN;
-        const hit = raycaster.intersectObjects(env.obstacles(), true).find((h) => !isIn(h.object, avatar.group));
+        const hit = wallHits(new THREE.Vector3(Math.cos(from.yaw), 0, -Math.sin(from.yaw)),
+            (h) => !isIn(h.object, avatar.group))[0];
         if (!hit) {
             return {point: point, reach: Infinity, full: point};
         }
@@ -1143,7 +1164,7 @@ export const createSelfView = (THREE, env) => {
         raycaster.set(middle, way);
         raycaster.camera = view;
         raycaster.far = length + MARGIN;
-        const hits = raycaster.intersectObjects(env.obstacles(), true).filter((h) => !isIn(h.object, avatar.group));
+        const hits = wallHits(new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), (h) => !isIn(h.object, avatar.group));
         const reach = ghost || !hits.length ? length : Math.max(FOLLOW.least, Math.min(length, hits[0].distance - MARGIN));
         fadeWalls(ghost ? hits.filter((h) => h.distance <= length) : []);
         const dt = followms ? Math.max(0, (nowms - followms) / 1000) : 0;
