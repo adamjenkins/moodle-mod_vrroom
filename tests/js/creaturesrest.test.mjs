@@ -234,18 +234,33 @@ test('bug: an animal put on something solid stays there; in water, in the air or
     const things = [box('table', [-3, 0.72, -3], [1.4, 0.06, 1]), box('leg', [-3, 0.35, -3], [0.1, 0.7, 0.1]),
         box('basin', [3, 0.2, -3], [2, 0.4, 2]), box('pool', [3, 0.41, -3], [1.8, 0.02, 1.8], 'water'),
         box('cupboard', [-3, 1, 3], [1.2, 2, 1.2]), box('shelf', [-3, 0.9, 3], [1.1, 0.04, 1.1])];
+    // A lamp over the table, its shade open below, as over the cafe's: the cat was taken to be in a cupboard and put on the
+    // floor (seen on the site, 2026-12-24).
+    const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.4, 0.3, 16, 1, true), new THREE.MeshStandardMaterial());
+    shade.position.set(-2.75, 2.1, -3);
+    shade.updateMatrixWorld(true);
+    // An open bookcase against a wall (a shelf between two boards), and a table under a low sloping roof.
+    const roof = new THREE.Mesh(new THREE.PlaneGeometry(3, 3), new THREE.MeshStandardMaterial());
+    roof.position.set(3, 1.9, 3);
+    roof.rotation.x = Math.PI / 2 + 0.6;
+    roof.updateMatrixWorld(true);
+    things.push(shade, box('board', [0, 0.4, 4.5], [1, 0.04, 0.4]), box('board', [0, 1, 4.5], [1, 0.04, 0.4]),
+        box('end', [-0.52, 0.6, 4.5], [0.04, 1.2, 0.4]), box('end', [0.52, 0.6, 4.5], [0.04, 1.2, 0.4]),
+        box('back', [0, 0.6, 4.72], [1.08, 1.2, 0.04]), box('low', [3, 0.72, 3], [1, 0.06, 1]), roof);
     const root = new THREE.Group();
     const creatures = createCreatures(THREE, {loader: {}, obstacles: () => things,
         loadModel: (bird) => Promise.resolve(bird ? birds : beasts), people: () => [{id: 'me', pos: [-3, 0, -1.8]}]});
     creatures.setRoom(root, {environment: {levels: [{y: 0}]}, creatures: [{kind: 'cat', position: [-3, 0.75, -3]},
         {kind: 'dog', position: [3, 0.42, -3]}, {kind: 'dog', position: [0, 1.2, 0]},
-        {kind: 'cat', position: [-3, 0.92, 3]}]}, HANDLE);
+        {kind: 'cat', position: [-3, 0.92, 3]}, {kind: 'cat', position: [0, 0.42, 4.5]},
+        {kind: 'cat', position: [3, 0.75, 3]}]}, HANDLE);
     for (let i = 0; i < 300 && !(creatures.list().length && creatures.path([4, 0, 2], [4, 0, 4])); i++) {
         await new Promise((resolve) => setTimeout(resolve, 10));
     }
     creatures.update(0.05, 50);
-    const [table, water, air, inside] = creatures.list().map((c) => c.position);
+    const [table, water, air, inside, shelf, low] = creatures.list().map((c) => c.position);
     assert.deepEqual(table, [-3, 0.75, -3], 'the cat is on the table');
+    assert.deepEqual([shelf, low], [[0, 0.42, 4.5], [3, 0.75, 3]], 'on the open shelf, and under the sloping roof');
     assert.equal(water[1], 0, 'the dog is out of the water');
     assert.equal(air[1], 0, 'the dog in the air is on the floor');
     assert.equal(inside[1], 0, 'the cat is out of the cupboard');
