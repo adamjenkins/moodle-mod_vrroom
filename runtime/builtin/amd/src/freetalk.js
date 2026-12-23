@@ -354,7 +354,7 @@ export const cleanLine = (text) => Array.from(String(text === null || text === u
  *     onFail(error, stage ('start' or 'say')), onBusy(busy) (optional), timers (optional, {setTimeout, clearTimeout}),
  *     timeout (optional ms)}
  * @returns {Object} {begin(), say(text) → bool (sent), close(), canListen(), listen() → Promise<string>, stopListening(),
- *     speak(turn), isBusy(), isDone()}
+ *     speak(turn) → Promise, over when it was heard, or null, hush() (the room's sound was switched off), isBusy(), isDone()}
  */
 export const createFreeTalk = (options) => {
     const timers = options.timers || globalThis;
@@ -485,7 +485,7 @@ export const createFreeTalk = (options) => {
         },
         speak(turn) {
             if (!source || typeof source.speak !== 'function' || closed || failed) {
-                return;
+                return null;
             }
             // Called at once (a browser's voice may need the student's own action, this tick) and never waited on: a voice
             // that hangs (Firefox speechSynthesis) must not hold the conversation.
@@ -493,9 +493,14 @@ export const createFreeTalk = (options) => {
             try {
                 speaking = source.speak(turn);
             } catch (e) {
-                return;
+                return null;
             }
-            withTimeout(speaking, SPEAK_TIMEOUT, timers).catch(() => undefined);
+            return withTimeout(speaking, SPEAK_TIMEOUT, timers).catch(() => undefined);
+        },
+        hush() {
+            if (source && typeof source.hush === 'function') {
+                source.hush();
+            }
         },
         isBusy() {
             return busy;

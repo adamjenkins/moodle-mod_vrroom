@@ -714,6 +714,25 @@ final class host_test extends \advanced_testcase {
     }
 
     /**
+     * A brain that reads the script aloud is named in the launch data, whatever the room's switch says; a module that is not
+     * its own is not.
+     *
+     * @return void
+     */
+    public function test_reader_in_the_launch_data(): void {
+        global $DB;
+        $fx = $this->setup_activity(self::character());
+        $reader = fn() => config_builder::build($fx->cm, $fx->context, $fx->vrroom, null, $fx->student)['reader'];
+        $this->assertNull($reader());
+        test_brain::$reader = ['module' => 'vrroomcharacter_test/reader', 'config' => ['pace' => 145]];
+        $DB->set_field('vrroom', 'characterai', 0, ['id' => $fx->vrroom->id]);
+        $this->assertEquals(['module' => 'vrroomcharacter_test/reader', 'config' => (object)['pace' => 145]], $reader());
+        test_brain::$reader['module'] = 'core/ajax';
+        $this->assertNull($reader());
+        $this->assertDebuggingCalled();
+    }
+
+    /**
      * The attempt's state and the launch data name the endings the server recorded itself, and only those, so that the
      * page can do what they do in the room.
      *

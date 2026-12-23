@@ -33,6 +33,8 @@ import {scriptedSource, startLineOf} from 'vrroomruntime_builtin/characters';
 import {showPeople, whereaboutsOf} from 'vrroomruntime_builtin/listpeople';
 import {brainTalks, loadBrain, loadGoalWords} from 'vrroomruntime_builtin/freetalk';
 import {createListFree} from 'vrroomruntime_builtin/listfree';
+import {createVoices} from 'vrroomruntime_builtin/voices';
+import {bindSoundButton, isMuted, onMuted, setMuted} from 'vrroomruntime_builtin/sound';
 import {refreshReplies, replyKey} from 'vrroomruntime_builtin/replies';
 import {answerOf, nextTask, withGuide} from 'vrroomruntime_builtin/guide';
 import {guidanceOf, loadWords, placesOf, withDirections} from 'vrroomruntime_builtin/places';
@@ -946,6 +948,11 @@ export const start = (root, session, config) => {
     let stopclock = () => null;
     let updateTalks = () => null;
     let stopholds = () => null;
+    let unbindsound = () => null;
+    // The lines of the script read aloud, where a character brain can.
+    const voices = createVoices(config.reader, {load: loadBrain, rules: (config.graph && config.graph.rules) || [],
+        cmid: Number(config.cmid) || 0, attemptid: Number(config.attemptid) || 0,
+        muted: isMuted, onMuted: onMuted, fill: (text) => session.fill(text)});
     let meterhud = null;
     let lockedtimer = null;
     let listcontext = null;
@@ -1105,6 +1112,7 @@ export const start = (root, session, config) => {
             haspeople: people.length > 0,
             people: people,
             canswitch: !!config.canswitch3d,
+            hasvoices: !!config.reader || brains.size > 0,
             stations: stations,
             hasothers: others.length > 0,
             others: others,
@@ -1211,6 +1219,7 @@ export const start = (root, session, config) => {
                     freetalks.get(id).close();
                 }
                 talks.delete(id);
+                voices.stop();
                 session.setScene(sceneid);
                 session.record('interacted', 'object', id, sceneid);
                 if (isGone(id)) {
@@ -1220,11 +1229,12 @@ export const start = (root, session, config) => {
                     box: box,
                     words: freewords,
                     glitchwords: glitchwords,
+                    voices: voices,
                     onCounted: (counted) => quietly(session.brainCounted(id, counted, sceneid)),
                     load: () => loadBrain(brain.module),
                     config: brain.config || {},
                     context: {cmid: Number(config.cmid) || 0, attemptid: Number(config.attemptid) || 0,
-                        preview: !!config.preview, sceneid: sceneid, characterid: id, name: name,
+                        preview: !!config.preview, sceneid: sceneid, characterid: id, name: name, muted: isMuted,
                         opening: startLineOf(dialogues.get(id), session.conditionFacts()),
                         places: () => (placesFor(id, sceneid) || (() => []))()
                             .map(({id: place, name: called, words}) => ({id: place, name: called, words: words}))},
@@ -1274,6 +1284,12 @@ export const start = (root, session, config) => {
                     talkTo(from, false, {turn: turn, said: result ? saidOf(result, turn ? turn.text : '') : ''});
                 }}, parts)));
             // What a button of a person's talk leads to: the talk begun, the line again, or on by the reply chosen.
+            // Whether the reply chosen asked for slower words: the next line is read more slowly.
+            let slower = false;
+            const speakLine = (id, words, glitch = '') => {
+                voices.line({id: id, dialogue: dialogues.get(id)}, words, glitch || (slower ? 'slower' : ''));
+                slower = false;
+            };
             const nextTurn = (button, id, sceneid, scripted) => {
                 if (button.dataset.action !== 'vrroom-list-talk') {
                     const source = talks.get(id);
@@ -1285,7 +1301,10 @@ export const start = (root, session, config) => {
                     fill: (t) => session.fill(t),
                     // A reply that shows an item records "showed item <id>" (DESIGN-carry-and-show §4).
                     show: (itemid) => session.showItem(itemid),
-                    count: (name, line) => session.countReply(id, name, line, sceneid),
+                    count: (name, line) => {
+                        slower = name === 'slower';
+                        return session.countReply(id, name, line, sceneid);
+                    },
                     asked: (slot) => questions.state(slot),
                     soon: (slot) => questions.prepare(slot),
                     glitch: (line) => session.takeGlitch(id, line)}), id, sceneid);
@@ -1307,6 +1326,7 @@ export const start = (root, session, config) => {
                     talkFreely(button, box, id, sceneid);
                     return;
                 }
+                voices.stop();
                 // On from a question just answered, or by the button.
                 const turn = given ? given.turn : nextTurn(button, id, sceneid, scripted);
                 if (!turn) {
@@ -1344,6 +1364,7 @@ export const start = (root, session, config) => {
                         : talkended.replace('{$a}', turn.ending.replace(/_/g, ' '));
                 } else if (turn.glitch) {
                     // It comes through wrong: one button asks for the line itself.
+                    speakLine(id, turn.glitch.text, turn.glitch.kind);
                     writeGlitch(said, Object.assign({}, turn.glitch, {text: plainText(turn.glitch.text)}), glitchwords);
                     replies.dataset.glitch = '1';
                     const again = document.createElement('button');
@@ -1354,6 +1375,7 @@ export const start = (root, session, config) => {
                     replies.append(again);
                 } else {
                     said.textContent = plainText(turn.text);
+                    speakLine(id, turn.text);
                     turn.replies.forEach((text, i) => replies.append(replyButton(turn, i)));
                 }
                 box.replaceChildren(...(shown ? [card] : []), note, said, replies, replynews);
@@ -1456,6 +1478,13 @@ export const start = (root, session, config) => {
             };
 
             const listview = region(root, 'vrroom-listview');
+            const soundbutton = listview.querySelector('[data-action="vrroom-list-sound"]');
+            if (soundbutton) {
+                unbindsound = bindSoundButton(soundbutton);
+                soundbutton.addEventListener('click', () => {
+                    setMuted(!isMuted());
+                });
+            }
             updatePeople(() => null);
             wireSims(listview);
             listview.addEventListener('click', (e) => {
@@ -1559,6 +1588,7 @@ export const start = (root, session, config) => {
                         const line = session.saidBy(effect.target, session.fill(String(effect.text)));
                         showMessage(root, line, 'info');
                         announce(root, line);
+                        voices.call(effect, 0);
                         return;
                     }
                     if (effect.do !== 'open_question') {
@@ -1664,6 +1694,8 @@ export const start = (root, session, config) => {
                 }
                 stopped = true;
                 freetalks.forEach((talk) => talk.close());
+                voices.dispose();
+                unbindsound();
                 unsubscribe();
                 stopclock();
                 stopholds();

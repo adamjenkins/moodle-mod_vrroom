@@ -47,6 +47,9 @@ class brain extends \mod_vrroom\local\character\brain {
     /** @var string What activity_notice() returns. */
     public static string $notice = '';
 
+    /** @var array|null What reader() returns. */
+    public static ?array $reader = null;
+
     /** @var bool What script_stands_in() returns. */
     public static bool $standsin = false;
 
@@ -68,6 +71,17 @@ class brain extends \mod_vrroom\local\character\brain {
         self::$nodes = [];
         self::$notice = '';
         self::$standsin = false;
+        self::$reader = null;
+    }
+
+    /**
+     * What $reader says.
+     *
+     * @param \cm_info $cm the activity
+     * @return array|null
+     */
+    public function reader(\cm_info $cm): ?array {
+        return self::$reader;
     }
 
     /**

@@ -964,7 +964,8 @@ export const bubbleCovers = (at, size, box) => box.right > box.left && box.botto
  *     the visitor's first), fades(id) (whether a rule shows or hides that person slowly), compile(group) (builds the shaders of
  *     what a group wears), seatHeld(name) (whether a visitor sits on that seat of the room now), view() (the camera
  *     the room is drawn from now, when not camera: a cut scene's, the follow view's), facts() (optional: the
- *     condition facts now, for a conversation that starts by condition), fill(text) (optional: the room clock's
+ *     condition facts now, for a conversation that starts by condition), voices (optional: voices.js createVoices(), which
+ *     reads the script's lines aloud), fill(text) (optional: the room clock's
  *     {time:name} written out), showItem(itemid) (optional: a reply that shows an item was chosen; records "showed
  *     item <id>"), hint(text, dismissed) (optional: the room's own notice while a talk goes on, '' takes it away;
  *     dismissed() when the visitor closes it), item(itemid) (optional: {name, text, icon} of an item, for its card beside the
@@ -976,7 +977,8 @@ export const bubbleCovers = (at, size, box) => box.right > box.left && box.botto
  *     foldRole(on, fresh) (optional: the bubble cannot clear the role-play prompt card, which folds to its badge; off once
  *     the bubble closes; fresh: a new talk begins)}
  * @returns {Object} {setRoom(root, doc, environment), click(ndc), activate(), posts(), seats(), close(),
- *     update(dt, nowms), applyRemote(list), state(), testBubble(), warn(id, line), say(name, line, at), hush(), dispose()}
+ *     update(dt, nowms), applyRemote(list), state(), testBubble(), warn(id, line), distanceOf(id), say(name, line, at), hush(),
+ *     dispose()}
  */
 export const createCharacters = (THREE, env) => {
     // The camera the room is drawn from: a speech bubble follows a head as that camera sees it.
@@ -2764,8 +2766,47 @@ export const createCharacters = (THREE, env) => {
         convo.met = goals.met;
     };
 
+    /**
+     * Read a line of somebody's script aloud, where the room can (voices.js).
+     *
+     * @param {Object} person The character.
+     * @param {string} words The line as shown.
+     * @param {string} [glitch] The kind of a glitch, whose words they are.
+     */
+    const speakLine = (person, words, glitch = '') => {
+        const manner = glitch || (open.slower ? 'slower' : '');
+        open.slower = false;
+        // (A line nobody asked for is a rule's: the page has it called out.)
+        if (env.voices && !open.line) {
+            env.voices.line(person.data, words, manner);
+        }
+    };
+
+    /**
+     * A free talk speaks with its own voice; nobody else does meanwhile.
+     *
+     * @param {Object} convo The conversation.
+     * @param {Object} turn
+     */
+    const speakFreely = (convo, turn) => {
+        const {free: talk} = convo;
+        if (env.voices) {
+            env.voices.free(convo.person.data.id, () => talk.speak(turn), () => talk.hush());
+        } else {
+            talk.speak(turn);
+        }
+    };
+
+    /** The talk is over: silent. */
+    const hush = () => {
+        if (env.voices) {
+            env.voices.stop();
+        }
+    };
+
     const closeBubble = (why) => {
         quiet();
+        hush();
         showHint();
         unmarkGoal();
         free.classList.add('d-none');
@@ -3009,6 +3050,8 @@ export const createCharacters = (THREE, env) => {
      */
     const showGlitch = (person, glitch, again) => {
         clearGlitch();
+        // A free talk's own glitch is no line of the script: silent.
+        speakLine(person, glitch.text, glitch.kind);
         open.glitch = true;
         heading.textContent = person.name;
         writeGlitch(text, glitch, glitchwords);
@@ -3226,6 +3269,7 @@ export const createCharacters = (THREE, env) => {
         bubble.classList.toggle('vrroom-npc-line', !!open.line);
         bubble.classList.remove('d-none');
         playLine(person, turn);
+        speakLine(person, turn.text);
         if (turn.lead && (person.lead || (asking && asking.person === person))) {
             offerFollow(person);
         }
@@ -3362,7 +3406,7 @@ export const createCharacters = (THREE, env) => {
         bubble.classList.remove('d-none');
         showProgress(convo, turn);
         act(person, turn);
-        convo.free.speak(turn);
+        speakFreely(convo, turn);
         showHint(turn.hint);
         // Over without its goal (the turn limit): Continue all the same, and no ending is recorded.
         const ended = turn.done !== false || turn.over === true;
@@ -3529,7 +3573,11 @@ export const createCharacters = (THREE, env) => {
         }
         clearGlitch();
         const id = String(person.data.id);
-        const script = scriptedSource(person.data.dialogue, {count: (name, line) => env.count && env.count(id, name, line),
+        const script = scriptedSource(person.data.dialogue, {count: (name, line) => {
+            // Asked to speak more slowly: the next line is.
+            open.slower = name === 'slower';
+            return env.count && env.count(id, name, line);
+        },
             asked: (slot) => (env.questions ? env.questions.state(slot) : 'locked'),
             soon: (slot) => env.questions && env.questions.prepare(slot),
             glitch: (line) => !!env.glitch && env.glitch(id, line), facts: env.facts, fill: env.fill, show: env.showItem,
@@ -4190,6 +4238,9 @@ export const createCharacters = (THREE, env) => {
             clear();
             scene = doc || null;
             const list = root && doc && Array.isArray(doc.characters) ? doc.characters : [];
+            if (env.voices) {
+                env.voices.room(list.map((data) => String(data.id)));
+            }
             if (!list.length) {
                 return;
             }
@@ -4473,6 +4524,17 @@ export const createCharacters = (THREE, env) => {
             const person = {name: String(name || ''), at: at.slice(0, 3), seated: false, avatar: null, data: {id: ''}};
             open = {person: person, said: true, unasked: true, guide: guide, source: {start: () => null, choose: () => null}};
             show({text: String(line), gesture: '', replies: [], ending: ''});
+        },
+
+        /**
+         * How far a character stands from the visitor.
+         *
+         * @param {string} id The character's id.
+         * @returns {number|null} Metres, or null when they are not in this room.
+         */
+        distanceOf(id) {
+            const person = people.find((p) => !p.hidden && String(p.data.id) === String(id));
+            return person ? distance(person) : null;
         },
 
         /**

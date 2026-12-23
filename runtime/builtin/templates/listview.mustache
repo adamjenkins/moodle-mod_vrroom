@@ -27,6 +27,7 @@
     * hasothers - whether items outside any station exist
     * others - those items
     * canswitch - show the button that switches to the 3D room
+    * hasvoices - people speak here: show the button that mutes them
 
     Item fields: id, sceneid, title (plain text), html (server-formatted), text (plain text),
     imageurl, alt (a picture's description, else its title), ismodel, isaudio, isvideo, mediaurl,
@@ -44,6 +45,7 @@
     Example context (json):
     {
         "canswitch": true,
+        "hasvoices": true,
         "stations": [
             {
                 "zoneid": "z-1",
@@ -77,6 +79,7 @@
 <div class="vrroom-listview" data-region="vrroom-listview">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
         <h2 class="h4 mb-0">{{#str}}listviewheading, vrroomruntime_builtin{{/str}}</h2>
+        {{#hasvoices}}<button type="button" class="btn btn-outline-secondary btn-sm ms-auto" data-action="vrroom-list-sound" aria-pressed="false">{{#str}}soundmute, vrroomruntime_builtin{{/str}}</button>{{/hasvoices}}
         {{#canswitch}}<button type="button" class="btn btn-outline-secondary btn-sm" data-action="vrroom-switch-3d">{{#str}}switchto3d, vrroomruntime_builtin{{/str}}</button>{{/canswitch}}
     </div>
     <ol class="list-unstyled">

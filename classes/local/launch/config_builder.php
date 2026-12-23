@@ -177,6 +177,8 @@ final class config_builder {
             // The weather (a weather or a season; '' clear): drawn only in a room that declares it (room_looks weathers).
             'weather' => \mod_vrroom\local\weather::clean_weather($vrroom->weather ?? null),
             'look' => scene_formatter::look($user),
+            // How the lines of the script are read aloud (a character brain's reader()), or null: silent.
+            'reader' => \mod_vrroom\local\character\host::reader($cm),
             // Slide decks on the rooms' screens, by screen slot name (deck_manager::describe()), and who may page
             // them in a live room.
             'decks' => self::decks($vrroom, $context),

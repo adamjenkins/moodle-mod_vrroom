@@ -655,6 +655,31 @@ final class host {
     }
 
     /**
+     * The first enabled brain's way to read the room's script aloud (brain::reader()), for the launch data.
+     *
+     * @param \cm_info $cm the activity
+     * @return array|null {module, config}; null = the script is silent
+     */
+    public static function reader(\cm_info $cm): ?array {
+        foreach (self::enabled() as $name => $brain) {
+            try {
+                $reader = $brain->reader($cm);
+            } catch (\Throwable $e) {
+                debugging("vrroomcharacter_{$name} reader() failed: " . $e->getMessage(), DEBUG_DEVELOPER);
+                continue;
+            }
+            if ($reader === null) {
+                continue;
+            }
+            if (preg_match('/^vrroomcharacter_' . preg_quote($name, '/') . '\/[a-z0-9_-]+$/', $reader['module'] ?? '')) {
+                return ['module' => $reader['module'], 'config' => (object)($reader['config'] ?? [])];
+            }
+            debugging("vrroomcharacter_{$name} reader() names no module of its own", DEBUG_DEVELOPER);
+        }
+        return null;
+    }
+
+    /**
      * The links the enabled brains add to an activity's navigation (brain::navigation_nodes()), in brain order. A brain
      * that throws, or an entry without a key, text or URL, is skipped with a debugging message: one sub-plugin cannot
      * break the activity's navigation.

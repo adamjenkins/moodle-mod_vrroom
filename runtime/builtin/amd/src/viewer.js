@@ -106,8 +106,9 @@ import {createSharedRoom} from 'vrroomruntime_builtin/sharedroom';
 import {needsOf, pickUp, helpersNear, helpersOn, heavyHold, stillHelping, helpDistance, gripsOf, assignGrips, helperSpot,
     standableSpot, helperMove, afterLostTake, HOLD_HANDS, holdPose, handsAhead, FRONT_MOST}
     from 'vrroomruntime_builtin/heavy';
-import {prime as primeSound, setMuted, isMuted, followMedia, bindSoundButton, playChime, playDoor, playAnnouncement}
+import {prime as primeSound, setMuted, isMuted, onMuted, followMedia, bindSoundButton, playChime, playDoor, playAnnouncement}
     from 'vrroomruntime_builtin/sound';
+import {createVoices} from 'vrroomruntime_builtin/voices';
 import {createAnnouncer, spotOf, chimeFrom, itemChangeTexts} from 'vrroomruntime_builtin/announcer';
 
 /** Distance within which Enter activates the object in the middle of the screen (m). */
@@ -3121,6 +3122,10 @@ const run = (p) => { // eslint-disable-line complexity
     /** @returns {number[]} Where the visitor is, on the screen or with a headset on: [x, y, z] of the feet. */
     const visitorPosition = () => (xrmode && zonePoint()) || controls.getPosition();
 
+    // The lines of the script read aloud, where a character brain can.
+    const voices = createVoices(config.reader, {load: loadBrain, rules: (config.graph && config.graph.rules) || [],
+        cmid: Number(config.cmid) || 0, attemptid: Number(config.attemptid) || 0,
+        muted: isMuted, onMuted: onMuted, fill: (text) => session.fill(text)});
     const characters = createCharacters(THREE, {
         tour: {
             // By oneself; in a live room there is one for everybody (group), where all see the same guide.
@@ -3244,7 +3249,8 @@ const run = (p) => { // eslint-disable-line complexity
         // the ending it reaches is recorded by the server, so the room asks for the state afterwards.
         loadBrain: loadBrain,
         brainContext: () => ({cmid: Number(config.cmid) || 0, attemptid: Number(config.attemptid) || 0,
-            preview: !!config.preview, sceneid: sceneid()}),
+            preview: !!config.preview, sceneid: sceneid(), muted: isMuted}),
+        voices: voices,
         brainEnded: (objectid) => session.brainEnded(objectid, sceneid()),
         // A hint of a talk is the room's own word: a notice with a place of its own, so that no other takes it away. The
         // region reads it out. In a headset the talk's panel shows it (xrtalk.js).
@@ -4935,7 +4941,12 @@ const run = (p) => { // eslint-disable-line complexity
             // Nobody hears somebody who is not there.
             return;
         }
-        if (effect.target && characters.warn(effect.target, text, '')) {
+        const away = effect.target ? characters.distanceOf(effect.target) : null;
+        const seen = !!effect.target && characters.warn(effect.target, text, '');
+        if (away !== null) {
+            voices.call(effect, away);
+        }
+        if (seen) {
             // Said to screen readers there, with the speaker's name.
             return;
         }
@@ -5894,6 +5905,7 @@ const run = (p) => { // eslint-disable-line complexity
                 inventory = null;
             }
             characters.dispose();
+            voices.dispose();
             document.removeEventListener('visibilitychange', onVisibility);
             creatures.dispose();
             cutscene.dispose();

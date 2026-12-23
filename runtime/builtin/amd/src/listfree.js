@@ -114,6 +114,9 @@ export const createListFree = (options) => {
     const showTurn = (turn) => {
         said.textContent = turn.text;
         showProgress(turn);
+        if (options.voices) {
+            options.voices.free(options.context.characterid, () => talk.speak(turn), () => talk.hush());
+        }
         if (turn.done !== false || turn.over) {
             form.remove();
             if (turn.done !== false) {

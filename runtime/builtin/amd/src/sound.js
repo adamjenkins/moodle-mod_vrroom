@@ -165,6 +165,17 @@ export const setMuted = (on) => {
 };
 
 /**
+ * Be told when the sounds are muted or unmuted.
+ *
+ * @param {Function} fn (muted) => void
+ * @returns {Function} Stops following.
+ */
+export const onMuted = (fn) => {
+    listeners.add(fn);
+    return () => listeners.delete(fn);
+};
+
+/**
  * Let a media element of the room follow the switch.
  *
  * @param {HTMLMediaElement} element The element.

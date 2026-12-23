@@ -129,6 +129,24 @@ abstract class brain {
     }
 
     /**
+     * How this brain reads the lines of a room's script aloud, AI or not, or null when it does not (the default).
+     *
+     * The module exports createReader(config, {cmid, attemptid (0 in a preview)}) → an object of
+     * - read(characterid, line id, manner) → Promise: a line of a dialogue; manner is '', 'slower' (the student asked for slower
+     *   words) or the kind of a glitch (the line as it comes through wrong is read: scene_validator::GLITCHES)
+     * - call(rule id, place among its actions, loudness 0..1) → Promise: what a rule's say action has somebody call out
+     * - stop()
+     * A Promise is over when the words are. The page names stored words only: the brain's service looks them up. One speaks at
+     * a time, nobody while the room's sounds are muted (voices.js).
+     *
+     * @param \cm_info $cm the activity
+     * @return array|null ['module' => AMD module of the sub-plugin, 'config' => array for the page]
+     */
+    public function reader(\cm_info $cm): ?array {
+        return null;
+    }
+
+    /**
      * Links the brain adds to the activity's navigation (the "More" menu of an activity page), after Reports
      * (DESIGN vrroomcharacter_ai "Navigation nodes"): core runs no navigation hook on a module's pages, so a
      * sub-plugin can add one only through this. The brain checks capabilities and its own switches itself and returns
