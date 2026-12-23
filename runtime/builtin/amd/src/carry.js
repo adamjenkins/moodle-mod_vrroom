@@ -43,6 +43,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {leastSize, nearSmall} from 'vrroomruntime_builtin/leastsize';
 import {isDecal} from 'vrroomruntime_builtin/util';
 
 /** @var {number} How far (m) from the head a standing visitor reaches. */
@@ -300,16 +301,41 @@ export const createCarry = (THREE, o) => {
     };
 
     /**
-     * The carryable thing under a point of the view, within reach, or null.
+     * Whether nothing of the room stands before a point.
+     *
+     * @param {Object} point THREE.Vector3, in the world.
+     * @returns {boolean}
+     */
+    const canSee = (point) => {
+        const eye = o.camera.getWorldPosition(new THREE.Vector3());
+        const far = eye.distanceTo(point);
+        raycaster.set(eye, point.clone().sub(eye).normalize());
+        raycaster.far = far;
+        const first = firstSurface();
+        // (The thing itself, or what it lies on, may be met just before its middle.)
+        return !first || o.root().localToWorld(new THREE.Vector3(...first)).distanceTo(point) < 0.15;
+    };
+
+    /**
+     * The carryable thing under a point of the view, within reach, or null. A thing that is small there counts a little beside
+     * it too, as a finger is broader than a quill.
      *
      * @param {Object} ndc {x, y}
+     * @param {boolean} [exact] Only the thing itself (a drag beside it looks round).
      * @returns {string|null} its key
      */
-    const carryableAt = (ndc) => {
+    const carryableAt = (ndc, exact = false) => {
         raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), o.camera);
         raycaster.far = reach();
         const hit = raycaster.intersectObjects(o.physics.carryables(), true)[0];
         hitpoint = hit ? hit.point.clone() : null;
+        const small = hit || exact || typeof o.size !== 'function' ? null : nearSmall(THREE, ndc, {camera: o.camera,
+            ...o.size(), least: leastSize(), far: reach(), seen: canSee},
+            o.physics.carryables().map((object) => ({object: object})));
+        if (small) {
+            hitpoint = small.at;
+            return o.physics.keyOf(small.thing.object);
+        }
         return hit ? o.physics.keyOf(hit.object) : null;
     };
 
@@ -580,7 +606,7 @@ export const createCarry = (THREE, o) => {
         if (!physical() || (held && !held.hand) || slid) {
             return null;
         }
-        const key = carryableAt(ndc);
+        const key = carryableAt(ndc, true);
         const body = key ? o.physics.get(key) : null;
         return body && body.calm && body.carry && !body.holder && hitpoint && typeof o.physics.slide === 'function'
             ? key : null;

@@ -14,8 +14,8 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * What the page keeps back: the actions of a rule that have a delay, some seconds, or that wait for the end of somebody's walk
- * (after; graph_validator::DELAYED).
+ * What the page keeps back: the actions of a rule that have a delay, some seconds, or that wait until somebody has walked where
+ * the rule sent them, or has said what it gave them to say (after; graph_validator::DELAYED).
  *
  * Only the page waits. For the grader a rule is done the moment it fires, and one that fires once does not fire again, so
  * nothing is ever lost: when the student leaves the room or the page meanwhile, all of it is done at once (now()), in
@@ -70,8 +70,9 @@ export const createLate = (due, timers = {set: (fn, ms) => window.setTimeout(fn,
     let holding = null;
     // The seconds an effect waits.
     const seconds = (effect) => (effect.after && walking ? MAX_WALK_WAIT : Math.min(MAX_DELAY, effect.delay || 0));
-    // Whom an effect sends on a walk.
-    const sends = (effect) => (effect.walk && effect.character) || (effect.by && effect.target) || '';
+    // Whom an effect sends on a walk; and whom it gives something to do: a walk, or a line to say.
+    const walker = (effect) => (effect.walk && effect.character) || (effect.by && effect.target) || '';
+    const sends = (effect) => walker(effect) || (effect.do === 'say' && effect.target) || '';
     const run = (entry) => timers.set(() => done(entry), seconds(entry.effect) * 1000);
     const done = (entry) => {
         // With all that came with it and waits for the same: somebody who goes on as another part is gone and there at once.
@@ -80,7 +81,7 @@ export const createLate = (due, timers = {set: (fn, ms) => window.setTimeout(fn,
         const batch = waiting.slice(waiting.indexOf(entry)).filter((other) => {
             const {delay, after} = entry.effect;
             const same = on && other.came === entry.came && other.effect.delay === delay && other.effect.after === after;
-            on = on && !(same && after && sends(other.effect) === after);
+            on = on && !(after && sends(other.effect) === after);
             return same;
         });
         batch.forEach((other) => timers.clear(other.timer));
@@ -125,7 +126,7 @@ export const createLate = (due, timers = {set: (fn, ms) => window.setTimeout(fn,
             return effects.filter((effect) => {
                 const change = CHANGES[effect.do];
                 // Who comes or goes on foot does so before the visitor's eyes, and what follows it follows it there.
-                const unseen = (held || (!!holding && holding())) && !!(sends(effect) || effect.after);
+                const unseen = (held || (!!holding && holding())) && !!(walker(effect) || effect.after);
                 if (!(effect.delay > 0) && !unseen && !(effect.after && walking)) {
                     atOnce(effect, seen);
                     return true;
@@ -221,7 +222,10 @@ export const createLate = (due, timers = {set: (fn, ms) => window.setTimeout(fn,
                 .map((entry) => entry.effect));
         },
 
-        /** @param {Function|null} fn fn(person id) → whether they are on a walk now; null: this view shows no walks. */
+        /**
+         * @param {Function|null} fn fn(person id) → whether they are on a walk now, or still say a line; null:
+         *     this view shows neither.
+         */
         walks(fn) {
             walking = fn;
             if (!fn) {

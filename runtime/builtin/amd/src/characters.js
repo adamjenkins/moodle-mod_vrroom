@@ -4074,6 +4074,15 @@ export const createCharacters = (THREE, env) => {
         }
     };
 
+    /**
+     * Whether somebody still says a line that nobody asked for: as long as it takes to read.
+     *
+     * @param {Object} person The character.
+     * @returns {boolean}
+     */
+    const speaks = (person) => aside.speaks(person) || (!!open && open.person === person && !!open.line
+        && (moment < open.until || open.next.length > 0));
+
     const onfoot = createOnFoot({
         path: (from, to) => {
             if (typeof env.findPath !== 'function') {
@@ -4104,8 +4113,7 @@ export const createCharacters = (THREE, env) => {
             person.avatar.group.visible = visible;
         },
         talks: (person) => !!open && open.person === person && !open.unasked && !person.hidden,
-        speaks: (person) => aside.speaker() === person || (!!open && open.person === person && !!open.line
-            && (moment < open.until || open.next.length > 0)),
+        speaks: (person) => speaks(person),
         listen: (person, dt) => faceVisitor(person, dt),
         pose: pose,
         fade: (person, comes, seconds) => {
@@ -4862,6 +4870,14 @@ export const createCharacters = (THREE, env) => {
          * @returns {boolean}
          */
         isWalking: (id) => people.some((q) => String(q.data.id) === String(id) && !!q.walk && !q.walk.near),
+
+        /**
+         * Whether a person still walks where a rule has sent them, or still says a line a rule gave them.
+         *
+         * @param {string} id
+         * @returns {boolean}
+         */
+        isBusy: (id) => people.some((q) => String(q.data.id) === String(id) && ((!!q.walk && !q.walk.near) || speaks(q))),
 
         /** Close the speech bubble, if one is open. */
         hush() {

@@ -70,6 +70,7 @@ import {createExhibits, insideSceneId, insideEventId} from 'vrroomruntime_builti
 import {createInside} from 'vrroomruntime_builtin/exhibitinside';
 import {createLeadFollow} from 'vrroomruntime_builtin/lead';
 import {waysOf} from 'vrroomruntime_builtin/onfoot';
+import {leastSize, nearSmall} from 'vrroomruntime_builtin/leastsize';
 import {createRail, createShowing, createTourRide} from 'vrroomruntime_builtin/tourride';
 import {createTourBar} from 'vrroomruntime_builtin/tourbar';
 import {createCharacters, attentionOf, placeSent, TALK_HINT} from 'vrroomruntime_builtin/characters';
@@ -1052,9 +1053,12 @@ const run = (p) => { // eslint-disable-line complexity
      * @param {string} [level] info or warning
      * @param {boolean} [sticky] It stands until it is closed.
      * @param {Object} [how] {story: a rule says it, not an answer to the visitor; holds() → whether a voice still says it}
+     * @returns {Function} fn() → whether it is still to be read, or heard
      */
     const notify = (text, level = 'warning', sticky = false, how = {}) => {
         announce(root, text);
+        const until = performance.now() + readingMs(text);
+        const unread = () => performance.now() < until || (!!how.holds && how.holds());
         if (xrmode && worldPanels()) {
             // What is only said is a strip low in the view and goes by itself; what must stay is a panel to close.
             if (xrtalk && !(sticky && xrpanels)) {
@@ -1062,11 +1066,10 @@ const run = (p) => { // eslint-disable-line complexity
             } else if (xrpanels) {
                 xrpanels.showMessage(text);
             }
-            return;
+            return unread;
         }
         if (!(xrmode && xrstatus)) {
-            notices.say(text, {level: level, sticky: sticky, story: how.story === true, holds: how.holds});
-            return;
+            return notices.say(text, {level: level, sticky: sticky, story: how.story === true, holds: how.holds});
         }
         xrstatus.textContent = text;
         xrstatus.classList.remove('d-none');
@@ -1075,7 +1078,7 @@ const run = (p) => { // eslint-disable-line complexity
             messagetimer = null;
         }
         if (sticky) {
-            return;
+            return unread;
         }
         messagetimer = window.setTimeout(() => {
             messagetimer = null;
@@ -1084,6 +1087,7 @@ const run = (p) => { // eslint-disable-line complexity
                 xrstatus.classList.add('d-none');
             }
         }, Math.max(MESSAGE_TIME, readingMs(text)));
+        return unread;
     };
 
     // What the last locked thing said (lockedText()): taken away once something opens.
@@ -1205,6 +1209,31 @@ const run = (p) => { // eslint-disable-line complexity
             return null;
         }
         return null;
+    };
+
+    /**
+     * The small thing of the room a click has just missed (leastsize.js), within reach and in sight.
+     *
+     * @param {Object} ndc {x, y}
+     * @returns {Object|null} The interactable.
+     */
+    const pickNear = (ndc) => {
+        if (isPanorama()) {
+            return null;
+        }
+        const things = Array.from(current.handle.items.values()).filter((record) => record.group.visible
+            && record.kind === 'model').map((record) => ({object: record.group, item: record.item}));
+        const {width, height} = canvas.getBoundingClientRect();
+        const near = nearSmall(THREE, ndc, {camera: camera, width: width, height: height, least: leastSize(), far: REACH,
+            seen: (point) => {
+                const at = point.clone().project(camera);
+                raycaster.setFromCamera(new THREE.Vector2(at.x, at.y), camera);
+                raycaster.far = REACH * 2;
+                const hit = raycaster.intersectObjects(current.handle.pickTargets(), true).find((h) => isShown(h.object)
+                    && !h.object.isLine && !h.object.isLineSegments && !h.object.isSprite);
+                return !hit || hit.point.distanceTo(point) < 0.15 || hit.distance > camera.position.distanceTo(point);
+            }}, things);
+        return near ? near.thing.item : null;
     };
 
     // Stations: the deliberate visit (dwell), the done card, the outline on anything usable, the
@@ -1528,6 +1557,8 @@ const run = (p) => { // eslint-disable-line complexity
             waysOf(effects));
         // With the pieces the room's rules used up: a set's first piece is the scene's own prop, which this would show.
         current.handle.setHidden(new Set([...session.getState().hidden, ...usedUpPieces()]));
+        // Ways looked for meanwhile still had what has just gone (a door that opens).
+        obstacleversion++;
         current.handle.setLocked((item) => item.kind === 'hotspot' && !!item.zone && session.isZoneLocked(item.zone));
         if (typeof current.handle.setStates === 'function') {
             // Stations that have just turned done get their done moment (the card; sparks in scenebuilder).
@@ -2440,7 +2471,15 @@ const run = (p) => { // eslint-disable-line complexity
                 return true;
             }
             // A seat (after the room's things, so a station next to a chair stays the station).
-            return !tourride.riding() && seats.click(ndc);
+            if (!tourride.riding() && seats.click(ndc)) {
+                return true;
+            }
+            // Nothing there: a small thing a finger has just missed.
+            const small = pickNear(ndc);
+            if (small) {
+                approach(small);
+            }
+            return !!small;
         },
         onActivate: () => {
             if (slides.click({x: 0, y: 0}) || screens.click({x: 0, y: 0})) {
@@ -3277,8 +3316,10 @@ const run = (p) => { // eslint-disable-line complexity
         // What a character that gives directions may point out (places.js): not what is hidden, locked, used up or in hand.
         guidance: () => guidanceOf(session, config, usedUpPieces().concat(carry.holding() || [])),
     });
-    // What waits for the end of somebody's walk (after): this view shows people walking.
-    session.late.walks((id) => characters.isWalking(id));
+    // Whether somebody's last line is still to be read in a notice, or heard (person id → fn): sayEffect().
+    const heard = new Map();
+    // What waits for the end of somebody's walk or line (after): this view shows people walking.
+    session.late.walks((id) => characters.isBusy(id) || (heard.has(id) && heard.get(id)()));
 
     // The room keeps the keyboard once clicked into (keycapture.js): Space and Tab stay in the room, Escape or the hint's
     // button gives it back. The course index and block drawers close when it does, without changing their saved state.
@@ -4010,6 +4051,7 @@ const run = (p) => { // eslint-disable-line complexity
         sync: worldsync,
         root: () => current.handle.root,
         seated: () => seats.current() > 0,
+        size: () => canvas.getBoundingClientRect(),
         surfaces: () => obstacleMeshes().concat(physics.objects()),
         say: sayCarry,
         // The first pick-up of a thing counts as using it (a "pick up the bucket" task); a locked one stays put.
@@ -4967,10 +5009,14 @@ const run = (p) => { // eslint-disable-line complexity
         const holds = away !== null ? voices.call(effect, away) : null;
         if (seen) {
             // Said to screen readers there, with the speaker's name.
+            heard.set(String(effect.target), holds || (() => false));
             return;
         }
         // Too far off for a speech bubble, or in another room: the notice says who speaks.
-        notify(session.saidBy(effect.target, text), 'info', false, {story: true, holds: holds});
+        const unread = notify(session.saidBy(effect.target, text), 'info', false, {story: true, holds: holds});
+        if (effect.target) {
+            heard.set(String(effect.target), unread);
+        }
     };
 
     /**

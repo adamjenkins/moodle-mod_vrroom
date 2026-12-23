@@ -15,7 +15,7 @@
 
 /**
  * The rule editor's settings of people who walk (graph_validator::WALKS, WALKS_SLOWLY): whether a person who is moved walks
- * there, by which door one leaves or comes in, slowly or not, and what waits until somebody has arrived.
+ * there, by which door one leaves or comes in, slowly or not, and what waits until somebody has arrived or has said their line.
  *
  * @module     mod_vrroom/editor_walks-lazy
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -23,7 +23,7 @@
  */
 
 /** @var {string[]} The settings' strings. */
-export const WALK_STRINGS = ['logicarrived', 'logiccomesby', 'logiccomesbynone', 'logicleavesby',
+export const WALK_STRINGS = ['logicdoneby', 'logiccomesby', 'logiccomesbynone', 'logicleavesby',
     'logicleavesbynone', 'logicgoeson', 'logicslow', 'logicwalk', 'logicwalkplaces'];
 
 const list = (value) => (Array.isArray(value) ? value.filter((one) => one && typeof one === 'object') : []);
@@ -40,7 +40,7 @@ const roomOf = (doc, id) => list(doc && doc.scenes).find((scene) => list(scene.c
     || null;
 
 /**
- * Whom an action sends on a walk.
+ * Whom an action gives something to do that others can wait for: a walk, or a line to say.
  *
  * @param {Object} action
  * @returns {string} Their id, or ''
@@ -51,6 +51,9 @@ export const walkerOf = (action) => {
     }
     if (action.do === 'teleport') {
         return action.walk === true ? String(action.character || '') : '';
+    }
+    if (action.do === 'say') {
+        return String(action.character || '');
     }
     return (action.do === 'show' || action.do === 'hide') && action.by ? String(action.target || '') : '';
 };
@@ -108,7 +111,8 @@ export const walkFields = (doc, action, str) => {
 };
 
 /**
- * "When this person has arrived": those whom the actions before this one send on a walk. No setting when there are none.
+ * "When this person is done": those whom the actions before this one send on a walk or let say something. No setting when there
+ * are none.
  *
  * @param {Object} doc The document.
  * @param {Object[]} actions The rule's.
@@ -123,7 +127,7 @@ export const afterField = (doc, actions, index, str) => {
         return [];
     }
     const nameOf = (id) => named(list((roomOf(doc, id) || {}).characters).find((c) => String(c.id) === id) || {id: id});
-    return [{key: 'after', label: str.logicarrived, spec: {select: choice(str.logicnone,
+    return [{key: 'after', label: str.logicdoneby, spec: {select: choice(str.logicnone,
         [{label: '', options: walkers.map(nameOf)}], after)}}];
 };
 

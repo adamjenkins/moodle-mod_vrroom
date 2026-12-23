@@ -71,6 +71,8 @@ export const createAside = (stage, readingTime, onSay = () => null) => {
             }
         },
         speaker: () => (lines.length ? lines[0].person : null),
+        // Whether one of them has a line here, now or in a moment.
+        speaks: (person) => lines.some((one) => one.person === person),
         tick(nowms) {
             if (!lines.length) {
                 return;

@@ -34,11 +34,12 @@ import {lengthOf} from 'vrroomruntime_builtin/lead';
  * through a door (m), the longest way walked (m), how long one without a way waits to be out of sight (s), how far off a way
  * may end (m; the last stretch of a way out goes straight into the door), how long a way may take beyond its length (s),
  * how far from its direction somebody sets off (degrees; they turn first, and do not slide sideways), how near to their
- * place they come while someone stands on it (m), and how far before the door they stop while they still speak (m).
+ * place they come while someone stands on it (m), how far before the door they stop while they still speak (m),
+ * and how soon one without a way looks for one again (s).
  */
 export const FOOT = Object.freeze({hesitant: 0.6, slow: 1.2, fast: 2, soon: 14, step: 0.5, far: 40, unseen: 4,
     apart: 0.6, into: 1.7,
-    late: 20, turned: 40, beside: 1, says: 0.9});
+    late: 20, turned: 40, beside: 1, says: 0.9, again: 0.25});
 
 const flat = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
 
@@ -136,7 +137,8 @@ export const createOnFoot = (env) => {
     };
 
     /**
-     * One frame of somebody without a way: they change place while the visitor looks elsewhere, at the latest after a while.
+     * One frame of somebody without a way: they look for one again, and else change place while the visitor looks elsewhere, at
+     * the latest after a while.
      *
      * @param {Object} person
      * @param {Object} walk
@@ -144,6 +146,17 @@ export const createOnFoot = (env) => {
      */
     const jump = (person, walk, dt) => {
         walk.jump += dt;
+        walk.look += dt;
+        if (walk.look >= FOOT.again && !walk.path) {
+            // A door may have opened meanwhile.
+            const waited = walk.jump;
+            Object.assign(walk, {jump: null, look: 0});
+            plan(person, walk);
+            if (walk.jump === null) {
+                return;
+            }
+            walk.jump = waited;
+        }
         if (walk.jump >= FOOT.unseen || !(env.seen(person.at) || (!walk.leaves && env.seen(walk.goal)))) {
             end(person);
         }
@@ -247,7 +260,7 @@ export const createOnFoot = (env) => {
             person.walk = {home: how.home, goal: how.goal.slice(), leaves: !!how.leaves, comes: !!how.comes,
                 slow: !!how.slow, path: null, pace: 0,
                 left: 0, blocked: 0, walks: false, off: !!how.comes, fades: false,
-                near: false, jump: null, held: how.comes ? 0 : null};
+                near: false, jump: null, look: 0, held: how.comes ? 0 : null};
             env.pose(person);
             if (how.comes) {
                 enter(person, person.walk, 0);

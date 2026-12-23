@@ -53,7 +53,7 @@ export const readingMs = (text) => {
  *     least: ms each stands at least, while nothing else comes (0),
  *     stays: they stand until the next one comes,
  *     now() → ms, set(fn, ms), clear(timer): the clock, for tests}
- * @returns {Object} {say(text, options), close(text)}; options: story (a rule says it: it may wait; else it answers the visitor),
+ * @returns {Object} {say(text, options) → fn() → whether it still waits or is still to be read, close(text)}; options: story (a rule says it: it may wait; else it answers the visitor),
  *     sticky (stands until it is closed), holds() → whether a voice still says it; close() without a text closes them all
  */
 export const createNotices = (env) => {
@@ -63,6 +63,7 @@ export const createNotices = (env) => {
     let standing = [];
     let waiting = [];
     const isRead = (entry) => now() - entry.since >= entry.needs && !(entry.options.holds && entry.options.holds());
+    const unread = (entry) => () => waiting.includes(entry) || (standing.includes(entry) && !isRead(entry));
     const drop = (entry) => {
         clear(entry.timer);
         standing = standing.filter((other) => other !== entry);
@@ -119,7 +120,7 @@ export const createNotices = (env) => {
                 if (same) {
                     begin(same);
                 }
-                return;
+                return unread(same || waiting.find((entry) => entry.text === text));
             }
             const entry = {text: text, options: options, needs: readingMs(text), since: 0, timer: null, view: null};
             // What was read makes room; of what answers the visitor only the latest counts.
@@ -132,10 +133,11 @@ export const createNotices = (env) => {
                     watch(one, Math.max(0, one.needs - (now() - one.since)));
                 });
                 next();
-                return;
+                return unread(entry);
             }
             put(entry);
             arrange();
+            return unread(entry);
         },
 
         close(text) {

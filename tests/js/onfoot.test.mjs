@@ -621,3 +621,46 @@ test('a headset\'s ray meets them where they are seen on the way, takes one they
     assert.equal(bodies().length, 1, 'gone through the door: no aim any more');
     input.dispose();
 });
+
+// What the film of week 12's front door showed (2026-12-23).
+
+test('the door opens in the same moment: no way yet, and a moment later there is one: they walk out', async() => {
+    let shut = true;
+    const room = await roomOf([person('kai', [0, 0, -2])], {findPath: (from, to) => (shut ? null : {points: [from, to]})});
+    room.do([LEAVE], ['kai']);
+    room.until(() => false, 0.1);
+    shut = false;
+    let steps = 0;
+    let last = room.one('kai').at.slice();
+    const took = room.until(() => !room.c.isWalking('kai'), 20, () => {
+        const now = room.one('kai').at;
+        steps += room.seen('kai') && far(now, last) > 0.02 ? 1 : 0;
+        last = now.slice();
+    });
+    assert.ok(steps > 20 && took < 5, `${steps} steps, ${took} s`);
+});
+
+test('"after" waits for what somebody says, too, and then for what they say or where they go next', async() => {
+    const room = await roomOf([person('kai', [0, 0, -2])]);
+    assert.equal(room.c.isBusy('kai'), false);
+    room.c.warn('kai', 'Could you help us with something?', '');
+    room.until(() => false, 0.1);
+    assert.deepEqual([room.c.isBusy('kai'), room.c.isWalking('kai')], [true, false]);
+    const took = room.until(() => !room.c.isBusy('kai'), 30);
+    assert.ok(took > 2 && took < 15, `${took} s`);
+    room.do([WALK], [], {kai: 's-2'});
+    assert.equal(room.c.isBusy('kai'), true);
+    // Two lines of a talk between two people, and a walk after them.
+    const all = lateOf();
+    all.late.walks((id) => all.walking.has(id));
+    const say = (who, target) => ({do: 'say', target: who, text: target});
+    const kept = all.late.keep([say('kuba', 'a'), {...say('edith', 'b'), after: 'kuba'}, {...say('kuba', 'c'), after: 'edith'},
+        {do: 'hide', target: 'edith', by: 'd', after: 'kuba'}], SEEN);
+    assert.equal(kept.length, 1);
+    const next = (who) => {
+        all.walking = new Set([who]);
+        all.tick(1);
+        return all.did.splice(0);
+    };
+    assert.deepEqual([next('kuba'), next('edith'), next('kuba'), next('')], [[], ['edith'], ['kuba'], ['edith']]);
+});

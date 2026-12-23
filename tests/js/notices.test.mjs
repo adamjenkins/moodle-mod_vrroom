@@ -131,6 +131,22 @@ test('one that is spoken stays until the voice has ended', () => {
     assert.deepEqual(s.shown(), []);
 });
 
+test('what is to come after a line can ask whether it was read: not while it waits, nor while a voice says it', () => {
+    const s = stage();
+    let speaks = true;
+    const first = s.say('Sit down.', {story: true, holds: () => speaks});
+    s.say('One two three four five six seven.', {story: true});
+    const third = s.say('Kuba leaves.', {story: true});
+    s.run(3000);
+    assert.deepEqual([first(), third()], [true, true]);
+    speaks = false;
+    s.run(300);
+    assert.equal(first(), false);
+    assert.equal(third(), true, 'it stands, but only just');
+    s.run(6000);
+    assert.equal(third(), false);
+});
+
 test('the same words again stand once, for their time from then; closed by the visitor or taken back, they are gone', () => {
     const s = stage();
     s.say('This door is locked.');

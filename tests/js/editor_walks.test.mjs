@@ -94,7 +94,15 @@ test('what waits until somebody has arrived: whoever walks before it in the rule
     const waits = change({...actions[2], delay: 3}, 'after', 'kuba');
     assert.deepEqual(waits, {do: 'say', text: 'Gone.', after: 'kuba'});
     assert.deepEqual(valid(actions[0], waits), []);
-    assert.deepEqual(shown(afterField(DOC, [waits], 0, str)[0])[1], ['kuba'], 'the walk is deleted: the choice stays, to be changed');
+    assert.deepEqual(shown(afterField(DOC, [waits], 0, str)[0])[1], ['kuba'],
+        'the walk is deleted: the choice stays, to be changed');
+});
+
+test('what a person says can be waited for as well: a talk between two', () => {
+    const talk = [{do: 'say', character: 'kuba', text: 'Could you?'}, {do: 'say', character: 'mika', text: 'Of course.'},
+        {do: 'say', text: '...'}];
+    assert.deepEqual(talk.map(walkerOf), ['kuba', 'mika', '']);
+    assert.deepEqual(shown(afterField(DOC, talk, 2, str)[0])[0][1], ['', ['kuba', 'mika']]);
 });
 
 test('the story tells who walks, leaves and comes in', () => {
