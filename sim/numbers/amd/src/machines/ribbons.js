@@ -35,7 +35,7 @@ const TWELVE = 12;
 const RESTS = [{num: 0, den: 1}, {num: 1, den: 4}, {num: 1, den: 3}, {num: 1, den: 2}, {num: 2, den: 3}, {num: 3, den: 4},
     {num: 1, den: 1}];
 
-/** @var {number} This near to a rest a blind that is held already lies on it (a click one feels). */
+/** @var {number} This near to a rest a blind that is held is drawn on it, cuts and all; the hand keeps its own place. */
 const STICKY = 0.02;
 
 /** @var {number[]} The wheel's way round (in wholes) at each notch of the size slide, from below. */
@@ -79,33 +79,46 @@ export const named = (x) => RESTS.reduce((best, rest) =>
     (Math.abs(x - rest.num / rest.den) < Math.abs(x - best.num / best.den) ? rest : best));
 
 /**
- * Whether a blind lies on a rest.
+ * Whether a value is a rest (a slider, a job or a hand that let go has put it there).
  *
  * @param {number} x 0 to 1.
  * @returns {boolean}
  */
-const isResting = (x) => Math.abs(x - named(x).num / named(x).den) < 1e-3;
+const isRest = (x) => Math.abs(x - named(x).num / named(x).den) < 1e-3;
 
 /**
- * Where a blind may be: anywhere while a hand holds it, but on a rest near one, and never left on a twelfth that is none. The
- * engine settles a blind that is let go on the next twelfth, and a slider moves by twelfths: from a rest it goes on to the
- * next one that way, else to the rest nearest to where it was held.
+ * Where a blind is drawn: on a rest that is near, else where it is held.
+ *
+ * @param {number} x 0 to 1.
+ * @returns {number}
+ */
+const drawn = (x) => {
+    const near = named(x).num / named(x).den;
+    return Math.abs(x - near) <= STICKY ? near : x;
+};
+
+/**
+ * Where a blind may be: anywhere while a hand holds it, but never left on a twelfth that is no rest. What is given back here
+ * is where the hand goes on from, so a blind laid back would hold a slow hand fast; hence only two cases are touched. A
+ * slider (and a key) goes from a rest to the next twelfth: on to the next rest that way. A hand that lets go is settled by the
+ * engine on the nearest twelfth, written with six places (handles.js settled()), which a hand that moves never meets: to the
+ * rest nearest to where it was held.
  *
  * @param {number} x The value asked for.
  * @param {number|undefined} before The value before.
  * @returns {number}
  */
 const rested = (x, before) => {
-    const near = named(x).num / named(x).den;
-    if (Math.abs(x - near) <= STICKY) {
-        return near;
-    }
-    if (Math.abs(x * TWELVE - Math.round(x * TWELVE)) > 1e-5) {
+    const twelfth = Math.round(x * TWELVE) / TWELVE;
+    if (isRest(x) || Math.abs(x - twelfth) > 1e-5) {
         return x;
     }
-    if (before !== undefined && before !== x && isResting(before)) {
+    if (before !== undefined && before !== x && isRest(before)) {
         const on = RESTS.map((rest) => rest.num / rest.den).filter((rest) => (x > before ? rest > x : rest < x));
         return x > before ? Math.min(...on) : Math.max(...on);
+    }
+    if (Math.abs(x - Math.round(twelfth * 1e6) / 1e6) > 1e-9) {
+        return x;
     }
     const held = named(before === undefined ? x : before);
     return held.num / held.den;
@@ -565,9 +578,10 @@ export const create = (THREE, {parent, kit}) => {
     /**
      * Draw the windows.
      *
-     * @param {Object} v The values.
+     * @param {Object} values The values.
      */
-    const drawWindows = (v) => {
+    const drawWindows = (values) => {
+        const v = {across: drawn(values.across), up: drawn(values.up)};
         const a = named(v.across);
         const b = named(v.up);
         const side = PANE.side;
@@ -581,7 +595,7 @@ export const create = (THREE, {parent, kit}) => {
         glass[1].position.set(middle[0], PANE.sill + side * v.up / 2, 0.038);
         // Where both blinds rest their cuts run through the whole pane, and the crossing falls into panes one can count; on the
         // way it is one piece that grows.
-        const rests = [v.across, v.up].map(isResting);
+        const rests = [v.across, v.up].map(isRest);
         const cut = rests[0] && rests[1];
         cuts.count = 0;
         const [columns, rows] = cut ? [a.den, b.den] : [1, 1];

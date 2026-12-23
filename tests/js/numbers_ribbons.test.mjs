@@ -23,6 +23,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PARAMS, OUTPUTS, limit, measure, named, written} from '../../sim/numbers/amd/src/machines/ribbons.js';
+import {settled} from '../../runtime/builtin/amd/src/handles.js';
 
 const start = Object.fromEntries(PARAMS.map((p) => [p.id, p.start]));
 const of = (values) => measure({...start, ...values});
@@ -172,7 +173,7 @@ test('a blind comes to rest only at halves, thirds and quarters', () => {
     [[0.55, 0.5], [0.6, 2 / 3], [0.44, 0.5], [0.4, 1 / 3], [0.07, 0], [0.96, 1], [0.17, 0.25]].forEach(([held, rest]) => {
         ['across', 'up'].forEach((id) => {
             const before = limit({...start, [id]: held}, start);
-            const after = limit({...before, [id]: Math.round(held * 12) / 12}, before)[id];
+            const after = limit({...before, [id]: settled({min: 0, max: 1, grain: 1 / 12}, held)}, before)[id];
             assert.ok(near(after, rest), `${id} let go at ${held}: ${after}, not ${rest}`);
         });
     });
@@ -214,4 +215,13 @@ test('panes are cut only where both blinds rest; on the way the crossing is one 
     assert.equal(panes(0.58, 3 / 4), 1);
     assert.equal(panes(0.42, 0.56), 1);
     assert.equal(panes(0, 0.56), 0);
+});
+
+test('a hand that moves is never laid back, only a blind that is let go', () => {
+    let now = {...start, across: 0.25};
+    for (let k = 1; k <= 4000; k++) {
+        const wanted = 0.25 + k / 8000;
+        now = limit({...now, across: wanted}, now);
+        assert.ok(Math.abs(now.across - wanted) < 1e-9, `held at ${wanted}, laid to ${now.across}`);
+    }
 });
