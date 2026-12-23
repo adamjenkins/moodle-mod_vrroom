@@ -1800,6 +1800,10 @@ class Session {
         this.stopResume();
         this.stopTimer();
         this.stopMeters();
+        if (this.hasMeters()) {
+            // What the last step gave: a walk that ends with it has no next turn of the clock to show it.
+            this.emit({type: 'meters', meters: this.getMeters()});
+        }
         if (this.queue) {
             this.queue.flush();
         }
