@@ -1226,12 +1226,12 @@ const run = (p) => { // eslint-disable-line complexity
         const {width, height} = canvas.getBoundingClientRect();
         const near = nearSmall(THREE, ndc, {camera: camera, width: width, height: height, least: leastSize(), far: REACH,
             seen: (point) => {
-                const at = point.clone().project(camera);
-                raycaster.setFromCamera(new THREE.Vector2(at.x, at.y), camera);
-                raycaster.far = REACH * 2;
+                const eye = camera.getWorldPosition(new THREE.Vector3());
+                raycaster.set(eye, point.clone().sub(eye).normalize());
+                raycaster.far = eye.distanceTo(point);
                 const hit = raycaster.intersectObjects(current.handle.pickTargets(), true).find((h) => isShown(h.object)
                     && !h.object.isLine && !h.object.isLineSegments && !h.object.isSprite);
-                return !hit || hit.point.distanceTo(point) < 0.15 || hit.distance > camera.position.distanceTo(point);
+                return !hit || hit.point.distanceTo(point) < 0.15;
             }}, things);
         return near ? near.thing.item : null;
     };
