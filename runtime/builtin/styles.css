@@ -30,7 +30,8 @@
     width: 100%;
     height: 75vh;
     max-height: 720px;
-    min-height: 320px;
+    /* In a low window (a phone held across) no higher than what is left under the site's bar: its foot, where notices stand, is seen. */
+    min-height: max(240px, min(320px, calc(100vh - 4.75rem)));
     /* Clip, not hidden: focus moving into a panel must never scroll the stage under the room. */
     overflow: clip;
     background-color: #20242a;

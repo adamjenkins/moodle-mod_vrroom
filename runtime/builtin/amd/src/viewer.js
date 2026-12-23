@@ -3289,6 +3289,8 @@ const run = (p) => { // eslint-disable-line complexity
                 seat: tourride.riding() ? null : seats.meets(ndc),
             });
         },
+        // Whether their last line is still to be read in a notice, or their voice still to be heard.
+        heard: (id) => heard.has(id) && heard.get(id)(),
         follow: (id) => {
             leadfollow.start(id);
             canvas.focus({preventScroll: true});

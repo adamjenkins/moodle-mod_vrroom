@@ -496,6 +496,18 @@ test('a line said as they leave is seen and heard, whether it comes just before 
     assert.equal(text(before), 'See you there.');
 });
 
+test('a voice longer than the line stands to be read: they wait before the door until it has ended', async() => {
+    let voice = true;
+    const room = await roomOf([person('kai', [0, 0, -2])], {heard: (id) => id === 'kai' && voice});
+    room.do([LEAVE], ['kai']);
+    room.c.warn('kai', 'Go!', '');
+    room.until(() => false, 18);
+    assert.equal(room.c.isWalking('kai'), true, 'still there: he speaks');
+    voice = false;
+    const took = room.until(() => !room.c.isWalking('kai'), 10);
+    assert.ok(took < 4, `${took} s`);
+});
+
 test('a line longer than the way: they wait before the door until it is said, and only then step through', async() => {
     const room = await roomOf([person('kai', [-3, 0, -2.6])]);
     const long = 'I have to tell you something before I go through there. '.repeat(5);

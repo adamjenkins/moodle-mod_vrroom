@@ -782,6 +782,29 @@ const widthBeside = (w, h, stage, avoid) => {
     return free[1] - free[0] >= w + 2 * BUBBLE_GAP ? free : [0, stage.width];
 };
 
+/** @var {number} The narrowest the room's notices are still read well (px). */
+const NOTICES_LEAST = 200;
+
+/**
+ * The side the room's notices, at the foot of the picture, go to while somebody speaks: with more room beside the speaker; on a
+ * narrow stage, where the bubble itself reaches down to them, beside the bubble.
+ *
+ * @param {Object} stage {width, height} (px)
+ * @param {Object} body The speaker as seen {left, right, bottom}.
+ * @param {Object} box The bubble {left, right, bottom}.
+ * @returns {string} 'left', 'right', or '' when they are not in the way, or have nowhere to go
+ */
+export const noticesSide = (stage, body, box) => {
+    const {width, height} = stage;
+    const inMiddle = (one) => one.right > width / 2 - NOTICES / 2 && one.left < width / 2 + NOTICES / 2;
+    if (width >= 2 * NOTICES) {
+        const to = body.left > width - body.right ? 'left' : 'right';
+        return body.bottom >= height * 0.6 && inMiddle(body) ? to : '';
+    }
+    const side = box.left > width - box.right ? 'left' : 'right';
+    return box.bottom > height * 0.6 && inMiddle(box) && Math.max(box.left, width - box.right) >= NOTICES_LEAST ? side : '';
+};
+
 /**
  * Where a speech bubble goes, in the coordinates of the box it is positioned in: over the head, wholly inside that
  * box, and below (or else beside) anything it would cover of the toolbar, the task chip and the role card. It never
@@ -999,6 +1022,7 @@ export const bubbleCovers = (at, size, box) => box.right > box.left && box.botto
  *     condition facts now, for a conversation that starts by condition), voices (optional: voices.js createVoices(), which
  *     reads the script's lines aloud), thingBefore(ndc, along, at) (optional: whether a click meets something to use nearer than
  *     along (m), where that person stands),
+ *     reads the script's lines aloud), heard(id) (optional: whether that person's last line is still to be read or heard),
  *     fill(text) (optional: the room clock's
  *     {time:name} written out), showItem(itemid) (optional: a reply that shows an item was chosen; records "showed
  *     item <id>"), hint(text, dismissed) (optional: the room's own notice while a talk goes on, '' takes it away;
@@ -4115,7 +4139,7 @@ export const createCharacters = (THREE, env) => {
             person.avatar.group.visible = visible;
         },
         talks: (person) => !!open && open.person === person && !open.unasked && !person.hidden,
-        speaks: (person) => speaks(person),
+        speaks: (person) => speaks(person) || (typeof env.heard === 'function' && env.heard(String(person.data.id))),
         listen: (person, dt) => faceVisitor(person, dt),
         pose: pose,
         fade: (person, comes, seconds) => {
@@ -4379,21 +4403,20 @@ export const createCharacters = (THREE, env) => {
 
     /**
      * The room's notices, at the foot of the picture, make way for the one who speaks: to the side with more room, for as long
-     * as the bubble is open. On a narrow stage there is no side; they stay.
+     * as the bubble is open (noticesSide()).
      *
      * @param {Object|null} body The speaker as seen {left, right, bottom} (px in the stage), or null.
+     * @param {Object} box The bubble {left, right, bottom} there.
      */
-    const makeWay = (body) => {
+    const makeWay = (body, box) => {
         if (open.madeway || !body) {
             return;
         }
         open.madeway = true;
-        const {width, height} = env.stage.getBoundingClientRect();
-        const half = NOTICES / 2;
-        if (width < 2 * NOTICES || body.bottom < height * 0.6 || body.right < width / 2 - half || body.left > width / 2 + half) {
-            return;
+        const side = noticesSide(env.stage.getBoundingClientRect(), body, box);
+        if (side) {
+            env.stage.classList.add('vrroom-notices-' + side);
         }
-        env.stage.classList.add(body.left > width - body.right ? 'vrroom-notices-left' : 'vrroom-notices-right');
     };
 
     /**
@@ -5043,7 +5066,8 @@ export const createCharacters = (THREE, env) => {
                 }
                 const put = putBy(bubble, open.person);
                 talkbody = put.body ? [put.body] : [];
-                makeWay(put.body);
+                makeWay(put.body, {left: put.at.left - bubble.offsetWidth / 2, right: put.at.left + bubble.offsetWidth / 2,
+                    bottom: put.at.top});
                 pointTail(put);
             }
             aside.tick(nowms);

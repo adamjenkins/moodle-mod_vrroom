@@ -222,3 +222,21 @@ test('the numbers under the task chip stay readable while somebody speaks', () =
     const drawn = box(placeBubble({x: 400, y: 240, behind: false}, size, page, pills), size);
     pills.forEach((r) => assert.ok(!overlaps(drawn, r), `${JSON.stringify(drawn)} over ${JSON.stringify(r)}`));
 });
+
+test('the room\'s notices go beside the speaker; on a narrow stage beside the bubble that reaches down to them', () => {
+    const {noticesSide} = characters;
+    const wide = {width: 1138, height: 540};
+    const high = {left: 400, right: 750, bottom: 260};
+    // As before: the speaker's own body at the foot of a wide picture.
+    assert.equal(noticesSide(wide, {left: 480, right: 600, bottom: 520}, high), 'right');
+    assert.equal(noticesSide(wide, {left: 620, right: 740, bottom: 520}, high), 'left');
+    assert.equal(noticesSide(wide, {left: 480, right: 600, bottom: 300}, high), '', 'far off: over them');
+    assert.equal(noticesSide(wide, {left: 20, right: 140, bottom: 520}, high), '', 'not before them');
+    // Week 1 in a window of 740 x 360: Yuto's bubble lay over both notices.
+    const low = {width: 716, height: 288};
+    const yuto = {left: 290, right: 350, bottom: 250};
+    assert.equal(noticesSide(low, yuto, {left: 303, right: 655, bottom: 280}), 'left');
+    assert.equal(noticesSide(low, yuto, {left: 60, right: 412, bottom: 280}), 'right');
+    assert.equal(noticesSide(low, yuto, {left: 303, right: 655, bottom: 150}), '', 'the bubble ends above them');
+    assert.equal(noticesSide({width: 366, height: 560}, yuto, {left: 8, right: 358, bottom: 500}), '', 'a phone held upright: nowhere to go');
+});
