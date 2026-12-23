@@ -750,3 +750,54 @@ test('bug: seated in the follow view, the own chair\'s back never pulls the came
     const near = await frame(1, [chairback, box([6, 4, 0.2], [0, 2, 1.2])], 0);
     assert.ok(near < 1.2, 'a wall 1.2 m behind still brings the camera in: ' + near.toFixed(2));
 });
+
+test('bug: the whole avatar with a wall close behind never fills the view: see-through as it covers more, then hidden', async() => {
+    // The Element Hotel, flying at the start (2026-12-24): the cape, solid, from the top to the bottom of the view.
+    const shown = async(back, movement, aspect) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.7, 0.2), new THREE.MeshStandardMaterial());
+        const f = make({follow: 3, camera: new THREE.PerspectiveCamera(70, aspect, 0.05, 100)});
+        f.avatar.group.add(mesh);
+        f.state.movement = movement;
+        f.state.reduced = true;
+        // The wall's face this far behind the visitor; the camera stays 0.2 m off it.
+        f.state.obstacles = back ? [wall(back + 0.1)] : [];
+        f.view.update(1000);
+        await wait();
+        f.view.update(1016);
+        f.view.update(1032);
+        assert.equal(f.view.active(), true);
+        return f.avatar.group.visible ? mesh.material.opacity : 0;
+    };
+    for (const movement of ['walk', 'fly']) {
+        for (const aspect of [16 / 9, 844 / 390]) {
+            assert.equal(await shown(0, movement, aspect), 1, `${movement}: solid with room behind`);
+            assert.equal(await shown(2.4, movement, aspect), 1, `${movement}: solid from 2.2 m`);
+            assert.equal(await shown(0.9, movement, aspect), 0, `${movement}: hidden from 0.7 m, where it covers a third`);
+        }
+        const some = await shown(1.4, movement, 16 / 9);
+        assert.ok(some >= 0.3 && some < 0.9, `${movement}: see-through from 1.2 m, ${some}`);
+        // Upright, a phone's view is narrow: the same figure covers more of it.
+        assert.equal(await shown(1.4, movement, 390 / 844), 0, `${movement}: hidden from 1.2 m on an upright phone`);
+    }
+    // Flying through walls the walls fade and the camera stays out: its own ghost look, not this.
+    assert.equal(await shown(0.9, 'noclip', 16 / 9), 1);
+});
+
+test('bug: over the shoulder on an upright phone, a wall behind: the own avatar goes see-through as it covers more', async() => {
+    const shown = async(back) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.7, 0.2), new THREE.MeshStandardMaterial());
+        // The viewer's own view on a phone held upright, 390 x 844.
+        const f = make({follow: 1, camera: new THREE.PerspectiveCamera(110, 390 / 844, 0.05, 100)});
+        f.avatar.group.add(mesh);
+        Object.assign(f.state, {movement: 'fly', reduced: true, obstacles: back ? [wall(back + 0.1)] : []});
+        f.view.update(1000);
+        await wait();
+        f.view.update(1016);
+        f.view.update(1032);
+        return f.avatar.group.visible ? mesh.material.opacity : 0;
+    };
+    assert.equal(await shown(0), 1, 'solid with room behind');
+    assert.equal(await shown(2), 1, 'solid with a wall 2 m behind');
+    const some = await shown(1.5);
+    assert.ok(some >= 0.3 && some < 0.9, `see-through with a wall 1.5 m behind: ${some}`);
+});
