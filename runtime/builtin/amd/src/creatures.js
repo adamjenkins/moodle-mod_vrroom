@@ -54,6 +54,10 @@ import {createChaseWatch, chooseRefuge, creatureInstances, createStallWatch, dro
 
 /** @var {number[]} Heights (m) above its floor where an obstacle stops a cat: over a stair riser, under a table. */
 export const RAYS = [0.24, 0.32];
+/** @var {number} Nearer than this (m) to another animal an author's animal does not start. */
+const APART = 0.7;
+/** @var {Object} Where an animal put off the floor looks for one: rings step (m) apart up to far (m), round places in each. */
+const SETTLE = Object.freeze({step: 0.35, far: 7, round: 16});
 /** @var {number} Farther than this (m) from home, it goes home. */
 const HOME_FAR = 15;
 /** @var {number} Highest step (m) between neighbouring nodes of the cat's grid. */
@@ -381,6 +385,44 @@ export const createCreatures = (THREE, env) => {
                 room.levels.push(y);
             }
         });
+    };
+
+    /**
+     * Whether a creature may stand at a point: free floor, and no other animal (or its stand) within APART.
+     *
+     * @param {Object} c The creature.
+     * @param {number[]} p [x, y, z]
+     * @returns {boolean}
+     */
+    const standsAt = (c, p) => nav.freeAt(p) && !creatures.some((o) => o !== c && (o.perch || o.def.index < c.def.index)
+        && Math.hypot(o.position[0] - p[0], o.position[2] - p[2]) < APART);
+
+    /**
+     * An author's animal put where it cannot stand (in a fountain, in a table, in another animal or its stand) starts
+     * from the nearest place where it can, and calls that its home: from the first one it had no way to anywhere. Once.
+     *
+     * @param {Object} c The creature.
+     */
+    const settle = (c) => {
+        c.settled = true;
+        const home = c.position;
+        if (!c.def.own || c.perch || standsAt(c, home)) {
+            return;
+        }
+        const count = Math.round(SETTLE.far / SETTLE.step) * SETTLE.round;
+        for (let i = SETTLE.round; i < count; i++) {
+            const r = Math.floor(i / SETTLE.round) * SETTLE.step;
+            const a = i / SETTLE.round * Math.PI * 2;
+            const x = home[0] + Math.sin(a) * r;
+            const z = home[2] + Math.cos(a) * r;
+            const y = floorAt(x, z, home[1]);
+            if (y !== null && onLevel(y) && standsAt(c, [x, y, z])) {
+                c.position = [x, y, z];
+                c.def.home = c.position.slice();
+                place(c);
+                return;
+            }
+        }
     };
 
     /**
@@ -1319,6 +1361,9 @@ export const createCreatures = (THREE, env) => {
             const people = ready && typeof env.people === 'function' ? env.people() : [];
             // Less motion wanted, and nobody else there to see them go about: they rest.
             const resting = less && people.length < 2;
+            if (ready) {
+                creatures.filter((c) => !c.settled).forEach(settle);
+            }
             creatures.forEach((c) => {
                 c.clock += dt;
                 // Chased: run (not from a perch, where nobody can reach it, and not while already running).
