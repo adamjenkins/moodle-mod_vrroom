@@ -4570,6 +4570,11 @@ const run = (p) => { // eslint-disable-line complexity
                 const env = current.handle.environment;
                 return env && !env.panorama && env.group ? [env.group] : [];
             },
+            // A prop is only to be looked at; everything else pointed at does something.
+            usable: (object) => {
+                const found = current.handle.findPickable(object);
+                return !found || found.kind === 'interactable';
+            },
             // What stops the walker ends a jump too, when it is as high as one is: a wall, a shut door.
             getWalls: () => obstacleMeshes(),
             walk: () => currentWalk(),

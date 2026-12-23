@@ -360,20 +360,22 @@ test('The reply a ray points at is lit up, that one only, and not once the ray h
  * A hand of a visitor in a headset among people, with the real ray (xrinput.js).
  *
  * @param {Object} r room()
+ * @param {Object[]} [things] What else can be pointed at.
+ * @param {Object} [more] More of the ray's options.
  * @returns {Object} {aim(point) (what it points at now), pull(), dispose()}
  */
-const hand = (r) => {
+const hand = (r, things = [], more = {}) => {
     const controllers = [new THREE.Group(), new THREE.Group()];
     let pointed = [];
     const input = createXrInput(THREE, {xr: {getController: (i) => controllers[i], getControllerGrip: () => new THREE.Group(),
         getHand: () => new THREE.Group(), getCamera: () => new THREE.PerspectiveCamera()}}, new THREE.Group(), {
-        getTargets: () => r.c.rayTargets().concat(r.talk.getTargets()), getBlockers: () => [], teleportAllowed: () => false,
+        getTargets: () => r.c.rayTargets().concat(r.talk.getTargets(), things), getBlockers: () => [], teleportAllowed: () => false,
         onSelect: (object) => r.talk.select(object) || r.c.selectRay(object), onPoint: (objects) => {
             pointed = objects;
             if (r.c.point) {
                 r.c.point(objects);
             }
-        }});
+        }, ...more});
     controllers[0].position.set(0, 1.2, 0);
     controllers[0].dispatchEvent({type: 'connected', data: {targetRayMode: 'tracked-pointer', handedness: 'right'}});
     return {aim: (point) => {
@@ -454,4 +456,27 @@ test('bug: a reply on the panel is taken though the ray brushes somebody who sit
     assert.deepEqual(r.recorded, ['kuba', 'kuba-Left']);
     assert.equal(met, reply);
     assert.equal(r.talk.isOpen(), false, 'the reply ended the talk');
+});
+
+test('bug: a door or a thing the ray really meets goes before somebody it only brushes, a piece of scenery and the wall do not', async() => {
+    const met = async(off, usable, blocks = false) => {
+        const r = await room([person('leonardo', [off, 0, -1.5])]);
+        const thing = new THREE.Mesh(new THREE.BoxGeometry(1, 2, 0.1), new THREE.MeshBasicMaterial());
+        thing.position.set(0, 1, -3);
+        thing.updateMatrixWorld(true);
+        let taken = null;
+        const right = hand(r, blocks ? [] : [thing], {usable: (object) => usable && object === thing,
+            getBlockers: () => (blocks ? [thing] : []), onSelect: (object) => {
+                taken = object;
+            }});
+        const shown = right.aim([0, 1.2, -3]);
+        right.pull();
+        right.dispose();
+        assert.equal(shown, taken, 'the dot is on what the trigger takes');
+        return taken === thing ? 'thing' : taken.name;
+    };
+    assert.equal(await met(0.24, true), 'thing');
+    assert.equal(await met(0.05, true), 'vrroom-raybody', 'he himself is before it');
+    assert.equal(await met(0.24, false), 'vrroom-raybody', 'scenery');
+    assert.equal(await met(0.24, true, true), 'vrroom-raybody', 'the room itself');
 });

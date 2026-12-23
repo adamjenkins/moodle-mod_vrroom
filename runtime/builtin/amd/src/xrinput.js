@@ -183,7 +183,7 @@ export const sceneryOf = (doc, graph) => {
  * inputsource); onDisconnect(handedness);
  * walk() → the room's walk API or null (environment.createWalk); getBlockers() → Object3D[] that stop
  * a select ray and give headroom (the room model), tested on select only; getWalls() → Object3D[] that end a jump
- * (arcwall.js); movement() → 'walk', 'fly'
+ * (arcwall.js); usable(object3d) → whether a trigger does something with it, not only scenery; movement() → 'walk', 'fly'
  * or 'noclip'; scenery() → Object3D[] among the targets that are only there to be seen: a ray goes through them;
  * onFlyToggle() (the B or Y button was pressed). While flying, the left stick flies along
  * the left controller's pointing direction, the right stick's y flies up and down, its x snap-turns.
@@ -248,9 +248,23 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         raycaster.camera = camera || renderer.xr.getCamera();
     };
 
+    // Whether a trigger does something with it (options.usable); the room itself (getBlockers) never.
+    const isUsable = (object) => {
+        if (typeof object.userData.vrroomPanelAction === 'string') {
+            return true;
+        }
+        const blockers = getBlockers();
+        for (let o = object; o; o = o.parent) {
+            if (blockers.includes(o)) {
+                return false;
+            }
+        }
+        return typeof options.usable === 'function' && options.usable(object);
+    };
+
     // Of people the ray meets one behind the other: the first it is really held at, else the one it passes nearest to. Their bodies
-    // for the ray are wide (userData.vrroomWide), so that one still hits them from afar; but a panel behind them, which the ray
-    // really meets, goes before somebody it only brushes: its buttons can be seen past them.
+    // for the ray are wide (userData.vrroomWide), so that one still hits them from afar; but what the ray really meets
+    // behind them goes before somebody it only brushes, when it can be used: a panel's button, a door, a thing.
     const heldAt = (hits, behind) => {
         const {origin, direction} = raycaster.ray;
         const level = Math.hypot(direction.x, direction.z) || 1;
@@ -258,8 +272,8 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             middle.setFromMatrixPosition(hit.object.matrixWorld).sub(origin);
             return Math.abs(middle.x * direction.z - middle.z * direction.x) / level;
         };
-        const panel = behind && behind.object.userData.vrroomPanelAction ? behind : null;
-        return hits.find((hit) => beside(hit) <= FIGURE) || panel
+        const met = behind && isUsable(behind.object) ? behind : null;
+        return hits.find((hit) => beside(hit) <= FIGURE) || met
             || hits.reduce((best, hit) => (beside(hit) < beside(best) ? hit : best));
     };
 
