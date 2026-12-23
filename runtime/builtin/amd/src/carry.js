@@ -44,6 +44,7 @@
  */
 
 import {leastSize, nearSmall} from 'vrroomruntime_builtin/leastsize';
+import {UPRIGHT, boxReach, snapSquare} from 'vrroomruntime_builtin/physics';
 import {isDecal} from 'vrroomruntime_builtin/util';
 
 /** @var {number} How far (m) from the head a standing visitor reaches. */
@@ -58,6 +59,8 @@ const HOLD_BELOW = 0.25;
 const KEY_CONE = 30;
 /** @var {number} How far (m) ahead X puts a thing down. */
 const PUT_AHEAD = 0.9;
+/** @var {number} How far (m) from a wall nearer than that X puts it. */
+const WALL_CLEAR = 0.005;
 /** @var {number} A headset hand letting go of a calm thing this close (m) above a surface puts it there (not drops). */
 export const PLACE_NEAR = 0.05;
 /** @var {number} Slower than this (m/s), a headset hand letting go near a surface places; faster, it throws. */
@@ -375,7 +378,7 @@ export const createCarry = (THREE, o) => {
      * The point on a surface under a point of the view (not the held thing), or null.
      *
      * @param {Object} ndc {x, y}
-     * @returns {number[]|null}
+     * @returns {Object|null} firstSurface()'s
      */
     const surfaceAt = (ndc) => {
         raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), o.camera);
@@ -384,9 +387,10 @@ export const createCarry = (THREE, o) => {
     };
 
     /**
-     * The first surface the raycaster meets that is not a held thing, as a point.
+     * The first surface the raycaster meets that is not a held thing.
      *
-     * @returns {number[]|null}
+     * @returns {Object|null} {point: [x, y, z], normal: [x, y, z] its direction there, towards where it is seen from (null: not
+     *     known), object: the Object3D}
      */
     const firstSurface = () => {
         const heldobjects = [held, other].filter(Boolean).map((h) => (o.physics.get(h.key) || {}).object).filter(Boolean);
@@ -406,15 +410,28 @@ export const createCarry = (THREE, o) => {
         if (!hit) {
             return null;
         }
-        const point = local(hit.point.clone());
-        return [point.x, point.y, point.z];
+        let normal = null;
+        if (hit.face) {
+            const m = hit.object.matrixWorld.clone();
+            if (hit.object.isInstancedMesh && typeof hit.instanceId === 'number') {
+                const one = new THREE.Matrix4();
+                hit.object.getMatrixAt(hit.instanceId, one);
+                m.multiply(one);
+            }
+            normal = hit.face.normal.clone().applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(m));
+            if (normal.dot(raycaster.ray.direction) > 0) {
+                normal.negate();
+            }
+            normal = localDirection(normal).toArray();
+        }
+        return {point: local(hit.point.clone()).toArray(), normal: normal, object: hit.object};
     };
 
     /**
      * The surface point just below what a headset hand holds, when a calm thing is let go there gently: within PLACE_NEAR
      * of its lowest point and slower than PLACE_SPEED. Else null (it is dropped or thrown).
      *
-     * @returns {number[]|null}
+     * @returns {Object|null} firstSurface()'s
      */
     const placeBelow = () => {
         const body = o.physics.get(held.key);
@@ -434,6 +451,77 @@ export const createCarry = (THREE, o) => {
         raycaster.set(at, new THREE.Vector3(0, -1, 0));
         raycaster.far = -low + PLACE_NEAR;
         return firstSurface();
+    };
+
+    /**
+     * The upright surface of the room that what is held reaches into, seen from the head: let go there, it would be stuck
+     * in the wall. Not a thing's that can be picked up (the engine parts two of those), and not when it is thrown away
+     * from the wall.
+     *
+     * @returns {Object|null} {point: [x, y, z] on the surface, level with its lowest point, normal: [x, y, z]}
+     */
+    const wallInto = () => {
+        const body = o.physics.get(held.key);
+        if (!body || !body.object || !body.box || typeof o.surfaces !== 'function') {
+            return null;
+        }
+        const eye = o.camera.getWorldPosition(new THREE.Vector3());
+        const way = body.object.localToWorld(body.box.getCenter(new THREE.Vector3())).sub(eye);
+        const far = way.length() + body.box.getSize(new THREE.Vector3()).length() / 2;
+        raycaster.set(eye, way.normalize());
+        raycaster.far = far;
+        const hit = firstSurface();
+        const on = hit ? o.physics.get(o.physics.keyOf(hit.object)) : null;
+        if (!hit || !hit.normal || Math.abs(hit.normal[1]) >= UPRIGHT || (on && on.carry)) {
+            return null;
+        }
+        const n = new THREE.Vector3(...hit.normal);
+        // Physics' positions and turns are in the room's frame, as the point and the direction are.
+        const p = body.object.position;
+        const q = body.object.quaternion;
+        const before = p.clone().sub(new THREE.Vector3(...hit.point)).dot(n);
+        const v = localDirection(new THREE.Vector3(...held.velocity), false);
+        if (before + boxReach(THREE, body.box, q, n)[0] >= 0 || (v.length() >= PLACE_SPEED && v.dot(n) > 0)) {
+            return null;
+        }
+        const at = p.clone().addScaledVector(n, -before);
+        at.y = p.y + boxReach(THREE, body.box, q, new THREE.Vector3(0, 1, 0))[0];
+        return {point: at.toArray(), normal: hit.normal};
+    };
+
+    /**
+     * How what is held is let go of to fall: with a speed, or, where it reaches into a wall, before the wall.
+     *
+     * @returns {Object} release()'s how
+     */
+    const falling = () => {
+        const wall = wallInto();
+        return wall ? {put: wall.point, normal: wall.normal}
+            : {velocity: localDirection(new THREE.Vector3(...held.velocity), false).toArray()};
+    };
+
+    /**
+     * How far ahead of the eye X puts what is held down: PUT_AHEAD, or less where a wall is nearer.
+     *
+     * @param {Object} eye THREE.Vector3
+     * @param {Object} ahead THREE.Vector3, level
+     * @returns {Object} THREE.Vector3, where to look down from
+     */
+    const putFrom = (eye, ahead) => {
+        const far = Math.min(PUT_AHEAD, reach());
+        raycaster.set(eye, ahead);
+        raycaster.far = far;
+        const wall = firstSurface();
+        const body = o.physics.get(held.key);
+        const from = eye.clone().addScaledVector(ahead, far);
+        if (!wall || !wall.normal || Math.abs(wall.normal[1]) >= UPRIGHT || !body || !body.box) {
+            return from;
+        }
+        // Clear of the wall, turned as it will lie.
+        const n = new THREE.Vector3(...wall.normal);
+        const q = body.calm ? snapSquare(THREE, body.object.quaternion, 180) : body.object.quaternion;
+        const at = new THREE.Vector3(...wall.point).addScaledVector(n, WALL_CLEAR - boxReach(THREE, body.box, q, n)[0]);
+        return typeof o.root === 'function' && o.root() ? o.root().localToWorld(at) : at;
     };
 
     /**
@@ -704,12 +792,11 @@ export const createCarry = (THREE, o) => {
             // On the surface ahead and below.
             const eye = o.camera.getWorldPosition(new THREE.Vector3());
             const ahead = o.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
-            const from = eye.clone().addScaledVector(ahead, Math.min(PUT_AHEAD, reach()));
-            raycaster.set(from, new THREE.Vector3(0, -1, 0));
+            raycaster.set(putFrom(eye, ahead), new THREE.Vector3(0, -1, 0));
             raycaster.far = 3;
-            const point = firstSurface();
-            if (point) {
-                api.put(point);
+            const surface = firstSurface();
+            if (surface) {
+                api.put(surface.point, false, surface.normal);
             } else {
                 api.drop();
             }
@@ -780,9 +867,9 @@ export const createCarry = (THREE, o) => {
                 }
             }
             if (held && !held.hand) {
-                const point = surfaceAt(ndc);
-                if (point) {
-                    api.put(point, !!ndc.alt);
+                const surface = surfaceAt(ndc);
+                if (surface) {
+                    api.put(surface.point, !!ndc.alt, surface.normal);
                 } else {
                     api.drop();
                 }
@@ -1117,15 +1204,16 @@ export const createCarry = (THREE, o) => {
             }
             if (held && held.hand === controller) {
                 const key = held.key;
-                const below = placeBelow();
+                // In a wall it is left before the wall, even with a top close below.
+                const how = falling();
+                const below = how.put ? null : placeBelow();
                 if (below) {
-                    api.put(below);
+                    api.put(below.point, false, below.normal);
                     return;
                 }
-                const v = localDirection(new THREE.Vector3(...held.velocity), false).toArray();
                 held = nextHeld();
                 showBar();
-                o.sync.release(key, {velocity: v});
+                o.sync.release(key, how);
                 letGoOf(key);
             }
         },
@@ -1135,15 +1223,17 @@ export const createCarry = (THREE, o) => {
          *
          * @param {number[]} point
          * @param {boolean} [free] Exactly there (Alt), not against a calm thing near it.
+         * @param {number[]|null} [normal] The surface's direction there: on an upright one it is put clear of it.
          */
-        put(point, free = false) {
+        put(point, free = false, normal = null) {
             if (!held) {
                 return;
             }
             const key = held.key;
             held = nextHeld();
             showBar();
-            o.sync.release(key, free ? {put: point, free: true} : {put: point});
+            const how = free ? {put: point, free: true} : {put: point};
+            o.sync.release(key, normal && normal[1] < UPRIGHT ? Object.assign(how, {normal: normal}) : how);
             letGoOf(key);
             o.say('carryput');
         },
@@ -1157,10 +1247,10 @@ export const createCarry = (THREE, o) => {
             }
             const key = held.key;
             // With the speed the view gave it: a quick flick throws.
-            const v = localDirection(new THREE.Vector3(...held.velocity), false).toArray();
+            const how = falling();
             held = nextHeld();
             showBar();
-            o.sync.release(key, {velocity: v});
+            o.sync.release(key, how);
             letGoOf(key);
             o.say('carrydropped');
         },

@@ -258,6 +258,27 @@ const EDGE_STEP = 0.005;
 /** @var {number} How far (m) above the top of a thing a put-down point may be and still count as on it. */
 const ON_TOP = 0.004;
 
+/** @var {number} A surface whose direction goes up less than this is upright (70 degrees steep or more): nothing lies on it. */
+export const UPRIGHT = 0.34;
+
+/** @var {number} How far (m) before an upright surface a thing is put. */
+const UPRIGHT_GAP = 0.002;
+
+/** @var {number} An upright face whose top is within this (m) above the point put at is a lip: what is put goes on the top. */
+const LIP_UP = 0.06;
+
+/** @var {number} A top behind a lip lies at most this far (m) below the point put at (a tray's floor behind its rim). */
+const LIP_DOWN = 0.03;
+
+/** @var {number} Behind a lip, a top is looked for this much (m) further in than the thing is deep. */
+const LIP_DEEP = 0.1;
+
+/** @var {number} And at every this many metres. */
+const LIP_STEP = 0.0025;
+
+/** @var {number} In how many steps a place is looked for down an upright surface, from a thing's foot to its top at the point. */
+const DOWN_STEPS = 10;
+
 /**
  * @var {number} A thing slid across a top (slide()) is tested for walls with its shape raised this much (m): a step no
  *      higher than EDGE_STEP (a felt mat) is slid over, not stopped at, as a mat is not an edge.
@@ -314,6 +335,38 @@ const turnedBox = (THREE, box, q) => {
     [box.min.x, box.max.x].forEach((x) => [box.min.y, box.max.y].forEach((y) => [box.min.z, box.max.z]
         .forEach((z) => out.expandByPoint(new THREE.Vector3(x, y, z).applyQuaternion(q)))));
     return out;
+};
+
+/**
+ * The least and the most a box (in its thing's own frame), turned by q, reaches along a direction from the thing's origin.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} box THREE.Box3
+ * @param {Object} q THREE.Quaternion
+ * @param {Object} along THREE.Vector3
+ * @returns {number[]} [least, most]
+ */
+export const boxReach = (THREE, box, q, along) => {
+    const out = [Infinity, -Infinity];
+    [box.min.x, box.max.x].forEach((x) => [box.min.y, box.max.y].forEach((y) => [box.min.z, box.max.z].forEach((z) => {
+        const d = new THREE.Vector3(x, y, z).applyQuaternion(q).dot(along);
+        out[0] = Math.min(out[0], d);
+        out[1] = Math.max(out[1], d);
+    })));
+    return out;
+};
+
+/**
+ * The turn nearest to how a thing is held that is square to an upright surface: a side of it flat against the surface.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} q THREE.Quaternion as held
+ * @param {Object} out THREE.Vector3, level, away from the surface
+ * @returns {Object} THREE.Quaternion
+ */
+export const flatAgainst = (THREE, q, out) => {
+    const frame = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(out.x, out.z));
+    return frame.clone().multiply(snapSquare(THREE, frame.clone().invert().multiply(q).normalize(), 180)).normalize();
 };
 
 /** @var {number} A fixed thing whose box is within this many metres of a put-down point may be set against. */
@@ -987,6 +1040,182 @@ export const createPhysics = (THREE, options = {}) => {
             return whole.intersectsShape(at, turn, new R.Cuboid(oh.x, oh.y, oh.z), {x: oc.x, y: oc.y, z: oc.z},
                 {x: oq.x, y: oq.y, z: oq.z, w: oq.w});
         });
+    };
+
+    /**
+     * Where a thing put down on a level (or sloping) surface rests: its lowest point on it, and a snapping one set against
+     * what is near and along the edge of the top.
+     *
+     * @param {Object} e Its entry.
+     * @param {Object} turn THREE.Quaternion, as it will rest.
+     * @param {Object} asheld THREE.Quaternion, as it was held.
+     * @param {Object} point THREE.Vector3 on the surface.
+     * @param {boolean} free Exactly there (Alt).
+     * @returns {Object} {p: THREE.Vector3, q: THREE.Quaternion, against: whether it was set against something}
+     */
+    const onTheTop = (e, turn, asheld, point, free) => {
+        const q = turn.clone();
+        // The lowest point of its box, turned as it will rest, goes on the surface.
+        const p = new THREE.Vector3(point.x, point.y - boxReach(THREE, e.box, q, new THREE.Vector3(0, 1, 0))[0] + 0.002,
+            point.z);
+        if (!e.settings.snap || free) {
+            return {p: p, q: q, against: false};
+        }
+        // Near another calm thing or a fixed one (a tray wall), a snapping one is set against it as a hand would
+        // (not with Alt).
+        const near = Array.from(bodies.values())
+            .filter((o) => o !== e && o.settings.calm && !o.holder && o.object.visible !== false
+                && o.object.position.distanceTo(point) < 0.3)
+            .sort((a, b) => a.object.position.distanceTo(point) - b.object.position.distanceTo(point))
+            .map((o) => ({box: o.box, p: o.object.position.clone(), q: o.object.quaternion.clone()}));
+        // Then the fixed things it may be set against (a tray's wall), by how near their sides are: a long
+        // wall's middle may be far from where a rod is put beside its end.
+        Array.from(bodies.values())
+            .filter((o) => o.settings.body === 'fixed' && o.object.visible !== false)
+            .map((o) => ({o: o, d: boxDistance(THREE, o.box, o.object.position, o.object.quaternion, point)}))
+            .filter((f) => f.d < FIXED_NEAR)
+            .sort((a, b) => a.d - b.d)
+            .forEach((f) => near.push({box: f.o.box, p: f.o.object.position.clone(),
+                q: f.o.object.quaternion.clone(), fixed: true}));
+        const placed = placeAgainst(THREE, {box: e.box, q: asheld}, near, point);
+        if (placed) {
+            p.copy(placed.p);
+            q.copy(placed.q);
+        }
+        // Then the edge of the top it is on: along it and flush (alone), or only back on the top (set
+        // against another thing, which keeps its turn and place unless it would hang over the edge).
+        const top = (x, z) => onTopAt(x, z, point.y);
+        const edged = alongEdge(THREE, e.box, q, [p.x, p.z], top, placed ? {keep: true} : {held: asheld});
+        if (edged) {
+            p.x = edged.x;
+            p.z = edged.z;
+            q.copy(edged.q);
+        }
+        return {p: p, q: q, against: !!placed};
+    };
+
+    /**
+     * Whether a thing at a pose is in nothing: not the room, not a fixed thing, not another lying free.
+     *
+     * @param {Object} e Its entry.
+     * @param {Object} p THREE.Vector3
+     * @param {Object} q THREE.Quaternion
+     * @param {Object[]} list walls()
+     * @returns {boolean}
+     */
+    const freeAt = (e, p, q, list) => slideClear(e, p, q, list, false, 0) && slideClear(e, p, q, list, true, 0);
+
+    /**
+     * The point to put a thing on when an upright face was only the lip of a top (a ledge's rim, a table's edge): on the
+     * first level part behind the lip that is as deep as the thing, back against what stands behind it, else at its front.
+     *
+     * @param {Object} e Its entry.
+     * @param {Object} q THREE.Quaternion, as it will rest.
+     * @param {Object} point THREE.Vector3 on the face.
+     * @param {Object} out THREE.Vector3, level, away from the face.
+     * @returns {Object|null} THREE.Vector3, or null: no such top (a wall)
+     */
+    const topBehind = (e, q, point, out) => {
+        const [least, most] = boxReach(THREE, e.box, q, out);
+        const solid = (from, to, far) => world.castRay(new R.Ray(from, to), far, true, undefined, undefined, undefined, undefined,
+            (c) => !c.isSensor() && (!c.parent() || c.parent().isFixed()));
+        // How far in there is room above the lip.
+        const from = point.clone().addScaledVector(out, UPRIGHT_GAP);
+        from.y += LIP_UP;
+        const deep = most - least + LIP_DEEP;
+        const back = solid({x: from.x, y: from.y, z: from.z}, {x: -out.x, y: 0, z: -out.z}, deep + UPRIGHT_GAP);
+        const end = back ? back.timeOfImpact - UPRIGHT_GAP : deep;
+        const need = most - least + 2 * UPRIGHT_GAP;
+        let flat = null;
+        for (let d = LIP_STEP / 2; d < end; d += LIP_STEP) {
+            const hit = solid({x: point.x - out.x * d, y: from.y, z: point.z - out.z * d}, {x: 0, y: -1, z: 0}, LIP_UP + LIP_DOWN);
+            const y = hit ? from.y - hit.timeOfImpact : null;
+            if (flat && y !== null && Math.abs(y - flat.y) <= EDGE_STEP) {
+                flat.to = Math.min(end, d + LIP_STEP / 2);
+            } else if (flat && flat.to - flat.from >= need) {
+                break;
+            } else {
+                flat = y === null ? null : {y: y, from: d - LIP_STEP / 2, to: d + LIP_STEP / 2};
+            }
+        }
+        if (!flat || flat.to - flat.from < need) {
+            return null;
+        }
+        // The way in of the thing's origin.
+        const inward = back && end - flat.to < LIP_STEP ? flat.to - UPRIGHT_GAP + least : flat.from + UPRIGHT_GAP + most;
+        return new THREE.Vector3(point.x - out.x * inward, flat.y, point.z - out.z * inward);
+    };
+
+    /**
+     * Where a thing put on an upright surface (or an underside) is let go of: just clear of it, its lowest point at the
+     * point; where something is in the way there (a shelf above, another thing on the wall), lower, down to its top at the
+     * point, or a half width to a side. Then it falls or stays, as what is under it has it.
+     *
+     * @param {Object} e Its entry.
+     * @param {Object} q THREE.Quaternion, as it will be put.
+     * @param {Object} point THREE.Vector3 on the surface.
+     * @param {Object} n THREE.Vector3, the surface's direction.
+     * @param {Object} out THREE.Vector3, the way it is moved clear.
+     * @param {Object[]} list walls()
+     * @returns {Object} {p: THREE.Vector3, q: THREE.Quaternion}
+     */
+    const before = (e, q, point, n, out, list) => {
+        const [low, high] = boxReach(THREE, e.box, q, new THREE.Vector3(0, 1, 0));
+        const across = new THREE.Vector3(out.z, 0, -out.x);
+        const [left, right] = boxReach(THREE, e.box, q, across);
+        const near = boxReach(THREE, e.box, q, n)[0];
+        const poses = [];
+        [0, -left, -right].forEach((aside) => {
+            for (let i = 0; i <= DOWN_STEPS; i++) {
+                const p = point.clone().addScaledVector(across, aside);
+                p.y += UPRIGHT_GAP - low - (high - low + 2 * UPRIGHT_GAP) * i / DOWN_STEPS;
+                // So far out that its nearest corner is before the surface (which may lean).
+                const into = UPRIGHT_GAP - near - p.clone().sub(point).dot(n);
+                poses.push(p.addScaledVector(out, into / out.dot(n)));
+            }
+        });
+        return {p: poses.find((p) => freeAt(e, p, q, list)) || poses[0], q: q};
+    };
+
+    /**
+     * Where a thing let go of at a surface point rests or starts to fall from (release()'s put).
+     *
+     * @param {Object} e Its entry.
+     * @param {Object} q THREE.Quaternion, as it would rest on a level surface.
+     * @param {Object} asheld THREE.Quaternion, as it was held.
+     * @param {Object} how release()'s: {put, normal, free}
+     * @returns {Object} {p: THREE.Vector3, q: THREE.Quaternion}
+     */
+    const restingAt = (e, q, asheld, how) => {
+        const point = new THREE.Vector3(...how.put);
+        const n = Array.isArray(how.normal) && how.normal.length === 3 ? new THREE.Vector3(...how.normal).normalize() : null;
+        if (!n || n.y >= UPRIGHT || n.lengthSq() < 0.5 || !world || typeof R.Cuboid !== 'function') {
+            return onTheTop(e, q, asheld, point, !!how.free);
+        }
+        const list = walls();
+        // The thing whose side it is, if it is not the room's.
+        const thing = Array.from(bodies.values()).find((o) => o !== e && !o.holder && o.object.visible !== false
+            && boxDistance(THREE, o.box, o.object.position, o.object.quaternion, point) < UPRIGHT_GAP);
+        if (e.settings.snap && !how.free) {
+            // A rod clicked against a rod's side, or a tray's wall: set against it as ever.
+            const set = onTheTop(e, q, asheld, point, false);
+            if (set.against && (thing || freeAt(e, set.p, set.q, list))) {
+                return set;
+            }
+        }
+        if (n.y <= -UPRIGHT) {
+            return before(e, q, point, n, n, list);
+        }
+        const out = n.clone().setY(0).normalize();
+        const flat = e.settings.calm ? flatAgainst(THREE, asheld, out) : q;
+        const top = !thing || thing.settings.body === 'fixed' ? topBehind(e, flat, point, out) : null;
+        if (top) {
+            const on = onTheTop(e, flat, asheld, top, !!how.free);
+            if (freeAt(e, on.p, on.q, list)) {
+                return on;
+            }
+        }
+        return before(e, flat, point, n, out, list);
     };
 
     /**
@@ -1788,8 +2017,9 @@ export const createPhysics = (THREE, options = {}) => {
          * Let go of a body: it falls (with the hand's velocity), or is put down at a point on a surface.
          *
          * @param {string} key
-         * @param {Object} [how] {velocity: [x, y, z], put: [x, y, z] a surface point to set it on, free: true to put it
-         *     exactly there (Alt), not against a calm thing near it, slid: true for one slid there across a top (it keeps
+         * @param {Object} [how] {velocity: [x, y, z], put: [x, y, z] a surface point to set it on, normal: [x, y, z]
+         *     the surface's direction there (none: a level one; on an upright one it is put clear of it), free: true to
+         *     put it exactly there (Alt), not against a calm thing near it, slid: true for one slid there across a top (it keeps
          *     its turn: it is not squared to the room, only set against what is near as a put is), keep: true to leave it
          *     exactly as it is held (a put a visitor already worked out, worldsync.js)}
          */
@@ -1808,45 +2038,9 @@ export const createPhysics = (THREE, options = {}) => {
             }
             const p = e.object.position.clone();
             if (Array.isArray(how.put) && how.put.length === 3) {
-                // The lowest point of its box, turned as it will rest, goes on the surface.
-                const corners = [];
-                [e.box.min.x, e.box.max.x].forEach((x) => [e.box.min.y, e.box.max.y].forEach((y) => [e.box.min.z, e.box.max.z]
-                    .forEach((z) => corners.push(new THREE.Vector3(x, y, z).applyQuaternion(q)))));
-                const low = Math.min(...corners.map((c) => c.y));
-                p.set(how.put[0], how.put[1] - low + 0.002, how.put[2]);
-                // Near another calm thing or a fixed one (a tray wall), a snapping one is set against it as a hand would
-                // (not with Alt).
-                const point = new THREE.Vector3(how.put[0], how.put[1], how.put[2]);
-                if (e.settings.snap && !how.free) {
-                    const near = Array.from(bodies.values())
-                        .filter((o) => o !== e && o.settings.calm && !o.holder && o.object.visible !== false
-                            && o.object.position.distanceTo(point) < 0.3)
-                        .sort((a, b) => a.object.position.distanceTo(point) - b.object.position.distanceTo(point))
-                        .map((o) => ({box: o.box, p: o.object.position.clone(), q: o.object.quaternion.clone()}));
-                    // Then the fixed things it may be set against (a tray's wall), by how near their sides are: a long
-                    // wall's middle may be far from where a rod is put beside its end.
-                    Array.from(bodies.values())
-                        .filter((o) => o.settings.body === 'fixed' && o.object.visible !== false)
-                        .map((o) => ({o: o, d: boxDistance(THREE, o.box, o.object.position, o.object.quaternion, point)}))
-                        .filter((f) => f.d < FIXED_NEAR)
-                        .sort((a, b) => a.d - b.d)
-                        .forEach((f) => near.push({box: f.o.box, p: f.o.object.position.clone(),
-                            q: f.o.object.quaternion.clone(), fixed: true}));
-                    const placed = placeAgainst(THREE, {box: e.box, q: asheld}, near, point);
-                    if (placed) {
-                        p.copy(placed.p);
-                        q.copy(placed.q);
-                    }
-                    // Then the edge of the top it is on: along it and flush (alone), or only back on the top (set
-                    // against another thing, which keeps its turn and place unless it would hang over the edge).
-                    const top = (x, z) => onTopAt(x, z, point.y);
-                    const edged = alongEdge(THREE, e.box, q, [p.x, p.z], top, placed ? {keep: true} : {held: asheld});
-                    if (edged) {
-                        p.x = edged.x;
-                        p.z = edged.z;
-                        q.copy(edged.q);
-                    }
-                }
+                const rests = restingAt(e, q, asheld, how);
+                p.copy(rests.p);
+                q.copy(rests.q);
             }
             e.object.position.copy(p);
             e.object.quaternion.copy(q);
