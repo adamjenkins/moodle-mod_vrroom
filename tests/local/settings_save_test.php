@@ -292,4 +292,40 @@ final class settings_save_test extends \advanced_testcase {
         $errors = $form->validation(['template' => 'gallery'] + $submitted, []);
         $this->assertArrayNotHasKey('template', $errors);
     }
+
+    /**
+     * A teacher who may not upload room packages to this one activity is not offered it in its settings, and a posted
+     * file is refused; in the course's other activities nothing changes.
+     */
+    public function test_package_upload_asks_the_activity(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course(['summary' => '']);
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+        $role = $DB->get_field('role', 'id', ['shortname' => 'editingteacher'], MUST_EXIST);
+        $option = 'value="' . \mod_vrroom\local\packages\package_form::CHOICE . '"';
+        foreach (['blank', 'gallery'] as $template) {
+            $this->setAdminUser();
+            $closed = $generator->create_module('vrroom', ['course' => $course->id, 'template' => $template]);
+            $other = $generator->create_module('vrroom', ['course' => $course->id, 'template' => $template]);
+            $context = \context_module::instance($closed->cmid);
+            assign_capability('mod/vrroom:uploadpackage', CAP_PROHIBIT, $role, $context->id);
+            $this->setUser($teacher);
+            $this->assertStringContainsString($option, $this->edit_form($course, (int)$other->id)->render(), $template);
+            $this->assertStringNotContainsString($option, $this->edit_form($course, (int)$closed->id)->render(), $template);
+            try {
+                \mod_vrroom\local\packages\package_form::save(
+                    (object)['vrroomid' => $closed->id, 'room' => \mod_vrroom\local\packages\package_form::CHOICE, 'file' => 0],
+                    $context,
+                    'file',
+                    'room'
+                );
+                $this->fail('A room package was taken from somebody who may not upload one here');
+            } catch (\moodle_exception $e) {
+                $this->assertSame('nopermissions', $e->errorcode);
+            }
+        }
+    }
 }
