@@ -237,6 +237,20 @@ export const groupOf = (o, needs) => {
 };
 
 /**
+ * The word for what an action does (storydo_*): people who are moved, or come and go on foot, have words of their own.
+ *
+ * @param {Object} action
+ * @returns {string}
+ */
+const actionWord = (action) => {
+    if (action.do === 'teleport' && action.character) {
+        return action.walk === true ? 'walkperson' : 'moveperson';
+    }
+    const onfoot = {hide: 'leaveperson', show: 'comeperson'}[action.do];
+    return onfoot && action.by ? onfoot : action.do;
+};
+
+/**
  * The story's flow.
  *
  * @param {Object} doc The editor document.
@@ -299,7 +313,7 @@ export const storyFlow = (doc, sceneid = null) => {
         const node = nodes[nodes.length - 1];
         node.on = r.on && typeof r.on === 'object' ? r.on : {};
         node.actions = (Array.isArray(r.actions) ? r.actions : []).filter((a) => a && a.do)
-            .map((a) => (a.do === 'teleport' && a.character ? 'moveperson' : a.do));
+            .map(actionWord);
     });
     Object.keys(screens).forEach((name) => add('screen', name, name));
 
@@ -447,7 +461,7 @@ export const screenName = (id) => {
 /** The rule actions that have words of their own (graph_validator ACTIONS); others are said by their name. */
 const ACTION_WORDS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add',
     'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'weather',
-    'moveperson', 'turn'];
+    'moveperson', 'turn', 'walkperson', 'leaveperson', 'comeperson'];
 
 /**
  * What a box says: its name, and a second line where one helps (how a rule starts and what it does, the people in the

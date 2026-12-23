@@ -1,0 +1,173 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * The rule editor's settings of people who walk (graph_validator::WALKS, WALKS_SLOWLY): whether a person who is moved walks
+ * there, by which door one leaves or comes in, slowly or not, and what waits until somebody has arrived.
+ *
+ * @module     mod_vrroom/editor_walks-lazy
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+/** @var {string[]} The settings' strings. */
+export const WALK_STRINGS = ['logicarrived', 'logiccomesby', 'logiccomesbynone', 'logicleavesby',
+    'logicleavesbynone', 'logicgoeson', 'logicslow', 'logicwalk', 'logicwalkplaces'];
+
+const list = (value) => (Array.isArray(value) ? value.filter((one) => one && typeof one === 'object') : []);
+const named = (one) => ({value: String(one.id), label: String(one.name || one.id)});
+
+/**
+ * The room a person is in.
+ *
+ * @param {Object} doc The document.
+ * @param {string} id
+ * @returns {Object|null}
+ */
+const roomOf = (doc, id) => list(doc && doc.scenes).find((scene) => list(scene.characters).some((c) => String(c.id) === String(id)))
+    || null;
+
+/**
+ * Whom an action sends on a walk.
+ *
+ * @param {Object} action
+ * @returns {string} Their id, or ''
+ */
+export const walkerOf = (action) => {
+    if (!action || typeof action !== 'object') {
+        return '';
+    }
+    if (action.do === 'teleport') {
+        return action.walk === true ? String(action.character || '') : '';
+    }
+    return (action.do === 'show' || action.do === 'hide') && action.by ? String(action.target || '') : '';
+};
+
+/**
+ * The places somebody can leave or come in by: the zones of their room (its doors among them), then its start points.
+ *
+ * @param {Object|null} room
+ * @returns {Object[]} [{value, label}]
+ */
+const placesOf = (room) => (room ? list(room.zones).concat(list(room.spawn)).map(named) : []);
+
+/**
+ * A choice of one, with what it is without any; one that is no longer there stays listed, so that it can be changed.
+ *
+ * @param {string} none The word for none.
+ * @param {Object[]} groups [{label, options: [{value, label}]}]
+ * @param {string} chosen
+ * @returns {Object[]} The groups of a select.
+ */
+const choice = (none, groups, chosen) => {
+    const marked = groups.filter((group) => group.options.length).map((group) => ({label: group.label,
+        options: group.options.map((one) => ({...one, selected: one.value === chosen}))}));
+    const known = !chosen || marked.some((group) => group.options.some((one) => one.selected));
+    return [{label: '', options: [{value: '', label: none, selected: !chosen}]
+        .concat(known ? [] : [{value: chosen, label: chosen, selected: true}])}].concat(marked);
+};
+
+/**
+ * The settings of an action that moves, hides or shows a person; none for a thing, a task or the student.
+ *
+ * @param {Object} doc The document.
+ * @param {Object} action
+ * @param {Object} str WALK_STRINGS
+ * @returns {Object[]} [{key, label, spec}] as the editor's fields take them
+ */
+export const walkFields = (doc, action, str) => {
+    const slow = {key: 'slow', label: str.logicslow, spec: {checkbox: action.slow === true, col: 'col-6 col-md-3'}};
+    if (action.do === 'teleport') {
+        const walks = action.walk === true;
+        return !action.character ? [] : [{key: 'walk', label: str.logicwalk, spec: {checkbox: walks, col: 'col-6 col-md-3'}}]
+            .concat(walks ? [slow] : []);
+    }
+    const room = ['show', 'hide'].includes(action.do) ? roomOf(doc, action.target) : null;
+    if (!room) {
+        return [];
+    }
+    const comes = action.do === 'show';
+    const by = action.by ? String(action.by) : '';
+    const others = comes ? list(room.characters).filter((c) => String(c.id) !== String(action.target)).map(named) : [];
+    return [{key: 'by', label: comes ? str.logiccomesby : str.logicleavesby, spec: {select: choice(
+        comes ? str.logiccomesbynone : str.logicleavesbynone,
+        [{label: str.logicwalkplaces, options: placesOf(room)}, {label: str.logicgoeson, options: others}], by)}}]
+        .concat(by ? [slow] : []);
+};
+
+/**
+ * "When this person has arrived": those whom the actions before this one send on a walk. No setting when there are none.
+ *
+ * @param {Object} doc The document.
+ * @param {Object[]} actions The rule's.
+ * @param {number} index Which one.
+ * @param {Object} str WALK_STRINGS and logicnone
+ * @returns {Object[]} [{key, label, spec}]
+ */
+export const afterField = (doc, actions, index, str) => {
+    const after = String((actions[index] || {}).after || '');
+    const walkers = actions.slice(0, index).map(walkerOf).filter((id, i, ids) => id && ids.indexOf(id) === i);
+    if (!walkers.length && !after) {
+        return [];
+    }
+    const nameOf = (id) => named(list((roomOf(doc, id) || {}).characters).find((c) => String(c.id) === id) || {id: id});
+    return [{key: 'after', label: str.logicarrived, spec: {select: choice(str.logicnone,
+        [{label: '', options: walkers.map(nameOf)}], after)}}];
+};
+
+/**
+ * Put an action's settings in order after one of them has changed. Somebody chosen walks, unless the author says otherwise:
+ * one who is moved walks there, one who is hidden or shown goes by the first place of their room.
+ *
+ * @param {Object} doc The document.
+ * @param {Object} action The action, changed.
+ * @param {string} key What has changed: target, character, walk, by, slow or after.
+ * @param {string} was What it was before.
+ */
+export const settleWalk = (doc, action, key, was = '') => {
+    const drop = (...keys) => keys.forEach((one) => delete action[one]);
+    ['walk', 'slow'].filter((one) => action[one] === false).forEach((one) => drop(one));
+    if (action.after) {
+        drop('delay');
+    }
+    if (action.do === 'teleport') {
+        if (!action.character) {
+            drop('walk', 'slow');
+        } else if (key === 'character' && !was) {
+            action.walk = true;
+        } else if (!action.walk) {
+            drop('slow');
+        }
+        return;
+    }
+    if (action.do !== 'show' && action.do !== 'hide') {
+        return;
+    }
+    const room = roomOf(doc, action.target);
+    if (key === 'target') {
+        const places = placesOf(room);
+        const stays = room && action.by && places.some((place) => place.value === String(action.by));
+        if (!stays && (action.by || !roomOf(doc, was)) && places.length) {
+            action.by = places[0].value;
+        } else if (!stays) {
+            drop('by');
+        }
+    }
+    if (action.by) {
+        drop('over');
+    } else {
+        drop('slow');
+    }
+};

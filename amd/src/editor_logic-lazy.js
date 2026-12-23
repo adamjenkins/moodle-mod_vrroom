@@ -35,6 +35,7 @@ import Templates from 'core/templates';
 import {getStrings} from 'core/str';
 import {carryablesOf, lookablesOf, rolesOf, setTaskRoles} from 'mod_vrroom/editor_mechanics-lazy';
 import {itemOptions} from 'mod_vrroom/editor_items-lazy';
+import {WALK_STRINGS, afterField, settleWalk, walkFields} from 'mod_vrroom/editor_walks-lazy';
 import {validate, PROBLEM_KEYS} from 'vrroomruntime_builtin/graph';
 import {text} from 'vrroomruntime_builtin/problems';
 import {forgetTask} from 'mod_vrroom/editor_tour-lazy';
@@ -98,7 +99,7 @@ const FIELD_STRINGS = ['logicweather', 'logicfade', ...WEATHERS.map((w) => `weat
     'logicanygoal',
     'mechanicscollectroom', 'logicitem', 'logictime', 'logicfrom', 'logicfromnone', 'logicfrompa', 'logicfor',
     'logicturnpart', 'logicturnclip', 'logicturnaxis', 'logicturnspeed', 'logicclipspeed',
-    'logicfor_everyone', 'logicfor_roles', 'logicforrole'];
+    'logicfor_everyone', 'logicfor_roles', 'logicforrole', ...WALK_STRINGS];
 
 // The story editor (DESIGN-story-editor.md stage 3) ---------------------------------------------------------------
 // A rule may start when a time of the room clock comes (time_reached {time}), and an announcement may come from a
@@ -653,12 +654,16 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 return turnFields(f, v, num, doc);
             case 'show':
             case 'hide':
-                // Things come and go at once.
-                return !list(doc.scenes).some((scene) => peopleOf(scene).some((c) => c && String(c.id) === v('target'))) ? []
-                    : [f('over', str.logicover, {number: num('over'), min: 0, placeholder: 0, col: 'col-6 col-md-3'})];
+                // Things come and go at once; people on foot, or over some seconds where they stand.
+                if (!list(doc.scenes).some((scene) => peopleOf(scene).some((c) => c && String(c.id) === v('target')))) {
+                    return [];
+                }
+                return walkFields(doc, node, str).map((one) => f(one.key, one.label, one.spec)).concat(v('by') ? []
+                    : [f('over', str.logicover, {number: num('over'), min: 0, placeholder: 0, col: 'col-6 col-md-3'})]);
             case 'teleport':
                 return [f('character', str.logicwho, {select: [{label: '', options: [{value: '', label: str.logicstudent,
-                    selected: !v('character')}]}].concat(groups(doc, peopleOptionsOf, v('character') || null, false))})];
+                    selected: !v('character')}]}].concat(groups(doc, peopleOptionsOf, v('character') || null, false))})]
+                    .concat(walkFields(doc, node, str).map((one) => f(one.key, one.label, one.spec)));
             case 'say': {
                 // Story editor: an announcement from the room's PA (a named spot), else a person or a notice.
                 const from = v('from');
@@ -901,7 +906,24 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         return ctx;
     };
 
-    const actionContext = (doc, action, index, ruleindex) => {
+    /**
+     * When an action is done: after somebody's walk, else after some seconds.
+     *
+     * @param {Object} doc The document.
+     * @param {Object[]} actions The rule's.
+     * @param {number} index Which one.
+     * @param {string} id The id prefix of its controls.
+     * @returns {Object[]} fields
+     */
+    const waitFields = (doc, actions, index, id) => {
+        const {after, delay} = actions[index];
+        const f = (one) => fieldOf('action', id, one.key, one.label, one.spec);
+        return afterField(doc, actions, index, str).map(f).concat(after ? [] : [f({key: 'delay', label: str.logicdelay,
+            spec: {number: Number.isFinite(delay) ? delay : '', min: 0, placeholder: 0, col: 'col-6 col-md-3'}})]);
+    };
+
+    const actionContext = (doc, actions, index, ruleindex) => {
+        const action = actions[index];
         const what = isObject(action) ? String(action.do || '') : '';
         const ctx = {
             index: index,
@@ -913,9 +935,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             targetgroups: [],
             fields: (FIELD_ACTIONS.includes(what) || TARGET_FIELDS.includes(what)
                 ? mechanicsFields(doc, 'action', `vrroom-logic-${uid}-r${ruleindex}-a${index}`, what, action) : [])
-                .concat(DELAYED.includes(what) ? [fieldOf('action', `vrroom-logic-${uid}-r${ruleindex}-a${index}`, 'delay',
-                    str.logicdelay, {number: Number.isFinite(action.delay) ? action.delay : '', min: 0, placeholder: 0,
-                        col: 'col-6 col-md-3'})] : []),
+                .concat(DELAYED.includes(what)
+                    ? waitFields(doc, actions, index, `vrroom-logic-${uid}-r${ruleindex}-a${index}`) : []),
         };
         ctx.hasfields = ctx.fields.length > 0;
         switch (what) {
@@ -963,7 +984,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             isobjectivetrigger: kind === 'objective_completed' || kind === 'objective_unlocked',
             triggerfields: ['meter', 'carried_into', 'laid_wrong', 'showed_item', 'time_reached', 'together'].includes(kind)
                 ? mechanicsFields(doc, 'trigger', `vrroom-logic-${uid}-r${index}`, kind, on) : [],
-            actions: list(rule.actions).map((a, i) => actionContext(doc, a, i, index)),
+            actions: list(rule.actions).map((a, i, all) => actionContext(doc, all, i, index)),
         };
         if (ctx.isobjectivetrigger) {
             const objectives = objectivesOf(doc);
@@ -1456,7 +1477,9 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                     const a = Number(target.closest('[data-action-index]').dataset.actionIndex);
                     const action = list(rule.actions)[a];
                     if (isObject(action)) {
+                        const was = action[target.dataset.key];
                         setField(draft, action, target);
+                        settleWalk(draft, action, target.dataset.key, was);
                     }
                     break;
                 }
@@ -1477,8 +1500,10 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                     } else if (action.do === 'open_question') {
                         action.slot = Math.round(numberFrom(value, 0));
                     } else {
+                        const was = action.target;
                         action.target = value;
                         keepDone(draft, action);
+                        settleWalk(draft, action, 'target', was);
                     }
                     actions[a] = action;
                     break;
