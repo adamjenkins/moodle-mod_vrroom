@@ -168,7 +168,7 @@ const SLOT = {x: 0.85, y: 0.82, step: 0.125, z: 0.2};
 const DIAL = {y: 1.21, r: 0.14, z: 0.2};
 
 /** The lever that exchanges the parts: where it hangs, its length, how far it leans to the × and to the ÷ (radians). */
-const CHANGE = {x: 0.62, y: 1.72, z: -0.2, long: 0.36, lean: 0.61};
+const CHANGE = {x: 0.52, y: 1.72, z: -0.2, reach: 0.36, lean: 0.61};
 
 /** How far down a part waits below the stage (m), and where it is out of every hand's reach once it has arrived. */
 const BELOW = -1.95;
@@ -365,7 +365,7 @@ export const create = (THREE, {parent, kit}) => {
     });
 
     // The lever that exchanges the parts, between its two signs.
-    const change = put(kit.grip('lever', {length: CHANGE.long, width: 0.15}), [CHANGE.x, CHANGE.y, CHANGE.z], top);
+    const change = put(kit.grip('lever', {length: CHANGE.reach, width: 0.15}), [CHANGE.x, CHANGE.y, CHANGE.z], top);
     const signs = sign(0.78, 0.2, 420, [CHANGE.x, CHANGE.y - 0.09, CHANGE.z - 0.012], top);
 
     /**
@@ -411,7 +411,7 @@ export const create = (THREE, {parent, kit}) => {
     const bars = boxes(2, kit.brass(), up);
     box(bars, [-(PANE.side + 0.17) / 2, PANE.hang, -0.02], [PANE.side + 0.18, 0.018, 0.012]);
     box(bars, [0, PANE.hang / 2, -0.01], [0.018, PANE.hang, 0.018]);
-    const crossing = sign(0.5, 0.62, 420, [0.62, 0.98, -0.21], windows);
+    const crossing = sign(0.5, 0.62, 420, [0.54, 0.98, -0.21], windows);
 
     // PART TWO, the ribbon on its sloping board, the wheel on the ribbon's upper edge, the dial above it.
     const bench = put(new THREE.Group(), [0, 0, 0], top);
