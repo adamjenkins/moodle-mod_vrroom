@@ -239,10 +239,11 @@ test('settings that have names are chosen by name, and hundredths are written as
  *
  * @param {string} name The machine.
  * @param {Function} work Given {type(id, number) → what its field then says, said: what was announced, [title, value] each}
+ * @param {Object} [more] {item (what its item has besides), how (what the list gives besides)}
  */
-const workedInList = async(name, work) => {
+const workedInList = async(name, work, more = {}) => {
     const numbers = await import('../../sim/numbers/amd/src/sim.js');
-    const item = await machineItem(name, []);
+    const item = Object.assign(await machineItem(name, []), more.item);
     const before = globalThis.window;
     globalThis.window = Object.assign(Object.create(before || null), {require: (names, done, fail) =>
         import(`../../sim/numbers/amd/src/${names[0].replace('vrroomsim_numbers/', '')}.js`).then(done, fail)});
@@ -257,8 +258,8 @@ const workedInList = async(name, work) => {
         const {closest} = list;
         list.closest = (sel) => (sel === '[data-region="vrroom-list-sim"]' ? block : closest(sel));
         const said = [];
-        listview.wireSim(list, {item: item, timezone: '', live: () => true, read: () => null, load: (names, done) => done(numbers),
-            say: (title, value) => said.push([title, value])});
+        listview.wireSim(list, Object.assign({item: item, timezone: '', live: () => true, read: () => null,
+            load: (names, done) => done(numbers), say: (title, value) => said.push([title, value])}, more.how));
         await new Promise((resolve) => setTimeout(resolve, 50));
         work({said, type: (id, number) => {
             const input = inputs[sim.controls.findIndex((c) => c.id === id)];
@@ -305,3 +306,19 @@ test('a number that was not taken as it was typed is said, with the one that was
     type('across', 0.3);
     assert.deepEqual(said, [['roll', '3'], ['length', '3'], ['across', '0.333']]);
 }));
+
+test('a crank whose task is locked says one thing when a number is typed: why it is held, not the number it went back to', async() => {
+    let locked = true;
+    const refused = [];
+    await workedInList('crank', ({type, said}) => {
+        assert.equal(type('turns', 2), 0, 'it springs back');
+        assert.deepEqual([refused, said], [['m-goal-runs'], []]);
+        // Free: taken as it is typed, there is nothing to say; out of range, the number that was taken.
+        locked = false;
+        assert.equal(type('turns', 2), 2);
+        assert.deepEqual([refused.length, said], [1, []]);
+        assert.equal(type('turns', 7), 3);
+        assert.deepEqual([refused.length, said], [1, [['turns', '3']]]);
+    }, {item: {goals: [{id: 'runs', when: [{of: 'turns', is: 3}]}], drives: [{object: 'wheel'}]},
+        how: {recorded: () => false, locked: () => locked, refused: (id) => refused.push(id)}});
+});
