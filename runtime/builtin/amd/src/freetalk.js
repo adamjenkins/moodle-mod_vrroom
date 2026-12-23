@@ -41,8 +41,12 @@ import {cleanGlitch} from 'vrroomruntime_builtin/glitch';
 export const TIMEOUT = 45000;
 /** @var {number} How long (ms) a recording (listen()) may take. */
 export const LISTEN_TIMEOUT = 60000;
-/** @var {number} How long (ms) speaking a turn may take before it is stopped: in a busy class a voice comes late, part by part. */
+/** @var {number} How long (ms) speaking a turn may take at most, however lively, before it is stopped. */
 export const SPEAK_TIMEOUT = 90000;
+/** @var {number} How long (ms) a voice may stand still before it is stopped, when its source does not say (context.sounding()). */
+export const SPEAK_STILL = 5000;
+/** @var {number} How long (ms) a voice has whose source tells nothing of it. */
+export const SPEAK_UNTOLD = 30000;
 /** @var {number} How long (ms) others may be first before the character asks for a moment. */
 export const MOMENT_AFTER = 8000;
 /** @var {number} The most characters of a student's line sent (the web service takes at most 1000). */
@@ -352,7 +356,9 @@ export const cleanLine = (text) => Array.from(String(text === null || text === u
  *
  * @param {Object} options {load() → Promise of the brain's AMD module, config (its launch config), context ({cmid,
  *     attemptid, characterid, sceneid, name, preview, places()}; the source gets it with hold(promise) and waiting() added:
- *     others are first, told again and again while it is so),
+ *     others are first, told again and again while it is so; and sounding(seconds): the voice is alive, and its next sign comes
+ *     within so many seconds (5 when not said: told again and again while a sound moves on; more while a part of it is fetched, or
+ *     for a voice that gives no signs), else it is stopped),
  *     pointable() (the ids of the places offered for this turn), onTurn(turn),
  *     onFail(error, stage ('start' or 'say')), onBusy(busy) (optional), onMoment() (optional: the student has
  *     waited MOMENT_AFTER because others are first; once for each line), timers (optional, {setTimeout, clearTimeout}),
@@ -374,7 +380,8 @@ export const createFreeTalk = (options) => {
     // Since when the student waits for an answer, and whether they were asked for a moment.
     let since = 0;
     let asked = false;
-    let speeches = 0;
+    // The voice that speaks now: gives it so many milliseconds until its next sign.
+    let lives = () => undefined;
 
     const setBusy = (on) => {
         busy = on;
@@ -437,7 +444,7 @@ export const createFreeTalk = (options) => {
                         throw new Error('The brain module has no createSource()');
                     }
                     const context = Object.assign({}, options.context || {}, {hold: (promise) => clock.hold(promise),
-                        waiting: othersFirst});
+                        waiting: othersFirst, sounding: (seconds) => lives(Number(seconds) > 0 ? seconds * 1000 : SPEAK_STILL)});
                     return timed(() => module.createSource(options.config || {}, context));
                 })
                 .then((made) => {
@@ -508,24 +515,38 @@ export const createFreeTalk = (options) => {
             if (!source || typeof source.speak !== 'function' || closed || failed) {
                 return null;
             }
-            // Called at once (a browser's voice may need the student's own action, this tick) and never waited on: a voice
-            // that hangs (Firefox speechSynthesis) must not hold the conversation.
-            let speaking;
-            try {
-                speaking = source.speak(turn);
-            } catch (e) {
-                return null;
-            }
-            const mine = ++speeches;
-            let over = false;
-            const heard = Promise.resolve(speaking).catch(() => undefined).then(() => {
-                over = true;
-                return undefined;
-            });
-            return withTimeout(heard, SPEAK_TIMEOUT, timers).catch(() => {
+            return new Promise((resolve) => {
+                let sign = null;
+                let most = null;
+                const mine = (ms) => {
+                    timers.clearTimeout(sign);
+                    sign = timers.setTimeout(stop, ms);
+                };
+                const over = () => {
+                    timers.clearTimeout(sign);
+                    timers.clearTimeout(most);
+                    if (lives === mine) {
+                        lives = () => undefined;
+                    }
+                    resolve();
+                };
                 // Never let go while it may still sound: the next voice would speak over it, and the sound switch not reach it.
-                if (!over && mine === speeches && !closed) {
-                    this.hush();
+                const stop = () => {
+                    const newest = lives === mine;
+                    over();
+                    if (newest && !closed) {
+                        this.hush();
+                    }
+                };
+                lives = mine;
+                most = timers.setTimeout(stop, SPEAK_TIMEOUT);
+                mine(SPEAK_UNTOLD);
+                // Called at once (a browser's voice may need the student's own action, this tick) and never waited on: a voice
+                // that hangs (Firefox speechSynthesis) must not hold the conversation.
+                try {
+                    Promise.resolve(source.speak(turn)).then(over).catch(over);
+                } catch (e) {
+                    over();
                 }
             });
         },
