@@ -16,6 +16,8 @@
 
 namespace mod_vrroom\local;
 
+use mod_vrroom\local\attempt\mechanics;
+use mod_vrroom\local\grading\grader;
 use mod_vrroom\local\template\compiled_activity;
 use mod_vrroom\local\template\registry as template_registry;
 
@@ -771,5 +773,54 @@ final class instance_manager_test extends \advanced_testcase {
         $data->liverooms = 7;
         instance_manager::update_instance($data);
         $this->assertEquals(7, $DB->get_field('vrroom', 'liverooms', ['id' => $vrroom->id]));
+    }
+
+    /**
+     * Another grading method, or another worth of a failed attempt, reaches the gradebook at once; a grade a teacher
+     * overrode or locked stays as it is.
+     */
+    public function test_grading_settings_regrade(): void {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/gradelib.php');
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$course, $vrroom, $cm] = $this->create_activity();
+        $DB->update_record('vrroom', (object)['id' => $vrroom->id, 'grade' => 100, 'failgrade' => mechanics::FAILGRADE_ZERO,
+            'grademethod' => grader::GRADE_HIGHEST]);
+        $vrroom = $DB->get_record('vrroom', ['id' => $vrroom->id], '*', MUST_EXIST);
+        $users = [];
+        $usage = 987700;
+        // Three finish 0.9 and then 0.4; the last fails with 0.6 earned.
+        foreach (['plain', 'overridden', 'locked', 'failed'] as $who) {
+            $users[$who] = (int)$this->getDataGenerator()->create_and_enrol($course, 'student')->id;
+            foreach ($who === 'failed' ? [0.6] : [0.9, 0.4] as $i => $score) {
+                $DB->insert_record('vrroom_attempts', (object)['vrroomid' => $vrroom->id, 'userid' => $users[$who],
+                    'attempt' => $i + 1, 'state' => $who === 'failed' ? 'failed' : 'finished', 'uniqueid' => $usage++,
+                    'slotmap' => '{}', 'graphversion' => 1, 'score' => $score, 'timestart' => 1000, 'timefinish' => 2000,
+                    'timemodified' => 2000]);
+            }
+        }
+        grader::update_grades($vrroom);
+        $item = \grade_item::fetch(['itemtype' => 'mod', 'itemmodule' => 'vrroom', 'iteminstance' => $vrroom->id,
+            'courseid' => $course->id]);
+        $item->update_final_grade($users['overridden'], 77);
+        \grade_grade::fetch(['itemid' => $item->id, 'userid' => $users['locked']])->set_locked(true, false, false);
+        $grade = fn(string $who): float => (float)$DB->get_field(
+            'grade_grades',
+            'finalgrade',
+            ['itemid' => $item->id, 'userid' => $users[$who]],
+            MUST_EXIST
+        );
+        $this->assertSame([90.0, 77.0, 90.0, 0.0], array_map($grade, array_keys($users)));
+
+        $data = self::form_data_for_update($vrroom, $cm);
+        $data->grademethod = grader::GRADE_LAST;
+        instance_manager::update_instance($data);
+        $this->assertSame([40.0, 77.0, 90.0, 0.0], array_map($grade, array_keys($users)));
+
+        $data = self::form_data_for_update($DB->get_record('vrroom', ['id' => $vrroom->id], '*', MUST_EXIST), $cm);
+        $data->failgrade = mechanics::FAILGRADE_EARNED;
+        instance_manager::update_instance($data);
+        $this->assertSame([40.0, 77.0, 90.0, 60.0], array_map($grade, array_keys($users)));
     }
 }

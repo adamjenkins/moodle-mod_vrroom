@@ -216,6 +216,8 @@ final class instance_manager {
         $keeproom = (int)($vrroom->customised ?? 0) > 0 && !$rebuild;
 
         $oldgrade = (int)$vrroom->grade;
+        $oldgrademethod = (int)$vrroom->grademethod;
+        $oldfailgrade = mechanics::clean_failgrade($vrroom->failgrade ?? null);
 
         $vrroom->name = (string)$data->name;
         if (property_exists($data, 'intro')) {
@@ -359,7 +361,12 @@ final class instance_manager {
             if ($vrroom->cmidnumber === null) {
                 unset($vrroom->cmidnumber);
             }
-            if ((int)$vrroom->grade !== $oldgrade) {
+            // What a student's attempts are worth depends on all three. A grade a teacher overrode or locked stays: the
+            // gradebook keeps it, whatever the activity sends.
+            if (
+                (int)$vrroom->grade !== $oldgrade || (int)$vrroom->grademethod !== $oldgrademethod
+                    || (int)$vrroom->failgrade !== $oldfailgrade
+            ) {
                 grader::update_grades($vrroom);
             } else {
                 grader::grade_item_update($vrroom);
