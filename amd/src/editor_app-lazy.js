@@ -665,7 +665,10 @@ const start = (root, api, response, strings) => {
         }, 50);
     };
     const setStatus = (text) => {
-        status.textContent = text;
+        // The same words again would be heard again.
+        if (status.textContent !== text) {
+            status.textContent = text;
+        }
     };
     const showMessage = (text) => {
         message.textContent = text;
@@ -698,7 +701,7 @@ const start = (root, api, response, strings) => {
      * Show a failed save's reason in the note once its string has loaded.
      *
      * @param {Promise<string>} reason The reason.
-     * @returns {Promise<string>} The reason's text, for the status line.
+     * @returns {Promise<string>} The reason's text, to be heard.
      */
     const noteError = async(reason) => {
         const text = await reason;
@@ -1952,10 +1955,10 @@ const start = (root, api, response, strings) => {
         let sentbytes = 0;
         return checkLogic(doc).then((problem) => {
             if (problem) {
-                // Refused before sending: said in the alert that stays until closed (as a failed save), not only in the
-                // status line; the changes stay unsaved and Save works again.
+                // Refused before sending: said in the alert that stays until closed (as a failed save), and heard once;
+                // the status line keeps what is true, that the changes are unsaved, and Save works again.
                 showTab('tasks');
-                setStatus(problem);
+                setStatus(strings.editorunsaved);
                 announce(problem);
                 showNote(problem, 'error');
                 return null;
@@ -1986,19 +1989,20 @@ const start = (root, api, response, strings) => {
             saved = true;
             showDone();
             return model.isDirty() ? strings.editorunsaved : strings.editorsaved;
-        }).catch((error) => {
+        }).catch(async(error) => {
             if (!savedoc) {
                 // The checks themselves failed: nothing was sent.
                 Notification.exception(error);
                 return null;
             }
             const reason = saveFailure(error, sentbytes);
-            // The status line is short; the whole reason (such as what lies outside the room) goes in the note.
-            return noteError(reason);
-        }).then((text) => {
-            if (text) {
-                setStatus(text);
-                announce(text);
+            // The whole reason (such as what lies outside the room) goes in the note and is heard once.
+            announce(await noteError(reason));
+            return strings.editorunsaved;
+        }).then((said) => {
+            if (said) {
+                // The status line is heard by itself (role="status").
+                setStatus(said);
             }
             return null;
         }).catch(Notification.exception).finally(() => {
@@ -2081,11 +2085,6 @@ const start = (root, api, response, strings) => {
         const photohelp = region(root, 'vrroom-editor-photohelp');
         if (photohelp) {
             photohelp.classList.toggle('d-none', !photo || !active);
-        }
-        // The keys of the 3D preview, for a room that has the move/rotate/resize tools.
-        const keyhint = region(root, 'vrroom-editor-keyhint');
-        if (keyhint) {
-            keyhint.classList.toggle('d-none', !view || photo || !active);
         }
         // Nothing can be added before there is a room to add it to.
         const addtoggle = root.querySelector('.vrroom-editor-toolbar .dropdown-toggle');

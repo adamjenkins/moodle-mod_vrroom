@@ -39,7 +39,7 @@
       data-region="vrroom-editor-addmore", a "More" menu
     * data-label="<string key>" on labels whose text the editor's backend may replace (mod_vrroom/editor_labels)
     * data-region="vrroom-editor-modes", "vrroom-editor-add-mediahead", "vrroom-editor-add-physicalhead", "vrroom-editor-done", "vrroom-editor-tabs",
-      "vrroom-editor-photohelp", "vrroom-editor-adddropdown", "vrroom-editor-exit", "vrroom-editor-keyhint",
+      "vrroom-editor-photohelp", "vrroom-editor-adddropdown", "vrroom-editor-exit",
       "vrroom-editor-requirements", "vrroom-editor-empty", "vrroom-editor-emptytitle", "vrroom-editor-emptytext",
       "vrroom-editor-emptyadd", "vrroom-editor-emptylink"
     * data-region="vrroom-editor-status", "vrroom-editor-attempts", "vrroom-editor-room", "vrroom-editor-outline",
@@ -157,7 +157,6 @@
         <span class="ms-2" data-region="vrroom-editor-status" role="status">{{#str}}editorloading, mod_vrroom{{/str}}</span>
         <a class="btn btn-outline-secondary ms-auto d-none" href="#" data-region="vrroom-editor-exit" data-action="vrroom-editor-exit"></a>
     </div>
-    <p class="small text-body-secondary mb-2 d-none" data-region="vrroom-editor-keyhint">{{#str}}editorkeyhint, mod_vrroom{{/str}}</p>
     <ul class="list-inline small mb-2 d-none" data-region="vrroom-editor-requirements" aria-live="polite"
         aria-label="{{#str}}editorrequirements, mod_vrroom{{/str}}"></ul>
     <div class="alert alert-info d-none" data-region="vrroom-editor-attempts">{{#str}}editorattemptsexist, mod_vrroom{{/str}}</div>
@@ -210,9 +209,9 @@
                 <span aria-hidden="true">?</span><span class="visually-hidden">{{#str}}editorviewhelp, mod_vrroom{{/str}}</span>
             </button>
             {{> mod_vrroom/editor_paint }}
-            <div class="vrroom-editor-viewhelp card shadow d-none" id="vrroom-editor-viewhelp-{{cmid}}" data-region="vrroom-editor-viewhelp">
+            <div class="vrroom-editor-viewhelp card shadow d-none" id="vrroom-editor-viewhelp-{{cmid}}" data-region="vrroom-editor-viewhelp" tabindex="0" role="region" aria-labelledby="vrroom-editor-viewhelptitle-{{cmid}}">
                 <div class="card-body small">
-                    <h3 class="h6">{{#str}}editorviewhelp, mod_vrroom{{/str}}</h3>
+                    <h3 class="h6" id="vrroom-editor-viewhelptitle-{{cmid}}">{{#str}}editorviewhelp, mod_vrroom{{/str}}</h3>
                     <ul class="mb-0 ps-3">
                         <li>{{#str}}editorhelpviews, mod_vrroom{{/str}}</li>
                         <li>{{#str}}editorhelpwalk, mod_vrroom{{/str}}</li>

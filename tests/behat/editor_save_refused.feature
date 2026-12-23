@@ -31,6 +31,7 @@ Feature: A refused save in the room editor is plain to see
     And I press the tab key
     And I click on "[data-action='vrroom-editor-save']" "css_element"
     Then I should see "Choose a question for \"Answer the ranger\"." in the "[data-region='vrroom-editor-note'].alert-danger" "css_element"
+    And I should see "Unsaved changes" in the "[data-region='vrroom-editor-status']" "css_element"
     And "[data-action='vrroom-editor-save']:not([disabled])" "css_element" should exist
     And I click on "[data-action='vrroom-editor-note-close']" "css_element"
     And "[data-region='vrroom-editor-note'].d-none" "css_element" should exist
