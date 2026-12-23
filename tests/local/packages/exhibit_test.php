@@ -261,8 +261,6 @@ final class exhibit_test extends \advanced_testcase {
 
     /**
      * Goals set for a placed exhibit: their form.
-     *
-     * @covers \mod_vrroom\local\scene\scene_validator
      */
     public function test_goals_are_checked(): void {
         $this->resetAfterTest();
@@ -303,8 +301,6 @@ final class exhibit_test extends \advanced_testcase {
 
     /**
      * What a placed exhibit can send: its own events and one for each goal, a room's own machine too; and what a goal may name.
-     *
-     * @covers \mod_vrroom\local\packages\exhibit_view
      */
     public function test_goals_of_a_placed_exhibit(): void {
         $this->resetAfterTest();
