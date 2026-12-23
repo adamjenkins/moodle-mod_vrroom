@@ -160,6 +160,16 @@ test('not said from further off, behind the visitor\'s back or during a talk; th
     assert.ok(room.caption().includes(RECORD));
 });
 
+test('bug: not said through a wall; then once there is none between', async() => {
+    let isOpen = false;
+    const room = await roomOf([jogger([0, 0, -2.5], {passing: RECORD})], {seesPast: () => isOpen});
+    room.frames(1);
+    assert.equal(room.caption(), '');
+    isOpen = true;
+    room.frames(0.2);
+    assert.ok(room.caption().includes(RECORD));
+});
+
 test('not said while the room is not seen yet (the page above it, a sweep, a headset put on); then once it is', async() => {
     let seen = false;
     const room = await roomOf([jogger([0, 0, -2.5], {passing: RECORD})], {watched: () => seen});

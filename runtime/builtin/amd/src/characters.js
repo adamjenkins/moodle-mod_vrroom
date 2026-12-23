@@ -2170,7 +2170,9 @@ export const createCharacters = (THREE, env) => {
             }
             corner.set(q.at[0], eyeOf(q.at, q.seated), q.at[2]).project(viewing());
             return passes({far: distance(q), up: floorOf(q) - floor, said: false, busy: false,
-                seen: corner.z < 1 && Math.abs(corner.x) < 1 && Math.abs(corner.y) < 1});
+                seen: corner.z < 1 && Math.abs(corner.x) < 1 && Math.abs(corner.y) < 1})
+                && (typeof env.seesPast !== 'function' || env.seesPast(viewing().getWorldPosition(new THREE.Vector3()).toArray(),
+                    [q.at[0], eyeOf(q.at, q.seated), q.at[2]]));
         });
         if (!person || (typeof env.watched === 'function' && !env.watched())
                 || (typeof env.heard === 'function' && people.some((q) => env.heard(String(q.data.id))))) {
