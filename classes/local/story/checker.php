@@ -50,7 +50,7 @@ final class checker {
     private const AI_EFFORT = 'effort';
 
     /** @var string The checker's version: a change of what it reports changes this (cached results are keyed by it). */
-    const VERSION = '2026122401';
+    const VERSION = '2026122402';
 
     /** @var int Most story states walked before the checker stops and says so. */
     const MAX_STATES = 20000;
@@ -101,6 +101,8 @@ final class checker {
     private array $hidden = [];
     /** @var int Most story states to walk. */
     private int $maxstates = self::MAX_STATES;
+    /** @var bool Whether the action "finish" ends the visit (in an escape room; elsewhere it opens Finish and one may go on). */
+    private bool $finishends = false;
     /** @var bool Whether a clock time that fails or ends the attempt is ignored (to tell a deadline from a dead end). */
     private bool $nodeadline = false;
     /** @var float When the walk stops (microtime), 0 without a limit. */
@@ -127,15 +129,18 @@ final class checker {
      * @param int $maxstates most story states to walk (tests use fewer)
      * @param float $seconds the time after which the walk of the orders stops, 0 without a limit (what needs no walk is
      *     always found)
+     * @param string $template the activity's template: only in an escape room does "finish" end the visit
      * @return array[] the problems, errors first
      */
     public static function check(
         array $scenes,
         array $graph,
         int $maxstates = self::MAX_STATES,
-        float $seconds = 0.0
+        float $seconds = 0.0,
+        string $template = ''
     ): array {
         $checker = new self();
+        $checker->finishends = $template === 'escape';
         $checker->maxstates = max(1, $maxstates);
         $checker->until = $seconds > 0 ? microtime(true) + $seconds : 0.0;
         $checker->mostmemory = self::memory_to_use(memory_get_usage(), (string)ini_get('memory_limit'));
@@ -359,11 +364,13 @@ final class checker {
         foreach ($this->houserules as $id => $rule) {
             $this->atoms($rule['until'] ?? [], isset($named[$id]));
         }
+        $items = [];
         foreach ($this->characters as $character) {
             if (is_array($character['start'])) {
                 foreach ($character['start'] as $entry) {
                     if (is_array($entry) && isset($entry['when'])) {
                         $this->atoms($entry['when'], true);
+                        self::collect_items($entry['when'], $items);
                     }
                 }
             }
@@ -371,7 +378,9 @@ final class checker {
         foreach ($this->rules as $rule) {
             $closing = false;
             foreach (self::listof($rule['actions'] ?? []) as $action) {
-                $closing = $closing || (is_array($action) && in_array($action['do'] ?? '', self::CLOSING, true));
+                $do = is_array($action) ? $action['do'] ?? '' : '';
+                $closing = $closing || in_array($do, self::CLOSING, true)
+                    || (in_array($do, ['give', 'take'], true) && isset($items[(string)($action['item'] ?? '')]));
             }
             $fact = $this->trigger_fact($rule['on'] ?? null);
             if ($fact !== null && $closing) {
@@ -380,6 +389,12 @@ final class checker {
         }
         $this->find_losable();
         $this->find_unplayed();
+        // Such a task is done with its target: the student may wait with that, and talk to somebody before.
+        foreach ($this->objectives as $id => $objective) {
+            if (isset($this->risky['o:' . $id]) && $this->derived('o:' . $id) && is_string($objective['target'] ?? null)) {
+                $this->risky['u:' . $objective['target']] = true;
+            }
+        }
     }
 
     /**
@@ -514,6 +529,22 @@ final class checker {
                 $named[$value] = true;
             } else if (is_array($value)) {
                 $this->collect_rule_atoms($value, $named);
+            }
+        }
+    }
+
+    /**
+     * The items a condition asks for.
+     *
+     * @param mixed $condition a condition or a list of them
+     * @param array<string,bool> $items by id (out)
+     */
+    private static function collect_items($condition, array &$items): void {
+        foreach (is_array($condition) ? $condition : [] as $key => $value) {
+            if ($key === 'has' && is_string($value)) {
+                $items[$value] = true;
+            } else {
+                self::collect_items($value, $items);
             }
         }
     }
@@ -923,14 +954,15 @@ final class checker {
     }
 
     /**
-     * Whether a task fact completes by itself once its target is made (an interact or collect task).
+     * Whether a task fact completes by itself once its target is made (an interact task). To collect things or to do them in
+     * order is a deed of its own: the student may do something else first.
      *
      * @param string $fact 'o:<id>'
      * @return bool
      */
     private function derived(string $fact): bool {
         $objective = $this->objectives[substr($fact, 2)] ?? [];
-        return in_array($objective['type'] ?? '', ['interact', 'collect', 'sequence'], true);
+        return ($objective['type'] ?? '') === 'interact';
     }
 
     /**
@@ -1004,7 +1036,7 @@ final class checker {
                     $state['facts']['k:' . $action['objective']] = true;
                 } else if ($do === 'fail_attempt') {
                     $state['end'] = $state['end'] ?? 'failed';
-                } else if ($do === 'finish' || $do === 'end_attempt') {
+                } else if ($do === 'end_attempt' || ($do === 'finish' && $this->finishends)) {
                     $state['end'] = $state['end'] ?? 'ended';
                 }
             }
