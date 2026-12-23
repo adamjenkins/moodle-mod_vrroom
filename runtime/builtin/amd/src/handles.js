@@ -33,7 +33,7 @@
 /** @var {number} Under this (the cosine between a ray and a turn's axis) one sees a wheel from its edge. */
 const EDGE = 0.35;
 
-/** @var {number} The same for a drum (rim: true, as wide as it is high): it is held by its rim, unless one looks at its very end. */
+/** @var {number} The same for a drum (rim: true, as wide as it is high): it is held by its rim, unless one looks at its end. */
 const END = 0.95;
 
 /** @var {number} A hand nearer to the axis than this (m) gives no angle. */
