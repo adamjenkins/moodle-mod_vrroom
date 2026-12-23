@@ -40,10 +40,11 @@ if ((int)$row->vrroomid === 0) {
     require_capability('mod/vrroom:managelibrary', context_system::instance());
     $back = new moodle_url('/mod/vrroom/library.php');
 } else {
-    // An activity's package: for those who may upload packages to it.
+    // An activity's package: for those who edit its rooms and may upload packages to it.
     $cm = get_coursemodule_from_instance('vrroom', (int)$row->vrroomid, 0, false, MUST_EXIST);
     require_login($cm->course, false, $cm);
     $context = context_module::instance($cm->id);
+    require_capability('mod/vrroom:manage', $context);
     require_capability('mod/vrroom:uploadpackage', $context);
     $PAGE->set_url(new moodle_url('/mod/vrroom/packagelicence.php', ['id' => $id]));
     $PAGE->set_title(get_string('packagelicencechange', 'mod_vrroom'));
