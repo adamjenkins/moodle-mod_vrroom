@@ -67,7 +67,17 @@ final class machine implements builtin_exhibit, module {
      * @return array
      */
     public function params(): array {
-        return array_map(fn($p) => $p + ['unit' => '', 'string' => "{$this->name}_{$p['id']}"], $this->data['params']);
+        $strings = get_string_manager();
+        return array_map(function (array $p) use ($strings): array {
+            foreach (array_keys($p['names'] ?? []) as $i) {
+                // A step that has a word, not a figure: in the reader's language.
+                $key = "step_{$this->name}_{$p['id']}_{$i}";
+                if ($strings->string_exists($key, 'vrroomsim_numbers')) {
+                    $p['names'][$i] = get_string($key, 'vrroomsim_numbers');
+                }
+            }
+            return $p + ['unit' => '', 'string' => "{$this->name}_{$p['id']}"];
+        }, $this->data['params']);
     }
 
     /**

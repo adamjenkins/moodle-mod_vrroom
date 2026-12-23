@@ -81,4 +81,21 @@ final class sim_test extends \advanced_testcase {
         $this->assertSame(0.01, $first('coins')['scale']);
         $this->assertArrayNotHasKey('scale', $first('pizza'));
     }
+
+    /**
+     * Words among a parameter's steps are language strings, so that they can be translated; figures are not.
+     */
+    public function test_words_of_steps_are_strings(): void {
+        foreach (machine::all() as $name => $data) {
+            $described = array_column(exhibit_view::describe_builtin('numbers', $name)['sim']['params'], null, 'id');
+            foreach ($data['params'] as $p) {
+                foreach ($p['names'] ?? [] as $i => $word) {
+                    $key = "step_{$name}_{$p['id']}_{$i}";
+                    $isword = preg_match('/\\p{L}/u', $word) === 1;
+                    $this->assertSame($isword, get_string_manager()->string_exists($key, 'vrroomsim_numbers'), $key);
+                    $this->assertSame($isword ? get_string($key, 'vrroomsim_numbers') : $word, $described[$p['id']]['names'][$i]);
+                }
+            }
+        }
+    }
 }
