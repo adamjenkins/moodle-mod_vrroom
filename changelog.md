@@ -34,8 +34,8 @@ type `vrroomcharacter` (folder `character/`; none is bundled) and new bundled si
 - Animals in any room: dog, parrot, small birds and hen beside the cat, placed by the teacher.
 - Avatars: costumes of ancient Greece, Milan 1490, England 1684, London 1843, workshops of 1880 to 1900, the 1940s and
   Japan 1958; five hats (linen cap, peaked
-  cap, small hat, school cap, towel); the Shaggy hairstyle; 15 things for the right hand; any colour for skin, hair, eyes and clothes; several
-  parts of one kind worn together; costumes for roles.
+  cap, small hat, school cap, towel); the Shaggy hairstyle; 15 things for the right hand; any colour for
+  skin, hair, eyes and clothes; several parts of one kind worn together; costumes for roles.
 
 ### Changed
 
@@ -73,7 +73,7 @@ type `vrroomcharacter` (folder `character/`; none is bundled) and new bundled si
 - Models without normals get them in the viewer and both editors, instead of black squares.
 - Follow view: the own figure fades when it would fill the view; the camera slips past posts, and stands further back and
   higher on a phone held upright.
-- Avatars: no leg comes through a skirt or a robe, and seated the lap is as wide as the legs; collars, lapels and shoulder
+- Avatars: no leg comes through a skirt or a robe; collars, lapels and shoulder
   pieces lie on every body; a chosen tie takes the place of the costume's own; no bald patch under the mouth of a bearded
   face; a head that is a screen shows the whole face; with reduced motion the eyes never stay shut; arms and legs stay on
   the body on a slow computer.
