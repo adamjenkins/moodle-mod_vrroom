@@ -68,18 +68,22 @@ const GOALS = {name: 'goals', type: 'goals', label: 'Goals', help: 'What the stu
  * The people list of a room with one person.
  *
  * @param {Object} person What the person has besides an id, a name, a place and a conversation.
- * @param {Object[]} [fields] The brain's fields.
+ * @param {Object[]} [fields] The brain's fields; none: this site has no brain.
+ * @param {Object} [more] {scene, graph, deps}: what else the room, the tasks and the list's helpers have.
  * @returns {Promise<Object>}
  */
-const editor = async(person, fields = [{name: 'enabled', type: 'checkbox', label: 'On', default: true}, GOALS]) => {
+const editor = async(person, fields = [{name: 'enabled', type: 'checkbox', label: 'On', default: true}, GOALS],
+    more = {}) => {
     const dialogue = {start: 'a', lines: {a: {text: 'Good morning.', replies: [{text: 'Hi', next: 'l2'}]}, l2: {text: 'You again!'}}};
-    const model = createModel({scenes: [{id: 's', environment: {type: 'pack', pack: 'p', room: 'r'}, characters: [
-        Object.assign({id: 'c1', name: 'Mia', place: {position: [0, 0, 0], yaw: 0}, dialogue: dialogue}, person)]}], graph: {}});
+    const model = createModel({scenes: [Object.assign({id: 's', environment: {type: 'pack', pack: 'p', room: 'r'}, characters: [
+        Object.assign({id: 'c1', name: 'Mia', place: {position: [0, 0, 0], yaw: 0}, dialogue: dialogue}, person)]}, more.scene)],
+    graph: more.graph || {}});
     const region = make('div');
     const said = [];
     region.querySelector = (what) => all(region).find((one) => `[data-key="${one.dataset.key}"]` === what) || null;
     document.activeElement = null;
-    const list = init(region, model, {info: {brains: [{key: 'ai', label: 'AI', fields: fields}]}}, {announce: (text) => said.push(text)});
+    const list = init(region, model, {info: {brains: fields.length ? [{key: 'ai', label: 'AI', fields: fields}] : []}},
+        Object.assign({announce: (text) => said.push(text)}, more.deps));
     for (let i = 0; i < 5; i++) {
         await new Promise((resolve) => setTimeout(resolve, 0));
     }
@@ -253,4 +257,108 @@ test('the lines that lead to a goal: one a line, kept with the goal, only so man
     assert.equal(without.leads(), undefined);
     without.write(without.texts()[0], 'Asks how he is');
     assert.deepEqual(without.goals()[0].leads, ['My hands are shaking.'], 'kept all the same');
+});
+
+test('the card of somebody who talks, of somebody silent, and of a walker with something to do at each point', async() => {
+    const e = await editor({routine: {kind: 'patrol', points: [[0, 0, 0], [1, 0, 1]], pause: 4}});
+    assert.equal(e.key('c1|talks').checked, true);
+    assert.equal(e.key('c1|passing'), undefined);
+    e.write(e.key('c1|stop|1|do'), 'reach');
+    e.write(e.key('c1|stop|1|pause'), '9');
+    assert.deepEqual(e.person().routine.stops, [null, {do: 'reach', pause: 9}]);
+    assert.equal(e.key('c1|stop|1|do').attributes['aria-label'], 'Point 2: Does');
+    e.key('c1|point|0').click();
+    assert.deepEqual(e.person().routine.stops, [{do: 'reach', pause: 9}]);
+
+    e.key('c1|talks').checked = false;
+    e.key('c1|talks').fire('change');
+    assert.equal('dialogue' in e.person(), false);
+    ['c1|line', 'c1|summary', 'c1|directions', 'c1|leads', 'c1|guide'].forEach((key) => assert.equal(e.key(key), undefined, key));
+    e.write(e.key('c1|passing'), '  I must go! ');
+    assert.equal(e.person().passing, 'I must go!');
+
+    // The AI falls back on a conversation: switched on, there is one again.
+    e.key('c1|ai|enabled').checked = true;
+    e.key('c1|ai|enabled').fire('change');
+    assert.equal(e.person().ai.enabled, true);
+    assert.equal(e.person().dialogue.lines.a.text, STRINGS.editorcharacterdefaultline);
+    assert.equal('passing' in e.person(), false);
+    assert.equal(e.key('c1|talks').disabled, true);
+});
+
+/**
+ * Take the tick of "Talks with visitors" away.
+ *
+ * @param {Object} e The people list (editor()).
+ */
+const silence = (e) => {
+    e.key('c1|talks').checked = false;
+    e.key('c1|talks').fire('change');
+};
+
+/** @var {Object} A conversation with an ending. */
+const CHECKIN = {start: 'a', lines: {a: {text: 'Hello', replies: [{text: 'Here', end: 'Checked_in'}]}}};
+
+test('bug: somebody whose conversation a task or a rule needs goes on talking, and the teacher is told what needs it', async() => {
+    const talk = (id) => ({on: {on: 'event', verb: 'interacted', type: 'object', id: id}, actions: [{do: 'finish'}]});
+    const task = (target) => ({id: 't', type: 'interact', title: 'Get your pass', target: target});
+    const cases = [
+        [{objectives: [task('c1-Checked_in')], rules: []}, 'objective'],
+        [{objectives: [task('c1')], rules: []}, 'objective'],
+        [{objectives: [], rules: [talk('c1')]}, 'rule'],
+        [{objectives: [], rules: [talk('c1-Checked_in')]}, 'rule'],
+    ];
+    for (const [graph, type] of cases) {
+        const told = [];
+        const e = await editor({dialogue: CHECKIN}, [], {graph: graph,
+            deps: {tellTalkUses: (refs, name) => told.push([refs.map((ref) => ref.type), name])}});
+        silence(e);
+        assert.deepEqual(e.person().dialogue, CHECKIN);
+        assert.equal(e.key('c1|talks').checked, true, 'the tick is back');
+        assert.deepEqual(told, [[[type], 'Mia']]);
+    }
+    // A rule that only shows, hides or moves them needs no conversation, nor does a task with somebody else.
+    const e = await editor({dialogue: CHECKIN}, [], {graph: {objectives: [task('c1-2-End')],
+        rules: [{on: {on: 'start'}, actions: [{do: 'show', target: 'c1'}, {do: 'teleport', character: 'c1', target: 's'}]}]}});
+    silence(e);
+    assert.equal('dialogue' in e.person(), false);
+});
+
+test('bug: no house rule waits for an ending of somebody who no longer talks; they may still say its warnings', async() => {
+    const e = await editor({dialogue: CHECKIN}, [], {scene: {houserules: [{id: 'h', enforcers: ['c1'],
+        until: [{ending: 'c1-Checked_in'}, {cleared: 'roleplay:security:b'}]}]}});
+    silence(e);
+    assert.deepEqual(e.model.getDocument().scenes[0].houserules, [{id: 'h', enforcers: ['c1'],
+        until: [{cleared: 'roleplay:security:b'}]}]);
+});
+
+test('the task of their own tour goes with the tour of somebody who no longer talks', async() => {
+    const forgot = [];
+    const e = await editor({dialogue: CHECKIN, tour: {along: 'own', stops: [{line: 'a'}]}}, [], {
+        graph: {objectives: [{id: 't', type: 'interact', title: 'Take the tour', target: 'c1-Checked_in'}], rules: []},
+        deps: {forgetTask: (graph, id) => forgot.push(id)}});
+    silence(e);
+    assert.equal('tour' in e.person(), false);
+    assert.deepEqual(e.model.getDocument().graph.objectives, []);
+    assert.deepEqual(forgot, ['t']);
+});
+
+test('bug: somebody with an AI this site does not have can be made silent', async() => {
+    const e = await editor({ai: {enabled: true}}, []);
+    assert.equal(e.key('c1|talks').checked, true);
+    assert.equal(e.key('c1|talks').disabled, false, 'no card here switches the AI off');
+    silence(e);
+    assert.equal('dialogue' in e.person(), false);
+    assert.equal(e.person().ai.enabled, false);
+    assert.equal(e.key('c1|talks').checked, false);
+    assert.ok(e.key('c1|passing'));
+});
+
+test('bug: picking what a walker looks at asks for that, not for a point on the floor', async() => {
+    const e = await editor({routine: {kind: 'patrol', points: [[0, 0, 0], [1, 0, 1]], pause: 4}}, [],
+        {deps: {view: {pickPoint: () => Promise.resolve([1, 2, 3])}}});
+    e.write(e.key('c1|stop|1|look'), 'pick');
+    assert.deepEqual(e.said, [STRINGS.editorstoplookhint]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.deepEqual(e.person().routine.stops, [null, {look: [1, 2, 3]}]);
 });

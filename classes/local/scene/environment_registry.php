@@ -170,11 +170,17 @@ final class environment_registry {
     /** @var float Highest (m) a perch may be above the floor spot it is jumped up to from. */
     public const PERCH_UP = 1.6;
 
-    /** @var string[] Creature kinds the runtime builds in code (VR Avatar's live/creature-lazy.js). */
-    public const CREATURE_KINDS = ['cat'];
+    /** @var string[] Creature kinds the runtime builds in code (live/creature-lazy.js and live/bird-lazy.js). */
+    public const CREATURE_KINDS = ['cat', 'dog', 'parrot', 'songbird', 'hen'];
 
-    /** @var string[] Coats a cat may have. */
-    public const CREATURE_COATS = ['tabby', 'black', 'ginger', 'tuxedo', 'calico', 'grey', 'siamese'];
+    /** @var array Coats or colours each kind may have: kind => ids (the same as creatureways.js KIND_COATS). */
+    public const CREATURE_COATS = [
+        'cat' => ['tabby', 'black', 'ginger', 'tuxedo', 'calico', 'grey', 'siamese'],
+        'dog' => ['shiba', 'golden', 'brown', 'black', 'white', 'spotted'],
+        'parrot' => ['scarlet', 'bluegold', 'green', 'grey', 'white'],
+        'songbird' => ['sparrow', 'robin', 'bluetit', 'canary'],
+        'hen' => ['brown', 'white', 'black', 'speckled'],
+    ];
 
     /** @var array Behaviour numbers a creature may set: key => [least, most]. */
     public const CREATURE_BEHAVIOUR = ['walk' => [0.1, 2], 'trot' => [0.2, 3], 'run' => [0.5, 6], 'flee' => [0.5, 6],
@@ -1936,7 +1942,7 @@ final class environment_registry {
 
     /**
      * Check a room's creatures: at most MAX_CREATURES, each with a unique name, a kind of CREATURE_KINDS, an optional
-     * coat of CREATURE_COATS, a home and any number of perches inside the bounds, an optional body {radius 0.05-0.5,
+     * coat of its kind's CREATURE_COATS, a home and any number of perches inside the bounds, an optional body {radius 0.05-0.5,
      * height 0.1-1} and optional behaviour (speeds in CREATURE_BEHAVIOUR's ranges, rest [least, most] seconds 1-600,
      * floors a boolean).
      *
@@ -1979,11 +1985,12 @@ final class environment_registry {
                     (object)['where' => "{$where}.kind", 'list' => implode(', ', self::CREATURE_KINDS)]
                 );
             }
-            if (array_key_exists('coat', $creature) && !in_array($creature['coat'], self::CREATURE_COATS, true)) {
+            $coats = self::creature_coats($creature['kind'] ?? null);
+            if (array_key_exists('coat', $creature) && !in_array($creature['coat'], $coats, true)) {
                 $errors[] = get_string(
                     'roomcheck_oneof',
                     'mod_vrroom',
-                    (object)['where' => "{$where}.coat", 'list' => implode(', ', self::CREATURE_COATS)]
+                    (object)['where' => "{$where}.coat", 'list' => implode(', ', $coats)]
                 );
             }
             if (!$inside($creature['home'] ?? null)) {
@@ -2044,6 +2051,16 @@ final class environment_registry {
                 }
             }
         }
+    }
+
+    /**
+     * The coats a kind of creature may have (an unknown kind: a cat's).
+     *
+     * @param mixed $kind the kind
+     * @return string[]
+     */
+    public static function creature_coats($kind): array {
+        return is_string($kind) ? self::CREATURE_COATS[$kind] ?? self::CREATURE_COATS['cat'] : self::CREATURE_COATS['cat'];
     }
 
     /**

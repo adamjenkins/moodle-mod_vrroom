@@ -36,7 +36,7 @@ import {XrCard, STYLES, fontOf, wrapLines} from 'vrroomruntime_builtin/xrcard';
  * pixels to each of these. Its letters are 1.65 degrees high in the view: advice for reading at ease in a headset starts at about
  * 1.2 to 1.4 degrees, and learners read here.
  */
-const PANEL = {metres: 0.76, width: 640, density: 2, bodylines: 18, choicelines: 4};
+export const PANEL = {metres: 0.76, width: 640, density: 2, bodylines: 18, choicelines: 4};
 
 /** The strip for a line in passing, its letters as high in the view as the panel's. */
 const STRIP = {metres: 0.95, width: 760, density: 2, bodylines: 10};
@@ -51,8 +51,8 @@ const PAGE_LINES = 8;
 const ONE_COLUMN = 4;
 
 /** How near and how far from the eyes the panel stands (m): no nearer than eyes like, no further than letters can be read. */
-const NEAR = 0.8;
-const FAR = 1.4;
+export const NEAR = 0.8;
+export const FAR = 1.4;
 
 /** Half of what is kept free for the speaker's head (m). */
 const HEAD_ROOM = 0.22;
@@ -67,13 +67,13 @@ const BELOW = 0.12;
 const FOOT = 0.35;
 
 /** Moved further than this (m), visitor or speaker, the panel is placed anew. */
-const MOVED = 0.5;
+export const MOVED = 0.5;
 
 /** Somebody further aside than this from where the visitor looks (radians) speaks from outside the view. */
 const OUTSIDE = 0.75;
 
 /** Seconds between two looks at the bubble. */
-const LOOK = 0.1;
+export const LOOK = 0.1;
 
 /** The most of what the room says that waits to be read. */
 const WAITING = 3;
@@ -142,6 +142,42 @@ export const readBubble = (bubble) => {
 };
 
 /**
+ * A text's pages, as many lines each as a card shows at a time.
+ *
+ * @param {XrCard} card The card.
+ * @param {string} text The text.
+ * @returns {string[]}
+ */
+export const pagesOf = (card, text) => {
+    card.measure.font = fontOf(STYLES.line);
+    const lines = wrapLines(card.measure, text, card.width - 80);
+    const pages = [];
+    for (let first = 0; first < lines.length; first += PAGE_LINES) {
+        pages.push(lines.slice(first, first + PAGE_LINES).join('\n'));
+    }
+    return pages.length ? pages : [''];
+};
+
+/**
+ * How far to the side of the speaker's head the middle of a card stands (radians, seen from the visitor).
+ *
+ * @param {number} apart How far off the speaker is (m).
+ * @param {number} width The card's (m) at FAR.
+ * @returns {number}
+ */
+export const besideHead = (apart, width) => Math.atan2(HEAD_ROOM, Math.max(0.3, apart)) + BESIDE + Math.atan2(width / 2, FAR);
+
+/**
+ * How high the middle of a card stands: a little under the eyes, clear of the floor.
+ *
+ * @param {Object} from {eye: [x, y, z], floor}
+ * @param {number} height The card's (m) at FAR.
+ * @param {number} away How far off it stands (m).
+ * @returns {number}
+ */
+export const cardHeight = (from, height, away) => Math.max(from.eye[1] - BELOW, from.floor + FOOT + height * away / FAR / 2);
+
+/**
  * Where a talk's panel stands: beside the speaker's head, to the side with room, turned to the visitor. For a speaker outside the
  * view whom the visitor did not turn to, at the edge of the view on their side.
  *
@@ -161,12 +197,12 @@ export const placeTalk = (from, size, clear = () => true, side = 0) => {
     const aside = Math.atan2(Math.sin(toward - from.yaw), Math.cos(toward - from.yaw));
     // As wide in the view at every distance.
     const half = Math.atan2(size.width / 2, FAR);
-    const height = (d) => Math.max(eye[1] - BELOW, from.floor + FOOT + size.height * d / FAR / 2);
-    const spot = (angle, d = away) => [eye[0] - Math.sin(angle) * d, height(d), eye[2] - Math.cos(angle) * d];
+    const spot = (angle, d = away) => [eye[0] - Math.sin(angle) * d, cardHeight(from, size.height, d),
+        eye[2] - Math.cos(angle) * d];
     if (from.unasked && Math.abs(aside) > OUTSIDE) {
         return {at: spot(from.yaw + Math.sign(aside) * (half + 0.1)), side: 0, scale: away / FAR};
     }
-    const beside = Math.atan2(HEAD_ROOM, apart) + BESIDE + half;
+    const beside = besideHead(apart, size.width);
     const sides = side ? [side, -side] : [1, -1];
     const free = sides.find((one) => clear(eye, spot(toward - one * beside)));
     // No room on either side: near the visitor, before what is in the way.
@@ -198,7 +234,7 @@ const coloursOf = (bubble) => {
  *     talk() → {bubble, head: [x, y, z] (the speaker's, in the world), unasked, hint (the room's, for this talk)}
  *     or null, passing() → the element of a line
  *     in passing or null, clear(from, to), reducedMotion()}
- * @returns {Object} {update(dt), getTargets(), select(object), isOpen(), say(text, seconds), state(), dispose()}
+ * @returns {Object} {update(dt), getTargets(), select(object), isOpen(), where(), say(text, seconds), state(), dispose()}
  */
 export const createXrTalk = (THREE, env) => {
     const panel = new XrCard(THREE, PANEL);
@@ -252,24 +288,8 @@ export const createXrTalk = (THREE, env) => {
         place = null;
     };
 
-    /**
-     * The text's pages, as many lines each as the panel shows at a time.
-     *
-     * @param {string} text The line.
-     * @returns {string[]}
-     */
-    const pagesOf = (text) => {
-        panel.measure.font = fontOf(STYLES.line);
-        const lines = wrapLines(panel.measure, text, panel.width - 80);
-        const pages = [];
-        for (let first = 0; first < lines.length; first += PAGE_LINES) {
-            pages.push(lines.slice(first, first + PAGE_LINES).join('\n'));
-        }
-        return pages.length ? pages : [''];
-    };
-
     const draw = () => {
-        const pages = pagesOf(said.text);
+        const pages = pagesOf(panel, said.text);
         page = Math.min(page, pages.length - 1);
         const last = page === pages.length - 1;
         const heard = said.heard ? '“' + said.heard + '”' : '';
@@ -306,7 +326,7 @@ export const createXrTalk = (THREE, env) => {
         const from = {eye: between.eye, yaw: between.yaw, head: between.head, floor: env.floor(), unasked: talk.unasked};
         const size = {width: panel.metres, height: panel.panelheight * panel.px};
         const {at, side, scale} = placeTalk(from, size, env.clear, place ? place.side : 0);
-        place = Object.assign(from, {side: side, scale: scale});
+        place = Object.assign(from, {side: side, scale: scale, at: at});
         panel.group.scale.setScalar(scale);
         put(panel, at);
     };
@@ -374,6 +394,10 @@ export const createXrTalk = (THREE, env) => {
 
     return {
         isOpen: () => !!said,
+
+        /** @returns {Object|null} Where the panel of an open talk stands, for a card beside it (xrbag.js placeBag()). */
+        where: () => (said && place ? {head: place.head, at: place.at, side: place.side, half: Math.atan2(PANEL.metres / 2, FAR)}
+            : null),
 
         getTargets: () => (said ? panel.targets.slice() : []),
 

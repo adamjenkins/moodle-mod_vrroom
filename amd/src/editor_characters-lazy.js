@@ -32,6 +32,9 @@
  * A person with only a first line and no replies behaves as a one-line person. A line can ask one of the activity's
  * questions: in place of the replies it then has two ways on, for a right and for a wrong answer.
  *
+ * "Talks with visitors" off, the person is only there to be seen: no conversation, and a line in passing if one is given.
+ * Each point of a walk has what they do there, what they look at and how long they stay.
+ *
  * "Tour" makes the person a guide: how the visitors go along, and the stops in order, each with what they say there, what
  * they point at, where they stand and the question they wait for (editor_tour, which keeps the conversation right).
  *
@@ -45,20 +48,28 @@ import {getString, getStrings} from 'core/str';
 import {findScene} from 'mod_vrroom/editor_model-lazy';
 import {normalise, order, lineTitle, endingId, endingName, addLine, removeLine, unreachable, problems, forgetPlaces, MAX_REPLIES,
     GLITCHES, STRATEGIES, MAX_LINES, saved, openingsOf, setOpenings, MAX_OPENINGS,
-    OPENING_ATOMS, setAsks, clearAsks} from 'mod_vrroom/editor_dialogue-lazy';
+    OPENING_ATOMS, setAsks, clearAsks, isSilent, putStops} from 'mod_vrroom/editor_dialogue-lazy';
 import {ALONG, MAX_STOPS, addStop, dropTask, endingOf, moveStop, passBy, questionsOf, removeStop, renameEnding, retour, rowsOf,
     standAt, stopsOf, taskOf, waitFor} from 'mod_vrroom/editor_tour-lazy';
 import {conditionPicker, registerAtom} from 'mod_vrroom/editor_conditions-lazy';
-import {forgetPerson} from 'mod_vrroom/editor_houserules-lazy';
+import {forgetEndings, forgetPerson} from 'mod_vrroom/editor_houserules-lazy';
+import {talkReferences} from 'mod_vrroom/editor_layout-lazy';
 import {forgetTalks, goalRows, withGoals} from 'mod_vrroom/editor_goals-lazy';
 import {idsOf, needsTarget} from 'vrroomruntime_builtin/actions';
 import {placeOf} from 'vrroomruntime_builtin/characters';
+import {ROUND_ACTS} from 'vrroomruntime_builtin/roundmoves';
 import {nameablePlaces} from 'vrroomruntime_builtin/places';
 import {placesOf} from 'mod_vrroom/editor_people-lazy';
 import {registerAtoms as registerItemAtoms, replyControls} from 'mod_vrroom/editor_items-lazy';
 
 // The condition "Has an item" (VR Assign's carry and show) for the pickers of openings and replies.
 registerItemAtoms(registerAtom);
+
+/** @var {string[]} The gestures a walker may make at a point of the round (scene_validator::ROUND_GESTURES). */
+export const ROUND_GESTURES = Object.freeze(['wave', 'nod', 'shake', 'shrug', 'beckon']);
+
+/** @var {number} Longest line said in passing, in characters (scene_validator::MAX_PASSING). */
+export const MAX_PASSING = 200;
 
 /** @var {string[]} Lang strings (mod_vrroom). */
 const STRINGS = ['editorcharacterai', 'editorcharacterai_help', 'editorcharactergoal', 'editorcharactergoal_help',
@@ -67,8 +78,10 @@ const STRINGS = ['editorcharacterai', 'editorcharacterai_help', 'editorcharacter
     'editorpositiony', 'editorpositionz', 'editoryaw',
     'editorcharacters', 'editorcharacters_help', 'editorcharacteradd', 'editorcharactername',
     'editorcharactercostume', 'editorcharacterplace', 'editorcharacterhere', 'editorcharacterline', 'editorcharacterremove',
-    'editorcharacterdefaultline', 'editorcharacterstaff', 'editorcats', 'editorcats_help', 'editorcatcount',
-    'editorcatcoat', 'editorcatsurprise', 'editorcatn', 'editorconversation', 'editorconversationlines', 'editorlinetext',
+    'editorcharacterdefaultline', 'editorcharacterstaff', 'editorcats', 'editorcats_help', 'editoranimaladd', 'editoranimalgone',
+    'editoranimalhere', 'editoranimaln', 'editoranimalperch', 'editoranimalperches', 'editoranimalperchremove',
+    'editoranimalremove', 'editoranimalroom', 'editoranimalwords', 'editorcatcoat', 'editorcatsurprise',
+    'editorconversation', 'editorconversationlines', 'editorlinetext',
     'editorcharacterdirections', 'editorcharacterguide', 'editorlinepoint', 'editorlinepointnone', 'editorlinepointposition',
     'editorlinegesture', 'editorgesturenone', 'editorlineremove', 'editorlineadd', 'editorreplytext', 'editorreplygoesto',
     'editorreplyends', 'editorendingname', 'editorreplyadd', 'editorreplyremove', 'editorlineunreached', 'editorproblem_text',
@@ -79,7 +92,8 @@ const STRINGS = ['editorcharacterai', 'editorcharacterai_help', 'editorcharacter
     'editorpatrolpause', 'editorpatrolpick', 'editorpatrolpickadd', 'editorpatrolpicked', 'editorpatrolpickhint',
     'editorpatroltwo', 'storyopeningadd', 'storyopeningfirst', 'storyopeningif', 'storyopeningotherwise',
     'storyopeningremove', 'storyopenings', 'storyopeningshelp', 'storyopeningsays', 'editorcharacterleads',
-    'editorcharacternametag',
+    'editorcharacternametag', 'editorcharactertalks', 'editorcharacterpassing',
+    'editorstopdo', 'editorstoplook', 'editorstoplookhint', 'editorstoppause',
     'editorgesture_lead',
     'editortour', 'editortour_own', 'editortour_stay', 'editortour_taken', 'editortouradd', 'editortourauto', 'editortourdown',
     'editortourending', 'editortourfull', 'editortournext', 'editortourpick', 'editortourplace', 'editortourremove',
@@ -93,13 +107,41 @@ const STRINGS = ['editorcharacterai', 'editorcharacterai_help', 'editorcharacter
     'editorasks', 'editorasksgone', 'editorasksnewline', 'editorasksnone', 'editorasksnotask', 'editorasksnowhere',
     'editorasksright', 'editoraskswrong', 'editorproblem_asks', 'editorproblem_way', 'logicobjective', 'logicslotoption']
     .concat(STRATEGIES.map((name) => `editorcounts_${name}`), GLITCHES.map((kind) => `editorglitch_${kind}`))
+    .concat(Object.keys(ROUND_ACTS).map((id) => `editorroundact_${id}`))
     .concat(idsOf('gesture').map((g) => `editorgesture_${g}`));
 
-/** @var {string[]} Cat coats (VR Avatar's live/creature-lazy.js). */
-const CAT_COATS = ['tabby', 'black', 'ginger', 'tuxedo', 'calico', 'grey', 'siamese'];
+/** @var {Object} The animals there are, and each one's coats (runtime creatureways.js KIND_COATS). */
+export const ANIMALS = {
+    cat: ['tabby', 'black', 'ginger', 'tuxedo', 'calico', 'grey', 'siamese'],
+    dog: ['shiba', 'golden', 'brown', 'black', 'white', 'spotted'],
+    parrot: ['scarlet', 'bluegold', 'green', 'grey', 'white'],
+    songbird: ['sparrow', 'robin', 'bluetit', 'canary'],
+    hen: ['brown', 'white', 'black', 'speckled'],
+};
 
-/** @var {number} Most cats in a room. */
+/** @var {number} Most animals in a room (scene_validator::MAX_CREATURES). */
 const MAX_CATS = 6;
+
+/** @var {number} Most further perches of a parrot (scene_validator::MAX_CREATURE_PERCHES). */
+const MAX_PERCHES = 4;
+
+/**
+ * The string of a coat's name.
+ *
+ * @param {string} kind The kind of animal.
+ * @param {string} coat Its coat.
+ * @returns {string} The string's key
+ */
+const coatKey = (kind, coat) => (kind === 'cat' ? 'catcoat_' + coat : `animalcoat_${kind}_${coat}`);
+
+/**
+ * What a parrot says, from the one line it is typed in: up to three words or phrases of up to 40 letters.
+ *
+ * @param {string} text As typed, separated by commas.
+ * @returns {string[]}
+ */
+export const wordsFrom = (text) => String(text).split(/[,\u3001\uff0c]/).map((w) => Array.from(w.trim()).slice(0, 40).join(''))
+    .filter(Boolean).slice(0, 3);
 
 /** @var {number} People in one room the editor advises at most (scene_validator::MAX_CHARACTERS); more are warned of. */
 const ADVISED_PEOPLE = 20;
@@ -211,6 +253,110 @@ export const placePatrolPoint = (c, i, at) => {
     return true;
 };
 
+/**
+ * Take a point out of a walker's round, with what they do there.
+ *
+ * @param {Object} c The person (changed).
+ * @param {number} i The point's index.
+ * @returns {boolean} Whether it was there.
+ */
+export const removePatrolPoint = (c, i) => {
+    const points = c.routine && Array.isArray(c.routine.points) ? c.routine.points : [];
+    if (!points[i]) {
+        return false;
+    }
+    points.splice(i, 1);
+    if (Array.isArray(c.routine.stops)) {
+        putStops(c.routine, c.routine.stops.filter((stop, k) => k !== i));
+    }
+    return true;
+};
+
+/**
+ * Set what a walker does at a point of the round, what they look at there, or how long they stay.
+ *
+ * @param {Object} c The person (changed).
+ * @param {number} i The point's index.
+ * @param {string} key do, look or pause.
+ * @param {string|number|number[]} value An act or a gesture, an id or [x, y, z], seconds; '' takes it away.
+ * @returns {boolean} Whether it could be set.
+ */
+export const setStop = (c, i, key, value) => {
+    const points = c.routine && Array.isArray(c.routine.points) ? c.routine.points : [];
+    if (!points[i] || !['do', 'look', 'pause'].includes(key)) {
+        return false;
+    }
+    let now = value;
+    if (key === 'pause' && String(value).trim() !== '') {
+        const n = Number(String(value).trim().replace(',', '.'));
+        if (!Number.isFinite(n)) {
+            return false;
+        }
+        now = Math.max(0, Math.min(120, n));
+    } else if (Array.isArray(value)) {
+        if (value.length < 3 || !value.slice(0, 3).every((v) => Number.isFinite(Number(v)))) {
+            return false;
+        }
+        now = value.slice(0, 3).map((v) => Math.round(Number(v) * 100) / 100 + 0);
+    }
+    const had = Array.isArray(c.routine.stops) ? c.routine.stops : [];
+    const stops = points.map((point, k) => Object.assign({}, had[k]));
+    if (typeof now === 'string' && now.trim() === '') {
+        delete stops[i][key];
+    } else {
+        stops[i][key] = now;
+    }
+    putStops(c.routine, stops);
+    return true;
+};
+
+/**
+ * What a walker can look at: the room's things, its other people and its zones, by name.
+ *
+ * @param {Object} scene The room.
+ * @param {string} id The walker's id.
+ * @returns {Object[]} [{id, name}]
+ */
+export const lookablesOf = (scene, id) => ['interactables', 'characters', 'zones']
+    .flatMap((key) => (scene && Array.isArray(scene[key]) ? scene[key] : []))
+    .filter((o) => o && o.id && o.id !== id)
+    .map((o) => ({id: String(o.id), name: String(o.name || o.label || o.id)}));
+
+/**
+ * Make somebody talk with visitors, or be only there to be seen: then their conversation, their tour and what they would do
+ * for a visitor go, and an AI is off; talking again, their line in passing goes.
+ *
+ * @param {Object} c The person (changed).
+ * @param {boolean} talks Whether they talk.
+ * @param {string} [line] What they say first, for one who had no conversation.
+ */
+export const setTalks = (c, talks, line = '') => {
+    if (talks) {
+        if (!c.dialogue || typeof c.dialogue !== 'object') {
+            c.dialogue = {start: 'a', lines: {a: {text: line}}};
+        }
+        delete c.passing;
+        return;
+    }
+    forgetTalks(c, Object.keys((c.dialogue && c.dialogue.lines) || {}));
+    ['dialogue', 'tour', 'directions', 'leads', 'guide'].forEach((key) => delete c[key]);
+    if (c.ai && c.ai.enabled) {
+        c.ai.enabled = false;
+    }
+};
+
+/**
+ * The tasks and rules in the way of somebody no longer talking. The task of their own tour is not: it goes with the tour.
+ *
+ * @param {Object} doc The document.
+ * @param {Object} c The person.
+ * @returns {Object[]} As graphReferences().
+ */
+export const talkNeeds = (doc, c) => {
+    const own = taskOf(doc.graph, c);
+    return talkReferences(doc, c).filter((ref) => ref.type !== 'objective' || doc.graph.objectives[ref.index] !== own);
+};
+
 /** @var {number} People closer than this (metres, across the floor) stand in each other. */
 export const CROWDED = 0.5;
 
@@ -311,6 +457,7 @@ export const newCharacter = (id, name, place, line) => ({
  * @param {Object} model The editor model.
  * @param {Object} context The editor context {presets}.
  * @param {Object} deps {view (or null), announce(text), tryTour(person, line) (or null: no preview here),
+ *     tellTalkUses(refs, name): says which tasks and rules (graphReferences()) need somebody to talk,
  *     forgetTask(graph, id): nothing in the graph names that task any more, needed(id, name) → whether the tasks or rules need
  *     that person (the teacher is told), forget(draft, id): the graph's list of what is hidden no longer names them}
  * @returns {{refresh: Function}}
@@ -364,6 +511,152 @@ export const init = (region, model, context, deps) => {
             target.creatures = list.slice(0, MAX_CATS);
             return true;
         });
+    };
+    // Where the teacher stands in the preview, to the centimetre.
+    const hereNow = () => {
+        const p = deps.view && deps.view.getPlacement ? deps.view.getPlacement() : [0, 0, 0];
+        return [0, 1, 2].map((k) => Math.round((Number(p[k]) || 0) * 100) / 100);
+    };
+    // The list is drawn again after a change: the field with this key gets the focus.
+    const focusOn = (key) => {
+        const next = region.querySelector(`[data-key="${key}"]`);
+        if (next) {
+            next.focus();
+        }
+    };
+    const button = (text, action, key, onclick) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'btn btn-sm btn-outline-secondary mb-1 me-1';
+        b.dataset.action = action;
+        b.dataset.key = key;
+        b.textContent = text;
+        b.addEventListener('click', onclick);
+        return b;
+    };
+    /**
+     * A parrot's own fields: its words, and further perches.
+     *
+     * @param {Object} animal The animal.
+     * @param {number} i Its place in the list.
+     * @returns {HTMLElement[]}
+     */
+    const parrotFields = (animal, i) => {
+        const words = document.createElement('input');
+        words.type = 'text';
+        words.className = 'form-control form-control-sm';
+        words.dataset.region = 'vrroom-animal-words';
+        words.dataset.key = `animal|${i}|words`;
+        words.maxLength = 130;
+        words.value = (animal.says || []).join(', ');
+        words.addEventListener('change', () => setCats((list) => {
+            list[i].says = wordsFrom(words.value);
+        }));
+        const perches = animal.perches || [];
+        const more = button(str.editoranimalperch, 'vrroom-animal-perch', `animal|${i}|perch`, () => setCats((list) => {
+            list[i].perches = (list[i].perches || []).concat([hereNow()]).slice(0, MAX_PERCHES);
+        }));
+        more.disabled = perches.length >= MAX_PERCHES;
+        const out = [field(str.editoranimalwords, words), more];
+        if (perches.length) {
+            const count = document.createElement('span');
+            count.className = 'small me-2 mb-1';
+            count.textContent = str.editoranimalperches.replace('{$a}', String(perches.length + 1));
+            out.push(count, button(str.editoranimalperchremove, 'vrroom-animal-perch-remove', `animal|${i}|perchremove`, () => {
+                setCats((list) => {
+                    list[i].perches = list[i].perches.slice(0, -1);
+                });
+                focusOn(`animal|${i}|perch`);
+            }));
+        }
+        return out;
+    };
+    /**
+     * One animal: which kind (or the room's own), its coat, and where it lives.
+     *
+     * @param {Object} animal {template, coat}, or {kind, position, coat, perches, says}.
+     * @param {number} i Its place in the list.
+     * @param {Object[]} templates The room's own animals.
+     * @returns {HTMLElement}
+     */
+    const animalRow = (animal, i, templates) => {
+        const template = templates.find((t) => t.name === animal.template);
+        const kind = animal.kind || (template && template.kind) || 'cat';
+        const name = str.editoranimaln.replace('{$a}', String(i + 1));
+        const row = document.createElement('div');
+        row.className = 'd-flex flex-wrap align-items-end';
+        row.setAttribute('role', 'group');
+        row.setAttribute('aria-label', name);
+        row.dataset.region = 'vrroom-animal';
+        const kinds = document.createElement('select');
+        kinds.className = 'form-select form-select-sm';
+        kinds.dataset.region = 'vrroom-animal-kind';
+        kinds.dataset.key = `animal|${i}|kind`;
+        // The own animal of surroundings the room no longer has: nobody sees it, until a kind is chosen.
+        const gone = !animal.kind && !template;
+        if (gone) {
+            kinds.add(new Option(str.editoranimalgone, '', false, true));
+        }
+        templates.forEach((t) => kinds.add(new Option(str.editoranimalroom.replace('{$a}', catnames[t.kind] || t.kind),
+            'room:' + t.name, false, !animal.kind && animal.template === t.name)));
+        Object.keys(ANIMALS).forEach((k) => kinds.add(new Option(catnames[k] || k, k, false, animal.kind === k)));
+        kinds.addEventListener('change', () => setCats((list) => {
+            const own = kinds.value.startsWith('room:');
+            list[i] = own ? {template: kinds.value.slice(5), coat: 'surprise'}
+                : {kind: kinds.value, position: list[i].position || hereNow(), coat: 'surprise'};
+        }));
+        const coat = document.createElement('select');
+        coat.className = 'form-select form-select-sm';
+        coat.dataset.region = 'vrroom-animal-coat';
+        coat.dataset.key = `animal|${i}|coat`;
+        const coats = ANIMALS[kind] || ANIMALS.cat;
+        coat.add(new Option(str.editorcatsurprise, 'surprise', false, !coats.includes(animal.coat)));
+        coats.forEach((c) => coat.add(new Option(catnames[coatKey(kind, c)] || c, c, false, animal.coat === c)));
+        coat.addEventListener('change', () => setCats((list) => {
+            list[i].coat = coat.value;
+        }));
+        row.append(field(name, kinds), ...(gone ? [] : [field(name + ' · ' + str.editorcatcoat, coat)]));
+        if (animal.kind) {
+            row.append(button(str.editoranimalhere, 'vrroom-animal-here', `animal|${i}|here`, () => setCats((list) => {
+                list[i].position = hereNow();
+            })));
+        }
+        if (animal.kind === 'parrot') {
+            row.append(...parrotFields(animal, i));
+        }
+        row.append(button(str.editoranimalremove.replace('{$a}', name), 'vrroom-animal-remove', `animal|${i}|remove`, () => {
+            setCats((list) => {
+                list.splice(i, 1);
+            });
+            focusOn('animal|add');
+        }));
+        return row;
+    };
+    /**
+     * The room's animals: those there are, and a button for one more.
+     *
+     * @param {Object} scene The room.
+     * @returns {HTMLElement}
+     */
+    const animalsBlock = (scene) => {
+        const block = document.createElement('div');
+        const heading = document.createElement('h3');
+        heading.className = 'h6 mt-3 mb-1';
+        heading.textContent = str.editorcats;
+        const help = document.createElement('p');
+        help.className = 'small text-body-secondary mb-1';
+        help.textContent = str.editorcats_help;
+        const animals = catsOf(scene);
+        const templates = templatesOf(scene);
+        const more = button(str.editoranimaladd, 'vrroom-animal-add', 'animal|add', () => {
+            setCats((list) => {
+                list.push({kind: 'dog', position: hereNow(), coat: 'surprise'});
+            });
+            focusOn(`animal|${animals.length}|kind`);
+        });
+        more.disabled = animals.length >= MAX_CATS;
+        block.append(heading, help, ...animals.map((animal, i) => animalRow(animal, i, templates)), more);
+        return block;
     };
     // Where a character can stand: the room's seats, and the role-play places as this activity has them
     // (scene.roleplaces: moved, re-worded, added), else the room's own role-play sides.
@@ -446,10 +739,10 @@ export const init = (region, model, context, deps) => {
     };
 
     /**
-     * Change a person's routine: what they do, and a walker's points and pause.
+     * Change a person's routine: what they do, and a walker's points, pause and what they do at each point.
      *
      * @param {Object} c The person (in the draft).
-     * @param {string} field routine, addpoint, removepoint or pause.
+     * @param {string} field routine, addpoint, pointat, pointcoord, removepoint, stop or pause.
      * @param {*} value The new value.
      * @returns {boolean} False when nothing could change (a typed point that is not a number).
      */
@@ -467,15 +760,49 @@ export const init = (region, model, context, deps) => {
         } else if (field === 'pointcoord') {
             return setPatrolPoint(c, value.i, value.axis, value.value);
         } else if (field === 'removepoint') {
-            c.routine.points.splice(value, 1);
+            return removePatrolPoint(c, value);
+        } else if (field === 'stop') {
+            return setStop(c, value.i, value.key, value.value);
         } else if (field === 'pause') {
             c.routine.pause = Math.max(0, Math.min(120, Number(value) || 0));
         }
         return true;
     };
 
+    /**
+     * Somebody who talks with the AI has a conversation too: it runs whenever the AI cannot.
+     *
+     * @param {Object} c The person (in the draft).
+     */
+    const withFallback = (c) => {
+        if (!c.dialogue && !isSilent(c)) {
+            setTalks(c, true, str.editorcharacterdefaultline);
+        }
+    };
+
+    /**
+     * Let somebody talk with visitors, or be silent: then their tour's task and the house rules' waiting for them go too.
+     *
+     * @param {Object} c The person (in the draft).
+     * @param {boolean} talks Whether they talk.
+     * @param {Object[]} characters The room's people (in the draft).
+     * @param {Object} draft The document (the draft's).
+     */
+    const editTalks = (c, talks, characters, draft) => {
+        const ending = endingOf(c);
+        setTalks(c, talks, str.editorcharacterdefaultline);
+        if (talks) {
+            return;
+        }
+        forgetEndings(findScene(draft, sceneNow().id), c.id, characters.map((x) => x.id));
+        const task = dropTask(draft.graph, c, ending);
+        if (task) {
+            deps.forgetTask(draft.graph, task);
+        }
+    };
+
     const edit = (id, field, value) => {
-        change(str.editorcharacters, (characters) => { // eslint-disable-line complexity
+        change(str.editorcharacters, (characters, draft) => { // eslint-disable-line complexity
             const c = characters.find((x) => x.id === id);
             if (!c) {
                 return false;
@@ -496,8 +823,16 @@ export const init = (region, model, context, deps) => {
                 c.dialogue = c.dialogue && c.dialogue.lines ? c.dialogue : {start: 'a', lines: {a: {text: ''}}};
                 // The line the conversation opens on (a start chosen by condition: its last entry's).
                 c.dialogue.lines[normalise(c.dialogue).start].text = value;
-            } else if (['routine', 'addpoint', 'pointat', 'pointcoord', 'removepoint', 'pause'].includes(field)) {
+            } else if (['routine', 'addpoint', 'pointat', 'pointcoord', 'removepoint', 'stop', 'pause'].includes(field)) {
                 return editRoutine(c, field, value);
+            } else if (field === 'talks') {
+                editTalks(c, value === true, characters, draft);
+            } else if (field === 'passing') {
+                if (value === '') {
+                    delete c.passing;
+                } else {
+                    c.passing = value;
+                }
             } else if (field === 'directions' || field === 'leads' || field === 'guide') {
                 c[field] = value === true;
             } else if (field === 'nametag') {
@@ -519,6 +854,7 @@ export const init = (region, model, context, deps) => {
                 const own = c[value.key] && typeof c[value.key] === 'object' && !Array.isArray(c[value.key])
                     ? c[value.key] : {};
                 c[value.key] = Object.assign({}, value.defaults, own, {[value.name]: value.value});
+                withFallback(c);
             } else if (field === 'place') {
                 const spot = spotsOf(sceneNow()).find((s) => s.spot === value);
                 if (spot) {
@@ -1334,6 +1670,98 @@ export const init = (region, model, context, deps) => {
         return button;
     };
 
+    /**
+     * What a walker does at a point of the round, what they look at there and how long they stay.
+     *
+     * @param {Object} c The person.
+     * @param {number} i The point's index.
+     * @returns {HTMLElement}
+     */
+    const stopFields = (c, i) => {
+        const stop = (Array.isArray(c.routine.stops) && c.routine.stops[i]) || {};
+        const store = (key, value) => edit(c.id, 'stop', {i: i, key: key, value: value});
+        const wrap = document.createElement('div');
+        wrap.className = 'd-flex flex-wrap align-items-end';
+        const named = (key, label, input) => {
+            input.setAttribute('aria-label', `${str.editorpatrolpoint} ${i + 1}: ${label}`);
+            input.dataset.key = `${c.id}|stop|${i}|${key}`;
+            wrap.append(field(label, input));
+        };
+        const act = document.createElement('select');
+        act.className = 'form-select form-select-sm w-auto';
+        act.add(new Option(str.editorgesturenone, '', false, !stop.do));
+        Object.keys(ROUND_ACTS).map((id) => [id, str[`editorroundact_${id}`]])
+            .concat(ROUND_GESTURES.map((id) => [id, str[`editorgesture_${id}`]]))
+            .forEach(([id, label]) => act.add(new Option(label || id, id, false, stop.do === id)));
+        act.addEventListener('change', () => store('do', act.value));
+        named('do', str.editorstopdo, act);
+
+        const look = document.createElement('select');
+        look.className = 'form-select form-select-sm w-auto';
+        look.add(new Option(str.editorlinepointnone, '', false, !stop.look));
+        if (Array.isArray(stop.look)) {
+            look.add(new Option(`${str.editorlinepointposition} (${stop.look.map((v) => Number(v).toFixed(1)).join(', ')})`,
+                '@', false, true));
+        }
+        const things = lookablesOf(sceneNow(), c.id);
+        if (typeof stop.look === 'string' && !things.some((thing) => thing.id === stop.look)) {
+            things.push({id: stop.look, name: stop.look});
+        }
+        things.forEach((thing) => look.add(new Option(thing.name, `id:${thing.id}`, false, stop.look === thing.id)));
+        if (deps.view && deps.view.pickPoint) {
+            look.add(new Option(str.editorpatrolpick, 'pick'));
+        }
+        look.addEventListener('change', () => {
+            if (look.value === 'pick') {
+                pickLook(c, i, look.dataset.key);
+            } else if (look.value !== '@') {
+                store('look', look.value.slice(3));
+            }
+        });
+        named('look', str.editorstoplook, look);
+
+        const pause = document.createElement('input');
+        pause.type = 'number';
+        pause.min = '0';
+        pause.max = '120';
+        pause.className = 'form-control form-control-sm';
+        pause.style.width = '6rem';
+        pause.placeholder = String(c.routine.pause === undefined ? 6 : c.routine.pause);
+        pause.value = stop.pause === undefined ? '' : String(stop.pause);
+        pause.addEventListener('change', () => store('pause', pause.value));
+        named('pause', str.editorstoppause, pause);
+        return wrap;
+    };
+
+    /**
+     * Let the teacher click the spot of the room a walker looks at from a point of the round.
+     *
+     * @param {Object} c The person.
+     * @param {number} i The point's index.
+     * @param {string} key The field's data-key, which gets the focus back.
+     */
+    const pickLook = (c, i, key) => {
+        if (deps.announce) {
+            deps.announce(str.editorstoplookhint);
+        }
+        deps.view.pickPoint().then((at) => {
+            if (at === undefined) {
+                // Another pick took over: it has the focus.
+                return null;
+            }
+            if (at) {
+                edit(c.id, 'stop', {i: i, key: 'look', value: at});
+            } else {
+                refresh();
+            }
+            const back = region.querySelector(`[data-key="${CSS.escape(key)}"]`);
+            if (back) {
+                back.focus();
+            }
+            return null;
+        }).catch(() => null);
+    };
+
     const routineOf = (c) => {
         const wrap = document.createElement('div');
         wrap.className = 'd-flex flex-wrap align-items-end w-100';
@@ -1379,7 +1807,7 @@ export const init = (region, model, context, deps) => {
                 pick.className = 'btn btn-link btn-sm p-0 me-2';
                 li.append(pick);
             }
-            li.append(del);
+            li.append(del, stopFields(c, i));
             list.append(li);
         });
         const add = document.createElement('button');
@@ -1698,6 +2126,7 @@ export const init = (region, model, context, deps) => {
                 delete own[f.name];
             }
             person[brain.key] = own;
+            withFallback(person);
             return true;
         }),
     });
@@ -1902,7 +2331,7 @@ export const init = (region, model, context, deps) => {
                 li.append(field(label, n));
             });
         };
-        peopleOf(scene).forEach((c) => {
+        peopleOf(scene).forEach((c) => { // eslint-disable-line complexity
             const li = document.createElement('li');
             li.className = 'd-flex flex-wrap align-items-end py-1 border-bottom';
             li.dataset.character = c.id;
@@ -1967,9 +2396,39 @@ export const init = (region, model, context, deps) => {
             nametag.checked = c.nametag !== false;
             nametag.dataset.key = `${c.id}|nametag`;
             nametag.addEventListener('change', () => edit(c.id, 'nametag', nametag.checked));
-            li.append(field(str.editorcharacterline, line), field(str.editorcharacterdirections, directions),
-                field(str.editorcharacterleads, leads), field(str.editorcharacterguide, guide),
-                field(str.editorcharacternametag, nametag), del);
+            const silent = isSilent(c);
+            const talks = document.createElement('input');
+            talks.type = 'checkbox';
+            talks.className = 'form-check-input';
+            talks.checked = !silent;
+            // The AI needs a conversation to fall back on. Without its card here, nothing else could switch it off.
+            talks.disabled = !!(c.ai && c.ai.enabled)
+                && ((context.info && context.info.brains) || []).some((brain) => brain.key === 'ai');
+            talks.dataset.key = `${c.id}|talks`;
+            talks.addEventListener('change', () => {
+                // Not when tasks or rules need the conversation: the save would be refused.
+                const needs = talks.checked ? [] : talkNeeds(model.getDocument(), c);
+                if (needs.length) {
+                    talks.checked = true;
+                    deps.tellTalkUses(needs, c.name || c.id);
+                    return;
+                }
+                edit(c.id, 'talks', talks.checked);
+            });
+            li.append(field(str.editorcharactertalks, talks));
+            if (silent) {
+                const passing = document.createElement('input');
+                passing.className = 'form-control form-control-sm';
+                passing.maxLength = MAX_PASSING;
+                passing.value = typeof c.passing === 'string' ? c.passing : '';
+                passing.dataset.key = `${c.id}|passing`;
+                passing.addEventListener('change', () => edit(c.id, 'passing', passing.value.trim()));
+                li.append(field(str.editorcharacterpassing, passing));
+            } else {
+                li.append(field(str.editorcharacterline, line), field(str.editorcharacterdirections, directions),
+                    field(str.editorcharacterleads, leads), field(str.editorcharacterguide, guide));
+            }
+            li.append(field(str.editorcharacternametag, nametag), del);
             const near = crowdedWith(scene.characters || [], c);
             if (near.length) {
                 const warn = document.createElement('p');
@@ -1980,9 +2439,11 @@ export const init = (region, model, context, deps) => {
             }
             li.append(lookOf(c));
             li.append(routineOf(c));
-            li.append(...[tourOf(c)].filter((el) => el));
+            li.append(...[silent ? null : tourOf(c)].filter((el) => el));
             li.append(...placeNotes(c, spots, seated));
-            li.append(conversation(c));
+            if (!silent) {
+                li.append(conversation(c));
+            }
             const ai = aiCardOf(c);
             if (ai) {
                 li.append(ai);
@@ -1998,46 +2459,7 @@ export const init = (region, model, context, deps) => {
             ? str.editorcharactersmany.replace('{$a->count}', String(people)).replace('{$a->advised}', String(ADVISED_PEOPLE))
             : '';
         crowd.classList.toggle('d-none', people <= ADVISED_PEOPLE);
-        // Cats, for a room that has a cat template.
-        const templates = templatesOf(scene);
-        const catblock = document.createElement('div');
-        if (templates.length) {
-            const catheading = document.createElement('h3');
-            catheading.className = 'h6 mt-3 mb-1';
-            catheading.textContent = str.editorcats;
-            const cathelp = document.createElement('p');
-            cathelp.className = 'small text-body-secondary mb-1';
-            cathelp.textContent = str.editorcats_help;
-            const cats = catsOf(scene);
-            const count = document.createElement('select');
-            count.className = 'form-select form-select-sm w-auto';
-            count.dataset.region = 'vrroom-cat-count';
-            for (let n = 0; n <= MAX_CATS; n++) {
-                count.add(new Option(String(n), String(n), false, n === cats.length));
-            }
-            count.addEventListener('change', () => setCats((list) => {
-                const n = Number(count.value);
-                while (list.length < n) {
-                    list.push({template: templates[0].name, coat: 'surprise'});
-                }
-                list.length = n;
-            }));
-            const row = document.createElement('div');
-            row.className = 'd-flex flex-wrap align-items-end';
-            row.append(field(str.editorcatcount, count));
-            cats.forEach((cat, i) => {
-                const coat = document.createElement('select');
-                coat.className = 'form-select form-select-sm';
-                coat.dataset.region = 'vrroom-cat-coat';
-                coat.add(new Option(str.editorcatsurprise, 'surprise', false, !CAT_COATS.includes(cat.coat)));
-                CAT_COATS.forEach((c) => coat.add(new Option(catnames[c] || c, c, false, cat.coat === c)));
-                coat.addEventListener('change', () => setCats((list) => {
-                    list[i].coat = coat.value;
-                }));
-                row.append(field(str.editorcatn.replace('{$a}', String(i + 1)) + ' · ' + str.editorcatcoat, coat));
-            });
-            catblock.append(catheading, cathelp, row);
-        }
+        const catblock = animalsBlock(scene);
         const addbutton = document.createElement('button');
         addbutton.type = 'button';
         addbutton.className = 'btn btn-sm btn-secondary';
@@ -2083,10 +2505,12 @@ export const init = (region, model, context, deps) => {
     }).catch(() => {
         costumes = {};
     });
-    // The coats' names (a separate chain: the list shows the ids until they arrive).
-    getStrings(CAT_COATS.map((c) => ({key: 'catcoat_' + c, component: 'mod_vrroom'}))).then((names) => {
-        CAT_COATS.forEach((c, i) => {
-            catnames[c] = names[i];
+    // The animals' and their coats' names (a separate chain: the list shows the ids until they arrive).
+    const names = Object.keys(ANIMALS).flatMap((kind) => [{as: kind, key: 'animal_' + kind}]
+        .concat(ANIMALS[kind].map((c) => ({as: coatKey(kind, c), key: coatKey(kind, c)}))));
+    getStrings(names.map(({key}) => ({key: key, component: 'mod_vrroom'}))).then((texts) => {
+        names.forEach(({as}, i) => {
+            catnames[as] = texts[i];
         });
         refresh();
         return null;

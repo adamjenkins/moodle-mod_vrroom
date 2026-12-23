@@ -16,8 +16,7 @@
 
 namespace mod_vrroom\local\packages;
 
-use mod_vrroom\local\editor\editor_manager;
-use mod_vrroom\local\instance_manager;
+use mod_vrroom\local\unused_files;
 
 /**
  * What the world package command-line scripts do (cli/import_world_package.php, cli/export_room_package.php --world),
@@ -58,9 +57,8 @@ final class world_cli {
             return ['code' => 1, 'lines' => $lines];
         }
         if ($replace) {
-            // The rooms and editor files the world replaced: only what the activity uses is kept (and backed up).
-            package_store::remove_unused((int)$vrroom->id);
-            editor_manager::prune_assets($context, instance_manager::get_scenes((int)$vrroom->id));
+            // The rooms and editor files the world replaced go when they have been unused for a while.
+            unused_files::mark((int)$vrroom->id, $context);
         }
         $lines[] = ($replace ? 'Replaced the activity\'s rooms with ' : 'Added ') . count($result['scenes']) . ' rooms: '
             . implode(', ', array_keys($result['scenes']));

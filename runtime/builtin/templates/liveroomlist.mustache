@@ -71,7 +71,7 @@
 {{#hasrooms}}
 <ul class="list-group mb-2 vrroom-live-roomlist" data-region="vrroom-live-roomlist">
     {{#rooms}}
-    <li class="list-group-item d-flex flex-wrap align-items-center gap-2" data-region="vrroom-live-room" data-room="{{number}}">
+    <li class="list-group-item d-flex align-items-center gap-2" data-region="vrroom-live-room" data-room="{{number}}">
         <span data-region="vrroom-live-roomname" id="vrroom-live-roomname-{{cmid}}-{{number}}">{{name}}</span>
         <span class="text-muted small" data-region="vrroom-live-occupancy">{{#str}}liveroomoccupancy, vrroomruntime_builtin, {"count": {{count}}, "capacity": {{capacity}} }{{/str}}</span>
         {{#joinable}}

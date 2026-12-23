@@ -116,3 +116,12 @@ test('people whose bodies never come are not waited for for ever', () => {
     a.unseen.update();
     assert.deepEqual(a.done, ['SEEN', 'Hello.']);
 });
+
+test('a note a rule shows on entering a room waits until the room is seen', () => {
+    const at = page();
+    at.told({'do': 'show_item', target: 'card'});
+    assert.deepEqual(at.done, []);
+    Object.assign(at, {there: true, ready: true});
+    at.unseen.update();
+    assert.deepEqual(at.done, ['SEEN', 'card']);
+});

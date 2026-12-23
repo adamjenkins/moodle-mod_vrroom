@@ -2131,8 +2131,13 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
 
 /* Fullscreen before joining: the live room panel under the room is a compact bar (what joining
    shares, then the rooms with Join), so the room keeps most of the screen. */
+.vrroom-liveroom [data-region="vrroom-live-room"] {
+    flex-wrap: wrap;
+}
+
 .vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom {
     flex: 0 0 auto;
+    max-height: 12rem;
     margin: 0;
     padding: 0.5rem 0.75rem;
     overflow-y: auto;
@@ -2167,8 +2172,8 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
         display: flex;
         align-items: center;
         gap: 0.75rem;
-        max-height: 4.75rem;
-        padding: 0.25rem 0.75rem;
+        max-height: 4.375rem;
+        padding: 0.125rem 0.75rem;
     }
 
     .vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom.vrroom-liveroom-open > * {
@@ -2177,9 +2182,32 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
         max-height: 100%;
     }
 
-    .vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom.vrroom-liveroom-open > p.small,
-    .vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom.vrroom-liveroom-open > .vrroom-live-rooms {
+    /* What joining shares takes the width that is left, so that it stays short enough to be read whole. */
+    .vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom.vrroom-liveroom-open > p.small {
         flex: 1 1 0;
+        margin: 0;
+        line-height: 1.25;
+    }
+
+    /* The rooms: name, how many and Join on one line each. */
+    .vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom.vrroom-liveroom-open > .vrroom-live-rooms {
+        flex: 0 1 20rem;
+        margin: 0;
+        overflow-y: auto;
+    }
+
+    .vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom.vrroom-liveroom-open .vrroom-live-roomlist {
+        margin: 0;
+    }
+
+    .vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom.vrroom-liveroom-open [data-region="vrroom-live-room"] {
+        flex-wrap: nowrap;
+        padding: 0.25rem 0.5rem;
+    }
+
+    .vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom.vrroom-liveroom-open [data-action="vrroom-live-joinroom"] {
+        flex: none;
+        margin-right: 0;
     }
 }
 
@@ -2281,6 +2309,53 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
     right: 0.75rem;
 }
 
+/* Somebody works at a machine on a small screen (workview.js): what would lie over it folds away until they step back. The
+   button bar is its "..." button, which then has all the others; in a live room the microphone and the sign that all
+   hear you stay in sight. */
+.vrroom-stage.vrroom-working .vrroom-hud-buttons > :not(.vrroom-hud-more):not(.vrroom-hud-live):not(.vrroom-stagechip),
+.vrroom-stage.vrroom-working .vrroom-hud-live > :not([data-action="vrroom-hud-mic"]),
+.vrroom-viewport .vrroom-stage.vrroom-working .vrroom-hud-buttons > .vrroom-gbtn.vrroom-hud-livejoin,
+.vrroom-stage.vrroom-working .vrroom-nextarrow {
+    display: none;
+}
+
+/* The meters are still there for a screen reader. */
+.vrroom-stage.vrroom-working .vrroom-hud-pills > .vrroom-meter {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* A notice, an announcement or a role's badge: where the machine, the buttons and the bubble leave room. */
+.vrroom-stage.vrroom-working .vrroom-besidework {
+    top: var(--vrroom-work-top);
+    /*rtl:ignore*/
+    right: auto;
+    bottom: auto;
+    /*rtl:ignore*/
+    left: var(--vrroom-work-left);
+    width: var(--vrroom-work-width);
+    max-width: none;
+    max-height: var(--vrroom-work-height);
+    overflow-y: auto;
+    transform: none;
+}
+
+/* On an upright phone the machine reaches down to where the joystick is: that goes further down, but
+   not under the bar of a tour. */
+@media (max-width: 575.98px) and (orientation: portrait) {
+    .vrroom-stage.vrroom-working:not(:has(.vrroom-tourbar:not(.d-none))) .vrroom-stick,
+    .vrroom-stage.vrroom-working:not(:has(.vrroom-tourbar:not(.d-none))) .vrroom-fly-pad {
+        bottom: 12%;
+    }
+}
+
 /* A character's speech bubble (characters.js): above the head, readable at a glance, wrapping long lines. */
 .vrroom-npc-bubble {
     position: absolute;
@@ -2296,6 +2371,14 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
     box-shadow: var(--vrroom-page-shadow);
     pointer-events: auto;
     /* Held to the room under the role badge on a phone (characters.js bubbleHeight()). */
+    overflow-y: auto;
+}
+
+/* Beside a machine somebody works at (workview.js), as wide and as high as there is room; the rest is scrolled to. */
+.vrroom-stage .vrroom-npc-besidework {
+    width: var(--vrroom-work-width);
+    max-width: none;
+    max-height: var(--vrroom-work-height) !important; /* stylelint-disable-line declaration-no-important */
     overflow-y: auto;
 }
 
@@ -2467,6 +2550,44 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
     top: 0.35rem;
     right: 0.35rem;
     padding: 0 0.5rem;
+}
+
+/* Touch screens: every button on the stage is as big as a finger needs, the cross too; what is drawn on it stays as it was. */
+@media (pointer: coarse) {
+    .vrroom-stage button.btn,
+    .vrroom-stage .vrroom-npc-bubble .vrroom-npc-close,
+    .vrroom-stage .btn-close {
+        box-sizing: border-box;
+        min-width: 44px;
+        min-height: 44px;
+    }
+
+    .vrroom-stage .vrroom-npc-bubble .vrroom-npc-close {
+        top: 0;
+        right: 0;
+    }
+
+    .vrroom-stage .vrroom-announcement-close {
+        top: 0;
+        right: 0;
+    }
+
+    /* A notice stays as low as its words are. */
+    .vrroom-stage .vrroom-notice .btn-close {
+        margin: -0.5rem -0.75rem -0.5rem 0;
+    }
+
+    .vrroom-stage .vrroom-npc-name {
+        margin-right: 2.25rem;
+    }
+
+    .vrroom-stage .vrroom-npc-waiting .vrroom-npc-name {
+        margin-right: 4.75rem;
+    }
+
+    .vrroom-stage .vrroom-npc-waitsign {
+        right: 3.25rem;
+    }
 }
 
 /* The outside view (selfview.js): no reticle; a pressed button on the seated bar (Point) in the toolbar's active amber. */
@@ -3405,6 +3526,14 @@ html[data-a11y-colour] .vrroom-keycapture.vrroom-keycapture-faded {
     margin-bottom: 0;
 }
 
+/* The one a rule shows. */
+.vrroom-item-list .vrroom-item-shown {
+    padding: 0.5rem;
+    border-radius: 0.5rem;
+    box-shadow: 0 0 0 0.15rem currentColor;
+    outline: none;
+}
+
 .vrroom-item .vrroom-item-icon {
     flex: 0 0 auto;
     margin-top: 0.1rem;
@@ -3466,6 +3595,11 @@ html[data-a11y-colour] .vrroom-keycapture.vrroom-keycapture-faded {
 .vrroom-xr-overlay .vrroom-inventory,
 .vrroom-xr-overlay .vrroom-npc-itemcard {
     display: none;
+}
+
+/* Over the camera's picture its button opens the card in the room (xrbag.js); there is no More menu there. */
+.vrroom-stage.vrroom-xr-overlay .vrroom-hud-buttons .vrroom-inventory-toggle {
+    display: inline-flex;
 }
 
 .vrroom-stage.vrroom-cutscene .vrroom-inventory,

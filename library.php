@@ -32,6 +32,7 @@ require_once($CFG->libdir . '/adminlib.php');
 use mod_vrroom\local\packages\package_form;
 use mod_vrroom\local\packages\package_store;
 use mod_vrroom\local\table_sort;
+use mod_vrroom\local\unused_files;
 
 admin_externalpage_setup('mod_vrroom_library');
 $url = new moodle_url('/mod/vrroom/library.php');
@@ -41,6 +42,16 @@ $delete = optional_param('delete', 0, PARAM_INT);
 if ($delete && confirm_sesskey()) {
     $row = package_store::get($delete);
     if ($row && (int)$row->vrroomid === 0) {
+        // An activity normally has its own copy; one made before the escape template kept one names the library's room.
+        $users = unused_files::package_users($delete);
+        if ($users) {
+            redirect(
+                $url,
+                get_string('libraryremoveinuse', 'mod_vrroom', ['title' => format_string($row->title), 'count' => count($users)]),
+                null,
+                \core\output\notification::NOTIFY_ERROR
+            );
+        }
         package_store::delete($delete);
         redirect(
             $url,

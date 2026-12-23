@@ -76,3 +76,18 @@ test('What has not changed is not drawn again; a low meter has another colour; m
     wrist.setLines(Array.from({length: 12}, (one, i) => 'Line ' + i));
     assert.ok(drawn.filter((one) => one.text).length >= 6 && drawn.every((one) => !one.text || one.y < 448));
 });
+
+test('The wrist opens the bag: a button of its own, away from Exit, that says how much is in it; none in a room without things', () => {
+    const wrist = createWristPanel(THREE, {exitlabel: 'Exit', bag: true});
+    new THREE.Group().add(wrist.object);
+    drawn = [];
+    wrist.setBag('Things you carry (2)');
+    assert.deepEqual(drawn.filter((one) => one.text).map((one) => one.text), ['Things you carry (2)']);
+    const [exit, bag] = [wrist.isExit, wrist.isBag].map((is) => wrist.getTargets().filter((mesh) => is(mesh)));
+    assert.deepEqual([exit.length, bag.length], [1, 1]);
+    const flat = (mesh) => [mesh.position.y - mesh.geometry.parameters.height / 2, mesh.position.y + mesh.geometry.parameters.height / 2];
+    assert.ok(flat(bag[0])[1] < flat(exit[0])[0], 'one under the other');
+    const plain = createWristPanel(THREE, {exitlabel: 'Exit'});
+    new THREE.Group().add(plain.object);
+    assert.equal(plain.getTargets().length, 1);
+});

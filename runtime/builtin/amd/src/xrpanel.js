@@ -447,6 +447,16 @@ class XrPanels extends XrCard {
     }
 
     /**
+     * Where the panel stands, for a card beside it (xrbag.js placeBag()).
+     *
+     * @returns {Object} {at: [x, y, z] in the world, side, half (its half width in the view, radians)}
+     */
+    where() {
+        const at = this.group.getWorldPosition(new this.THREE.Vector3()).toArray();
+        return {at: at, side: 0, half: Math.atan2(this.metres / 2, DISTANCE)};
+    }
+
+    /**
      * Close the panel.
      */
     close() {

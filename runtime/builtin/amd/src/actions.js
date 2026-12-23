@@ -145,12 +145,12 @@ export const register = (id, entry) => {
 export const entryOf = (kind, id) => library[kind].get(id) || null;
 
 /**
- * The names of a kind's actions, in the order a list shows them.
+ * The names of a kind's actions, in the order a list shows them; not those that no list offers (listed: false).
  *
  * @param {string} kind gesture, move, act or walk.
  * @returns {string[]}
  */
-export const idsOf = (kind) => Array.from(library[kind].keys());
+export const idsOf = (kind) => Array.from(library[kind].keys()).filter((id) => library[kind].get(id).listed !== false);
 
 /**
  * Whether a gesture is made at something (a point).

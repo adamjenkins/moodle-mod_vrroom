@@ -46,6 +46,11 @@
  * places until the driver's next pose (at most a second), then where they are. Standing and sitting characters are
  * the same in every browser without sending anything.
  *
+ * What is done at a round's points, who gives way to whom, silent people and lines in passing: rounds.js. With reduced motion
+ * somebody on a round stands at their own place; in a live room, where the round goes on for the others, they show at the
+ * point they are at or on the way to (showCalm()). Out of sight (env.sees()) nobody on a round is drawn; alone in a room they
+ * are moved on a few times a second.
+ *
  * One state for everyone (0.2.6, "world1"): in a live room that shares a world (env.shared() true), the driving
  * browser decides whom each standing or sitting character faces: the person talking to it (the first to start), else
  * the nearest within NEAR, else nobody, and sends it with the gesture of its last line (live/worldsync); every browser
@@ -91,6 +96,9 @@ import {fadePerson, prepareFade} from 'vrroomruntime_builtin/personfade';
 import {createOnFoot, placeCalled} from 'vrroomruntime_builtin/onfoot';
 import {ASK_AGAIN as ASKED_AGAIN, cleanGlitch, glitchWords, writeGlitch} from 'vrroomruntime_builtin/glitch';
 import {LEAD, crosses, lengthOf, nextStep, paceWith, roundThem, wayTo} from 'vrroomruntime_builtin/lead';
+import {ACT, COARSE, PATIENCE, SIGHT, actStep, asideOf, betweenThem, givesWay, inTheWay, isSilent, isTaken, lookPoint, nextAct,
+    passes, passingLine, pauseAt, pausesAt, roundOf, roundTalk, sentState, stepsBetween} from 'vrroomruntime_builtin/rounds';
+import {endAct} from 'vrroomruntime_builtin/roundmoves';
 import {answerOf, nextTask, withGuide} from 'vrroomruntime_builtin/guide';
 import {loadWords, placesOf, placeNamed, withDirections, pointWord, wordTurn, doorsOf, pointable,
     placeOfId} from 'vrroomruntime_builtin/places';
@@ -124,6 +132,12 @@ const GOAL_MET = 4000;
 export const TALK_HINT = 'talkhint';
 /** @var {number} The bubble's point keeps this far from its corners (px). */
 const TAIL_IN = 20;
+
+/** @var {number} Whoever is not seen has the bubble's point on their side from this far off the middle of the view on (degrees). */
+const TAIL_TURN = 15;
+
+/** @var {number} How often (ms) it is looked whether a wall hides the one who speaks. */
+const SEEN_EVERY = 250;
 /** @var {number} Seconds a visitor must stay near before the character turns its body to them. */
 const TURN_AFTER = 1;
 /** @var {number} Height (m) of a standing character's head above its floor. */
@@ -140,6 +154,15 @@ const YIELD = 0.8;
 const YIELD_AFTER = 3;
 /** @var {number} How far (m) it steps aside. */
 const ASIDE = 0.6;
+/**
+ * @var {number} How soon (ms) somebody on a round who waits for a talk to end looks for a way round it again: twice as long each
+ *     time, up to TRY_MOST.
+ */
+const TRY_AGAIN = 500;
+/** @var {number} The longest (ms) between two such looks. */
+const TRY_MOST = 4000;
+/** @var {number} At a point of a round, the body turns after somebody looked at who has gone this far round (degrees). */
+const STOP_TURN = 40;
 /** @var {number} How near (m) someone must stand in front of a patrolling character to stop it (to talk). */
 const STOP_FOR = 1.2;
 /** @var {number} Longest (s) a patrolling character stays for someone in front of it who is not talking to it. */
@@ -407,6 +430,9 @@ export const scriptedSource = (dialogue, options = {}) => {
         // A line by its id: what a reply led to, when it was to start a tour and none came of it.
         at: (id) => turn(id),
         answered: (right) => (current ? goOn(current, right, []) : null),
+        // The ending each way on from the current line comes to ('' for one that leads to another line).
+        endings: () => (asksOf(current) ? (current.replies || []) : offered)
+            .map((reply) => (reply && typeof reply.end === 'string' ? reply.end : '')),
         again: () => {
             if (!current) {
                 return null;
@@ -967,6 +993,23 @@ export const tailSide = (head, box) => {
 };
 
 /**
+ * Where a bubble's point goes for somebody who is not seen (behind a wall, or out of the picture): to the side they are on, unless
+ * that would point at somebody else.
+ *
+ * @param {number} turn How far to the right of the view's middle they are (degrees; to the left below 0).
+ * @param {Object} box {left, top, width, height} The bubble.
+ * @param {Object[]} heads {x, y} The middles of the other heads that are seen.
+ * @returns {Object|null} As tailSide(), or null for none
+ */
+export const tailAway = (turn, box, heads) => {
+    const isRight = turn > 0;
+    const isThere = heads.some((head) => (isRight ? head.x > box.left + box.width : head.x < box.left)
+        && head.y > box.top - TAIL_IN && head.y < box.top + box.height + TAIL_IN);
+    return Math.abs(turn) < TAIL_TURN || isThere ? null
+        : {side: isRight ? 'right' : 'left', left: isRight ? box.width : 0, top: box.height / 2};
+};
+
+/**
  * Show or hide a character's name tag (hidden while its speech bubble is open: the bubble's title names them; and always
  * for one the teacher gave none, nametag: false: the bubble and the list view name them still).
  *
@@ -1081,6 +1124,10 @@ export const bubbleCovers = (at, size, box) => box.right > box.left && box.botto
  *     item <id>"), hint(text, dismissed) (optional: the room's own notice while a talk goes on, '' takes it away;
  *     dismissed() when the visitor closes it), item(itemid) (optional: {name, text, icon} of an item, for its card beside the
  *     bubble), canLead() (optional: whether characters may lead someone in this room now), canStand(point) (optional),
+ *     seesPast(from, to) (optional: whether no wall is between two points),
+ *     sees(at) (optional: whether somebody whose feet are there is worth drawing; without it everybody is), passed (optional: a
+ *     Set of who has said their line in passing, for the whole visit), watched() (optional: whether the visitor sees the room
+ *     now; without it they do),
  *     follow(id) (optional:
  *     the visitor chose to follow the character that leads them), ruleHolds(id) (optional: whether a house
  *     rule holds for this visitor now; without it every one does), tour (optional: what a guided tour needs of the room,
@@ -1269,6 +1316,7 @@ export const createCharacters = (THREE, env) => {
 
     // A line nobody asked for, while the visitor talks to somebody else.
     const aside = createAside(env.stage, (line) => readingTime(line, false), (person, gesture) => {
+        leaveOff(person);
         turnToSay(person);
         if (gesture && (!open || person !== open.person) && person.avatar.gesture) {
             person.avatar.gesture(gesture, {});
@@ -1347,6 +1395,15 @@ export const createCharacters = (THREE, env) => {
     let asking = null;
     // Who stopped talking to a character lately ('<id> <who>' → when, ms).
     const gone = new Map();
+    // Whoever has a line in passing still to say, and who has said theirs ('<room> <id>').
+    let passers = [];
+    const passed = env.passed || new Set();
+    // Of this frame, for the rounds: everyone's feet; for those who walk (looked: found out already) also how the people move
+    // (rounds.js givesWay()), and the pairs who talk.
+    let crowd = [];
+    let looked = false;
+    let movers = [];
+    let talks = [];
     const faces = new Map();
     const seengesture = new Map();
 
@@ -1600,9 +1657,140 @@ export const createCharacters = (THREE, env) => {
      */
     const isThere = (person) => (person.walk ? person.walk.held === null : !person.hidden);
 
+    /** @returns {boolean} Whether the visitor asked for less motion. */
+    const isCalm = () => typeof env.reduced === 'function' && env.reduced();
+
     /**
-     * Run a patrol for one frame (the driving browser): pause at a point, stop for a talker, wait for or step round a
-     * person in the way, else walk on along the path to the next point.
+     * Whether one can stand at a point.
+     *
+     * @param {number[]} point
+     * @returns {boolean}
+     */
+    const canStand = (point) => (typeof env.canStand === 'function' ? !!env.canStand(point) : true);
+
+    /**
+     * What those who walk in this frame need to know of the others: how the room's people move, and who talks to whom.
+     */
+    const lookRound = () => {
+        if (looked) {
+            return;
+        }
+        looked = true;
+        movers = [];
+        people.forEach((q, i) => {
+            const way = outing(q) || q.walk;
+            // Whom a cut scene has stands where it put them.
+            const walks = !q.scripted && (way ? !!way.walks : !!q.patrol && q.patrol.state === STATES.walking);
+            const yaw = q.facing * Math.PI / 180;
+            q.mover = {person: q, order: way ? -1 : i, x: q.at[0], y: q.at[1], z: q.at[2],
+                vx: walks ? Math.sin(yaw) * WALK : 0, vz: walks ? Math.cos(yaw) * WALK : 0};
+            // Somebody who sits is no farther in the way than their chair, which the paths go round.
+            if (!q.seated && inWay(q)) {
+                movers.push(q.mover);
+            }
+        });
+        talks = [];
+        // Not while one of them is still on the way to the other.
+        const addTalk = (person, who) => {
+            if (who && Math.hypot(who[0] - person.at[0], who[2] - person.at[2]) <= AWAY) {
+                talks.push({person: person, feet: [who, person.at]});
+            }
+        };
+        turns.forEach(([first], id) => {
+            const person = people.find((q) => q.data.id === id);
+            if (person && first.quiet < TALK_QUIET && !(first.who === 'me' && waitsForMe(person))) {
+                addTalk(person, whereIs(first.who));
+            }
+        });
+        if (open && !open.unasked && !talks.some((one) => one.person === open.person)) {
+            addTalk(open.person, feet());
+        }
+    };
+
+    /**
+     * The way somebody on a round goes on, which is not always the way they face: they may have stood turned to somebody.
+     *
+     * @param {Object} person The character.
+     * @param {number[][]} path Their way.
+     * @returns {number} Degrees, as an item's rotation y.
+     */
+    const headingOf = (person, path) => {
+        const next = path.find((q) => Math.hypot(q[0] - person.at[0], q[2] - person.at[2]) > 0.05);
+        return next ? bearingTo(person, next) : person.facing;
+    };
+
+    /**
+     * A way for somebody on a round past two who talk and are in their way, looked for now and then only: the talk may be long.
+     *
+     * @param {Object} person The character.
+     * @param {Object} t Its patrol.
+     * @param {number[][]} talk The feet of the two.
+     * @returns {number[][]|null}
+     */
+    const passTalk = (person, t, talk) => {
+        if (moment < t.tries) {
+            return null;
+        }
+        const round = roundTalk(person.at, t.path[betweenThem(person.at, t.path, talk)], talk, canStand,
+            (from) => pathTo(from, t.points[t.index]));
+        t.wait = round ? TRY_AGAIN : Math.min(TRY_MOST, t.wait * 2);
+        t.tries = moment + t.wait;
+        return round;
+    };
+
+    /**
+     * Whether somebody on a round does not simply walk on now, because of the others. Where there is a way round them, their
+     * path takes it.
+     *
+     * @param {Object} person The character.
+     * @param {Object} t Its patrol.
+     * @returns {string} 'visitor' (one is right before them), 'person' (one of the room's people is in the way), 'talk' (two who
+     *     talk are), 'taken' (somebody stands at the point they go to, and they are nearly there) or '' (they walk on)
+     */
+    const standsFor = (person, t) => {
+        lookRound();
+        const {at} = person;
+        const yaw = headingOf(person, t.path);
+        const isAhead = (q) => inFront(person, q, YIELD, yaw);
+        if (crowd.some(isAhead)) {
+            return 'visitor';
+        }
+        if (moment >= t.passes && people.some((q) => (q.lead || q.hidden) && q !== person && inWay(q) && isAhead(q.at))) {
+            return 'person';
+        }
+        const talk = talks.find((one) => one.person !== person && betweenThem(at, t.path, one.feet) >= 0);
+        if (talk) {
+            const round = passTalk(person, t, talk.feet);
+            if (round) {
+                // It leads to the point itself, also for one who was stepping aside.
+                Object.assign(t, {path: round, aside: false});
+            }
+            return round ? '' : 'talk';
+        }
+        t.wait = TRY_AGAIN / 2;
+        if (moment < t.passes || !t.path.some((q) => Math.hypot(q[0] - at[0], q[2] - at[2]) > 0.05)) {
+            return '';
+        }
+        const way = yaw * Math.PI / 180;
+        Object.assign(person.mover, {vx: Math.sin(way) * WALK, vz: Math.cos(way) * WALK});
+        if (givesWay(person.mover, movers)) {
+            return 'person';
+        }
+        const standing = movers.filter((one) => one.person !== person && !one.vx && !one.vz).map((one) => one.person.at);
+        if (!t.aside && standing.some((q) => isTaken(at, t.path, q))) {
+            return 'taken';
+        }
+        if (!standing.some((q) => inTheWay(at, t.path, q))) {
+            return '';
+        }
+        const round = roundThem(at, t.path, standing, canStand);
+        t.path = round || t.path;
+        return round ? '' : 'person';
+    };
+
+    /**
+     * Run a patrol for one frame (the driving browser): pause at a point, stop for a talker, give way or step round whoever
+     * is in the way, else walk on along the path to the next point.
      *
      * @param {Object} person The character.
      * @param {number} dt Seconds.
@@ -1614,30 +1802,49 @@ export const createCharacters = (THREE, env) => {
             t.resume = false;
             t.index = resumeIndex(t.points, person.at, person.facing);
             t.until = t.state === STATES.pausing ? nowms + 1000 : 0;
+            // Still at the point where another browser had them stop.
+            if (t.here >= 0 && Math.hypot(t.points[t.here][0] - person.at[0], t.points[t.here][2] - person.at[2]) > 1) {
+                t.here = -1;
+            } else if (t.here >= 0 && t.state === STATES.pausing) {
+                t.index = (t.here + 1) % t.points.length;
+            }
         }
-        const ahead = (q, within) => inFront(person, q, within);
         if (comes(person, t, dt)) {
+            t.here = -1;
             return;
         }
         if (holds(person, t, dt, nowms)) {
             return;
         }
+        t.here = -1;
         if (!t.path) {
             t.path = pathTo(person.at, t.points[t.index]);
         }
-        if (everyone().concat(people.filter((q) => (q.lead || q.hidden) && q !== person && inWay(q)).map((q) => q.at))
-                .some((q) => ahead(q, YIELD))) {
-            t.blocked += dt;
+        const why = standsFor(person, t);
+        if (why === 'taken') {
+            arrive(person, nowms);
+            return;
+        }
+        if (why) {
             t.state = STATES.still;
-            if (t.blocked >= YIELD_AFTER) {
-                // Step aside, to its right, then find the way on again.
-                const yaw = person.facing * Math.PI / 180;
-                t.path = [[person.at[0] + Math.cos(yaw) * ASIDE, person.at[1], person.at[2] - Math.sin(yaw) * ASIDE]];
-                t.blocked = 0;
-                t.aside = true;
-            } else {
+            Object.assign(person.mover, {vx: 0, vz: 0});
+            t.blocked += why === 'talk' ? 0 : dt;
+            if (t.blocked < YIELD_AFTER) {
                 return;
             }
+            // Step aside, never in between two who talk, then find the way on again. One of the room's people is walked past where
+            // there is no room to; before a visitor they turn round, and go on to the point after this one.
+            const beside = asideOf(person.at, headingOf(person, t.path), ASIDE, (point) => canStand(point)
+                && !talks.some((one) => one.person !== person && stepsBetween(person.at, point, one.feet)));
+            if (!beside && why === 'visitor') {
+                Object.assign(t, {blocked: 0, aside: false, path: null, index: (t.index + 1) % t.points.length});
+                return;
+            }
+            if (beside) {
+                t.path = [beside];
+                t.aside = true;
+            }
+            t.passes = nowms + PATIENCE * 1000;
         }
         t.blocked = 0;
         const moved = walkAlong(t.path, person.at, WALK * dt);
@@ -1648,9 +1855,338 @@ export const createCharacters = (THREE, env) => {
         t.path = moved.points;
         t.state = STATES.walking;
         if (moved.arrived) {
-            arrive(t, nowms);
+            arrive(person, nowms);
         }
         pose(person);
+    };
+
+    /**
+     * Whether somebody on a round has nothing to do with this visitor now, nor with anybody else: only then need they not be
+     * drawn while nobody sees them.
+     *
+     * @param {Object} person The character.
+     * @returns {boolean}
+     */
+    const isByThemselves = (person) => !(isMovedByOthers(person) || person.fade || person.gaze || person.gazed || person.warned
+        || person.pointing || turns.has(person.data.id) || coming.has(person.data.id) || waitsForMe(person)
+        || (open && open.person === person) || speaks(person));
+
+    /**
+     * Find out whom on a round nobody here sees. Whoever comes in sight stands at once where they are by now.
+     */
+    const watchSight = () => {
+        if (typeof env.sees !== 'function') {
+            return;
+        }
+        people.forEach((person) => {
+            if (!person.patrol) {
+                return;
+            }
+            const was = person.unseen;
+            person.unseen = !!person.avatar && isByThemselves(person) && (!!person.hidden || !(env.sees(person.at)
+                || (person.drawn && env.sees(person.drawn))));
+            if (was && !person.unseen) {
+                pose(person);
+            }
+        });
+    };
+
+    /**
+     * Somebody on a round leaves off what they do at a point. Whoever has them make another gesture, or takes them away, calls
+     * this first, or that gesture would be let go of instead.
+     *
+     * @param {Object} person The character.
+     */
+    const leaveOff = (person) => {
+        const t = person.patrol;
+        if (!t || !t.doing) {
+            return;
+        }
+        if (t.acting > moment) {
+            endAct(person.avatar);
+        }
+        if (t.eyes && person.avatar && person.avatar.lookAt) {
+            person.avatar.lookAt(null);
+        }
+        Object.assign(t, {doing: null, acting: 0, eyes: null, target: null, whom: null});
+    };
+
+    /**
+     * Somebody on a round comes to a point where there is something to do.
+     *
+     * @param {Object} person The character.
+     * @param {Object} stop rounds.js stopOf()
+     * @param {number} nowms Milliseconds.
+     */
+    const takeUp = (person, stop, nowms) => {
+        const whom = typeof stop.look === 'string' ? people.find((q) => String(q.data.id) === stop.look && q !== person) : null;
+        // (Whom they look at: atStop() finds out where they are.)
+        const target = whom ? null : stop.look && lookPoint(stop.look, scene, person.at, stop.act === 'bend');
+        Object.assign(person.patrol, {doing: stop, acting: 0, times: 0, again: nowms + ACT.settle, turned: false,
+            whom: whom || null, target: target || null});
+    };
+
+    /**
+     * What somebody on a round does at the point they stand at, for one frame: they turn to what they look at, and begin, end
+     * and rest from their act.
+     *
+     * @param {Object} person The character.
+     * @param {number} dt Seconds.
+     * @param {number} nowms Milliseconds.
+     * @param {boolean} driving Whether this browser drives them: the others' turns come with their poses.
+     */
+    const atStop = (person, dt, nowms, driving) => { // eslint-disable-line complexity
+        const t = person.patrol;
+        const stop = t.state === STATES.pausing && t.here >= 0 ? t.stops[t.here] : null;
+        // Talked to in this browser before the driver has heard of it, or saying a line: nothing else meanwhile.
+        const busy = !!stop && ((!!open && open.person === person) || waitsForMe(person) || !!talkerOf(person.data.id)
+            || speaks(person));
+        const doing = stop && !busy && (stop.act || stop.look) ? stop : null;
+        if (t.doing !== doing) {
+            leaveOff(person);
+            if (doing) {
+                takeUp(person, doing, nowms);
+            }
+        }
+        if (!doing) {
+            return;
+        }
+        if (t.whom && !isThere(t.whom)) {
+            t.target = null;
+            t.turned = false;
+        } else if (t.whom) {
+            // Where they are by now.
+            t.target = t.target || [0, 0, 0];
+            t.target[0] = t.whom.at[0];
+            t.target[1] = eyeOf(t.whom.at, t.whom.seated);
+            t.target[2] = t.whom.at[2];
+        }
+        if (driving) {
+            // With nothing to look at, the way they came: they may have turned to somebody meanwhile.
+            const want = t.target ? bearingTo(person, t.target) : t.faces;
+            const off = Math.abs(((want - person.facing) % 360 + 540) % 360 - 180);
+            // Somebody who walks by is followed with the eyes, and with the body once the neck goes no further.
+            if (t.turned ? off > STOP_TURN : off > 1) {
+                t.turned = turnTowards(person, want, dt / 2);
+            } else {
+                t.turned = true;
+            }
+        }
+        if (person.unseen || isCalm() || !person.avatar || !person.avatar.gesture) {
+            if (t.acting > nowms) {
+                endAct(person.avatar);
+            }
+            t.acting = 0;
+            return;
+        }
+        const step = actStep(t, doing, nowms);
+        if (step === 'end') {
+            endAct(person.avatar);
+            t.acting = 0;
+            t.again = Infinity;
+        } else if (step === 'start') {
+            // The same seed in every browser of a live room: the same movement.
+            person.avatar.gesture(doing.act, {seed: (Number(person.key.slice(2)) * 7 + t.here) * 13 + t.times,
+                looking: !!t.target});
+            t.acting = nowms + doing.ms;
+            t.again = nextAct(nowms, doing.ms);
+            t.times++;
+        }
+    };
+
+    /**
+     * The eyes of somebody who does something at a point of their round: on what they look at, and between two acts on whoever
+     * is near.
+     *
+     * @param {Object} person The character.
+     * @param {boolean} driving Whether this browser drives them.
+     * @returns {boolean} false: they do nothing there
+     */
+    const eyesAtStop = (person, driving) => {
+        const t = person.patrol;
+        if (!t || !t.doing) {
+            return false;
+        }
+        let near = null;
+        if (t.acting <= moment && !sharedFacing()) {
+            near = hears(person, null) ? feet() : null;
+        } else if (t.acting <= moment && driving) {
+            near = whereIs(chooseFace(person));
+        }
+        const to = near || t.target;
+        if (!person.avatar.lookAt) {
+            return true;
+        }
+        if (!to) {
+            if (t.eyes) {
+                person.avatar.lookAt(null);
+                t.eyes = null;
+            }
+            return true;
+        }
+        const y = near ? near[1] + HEAD : to[1];
+        if (!t.eyes || t.eyes[0] !== to[0] || t.eyes[1] !== y || t.eyes[2] !== to[2]) {
+            t.eyes = [to[0], y, to[2]];
+            person.avatar.lookAt(t.eyes);
+        }
+        return true;
+    };
+
+    /**
+     * Somebody on a round, for a visitor alone in a room who wants no motion: they stand at their own place, once a talk with
+     * them is over.
+     *
+     * @param {Object} person The character.
+     */
+    const standStill = (person) => {
+        const t = person.patrol;
+        Object.assign(t, {real: null, path: null, resume: true, here: -1, state: STATES.still});
+        const {at, yaw} = person.post;
+        if ((open && open.person === person) || waitsForMe(person)) {
+            return;
+        }
+        if (person.at[0] !== at[0] || person.at[1] !== at[1] || person.at[2] !== at[2]) {
+            person.at = at.slice();
+            person.facing = yaw;
+            pose(person);
+        }
+    };
+
+    /**
+     * Where somebody is for everybody else, also when they are shown elsewhere here (showCalm()).
+     *
+     * @param {Object} person The character.
+     * @returns {number[]}
+     */
+    const trulyAt = (person) => (person.patrol && person.patrol.real ? person.patrol.real.at : person.at);
+
+    /**
+     * Before a frame of the rounds, and before something else takes them from it: somebody shown elsewhere (showCalm()) is where
+     * the round has them again.
+     *
+     * @param {Object} person The character.
+     */
+    const toRound = (person) => {
+        const t = person.patrol;
+        if (!t || !t.real) {
+            return;
+        }
+        t.shown.facing = person.facing;
+        person.at = t.real.at;
+        const talker = t.state === STATES.still ? whereIs(talkerOf(person.data.id)) : null;
+        person.facing = talker ? bearingTo(person, talker) : t.real.facing;
+        t.real = null;
+    };
+
+    /**
+     * After a frame of the rounds of a live room, for a visitor who wants no motion: somebody shows at the point they are at or
+     * on the way to, and never between two. Whom this visitor talks to stays where the talk is.
+     *
+     * @param {Object} person The character.
+     */
+    const showCalm = (person) => {
+        const t = person.patrol;
+        const pauses = t.state === STATES.pausing;
+        const index = pauses && t.here >= 0 ? t.here : t.index;
+        const stays = !!t.shown && ((!!open && open.person === person) || waitsForMe(person));
+        const comes = !t.shown || (!stays && t.shown.index !== index);
+        t.real = {at: person.at, facing: person.facing};
+        if (comes) {
+            const from = t.points[(index + t.points.length - 1) % t.points.length];
+            const to = t.points[index];
+            t.shown = {index: index, facing: Math.atan2(to[0] - from[0], to[2] - from[2]) * 180 / Math.PI};
+        }
+        person.at = t.points[t.shown.index].slice();
+        person.facing = pauses && !stays ? t.real.facing : t.shown.facing;
+        pose(person);
+    };
+
+    /**
+     * One frame of the rounds.
+     *
+     * @param {Object[]} walkers Who is on a round and not on the way with somebody.
+     * @param {boolean} driving Whether this browser drives them.
+     * @param {number} dt Seconds.
+     * @param {number} nowms Milliseconds.
+     */
+    const stepRounds = (walkers, driving, dt, nowms) => {
+        const live = isLive();
+        if (isCalm() && !live) {
+            walkers.forEach((person) => {
+                standStill(person);
+                atStop(person, dt, nowms, false);
+            });
+            return;
+        }
+        walkers.forEach(toRound);
+        looked = false;
+        crowd = driving && walkers.length ? everyone() : [];
+        // (Whoever is shown elsewhere than the round has them is not drawn on the way.)
+        const elsewhere = isCalm();
+        walkers.forEach((person) => {
+            const t = person.patrol;
+            t.owed += dt;
+            // Alone in the room, somebody nobody sees is moved on now and then; in a live room others may see them.
+            if (person.unseen && driving && !live && t.owed < COARSE) {
+                return;
+            }
+            const step = t.owed;
+            t.owed = 0;
+            const {unseen} = person;
+            person.unseen = unseen || elsewhere;
+            if (driving) {
+                drive(person, step, nowms);
+            } else {
+                follow(person, step);
+            }
+            atStop(person, step, nowms, driving);
+            person.unseen = unseen;
+        });
+    };
+
+    /**
+     * After the rounds have been sent to the others.
+     *
+     * @param {Object[]} walkers Who is on a round and not on the way with somebody.
+     */
+    const showRounds = (walkers) => {
+        if (isCalm() && isLive()) {
+            walkers.forEach(showCalm);
+        } else {
+            walkers.forEach((person) => {
+                person.patrol.shown = null;
+            });
+        }
+    };
+
+    /**
+     * A line in passing: said once by somebody who has nothing else to say, when the visitor is near and sees them and the room,
+     * and nobody else talks.
+     */
+    const sayPassing = () => {
+        if (!passers.length || open || aside.speaker() || tour.running() || (env.filming && env.filming())
+                || (env.tour && env.tour.busy && env.tour.busy())) {
+            return;
+        }
+        const floor = feet()[1];
+        const person = passers.find((q) => {
+            if (!q.avatar || q.hidden || q.scripted || !isThere(q)) {
+                return false;
+            }
+            corner.set(q.at[0], eyeOf(q.at, q.seated), q.at[2]).project(viewing());
+            return passes({far: distance(q), up: floorOf(q) - floor, said: false, busy: false,
+                seen: corner.z < 1 && Math.abs(corner.x) < 1 && Math.abs(corner.y) < 1})
+                && (typeof env.seesPast !== 'function' || env.seesPast(viewing().getWorldPosition(new THREE.Vector3()).toArray(),
+                    [q.at[0], eyeOf(q.at, q.seated), q.at[2]]));
+        });
+        if (!person || (typeof env.watched === 'function' && !env.watched())
+                || (typeof env.heard === 'function' && people.some((q) => env.heard(String(q.data.id))))) {
+            return;
+        }
+        passers = passers.filter((q) => q !== person);
+        passed.add(scene.id + ' ' + person.data.id);
+        const line = passingLine(person.data);
+        aside.say(person, typeof env.fill === 'function' ? env.fill(line) : line, '', '', false);
     };
 
     /**
@@ -1757,12 +2293,15 @@ export const createCharacters = (THREE, env) => {
         if (typeof env.publish !== 'function') {
             return;
         }
-        const out = driving ? people.filter((q) => outing(q) && !q.scripted)
+        // (Alone in a room there is nobody to send it to.)
+        const alone = typeof env.live === 'function' && !env.live();
+        const out = driving && !alone ? people.filter((q) => outing(q) && !q.scripted)
             .concat(people.filter((q) => q.patrol && !outing(q) && !q.scripted)) : [];
         if (out.length || sent) {
             sent = out.length > 0;
             env.publish(sent ? out.map((q) => [q.key, q.at[0], q.at[1], q.at[2], Math.round(((q.facing % 360) + 540) % 360) - 180,
-                outing(q) ? STATES[outing(q).walks ? 'walking' : 'still'] : q.patrol.state]) : null);
+                outing(q) ? STATES[outing(q).walks ? 'walking' : 'still']
+                    : sentState(q.patrol.state, STATES.pausing, q.patrol)]) : null);
         }
     };
 
@@ -1866,8 +2405,15 @@ export const createCharacters = (THREE, env) => {
      * @param {Object} person The character.
      * @returns {boolean}
      */
-    const isMoved = (person) => !!person.scripted || !!outing(person) || !!person.away || !!person.walk
-        || (!!person.patrol && person.patrol.state === STATES.walking);
+    const isMoved = (person) => isMovedByOthers(person) || (!!person.patrol && person.patrol.state === STATES.walking);
+
+    /**
+     * Whether anything but its own round moves a character now.
+     *
+     * @param {Object} person The character.
+     * @returns {boolean}
+     */
+    const isMovedByOthers = (person) => !!person.scripted || !!outing(person) || !!person.away || !!person.walk;
 
     /**
      * The posts the walker stops at move with the characters that walk (at most twice a second).
@@ -1899,10 +2445,13 @@ export const createCharacters = (THREE, env) => {
      * @returns {Object|null} {place, points}, or null: it cannot, or there is no way on foot
      */
     const leadWay = (person, id) => {
-        const place = canLead(person) ? placesNow(person).find((p) => p.id === id) : null;
+        const from = trulyAt(person);
+        // A line may lead to somebody who does not talk, though nobody is offered the way to them.
+        const place = canLead(person) ? placesNow(person).find((p) => p.id === id)
+            || placesNow(person, false).find((p) => p.id === id) : null;
         const points = place && typeof env.findPath === 'function'
-            ? wayTo(person.at, place, env.findPath, env.canStand || (() => true)) : null;
-        return points && !crosses([person.at].concat(points), closedZones(id)) ? {place: place, points: points} : null;
+            ? wayTo(from, place, env.findPath, env.canStand || (() => true)) : null;
+        return points && !crosses([from].concat(points), closedZones(id)) ? {place: place, points: points} : null;
     };
 
     /**
@@ -1927,8 +2476,9 @@ export const createCharacters = (THREE, env) => {
         const id = canLead(person) && typeof env.guidance === 'function' ? pointable(scene)[place] : undefined;
         const found = id === undefined ? null
             : placeOfId(Object.assign({scene: scene, people: whereabouts()}, env.guidance()), id);
-        const points = found ? wayTo(person.at, found, env.findPath, env.canStand || (() => true)) : null;
-        return points && !crosses([person.at].concat(points), closedZones(id, true)) ? {place: found, points: points} : null;
+        const from = trulyAt(person);
+        const points = found ? wayTo(from, found, env.findPath, env.canStand || (() => true)) : null;
+        return points && !crosses([from].concat(points), closedZones(id, true)) ? {place: found, points: points} : null;
     };
 
     /**
@@ -2105,6 +2655,8 @@ export const createCharacters = (THREE, env) => {
      * @param {string} who 'me' or a peer id.
      */
     const setOff = (person, way, who) => {
+        leaveOff(person);
+        toRound(person);
         // Its post: where it set off from, not where another browser's walk has it now.
         const was = person.lead || person.away;
         Object.assign(person, {away: null, remote: person.patrol ? person.remote : null});
@@ -2377,6 +2929,8 @@ export const createCharacters = (THREE, env) => {
                     closeBubble();
                 }
                 // On its way home from the last one it knows its post still.
+                leaveOff(person);
+                toRound(person);
                 const here = person.lead ? person.lead.home
                     : {at: person.at.slice(), facing: person.patrol ? person.facing : person.yaw};
                 person.lead = null;
@@ -2578,10 +3132,11 @@ export const createCharacters = (THREE, env) => {
      * @returns {boolean}
      */
     const holds = (person, t, dt, nowms) => {
-        const [talker] = turns.get(person.data.id) || [];
+        const list = turns.get(person.data.id);
+        const talker = list ? list[0] : null;
         const talkedto = (open && open.person === person) || waitsForMe(person) || !!(person.gaze && person.gaze.body)
             || (!!talker && talker.who !== 'me' && talker.quiet < TALK_QUIET);
-        const infront = t.state !== STATES.walking && everyone().some((q) => inFront(person, q, STOP_FOR)
+        const infront = t.state !== STATES.walking && crowd.some((q) => inFront(person, q, STOP_FOR)
             && Math.abs(q[1] - person.at[1]) < 1.5);
         t.held = talkedto || infront ? (t.held || 0) + dt : 0;
         if (talkedto || (infront && t.held < STOP_MAX)) {
@@ -2610,17 +3165,21 @@ export const createCharacters = (THREE, env) => {
     /**
      * A patrol reached the end of its path: back from a step aside, or at a point, where it pauses.
      *
-     * @param {Object} t Its patrol.
+     * @param {Object} person The character.
      * @param {number} nowms Milliseconds.
      */
-    const arrive = (t, nowms) => {
+    const arrive = (person, nowms) => {
+        const t = person.patrol;
         t.path = null;
         if (t.aside) {
             t.aside = false;
             return;
         }
+        t.here = t.index;
+        t.stayed = t.index;
+        t.faces = person.facing;
+        t.until = nowms + pauseAt(t, t.index) * 1000;
         t.index = (t.index + 1) % t.points.length;
-        t.until = nowms + t.pause * 1000;
         t.state = STATES.pausing;
     };
 
@@ -2645,10 +3204,29 @@ export const createCharacters = (THREE, env) => {
             return;
         }
         glide(person, dt);
-        person.patrol.state = person.remote.st;
+        const t = person.patrol;
+        const {st, position, yaw} = person.remote;
+        const here = pausesAt(st, STATES.pausing, t.points, position);
+        const isNear = (q) => Math.hypot(q[0] - position[0], q[2] - position[2]) < 0.6;
+        if (here >= 0 || (t.resume && st === STATES.walking && isNear(t.points[t.index]))) {
+            t.index = ((here >= 0 ? here : t.index) + 1) % t.points.length;
+        } else if (!t.resume) {
+            t.index = resumeIndex(t.points, position, yaw);
+        }
+        t.here = here;
+        t.state = here >= 0 ? STATES.pausing : st;
+        // When they walk on is the driver's to say; about when that will be, for what they still begin there (rounds.js actStep()).
+        // A talk in between does not make the pause longer.
+        if (here >= 0) {
+            t.until = here === t.stayed ? t.until : moment + pauseAt(t, here) * 1000;
+            t.stayed = here;
+            t.faces = yaw;
+        } else if (st === STATES.walking) {
+            t.stayed = -1;
+        }
         // Should this browser become the driver, it carries on from here (resume()).
-        person.patrol.path = null;
-        person.patrol.resume = true;
+        t.path = null;
+        t.resume = true;
     };
 
     /**
@@ -2862,6 +3440,15 @@ export const createCharacters = (THREE, env) => {
             lookAcross(person, dt, true);
         } else if (person.walk) {
             lookAhead(person);
+        } else if (person.patrol && !person.gaze && isMoved(person)) {
+            // Whoever says a line in passing looks at the visitor as they go by.
+            if (aside.speaker() === person && person.avatar.lookAt) {
+                const p = feet();
+                person.beside = true;
+                person.avatar.lookAt([p[0], p[1] + HEAD, p[2]]);
+            } else if (!outing(person) && !person.scripted) {
+                lookAhead(person);
+            }
         }
         return isMoved(person);
     };
@@ -2886,6 +3473,21 @@ export const createCharacters = (THREE, env) => {
         }
         pose(person);
     };
+    /**
+     * The avatar's own frame. Somebody on a round who is far off has one only now and then; pose() moves them in every frame.
+     *
+     * @param {Object} person The character.
+     * @param {number} nowms Milliseconds.
+     */
+    const animate = (person, nowms) => {
+        const eye = person.patrol ? viewing().matrixWorld.elements : null;
+        const far = eye ? Math.hypot(eye[12] - person.at[0], eye[13] - person.at[1], eye[14] - person.at[2]) : 0;
+        person.turn = far > SIGHT.far ? (person.turn + 1) % SIGHT.every : 0;
+        if (!person.turn) {
+            person.avatar.update(nowms);
+        }
+    };
+
     const distance = (person) => {
         const p = feet();
         return Math.hypot(p[0] - person.at[0], p[2] - person.at[2]);
@@ -2898,12 +3500,25 @@ export const createCharacters = (THREE, env) => {
      * @param {Object} person A character record.
      */
     const pose = (person) => {
-        if (!person.avatar) {
+        if (!person.avatar || person.unseen) {
             return;
         }
         const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, person.facing * Math.PI / 180 + Math.PI, 0, 'YXZ'));
         const y = eyeOf(person.at, person.seated);
+        // Where they are seen to stand (watchSight()).
+        person.drawn = person.at.slice();
         person.avatar.setPose({h: [person.at[0], y, person.at[2], q.x, q.y, q.z, q.w], l: null, r: null}, '3d');
+    };
+
+    /**
+     * Whoever one is talking to is drawn fully, however far away (avatarplain-lazy).
+     *
+     * @param {Object} person A character record with an avatar.
+     */
+    const stayFull = (person) => {
+        if (person.avatar.setFull) {
+            person.avatar.setFull(!!open && open.person === person);
+        }
     };
 
     /**
@@ -3139,11 +3754,12 @@ export const createCharacters = (THREE, env) => {
      * The places a character can direct this visitor to now (places.js), with where they are from the visitor.
      *
      * @param {Object} person The character.
+     * @param {boolean} [talking] Without those who do not talk: nobody is sent to them.
      * @returns {Object[]} [{id, name, target, words}]
      */
-    const placesNow = (person) => {
+    const placesNow = (person, talking = true) => {
         const state = scene && typeof env.guidance === 'function' ? env.guidance() : null;
-        return state ? placesOf(Object.assign({scene: scene, people: whereabouts(), self: person.data.id, at: person.at,
+        return state ? placesOf(Object.assign({scene: scene, people: whereabouts(talking), self: person.data.id, at: person.at,
             visitor: feet(), words: placewords}, state)) : [];
     };
 
@@ -3161,9 +3777,11 @@ export const createCharacters = (THREE, env) => {
     /**
      * Where the room's people are now.
      *
+     * @param {boolean} [talking] Only those who talk.
      * @returns {Object[]} [{id, name, at}]
      */
-    const whereabouts = () => people.map((q) => ({id: String(q.data.id), name: q.name, at: q.at}));
+    const whereabouts = (talking = false) => people.filter((q) => !talking || !isSilent(q.data))
+        .map((q) => ({id: String(q.data.id), name: q.name, at: q.at}));
 
     /**
      * Play a gesture as it is made to someone: one made at something runs its steps (actions.js; a point: POINT_OUT): out to
@@ -3218,6 +3836,7 @@ export const createCharacters = (THREE, env) => {
         const way = turn.lead && typeof turn.point === 'string' ? askWay(person, turn.point) : null;
         if (way) {
             stopPointing(person);
+            leaveOff(person);
             person.avatar.gesture(entryOf('walk', 'lead').says, {});
             if (typeof env.drives === 'function' && !env.drives()) {
                 askLead(person, turn);
@@ -3301,6 +3920,7 @@ export const createCharacters = (THREE, env) => {
         open = {person: person, unasked: true, line: true, text: line, to: String(to || ''), again: again, next: next,
             until: moment + (again ? 0 : readingTime(line, false)),
             source: {start: () => null, choose: () => null}};
+        leaveOff(person);
         turnToSay(person);
         showTag(person, false);
         show({text: line, gesture: String(gesture || ''), replies: [], ending: ''});
@@ -3580,6 +4200,7 @@ export const createCharacters = (THREE, env) => {
         const held = !!open.tour && holdsFocus();
         replies.replaceChildren();
         replynews.textContent = '';
+        open.last = !turn.replies.length && !turn.asks;
         turn.replies.forEach((label, index) => replies.appendChild(replyButton(turn, index)));
         // A line nobody asked for: a click on it opens the talk.
         bubble.classList.toggle('vrroom-npc-line', !!open.line);
@@ -3889,6 +4510,9 @@ export const createCharacters = (THREE, env) => {
     };
 
     const talk = (person) => {
+        if (isSilent(person.data)) {
+            return;
+        }
         if (walkup && walkup.person !== person) {
             endWalkUp();
         }
@@ -3910,6 +4534,7 @@ export const createCharacters = (THREE, env) => {
             env.foldRole(false, true);
         }
         clearGlitch();
+        leaveOff(person);
         const id = String(person.data.id);
         const script = scriptedSource(person.data.dialogue, {count: (name, line) => {
             // Asked to speak more slowly: the next line is.
@@ -3924,6 +4549,7 @@ export const createCharacters = (THREE, env) => {
         open = {person: person, source: person.data.directions === true && placewords.directions ?
             withDirections(talk, () => placesNow(person), placewords, (id) => !!askWay(person, id), talk.hasanswered) : talk};
         const mine = open;
+        open.endings = script.endings;
         open.guide = guide;
         aside.clear(person);
         showTag(person, false);
@@ -4060,11 +4686,10 @@ export const createCharacters = (THREE, env) => {
         if (!open || !open.line || e.target.closest('button')) {
             return;
         }
-        const talks = (person) => !!(person.data.dialogue || person.data.brain);
         const box = env.canvas.getBoundingClientRect();
         const behind = characterAt({x: (e.clientX - box.left) / box.width * 2 - 1, y: 1 - (e.clientY - box.top) / box.height * 2});
-        const person = behind && talks(behind.person) && distance(behind.person) <= EARSHOT ? behind.person : open.person;
-        if (talks(person)) {
+        const person = behind && distance(behind.person) <= EARSHOT ? behind.person : open.person;
+        if (!isSilent(person.data)) {
             talkOrWalkUp(person);
         } else {
             closeBubble();
@@ -4128,6 +4753,9 @@ export const createCharacters = (THREE, env) => {
             }
         });
         people = [];
+        passers = [];
+        movers = [];
+        talks = [];
         if (typeof env.publish === 'function') {
             env.publish(null);
         }
@@ -4205,6 +4833,7 @@ export const createCharacters = (THREE, env) => {
      */
     const takePost = (person, post) => {
         const sat = person.seated;
+        person.post = {at: post.at.slice(), yaw: post.yaw};
         Object.assign(person, {yaw: post.yaw, seated: post.seated, floor: post.floor, seat: post.seat});
         // On the way back to the old post already: at the new one at once.
         if (person.lead && person.lead.step === 'home') {
@@ -4542,13 +5171,13 @@ export const createCharacters = (THREE, env) => {
     };
 
     /**
-     * The character at a point of the view.
+     * The character at a point of the view, of those one can talk to: past the others the view goes on.
      *
      * @param {Object} ndc {x, y}.
      * @returns {Object|null} {person, at (THREE.Vector3, the point hit)}
      */
     const characterAt = (ndc) => {
-        const shown = people.filter((p) => p.avatar && !p.hidden && isThere(p));
+        const shown = people.filter((p) => p.avatar && !p.hidden && isThere(p) && !isSilent(p.data));
         if (!shown.length || !ndc) {
             return null;
         }
@@ -4602,7 +5231,7 @@ export const createCharacters = (THREE, env) => {
      * @returns {Object} {at: {left, top} (its middle and its foot), face (the head as seen), body (from head to foot; both
      *     null: behind the view)}
      */
-    const putBy = (element, person, clear = [], also = []) => {
+    const putBy = (element, person, clear = [], also = []) => { // eslint-disable-line complexity
         // Keep the bubble over the head.
         const head = new THREE.Vector3(person.at[0], eyeOf(person.at, person.seated) + 0.45, person.at[2]);
         head.project(viewing());
@@ -4648,7 +5277,7 @@ export const createCharacters = (THREE, env) => {
                 bubble.style.maxHeight = held;
             }
         }
-        const size = {width: element.offsetWidth, height: element.offsetHeight};
+        const size = env.work ? env.work.size(element) : {width: element.offsetWidth, height: element.offsetHeight};
         const place = () => placeBubble({x: x, y: y, behind: head.z > 1}, size, room,
             clearOf(holder, stage).concat(boxesOf(clear), also), face);
         let at = place();
@@ -4663,6 +5292,10 @@ export const createCharacters = (THREE, env) => {
             // A guide's line keeps off what the guide shows.
             at = offThing(at, size, room, shown, clearOf(holder, stage).concat(face || []));
         }
+        if (env.work) {
+            // Beside the machine somebody works at, never over it.
+            at = env.work.clear(element, at, size, {face: face, boxes: boxesOf(clear).concat(also)});
+        }
         element.style.left = at.left + 'px';
         element.style.top = at.top + 'px';
         return {at: at, face: face, body: body};
@@ -4670,17 +5303,70 @@ export const createCharacters = (THREE, env) => {
 
     const way = env.stage ? createWay(env.stage) : null;
 
+    // Whether the one who speaks is seen: {person, at (ms), is}.
+    let sight = null;
+
     /**
-     * Point the bubble at the head of the one who speaks: from its edge nearest to them.
+     * Whether somebody's head is in the picture with no wall before it.
+     *
+     * @param {Object} person The character.
+     * @returns {boolean}
+     */
+    const isInPicture = (person) => {
+        const eye = [person.at[0], eyeOf(person.at, person.seated), person.at[2]];
+        corner.set(...eye).project(viewing());
+        if (corner.z > 1 || Math.abs(corner.x) > 1 || Math.abs(corner.y) > 1) {
+            return false;
+        }
+        if (!sight || sight.person !== person || moment - sight.at >= SEEN_EVERY) {
+            const from = viewing().getWorldPosition(new THREE.Vector3());
+            sight = {person: person, at: moment, is: typeof env.seesPast !== 'function' || env.seesPast(from.toArray(), eye)};
+        }
+        return sight.is;
+    };
+
+    /**
+     * How far to the right of the view's middle somebody is.
+     *
+     * @param {Object} person The character.
+     * @returns {number} Degrees, below 0 to the left.
+     */
+    const turnTo = (person) => {
+        const look = viewing().getWorldDirection(new THREE.Vector3());
+        const from = viewing().getWorldPosition(new THREE.Vector3());
+        const [x, z] = [person.at[0] - from.x, person.at[2] - from.z];
+        return Math.atan2(z * look.x - x * look.z, x * look.x + z * look.z) * 180 / Math.PI;
+    };
+
+    /**
+     * The heads of the others in the picture, where they are seen.
+     *
+     * @param {Object} person All but this character's.
+     * @returns {Object[]} {x, y} each, in what the bubble is positioned in
+     */
+    const otherHeads = (person) => {
+        const rect = env.canvas.getBoundingClientRect();
+        const stage = (bubble.offsetParent || env.stage).getBoundingClientRect();
+        return people.filter((q) => q !== person && isThere(q)).map((q) => corner.set(q.at[0], eyeOf(q.at, q.seated), q.at[2])
+            .project(viewing()).clone()).filter((p) => p.z <= 1 && Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1)
+            .map((p) => ({x: rect.left - stage.left + (p.x + 1) / 2 * rect.width,
+                y: rect.top - stage.top + (1 - p.y) / 2 * rect.height}));
+    };
+
+    /**
+     * Point the bubble at the head of the one who speaks: from its edge nearest to them. Whoever is not seen is only on one side.
      *
      * @param {Object} put putBy()'s.
+     * @param {Object} person The one who speaks.
      */
-    const pointTail = (put) => {
+    const pointTail = (put, person) => {
         const {at, face} = put;
         const w = bubble.offsetWidth;
         const h = bubble.offsetHeight;
-        const to = face ? tailSide({x: (face.left + face.right) / 2, y: (face.top + face.bottom) / 2},
-            {left: at.left - w / 2, top: at.top - h, width: w, height: h}) : null;
+        const box = {left: at.left - w / 2, top: at.top - h, width: w, height: h};
+        const to = face && isInPicture(person)
+            ? tailSide({x: (face.left + face.right) / 2, y: (face.top + face.bottom) / 2}, box)
+            : tailAway(turnTo(person), box, otherHeads(person));
         tail.classList.toggle('d-none', !to);
         if (to) {
             tail.dataset.side = to.side;
@@ -4775,15 +5461,19 @@ export const createCharacters = (THREE, env) => {
                 } else if (place.seated) {
                     held.add(place.seat);
                 }
-                const routine = data.routine || {};
-                const points = routine.kind === 'patrol' && Array.isArray(routine.points)
-                    ? routine.points.filter((q) => Array.isArray(q) && q.length === 3).map((q) => q.map(Number)) : [];
+                const round = place.seated ? null : roundOf(data.routine);
                 return {data: data, name: String(data.name || ''), at: place.position, yaw: place.yaw, facing: place.yaw,
                     seated: place.seated, floor: place.floor, seat: place.seated ? place.seat : null, avatar: null, near: 0,
-                    key: 'np' + index,
-                    patrol: !place.seated && points.length >= 2 ? {points: points, pause: Math.max(0, Number(routine.pause) || 6),
-                        index: 0, path: null, until: 0, blocked: 0, state: STATES.still} : null, remote: null};
+                    key: 'np' + index, post: {at: place.position.slice(), yaw: place.yaw}, unseen: false, mover: null,
+                    turn: index % SIGHT.every,
+                    // (here: the point they stand at, -1 for none; doing: what they do there; passes: until when they give way
+                    // to nobody; tries, wait: passTalk(); faces: the way they came to that point; stayed: follow(); owed: s not
+                    // walked yet; real, shown: showCalm().)
+                    patrol: round ? Object.assign(round, {index: 0, path: null, until: 0, blocked: 0, state: STATES.still, here: -1,
+                        doing: null, acting: 0, eyes: null, target: null, whom: null, passes: 0, tries: 0,
+                        wait: TRY_AGAIN / 2, faces: 0, stayed: -1, owed: 0, real: null, shown: null}) : null, remote: null};
             });
+            passers = people.filter((q) => passingLine(q.data) && !passed.has(scene.id + ' ' + q.data.id));
             people.forEach((person) => {
                 person.hidden = wanted.hidden.has(String(person.data.id));
                 moveTo(person, wanted.places[person.data.id]);
@@ -4868,7 +5558,8 @@ export const createCharacters = (THREE, env) => {
             if (root) {
                 root.updateWorldMatrix(true, false);
             }
-            return people.filter((person) => person.avatar && !person.hidden && distance(person) <= EARSHOT).map((person) => {
+            return people.filter((person) => person.avatar && !person.hidden && !isSilent(person.data)
+                && distance(person) <= EARSHOT).map((person) => {
                 if (!person.raybody) {
                     person.raybody = new THREE.Mesh(new THREE.CylinderGeometry(BODY, BODY, 1, 8),
                         new THREE.MeshBasicMaterial({visible: false}));
@@ -4929,6 +5620,12 @@ export const createCharacters = (THREE, env) => {
                 head: root.localToWorld(new THREE.Vector3(at[0], eyeOf(at, seated), at[2])).toArray()};
         },
 
+        /** @returns {boolean} Whether a talk is open, asked for or not. */
+        isTalking: () => !!open,
+
+        /** @returns {boolean} Whether the visitor is in a talk they asked for that still waits for an answer of theirs. */
+        isAsking: () => !!open && !open.unasked && !open.last,
+
         /** @returns {HTMLElement|null} The caption of a line in passing, while there is one. */
         passing: () => (aside.speaker() ? aside.element : null),
 
@@ -4986,7 +5683,7 @@ export const createCharacters = (THREE, env) => {
             const ahead = characterAt({x: 0, y: 0});
             const unseen = (p) => (sideways(p) <= IN_VIEW ? 0 : 1);
             const near = ahead && distance(ahead.person) <= EARSHOT ? ahead.person : people
-                .filter((p) => p.avatar && !p.hidden && distance(p) <= TALK)
+                .filter((p) => p.avatar && !p.hidden && !isSilent(p.data) && distance(p) <= TALK)
                 .sort((a, b) => unseen(a) - unseen(b) || distance(a) - distance(b))[0];
             if (!near) {
                 return false;
@@ -5189,6 +5886,14 @@ export const createCharacters = (THREE, env) => {
          */
         isBusy: (id) => people.some((q) => String(q.data.id) === String(id) && ((!!q.walk && !q.walk.near) || speaks(q))),
 
+        /**
+         * What each way on from the line that is said now records ('' for one that goes on talking).
+         *
+         * @returns {string[]|null} Null when nobody is talked to.
+         */
+        endings: () => (open && open.endings
+            ? open.endings().map((ending) => ending && String(open.person.data.id) + '-' + ending) : null),
+
         /** Close the speech bubble, if one is open. */
         hush() {
             aside.clear();
@@ -5212,6 +5917,8 @@ export const createCharacters = (THREE, env) => {
                 return false;
             }
             onfoot.end(person);
+            leaveOff(person);
+            toRound(person);
             // Someone else's walk stands still where it is meanwhile: they do not see this visitor's scene.
             const aside = person.lead && person.lead.who !== 'me' && person.lead.step !== 'home' ? person.lead : null;
             if (person.lead && !aside) {
@@ -5273,29 +5980,40 @@ export const createCharacters = (THREE, env) => {
             const sentoff = people.filter((person) => person.walk);
             sentoff.forEach((person) => onfoot.step(person, dt));
             const walkers = people.filter((person) => person.patrol && !person.scripted && !person.walk);
-            walkers.filter((person) => !outing(person))
-                .forEach((person) => (driving ? drive(person, dt, nowms) : follow(person, dt)));
+            const rounds = walkers.filter((person) => !outing(person));
+            people.filter((person) => person.patrol && !rounds.includes(person)).forEach((person) => {
+                Object.assign(person.patrol, {real: null, shown: null, here: -1});
+                leaveOff(person);
+            });
+            watchSight();
+            stepRounds(rounds, driving, dt, nowms);
             let talkbody = [];
             const listener = listenerNow();
             ring.show(open && open.waits ? null : listener);
             const shown = people.filter((person) => person.away && !person.scripted);
             shown.forEach((person) => followAway(person, dt));
             publishAway(driving);
+            showRounds(rounds);
             if (walkers.length || guides.length || shown.length || sentoff.length || tour.running()) {
                 movePosts(nowms);
             }
             people.forEach((person) => {
                 stepFade(person, dt);
-                if (!person.avatar) {
+                if (!person.avatar || person.unseen) {
                     return;
                 }
+                stayFull(person);
                 if (onTheMove(person, dt) || turnToPoint(person, dt) || lookAcross(person, dt, attends(person, listener))) {
-                    person.avatar.update(nowms);
+                    animate(person, nowms);
                     return;
                 }
                 if (person.warned) {
                     turnForWarning(person, p, dt);
-                    person.avatar.update(nowms);
+                    animate(person, nowms);
+                    return;
+                }
+                if (eyesAtStop(person, driving)) {
+                    animate(person, nowms);
                     return;
                 }
                 // Whom it faces: in a shared world, the person the driver chose; else this visitor when near.
@@ -5307,7 +6025,7 @@ export const createCharacters = (THREE, env) => {
                     }
                     target = whereIs(face);
                 } else if (besideTalk(person, listener, dt)) {
-                    person.avatar.update(nowms);
+                    animate(person, nowms);
                     return;
                 } else if (hears(person, listener)) {
                     target = p;
@@ -5330,8 +6048,9 @@ export const createCharacters = (THREE, env) => {
                 } else {
                     lookAhead(person);
                 }
-                person.avatar.update(nowms);
+                animate(person, nowms);
             });
+            sayPassing();
             if (open) {
                 if (!open.said && distance(open.person) > AWAY && !(open.tour && open.tour.stays())) {
                     closeBubble('far');
@@ -5341,7 +6060,7 @@ export const createCharacters = (THREE, env) => {
                 talkbody = put.body ? [put.body] : [];
                 way.make(text.textContent, put.body, {left: put.at.left - bubble.offsetWidth / 2,
                     right: put.at.left + bubble.offsetWidth / 2, bottom: put.at.top});
-                pointTail(put);
+                pointTail(put, open.person);
             }
             aside.tick(nowms);
             if (aside.speaker()) {
@@ -5518,7 +6237,7 @@ export const createCharacters = (THREE, env) => {
          * @param {string} id
          * @returns {boolean}
          */
-        talkable: (id) => people.some((q) => q.data.id === id),
+        talkable: (id) => people.some((q) => q.data.id === id && !isSilent(q.data)),
 
         /**
          * Where a character stands ([x, y, z] in the room), or null.
@@ -5550,7 +6269,9 @@ export const createCharacters = (THREE, env) => {
          */
         talkPlaceOf: (id) => {
             const person = people.find((q) => q.data.id === id);
-            return person ? (person.scripted ? person.scripted.at : person.at).slice(0, 3) : null;
+            // (On a round shown elsewhere to this visitor alone: where the others see them.)
+            const real = person && person.patrol ? person.patrol.real : null;
+            return person ? (person.scripted || real || person).at.slice(0, 3) : null;
         },
 
         /**
@@ -5591,6 +6312,7 @@ export const createCharacters = (THREE, env) => {
             const way = wayByNumber(person, place);
             if (way) {
                 stopPointing(person);
+                leaveOff(person);
                 person.avatar.gesture(entryOf('walk', 'lead').says, {});
                 setOff(person, way, who);
             }

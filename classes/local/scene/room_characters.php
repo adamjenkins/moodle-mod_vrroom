@@ -134,6 +134,17 @@ final class room_characters {
     }
 
     /**
+     * Whether somebody is only there to be seen: no conversation, and no character brain talks for them.
+     *
+     * @param array $character The character as stored.
+     * @return bool
+     */
+    public static function is_silent(array $character): bool {
+        return !is_array($character['dialogue'] ?? null)
+            && !(is_array($character['ai'] ?? null) && !empty($character['ai']['enabled']));
+    }
+
+    /**
      * A scene's characters: the people it holds (none when it has no list).
      *
      * @param array $scene The scene document.

@@ -745,6 +745,16 @@ export const fillItemList = (list, items) => {
 };
 
 /**
+ * Let one of the things in a list of them stand out: the one a rule shows.
+ *
+ * @param {HTMLElement} entry Its entry (fillItemList()).
+ */
+export const markItem = (entry) => {
+    entry.classList.add('vrroom-item-shown');
+    entry.setAttribute('tabindex', '-1');
+};
+
+/**
  * The things a student carries in the 3D room (DESIGN-carry-and-show §4): a button among the room's buttons, "Things
  * you carry (N)" (on a phone a row of the More menu, as the other less used buttons), and the popover it opens with
  * each item held. Only for an activity whose rooms declare items; null otherwise.
@@ -756,10 +766,12 @@ export const fillItemList = (list, items) => {
  * @param {HTMLElement} root The viewer root.
  * @param {HTMLElement} stage The room's stage (the popover is shown over it).
  * @param {Object} session The session (hasItems(), getItems()).
- * @returns {Object|null} {update() (the items held changed), key(e) → boolean (I was pressed: handled), open(show),
- *     isOpen(), dispose()}
+ * @param {Object} [options] {inRoom() → whether it opened or closed the card in the room instead: in a headset, or over the
+ *     camera's picture, the popover cannot be seen (xrbag.js)}
+ * @returns {Object|null} {update() (the items held changed), key(e) → boolean (I was pressed: handled), open(show), show(id)
+ *     (open at that item), isOpen(), dispose()}
  */
-export const createInventory = (root, stage, session) => {
+export const createInventory = (root, stage, session, options = {}) => {
     if (!stage || !session || typeof session.hasItems !== 'function' || !session.hasItems()) {
         return null;
     }
@@ -827,7 +839,17 @@ export const createInventory = (root, stage, session) => {
         empty.textContent = words.empty;
         empty.hidden = n > 0;
         list.hidden = n === 0;
+        // A note that stands out stays so, with the keyboard on it, though the list is drawn anew.
+        const shown = Array.from(list.children).find((one) => one.classList.contains('vrroom-item-shown'));
+        const focused = !!shown && document.activeElement === shown;
         fillItemList(list, held);
+        const again = shown && Array.from(list.children).find((one) => one.dataset.item === shown.dataset.item);
+        if (again) {
+            markItem(again);
+        }
+        if (focused) {
+            (again || heading).focus({preventScroll: true});
+        }
     };
     const update = () => {
         const had = new Set(held.map((item) => item.id));
@@ -854,6 +876,7 @@ export const createInventory = (root, stage, session) => {
         }
         popover.classList.toggle('d-none', !show);
         button.setAttribute('aria-expanded', show ? 'true' : 'false');
+        Array.from(list.children).forEach((entry) => entry.classList.remove('vrroom-item-shown'));
         if (show) {
             heading.focus({preventScroll: true});
             return;
@@ -871,10 +894,15 @@ export const createInventory = (root, stage, session) => {
         }
         target.focus({preventScroll: true});
     };
+    const toggle = () => {
+        if (!(options.inRoom && options.inRoom())) {
+            setOpen(!isOpen(), true);
+        }
+    };
     const isKey = (e) => e.code === 'KeyI' && !e.altKey && !e.ctrlKey && !e.metaKey;
     const onToggle = (e) => {
         e.preventDefault();
-        setOpen(!isOpen(), true);
+        toggle();
     };
     const onPopoverClick = (e) => {
         if (e.target.closest('[data-action="vrroom-inventory-close"]')) {
@@ -926,12 +954,21 @@ export const createInventory = (root, stage, session) => {
             }
             e.preventDefault();
             if (!e.repeat) {
-                setOpen(!isOpen(), true);
+                toggle();
             }
             return true;
         },
         open: (show) => setOpen(!!show, true),
+        show: (id) => {
+            setOpen(true, true);
+            const entry = Array.from(list.children).find((one) => one.dataset.item === id);
+            if (entry) {
+                markItem(entry);
+                entry.focus();
+            }
+        },
         isOpen: isOpen,
+        words: () => words,
         dispose: () => {
             if (flashtimer) {
                 window.clearTimeout(flashtimer);

@@ -315,8 +315,11 @@ const repliesOf = (character) => {
     return Object.values(lines).flatMap((line) => list(line && line.replies)).filter(isObject);
 };
 
+/** @var {string[]} The rule actions that name an item. */
+const ITEM_ACTIONS = ['give', 'take', 'show_item'];
+
 /**
- * Whether a rule gives, takes or waits for the showing of an item.
+ * Whether a rule gives, takes, shows or waits for the showing of an item.
  *
  * @param {Object} rule
  * @param {string} id
@@ -324,7 +327,7 @@ const repliesOf = (character) => {
  */
 const ruleUses = (rule, id) => (isObject(rule.on) && rule.on.on === 'event' && rule.on.verb === 'showed'
     && rule.on.type === 'item' && rule.on.id === id)
-    || list(rule.actions).some((a) => isObject(a) && (a.do === 'give' || a.do === 'take') && a.item === id);
+    || list(rule.actions).some((a) => isObject(a) && ITEM_ACTIONS.includes(a.do) && a.item === id);
 
 /**
  * Where an item of a room is used: the task graph's rules (give, take, shown), the room's conversations (a start or a
@@ -402,7 +405,7 @@ export const renameItem = (doc, scene, from, to) => {
                 rule.on.id = to;
             }
             list(rule.actions).forEach((a) => {
-                if (isObject(a) && (a.do === 'give' || a.do === 'take') && a.item === from) {
+                if (isObject(a) && ITEM_ACTIONS.includes(a.do) && a.item === from) {
                     a.item = to;
                 }
             });

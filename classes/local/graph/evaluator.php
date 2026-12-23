@@ -2175,6 +2175,13 @@ final class evaluator {
                 // Taken back or used up (not held: nothing happens).
                 unset($this->items[self::str($action['item'] ?? '')]);
                 break;
+            case 'show_item':
+                // The page opens the bag at it; what the student does not hold cannot be shown.
+                $item = self::str($action['item'] ?? '');
+                if (isset($this->items[$item])) {
+                    $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do, 'target' => $item];
+                }
+                break;
             case 'remove_object':
                 $object = self::str($action['object'] ?? '');
                 $piece = $object === 'carried' ? $this->carriedpiece : $object;

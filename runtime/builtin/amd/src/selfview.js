@@ -141,10 +141,88 @@ export const followOpacity = (distance) => {
     return SELF_FADE.least + (1 - SELF_FADE.least) * (d - SELF_FADE.near) / (SELF_FADE.start - SELF_FADE.near);
 };
 /**
+ * @var {Object} How much of the view the own avatar may cover, at every level: how large it is (m: wide, high, and how far
+ * its back or its cape comes towards the camera), and the share of the view: solid up to start, see-through down to
+ * SELF_FADE.least at near, hidden from gone on. Measured on the avatar's own triangles in the middle of a wide window, a
+ * flier in the cape: 6% from 2 m, 11% from 1.5 m, 25% from 1 m, 35% from 0.8 m; an upright phone: 23% from 2 m.
+ */
+const SELF_COVER = Object.freeze({wide: 0.45, high: 1.75, back: 0.2, start: 0.12, near: 0.22, gone: 0.25});
+
+/**
+ * The share of the view the own avatar covers: its height and width as a rectangle, as far as it is in the view.
+ *
+ * @param {Object} middle THREE.Vector3 the avatar's middle.
+ * @param {Object} view The camera, placed (THREE.PerspectiveCamera).
+ * @returns {number} 0..1
+ */
+export const coverOf = (middle, view) => {
+    const at = middle.clone().applyMatrix4(view.matrixWorldInverse);
+    const half = Math.max(0.05, -at.z - SELF_COVER.back) * Math.tan(view.fov * Math.PI / 360);
+    const share = (centre, size, most) => Math.max(0, Math.min(most, centre + size / 2) - Math.max(-most, centre - size / 2))
+        / (2 * most);
+    return share(at.x, SELF_COVER.wide, half * view.aspect) * share(at.y, SELF_COVER.high, half);
+};
+
+/**
+ * The own avatar's opacity by the share of the view it covers.
+ *
+ * @param {number} cover coverOf()
+ * @returns {number} 0..1
+ */
+export const coverOpacity = (cover) => {
+    if (cover >= SELF_COVER.gone) {
+        return 0;
+    }
+    const seen = Math.max(0, Math.min(1, (SELF_COVER.near - cover) / (SELF_COVER.near - SELF_COVER.start)));
+    return SELF_FADE.least + (1 - SELF_FADE.least) * seen;
+};
+/**
  * @var {number[]} The preference's values: off, over the right shoulder (the avatar left of the middle), the left, the
  * whole avatar from further back.
  */
 const FOLLOW_CHOICES = Object.freeze([0, 1, 2, 3]);
+/**
+ * @var {Object} The follow camera slips past a slim thing (a lamp post, a tent pole) between it and the own avatar. Rooms
+ * join many things into one mesh, so the thing itself cannot be made see-through. across and down: the rays looked with,
+ * rays: how many of them a frame; wide: how wide a thing may be and still be slim (m; a wall alongside is not), apart: how
+ * far apart (m) two hits of one thing are at most; start: the share of the view slim things cover from which it slips,
+ * clear: the share that counts as free, better: how much less must be covered from another place; still: how long the
+ * visitor must have stood (ms) before it slips, and how long the usual place must be free before it goes back: walking
+ * past a row of posts moves nothing; again: how long until it looks anew (ms); ease (s).
+ */
+const SLIP = Object.freeze({across: 9, down: 4, rays: 6, wide: 0.6, apart: 0.35, start: 0.08, clear: 0.03, better: 0.07,
+    still: 300, again: 700, ease: 0.3});
+/**
+ * @var {number[][]} The places it tries, the nearest to the usual one first: [m outwards over the shoulder (less than 0:
+ * inwards), how much nearer to the avatar (share of the way)], for a step of FOLLOW's length; longer steps in proportion.
+ */
+const SLIP_PLACES = Object.freeze([[0.25, 0], [-0.25, 0], [0.5, 0], [-0.5, 0], [0, 0.35], [0.25, 0.35], [-0.25, 0.35],
+    [-0.84, 0], [0, 0.55]]);
+
+/**
+ * The hits of a row of rays that belong to something slim: hits near one another are one thing, and one wider than
+ * SLIP.wide (a wall, a counter) does not count. Row by row, as a post beside a fence stands out above it.
+ *
+ * @param {number[][]} hits [[x, z]] (m)
+ * @returns {number} How many.
+ */
+export const slimHits = (hits) => {
+    const left = hits.slice();
+    let count = 0;
+    while (left.length) {
+        const thing = [left.pop()];
+        for (let i = 0; i < thing.length; i++) {
+            for (let k = left.length - 1; k >= 0; k--) {
+                if (Math.hypot(left[k][0] - thing[i][0], left[k][1] - thing[i][1]) <= SLIP.apart) {
+                    thing.push(left.splice(k, 1)[0]);
+                }
+            }
+        }
+        const size = (axis) => Math.max(...thing.map((at) => at[axis])) - Math.min(...thing.map((at) => at[axis]));
+        count += Math.hypot(size(0), size(1)) <= SLIP.wide ? thing.length : 0;
+    }
+    return count;
+};
 /**
  * @var {Object} A click (or tap) in the follow view on something that is not floor makes the own avatar point at it:
  * within reach (m) of the visitor, a press that moved at most slop (px) and lasted at most ms; a face whose normal is
@@ -209,6 +287,13 @@ export const createSelfView = (THREE, env) => {
     /** How much of the portrait step the look has now (followRoom(), eased); null: none yet. */
     let followroom = null;
     let followms = 0;
+    // The follow camera's slip past a slim thing (SLIP): place, the one of SLIP_PLACES it goes to or null; side and near, where
+    // it is between the usual place and that; feet and yaw, the visitor's at the last frame, and since when they are still
+    // (ms); free, since when the usual place is free (ms, 0: it is not); wait, no new look before (ms); looks, the look
+    // from a place going on (lookFrom()) or null; todo, the places still to look from, now, what is covered now, and best.
+    const slip = {place: null, side: 0, near: 0, feet: null, yaw: 0, since: 0, free: 0, wait: 0, looks: null, todo: [], now: 0,
+        best: null};
+    const probe = new THREE.PerspectiveCamera();
     // Walls faded in the way of the follow camera, flying through walls: mesh → {material (its own), faded (the
     // see-through copies), seen (in the way this frame)}.
     const faded = new Map();
@@ -543,17 +628,15 @@ export const createSelfView = (THREE, env) => {
     };
 
     /**
-     * How solid the own avatar is drawn with the camera this far from the head: eased (FOLLOW.ease) towards
-     * followOpacity(), at once with reduced motion; hidden at once nearer than SELF_FADE.gone; ghost flight left to the
-     * avatar's own ghost.
+     * Draw the own avatar this solid: eased (FOLLOW.ease), at once with reduced motion; hidden at once at 0; ghost
+     * flight left to the avatar's own ghost.
      *
-     * @param {number} distance Metres from the head to the camera.
+     * @param {number} target How solid: followOpacity(), coverOpacity().
      * @param {boolean} ghost Flying through walls.
      * @param {number} dt Seconds since the last frame (0: at once).
      */
-    const showSelf = (distance, ghost, dt) => {
-        const target = followOpacity(distance);
-        avatar.group.visible = target > 0;
+    const showSelf = (target, ghost, dt) => {
+        avatar.group.visible = ghost || target > 0;
         const reduced = typeof env.reduced === 'function' && !!env.reduced();
         if (ghost || target === 0) {
             selfopacity = ghost ? 1 : target;
@@ -590,6 +673,7 @@ export const createSelfView = (THREE, env) => {
         followat = null;
         followwas = null;
         followroom = null;
+        Object.assign(slip, {place: null, side: 0, near: 0, feet: null, free: 0, wait: 0, looks: null, todo: []});
         if (!following) {
             return;
         }
@@ -763,6 +847,177 @@ export const createSelfView = (THREE, env) => {
     };
 
     /**
+     * How far out easeFollow() may let the camera, by what the walls leave.
+     *
+     * @param {number} reach What the walls leave (m).
+     * @param {number} length A full step (m).
+     * @returns {number} Metres; Infinity: no wall.
+     */
+    const wallReach = (reach, length) => (reach < length ? reach : Infinity);
+
+    /**
+     * Where a slip puts the camera, short of any wall on the way there.
+     *
+     * @param {Object} from {middle (what it follows), point (the usual place), yaw, length (m, a full step)}
+     * @param {number} side Metres outwards (SLIP_PLACES).
+     * @param {number} near Share of the way nearer.
+     * @returns {Object} {point (THREE.Vector3), reach (m from the middle; Infinity: nothing in the way)}
+     */
+    const slipPoint = (from, side, near) => {
+        const out = side * (level === 3 ? 1 : shoulder) * from.length / Math.hypot(FOLLOW.back, FOLLOW.side, FOLLOW.rise);
+        const point = from.point.clone().lerp(from.middle, near);
+        point.x += Math.cos(from.yaw) * out;
+        point.z -= Math.sin(from.yaw) * out;
+        const way = point.clone().sub(from.middle);
+        const length = way.length();
+        raycaster.set(from.middle, way.normalize());
+        raycaster.camera = view;
+        raycaster.far = length + MARGIN;
+        const hit = raycaster.intersectObjects(env.obstacles(), true).find((h) => !isIn(h.object, avatar.group));
+        if (!hit) {
+            return {point: point, reach: Infinity};
+        }
+        const reach = Math.max(FOLLOW.least, Math.min(length, hit.distance - MARGIN));
+        return {point: from.middle.clone().addScaledVector(way, reach), reach: reach};
+    };
+
+    /**
+     * Go on looking from a place for what is nearer than the own avatar: SLIP.rays rays a frame.
+     *
+     * @param {Object} looks {place (one of SLIP_PLACES; null: the usual place), done (rays so far), rows (hits by row)}
+     * @param {Object} from As slipPoint()'s.
+     * @param {Object} towards THREE.Vector3 the point the camera looks at.
+     * @returns {Object|null} {slim, all (shares of the view covered by slim things and by anything, 0..1)}; null: not done.
+     */
+    const lookFrom = (looks, from, towards) => {
+        const count = SLIP.across * SLIP.down;
+        const there = looks.place ? slipPoint(from, looks.place[0], looks.place[1]) : {point: from.point, reach: Infinity};
+        if (there.reach !== Infinity) {
+            return {slim: 1, all: 1};
+        }
+        Object.assign(probe, {fov: env.camera.fov, aspect: env.camera.aspect, near: env.camera.near, far: env.camera.far});
+        probe.updateProjectionMatrix();
+        probe.position.copy(there.point);
+        probe.lookAt(towards);
+        probe.updateMatrixWorld(true);
+        const things = env.obstacles();
+        const at = new THREE.Vector2();
+        const own = avatar.group;
+        for (const end = Math.min(count, looks.done + SLIP.rays); looks.done < end; looks.done++) {
+            const row = Math.floor(looks.done / SLIP.across);
+            at.set((looks.done % SLIP.across + 0.5) / SLIP.across * 2 - 1, (row + 0.5) / SLIP.down * 2 - 1);
+            raycaster.setFromCamera(at, probe);
+            raycaster.far = there.point.distanceTo(from.middle);
+            const hit = raycaster.intersectObjects(things, true).find((h) => !h.object.isSprite && !isIn(h.object, own));
+            if (hit) {
+                (looks.rows[row] = looks.rows[row] || []).push([hit.point.x, hit.point.z]);
+            }
+        }
+        const rows = looks.rows.filter(Boolean);
+        return looks.done < count ? null : {slim: rows.reduce((sum, row) => sum + slimHits(row), 0) / count,
+            all: rows.reduce((sum, row) => sum + row.length, 0) / count};
+    };
+
+    /**
+     * What a look from the usual place says: go back to it when it has been free for SLIP.still, or look for another.
+     *
+     * @param {Object} seen lookFrom()'s.
+     * @param {number} nowms Milliseconds.
+     */
+    const seenUsual = (seen, nowms) => {
+        slip.free = seen.slim > SLIP.clear ? 0 : slip.free || nowms;
+        if (slip.place && slip.free && nowms - slip.free >= SLIP.still) {
+            slip.place = null;
+        }
+        slip.now = seen.all;
+        slip.best = null;
+        if (seen.slim >= SLIP.start && nowms - slip.since >= SLIP.still) {
+            slip.todo = (slip.place ? [slip.place] : []).concat(SLIP_PLACES);
+        } else {
+            slip.wait = nowms + (slip.place ? 0 : SLIP.again);
+        }
+    };
+
+    /**
+     * What a look from another place says: the one gone to stays while it is good; else the first that is clear, or the one
+     * with the least in the way.
+     *
+     * @param {Object} seen lookFrom()'s.
+     * @param {number[]} place One of SLIP_PLACES.
+     * @param {number} nowms Milliseconds.
+     */
+    const seenOther = (seen, place, nowms) => {
+        const held = place === slip.place;
+        if (!slip.best || seen.all < slip.best.all - (slip.best.place === slip.place ? SLIP.better : 0)) {
+            slip.best = {place: place, all: seen.all};
+        }
+        if (seen.all <= SLIP.clear || (held && seen.slim < SLIP.start)) {
+            slip.todo = [];
+        }
+        if (!slip.todo.length) {
+            slip.place = slip.best.all <= slip.now - SLIP.better ? slip.best.place : null;
+            slip.wait = nowms + SLIP.again;
+        }
+    };
+
+    /**
+     * Look a little further for where to slip to: from the usual place, then, when a slim thing is in the way and the visitor
+     * stands still, from the others. Nothing is looked at while the visitor moves and the camera is in its usual place.
+     *
+     * @param {Object} from As slipPoint()'s.
+     * @param {Object} towards THREE.Vector3 the point the camera looks at.
+     * @param {number} nowms Milliseconds.
+     */
+    const chooseSlip = (from, towards, nowms) => {
+        const moving = slip.since === nowms;
+        if (moving && (slip.todo.length || !slip.place)) {
+            Object.assign(slip, {looks: null, todo: [], wait: 0});
+        }
+        if ((moving && !slip.place) || nowms < slip.wait) {
+            return;
+        }
+        slip.looks = slip.looks || {place: slip.todo.shift() || null, done: 0, rows: []};
+        const seen = lookFrom(slip.looks, from, towards);
+        if (!seen) {
+            return;
+        }
+        const place = slip.looks.place;
+        slip.looks = null;
+        if (place) {
+            seenOther(seen, place, nowms);
+        } else {
+            seenUsual(seen, nowms);
+        }
+    };
+
+    /**
+     * The follow camera's place with its slip past a slim thing, eased.
+     *
+     * @param {Object} from As slipPoint()'s.
+     * @param {Object} towards THREE.Vector3 the point the camera looks at.
+     * @param {number} nowms Milliseconds.
+     * @param {number} dt Seconds since the last frame.
+     * @returns {Object|null} slipPoint()'s; null: the usual place.
+     */
+    const slipBy = (from, towards, nowms, dt) => {
+        const little = 0.2 * dt + 0.001;
+        const moved = !slip.feet || from.middle.distanceTo(slip.feet) > little || Math.abs(from.yaw - slip.yaw) > little;
+        slip.since = moved ? nowms : slip.since;
+        slip.feet = from.middle.clone();
+        slip.yaw = from.yaw;
+        chooseSlip(from, towards, nowms);
+        const [side, near] = slip.place || [0, 0];
+        const part = typeof env.reduced === 'function' && env.reduced() ? 1 : 1 - Math.exp(-dt / SLIP.ease);
+        slip.side += (side - slip.side) * part;
+        slip.near += (near - slip.near) * part;
+        if (!slip.place && Math.abs(slip.side) + slip.near < 0.002) {
+            slip.side = slip.near = 0;
+            return null;
+        }
+        return slipPoint(from, slip.side, slip.near);
+    };
+
+    /**
      * Place the own avatar where the visitor stands, walks or flies, looking where they look, and the follow camera a
      * step behind and above it.
      *
@@ -794,7 +1049,7 @@ export const createSelfView = (THREE, env) => {
         // Yaw θ looks toward (−sin θ, −cos θ): the camera behind that, above the head, looking past it.
         const head = new THREE.Vector3(feet[0], feet[1] + STANDING_EYE, feet[2]);
         if (level === 3) {
-            placeWhole(feet, head, yaw, flies, nowms);
+            placeWhole(feet, yaw, flies, nowms);
             return;
         }
         const ahead = new THREE.Vector3(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
@@ -803,28 +1058,32 @@ export const createSelfView = (THREE, env) => {
         const {aside, length, reach, point} = best;
         fadeWalls(ghost ? best.hits.filter((h) => h.distance <= length) : []);
         const before = followms;
-        easeFollow(head, point, reach < length ? reach : Infinity, nowms);
-        showSelf(followat.distanceTo(head), ghost, before ? Math.max(0, (nowms - before) / 1000) : 0);
+        const dt = before ? Math.max(0, (nowms - before) / 1000) : 0;
+        const towards = followLook(head, ahead, aside, room, dt);
+        const past = ghost ? null : slipBy({middle: head, point: point, yaw: yaw, length: length}, towards, nowms, dt);
+        easeFollow(head, past ? past.point : point, past ? past.reach : wallReach(reach, length), nowms);
         view.position.copy(followat);
         view.aspect = env.camera.aspect;
         view.fov = env.camera.fov;
         view.updateProjectionMatrix();
-        view.lookAt(followLook(head, ahead, aside, room, before ? Math.max(0, (nowms - before) / 1000) : 0));
+        view.lookAt(towards);
         view.updateMatrixWorld(true);
+        const middle = new THREE.Vector3(feet[0], feet[1] + FULL.height / 2, feet[2]);
+        showSelf(Math.min(followOpacity(followat.distanceTo(head)), coverOpacity(coverOf(middle, view))), ghost, dt);
     };
 
     /**
      * The whole-avatar level: the camera behind the middle of the own avatar and a little above it (FULL), far enough
      * back for the view to show it all, head to toe (and the trailing legs flying), looking at that middle so the avatar
-     * stands in the middle of the view; a wall in the way brings it in, flying through walls fades the wall instead.
+     * stands in the middle of the view; a wall in the way brings it in, and the avatar fades (coverOpacity()); flying
+     * through walls fades the wall instead.
      *
      * @param {number[]} feet [x, y, z]
-     * @param {Object} head THREE.Vector3
      * @param {number} yaw The look's yaw (radians).
      * @param {boolean} flies Whether the visitor flies.
      * @param {number} nowms Milliseconds.
      */
-    const placeWhole = (feet, head, yaw, flies, nowms) => {
+    const placeWhole = (feet, yaw, flies, nowms) => {
         const middle = new THREE.Vector3(feet[0], feet[1] + FULL.height / 2, feet[2]);
         const radius = flies ? FULL.flying : FULL.height / 2;
         view.aspect = env.camera.aspect;
@@ -841,13 +1100,15 @@ export const createSelfView = (THREE, env) => {
         const hits = raycaster.intersectObjects(env.obstacles(), true).filter((h) => !isIn(h.object, avatar.group));
         const reach = ghost || !hits.length ? length : Math.max(FOLLOW.least, Math.min(length, hits[0].distance - MARGIN));
         fadeWalls(ghost ? hits.filter((h) => h.distance <= length) : []);
-        const before = followms;
-        easeFollow(middle, middle.clone().addScaledVector(way, reach), reach < length ? reach : Infinity, nowms);
-        showSelf(followat.distanceTo(head), ghost, before ? Math.max(0, (nowms - before) / 1000) : 0);
+        const dt = followms ? Math.max(0, (nowms - followms) / 1000) : 0;
+        const point = middle.clone().addScaledVector(way, reach);
+        const past = ghost ? null : slipBy({middle: middle, point: point, yaw: yaw, length: length}, middle, nowms, dt);
+        easeFollow(middle, past ? past.point : point, past ? past.reach : wallReach(reach, length), nowms);
         view.position.copy(followat);
         view.updateProjectionMatrix();
         view.lookAt(middle);
         view.updateMatrixWorld(true);
+        showSelf(coverOpacity(coverOf(middle, view)), ghost, dt);
     };
 
     /**

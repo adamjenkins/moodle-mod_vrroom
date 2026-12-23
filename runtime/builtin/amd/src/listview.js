@@ -30,6 +30,7 @@ import Notification from 'core/notification';
 import Pending from 'core/pending';
 import Templates from 'core/templates';
 import {scriptedSource, startLineOf} from 'vrroomruntime_builtin/characters';
+import {isSilent} from 'vrroomruntime_builtin/rounds';
 import {onFootWords, showPeople, whereaboutsOf} from 'vrroomruntime_builtin/listpeople';
 import {brainTalks, loadBrain, loadGoalWords} from 'vrroomruntime_builtin/freetalk';
 import {createListFree} from 'vrroomruntime_builtin/listfree';
@@ -40,7 +41,7 @@ import {answerOf, nextTask, withGuide} from 'vrroomruntime_builtin/guide';
 import {guidanceOf, loadWords, placesOf, withDirections} from 'vrroomruntime_builtin/places';
 import {screensOf, chooseFields, screenLines} from 'vrroomruntime_builtin/textscreens';
 import {getString, getStrings} from 'core/str';
-import {createProgress, fillItemList} from 'vrroomruntime_builtin/panels';
+import {createProgress, fillItemList, markItem} from 'vrroomruntime_builtin/panels';
 import {itemChangeTexts} from 'vrroomruntime_builtin/announcer';
 import {createItemIcon} from 'vrroomruntime_builtin/inventory';
 import {cleanGlitch, glitchWords, writeGlitch} from 'vrroomruntime_builtin/glitch';
@@ -48,7 +49,7 @@ import {renderQuestion} from 'vrroomruntime_builtin/question';
 import {askInList} from 'vrroomruntime_builtin/listquestion';
 import {createTalkQuestions, saidOf} from 'vrroomruntime_builtin/talkquestion';
 import {mediaItems} from 'vrroomruntime_builtin/media';
-import {valueAt, shown, shownValue, withUnit} from 'vrroomruntime_builtin/exhibitreadouts';
+import {readoutText, valueAt, shown, shownValue} from 'vrroomruntime_builtin/exhibitreadouts';
 import {goalsAt, heldBy} from 'vrroomruntime_builtin/exhibitgoals';
 import {settled, slid} from 'vrroomruntime_builtin/handles';
 import {eventId} from 'vrroomruntime_builtin/exhibit';
@@ -271,7 +272,8 @@ export const listSim = (item) => {
             .filter(({p}) => !(Array.isArray(p.choices) && p.choices.length) && !p.local)
             .map(({p, index}) => Object.assign({index: index, id: p.id,
                 title: plainText(p.unit ? `${p.title || p.id} (${p.unit})` : p.title || p.id)}, fieldOf(p, values[index]))),
-        readouts: readouts.map((r) => ({id: r.id, title: plainText(r.title || r.id), unit: r.unit || '', output: r.output})),
+        readouts: readouts.map((r) => ({id: r.id, title: plainText(r.title || r.id), unit: r.unit || '', output: r.output,
+            names: r.names})),
         events: readouts.map((r) => eventId(item.id, 'readout', r.id)),
     };
 };
@@ -350,7 +352,7 @@ export const wireSim = (list, how) => {
                 const v = out[r.output];
                 if (dd) {
                     // Only a value: the module's other outputs (its tips, an object) are not readouts.
-                    dd.textContent = typeof v === 'number' || typeof v === 'string' ? withUnit(v, r.unit) : '';
+                    dd.textContent = typeof v === 'number' || typeof v === 'string' ? readoutText(r, v) : '';
                 }
             });
         };
@@ -803,9 +805,10 @@ const buildCarry = (root, listview, session, scenes) => {
  * @param {HTMLElement} root The VR room root.
  * @param {HTMLElement} listview The list view.
  * @param {Object} session The session.
- * @returns {Function|null} change(message): a session change message; null when the rooms declare no items
+ * @returns {Object|null} {change(message): a session change message, show(id): a rule shows this item}; null when the rooms
+ *     declare no items
  */
-const buildItems = (root, listview, session) => {
+export const buildItems = (root, listview, session) => {
     if (typeof session.hasItems !== 'function' || !session.hasItems()) {
         return null;
     }
@@ -840,21 +843,46 @@ const buildItems = (root, listview, session) => {
         return undefined;
     }).catch(() => undefined);
     draw();
-    return (message) => {
+    // Changes whose words are still coming, and the notes shown meanwhile, read out with them.
+    let waiting = 0;
+    const notes = [];
+    const change = (message) => {
         const before = message.previous && message.previous.items;
         const now = message.state && message.state.items;
         if ((before || []).join(',') === (now || []).join(',')) {
             return;
         }
         draw();
-        itemChangeTexts(before, now, session.getItemDefs()).then((texts) => {
+        waiting++;
+        itemChangeTexts(before, now, session.getItemDefs()).catch(() => []).then((texts) => {
+            waiting--;
             if (texts.length) {
-                const text = texts.join(' ');
-                showMessage(root, text, 'info');
-                announce(root, text);
+                showMessage(root, texts.join(' '), 'info');
             }
+            // The live region holds one message: what was given and the note shown with it are one.
+            announce(root, texts.concat(notes.splice(0)).join(' '));
             return undefined;
         }).catch(() => undefined);
+    };
+    return {
+        change: change,
+        // Beside a talk, which stands in the list itself: nothing is covered and the keyboard stays where it is.
+        show: (id) => {
+            const item = session.getItems().find((one) => one.id === id);
+            Array.from(list.children).forEach((entry) => {
+                entry.classList.remove('vrroom-item-shown');
+                if (entry.dataset.item === id) {
+                    markItem(entry);
+                    entry.scrollIntoView({block: 'nearest'});
+                }
+            });
+            if (item) {
+                notes.push([item.name, item.text].filter((part) => part).join(': '));
+                if (!waiting) {
+                    announce(root, notes.splice(0).join(' '));
+                }
+            }
+        },
     };
 };
 
@@ -1211,10 +1239,10 @@ export const start = (root, session, config) => {
             });
         });
 
-        // The characters of the rooms, with what they say first; "Talk to" plays their conversation in place.
+        // The characters of the rooms one can talk to, with what they say first; "Talk to" plays their conversation in place.
         const people = [];
         scenes.forEach((scene) => {
-            (Array.isArray(scene.characters) ? scene.characters : []).forEach((c) => {
+            (Array.isArray(scene.characters) ? scene.characters : []).filter((c) => !isSilent(c)).forEach((c) => {
                 const lines = (c.dialogue && c.dialogue.lines) || {};
                 // The line it opens with now (a start chosen by condition: the first that holds), its times written out.
                 const opens = startLineOf(c.dialogue || null, session.conditionFacts());
@@ -1325,8 +1353,9 @@ export const start = (root, session, config) => {
                 if (!own || !own[flag] || !placewords.directions) {
                     return null;
                 }
+                const silent = new Set(scene.characters.filter(isSilent).map((c) => String(c.id)));
                 const front = [own.at[0] + 1.5 * Math.sin(own.yaw), own.at[1], own.at[2] + 1.5 * Math.cos(own.yaw)];
-                return () => placesOf(Object.assign({scene: scene, people: whereabouts, self: id,
+                return () => placesOf(Object.assign({scene: scene, people: whereabouts.filter((c) => !silent.has(c.id)), self: id,
                     at: own.at, visitor: front, words: placewords}, guidanceOf(session, config)));
             };
             const directed = (source, id, sceneid) => {
@@ -1790,7 +1819,7 @@ export const start = (root, session, config) => {
             showRoles();
             buildCarry(root, listview, session, Array.isArray(config.scenes) ? config.scenes : []);
             // Carry and show (DESIGN-carry-and-show §4): the things carried, under the carry buttons.
-            const itemschanged = buildItems(root, listview, session);
+            const itemsview = buildItems(root, listview, session);
             const weatherchanged = buildWeather(root, listview, Array.isArray(config.scenes) ? config.scenes : [],
                 config.weather, session);
             stopclock = buildClock(root, listview, session, scenes);
@@ -1807,8 +1836,11 @@ export const start = (root, session, config) => {
                     updateTalks();
                     showRoles();
                     weatherchanged();
-                    if (itemschanged) {
-                        itemschanged(message);
+                    if (itemsview) {
+                        itemsview.change(message);
+                        // After the list is drawn again: a rule may show what it has just given.
+                        message.effects.filter((effect) => effect.do === 'show_item')
+                            .forEach((effect) => itemsview.show(String(effect.target)));
                     }
                 }
             });

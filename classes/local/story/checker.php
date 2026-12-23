@@ -50,7 +50,7 @@ final class checker {
     private const AI_EFFORT = 'effort';
 
     /** @var string The checker's version: a change of what it reports changes this (cached results are keyed by it). */
-    const VERSION = '2026122301';
+    const VERSION = '2026122403';
 
     /** @var int Most story states walked before the checker stops and says so. */
     const MAX_STATES = 20000;
@@ -101,6 +101,8 @@ final class checker {
     private array $hidden = [];
     /** @var int Most story states to walk. */
     private int $maxstates = self::MAX_STATES;
+    /** @var bool Whether the action "finish" ends the visit (in an escape room; elsewhere it opens Finish and one may go on). */
+    private bool $finishends = false;
     /** @var bool Whether a clock time that fails or ends the attempt is ignored (to tell a deadline from a dead end). */
     private bool $nodeadline = false;
     /** @var float When the walk stops (microtime), 0 without a limit. */
@@ -127,15 +129,18 @@ final class checker {
      * @param int $maxstates most story states to walk (tests use fewer)
      * @param float $seconds the time after which the walk of the orders stops, 0 without a limit (what needs no walk is
      *     always found)
+     * @param string $template the activity's template: only in an escape room does "finish" end the visit
      * @return array[] the problems, errors first
      */
     public static function check(
         array $scenes,
         array $graph,
         int $maxstates = self::MAX_STATES,
-        float $seconds = 0.0
+        float $seconds = 0.0,
+        string $template = ''
     ): array {
         $checker = new self();
+        $checker->finishends = $template === 'escape';
         $checker->maxstates = max(1, $maxstates);
         $checker->until = $seconds > 0 ? microtime(true) + $seconds : 0.0;
         $checker->mostmemory = self::memory_to_use(memory_get_usage(), (string)ini_get('memory_limit'));
@@ -147,6 +152,7 @@ final class checker {
         $checker->check_groups();
         $checker->check_tours();
         $checker->check_hidden_tasks();
+        $checker->check_silent();
         $checker->check_moves();
         $checker->walk();
         $order = ['error' => 0, 'warning' => 1, 'notice' => 2];
@@ -257,6 +263,7 @@ final class checker {
                         ? $character['place']['position'] : null,
                     'name' => self::text($character['name'] ?? $character['id']),
                     'start' => $character['dialogue']['start'] ?? null, 'lines' => $lines,
+                    'silent' => room_characters::is_silent($character),
                     'tour' => is_array($character['tour'] ?? null) ? $character['tour'] : null,
                     // A seat is the place's spot; the routine of a seated person may say stand (characters.js placeOf()).
                     'stands' => ($character['routine']['kind'] ?? 'stand') === 'stand'
@@ -357,11 +364,13 @@ final class checker {
         foreach ($this->houserules as $id => $rule) {
             $this->atoms($rule['until'] ?? [], isset($named[$id]));
         }
+        $items = [];
         foreach ($this->characters as $character) {
             if (is_array($character['start'])) {
                 foreach ($character['start'] as $entry) {
                     if (is_array($entry) && isset($entry['when'])) {
                         $this->atoms($entry['when'], true);
+                        self::collect_items($entry['when'], $items);
                     }
                 }
             }
@@ -369,7 +378,9 @@ final class checker {
         foreach ($this->rules as $rule) {
             $closing = false;
             foreach (self::listof($rule['actions'] ?? []) as $action) {
-                $closing = $closing || (is_array($action) && in_array($action['do'] ?? '', self::CLOSING, true));
+                $do = is_array($action) ? $action['do'] ?? '' : '';
+                $closing = $closing || in_array($do, self::CLOSING, true)
+                    || (in_array($do, ['give', 'take'], true) && isset($items[(string)($action['item'] ?? '')]));
             }
             $fact = $this->trigger_fact($rule['on'] ?? null);
             if ($fact !== null && $closing) {
@@ -378,6 +389,12 @@ final class checker {
         }
         $this->find_losable();
         $this->find_unplayed();
+        // Such a task is done with its target: the student may wait with that, and talk to somebody before.
+        foreach ($this->objectives as $id => $objective) {
+            if (isset($this->risky['o:' . $id]) && $this->derived('o:' . $id) && is_string($objective['target'] ?? null)) {
+                $this->risky['u:' . $objective['target']] = true;
+            }
+        }
     }
 
     /**
@@ -512,6 +529,22 @@ final class checker {
                 $named[$value] = true;
             } else if (is_array($value)) {
                 $this->collect_rule_atoms($value, $named);
+            }
+        }
+    }
+
+    /**
+     * The items a condition asks for.
+     *
+     * @param mixed $condition a condition or a list of them
+     * @param array<string,bool> $items by id (out)
+     */
+    private static function collect_items($condition, array &$items): void {
+        foreach (is_array($condition) ? $condition : [] as $key => $value) {
+            if ($key === 'has' && is_string($value)) {
+                $items[$value] = true;
+            } else {
+                self::collect_items($value, $items);
             }
         }
     }
@@ -921,14 +954,15 @@ final class checker {
     }
 
     /**
-     * Whether a task fact completes by itself once its target is made (an interact or collect task).
+     * Whether a task fact completes by itself once its target is made (an interact task). To collect things or to do them in
+     * order is a deed of its own: the student may do something else first.
      *
      * @param string $fact 'o:<id>'
      * @return bool
      */
     private function derived(string $fact): bool {
         $objective = $this->objectives[substr($fact, 2)] ?? [];
-        return in_array($objective['type'] ?? '', ['interact', 'collect', 'sequence'], true);
+        return ($objective['type'] ?? '') === 'interact';
     }
 
     /**
@@ -1002,7 +1036,7 @@ final class checker {
                     $state['facts']['k:' . $action['objective']] = true;
                 } else if ($do === 'fail_attempt') {
                     $state['end'] = $state['end'] ?? 'failed';
-                } else if ($do === 'finish' || $do === 'end_attempt') {
+                } else if ($do === 'end_attempt' || ($do === 'finish' && $this->finishends)) {
                     $state['end'] = $state['end'] ?? 'ended';
                 }
             }
@@ -1031,7 +1065,7 @@ final class checker {
             ) {
                 continue;
             }
-            foreach (self::endings_from($character['lines'], [$this->opening_line($character, $facts)]) as $end) {
+            foreach (self::endings_from($character['lines'], $this->opening_lines($character, $facts)) as $end) {
                 $made[] = 'u:' . $id . '-' . $end;
             }
             if ($character['ai']) {
@@ -1045,7 +1079,7 @@ final class checker {
                 }
             }
             // What a reply counts as, where something waits for it (else it would only add orders to walk).
-            $within = self::lines_from($character['lines'], [$this->opening_line($character, $facts)]);
+            $within = self::lines_from($character['lines'], $this->opening_lines($character, $facts));
             foreach (counted::names(['ai' => ['enabled' => $character['ai']], 'dialogue' => ['lines' => $within]]) as $name) {
                 if (isset($this->usedendings[$id . '-' . $name])) {
                     $made[] = 'u:' . $id . '-' . $name;
@@ -1172,7 +1206,7 @@ final class checker {
             return true;
         }
         foreach ($paths['endings'][$end] as $way) {
-            if ($way === null || conditions::holds($way, $facts)) {
+            if ($way === null || self::may_be($way, $facts)[0]) {
                 return true;
             }
         }
@@ -1180,27 +1214,67 @@ final class checker {
     }
 
     /**
-     * The line a conversation opens with now: the first start entry whose condition holds.
+     * The lines a conversation may open with now: that of the first start entry whose condition holds, and those of the entries
+     * before it whose condition would hold if something the check does not follow were otherwise (may_be()).
      *
      * @param array $character
      * @param array $facts
-     * @return string
+     * @return string[]
      */
-    private function opening_line(array $character, array $facts): string {
+    private function opening_lines(array $character, array $facts): array {
         $start = $character['start'];
         if (!is_array($start)) {
-            return (string)$start;
+            return [(string)$start];
         }
         $start = array_values($start);
+        $lines = [];
         foreach ($start as $k => $entry) {
             if (!is_array($entry)) {
                 continue;
             }
-            if ($k === count($start) - 1 || conditions::holds($entry['when'] ?? [], $facts)) {
-                return (string)($entry['line'] ?? '');
+            [$yes, $no] = $k === count($start) - 1 ? [true, false] : self::may_be($entry['when'] ?? [], $facts);
+            if ($yes) {
+                $lines[] = (string)($entry['line'] ?? '');
+            }
+            if (!$no) {
+                break;
             }
         }
-        return '';
+        return $lines;
+    }
+
+    /**
+     * Whether a condition may hold and whether it may fail, as other course activities and role-play clearances, which the
+     * check does not follow, may be done or not.
+     *
+     * @param mixed $condition a condition or a list of them (all of which must hold)
+     * @param array $facts
+     * @return bool[] [may hold, may fail]
+     */
+    private static function may_be($condition, array $facts): array {
+        if (!is_array($condition) || $condition === []) {
+            $holds = conditions::holds($condition, $facts);
+            return [$holds, !$holds];
+        }
+        if (array_is_list($condition)) {
+            $each = array_map(fn($child) => self::may_be($child, $facts), $condition);
+            return [!in_array(false, array_column($each, 0), true), in_array(true, array_column($each, 1), true)];
+        }
+        if (isset($condition['activity']) || isset($condition['cleared'])) {
+            return [true, true];
+        }
+        if (isset($condition['not'])) {
+            return array_reverse(self::may_be($condition['not'], $facts));
+        }
+        if (isset($condition['all'])) {
+            return self::may_be($condition['all'], $facts);
+        }
+        if (isset($condition['any']) && is_array($condition['any'])) {
+            $each = array_map(fn($child) => self::may_be($child, $facts), $condition['any']);
+            return [in_array(true, array_column($each, 0), true), !in_array(false, array_column($each, 1), true)];
+        }
+        $holds = conditions::holds($condition, $facts);
+        return [$holds, !$holds];
     }
 
     /**
@@ -1496,6 +1570,30 @@ final class checker {
     private function check_hidden_tasks(): void {
         foreach (array_intersect($this->required, $this->hidden) as $id) {
             $this->problem('task_hidden', 'warning', ['task' => $this->task_name($id)], [['objective', $id]]);
+        }
+    }
+
+    /**
+     * Tasks to talk to somebody who has no conversation, and rules that start with such a talk: nobody can do the ones or
+     * set off the others.
+     */
+    private function check_silent(): void {
+        foreach ($this->objectives as $id => $objective) {
+            $target = ($objective['type'] ?? '') === 'interact' ? ($objective['target'] ?? null) : null;
+            $character = is_string($target) ? ($this->characters[$target] ?? null) : null;
+            if ($character !== null && $character['silent']) {
+                $a = ['task' => $this->task_name((string)$id), 'person' => $character['name']];
+                $this->problem('task_silent', 'error', $a, [['objective', $id], ['person', $target]]);
+            }
+        }
+        foreach ($this->rules as $rule) {
+            $fact = (string)$this->trigger_fact($rule['on'] ?? null);
+            $target = str_starts_with($fact, 'u:') ? substr($fact, 2) : '';
+            if (!empty($this->characters[$target]['silent'])) {
+                $id = is_string($rule['id'] ?? null) ? $rule['id'] : '';
+                $a = ['rule' => $this->rule_name($id), 'person' => $this->characters[$target]['name']];
+                $this->problem('rule_silent', 'warning', $a, [['rule', $id], ['person', $target]]);
+            }
         }
     }
 

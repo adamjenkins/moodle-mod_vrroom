@@ -162,6 +162,15 @@ test('changing an id changes every use of it, and the graph still validates', ()
     assert.equal(two.scenes[0].characters[0].dialogue.lines.a.replies[0].show, 'pass');
 });
 
+test('a rule that shows an item uses it, and follows its new id', () => {
+    const doc = airport();
+    doc.graph.rules.push({id: 'r5', on: {on: 'start'}, once: true, actions: [{'do': 'show_item', item: 'key'}]});
+    assert.deepEqual(usesOf(doc, doc.scenes[0], 'key'), [{kind: 'rule', label: '4'}, {kind: 'rule', label: '5'}]);
+    assert.equal(renameItem(doc, doc.scenes[0], 'key', 'locker_key'), true);
+    assert.equal(doc.graph.rules[4].actions[0].item, 'locker_key');
+    assert.deepEqual(validate(doc.graph), []);
+});
+
 test('"Has an item": the registry\'s shape, and condition and choice both ways', () => {
     assert.equal(hasItemAtom.key, 'has');
     assert.equal(typeof hasItemAtom.label, 'string');

@@ -2587,7 +2587,8 @@ export const createExhibits = (THREE, env) => {
         }
         canvas.focus({preventScroll: true});
         if (round !== canvas) {
-            round.dispatchEvent(new Event('pointerdown', {bubbles: true}));
+            // (By what: a finger brings no line about the keyboard, keycapture.js.)
+            round.dispatchEvent(Object.assign(new Event('pointerdown', {bubbles: true}), {pointerType: e.pointerType}));
         }
         canvas.style.cursor = 'grabbing';
         try {
@@ -2902,6 +2903,15 @@ export const createExhibits = (THREE, env) => {
          * @returns {Object|null}
          */
         get: (id) => exhibits.get(id) || null,
+
+        /**
+         * The machines of the room that can be worked by hand now (workview.js keeps the one worked at free).
+         *
+         * @returns {Object[]} [{id, parent (its frame), handles, size ([w, h, d], m), front (how far off its ring is, m)}]
+         */
+        machines: () => Array.from(exhibits.values()).filter((x) => isWorked(x) && x.machine.shown())
+            .map((x) => ({id: x.id, parent: x.sim.parent, handles: x.machine.handles, size: x.ex.size || [1, 1, 1],
+                front: x.viewDistance || 1.7})),
 
         /**
          * Whether an exhibit is a machine with a handle that a mouse or finger can take from here.

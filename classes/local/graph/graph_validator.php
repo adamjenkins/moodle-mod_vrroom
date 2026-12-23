@@ -64,7 +64,7 @@ final class graph_validator {
     /** @var string[] Rule action kinds. */
     public const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add',
         'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give',
-        'take', 'weather', 'turn'];
+        'take', 'weather', 'turn', 'show_item'];
 
     /** @var string[] What a weather action may turn the room's weather to: clear, or a weather of contract C5. */
     public const WEATHER_TO = ['clear', 'rain', 'snow', 'autumn', 'winter', 'spring', 'summer'];
@@ -95,7 +95,7 @@ final class graph_validator {
 
     /** @var string[] The actions the page can keep back for some seconds: what a student sees, hears or is told. */
     public const DELAYED = ['show', 'hide', 'give', 'take', 'teleport', 'play_media', 'open_question', 'say', 'sound', 'light',
-        'scale', 'turn'];
+        'scale', 'turn', 'show_item'];
 
     /** @var int Fastest a turn action turns a thing, in turns a minute: one bright mark never flickers. */
     public const MAX_TURN_SPEED = 120;
@@ -1098,6 +1098,7 @@ final class graph_validator {
                 break;
             case 'give':
             case 'take':
+            case 'show_item':
                 // An item the student holds (DESIGN-carry-and-show §2); which items a room has is checked with its scenes
                 // (editor_manager::cross_check()).
                 $item = $action['item'] ?? null;

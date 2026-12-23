@@ -25,6 +25,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {teachersOwn} from 'mod_vrroom/editor_model-lazy';
 import {placementFromDirection, placementPosition} from 'vrroomruntime_builtin/placement';
 
 /** Eye height (metres): the centre of a photo room. */
@@ -204,13 +205,22 @@ export const setPlacement = (item, yaw, pitch, distance = DEFAULT_DISTANCE) => {
 
 /**
  * Turn a room into a photo room (changes it): the photo as its surroundings, every start point at
- * the centre, and everything in it placed by direction.
+ * the centre, and everything in it placed by direction. The old surroundings' own exhibits and role-play places go
+ * with them. A room with exhibits or role-play places of the teacher's own stays as it is: a photo has none.
  *
  * @param {Object} scene Draft scene.
  * @param {Object} fileref The photo's file reference.
- * @returns {boolean} Always true.
+ * @param {Object|null} from The surroundings it has now {roleplaces, exhibits}.
+ * @param {Object} [graph] The tasks and rules.
+ * @returns {boolean} Whether it is a photo room now.
  */
-export const makePhotoScene = (scene, fileref) => {
+export const makePhotoScene = (scene, fileref, from, graph) => {
+    if (teachersOwn(scene, from, graph).length) {
+        return false;
+    }
+    scene.interactables = (Array.isArray(scene.interactables) ? scene.interactables : [])
+        .filter((item) => !item || item.kind !== 'exhibit');
+    scene.roleplaces = [];
     const env = scene.environment || {};
     const wasphoto = env.type === 'panorama';
     const northoffset = wasphoto && Number.isFinite(Number(env.northoffset)) ? Number(env.northoffset) : 0;

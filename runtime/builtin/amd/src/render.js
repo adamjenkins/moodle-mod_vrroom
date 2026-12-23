@@ -173,6 +173,35 @@ export const tameMaterials = (root) => {
 };
 
 /**
+ * What the gradient of an environment map depends on (gradientOf()): two rooms with the same have the same map.
+ *
+ * @param {Object} env The scene's environment.
+ * @returns {string}
+ */
+export const gradientKey = (env) => JSON.stringify([(env && env.sky) || null, (env && env.env) || null]);
+
+/** @var {number} How long the shaders of the room just left are kept, in seconds: its successor's people come within them. */
+const SHADERS_HELD = 15;
+
+/**
+ * Keep every shader there is now, also those whose last user goes: when a room is left its people go, and the next room's
+ * people are drawn with the very same shaders, which would all be built again. They are counted as this material's, so
+ * that three.js lets them go itself, as it is disposed of: a shader deleted any other way would still be handed out.
+ *
+ * @param {Object} renderer THREE.WebGLRenderer.
+ * @param {Object} keeper A material of its own that renderer.compile() has seen.
+ */
+export const holdShaders = (renderer, keeper) => {
+    const kept = renderer.properties.get(keeper).programs;
+    renderer.info.programs.forEach((program) => {
+        if (!kept.has(program.cacheKey)) {
+            program.usedTimes++;
+            kept.set(program.cacheKey, program);
+        }
+    });
+};
+
+/**
  * A "#rrggbb" colour, or null.
  *
  * @param {*} value Value.
@@ -366,6 +395,9 @@ const createBloom = (THREE, renderer) => {
             renderer.setRenderTarget(previous);
         },
 
+        /** @returns {Object} The target the room is drawn into. */
+        target: () => scenetarget,
+
         /** Release the targets and materials. */
         dispose() {
             [scenetarget, bright, blurx, blury].forEach((t) => t.dispose());
@@ -395,6 +427,24 @@ export const createRenderPipeline = (THREE, renderer, scene, options = {}) => {
     const pmrem = new THREE.PMREMGenerator(renderer);
     const textureloader = new THREE.TextureLoader();
     let envtarget = null;
+    // The gradient sphere an environment map is made from: {scene, sphere}.
+    let gradient = null;
+    // The environment map of the next room, made ahead: {key, target}, or null.
+    let readymap = null;
+    const dropReady = () => {
+        if (readymap) {
+            readymap.target.dispose();
+            readymap = null;
+        }
+    };
+    // The shaders held since the last change of room (holdShaders()): {keeper, left (seconds)}, or null.
+    let shaders = null;
+    const releaseShaders = () => {
+        if (shaders) {
+            shaders.keeper.dispose();
+            shaders = null;
+        }
+    };
     let roomtoken = 0;
     // The room's environment, and the time of day's own environment colours drawn in its place (daylight.js), if any.
     let roomenv = null;
@@ -478,27 +528,34 @@ export const createRenderPipeline = (THREE, renderer, scene, options = {}) => {
      * @returns {Object} the PMREM render target
      */
     const gradientEnvironment = (env) => {
+        const key = gradientKey(env);
+        if (readymap && readymap.key === key) {
+            const ready = readymap.target;
+            readymap = null;
+            return ready;
+        }
         const g = gradientOf(THREE, env);
-        const material = new THREE.ShaderMaterial({
-            uniforms: {
-                sky: {value: g.sky},
-                horizon: {value: g.horizon},
-                ground: {value: g.ground},
-                sunColor: {value: g.sun ? g.sun.color : new THREE.Color(0)},
-                sunDir: {value: g.sun ? g.sun.direction : new THREE.Vector3(0, 1, 0)},
-                sunOn: {value: g.sun ? 1 : 0},
-            },
-            vertexShader: GRADIENT_VERTEX,
-            fragmentShader: GRADIENT_FRAGMENT,
-            side: THREE.BackSide,
-            depthWrite: false,
-        });
-        const sphere = new THREE.Mesh(new THREE.SphereGeometry(10, 48, 24), material);
-        const envscene = new THREE.Scene();
-        envscene.add(sphere);
-        const target = pmrem.fromScene(envscene, 0.02);
-        sphere.geometry.dispose();
-        material.dispose();
+        if (!gradient) {
+            // Kept for every room: letting it go would let its shader go too, to be built again in the next room.
+            const material = new THREE.ShaderMaterial({
+                uniforms: {sky: {value: null}, horizon: {value: null}, ground: {value: null}, sunColor: {value: null},
+                    sunDir: {value: null}, sunOn: {value: 0}},
+                vertexShader: GRADIENT_VERTEX,
+                fragmentShader: GRADIENT_FRAGMENT,
+                side: THREE.BackSide,
+                depthWrite: false,
+            });
+            gradient = {scene: new THREE.Scene(), sphere: new THREE.Mesh(new THREE.SphereGeometry(10, 48, 24), material)};
+            gradient.scene.add(gradient.sphere);
+        }
+        const uniforms = gradient.sphere.material.uniforms;
+        uniforms.sky.value = g.sky;
+        uniforms.horizon.value = g.horizon;
+        uniforms.ground.value = g.ground;
+        uniforms.sunColor.value = g.sun ? g.sun.color : new THREE.Color(0);
+        uniforms.sunDir.value = g.sun ? g.sun.direction : new THREE.Vector3(0, 1, 0);
+        uniforms.sunOn.value = g.sun ? 1 : 0;
+        const target = pmrem.fromScene(gradient.scene, 0.02);
         return target;
     };
 
@@ -685,6 +742,12 @@ export const createRenderPipeline = (THREE, renderer, scene, options = {}) => {
             if (life) {
                 life.update(dt);
             }
+            if (shaders) {
+                shaders.left -= dt;
+                if (shaders.left <= 0) {
+                    releaseShaders();
+                }
+            }
             measure(dt);
         },
 
@@ -727,6 +790,62 @@ export const createRenderPipeline = (THREE, renderer, scene, options = {}) => {
                 bloomfailed = true;
                 renderer.setRenderTarget(null);
                 renderer.render(scene, camera);
+            }
+        },
+
+        /**
+         * Make the environment map of a room that is not shown yet. The room is drawn with this one when it comes.
+         *
+         * @param {Object} env A room's environment, or {env: a mood's env}.
+         * @returns {Object} THREE.Texture.
+         */
+        prepareEnvironment(env) {
+            dropReady();
+            const target = gradientEnvironment(env);
+            readymap = {key: gradientKey(env), target: target};
+            return target.texture;
+        },
+
+        /** That room does not come. */
+        dropEnvironment: dropReady,
+
+        /** The visitor leaves the room: what it was drawn with is kept until the next one is drawn (holdShaders()). */
+        leaveRoom() {
+            const before = shaders;
+            shaders = null;
+            if (gradient && envtarget) {
+                // Drawn as the gradient sphere is, so that no shader is built for it.
+                const keeper = gradient.sphere.material.clone();
+                const previous = renderer.getRenderTarget();
+                renderer.setRenderTarget(envtarget);
+                renderer.compile(new THREE.Mesh(gradient.sphere.geometry, keeper), new THREE.PerspectiveCamera(), gradient.scene);
+                renderer.setRenderTarget(previous);
+                holdShaders(renderer, keeper);
+                shaders = {keeper: keeper, left: SHADERS_HELD};
+            }
+            if (before) {
+                before.keeper.dispose();
+            }
+        },
+
+        /**
+         * Do something with the target set that a room is drawn into: a shader is built for the target it draws to.
+         *
+         * @param {Function} fn
+         * @param {boolean} panorama Whether that room is a 360° photo.
+         */
+        asDrawn(fn, panorama) {
+            const straight = (renderer.xr && renderer.xr.isPresenting) || isLow() || panorama || bloomfailed || !bloom;
+            const previous = renderer.getRenderTarget();
+            if (!straight) {
+                renderer.setRenderTarget(bloom.target());
+            }
+            try {
+                fn();
+            } finally {
+                if (!straight) {
+                    renderer.setRenderTarget(previous);
+                }
             }
         },
 
@@ -778,6 +897,13 @@ export const createRenderPipeline = (THREE, renderer, scene, options = {}) => {
                 envtarget = null;
             }
             scene.environment = null;
+            releaseShaders();
+            dropReady();
+            if (gradient) {
+                gradient.sphere.geometry.dispose();
+                gradient.sphere.material.dispose();
+                gradient = null;
+            }
             pmrem.dispose();
         },
     };

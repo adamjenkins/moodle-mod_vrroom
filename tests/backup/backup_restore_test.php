@@ -732,13 +732,13 @@ final class backup_restore_test extends \advanced_testcase {
         [$course, $vrroom, $cm] = $this->create_setup();
 
         $DB->update_record('vrroom', (object)['id' => $vrroom->id, 'weather' => 'snow', 'startmood' => 'night',
-            'daycycle' => 10, 'characterai' => 0]);
+            'daycycle' => 10, 'characterai' => 0, 'characterhint' => 0]);
         $newcourseid = $this->backup_and_restore($course, $cm, false);
         [$new] = $this->get_restored($newcourseid);
         $this->assertSame('snow', $new->weather);
         $this->assertSame('night', $new->startmood);
         $this->assertEquals(10, $new->daycycle);
-        $this->assertEquals(0, $new->characterai);
+        $this->assertEquals([0, 0], [$new->characterai, $new->characterhint]);
     }
 
     /**

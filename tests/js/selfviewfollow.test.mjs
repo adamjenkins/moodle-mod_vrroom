@@ -37,7 +37,7 @@ window.removeEventListener = window.removeEventListener || noop;
 globalThis.document = globalThis.document || {addEventListener: noop, removeEventListener: noop, hidden: false};
 
 const THREE = await import('../../runtime/builtin/amd/src/three.js');
-const {createSelfView, followOpacity} = await import('../../runtime/builtin/amd/src/selfview.js');
+const {createSelfView, followOpacity, slimHits} = await import('../../runtime/builtin/amd/src/selfview.js');
 
 const wait = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -749,4 +749,160 @@ test('bug: seated in the follow view, the own chair\'s back never pulls the came
     }
     const near = await frame(1, [chairback, box([6, 4, 0.2], [0, 2, 1.2])], 0);
     assert.ok(near < 1.2, 'a wall 1.2 m behind still brings the camera in: ' + near.toFixed(2));
+});
+
+test('bug: the whole avatar with a wall close behind never fills the view: see-through as it covers more, then hidden', async() => {
+    // The Element Hotel, flying at the start (2026-12-24): the cape, solid, from the top to the bottom of the view.
+    const shown = async(back, movement, aspect) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.7, 0.2), new THREE.MeshStandardMaterial());
+        const f = make({follow: 3, camera: new THREE.PerspectiveCamera(70, aspect, 0.05, 100)});
+        f.avatar.group.add(mesh);
+        f.state.movement = movement;
+        f.state.reduced = true;
+        // The wall's face this far behind the visitor; the camera stays 0.2 m off it.
+        f.state.obstacles = back ? [wall(back + 0.1)] : [];
+        f.view.update(1000);
+        await wait();
+        f.view.update(1016);
+        f.view.update(1032);
+        assert.equal(f.view.active(), true);
+        return f.avatar.group.visible ? mesh.material.opacity : 0;
+    };
+    for (const movement of ['walk', 'fly']) {
+        for (const aspect of [16 / 9, 844 / 390]) {
+            assert.equal(await shown(0, movement, aspect), 1, `${movement}: solid with room behind`);
+            assert.equal(await shown(2.4, movement, aspect), 1, `${movement}: solid from 2.2 m`);
+            assert.equal(await shown(0.9, movement, aspect), 0, `${movement}: hidden from 0.7 m, where it covers a third`);
+        }
+        const some = await shown(1.4, movement, 16 / 9);
+        assert.ok(some >= 0.3 && some < 0.9, `${movement}: see-through from 1.2 m, ${some}`);
+        // Upright, a phone's view is narrow: the same figure covers more of it.
+        assert.equal(await shown(1.4, movement, 390 / 844), 0, `${movement}: hidden from 1.2 m on an upright phone`);
+    }
+    // Flying through walls the walls fade and the camera stays out: its own ghost look, not this.
+    assert.equal(await shown(0.9, 'noclip', 16 / 9), 1);
+});
+
+test('bug: over the shoulder on an upright phone, a wall behind: the own avatar goes see-through as it covers more', async() => {
+    const shown = async(back) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.7, 0.2), new THREE.MeshStandardMaterial());
+        // The viewer's own view on a phone held upright, 390 x 844.
+        const f = make({follow: 1, camera: new THREE.PerspectiveCamera(110, 390 / 844, 0.05, 100)});
+        f.avatar.group.add(mesh);
+        Object.assign(f.state, {movement: 'fly', reduced: true, obstacles: back ? [wall(back + 0.1)] : []});
+        f.view.update(1000);
+        await wait();
+        f.view.update(1016);
+        f.view.update(1032);
+        return f.avatar.group.visible ? mesh.material.opacity : 0;
+    };
+    assert.equal(await shown(0), 1, 'solid with room behind');
+    assert.equal(await shown(2), 1, 'solid with a wall 2 m behind');
+    const some = await shown(1.5);
+    assert.ok(some >= 0.3 && some < 0.9, `see-through with a wall 1.5 m behind: ${some}`);
+});
+
+/**
+ * A slim post (0.24 m across, 5 m high) at [x, z] (m).
+ *
+ * @param {number} x
+ * @param {number} z
+ * @returns {Object} THREE.Mesh
+ */
+const post = (x, z) => {
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 5, 16), new THREE.MeshStandardMaterial());
+    mesh.position.set(x, 2.5, z);
+    mesh.updateMatrixWorld(true);
+    return mesh;
+};
+
+/**
+ * The share of the view that things nearer than the own avatar cover.
+ *
+ * @param {Object} camera THREE.PerspectiveCamera
+ * @param {Object[]} things Meshes.
+ * @param {number} far How far the avatar is (m).
+ * @returns {number} 0..1
+ */
+const covered = (camera, things, far) => {
+    const ray = new THREE.Raycaster();
+    let hit = 0;
+    for (let i = 0; i < 40; i++) {
+        for (let k = 0; k < 24; k++) {
+            ray.setFromCamera(new THREE.Vector2((i + 0.5) / 20 - 1, (k + 0.5) / 12 - 1), camera);
+            ray.far = far;
+            hit += ray.intersectObjects(things).length ? 1 : 0;
+        }
+    }
+    return hit / 960;
+};
+
+for (const level of [1, 2, 3]) {
+    test(`a slim post beside the way between the camera and the own avatar (level ${level}): the camera slips past it, gently`,
+        async() => {
+            const f = make({follow: level});
+            // As at the big crank of the Number Fair (2026-12-24): not on the line to the head, so nothing brought the camera in.
+            const side = level === 2 ? -1 : 1;
+            const things = [level === 3 ? post(0.2, 3.9) : post(side * 0.1, 0.72)];
+            f.view.update(1000);
+            await wait();
+            let now = 1016;
+            f.view.update(now);
+            const camera = f.view.camera();
+            const head = new THREE.Vector3(0, 1.6, 0);
+            const before = covered(camera, things, camera.position.distanceTo(head));
+            assert.ok(before > 0.12, 'the post is in the way: ' + before);
+            f.state.obstacles = things;
+            let last = camera.position.clone();
+            let step = 0;
+            for (let i = 0; i < 180; i++) {
+                f.view.update(now += 16);
+                step = Math.max(step, camera.position.distanceTo(last));
+                last = camera.position.clone();
+            }
+            const after = covered(camera, things, camera.position.distanceTo(head));
+            assert.ok(after < 0.05, `out of the way: ${after.toFixed(2)} of the view, was ${before.toFixed(2)}`);
+            assert.ok(step < 0.08, `gently: ${step.toFixed(3)} m in a frame at most`);
+            const there = camera.position.clone();
+            for (let i = 0; i < 120; i++) {
+                f.view.update(now += 16);
+            }
+            assert.ok(camera.position.distanceTo(there) < 0.01, 'and it stays there');
+            f.view.dispose();
+        });
+}
+
+test('a post beside a fence stands out above it; things as wide as a wall do not count', () => {
+    assert.equal(slimHits([[0, 0], [0.1, 0.1], [0.2, 0]]), 3, 'a post');
+    assert.equal(slimHits([[0, 0], [0.3, 0], [0.6, 0], [0.9, 0]]), 0, 'a wall');
+    assert.equal(slimHits([[0, 0], [2, 0], [2.3, 0], [2.6, 0], [2.9, 0]]), 1, 'both, apart');
+    assert.equal(slimHits([]), 0);
+});
+
+test('walking past a row of posts the camera does not swing; a wall alongside does not move it either', async() => {
+    const walk = async(things) => {
+        const f = make({follow: 1});
+        f.view.update(1000);
+        await wait();
+        let now = 1016;
+        f.view.update(now);
+        f.state.obstacles = things;
+        const camera = f.view.camera();
+        const asides = [];
+        for (let i = 0; i < 400; i++) {
+            f.state.feet = [0, 0, -Math.min(i, 300) * 0.016 * 1.4];
+            f.view.update(now += 16);
+            if (i < 300) {
+                asides.push(camera.position.x);
+            }
+        }
+        f.view.dispose();
+        return Math.max(...asides) - Math.min(...asides);
+    };
+    const row = [0, 1, 2, 3, 4, 5].map((i) => post(0.75, -i * 1.2));
+    assert.ok(await walk(row) < 0.02, 'steady past the posts');
+    const long = new THREE.Mesh(new THREE.BoxGeometry(0.2, 4, 30), new THREE.MeshStandardMaterial());
+    long.position.set(0.8, 2, 0);
+    long.updateMatrixWorld(true);
+    assert.ok(await walk([long]) < 0.02, 'steady along the wall');
 });

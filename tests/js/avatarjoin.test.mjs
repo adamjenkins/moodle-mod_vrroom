@@ -393,7 +393,8 @@ test('a limb hears from where it is drawn; behind the viewer the person is not d
     a.step(100);
     assert.ok(all[0].geometry.drawRange.count < near, 'plainer limbs far away');
     const off = place('leftshoeupper');
-    assert.ok(off > 1e-5 && off < 2e-3, `${off} m towards the viewer`);
+    // (Drawn plain there, a layer comes out by PLAIN.lift more: avatarplain-lazy.)
+    assert.ok(off > 1e-5 && off < 6e-3, `${off} m towards the viewer`);
     const frustum = new THREE.Frustum();
     const look = () => frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,
         camera.matrixWorldInverse));

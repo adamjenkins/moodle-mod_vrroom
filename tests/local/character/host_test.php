@@ -404,7 +404,8 @@ final class host_test extends \advanced_testcase {
 
     /**
      * What a character may point at: its own scene's zones, things and people, not itself, not the thing of a find-it task
-     * until it is found, and nothing with directions off, for a character that is not there or another activity's attempt.
+     * until it is found, nor somebody who does not talk, and nothing with directions off, for a character that is not there or
+     * another activity's attempt.
      *
      * @return void
      */
@@ -417,6 +418,7 @@ final class host_test extends \advanced_testcase {
         $thing = fn(string $id): array => ['id' => $id, 'kind' => 'hotspot', 'name' => $id, 'position' => [0, 1, 0]];
         array_push($scene['interactables'], $thing('t-vase'), $thing('t-lamp'), $thing('t-coin'), $thing('t-ghost'));
         $scene['characters'][] = array_merge(self::character(), ['id' => 'c-other']);
+        $scene['characters'][] = ['id' => 'c-silent', 'name' => 'Jogger', 'place' => ['position' => [0, 0, 0]]];
         // Two zones of house rules: one the scene gives a name as a place, one it does not.
         foreach (['z-bay', 'z-gate'] as $zone) {
             $scene['zones'][] = ['id' => $zone, 'name' => 'A rule', 'center' => [0, 1, 0], 'size' => [1, 1, 1]];
@@ -442,7 +444,7 @@ final class host_test extends \advanced_testcase {
             $this->assertContains('z-door', $ids, $case);
             $this->assertContains('z-gate', $ids, $case);
             $this->assertContains('c-other', $ids, $case);
-            foreach (['c-officer', 't-vase', 't-coin', 't-lamp', 't-ghost', 'z-bay'] as $id) {
+            foreach (['c-officer', 'c-silent', 't-vase', 't-coin', 't-lamp', 't-ghost', 'z-bay'] as $id) {
                 $this->assertNotContains($id, $ids, "{$case}: {$id}");
             }
         }
@@ -794,7 +796,8 @@ final class host_test extends \advanced_testcase {
             ['name' => 'voice', 'type' => 'select', 'label' => 'Voice', 'options' => ['a' => 'Alto', 'b' => 'Bass'],
                 'default' => 'b'],
             ['name' => 'opening', 'type' => 'textarea', 'label' => '<b>Opening</b>'],
-            ['name' => 'goals', 'type' => 'goals', 'label' => 'Goals', 'max' => 99, 'maxlength' => 120, 'default' => 'x'],
+            ['name' => 'goals', 'type' => 'goals', 'label' => 'Goals', 'max' => 99, 'maxlength' => 120, 'default' => 'x',
+                'leads' => 3],
             ['name' => 'few', 'type' => 'goals', 'max' => 0, 'maxlength' => 5000],
             ['name' => 'Bad Name', 'type' => 'text'],
             ['name' => 'colour', 'type' => 'colour'],
@@ -817,10 +820,10 @@ final class host_test extends \advanced_testcase {
         $this->assertSame(1000, $opening['maxlength']);
         $this->assertSame(
             ['name' => 'goals', 'type' => 'goals', 'label' => 'Goals', 'help' => '', 'max' => 20, 'maxlength' => 120,
-                'default' => []],
+                'leads' => 3, 'leadlength' => 200, 'default' => []],
             $goals
         );
-        $this->assertSame([1, 1000], [$few['max'], $few['maxlength']]);
+        $this->assertSame([1, 1000, 0], [$few['max'], $few['maxlength'], $few['leads']]);
 
         host::set_brains_for_testing(['test' => [new test_brain(), false]]);
         $this->assertSame([], host::editor_cards(), 'switched off, no card');

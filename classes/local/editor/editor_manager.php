@@ -28,6 +28,7 @@ use mod_vrroom\local\packages\package_store;
 use mod_vrroom\local\scene\environment_registry;
 use mod_vrroom\local\scene\scene_validator;
 use mod_vrroom\local\template\compiled_activity;
+use mod_vrroom\local\unused_files;
 
 /**
  * The room editor's document: loading it, and validating and saving it as one unit.
@@ -303,10 +304,7 @@ final class editor_manager {
 
         // Saves of one activity run one at a time: another save holding the lock for longer than the
         // timeout means the room is being changed somewhere else.
-        $lock = \core\lock\lock_config::get_lock_factory('mod_vrroom')->get_lock(
-            'editor_' . (int)$vrroom->id,
-            self::LOCK_TIMEOUT
-        );
+        $lock = self::lock((int)$vrroom->id, self::LOCK_TIMEOUT);
         if (!$lock) {
             throw new \moodle_exception('erroreditorconflict', 'mod_vrroom');
         }
@@ -327,11 +325,11 @@ final class editor_manager {
             }
             [$version, $versionbefore, $scenesupdated, $scenes, $customised] =
                 self::validate_and_store($cm, $context, $vrroom, $document);
+            // A save deletes no file: Undo, a second tab or a document put back may still name it (unused_files).
+            unused_files::mark((int)$vrroom->id, $context);
         } finally {
             $lock->release();
         }
-        // Room and exhibit files uploaded and then not used: only what the activity uses is kept (and backed up).
-        package_store::remove_unused((int)$vrroom->id);
 
         // 8. Events.
         $graphupdated = $version !== $versionbefore;
@@ -359,6 +357,17 @@ final class editor_manager {
             'graphupdated' => $graphupdated,
             'customised' => $customised,
         ];
+    }
+
+    /**
+     * The lock under which an activity's rooms are saved, and its unused files deleted.
+     *
+     * @param int $vrroomid The activity.
+     * @param int $timeout How long to wait for it, in seconds.
+     * @return \core\lock\lock|false
+     */
+    public static function lock(int $vrroomid, int $timeout) {
+        return \core\lock\lock_config::get_lock_factory('mod_vrroom')->get_lock('editor_' . $vrroomid, $timeout);
     }
 
     /**
@@ -634,6 +643,7 @@ final class editor_manager {
 
         // 3. to 6. Rooms, tasks, question bindings, and that they agree.
         $stored = instance_manager::get_scenes((int)$vrroom->id);
+        self::refuse_gone_rooms(is_array($document['scenes'] ?? null) ? $document['scenes'] : [], $stored);
         [$scenes, $graph, $bindings] = self::check_document($cm, $context, $vrroom, $document, $stored);
         self::check_open_attempts($vrroom, $scenes, $stored, $context);
 
@@ -659,9 +669,6 @@ final class editor_manager {
         } catch (\Throwable $e) {
             $transaction->rollback($e);
         }
-
-        // Files are not part of the transaction, so unreferenced uploads go only once the rows are safe.
-        self::prune_assets($context, $scenes);
 
         return [$version, $versionbefore, self::scene_signature((int)$vrroom->id) !== $scenesbefore, $scenes, $customised];
     }
@@ -919,13 +926,13 @@ final class editor_manager {
             }
         }
 
-        // Items given and taken back (DESIGN-carry-and-show §2): items a room declares.
+        // Items given, taken back and shown (DESIGN-carry-and-show §2): items a room declares.
         $items = \mod_vrroom\local\scene\room_items::of_scenes($scenes);
         foreach ($rules as $k => $rule) {
             foreach ($rule['actions'] ?? [] as $a => $action) {
                 $do = $action['do'] ?? null;
                 $item = (string)($action['item'] ?? '');
-                if (($do === 'give' || $do === 'take') && !isset($items[$item])) {
+                if (in_array($do, ['give', 'take', 'show_item'], true) && !isset($items[$item])) {
                     $add(
                         "rules[{$k}].actions[{$a}].item \"{$item}\" is not an item of any room",
                         'erroreditorruleitem',
@@ -1545,34 +1552,6 @@ final class editor_manager {
     }
 
     /**
-     * Delete the editor uploads no room refers to.
-     *
-     * Uploads are pruned by item id, so the smaller copies of a 360° photo (same item id, variants/
-     * folder) stay while the photo is used and go with it.
-     *
-     * @param \context_module $context The module context.
-     * @param array $scenes The rooms as saved.
-     */
-    public static function prune_assets(\context_module $context, array $scenes): void {
-        $referenced = [];
-        foreach (self::file_refs($scenes) as $ref) {
-            if (($ref['area'] ?? null) === self::ASSET_AREA) {
-                $referenced[(int)$ref['itemid']] = true;
-            }
-        }
-        $fs = get_file_storage();
-        $itemids = [];
-        foreach ($fs->get_area_files($context->id, 'mod_vrroom', self::ASSET_AREA, false, 'itemid', true) as $file) {
-            $itemids[(int)$file->get_itemid()] = true;
-        }
-        foreach (array_keys($itemids) as $itemid) {
-            if (!isset($referenced[$itemid])) {
-                $fs->delete_area_files($context->id, 'mod_vrroom', self::ASSET_AREA, $itemid);
-            }
-        }
-    }
-
-    /**
      * Every file reference in a set of rooms: environment files, interactable files and hotspot media.
      *
      * @param array $scenes Decoded scene documents.
@@ -1632,6 +1611,36 @@ final class editor_manager {
             ) {
                 throw new \moodle_exception(
                     'erroreditorroompackmissing',
+                    'mod_vrroom',
+                    '',
+                    s((string)($scene['name'] ?? $scene['id'] ?? ''))
+                );
+            }
+        }
+    }
+
+    /**
+     * Refuse surroundings whose uploaded room file is gone, unless the activity was stored with them already (a restored
+     * activity, say, which must stay editable).
+     *
+     * @param array $scenes The rooms to save.
+     * @param array $stored The rooms stored now.
+     * @throws \moodle_exception erroreditorroomgone
+     */
+    private static function refuse_gone_rooms(array $scenes, array $stored): void {
+        $pack = function ($scene): string {
+            $env = is_array($scene) ? ($scene['environment'] ?? null) : null;
+            return is_array($env) && ($env['type'] ?? null) === 'pack' && is_string($env['pack'] ?? null) ? $env['pack'] : '';
+        };
+        $known = array_map($pack, $stored);
+        foreach ($scenes as $scene) {
+            $name = $pack($scene);
+            if (
+                preg_match('/^' . environment_registry::PACKAGE_PREFIX . '(\d+)$/', $name, $m)
+                    && !in_array($name, $known, true) && !package_store::get((int)$m[1])
+            ) {
+                throw new \moodle_exception(
+                    'erroreditorroomgone',
                     'mod_vrroom',
                     '',
                     s((string)($scene['name'] ?? $scene['id'] ?? ''))
@@ -1841,7 +1850,8 @@ final class editor_manager {
     /** @var array<string, array> A validator's list => [the item's lang string, its name key, field => label string]. */
     private const ITEM_FIELDS = [
         'characters' => ['erroreditoritem_person', 'name', ['name' => 'editorcharactername', 'look' => 'editorcharactercostume',
-            'place' => 'editorcharacterplace', 'routine' => 'editorroutine', 'dialogue' => 'editorcharacterline']],
+            'place' => 'editorcharacterplace', 'routine' => 'editorroutine', 'dialogue' => 'editorcharacterline',
+            'passing' => 'editorcharacterpassing']],
         'houserules' => ['erroreditoritem_houserule', 'name', ['name' => 'editorhouserulename', 'zone' => 'editorhouserulezone',
             'from' => 'storyhouserulefrom', 'until' => 'editorhouseruleuntil', 'enforcers' => 'editorhouseruleenforcers',
             'strikes' => 'editorhouserulestrikes', 'reset' => 'editorhouseruleshow']],

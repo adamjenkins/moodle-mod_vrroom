@@ -86,8 +86,6 @@ const PREFGUIDE = 'mod_vrroom_controlsseen';
 let guidedismissed = false;
 /** @var {string[]} Bootstrap classes of the live room panel while it is inside the fullscreen viewport. */
 const LIVE_FULLSCREEN_CLASSES = ['overflow-auto', 'flex-shrink-0', 'rounded-0', 'm-0'];
-/** @var {string} Most height of the live room panel inside the fullscreen viewport. */
-const LIVE_FULLSCREEN_HEIGHT = '12rem';
 
 /**
  * The element shown fullscreen right now, with the WebKit fallback.
@@ -559,6 +557,23 @@ const labelOf = (button) => {
 };
 
 /**
+ * The buttons that are rows of the More menu: the less used ones; all but the microphone while the bar is folded to its "..."
+ * button for a machine somebody works at (workview.js), as styles.css hides them there.
+ *
+ * @param {HTMLElement} root The viewer root.
+ * @param {boolean} folded Whether it is.
+ * @returns {HTMLElement[]}
+ */
+export const menuButtons = (root, folded) => {
+    const live = root.querySelector('.vrroom-hud-buttons .vrroom-hud-live');
+    const isJoined = !!live && window.getComputedStyle(live).display !== 'none';
+    return Array.from(root.querySelectorAll(folded ? '.vrroom-hud-buttons button' : '.vrroom-hud-buttons .vrroom-hud-extra'))
+        .filter((button) => !button.classList.contains('d-none') && !button.disabled && !!button.dataset.action
+            && !['vrroom-more-toggle', 'vrroom-hud-mic'].includes(button.dataset.action)
+            && (isJoined || !live || !live.contains(button)));
+};
+
+/**
  * Wire the More menu: on a phone the room's less used buttons (.vrroom-hud-extra, hidden there) are
  * rows of a glass popover inside the stage. Each row has the button's icon and label and presses it.
  *
@@ -578,10 +593,7 @@ const createMoreMenu = (root) => {
     const rows = () => Array.from(menu.querySelectorAll('[data-more-for]'));
     const build = () => {
         menu.replaceChildren();
-        root.querySelectorAll('.vrroom-hud-buttons .vrroom-hud-extra').forEach((original) => {
-            if (original.classList.contains('d-none') || original.disabled || !original.dataset.action) {
-                return;
-            }
+        menuButtons(root, stage.classList.contains('vrroom-working')).forEach((original) => {
             const row = document.createElement('button');
             row.type = 'button';
             row.className = 'vrroom-moremenu-row';
@@ -1023,7 +1035,6 @@ export const createStagebar = (root, controls, look) => {
             liveroom.classList.add(...LIVE_FULLSCREEN_CLASSES);
             // A live room (its panel shown): folded behind the HUD's join button until that opens it.
             syncLiveFold();
-            liveroom.style.maxHeight = LIVE_FULLSCREEN_HEIGHT;
         } else if (!inside && liveplace) {
             // Moving an element drops the focus inside it: give it back.
             const active = document.activeElement;
@@ -1035,7 +1046,6 @@ export const createStagebar = (root, controls, look) => {
             liveplace = null;
             syncLiveFold();
             liveroom.classList.remove(...LIVE_FULLSCREEN_CLASSES);
-            liveroom.style.maxHeight = '';
             if (refocus && typeof refocus.focus === 'function') {
                 refocus.focus({preventScroll: true});
             }

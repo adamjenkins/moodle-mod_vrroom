@@ -32,6 +32,7 @@
 
 import ModalEvents from 'core/modal_events';
 import ModalSaveCancel from 'core/modal_save_cancel';
+import {thingOf} from 'vrroomruntime_builtin/guide';
 import {isDecal} from 'vrroomruntime_builtin/util';
 
 /** Width of a portal with none of its own, and its height (m), as scenebuilder.js draws it. */
@@ -100,6 +101,7 @@ const holdsAny = (scene, ids) => {
     const things = ['zones', 'interactables', 'props', 'houserules'].flatMap((key) => listOf(scene[key]))
         .map((thing) => String(thing.id)).concat(people, [String(scene.id)]);
     return things.some((id) => ids.has(id))
+        || Array.from(ids).some((id) => thingOf(id, listOf(scene.interactables)))
         || Array.from(ids).some((id) => people.some((person) => id.startsWith(person + '-')));
 };
 

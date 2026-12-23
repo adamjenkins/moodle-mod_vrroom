@@ -37,6 +37,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {thingOf} from 'vrroomruntime_builtin/guide';
+
 /** @var {number} The amber of the shared chrome (#ffc107). */
 const AMBER = 0xffc107;
 /** @var {number} Opacity of the path's dots. */
@@ -354,7 +356,7 @@ export const placeOf = (THREE, doc, handle, objective, here) => {
         (objective.type === 'visit_zone' && item.zone && objective.zone === item.zone) ||
         (objective.type === 'answer_question' && slot !== null && slotOf(item) === slot) ||
         (objective.target && objective.target === item.id))) || null;
-    const target = station || (objective.target ? items.find((item) => item.id === objective.target) || null : null);
+    const target = station || (objective.target ? thingOf(objective.target, items) : null);
     let view = null;
     if (station) {
         const record = handle.items ? handle.items.get(station.id) : null;
@@ -364,7 +366,9 @@ export const placeOf = (THREE, doc, handle, objective, here) => {
         view = stationView(THREE, doc, handle, station);
     }
     if (!view && target && !station) {
-        // A target that is no station: looked at from its walker's side.
+        // A target that is no station: looked at from its walker's side; a machine whose goal it is, from its front (its
+        // handles are there), if one can stand there.
+        const worked = target.kind === 'exhibit' && target.id !== objective.target;
         let object = null;
         const record = handle.items ? handle.items.get(target.id) : null;
         if (record && record.group) {
@@ -377,8 +381,8 @@ export const placeOf = (THREE, doc, handle, objective, here) => {
             const box = new THREE.Box3().setFromObject(object);
             const c = box.isEmpty() ? object.getWorldPosition(new THREE.Vector3()) : box.getCenter(new THREE.Vector3());
             const floor = box.isEmpty() ? c.y - MARKER_HEIGHT : box.min.y;
-            view = {look: [c.x, c.y, c.z], floor: floor, ground: [c.x, floor, c.z], front: null, strict: false,
-                exclude: [object]};
+            view = {look: [c.x, c.y, c.z], floor: floor, ground: [c.x, floor, c.z],
+                front: worked ? frontOf(THREE, object) : null, strict: false, exclude: [object]};
         }
     }
     if (!view && objective.target && handle.props && handle.props.get(objective.target)) {

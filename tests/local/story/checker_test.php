@@ -219,6 +219,103 @@ final class checker_test extends \basic_testcase {
         );
     }
 
+    /**
+     * A small story: Nerys sends the student to the lamp; who lights it has done the last task, and a rule's action follows.
+     *
+     * @param string $last the last rule's action
+     * @param array $lamp more of the lamp's task
+     * @return array ['scenes' => array, 'graph' => array]
+     */
+    private static function lamp_story(string $last, array $lamp = []): array {
+        $bye = fn(string $text): array => ['text' => $text, 'replies' => [['text' => 'Bye', 'end' => 'Told']]];
+        $scene = ['schema' => 'vrroom-scene/1', 'spawn' => [['id' => 's', 'position' => [0, 0, 0], 'yaw' => 0]],
+            'interactables' => [['id' => 'x-lamp', 'kind' => 'hotspot', 'name' => 'Lamp', 'position' => [2, 1, 2]]],
+            'characters' => [
+                ['id' => 'nerys', 'name' => 'Nerys', 'place' => ['position' => [1, 0, 1]],
+                    'dialogue' => ['start' => 'hello', 'lines' => ['hello' => $bye('Light the lamp!')]]],
+                ['id' => 'ama', 'name' => 'Ama', 'place' => ['position' => [3, 0, 1]], 'dialogue' => ['start' => [
+                    ['when' => ['objective' => 'light'], 'line' => 'after'],
+                    ['when' => ['objective' => 'ask'], 'line' => 'hurry'],
+                    ['line' => 'hello'],
+                ], 'lines' => ['hello' => ['text' => 'Hi.'], 'hurry' => ['text' => 'Hurry!'], 'after' => ['text' => 'Done!']]]],
+            ]];
+        return ['scenes' => [$scene], 'graph' => ['schema' => 'vrroom-graph/1', 'objectives' => [
+            ['id' => 'ask', 'type' => 'interact', 'title' => 'Ask Nerys', 'target' => 'nerys-Told', 'required' => true],
+            $lamp + ['id' => 'light', 'type' => 'interact', 'title' => 'Light the lamp', 'target' => 'x-lamp',
+                'required' => true, 'unlock' => ['after' => ['ask']]],
+        ], 'rules' => [['id' => 'r', 'on' => ['on' => 'objective_completed', 'objective' => 'light'],
+            'actions' => [['do' => $last]]]]]];
+    }
+
+    /**
+     * Between two tasks the student may talk to anybody: an opening for that moment is used, whatever kind the next task is.
+     */
+    public function test_an_opening_between_two_tasks_is_used(): void {
+        $collect = ['type' => 'collect', 'targets' => ['x-lamp'], 'count' => 1];
+        foreach ([[], $collect] as $lamp) {
+            $this->assertSame(
+                ['warning start_never person:ama,line:ama/after'],
+                self::found(self::lamp_story('end_attempt', $lamp)),
+                'the visit ends with the lamp, so only what is said after it is never heard'
+            );
+        }
+    }
+
+    /**
+     * An opening for whoever still has a thing that a later deed takes away is used too.
+     */
+    public function test_an_opening_while_one_has_a_thing_is_used(): void {
+        $story = self::lamp_story('show');
+        $story['scenes'][0]['items'] = [['id' => 'oil', 'name' => 'Oil']];
+        $story['scenes'][0]['characters'][1]['dialogue']['start'] = [['when' => ['has' => 'oil'], 'line' => 'hurry'],
+            ['line' => 'hello']];
+        unset($story['scenes'][0]['characters'][1]['dialogue']['lines']['after']);
+        $story['graph']['rules'] = [
+            ['id' => 'r-oil', 'on' => ['on' => 'objective_completed', 'objective' => 'ask'],
+                'actions' => [['do' => 'give', 'item' => 'oil']]],
+            ['id' => 'r-lamp', 'on' => ['on' => 'objective_completed', 'objective' => 'light'],
+                'actions' => [['do' => 'take', 'item' => 'oil']]],
+        ];
+        $this->assertSame([], self::found($story));
+    }
+
+    /**
+     * Whether another activity is done is not followed: the openings after one that waits for it (or that is said until then)
+     * are offered too, and what they lead to can be done.
+     */
+    public function test_an_opening_that_waits_for_another_activity_hides_none_after_it(): void {
+        foreach ([['not' => ['activity' => 12]], ['activity' => 12], ['any' => [['not' => ['cleared' => 'desk']]]]] as $first) {
+            $story = self::lamp_story('show');
+            $story['graph']['rules'] = [];
+            $story['scenes'][0]['characters'][0]['dialogue'] = ['start' => [
+                ['when' => $first, 'line' => 'not_yet'],
+                ['when' => ['ending' => 'nerys-Told'], 'line' => 'bye'],
+                ['line' => 'hello'],
+            ], 'lines' => ['not_yet' => ['text' => 'Come back later.'], 'bye' => ['text' => 'Bye.'],
+                'hello' => ['text' => 'Light the lamp!', 'replies' => [['text' => 'Yes', 'end' => 'Told']]]]];
+            $this->assertSame([], self::found($story), json_encode($first));
+        }
+        // What is followed still decides: nobody lights the lamp before they were asked to.
+        $story['scenes'][0]['characters'][0]['dialogue']['start'][0]['when'] =
+            ['all' => [['not' => ['objective' => 'light']], ['any' => [['activity' => 12], ['not' => ['objective' => 'light']]]]]];
+        $this->assertContains('error task_unreachable objective:ask', self::found($story));
+    }
+
+    /**
+     * The action "finish" ends the visit in an escape room only (launch.js attemptEndsNow()); elsewhere it opens Finish, and
+     * the student may go on talking.
+     */
+    public function test_finish_ends_the_visit_in_an_escape_room_only(): void {
+        $story = self::lamp_story('finish');
+        $this->assertSame([], self::found($story));
+        $codes = fn(string $template): array => array_column(
+            checker::check($story['scenes'], $story['graph'], checker::MAX_STATES, 0.0, $template),
+            'code'
+        );
+        $this->assertSame([], $codes('gallery'));
+        $this->assertSame(['start_never'], $codes('escape'));
+    }
+
     public function test_a_rule_closing_round_the_student(): void {
         $story = self::showcase(1146);
         self::houserule($story, 'hr-no-return')['from'] = [['ending' => 'c-airport-checkin-agent-Checked_in']];
@@ -359,6 +456,36 @@ final class checker_test extends \basic_testcase {
         $plain = self::found($story(false, 'Done'));
         $this->assertNotEmpty($plain);
         $this->assertNotContains('warning ai_no_goal person:c-a', $plain);
+    }
+
+    /**
+     * A task to talk to somebody without a conversation is an error, and a rule that starts with such a talk a warning. With
+     * somebody who has a conversation neither is, and people who are only there to be seen are no problem by themselves.
+     */
+    public function test_a_task_to_talk_to_somebody_silent(): void {
+        $scene = ['schema' => 'vrroom-scene/1', 'spawn' => [['id' => 's', 'position' => [0, 0, 0], 'yaw' => 0]], 'characters' => [
+            ['id' => 'c-jogger', 'name' => 'Jogger', 'place' => ['position' => [1, 0, 1]], 'passing' => 'I must go!'],
+            ['id' => 'c-ann', 'name' => 'Ann', 'place' => ['position' => [2, 0, 1]], 'dialogue' => ['start' => 'a',
+                'lines' => ['a' => ['text' => 'Hi']]]],
+        ]];
+        $graph = fn(string $target): array => ['schema' => 'vrroom-graph/1', 'rules' => [], 'objectives' => [
+            ['id' => 'talk', 'type' => 'interact', 'title' => 'Talk to them', 'target' => $target]]];
+        $this->assertSame(
+            ['error task_silent objective:talk,person:c-jogger'],
+            self::found(['scenes' => [$scene], 'graph' => $graph('c-jogger')], true)
+        );
+        $this->assertSame([], self::found(['scenes' => [$scene], 'graph' => $graph('c-ann')], true));
+
+        // A rule that starts with a talk to somebody silent never starts; one that only moves or shows them is fine.
+        $rules = fn(string $who): array => ['schema' => 'vrroom-graph/1', 'objectives' => [], 'rules' => [
+            ['id' => 'r-talk', 'on' => ['on' => 'event', 'verb' => 'interacted', 'type' => 'object', 'id' => $who],
+                'actions' => [['do' => 'show', 'target' => 'c-ann']]],
+            ['id' => 'r-show', 'on' => ['on' => 'start'], 'actions' => [['do' => 'show', 'target' => 'c-jogger']]]]];
+        $this->assertSame(
+            ['warning rule_silent rule:r-talk,person:c-jogger'],
+            self::found(['scenes' => [$scene], 'graph' => $rules('c-jogger')], true)
+        );
+        $this->assertSame([], self::found(['scenes' => [$scene], 'graph' => $rules('c-ann')], true));
     }
 
     /**

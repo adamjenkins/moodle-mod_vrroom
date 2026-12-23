@@ -25,9 +25,10 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {
     INSET, WALLSLACK, boundsOf, clampPoint, keepInside, isInside, stationMembers, moveStation, fitToEnvironment, envKey,
-    graphReferences, forgetIds, idsOfScene, portalsInto, retargetPortals, usedAssetItemids, isNetworkError, tooLarge,
+    graphReferences, forgetIds, idsOfScene, portalsInto, retargetPortals, isNetworkError, tooLarge,
 } from '../../amd/src/editor_layout-lazy.js';
 
 const GALLERY = {min: [-5.6, 0, -14.6], max: [5.6, 0, 14.6]};
@@ -222,6 +223,32 @@ test('bug: several surroundings tried one after the other: back in the first, al
     assert.deepEqual(withoutRoom(scene), cell);
 });
 
+test('bug: the animals a teacher placed come inside new surroundings, and stand where they stood back in the first', () => {
+    const scene = galleryRoom();
+    const {max} = boundsOf(scene);
+    const far = [max[0] - 0.5, 0, max[2] - 0.5];
+    scene.creatures = [
+        {template: 'cat', coat: 'surprise'},
+        {kind: 'dog', position: far.slice(), coat: 'shiba'},
+        {kind: 'parrot', position: [0, 0, 0], perches: [[max[0] - 0.4, 1.5, 0]], coat: 'green'},
+    ];
+    const before = withoutRoom(scene);
+    const go = trying(scene);
+    go('cell');
+    const inside = ([x, , z]) => x >= -1.5 && x <= 1 && z >= -1 && z <= 1.5;
+    assert.ok(inside(scene.creatures[1].position), `the dog at ${scene.creatures[1].position}`);
+    assert.ok(inside(scene.creatures[2].perches[0]), `the perch at ${scene.creatures[2].perches[0]}`);
+    go('kitchen');
+    go('gallery');
+    assert.deepEqual(withoutRoom(scene), before);
+    // One the teacher has moved since stays where they put it, as far as it is inside.
+    go('cell');
+    scene.creatures[1].position = [0.1, 0, 0.1];
+    go('gallery');
+    assert.deepEqual(scene.creatures[1].position, [0.1, 0, 0.1]);
+    assert.deepEqual(scene.creatures[2], before.creatures[2]);
+});
+
 test('bug: surroundings without bounds are remembered too: the start point goes back', () => {
     const scene = galleryRoom();
     const before = withoutRoom(scene);
@@ -279,6 +306,23 @@ test('bug: people come inside smaller surroundings with everything else, and go 
     const back = go('gallery');
     assert.deepEqual(scene.characters, before.characters);
     assert.ok(back.restored.includes(pia));
+});
+
+test('the spots a walker looks at move with the walk and come back with it; what is looked at by its id stays', () => {
+    const scene = peopledRoom();
+    const bea = scene.characters[2];
+    const {max} = boundsOf(scene);
+    bea.routine.stops = [{do: 'reach', look: [max[0], 1.8, max[2]]}, {look: 'pia'}];
+    const before = withoutRoom(scene);
+    const go = trying(scene);
+    go('kitchen');
+    const small = boundsOf(scene);
+    const look = bea.routine.stops[0].look;
+    assert.ok(look[0] <= small.max[0] && look[2] <= small.max[2], `${look}`);
+    assert.equal(look[1], 1.8, 'the height stays');
+    assert.deepEqual(bea.routine.stops[1], {look: 'pia'});
+    go('gallery');
+    assert.deepEqual(scene.characters, before.characters);
 });
 
 test('a person the teacher put somewhere else in the new surroundings stays there', () => {
@@ -356,12 +400,11 @@ test('portals into a room, and portals of a deleted start point', () => {
     assert.equal(two.interactables[1].target.spawn, 's-start');
 });
 
-test('usedAssetItemids lists the activity files a document uses', () => {
-    const scene = galleryRoom();
-    scene.interactables.push({id: 'h-2', kind: 'hotspot', content: {media: [{area: 'assets', itemid: 7, filename: 'a.png'}]}});
-    scene.interactables.push({id: 'i-2', kind: 'image', file: {area: 'media', itemid: 2, filename: 'b.png'}});
-    assert.deepEqual(Array.from(usedAssetItemids({scenes: [scene]})).sort(), [3, 7]);
-    assert.deepEqual(Array.from(usedAssetItemids({})), []);
+test('bug: a save leaves the Undo steps and the list of uploads alone (the server deletes no file at a save)', () => {
+    const app = readFileSync(new URL('../../amd/src/editor_app-lazy.js', import.meta.url), 'utf8');
+    const saved = app.slice(app.indexOf('model.markSaved('), app.indexOf('const showDone'));
+    assert.ok(saved.length > 100, 'what happens after a save');
+    assert.doesNotMatch(saved, /pruneHistory|context\.assets = /);
 });
 
 test('isNetworkError tells a lost connection from a server error', () => {

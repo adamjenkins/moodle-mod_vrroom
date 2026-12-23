@@ -76,6 +76,14 @@ test('bug: on a narrow room the seated bar is one row of compact buttons, each a
     assert.match(button, /flex:\s*1 1 0;/);
 });
 
+test('bug: under a finger every button on the stage is a 44 px target: a talk\'s cross was 26 x 23', () => {
+    const touch = blocks(/@media \(pointer: coarse\)/).join('\n');
+    const body = (touch.match(/\.vrroom-stage button\.btn,[^{]*\.vrroom-npc-close,[^{]*\.btn-close \{([^}]*)\}/) || [])[1];
+    assert.ok(body, 'one rule for the buttons, the cross of a talk and the other crosses');
+    assert.match(body, /min-width:\s*44px;/);
+    assert.match(body, /min-height:\s*44px;/);
+});
+
 test('on a narrow room the seated bar and the chip keep 4.5rem from each side, clear of the page\'s corner widgets', () => {
     // The rods table at 390 px (2026-12-15): the page pins its accessibility button (bottom right, up to 60 px in) and its
     // sidebar toggle (bottom left, up to 48 px in) over the room; a full-width row and the chip ran under them.

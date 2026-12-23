@@ -158,7 +158,7 @@ const wordsIn = (value, without, into) => {
 /**
  * The models of a room that are only there to be seen (the light in a doorway): no task asks for them, no rule waits for them,
  * no talk asks whether they were used, and they open and carry nothing. What a rule does to one (shows, hides, lights it) or
- * who points at it doesn't count.
+ * who points at it or looks at it on their round doesn't count.
  *
  * @param {Object} doc The room.
  * @param {Object} graph Its tasks and rules.
@@ -167,7 +167,7 @@ const wordsIn = (value, without, into) => {
 export const sceneryOf = (doc, graph) => {
     const list = (value) => (Array.isArray(value) ? value : []);
     const asked = wordsIn({objectives: (graph || {}).objectives, rules: (graph || {}).rules}, ['actions'], new Set());
-    wordsIn(list(doc.characters), ['point'], asked);
+    wordsIn(list(doc.characters), ['point', 'look'], asked);
     return list(doc.interactables).filter((item) => item.kind === 'model' && !item.opens && !item.physics && !item.content
         && !asked.has(item.id)).map((item) => item.id);
 };
@@ -196,7 +196,7 @@ export const sceneryOf = (doc, graph) => {
  * @param {Object} rig The group holding the camera.
  * @param {Object} options Options.
  * @returns {Object} XrInput {update(dt), dispose(), releaseAll(), moveHeadTo(position, yawdeg), turn(deg), getGrip(handedness),
- *     getRays()}
+ *     getHands(), getRays()}
  */
 export const createXrInput = (THREE, renderer, rig, options = {}) => {
     const raycaster = new THREE.Raycaster();
@@ -723,6 +723,13 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             const entry = entries.find((e) => e.source && e.source.handedness === handedness);
             return entry ? entry.grip : null;
         },
+
+        /**
+         * The controllers and tracked hands that are there now (a tap on a screen or a passing pinch is none).
+         *
+         * @returns {Object[]} [{handedness, grip}]
+         */
+        getHands: () => entries.filter((e) => e.source && e.pointer).map((e) => ({handedness: e.source.handedness, grip: e.grip})),
 
         /**
          * The rays of the connected controllers, in world space (the person menu's pointing).

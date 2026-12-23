@@ -113,6 +113,23 @@ final class upgrade_test extends \advanced_testcase {
     }
 
     /**
+     * 2026122401 adds the Hint button's switch: on in an activity made before it.
+     */
+    public function test_hint_switch_added_on(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $vrroom = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
+        $DB->get_manager()->drop_field(new \xmldb_table('vrroom'), new \xmldb_field('characterhint'));
+        set_config('version', 2026122400, 'mod_vrroom');
+
+        $this->assertTrue(xmldb_vrroom_upgrade(2026122400));
+
+        $this->assertEquals(1, $DB->get_field('vrroom', 'characterhint', ['id' => $vrroom->id]));
+        $this->assertGreaterThanOrEqual(2026122401, (int)get_config('mod_vrroom', 'version'));
+    }
+
+    /**
      * 2026122300 adds what an attempt's page was loaded with: nothing known for an attempt made before it.
      */
     public function test_attempts_page_mode_added(): void {
@@ -181,6 +198,23 @@ final class upgrade_test extends \advanced_testcase {
         $this->expectException(\dml_write_exception::class);
         $DB->insert_record('vrroom_overrides', (object)['vrroomid' => $module->id, 'userid' => $student->id,
             'timepressure' => 0]);
+    }
+
+    /**
+     * 2026122400 adds the table of unused files, empty: nothing counts as unused since before the upgrade.
+     */
+    public function test_unused_files_table_added(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $dbman = $DB->get_manager();
+        $dbman->drop_table(new \xmldb_table('vrroom_unused'));
+        set_config('version', 2026122301, 'mod_vrroom');
+
+        $this->assertTrue(xmldb_vrroom_upgrade(2026122301));
+
+        $this->assertSame(0, $DB->count_records('vrroom_unused'));
+        $DB->insert_record('vrroom_unused', (object)['vrroomid' => 1, 'area' => 'packages', 'itemid' => 1, 'timeunused' => 1]);
+        $this->assertSame(1, $DB->count_records('vrroom_unused'));
     }
 
     /**

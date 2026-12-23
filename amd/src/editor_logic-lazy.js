@@ -49,19 +49,19 @@ const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked',
 
 /** Rule actions, in menu order. */
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
-    'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give', 'take', 'weather',
-    'turn'];
+    'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give', 'take', 'show_item',
+    'weather', 'turn'];
 
 /** The actions of a room's mechanics, edited with fields (mechanicsFields()) rather than one target. */
 const FIELD_ACTIONS = ['meter_add', 'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say',
-    'sound', 'give', 'take', 'weather', 'turn'];
+    'sound', 'give', 'take', 'show_item', 'weather', 'turn'];
 
 /** The actions with one target and a field besides: how long somebody or something takes to come or go; who is moved. */
 const TARGET_FIELDS = ['show', 'hide', 'teleport'];
 
 // What a rule can do some seconds later (graph_validator::DELAYED): what a student sees, hears or is told.
 export const DELAYED = ['show', 'hide', 'give', 'take', 'teleport', 'play_media', 'open_question', 'say', 'sound', 'light',
-    'scale', 'turn'];
+    'scale', 'turn', 'show_item'];
 
 /** @var {string[]} The task types and rule triggers the editor offers, for the tests. */
 export const TASK_TYPES = TYPES;
@@ -673,9 +673,10 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             case 'sound':
                 return [f('media', str.logicmedia, {select: groups(doc, mediaOf, v('media') || null, false)}),
                     f('loop', str.logicloop, {checkbox: node.loop === true})];
-            // Carry and show: the item given or taken back, or the item shown (none chosen: any item).
+            // Carry and show: the item given, taken back or opened for the student, or the item shown (none chosen: any item).
             case 'give':
             case 'take':
+            case 'show_item':
                 return [f('item', str.logicitem, {select: groups(doc, itemsOfScene, v('item') || null, true)})];
             case 'showed_item':
                 return [f('id', str.logicitem, {select: [{label: '', options: [{value: '', label: str.logicanything,
@@ -1534,6 +1535,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 return {media: firstOf(doc, mediaOf), loop: false};
             case 'give':
             case 'take':
+            case 'show_item':
                 // Carry and show: the first item of the rooms (none: the problems list says so).
                 return {item: firstOf(doc, itemsOfScene)};
         }

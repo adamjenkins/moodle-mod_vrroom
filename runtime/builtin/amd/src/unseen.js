@@ -26,7 +26,7 @@
  */
 
 /** @var {string[]} What passes, and is lost on somebody who does not see the room yet. */
-const PASSING = ['say', 'sound', 'play_media', 'open_question'];
+const PASSING = ['say', 'sound', 'play_media', 'open_question', 'show_item'];
 
 /** @var {number} How long the room's people are waited for at most, in ms (their model may fail to load). */
 const PATIENCE = 10000;

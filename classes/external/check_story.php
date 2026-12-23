@@ -78,7 +78,24 @@ class check_story extends external_api {
         }
         // The checker reads each room's seats, poles and pads: only rooms this activity may use.
         \mod_vrroom\local\editor\editor_manager::refuse_foreign_rooms($document['scenes'], (int)$cm->instance);
-        return ['problems' => checker::check($document['scenes'], $document['graph'], checker::MAX_STATES, self::seconds())];
+        return ['problems' => checker::check(
+            $document['scenes'],
+            $document['graph'],
+            checker::MAX_STATES,
+            self::seconds(),
+            self::template_of((int)$cm->instance)
+        )];
+    }
+
+    /**
+     * The template of an activity: what ends a visit depends on it.
+     *
+     * @param int $vrroomid the activity instance
+     * @return string
+     */
+    private static function template_of(int $vrroomid): string {
+        global $DB;
+        return (string)$DB->get_field('vrroom', 'template', ['id' => $vrroomid], MUST_EXIST);
     }
 
     /**
@@ -99,14 +116,15 @@ class check_story extends external_api {
     public static function problems_of(int $vrroomid): array {
         $scenes = instance_manager::get_scenes($vrroomid);
         $graph = instance_manager::get_graph($vrroomid);
+        $template = self::template_of($vrroomid);
         // A walk can take a second for a story of the airport's size, two at most for any: kept by what the story is (and
         // the checker's version and the language), so the activity page asks again only after a change.
         $cache = \cache::make_from_params(\cache_store::MODE_APPLICATION, 'mod_vrroom', 'storycheck');
-        $key = sha1(checker::VERSION . '|' . current_language() . '|' . json_encode($scenes) . '|' . json_encode($graph));
+        $key = sha1(implode('|', [checker::VERSION, current_language(), $template, json_encode($scenes), json_encode($graph)]));
         $problems = $cache->get($key);
         if (!is_array($problems)) {
             // Kept too when its time stopped it, saying that not every order was checked: a page never pays twice.
-            $problems = checker::check($scenes, $graph, checker::MAX_STATES, self::seconds());
+            $problems = checker::check($scenes, $graph, checker::MAX_STATES, self::seconds(), $template);
             $cache->set($key, $problems);
         }
         return $problems;

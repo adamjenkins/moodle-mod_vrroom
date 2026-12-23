@@ -39,7 +39,7 @@ import Pending from 'core/pending';
 import {getString, getStrings} from 'core/str';
 import {setUserPreference} from 'core_user/repository';
 import {buildScene, DEG, orbColourOf} from 'vrroomruntime_builtin/scenebuilder';
-import {VIEW_FAR_LEAST, viewDistance} from 'vrroomruntime_builtin/environment';
+import {VIEW_FAR_LEAST, isPhone, viewDistance} from 'vrroomruntime_builtin/environment';
 import {attach, createPeerLead, movementAllowed} from 'vrroomruntime_builtin/controls';
 import {createGuide, placeOf as placeOfObjective, stationView, viewNear} from 'vrroomruntime_builtin/guide3d';
 import {restartRoom, startSpot} from 'vrroomruntime_builtin/previewstate';
@@ -48,6 +48,9 @@ import {detect, createXr, createWristPanel} from 'vrroomruntime_builtin/xr';
 import {createXrInput, sceneryOf} from 'vrroomruntime_builtin/xrinput';
 import {createXrPanels, openWhenReady} from 'vrroomruntime_builtin/xrpanel';
 import {createXrTalk} from 'vrroomruntime_builtin/xrtalk';
+import {createXrBag, openInRoom} from 'vrroomruntime_builtin/xrbag';
+import {createWristHolder} from 'vrroomruntime_builtin/xrwrist';
+import {createNotes} from 'vrroomruntime_builtin/notes';
 import {createTalkQuestions} from 'vrroomruntime_builtin/talkquestion';
 import {briefOf as liveFallbackBrief} from 'vrroomruntime_builtin/live/fallback';
 import {createStagebar, isStageFullscreen} from 'vrroomruntime_builtin/stagebar';
@@ -65,7 +68,7 @@ import {createHands} from 'vrroomruntime_builtin/raisehand';
 import {createDance} from 'vrroomruntime_builtin/dance';
 import {createPoke} from 'vrroomruntime_builtin/poke';
 import {createScreens} from 'vrroomruntime_builtin/screens';
-import {createTextScreens} from 'vrroomruntime_builtin/textscreens';
+import {createTextScreens, screenMaterial, screensOf} from 'vrroomruntime_builtin/textscreens';
 import {createFadeVeil} from 'vrroomruntime_builtin/fadeveil';
 import {createExhibits, insideSceneId, insideEventId} from 'vrroomruntime_builtin/exhibit';
 import {createInside} from 'vrroomruntime_builtin/exhibitinside';
@@ -74,6 +77,7 @@ import {waysOf} from 'vrroomruntime_builtin/onfoot';
 import {leastSize, nearSmall} from 'vrroomruntime_builtin/leastsize';
 import {createRail, createShowing, createTourRide} from 'vrroomruntime_builtin/tourride';
 import {createTourBar} from 'vrroomruntime_builtin/tourbar';
+import {inSight as isWorthDrawing} from 'vrroomruntime_builtin/rounds';
 import {createCharacters, attentionOf, placeSent, TALK_HINT} from 'vrroomruntime_builtin/characters';
 import {loadBrain} from 'vrroomruntime_builtin/freetalk';
 import {createHouseRules, rulesOf, tapeLine} from 'vrroomruntime_builtin/houserules';
@@ -84,6 +88,7 @@ import {createCarry} from 'vrroomruntime_builtin/carry';
 import {createRide} from 'vrroomruntime_builtin/ride';
 import {createDeliveries} from 'vrroomruntime_builtin/deliveries';
 import {keepClear} from 'vrroomruntime_builtin/hudlayout';
+import {createWorkview} from 'vrroomruntime_builtin/workview';
 import {releaseRenderer, startRenderer} from 'vrroomruntime_builtin/glcontext';
 import {createWorldSync, KEEPALIVE_MS} from 'vrroomruntime_builtin/live/worldsync';
 import {stairAt, stairTarget} from 'vrroomruntime_builtin/stairs';
@@ -104,6 +109,8 @@ import {createPersonView} from 'vrroomruntime_builtin/personview';
 import {createTurning} from 'vrroomruntime_builtin/turning';
 import {createApproach} from 'vrroomruntime_builtin/approach';
 import {createUnseen} from 'vrroomruntime_builtin/unseen';
+import {AGAIN, ENOUGH, askFinished, certainEnd, createCalm, createDoors, createNextRoom, drawnWith, peopleIn}
+    from 'vrroomruntime_builtin/nextroom';
 import {createNotices, readingMs} from 'vrroomruntime_builtin/notices';
 import {createMeterHud, createMeterLooks, meterBar, shownMeters} from 'vrroomruntime_builtin/meterview';
 import {createDaylight, weatherOf} from 'vrroomruntime_builtin/daylight';
@@ -122,6 +129,9 @@ const REACH = 6;
 
 /** Eye height of the desktop camera (m). */
 const EYE = 1.6;
+
+/** How often it is asked which room comes next (s). */
+const AHEAD_INTERVAL = 0.5;
 
 /** Height of a visitor's chest above their feet (m): what goes through a portal (portals.js). */
 const CHEST = 1;
@@ -223,6 +233,13 @@ const introdone = new WeakSet();
  * @type {WeakMap<Object, Object>} session → {scene, position, yaw, key}
  */
 const lastplaces = new WeakMap();
+
+/**
+ * Who has said their line in passing (characters.js): once a visit, also when the room starts again after the list view.
+ *
+ * @type {WeakMap<Object, Set<string>>} session → '<room> <person>'
+ */
+const passedby = new WeakMap();
 
 /**
  * Whether the browser can create a WebGL context.
@@ -701,8 +718,11 @@ const run = (p) => { // eslint-disable-line complexity
     let xrpanelspromise = null;
     // What the room's people say, in a headset (xrtalk.js).
     let xrtalk = null;
+    // What the student carries, there (xrbag.js).
+    let xrbag = null;
     let wrist = null;
     let wristclock = 0;
+    let wristholder = null;
     let xr = null;
     const reticle = new THREE.Mesh(
         new THREE.RingGeometry(0.07, 0.09, 32).rotateX(-Math.PI / 2),
@@ -996,6 +1016,23 @@ const run = (p) => { // eslint-disable-line complexity
             xrtalk.dispose();
             xrtalk = null;
         }
+        if (xrbag) {
+            xrbag.dispose();
+            xrbag = null;
+        }
+    };
+
+    /** Open or close the bag in the room. @returns {boolean} whether there is one (in XR). */
+    const toggleXrBag = () => {
+        if (!xrbag) {
+            return false;
+        }
+        if (xrbag.isOpen()) {
+            xrbag.close();
+        } else {
+            xrbag.open();
+        }
+        return true;
     };
 
     /**
@@ -1053,7 +1090,8 @@ const run = (p) => { // eslint-disable-line complexity
      * @param {string} text
      * @param {string} [level] info or warning
      * @param {boolean} [sticky] It stands until it is closed.
-     * @param {Object} [how] {story: a rule says it, not an answer to the visitor; holds() → whether a voice still says it}
+     * @param {Object} [how] {story: a rule says it, not an answer to the visitor; holds() → whether a voice still says it;
+     *     still, minor: notices.js}
      * @returns {Function} fn() → whether it is still to be read, or heard
      */
     const notify = (text, level = 'warning', sticky = false, how = {}) => {
@@ -1070,7 +1108,8 @@ const run = (p) => { // eslint-disable-line complexity
             return unread;
         }
         if (!(xrmode && xrstatus)) {
-            return notices.say(text, {level: level, sticky: sticky, story: how.story === true, holds: how.holds});
+            return notices.say(text, {level: level, sticky: sticky, story: how.story === true, holds: how.holds,
+                still: how.still, minor: how.minor});
         }
         xrstatus.textContent = text;
         xrstatus.classList.remove('d-none');
@@ -1604,6 +1643,140 @@ const run = (p) => { // eslint-disable-line complexity
         };
     };
 
+    // The next room, made ready while the visitor stands in this one (nextroom.js).
+    const roomOfSpawn = (spawnid) => (scenes.find((s) => spawnsOf(s).some((sp) => sp.id === spawnid)) || {}).id || null;
+    // What the room kept ahead is lit by while its shaders are built: a scene of its own.
+    let aheadlight = null;
+    const dropAheadLight = () => {
+        if (aheadlight && aheadlight.sheet) {
+            aheadlight.sheet.geometry.dispose();
+            aheadlight.sheet.material.dispose();
+        }
+        aheadlight = null;
+    };
+    const nextroom = createNextRoom({
+        build: (id, onerror) => {
+            const doc = scenes.find((s) => s.id === id);
+            return doc ? buildScene(THREE, doc, Object.assign(roomOptions(), {ahead: true, onLoadError: onerror})) : null;
+        },
+        prepare: (handle, id) => {
+            const doc = scenes.find((s) => s.id === id);
+            const env = doc.environment || {};
+            const panorama = env.type === 'panorama';
+            const lit = new THREE.Scene();
+            const {meshes, textures} = drawnWith([handle.root]);
+            // The next room's people come only with the visitor: these here are drawn with the same, but for the room's lights.
+            const people = drawnWith(peopleIn(current.handle.root)).meshes;
+            lit.add(handle.root);
+            aheadlight = {scene: lit, root: handle.root, sheet: null};
+            if (screensOf(doc).length) {
+                // Its text screens are put up only as the visitor comes: a sheet like them stands for them.
+                aheadlight.sheet = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), screenMaterial(THREE, new THREE.Texture()));
+                meshes.push(aheadlight.sheet);
+            }
+            const light = () => {
+                // Its look now, as startDaylight() draws it: whether there is fog is part of a shader.
+                let moodenv = null;
+                const look = createDaylight(THREE, {environment: env, group: null, model: null, scene: lit,
+                    daylight: config.daylight, since: daySince, reduced: () => reducedMotion(),
+                    weather: weatherOf(env, weatherName()), setEnv: (e) => {
+                        moodenv = e;
+                    }});
+                if (look) {
+                    look.update();
+                }
+                lit.environment = look3d.prepareEnvironment(moodenv ? {env: moodenv} : env);
+                // How many lamps there are is part of a shader too: one for each thing there that a rule has made shine.
+                const lamps = session.standing().filter((effect) => effect.do === 'light' && handle.objectOf(effect.target));
+                new Set(lamps.map((effect) => effect.target)).forEach(() => lit.add(new THREE.PointLight()));
+            };
+            const programs = [];
+            const compile = (mesh) => () => {
+                const known = new Set(renderer.info.programs);
+                look3d.asDrawn(() => {
+                    // This mesh alone, without what hangs under it.
+                    renderer.compile({traverse: (fn) => fn(mesh), traverseVisible: () => undefined}, camera, lit);
+                }, panorama);
+                const added = renderer.info.programs.filter((program) => !known.has(program));
+                programs.push(...added);
+                return added.length ? ENOUGH : '';
+            };
+            // A picture a frame.
+            const picture = () => {
+                if (textures.length) {
+                    renderer.initTexture(textures.shift());
+                }
+                return textures.length ? AGAIN : ENOUGH;
+            };
+            // Without this a shader is built while the page waits for it (nextroom.js).
+            const beside = renderer.extensions.has('KHR_parallel_shader_compile');
+            return [light].concat(beside ? meshes.concat(people).map(compile) : [], picture, askFinished(programs));
+        },
+        done: (taken) => {
+            if (aheadlight) {
+                aheadlight.scene.remove(aheadlight.root);
+                if (!taken) {
+                    look3d.dropEnvironment();
+                    dropAheadLight();
+                }
+            }
+        },
+        later: (error) => Log.debug(error),
+    });
+    // Which room comes next as things stand: a rule's move that waits its seconds, a conversation whose every way on ends
+    // in a move there, a door that asks whether to leave, or (not on a phone, whose memory is small) a door come up to.
+    const doors = createDoors();
+    let endingskey = '';
+    let endingsroom = null;
+    const roomAhead = () => {
+        const move = session.late.move();
+        if (move !== null) {
+            return roomOfSpawn(move);
+        }
+        const endings = characters.endings();
+        const key = JSON.stringify(endings);
+        if (key !== endingskey) {
+            endingskey = key;
+            const spawn = certainEnd(endings, (id) => session.movesTo(id));
+            endingsroom = spawn === null ? null : roomOfSpawn(spawn);
+        }
+        if (endingsroom) {
+            return endingsroom;
+        }
+        if (asking && asking.scene) {
+            return asking.scene;
+        }
+        return isPhone() || isPanorama() || session.closed ? null : doors.ahead(Array.from(current.handle.items.values())
+            .filter((record) => record.kind === 'portal' && record.item.target && isShown(record.group)
+                && !session.isObjectLocked(record.item.id))
+            .map((record) => ({id: record.item.id, scene: record.item.target.scene,
+                at: record.group.getWorldPosition(new THREE.Vector3()).toArray()})),
+            walkerFeet());
+    };
+    let aheadclock = 0;
+    const calm = createCalm();
+    const tickNextRoom = (dt) => {
+        if (switching || fade) {
+            return;
+        }
+        aheadclock += dt;
+        const iscalm = calm.step(dt, walkerFeet(), characters.isTalking());
+        if (aheadclock >= AHEAD_INTERVAL) {
+            aheadclock = 0;
+            let id = null;
+            try {
+                id = roomAhead();
+            } catch (error) {
+                // Then the room is built as the visitor goes there.
+                Log.debug(error);
+            }
+            nextroom.want(id === sceneid() ? null : id, iscalm);
+        }
+        if (iscalm) {
+            nextroom.step();
+        }
+    };
+
     // Change room (portal or teleport effect), then go to a start point; after(handle), when given, runs once the room
     // shows (an exhibit's inside, or the way back out of it, places the visitor itself).
     const goTo = (targetscene, spawnid, after = null) => {
@@ -1637,7 +1810,9 @@ const run = (p) => { // eslint-disable-line complexity
             xrinput.releaseAll();
         }
         unseen.leave();
-        switching = buildScene(THREE, doc, roomOptions()).then((handle) => {
+        const options = roomOptions();
+        switching = nextroom.take(doc.id, options.onLoadError).then((ready) => ready || buildScene(THREE, doc, options))
+        .then((handle) => {
             if (stopped) {
                 handle.dispose();
                 return undefined;
@@ -1648,12 +1823,18 @@ const run = (p) => { // eslint-disable-line complexity
                 worldsync.resendHeld();
             }
             leaveWorld();
+            look3d.leaveRoom();
+            // Its shader is held now.
+            dropAheadLight();
             current.handle.dispose();
             current = {doc: doc, handle: handle};
             // The new room's world: nothing of the old one, and not ready to drive until the new room has loaded.
             worldsync.enterRoom();
             approaching.stop();
             followRoomMedia(handle);
+            handle.enter();
+            doors.arrive();
+            calm.arrive();
             refreshObstaclesWhenLoaded(handle);
             grabbed.clear();
             scene3.add(handle.root);
@@ -1673,6 +1854,8 @@ const run = (p) => { // eslint-disable-line complexity
             buildPads();
             applyLook();
             applyState();
+            // Its lamps are there from the first picture on: another number of lights means other shaders.
+            looks.frame(session.getMeters(), objectOf);
             applyRoomKind();
             placeAtSpawn(spawnid);
             if (typeof after === 'function') {
@@ -1747,7 +1930,7 @@ const run = (p) => { // eslint-disable-line complexity
         const handle = current.handle;
         const pending = new Pending('vrroomruntime_builtin/viewer:portal');
         // Overtaken: the room or a teacher has put the visitor somewhere else meanwhile (markPlaced).
-        const mine = {close: () => undefined, overtaken: false};
+        const mine = {close: () => undefined, overtaken: false, scene: item.target.scene};
         asking = mine;
         const kept = !!keycapture && keycapture.captured();
         const names = {from: plainText(current.doc.name || ''),
@@ -2998,6 +3181,11 @@ const run = (p) => { // eslint-disable-line complexity
         mayPresent: (atexhibit) => !p.live || !!config.canpresent || (Number(config.presenters) === 1 && atexhibit),
         presentersAtExhibit: () => Number(config.presenters) === 1,
     });
+    // What of the interface makes way for the machine one works at.
+    const work = stage ? createWorkview(THREE, {stage: stage, canvas: canvas, camera: () => viewCamera(),
+        eyes: () => controls.getPosition(),
+        machines: () => (xrmode || isPanorama() || cutscene.playing() ? [] : exhibits.machines())}) : null;
+
     /**
      * An exhibit's follow view carries the visitor (contract C3), once a frame after exhibits.update(): a cut scene
      * wins; on a screen a ride round something orbits it and a view held on a turning body (the orrery's pin) keeps
@@ -3209,7 +3397,27 @@ const run = (p) => { // eslint-disable-line complexity
     const voices = createVoices(config.reader, {load: loadBrain, rules: (config.graph && config.graph.rules) || [],
         cmid: Number(config.cmid) || 0, attemptid: Number(config.attemptid) || 0,
         muted: isMuted, onMuted: onMuted, fill: (text) => session.fill(text)});
+    if (!passedby.has(session)) {
+        passedby.set(session, new Set());
+    }
+    const seenpoint = new THREE.Vector3();
+    const eyepoint = new THREE.Vector3();
     const characters = createCharacters(THREE, {
+        passed: passedby.get(session),
+        seesPast: (from, to) => seesPast(from, to),
+        // Whether the visitor is in the room and sees it: a line in passing is said once.
+        watched: () => !unseen.waits() && isSeen(),
+        // Whether somebody on a round is worth drawing (rounds.js SIGHT). In a headset everybody is who is not behind one's back:
+        // a head turns fast, and each eye sees more than this camera.
+        sees: (at) => {
+            const eye = (cutsceneview ? cutsceneview() : null) || viewCamera();
+            const far = eyepoint.setFromMatrixPosition(eye.matrixWorld).distanceTo(seenpoint.set(at[0], at[1] + 1, at[2]));
+            if (xrmode) {
+                const ahead = seenpoint.sub(eyepoint).dot(eye.getWorldDirection(eyepoint));
+                return isWorthDrawing(far, {x: 0, y: 0, z: ahead < -0.17 * far ? 2 : 0});
+            }
+            return isWorthDrawing(far, seenpoint.project(eye));
+        },
         tour: {
             // By oneself; in a live room there is one for everybody (group), where all see the same guide.
             may: () => (!p.live || !p.live.isJoined()) && !isPanorama() && !xrmode,
@@ -3247,7 +3455,7 @@ const run = (p) => { // eslint-disable-line complexity
                 stage.classList.toggle('vrroom-touring-held', !!state && state.aboard && state.along === 'stay');
             },
         },
-        camera: camera, canvas: canvas, stage: stage,
+        camera: camera, canvas: canvas, stage: stage, work: work,
         // A bubble with no room beside the role-play card folds it to its badge until the bubble closes.
         foldRole: (on, fresh) => roleplay.setFolded(on, fresh),
         // Quick clicks on a character whose bubble is open poke it (poke.js); false: they talk as before.
@@ -4318,13 +4526,14 @@ const run = (p) => { // eslint-disable-line complexity
     const creatures = createCreatures(THREE, {
         loader: new GLTFLoader(),
         obstacles: () => obstacleMeshes(),
-        loadModel: () => new Promise((resolve, reject) => {
-            window.require(['vrroomruntime_builtin/live/creature-lazy'], resolve, reject);
+        loadModel: (bird) => new Promise((resolve, reject) => {
+            window.require(['vrroomruntime_builtin/live/' + (bird ? 'bird-lazy' : 'creature-lazy')], resolve, reject);
         }),
         // In a live room one browser drives the creatures (the lowest peer id in the room) and the others show
         // what it sends with its poses ("actors1").
         drives: () => !p.live || !p.live.isJoined() || p.live.drivesActors(sceneid()),
         publish: (actors) => publishActors('creatures', actors),
+        reduced: () => reducedMotion(),
         // Who is in the room: the visitor's feet and the others' (live), for the creatures to keep away from.
         people: () => [{id: 'me', pos: controls.getPosition()}].concat(avatars
             ? avatars.getPeerPositions3D().map((pos, i) => ({id: 'peer' + i, pos: [pos[0], pos[1] - EYE, pos[2]]})) : []),
@@ -4508,6 +4717,12 @@ const run = (p) => { // eslint-disable-line complexity
         if ((xrpanels && xrpanels.select(object)) || (xrtalk && xrtalk.select(object))) {
             return true;
         }
+        if (xrbag && xrbag.select(object)) {
+            return true;
+        }
+        if (wrist && wrist.isBag(object)) {
+            return toggleXrBag();
+        }
         if (wrist && wrist.isExit(object)) {
             xr.exit();
             return true;
@@ -4549,6 +4764,9 @@ const run = (p) => { // eslint-disable-line complexity
                 if (xrtalk) {
                     targets.push(...xrtalk.getTargets());
                 }
+                if (xrbag) {
+                    targets.push(...xrbag.getTargets());
+                }
                 targets.push(...characters.rayTargets());
                 if (wrist) {
                     targets.push(...wrist.getTargets());
@@ -4589,7 +4807,7 @@ const run = (p) => { // eslint-disable-line complexity
             onFlyToggle: () => vrFlyToggle(),
             onSelect: (object) => onXrSelect(object),
             // A button that is pointed at shows it, and so does the name of somebody.
-            onPoint: (objects) => [xrtalk, xrpanels, characters].forEach((shown) => shown && shown.point(objects)),
+            onPoint: (objects) => [xrtalk, xrpanels, xrbag, characters].forEach((shown) => shown && shown.point(objects)),
             // The landing point of the teleport arc: on the walk mesh (any level) or the floor at y = 0.
             onTeleport: (point) => {
                 const chest = walkerChest();
@@ -4629,11 +4847,6 @@ const run = (p) => { // eslint-disable-line complexity
             onCarry: (object, controller, point) => carry.grab(object, controller, point),
             onLetGo: (controller) => carry.letGo(controller),
             onPinch: (point, anchor) => carry.pinch(point, anchor),
-            onConnect: (handedness, grip) => {
-                if (handedness === 'left' && wrist && (xrmode === 'vr' || xrmode === 'mr')) {
-                    grip.add(wrist.object);
-                }
-            },
         });
         return xrinput;
     };
@@ -4653,6 +4866,10 @@ const run = (p) => { // eslint-disable-line complexity
         }
         if (timeleft !== null && timeleft !== undefined) {
             requests.push(getString('timeleft', 'vrroomruntime_builtin', clockText(timeleft)));
+        }
+        if (inventory) {
+            getString('inventorybutton', 'vrroomruntime_builtin', session.getItems().length)
+                .then((label) => (wrist ? wrist.setBag(label) : undefined)).catch((e) => Log.debug(e));
         }
         Promise.all(requests).then((lines) => {
             if (wrist) {
@@ -4752,11 +4969,9 @@ const run = (p) => { // eslint-disable-line complexity
                 avatars.setMode(mode);
             }
             if (mode === 'vr' || mode === 'mr') {
-                wrist = createWristPanel(THREE, {exitlabel: strings.exitxr});
-                const grip = xrinput.getGrip('left');
-                if (grip) {
-                    grip.add(wrist.object);
-                }
+                wrist = createWristPanel(THREE, {exitlabel: strings.exitxr, bag: !!inventory});
+                wristholder = createWristHolder(THREE, {rig: rig, camera: camera, board: wrist.object,
+                    hands: () => xrinput.getHands()});
                 updateWrist();
             }
             applyLook();
@@ -4764,6 +4979,11 @@ const run = (p) => { // eslint-disable-line complexity
                 xrtalk = createXrTalk(THREE, {parent: scene3, camera: camera, floor: () => walkerFeet()[1],
                     talk: () => characters.speaking(), passing: () => characters.passing(), clear: openBetween,
                     reducedMotion: () => reducedMotion()});
+            }
+            if (inventory) {
+                xrbag = createXrBag(THREE, {parent: scene3, camera: camera, floor: () => walkerFeet()[1],
+                    items: () => session.getItems(), taken: () => openInRoom(xrtalk, xrpanels), clear: openBetween,
+                    words: () => inventory.words()});
             }
             ensureXrPanels().then(() => {
                 if (xrmode && !placed) {
@@ -4793,6 +5013,7 @@ const run = (p) => { // eslint-disable-line complexity
             if (wrist) {
                 wrist.dispose();
                 wrist = null;
+                wristholder = null;
             }
             leaveZones();
             applyLook();
@@ -4998,7 +5219,14 @@ const run = (p) => { // eslint-disable-line complexity
     // Carry and show (DESIGN-carry-and-show §4): "Things you carry (N)" among the room's buttons (none when the rooms
     // declare no items), and each item given or taken back said once, politely: a notice in the stage's live region,
     // or in a headset the in-world message. The page's first state says nothing (only a change message does).
-    inventory = createInventory(root, stage, session);
+    inventory = createInventory(root, stage, session, {inRoom: () => toggleXrBag()});
+    // The note a rule shows: never over a talk, a question or a cut scene.
+    const notes = createNotes({
+        free: () => !switching && !cutscene.playing() && !panels.isOpen() && !characters.isTalking()
+            && !(xrpanels && xrpanels.isOpen() && !xrpanels.isMessage()),
+        held: (id) => session.getItems().some((item) => item.id === id),
+        open: (id) => (xrbag ? xrbag.open(id) : inventory.show(id)),
+    });
     const ITEM_NOTICE_TIME = 6000;
     const sayItemChanges = (message) => {
         const before = message.previous && message.previous.items;
@@ -5007,6 +5235,9 @@ const run = (p) => { // eslint-disable-line complexity
             return;
         }
         inventory.update();
+        if (xrbag) {
+            xrbag.refresh();
+        }
         itemChangeTexts(before, after, session.getItemDefs()).then((texts) => {
             if (stopped) {
                 return undefined;
@@ -5040,6 +5271,12 @@ const run = (p) => { // eslint-disable-line complexity
         playAnnouncement(chimeFrom([point.x, point.y, point.z]));
     };
 
+    /**
+     * @param {string} [id] A character's id.
+     * @returns {boolean} Whether a rule has hidden them.
+     */
+    const isGone = (id) => !!id && session.getState().hidden.has(String(id));
+
     // (still: warn()'s, for a goal's hint.)
     const sayEffect = (effect, still = null) => {
         // The room clock's times written out (a PA call: "Boarding at {time:boarding}").
@@ -5051,10 +5288,14 @@ const run = (p) => { // eslint-disable-line complexity
             announceFrom(String(effect.from), text);
             return;
         }
-        if (effect.target && session.getState().hidden.has(String(effect.target)) && !characters.isLeaving(effect.target)) {
+        if (isGone(effect.target) && !characters.isLeaving(effect.target)) {
             // Nobody hears somebody who is not there (one who is on the way out still is).
             return;
         }
+        // Late (after a talk) it is said only while it is true: not once a hint's goal is reached, nor for somebody a later rule
+        // has sent away (the same rule may: then these are their last words).
+        const goes = isGone(effect.target);
+        const stands = () => (!still || still()) && (goes || !isGone(effect.target));
         const away = effect.target ? characters.distanceOf(effect.target) : null;
         const seen = !!effect.target && characters.warn(effect.target, text, '', effect.to, still);
         const holds = away !== null ? voices.call(effect, away) : null;
@@ -5064,8 +5305,11 @@ const run = (p) => { // eslint-disable-line complexity
             return;
         }
         // Too far off for a speech bubble, or in another room: the notice says who speaks.
-        const unread = notify(session.saidBy(effect.target, text), 'info', false, {story: true, holds: holds});
+        const unread = notify(session.saidBy(effect.target, text), 'info', false, {story: true, holds: holds, still: stands,
+            minor: !!effect.to});
         if (effect.target) {
+            // What a rule does after this line waits for it, so for the end of the visitor's own talk too: first the line, then
+            // the door that opens.
             heard.set(String(effect.target), unread);
             characters.address(effect.target, effect.to, unread);
         }
@@ -5098,6 +5342,8 @@ const run = (p) => { // eslint-disable-line complexity
             looks.apply(effect, true);
         } else if (effect.do === 'turn') {
             turning.apply(effect, true);
+        } else if (effect.do === 'show_item' && inventory) {
+            notes.show(effect.target);
         }
     };
     // Whether an effect takes the visitor into another room.
@@ -5111,11 +5357,13 @@ const run = (p) => { // eslint-disable-line complexity
         const high = window.innerHeight;
         return !!xrmode || (box.bottom <= high + 1 && box.bottom > 0) || (box.height > high * 0.75 && box.top <= high * 0.25);
     };
+    // Whether the visitor is in the room and sees it. (Somebody on the way into a headset sees the room there: the page's first
+    // lines would be gone by then.)
+    const isSeen = () => root.dataset.vrroomReady === '3d' && !switching && !cutscene.playing() && !enteringxr && !p.toheadset()
+        && !(typeof director.isSweeping === 'function' && director.isSweeping());
     // What rules say and play while no room is to be seen waits until one is.
     const unseen = createUnseen({
-        // (Somebody on the way into a headset sees the room there: the page's first lines would be gone by then.)
-        there: () => root.dataset.vrroomReady === '3d' && !switching && !cutscene.playing() && !enteringxr && !p.toheadset()
-            && !(typeof director.isSweeping === 'function' && director.isSweeping()),
+        there: isSeen,
         // The first words wait until the page has scrolled the room into view, too.
         ready: () => characters.areThere() && (entered || inSight()),
         has: (id) => characters.distanceOf(id) !== null,
@@ -5136,6 +5384,7 @@ const run = (p) => { // eslint-disable-line complexity
         }
         if (message.type === 'restart') {
             turning.dispose();
+            notes.forget();
             // The way back to the first room, if there is one, begins only now: what the start says waits for it.
             unseen.arrive();
             return;
@@ -5462,7 +5711,10 @@ const run = (p) => { // eslint-disable-line complexity
             if (xrinput) {
                 xrinput.update(dt);
             }
-            [xrtalk, xrpanels].forEach((shown) => shown && shown.update(dt));
+            [xrtalk, xrpanels, xrbag].forEach((shown) => shown && shown.update(dt));
+            if (wristholder) {
+                wristholder.update();
+            }
             wristclock += dt;
             if (wristclock >= WRIST_INTERVAL) {
                 wristclock = 0;
@@ -5471,6 +5723,7 @@ const run = (p) => { // eslint-disable-line complexity
         }
         updateFade(dt);
         director.update(dt);
+        notes.update();
         look3d.update(dt);
         updateDaylight();
         duckAmbient();
@@ -5509,21 +5762,17 @@ const run = (p) => { // eslint-disable-line complexity
         }
         // The presenter's lectern bar (and the bigger view going when they leave the lectern).
         screens.update();
-        if (hands) {
-            hands.update();
-        }
-        if (dance) {
-            dance.update();
-        }
-        if (poke) {
-            poke.update();
-        }
+        [hands, dance, poke].forEach((shown) => shown && shown.update());
         guide.update(dt);
         slides.update(dt);
         exhibits.update();
         followStep();
         seats.update(dt);
+        if (work) {
+            work.update(performance.now());
+        }
         characters.update(dt, performance.now());
+        notices.hold(characters.isAsking());
         session.late.arrived();
         creatures.update(dt, performance.now());
         showPathShown();
@@ -5587,6 +5836,7 @@ const run = (p) => { // eslint-disable-line complexity
         } finally {
             director.afterRender();
         }
+        tickNextRoom(dt);
     });
 
     session.start('builtin-3d', sceneid());
@@ -5620,6 +5870,8 @@ const run = (p) => { // eslint-disable-line complexity
         people: () => (personview ? personview.testState() : null),
         // A headset's talk (xrtalk.js): its buttons, and where a point of the room is for one who holds a controller.
         xrTalk: () => (xrtalk ? xrtalk.state() : null),
+        // And the bag there (xrbag.js).
+        xrBag: () => (xrbag ? xrbag.state() : null),
         xrReach: (point) => rig.worldToLocal(new THREE.Vector3(...point)).toArray(),
         // Stand at a floor position facing a yaw (degrees), as a start point does: for pictures from a set place.
         teleport: (position, yaw) => controls.teleport(position, yaw),
@@ -6032,6 +6284,9 @@ const run = (p) => { // eslint-disable-line complexity
                 offPeerRoles();
             }
             stopClear();
+            if (work) {
+                work.dispose();
+            }
             if (resetbutton) {
                 resetbutton.removeEventListener('click', onResetRoom);
             }
@@ -6113,6 +6368,7 @@ const run = (p) => { // eslint-disable-line complexity
             if (wrist) {
                 wrist.dispose();
                 wrist = null;
+                wristholder = null;
             }
             session.stop();
             // The list view shows nobody walking.
@@ -6121,6 +6377,7 @@ const run = (p) => { // eslint-disable-line complexity
             if (avatars) {
                 avatars.dispose();
             }
+            nextroom.dispose();
             current.handle.dispose();
             reticle.geometry.dispose();
             reticle.material.dispose();

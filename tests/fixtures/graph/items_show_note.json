@@ -1,0 +1,113 @@
+{
+  "name": "items_show_note",
+  "intent": "A rule shows the student a thing they carry: an effect for the page, some seconds later or after somebody's walk if it says so. A thing they do not hold is not shown, and showing changes nothing they hold.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [],
+    "rules": [
+      {
+        "id": "r-early",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "sign"
+        },
+        "actions": [
+          {
+            "do": "show_item",
+            "item": "card"
+          }
+        ]
+      },
+      {
+        "id": "r-desk",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "desk"
+        },
+        "actions": [
+          {
+            "do": "give",
+            "item": "card"
+          },
+          {
+            "do": "show_item",
+            "item": "card"
+          },
+          {
+            "do": "show_item",
+            "item": "card",
+            "delay": 2
+          },
+          {
+            "do": "show_item",
+            "item": "key"
+          }
+        ]
+      },
+      {
+        "id": "r-back",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "bin"
+        },
+        "actions": [
+          {
+            "do": "take",
+            "item": "card"
+          },
+          {
+            "do": "show_item",
+            "item": "card"
+          }
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "sign",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "desk",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "bin",
+      "scene": null,
+      "fraction": null
+    }
+  ],
+  "expect": {
+    "effects": [
+      {
+        "event": 1,
+        "rule": "r-desk",
+        "do": "show_item",
+        "target": "card"
+      },
+      {
+        "event": 1,
+        "rule": "r-desk",
+        "do": "show_item",
+        "target": "card",
+        "delay": 2
+      }
+    ],
+    "items": []
+  }
+}

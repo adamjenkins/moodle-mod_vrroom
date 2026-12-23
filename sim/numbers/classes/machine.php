@@ -27,6 +27,9 @@ use mod_vrroom\local\sim\module;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 final class machine implements builtin_exhibit, module {
+    /** @var string[] The outputs that are only 0 or 1: no or yes. */
+    private const YESNO = ['fits', 'same'];
+
     /**
      * A machine.
      *
@@ -86,7 +89,11 @@ final class machine implements builtin_exhibit, module {
      * @return array
      */
     public function outputs(): array {
-        return array_map(fn($id) => ['id' => $id, 'unit' => '', 'string' => "{$this->name}_{$id}"], $this->data['outputs']);
+        return array_map(
+            fn($id) => ['id' => $id, 'unit' => '', 'string' => "{$this->name}_{$id}"]
+                + (in_array($id, self::YESNO, true) ? ['names' => [get_string('no'), get_string('yes')]] : []),
+            $this->data['outputs']
+        );
     }
 
     /**

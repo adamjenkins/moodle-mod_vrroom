@@ -279,9 +279,9 @@ final class composer_store_test extends \advanced_testcase {
     }
 
     /**
-     * Removing an activity's unused packages keeps a composed room no scene uses, and still removes other unused ones.
+     * A composed room no scene uses never counts as unused; another unused package does.
      */
-    public function test_remove_unused_keeps_composed_rooms(): void {
+    public function test_composed_rooms_never_unused(): void {
         global $DB;
         $fx = $this->setup_activity();
         $composed = $this->save($fx, self::shop())['packageid'];
@@ -290,9 +290,9 @@ final class composer_store_test extends \advanced_testcase {
         unset($manifest['composer']);
         $DB->set_field('vrroom_packages', 'manifest', json_encode($manifest), ['id' => $plain]);
 
-        $this->assertSame(1, package_store::remove_unused((int)$fx->module->id));
+        $notes = \mod_vrroom\local\unused_files::mark((int)$fx->module->id, \context_module::instance($fx->module->cmid));
+        $this->assertSame([(int)$plain], array_map('intval', array_values(array_column($notes, 'itemid'))));
         $this->assertTrue($DB->record_exists('vrroom_packages', ['id' => $composed]));
-        $this->assertFalse($DB->record_exists('vrroom_packages', ['id' => $plain]));
     }
 
     /**

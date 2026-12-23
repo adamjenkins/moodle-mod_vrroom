@@ -51,7 +51,8 @@ interface module {
     /**
      * Its outputs, which a package's readouts with "source": "sim" name.
      *
-     * @return array [{id, unit}] (titles: the module's lang string output_<id>)
+     * @return array [{id, unit, names (optional: what its values are called, from 0 on)}] (titles: the module's lang string
+     *     output_<id>)
      */
     public function outputs(): array;
 

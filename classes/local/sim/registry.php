@@ -252,8 +252,13 @@ final class registry {
             $view['params'][] = $param;
         }
         foreach ($module->outputs() as $o) {
-            $view['outputs'][] = ['id' => $o['id'], 'title' => get_string('output_' . ($o['string'] ?? $o['id']), $component),
+            $output = ['id' => $o['id'], 'title' => get_string('output_' . ($o['string'] ?? $o['id']), $component),
                 'unit' => (string)$o['unit']];
+            // What its values are called, from 0 on, where the number itself says nothing (no and yes).
+            if (!empty($o['names'])) {
+                $output['names'] = array_values(array_map('strval', $o['names']));
+            }
+            $view['outputs'][] = $output;
         }
         // Buttons a module may offer under its controls (the orrery's "Next lunar eclipse"): its actions(), each titled
         // by its action_<id> string and done by its sim.js act(); optional, so a module without them needs nothing.

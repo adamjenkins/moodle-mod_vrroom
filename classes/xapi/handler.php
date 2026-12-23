@@ -496,7 +496,10 @@ class handler extends \core_xapi\handler {
                         if (!is_array($character) || !isset($character['id'])) {
                             continue;
                         }
-                        $entry['objects'][(string)$character['id']] = true;
+                        // Nobody talks to somebody silent.
+                        if (!\mod_vrroom\local\scene\room_characters::is_silent($character)) {
+                            $entry['objects'][(string)$character['id']] = true;
+                        }
                         $entry['characters'][(string)$character['id']] = $character;
                         // A reply that counts: "interacted" on <id>-<name>, naming the line it was said on.
                         foreach (counted::lines($character) as $name => $on) {

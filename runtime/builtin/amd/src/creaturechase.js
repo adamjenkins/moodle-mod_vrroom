@@ -34,6 +34,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {coatsOf, templateOf} from 'vrroomruntime_builtin/creatureways';
+
 /** @var {number} Within this (m) an approach counts as a chase. */
 export const NEAR = 3;
 /** @var {number} Milliseconds over which the approach speed is measured. */
@@ -162,9 +164,6 @@ export const chooseRefuge = (candidates, chaser, rnd, taken = []) => {
     return rest[Math.min(rest.length - 1, Math.floor(rnd() * rest.length))];
 };
 
-/** @var {string[]} Coats a cat can have (VR Avatar's live/creature-lazy.js). */
-export const COATS = ['tabby', 'black', 'ginger', 'tuxedo', 'calico', 'grey', 'siamese'];
-
 /** @var {number} Most creatures in a room. */
 export const MAX_CREATURES = 6;
 
@@ -173,6 +172,7 @@ export const MAX_CREATURES = 6;
  * the activity's choice for this room (the scene's 'creatures': [{template, coat}], 0 to MAX_CREATURES; absent: one
  * of each template). Each gets a key for live rooms (the template's name, then -2, -3, ...) and a coat: the one
  * chosen, else (or for "surprise") the template's for the first and coats not used yet for the others, so cats differ.
+ * The scene can also place an animal of its own, in any room: {kind, position, coat, perches, says} (creatureways).
  *
  * @param {Object[]} templates The room's creature templates.
  * @param {Object[]|undefined} chosen The scene's creatures.
@@ -183,10 +183,15 @@ export const creatureInstances = (templates, chosen) => {
     const wanted = Array.isArray(chosen) ? chosen.slice(0, MAX_CREATURES)
         : list.map((t) => ({template: t.name}));
     const counts = new Map();
-    const used = new Set(wanted.map((w) => (w && COATS.includes(w.coat) ? w.coat : null)).filter(Boolean));
+    const templateFor = (w) => templateOf(w) || list.find((t) => w && t.name === w.template);
+    // The coats taken, each kind for itself.
+    const mark = (template, coat) => template.kind + ':' + coat;
+    const used = new Set(wanted.map((w) => ({w: w, template: templateFor(w)}))
+        .filter(({w, template}) => template && coatsOf(template.kind).includes(w.coat))
+        .map(({w, template}) => mark(template, w.coat)));
     const out = [];
     wanted.forEach((w) => {
-        const template = list.find((t) => w && t.name === w.template);
+        const template = templateFor(w);
         if (!template) {
             return;
         }
@@ -194,11 +199,13 @@ export const creatureInstances = (templates, chosen) => {
         counts.set(template.name, n);
         const base = template.name.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+/, '').slice(0, 20) || 'cat';
         const key = n === 1 ? base : base + '-' + n;
-        let coat = COATS.includes(w.coat) ? w.coat : null;
+        const coats = coatsOf(template.kind);
+        let coat = coats.includes(w.coat) ? w.coat : null;
         if (!coat) {
-            const first = n === 1 && COATS.includes(template.coat) && !used.has(template.coat) ? template.coat : null;
-            coat = first || COATS.find((x) => !used.has(x)) || COATS[out.length % COATS.length];
-            used.add(coat);
+            const free = (x) => !used.has(mark(template, x));
+            const first = n === 1 && coats.includes(template.coat) && free(template.coat) ? template.coat : null;
+            coat = first || coats.find(free) || coats[out.length % coats.length];
+            used.add(mark(template, coat));
         }
         out.push(Object.assign({}, template, {name: key, coat: coat, index: out.length}));
     });

@@ -71,9 +71,16 @@ const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked',
 const TIME_NAME_PATTERN = /^[a-z][a-z0-9_]{0,23}$/;
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
     'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give', 'take',
-    'weather', 'turn'];
+    'weather', 'turn', 'show_item'];
 /** @var {RegExp} An item's id (conditions.php ITEM_PATTERN): a scene's items, give, take and the has condition. */
 const ITEM_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
+/**
+ * Whether something is an item's id.
+ *
+ * @param {*} id
+ * @returns {boolean}
+ */
+const isItemId = (id) => typeof id === 'string' && ITEM_PATTERN.test(id);
 const METER_SHOWN = ['none', 'bar', 'number'];
 const METER_SCOPES = ['personal', 'room', 'shared'];
 /** Whose a collect or meter_reached task is in a live room (graph_validator OBJECTIVE_SCOPES). */
@@ -116,7 +123,7 @@ export const MAX_FADE = 10;
 
 /** @var {string[]} The actions the page can keep back for some seconds (graph_validator::DELAYED). */
 export const DELAYED = ['show', 'hide', 'give', 'take', 'teleport', 'play_media', 'open_question', 'say', 'sound', 'light',
-    'scale', 'turn'];
+    'scale', 'turn', 'show_item'];
 
 /** @var {number} Fastest a turn action turns a thing, in turns a minute: one bright mark never flickers. */
 export const MAX_TURN_SPEED = 120;
@@ -1454,6 +1461,9 @@ class Run {
         } else if (what === 'weather') {
             this.weather = str(action.to ?? 'clear');
             Object.assign(effect, {target: this.weather, fade: Math.max(0, Math.min(MAX_WEATHER_FADE, num(action.fade, 0)))});
+        } else if (what === 'show_item' && this.items.has(str(action.item))) {
+            // The page opens the bag at it; what the student does not hold cannot be shown.
+            effect.target = str(action.item);
         } else {
             return;
         }
@@ -2781,8 +2791,9 @@ const validateAction = (action, where, types, slots, meters, errors) => {
             break;
         case 'give':
         case 'take':
+        case 'show_item':
             // An item the student holds (DESIGN-carry-and-show §2); the room's items are checked with its scenes.
-            if (typeof action.item !== 'string' || !ITEM_PATTERN.test(action.item)) {
+            if (!isItemId(action.item)) {
                 errors.push({key: 'graphcheck_itemid', a: `${where}.item`});
             }
             break;

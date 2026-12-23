@@ -35,9 +35,10 @@ import Notification from 'core/notification';
 import Pending from 'core/pending';
 import {getStrings, getString} from 'core/str';
 import {keyOf, labelOf} from 'mod_vrroom/editor_labels-lazy';
-import {exhibitKey, findRef, findScene, swapRoomExhibits} from 'mod_vrroom/editor_model-lazy';
+import {exhibitKey, findRef, findScene, namedInRoom, swapRolePlaces, swapRoomExhibits,
+    teachersOwn} from 'mod_vrroom/editor_model-lazy';
 import {assetsOfKind, findAsset, parseKey, refKey, toRef} from 'mod_vrroom/editor_assets-lazy';
-import {boundsOf, envKey, fitToEnvironment, keepInside, moveStation} from 'mod_vrroom/editor_layout-lazy';
+import {boundsOf, envKey, fitToEnvironment, floorOf, keepInside, moveStation} from 'mod_vrroom/editor_layout-lazy';
 import {LIMITS, dropPlacements, isPhotoScene, makePhotoScene, placementOf, setPlacement} from 'mod_vrroom/editor_photo-lazy';
 import {KIND as ROOMLABEL, MAX_COORD, MAX_SIZE, MAX_TEXT, MIN_SIZE, clampSize, setLabelField}
     from 'mod_vrroom/editor_roomlabels-lazy';
@@ -58,7 +59,7 @@ const STRINGKEYS = [
     'editorenvironmentmodel', 'editorsky', 'editorarscale', 'editorarscalehint', 'editorrenamescene',
     'editoraddhotspot', 'editoraddmodel', 'editoraddimage', 'editoraddtext', 'editoraddzone', 'editoraddspawn',
     'editorroleplace', 'editorrolename', 'editorroleprompt', 'editorroleplacepartner', 'editorroleplacesreset',
-    'editorroleplacesresethint',
+    'editorroleplacesresethint', 'editorenvnofloor',
     'editoraddportal', 'editoraddgrabbable', 'editoraddmedia', 'editoraddprop', 'editorquestionunavailable',
     'editorenvironmentmissing', 'envpreviewmissing', 'envpreviewmodel', 'envpreviewnone',
     'packagegroup', 'packageupload', 'composermakeroom',
@@ -526,7 +527,7 @@ const start = (container, model, context, str) => {
     let destroyed = false;
     let renderid = 0;
     // What the last apply() had to do on its own (set while a change is applied, read right after).
-    let report = {clamped: false, fitted: null};
+    let report = {clamped: false, fitted: null, blockers: []};
     // Where things were in each of the surroundings this editor has left (fitToEnvironment()'s memory), per room.
     const placememory = new Map();
     // Id of the field to focus once the next drawing is done (focusField()).
@@ -1343,9 +1344,62 @@ const start = (container, model, context, str) => {
                 return true;
             }
             case 'envsource':
-                return applyEnvironment(scene, String(raw));
+                return applyEnvironment(scene, String(raw), draft.graph);
         }
         return false;
+    };
+
+    /**
+     * What the editor knows of a room from a room pack.
+     *
+     * @param {Object} [env] The surroundings.
+     * @returns {Object|null} The room {roleplaces, exhibits, ...}; null for other surroundings, or when the pack has gone.
+     */
+    const roomOf = (env) => (env && env.type === 'pack' && context.presets[`${env.pack}/${env.room}`]) || null;
+
+    // Which choice of surroundings is the last one made.
+    let turns = 0;
+    // The walk meshes loaded for a change of surroundings, by their URL (null: not to be had).
+    const walks = new Map();
+    // The floors of a room from a room pack; of other surroundings a flat floor.
+    const floorFor = (room) => floorOf((room && walks.get(room.walk)) || null, room ? room.levels : []);
+
+    /**
+     * Have the walk meshes of a room's present and new surroundings ready, so that a change can put things on the floor there.
+     * A mesh that does not come leaves the heights of the room's floors.
+     *
+     * @param {string} sceneid The room.
+     * @param {string} value As for applyEnvironment().
+     * @returns {Promise}
+     */
+    const loadFloors = (sceneid, value) => {
+        const scene = findScene(model.getDocument(), sceneid);
+        const rooms = [roomOf(scene && scene.environment), value.startsWith('preset:') ? context.presets[value.slice(7)] : null];
+        return Promise.all(rooms.filter((room) => room && room.walk && !walks.get(room.walk) && context.actions.loadWalk)
+            .map((room) => context.actions.loadWalk(room.walk).catch(() => null).then((walk) => walks.set(room.walk, walk))));
+    };
+
+    /**
+     * The Undo label of a change, once what it needs is there.
+     *
+     * @param {string} name What is changed.
+     * @param {string} sceneid The room.
+     * @param {string|null} value New surroundings, as for applyEnvironment(); null for any other change.
+     * @returns {Promise<string>}
+     */
+    const editLabel = (name, sceneid, value) => Promise.all([getString('editorchange_edit', 'mod_vrroom', name),
+        value === null ? null : loadFloors(sceneid, value)]).then(([label]) => label);
+
+    /**
+     * A thing's name for a note; a machine without a name of its own has the title of its kind.
+     *
+     * @param {Object} object
+     * @returns {string}
+     */
+    const nameOf = (object) => {
+        const ex = object.kind === 'exhibit' && !object.name
+            ? (Array.isArray(context.info.exhibits) ? context.info.exhibits : []).find((e) => e.key === exhibitKey(object)) : null;
+        return (ex && ex.title) || displayName(object);
     };
 
     /**
@@ -1353,26 +1407,31 @@ const start = (container, model, context, str) => {
      *
      * @param {Object} scene Draft scene.
      * @param {string} value 'preset:<id>', 'preset:<pack>/<room>' or 'file:<key>'.
+     * @param {Object} graph The tasks and rules.
      * @returns {boolean}
      */
-    const applyEnvironment = (scene, value) => {
+    const applyEnvironment = (scene, value, graph) => {
+        // What the room has of its present surroundings: only that goes with them.
+        const from = roomOf(scene.environment);
         if (value.startsWith('photo:')) {
             const ref = parseKey(value.slice(6));
-            return ref ? makePhotoScene(scene, ref) : false;
+            report.blockers = teachersOwn(scene, from, graph);
+            return ref ? makePhotoScene(scene, ref, from, graph) : false;
         }
         const wasphoto = isPhotoScene(scene);
         const before = boundsOf(scene);
         const fromkey = envKey(scene.environment);
         const changed = changeEnvironment(scene, value);
         if (changed) {
-            // New surroundings bring their own role-play places (none for a photo or a plain hall).
-            const env = scene.environment || {};
-            const preset = env.type === 'pack' ? context.presets[`${env.pack}/${env.room}`] : null;
-            scene.roleplaces = preset && Array.isArray(preset.roleplaces) ? JSON.parse(JSON.stringify(preset.roleplaces)) : [];
+            // New surroundings bring their own role-play places (none in a plain hall); the teacher's stay.
+            const preset = roomOf(scene.environment);
+            const named = namedInRoom(scene, graph);
+            scene.roleplaces = swapRolePlaces(Array.isArray(scene.roleplaces) ? scene.roleplaces : [],
+                preset && Array.isArray(preset.roleplaces) ? preset.roleplaces : [], from, named);
             // Their own exhibits too (contract C1): the old room's go, the new room's come (each once).
             const items = Array.isArray(scene.interactables) ? scene.interactables : [];
             const own = preset && Array.isArray(preset.exhibits) ? preset.exhibits : [];
-            scene.interactables = swapRoomExhibits(items, own);
+            scene.interactables = swapRoomExhibits(items, own, from, named);
             if (wasphoto) {
                 // Positions stand; directions only mean something in a photo room.
                 dropPlacements(scene);
@@ -1381,7 +1440,8 @@ const start = (container, model, context, str) => {
                 placememory.set(scene.id, new Map());
             }
             report.fitted = fitToEnvironment(scene, before, changed.start,
-                {memory: placememory.get(scene.id), from: fromkey, to: envKey(scene.environment)});
+                {memory: placememory.get(scene.id), from: fromkey, to: envKey(scene.environment), own: preset,
+                    floors: {from: floorFor(from), to: floorFor(preset)}});
         }
         return !!changed;
     };
@@ -1454,17 +1514,21 @@ const start = (container, model, context, str) => {
      * @returns {boolean} Whether anything changed.
      */
     const transactAndReport = (label, mutate, name) => {
-        report = {clamped: false, fitted: null};
+        report = {clamped: false, fitted: null, blockers: []};
         const changed = model.transact(label, mutate);
+        if (!changed && report.blockers.length && context.actions.photoBlocked) {
+            context.actions.photoBlocked(report.blockers.map(nameOf));
+        }
         if (changed && report.clamped && context.actions.keptInside) {
             context.actions.keptInside([name]);
         }
         if (changed && report.fitted && context.actions.environmentFitted) {
             context.actions.environmentFitted({start: report.fitted.start,
-                moved: report.fitted.moved.map((m) => displayName(m.object)),
-                restored: report.fitted.restored.map((o) => displayName(o))});
+                moved: report.fitted.moved.map((m) => (m.nofloor ? str.editorenvnofloor.replace('{$a}', nameOf(m.object))
+                    : nameOf(m.object))),
+                restored: report.fitted.restored.map(nameOf)});
         }
-        report = {clamped: false, fitted: null};
+        report = {clamped: false, fitted: null, blockers: []};
         return changed;
     };
 
@@ -1495,7 +1559,12 @@ const start = (container, model, context, str) => {
         const object = findRef(model.getDocument(), ref);
         const name = ref.kind === 'environment'
             ? displayName(findScene(model.getDocument(), ref.scene)) : displayName(object);
-        getString('editorchange_edit', 'mod_vrroom', name).then((label) => {
+        const turn = type === 'envsource' ? ++turns : 0;
+        editLabel(name, ref.scene, type === 'envsource' ? String(raw) : null).then((label) => {
+            if (destroyed || (type === 'envsource' && turn !== turns)) {
+                // Another choice was made while the floors came.
+                return null;
+            }
             const changed = transactAndReport(label, (draft) => apply(draft, ref, path, type, raw), name);
             if (!changed) {
                 // Show the stored value again.
@@ -1522,14 +1591,14 @@ const start = (container, model, context, str) => {
                 return null;
             }
             picked = result;
-            return getString('editorchange_edit', 'mod_vrroom', String((result.room && result.room.name) || result.key));
+            return editLabel(String((result.room && result.room.name) || result.key), ref.scene, `preset:${result.key}`);
         }).then((label) => {
             if (label === null || !picked || destroyed) {
                 return null;
             }
             transactAndReport(label, (draft) => {
                 const scene = findScene(draft, ref.scene);
-                return scene ? applyEnvironment(scene, `preset:${picked.key}`) : false;
+                return scene ? applyEnvironment(scene, `preset:${picked.key}`, draft.graph) : false;
             }, label);
             refresh();
             return null;
@@ -1558,7 +1627,7 @@ const start = (container, model, context, str) => {
                 return null;
             }
             key = refKey(toRef(asset));
-            return getString('editorchange_edit', 'mod_vrroom', asset.filename);
+            return editLabel(asset.filename, ref.scene, path === 'environment' ? 'file:' : null);
         }).then((label) => {
             if (label === null || destroyed) {
                 return null;
@@ -1566,7 +1635,7 @@ const start = (container, model, context, str) => {
             transactAndReport(label, (draft) => {
                 if (path === 'environment') {
                     const scene = findScene(draft, ref.scene);
-                    return scene ? applyEnvironment(scene, `${kind === 'panorama' ? 'photo' : 'file'}:${key}`) : false;
+                    return scene ? applyEnvironment(scene, `${kind === 'panorama' ? 'photo' : 'file'}:${key}`, draft.graph) : false;
                 }
                 const type = path === 'file' && findRef(draft, ref) && findRef(draft, ref).kind === 'grabbable'
                     ? 'grabsource' : 'fileref';

@@ -233,6 +233,14 @@ final class story {
                     }
                 }
             }
+            // Nothing has that id: a machine's goal ("pizza-machine-goal-g3") is reached at the machine.
+            foreach ($scenes as $scene) {
+                foreach (is_array($scene['interactables'] ?? null) ? $scene['interactables'] : [] as $entry) {
+                    if (is_array($entry) && ($entry['kind'] ?? '') === 'exhibit' && str_starts_with($id, $entry['id'] . '-goal-')) {
+                        return [(string)$entry['id'], (string)($entry['name'] ?? ''), (string)($scene['id'] ?? '')];
+                    }
+                }
+            }
         }
         return ['', '', ''];
     }
