@@ -100,6 +100,18 @@ export const withUnit = (v, unit) => {
 };
 
 /**
+ * A readout's value as shown: by its name where its values have names, from 0 on (0 and 1 as no and yes), else with its unit.
+ *
+ * @param {Object} readout {unit, names (optional)}
+ * @param {number|string|null} value
+ * @returns {string}
+ */
+export const readoutText = (readout, value) => {
+    const name = Array.isArray(readout.names) && typeof value === 'number' ? readout.names[value] : undefined;
+    return name === undefined ? withUnit(value, readout.unit) : name;
+};
+
+/**
  * A parameter's number as shown: with its unit; hundredths kept as whole numbers in units (its scale and decimals); by its name,
  * where its steps have names.
  *
@@ -195,7 +207,7 @@ const draw = (canvas, readout, range, value, t, loop) => {
     ctx.fillStyle = '#f4f6f8';
     ctx.font = 'bold 44px sans-serif';
     // Below the dial's ends, clear of their numbers.
-    ctx.fillText(withUnit(value, readout.unit), cx, cy + 80);
+    ctx.fillText(readoutText(readout, value), cx, cy + 80);
     if (!(readout.show || []).includes('graph') || h <= 400) {
         return;
     }
@@ -377,7 +389,7 @@ export const createGauges = (THREE, x, record, room = null) => {
         values(t) {
             return readouts.map((r) => {
                 const value = valueOf(r, t);
-                return {id: r.id, title: r.title, unit: r.unit, value: value, text: withUnit(value, r.unit),
+                return {id: r.id, title: r.title, unit: r.unit, value: value, text: readoutText(r, value),
                     card: (r.show || []).includes('card')};
             });
         },

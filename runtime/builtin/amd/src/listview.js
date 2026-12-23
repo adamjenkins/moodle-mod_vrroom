@@ -48,7 +48,7 @@ import {renderQuestion} from 'vrroomruntime_builtin/question';
 import {askInList} from 'vrroomruntime_builtin/listquestion';
 import {createTalkQuestions, saidOf} from 'vrroomruntime_builtin/talkquestion';
 import {mediaItems} from 'vrroomruntime_builtin/media';
-import {valueAt, shown, shownValue, withUnit} from 'vrroomruntime_builtin/exhibitreadouts';
+import {readoutText, valueAt, shown, shownValue} from 'vrroomruntime_builtin/exhibitreadouts';
 import {goalsAt, heldBy} from 'vrroomruntime_builtin/exhibitgoals';
 import {settled, slid} from 'vrroomruntime_builtin/handles';
 import {eventId} from 'vrroomruntime_builtin/exhibit';
@@ -271,7 +271,8 @@ export const listSim = (item) => {
             .filter(({p}) => !(Array.isArray(p.choices) && p.choices.length) && !p.local)
             .map(({p, index}) => Object.assign({index: index, id: p.id,
                 title: plainText(p.unit ? `${p.title || p.id} (${p.unit})` : p.title || p.id)}, fieldOf(p, values[index]))),
-        readouts: readouts.map((r) => ({id: r.id, title: plainText(r.title || r.id), unit: r.unit || '', output: r.output})),
+        readouts: readouts.map((r) => ({id: r.id, title: plainText(r.title || r.id), unit: r.unit || '', output: r.output,
+            names: r.names})),
         events: readouts.map((r) => eventId(item.id, 'readout', r.id)),
     };
 };
@@ -350,7 +351,7 @@ export const wireSim = (list, how) => {
                 const v = out[r.output];
                 if (dd) {
                     // Only a value: the module's other outputs (its tips, an object) are not readouts.
-                    dd.textContent = typeof v === 'number' || typeof v === 'string' ? withUnit(v, r.unit) : '';
+                    dd.textContent = typeof v === 'number' || typeof v === 'string' ? readoutText(r, v) : '';
                 }
             });
         };

@@ -98,4 +98,16 @@ final class sim_test extends \advanced_testcase {
             }
         }
     }
+
+    /**
+     * What is only 0 or 1 is told as no or yes, in the reader's language; every other value stays a number.
+     */
+    public function test_yes_and_no(): void {
+        foreach (['pizza' => 'fits', 'juice' => 'same'] as $name => $flag) {
+            $readouts = array_column(exhibit_view::describe_builtin('numbers', $name)['readouts'], null, 'output');
+            $this->assertSame([get_string('no'), get_string('yes')], $readouts[$flag]['names'] ?? null);
+            unset($readouts[$flag]);
+            $this->assertSame([], array_column($readouts, 'names'));
+        }
+    }
 }
