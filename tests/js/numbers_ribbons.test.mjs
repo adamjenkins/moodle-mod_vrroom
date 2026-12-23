@@ -23,7 +23,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PARAMS, OUTPUTS, limit, measure, named, written} from '../../sim/numbers/amd/src/machines/ribbons.js';
-import {settled} from '../../runtime/builtin/amd/src/handles.js';
+import * as THREE from '../../runtime/builtin/amd/src/three-lazy.js';
+import {settled, usable} from '../../runtime/builtin/amd/src/handles.js';
+import {run} from '../../sim/numbers/amd/src/sim.js';
+import * as machine from '../../sim/numbers/amd/src/machines/ribbons.js';
 
 const start = Object.fromEntries(PARAMS.map((p) => [p.id, p.start]));
 const of = (values) => measure({...start, ...values});
@@ -223,5 +226,28 @@ test('a hand that moves is never laid back, only a blind that is let go', () => 
         const wanted = 0.25 + k / 8000;
         now = limit({...now, across: wanted}, now);
         assert.ok(Math.abs(now.across - wanted) < 1e-9, `held at ${wanted}, laid to ${now.across}`);
+    }
+});
+
+test('the wheel comes to rest after a whole piece or at the end of the ribbon, never in the middle of a piece', async() => {
+    await signOf();
+    const works = run(THREE, machine, new THREE.Group());
+    const roll = usable(works.handles, PARAMS).find((handle) => handle.param === 'roll');
+    const letgo = (values, held) => {
+        works.draw([], PARAMS.map((p) => ({...start, part: 1, ...values})[p.id]), {still: true});
+        return settled(roll, held);
+    };
+    // Three wholes and the quarter wheel, let go a little before the end: at the end, not at eleven pieces and a half.
+    assert.equal(letgo({length: 3, size: 1}, 2.875), 3);
+    for (let size = 0; size < 4; size++) {
+        for (let quarters = 0; quarters <= 12; quarters++) {
+            const length = quarters / 4;
+            for (let held = 0; held <= length + 1e-9; held += 0.03125) {
+                const rest = letgo({length, size}, held);
+                const turns = rest / [0.125, 0.25, 0.5, 1][size];
+                assert.ok(rest <= length, `ribbon ${length}, wheel ${size}, let go at ${held}: ${rest}`);
+                assert.ok(rest === length || turns === Math.round(turns), `ribbon ${length}, wheel ${size}, let go at ${held}: ${turns} pieces`);
+            }
+        }
     }
 });

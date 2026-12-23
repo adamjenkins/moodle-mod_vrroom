@@ -41,7 +41,7 @@ const STICKY = 0.02;
 /** @var {number[]} The wheel's way round (in wholes) at each notch of the size slide, from below. */
 const ROUNDS = [0.125, 0.25, 0.5, 1];
 
-/** @var {number} The wheel rests at eighths, the ribbon's end at quarters (steps in one whole). */
+/** @var {number} The wheel's place goes in eighths, the ribbon's end in quarters (steps in one whole). */
 const EIGHTHS = 8;
 const QUARTERS = 4;
 
@@ -155,6 +155,20 @@ export const limit = (wanted, before) => {
     }
     const end = Math.ceil(clean(v.length * EIGHTHS)) / EIGHTHS;
     return v.roll > end ? Object.assign({}, v, {roll: end}) : v;
+};
+
+/**
+ * Where the wheel comes to rest: after every whole piece, and at the ribbon's end. In the middle of a piece it would look as
+ * good as done, and the sign would give no answer. The last comes first: from halfway the wheel goes on, not back.
+ *
+ * @param {Object} v The values.
+ * @returns {number[]}
+ */
+const stops = (v) => {
+    const way = round(v);
+    const end = Math.ceil(clean(v.length * EIGHTHS)) / EIGHTHS;
+    const whole = Math.floor(end / way + 1e-6);
+    return [end, ...Array.from({length: whole + 1}, (_, k) => (whole - k) * way)];
 };
 
 /**
@@ -724,13 +738,15 @@ export const create = (THREE, {parent, kit}) => {
 
     let shown = '';
     let place = null;
+    // The same list all the time, filled anew: the handle holds on to it.
+    const rollrests = [];
     return {
         handles: [
             {param: 'across', object: across, kind: 'slide', axis: [1, 0, 0], from: PANE.left, to: PANE.left + PANE.side,
                 clicks: (v) => RESTS.indexOf(named(v.across))},
             {param: 'up', object: up, kind: 'slide', axis: [0, 1, 0], from: PANE.sill - PANE.hang,
                 to: PANE.sill - PANE.hang + PANE.side, clicks: (v) => RESTS.indexOf(named(v.up))},
-            {param: 'roll', object: roll, kind: 'slide', axis: [1, 0, 0], from: BOARD.x, to: BOARD.x + long,
+            {param: 'roll', object: roll, kind: 'slide', axis: [1, 0, 0], from: BOARD.x, to: BOARD.x + long, rests: rollrests,
                 clicks: (v) => Math.floor(Math.min(v.roll, v.length) / round(v) + 1e-6)},
             {param: 'length', object: length, kind: 'slide', axis: [1, 0, 0], from: BOARD.x, to: BOARD.x + long, sticky: 0.3,
                 clicks: (v) => Math.round(v.length * 4)},
@@ -752,6 +768,7 @@ export const create = (THREE, {parent, kit}) => {
             const part = Math.round(v.part);
             if (now !== shown) {
                 shown = now;
+                rollrests.splice(0, rollrests.length, ...stops(v));
                 const sums = [drawWindows(v), drawWheel(v)];
                 say(sums[part]);
                 paintSigns(part);
