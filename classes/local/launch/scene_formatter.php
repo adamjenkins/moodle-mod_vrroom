@@ -41,6 +41,15 @@ use mod_vrroom\local\xapi\iri;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 final class scene_formatter {
+    /** @var string[] What only the server adds to a scene's surroundings for the viewer (prepare_pack_environment()). */
+    public const ENVIRONMENT_KEYS = ['url', 'roomname', 'credit', 'missing', 'walk', 'levels', 'links', 'previewurl', 'view',
+        'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats', 'lecterns', 'walkclear', 'stages', 'creatures', 'floor', 'stairs',
+        'movement', 'keepout', 'places', 'moods', 'parts', 'props', 'screens', 'weathers'];
+
+    /** @var string[] What the viewer reads of a character (scene_validator::validate_characters()). */
+    public const CHARACTER_KEYS = ['id', 'name', 'look', 'place', 'routine', 'dialogue', 'passing', 'directions', 'guide', 'leads',
+        'nametag'];
+
     /** @var string[] File areas a scene may reference (mod_vrroom's own areas). */
     public const FILE_AREAS = ['models', 'media', 'environment', 'assets'];
 
@@ -88,6 +97,8 @@ final class scene_formatter {
                     $environment['variants'] = (object)$variants;
                 }
             }
+            // What the server says of a room, and the addresses it names, are never the stored room's, whatever its type.
+            $environment = array_diff_key($environment, array_flip(self::ENVIRONMENT_KEYS));
             if (($environment['type'] ?? '') === 'pack') {
                 $environment = self::prepare_pack_environment($environment, self::vrroom_of($context));
             }
@@ -275,7 +286,9 @@ final class scene_formatter {
             if (!is_array($character)) {
                 continue;
             }
-            unset($character['persona'], $character['goal']);
+            // Only what the viewer reads: not the persona and the goal, not what an AI is told (its plugin installed or not),
+            // and not which module speaks for them, which only the server says (host::prepare_characters()).
+            $character = array_intersect_key($character, array_flip(self::CHARACTER_KEYS));
             $character['name'] = self::plain((string)($character['name'] ?? ''), $context);
             if (array_key_exists('passing', $character)) {
                 $character['passing'] = is_string($character['passing']) ? self::plain($character['passing'], $context) : '';
@@ -568,14 +581,6 @@ final class scene_formatter {
      * @return array
      */
     private static function prepare_pack_environment(array $environment, int $vrroomid): array {
-        unset($environment['url'], $environment['roomname'], $environment['credit'], $environment['missing']);
-        unset($environment['walk'], $environment['levels'], $environment['links'], $environment['previewurl']);
-        unset($environment['view'], $environment['ambient'], $environment['env'], $environment['roleplay']);
-        unset($environment['slides'], $environment['slots'], $environment['seats'], $environment['lecterns']);
-        unset($environment['walkclear'], $environment['stages'], $environment['creatures'], $environment['floor']);
-        unset($environment['stairs'], $environment['movement'], $environment['keepout'], $environment['places']);
-        unset($environment['moods'], $environment['parts'], $environment['props'], $environment['screens']);
-        unset($environment['weathers']);
         $def = null;
         if (is_string($environment['pack'] ?? null) && is_string($environment['room'] ?? null)) {
             $def = environment_registry::get_pack_room($environment['pack'], $environment['room'], $vrroomid);

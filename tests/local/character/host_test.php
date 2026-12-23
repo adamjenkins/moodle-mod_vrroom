@@ -922,7 +922,7 @@ final class host_test extends \advanced_testcase {
 
     /**
      * Goals and last lines are kept in the room as they are, and never reach the viewer: also not from the key of a brain
-     * that is not installed here, which is otherwise left alone.
+     * that is not installed here, which stays in the room.
      */
     public function test_goals_are_kept_and_never_sent(): void {
         $lists = [
@@ -944,7 +944,7 @@ final class host_test extends \advanced_testcase {
 
         $sent = $this->launched_character($fx);
         $this->assertArrayNotHasKey('test', $sent);
-        $this->assertSame(['enabled' => true], $sent['elsewhere']);
+        $this->assertArrayNotHasKey('elsewhere', $sent);
         $json = json_encode($sent);
         $this->assertStringNotContainsString('Asks about the tray', $json);
         $this->assertStringNotContainsString('under the mat', $json);

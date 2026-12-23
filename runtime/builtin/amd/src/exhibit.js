@@ -43,6 +43,7 @@ import {createStrip} from 'vrroomruntime_builtin/exhibitxr';
 import {createGauges, saidValue, shownValue} from 'vrroomruntime_builtin/exhibitreadouts';
 import {createDrives} from 'vrroomruntime_builtin/drives';
 import {goalsAt, heldBy} from 'vrroomruntime_builtin/exhibitgoals';
+import {simModule} from 'vrroomruntime_builtin/modulenames';
 import {createLens} from 'vrroomruntime_builtin/exhibitlens';
 import {attachScrollCue} from 'vrroomruntime_builtin/scrollcue';
 import {placesFor, choosePlace} from 'vrroomruntime_builtin/exhibitplaces';
@@ -605,11 +606,12 @@ export const createExhibits = (THREE, env) => {
         const sim = x.ex.sim;
         x.sim = null;
         x.simout = null;
-        x.simfail = !!sim && !sim.available;
-        if (!sim || !sim.available || typeof window.require !== 'function') {
+        const name = sim ? simModule(sim.module) : '';
+        x.simfail = !!sim && (!sim.available || name === '');
+        if (!sim || x.simfail || typeof window.require !== 'function') {
             return;
         }
-        window.require([`vrroomsim_${sim.module}/sim`], (module) => {
+        window.require([name], (module) => {
             if (!exhibits.has(x.id)) {
                 return;
             }

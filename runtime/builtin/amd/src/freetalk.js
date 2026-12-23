@@ -36,6 +36,7 @@
 
 import {entryOf, needsTarget} from 'vrroomruntime_builtin/actions';
 import {cleanGlitch} from 'vrroomruntime_builtin/glitch';
+import {isBrainModule} from 'vrroomruntime_builtin/modulenames';
 
 /** @var {number} How long (ms) the module, the source, a start or a say may take before the script takes over. */
 export const TIMEOUT = 45000;
@@ -164,12 +165,16 @@ export const withHeldTimeout = (value, ms, timers, clock) => new Promise((resolv
 
 /**
  * A brain's AMD module. One that did not load (the network dropped) is forgotten, or RequireJS would go on answering with
- * the same failure: the next talk fetches it again.
+ * the same failure: the next talk fetches it again. Only a character plugin's own module is asked for.
  *
  * @param {string} name The module's name.
  * @returns {Promise<Object>}
  */
 export const loadBrain = (name) => new Promise((resolve, reject) => {
+    if (!isBrainModule(name)) {
+        reject(new Error('not the module of a character plugin'));
+        return;
+    }
     window.require([name], resolve, (error) => {
         new Set([name].concat((error && error.requireModules) || [])).forEach((failed) => {
             try {

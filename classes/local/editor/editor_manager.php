@@ -19,6 +19,7 @@ namespace mod_vrroom\local\editor;
 use mod_vrroom\local\attempt\attempt_manager;
 use mod_vrroom\local\graph\graph_validator;
 use mod_vrroom\local\instance_manager;
+use mod_vrroom\local\launch\scene_formatter;
 use mod_vrroom\local\panorama;
 use mod_vrroom\local\questions\bank;
 use mod_vrroom\local\scene\roleplaces;
@@ -2231,32 +2232,9 @@ final class editor_manager {
         if (isset($scene['environment']) && is_array($scene['environment'])) {
             unset($scene['environment']['variants']);
         }
-        if (isset($scene['environment']) && is_array($scene['environment']) && ($scene['environment']['type'] ?? null) === 'pack') {
-            unset(
-                $scene['environment']['url'],
-                $scene['environment']['roomname'],
-                $scene['environment']['credit'],
-                $scene['environment']['missing'],
-                $scene['environment']['walk'],
-                $scene['environment']['levels'],
-                $scene['environment']['links'],
-                $scene['environment']['previewurl'],
-                $scene['environment']['view'],
-                $scene['environment']['ambient'],
-                $scene['environment']['env'],
-                $scene['environment']['roleplay'],
-                $scene['environment']['slides'],
-                $scene['environment']['slots'],
-                $scene['environment']['seats'],
-                $scene['environment']['lecterns'],
-                $scene['environment']['walkclear'],
-                $scene['environment']['stages'],
-                $scene['environment']['creatures'],
-                $scene['environment']['floor'],
-                $scene['environment']['stairs'],
-                // The room's live text screens (the room's own; the scene's changes are its own key, screens).
-                $scene['environment']['screens']
-            );
+        if (isset($scene['environment']) && is_array($scene['environment'])) {
+            // For every type of room: only a pack's gets these, and a hall that brings one was not made in the editor.
+            $scene['environment'] = array_diff_key($scene['environment'], array_flip(scene_formatter::ENVIRONMENT_KEYS));
         }
         if (isset($scene['interactables']) && is_array($scene['interactables'])) {
             foreach ($scene['interactables'] as $j => $item) {

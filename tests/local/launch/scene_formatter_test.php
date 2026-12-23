@@ -319,6 +319,113 @@ final class scene_formatter_test extends \advanced_testcase {
     }
 
     /**
+     * What a stored character says about an AI of its own never reaches a viewer, embedded by another plugin or not: only the
+     * server names the module that runs a character (character\\host).
+     */
+    public function test_stored_brain_is_not_sent(): void {
+        global $USER;
+        $fx = $this->setup_activity();
+        $scene = self::photo_scene();
+        $scene['characters'] = [['id' => 'c-sam', 'name' => 'Sam', 'position' => [1, 0, 1],
+            'brain' => ['name' => 'x', 'module' => 'https://example.invalid/x.js', 'config' => []],
+            'gone' => ['level' => 'beginners', 'opening' => 'Hello there'],
+            'ai' => ['on' => true, 'goals' => ['secret'], 'closing' => 'bye', 'wants' => ['tea']],
+            'dialogue' => ['start' => 'a', 'lines' => ['a' => ['text' => 'Hello']]]]];
+        $prepared = scene_formatter::prepare_scene($scene, $fx->context)['characters'][0];
+        $sent = scene_formatter::standalone_config([$scene], $fx->context, $USER, null)['scenes'][0]['characters'][0];
+        foreach ([$prepared, $sent] as $character) {
+            $this->assertSame('Sam', $character['name']);
+            $this->assertSame('Hello', $character['dialogue']['lines']['a']['text']);
+            $this->assertArrayNotHasKey('brain', $character);
+            $this->assertArrayNotHasKey('gone', $character, 'an AI whose plugin is not installed');
+            $this->assertArrayNotHasKey('ai', $character);
+        }
+    }
+
+    /**
+     * Everything the viewer reads of a character is still sent, with every setting and for all the people of the rooms and
+     * stories that come with the plugin.
+     */
+    public function test_characters_keep_what_the_viewer_reads(): void {
+        global $CFG;
+        $fx = $this->setup_activity();
+        $all = ['id' => 'c-sam', 'name' => 'Sam', 'look' => ['costume' => 'guide'], 'place' => ['position' => [1, 0, 1],
+            'yaw' => 90, 'spot' => 'seat:a'], 'routine' => ['kind' => 'patrol', 'points' => [[0, 0, 0], [1, 0, 1]], 'pause' => 2,
+            'stops' => [['act' => 'wipe']]], 'dialogue' => ['start' => 'a', 'lines' => ['a' => ['text' => 'Hello', 'point' => 'x',
+            'replies' => [['text' => 'Bye', 'end' => true]]]]], 'directions' => true, 'guide' => true, 'leads' => true,
+            'nametag' => false, 'passing' => 'Good morning'];
+        $this->assertSame($all, scene_formatter::prepare_characters([$all], $fx->context)[0]);
+
+        $found = [];
+        $collect = function ($data) use (&$collect, &$found): void {
+            foreach (is_array($data) ? $data : [] as $key => $value) {
+                if ($key === 'characters' && is_array($value)) {
+                    array_push($found, ...array_values(array_filter($value, 'is_array')));
+                }
+                $collect($value);
+            }
+        };
+        $root = $CFG->dirroot . '/mod/vrroom';
+        // The rooms of real activities (every room and template, as stored), and the stories.
+        foreach (glob($root . '/tests/fixtures/{rooms-2026-12-13,story,stories}/*.json', GLOB_BRACE) as $file) {
+            $collect(json_decode(file_get_contents($file), true));
+        }
+        foreach (glob($root . '/stories/*.vrpack') as $file) {
+            $zip = new \ZipArchive();
+            $zip->open($file);
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                if (str_ends_with($zip->getNameIndex($i), '.json')) {
+                    $collect(json_decode($zip->getFromIndex($i), true));
+                }
+            }
+            $zip->close();
+        }
+        $this->assertGreaterThan(50, count($found));
+        foreach (scene_formatter::prepare_characters($found, $fx->context) as $i => $sent) {
+            unset($found[$i]['persona'], $found[$i]['goal'], $found[$i]['ai']);
+            $this->assertSame(array_keys($found[$i]), array_keys($sent), $found[$i]['name'] ?? '');
+        }
+    }
+
+    /**
+     * The addresses a viewer loads a room from are the server's: those a stored scene brings along are left out, in a photo
+     * room as in a room of a pack.
+     */
+    public function test_stored_addresses_are_not_sent(): void {
+        $fx = $this->setup_activity();
+        $scene = self::photo_scene();
+        $kept = ['type' => 'preset', 'preset' => 'vrroom/plain', 'sky' => '#aabbcc', 'lights' => [['type' => 'ambient']],
+            'shape' => ['kind' => 'hall'], 'bounds' => ['min' => [-5, 0, -5], 'max' => [5, 4, 5]]];
+        $file = ['area' => 'assets', 'itemid' => 9, 'filepath' => '/', 'filename' => 'own.glb'];
+        foreach ([$scene['environment'], $kept, ['type' => 'model', 'file' => $file] + $kept] as $environment) {
+            $stored = $environment;
+            foreach (['url', 'walk', 'floor', 'previewurl', 'env'] as $key) {
+                $stored[$key] = 'https://example.invalid/' . $key;
+            }
+            $stored['ambient'] = ['url' => 'https://example.invalid/sound.mp3', 'gain' => 1];
+            $stored['props'] = ['p' => ['url' => 'https://example.invalid/prop.glb']];
+            $sent = scene_formatter::prepare_scene(['environment' => $stored] + $scene, $fx->context)['environment'];
+            $saved = \mod_vrroom\local\editor\editor_manager::strip_runtime_keys(['environment' => $stored])['environment'];
+            foreach ([$sent, $saved] as $result) {
+                $this->assertStringNotContainsString('example.invalid', json_encode($result, JSON_UNESCAPED_SLASHES));
+                $this->assertSame([], array_diff_key($environment, $result), 'what the editor sets stays');
+            }
+            $this->assertSame($environment, $saved);
+        }
+    }
+
+    /**
+     * A thing with the standard physical settings stays one on its way to the page: an empty object, not an empty list.
+     */
+    public function test_standard_physics_is_an_object(): void {
+        $fx = $this->setup_activity();
+        $scene = self::photo_scene();
+        $scene['props'] = [['id' => 'cup', 'name' => 'Cup', 'physics' => []]];
+        $sent = json_decode(json_encode(scene_formatter::prepare_scene($scene, $fx->context)));
+        $this->assertIsObject($sent->props[0]->physics);
+    }
+
+    /**
      * The follow view's stored choice as the viewer takes it: off, either shoulder, or the whole avatar from further back
      * (owner, 2026-12-15); anything else is off.
      */

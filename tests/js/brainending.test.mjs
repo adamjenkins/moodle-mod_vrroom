@@ -150,10 +150,10 @@ test('a brain\'s module that did not load is fetched again the next time', async
     let works = false;
     globalThis.window.require = Object.assign((names, done, failed) => (works ? done({createSource: 1})
         : failed(Object.assign(new Error('Script error'), {requireModules: ['x/dep']}))), {undef: (name) => forgotten.push(name)});
-    await assert.rejects(loadBrain('x/y'));
-    assert.deepEqual(forgotten.sort(), ['x/dep', 'x/y']);
+    await assert.rejects(loadBrain('vrroomcharacter_x/y'));
+    assert.deepEqual(forgotten.sort(), ['vrroomcharacter_x/y', 'x/dep']);
     works = true;
-    assert.deepEqual(await loadBrain('x/y'), {createSource: 1});
+    assert.deepEqual(await loadBrain('vrroomcharacter_x/y'), {createSource: 1});
 });
 
 /**

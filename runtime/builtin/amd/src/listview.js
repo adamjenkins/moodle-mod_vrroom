@@ -51,6 +51,7 @@ import {createTalkQuestions, saidOf} from 'vrroomruntime_builtin/talkquestion';
 import {mediaItems} from 'vrroomruntime_builtin/media';
 import {readoutText, valueAt, shown, shownValue} from 'vrroomruntime_builtin/exhibitreadouts';
 import {goalsAt, heldBy} from 'vrroomruntime_builtin/exhibitgoals';
+import {simModule} from 'vrroomruntime_builtin/modulenames';
 import {settled, slid} from 'vrroomruntime_builtin/handles';
 import {eventId} from 'vrroomruntime_builtin/exhibit';
 import {createNotices} from 'vrroomruntime_builtin/notices';
@@ -320,13 +321,14 @@ export const wireSim = (list, how) => {
     const block = list.closest('[data-region="vrroom-list-sim"]');
     const item = how.item;
     const sim = listSim(item);
-    if (!sim || !block || typeof how.load !== 'function') {
+    const name = sim ? simModule(sim.module) : '';
+    if (name === '' || !block || typeof how.load !== 'function') {
         return;
     }
     // Closed while the module or its strings loaded: nothing more is shown or read (no 'interacted' after the
     // session's 'terminated'; review of list-sim 2026-12-15, finding 1).
     const live = () => how.live() && list.isConnected !== false;
-    how.load(`vrroomsim_${sim.module}/sim`, (module) => {
+    how.load(name, (module) => {
         if (!live() || typeof module.reader !== 'function') {
             return;
         }
