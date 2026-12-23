@@ -34,6 +34,10 @@ const TWELVE = 12;
 /** @var {number[]} The wheel's way round (in wholes) at each notch of the size slide, from below. */
 const ROUNDS = [0.125, 0.25, 0.5, 1];
 
+/** @var {number} The wheel rests at eighths, the ribbon's end at quarters (steps in one whole). */
+const EIGHTHS = 8;
+const QUARTERS = 4;
+
 /** @var {number} The longest ribbon (wholes). */
 const LONGEST = 3;
 
@@ -41,9 +45,9 @@ const LONGEST = 3;
 export const PARAMS = [
     {id: 'across', min: 0, max: 1, step: 1 / TWELVE, start: 0.25},
     {id: 'up', min: 0, max: 1, step: 1 / TWELVE, start: 2 / 3},
-    {id: 'roll', min: 0, max: LONGEST, step: 0.125, start: 0},
+    {id: 'roll', min: 0, max: LONGEST, step: 1 / EIGHTHS, start: 0},
     {id: 'size', min: 0, max: ROUNDS.length - 1, step: 1, start: 1},
-    {id: 'length', min: 0, max: LONGEST, step: 0.25, start: LONGEST},
+    {id: 'length', min: 0, max: LONGEST, step: 1 / QUARTERS, start: LONGEST},
     {id: 'part', min: 0, max: 1, step: 1, start: 0},
 ];
 
@@ -82,6 +86,9 @@ const round = (v) => ROUNDS[Math.max(0, Math.min(ROUNDS.length - 1, Math.round(v
  * The wheel stops at the ribbon's end, and a ribbon made shorter takes it along. A wheel that is exchanged starts at 0
  * again: the pieces are there to be rolled, not to jump.
  *
+ * While a hand holds the ribbon's end between two marks the wheel keeps to a step of its own, the first at or past the end:
+ * it is shown at the end (measure() and the drawing go no further), and stands right when the hand lets go.
+ *
  * @param {Object} v The values asked for.
  * @param {Object} [before] The values before.
  * @returns {Object} The values that can be.
@@ -91,7 +98,8 @@ export const limit = (v, before) => {
     if (before && round(v) !== round(before) && v.roll === before.roll) {
         return Object.assign({}, v, {roll: 0});
     }
-    return v.roll > v.length ? Object.assign({}, v, {roll: v.length}) : v;
+    const end = Math.ceil(clean(v.length * EIGHTHS)) / EIGHTHS;
+    return v.roll > end ? Object.assign({}, v, {roll: end}) : v;
 };
 
 /**
@@ -159,10 +167,13 @@ export const written = (x) => {
 const PANE = {side: 0.8, left: -0.9, sill: 0.94, z: 0.06, hang: 0.25};
 
 /** The ribbon's board: its left end, metres for one whole, foot, slope (radians); on it the ribbon's lower edge and width. */
-const BOARD = {x: -0.94, unit: 0.5, y: 0.66, z: 0.36, tilt: 0.72, low: 0.145, wide: 0.15};
+const BOARD = {x: -0.82, unit: 0.41, y: 0.66, z: 0.36, tilt: 0.72, low: 0.145, wide: 0.15};
 
 /** The size slide: x of its board, lowest notch, the way from notch to notch, its front. */
-const SLOT = {x: 0.85, y: 0.82, step: 0.125, z: 0.2};
+const SLOT = {x: 0.695, y: 0.82, step: 0.125, z: 0.2, grip: 0.095, names: -0.075};
+
+/** @var {number} The size grip is larger than the toolbox makes it: a thumb on a tablet held upright takes it from 2.6 m away. */
+const THUMB = 1.3;
 
 /** The dial over the wheel: height of its middle, radius, depth. */
 const DIAL = {y: 1.21, r: 0.14, z: 0.2};
@@ -441,17 +452,18 @@ export const create = (THREE, {parent, kit}) => {
     under.rotation.x = -BOARD.tilt;
     put(kit.box(long + 0.16, 0.36, 0.03, kit.wood()), [centre, 0.15, -0.018], under);
     const notch = SLOT.y + 1.5 * SLOT.step;
-    put(kit.box(0.42, 0.6, 0.05, kit.wood()), [SLOT.x + 0.03, notch, SLOT.z - 0.045], stand);
+    put(kit.box(0.36, 0.6, 0.05, kit.wood()), [SLOT.x, notch, SLOT.z - 0.045], stand);
     [-0.1, 0.1].forEach((x) => put(kit.box(0.05, 0.3, 0.04, paints.dark), [SLOT.x + x, 0.72, SLOT.z - 0.09], stand));
-    put(kit.box(0.026, 3 * SLOT.step + 0.05, 0.012, paints.ink), [SLOT.x + 0.15, notch, SLOT.z - 0.016], stand);
+    put(kit.box(0.026, 3 * SLOT.step + 0.05, 0.012, paints.ink), [SLOT.x + SLOT.grip, notch, SLOT.z - 0.016], stand);
     kit.merge(stand);
-    const sizes = sign(0.24, 4 * SLOT.step, 520, [SLOT.x - 0.05, notch, SLOT.z - 0.016], bench);
-    const lever = put(kit.grip('slide', {width: 0.15}), [SLOT.x + 0.15, SLOT.y, SLOT.z], bench);
+    const sizes = sign(0.19, 4 * SLOT.step, 600, [SLOT.x + SLOT.names, notch, SLOT.z - 0.016], bench);
+    const lever = put(kit.grip('slide', {width: 0.15}), [SLOT.x + SLOT.grip, SLOT.y, SLOT.z], bench);
+    lever.scale.setScalar(THUMB);
     const ribbon = put(new THREE.Mesh(unit, kit.paint(0xf7d9e6)), [0, 0, 0], slope);
 
     // The pieces on the ribbon are painted once for each size, with their numbers (above) and without (below); one sees as
     // much of them as is laid.
-    const strip = sign(long, 2 * BOARD.wide, 640, [0, 0, 0], slope);
+    const strip = sign(long, 2 * BOARD.wide, 820, [0, 0, 0], slope);
     strip.mesh.visible = false;
     const laid = [0, 1].map(() => {
         const geometry = new THREE.PlaneGeometry(1, 1);
@@ -628,9 +640,12 @@ export const create = (THREE, {parent, kit}) => {
         arc.material = done % 2 ? paints.teal : kit.paint(0xf08a3c);
         count.set(done || null);
         lever.position.y = SLOT.y + SLOT.step * v.size;
-        const sum = [{is: written(v.length), colour: ink.a}, '÷', {is: written(way), colour: ink.b}];
+        // A ribbon whose end is held between two marks has no name yet, and no answer: rounded they would not agree.
+        const whole = Math.round(v.length * QUARTERS) / QUARTERS;
+        const rests = Math.abs(v.length - whole) < 0.005;
+        const sum = [{is: rests ? written(whole) : null, colour: ink.a}, '÷', {is: written(way), colour: ink.b}];
         // The answer comes with the ribbon's end, not before: 12, or 1 1/2 where the last piece is a part of one.
-        return atend ? [...sum, '=', {is: written(rolled / way), colour: ink.sum}] : sum;
+        return atend && rests ? [...sum, '=', {is: written(whole / way), colour: ink.sum}] : sum;
     };
 
     let shown = '';

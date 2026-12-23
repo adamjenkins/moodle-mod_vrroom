@@ -80,3 +80,87 @@ test('amounts are written whole, mixed or as a fraction in its simplest form', (
     assert.deepEqual(written(1.5), {whole: 1, num: 1, den: 2});
     assert.deepEqual(written(0.125), {num: 1, den: 8});
 });
+
+/**
+ * The machine with a paper for its canvases: what is written on the sign above.
+ *
+ * @returns {Promise<Function>} (values) → the figures and signs, in the order they were written
+ */
+const signOf = async() => {
+    const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
+    const {createKit} = await import('../../sim/numbers/amd/src/kit.js');
+    const {create} = await import('../../sim/numbers/amd/src/machines/ribbons.js');
+    const papers = [];
+    const before = globalThis.document;
+    globalThis.document = {createElement: () => {
+        const canvas = {width: 1, height: 1, texts: []};
+        const pen = new Proxy({}, {
+            get: (own, k) => {
+                if (k === 'clearRect') {
+                    return () => canvas.texts.splice(0);
+                }
+                if (k === 'fillText') {
+                    return (text) => canvas.texts.push(text);
+                }
+                return k === 'measureText' ? () => ({width: 10}) : own[k] || (() => undefined);
+            },
+            set: (own, k, value) => Reflect.set(own, k, value),
+        });
+        canvas.getContext = () => pen;
+        papers.push(canvas);
+        return canvas;
+    }};
+    const machine = create(THREE, {parent: new THREE.Group(), kit: createKit(THREE)});
+    globalThis.document = before;
+    // The sign is the only paper with a × at the start: 1/4 × 2/3 = 2/12.
+    machine.draw(start, 0, true);
+    const sign = papers.find((paper) => paper.texts.includes('×') && paper.texts.includes('='));
+    return (values) => {
+        machine.draw({...start, part: 1, ...values}, 0, true);
+        return sign.texts.join(' ');
+    };
+};
+
+test('a ribbon pulled shorter and let go between two marks keeps its wheel at the end', () => {
+    // The hand holds the ribbon's end at 1.40 (nearer to 1.5 than to 1.25) and lets go: the length settles on 1.5.
+    let now = {...start, length: 3, size: 1, roll: 3};
+    [2.9, 2.2, 1.62, 1.4].forEach((length) => {
+        now = limit({...now, length}, now);
+        assert.equal(measure(now).rest, 0, `held at ${length}`);
+    });
+    now = limit({...now, length: 1.5}, now);
+    assert.deepEqual([now.roll, measure(now).turns, measure(now).rest], [1.5, 6, 0]);
+    // Down to 0.40 and up again to 3: the wheel stays behind, but on one of its own steps.
+    now = limit({...now, length: 0.4}, now);
+    now = limit({...now, length: 3}, now);
+    assert.equal(now.roll * 8, Math.round(now.roll * 8));
+    // Let go at every place there is: on a step, never past the end.
+    for (let held = 0; held <= 3; held += 0.01) {
+        const settled = Math.round(held * 4) / 4;
+        const after = limit({...limit({...start, length: held, roll: 3}, start), length: settled});
+        assert.ok(after.roll <= settled && Math.abs(after.roll * 8 - Math.round(after.roll * 8)) < 1e-9, `let go at ${held}`);
+        assert.ok(after.roll >= settled - 1 / 8 - 1e-9, `the wheel stays near the end, let go at ${held}`);
+    }
+});
+
+test('the sign never says a false sum: a ribbon held between two marks has no name yet', async() => {
+    const says = await signOf();
+    assert.equal(says({length: 3, size: 1, roll: 3}), '3 ÷ 1 4 = 12');
+    assert.equal(says({length: 3, size: 1, roll: 2}), '3 ÷ 1 4');
+    assert.equal(says({length: 0.75, size: 2, roll: 0.75}), '3 4 ÷ 1 2 = 1 1 2');
+    // Held at 1.40 with the wheel at its end: not "1 3/8 ÷ 1/4 = 5 5/8".
+    assert.equal(says({length: 1.4, size: 1, roll: 1.4}), '÷ 1 4');
+    assert.equal(says({length: 1.4, size: 0, roll: 1.4}), '÷ 1 8');
+    // Every place the hand may hold it at: what is said is true.
+    const value = (words) => words.length === 3 ? Number(words[0]) + words[1] / words[2] : words[0] / (words[1] || 1);
+    for (let hundredths = 1; hundredths <= 300; hundredths++) {
+        for (let size = 0; size < 4; size++) {
+            const text = says({length: hundredths / 100, size, roll: hundredths / 100});
+            if (text.includes('=')) {
+                const [sum, answer] = text.split(' = ');
+                const [whole, piece] = sum.split(' ÷ ');
+                assert.equal(value(whole.split(' ')) / value(piece.split(' ')), value(answer.split(' ')), text);
+            }
+        }
+    }
+});
