@@ -159,7 +159,7 @@ export const create = (THREE, {parent, kit}) => {
     rail.rotation.z = Math.PI / 2;
     const handles = [];
     const slide = (param, side, max) => {
-        const grip = put(kit.grip('slide', {width: 0.16}), 0, LOW - 0.075, 0.32);
+        const grip = put(kit.grip('ball', {radius: 0.085}), 0, LOW - 0.075, 0.32);
         const from = MIDDLE + side * 0.1;
         handles.push({param, object: grip, kind: 'slide', axis: [1, 0, 0], from, to: from + side * max * PITCH, sticky: 0.3});
         return (value) => {

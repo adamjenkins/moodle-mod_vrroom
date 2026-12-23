@@ -93,3 +93,28 @@ test('the cups are sent to the screen when they change, not at every frame', () 
     });
     delete globalThis.document;
 });
+
+test('a thumb finds both grips: 16 cm and more across and upright, and they never touch', () => {
+    const pen = new Proxy({}, {get: (o, k) => (k in o ? o[k] : () => ({width: 10})), set: (o, k, x) => {
+        o[k] = x;
+        return true;
+    }});
+    globalThis.document = {createElement: () => ({width: 0, height: 0, getContext: () => pen})};
+    const parent = new THREE.Group();
+    const it = create(THREE, {parent, kit: createKit(THREE)});
+    it.draw({red: 0, yellow: 0, size: 1}, 0, true);
+    parent.updateMatrixWorld(true);
+    delete globalThis.document;
+    const boxes = it.handles.filter((h) => h.kind === 'slide').map((h) => {
+        const red = [];
+        h.object.traverse((o) => o.isMesh && o.material.emissive && o.material.emissive.getHex() === 0xff5a30 && red.push(o));
+        assert.equal(red.length, 1);
+        return new THREE.Box3().setFromObject(red[0]);
+    });
+    boxes.forEach((box) => {
+        const size = box.getSize(new THREE.Vector3());
+        assert.ok(size.x >= 0.16 && size.y >= 0.16, `${size.x.toFixed(3)} x ${size.y.toFixed(3)}`);
+        assert.ok(box.min.z > 0.3, 'before the bench, not in it');
+    });
+    assert.ok(boxes[0].max.x < boxes[1].min.x, 'apart when both rows are empty');
+});

@@ -261,7 +261,7 @@ export const create = (THREE, {parent, kit}) => {
     const arm = (id, param) => {
         const hub = put(new THREE.Group(), AT[id][0], AT[id][1], 0);
         put(kit.box(0.02, RADIUS, 0.014, kit.brass()), 0, RADIUS / 2, 0.036, hub);
-        const grip = put(kit.grip('ball', {radius: 0.08}), 0, RADIUS + 0.045, 0.06, hub);
+        const grip = put(kit.grip('ball', {radius: 0.09}), 0, RADIUS + 0.045, 0.06, hub);
         hub.userData.light = grip.userData.light;
         hub.userData.hold = [0, RADIUS + 0.045, 0.14];
         handles.push({param, object: hub, kind: 'turn', axis: [0, 0, 1], from: 0, to: -2 * Math.PI, sticky: 0.3});
