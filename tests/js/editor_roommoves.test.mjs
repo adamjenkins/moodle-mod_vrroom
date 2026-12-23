@@ -82,13 +82,14 @@ const facing = ([a, b]) => {
  * @param {string} from
  * @param {string} to
  * @param {Object} things
+ * @param {Map} [memory]
  * @returns {Object} {scene, said}
  */
-const move = (from, to, things) => {
-    const scene = Object.assign({id: 's', environment: {type: 'pack', pack: 'p', room: to, bounds: copy(rooms[to].bounds)}, spawn: [],
-        interactables: [], roleplaces: []}, copy(things));
+const move = (from, to, things, memory = new Map()) => {
+    const scene = Object.assign({id: 's', spawn: [], interactables: [], roleplaces: []}, copy(things),
+        {environment: {type: 'pack', pack: 'p', room: to, bounds: copy(rooms[to].bounds)}});
     scene.roleplaces = swapRolePlaces(scene.roleplaces, rooms[to].roleplaces, rooms[from]);
-    return {scene: scene, said: fitToEnvironment(scene, rooms[from].bounds, null, {memory: new Map(), from: from, to: to,
+    return {scene: scene, said: fitToEnvironment(scene, rooms[from].bounds, null, {memory: memory, from: from, to: to,
         own: rooms[to], floors: {from: rooms[from].floors, to: rooms[to].floors}})};
 };
 const isOnFloor = (to, [x, y, z]) => {
@@ -139,4 +140,33 @@ test('bug: people, their walks and further start points taken to any other room 
             .filter((point) => !isOnFloor(to, point)).forEach((point) => wrong.push(`${from} to ${to}: ${point}`));
     });
     assert.deepEqual(wrong, []);
+});
+
+test('bug: people on the places of a pair are on them in any other room, on a round too, and back again as they were', () => {
+    const wrong = {off: [], round: [], back: []};
+    ways.forEach(([from, to]) => new Set(rooms[from].roleplaces.map((one) => one.pair)).forEach((pair) => {
+        const places = rooms[from].roleplaces.map((one) => (one.pair === pair ? Object.assign({}, one, {prompt: 'mine'}) : one));
+        const [a, b] = places.filter((one) => one.pair === pair);
+        const on = (id, one, more) => Object.assign({id: id, name: id, place: {spot: `roleplay:${pair}:${one.side}`,
+            position: one.position.slice(), yaw: one.yaw}}, more);
+        const people = [on('A', a), on('B', b), on('W', a, {routine: {kind: 'patrol', points: [a.position, b.position]}})];
+        const memory = new Map();
+        const {scene} = move(from, to, {roleplaces: places, characters: people}, memory);
+        const mine = scene.roleplaces.filter((one) => one.prompt === 'mine');
+        const what = `${from} to ${to}: ${pair}`;
+        const at = scene.characters.map((one) => [one.place.position, one.place.yaw]);
+        if (JSON.stringify(at.slice(0, 2)) !== JSON.stringify(mine.map((one) => [one.position, one.yaw]))) {
+            wrong.off.push(what);
+        }
+        if (JSON.stringify([at[2], scene.characters[2].routine.points[0]])
+            !== JSON.stringify([[mine[0].position, mine[0].yaw], mine[0].position])) {
+            wrong.round.push(what);
+        }
+        const back = move(to, from, scene, memory).scene;
+        if (JSON.stringify(back.characters) !== JSON.stringify(people)) {
+            wrong.back.push(what);
+        }
+    }));
+    assert.deepEqual(wrong, {off: [], round: [], back: []},
+        Object.entries(wrong).map(([what, list]) => `${what} ${list.length}`).join(', '));
 });

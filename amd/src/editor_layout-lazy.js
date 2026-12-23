@@ -485,8 +485,10 @@ const PAIRSTEP = 0.7;
 const FLOORSTEP = 0.3;
 /** @var {number} How far (m) a free place to stand is looked for. */
 const STANDSEARCH = 12;
-/** @var {number} So near (m) to the middle of a thing one may stand on it. */
+/** @var {number} So near (m) to the middle of a thing of unknown size one may stand on it. */
 const PODIUM = 1.5;
+/** @var {number} So far (m) over the edge of a block one still stands on it. */
+const PODIUMEDGE = 0.2;
 /** @var {number} So near (m) another place is taken. */
 const CROWDED = 0.6;
 
@@ -567,7 +569,7 @@ const hasMoved = (a, b) => !samePlace(a.map(Number), b.map(Number));
  *
  * @param {number[][]} points Where they would be: one, or the two sides of a pair.
  * @param {number} y The height of the floor that the first stood on.
- * @param {Object} room {bounds, floors ({from, to}), taken (points where others stand already)}
+ * @param {Object} room {bounds, floors ({from, to}), taken ([{at}]: where others stand already)}
  * @returns {Object|null} {points, turn (degrees that the pair is turned by)}; null: there is none
  */
 const findStand = (points, y, room) => {
@@ -575,7 +577,7 @@ const findStand = (points, y, room) => {
     const here = floors.to.here;
     const inset = insetFor('character');
     const isFree = (point) => !clampPoint(point, bounds, inset).clamped
-        && !taken.some((other) => Math.hypot(...point.map((v, i) => v - other[i])) < CROWDED);
+        && !taken.some(({at}) => Math.hypot(...point.map((v, i) => v - at[i])) < CROWDED);
     const isOpen = (a, b) => {
         const steps = Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / 0.1);
         let floor = a[1];
@@ -630,11 +632,28 @@ const findStand = (points, y, room) => {
 };
 
 /**
+ * Whether a point is on a thing the teacher placed, seen from above: a block by its size, a model (of unknown size) by nearness.
+ *
+ * @param {number[]} point
+ * @param {Object} thing {at, size (null: unknown), yaw (radians)}
+ * @returns {boolean}
+ */
+const isOver = (point, thing) => {
+    const {at, size, yaw} = thing;
+    const [dx, dz] = [point[0] - at[0], point[2] - at[2]];
+    if (!size) {
+        return Math.hypot(dx, dz) < PODIUM;
+    }
+    return Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)) <= size[0] / 2 + PODIUMEDGE
+        && Math.abs(dx * Math.sin(yaw) + dz * Math.cos(yaw)) <= size[2] / 2 + PODIUMEDGE;
+};
+
+/**
  * Where people stand in new surroundings.
  *
  * @param {number[][]} was Where they stood: one, or the two sides of a pair.
  * @param {number[][]} inside Where they are inside the new bounds, their heights still the old ones.
- * @param {Object} room {bounds, floors, taken, props (what the teacher placed, where it was)}
+ * @param {Object} room {bounds, floors, taken, props (what the teacher placed, where it was: isOver())}
  * @returns {Object} {points, turn, nofloor (no free place was found)}
  */
 const standAt = (was, inside, room) => {
@@ -644,7 +663,7 @@ const standAt = (was, inside, room) => {
     }
     const under = was.map((point) => floors.from.under(point[0], point[2], point[1]));
     const isUp = was.some((point, i) => point[1] - under[i] > FLOORSLACK
-        && props.some((at) => Math.hypot(at[0] - point[0], at[2] - point[2]) < PODIUM));
+        && props.some((thing) => isOver(point, thing)));
     if (isUp) {
         // On a podium of the teacher's: as high above the floor as before.
         return {points: inside.map((point, i) => onFloor(was[i], point, floors)), turn: 0, nofloor: false};
@@ -658,6 +677,15 @@ const standAt = (was, inside, room) => {
 };
 
 /**
+ * A yaw turned by some degrees, from -180 to 180.
+ *
+ * @param {number} yaw
+ * @param {number} by
+ * @returns {number}
+ */
+const turned = (yaw, by) => r3((((Number(yaw) || 0) + by + 540) % 360 + 360) % 360 - 180);
+
+/**
  * Bring people who would stand or walk outside the new surroundings inside, and everybody onto the floor there (changes the
  * scene).
  *
@@ -665,27 +693,51 @@ const standAt = (was, inside, room) => {
  * @param {Object|null} oldbounds The old bounds.
  * @param {Object} bounds The new ones.
  * @param {Set} kept Who was put back already.
- * @param {Object} room {bounds, floors, taken, props} (standAt()).
+ * @param {Object} room {bounds, floors, taken, props (standAt()), homes (fitRolePlaces())}.
  * @returns {Array<{kind: string, object: Object, nofloor: boolean}>} Who was moved.
  */
 const fitPeople = (scene, oldbounds, bounds, kept, room) => {
     const inset = insetFor('character');
     const outside = (point) => clampPoint(point, bounds, inset).clamped;
-    const moved = [];
-    peopleOf(scene).filter((person) => !kept.has(person)).forEach((person) => {
+    const anywhere = Object.assign({}, room, {taken: []});
+    const rows = peopleOf(scene).filter((person) => !kept.has(person)).map((person) => {
         const points = patrolOf(person);
         const all = outside(person.place.position) || (points && points.some(outside));
         const inside = (point) => (all ? clampPoint(mapPoint(point, oldbounds, bounds), bounds, inset).point : point.map(Number));
         const was = person.place.position.map(Number);
-        const {points: [place], nofloor} = standAt([was], [inside(was)], room);
-        room.taken.push(place);
+        // A seat is no podium: where it is gone, one stands on the floor.
+        const props = String(person.place.spot || '').startsWith('seat:') ? [] : room.props;
+        return {person: person, points: points, all: all, inside: inside, was: was, props: props, stand: room.homes.get(person)};
+    });
+    // Whoever stands well stays, also close to others, as the teacher put them; then the others look for a place of their own.
+    const settled = [];
+    rows.filter((row) => !row.stand).forEach((row) => {
+        const to = row.inside(row.was);
+        const near = room.taken.filter((one) => !one.was || Math.hypot(...one.was.map((v, i) => v - row.was[i])) >= CROWDED);
+        const stand = standAt([row.was], [to], Object.assign({}, room, {taken: near, props: row.props}));
+        if (stand.nofloor || (stand.points[0][0] === to[0] && stand.points[0][2] === to[2])) {
+            row.stand = stand;
+            settled.push({at: stand.points[0]});
+        }
+    });
+    rows.filter((row) => !row.stand).forEach((row) => {
+        row.stand = standAt([row.was], [row.inside(row.was)],
+            Object.assign({}, room, {taken: room.taken.concat(settled), props: row.props}));
+        settled.push({at: row.stand.points[0]});
+    });
+    return rows.filter(({person, points, all, inside, was, stand}) => {
+        const place = stand.points[0];
         // On a round one may come by where others stand.
         const walk = (points || []).map((point) => (samePlace(point, was) ? place.slice()
-            : standAt([point.map(Number)], [inside(point)], Object.assign({}, room, {taken: []})).points[0]));
-        if (!all && !nofloor && !hasMoved(place, was) && !walk.some((point, i) => hasMoved(point, points[i]))) {
-            return;
+            : standAt([point.map(Number)], [inside(point)], anywhere).points[0]));
+        if (!all && !stand.nofloor && !stand.turn && !hasMoved(place, was)
+                && !walk.some((point, i) => hasMoved(point, points[i]))) {
+            return false;
         }
-        person.place = {...person.place, position: place};
+        person.place = {...person.place, position: place.slice()};
+        if (stand.turn) {
+            person.place.yaw = turned(person.place.yaw, stand.turn);
+        }
         if (points) {
             looksOf(person).forEach((look, i) => {
                 if (look) {
@@ -694,19 +746,20 @@ const fitPeople = (scene, oldbounds, bounds, kept, room) => {
             });
             person.routine.points = walk;
         }
-        moved.push({kind: 'character', object: person, nofloor: nofloor});
-    });
-    return moved;
+        return true;
+    }).map(({person, stand}) => ({kind: 'character', object: person, nofloor: stand.nofloor}));
 };
 
 /**
- * A yaw turned by some degrees, from -180 to 180.
+ * Whether a person stands on a role-play place.
  *
- * @param {number} yaw
- * @param {number} by
- * @returns {number}
+ * @param {Object} person
+ * @param {Object} place
+ * @param {number[]} at Where the place is, or was.
+ * @returns {boolean}
  */
-const turned = (yaw, by) => r3((((Number(yaw) || 0) + by + 540) % 360 + 360) % 360 - 180);
+const isOnPlace = (person, place, at) => person.place.spot === `roleplay:${place.pair}:${place.side}`
+    && samePlace(person.place.position, at);
 
 /**
  * Bring role-play places outside the new surroundings inside, and all onto the floor there (changes the scene). The two sides
@@ -717,7 +770,8 @@ const turned = (yaw, by) => r3((((Number(yaw) || 0) + by + 540) % 360 + 360) % 3
  * @param {Object|null} oldbounds The old bounds.
  * @param {Object} bounds The new ones.
  * @param {Set} kept What was put back already, or is the new surroundings' own.
- * @param {Object} room {bounds, floors, taken, props} (standAt()).
+ * @param {Object} room {bounds, floors, taken, props (standAt()), homes (a Map to fill: who stands on a place → {points, turn,
+ *     nofloor} of it)}.
  * @returns {Array<{kind: string, object: Object, nofloor: boolean}>} What was moved.
  */
 const fitRolePlaces = (scene, oldbounds, bounds, kept, room) => {
@@ -740,23 +794,25 @@ const fitRolePlaces = (scene, oldbounds, bounds, kept, room) => {
             places.forEach((place) => keepInside('roleplace', place, bounds));
         }
         const stand = standAt(before, places.map((place) => place.position.map(Number)), room);
-        room.taken.push(...stand.points);
+        room.taken.push(...stand.points.map((point, i) => ({at: point, was: before[i]})));
         places.forEach((place, i) => {
+            const {nofloor} = stand;
+            peopleOf(scene).filter((person) => !kept.has(person) && isOnPlace(person, place, before[i])).forEach((person) => {
+                if (patrolOf(person)) {
+                    room.homes.set(person, {points: [stand.points[i]], turn: stand.turn, nofloor: nofloor});
+                    return;
+                }
+                person.place = {...person.place, position: stand.points[i].slice()};
+                if (stand.turn) {
+                    person.place.yaw = turned(person.place.yaw, stand.turn);
+                }
+                kept.add(person);
+            });
             place.position = stand.points[i];
             place.yaw = stand.turn ? turned(place.yaw, stand.turn) : place.yaw;
-            const nofloor = stand.nofloor;
-            if (!nofloor && !hasMoved(place.position, before[i])) {
-                return;
+            if (nofloor || stand.turn || hasMoved(place.position, before[i])) {
+                moved.push({kind: 'roleplace', object: place, nofloor: nofloor});
             }
-            moved.push({kind: 'roleplace', object: place, nofloor: nofloor});
-            peopleOf(scene).filter((person) => person.place.spot === `roleplay:${place.pair}:${place.side}`
-                && samePlace(person.place.position, before[i])).forEach((person) => {
-                person.place = {...person.place, position: place.position.slice(), yaw: stand.turn
-                    ? turned(person.place.yaw, stand.turn) : person.place.yaw};
-                if (!patrolOf(person)) {
-                    kept.add(person);
-                }
-            });
         });
     });
     return moved;
@@ -823,11 +879,18 @@ export const fitToEnvironment = (scene, oldbounds, start, options = {}) => {
     const kept = new Set(result.restored);
     list(scene.roleplaces).filter((place) => isPlaceUntouched(place, options.own)).forEach((place) => kept.add(place));
     list(scene.interactables).filter((item) => isExhibitUntouched(item, options.own)).forEach((item) => kept.add(item));
-    const room = {bounds: bounds, floors: floors, taken: list(scene.roleplaces).filter((place) => kept.has(place))
-        .map((place) => place.position.map(Number)), props: placedThings(scene)
-        .filter(({kind, object}) => kind === 'prop'
+    const stays = list(scene.roleplaces).filter((place) => kept.has(place) && isVector(place.position));
+    const room = {bounds: bounds, floors: floors, homes: new Map(), taken: stays.map((place) => ({at: place.position.map(Number)})),
+        props: placedThings(scene).filter(({kind, object}) => kind === 'prop'
             || (kind === 'interactable' && ['model', 'grabbable', 'exhibit'].includes(object.kind)))
-        .map(({object}) => object.position.map(Number))};
+            .map(({kind, object}) => ({at: object.position.map(Number), yaw: Number(list(object.rotation)[1]) * Math.PI / 180 || 0,
+                size: kind === 'prop' && isVector(object.size) ? object.size.map(Number) : null}))};
+    peopleOf(scene).forEach((person) => {
+        const under = stays.find((place) => isOnPlace(person, place, place.position));
+        if (under) {
+            room.homes.set(person, {points: [under.position.map(Number)], turn: 0, nofloor: false});
+        }
+    });
     const spawns = list(scene.spawn);
     if (start && isVector(start.position) && spawns.length && spawns[0] && !kept.has(spawns[0])) {
         const yaw = Number(start.yaw);
