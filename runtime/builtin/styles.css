@@ -2310,8 +2310,9 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
 }
 
 /* Somebody works at a machine on a small screen (workview.js): what would lie over it folds away until they step back. The
-   button bar is its "..." button, which then has all the others; in a live room the microphone stays in sight. */
-.vrroom-stage.vrroom-working .vrroom-hud-buttons > :not(.vrroom-hud-more):not(.vrroom-hud-live),
+   button bar is its "..." button, which then has all the others; in a live room the microphone and the sign that all
+   hear you stay in sight. */
+.vrroom-stage.vrroom-working .vrroom-hud-buttons > :not(.vrroom-hud-more):not(.vrroom-hud-live):not(.vrroom-stagechip),
 .vrroom-stage.vrroom-working .vrroom-hud-live > :not([data-action="vrroom-hud-mic"]),
 .vrroom-viewport .vrroom-stage.vrroom-working .vrroom-hud-buttons > .vrroom-gbtn.vrroom-hud-livejoin,
 .vrroom-stage.vrroom-working .vrroom-nextarrow {
@@ -2334,8 +2335,10 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
 /* A notice, an announcement or a role's badge: where the machine, the buttons and the bubble leave room. */
 .vrroom-stage.vrroom-working .vrroom-besidework {
     top: var(--vrroom-work-top);
+    /*rtl:ignore*/
     right: auto;
     bottom: auto;
+    /*rtl:ignore*/
     left: var(--vrroom-work-left);
     width: var(--vrroom-work-width);
     max-width: none;
@@ -2344,10 +2347,11 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
     transform: none;
 }
 
-/* On an upright phone the machine reaches down to where the joystick is: that goes further down. */
+/* On an upright phone the machine reaches down to where the joystick is: that goes further down, but
+   not under the bar of a tour. */
 @media (max-width: 575.98px) and (orientation: portrait) {
-    .vrroom-stage.vrroom-working .vrroom-stick,
-    .vrroom-stage.vrroom-working .vrroom-fly-pad {
+    .vrroom-stage.vrroom-working:not(:has(.vrroom-tourbar:not(.d-none))) .vrroom-stick,
+    .vrroom-stage.vrroom-working:not(:has(.vrroom-tourbar:not(.d-none))) .vrroom-fly-pad {
         bottom: 12%;
     }
 }

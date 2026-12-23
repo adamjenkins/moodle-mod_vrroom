@@ -183,6 +183,7 @@ const partsOf = (machine, camera, screen) => {
 };
 
 const WORKING = '.vrroom-stage.vrroom-working ';
+const NOBAR = '.vrroom-stage.vrroom-working:not(:has(.vrroom-tourbar:not(.d-none))) ';
 
 /**
  * The page of the room on a screen: what of the interface shows, and where.
@@ -219,7 +220,8 @@ const pageOf = async(screen, machine, camera, how = {}) => {
     const none = rect(0, 0, 0, 0);
     // The bar as in the pictures: 339 px of buttons; its "..." alone is 44 px, its padding and its edge.
     const folded = () => working() && says(WORKING
-        + '.vrroom-hud-buttons > :not(.vrroom-hud-more):not(.vrroom-hud-live)', 'display') === 'none';
+        + '.vrroom-hud-buttons > :not(.vrroom-hud-more):not(.vrroom-hud-live)'
+        + ':not(.vrroom-stagechip)', 'display') === 'none';
     const bar = put(stage, 'vrroom-hud-buttons', {}, () => (folded() ? rect(width - 66, 12, 54, 54)
         : rect(width - 351, 12, 339, 54)));
     const walk = put(bar, 'vrroom-gbtn', {action: 'vrroom-fly-toggle'}, () => (folded() ? none : rect(width - 346, 17, 87, 44)));
@@ -230,7 +232,7 @@ const pageOf = async(screen, machine, camera, how = {}) => {
         && says(WORKING + '.vrroom-hud-pills > .vrroom-meter', 'width') === '1px';
     put(stage, 'vrroom-meter', {}, () => (away() ? rect(12, 122, 1, 1) : rect(12, 122, 167, 30)));
     put(stage, 'vrroom-meter', {}, () => (away() ? rect(12, 122, 1, 1) : rect(upright ? 12 : 185, upright ? 158 : 122, 247, 30)));
-    const foot = () => (working() && upright && parseFloat(says(WORKING + '.vrroom-stick', 'bottom'))) || 25;
+    const foot = () => (working() && upright && parseFloat(says(NOBAR + '.vrroom-stick', 'bottom'))) || 25;
     const stick = put(stage, 'vrroom-stick', {region: 'vrroom-stick'}, () => rect(16, height * (1 - foot() / 100) - 120, 120, 120));
     const words = (w, text, least) => least + Math.ceil(String(text).length / ((w - 34) / 7.6)) * 25.6;
     const vars = (el, name) => {
@@ -451,4 +453,12 @@ test('beside, over or under each machine there is a place for a bubble, and its 
             }
         }
     }
+});
+
+test('bug: the joystick stays up while a tour\'s bar is under it, all hear you stays in sight, and nothing is mirrored', () => {
+    assert.equal(says(NOBAR + '.vrroom-stick', 'bottom'), '12%');
+    assert.equal(says(WORKING + '.vrroom-stick', 'bottom'), '');
+    assert.match(css, /\.vrroom-working \.vrroom-hud-buttons > :not\([^{]*:not\(\.vrroom-stagechip\)[^{]*\{\s*display: none;/);
+    // Reckoned from the left in every language: Moodle turns left into right for one written from the right.
+    assert.match(css, /\/\*rtl:ignore\*\/\s*left: var\(--vrroom-work-left\);/);
 });
