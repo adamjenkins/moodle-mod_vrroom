@@ -2160,6 +2160,29 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
     border-color: var(--vrroom-page-border);
 }
 
+/* A phone held sideways: the opened panel is one low bar, what joining shares beside the rooms, so that the bubble and the
+   notices over the room stay in view. What does not fit is reached by scrolling the bar. */
+@media (max-height: 26rem) {
+    .vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom.vrroom-liveroom-open {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        max-height: 4.75rem;
+        padding: 0.25rem 0.75rem;
+    }
+
+    .vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom.vrroom-liveroom-open > * {
+        flex: 0 1 auto;
+        min-width: 0;
+        max-height: 100%;
+    }
+
+    .vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom.vrroom-liveroom-open > p.small,
+    .vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom.vrroom-liveroom-open > .vrroom-live-rooms {
+        flex: 1 1 0;
+    }
+}
+
 /* The Stand up button while seated (seats.js): above the canvas. */
 .vrroom-standup {
     z-index: 5;

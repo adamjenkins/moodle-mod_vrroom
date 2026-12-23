@@ -83,3 +83,14 @@ test('bug: leaving fullscreen with rooms still to join brings a room\'s Join int
     assert.match(branch, /!liveroom\.classList\.contains\('d-none'\)/, 'only with the panel shown');
     assert.match(branch, /\.scrollIntoView\(\{block: 'nearest'\}\)/, 'scrolled no further than needed');
 });
+
+test('bug: on a low screen the opened live room panel is one low bar, so notices beside a bubble stay in view', () => {
+    const css = read('styles.css');
+    const low = css.match(/@media \(max-height: 26rem\) \{\s*\.vrroom-viewport\.vrroom-fullscreen > \.vrroom-liveroom\.vrroom-liveroom-open \{([^}]*)\}/);
+    assert.ok(low, 'a rule of its own for a phone held sideways');
+    assert.match(low[1], /display: flex;/, 'what joining shares and the rooms stand side by side');
+    // The second notice beside a bubble ends 303 px from the top (measured on 844 x 390): the bar may take 80 px at most.
+    const most = low[1].match(/max-height: ([\d.]+)rem;/);
+    assert.ok(most && Number(most[1]) * 16 <= 80, 'and it is no higher than the notices leave');
+    assert.ok(low.index > css.indexOf('.vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom {'), 'after the rule it changes');
+});
