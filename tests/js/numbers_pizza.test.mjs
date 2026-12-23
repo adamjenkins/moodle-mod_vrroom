@@ -112,13 +112,39 @@ test('all pizzas have one size, also when the answer is more than one', () => {
     assert.equal(new Set(sizes()).size, 1, sizes().join());
 });
 
-test('the piece taken away is seen leaving: in the second pizza\'s colours, beside its place', () => {
+test('what is taken away is gone: the answer has as much pizza as its figure says, and a rim shows where the rest lay', () => {
     const m = built();
+    const parts = (o) => o.geometry.drawRange.count / o.geometry.userData.part;
+    // The 24ths of pizza that lie on the answer's plates, and those that the rim marks.
+    const answer = () => {
+        m.parent.updateMatrixWorld(true);
+        const found = {pizza: 0, rim: 0};
+        m.parent.traverse((o) => {
+            if (o.isMesh && o.visible && o.getWorldPosition(new THREE.Vector3()).x > 0.4) {
+                found.pizza += o.material.vertexColors ? parts(o) : 0;
+                found.rim += o.name === 'taken' ? parts(o) : 0;
+            }
+        });
+        return found;
+    };
     m.draw(v(8, 0.75, 0.125, 1));
-    const gone = [];
-    m.parent.traverse((o) => o.isMesh && o.visible && o.material.transparent && o.material.vertexColors && gone.push(o));
-    assert.equal(gone.length, 1);
-    assert.ok(Math.hypot(gone[0].position.x, gone[0].position.y) > 0.02);
+    assert.deepEqual(answer(), {pizza: 15, rim: 3});
+    m.draw(v(4, 1, 1, 1));
+    assert.deepEqual(answer(), {pizza: 0, rim: 24}, 'a whole less a whole is an empty plate');
+    m.draw(v(4, 0.25, 0.5, 1));
+    assert.deepEqual(answer(), {pizza: 0, rim: 6}, 'more is taken than there is');
+    m.draw(v(8, 0.625, 0.125));
+    assert.deepEqual(answer(), {pizza: 18, rim: 0});
+    // The rim lies where the piece was: from the end of what is left to the edge of the first amount, clockwise from the top.
+    m.draw(v(8, 0.75, 0.125, 1));
+    const rim = m.parent.getObjectByName('taken');
+    rim.updateMatrixWorld(true);
+    const {position} = rim.geometry.attributes;
+    for (let k = 0; k < rim.geometry.drawRange.count; k++) {
+        const at = new THREE.Vector3().fromBufferAttribute(position, rim.geometry.index.getX(k)).applyMatrix4(rim.matrix);
+        const turn = (Math.atan2(at.x, at.y) / (2 * Math.PI) + 1) % 1;
+        assert.ok(turn > 0.624 && turn < 0.751, `${turn} of a turn`);
+    }
 });
 
 test('a hand lets go of a slice only where some cut meets it', () => {

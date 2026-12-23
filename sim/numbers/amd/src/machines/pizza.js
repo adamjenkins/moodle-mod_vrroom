@@ -203,18 +203,13 @@ export const create = (THREE, {parent, kit}) => {
     // Pizzas: whole ones as geometry, of which the first k parts are drawn.
     const whole = {tomato: pizzaGeometry(THREE, RADIUS, 'tomato'), olive: pizzaGeometry(THREE, RADIUS, 'olive')};
     const skin = kit.paint(0xffffff, {vertex: true, rough: 0.75});
-    const leaving = kit.paint(0xffffff, {vertex: true, rough: 0.75, ghost: 0.88});
-    const portion = (into, topping, z, material = skin, aside = 0) => {
+    const portion = (into, topping, z) => {
         const geometry = whole[topping].clone();
-        const mesh = put(new THREE.Mesh(geometry, material), 0, 0, z, into);
+        const mesh = put(new THREE.Mesh(geometry, skin), 0, 0, z, into);
         const part = whole[topping].userData.part;
         return (from, parts) => {
             mesh.visible = parts > 0;
             mesh.rotation.z = -2 * Math.PI * from / WHOLE;
-            // A piece that leaves stands a little outside its place.
-            const middle = 2 * Math.PI * (from + parts / 2) / WHOLE;
-            const away = parts < WHOLE ? aside : 0;
-            mesh.position.set(away * Math.sin(middle), away * Math.cos(middle), z);
             geometry.setDrawRange(0, Math.round(parts) * part);
         };
     };
@@ -283,7 +278,19 @@ export const create = (THREE, {parent, kit}) => {
     };
     const open = {a: portion(plates.a, 'tomato', -0.03), b: portion(plates.b, 'olive', -0.03)};
     const third = {a: portion(plates.c, 'tomato', -0.03), b: portion(plates.c, 'olive', -0.03),
-        over: portion(plates.d, 'olive', -0.03), gone: portion(plates.c, 'olive', 0, leaving, 0.04)};
+        over: portion(plates.d, 'olive', -0.03)};
+    // What is taken away is gone: a dashed rim on the bare plate shows where it lay, and nothing there can be counted.
+    const rim = new THREE.RingGeometry(RADIUS * 0.9, RADIUS, WHOLE * 6, 1, Math.PI / 2);
+    // Two dashes a 24th, each two of its six steps long, with one step free after it.
+    rim.setIndex(Array.from(rim.index.array).filter((_, i) => Math.floor(i / 6) % 3 < 2));
+    rim.userData.part = rim.index.count / WHOLE;
+    const taken = put(new THREE.Mesh(rim, kit.paint(0x8a5a2b)), 0, 0, -0.03, plates.c);
+    taken.name = 'taken';
+    const gone = (from, parts) => {
+        taken.visible = parts > 0;
+        taken.rotation.z = -2 * Math.PI * (from + parts) / WHOLE;
+        rim.setDrawRange(0, parts * rim.userData.part);
+    };
     // What is taken without being there: an empty red place, as large as what is missing.
     const lack = put(kit.slice(RADIUS, 0.02, kit.paint(0xff2a1a, {ghost: 0.45})), 0, 0, -0.04, plates.c);
 
@@ -400,11 +407,11 @@ export const create = (THREE, {parent, kit}) => {
         symbol.set(s.take ? '−' : '+');
         open.a(0, s.a);
         open.b(0, s.b);
-        // The answer: side by side, or the second taken off the end of the first (what is gone is seen leaving).
+        // The answer: side by side, or the second taken off the end of the first (its place stays empty).
         third.a(0, s.take ? s.total : s.a);
         third.b(s.a, s.take ? 0 : Math.min(s.b, WHOLE - s.a));
         third.over(0, two ? s.total - WHOLE : 0);
-        third.gone(s.total, s.take ? s.a - s.total : 0);
+        gone(s.total, s.take ? s.a - s.total : 0);
         lack.set(s.a / WHOLE, (s.a + s.owed) / WHOLE);
         const off = (hand, parts, there = true) => {
             hand.visible = there && parts % unit !== 0;
