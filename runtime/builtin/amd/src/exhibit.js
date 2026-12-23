@@ -26,7 +26,8 @@
  *
  * Events (as 'interacted' with an object): the exhibit on first use, <id>-part-<node> for each part read about,
  * <id>-marker-<id> for each marked moment reached, <id>-readout-<id> for each readout read (its gauge clicked, or its
- * line in the panel; slice 4) (exhibit_view::event_id() makes the same ids). Readouts (exhibitreadouts.js) are read off
+ * line in the panel; slice 4), <id>-goal-<id> for each goal set for it in the room and reached (exhibitgoals.js)
+ * (exhibit_view::event_id() makes the same ids). Readouts (exhibitreadouts.js) are read off
  * the shared time, so every browser shows the same value; the panel lists each one's value, the gauges' words for every
  * reader.
  *
@@ -40,6 +41,7 @@ import {getString, getStrings} from 'core/str';
 import {createTools} from 'vrroomruntime_builtin/exhibittools';
 import {createStrip} from 'vrroomruntime_builtin/exhibitxr';
 import {createGauges, withUnit} from 'vrroomruntime_builtin/exhibitreadouts';
+import {createGoals} from 'vrroomruntime_builtin/exhibitgoals';
 import {createLens} from 'vrroomruntime_builtin/exhibitlens';
 import {attachScrollCue} from 'vrroomruntime_builtin/scrollcue';
 import {placesFor, choosePlace} from 'vrroomruntime_builtin/exhibitplaces';
@@ -66,6 +68,9 @@ const PANEL_SHIFT = 0.18;
 
 /** @var {number} How near (m) the walker's feet must be to a standing place to stand on it. */
 const ON_PLACE = 0.4;
+
+/** @var {number} How far (m) from an exhibit's edge somebody may stand for its goals to count for them. */
+const GOAL_FAR = 3;
 
 /** @var {number} Least time (ms) between two records sent while a simulation's control is dragged. */
 const SIM_SEND_EVERY = 250;
@@ -116,7 +121,7 @@ const withBit = (mask, i, on) => {
  * The event id of a part or a marker (as exhibit_view::event_id()).
  *
  * @param {string} itemid The placed exhibit's id.
- * @param {string} what part, marker or readout.
+ * @param {string} what part, marker, readout or goal.
  * @param {string} name The part's node, the marker's or the readout's id.
  * @returns {string}
  */
@@ -316,7 +321,8 @@ export const newer = (a, b) => !b || a.n > b.n || (a.n === b.n && String(a.from)
  * Create the exhibits of a 3D stage.
  *
  * @param {Object} THREE three.js namespace.
- * @param {Object} env {camera, canvas, root (the viewer root), announce(text), record(objectid), position() (feet),
+ * @param {Object} env {camera, canvas, root (the viewer root), announce(text), record(objectid),
+ *     recorded(objectid) (whether it was before), position() (feet),
  *     live (the live controller or null), mayPresent(atExhibit), canFollow (bool: live)}
  * @returns {Object} {setRoom(handle), update(), click(ndc), isOpen(), state(id), gaugeAt(id, readout), dispose()}
  */
@@ -365,6 +371,7 @@ export const createExhibits = (THREE, env) => {
     let hovered = null;
     let pointed = null;
     const recorded = new Set();
+    const goalAt = new THREE.Vector3();
     const strings = {};
     getStrings(['exhibitplay', 'exhibitpause', 'exhibitchoosepart', 'exhibitfollowingsomeone', 'exhibitpanelshow',
         'exhibitpanelhide', 'exhibitsection_time', 'exhibitsection_view', 'exhibitsection_show', 'exhibitsection_place',
@@ -625,6 +632,48 @@ export const createExhibits = (THREE, env) => {
         }
         x.simout = x.sim.run.outputs(acc, x.record.sim.values);
         x.simshown = simShown(x.sim.module, acc, x.record.sim.values);
+    };
+
+    /**
+     * The goals set for an exhibit in this room (exhibitgoals.js), once a frame: what its simulation shows, by the names of its
+     * outputs and parameters. For whoever stands at it: a machine is moved for everybody in a live room.
+     *
+     * @param {Object} x The exhibit.
+     * @param {number} now Milliseconds.
+     */
+    const stepGoals = (x, now) => {
+        if (!Array.isArray(x.item.goals) || !x.sim || !x.record.sim || !x.group.visible) {
+            return;
+        }
+        const idOf = (id) => eventId(x.id, 'goal', id);
+        x.goals = x.goals || createGoals(x.item.goals, {
+            done: (id) => typeof env.recorded === 'function' && env.recorded(idOf(id)),
+            reached: (id) => {
+                once(idOf(id));
+                if (typeof x.sim.run.goal === 'function') {
+                    x.sim.run.goal(id);
+                }
+            },
+            untouched: () => !(x.record.n > 0),
+            put: (set) => {
+                const values = x.ex.sim.params.map((p, i) => (typeof set[p.id] === 'number'
+                    ? Math.min(p.max, Math.max(p.min, set[p.id])) : x.record.sim.values[i]));
+                const t = Math.round(clockAt(x.record, x.ex.time.loop, Date.now()) * 1000) / 1000;
+                change(x, {sim: carrySim(x.sim.module, x.record.sim, t, x.ex.time.loop, x.record.rate, values, x.ex.sim.box.size)});
+            },
+        });
+        const feet = typeof env.position === 'function' ? env.position() : null;
+        x.group.getWorldPosition(goalAt);
+        if (feet && Math.hypot(feet[0] - goalAt.x, feet[2] - goalAt.z) > GOAL_FAR + Math.max(x.ex.size[0], x.ex.size[2]) / 2) {
+            return;
+        }
+        x.goals.step((id) => {
+            if (x.simout && typeof x.simout[id] === 'number') {
+                return x.simout[id];
+            }
+            const i = x.ex.sim.params.findIndex((p) => p.id === id);
+            return i < 0 ? undefined : x.record.sim.values[i];
+        }, !!x.held, now);
     };
 
     /**
@@ -2521,6 +2570,7 @@ export const createExhibits = (THREE, env) => {
             exhibits.forEach((x) => {
                 showMarks(x);
                 tick(x, now);
+                stepGoals(x, now);
                 if (x.strip) {
                     x.strip.setVisible(xr, x.record.rate !== 0);
                 }

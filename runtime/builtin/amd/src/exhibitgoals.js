@@ -1,0 +1,113 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * Goals of a placed exhibit: what its machine is to show ("a quarter and a half, both cut in four"), set in the room
+ * (scene_validator validate_goals()). One after the other; each counts when all it asks for has been so for a moment and no
+ * handle is in anybody's hand here, not when a value is only passed on the way.
+ *
+ * @module     vrroomruntime_builtin/exhibitgoals
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+/** @var {number} How far off a value still counts, when a goal does not say (rounding, not leniency). */
+export const WITHIN = 0.001;
+
+/** @var {number} How long (s) it must stay so, when a goal does not say. */
+export const HOLD = 1;
+
+/** @var {number} How long (s) what the last goal asked for stands to be looked at, before the machine is set for the next. */
+export const LOOK = 4;
+
+/**
+ * Whether one thing a goal asks for is so.
+ *
+ * @param {Object} want {of, is, within} or {of, min, max}
+ * @param {number|undefined} value What the machine shows for want.of.
+ * @returns {boolean}
+ */
+export const holds = (want, value) => {
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+        return false;
+    }
+    if (typeof want.is === 'number') {
+        // The last bit of a sum of decimals (0.1 + 0.2) must not decide.
+        return Math.abs(value - want.is) <= (typeof want.within === 'number' ? want.within : WITHIN) + 1e-9;
+    }
+    return (typeof want.min !== 'number' || value >= want.min - 1e-9) && (typeof want.max !== 'number' || value <= want.max + 1e-9);
+};
+
+/**
+ * Follow a placed exhibit's goals.
+ *
+ * @param {Object[]} goals The exhibit's goals, in their order.
+ * @param {Object} env {done(id) → whether that goal was reached before (an earlier visit), reached(id): it is reached now,
+ *     put(values): set the machine so (a goal's set: what it begins with), untouched() → whether it still stands as the room
+ *     opened it}
+ * @returns {Object} {step(valueOf, held, now): once a frame, current() → the goal waited for, or null}
+ */
+export const createGoals = (goals, env) => {
+    const list = Array.isArray(goals) ? goals.filter((g) => g && Array.isArray(g.when) && g.when.length) : [];
+    let at = 0;
+    while (at < list.length && env.done(list[at].id)) {
+        at++;
+    }
+    // A machine that stands there already as the next goal wants it has not been moved: it must be otherwise once.
+    let armed = false;
+    let since = null;
+    // What the next goal begins with is put once, as it becomes the open one; and in a page opened again, whose machine is new.
+    let begins = at > 0 && list[at] && list[at].set && env.untouched() ? -Infinity : null;
+    return {
+        current: () => list[at] || null,
+        /**
+         * @param {Function} valueOf (id) → the machine's value now, or undefined
+         * @param {boolean} held Whether a handle is held.
+         * @param {number} now Milliseconds.
+         */
+        step(valueOf, held, now) {
+            const goal = list[at];
+            if (!goal) {
+                return;
+            }
+            if (begins !== null) {
+                if (!held && now >= begins) {
+                    begins = null;
+                    env.put(goal.set);
+                }
+                return;
+            }
+            // "One bar at 0.6, the other at 0.45": the other way round is as right (or: more lists like when).
+            const ways = [goal.when].concat(Array.isArray(goal.or) ? goal.or : []);
+            if (!ways.some((way) => way.every((want) => holds(want, valueOf(want.of))))) {
+                armed = true;
+                since = null;
+                return;
+            }
+            if (!armed || held) {
+                since = null;
+                return;
+            }
+            since = since === null ? now : since;
+            if (now - since >= (typeof goal.hold === 'number' ? goal.hold : HOLD) * 1000) {
+                at++;
+                armed = false;
+                since = null;
+                begins = list[at] && list[at].set ? now + LOOK * 1000 : null;
+                env.reached(goal.id);
+            }
+        },
+    };
+};

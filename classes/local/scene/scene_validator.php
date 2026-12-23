@@ -101,6 +101,18 @@ final class scene_validator {
     /** @var string[] The tools of an exhibit a teacher can offer or not (slice 2; cutaway, x-ray, explode come later). */
     public const EXHIBIT_TOOLS = ['parts', 'layers', 'time', 'cut', 'xray', 'explode', 'readouts', 'inside'];
 
+    /** @var int Most goals a placed exhibit has. */
+    public const MAX_GOALS = 12;
+
+    /** @var int Most things one goal asks for. */
+    public const MAX_GOAL_WHEN = 6;
+
+    /** @var int Most other ways to reach a goal. */
+    public const MAX_GOAL_OR = 4;
+
+    /** @var int Longest a goal must stay so to count (s). */
+    public const MAX_GOAL_HOLD = 10;
+
     /** @var float Highest plinth an exhibit may stand on (m). */
     public const MAX_PLINTH = 2.0;
 
@@ -826,6 +838,103 @@ final class scene_validator {
     }
 
     /**
+     * Check the goals set for a placed exhibit: what its simulation is to show, one goal after the other (the page's
+     * exhibitgoals.js). A goal: {id, when: [{of (a parameter's or an output's id), is, within?} or {of, min?, max?}, ...],
+     * or? (more lists like when: any of them will do), hold? (s), set? ({parameter id: number}, what the machine is set to
+     * as the goal becomes the open one)}. Whether the
+     * simulation has those names is checked against the exhibit as the room is saved (exhibit_view::goal_fault()).
+     *
+     * @param array $item The interactable.
+     * @param string $where Its place, for the errors.
+     * @param string[] $errors Errors, appended to.
+     */
+    private static function validate_goals(array $item, string $where, array &$errors): void {
+        if (!array_key_exists('goals', $item)) {
+            return;
+        }
+        $goals = $item['goals'];
+        if (!is_array($goals) || !array_is_list($goals) || count($goals) > self::MAX_GOALS) {
+            $errors[] = get_string('scenecheck_goals_list', 'mod_vrroom', (object)['where' => $where, 'max' => self::MAX_GOALS]);
+            return;
+        }
+        $ids = [];
+        foreach ($goals as $n => $goal) {
+            $at = "{$where}.goals[{$n}]";
+            $id = is_array($goal) ? ($goal['id'] ?? null) : null;
+            if (!is_string($id) || !preg_match('/^[a-z0-9]([a-z0-9-]{0,18}[a-z0-9])?$/D', $id) || isset($ids[$id])) {
+                $errors[] = get_string('scenecheck_goal_id', 'mod_vrroom', $at);
+                continue;
+            }
+            $ids[$id] = true;
+            $hold = $goal['hold'] ?? 1;
+            if (!self::is_number($hold) || $hold < 0 || $hold > self::MAX_GOAL_HOLD) {
+                $a = (object)['where' => $at, 'max' => self::MAX_GOAL_HOLD];
+                $errors[] = get_string('scenecheck_goal_hold', 'mod_vrroom', $a);
+            }
+            $set = $goal['set'] ?? [];
+            if (
+                !is_array($set) || (array_is_list($set) && $set !== [])
+                    || count($set) > \mod_vrroom\local\sim\registry::MAX_PARAMS
+                    || array_filter(array_keys($set), fn($k) => !preg_match('/^[a-z][a-z0-9]{0,29}$/D', (string)$k))
+                    || array_filter($set, fn($v) => !self::is_number($v) || abs($v) > 1e6)
+            ) {
+                $errors[] = get_string('scenecheck_goal_set', 'mod_vrroom', $at);
+            }
+            $or = $goal['or'] ?? [];
+            if (!is_array($or) || !array_is_list($or) || count($or) > self::MAX_GOAL_OR) {
+                $errors[] = get_string('scenecheck_goal_or', 'mod_vrroom', (object)['where' => $at, 'max' => self::MAX_GOAL_OR]);
+                $or = [];
+            }
+            self::validate_goal_way($goal['when'] ?? null, "{$at}.when", $errors);
+            foreach ($or as $k => $way) {
+                self::validate_goal_way($way, "{$at}.or[{$k}]", $errors);
+            }
+        }
+    }
+
+    /**
+     * Check one way to reach a goal: all the things it asks for together.
+     *
+     * @param mixed $way The list.
+     * @param string $where Its place, for the errors.
+     * @param string[] $errors Errors, appended to.
+     */
+    private static function validate_goal_way($way, string $where, array &$errors): void {
+        if (!is_array($way) || !array_is_list($way) || !$way || count($way) > self::MAX_GOAL_WHEN) {
+            $errors[] = get_string('scenecheck_goal_when', 'mod_vrroom', (object)['where' => $where, 'max' => self::MAX_GOAL_WHEN]);
+            return;
+        }
+        foreach ($way as $k => $want) {
+            if (!is_array($want) || !self::is_goal_value($want)) {
+                $errors[] = get_string('scenecheck_goal_value', 'mod_vrroom', "{$where}[{$k}]");
+            }
+        }
+    }
+
+    /**
+     * Whether one thing a goal asks for is well formed: {of, is, within?}, or {of} with min, max or both.
+     *
+     * @param array $want The entry.
+     * @return bool
+     */
+    private static function is_goal_value(array $want): bool {
+        $of = $want['of'] ?? null;
+        if (!is_string($of) || !preg_match('/^[a-z][a-z0-9_]{0,29}$/D', $of)) {
+            return false;
+        }
+        foreach (['is', 'within', 'min', 'max'] as $key) {
+            if (array_key_exists($key, $want) && (!self::is_number($want[$key]) || abs($want[$key]) > 1e6)) {
+                return false;
+            }
+        }
+        if (array_key_exists('is', $want)) {
+            return !isset($want['min']) && !isset($want['max']) && ($want['within'] ?? 0) >= 0;
+        }
+        return !isset($want['within']) && (isset($want['min']) || isset($want['max']))
+            && ($want['min'] ?? -INF) <= ($want['max'] ?? INF);
+    }
+
+    /**
      * Check an exhibit item: its package (pkg<id>; whether that package is the activity's is checked when the room is
      * saved and launched) and the teacher's choices for it: which tools students have, the state it opens in, and
      * whether students may stop following the presenter.
@@ -848,6 +957,7 @@ final class scene_validator {
         } else if (!is_string($item['package'] ?? null) || preg_match(self::PACKAGE_PATTERN, $item['package']) !== 1) {
             $errors[] = get_string('scenecheck_package_name_exhibit_package', 'mod_vrroom', $where);
         }
+        self::validate_goals($item, $where, $errors);
         // The teacher's choices (amendment b): which tools students have, the state it opens in, following.
         $tools = $item['tools'] ?? [];
         if (!is_array($tools) || array_is_list($tools) && $tools !== []) {

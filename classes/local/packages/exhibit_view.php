@@ -212,6 +212,63 @@ final class exhibit_view {
     }
 
     /**
+     * Every event id an exhibit placed in a room can send: its package's or its simulation module's (event_ids()), and one
+     * for each goal set for it there (scene_validator validate_goals()).
+     *
+     * @param array $item The placed exhibit (an interactable of kind exhibit).
+     * @param int $vrroomid The activity, whose packages may be used.
+     * @return string[]
+     */
+    public static function placed_event_ids(array $item, int $vrroomid): array {
+        $itemid = (string)($item['id'] ?? '');
+        if (is_string($item['builtin'] ?? null)) {
+            $described = self::describe_builtin($item['builtin'], $item['variant'] ?? null);
+            $ids = $described ? self::event_ids($itemid, ['exhibit' => $described]) : [];
+        } else {
+            $row = self::package_of($item['package'] ?? null, $vrroomid);
+            $ids = $row ? self::event_ids($itemid, $row->data) : [];
+        }
+        if (!$ids) {
+            return [];
+        }
+        foreach (is_array($item['goals'] ?? null) ? $item['goals'] : [] as $goal) {
+            if (is_string($goal['id'] ?? null)) {
+                $ids[] = self::event_id($itemid, 'goal', $goal['id']);
+            }
+        }
+        return $ids;
+    }
+
+    /**
+     * The first thing a placed exhibit's goals name that its simulation does not have, or set outside its limits.
+     *
+     * @param array $item The placed exhibit, checked by scene_validator.
+     * @param array $described describe() or describe_builtin() of it.
+     * @return string|null e.g. "g2: slices"; null when all is well (or this site cannot tell: the simulation is missing).
+     */
+    public static function goal_fault(array $item, array $described): ?string {
+        $sim = $described['sim'] ?? null;
+        if (empty($item['goals']) || ($sim && !$sim['available'])) {
+            return null;
+        }
+        $params = array_column($sim['params'] ?? [], null, 'id');
+        $known = array_merge(array_keys($params), array_column($sim['outputs'] ?? [], 'id'));
+        foreach ($item['goals'] as $goal) {
+            foreach (array_merge($goal['when'], ...($goal['or'] ?? [])) as $want) {
+                if (!in_array($want['of'], $known, true)) {
+                    return "{$goal['id']}: {$want['of']}";
+                }
+            }
+            foreach ($goal['set'] ?? [] as $id => $value) {
+                if (!isset($params[$id]) || $value < $params[$id]['min'] || $value > $params[$id]['max']) {
+                    return "{$goal['id']}: {$id}";
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
      * The id of going inside an exhibit: <exhibit>-inside (an exhibit id is at most 64 - 7 characters long: the scene
      * validator's item ids are x- and a UUID).
      *
@@ -228,7 +285,7 @@ final class exhibit_view {
      * limit). mod_vrroom's viewer (vrroomruntime_builtin/exhibit) makes the same ids.
      *
      * @param string $itemid The placed exhibit's id.
-     * @param string $what part, marker, readout or ride.
+     * @param string $what part, marker, readout, ride or goal.
      * @param string $name The part's node, the marker's, the readout's or the ride's id.
      * @return string
      */

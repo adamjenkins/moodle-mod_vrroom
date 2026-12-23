@@ -735,23 +735,10 @@ final class editor_manager {
             }
             foreach ($scene['interactables'] ?? [] as $item) {
                 $interactables[(string)$item['id']] = (string)($item['kind'] ?? '');
-                // An exhibit's parts and marked moments are things a task can name ("look at the outlet valve").
-                if (
-                    ($item['kind'] ?? '') === 'exhibit' && is_string($item['package'] ?? null)
-                        && preg_match(scene_validator::PACKAGE_PATTERN, $item['package'])
-                ) {
-                    // Only a package this activity may use (its own, or the site library's): never another's by its id.
-                    $row = \mod_vrroom\local\packages\exhibit_view::package_of($item['package'], $vrroomid);
-                    foreach (
-                        $row ? \mod_vrroom\local\packages\exhibit_view::event_ids(
-                            (string)$item['id'],
-                            $row->data
-                        ) : [] as $eventid
-                    ) {
-                        $interactables[$eventid] = $interactables[$eventid] ?? 'exhibitpart';
-                    }
-                } else if (($item['kind'] ?? '') === 'exhibit' && is_string($item['builtin'] ?? null)) {
-                    foreach (self::builtin_event_ids((string)$item['id'], $item['builtin'], $item['variant'] ?? null) as $eventid) {
+                // An exhibit's parts, marked moments and goals are things a task can name ("look at the outlet valve").
+                // Only a package this activity may use (its own, or the site library's): never another's by its id.
+                if (($item['kind'] ?? '') === 'exhibit') {
+                    foreach (\mod_vrroom\local\packages\exhibit_view::placed_event_ids($item, (int)$vrroomid) as $eventid) {
                         $interactables[$eventid] = $interactables[$eventid] ?? 'exhibitpart';
                     }
                 }
@@ -1627,6 +1614,24 @@ final class editor_manager {
     }
 
     /**
+     * Refuse a placed exhibit whose goals ask for something its simulation does not have.
+     *
+     * @param array $item The placed exhibit.
+     * @param array|null $described What it is (exhibit_view::describe()), null when this site does not have it.
+     */
+    private static function check_goals(array $item, ?array $described): void {
+        $fault = $described ? \mod_vrroom\local\packages\exhibit_view::goal_fault($item, $described) : null;
+        if ($fault !== null) {
+            throw new \moodle_exception(
+                'erroreditorgoal',
+                'mod_vrroom',
+                '',
+                (object)['exhibit' => s((string)($item['name'] ?? $item['id'] ?? '')), 'goal' => s($fault)]
+            );
+        }
+    }
+
+    /**
      * Copy every site-library room package a document's rooms use into the activity, and point the rooms at the copy.
      *
      * @param array $document The editor document (changed).
@@ -1638,8 +1643,15 @@ final class editor_manager {
         foreach ($document['scenes'] ?? [] as $i => $scene) {
             // Exhibits of the library placed in the room: the activity's own copy too.
             foreach (is_array($scene) && is_array($scene['interactables'] ?? null) ? $scene['interactables'] : [] as $j => $item) {
-                if (!is_array($item) || ($item['kind'] ?? null) !== 'exhibit' || array_key_exists('builtin', $item)) {
+                if (!is_array($item) || ($item['kind'] ?? null) !== 'exhibit') {
+                    continue;
+                }
+                if (array_key_exists('builtin', $item)) {
                     // A room's own exhibit (builtin) has no package to copy.
+                    self::check_goals(
+                        $item,
+                        \mod_vrroom\local\packages\exhibit_view::describe_builtin((string)$item['builtin'], $item['variant'] ?? null)
+                    );
                     continue;
                 }
                 $row = \mod_vrroom\local\packages\exhibit_view::package_of($item['package'] ?? null, $vrroomid);
@@ -1652,6 +1664,7 @@ final class editor_manager {
                         s((string)($item['name'] ?? $item['id'] ?? ''))
                     );
                 }
+                self::check_goals($item, empty($item['goals']) ? null : \mod_vrroom\local\packages\exhibit_view::describe($row));
                 if ((int)$row->vrroomid === 0) {
                     $copy = package_store::copy_to_activity((int)$row->id, $vrroomid, $context);
                     $document['scenes'][$i]['interactables'][$j]['package'] = environment_registry::PACKAGE_PREFIX . $copy;

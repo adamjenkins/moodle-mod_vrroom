@@ -458,10 +458,10 @@ class handler extends \core_xapi\handler {
                         if (isset($item['id'])) {
                             $entry['objects'][(string)$item['id']] = true;
                         }
-                        // An exhibit: <id>-part-<node> for a part looked at, <id>-marker-<id> for a moment reached.
+                        // An exhibit: <id>-part-<node> for a part looked at, <id>-marker-<id> for a moment reached,
+                        // <id>-goal-<id> for a goal set for it in this room.
                         if (($item['kind'] ?? '') === 'exhibit' && isset($item['id'])) {
-                            $row = exhibit_view::package_of($item['package'] ?? null, $vrroomid);
-                            foreach ($row ? exhibit_view::event_ids((string)$item['id'], $row->data) : [] as $eventid) {
+                            foreach (exhibit_view::placed_event_ids($item, (int)$vrroomid) as $eventid) {
                                 $entry['objects'][$eventid] = true;
                             }
                         }

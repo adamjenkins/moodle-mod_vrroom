@@ -260,6 +260,79 @@ final class exhibit_test extends \advanced_testcase {
     }
 
     /**
+     * Goals set for a placed exhibit: their form.
+     *
+     * @covers \mod_vrroom\local\scene\scene_validator
+     */
+    public function test_goals_are_checked(): void {
+        $this->resetAfterTest();
+        $errors = function ($goals): array {
+            $scene = ['id' => 'scene1', 'name' => 'Fair', 'environment' => ['type' => 'preset', 'preset' => 'hall'],
+                'spawn' => [['id' => 's1', 'position' => [0, 0, 0], 'yaw' => 0]],
+                'interactables' => [['id' => 'gas', 'kind' => 'exhibit', 'builtin' => 'particles', 'name' => 'Gas',
+                'position' => [0, 0, 0], 'goals' => $goals]]];
+            return array_values(array_filter(scene_validator::validate($scene), fn($e) => str_contains($e, 'interactables')));
+        };
+        $goal = ['id' => 'g1', 'when' => [['of' => 'temperature', 'is' => 300, 'within' => 5], ['of' => 'pressure', 'min' => 2]],
+            'hold' => 2, 'set' => ['temperature' => 200]];
+        $this->assertSame([], $errors([$goal, ['id' => 'g2', 'or' => [$goal['when']]] + $goal]));
+        $this->assertSame([], $errors([]));
+        $wrong = [
+            'list' => ['a' => $goal],
+            'too many' => array_map(fn($n) => ['id' => "g{$n}"] + $goal, range(1, scene_validator::MAX_GOALS + 1)),
+            'same id twice' => [$goal, $goal],
+            'id with a dot' => [['id' => 'g.1'] + $goal],
+            'hold' => [['hold' => -1] + $goal],
+            'nothing asked' => [['when' => []] + $goal],
+            'no number' => [['when' => [['of' => 'pressure', 'is' => '2']]] + $goal],
+            'a number and a range' => [['when' => [['of' => 'pressure', 'is' => 2, 'max' => 3]]] + $goal],
+            'range upside down' => [['when' => [['of' => 'pressure', 'min' => 3, 'max' => 2]]] + $goal],
+            'nothing compared' => [['when' => [['of' => 'pressure']]] + $goal],
+            'set' => [['set' => ['temperature' => 'hot']] + $goal],
+            'or, not a list of lists' => [['or' => $goal['when'][0]] + $goal],
+            'an empty other way' => [['or' => [[]]] + $goal],
+        ];
+        foreach ($wrong as $what => $goals) {
+            $this->assertCount(1, $errors($goals), $what);
+        }
+    }
+
+    /**
+     * What a placed exhibit can send: its own events and one for each goal, a room's own machine too; and what a goal may name.
+     *
+     * @covers \mod_vrroom\local\packages\exhibit_view
+     */
+    public function test_goals_of_a_placed_exhibit(): void {
+        $this->resetAfterTest();
+        $item = ['id' => 'gas', 'kind' => 'exhibit', 'builtin' => 'particles', 'goals' => [
+            ['id' => 'g1', 'when' => [['of' => 'temperature', 'is' => 300], ['of' => 'pressure', 'min' => 2]]],
+            ['id' => 'warm-again', 'when' => [['of' => 'temperature', 'is' => 400]], 'set' => ['temperature' => 200]]]];
+        $described = exhibit_view::describe_builtin('particles');
+        if ($described === null) {
+            // The module brings no exhibit of its own: nothing of that name can be placed, so nothing can be sent.
+            $this->assertSame([], exhibit_view::placed_event_ids($item, 0));
+            $item['builtin'] = 'orrery';
+            $described = exhibit_view::describe_builtin('orrery');
+        }
+        $ids = exhibit_view::placed_event_ids($item, 0);
+        $this->assertContains('gas', $ids);
+        $this->assertContains('gas-goal-g1', $ids);
+        $this->assertContains('gas-goal-warm-again', $ids);
+        $this->assertNotContains('gas-goal-g2', $ids);
+
+        $sim = $described['sim'];
+        $param = $sim['params'][0];
+        $goals = [['id' => 'g1', 'when' => [['of' => $param['id'], 'is' => $param['min']]],
+            'set' => [$param['id'] => $param['max']]]];
+        $this->assertNull(exhibit_view::goal_fault(['goals' => $goals] + $item, $described));
+        $goals[0]['set'][$param['id']] = $param['max'] + 1;
+        $this->assertSame("g1: {$param['id']}", exhibit_view::goal_fault(['goals' => $goals] + $item, $described));
+        $goals[0]['set'] = [];
+        $goals[0]['or'] = [[['of' => 'slices', 'is' => 3]]];
+        $this->assertSame('g1: slices', exhibit_view::goal_fault(['goals' => $goals] + $item, $described));
+    }
+
+    /**
      * Ranges nothing in VR room needs are advice, not refusals (owner's rule on limits, 2026-12-05): a tiny exhibit, a
      * very short loop, more than 8 speeds, more than one cut plane, a part exploded far, a fast ride and an inside shown
      * smaller. What the live state cannot carry is still refused: a size over 20 m, a loop over an hour, a speed over 16.
