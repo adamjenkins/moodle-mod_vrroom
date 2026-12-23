@@ -93,7 +93,7 @@ export const APPEARANCE = Object.freeze({
     hair: describe([
         ['none', ['none']],
         ['cropped', ['buzz', 'crew', 'fade', 'curltop', 'mohawk']],
-        ['short', ['short', 'sidepart', 'quiff', 'slicked', 'undercut', 'pixie']],
+        ['short', ['short', 'sidepart', 'quiff', 'slicked', 'undercut', 'pixie', 'shaggy']],
         ['age', ['receding', 'thinning', 'balding']],
         ['medium', ['bob', 'curlybob', 'bangs', 'shoulder', 'mullet', 'curly']],
         ['long', ['long', 'longwavy', 'longcurly', 'halfup']],
@@ -145,12 +145,12 @@ export const BEARD_LAYERS = Object.freeze({
 export const HAT_FIT = Object.freeze({
     afro: 1.25, bob: 1.04, sidepart: 1.04, curly: 1.06, curlybob: 1.1, longcurly: 1.08, coily: 1.04, locs: 1.04,
     twists: 1.05, boxbraids: 1.03, 'long': 1.02, longwavy: 1.03, shoulder: 1.03, bangs: 1.03, halfup: 1.02,
-    pixie: 1.02, afropuff: 1.02, highpuff: 1.02, bantu: 1.02, quiff: 1.02,
+    pixie: 1.02, shaggy: 1.06, afropuff: 1.02, highpuff: 1.02, bantu: 1.02, quiff: 1.02,
 });
 
 /** Hair styles that cover the ears. */
 export const COVERS_EARS = Object.freeze(['long', 'bob', 'afro', 'curly', 'curlybob', 'bangs', 'shoulder', 'longwavy',
-    'longcurly', 'halfup', 'boxbraids', 'locs', 'twists']);
+    'longcurly', 'halfup', 'boxbraids', 'locs', 'twists', 'shaggy']);
 
 /** Where the ears are round the head (azimuth from the front, radians; the first version's ears). */
 const EAR_AZIMUTH = PI * 0.52;
@@ -1122,6 +1122,47 @@ const STYLES = {
         shell(ctx, {cols: 54, rows: 11, ridge: 0.008, ridges: 18, sweep: -0.6, pole: [0.15, 0.97, 0.15],
             line: (a) => line(a) + PI * 0.035 * Math.max(0, Math.sin(a * 9)) ** 2,
             lift: (a, th, f) => 1.075 - 0.04 * Math.pow(f, 2.5)});
+    },
+    /**
+     * Shaggy: a short cut months grown out: two uneven layers, falling into the forehead, over the tops of the ears and down
+     * the nape, two tufts standing off the crown.
+     *
+     * @param {Object} ctx Hair context.
+     */
+    shaggy: (ctx) => {
+        const line = edge([[0, 0.355], [0.08, 0.375], [0.16, 0.37], [0.23, 0.41], [0.29, 0.5], [0.36, 0.565], [0.44, 0.59],
+            [0.52, 0.62], [0.7, 0.68], [1, 0.71]], [[0, 0.36], [0.08, 0.335], [0.16, 0.345], [0.23, 0.4], [0.29, 0.49],
+            [0.36, 0.56], [0.44, 0.585], [0.52, 0.62], [0.7, 0.68], [1, 0.71]]);
+        // Points of uneven length: broad ones with smaller ones between them, leaning to one side.
+        const point = (x) => {
+            const f = x - Math.floor(x);
+            return f < 0.62 ? f / 0.62 : (1 - f) / 0.38;
+        };
+        const ends = (a, seed, count) => {
+            const x = (a / PI + 1) / 2 * count + seed;
+            const long = 0.55 + 0.45 * hash(Math.floor(x) % count + seed * 7);
+            return long * point(x);
+        };
+        // The longer hair underneath, then the layer cut shorter over it.
+        shell(ctx, {cols: 84, rows: 5, start: PI * 0.3, overears: true, ridge: 0.008, ridges: 24,
+            sweep: 0.35, pole: [-0.12, 0.98, 0.16],
+            line: (a) => line(a) - PI * 0.035 + PI * 0.09 * ends(a, 0.3, 17), lift: (a, th, f) => 1.09 - 0.03 * f * f,
+            shade: (p, f) => 0.9 - 0.08 * f});
+        shell(ctx, {cols: 78, rows: 9, overears: true, ridge: 0.014, ridges: 16, sweep: 0.6, pole: [-0.12, 0.98, 0.16],
+            line: (a) => line(a) * (0.84 - 0.08 * Math.abs(a) / PI) - PI * 0.02 + PI * 0.12 * ends(a, 0.75, 13),
+            lift: (a, th, f) => 1.15 - 0.03 * f * f + 0.018 * Math.sin(a * 5 + 1) * smooth(PI * 0.08, PI * 0.25, th),
+            shade: (p, f) => 1.06 - 0.04 * f});
+        if (ctx.hat) {
+            return;
+        }
+        // Two that will not lie down.
+        [[0.8, 0.1, 0.5], [-0.85, 0.15, -0.3]].forEach(([at, th, lean], k) => {
+            const d = dirOf(PI * at, PI * th);
+            const base = ctx.sp(d, 1.12);
+            const tip = V.add(base, V.mul(V.norm(V.add(V.mul(d, 0.7), [lean, -0.1, 1])), 0.03));
+            tube(ctx, [base, V.add(V.lerp(base, tip, 0.5), V.mul(d, 0.007)), tip], (f) => 0.01 * (1 - f) + 0.0008,
+                {sides: 4, seed: k + 30, shade: () => 1});
+        });
     },
     /**
      * Curly top: faded sides and a mass of tight curls on top.

@@ -343,7 +343,7 @@ const HANDS = Object.freeze({
     calipers: {down: 0.5, out: 0.0, beyond: 0.16, facing: [-0.35, 0.05, -1], palm: Math.PI * 0.4, grip: 0.75},
     pipe: {down: 0.42, out: -0.03, beyond: 0.13, facing: [-0.45, 0.1, -1], palm: Math.PI * 0.55, grip: 0.7},
     chopsticks: {down: 0.5, out: 0.02, beyond: 0.15, facing: [-0.3, 0, -1], palm: Math.PI * 0.35, grip: 0.8},
-    cloth: {down: 0.94, out: 0.1, beyond: null, facing: [0, -1, -0.02], palm: Math.PI / 2, grip: 0.95},
+    cloth: {down: 0.94, out: 0.13, beyond: null, facing: [0, -1, -0.02], palm: Math.PI / 2, grip: 0.95},
     satchel: {down: 0.94, out: 0.14, beyond: null, facing: [0, -1, -0.02], palm: Math.PI / 2, grip: 0.95},
     tophat: {down: 0.94, out: 0.075, beyond: null, facing: [0, -1, -0.02], palm: Math.PI / 2, grip: 0.5},
     pen: {down: 0.5, out: 0.02, beyond: 0.15, facing: [-0.35, 0.05, -1], palm: Math.PI * 0.42, grip: 0.8},
