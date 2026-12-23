@@ -57,6 +57,17 @@ export const holds = (want, value) => {
 };
 
 /**
+ * Whether a machine shows what a goal asks for: all of it together, in one of its ways ("one bar at 0.6, the other at 0.45": the
+ * other way round is as right).
+ *
+ * @param {Object} goal {when, or}
+ * @param {Function} valueOf (id) → the machine's value now, or undefined
+ * @returns {boolean}
+ */
+const isRight = (goal, valueOf) => [goal.when].concat(Array.isArray(goal.or) ? goal.or : [])
+    .some((way) => way.every((want) => holds(want, valueOf(want.of))));
+
+/**
  * Follow a placed exhibit's goals.
  *
  * @param {Object[]} goals The exhibit's goals, in their order.
@@ -76,24 +87,27 @@ export const createGoals = (goals, env) => {
     // A machine that stands there already as the next goal wants it has not been moved: it must be otherwise once.
     let armed = false;
     let since = null;
-    // What the next goal begins with is put once, as it becomes the open one; and in a page opened again, whose machine is new.
+    // When the machine is set to what the open goal begins with (its set), or null: once, a while after the goal before; as its
+    // job is given; and in a page opened again, whose machine is new.
+    let begins = at > 0 && list[at] && list[at].set && env.untouched() ? -Infinity : null;
     // A goal that somebody asks for first (a job given in a talk) counts from then on; looked for twice a second.
     let asked = null;
     let lookedat = -Infinity;
+    const isAsked = (goal, valueOf, now) => {
+        if (goal.asked && asked !== goal.id && now - lookedat >= 500) {
+            lookedat = now;
+            if (env.asked(goal.asked)) {
+                asked = goal.id;
+                // What the job asks for stands there already: left as it is.
+                begins = goal.set && !isRight(goal, valueOf) ? now : null;
+            }
+        }
+        return (!goal.asked || asked === goal.id) && begins === null;
+    };
     // How long one has been at it (steps come only while they stand there), and when the hint is due.
     let tried = 0;
     let last = null;
     let due = null;
-    const isAsked = (goal, now) => {
-        if (!goal.asked || asked === goal.id) {
-            return true;
-        }
-        if (now - lookedat >= 500) {
-            lookedat = now;
-            asked = env.asked(goal.asked) ? goal.id : null;
-        }
-        return asked === goal.id;
-    };
     const helpAfter = (goal, now) => {
         tried += last === null ? 0 : Math.min(0.5, (now - last) / 1000);
         last = now;
@@ -104,7 +118,6 @@ export const createGoals = (goals, env) => {
             env.hint(hint.text, hint.by || '');
         }
     };
-    let begins = at > 0 && list[at] && list[at].set && env.untouched() ? -Infinity : null;
     return {
         current: () => list[at] || null,
         /**
@@ -124,17 +137,15 @@ export const createGoals = (goals, env) => {
                 }
                 return;
             }
-            // "One bar at 0.6, the other at 0.45": the other way round is as right (or: more lists like when).
-            const ways = [goal.when].concat(Array.isArray(goal.or) ? goal.or : []);
-            if (!ways.some((way) => way.every((want) => holds(want, valueOf(want.of))))) {
+            if (!isRight(goal, valueOf)) {
                 armed = true;
                 since = null;
-                if (isAsked(goal, now)) {
+                if (isAsked(goal, valueOf, now)) {
                     helpAfter(goal, now);
                 }
                 return;
             }
-            if (!armed || held || !isAsked(goal, now)) {
+            if (!armed || held || !isAsked(goal, valueOf, now)) {
                 since = null;
                 return;
             }

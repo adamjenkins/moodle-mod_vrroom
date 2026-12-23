@@ -74,7 +74,7 @@ export const shown = (v) => {
     if (v === null || !Number.isFinite(v)) {
         return '-';
     }
-    let digits = 2;
+    let digits = Math.abs(v) < 1 ? 3 : 2;
     if (Math.abs(v) >= 100) {
         digits = 0;
     } else if (Math.abs(v) >= 10) {

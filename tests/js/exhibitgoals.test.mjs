@@ -178,6 +178,38 @@ test('a job somebody has to give first: played freely before it nothing counts, 
     assert.deepEqual(log, ['g']);
 });
 
+test('what a goal begins with is put when its job is given, and not over what is right already', () => {
+    const run = (made) => {
+        let given = false;
+        let now = 0;
+        let values = {a: 0, take: 1};
+        const log = [];
+        const goals = createGoals([{id: 'g', when: [{of: 'a', is: 1}, {of: 'take', is: 0}], asked: 'pia-Job', set: {take: 0}}], {
+            done: () => false, reached: (id) => log.push(id), asked: () => given, hint: () => null, untouched: () => true,
+            put: (set) => {
+                log.push('put');
+                values = {...values, ...set};
+            }});
+        const wait = (seconds) => {
+            for (let t = 0; t < seconds - 1e-9; t += 0.05) {
+                now += 50;
+                goals.step((id) => values[id], false, now);
+            }
+        };
+        wait(2);
+        assert.deepEqual(log, [], 'played freely before');
+        values = {...values, ...made};
+        wait(1);
+        given = true;
+        wait(2);
+        values.a = 1;
+        wait(2);
+        return log;
+    };
+    assert.deepEqual(run({}), ['put', 'g']);
+    assert.deepEqual(run({a: 1, take: 0}), ['g']);
+});
+
 test('the hint: after a while at the machine without success, again later, not for one who walked away, and new for each goal', () => {
     const log = [];
     let now = 0;

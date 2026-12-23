@@ -125,7 +125,7 @@ test('a readout is read off its table at the moment, linearly between rows (slic
 test('a readout is shown with at most three figures, and its dial spans round numbers', () => {
     assert.equal(shown(240), '240');
     assert.equal(shown(61.333), '61.3');
-    assert.equal(shown(0.125), '0.13');
+    assert.equal(shown(0.125), '0.125');
     assert.equal(shown(null), '-');
     assert.deepEqual(rangeOf(PRESSURE), [0, 300]);
     assert.deepEqual(rangeOf([[0, 5], [1, 5]]), [5, 6]);
