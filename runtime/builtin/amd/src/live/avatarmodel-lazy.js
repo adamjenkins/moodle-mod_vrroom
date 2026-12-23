@@ -5379,7 +5379,7 @@ export const createAvatar = (THREE, appearance, options) => {
         const lift = bodyPoint([(hips[0][0] + hips[1][0]) / 2, (hips[0][1] + hips[1][1]) / 2,
             (hips[0][2] + hips[1][2]) / 2], legyaw, [sign * (0.035 + (Number(spot.x) || 0)),
             LEG.thighradius * lap.thick * 0.85 + LAP_HAND.above + (Number(spot.above) || 0) +
-                (wearsSkirt() ? LAP_HAND.skirt : 0), 0]);
+                (wears(WARDROBE.LAPS) ? LAP_HAND.skirt : 0), 0]);
         const dir = [0, 1, 2].map((i) => (knees[0][i] + knees[1][i] - hips[0][i] - hips[1][i]) / 2);
         const along = lap.within(lift, dir, Number(spot.along) || 0.5);
         return {at: [0, 1, 2].map((i) => lift[i] + dir[i] * along), pitch: -0.04, roll: 0.05};
@@ -5399,7 +5399,7 @@ export const createAvatar = (THREE, appearance, options) => {
         const hip = lap.hipAt(side);
         const knee = seatedKnee(hip, legyaw, side, p.legs[side]);
         const top = bodyPoint(hip, legyaw, [sign * (Number(spot.out) || 0), LEG.thighradius * lap.thick + LAP_HAND.above +
-            (wearsSkirt() ? LAP_HAND.skirt : 0), 0]);
+            (wears(WARDROBE.LAPS) ? LAP_HAND.skirt : 0), 0]);
         const dir = [knee[0] - hip[0], knee[1] - hip[1], knee[2] - hip[2]];
         const along = lap.within(top, dir, Number(spot.along) || 0.6);
         return {at: [0, 1, 2].map((i) => top[i] + dir[i] * along), pitch: LAP_HAND.pitch, roll: Number(spot.roll) || 0};
@@ -7544,7 +7544,7 @@ export const createAvatar = (THREE, appearance, options) => {
         if (seatweight > 0 && lastseat) {
             // Its footprint too: a robe falls over a chair's edges (a bench, wide, has no sides; a back stops it).
             return {weight: seatweight, top: lastseat.position[1], at: [lastseat.position[0], lastseat.position[2]],
-                wide: lastseat.wide, back: lastseat.back, close: wearsSkirt()};
+                wide: lastseat.wide, back: lastseat.back, close: wears(WARDROBE.LAPS)};
         }
         if (actframe && actframe.floor > 0 && lastpose) {
             const spec = BODIES[bodyshape] || BODIES.capsule;

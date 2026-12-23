@@ -14,8 +14,8 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * Seated in a skirt the knees are together and the lap is as wide as the legs (2026-12-23: the knees were apart and the
- * cloth stood out at the lap's corners, so a seated dress looked like a table with its cloth on).
+ * Seated in a skirt the knees are together, and the lap of any skirt, tunic, apron or buttoned coat is as wide as the legs
+ * (2026-12-23: the knees were apart and the cloth stood out at the lap's corners, like a table with its cloth on).
  *
  * Run from the repository root: node --import ./tests/js/support/amd-names.mjs --test tests/js/avatarlap.test.mjs
  *
@@ -46,39 +46,39 @@ globalThis.performance.now = () => clock;
 /** How wide a lap may be on each body (m): the two thighs with their cloth and a little ease. */
 const WIDEST = {capsule: 0.52, slim: 0.49, broad: 0.6};
 
-for (const [body, widest] of Object.entries(WIDEST)) {
-    test(`a seated skirt's lap is as wide as the legs, on the ${body} body`, () => {
-        const wrong = [];
-        ['dress', 'skirt', 'dress1940', 'workdress', 'eveningdress', 'housekeeper', 'kappogi'].forEach((outfit) => {
-            const a = AM.createAvatar(THREE, {schema: 'vrroom-avatar/1', hands: 'natural', face: 'drawn', outfit, body},
-                {seed: 'x', mode: 'npc'});
-            a.setGround(0);
-            a.setIdle(true);
-            a.sit({position: [0, 0.45, 0], yaw: 0, wide: false, back: true, ground: 0, way: 'settled'});
-            for (let k = 0; k < 40; k++, clock += 33) {
-                a.setPose({h: [0, 1.24, 0, 0, 0, 0, 1], l: null, r: null}, '3d');
-                a.update(clock);
-            }
-            a.group.updateMatrixWorld(true);
-            const knees = [0, 1].map((side) => a.group.getObjectByName(`${['left', 'right'][side]}knee`))
-                .map((knee) => knee.getWorldPosition(new THREE.Vector3()));
-            const ahead = (knees[0].z + knees[1].z) / 2;
-            let [least, most] = [0, 0];
-            a.group.traverse((o) => {
-                const pos = o.isMesh && o.name === 'costumecloth' && o.geometry.attributes.position;
-                for (let i = 0; pos && i < pos.count; i++) {
-                    const p = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
-                    // The lap from half way along the thighs to the knees, at its top.
-                    if (p.z < ahead / 2 && p.z > ahead - 0.03 && p.y > knees[0].y) {
-                        [least, most] = [Math.min(least, p.x), Math.max(most, p.x)];
-                    }
+/** The same with the knees apart, as in an apron, a tunic or a buttoned coat (m). */
+const APART = {capsule: 0.61, slim: 0.57, broad: 0.69};
+
+for (const [body, outfit, widest] of Object.keys(WIDEST).flatMap((b) => [
+    ...['dress', 'skirt', 'dress1940', 'workdress', 'eveningdress', 'housekeeper', 'kappogi'].map((o) => [b, o, WIDEST[b]]),
+    ...['renaissancetunic', 'apprentice', 'cookapron', 'workapron', 'waiter', 'chef', 'kilt', 'overcoat', 'olduniform']
+        .map((o) => [b, o, APART[b]])])) {
+    test(`${outfit}: seated, the lap is as wide as the legs, on the ${body} body`, () => {
+        const a = AM.createAvatar(THREE, {schema: 'vrroom-avatar/1', hands: 'natural', face: 'drawn', outfit, body},
+            {seed: 'x', mode: 'npc'});
+        a.setGround(0);
+        a.setIdle(true);
+        a.sit({position: [0, 0.45, 0], yaw: 0, wide: false, back: true, ground: 0, way: 'settled'});
+        for (let k = 0; k < 40; k++, clock += 33) {
+            a.setPose({h: [0, 1.24, 0, 0, 0, 0, 1], l: null, r: null}, '3d');
+            a.update(clock);
+        }
+        a.group.updateMatrixWorld(true);
+        const knees = [0, 1].map((side) => a.group.getObjectByName(`${['left', 'right'][side]}knee`))
+            .map((knee) => knee.getWorldPosition(new THREE.Vector3()));
+        const ahead = (knees[0].z + knees[1].z) / 2;
+        let [least, most] = [0, 0];
+        a.group.traverse((o) => {
+            const pos = o.isMesh && o.name === 'costumecloth' && o.geometry.attributes.position;
+            for (let i = 0; pos && i < pos.count; i++) {
+                const p = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+                // The lap from half way along the thighs to the knees, at its top.
+                if (p.z < ahead / 2 && p.z > ahead - 0.03 && p.y > knees[0].y) {
+                    [least, most] = [Math.min(least, p.x), Math.max(most, p.x)];
                 }
-            });
-            if (most - least > widest) {
-                wrong.push(`${outfit}: lap ${(most - least).toFixed(2)} m`);
             }
-            a.dispose();
         });
-        assert.deepEqual(wrong, []);
+        assert.ok(most - least < widest, `the lap is ${(most - least).toFixed(2)} m wide`);
+        a.dispose();
     });
 }

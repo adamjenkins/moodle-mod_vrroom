@@ -88,6 +88,13 @@ export const COSTUMES = Object.freeze([
 export const SKIRTS = Object.freeze(['dress', 'skirt', 'housekeeper', 'eveningdress', 'workdress', 'dress1940', 'kappogi',
     'coat1940']);
 
+/**
+ * The costumes whose cloth lies over the lap no wider than the thighs, the hands on it (closeLap()): the skirts, tunics,
+ * buttoned coats and aprons.
+ */
+export const LAPS = Object.freeze([...SKIRTS, 'renaissancetunic', 'apprentice', 'olduniform', 'overcoat', 'workapron',
+    'labapron', 'cookapron', 'barista', 'waiter', 'chef', 'kilt', 'greekstudent', 'wintercoat', 'detective']);
+
 /** The costumes of times with wristwatches but no mobile phones. */
 const MIDCENTURY = ['suit1940', 'dress1940', 'tweed', 'coat1940', 'cookapron', 'kappogi', 'workjacket', 'showaschool'];
 
@@ -724,7 +731,7 @@ const spreadLap = (cols, ring) => {
 };
 
 /**
- * Seated in a skirt, the knees together: each column lies out only to where its line leaves the outline round both thighs.
+ * Seated in a skirt, a tunic or an apron (LAPS): each column lies out only to where its line leaves the outline round both thighs.
  * Its reach is how far they come in its direction, and out along the column that is beyond them at the lap's corners: the
  * lap was a table's top, half as wide again as the legs.
  *
@@ -1318,6 +1325,8 @@ const hangingCloth = (kit, material, spec) => {
             const tents = !spec.arc && (!open || spec.length <= CLOTH.hem);
             const snug = spec.length <= CLOTH.hem && !spec.opening && !spec.arc;
             const flare = snug ? 0 : spec.flare;
+            // How many columns there would be all round (an apron is a part of the ring).
+            const columnsround = spec.arc ? Math.round(segments * TAU / (spec.arc[1] - spec.arc[0])) : segments;
             const cols = Array.from({length: columns}, (_, i) => {
                 // Angle 0 is the front (-Z), growing towards the avatar's left; the opening is left out.
                 const angle = spec.arc ? spec.arc[0] + (spec.arc[1] - spec.arc[0]) * i / segments :
@@ -1407,7 +1416,7 @@ const hangingCloth = (kit, material, spec) => {
                             // in front of it and let through (the hanbok's shins came 82 mm out through its front, read as
                             // flaps; MAVR Overseer, 2026-12-15).
                             const legs = legsOut(samples, lap, y - hang / rings, dx, dz, hung,
-                                chairseat || state.seat.close ? segments : 0);
+                                chairseat || state.seat.close ? columnsround : 0);
                             radius = Math.max(radius, legs);
                             legfloor[r * columns + i] = legs;
                         }
