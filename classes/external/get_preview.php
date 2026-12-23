@@ -39,6 +39,7 @@ class get_preview extends external_api {
     public static function execute_parameters(): external_function_parameters {
         return new external_function_parameters([
             'cmid' => new external_value(PARAM_INT, 'Course module id'),
+            // Raw: JSON, decoded and checked whole before anything of it is used (editor_manager::draft()).
             'documentjson' => new external_value(
                 PARAM_RAW,
                 'Unsaved room editor document (vrroom-editdoc/1) to preview instead of what is stored; never stored',

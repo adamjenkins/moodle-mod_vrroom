@@ -43,6 +43,7 @@ class live_send extends external_api {
             'signals' => new external_multiple_structure(new external_single_structure([
                 'to' => new external_value(PARAM_ALPHANUM, 'Recipient peer id'),
                 'type' => new external_value(PARAM_ALPHA, 'description or candidates'),
+                // Raw: JSON for the other browser; room_manager::send() checks its size and shape and stores what it parsed.
                 'payload' => new external_value(PARAM_RAW, 'JSON text'),
             ]), 'Messages, at most ' . room_manager::MAX_SIGNALS_PER_CALL),
         ]);

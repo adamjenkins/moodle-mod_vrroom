@@ -50,6 +50,8 @@ class submit_question extends external_api {
         return new external_function_parameters([
             'attemptid' => new external_value(PARAM_INT, 'Attempt id'),
             'slot' => new external_value(PARAM_INT, 'Graph slot number'),
+            // Raw: the question engine's own field names and answers. usage::submit() keeps this slot's fields only, and the
+            // question type cleans each value (question_attempt::get_submitted_data()).
             'responses' => new external_multiple_structure(
                 new external_single_structure([
                     'name' => new external_value(PARAM_RAW, 'Form field name'),
