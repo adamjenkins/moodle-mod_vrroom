@@ -16,8 +16,8 @@
 /**
  * Machines for numbers: fractions, ratios, decimals and gears one turns by hand (simulation module with variants, one a machine).
  *
- * Each machine is a file of its own (machines/<variant>.js: PARAMS, OUTPUTS, measure(), limit(), create()), loaded when an exhibit
- * needs it. A machine keeps no state: what one sees follows from the parameters alone, so everybody sees the same.
+ * Each machine is a file of its own (machines/<variant>.js: PARAMS, OUTPUTS, measure(), limit(), rests(), create()), loaded when
+ * an exhibit needs it. A machine keeps no state: what one sees follows from the parameters alone, so everybody sees the same.
  *
  * @module     vrroomsim_numbers/sim
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -77,7 +77,8 @@ const limited = (machine, values, before) => {
  * A machine without the 3D room (the simulation contract's optional reader(): the list view works it by its settings).
  *
  * @param {Object} [options] {variant (which machine)}
- * @returns {Object} {outputs(acc, values), limit(values, before), ready (a Promise: the machine's file has come)}
+ * @returns {Object} {outputs(acc, values), limit(values, before), rests(values) (by the parameters' order: numbers, or null for one
+ *     that rests at its steps), ready (a Promise: the machine's file has come)}
  */
 export const reader = (options = {}) => {
     let machine = null;
@@ -94,6 +95,10 @@ export const reader = (options = {}) => {
     return {
         outputs: (acc, values) => (machine ? machine.measure(named(machine, values)) : {}),
         limit: (values, before) => (machine ? limited(machine, values, before) : values),
+        rests: (values) => {
+            const own = machine && typeof machine.rests === 'function' ? machine.rests(named(machine, values)) : {};
+            return machine ? machine.PARAMS.map((p) => own[p.id] || null) : [];
+        },
         ready: ready,
     };
 };

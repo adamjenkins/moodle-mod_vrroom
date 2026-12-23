@@ -147,6 +147,17 @@ const stops = (v) => {
 };
 
 /**
+ * Where its parameters come to rest, those that rest elsewhere than at their steps: for a number that is typed.
+ *
+ * @param {Object} v The values.
+ * @returns {Object} {parameter's id: number[]}
+ */
+export const rests = (v) => {
+    const lines = RESTS.map((rest) => rest.num / rest.den);
+    return {across: lines, up: lines, roll: stops(v)};
+};
+
+/**
  * Where the roll goes when its slider or a key moves it by one step: from a stop on to the next one that way. Hands and jobs come
  * the same way (limit()), so anything else is left as it is: a hand's place, a longer jump, a change of more than the roll.
  *
@@ -630,8 +641,8 @@ export const create = (THREE, {parent, kit}) => {
         glass[1].position.set(middle[0], PANE.sill + side * v.up / 2, 0.038);
         // Where both blinds rest their cuts run through the whole pane, and the crossing falls into panes one can count; on the
         // way it is one piece that grows.
-        const rests = [v.across, v.up].map(isRest);
-        const cut = rests[0] && rests[1];
+        const lined = [v.across, v.up].map(isRest);
+        const cut = lined[0] && lined[1];
         cuts.count = 0;
         const [columns, rows] = cut ? [a.den, b.den] : [1, 1];
         for (let i = 1; i < columns; i++) {
@@ -652,7 +663,7 @@ export const create = (THREE, {parent, kit}) => {
             }
         }
         // A blind between two rests has no name; the product has one when both rest.
-        const product = rests[0] && rests[1] ? {num: a.num * b.num, den: a.den * b.den} : null;
+        const product = cut ? {num: a.num * b.num, den: a.den * b.den} : null;
         const known = product && short(product);
         const plainer = product && simplest(product);
         crossing.paint((c, w, h) => {
@@ -664,7 +675,7 @@ export const create = (THREE, {parent, kit}) => {
                 amount(c, short(plainer), [w * 0.58, h * 0.85], h * 0.27, ink.sum);
             }
         }, JSON.stringify(product));
-        return [{is: rests[0] ? short(a) : null, colour: ink.a}, '×', {is: rests[1] ? short(b) : null, colour: ink.b}, '=',
+        return [{is: lined[0] ? short(a) : null, colour: ink.a}, '×', {is: lined[1] ? short(b) : null, colour: ink.b}, '=',
             {is: known, colour: ink.sum}];
     };
 
@@ -751,10 +762,10 @@ export const create = (THREE, {parent, kit}) => {
         lever.position.y = SLOT.y + SLOT.step * v.size;
         // A ribbon whose end is held between two marks has no name yet, and no answer: rounded they would not agree.
         const whole = Math.round(v.length * QUARTERS) / QUARTERS;
-        const rests = Math.abs(v.length - whole) < 0.005;
-        const sum = [{is: rests ? written(whole) : null, colour: ink.a}, '÷', {is: written(way), colour: ink.b}];
+        const marked = Math.abs(v.length - whole) < 0.005;
+        const sum = [{is: marked ? written(whole) : null, colour: ink.a}, '÷', {is: written(way), colour: ink.b}];
         // The answer comes with the ribbon's end, not before: 12, or 1 1/2 where the last piece is a part of one.
-        return atend && rests && whole ? [...sum, '=', {is: written(whole / way), colour: ink.sum}] : sum;
+        return atend && marked && whole ? [...sum, '=', {is: written(whole / way), colour: ink.sum}] : sum;
     };
 
     let shown = '';

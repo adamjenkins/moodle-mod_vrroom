@@ -170,6 +170,13 @@ test('the sign never says a false sum: a ribbon held between two marks has no na
     }
 });
 
+test('the windows\' sign names what the blinds show, and has no answer while one is on its way', async() => {
+    const says = await signOf();
+    assert.equal(says({part: 0, across: 1 / 2, up: 3 / 4}), '1 2 × 3 4 = 3 8');
+    assert.equal(says({part: 0, across: 0.45, up: 3 / 4}), '× 3 4 =');
+    assert.equal(says({part: 0, across: 0.45, up: 0.6}), '× =');
+});
+
 test('a blind comes to rest only at halves, thirds and quarters', () => {
     const near = (x, y) => Math.abs(x - y) < 1e-6;
     // The hand holds it a little past one half and lets go: the engine settles it on 7/12, which nobody can count.

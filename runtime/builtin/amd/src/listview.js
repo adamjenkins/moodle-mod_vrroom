@@ -50,6 +50,7 @@ import {createTalkQuestions, saidOf} from 'vrroomruntime_builtin/talkquestion';
 import {mediaItems} from 'vrroomruntime_builtin/media';
 import {valueAt, shown, shownValue, withUnit} from 'vrroomruntime_builtin/exhibitreadouts';
 import {goalsAt} from 'vrroomruntime_builtin/exhibitgoals';
+import {settled, slid} from 'vrroomruntime_builtin/handles';
 import {eventId} from 'vrroomruntime_builtin/exhibit';
 import {createNotices} from 'vrroomruntime_builtin/notices';
 import {BADGES, region, plainText, announce, showMessage, clearMessage, startScene} from 'vrroomruntime_builtin/util';
@@ -308,9 +309,9 @@ const simReadoutsContext = (item) => {
  * open: the list is a way through the room of its own.
  *
  * @param {Element} list The readouts list (dl data-region="vrroom-list-simreadouts").
- * @param {Object} how {item, timezone, read(block, sceneid), live() still running, load(name, done) the AMD loader; for its goals:
- *     recorded(event), record(event, sceneid) → false when not taken, hint(text, by), resets(), often(step(now)): call it a few
- *     times a second}
+ * @param {Object} how {item, timezone, read(block, sceneid), live() still running, load(name, done) the AMD loader,
+ *     say(title, value) a number was not taken as it was typed; for its goals: recorded(event), record(event, sceneid) → false
+ *     when not taken, hint(text, by), resets(), often(step(now)): call it a few times a second}
  */
 export const wireSim = (list, how) => {
     const block = list.closest('[data-region="vrroom-list-sim"]');
@@ -356,6 +357,15 @@ export const wireSim = (list, how) => {
         const inputs = Array.from(block.querySelectorAll('[data-region="vrroom-list-simparam"]'));
         const limit = typeof reader.limit === 'function' ? reader.limit : null;
         let touched = false;
+        // Where a typed number comes to rest: where the machine's handle does, for one that says where that is.
+        const rested = (i, v) => {
+            if (typeof reader.rests !== 'function') {
+                return v;
+            }
+            const rests = reader.rests(values)[i];
+            const handle = {min: params[i].min, max: params[i].max, grain: params[i].step || 0, rests: rests};
+            return rests ? slid(handle, v, values[i]) : settled(handle, v);
+        };
         // The machine stands so now: its fields say it, and its readouts.
         const put = (next) => {
             acc = typeof module.rebase === 'function' ? module.rebase(acc, values, next) : acc;
@@ -378,9 +388,13 @@ export const wireSim = (list, how) => {
                     return;
                 }
                 const next = values.slice();
-                next[i] = Math.min(p.max, Math.max(p.min, v));
+                next[i] = rested(i, Math.min(p.max, Math.max(p.min, v)));
                 touched = true;
                 put(limit ? limit(next, values) : next);
+                const got = shownValue(p, values[i]);
+                if (got !== shownValue(p, v) && typeof how.say === 'function') {
+                    how.say(plainText(p.title || p.id), got);
+                }
             });
         });
         const follow = () => {
@@ -516,6 +530,19 @@ const fillLabels = (items, scenenames) => {
         });
         return undefined;
     });
+};
+
+/**
+ * Say to screen readers which value a setting has taken.
+ *
+ * @param {HTMLElement} root The VR room root element.
+ * @param {string} title The setting.
+ * @param {string} value Its value, as it is shown.
+ */
+const announceSet = (root, title, value) => {
+    getString('exhibitsimset', 'vrroomruntime_builtin', {title, value})
+        .then((text) => announce(root, text))
+        .catch((e) => Log.debug(e));
 };
 
 /**
@@ -1505,6 +1532,7 @@ export const start = (root, session, config) => {
                         recorded: (id) => session.wasUsed(id),
                         record: (id, sceneid) => !['locked', 'closed'].includes(
                             session.record('interacted', 'object', id, sceneid)),
+                        say: (title, value) => announceSet(root, title, value),
                         hint: (text, by) => sayLine({text: text, target: by}),
                         resets: () => session.resets(),
                         nextLine: () => session.late.nextLine(),

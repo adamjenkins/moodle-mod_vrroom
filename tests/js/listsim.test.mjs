@@ -233,3 +233,75 @@ test('settings that have names are chosen by name, and hundredths are written as
     assert.deepEqual([amount.min, amount.max, amount.step], ['0.00', '10.00', '0.01']);
     assert.equal(amount.options, undefined);
 });
+
+/**
+ * Work a machine for numbers in the list by its fields.
+ *
+ * @param {string} name The machine.
+ * @param {Function} work Given {type(id, number) → what its field then says, said: what was announced, [title, value] each}
+ */
+const workedInList = async(name, work) => {
+    const numbers = await import('../../sim/numbers/amd/src/sim.js');
+    const item = await machineItem(name, []);
+    const before = globalThis.window;
+    globalThis.window = Object.assign(Object.create(before || null), {require: (names, done, fail) =>
+        import(`../../sim/numbers/amd/src/${names[0].replace('vrroomsim_numbers/', '')}.js`).then(done, fail)});
+    try {
+        const sim = listview.listSim(item);
+        const {list} = fakeList(item.exhibit.readouts);
+        const inputs = sim.controls.map((c) => ({dataset: {index: String(c.index)}, value: String(c.value),
+            addEventListener(type, handler) {
+                this.change = handler;
+            }}));
+        const block = {querySelectorAll: (sel) => (sel.includes('simparam') ? inputs : [])};
+        const {closest} = list;
+        list.closest = (sel) => (sel === '[data-region="vrroom-list-sim"]' ? block : closest(sel));
+        const said = [];
+        listview.wireSim(list, {item: item, timezone: '', live: () => true, read: () => null, load: (names, done) => done(numbers),
+            say: (title, value) => said.push([title, value])});
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        work({said, type: (id, number) => {
+            const input = inputs[sim.controls.findIndex((c) => c.id === id)];
+            input.value = String(number);
+            input.change();
+            return Math.round(Number(input.value) * 1000) / 1000;
+        }});
+    } finally {
+        globalThis.window = before;
+    }
+};
+
+test('a number typed for the ribbon rests where its handles rest: after a whole piece, at its end, at a line of the blind', () =>
+    workedInList('ribbons', ({type}) => {
+        assert.equal(type('part', 1), 1);
+        // The quarter wheel on three wholes: halfway it goes on to the end; the field's arrow keys go on by an eighth.
+        assert.equal(type('roll', 2.875), 3);
+        assert.equal(type('roll', 2.875), 2.75);
+        assert.equal(type('roll', 2.875), 3);
+        assert.equal(type('roll', 1.3), 1.25);
+        // The wheel of a half on 1 3/4: its last place is the ribbon's end.
+        assert.equal(type('length', 1.75), 1.75);
+        assert.equal(type('size', 2), 2);
+        assert.equal(type('roll', 1.7), 1.75);
+        assert.equal(type('across', 0.3), 0.333);
+        assert.equal(type('up', 0.52), 0.5);
+        assert.equal(type('length', 2.6), 2.5);
+    }));
+
+test('a slice of the pizza typed in the list is one that some cut can meet', () => workedInList('pizza', ({type}) => {
+    assert.equal(type('first', 0.3), 0.333);
+    // Half a slice of the finest cut.
+    assert.equal(type('second', 0.0417), 0.083);
+    assert.equal(type('second', 0.6), 0.583);
+    assert.equal(type('second', 0.5), 0.5);
+}));
+
+test('a number that was not taken as it was typed is said, with the one that was', () => workedInList('ribbons', ({type, said}) => {
+    type('part', 1);
+    type('roll', 1.5);
+    assert.deepEqual(said, [], 'taken as it is: the field says it');
+    type('roll', 2.875);
+    type('length', 9);
+    type('across', 0.3);
+    assert.deepEqual(said, [['roll', '3'], ['length', '3'], ['across', '0.333']]);
+}));

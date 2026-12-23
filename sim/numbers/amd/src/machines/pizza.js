@@ -40,6 +40,17 @@ export const PARAMS = [
     {id: 'take', min: 0, max: 1, step: 1, start: 0},
 ];
 
+/** @var {number[]} A slice comes to rest only where some cut of the ring can meet it. */
+const SLICES = Array.from({length: WHOLE + 1}, (_, k) => k).filter((k) => CUTS.some((n) => k % (WHOLE / n) === 0))
+    .map((k) => k / WHOLE);
+
+/**
+ * Where its parameters come to rest, those that rest elsewhere than at their steps: the handles, and a number that is typed.
+ *
+ * @returns {Object} {parameter's id: number[]}
+ */
+export const rests = () => ({first: SLICES, second: SLICES});
+
 /** What the machine measures. */
 export const OUTPUTS = ['first', 'second', 'cut', 'sum', 'missing', 'fits'];
 
@@ -296,16 +307,13 @@ export const create = (THREE, {parent, kit}) => {
 
     // The slices' edges: an arm from the middle with a red knob outside the crust, to pull the slice open.
     const handles = [];
-    // A slice comes to rest only where some cut of the ring can meet it.
-    const rests = Array.from({length: WHOLE + 1}, (_, k) => k).filter((k) => CUTS.some((n) => k % (WHOLE / n) === 0))
-        .map((k) => k / WHOLE);
     const arm = (id, param) => {
         const hub = put(new THREE.Group(), AT[id][0], AT[id][1], 0);
         put(kit.box(0.02, RADIUS, 0.014, kit.brass()), 0, RADIUS / 2, 0.036, hub);
         const grip = put(kit.grip('ball', {radius: 0.09}), 0, RADIUS + 0.045, 0.06, hub);
         hub.userData.light = grip.userData.light;
         hub.userData.hold = [0, RADIUS + 0.045, 0.14];
-        handles.push({param, object: hub, kind: 'turn', axis: [0, 0, 1], from: 0, to: -2 * Math.PI, sticky: 0.3, rests});
+        handles.push({param, object: hub, kind: 'turn', axis: [0, 0, 1], from: 0, to: -2 * Math.PI, sticky: 0.3, rests: SLICES});
         return hub;
     };
     const arms = {first: arm('a', 'first'), second: arm('b', 'second')};
