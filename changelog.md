@@ -18,6 +18,9 @@ type `vrroomcharacter` (folder `character/`; none is bundled) and new bundled si
   passing, or a person who stays silent.
 - Rule actions on people: show, hide and move them, walk there, leave or come in by a door, fast or slowly.
 - Questions of the activity asked in a person's talk, in 3D, in a headset, in the list view and in the editor.
+- Lines that come through wrong the first time (garbled, too fast, with static or in another language), with the button "Sorry,
+  what was that?"; asking again, asking for slower words and saying that one did not understand are recorded, so that tasks
+  can count them.
 - Character brains: persona, goals with lead lines, the activity settings Characters (AI or scripted) and Hint button,
   the scripted talk as the fallback, a brain's data in backup, restore and privacy, its own links and settings page.
 - Lines read aloud where a character brain offers voices, one voice at a time.

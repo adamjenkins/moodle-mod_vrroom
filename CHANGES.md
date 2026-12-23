@@ -15,9 +15,11 @@ and rules can do more; walls can be painted. The upgrade changes the database an
   to them and give way. Rules can show, hide or move them, or send them through a door.
 - **Questions inside a talk.** A person can ask one of the activity's questions. The replies are its answers, graded as
   usual, and the talk goes on by right or wrong.
+- **Asking again is part of the talk.** A line can come through garbled, too fast or in another language the first time. The
+  student asks for it again, and a task can count that.
 - **Talks with an AI (needs an extra plugin).** With a character brain installed, a person can talk freely towards goals the
-  teacher sets, with a Hint button. The scripted talk stays and steps in when the AI cannot answer. One setting switches
-  the whole activity between AI and script.
+  teacher sets, with a Hint button if the teacher wants one. With voices set up there, lines are read aloud. The scripted
+  talk stays and steps in when the AI cannot answer. One setting switches the whole activity between AI and script.
 - **Talks in a headset.** Point at a person to talk to them on a panel beside their head. Notes, meters and Exit are within
   reach of a hand.
 - **Machines worked by hand.** Handles, wheels and cranks turn and slide by mouse or finger; the sliders in the
