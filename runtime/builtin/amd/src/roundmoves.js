@@ -41,8 +41,11 @@ export const ROUND_ACTS = Object.freeze({
     stretch: Object.freeze({ms: 5000}),
 });
 
-/** The gesture that does nothing: it takes the place of the one playing, which then fades (endAct()). */
-const LET_GO = 'letgo';
+/** How far somebody who bends leans forwards (radians) and goes down in the knees (m), and how far one leans over a table. */
+const LOW = Object.freeze({lean: 0.9, drop: 0.32, table: 0.2});
+
+/** What somebody does with the cloth or tool they hold: it stays in the hand (the others put it away meanwhile). */
+const WITH_IT = Object.freeze(['wipe', 'work', 'bend']);
 
 /** The furthest a wrist goes from its shoulder (m): the arm is 0.515 long, and its elbow stays a little bent. */
 const REACH = 0.484;
@@ -86,12 +89,12 @@ const vary = (options, k) => {
 };
 
 /**
- * The hand that leads.
+ * The hand that leads: the right one when it holds something (a cloth), else one or the other.
  *
  * @param {Object} options The gesture's options.
  * @returns {number} 0 left, 1 right.
  */
-const leading = (options) => (vary(options, 1) < 0 ? 0 : 1);
+const leading = (options) => (!options.holding && vary(options, 1) < 0 ? 0 : 1);
 
 /**
  * How far the hands are from hanging (0) to where they work (1).
@@ -201,6 +204,9 @@ const wipe = (frame, elapsed, options) => {
         pole: [0.7, -0.1, 1], up: -0.2, grip: 0, inward: 0}, via, on);
     frame.hands[1 - lead] = handTo(options, 1 - lead, {at: [0.06, -0.41, -0.17], pole: [0.8, -0.1, 1], up: -0.2, grip: 0,
         inward: 0}, via, there(t, end, 1.1, 0.12));
+    // A cloth lies on the table under the hand.
+    frame.hands[lead].flat = on;
+    frame.lean = LOW.table * on;
     frame.head.pitch = bow(options, -0.36) * on;
     // The head follows the hand a little.
     frame.head.yaw = -(lead === 1 ? 1 : -1) * (0.08 + 0.06 * Math.sin(round - 0.4)) * on;
@@ -230,8 +236,8 @@ const work = (frame, elapsed, options) => {
 };
 
 /**
- * Down to something low, and up: one hand goes down in front and closes, the other to the thigh, the head bowed. The trunk
- * and the knees stay as they are: a gesture has no say over them.
+ * Down to something low, and up: the trunk leans and the knees bend, one hand goes down in front and closes, the other to the
+ * thigh, the head bowed.
  *
  * @param {Object} frame The gesture's frame (changed).
  * @param {number} elapsed ms since it started.
@@ -244,10 +250,12 @@ const bend = (frame, elapsed, options) => {
     const over = 1.4 + 0.15 * vary(options, 2);
     const closed = ease(t, 1.7, 2.3) * (1 - ease(t, end - 1.1, end - 0.4));
     const stir = Math.sin(2 * Math.PI * t / 1.7);
-    frame.hands[lead] = handTo(options, lead, {at: [-0.06 + 0.02 * vary(options, 3), -0.42 + 0.01 * stir, -0.2],
+    frame.hands[lead] = handTo(options, lead, {at: [-0.06 + 0.02 * vary(options, 3), -0.46 + 0.01 * stir, -0.12],
         pole: [0.6, -0.1, 1], up: -0.7, grip: 0.1 + 0.6 * closed, inward: 0.2}, [0.05, -0.4, -0.26], there(t, end, over));
     frame.hands[1 - lead] = handTo(options, 1 - lead, {at: [0.01, -0.41, -0.14], pole: [1, -0.1, 0.8], up: -0.55, grip: 0,
         inward: 0}, [0.07, -0.43, -0.13], there(t, end, over, 0.1));
+    frame.lean = LOW.lean * there(t, end, over);
+    frame.drop = LOW.drop * there(t, end, over);
     frame.head.pitch = bow(options, -0.52) * there(t, end, over);
 };
 
@@ -278,20 +286,18 @@ const MOTIONS = {look, reach, wipe, work, bend, stretch};
 
 // Not for a list of gestures (listed): the server knows these as things to do on a round only.
 Object.keys(ROUND_ACTS).filter((id) => !entryOf('gesture', id)).forEach((id) => {
-    register(id, {ms: ROUND_ACTS[id].ms, head: id === 'look', listed: false, motion: MOTIONS[id]});
+    register(id, {ms: ROUND_ACTS[id].ms, head: id === 'look', listed: false, keeps: WITH_IT.includes(id),
+        motion: MOTIONS[id]});
 });
-if (!entryOf('gesture', LET_GO)) {
-    register(LET_GO, {ms: 1, head: true, listed: false});
-}
 
 /**
- * End what an avatar does now, softly from wherever it is: its arms come down and its head back. Harmless with nothing
- * playing. A gesture made next ends it just as softly, without this.
+ * End what an avatar does now, softly from wherever it is: its arms come down, its head back and its body up. Harmless with
+ * nothing playing. A gesture made next ends it just as softly, without this.
  *
  * @param {Object|null} avatar The avatar.
  */
 export const endAct = (avatar) => {
-    if (avatar && avatar.gesture) {
-        avatar.gesture(LET_GO, {});
+    if (avatar && avatar.stopGesture) {
+        avatar.stopGesture();
     }
 };

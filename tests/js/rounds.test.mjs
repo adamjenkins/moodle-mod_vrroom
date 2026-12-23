@@ -70,7 +70,8 @@ const roomOf = async(characters, more = {}) => {
         Object.assign(room.draws, {[seed]: 0});
         return {group: new THREE.Group(), setPose: () => room.poses[seed]++, update: () => room.draws[seed]++, dispose: noop,
             setTalking: noop, stopPointing: noop, lookAt: (at) => (room.looks[seed] = at && at.slice()),
-            gesture: (name) => room.did[seed].push({name: name, at: room.now})};
+            gesture: (name) => room.did[seed].push({name: name, at: room.now}),
+            stopGesture: () => room.did[seed].push({name: 'letgo', at: room.now})};
     };
     const c = createCharacters(THREE, {camera: camera, canvas: new El('canvas'), stage: new El('div'), position: () => room.feet,
         announce: noop, record: noop, isXr: () => false, onPosts: noop, findPath: () => null, drives: () => true,

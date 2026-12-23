@@ -40,6 +40,7 @@ globalThis.document = {createElement: () => ({width: 0, height: 0, getContext: (
 const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
 const AM = await import('../../runtime/builtin/amd/src/live/avatarmodel-lazy.js');
 const MOTION = await import('../../runtime/builtin/amd/src/live/avatarmotion-lazy.js');
+const {register} = await import('../../runtime/builtin/amd/src/actions.js');
 const HOLDING = await import('../../runtime/builtin/amd/src/live/avatarholding-lazy.js');
 
 let clock = 1000;
@@ -116,4 +117,79 @@ test('nobody folds their arms, stretches or scratches their head with something 
     const names = new Set(Array.from({length: 6000}, (_, k) => MOTION.fidgetAt(0.61, k * 1000, {holding: true, hat: true,
         glasses: true})).filter(Boolean).map((pick) => pick.name));
     assert.deepEqual([...names].sort(), ['shift', 'wrist']);
+});
+
+test('a gesture registered with keeps: true leaves it in the hand, and knows that something is held', () => {
+    const seen = [];
+    const motion = (frame, elapsed, options) => {
+        seen.push(options.holding);
+        frame.hands[1] = {wrist: [0.15, -0.05, -0.35], up: 0, forward: 1, grip: 0.4, point: 0};
+    };
+    const out = [register('keepsit', {ms: 3000, keeps: true, motion}), register('putsaway', {ms: 3000, motion})];
+    try {
+        const a = person('lamp');
+        a.step(600);
+        a.gesture('keepsit', {});
+        a.step(1500);
+        assert.equal(a.thing().visible, true, 'kept while the hand works');
+        const hand = a.group.getObjectByName('righthandholder').getWorldPosition(new THREE.Vector3());
+        assert.ok(a.thing().getWorldPosition(new THREE.Vector3()).distanceTo(hand) < 0.06, 'and it goes with the hand');
+        assert.deepEqual([...new Set(seen)], [true], 'the motion is told');
+        a.step(3000);
+        a.gesture('putsaway', {});
+        a.step(1500);
+        assert.equal(a.thing().visible, false, 'any other gesture puts it away');
+        seen.length = 0;
+        const b = person('none');
+        b.step(600);
+        b.gesture('keepsit', {});
+        b.step(1500);
+        assert.deepEqual([...new Set(seen)], [false], 'nothing held');
+        const c = person('lamp');
+        c.sit({position: [0, 0.45, 0], yaw: 0, ground: 0, way: 'settled'});
+        c.step(1500, 0, 1.24);
+        seen.length = 0;
+        c.gesture('keepsit', {});
+        c.step(1500, 0, 1.24);
+        assert.deepEqual([...new Set(seen)], [false], 'seated it is put away');
+        assert.equal(c.thing().visible, false);
+    } finally {
+        out.forEach((f) => f());
+    }
+});
+
+test('a gesture lays a cloth flat under the hand (flat: 1 of the frame\'s hand); what cannot lie is put away', () => {
+    const out = register('lays', {ms: 3000, keeps: true, motion: (frame) => {
+        frame.hands[1] = {wrist: [0.15, -0.12, -0.35], up: -0.2, forward: 0, grip: 0, point: 0, flat: 1};
+    }});
+    // The shown parts, as a box round their points, from where the hand has the thing.
+    const size = (a) => {
+        const box = new THREE.Box3();
+        a.thing().children.filter((o) => o.visible).forEach((o) => box.expandByObject(o, true));
+        const at = a.thing().getWorldPosition(new THREE.Vector3());
+        return {up: box.max.y - at.y, down: at.y - box.min.y, wide: box.max.x - box.min.x, deep: box.max.z - box.min.z};
+    };
+    try {
+        const a = person('cloth');
+        a.step(600);
+        assert.ok(size(a).down > 0.2, 'it hangs');
+        a.gesture('lays', {});
+        a.step(1500);
+        assert.equal(a.thing().visible, true);
+        const flat = size(a);
+        assert.ok(flat.down < 0.027 && flat.down > 0.015, `on the table under the hand, not in it: ${flat.down}`);
+        assert.ok(flat.up < 0, `under the fingers: ${flat.up}`);
+        assert.ok(flat.wide > 0.15 && flat.deep > 0.15, 'spread out');
+        a.step(3000);
+        assert.ok(size(a).down > 0.2, 'and it hangs again');
+        const b = person('lamp');
+        b.step(600);
+        b.gesture('lays', {});
+        b.step(1500);
+        assert.equal(b.thing().visible, false, 'a lamp is put away');
+        b.step(3000);
+        assert.equal(b.thing().visible, true, 'and comes back');
+    } finally {
+        out();
+    }
 });
