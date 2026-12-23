@@ -45,6 +45,8 @@ export const LISTEN_TIMEOUT = 60000;
 export const SPEAK_TIMEOUT = 30000;
 /** @var {number} The most characters of a student's line sent (the web service takes at most 1000). */
 export const MAX_SAY = 1000;
+/** @var {number} The most characters of a hint shown. */
+export const MAX_HINT = 200;
 /** @var {string[]} The moods a turn may carry. */
 export const MOODS = Object.freeze(['happy', 'sad', 'angry', 'surprised', 'neutral']);
 /** @var {RegExp} What the name of a counted strategy looks like (counted::PATTERN). */
@@ -229,8 +231,82 @@ export const brainTalks = (dialogue, line) => {
 };
 
 /**
+ * How far a talk has come, checked.
+ *
+ * @param {*} progress What the source gave.
+ * @returns {number} 0..1
+ */
+const progressIn = (progress) => (Number.isFinite(Number(progress)) ? Math.min(1, Math.max(0, Number(progress))) : 0);
+
+/**
+ * How many goals of the talk's list are met, checked.
+ *
+ * @param {*} goals What the source gave: {met, total}.
+ * @returns {Object|null} {met, total}, whole numbers, or null.
+ */
+const goalsIn = (goals) => (goals && Number.isInteger(goals.met) && Number.isInteger(goals.total) && goals.total >= 1
+    && goals.met >= 0 && goals.met <= goals.total ? {met: goals.met, total: goals.total} : null);
+
+/**
+ * What a turn of a talk with a list of goals carries more than another: only what it has, so that a turn without them is as
+ * it always was.
+ *
+ * @param {Object} raw What the source gave.
+ * @param {boolean} ended Whether the talk reached an ending with it.
+ * @returns {Object} {goals: {met, total}, hint (plain text, the room's own: not while the talk ends), over (true: the talk is
+ *     over without an ending)}, each only when there
+ */
+const goalPartsOf = (raw, ended) => {
+    const goals = goalsIn(raw.goals);
+    const over = !ended && raw.over === true;
+    const hint = typeof raw.hint === 'string' && !ended && !over
+        ? Array.from(raw.hint.replace(/\s+/g, ' ').trim()).slice(0, MAX_HINT).join('').trim() : '';
+    return Object.assign(goals ? {goals: goals} : {}, hint ? {hint: hint} : {}, over ? {over: true} : {});
+};
+
+/**
+ * The words for a talk's goals and hints, loaded once: {many, one ("{met} of {total} goals"), hint ("Hint: {hint}")}.
+ *
+ * @param {Function} getStrings core/str's.
+ * @returns {Promise<Object>}
+ */
+export const loadGoalWords = (getStrings) => getStrings([
+    {key: 'charactergoals', component: 'vrroomruntime_builtin', param: {met: '{met}', total: '{total}'}},
+    {key: 'charactergoalsone', component: 'vrroomruntime_builtin', param: {met: '{met}', total: '{total}'}},
+    {key: 'characterhint', component: 'vrroomruntime_builtin', param: '{hint}'},
+]).then(([many, one, hint]) => ({many: many, one: one, hint: hint}));
+
+/**
+ * How many goals are met, in words.
+ *
+ * @param {Object} words loadGoalWords()'s; empty until they are there.
+ * @param {Object} goals {met, total}
+ * @returns {string} "2 of 5 goals"
+ */
+export const goalText = (words, goals) => ((goals.total === 1 ? words.one : words.many) || '{met} / {total}')
+    .replace('{met}', String(goals.met)).replace('{total}', String(goals.total));
+
+/**
+ * A hint as the room gives it, so that nobody takes it for the character's words.
+ *
+ * @param {Object} words loadGoalWords()'s.
+ * @param {string} hint The hint.
+ * @returns {string} "Hint: ..."
+ */
+export const hintText = (words, hint) => (words.hint || '{hint}').replace('{hint}', () => hint);
+
+/**
+ * How far a turn's talk has come: the goals met of all, else the turn's own progress.
+ *
+ * @param {Object} turn A normalised turn.
+ * @returns {number} Percent.
+ */
+export const percentOf = (turn) => Math.round((turn.goals ? turn.goals.met / turn.goals.total : turn.progress) * 100);
+
+/**
  * A source's turn, checked: {text, gesture, mood, progress (0..1), done (false|'goal'|'effort'), listen, point (a place's
- * id, only with a gesture made at something: point), glitch ({kind, text, lang}, only when it has one: glitch.js)}.
+ * id, only with a gesture made at something: point), glitch ({kind, text, lang}, only when it has one: glitch.js), and of a
+ * talk with a list of goals: goals, hint, over (goalPartsOf())}.
  * A point at nothing, or at a place it was not offered, is no gesture.
  *
  * @param {*} raw What the source gave.
@@ -242,22 +318,22 @@ export const normaliseTurn = (raw, places = new Set()) => {
     if (!raw || typeof raw !== 'object' || typeof raw.text !== 'string') {
         throw new Error('Not a turn');
     }
-    const progress = Number(raw.progress);
     const done = DONE.includes(raw.done) ? raw.done : false;
     const known = typeof raw.gesture === 'string' && !!entryOf('gesture', raw.gesture);
     const points = known && needsTarget(raw.gesture) && typeof raw.point === 'string' && places.has(raw.point);
     const gesture = known && (points || !needsTarget(raw.gesture)) ? raw.gesture : '';
     // A reply that comes through wrong first; text stays the reply itself. Never the last one, whose ending is recorded.
-    const glitch = done ? null : cleanGlitch(raw.glitch);
+    const parts = goalPartsOf(raw, done !== false);
+    const glitch = done || parts.over ? null : cleanGlitch(raw.glitch);
     const counted = countedIn(raw);
     return Object.assign(points ? {point: raw.point} : {}, glitch ? {glitch: glitch} : {}, counted ? {counted: counted} : {}, {
         text: raw.text,
         gesture: gesture,
         mood: MOODS.includes(raw.mood) ? raw.mood : '',
-        progress: Number.isFinite(progress) ? Math.min(1, Math.max(0, progress)) : 0,
+        progress: progressIn(raw.progress),
         done: done,
-        listen: !done && raw.listen !== false,
-    });
+        listen: !done && !parts.over && raw.listen !== false,
+    }, parts);
 };
 
 /**
@@ -325,7 +401,7 @@ export const createFreeTalk = (options) => {
         if (closed || failed) {
             return;
         }
-        done = turn.done !== false;
+        done = turn.done !== false || turn.over === true;
         options.onTurn(turn);
         tellCounted(turn.counted);
     };

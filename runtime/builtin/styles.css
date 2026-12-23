@@ -3420,9 +3420,45 @@ html[data-a11y-colour] .vrroom-keycapture.vrroom-keycapture-faded {
 }
 
 /* A free conversation with a character a character brain runs (characters.js talkFreely). */
-.vrroom-npc-free .vrroom-npc-progress {
-    height: 0.35rem;
+.vrroom-npc-free .vrroom-npc-goals {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
     margin-bottom: 0.35rem;
+    border-radius: 0.35rem;
+}
+
+.vrroom-npc-free .vrroom-npc-progress {
+    flex: 1 1 auto;
+    height: 0.35rem;
+}
+
+.vrroom-npc-free .vrroom-npc-goalcount {
+    flex: 0 0 auto;
+    font-size: 0.875rem;
+}
+
+/* A goal just met, for a few seconds (characters.js showProgress()): bolder and a taller bar, no flash. */
+.vrroom-npc-free .vrroom-npc-goalmet {
+    background: var(--vrroom-page-hover);
+}
+
+.vrroom-npc-free .vrroom-npc-goalmet .vrroom-npc-goalcount {
+    font-weight: 700;
+}
+
+.vrroom-npc-free .vrroom-npc-goalmet .vrroom-npc-progress {
+    height: 0.6rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .vrroom-npc-free .vrroom-npc-goals {
+        transition: background-color 400ms ease;
+    }
+
+    .vrroom-npc-free .vrroom-npc-progress {
+        transition: height 400ms ease;
+    }
 }
 
 .vrroom-npc-free .vrroom-npc-status {

@@ -55,6 +55,9 @@ export const element = (tag = 'div') => {
         setAttribute: (name, value) => {
             one.attributes[name] = value;
         },
+        removeAttribute: (name) => {
+            delete one.attributes[name];
+        },
         append: (...all) => all.forEach((child) => one.appendChild(child)), prepend: noop,
         contains: (other) => other === one || one.children.some((child) => child.contains && child.contains(other)),
         appendChild: (child) => {

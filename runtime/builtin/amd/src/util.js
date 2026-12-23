@@ -219,7 +219,8 @@ const noticeIcon = (path) => {
  *
  * @param {HTMLElement} root The VR room root element.
  * @param {string[]|string} lines The line or lines of text.
- * @param {Object} [options] {key, level ('info'|'warning'), timeout (ms, 0 = stays), closelabel, icon (SVG path)}
+ * @param {Object} [options] {key, level ('info'|'warning'), timeout (ms, 0 = stays), closelabel, icon (SVG path),
+ *     onDismiss() (its close button was pressed)}
  * @returns {Object} {close()}
  */
 export const showStageNotice = (root, lines, options = {}) => {
@@ -266,6 +267,9 @@ export const showStageNotice = (root, lines, options = {}) => {
     button.addEventListener('click', (e) => {
         e.preventDefault();
         close();
+        if (typeof options.onDismiss === 'function') {
+            options.onDismiss();
+        }
     });
     notice.appendChild(button);
     host.appendChild(notice);

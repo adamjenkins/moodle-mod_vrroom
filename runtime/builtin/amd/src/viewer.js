@@ -71,7 +71,7 @@ import {createInside} from 'vrroomruntime_builtin/exhibitinside';
 import {createLeadFollow} from 'vrroomruntime_builtin/lead';
 import {createRail, createShowing, createTourRide} from 'vrroomruntime_builtin/tourride';
 import {createTourBar} from 'vrroomruntime_builtin/tourbar';
-import {createCharacters, attentionOf, placeSent} from 'vrroomruntime_builtin/characters';
+import {createCharacters, attentionOf, placeSent, TALK_HINT} from 'vrroomruntime_builtin/characters';
 import {loadBrain} from 'vrroomruntime_builtin/freetalk';
 import {createHouseRules, rulesOf, tapeLine} from 'vrroomruntime_builtin/houserules';
 import {createCutScene, registerScene} from 'vrroomruntime_builtin/cutscene';
@@ -3241,6 +3241,16 @@ const run = (p) => { // eslint-disable-line complexity
         brainContext: () => ({cmid: Number(config.cmid) || 0, attemptid: Number(config.attemptid) || 0,
             preview: !!config.preview, sceneid: sceneid()}),
         brainEnded: (objectid) => session.brainEnded(objectid, sceneid()),
+        // A hint of a talk is the room's own word: a notice with a place of its own, so that no other takes it away. The
+        // region reads it out. In a headset the talk's panel shows it (xrtalk.js).
+        hint: (text, dismissed) => {
+            if (text) {
+                showStageNotice(root, text, {key: TALK_HINT, level: 'info', closelabel: strings.closelabel,
+                    onDismiss: dismissed});
+            } else {
+                closeStageNotice(root, TALK_HINT);
+            }
+        },
         brainCounted: (person, name) => session.brainCounted(person, name, sceneid()),
         // What a character that gives directions may point out (places.js): not what is hidden, locked, used up or in hand.
         guidance: () => guidanceOf(session, config, usedUpPieces().concat(carry.holding() || [])),

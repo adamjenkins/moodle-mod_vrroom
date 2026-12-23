@@ -25,15 +25,17 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {createFreeTalk, cleanLine, MAX_SAY} from 'vrroomruntime_builtin/freetalk';
+import {createFreeTalk, cleanLine, goalText, hintText, percentOf, MAX_SAY} from 'vrroomruntime_builtin/freetalk';
 import {writeGlitch} from 'vrroomruntime_builtin/glitch';
 
 /**
  * Start the conversation in a person's box of the list.
  *
  * @param {Object} options {box (the element to draw in, a live region), load() → Promise of the brain's module, config,
- *     context (freetalk.js), words {thinking, send, saybox, progress}, glitchwords (glitch.js glitchWords()),
+ *     context (freetalk.js), words {thinking, send, saybox, progress, close, and loadGoalWords()'s},
+ *     glitchwords (glitch.js glitchWords()),
  *     onCounted(name) (a strategy the server counted), onEnd(ending) ('goal' or 'effort'),
+ *     onOver() (the talk is over without an ending: nothing to record),
  *     onFail(error) (the script takes over), timers (optional)}
  * @returns {Object} {close()}
  */
@@ -50,6 +52,19 @@ export const createListFree = (options) => {
     const bar = document.createElement('div');
     bar.className = 'progress-bar';
     progress.append(bar);
+    // With a list of goals: how many are met. The box is a live region, so a change of it is read out.
+    const goalcount = document.createElement('p');
+    goalcount.className = 'vrroom-list-goalcount small mb-1 d-none';
+    // The room's own hint, apart from what the person says.
+    const hint = document.createElement('div');
+    hint.className = 'vrroom-list-hint alert alert-info d-flex align-items-start mb-1 p-2';
+    const hintwords = document.createElement('span');
+    hintwords.className = 'flex-grow-1';
+    const dismiss = document.createElement('button');
+    dismiss.type = 'button';
+    dismiss.className = 'btn-close';
+    dismiss.setAttribute('aria-label', words.close || '');
+    hint.append(hintwords, dismiss);
     const status = document.createElement('p');
     status.className = 'mb-1 text-muted';
     const form = document.createElement('form');
@@ -65,18 +80,32 @@ export const createListFree = (options) => {
     send.className = 'btn btn-primary btn-sm';
     send.textContent = words.send;
     form.append(saybox, send);
-    box.replaceChildren(said, progress, status, form);
+    box.replaceChildren(said, progress, goalcount, status, form);
 
     const taking = (on) => {
         saybox.disabled = !on;
         send.disabled = !on;
     };
-    const showProgress = (part) => {
-        const percent = Math.round(part * 100);
+    const showProgress = (turn) => {
+        const percent = percentOf(turn);
         bar.style.width = percent + '%';
         progress.setAttribute('aria-valuenow', String(percent));
+        const count = turn.goals ? goalText(words, turn.goals) : '';
+        goalcount.classList.toggle('d-none', !count);
+        if (goalcount.textContent !== count) {
+            goalcount.textContent = count;
+        }
+        if (count) {
+            progress.setAttribute('aria-valuetext', count);
+        } else {
+            progress.removeAttribute('aria-valuetext');
+        }
     };
-    showProgress(0);
+    showProgress({progress: 0});
+    dismiss.addEventListener('click', () => {
+        hint.remove();
+        saybox.focus();
+    });
 
     const again = document.createElement('button');
     again.type = 'button';
@@ -84,11 +113,19 @@ export const createListFree = (options) => {
     let held = null;
     const showTurn = (turn) => {
         said.textContent = turn.text;
-        showProgress(turn.progress);
-        if (turn.done !== false) {
+        showProgress(turn);
+        if (turn.done !== false || turn.over) {
             form.remove();
-            options.onEnd(turn.done);
+            if (turn.done !== false) {
+                options.onEnd(turn.done);
+            } else {
+                options.onOver();
+            }
             return;
+        }
+        if (turn.hint) {
+            hintwords.textContent = hintText(words, turn.hint);
+            box.insertBefore(hint, form);
         }
         taking(turn.listen);
         saybox.focus();
@@ -104,6 +141,7 @@ export const createListFree = (options) => {
         },
         onCounted: options.onCounted,
         onTurn: (turn) => {
+            hint.remove();
             if (turn.glitch) {
                 // It comes through wrong: held back until the student answers, as in the 3D bubble (without its pulse).
                 held = turn;

@@ -36,7 +36,7 @@ import {XrCard, STYLES, fontOf, wrapLines} from 'vrroomruntime_builtin/xrcard';
  * pixels to each of these. Its letters are 1.65 degrees high in the view: advice for reading at ease in a headset starts at about
  * 1.2 to 1.4 degrees, and learners read here.
  */
-const PANEL = {metres: 0.76, width: 640, density: 2, bodylines: 12, choicelines: 4};
+const PANEL = {metres: 0.76, width: 640, density: 2, bodylines: 18, choicelines: 4};
 
 /** The strip for a line in passing, its letters as high in the view as the panel's. */
 const STRIP = {metres: 0.95, width: 760, density: 2, bodylines: 5};
@@ -104,7 +104,8 @@ const isShown = (element, bubble) => {
  * What the speech bubble says now.
  *
  * @param {HTMLElement|null} bubble The bubble.
- * @returns {Object|null} {name, text, status, heard (what was understood, not sent yet), waits, glitch, replies: [{label, press}]},
+ * @returns {Object|null} {name, text, goals ("2 of 5 goals", or ''), status, heard (what was understood, not sent
+ *     yet), waits, glitch, replies: [{label, press}]},
  *     or null while it is closed
  */
 export const readBubble = (bubble) => {
@@ -127,7 +128,7 @@ export const readBubble = (bubble) => {
     return {
         name: words('name'),
         text: [words('note'), words('text')].filter((said) => said).join('\n'),
-        status: words('status'), heard: heard,
+        goals: words('goalcount'), status: words('status'), heard: heard,
         waits: !!part('waitsign'), glitch: bubble.classList.contains('vrroom-npc-glitching'),
         replies: buttons.filter((button) => button && !button.disabled && isShown(button, bubble)).map((button) => ({
             // Its number is its key on a keyboard.
@@ -191,7 +192,8 @@ const coloursOf = (bubble) => {
  *
  * @param {Object} THREE The three.js module.
  * @param {Object} env {parent: Object3D the panels are added to, camera: the XR camera, floor() (y under the visitor),
- *     talk() → {bubble, head: [x, y, z] (the speaker's, in the world), unasked} or null, passing() → the element of a line
+ *     talk() → {bubble, head: [x, y, z] (the speaker's, in the world), unasked, hint (the room's, for this talk)}
+ *     or null, passing() → the element of a line
  *     in passing or null, clear(from, to), reducedMotion()}
  * @returns {Object} {update(dt), getTargets(), select(object), isOpen(), say(text, seconds), state(), dispose()}
  */
@@ -273,7 +275,9 @@ export const createXrTalk = (THREE, env) => {
         panel.build({
             title: said.name + (said.waits ? ' ⏳' : ''),
             corner: {action: 'close', label: '×', look: 'secondary'},
-            paragraphs: [{text: pages[page], style: 'line'}, {text: said.status, style: 'note'}, {text: heard, style: 'note'}],
+            // The hint last, away from what the speaker says.
+            paragraphs: [{text: pages[page], style: 'line'}, {text: said.goals, style: 'note'},
+                {text: said.status, style: 'note'}, {text: heard, style: 'note'}, {text: said.hint, style: 'note'}],
             // The replies come with the end of the line.
             choices: last ? said.replies.map((reply, i) => ({action: 'choice:' + i, label: reply.label, look: 'primary'})) : [],
             columns: said.replies.length > ONE_COLUMN ? 2 : 1,
@@ -313,6 +317,7 @@ export const createXrTalk = (THREE, env) => {
             }
             return;
         }
+        now.hint = talk.hint || '';
         const key = JSON.stringify(now);
         const fresh = key !== drawn;
         if (fresh) {

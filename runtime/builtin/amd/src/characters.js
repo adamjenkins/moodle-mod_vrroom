@@ -82,7 +82,8 @@ import {firstHolding} from 'vrroomruntime_builtin/conditions';
 import {offeredReplies, createItemIcon} from 'vrroomruntime_builtin/inventory';
 import {refreshReplies, replyKey} from 'vrroomruntime_builtin/replies';
 import {asksOf} from 'vrroomruntime_builtin/talkquestion';
-import {brainTalks, createFreeTalk, cleanLine, MAX_SAY} from 'vrroomruntime_builtin/freetalk';
+import {brainTalks, createFreeTalk, cleanLine, goalText, hintText, loadGoalWords, percentOf, MAX_SAY}
+    from 'vrroomruntime_builtin/freetalk';
 import {entryOf, needsTarget} from 'vrroomruntime_builtin/actions';
 import {createTour, readingTime} from 'vrroomruntime_builtin/tour';
 import {createAside} from 'vrroomruntime_builtin/aside';
@@ -116,6 +117,10 @@ const IN_VIEW = 40;
 const HEAD_TURN = 70;
 /** @var {number} How wide the room's notices are at most (px; styles.css .vrroom-notices). */
 const NOTICES = 480;
+/** @var {number} How long (ms) a goal just met stays marked. */
+const GOAL_MET = 4000;
+/** @var {string} The key of a talk's hint among the room's notices (util.js showStageNotice()). */
+export const TALK_HINT = 'talkhint';
 /** @var {number} The bubble's point keeps this far from its corners (px). */
 const TAIL_IN = 20;
 /** @var {number} Seconds a visitor must stay near before the character turns its body to them. */
@@ -690,11 +695,12 @@ export const postOf = (person) => {
 
 /**
  * What a speech bubble keeps clear of: the room's toolbar, the task chip and the list it opens, a role-play's badge and
- * prompt card (the part a visitor reads while talking to someone), a teacher's docked Preview controls, and the meters.
+ * prompt card (the part a visitor reads while talking to someone), a teacher's docked Preview controls, the meters, and a
+ * talk's hint.
  * Hidden ones measure empty and are skipped.
  */
 const KEEP_CLEAR = '.vrroom-hud-buttons, [data-action="vrroom-toggle-progress"], .vrroom-progress, .vrroom-rolebadge, ' +
-    '.vrroom-rolecard, .vrroom-preview-docked, .vrroom-meter';
+    '.vrroom-rolecard, .vrroom-preview-docked, .vrroom-meter, [data-notice="' + TALK_HINT + '"]';
 
 /**
  * Move a bubble off the thing it is about, when it covers it: to where it covers least of that, of the speaker's face and of
@@ -917,6 +923,24 @@ export const bubbleHeight = (stage, width, badge) => {
 };
 
 /**
+ * The room a speech bubble has beside a talk's hint, which is read while the student writes: on a stage with no room at its
+ * side, over it when it stands at the foot, under it when it stands at the top (a phone).
+ *
+ * @param {Object} stage {width, height} of the box the bubble is in.
+ * @param {number} width The bubble's width.
+ * @param {Object|null} hint {left, top, right, bottom}, or null when none shows.
+ * @returns {Object} {room: {width, height}, most: how tall the bubble may be (px), or null: as tall as it is}
+ */
+export const besideHint = (stage, width, hint) => {
+    if (!hint || Math.max(hint.left, stage.width - hint.right) >= width + 2 * BUBBLE_GAP) {
+        return {room: stage, most: null};
+    }
+    const room = roomAbove(stage, hint);
+    const under = room.height < stage.height ? 0 : hint.bottom;
+    return {room: room, most: bubbleHeight(room, width, Object.assign({}, hint, {bottom: under}))};
+};
+
+/**
  * Whether a speech bubble put somewhere (placeBubble()) covers part of a box: there was no room to clear it.
  *
  * @param {Object} at {left, top} the bubble's place (drawn centred on left with its bottom at top).
@@ -941,8 +965,9 @@ export const bubbleCovers = (at, size, box) => box.right > box.left && box.botto
  *     the room is drawn from now, when not camera: a cut scene's, the follow view's), facts() (optional: the
  *     condition facts now, for a conversation that starts by condition), fill(text) (optional: the room clock's
  *     {time:name} written out), showItem(itemid) (optional: a reply that shows an item was chosen; records "showed
- *     item <id>"), item(itemid) (optional: {name, text, icon} of an item, for its card beside the bubble), canLead()
- *     (optional: whether characters may lead someone in this room now), canStand(point) (optional),
+ *     item <id>"), hint(text, dismissed) (optional: the room's own notice while a talk goes on, '' takes it away;
+ *     dismissed() when the visitor closes it), item(itemid) (optional: {name, text, icon} of an item, for its card beside the
+ *     bubble), canLead() (optional: whether characters may lead someone in this room now), canStand(point) (optional),
  *     follow(id) (optional:
  *     the visitor chose to follow the character that leads them), ruleHolds(id) (optional: whether a house
  *     rule holds for this visitor now; without it every one does), tour (optional: what a guided tour needs of the room,
@@ -1030,7 +1055,13 @@ export const createCharacters = (THREE, env) => {
     const continuebutton = document.createElement('button');
     continuebutton.type = 'button';
     continuebutton.className = 'btn btn-sm btn-primary vrroom-npc-continue d-none';
-    free.append(progress, status, sayform, continuebutton);
+    // With a list of goals, how many are met stands beside the bar.
+    const goalrow = document.createElement('div');
+    goalrow.className = 'vrroom-npc-goals';
+    const goalcount = document.createElement('span');
+    goalcount.className = 'vrroom-npc-goalcount d-none';
+    goalrow.append(progress, goalcount);
+    free.append(goalrow, status, sayform, continuebutton);
     // This visitor waits for the character, who is with someone else in the live room: a small hourglass by the name.
     const waitsign = document.createElement('span');
     waitsign.className = 'vrroom-npc-waitsign d-none';
@@ -1046,6 +1077,11 @@ export const createCharacters = (THREE, env) => {
     bubble.append(close, waitsign, heading, note, text, replies, replynews, free);
     const words = {thinking: '', listening: ''};
     const glitchwords = glitchWords();
+    const goalwords = {};
+    loadGoalWords(getStrings).then((loaded) => Object.assign(goalwords, loaded)).catch((e) => Log.debug(e));
+    // The hint that shows now, as the room gives it, or ''.
+    let hint = '';
+    let goalmettimer = null;
     // Directions (places.js): the words for where a place is, and the "Where is...?" choice.
     const placewords = {};
     loadWords(getStrings).then((loaded) => Object.assign(placewords, loaded)).catch((e) => Log.debug(e));
@@ -2669,8 +2705,68 @@ export const createCharacters = (THREE, env) => {
     /** Whether the keyboard is in the bubble. */
     const holdsFocus = () => typeof bubble.contains === 'function' && bubble.contains(document.activeElement);
 
+    /**
+     * Show the room's hint for this talk, or take it away.
+     *
+     * @param {string} [words] The hint; '' or none: away with it.
+     */
+    const showHint = (words = '') => {
+        if (!words && !hint) {
+            return;
+        }
+        hint = words ? hintText(goalwords, words) : '';
+        if (typeof env.hint === 'function') {
+            env.hint(hint, () => {
+                hint = '';
+                if (open && open.free) {
+                    // The keyboard was on the notice's button, which is gone.
+                    (sayform.classList.contains('d-none') ? continuebutton : saybox).focus({preventScroll: true});
+                }
+            });
+        }
+    };
+
+    /** The goal just met is marked no longer. */
+    const unmarkGoal = () => {
+        window.clearTimeout(goalmettimer);
+        goalmettimer = null;
+        goalrow.classList.remove('vrroom-npc-goalmet');
+    };
+
+    /**
+     * Show how far a free conversation has come: the bar, and with a list of goals how many are met. One more than at the turn
+     * before is said to screen readers and marked for a moment.
+     *
+     * @param {Object} convo The conversation (open).
+     * @param {Object|null} turn A normalised turn; null: it begins.
+     */
+    const showProgress = (convo, turn) => {
+        unmarkGoal();
+        replynews.textContent = '';
+        const percent = turn ? percentOf(turn) : 0;
+        progressbar.style.width = percent + '%';
+        progress.setAttribute('aria-valuenow', String(percent));
+        const goals = turn && turn.goals ? turn.goals : null;
+        goalcount.classList.toggle('d-none', !goals);
+        goalcount.textContent = goals ? goalText(goalwords, goals) : '';
+        if (!goals) {
+            progress.removeAttribute('aria-valuetext');
+            return;
+        }
+        progress.setAttribute('aria-valuetext', goalcount.textContent);
+        // A talk that goes on where it was opens with the goals met before: nothing new.
+        if (goals.met > (Number.isInteger(convo.met) ? convo.met : goals.met)) {
+            replynews.textContent = goalcount.textContent;
+            goalrow.classList.add('vrroom-npc-goalmet');
+            goalmettimer = window.setTimeout(unmarkGoal, GOAL_MET);
+        }
+        convo.met = goals.met;
+    };
+
     const closeBubble = (why) => {
         quiet();
+        showHint();
+        unmarkGoal();
         free.classList.add('d-none');
         replies.classList.remove('d-none');
         if (open && !open.said && !open.tour && typeof env.onTalk === 'function') {
@@ -3250,21 +3346,22 @@ export const createCharacters = (THREE, env) => {
     const showFree = (convo, turn) => {
         const person = convo.person;
         clearGlitch();
+        showHint();
         if (turn.glitch) {
             holdBack(convo, turn);
             return;
         }
         heading.textContent = person.name;
         text.textContent = turn.text;
-        const percent = Math.round(turn.progress * 100);
-        progressbar.style.width = percent + '%';
-        progress.setAttribute('aria-valuenow', String(percent));
         replies.classList.add('d-none');
         free.classList.remove('d-none');
         bubble.classList.remove('d-none');
+        showProgress(convo, turn);
         act(person, turn);
         convo.free.speak(turn);
-        const ended = turn.done !== false;
+        showHint(turn.hint);
+        // Over without its goal (the turn limit): Continue all the same, and no ending is recorded.
+        const ended = turn.done !== false || turn.over === true;
         sayform.classList.toggle('d-none', ended);
         continuebutton.classList.toggle('d-none', !ended);
         micbutton.classList.toggle('d-none', ended || !convo.free.canListen());
@@ -3273,7 +3370,7 @@ export const createCharacters = (THREE, env) => {
         saybutton.disabled = !turn.listen;
         // The server recorded the ending. What it does in the room comes as the bubble closes, as after a script's: the
         // student reads the last line first, and a line said by someone else then has the room.
-        convo.ended = ended ? String(person.data.id) + '-' + turn.done : '';
+        convo.ended = turn.done !== false ? String(person.data.id) + '-' + turn.done : '';
         (ended ? continuebutton : saybox).focus({preventScroll: true});
     };
 
@@ -3296,8 +3393,7 @@ export const createCharacters = (THREE, env) => {
             }});
         heading.textContent = person.name;
         text.textContent = '';
-        progressbar.style.width = '0%';
-        progress.setAttribute('aria-valuenow', '0');
+        showProgress(convo, null);
         saybox.value = '';
         replies.replaceChildren();
         replies.classList.add('d-none');
@@ -3334,6 +3430,7 @@ export const createCharacters = (THREE, env) => {
                     return;
                 }
                 convo.free = null;
+                showHint();
                 show(convo.source.start());
             },
         });
@@ -3911,7 +4008,9 @@ export const createCharacters = (THREE, env) => {
         }).filter((r) => r.right > r.left && r.bottom > r.top);
         const boxes = (selector) => (holder ? boxesOf(Array.from(holder.querySelectorAll(selector))) : []);
         // The bar of a tour at the foot of the room is no place for it: its buttons are needed while the line is up.
-        const room = roomAbove(stage, boxes('.vrroom-tourbar')[0]);
+        const over = roomAbove(stage, boxes('.vrroom-tourbar')[0]);
+        const {room, most: hinted} = besideHint(over, element.offsetWidth,
+            element === bubble && hint ? boxes('[data-notice="' + TALK_HINT + '"]')[0] : null);
         const seen = (wide, low, high) => {
             const box = {left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity};
             [-wide, wide].forEach((dx) => [low, high].forEach((y3) => [-wide, wide].forEach((dz) => {
@@ -3930,8 +4029,9 @@ export const createCharacters = (THREE, env) => {
         const face = head.z <= 1 ? seen(0.15, eye - 0.15, eye + 0.15) : null;
         const body = head.z <= 1 ? seen(BODY, floorOf(person), eye + 0.15) : null;
         if (element === bubble) {
-            const most = bubbleHeight(room, bubble.offsetWidth, boxes('.vrroom-rolebadge')[0] || null);
-            const held = most === null ? '' : most + 'px';
+            const limits = [bubbleHeight(room, bubble.offsetWidth, boxes('.vrroom-rolebadge')[0] || null), hinted]
+                .filter((most) => most !== null);
+            const held = limits.length ? Math.min(...limits) + 'px' : '';
             if (bubble.style.maxHeight !== held) {
                 bubble.style.maxHeight = held;
             }
@@ -4195,7 +4295,7 @@ export const createCharacters = (THREE, env) => {
         /**
          * The talk that is open, for a headset, which cannot show the page (xrtalk.js).
          *
-         * @returns {Object|null} {bubble, head: [x, y, z] the speaker's in the world, unasked}
+         * @returns {Object|null} {bubble, head: [x, y, z] the speaker's in the world, unasked, hint (the room's, or '')}
          */
         speaking() {
             // The guide of a class's tour goes on speaking to a student from whom alone a rule hides them (endWith()).
@@ -4205,7 +4305,7 @@ export const createCharacters = (THREE, env) => {
             const {at, seated} = open.person;
             const root = ring.mesh.parent;
             root.updateWorldMatrix(true, false);
-            return {bubble: bubble, unasked: !!open.unasked,
+            return {bubble: bubble, unasked: !!open.unasked, hint: hint,
                 head: root.localToWorld(new THREE.Vector3(at[0], eyeOf(at, seated), at[2])).toArray()};
         },
 

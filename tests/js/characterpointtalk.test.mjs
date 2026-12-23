@@ -35,7 +35,8 @@ window.removeEventListener = window.removeEventListener || noop;
 let buttons = [];
 const element = (tag = 'div') => {
     const made = {tag: tag, className: '', classList: {add: noop, remove: noop, toggle: noop, contains: () => false},
-        setAttribute: noop, append: noop, appendChild: noop, prepend: noop, removeEventListener: noop, style: {}, dataset: {},
+        setAttribute: noop, removeAttribute: noop,
+        append: noop, appendChild: noop, prepend: noop, removeEventListener: noop, style: {}, dataset: {},
         querySelector: () => null, querySelectorAll: () => [], replaceChildren: noop, textContent: '', contains: () => false,
         focus: noop, offsetWidth: 100, offsetHeight: 50, click: noop,
         addEventListener: (name, act) => {

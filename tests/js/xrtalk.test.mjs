@@ -51,9 +51,10 @@ const person = (id, position, more = {}) => ({id: id, name: id, place: {position
  * A room with people, and a visitor with a headset on.
  *
  * @param {Object[]} people
+ * @param {Object} [more] More of the characters' env.
  * @returns {Promise<Object>}
  */
-const room = async(people) => {
+const room = async(people, more = {}) => {
     page.reset();
     const camera = new THREE.PerspectiveCamera();
     const head = (x, z) => {
@@ -69,7 +70,7 @@ const room = async(people) => {
     const c = createCharacters(THREE, {camera: camera, canvas: element('canvas'), stage: stage, announce: noop,
         position: () => [camera.position.x, 0, camera.position.z], record: (id) => recorded.push(id), isXr: () => xr.on,
         facts: () => ({objectives: {}, objective: () => false}), loadModel: () => Promise.resolve({createAvatar: avatar}),
-        loadBrain: () => assert.fail('no AI where nobody can type')});
+        loadBrain: () => assert.fail('no AI where nobody can type'), ...more});
     const root = new THREE.Group();
     c.setRoom(root, {id: 'r', zones: [], interactables: [], characters: people});
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -124,6 +125,22 @@ test('The panel says what the bubble says; its replies are the bubble\'s, a long
     assert.equal(r.talk.isOpen(), false);
     assert.equal(r.c.speaking(), null);
     assert.deepEqual(r.recorded, ['anna', 'anna-Heard']);
+});
+
+test('A talk with the AI that goes on as the headset is put on shows there how many goals are met, and the room\'s hint', async() => {
+    const turn = {text: 'Good morning.', goals: {met: 2, total: 5}, hint: 'Ask what it costs.'};
+    const r = await room([person('anna', [0, 0, -2], {brain: {name: 'ai', module: 'ai/source', config: {}}})],
+        {loadBrain: () => Promise.resolve({createSource: () => ({start: () => Promise.resolve(turn), say: noop})})});
+    r.xr.on = false;
+    r.c.selectRay(r.point([0, 1.2, -2]));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    r.xr.on = true;
+    drawn.length = 0;
+    r.run(0.2);
+    const {said} = r.talk.state();
+    // The strings are not loaded here: the plain fallbacks.
+    assert.deepEqual([said.text, said.goals, said.hint], ['Good morning.', '2 / 5', 'Ask what it costs.']);
+    assert.ok(['2 / 5', 'Ask what it costs.'].every((text) => drawn.includes(text)), drawn.join(' | '));
 });
 
 test('The cross, and walking away with the headset\'s own steps, end the talk', async() => {

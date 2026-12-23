@@ -31,7 +31,7 @@ import Pending from 'core/pending';
 import Templates from 'core/templates';
 import {scriptedSource, startLineOf} from 'vrroomruntime_builtin/characters';
 import {showPeople, whereaboutsOf} from 'vrroomruntime_builtin/listpeople';
-import {brainTalks, loadBrain} from 'vrroomruntime_builtin/freetalk';
+import {brainTalks, loadBrain, loadGoalWords} from 'vrroomruntime_builtin/freetalk';
 import {createListFree} from 'vrroomruntime_builtin/listfree';
 import {refreshReplies, replyKey} from 'vrroomruntime_builtin/replies';
 import {answerOf, nextTask, withGuide} from 'vrroomruntime_builtin/guide';
@@ -979,7 +979,12 @@ export const start = (root, session, config) => {
     // The people a character brain runs here (their launch config), and their free conversations (listfree.js).
     const brains = new Map();
     const freetalks = new Map();
-    const freewords = {thinking: '', send: '', saybox: '', progress: ''};
+    const freewords = {thinking: '', send: '', saybox: '', progress: '', close: ''};
+    loadGoalWords(getStrings).then((loaded) => Object.assign(freewords, loaded)).catch((e) => Log.debug(e));
+    getString('closebuttontitle', 'core').then((word) => {
+        freewords.close = word;
+        return undefined;
+    }).catch((e) => Log.debug(e));
     scenes.forEach((scene) => {
         stringrequests.push({key: 'roomlabel', component: 'vrroomruntime_builtin', param: plainText(scene.name || '')});
     });
@@ -1225,6 +1230,11 @@ export const start = (root, session, config) => {
                         button.textContent = talkagain;
                         button.focus();
                         quietly(session.brainEnded(`${id}-${ending}`, sceneid));
+                    },
+                    onOver: () => {
+                        // Without its goal: the talk can go on from here, and nothing is recorded.
+                        button.textContent = talkagain;
+                        button.focus();
                     },
                     onFail: (error) => {
                         Log.debug(error);
