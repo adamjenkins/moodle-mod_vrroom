@@ -90,6 +90,25 @@ const endQuietly = (xrsession) => {
 };
 
 /**
+ * One eye's numbers, for a teacher who asks for them in the address (headseteye=1): how high its picture is, how much its
+ * lens sees up and down together, and the projection's own number (its fifth). How large people look goes by them
+ * (live/avatarplain-lazy dotsAMetre()).
+ *
+ * @param {Object} xrcamera renderer.xr.getCamera(): it keeps its eyes when the headset is off again.
+ * @param {string} search The address's search part.
+ * @returns {string} Numbers only; '' when nobody asked, or no headset was on.
+ */
+export const eyeNumbers = (xrcamera, search) => {
+    const eye = new URLSearchParams(search).get('headseteye') === '1' ? xrcamera.cameras[0] : null;
+    if (!eye || !eye.viewport) {
+        return '';
+    }
+    const e = eye.projectionMatrix.elements;
+    const sees = (Math.atan((1 + e[9]) / e[5]) + Math.atan((1 - e[9]) / e[5])) * 180 / Math.PI;
+    return `${eye.viewport.w} px, ${Math.round(sees)}°, ${e[5].toFixed(2)}`;
+};
+
+/**
  * Create the controller of immersive sessions for a renderer.
  *
  * Options: stage (HTMLElement used as the AR DOM overlay root), onStart(mode), onEnd(mode).

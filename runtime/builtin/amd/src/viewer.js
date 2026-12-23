@@ -44,7 +44,7 @@ import {attach, createPeerLead, movementAllowed} from 'vrroomruntime_builtin/con
 import {createGuide, placeOf as placeOfObjective, stationView, viewNear} from 'vrroomruntime_builtin/guide3d';
 import {restartRoom, startSpot} from 'vrroomruntime_builtin/previewstate';
 import {createPanels, nextObjective, createInventory} from 'vrroomruntime_builtin/panels';
-import {detect, createXr, createWristPanel} from 'vrroomruntime_builtin/xr';
+import {detect, createXr, createWristPanel, eyeNumbers} from 'vrroomruntime_builtin/xr';
 import {createXrInput, sceneryOf} from 'vrroomruntime_builtin/xrinput';
 import {createXrPanels, openWhenReady} from 'vrroomruntime_builtin/xrpanel';
 import {createXrTalk} from 'vrroomruntime_builtin/xrtalk';
@@ -5029,6 +5029,10 @@ const run = (p) => { // eslint-disable-line complexity
             if (mode === 'vr') {
                 // The floor the rig stood on (a walk mesh's level, else 0).
                 controls.teleport([head.x, rig.position.y, head.z], headyaw);
+            }
+            const numbers = config.preview ? eyeNumbers(renderer.xr.getCamera(), window.location.search) : '';
+            if (numbers) {
+                notify(numbers, 'info', true);
             }
             session.setChannel('builtin-3d');
             if (avatars) {
