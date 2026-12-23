@@ -33,8 +33,26 @@ const noop = () => undefined;
 /** A small page: nodes that know their place, and lose the focus when they leave it. */
 class Part {
     constructor(name, action = '') {
-        Object.assign(this, {name: name, dataset: {action: action}, childNodes: [], parentNode: null, hidden: false, disabled: false,
-            textContent: '', left: 0, classList: {contains: () => false}});
+        Object.assign(this, {name: name, dataset: {}, childNodes: [], parentNode: null, hidden: false, disabled: false,
+            textContent: '', left: 0, classList: {contains: () => false}, tagName: action ? 'BUTTON' : 'DIV', attributes: {}});
+        if (action) {
+            this.setAttribute('data-action', action);
+        }
+    }
+    getAttributeNames() {
+        return Object.keys(this.attributes);
+    }
+    getAttribute(name) {
+        return this.attributes[name] ?? null;
+    }
+    setAttribute(name, value) {
+        this.attributes[name] = value;
+        if (name.startsWith('data-')) {
+            this.dataset[name.slice(5)] = value;
+        }
+    }
+    removeAttribute(name) {
+        delete this.attributes[name];
     }
     get parentElement() {
         return this.parentNode;
@@ -82,7 +100,8 @@ class Part {
     }
     querySelector(what) {
         const action = (what.match(/data-action="([^"]+)"/) || [])[1];
-        return (action && this.childNodes.find((node) => node.dataset.action === action)) || null;
+        const all = (node) => node.childNodes.flatMap((one) => [one, ...all(one)]);
+        return (action && all(this).find((node) => node.dataset.action === action)) || null;
     }
     closest() {
         return null;
@@ -91,10 +110,25 @@ class Part {
     removeEventListener() {}
 }
 
-/** What the template gives, as a text that the page below reads again: its parts' names. */
-const written = (context) => ['points ' + context.scoretext + (context.counttext ? ' · ' + context.counttext : ''), 'tasks ' + context.objectives.map((o) => o.status).join(',')]
-    .concat(context.canfinish ? [FINISH] : []).join('|');
-const read = (html) => html.split('|').map((name) => new Part(name, name === FINISH ? FINISH : ''));
+/** What the template gives, as a text that the page below reads again. */
+const written = (context) => JSON.stringify(context);
+const read = (html) => {
+    const context = JSON.parse(html);
+    const tasks = new Part('');
+    tasks.setAttribute('data-region', 'vrroom-objectives');
+    Object.defineProperty(tasks, 'name', {get: () => 'tasks ' + tasks.childNodes.map((one) => one.dataset.status).join(',')});
+    context.objectives.forEach((o) => {
+        const task = new Part('task');
+        const buttons = [['canplace', 'vrroom-take-me-there'], ['canhint', 'vrroom-get-hint']].filter(([can]) => o[can])
+            .map(([, action]) => new Part(action, action));
+        [task, ...buttons].forEach((one) => one.setAttribute('data-objective', o.id));
+        task.setAttribute('data-status', o.status);
+        task.append(new Part('chip ' + o.status), ...buttons, new Part('hints ' + o.hints.length));
+        tasks.append(task);
+    });
+    return [new Part('points ' + context.scoretext + (context.counttext ? ' · ' + context.counttext : '')), tasks]
+        .concat(context.canfinish ? [new Part(FINISH, FINISH)] : []);
+};
 
 globalThis.window = globalThis;
 globalThis.document = {activeElement: null, documentElement: {}, createElement: (tag) => {
@@ -139,11 +173,12 @@ test('While tasks are done the Finish button stays where it is, focus and all, a
     const button = p.button();
     assert.ok(button, p.names().join(' | '));
     button.focus();
+    const left = button.left;
     await p.change('completed');
     assert.deepEqual(p.names(), ['points Points', 'tasks completed', FINISH]);
     assert.equal(document.activeElement, button, 'the keyboard is still on it');
     assert.equal(p.button(), button, 'the same button');
-    assert.equal(button.left, 0, 'it never left the page: a click under way arrives');
+    assert.equal(button.left, left, 'it never left the page: a click under way arrives');
 });
 
 test('It goes when the attempt is closed, and comes when it can be finished again', async() => {
@@ -181,4 +216,47 @@ test('locked tasks can stay out of the list until they open: how many there are 
     assert.deepEqual(await shown(true), ['tasks completed,completed', '2 of 4 done']);
     tasks.forEach((task) => (task.status = 'completed'));
     assert.deepEqual(await shown(true), ['tasks completed,completed,completed,completed', 'All done']);
+});
+
+test('bug: "Take me there" and "Get hint" of a task stay where they are while the panel is brought up to date', async() => {
+    const task = (id, status) => ({id: id, title: id, type: 'interact', status: status, required: true, points: 1, earned: 1,
+        hints: [], hintstotal: 2, hintsused: 0});
+    const state = {objectives: [task('a', 'available'), task('b', 'available'), task('c', 'locked')], byid: {}, hidden: new Set(),
+        earnedpoints: 0, maxpoints: 3};
+    const [asked, used] = [[], []];
+    const session = {preview: false, closed: false, getState: () => state, getConfig: () => ({}), getTimeLeft: () => null,
+        getDeadline: () => null, getHints: () => ({total: 2, used: used}), on: () => noop,
+        requestHint: (id) => new Promise((resolve) => asked.push([id, resolve]))};
+    const host = new Part('host');
+    let click = null;
+    host.addEventListener = (what, listener) => (click = listener);
+    const progress = await createProgress(host, session, {root: host, onTakeMeThere: noop, placeOf: () => true});
+    const list = () => host.childNodes.find((node) => node.name.startsWith('tasks'));
+    const button = (id, action) => list().childNodes.find((node) => node.dataset.objective === id)
+        .querySelector(`[data-action="${action}"]`);
+    const [take, hint] = ['vrroom-take-me-there', 'vrroom-get-hint'].map((action) => button('b', action));
+    assert.ok(take && hint, list().childNodes[1].childNodes.map((node) => node.name).join(' | '));
+    take.focus();
+    // The first task is done, the third opens, the second gets its place in front of a new one.
+    state.objectives[0].status = 'completed';
+    state.objectives[2].status = 'available';
+    state.objectives.splice(1, 0, task('new', 'available'));
+    await progress.refresh();
+    assert.equal(list().name, 'tasks completed,available,available,available');
+    assert.deepEqual(list().childNodes.map((node) => node.dataset.objective), ['a', 'new', 'b', 'c']);
+    assert.deepEqual([button('b', 'vrroom-take-me-there'), button('b', 'vrroom-get-hint')], [take, hint], 'the same buttons');
+    assert.deepEqual([take.left, hint.left, document.activeElement], [0, 0, take], 'a click under way arrives, the focus stays');
+    // A hint asked for: the button waits for it, also through a change, and can be pressed again afterwards.
+    hint.closest = (what) => (what.includes('vrroom-get-hint') ? hint : null);
+    click({target: hint, preventDefault: noop});
+    assert.equal(hint.disabled, true);
+    await progress.refresh();
+    assert.equal(hint.disabled, true, 'still on its way');
+    used.push({text: 'Look at the base.'});
+    asked[0][1]({text: 'Look at the base.'});
+    await progress.refresh();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(button('b', 'vrroom-get-hint'), hint);
+    assert.equal(hint.disabled, false);
+    assert.ok(list().childNodes[2].childNodes.some((node) => node.name === 'hints 1'), 'and the hint is there');
 });

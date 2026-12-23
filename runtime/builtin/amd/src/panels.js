@@ -348,28 +348,68 @@ export const createProgress = (host, session, options = {}) => getStrings([
 ]).then((strings) => buildProgress(host, session, options, strings));
 
 /**
- * Put the progress panel's new contents in, round its Finish button, which stays where it is: replaced with the rest, a click
- * under way at that moment would be lost, and the keyboard's focus with it.
+ * What an element of the progress panel is, from one drawing to the next: the same task's row, button or list of hints.
+ *
+ * @param {Node} node
+ * @returns {string} '' for what has no name of its own
+ */
+const nameOf = (node) => {
+    const {objective, action, region} = node.dataset || {};
+    return objective || action || region ? [node.tagName, objective, action, region].join('|') : '';
+};
+
+/**
+ * Bring a part of the progress panel up to date and leave its buttons where they are: replaced with the rest, a click under way
+ * at that moment would be lost, and the keyboard's focus with it.
+ *
+ * @param {Node} old The part as it stands in the page.
+ * @param {Node} fresh The same part as the template gives it now.
+ */
+const renew = (old, fresh) => {
+    const wanted = Array.from(fresh.childNodes);
+    const here = Array.from(old.childNodes);
+    const stays = new Map();
+    let from = 0;
+    wanted.forEach((node) => {
+        const at = nameOf(node) ? here.findIndex((one, i) => i >= from && nameOf(one) === nameOf(node)) : -1;
+        if (at >= 0) {
+            stays.set(node, here[at]);
+            from = at + 1;
+        }
+    });
+    const kept = new Set(stays.values());
+    here.filter((node) => !kept.has(node)).forEach((node) => node.remove());
+    let last = null;
+    wanted.forEach((node) => {
+        const same = stays.get(node);
+        if (!same) {
+            if (last) {
+                last.after(node);
+            } else if (old.childNodes.length) {
+                old.childNodes[0].before(node);
+            } else {
+                old.append(node);
+            }
+        } else if (same.tagName !== 'BUTTON') {
+            same.getAttributeNames().filter((name) => node.getAttribute(name) === null).forEach((name) => same.removeAttribute(name));
+            node.getAttributeNames().forEach((name) => same.setAttribute(name, node.getAttribute(name)));
+            renew(same, node);
+        }
+        last = same || node;
+    });
+};
+
+/**
+ * Put the progress panel's new contents in (renew()).
  *
  * @param {HTMLElement} host The panel's host.
  * @param {string} html The new contents (the progress template's).
  * @param {string} js The template's scripts.
  */
 const bringUpToDate = (host, html, js) => {
-    const finish = '[data-action="vrroom-finish-attempt"]';
-    const button = host.querySelector(finish);
     const made = document.createElement('template');
     made.innerHTML = html;
-    const fresh = made.content.querySelector(finish);
-    if (!button || !fresh || button.parentNode !== host) {
-        Templates.replaceNodeContents(host, html, js);
-        return;
-    }
-    const nodes = Array.from(made.content.childNodes);
-    const at = nodes.indexOf(fresh);
-    Array.from(host.childNodes).filter((node) => node !== button).forEach((node) => node.remove());
-    button.before(...nodes.slice(0, at));
-    button.after(...nodes.slice(at + 1));
+    renew(host, made.content);
     Templates.runTemplateJS(js);
 };
 
@@ -522,6 +562,7 @@ const buildProgress = (host, session, options, strings) => {
         const pending = new Pending('vrroomruntime_builtin/panels:hint');
         session.requestHint(button.dataset.objective)
             .then((hint) => {
+                button.disabled = false;
                 announce(root, hint.text);
                 return undefined;
             })
