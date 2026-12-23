@@ -37,7 +37,7 @@ window.removeEventListener = window.removeEventListener || noop;
 globalThis.document = globalThis.document || {addEventListener: noop, removeEventListener: noop, hidden: false};
 
 const THREE = await import('../../runtime/builtin/amd/src/three.js');
-const {createSelfView, followOpacity} = await import('../../runtime/builtin/amd/src/selfview.js');
+const {createSelfView, followOpacity, slimHits} = await import('../../runtime/builtin/amd/src/selfview.js');
 
 const wait = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -871,6 +871,13 @@ for (const level of [1, 2, 3]) {
             f.view.dispose();
         });
 }
+
+test('a post beside a fence stands out above it; things as wide as a wall do not count', () => {
+    assert.equal(slimHits([[0, 0], [0.1, 0.1], [0.2, 0]]), 3, 'a post');
+    assert.equal(slimHits([[0, 0], [0.3, 0], [0.6, 0], [0.9, 0]]), 0, 'a wall');
+    assert.equal(slimHits([[0, 0], [2, 0], [2.3, 0], [2.6, 0], [2.9, 0]]), 1, 'both, apart');
+    assert.equal(slimHits([]), 0);
+});
 
 test('walking past a row of posts the camera does not swing; a wall alongside does not move it either', async() => {
     const walk = async(things) => {
