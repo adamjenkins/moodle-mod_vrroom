@@ -131,3 +131,25 @@ test('once a house rule has started the room again, what was used before it coun
     session.record('interacted', 'object', 'm-goal-g1', 's1');
     assert.equal(session.wasUsed('m-goal-g1'), true);
 });
+
+test('with a hint goes whether its goal is still open', () => {
+    const still = [];
+    const m = {values: [0], events: [], now: 0};
+    const goals = goalsAt([{id: 'g', when: [{of: 'a', is: 1}], hint: {text: 'Turn it.', by: 'pia', after: 2}}], {
+        params: [{id: 'a', min: 0, max: 9}], values: () => m.values, shows: () => ({}), untouched: () => false, put: () => null}, {
+        idOf: (id) => id, recorded: (id) => m.events.includes(id), record: (id) => m.events.push(id) > 0,
+        hint: (text, by, open) => still.push(open)});
+    const wait = (seconds) => {
+        for (let t = 0; t < seconds; t += 0.1) {
+            m.now += 100;
+            goals.step(false, m.now);
+        }
+    };
+    wait(3);
+    assert.equal(still.length, 1);
+    assert.equal(typeof still[0], 'function');
+    assert.equal(still[0](), true);
+    m.values = [1];
+    wait(2);
+    assert.deepEqual([m.events, still[0]()], [['g'], false]);
+});

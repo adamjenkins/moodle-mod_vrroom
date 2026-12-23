@@ -699,7 +699,7 @@ export const createExhibits = (THREE, env) => {
             record: tell,
             resets: () => runs,
             nextLine: () => (typeof env.nextLine === 'function' ? env.nextLine() : null),
-            hint: (text, by) => typeof env.hint === 'function' && env.hint(text, by),
+            hint: (text, by, still) => typeof env.hint === 'function' && env.hint(text, by, still),
             lit: (id) => typeof x.sim.run.goal === 'function' && x.sim.run.goal(id),
         });
         const feet = typeof env.position === 'function' ? env.position() : null;

@@ -769,3 +769,77 @@ test('the same in the list view', async() => {
     assert.equal(box.querySelector('textarea').value, 'I like lamps.');
     assert.deepEqual(ai.asked, ['say Is it on?', 'repair ', 'say And now?', 'repair I like lamps.']);
 });
+
+test('a hint does not take the job away: once it can be read, the line before it stands there again (the pizza stall, 2026-12-23)',
+        async() => {
+    const JOB = 'Pull open three quarters, and take away one eighth.';
+    const HINT = 'Turn the ring until no edge glows.';
+    const run = async(work) => {
+        const room = await roomOf([person('pia', [0, 0, -2])]);
+        room.goal = true;
+        room.hint = () => room.c.warn('pia', HINT, '', () => room.goal);
+        room.c.warn('pia', JOB, '');
+        room.frames(12000);
+        await work(room);
+        return room;
+    };
+    const back = await run((room) => {
+        room.hint();
+        room.frames(1000);
+        assert.equal(room.line(), HINT);
+        room.frames(12000);
+    });
+    assert.equal(back.line(), JOB);
+    assert.deepEqual(back.said, ['Pia: ' + JOB, 'Pia: ' + HINT], 'shown again, not said again');
+    assert.equal(back.c.isBusy('pia'), false, 'it has been read: what comes next does not wait for it');
+    back.c.warn('pia', 'Five eighths!', '');
+    assert.equal(back.line(), 'Five eighths!', 'at once');
+    // The hint comes again later: the job after it, too.
+    const twice = await run((room) => {
+        room.hint();
+        room.frames(20000);
+        room.hint();
+        room.frames(20000);
+    });
+    assert.equal(twice.line(), JOB);
+    // The goal is reached meanwhile, or somebody has said something since: it does not come back.
+    const reached = await run((room) => {
+        room.hint();
+        room.frames(500);
+        room.goal = false;
+        room.frames(12000);
+    });
+    assert.equal(reached.line(), HINT);
+    const since = await run((room) => {
+        room.hint();
+        room.frames(500);
+        room.c.warn('pia', 'Look behind you!', '');
+        room.frames(20000);
+    });
+    assert.equal(since.line(), 'Look behind you!');
+    // Closed by the student, the job or the hint: it stays closed.
+    const closed = await run((room) => {
+        room.c.close();
+        room.hint();
+        room.frames(12000);
+    });
+    assert.equal(closed.line(), HINT);
+    const both = await run((room) => {
+        room.hint();
+        room.frames(500);
+        room.c.close();
+        room.frames(12000);
+    });
+    assert.equal(both.line(), '');
+    // Closed because they walked off for a while: they had not done with it.
+    const away = await run((room) => {
+        room.feet = [0, 0, 9];
+        room.frames(200);
+        assert.equal(room.line(), '');
+        room.feet = [0, 0, 0];
+        room.frames(200);
+        room.hint();
+        room.frames(12000);
+    });
+    assert.equal(away.line(), JOB);
+});

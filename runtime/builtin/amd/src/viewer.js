@@ -2984,8 +2984,8 @@ const run = (p) => { // eslint-disable-line complexity
         recorded: (objectid) => session.wasUsed(objectid),
         resets: () => session.resets(),
         nextLine: () => session.late.nextLine(),
-        // A goal's hint: said as a rule's words are.
-        hint: (text, by) => sayEffect({text: text, target: by}),
+        // A goal's hint: said as a rule's words are; the job comes back after it.
+        hint: (text, by, still) => sayEffect({text: text, target: by}, still),
         live: p.live,
         // The room's own model: a readout board goes on a side clear of its furniture.
         room: () => (current.handle && current.handle.environment ? current.handle.environment.group || null : null),
@@ -5035,7 +5035,8 @@ const run = (p) => { // eslint-disable-line complexity
         playAnnouncement(chimeFrom([point.x, point.y, point.z]));
     };
 
-    const sayEffect = (effect) => {
+    // (still: warn()'s, for a goal's hint.)
+    const sayEffect = (effect, still = null) => {
         // The room clock's times written out (a PA call: "Boarding at {time:boarding}").
         const text = session.fill(String(effect.text || ''));
         if (!text) {
@@ -5050,7 +5051,7 @@ const run = (p) => { // eslint-disable-line complexity
             return;
         }
         const away = effect.target ? characters.distanceOf(effect.target) : null;
-        const seen = !!effect.target && characters.warn(effect.target, text, '');
+        const seen = !!effect.target && characters.warn(effect.target, text, '', still);
         const holds = away !== null ? voices.call(effect, away) : null;
         if (seen) {
             // Said to screen readers there, with the speaker's name.

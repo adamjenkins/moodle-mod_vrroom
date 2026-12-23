@@ -92,8 +92,9 @@ export const valuesSet = (params, values, set, how) => {
  * @param {Object[]} goals The exhibit's goals, in their order.
  * @param {Object} env {done(id) → whether that goal was reached before (an earlier visit), reached(id): it is reached now (false:
  *     not taken, its task is still locked; asked again as long as it stays so),
- *     asked(id) → whether that event has been recorded (a goal's asked: from when on it counts), hint(text, by): somebody
- *     says it, put(values, early): set the machine so (a goal's set: what it begins with), but never what is in a hand, and
+ *     asked(id) → whether that event has been recorded (a goal's asked: from when on it counts), hint(text, by, still): somebody
+ *     says it (still() → whether its goal is still open),
+ *     put(values, early): set the machine so (a goal's set: what it begins with), but never what is in a hand, and
  *     when early not what has been changed since the last goal either; begun() → whether anything has been changed since then
  *     (optional), untouched() → whether it still stands as the room opened it, nextLine() → the line somebody says once they have
  *     finished the one before it, or null (optional)}
@@ -142,7 +143,7 @@ export const createGoals = (goals, env, again = false) => {
         due = due === null && hint ? hint.after || HINT : due;
         if (hint && tried >= due) {
             due = tried + HINT_AGAIN;
-            env.hint(hint.text, hint.by || '');
+            env.hint(hint.text, hint.by || '', () => list[at] === goal);
         }
     };
     // The look at what the last goal asked for: {least, most (ms), line: the next line, which says the next job}, or null.
@@ -226,7 +227,8 @@ export const createGoals = (goals, env, again = false) => {
  * @param {Object} machine {params, values(), shows() → {output's id: number}, put(values), limit(values, before) (optional),
  *     inhand() → the index of the parameter a hand holds or -1 (optional), untouched()}
  * @param {Object} env {idOf(goal) → its event's id, recorded(event) → whether it has been recorded, record(event) → false when it
- *     was not taken, hint(text, by), lit(goal) (a lamp; optional), resets() → how often the room has started again (optional),
+ *     was not taken, hint(text, by, still), lit(goal) (a lamp; optional),
+ *     resets() → how often the room has started again (optional),
  *     nextLine() as createGoals()'s (optional)}
  * @returns {Object} {step(held, now)}
  */
@@ -249,7 +251,7 @@ export const goalsAt = (goals, machine, env) => {
             return true;
         },
         asked: (id) => env.recorded(id),
-        hint: (text, by) => env.hint(text, by),
+        hint: (text, by, still) => env.hint(text, by, still),
         untouched: () => machine.untouched(),
         begun: () => machine.params.some((p, i) => changed(i)),
         nextLine: () => (typeof env.nextLine === 'function' ? env.nextLine() : null),

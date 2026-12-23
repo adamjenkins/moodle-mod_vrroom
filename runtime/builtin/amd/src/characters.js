@@ -2928,7 +2928,35 @@ export const createCharacters = (THREE, env) => {
         }
     };
 
+    /**
+     * The last line somebody said unasked, that shows still or went only because the visitor walked off; else ''.
+     *
+     * @param {Object} person The character.
+     * @returns {string}
+     */
+    const lastLine = (person) => {
+        if (!open) {
+            return person.left || '';
+        }
+        if (!open.line || open.person !== person) {
+            return '';
+        }
+        return open.next.length ? open.next[open.next.length - 1].line : open.text;
+    };
+
+    /**
+     * What somebody said unasked goes: kept in mind only where the visitor walked off.
+     *
+     * @param {string} [why] closeBubble()'s.
+     */
+    const leaveLine = (why) => {
+        if (open && open.line) {
+            open.person.left = why === 'far' ? lastLine(open.person) : '';
+        }
+    };
+
     const closeBubble = (why) => {
+        leaveLine(why);
         quiet();
         hush();
         showHint();
@@ -3122,13 +3150,15 @@ export const createCharacters = (THREE, env) => {
      * @param {Object} person Who says it.
      * @param {string} line
      * @param {string} gesture Their gesture as they say it ('' for none).
-     * @param {Object[]} [next] What they say after it: [{line, gesture}].
+     * @param {Object[]} [next] What they say after it: [{line, gesture, still (warn())}].
+     * @param {boolean} [again] They have said it before: it only stands there again, and nothing waits until it is read.
      */
-    const sayUnasked = (person, line, gesture, next = []) => {
+    const sayUnasked = (person, line, gesture, next = [], again = false) => {
         if (open) {
             closeBubble();
         }
-        open = {person: person, unasked: true, line: true, text: line, until: moment + readingTime(line, false), next: next,
+        open = {person: person, unasked: true, line: true, text: line, again: again, next: next,
+            until: moment + (again ? 0 : readingTime(line, false)),
             source: {start: () => null, choose: () => null}};
         turnToSay(person);
         showTag(person, false);
@@ -3142,8 +3172,12 @@ export const createCharacters = (THREE, env) => {
      */
     const watchTalk = (nowms) => {
         if (open.line && open.next.length && nowms >= open.until) {
-            const [{line, gesture}, ...next] = open.next;
-            sayUnasked(open.person, line, gesture, next);
+            const [{line, gesture, still}, ...next] = open.next;
+            if (still && !still()) {
+                open.next = next;
+                return;
+            }
+            sayUnasked(open.person, line, gesture, next, !!still);
             return;
         }
         if (nowms - (open.checkedat || 0) >= REFRESH) {
@@ -3354,6 +3388,23 @@ export const createCharacters = (THREE, env) => {
     };
 
     /**
+     * Say a line that is in the open bubble: the gesture, the voice. One that only stands there again (sayUnasked()) is silent.
+     *
+     * @param {Object} person The character.
+     * @param {Object} turn
+     * @param {string} said What screen readers hear before it, or ''.
+     * @returns {string} What screen readers hear.
+     */
+    const sayTurn = (person, turn, said) => {
+        if (open.again) {
+            return '';
+        }
+        playLine(person, turn);
+        speakLine(person, turn.text);
+        return (said ? said + ' ' : '') + person.name + ': ' + turn.text;
+    };
+
+    /**
      * Show a turn of the dialogue.
      *
      * @param {Object} turn {text, gesture, replies, ending, glitch, asks}
@@ -3392,12 +3443,11 @@ export const createCharacters = (THREE, env) => {
         // A line nobody asked for: a click on it opens the talk.
         bubble.classList.toggle('vrroom-npc-line', !!open.line);
         bubble.classList.remove('d-none');
-        playLine(person, turn);
-        speakLine(person, turn.text);
+        const news = sayTurn(person, turn, said);
         if (turn.lead && (person.lead || (asking && asking.person === person))) {
             offerFollow(person);
         }
-        showWaiting((said ? said + ' ' : '') + person.name + ': ' + turn.text);
+        showWaiting(news);
         if (turn.asks) {
             askQuestion(turn);
         }
@@ -4796,20 +4846,27 @@ export const createCharacters = (THREE, env) => {
          * @param {string} id The character's id.
          * @param {string} line What they say.
          * @param {string} gesture Their gesture as they say it ('' for none).
+         * @param {Function} [still] For a hint: once it can be read, the line they said before it stands there again, if this
+         *     says so then and they have said nothing since.
          * @returns {boolean} false when the room has no such character, or they are more than AWAY metres off (the viewer
          *     shows a notice instead)
          */
-        warn(id, line, gesture = 'shake') {
+        warn(id, line, gesture = 'shake', still = null) {
             const person = people.find((p) => p.avatar && isThere(p) && String(p.data.id) === String(id));
             // Out of earshot (a seat refused from across the hall): the bubble would close at the next frame (AWAY), so
             // the page's notice says it instead.
             if (!person || distance(person) > AWAY) {
                 return false;
             }
+            const before = still ? lastLine(person) : '';
+            const back = before && before !== String(line) ? [{line: before, gesture: '', still: still}] : [];
+            if (open && open.line && open.person === person) {
+                open.next = open.next.filter((one) => !one.still);
+            }
             const unread = !!open && open.line && open.text !== String(line) && moment < open.until;
             if (unread && open.person === person) {
                 // Their own next line: in the same bubble, once this one is read (watchTalk()).
-                open.next.push({line: String(line), gesture: gesture});
+                open.next.push({line: String(line), gesture: gesture}, ...back);
                 return true;
             }
             if (unread || (open && !open.line && !open.said)) {
@@ -4817,7 +4874,7 @@ export const createCharacters = (THREE, env) => {
                 aside.say(person, String(line), gesture);
                 return true;
             }
-            sayUnasked(person, String(line), gesture);
+            sayUnasked(person, String(line), gesture, back);
             return true;
         },
 
