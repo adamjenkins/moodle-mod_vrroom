@@ -18,6 +18,7 @@ namespace mod_vrroom\local\launch;
 
 use mod_vrroom\local\attempt\attempt_manager;
 use mod_vrroom\local\graph\evaluator;
+use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\panorama;
 use mod_vrroom\local\scene\environment_registry;
 use mod_vrroom\local\xapi\iri;
@@ -157,7 +158,8 @@ final class scene_formatter {
         if (array_key_exists('labels', $scene)) {
             $scene['labels'] = self::prepare_labels($scene, $context);
         }
-        return $scene;
+        // An empty object is "physical with the standard settings": decoded as an array, it would go out as a list.
+        return instance_manager::physics_objects($scene);
     }
 
     /**

@@ -36,7 +36,7 @@ import {thingOf, usedUp} from 'vrroomruntime_builtin/deliveries';
  * @param {*} physics
  * @returns {boolean}
  */
-export const carryable = (physics) => !!physics && typeof physics === 'object' && !Array.isArray(physics) && !physics.plate
+export const carryable = (physics) => !!physics && typeof physics === 'object' && !physics.plate
     && (physics.body ?? 'dynamic') === 'dynamic' && (physics.carry ?? true) !== false;
 
 /**

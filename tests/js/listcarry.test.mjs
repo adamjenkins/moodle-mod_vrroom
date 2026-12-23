@@ -145,3 +145,11 @@ test('a collect task counted in a zone gets a button too, once for a thing and z
     ]);
 });
 
+test('a thing with the standard physical settings has its button, however they were written', () => {
+    [{}, []].forEach((physics) => {
+        const scenes = [{id: 'room1', zones: [{id: 'shelf', name: 'Shelf'}], props: [{id: 'cup', name: 'Cup', physics: physics}]}];
+        const graph = {schema: 'vrroom-graph/1', meters: [], objectives: [], rules: [
+            {id: 'put', on: {on: 'carried_into', object: 'cup', zone: 'shelf'}, actions: []}]};
+        assert.equal(carryActions(graph, scenes).length, 1, JSON.stringify(physics));
+    });
+});
