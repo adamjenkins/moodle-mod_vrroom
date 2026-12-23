@@ -141,6 +141,42 @@ export const followOpacity = (distance) => {
     return SELF_FADE.least + (1 - SELF_FADE.least) * (d - SELF_FADE.near) / (SELF_FADE.start - SELF_FADE.near);
 };
 /**
+ * @var {Object} How much of the view the own avatar may cover, at every level: how large it is (m: wide, high, and how far
+ * its back or its cape comes towards the camera), and the share of the view: solid up to start, see-through down to
+ * SELF_FADE.least at near, hidden from gone on. Measured on the avatar's own triangles in the middle of a wide window, a
+ * flier in the cape: 6% from 2 m, 11% from 1.5 m, 25% from 1 m, 35% from 0.8 m; an upright phone: 23% from 2 m.
+ */
+const SELF_COVER = Object.freeze({wide: 0.45, high: 1.75, back: 0.2, start: 0.12, near: 0.22, gone: 0.25});
+
+/**
+ * The share of the view the own avatar covers: its height and width as a rectangle, as far as it is in the view.
+ *
+ * @param {Object} middle THREE.Vector3 the avatar's middle.
+ * @param {Object} view The camera, placed (THREE.PerspectiveCamera).
+ * @returns {number} 0..1
+ */
+export const coverOf = (middle, view) => {
+    const at = middle.clone().applyMatrix4(view.matrixWorldInverse);
+    const half = Math.max(0.05, -at.z - SELF_COVER.back) * Math.tan(view.fov * Math.PI / 360);
+    const share = (centre, size, most) => Math.max(0, Math.min(most, centre + size / 2) - Math.max(-most, centre - size / 2))
+        / (2 * most);
+    return share(at.x, SELF_COVER.wide, half * view.aspect) * share(at.y, SELF_COVER.high, half);
+};
+
+/**
+ * The own avatar's opacity by the share of the view it covers.
+ *
+ * @param {number} cover coverOf()
+ * @returns {number} 0..1
+ */
+export const coverOpacity = (cover) => {
+    if (cover >= SELF_COVER.gone) {
+        return 0;
+    }
+    const seen = Math.max(0, Math.min(1, (SELF_COVER.near - cover) / (SELF_COVER.near - SELF_COVER.start)));
+    return SELF_FADE.least + (1 - SELF_FADE.least) * seen;
+};
+/**
  * @var {number[]} The preference's values: off, over the right shoulder (the avatar left of the middle), the left, the
  * whole avatar from further back.
  */
@@ -543,17 +579,15 @@ export const createSelfView = (THREE, env) => {
     };
 
     /**
-     * How solid the own avatar is drawn with the camera this far from the head: eased (FOLLOW.ease) towards
-     * followOpacity(), at once with reduced motion; hidden at once nearer than SELF_FADE.gone; ghost flight left to the
-     * avatar's own ghost.
+     * Draw the own avatar this solid: eased (FOLLOW.ease), at once with reduced motion; hidden at once at 0; ghost
+     * flight left to the avatar's own ghost.
      *
-     * @param {number} distance Metres from the head to the camera.
+     * @param {number} target How solid: followOpacity(), coverOpacity().
      * @param {boolean} ghost Flying through walls.
      * @param {number} dt Seconds since the last frame (0: at once).
      */
-    const showSelf = (distance, ghost, dt) => {
-        const target = followOpacity(distance);
-        avatar.group.visible = target > 0;
+    const showSelf = (target, ghost, dt) => {
+        avatar.group.visible = ghost || target > 0;
         const reduced = typeof env.reduced === 'function' && !!env.reduced();
         if (ghost || target === 0) {
             selfopacity = ghost ? 1 : target;
@@ -794,7 +828,7 @@ export const createSelfView = (THREE, env) => {
         // Yaw θ looks toward (−sin θ, −cos θ): the camera behind that, above the head, looking past it.
         const head = new THREE.Vector3(feet[0], feet[1] + STANDING_EYE, feet[2]);
         if (level === 3) {
-            placeWhole(feet, head, yaw, flies, nowms);
+            placeWhole(feet, yaw, flies, nowms);
             return;
         }
         const ahead = new THREE.Vector3(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
@@ -804,27 +838,29 @@ export const createSelfView = (THREE, env) => {
         fadeWalls(ghost ? best.hits.filter((h) => h.distance <= length) : []);
         const before = followms;
         easeFollow(head, point, reach < length ? reach : Infinity, nowms);
-        showSelf(followat.distanceTo(head), ghost, before ? Math.max(0, (nowms - before) / 1000) : 0);
         view.position.copy(followat);
         view.aspect = env.camera.aspect;
         view.fov = env.camera.fov;
         view.updateProjectionMatrix();
         view.lookAt(followLook(head, ahead, aside, room, before ? Math.max(0, (nowms - before) / 1000) : 0));
         view.updateMatrixWorld(true);
+        const middle = new THREE.Vector3(feet[0], feet[1] + FULL.height / 2, feet[2]);
+        showSelf(Math.min(followOpacity(followat.distanceTo(head)), coverOpacity(coverOf(middle, view))), ghost,
+            before ? Math.max(0, (nowms - before) / 1000) : 0);
     };
 
     /**
      * The whole-avatar level: the camera behind the middle of the own avatar and a little above it (FULL), far enough
      * back for the view to show it all, head to toe (and the trailing legs flying), looking at that middle so the avatar
-     * stands in the middle of the view; a wall in the way brings it in, flying through walls fades the wall instead.
+     * stands in the middle of the view; a wall in the way brings it in, and the avatar fades (coverOpacity()); flying
+     * through walls fades the wall instead.
      *
      * @param {number[]} feet [x, y, z]
-     * @param {Object} head THREE.Vector3
      * @param {number} yaw The look's yaw (radians).
      * @param {boolean} flies Whether the visitor flies.
      * @param {number} nowms Milliseconds.
      */
-    const placeWhole = (feet, head, yaw, flies, nowms) => {
+    const placeWhole = (feet, yaw, flies, nowms) => {
         const middle = new THREE.Vector3(feet[0], feet[1] + FULL.height / 2, feet[2]);
         const radius = flies ? FULL.flying : FULL.height / 2;
         view.aspect = env.camera.aspect;
@@ -843,11 +879,11 @@ export const createSelfView = (THREE, env) => {
         fadeWalls(ghost ? hits.filter((h) => h.distance <= length) : []);
         const before = followms;
         easeFollow(middle, middle.clone().addScaledVector(way, reach), reach < length ? reach : Infinity, nowms);
-        showSelf(followat.distanceTo(head), ghost, before ? Math.max(0, (nowms - before) / 1000) : 0);
         view.position.copy(followat);
         view.updateProjectionMatrix();
         view.lookAt(middle);
         view.updateMatrixWorld(true);
+        showSelf(coverOpacity(coverOf(middle, view)), ghost, before ? Math.max(0, (nowms - before) / 1000) : 0);
     };
 
     /**
