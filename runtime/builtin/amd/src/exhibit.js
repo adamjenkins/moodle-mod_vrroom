@@ -41,7 +41,7 @@ import {getString, getStrings} from 'core/str';
 import {createTools} from 'vrroomruntime_builtin/exhibittools';
 import {createStrip} from 'vrroomruntime_builtin/exhibitxr';
 import {createGauges, withUnit} from 'vrroomruntime_builtin/exhibitreadouts';
-import {createGoals} from 'vrroomruntime_builtin/exhibitgoals';
+import {createGoals, valuesSet} from 'vrroomruntime_builtin/exhibitgoals';
 import {createLens} from 'vrroomruntime_builtin/exhibitlens';
 import {attachScrollCue} from 'vrroomruntime_builtin/scrollcue';
 import {placesFor, choosePlace} from 'vrroomruntime_builtin/exhibitplaces';
@@ -653,10 +653,13 @@ export const createExhibits = (THREE, env) => {
             return;
         }
         const idOf = (id) => eventId(x.id, 'goal', id);
+        const changedSince = (before) => (before ? x.record.sim.values.map((v, i) => i).filter((i) =>
+            x.record.sim.values[i] !== before[i]) : []);
         x.goals = x.goals || createGoals(x.item.goals, {
             done: (id) => typeof env.recorded === 'function' && env.recorded(idOf(id)),
             reached: (id) => {
                 once(idOf(id));
+                x.goalvalues = x.record.sim.values.slice();
                 if (typeof x.sim.run.goal === 'function') {
                     x.sim.run.goal(id);
                 }
@@ -664,12 +667,12 @@ export const createExhibits = (THREE, env) => {
             asked: (id) => typeof env.recorded === 'function' && env.recorded(id),
             hint: (text, by) => typeof env.hint === 'function' && env.hint(text, by),
             untouched: () => !(x.record.n > 0),
-            put: (set) => {
-                let values = x.ex.sim.params.map((p, i) => (typeof set[p.id] === 'number'
-                    ? Math.min(p.max, Math.max(p.min, set[p.id])) : x.record.sim.values[i]));
-                if (typeof x.sim.run.limit === 'function') {
-                    values = x.sim.run.limit(values, x.record.sim.values);
-                }
+            begun: () => changedSince(x.goalvalues).length > 0,
+            put: (set, early) => {
+                const mine = early ? changedSince(x.goalvalues) : [];
+                const inhand = x.machine ? x.machine.handles.find((h) => h.object === x.machine.hand.held) : null;
+                const values = valuesSet(x.ex.sim.params, x.record.sim.values, set, {limit: x.sim.run.limit,
+                    keep: (i) => mine.includes(i) || (!!inhand && inhand.index === i)});
                 const t = Math.round(clockAt(x.record, x.ex.time.loop, Date.now()) * 1000) / 1000;
                 change(x, {sim: carrySim(x.sim.module, x.record.sim, t, x.ex.time.loop, x.record.rate, values, x.ex.sim.box.size)});
             },

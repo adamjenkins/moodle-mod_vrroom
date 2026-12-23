@@ -68,14 +68,30 @@ const isRight = (goal, valueOf) => [goal.when].concat(Array.isArray(goal.or) ? g
     .some((way) => way.every((want) => holds(want, valueOf(want.of))));
 
 /**
+ * A machine's values with those a goal sets: within the parameters' range and what the machine itself allows.
+ *
+ * @param {Object[]} params The parameters, [{id, min, max}].
+ * @param {number[]} values The values now, in the parameters' order.
+ * @param {Object} set {parameter's id: number}
+ * @param {Object} how {limit(values, before) → values (the machine's own, optional), keep(index) → whether that one stays as it
+ *     is: a hand has it (optional)}
+ * @returns {number[]}
+ */
+export const valuesSet = (params, values, set, how) => {
+    const next = params.map((p, i) => (typeof set[p.id] === 'number' && !(how.keep && how.keep(i))
+        ? Math.min(p.max, Math.max(p.min, set[p.id])) : values[i]));
+    return typeof how.limit === 'function' ? how.limit(next, values) : next;
+};
+
+/**
  * Follow a placed exhibit's goals.
  *
  * @param {Object[]} goals The exhibit's goals, in their order.
  * @param {Object} env {done(id) → whether that goal was reached before (an earlier visit), reached(id): it is reached now,
  *     asked(id) → whether that event has been recorded (a goal's asked: from when on it counts), hint(text, by): somebody
- *     says it, put(values): set the machine so (a goal's set: what it begins with), untouched() → whether it still
- *     stands as the room
- *     opened it}
+ *     says it, put(values, early): set the machine so (a goal's set: what it begins with), but never what is in a hand, and
+ *     when early not what has been changed since the last goal either; begun() → whether anything has been changed since then
+ *     (optional), untouched() → whether it still stands as the room opened it}
  * @returns {Object} {step(valueOf, held, now): once a frame, current() → the goal waited for, or null}
  */
 export const createGoals = (goals, env) => {
@@ -88,8 +104,8 @@ export const createGoals = (goals, env) => {
     let armed = false;
     let since = null;
     // When the machine is set to what the open goal begins with (its set), or null: once, a while after the goal before; as its
-    // job is given; and in a page opened again, whose machine is new.
-    let begins = at > 0 && list[at] && list[at].set && env.untouched() ? -Infinity : null;
+    // job is given; and as the page opens, whose machine is new (a first job somebody gives waits for them).
+    let begins = list[at] && list[at].set && (at > 0 || !list[at].asked) && env.untouched() ? -Infinity : null;
     // A goal that somebody asks for first (a job given in a talk) counts from then on; looked for twice a second.
     let asked = null;
     let lookedat = -Infinity;
@@ -131,9 +147,16 @@ export const createGoals = (goals, env) => {
                 return;
             }
             if (begins !== null) {
-                if (!held && now >= begins) {
+                // Who goes on to the next job before the look is over gets what it begins with at once: put later, it
+                // would wipe what they have done by then.
+                const early = now < begins && (held || (typeof env.begun === 'function' && env.begun()));
+                if (now >= begins || early) {
+                    const opening = begins === -Infinity;
                     begins = null;
-                    env.put(goal.set);
+                    // What stands there right already is left as it is; in a page just opened nobody has made it.
+                    if (opening || !isRight(goal, valueOf)) {
+                        env.put(goal.set, early);
+                    }
                 }
                 return;
             }

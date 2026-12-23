@@ -25,7 +25,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createGoals, HINT, HINT_AGAIN, holds, LOOK} from '../../runtime/builtin/amd/src/exhibitgoals.js';
+import {createGoals, HINT, HINT_AGAIN, holds, LOOK, valuesSet} from '../../runtime/builtin/amd/src/exhibitgoals.js';
 
 const PIZZA = [
     {id: 'g1', when: [{of: 'a', is: 0.25}, {of: 'b', is: 0.5}, {of: 'cut', is: 4}]},
@@ -115,7 +115,7 @@ test('the page opened again goes on with the next goal; a machine that already s
     assert.deepEqual(m.log, ['g']);
 });
 
-test('what a goal begins with is put once, after a look at the last one, never out of a hand; and for a page opened again', () => {
+test('what a goal begins with is put once, after a look at the last one or as a hand takes hold; and for a page opened again', () => {
     const list = [{id: 'g1', when: [{of: 'a', is: 1}]}, {id: 'g2', when: [{of: 'a', is: 3}], set: {a: 0, b: 7}}];
     let values = {a: 0, b: 1};
     let held = false;
@@ -138,11 +138,9 @@ test('what a goal begins with is put once, after a look at the last one, never o
     values.a = 1;
     wait(1.2);
     assert.deepEqual([log, values.a], [['g1'], 1], 'what they made is still to be seen');
-    held = true;
-    wait(LOOK + 1);
+    wait(LOOK - 1);
     assert.deepEqual(log, ['g1']);
-    held = false;
-    wait(0.1);
+    wait(1);
     assert.deepEqual([log, values], [['g1', 'put'], {a: 0, b: 7}]);
     values.a = 3;
     wait(1.2);
@@ -285,4 +283,91 @@ test('a range, a value the machine does not have, and no goals at all', () => {
         goals.step(() => 1, false, 0);
         assert.equal(goals.current(), null);
     });
+});
+
+test('the next job begun before its set is put is not wiped: the set comes as the hand takes hold, or not over a right machine', () => {
+    const run = (work) => {
+        const log = [];
+        let now = 0;
+        const m = {values: {a: 0, b: 1}, held: false, begun: false};
+        const goals = createGoals([{id: 'g1', when: [{of: 'a', is: 1}]}, {id: 'g2', when: [{of: 'a', is: 3}], set: {a: 0, b: 7}}], {
+            done: () => false, reached: (id) => log.push(id), untouched: () => false, begun: () => m.begun,
+            put: (set, early) => {
+                log.push(early ? 'put early' : 'put');
+                // As exhibit.js: what the hand holds, or has changed since, stays.
+                const keep = m.held || (early && m.begun) ? m.values.a : set.a;
+                m.values = {...m.values, ...set, a: keep};
+            }});
+        m.wait = (seconds) => {
+            for (let t = 0; t < seconds - 1e-9; t += 0.05) {
+                now += 50;
+                goals.step((id) => m.values[id], m.held, now);
+            }
+        };
+        m.wait(0.1);
+        m.values.a = 1;
+        m.wait(1.2);
+        work(m);
+        return {log, values: m.values};
+    };
+    // Taken hold of three seconds later, worked on until it is right, let go long after the look has ended.
+    const hand = run((m) => {
+        m.wait(3);
+        m.held = true;
+        m.wait(0.1);
+        m.values.a = 2;
+        m.wait(3);
+        m.values.a = 3;
+        m.wait(1);
+        m.held = false;
+        m.wait(1.3);
+    });
+    assert.deepEqual(hand, {log: ['g1', 'put early', 'g2'], values: {a: 3, b: 7}});
+    // Let go unfinished: what is there stays.
+    const half = run((m) => {
+        m.wait(1);
+        m.held = true;
+        m.values.a = 2;
+        m.wait(1);
+        m.held = false;
+        m.wait(LOOK);
+    });
+    assert.deepEqual(half, {log: ['g1', 'put early'], values: {a: 2, b: 7}});
+    // With the panel's slider no handle is held.
+    const slider = run((m) => {
+        m.wait(1);
+        m.values.a = 2;
+        m.begun = true;
+        m.wait(LOOK);
+    });
+    assert.deepEqual(slider, {log: ['g1', 'put early'], values: {a: 2, b: 7}});
+    // Right already as it would be put: it counts, nothing is wiped.
+    const right = run((m) => {
+        m.values.a = 3;
+        m.wait(LOOK + 1.3);
+    });
+    assert.deepEqual(right, {log: ['g1', 'g2'], values: {a: 3, b: 1}});
+});
+
+test('the first goal\'s set is put as the room opens, unless somebody has the machine in work or has to give the job first', () => {
+    const run = (goal, untouched) => {
+        const log = [];
+        const goals = createGoals([{id: 'g', when: [{of: 'a', is: 3}], set: {a: 2}, ...goal}], {done: () => false,
+            reached: () => null, asked: () => false, untouched: () => untouched, put: (set) => log.push(set)});
+        goals.step(() => 0, false, 50);
+        goals.step(() => 0, false, 100);
+        return log;
+    };
+    assert.deepEqual(run({}, true), [{a: 2}]);
+    assert.deepEqual(run({}, false), []);
+    assert.deepEqual(run({asked: 'pia-Job'}, true), []);
+});
+
+test('a goal\'s set goes through the machine\'s own limit, within the parameters\' range, and leaves alone what is kept', () => {
+    const params = [{id: 'turns', min: 0, max: 10}, {id: 'gear', min: 0, max: 5}];
+    // The engine stops at its buffer: five turns of the wheel, two for one in the last gear.
+    const limit = ([turns, gear]) => [Math.min(turns, gear === 5 ? 2.5 : 10), gear];
+    assert.deepEqual(valuesSet(params, [8, 0], {gear: 5}, {limit}), [2.5, 5]);
+    assert.deepEqual(valuesSet(params, [8, 0], {gear: 9, turns: -1}, {}), [0, 5]);
+    assert.deepEqual(valuesSet(params, [8, 1], {turns: 0, gear: 2}, {keep: (i) => i === 0}), [8, 2]);
 });
