@@ -358,7 +358,10 @@ export const arrangePanel = (q) => {
     if (time && time.nextElementSibling !== body) {
         body.before(time);
     }
-    if (body.firstElementChild !== box) {
+    // First but for the mark that says there is more above (scrollcue.js), which puts itself before all. Moved again at every
+    // change, a slider in there would lose the keyboard each time.
+    const first = body.firstElementChild;
+    if ((first && /vrroom-scrollcue/.test(first.className || '') ? first.nextElementSibling : first) !== box) {
         body.prepend(box);
     }
     if (readouts && box.nextElementSibling !== readouts) {

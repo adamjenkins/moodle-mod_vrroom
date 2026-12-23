@@ -122,6 +122,27 @@ test('With a simulation, play stays above what scrolls; its controls and readout
     assert.equal(q('sim').nextElementSibling, q('readouts'), 'then its readouts');
 });
 
+test('bug: the mark for "more above" may stand first in the body: the controls are not moved again at every change (the slider in '
+        + 'hand lost the keyboard after each press)', () => {
+    const {q} = panelFromTemplate();
+    arrangePanel(q);
+    const body = q('body');
+    const mark = new Node('mark');
+    mark.className = 'vrroom-scrollcue vrroom-scrollcue-above d-none';
+    body.prepend(mark);
+    let moves = 0;
+    const insertAt = Node.prototype.insertAt;
+    Node.prototype.insertAt = function(node, index) {
+        moves++;
+        return insertAt.call(this, node, index);
+    };
+    arrangePanel(q);
+    arrangePanel(q);
+    Node.prototype.insertAt = insertAt;
+    assert.equal(moves, 0);
+    assert.ok(body.firstElementChild === mark);
+});
+
 // The panel's look for every simulation (exhibitpanel.js): sections, icons, the speed slider.
 const {ICONS, SECTIONS, keyboardScroll, panelSections, speedChange, speedLabel, speedMarks, speedStep, speedSteps,
     tipPlace} =
