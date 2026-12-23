@@ -1039,6 +1039,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             hasproblems: problems.length > 0,
             problems: problems,
             timelimit: Math.round((timelimit / 60) * 100) / 100,
+            hidelocked: graph.hide_locked === true,
             hiddengroups: hideableGroups(doc, new Set(list(graph.hidden).map(String)), false),
             hasobjectives: objectives.length > 0,
             objectives: objectives.map((o, i) => objectiveContext(doc, o, i, objectives.length)),
@@ -1592,6 +1593,14 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                     graph.timelimit = seconds;
                 } else {
                     delete graph.timelimit;
+                }
+            });
+        } else if (field === 'hidelocked') {
+            edit('editorchange_edit', str.logicsettings, (draft, graph) => {
+                if (target.checked) {
+                    graph.hide_locked = true; // eslint-disable-line camelcase
+                } else {
+                    delete graph.hide_locked;
                 }
             });
         } else if (field === 'hidden') {

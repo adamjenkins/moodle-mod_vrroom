@@ -204,6 +204,11 @@ final class graph_validator {
             }
         }
 
+        // Locked tasks stay out of the student's list until they open (only the page does it: panels.js).
+        if (array_key_exists('hide_locked', $graph) && !is_bool($graph['hide_locked'])) {
+            $errors[] = get_string('graphcheck_notbool', 'mod_vrroom', 'hide_locked');
+        }
+
         // Roles (DESIGN-shared-state, stage 3): role id => true, the first of a repeated id kept.
         $roleids = self::validate_roles($graph, $errors);
 

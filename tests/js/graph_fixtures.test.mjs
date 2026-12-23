@@ -108,7 +108,7 @@ test('the fixture set is complete', () => {
 test('the validator fixture set is complete', () => {
     assert.deepEqual(validatefiles.map((f) => f.replace(/\.json$/, '')), [
         'carry_invalid', 'carry_valid', 'digit_objective_id', 'duplicate_hint_id', 'effects_invalid', 'effects_valid',
-        'hints_invalid', 'hints_on_sequence', 'items_invalid', 'laid_wrong',
+        'hide_locked_invalid', 'hints_invalid', 'hints_on_sequence', 'items_invalid', 'laid_wrong',
         'meters_invalid', 'meters_valid', 'pass_fraction_invalid', 'people_invalid', 'timelimit_invalid', 'turn_invalid',
         'valid_extensions',
         'weather_invalid',

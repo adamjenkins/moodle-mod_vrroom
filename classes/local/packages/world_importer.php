@@ -1204,7 +1204,7 @@ final class world_importer {
 
     /**
      * The activity's tasks with the world's after them (replace mode: the activity's graph is empty), its meters and
-     * roles with the world's after them, and the world's timelimit, roles_alone and movement where the activity has
+     * roles with the world's after them, and the world's timelimit, roles_alone, movement and hide_locked where the activity has
      * none. Every top-level key graph_validator and the runtime read is carried; one left out here is lost on import.
      *
      * @param array $graph The activity's graph.
@@ -1248,7 +1248,7 @@ final class world_importer {
             $merged['roles'] = $roles;
         }
         // One value each: the activity's when it has one, else the world's.
-        foreach (['timelimit', 'roles_alone', 'movement'] as $key) {
+        foreach (['timelimit', 'roles_alone', 'movement', 'hide_locked'] as $key) {
             if (!array_key_exists($key, $graph) && array_key_exists($key, $world)) {
                 $merged[$key] = $world[$key];
             }

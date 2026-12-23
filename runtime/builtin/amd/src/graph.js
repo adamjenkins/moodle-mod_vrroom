@@ -3149,6 +3149,10 @@ export const validate = (graph) => {
         }
     }
 
+    if (has(graph, 'hide_locked') && typeof graph.hide_locked !== 'boolean') {
+        errors.push({key: 'graphcheck_notbool', a: 'hide_locked'});
+    }
+
     let objectives = [];
     if (!Array.isArray(graph.objectives)) {
         errors.push({key: 'graphcheck_objectives'});

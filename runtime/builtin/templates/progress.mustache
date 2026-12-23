@@ -23,6 +23,7 @@
 
     Context variables required for this template:
     * scoretext - plain-text points line
+    * counttext - how many of all tasks are done, where locked ones are left out of the list (else empty)
     * objectives - list of {id, status, badgeclass, statuslabel, title, next, canplace, hashints, canhint,
       hintsusedtext, hintcosttext, hints}; hints is a list of {text} (plain text); canplace shows the
       task's "Take me there" button (only in the 3D room, when the viewer knows where the task is). Every
@@ -34,6 +35,7 @@
     Example context (json):
     {
         "scoretext": "Points: 1 of 4",
+        "counttext": "1 of 4 done",
         "objectives": [
             {"id": "v-1", "status": "completed", "badgeclass": "bg-success", "statuslabel": "Done", "title": "Visit The Vase", "next": false, "canplace": false,
              "hashints": false, "canhint": false, "hintsusedtext": "", "hintcosttext": "", "hints": []},
@@ -47,7 +49,7 @@
 }}
 <h2 class="h6">{{#str}}progress, vrroomruntime_builtin{{/str}}</h2>
 <p class="fw-bold" data-region="vrroom-timer" hidden></p>
-<p data-region="vrroom-score">{{scoretext}}</p>
+<p data-region="vrroom-score">{{scoretext}}{{#counttext}} · {{counttext}}{{/counttext}}</p>
 <ul class="list-unstyled" data-region="vrroom-objectives">
     {{#objectives}}
     <li class="vrroom-objective{{#next}} vrroom-objective-next{{/next}}" data-objective="{{id}}" data-status="{{status}}"{{#next}} aria-current="step"{{/next}}>

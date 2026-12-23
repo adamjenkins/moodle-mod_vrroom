@@ -1,0 +1,13 @@
+{
+  "name": "hide_locked_invalid",
+  "intent": "Whether locked tasks stay out of the list until they open is yes or no.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "hide_locked": "yes",
+    "objectives": [],
+    "rules": []
+  },
+  "errors": [
+    "hide_locked must be true or false"
+  ]
+}

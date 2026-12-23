@@ -314,6 +314,17 @@ export const shownPoints = (state) => {
 };
 
 /**
+ * How many of the tasks the student is told of are done, the locked ones among them; a hidden task is not counted.
+ *
+ * @param {Object} state The session's state.
+ * @returns {Object} {done, total}
+ */
+const shownCount = (state) => {
+    const shown = state.objectives.filter((o) => !state.hidden.has(o.id));
+    return {done: shown.filter((o) => o.status === 'completed').length, total: shown.length};
+};
+
+/**
  * The objective the student is pointed to next (the task pill and the Next badge).
  *
  * The first required one still to do; else the first optional one (an optional task listed first is not
@@ -433,6 +444,8 @@ const buildProgress = (host, session, options, strings) => {
         const mine = sequence;
         const state = session.getState();
         let scoretext = '';
+        let counttext = '';
+        const kept = typeof session.hidesLocked === 'function' && session.hidesLocked();
         // Behat (and anything else waiting for the page to settle) waits until the new list is in.
         const pending = new Pending('vrroomruntime_builtin/panels:progress');
         const points = shownPoints(state);
@@ -441,6 +454,9 @@ const buildProgress = (host, session, options, strings) => {
             max: formatPoints(points.max),
         }).then((text) => {
             scoretext = text;
+            return kept ? getString('progresspillcount', 'vrroomruntime_builtin', shownCount(state)) : '';
+        }).then((text) => {
+            counttext = text;
             return Promise.all(state.objectives
                 .filter((o) => !state.hidden.has(o.id))
                 .map((o) => objectiveContext(o, session, labels, options)));
@@ -455,7 +471,9 @@ const buildProgress = (host, session, options, strings) => {
             return objectives;
         }).then((objectives) => Templates.renderForPromise('vrroomruntime_builtin/progress', {
             scoretext: scoretext,
-            objectives: objectives,
+            counttext: counttext,
+            // Locked tasks the teacher keeps back are counted, and nowhere named.
+            objectives: kept ? objectives.filter((o) => o.status !== 'locked') : objectives,
             canfinish: !session.preview && !session.closed,
             preview: session.preview,
         })).then(({html, js}) => {
@@ -663,7 +681,9 @@ const showPill = (pill, objectives, next, justdone = null) => {
     }
     const total = objectives.length;
     const done = objectives.filter((o) => o.status === 'completed').length;
-    let key = next ? 'progresspill' : 'progresspilldone';
+    // Nothing open, yet not all done (a rule opens the next task): only how many.
+    const rest = done < total ? 'progresspillcount' : 'progresspilldone';
+    let key = next ? 'progresspill' : rest;
     let title = next ? next.title : '';
     if (justdone) {
         key = justdone.type === 'visit_zone' ? 'progresspillvisited' : 'progresspilljustdone';

@@ -92,7 +92,7 @@ class Part {
 }
 
 /** What the template gives, as a text that the page below reads again: its parts' names. */
-const written = (context) => ['points ' + context.scoretext, 'tasks ' + context.objectives.map((o) => o.status).join(',')]
+const written = (context) => ['points ' + context.scoretext + (context.counttext ? ' · ' + context.counttext : ''), 'tasks ' + context.objectives.map((o) => o.status).join(',')]
     .concat(context.canfinish ? [FINISH] : []).join('|');
 const read = (html) => html.split('|').map((name) => new Part(name, name === FINISH ? FINISH : ''));
 
@@ -154,4 +154,31 @@ test('It goes when the attempt is closed, and comes when it can be finished agai
     p.session.closed = false;
     await p.change('available');
     assert.deepEqual(p.names(), ['points Points', 'tasks available', FINISH]);
+});
+
+test('locked tasks can stay out of the list until they open: how many there are is still said, without their names', async() => {
+    // Week 1: in the first minute the list read "Follow Kuba through the frame", "Ask Pythagoras to hear Lykon's question".
+    const tasks = ['completed', 'available', 'locked', 'locked'].map((status, i) => ({id: 't' + i, title: 'Task ' + i, type: 'interact',
+        status: status, required: true, points: 1, earned: 1, hints: [], hintstotal: 0}));
+    const state = {objectives: tasks, byid: {}, hidden: new Set(), earnedpoints: 1, maxpoints: 4};
+    const strings = globalThis.vrroomTestStrings;
+    const filled = (words) => ({replace: (mark, a) => words(a)});
+    Object.assign(strings, {progresspill: filled((a) => `Next: ${a.title} ${a.done} of ${a.total}`),
+        progresspillcount: filled((a) => `${a.done} of ${a.total} done`), progresspilldone: 'All done'});
+    const shown = async(hides) => {
+        const host = new Part('host');
+        const pill = new Part('pill');
+        const session = {preview: false, closed: false, getState: () => state, getConfig: () => ({}), getTimeLeft: () => null,
+            getDeadline: () => null, getHints: () => null, on: () => noop, hidesLocked: () => hides};
+        await createProgress(host, session, {root: host, pill: pill});
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return [host.childNodes.map((node) => node.name).find((name) => name.startsWith('tasks')), pill.textContent];
+    };
+    assert.deepEqual(await shown(false), ['tasks completed,available,locked,locked', 'Next: Task 1 1 of 4']);
+    assert.deepEqual(await shown(true), ['tasks completed,available', 'Next: Task 1 1 of 4']);
+    // Nothing open for a moment (a rule opens the next one): not "All tasks done".
+    tasks[1].status = 'completed';
+    assert.deepEqual(await shown(true), ['tasks completed,completed', '2 of 4 done']);
+    tasks.forEach((task) => (task.status = 'completed'));
+    assert.deepEqual(await shown(true), ['tasks completed,completed,completed,completed', 'All done']);
 });

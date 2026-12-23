@@ -676,6 +676,15 @@ class Session {
     }
 
     /**
+     * Whether the teacher keeps locked tasks out of the list until they open: their titles would tell the story.
+     *
+     * @returns {boolean}
+     */
+    hidesLocked() {
+        return this.graph.hide_locked === true;
+    }
+
+    /**
      * Load what a locked thing says.
      */
     loadLockedWords() {

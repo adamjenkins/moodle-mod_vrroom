@@ -814,6 +814,26 @@ final class world_test extends \advanced_testcase {
     }
 
     /**
+     * A world that keeps locked tasks out of the list until they open (hide_locked) does so in the new activity; added to
+     * an activity that says otherwise, the activity's own word stays.
+     */
+    public function test_world_hide_locked_imported(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$vrroom, $context] = $this->activity();
+        $hides = fn(bool $value): callable => function (array $graph) use ($value): array {
+            $graph['hide_locked'] = $value;
+            return $graph;
+        };
+        $result = world_importer::import($this->world(null, null, $hides(true)), $vrroom, $context, 2, true);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+        $this->assertTrue(instance_manager::get_graph((int)$vrroom->id)['hide_locked'] ?? null);
+        $result = world_importer::import($this->world(null, null, $hides(false)), $vrroom, $context, 2, false);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+        $this->assertTrue(instance_manager::get_graph((int)$vrroom->id)['hide_locked'] ?? null);
+    }
+
+    /**
      * A world's movement limit (graph.movement: walk, fly or noclip, read by movement::allowed() and the runtime's
      * controls) is the new activity's; a world added to an activity that sets it keeps the activity's. The import
      * dropped it.

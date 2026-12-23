@@ -31,6 +31,7 @@
     * uid - prefix for element ids
     * hasproblems, problems - list of {text} (plain text) the editor found
     * timelimit - time limit in minutes
+    * hidelocked - whether locked tasks stay out of the student's list until they open
     * hiddengroups - option groups {label, options: [{value, label, selected}]} for the hidden items
     * objectives - see mod_vrroom/editor_logic_objective
     * rules - see mod_vrroom/editor_logic_rule
@@ -42,6 +43,7 @@
         "hasproblems": true,
         "problems": [{"text": "Choose a question for \"Open the safe\"."}],
         "timelimit": 15,
+        "hidelocked": false,
         "hiddengroups": [{"label": "", "options": [{"value": "g-key", "label": "Brass key", "selected": true}]}],
         "hasobjectives": false,
         "objectives": [],
@@ -63,6 +65,12 @@
                 <label class="form-label" for="vrroom-logic-{{uid}}-timelimit">{{#str}}logictimelimit, mod_vrroom{{/str}}</label>
                 <input type="number" class="form-control" id="vrroom-logic-{{uid}}-timelimit" min="0" max="10080" step="1"
                        value="{{timelimit}}" data-field="timelimit">
+                <div class="form-check mt-3">
+                    <input type="checkbox" class="form-check-input" id="vrroom-logic-{{uid}}-hidelocked" data-field="hidelocked"
+                           aria-describedby="vrroom-logic-{{uid}}-hidelocked-help"{{#hidelocked}} checked{{/hidelocked}}>
+                    <label class="form-check-label" for="vrroom-logic-{{uid}}-hidelocked">{{#str}}logichidelocked, mod_vrroom{{/str}}</label>
+                </div>
+                <p class="small text-body-secondary mb-0" id="vrroom-logic-{{uid}}-hidelocked-help">{{#str}}logichidelockedhelp, mod_vrroom{{/str}}</p>
             </div>
             <div class="col-12 col-md-8">
                 <label class="form-label" for="vrroom-logic-{{uid}}-hidden">{{#str}}logichidden, mod_vrroom{{/str}}</label>
