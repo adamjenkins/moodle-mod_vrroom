@@ -137,3 +137,15 @@ test('a locked question says what comes first, by its name; never a hidden task'
     assert.equal(session.lockedText({slot: 5}), 'Not open.', 'a hidden task is not named');
     assert.equal(session.lockedText({id: 'nowhere'}), 'Closed.');
 });
+
+test('what the last step of a walk gives shows on the meter, though the walk ends with it', () => {
+    const {session, messages, at} = clocked({schema: 'vrroom-graph/1',
+        meters: [{id: 'xp', name: 'XP', start: 75, min: 0, max: 100}],
+        objectives: [{id: 'bye', type: 'interact', title: 'Say goodbye', target: 'tilda', required: true}],
+        rules: [{id: 'r', on: {on: 'objective_completed', objective: 'bye'},
+            actions: [{do: 'meter_add', meter: 'xp', amount: 25}]}]});
+    at(1);
+    session.record('interacted', 'object', 'tilda', 'room');
+    session.stop();
+    assert.equal(messages.filter((m) => m.type === 'meters').pop().meters[0].value, 100);
+});
