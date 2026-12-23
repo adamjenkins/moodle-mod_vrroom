@@ -875,6 +875,21 @@ class Session {
     }
 
     /**
+     * The start point the rules would move the visitor to if they used a thing now (or came to an ending). Nothing is recorded.
+     *
+     * @param {string} id
+     * @returns {string|null}
+     */
+    movesTo(id) {
+        const events = this.allEvents();
+        const last = events.length ? events[events.length - 1] : {};
+        const next = {verb: 'interacted', type: 'object', id: String(id), scene: this.sceneid, t: last.t};
+        const moves = evaluate(this.graph, events.concat(next), this.optionsNow()).effects
+            .slice(this.local.effects.length).filter((effect) => effect.do === 'teleport' && !effect.character);
+        return moves.length ? moves[moves.length - 1].target : null;
+    }
+
+    /**
      * The evaluator's options now: the room clock's times (a graph with time_reached rules only) and the moment (with
      * meters or such rules).
      *

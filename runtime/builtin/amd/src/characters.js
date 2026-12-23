@@ -407,6 +407,9 @@ export const scriptedSource = (dialogue, options = {}) => {
         // A line by its id: what a reply led to, when it was to start a tour and none came of it.
         at: (id) => turn(id),
         answered: (right) => (current ? goOn(current, right, []) : null),
+        // The ending each way on from the current line comes to ('' for one that leads to another line).
+        endings: () => (asksOf(current) ? (current.replies || []) : offered)
+            .map((reply) => (reply && typeof reply.end === 'string' ? reply.end : '')),
         again: () => {
             if (!current) {
                 return null;
@@ -3904,6 +3907,7 @@ export const createCharacters = (THREE, env) => {
         open = {person: person, source: person.data.directions === true && placewords.directions ?
             withDirections(talk, () => placesNow(person), placewords, (id) => !!askWay(person, id), talk.hasanswered) : talk};
         const mine = open;
+        open.endings = script.endings;
         open.guide = guide;
         aside.clear(person);
         showTag(person, false);
@@ -5171,6 +5175,14 @@ export const createCharacters = (THREE, env) => {
          * @returns {boolean}
          */
         isBusy: (id) => people.some((q) => String(q.data.id) === String(id) && ((!!q.walk && !q.walk.near) || speaks(q))),
+
+        /**
+         * What each way on from the line that is said now records ('' for one that goes on talking).
+         *
+         * @returns {string[]|null} Null when nobody is talked to.
+         */
+        endings: () => (open && open.endings
+            ? open.endings().map((ending) => ending && String(open.person.data.id) + '-' + ending) : null),
 
         /** Close the speech bubble, if one is open. */
         hush() {
