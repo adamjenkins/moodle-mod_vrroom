@@ -715,7 +715,7 @@ export const create = (THREE, {parent, kit}) => {
 
     return {
         /** Each wheel turns the one amount by its worth a notch, without end; its front goes up for more. */
-        handles: wheels.map((wheel) => ({param: 'amount', object: wheel.holder, kind: 'turn', axis: [-1, 0, 0], step: wheel.worth,
+        handles: wheels.map((wheel) => ({param: 'amount', object: wheel.holder, kind: 'turn', rim: true, axis: [-1, 0, 0], step: wheel.worth,
             travel: NOTCH})),
 
         /**

@@ -33,6 +33,9 @@
 /** @var {number} Under this (the cosine between a ray and a turn's axis) one sees a wheel from its edge. */
 const EDGE = 0.35;
 
+/** @var {number} The same for a drum (rim: true, as wide as it is high): it is held by its rim, unless one looks at its very end. */
+const END = 0.95;
+
 /** @var {number} A hand nearer to the axis than this (m) gives no angle. */
 const HUB = 0.015;
 
@@ -148,7 +151,7 @@ export const grab = (THREE, handle, first, ray, point) => {
     const out = at.clone().sub(hub);
     out.addScaledVector(axis, -out.dot(axis));
     const radius = Math.max(out.length(), 0.05);
-    const edge = handle.kind === 'turn' && Math.abs(ray.direction.dot(axis)) < EDGE;
+    const edge = handle.kind === 'turn' && Math.abs(ray.direction.dot(axis)) < (handle.rim ? END : EDGE);
     // A slide: how far the pointer has gone along its line, through the place it was grabbed at.
     const along = axis.clone();
     const line = (r) => {
