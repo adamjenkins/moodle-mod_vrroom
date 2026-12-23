@@ -570,7 +570,8 @@ const hasMoved = (a, b) => !samePlace(a.map(Number), b.map(Number));
  * @param {Object} room {bounds, floors ({from, to}), taken (points where others stand already)}
  * @returns {Object|null} {points, turn (degrees that the pair is turned by)}; null: there is none
  */
-const findStand = (points, y, {bounds, floors, taken}) => {
+const findStand = (points, y, room) => {
+    const {bounds, floors, taken} = room;
     const here = floors.to.here;
     const inset = insetFor('character');
     const isFree = (point) => !clampPoint(point, bounds, inset).clamped
@@ -596,7 +597,8 @@ const findStand = (points, y, {bounds, floors, taken}) => {
         const found = [[r3(x), r3(height), r3(z)]];
         others.forEach((other) => {
             const [dx, dz] = [other[0] - first[0], other[2] - first[2]];
-            const to = [r3(x + dx * Math.cos(angle) + dz * Math.sin(angle)), 0, r3(z - dx * Math.sin(angle) + dz * Math.cos(angle))];
+            const to = [r3(x + dx * Math.cos(angle) + dz * Math.sin(angle)), 0,
+                r3(z - dx * Math.sin(angle) + dz * Math.cos(angle))];
             const floor = here(to[0], to[2], height, PAIRSTEP);
             if (floor !== null) {
                 found.push([to[0], r3(floor), to[2]]);
@@ -823,7 +825,8 @@ export const fitToEnvironment = (scene, oldbounds, start, options = {}) => {
     list(scene.interactables).filter((item) => isExhibitUntouched(item, options.own)).forEach((item) => kept.add(item));
     const room = {bounds: bounds, floors: floors, taken: list(scene.roleplaces).filter((place) => kept.has(place))
         .map((place) => place.position.map(Number)), props: placedThings(scene)
-        .filter(({kind, object}) => kind === 'prop' || (kind === 'interactable' && ['model', 'grabbable', 'exhibit'].includes(object.kind)))
+        .filter(({kind, object}) => kind === 'prop'
+            || (kind === 'interactable' && ['model', 'grabbable', 'exhibit'].includes(object.kind)))
         .map(({object}) => object.position.map(Number))};
     const spawns = list(scene.spawn);
     if (start && isVector(start.position) && spawns.length && spawns[0] && !kept.has(spawns[0])) {
