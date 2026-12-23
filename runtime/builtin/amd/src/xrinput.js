@@ -196,7 +196,7 @@ export const sceneryOf = (doc, graph) => {
  * @param {Object} rig The group holding the camera.
  * @param {Object} options Options.
  * @returns {Object} XrInput {update(dt), dispose(), releaseAll(), moveHeadTo(position, yawdeg), turn(deg), getGrip(handedness),
- *     getRays()}
+ *     getHands(), getRays()}
  */
 export const createXrInput = (THREE, renderer, rig, options = {}) => {
     const raycaster = new THREE.Raycaster();
@@ -723,6 +723,13 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             const entry = entries.find((e) => e.source && e.source.handedness === handedness);
             return entry ? entry.grip : null;
         },
+
+        /**
+         * The controllers and tracked hands that are there now (a tap on a screen or a passing pinch is none).
+         *
+         * @returns {Object[]} [{handedness, grip}]
+         */
+        getHands: () => entries.filter((e) => e.source && e.pointer).map((e) => ({handedness: e.source.handedness, grip: e.grip})),
 
         /**
          * The rays of the connected controllers, in world space (the person menu's pointing).

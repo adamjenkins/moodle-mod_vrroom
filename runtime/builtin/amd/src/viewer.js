@@ -49,6 +49,7 @@ import {createXrInput, sceneryOf} from 'vrroomruntime_builtin/xrinput';
 import {createXrPanels, openWhenReady} from 'vrroomruntime_builtin/xrpanel';
 import {createXrTalk} from 'vrroomruntime_builtin/xrtalk';
 import {createXrBag} from 'vrroomruntime_builtin/xrbag';
+import {createWristHolder} from 'vrroomruntime_builtin/xrwrist';
 import {createNotes} from 'vrroomruntime_builtin/notes';
 import {createTalkQuestions} from 'vrroomruntime_builtin/talkquestion';
 import {briefOf as liveFallbackBrief} from 'vrroomruntime_builtin/live/fallback';
@@ -707,6 +708,7 @@ const run = (p) => { // eslint-disable-line complexity
     let xrbag = null;
     let wrist = null;
     let wristclock = 0;
+    let wristholder = null;
     let xr = null;
     const reticle = new THREE.Mesh(
         new THREE.RingGeometry(0.07, 0.09, 32).rotateX(-Math.PI / 2),
@@ -4672,11 +4674,6 @@ const run = (p) => { // eslint-disable-line complexity
             onCarry: (object, controller, point) => carry.grab(object, controller, point),
             onLetGo: (controller) => carry.letGo(controller),
             onPinch: (point, anchor) => carry.pinch(point, anchor),
-            onConnect: (handedness, grip) => {
-                if (handedness === 'left' && wrist && (xrmode === 'vr' || xrmode === 'mr')) {
-                    grip.add(wrist.object);
-                }
-            },
         });
         return xrinput;
     };
@@ -4800,10 +4797,8 @@ const run = (p) => { // eslint-disable-line complexity
             }
             if (mode === 'vr' || mode === 'mr') {
                 wrist = createWristPanel(THREE, {exitlabel: strings.exitxr, bag: !!inventory});
-                const grip = xrinput.getGrip('left');
-                if (grip) {
-                    grip.add(wrist.object);
-                }
+                wristholder = createWristHolder(THREE, {rig: rig, camera: camera, board: wrist.object,
+                    hands: () => xrinput.getHands()});
                 updateWrist();
             }
             applyLook();
@@ -4844,6 +4839,7 @@ const run = (p) => { // eslint-disable-line complexity
             if (wrist) {
                 wrist.dispose();
                 wrist = null;
+                wristholder = null;
             }
             leaveZones();
             applyLook();
@@ -5527,6 +5523,9 @@ const run = (p) => { // eslint-disable-line complexity
                 xrinput.update(dt);
             }
             [xrtalk, xrpanels, xrbag].forEach((shown) => shown && shown.update(dt));
+            if (wristholder) {
+                wristholder.update();
+            }
             wristclock += dt;
             if (wristclock >= WRIST_INTERVAL) {
                 wristclock = 0;
@@ -6180,6 +6179,7 @@ const run = (p) => { // eslint-disable-line complexity
             if (wrist) {
                 wrist.dispose();
                 wrist = null;
+                wristholder = null;
             }
             session.stop();
             // The list view shows nobody walking.

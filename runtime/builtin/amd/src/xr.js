@@ -316,7 +316,7 @@ const wristButton = (THREE, look) => {
 /**
  * The wrist panel: a small canvas board with progress, time left and the room's meters, and an Exit button.
  *
- * It is attached to the left controller grip by the viewer; a button's plane carries
+ * Where it hangs is xrwrist.js's (the left wrist, or before a visitor with one hand); a button's plane carries
  * userData.vrroomWristAction = 'exit' or 'bag'.
  *
  * @param {Object} THREE three.js namespace.
