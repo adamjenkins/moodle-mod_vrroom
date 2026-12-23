@@ -61,8 +61,8 @@ import {validate} from 'vrroomruntime_builtin/graph';
 import {clone, createModel, findRef, findScene, getCollection} from 'mod_vrroom/editor_model-lazy';
 import {DEFAULT_FORM, choose, upload, toRef} from 'mod_vrroom/editor_assets-lazy';
 import {PHOTO_EXCLUDED, isPhotoScene, newPhotoScene, placementOf, setPlacement} from 'mod_vrroom/editor_photo-lazy';
-import {boundsOf, forgetIds, graphReferences, idsOfScene, isNetworkError, keepInside, tooLarge, portalsInto, retargetPortals,
-    usedAssetItemids} from 'mod_vrroom/editor_layout-lazy';
+import {boundsOf, forgetIds, graphReferences, idsOfScene, isNetworkError, keepInside, tooLarge, portalsInto,
+    retargetPortals} from 'mod_vrroom/editor_layout-lazy';
 import {displayName, init as initInspector, propLabel} from 'mod_vrroom/editor_inspector-lazy';
 import {init as initOutline} from 'mod_vrroom/editor_outline-lazy';
 import {init as initView, isWebGLAvailable} from 'mod_vrroom/editor_view-lazy';
@@ -1975,16 +1975,6 @@ const start = (root, api, response, strings) => {
             // The story checker's problems with what was stored (editor_save's problems), shown on the Story tab.
             if (story && Array.isArray(result.problems)) {
                 story.setProblems(result.problems);
-            }
-            // The server deleted the activity's files the saved rooms no longer use. Undo and redo
-            // steps that would bring such a file back are dropped (the other steps are whole
-            // documents and still work); the teacher uploads the file again if it is wanted.
-            const used = usedAssetItemids(savedoc);
-            const removed = new Set(context.assets.filter((a) => a.area === 'assets' && !used.has(Number(a.itemid)))
-                .map((a) => Number(a.itemid)));
-            context.assets = context.assets.filter((a) => a.area !== 'assets' || used.has(Number(a.itemid)));
-            if (removed.size) {
-                model.pruneHistory((doc) => Array.from(usedAssetItemids(doc)).some((itemid) => removed.has(itemid)));
             }
             hideNote('error');
             eversaved = true;

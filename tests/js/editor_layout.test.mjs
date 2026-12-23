@@ -25,9 +25,10 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {
     INSET, WALLSLACK, boundsOf, clampPoint, keepInside, isInside, stationMembers, moveStation, fitToEnvironment, envKey,
-    graphReferences, forgetIds, idsOfScene, portalsInto, retargetPortals, usedAssetItemids, isNetworkError, tooLarge,
+    graphReferences, forgetIds, idsOfScene, portalsInto, retargetPortals, isNetworkError, tooLarge,
 } from '../../amd/src/editor_layout-lazy.js';
 
 const GALLERY = {min: [-5.6, 0, -14.6], max: [5.6, 0, 14.6]};
@@ -356,12 +357,11 @@ test('portals into a room, and portals of a deleted start point', () => {
     assert.equal(two.interactables[1].target.spawn, 's-start');
 });
 
-test('usedAssetItemids lists the activity files a document uses', () => {
-    const scene = galleryRoom();
-    scene.interactables.push({id: 'h-2', kind: 'hotspot', content: {media: [{area: 'assets', itemid: 7, filename: 'a.png'}]}});
-    scene.interactables.push({id: 'i-2', kind: 'image', file: {area: 'media', itemid: 2, filename: 'b.png'}});
-    assert.deepEqual(Array.from(usedAssetItemids({scenes: [scene]})).sort(), [3, 7]);
-    assert.deepEqual(Array.from(usedAssetItemids({})), []);
+test('bug: a save leaves the Undo steps and the list of uploads alone (the server deletes no file at a save)', () => {
+    const app = readFileSync(new URL('../../amd/src/editor_app-lazy.js', import.meta.url), 'utf8');
+    const saved = app.slice(app.indexOf('model.markSaved('), app.indexOf('const showDone'));
+    assert.ok(saved.length > 100, 'what happens after a save');
+    assert.doesNotMatch(saved, /pruneHistory|context\.assets = /);
 });
 
 test('isNetworkError tells a lost connection from a server error', () => {

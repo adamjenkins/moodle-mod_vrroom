@@ -18,6 +18,7 @@ namespace vrroomtemplate_escape;
 
 use vrroomtemplate_escape\local\layout;
 use mod_vrroom\form\environment_preview;
+use mod_vrroom\local\packages\package_form;
 use mod_vrroom\local\questions\bank;
 use mod_vrroom\local\scene\environment_registry;
 use mod_vrroom\local\template\compiled_activity;
@@ -136,7 +137,7 @@ class template extends \mod_vrroom\local\template\base {
         // Presets and installed pack rooms grouped by category; a stored room this site lacks stays a
         // choice (selectgroups drops any submitted value that is not an option).
         $storedenvironment = $config !== null && is_string($config->environment ?? null) ? $config->environment : null;
-        $environments = environment_registry::get_choices($storedenvironment);
+        $environments = environment_registry::get_choices($storedenvironment, true, (int)($this->editinginstance ?? 0));
         $mform->addElement('selectgroups', 'escape_environment', get_string('environment', self::COMPONENT), $environments);
         $mform->setDefault('escape_environment', self::new_environment());
         $mform->addHelpButton('escape_environment', 'environment', self::COMPONENT);
@@ -582,6 +583,8 @@ class template extends \mod_vrroom\local\template\base {
         global $CFG;
         require_once($CFG->libdir . '/filelib.php');
 
+        // A room of the site library becomes the activity's own copy, as with the other templates (there is no upload).
+        package_form::save($formdata, $context, 'escape_package', 'escape_environment');
         $data = (array)$formdata;
         $fs = get_file_storage();
 

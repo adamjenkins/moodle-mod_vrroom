@@ -360,8 +360,8 @@ final class instance_manager {
             } else {
                 grader::grade_item_update($vrroom);
             }
-            // Room and exhibit files tried and replaced in the settings: only what the activity uses is kept.
-            \mod_vrroom\local\packages\package_store::remove_unused((int)$vrroom->id);
+            // Room files replaced in the settings stay for a while: the room editor may be open and still name them.
+            unused_files::mark((int)$vrroom->id, $context);
 
             $transaction->allow_commit();
         } catch (\Throwable $e) {
@@ -417,6 +417,7 @@ final class instance_manager {
         $DB->delete_records('vrroom_decks', ['vrroomid' => $vrroom->id]);
         // The activity's own room packages (their files go with the module context's files).
         $DB->delete_records('vrroom_packages', ['vrroomid' => $vrroom->id]);
+        $DB->delete_records('vrroom_unused', ['vrroomid' => $vrroom->id]);
         // Reports made in its live rooms.
         $DB->delete_records('vrroom_reports', ['vrroomid' => $vrroom->id]);
         // Its students' own settings (user overrides).

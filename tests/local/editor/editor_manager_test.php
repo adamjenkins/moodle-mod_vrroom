@@ -780,9 +780,9 @@ final class editor_manager_test extends \advanced_testcase {
     }
 
     /**
-     * File references must name files of this activity; unused editor uploads are deleted on save.
+     * File references must name files of this activity; a save keeps unused editor uploads.
      */
-    public function test_file_references_and_pruning(): void {
+    public function test_file_references(): void {
         $fx = $this->setup_activity();
         $document = $this->load_document($fx);
         $model = ['id' => 'm-skull', 'kind' => 'model', 'name' => 'Skull', 'position' => [1, 0, 1],
@@ -818,11 +818,11 @@ final class editor_manager_test extends \advanced_testcase {
 
         $fs = get_file_storage();
         $this->assertTrue($fs->file_exists($fx->context->id, 'mod_vrroom', 'assets', 1, '/', 'skull.glb'));
-        $this->assertFalse($fs->file_exists($fx->context->id, 'mod_vrroom', 'assets', 2, '/', 'unused.png'));
-        $this->assertSame(2, editor_manager::next_asset_itemid($fx->context));
+        $this->assertTrue($fs->file_exists($fx->context->id, 'mod_vrroom', 'assets', 2, '/', 'unused.png'));
+        $this->assertSame(3, editor_manager::next_asset_itemid($fx->context));
 
         $assets = editor_manager::list_assets($fx->context);
-        $this->assertCount(1, $assets);
+        $this->assertCount(2, $assets);
         $this->assertSame('model', $assets[0]['kind']);
         $this->assertSame('skull.glb', $assets[0]['filename']);
         $this->assertStringContainsString('/mod_vrroom/assets/1/skull.glb', $assets[0]['url']);
@@ -1297,7 +1297,7 @@ final class editor_manager_test extends \advanced_testcase {
     }
 
     /**
-     * The editor's file list hides the smaller copies and marks 360° photos; pruning keeps a kept photo's copies.
+     * The editor's file list hides the smaller copies and marks 360° photos; an unused photo goes with its copies.
      */
     public function test_panorama_assets(): void {
         $fx = $this->setup_activity();
@@ -1326,7 +1326,8 @@ final class editor_manager_test extends \advanced_testcase {
         $this->assertTrue($byname['band.png']['panorama']);
         $this->assertArrayNotHasKey('panorama', $byname['map.png']);
 
-        // Save a photo room on the kept photo: the other uploads go, the kept photo's copies stay.
+        // Save a photo room on the kept photo: thirty days later the other uploads go, the kept photo's copies stay.
+        $clock = $this->mock_clock_with_frozen();
         $document = $this->load_document($fx);
         $document['scenes'][0]['environment'] = [
             'type' => 'panorama',
@@ -1334,6 +1335,8 @@ final class editor_manager_test extends \advanced_testcase {
         ];
         $document['scenes'][0]['spawn'][0]['position'] = [0, 0, 0];
         $this->save_document($fx, $document);
+        $clock->bump(31 * DAYSECS);
+        $this->assertSame(3, \mod_vrroom\local\unused_files::clear($fx->vrroomid, $fx->context));
         $fs = get_file_storage();
         $this->assertTrue($fs->file_exists($fx->context->id, 'mod_vrroom', 'assets', 1, '/variants/', 'desktop.jpg'));
         $this->assertTrue($fs->file_exists($fx->context->id, 'mod_vrroom', 'assets', 1, '/variants/', 'mobile.jpg'));

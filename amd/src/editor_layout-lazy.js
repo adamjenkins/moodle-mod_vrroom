@@ -659,31 +659,6 @@ export const retargetPortals = (doc, sceneid, spawnid) => {
 };
 
 /**
- * Item ids of the activity's own files ('assets' area) that a document uses.
- *
- * The server keeps exactly these when it saves (editor_manager::prune_assets).
- *
- * @param {Object} doc Document.
- * @returns {Set<number>}
- */
-export const usedAssetItemids = (doc) => {
-    const used = new Set();
-    const note = (ref) => {
-        if (ref && ref.area === 'assets') {
-            used.add(Number(ref.itemid));
-        }
-    };
-    list(doc && doc.scenes).forEach((scene) => {
-        note(scene && scene.environment && scene.environment.file);
-        list(scene && scene.interactables).forEach((item) => {
-            note(item && item.file);
-            list(item && item.content && item.content.media).forEach(note);
-        });
-    });
-    return used;
-};
-
-/**
  * Whether a failed save was refused for its size: it was larger than the largest request the site takes (PHP's
  * post_max_size). PHP then hands VR room an empty request, which fails as an ordinary error ("Invalid json in
  * request"), or a web server refuses it first with no answer VR room can read: either way the size decides. A limit of
