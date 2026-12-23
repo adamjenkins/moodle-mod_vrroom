@@ -214,3 +214,22 @@ test('in the room: each line shown is read, slower after "Slowly, please.", and 
     c.close();
     assert.equal(said.at(-1), 'stop');
 });
+
+test('who speaks in a talk: from the line on until it has been read or is stopped; a call is none', async() => {
+    const {voices, over, mute} = speaking();
+    assert.equal(voices.speaks('kuba'), false);
+    voices.line(kuba, 'Who are you?');
+    assert.equal(voices.speaks('kuba'), true);
+    assert.equal(voices.speaks('lew'), false);
+    await settled();
+    await over();
+    assert.equal(voices.speaks('kuba'), false);
+    voices.line(kuba, 'It is noon.');
+    await settled();
+    mute(true);
+    assert.equal(voices.speaks('kuba'), false);
+    mute(false);
+    voices.call(calls('lew'), 0);
+    await settled();
+    assert.equal(voices.speaks('lew'), false);
+});
