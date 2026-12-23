@@ -204,25 +204,41 @@ export const setPlacement = (item, yaw, pitch, distance = DEFAULT_DISTANCE) => {
 };
 
 /**
- * The things of a room that keep it from becoming a photo: exhibits the teacher placed.
+ * Whether a role-play place is as its surroundings have it (as the server counts it: roleplaces::normalise()).
+ *
+ * @param {Object} place The room's place.
+ * @param {Object[]} own The surroundings' own places.
+ * @returns {boolean}
+ */
+const isOwnPlace = (place, own) => own.some((o) => o.pair === place.pair && o.side === place.side
+    && !!o.staff === !!place.staff && ['name', 'prompt'].every((key) => (o[key] || '') === (place[key] || ''))
+    && Math.abs((Number(o.yaw) || 0) - (Number(place.yaw) || 0)) <= 0.05
+    && [0, 1, 2].every((i) => Math.abs(o.position[i] - (place.position || [])[i]) <= 0.005));
+
+/**
+ * What keeps a room from becoming a photo, as the teacher's own work would be lost: exhibits they placed, and role-play
+ * places they made, moved or put into other words.
  *
  * @param {Object} scene The room.
+ * @param {Object[]} places The role-play places of its surroundings.
  * @returns {Object[]}
  */
-export const photoBlockers = (scene) => swapRoomExhibits(Array.isArray(scene.interactables) ? scene.interactables : [], [])
-    .filter((item) => item && item.kind === 'exhibit');
+export const photoBlockers = (scene, places) => swapRoomExhibits(Array.isArray(scene.interactables) ? scene.interactables : [],
+    []).filter((item) => item && item.kind === 'exhibit')
+    .concat((Array.isArray(scene.roleplaces) ? scene.roleplaces : []).filter((place) => place && !isOwnPlace(place, places)));
 
 /**
  * Turn a room into a photo room (changes it): the photo as its surroundings, every start point at
  * the centre, and everything in it placed by direction. The old surroundings' own exhibits and role-play places go
- * with them. A room with exhibits of the teacher's own stays as it is: they cannot stand in a photo (the server refuses it).
+ * with them. A room with exhibits or role-play places of the teacher's own stays as it is: a photo has none.
  *
  * @param {Object} scene Draft scene.
  * @param {Object} fileref The photo's file reference.
+ * @param {Object[]} places The role-play places of the surroundings it has now.
  * @returns {boolean} Whether it is a photo room now.
  */
-export const makePhotoScene = (scene, fileref) => {
-    if (photoBlockers(scene).length) {
+export const makePhotoScene = (scene, fileref, places) => {
+    if (photoBlockers(scene, places).length) {
         return false;
     }
     scene.interactables = swapRoomExhibits(Array.isArray(scene.interactables) ? scene.interactables : [], []);

@@ -1267,6 +1267,39 @@ final class editor_manager_test extends \advanced_testcase {
     }
 
     /**
+     * A room saved as a photo and then, after an Undo in the editor, saved as it was before has its role-play places again,
+     * with the teacher's names, texts and positions.
+     */
+    public function test_places_come_back_after_a_saved_photo(): void {
+        $fx = $this->setup_activity();
+        self::store_file($fx->context, 'environment', 1, 'yard.jpg', 'mod_vrroom', panorama_test_image::make(2048, 1024));
+        $document = $this->load_document($fx);
+        $document['scenes'][0]['roleplaces'] = [
+            ['id' => 'rp-pair1-a', 'pair' => 'pair1', 'side' => 'a', 'position' => [0.5, 0, 0], 'yaw' => -90, 'staff' => true,
+                'name' => 'Doctor', 'prompt' => 'Ask what hurts.'],
+            ['id' => 'rp-pair1-b', 'pair' => 'pair1', 'side' => 'b', 'position' => [-0.5, 0, 0], 'yaw' => 90, 'staff' => false,
+                'name' => 'Patient', 'prompt' => 'Your arm hurts.'],
+        ];
+        $this->save_document($fx, $document);
+        $before = instance_manager::get_scenes($fx->vrroomid)[0];
+        $this->assertSame(['Doctor', 'Patient'], array_column($before['roleplaces'], 'name'));
+
+        $document = $this->load_document($fx);
+        $photo = $document;
+        $photo['scenes'][0]['environment'] = ['type' => 'panorama',
+            'file' => ['area' => 'environment', 'itemid' => 1, 'filepath' => '/', 'filename' => 'yard.jpg']];
+        $photo['scenes'][0]['roleplaces'] = [];
+        $photo['scenes'][0]['spawn'][0]['position'] = [0, 0, 0];
+        $result = $this->save_document($fx, $photo);
+        $this->assertSame('panorama', instance_manager::get_scenes($fx->vrroomid)[0]['environment']['type']);
+
+        // The Undo: the document from before, on the revision that the save gave.
+        $document['revision'] = $result['revision'];
+        $this->save_document($fx, $document);
+        $this->assertEquals($before, instance_manager::get_scenes($fx->vrroomid)[0]);
+    }
+
+    /**
      * A 360° photo in the editor's file list carries a picture the details panel can show: its phone-sized copy, or
      * the photo itself when it is no wider than that copy would be (no copy is made then). A wider photo without
      * copies gets none (too large for a page to load). Before, no photo had one, and the panel showed a placeholder.

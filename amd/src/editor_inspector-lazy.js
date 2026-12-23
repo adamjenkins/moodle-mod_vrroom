@@ -1358,8 +1358,11 @@ const start = (container, model, context, str) => {
     const applyEnvironment = (scene, value) => {
         if (value.startsWith('photo:')) {
             const ref = parseKey(value.slice(6));
-            report.blockers = photoBlockers(scene);
-            return ref ? makePhotoScene(scene, ref) : false;
+            const now = scene.environment || {};
+            const old = now.type === 'pack' ? context.presets[`${now.pack}/${now.room}`] : null;
+            const places = old && Array.isArray(old.roleplaces) ? old.roleplaces : [];
+            report.blockers = photoBlockers(scene, places);
+            return ref ? makePhotoScene(scene, ref, places) : false;
         }
         const wasphoto = isPhotoScene(scene);
         const before = boundsOf(scene);
