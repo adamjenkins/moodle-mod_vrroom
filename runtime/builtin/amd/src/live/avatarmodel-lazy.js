@@ -5918,8 +5918,8 @@ export const createAvatar = (THREE, appearance, options) => {
 
     /**
      * What the hand holds, upright as the person stands, where the closed fingers are; put away while the hand does
-     * something else, unless that is a gesture that keeps it (actions.js, keeps). After the arms: a wrist only bends so
-     * far, and turns the hand.
+     * something else, unless that is a gesture that keeps it (actions.js, keeps), and laid under it where that asks for it (a
+     * frame's hand, flat). After the arms: a wrist only bends so far, and turns the hand.
      *
      * @param {boolean} immersive The peer is in VR, MR or AR (the hand is their own).
      * @param {number} at Now (ms).
@@ -5929,7 +5929,8 @@ export const createAvatar = (THREE, appearance, options) => {
         const away = immersive || dance || actframe || inhandout < 0.6 || holds[1].weight > 0 || raiseAmount(at) > 0.2 ||
             gesturesNow(at).some((g) => !(entryOf('gesture', g.gesture.name) || {}).keeps && handTargets(hand, at).length > 1
                 && g.left > 0.2);
-        inhand.group.visible = !away && hand.holder.visible;
+        const flat = away ? 0 : handTargets(hand, at).reduce((most, r) => Math.max(most, (r.target.flat || 0) * r.weight), 0);
+        inhand.group.visible = inhand.lay(flat) && !away && hand.holder.visible;
         if (inhand.group.visible) {
             inhand.group.position.set(HOLD.palm[0], HOLD.palm[1], HOLD.palm[2]);
             inhand.group.quaternion.copy(hand.holder.quaternion).invert()

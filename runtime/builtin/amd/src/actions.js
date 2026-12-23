@@ -124,7 +124,8 @@ const library = {
  *
  * @param {string} id Its name in the room's data: a-z and 0-9, from a letter, at most 12 characters.
  * @param {Object} entry As the gestures above, with motion(frame, elapsed, options): sets the frame's hands and head at full
- *     weight (avatarmotion gestureFrame()). Its options say holding: whether the right hand has something in it.
+ *     weight (avatarmotion gestureFrame()). Its options say holding: whether the right hand has something in it;
+ *     flat (0..1) of the frame's right hand lays that under the palm, level, on a table (a cloth; other things are put away).
  * @returns {Function} Takes it out again.
  */
 export const register = (id, entry) => {
