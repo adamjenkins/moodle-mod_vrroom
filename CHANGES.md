@@ -27,9 +27,11 @@ and rules can do more; walls can be painted. The upgrade changes the database an
 - **More for rules.** An action can wait up to 10 seconds, turn a part of a thing or show an item. A rule can answer a thing
   laid in the wrong place. A task can stay hidden until a rule shows it, and the names of locked tasks can be kept back.
 - **Portals are walked through**, and one with no way back asks first.
-- **Animals.** A dog, a parrot, small birds and a hen join the cat, in any room.
-- **Avatars.** Historical costumes from ancient Greece to 1958, more hats and hairstyles, things to hold, and any colour for
-  skin, hair, eyes and clothes. A role can dress the student who takes it.
+- **Animals.** A dog, a parrot, small birds and a hen join the cat, in any room. You put them where you like, on a table
+  too, and they stay still for whoever has asked for less motion.
+- **Avatars.** Historical costumes from ancient Greece to 1958, five more hats, a hairstyle, things to hold in the right hand
+  (a tray, a clipboard, a lantern, keys and more), and any colour for skin, hair, eyes and clothes. A role can dress the
+  student who takes it.
 
 ### Changed
 
@@ -56,7 +58,9 @@ and rules can do more; walls can be painted. The upgrade changes the database an
 - **Stories and copies come in whole.** An imported story keeps its roles, and a restored activity keeps a room whose
   tasks use its own exhibit package.
 - **3D models without surface directions** are no longer drawn with black squares.
-- **The follow view** is no longer filled by your own back near a wall, and slips past posts.
+- **The follow view** is no longer filled by your own back near a wall, and slips past posts. On a phone held upright the
+  camera stands further back and higher, so your own figure no longer hides the way.
+- **Avatars.** Legs no longer come through skirts and robes, and collars and shoulder pieces lie on the body.
 - **Machines and other exhibits with sliders** can be worked by keyboard alone.
 - **A person's mouth** stops when their line is over, not when the bubble closes.
 - **The story checker** raises fewer false alarms.

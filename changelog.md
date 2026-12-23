@@ -33,7 +33,8 @@ type `vrroomcharacter` (folder `character/`; none is bundled) and new bundled si
 - For room makers: a thing in a room can be one to ride (a bicycle, a cart).
 - Animals in any room: dog, parrot, small birds and hen beside the cat, placed by the teacher.
 - Avatars: costumes of ancient Greece, Milan 1490, England 1684, London 1843, workshops of 1880 to 1900, the 1940s and
-  Japan 1958; hats; the Shaggy hairstyle; things for the right hand; any colour for skin, hair, eyes and clothes; several
+  Japan 1958; five hats (linen cap, peaked
+  cap, small hat, school cap, towel); the Shaggy hairstyle; 15 things for the right hand; any colour for skin, hair, eyes and clothes; several
   parts of one kind worn together; costumes for roles.
 
 ### Changed
@@ -52,6 +53,8 @@ type `vrroomcharacter` (folder `character/`; none is bundled) and new bundled si
 - Enter at an exhibit opens its panel and puts the keyboard on its first control; Escape closes the panel and goes back to
   the room. A slider of the number machines that shows a part of a whole is read out in words (3 quarters).
 - A long name stands on two lines over a person's head.
+- Whoever waves looks at the one who sees it, a person who points at something behind turns half way and shows the whole arm,
+  and nobody in the clothes of a time without phones takes one out.
 
 ### Fixed
 
@@ -68,7 +71,12 @@ type `vrroomcharacter` (folder `character/`; none is bundled) and new bundled si
 - Restore keeps a room whose task names a part of the activity's own exhibit package.
 - Room editor: other surroundings remove only what the old ones brought, and what moves stands on the new floor.
 - Models without normals get them in the viewer and both editors, instead of black squares.
-- Follow view: the own figure fades when it would fill the view; the camera slips past posts.
+- Follow view: the own figure fades when it would fill the view; the camera slips past posts, and stands further back and
+  higher on a phone held upright.
+- Avatars: no leg comes through a skirt or a robe, and seated the lap is as wide as the legs; collars, lapels and shoulder
+  pieces lie on every body; a chosen tie takes the place of the costume's own; no bald patch under the mouth of a bearded
+  face; a head that is a screen shows the whole face; with reduced motion the eyes never stay shut; arms and legs stay on
+  the body on a slow computer.
 - Live rooms: a character's gestures are seen in the browser that drives the room too, and are not lost when the driver changes.
 - A slider in an exhibit's panel no longer loses the keyboard after each press, nor when a person's line goes away.
 - A person's mouth stops when their line is over, not when the bubble closes.
