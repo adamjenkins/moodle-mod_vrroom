@@ -153,3 +153,88 @@ test('where moved people stand is the server\'s word while it is fresh: only it 
     assert.deepEqual(movedPeople({people: {okada: 's-1'}}, {people: []}, false), {okada: 's-1'});
     assert.deepEqual(movedPeople({}, null, false), {});
 });
+
+// What a start rule says and does -----------------------------------------------------------------------------------
+
+/**
+ * An attempt opened on this page: its events so far, and what the page heard since.
+ *
+ * @param {Object[]} actions The start rule's actions.
+ * @param {string[]} verbs The attempt's events when the page loaded (the server writes "launched" itself).
+ * @param {number} id The attempt.
+ * @returns {Object} {session, done: what was done, in words, enter(): the view starts, see(): the room is seen}
+ */
+const opened = (actions, verbs = ['launched'], id = 5) => {
+    clock.timers.clear();
+    const session = createSession({graph: {schema: 'vrroom-graph/1', objectives: [], hidden: ['note'], rules: [
+        {id: 's', on: {on: 'start'}, actions: actions}]}, cmid: 1, attemptid: id, userid: 3, contextid: 1, actor: {}, preview: false,
+    resume: {activityid: 1, stateid: 'x'}, events: verbs.map((verb, i) => ({verb: verb, type: 'activity', id: null, scene: null, t: i})),
+    scenes: [{id: 'hall', characters: [{id: 'okada', name: 'Ms Okada'}], items: [{id: 'key', name: 'Key'}]}]});
+    const done = [];
+    session.on((m) => (m.type === 'change' ? done.push(...m.effects.map((e) => e.do + ' ' + (e.text || e.target))) : null));
+    return {session, done, enter: () => session.start('builtin-3d', 'hall'), see: () => (session.seen ? session.seen() : undefined)};
+};
+const store = new Map();
+globalThis.window.localStorage = {getItem: (key) => (store.has(key) ? store.get(key) : null),
+    setItem: (key, value) => store.set(key, String(value)), removeItem: (key) => store.delete(key)};
+const START = [{do: 'say', text: 'Welcome.'}, {do: 'sound', media: 'bell'}, {do: 'say', character: 'okada', text: 'Sit down.', delay: 3},
+    {do: 'show', target: 'note', delay: 3}, {do: 'give', item: 'key', delay: 7}];
+
+test('bug: what the start says and plays reaches the student, once the room is seen, and its seconds count from then', () => {
+    const a = opened(START);
+    a.enter();
+    assert.deepEqual(a.done, [], 'the room still loads');
+    assert.equal(clock.timers.size ? Array.from(clock.timers.values()).filter((t) => [3000, 7000].includes(t.ms)).length : 0, 0,
+        'no seconds counted yet');
+    assert.deepEqual([[...a.session.getState().hidden], a.session.getState().items], [['note'], []], 'what comes later is not there yet');
+    a.see();
+    assert.deepEqual(a.done, ['say Welcome.', 'sound bell']);
+    ring(3);
+    assert.deepEqual(a.done.slice(2), ['say Sit down.', 'show note']);
+    assert.deepEqual([...a.session.getState().hidden], []);
+    ring(7);
+    assert.deepEqual(a.session.getState().items, ['key']);
+    a.see();
+    assert.equal(a.done.length, 5, 'once');
+});
+
+test('an attempt opened again does not hear the start twice', () => {
+    const a = opened(START, ['launched', 'initialized', 'entered', 'exited', 'terminated'], 6);
+    a.enter();
+    a.see();
+    assert.deepEqual(a.done, []);
+    assert.deepEqual([[...a.session.getState().hidden], a.session.getState().items], [[], ['key']], 'and all of it is done');
+});
+
+test('closed before the first of it was shown: the next visit gets it; after that, never again', () => {
+    const again = ['launched', 'initialized', 'entered', 'exited', 'terminated'];
+    opened(START, ['launched'], 7).enter();
+    const b = opened(START, again, 7);
+    b.enter();
+    b.see();
+    assert.deepEqual(b.done, ['say Welcome.', 'sound bell']);
+    const c = opened(START, again.concat(again.slice(1)), 7);
+    c.enter();
+    c.see();
+    assert.deepEqual(c.done, []);
+});
+
+test('a start that only sets the stage: done before the first picture, and nothing comes after', () => {
+    const a = opened([{do: 'show', target: 'note'}, {do: 'hide', target: 'cup'}, {do: 'give', item: 'key'}, {do: 'scale', object: 'lamp', value: 2}]);
+    assert.deepEqual([[...a.session.getState().hidden], a.session.getState().items], [['cup'], ['key']]);
+    assert.deepEqual((a.session.standing ? a.session.standing() : a.session.local.effects).filter((e) => e.do === 'scale').length, 1);
+    a.enter();
+    a.see();
+    assert.deepEqual(a.done, []);
+});
+
+test('a size or a light the start changes some seconds later is not there when the room is first drawn', () => {
+    const a = opened([{do: 'scale', object: 'lamp', value: 0.1}, {do: 'scale', object: 'lamp', value: 2, delay: 3}]);
+    const drawn = () => (a.session.standing ? a.session.standing() : a.session.local.effects).filter((e) => e.do === 'scale').map((e) => e.value);
+    assert.deepEqual(drawn(), [0.1]);
+    a.enter();
+    a.see();
+    ring(3);
+    assert.deepEqual(a.done, ['scale lamp']);
+    assert.deepEqual(drawn(), [0.1, 2]);
+});

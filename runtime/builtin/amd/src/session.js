@@ -82,6 +82,9 @@ const RESUME_INTERVAL = 10000;
 const FINISH_WAIT = 20000;
 const FINISH_PAUSE = 2000;
 
+/** Where this browser notes that an attempt's start was not seen yet: this and the attempt. */
+const START_DUE = 'vrroom-start-';
+
 /** The deadline is checked this often (ms). */
 const TIMER_INTERVAL = 1000;
 
@@ -368,6 +371,8 @@ class Session {
         this.late = createLate((effects) => this.update(true, effects));
         this.local = this.evaluateLocal();
         this.effectsseen = this.local.effects.length;
+        // What the start says and plays, until the room is seen (seen()); null: nothing of it is due.
+        this.opening = this.openingEffects();
         this.view = this.buildView();
         this.reconciling = null;
         this.resumetimer = null;
@@ -396,6 +401,71 @@ class Session {
             }
         };
         document.addEventListener('visibilitychange', this.onVisibilityChange);
+    }
+
+    /**
+     * What a start rule says, plays, asks and where it sends the student, when nobody has seen it yet: in a new attempt, or one
+     * that was closed before its room was seen (START_DUE). What it does some seconds later is kept back until then too; the rest
+     * is done already, before the first picture.
+     *
+     * @returns {Object[]|null}
+     */
+    openingEffects() {
+        const isnew = this.confirmed.every((event) => event.verb === 'launched');
+        const effects = isnew ? this.local.effects : this.local.effects.filter((effect) => effect.event === -1);
+        if (this.closed || !effects.length || !(isnew || this.startDue())) {
+            return null;
+        }
+        const before = {hidden: Array.isArray(this.graph.hidden) ? this.graph.hidden.map(String) : [], items: [], people: {}};
+        const passing = ['say', 'sound', 'play_media', 'open_question'];
+        return this.late.keep(effects, before, true).filter((effect) => passing.includes(effect.do)
+            || (effect.do === 'teleport' && !effect.character));
+    }
+
+    /**
+     * Whether this attempt's start is still to be seen in this browser; or note that it is, or no longer is.
+     *
+     * @param {boolean} [due]
+     * @returns {boolean}
+     */
+    startDue(due) {
+        const key = START_DUE + this.config.attemptid;
+        try {
+            if (due === true && !this.preview) {
+                window.localStorage.setItem(key, '1');
+            } else if (due === false) {
+                window.localStorage.removeItem(key);
+            }
+            return window.localStorage.getItem(key) === '1';
+        } catch (e) {
+            // No store: only a new attempt hears its start.
+            return false;
+        }
+    }
+
+    /**
+     * The student sees the room (loaded, entered, its opening over): what the start says comes now, and its seconds begin.
+     */
+    seen() {
+        const effects = this.opening;
+        if (!effects || this.closed) {
+            return;
+        }
+        this.opening = null;
+        this.startDue(false);
+        this.late.begin();
+        if (effects.length) {
+            this.update(true, effects);
+        }
+    }
+
+    /**
+     * The effects of the attempt so far, less those that still wait their seconds: how a room that is drawn now stands.
+     *
+     * @returns {Object[]}
+     */
+    standing() {
+        return this.local.effects.filter((effect) => !this.late.waits(effect));
     }
 
     /**
@@ -1566,6 +1636,9 @@ class Session {
         this.channel = channel;
         this.sceneid = sceneid;
         this.active = true;
+        if (this.opening) {
+            this.startDue(true);
+        }
         this.record('initialized', 'activity', null, null);
         this.record('entered', 'scene', sceneid, sceneid);
         this.startTimer();
@@ -2178,6 +2251,7 @@ class Session {
         this.createdat = Date.now();
         this.previewclock = this.previewclock ? createPreviewClock() : null;
         this.failasked = false;
+        this.opening = null;
         this.effectsseen = 0;
         this.glitched = new Set();
         const view = this.active;

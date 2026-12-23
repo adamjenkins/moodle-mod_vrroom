@@ -1680,6 +1680,7 @@ export const start = (root, session, config) => {
     .then((created) => {
         progress = created;
         root.dataset.vrroomReady = 'list';
+        session.seen();
         const heading = host.querySelector('h2');
         if (heading) {
             heading.setAttribute('tabindex', '-1');

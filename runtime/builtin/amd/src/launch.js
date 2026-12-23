@@ -851,7 +851,8 @@ export class Controller {
         }
         this.mode = '3d';
         this.root.querySelector('[data-region="vrroom-shell"]').classList.add('vrroom-mode-3d');
-        return Viewer.start(this.root, this.session, this.config, {live: this.live}).then((handle) => {
+        return Viewer.start(this.root, this.session, this.config, {live: this.live,
+            toHeadset: () => this.wantheadset === true}).then((handle) => {
             this.view = handle;
             const aside = region(this.root, 'vrroom-progress');
             return createProgress(aside, this.session, {

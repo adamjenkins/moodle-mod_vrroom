@@ -51,7 +51,8 @@ const isMove = (effect) => effect.do === 'teleport' && !effect.character;
  *
  * @param {Function} due due(effects): these are done now; what they change is no longer kept back.
  * @param {Object} [timers] {set(fn, ms), clear(id)}: the clock, for tests.
- * @returns {Object} {keep(effects, sets) → the effects to do at once, before(set, ids) → ids as they were,
+ * @returns {Object} {keep(effects, sets, held) → the effects to do at once, begin(), waits(effect),
+ *     before(set, ids) → ids as they were,
  *     places(places) → where moved people stand as they were, move() → where a waiting move leads or null, now(), forget()}
  */
 export const createLate = (due, timers = {set: (fn, ms) => window.setTimeout(fn, ms), clear: (id) => window.clearTimeout(id)}) => {
@@ -61,6 +62,7 @@ export const createLate = (due, timers = {set: (fn, ms) => window.setTimeout(fn,
         waiting = waiting.filter((other) => other !== entry);
         due([entry.effect]);
     };
+    const run = (entry) => timers.set(() => done(entry), Math.min(MAX_DELAY, entry.effect.delay) * 1000);
     // Something done at once to what a change waits for: until then it stays as this leaves it.
     const atOnce = (effect, seen) => {
         const change = CHANGES[effect.do];
@@ -84,9 +86,10 @@ export const createLate = (due, timers = {set: (fn, ms) => window.setTimeout(fn,
          *
          * @param {Object[]} effects New effects.
          * @param {Object} sets {hidden: Set, items: string[], people: {person id: place}}: as the student saw them until now.
+         * @param {boolean} [held] Their seconds do not run yet: begin() sets them going.
          * @returns {Object[]} The others.
          */
-        keep(effects, sets) {
+        keep(effects, sets, held = false) {
             // As the student sees them once the effects before this one are done.
             const seen = {hidden: new Set(sets.hidden), items: new Set(sets.items), people: Object.assign({}, sets.people)};
             return effects.filter((effect) => {
@@ -104,10 +107,27 @@ export const createLate = (due, timers = {set: (fn, ms) => window.setTimeout(fn,
                         && CHANGES[other.effect.do].set === change.set && other.effect.target === effect.target).pop();
                     entry.was = earlier ? CHANGES[earlier.effect.do].adds : seen[change.set].has(effect.target);
                 }
-                entry.timer = timers.set(() => done(entry), Math.min(MAX_DELAY, effect.delay) * 1000);
+                entry.timer = held ? null : run(entry);
                 waiting.push(entry);
                 return false;
             });
+        },
+
+        /** The room is seen: the seconds of what was held begin. */
+        begin() {
+            waiting.filter((entry) => entry.timer === null).forEach((entry) => {
+                entry.timer = run(entry);
+            });
+        },
+
+        /**
+         * Whether an effect still waits (the evaluator makes its effects anew each time: the same words are the same one).
+         *
+         * @param {Object} effect
+         * @returns {boolean}
+         */
+        waits(effect) {
+            return waiting.length > 0 && waiting.some((entry) => JSON.stringify(entry.effect) === JSON.stringify(effect));
         },
 
         /**

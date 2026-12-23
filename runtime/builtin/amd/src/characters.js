@@ -977,8 +977,8 @@ export const bubbleCovers = (at, size, box) => box.right > box.left && box.botto
  *     foldRole(on, fresh) (optional: the bubble cannot clear the role-play prompt card, which folds to its badge; off once
  *     the bubble closes; fresh: a new talk begins)}
  * @returns {Object} {setRoom(root, doc, environment), click(ndc), activate(), posts(), seats(), close(),
- *     update(dt, nowms), applyRemote(list), state(), testBubble(), warn(id, line), distanceOf(id), say(name, line, at), hush(),
- *     dispose()}
+ *     update(dt, nowms), applyRemote(list), state(), testBubble(), warn(id, line), areThere(),
+ *     distanceOf(id), say(name, line, at), hush(), dispose()}
  */
 export const createCharacters = (THREE, env) => {
     // The camera the room is drawn from: a speech bubble follows a head as that camera sees it.
@@ -4524,6 +4524,15 @@ export const createCharacters = (THREE, env) => {
             const person = {name: String(name || ''), at: at.slice(0, 3), seated: false, avatar: null, data: {id: ''}};
             open = {person: person, said: true, unasked: true, guide: guide, source: {start: () => null, choose: () => null}};
             show({text: String(line), gesture: '', replies: [], ending: ''});
+        },
+
+        /**
+         * Whether everybody of this room stands in it: their bodies come a moment after the room.
+         *
+         * @returns {boolean}
+         */
+        areThere() {
+            return people.every((person) => person.avatar);
         },
 
         /**

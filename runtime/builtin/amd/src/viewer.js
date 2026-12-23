@@ -99,6 +99,7 @@ import {guidanceOf} from 'vrroomruntime_builtin/places';
 import {askToLeave, createOpenBetween, createPortalWalk, isOneWay, tasksLeftIn} from 'vrroomruntime_builtin/portals';
 import {createPersonView} from 'vrroomruntime_builtin/personview';
 import {createTurning} from 'vrroomruntime_builtin/turning';
+import {createUnseen} from 'vrroomruntime_builtin/unseen';
 import {createMeterHud, createMeterLooks, meterBar, shownMeters} from 'vrroomruntime_builtin/meterview';
 import {createDaylight, weatherOf} from 'vrroomruntime_builtin/daylight';
 import {createWeather} from 'vrroomruntime_builtin/weather';
@@ -440,7 +441,7 @@ const prepareRoom = (base, values) => {
         return buildScene(THREE, doc, roomOptions());
     }).then((handle) => run({
         root, session, config, scenes, stage, canvas, renderer, scene3, camera, rig, strings, roomOptions,
-        doc, handle, resume: resumestate, live: live, loadbar: loadbar, setStopped: () => {
+        doc, handle, resume: resumestate, live: live, toheadset: base.toheadset, loadbar: loadbar, setStopped: () => {
             stopped = true;
         },
     })).catch((error) => {
@@ -458,11 +459,13 @@ const prepareRoom = (base, values) => {
  * @param {HTMLElement} root The VR room root element (holding the shell).
  * @param {Object} session The session.
  * @param {Object} config Launch config.
- * @param {Object} [options] {live: LiveController|null} — the live room, when there is one.
+ * @param {Object} [options] {live: LiveController|null} — the live room, when there is one; toHeadset() → whether the visitor is
+ *     on the way into a headset (chosen on the page).
  * @returns {Promise<Object>} {stop()}
  */
 export const start = (root, session, config, options = {}) => {
     const live = options && options.live ? options.live : null;
+    const toheadset = options && typeof options.toHeadset === 'function' ? options.toHeadset : () => false;
     const pending = new Pending('vrroomruntime_builtin/viewer:start');
     const stage = region(root, 'vrroom-stage');
     const canvas = region(root, 'vrroom-canvas');
@@ -485,7 +488,7 @@ export const start = (root, session, config, options = {}) => {
         {key: 'roommodelfailed', component: 'vrroomruntime_builtin'},
         {key: 'roommodelfailedreason', component: 'vrroomruntime_builtin', param: '{reason}'},
         {key: 'roompackmissing', component: 'vrroomruntime_builtin', param: '{room}'},
-    ]).then((values) => prepareRoom({root, session, config, live, stage, canvas, scenes}, values)).then((handle) => {
+    ]).then((values) => prepareRoom({root, session, config, live, toheadset, stage, canvas, scenes}, values)).then((handle) => {
         pending.resolve();
         return handle;
     }, (error) => {
@@ -1579,6 +1582,7 @@ const run = (p) => { // eslint-disable-line complexity
         if (xrinput) {
             xrinput.releaseAll();
         }
+        unseen.leave();
         switching = buildScene(THREE, doc, roomOptions()).then((handle) => {
             if (stopped) {
                 handle.dispose();
@@ -1602,6 +1606,7 @@ const run = (p) => { // eslint-disable-line complexity
             look3d.setRoom(handle, doc);
             startDaylight(handle, doc);
             director.arrive();
+            unseen.arrive();
             if (!doc.inside) {
                 // An exhibit's inside is not one of the activity's rooms: the attempt stays in the room it is in.
                 session.setScene(doc.id);
@@ -4711,18 +4716,24 @@ const run = (p) => { // eslint-disable-line complexity
         },
     });
 
+    let enteringxr = false;
     const enterXr = (mode) => {
         if (xr.mode || switching) {
             return;
         }
         const pending = new Pending('vrroomruntime_builtin/viewer:xr');
         // Called straight from the click, so the browser still sees the user's gesture.
+        enteringxr = true;
+        const entered = () => {
+            enteringxr = false;
+            pending.resolve();
+        };
         xr.enter(mode).catch((error) => {
             Log.debug(error);
             if (!stopped) {
                 showStageNotice(root, strings.xrfailed, {key: 'xrfailed', level: 'warning', closelabel: strings.closelabel});
             }
-        }).then(() => pending.resolve()).catch(() => pending.resolve());
+        }).then(entered).catch(entered);
     };
 
     // HUD buttons.
@@ -4822,7 +4833,7 @@ const run = (p) => { // eslint-disable-line complexity
     const objectOf = (id) => (current.handle && typeof current.handle.objectOf === 'function' ? current.handle.objectOf(id)
         : null);
     // Sizes and lights set before this view (a rule at the start) hold from the start.
-    (session.local && Array.isArray(session.local.effects) ? session.local.effects : [])
+    session.standing()
         .filter((effect) => ['scale', 'light', 'turn'].includes(effect.do))
         .forEach((effect) => (effect.do === 'turn' ? turning : looks).apply(effect));
     meterhud.update(session.getMeters());
@@ -4954,6 +4965,51 @@ const run = (p) => { // eslint-disable-line complexity
         notify(session.saidBy(effect.target, text), 'info');
     };
 
+    /**
+     * Do what a rule says now.
+     *
+     * @param {Object} effect The effect.
+     */
+    const runEffect = (effect) => {
+        if (effect.do === 'teleport' && !effect.character) {
+            goToSpawn(effect.target);
+        } else if (effect.do === 'open_question') {
+            openQuestion(Number(effect.target));
+        } else if (effect.do === 'play_media') {
+            const record = mediaOf(effect.target);
+            if (record) {
+                playMedia(record);
+            }
+        } else if (effect.do === 'sound') {
+            const record = mediaOf(effect.target);
+            if (record) {
+                record.media.loop = effect.loop === true;
+                playMedia(record);
+            }
+        } else if (effect.do === 'say') {
+            sayEffect(effect);
+        } else if (effect.do === 'scale' || effect.do === 'light') {
+            looks.apply(effect, true);
+        } else if (effect.do === 'turn') {
+            turning.apply(effect, true);
+        }
+    };
+    // Whether an effect takes the visitor into another room.
+    const leadsAway = (effect) => effect.do === 'teleport' && !effect.character
+        && !spawnsOf(current.doc).some((spawn) => spawn.id === effect.target)
+        && scenes.some((one) => spawnsOf(one).some((spawn) => spawn.id === effect.target));
+    // What rules say and play while no room is to be seen waits until one is.
+    const unseen = createUnseen({
+        // (Somebody on the way into a headset sees the room there: the page's first lines would be gone by then.)
+        there: () => root.dataset.vrroomReady === '3d' && !switching && !cutscene.playing() && !enteringxr && !p.toheadset()
+            && !(typeof director.isSweeping === 'function' && director.isSweeping()),
+        ready: () => characters.areThere(),
+        has: (id) => characters.distanceOf(id) !== null,
+        building: () => !!switching,
+        seen: () => session.seen(),
+        run: runEffect,
+    });
+
     // What the room says of a talk that did not count, until the student talks to that person again.
     let refusednotice = '';
     const unsubscribe = session.on((message) => {
@@ -4962,6 +5018,8 @@ const run = (p) => { // eslint-disable-line complexity
         }
         if (message.type === 'restart') {
             turning.dispose();
+            // The way back to the first room, if there is one, begins only now: what the start says waits for it.
+            unseen.arrive();
             return;
         }
         if (message.type === 'meters') {
@@ -5030,28 +5088,13 @@ const run = (p) => { // eslint-disable-line complexity
             }
         });
         deliveries.effects(message.effects);
+        if (!unseen.waits() && message.effects.some((effect) => leadsAway(effect))) {
+            // What the people of the next room say in the same breath waits for the visitor there.
+            unseen.leave();
+        }
         message.effects.forEach((effect) => {
-            if (effect.do === 'teleport' && !effect.character) {
-                goToSpawn(effect.target);
-            } else if (effect.do === 'open_question') {
-                openQuestion(Number(effect.target));
-            } else if (effect.do === 'play_media') {
-                const record = mediaOf(effect.target);
-                if (record) {
-                    playMedia(record);
-                }
-            } else if (effect.do === 'sound') {
-                const record = mediaOf(effect.target);
-                if (record) {
-                    record.media.loop = effect.loop === true;
-                    playMedia(record);
-                }
-            } else if (effect.do === 'say') {
-                sayEffect(effect);
-            } else if (effect.do === 'scale' || effect.do === 'light') {
-                looks.apply(effect, true);
-            } else if (effect.do === 'turn') {
-                turning.apply(effect, true);
+            if (!unseen.keep(effect)) {
+                runEffect(effect);
             }
         });
         // The weather in effect (the session's, the server's once it says): faded in over its action's fade.
@@ -5321,6 +5364,7 @@ const run = (p) => { // eslint-disable-line complexity
         updateRoomClock(false);
         looks.glide(session.getMeters(), objectOf);
         turning.update(dt, objectOf);
+        unseen.update();
         testZones();
         watchPortals();
         stations.update(dt, awaiting);
