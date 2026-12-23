@@ -1218,6 +1218,10 @@ final class checker {
                 $facts['used'][] = substr($fact, 2);
             } else if (str_starts_with($fact, 'o:')) {
                 $facts['objectives'][] = substr($fact, 2);
+                $task = $this->objectives[substr($fact, 2)] ?? [];
+                if (($task['type'] ?? '') === 'answer_question') {
+                    $facts['answered'][] = (string)($task['slot'] ?? '');
+                }
             }
         }
         if ($state['clock'] > 0) {

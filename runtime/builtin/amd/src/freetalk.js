@@ -185,7 +185,8 @@ const countedIn = (result) => (result && typeof result.counted === 'string' && C
  * Whether a character's brain talks now, or its script though it has a brain. A talk may open differently as the story
  * goes on (a start by condition), and only some openings lead to the script's "goal": the server takes that goal, the
  * brain's too, only at those times. At another time a talk with the brain would lead nowhere, or count too early, so the
- * script says what it has to say then.
+ * script says what it has to say then. A script that asks one of the activity's questions on its way is said as it is written:
+ * the brain cannot ask it.
  *
  * @param {Object|null} dialogue The character's script {start, lines}.
  * @param {string} line The line it opens with now (characters.js startLineOf()).
@@ -193,6 +194,22 @@ const countedIn = (result) => (result && typeof result.counted === 'string' && C
  */
 export const brainTalks = (dialogue, line) => {
     const lines = (dialogue && dialogue.lines) || {};
+    const asks = (from) => {
+        const seen = new Set();
+        const next = [from];
+        while (next.length) {
+            const id = next.pop();
+            if (!seen.has(id) && lines[id]) {
+                seen.add(id);
+                if (lines[id].asks) {
+                    return true;
+                }
+                next.push(...(Array.isArray(lines[id].replies) ? lines[id].replies : []).map((reply) => reply.next)
+                    .filter((to) => typeof to === 'string'));
+            }
+        }
+        return false;
+    };
     const starts = dialogue && Array.isArray(dialogue.start) ? dialogue.start.map((entry) => entry && entry.line) : [];
     const leads = (from) => {
         const seen = new Set();
@@ -208,7 +225,7 @@ export const brainTalks = (dialogue, line) => {
         }
         return false;
     };
-    return !starts.length || leads(line) || !starts.some(leads);
+    return !asks(line) && (!starts.length || leads(line) || !starts.some(leads));
 };
 
 /**

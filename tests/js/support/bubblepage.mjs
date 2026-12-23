@@ -33,6 +33,12 @@ export class El {
             remove: (...c) => c.forEach((one) => this.classes.delete(one)), contains: (c) => this.classes.has(c),
             toggle: (c, on = !this.classes.has(c)) => (on ? this.classes.add(c) : this.classes.delete(c))};
     }
+    contains(kid) {
+        return kid === this || this.kids.some((k) => k instanceof El && k.contains(kid));
+    }
+    get parentElement() {
+        return this.parent;
+    }
     get className() {
         return Array.from(this.classes).join(' ');
     }

@@ -1784,6 +1784,22 @@ class Session {
     }
 
     /**
+     * A question as plain data (its text and its answers), for a talk that asks it.
+     *
+     * @param {number} slot Slot number.
+     * @returns {Promise<Object>} {supported, multiple, questiontext, choices: [{name, value, label}], answered}
+     */
+    getQuestionView(slot) {
+        if (this.closed) {
+            return closedError();
+        }
+        return this.flush().then(() => call('mod_vrroom_get_question_view', {
+            attemptid: this.config.attemptid,
+            slot: Number(slot),
+        })).catch((error) => this.checkClosed(error));
+    }
+
+    /**
      * Submit a question form.
      *
      * @param {number} slot Slot number.

@@ -125,7 +125,9 @@ export const readBubble = (bubble) => {
     // Send without anything to send is of no use: there is no typing here.
     buttons.push(heard ? part('send') : null, part('mic'), part('continue'));
     return {
-        name: words('name'), text: words('text'), status: words('status'), heard: heard,
+        name: words('name'),
+        text: [words('note'), words('text')].filter((said) => said).join('\n'),
+        status: words('status'), heard: heard,
         waits: !!part('waitsign'), glitch: bubble.classList.contains('vrroom-npc-glitching'),
         replies: buttons.filter((button) => button && !button.disabled && isShown(button, bubble)).map((button) => ({
             // Its number is its key on a keyboard.

@@ -214,6 +214,9 @@ final class evaluator {
     /** @var array<string, true> Items shown (an accepted showed) since the last reset: a show reply's way needs one. */
     private array $shown = [];
 
+    /** @var array<string, true> The questions answered at least once, by slot: a talk goes on from one only then. */
+    private array $answered = [];
+
     /**
      * @var array|null Option (shared, DESIGN-shared-state §5 "The rules engine's contract"), normalised: meters (ids of
      *     the graph's room meters), objectives, present [[from, to]], sessions [['from', 'to', 'starts']], others (events
@@ -648,7 +651,7 @@ final class evaluator {
      *
      * @param array $dialogue the character's dialogue {start, lines}
      * @return array|null ['endings' => ending => list of conditions or null (a way with none), 'overflow' => bool], or
-     *     null for a dialogue that uses no conditions (a start line, and no reply with a when or a show)
+     *     null for a dialogue that uses no conditions (a start line, no question, and no reply with a when or a show)
      */
     public static function dialogue_paths(array $dialogue): ?array {
         $lines = is_array($dialogue['lines'] ?? null) ? $dialogue['lines'] : [];
@@ -656,7 +659,7 @@ final class evaluator {
         $conditional = is_array($start) && $start !== [];
         foreach ($lines as $line) {
             foreach (is_array($line) ? self::as_list($line['replies'] ?? []) : [] as $reply) {
-                if (is_array($reply) && (array_key_exists('when', $reply) || array_key_exists('show', $reply))) {
+                if (is_array($reply) && (isset($line['asks']) || array_key_exists('when', $reply) || array_key_exists('show', $reply))) {
                     $conditional = true;
                 }
             }
@@ -713,6 +716,11 @@ final class evaluator {
             $reach[$id] = $reach[$id] ?? [];
             if (!$add($reach[$id], $way)) {
                 continue;
+            }
+            if (isset($lines[$id]['asks'])) {
+                // Both ways on need an answer; which one it was changes the marks, not what may be reached.
+                $answered = ['answered' => self::slot_string($lines[$id]['asks'])];
+                $way[json_encode($answered)] = $answered;
             }
             foreach (self::as_list($lines[$id]['replies'] ?? []) as $reply) {
                 if (!is_array($reply)) {
@@ -1012,6 +1020,9 @@ final class evaluator {
         if ($event['verb'] === 'interacted' && $event['type'] === 'object') {
             $this->used[$event['id']] = true;
         }
+        if ($event['verb'] === 'answered' && $event['type'] === 'question') {
+            $this->answered[(string)$event['id']] = true;
+        }
         $matches = $this->matching($event);
         $status = $this->classify_matches($matches);
         $this->eventstatus[] = $status;
@@ -1302,6 +1313,7 @@ final class evaluator {
             'rules' => [],
             'items' => array_map('strval', array_keys($this->items)),
             'shown' => array_map('strval', array_keys($this->shown)),
+            'answered' => array_map('strval', array_keys($this->answered)),
         ];
         foreach ($this->roomrules as $id => $rule) {
             $id = (string)$id;

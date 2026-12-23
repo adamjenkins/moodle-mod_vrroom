@@ -810,6 +810,27 @@ final class editor_manager {
         };
         $title = fn(array $objective): string => self::label($objective['title'] ?? '', $context);
 
+        // Questions asked in a talk: each is a question of the activity's tasks.
+        $slots = [];
+        foreach ($objectives as $objective) {
+            if (($objective['type'] ?? null) === 'answer_question') {
+                $slots[(string)($objective['slot'] ?? '')] = true;
+            }
+        }
+        foreach ($scenes as $scene) {
+            foreach (\mod_vrroom\local\scene\room_characters::of($scene) as $character) {
+                foreach (is_array($character) ? $character['dialogue']['lines'] ?? [] : [] as $lineid => $line) {
+                    if (isset($line['asks']) && !isset($slots[(string)$line['asks']])) {
+                        $add(
+                            "the line \"{$lineid}\" of \"{$character['id']}\" asks slot {$line['asks']}, which no task has",
+                            'erroreditorlineasks',
+                            self::label($character['name'] ?? '', $context)
+                        );
+                    }
+                }
+            }
+        }
+
         // Zones of visit_zone objectives.
         foreach ($objectives as $k => $objective) {
             if (($objective['type'] ?? null) !== 'visit_zone') {

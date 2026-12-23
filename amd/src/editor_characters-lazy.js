@@ -29,7 +29,8 @@
  * visitor's replies under it: a reply goes to another line or ends the conversation with an ending the teacher names
  * (a task can ask for it). A preview shows the bubble and its reply buttons as a student sees them, and can be played
  * through. A line no reply leads to is warned of, not refused; what the server would refuse is said by the field.
- * A person with only a first line and no replies behaves as a one-line person.
+ * A person with only a first line and no replies behaves as a one-line person. A line can ask one of the activity's
+ * questions: in place of the replies it then has two ways on, for a right and for a wrong answer.
  *
  * "Tour" makes the person a guide: how the visitors go along, and the stops in order, each with what they say there, what
  * they point at, where they stand and the question they wait for (editor_tour, which keeps the conversation right).
@@ -44,7 +45,7 @@ import {getString, getStrings} from 'core/str';
 import {findScene} from 'mod_vrroom/editor_model-lazy';
 import {normalise, order, lineTitle, endingId, endingName, addLine, removeLine, unreachable, problems, forgetPlaces, MAX_REPLIES,
     GLITCHES, STRATEGIES, MAX_LINES, saved, openingsOf, setOpenings, MAX_OPENINGS,
-    OPENING_ATOMS} from 'mod_vrroom/editor_dialogue-lazy';
+    OPENING_ATOMS, setAsks, clearAsks} from 'mod_vrroom/editor_dialogue-lazy';
 import {ALONG, MAX_STOPS, addStop, dropTask, endingOf, moveStop, passBy, questionsOf, removeStop, renameEnding, retour, rowsOf,
     standAt, stopsOf, taskOf, waitFor} from 'mod_vrroom/editor_tour-lazy';
 import {conditionPicker, registerAtom} from 'mod_vrroom/editor_conditions-lazy';
@@ -84,7 +85,9 @@ const STRINGS = ['editorcharacterai', 'editorcharacterai_help', 'editorcharacter
     'editortoursays', 'editortourstands', 'editortourstart', 'editortourstop', 'editortourtask', 'editortourtasktitle',
     'editortourthanks', 'editortourtry', 'editortourtryfrom', 'editortourup', 'editortourvisitors', 'editortourwait',
     'editortourwaitnone', 'editortourwaitother', 'editorreplycounts', 'editorreplycountsno', 'editorglitch', 'editorglitchnone',
-    'editorglitchtext', 'editorglitchlang', 'editorglitchhelp', 'editorproblem_glitch']
+    'editorglitchtext', 'editorglitchlang', 'editorglitchhelp', 'editorproblem_glitch',
+    'editorasks', 'editorasksgone', 'editorasksnewline', 'editorasksnone', 'editorasksnotask', 'editorasksnowhere',
+    'editorasksright', 'editoraskswrong', 'editorproblem_asks', 'editorproblem_way', 'logicobjective', 'logicslotoption']
     .concat(STRATEGIES.map((name) => `editorcounts_${name}`), GLITCHES.map((kind) => `editorglitch_${kind}`))
     .concat(idsOf('gesture').map((g) => `editorgesture_${g}`));
 
@@ -587,6 +590,8 @@ export const init = (region, model, context, deps) => {
             if (task) {
                 deps.forgetTask(draft.graph, task);
             }
+            // The tour writes ordinary replies: a line that asks keeps only its two ways on.
+            c.dialogue = saved(normalise(c.dialogue));
             return true;
         });
     };
@@ -615,6 +620,8 @@ export const init = (region, model, context, deps) => {
                 // The tour runs over these lines: its stops still lead on to each other.
                 retour(c, was, tourWords(), had, ending ? endingOf(c) : '');
                 renameEnding(draft.graph, c.id, had, endingOf(c));
+                // The tour writes ordinary replies: a line that asks keeps only its two ways on.
+                c.dialogue = saved(normalise(c.dialogue));
             }
             return true;
         });
@@ -754,11 +761,122 @@ export const init = (region, model, context, deps) => {
     };
 
     /**
-     * The conversation form of one person: the preview, then each line with its replies.
+     * The activity's questions a line can ask: each question task, labelled as the logic editor labels it.
+     *
+     * @returns {Object[]} [{slot, label}]
+     */
+    const questionSlots = () => {
+        const graph = model.getDocument().graph;
+        return (graph && Array.isArray(graph.objectives) ? graph.objectives : []).filter((o) => o && typeof o === 'object')
+            .map((o, i) => ({type: o.type, slot: o.slot, title: String(o.title || '').trim() !== '' ? String(o.title)
+                : str.logicobjective.replace('{$a}', String(i + 1))}))
+            .filter((o) => o.type === 'answer_question' && Number.isInteger(o.slot))
+            // (A function as the replacement: a title may have a "$" in it.)
+            .map((o) => ({slot: o.slot, label: str.logicslotoption.replace('{$a->title}', () => o.title)
+                .replace('{$a->slot}', String(o.slot))}));
+    };
+
+    /**
+     * The name of the question a line asks.
+     *
+     * @param {number} slot The question's slot.
+     * @returns {string}
+     */
+    const questionLabel = (slot) => (questionSlots().find((q) => q.slot === slot)
+        || {label: str.editorasksgone.replace('{$a}', String(slot))}).label;
+
+    /**
+     * A line's title in lists; one that asks and has no words of its own goes by its question.
+     *
+     * @param {Object} d The conversation, normalise()d.
+     * @param {string} id The line.
+     * @returns {string}
+     */
+    const titleOf = (d, id) => lineTitle(d, id)
+        + (d.lines[id].asks !== undefined && !d.lines[id].text.trim() ? questionLabel(d.lines[id].asks) : '');
+
+    /**
+     * Which question a line asks, if any; a short text instead while the activity has no question.
      *
      * @param {Object} c The person.
+     * @param {string} lineid The line.
+     * @param {Object} line The line.
      * @returns {HTMLElement}
      */
+    const asksField = (c, lineid, line) => {
+        const questions = questionSlots();
+        const asks = line.asks !== undefined;
+        if (!questions.length && !asks) {
+            const none = document.createElement('p');
+            none.className = 'small text-body-secondary mb-1';
+            none.textContent = str.editorasksnotask;
+            return none;
+        }
+        const select = document.createElement('select');
+        select.className = 'form-select form-select-sm w-auto';
+        select.dataset.key = `${c.id}|${lineid}|asks`;
+        select.add(new Option(str.editorasksnone, '', false, !asks));
+        questions.forEach((q) => select.add(new Option(q.label, String(q.slot), false, line.asks === q.slot)));
+        if (asks && !questions.some((q) => q.slot === line.asks)) {
+            select.add(new Option(questionLabel(line.asks), String(line.asks), false, true));
+        }
+        select.addEventListener('change', () => talk(c.id, (x) => (select.value
+            ? setAsks(x, lineid, Number(select.value)) : clearAsks(x, lineid))));
+        return field(str.editorasks, select);
+    };
+
+    /**
+     * Where a reply, or a way on after an answer, leads: another line, or an ending and its name.
+     *
+     * @param {Object} c The person.
+     * @param {Object} d The conversation, normalise()d.
+     * @param {string} lineid The line.
+     * @param {number} i The reply's place under the line.
+     * @param {string} [label] The choice's label.
+     * @returns {HTMLElement[]}
+     */
+    const goesFields = (c, d, lineid, i, label = str.editorreplygoesto) => {
+        const r = d.lines[lineid].replies[i];
+        const goes = document.createElement('select');
+        goes.className = 'form-select form-select-sm w-auto';
+        goes.dataset.key = `${c.id}|${lineid}|${i}|goes`;
+        if (r.on && r.end === undefined && !d.lines[r.next]) {
+            // Nothing chosen yet: said so, or the first line would look chosen.
+            goes.add(new Option(str.editorasksnowhere, '?', false, true));
+        }
+        order(d).forEach((target) => goes.add(new Option(titleOf(d, target), target, false, r.next === target)));
+        if (r.on && Object.keys(d.lines).length < MAX_LINES) {
+            goes.add(new Option(str.editorasksnewline, '+'));
+        }
+        goes.add(new Option(str.editorreplyends, '', false, r.end !== undefined));
+        goes.addEventListener('change', () => talk(c.id, (x) => {
+            const reply = x.lines[lineid].replies[i];
+            const target = goes.value === '+' ? addLine(x, '') : goes.value;
+            if (goes.value === '?' || (goes.value && !target)) {
+                return false;
+            }
+            if (target) {
+                delete reply.end;
+                reply.next = target;
+            } else {
+                delete reply.next;
+                reply.end = endingId(str.editorendingdefault) || 'End';
+            }
+            return true;
+        }));
+        if (r.end === undefined) {
+            return [field(label, goes)];
+        }
+        const end = document.createElement('input');
+        end.className = 'form-control form-control-sm';
+        end.value = endingName(r.end);
+        end.dataset.key = `${c.id}|${lineid}|${i}|end`;
+        end.addEventListener('change', () => talk(c.id, (x) => {
+            x.lines[lineid].replies[i].end = endingId(end.value);
+        }, true));
+        return [field(label, goes), field(str.editorendingname, end)];
+    };
+
     /** @var {Map} Openings being added, per person: [{line}] until a condition is picked (then they are stored). */
     const pendingOpenings = new Map();
     const storyNow = () => ({doc: model.getDocument(), scene: sceneNow(),
@@ -791,7 +909,7 @@ export const init = (region, model, context, deps) => {
             const select = document.createElement('select');
             select.className = 'form-select form-select-sm w-auto';
             select.dataset.key = key;
-            order(d).forEach((id) => select.add(new Option(lineTitle(d, id), id, false, id === current)));
+            order(d).forEach((id) => select.add(new Option(titleOf(d, id), id, false, id === current)));
             select.addEventListener('change', () => onchange(select.value));
             return select;
         };
@@ -857,6 +975,12 @@ export const init = (region, model, context, deps) => {
         return fieldset;
     };
 
+    /**
+     * The conversation form of one person: the preview, then each line with its replies.
+     *
+     * @param {Object} c The person.
+     * @returns {HTMLElement}
+     */
     const conversation = (c) => {
         const d = normalise(c.dialogue, '');
         const box = document.createElement('details');
@@ -869,7 +993,7 @@ export const init = (region, model, context, deps) => {
         summary.textContent = `${str.editorconversation} (${str.editorconversationlines.replace('{$a}',
             String(Object.keys(d.lines).length))})`;
         box.append(summary, preview(c, d), openings(c, d));
-        const issues = problems(d);
+        const issues = problems(d, questionSlots().map((q) => q.slot));
         const lost = unreachable(d);
         const say = (where, problem) => {
             const p = document.createElement('p');
@@ -884,7 +1008,7 @@ export const init = (region, model, context, deps) => {
             fieldset.dataset.line = lineid;
             const legend = document.createElement('legend');
             legend.className = 'small fw-bold float-none w-auto px-1 mb-0';
-            legend.textContent = lineTitle(d, lineid);
+            legend.textContent = titleOf(d, lineid);
             const text = document.createElement('textarea');
             text.className = 'form-control form-control-sm';
             text.rows = 2;
@@ -936,12 +1060,25 @@ export const init = (region, model, context, deps) => {
             if (needsTarget(line.gesture)) {
                 fieldset.append(field(str.editorlinepoint, pointsAt(c, lineid, line)));
             }
-            fieldset.append(glitchFields(c, lineid, line));
+            const asks = line.asks !== undefined;
+            // A stop of a tour waits for a question in the tour's own form: its replies are the tour's.
+            if (asks || !stopsOf(c).some((stop) => stop.line === lineid)) {
+                fieldset.append(asksField(c, lineid, line));
+            }
+            if (!asks) {
+                fieldset.append(glitchFields(c, lineid, line));
+            }
             const replies = document.createElement('ol');
             replies.className = 'ps-3 mb-1';
             (line.replies || []).forEach((r, i) => {
                 const li = document.createElement('li');
                 li.className = 'd-flex flex-wrap align-items-end mb-1';
+                if (asks) {
+                    li.append(...goesFields(c, d, lineid, i, r.on === 'right' ? str.editorasksright : str.editoraskswrong));
+                    issues.filter((p) => p.line === lineid && p.reply === i).forEach((p) => say(li, p.problem));
+                    replies.append(li);
+                    return;
+                }
                 const rt = document.createElement('input');
                 rt.className = 'form-control form-control-sm';
                 rt.value = r.text;
@@ -949,32 +1086,8 @@ export const init = (region, model, context, deps) => {
                 rt.addEventListener('change', () => talk(c.id, (x) => {
                     x.lines[lineid].replies[i].text = rt.value.trim();
                 }));
-                const goes = document.createElement('select');
-                goes.className = 'form-select form-select-sm w-auto';
-                goes.dataset.key = `${c.id}|${lineid}|${i}|goes`;
-                order(d).forEach((target) => goes.add(new Option(lineTitle(d, target), target, false, r.next === target)));
-                goes.add(new Option(str.editorreplyends, '', false, r.end !== undefined));
-                goes.addEventListener('change', () => talk(c.id, (x) => {
-                    const reply = x.lines[lineid].replies[i];
-                    if (goes.value) {
-                        delete reply.end;
-                        reply.next = goes.value;
-                    } else {
-                        delete reply.next;
-                        reply.end = endingId(str.editorendingdefault) || 'End';
-                    }
-                }));
-                li.append(field(str.editorreplytext, rt), field(str.editorreplygoesto, goes));
-                if (r.end !== undefined) {
-                    const end = document.createElement('input');
-                    end.className = 'form-control form-control-sm';
-                    end.value = endingName(r.end);
-                    end.dataset.key = `${c.id}|${lineid}|${i}|end`;
-                    end.addEventListener('change', () => talk(c.id, (x) => {
-                        x.lines[lineid].replies[i].end = endingId(end.value);
-                    }, true));
-                    li.append(field(str.editorendingname, end));
-                } else {
+                li.append(field(str.editorreplytext, rt), ...goesFields(c, d, lineid, i));
+                if (r.end === undefined) {
                     li.append(field(str.editorreplycounts, countsPick(c, lineid, r, i)));
                 }
                 const del = document.createElement('button');
@@ -1002,7 +1115,7 @@ export const init = (region, model, context, deps) => {
             fieldset.append(replies);
             const buttons = document.createElement('div');
             buttons.className = 'd-flex flex-wrap gap-1';
-            if ((line.replies || []).length < MAX_REPLIES) {
+            if (!asks && (line.replies || []).length < MAX_REPLIES) {
                 const addreply = document.createElement('button');
                 addreply.type = 'button';
                 addreply.className = 'btn btn-sm btn-outline-primary';
@@ -1083,12 +1196,14 @@ export const init = (region, model, context, deps) => {
         if (at.startsWith('end:')) {
             said.textContent = str.editorpreviewended.replace('{$a}', endingName(at.slice(4)));
         } else {
-            said.textContent = d.lines[at].text;
+            said.textContent = d.lines[at].text || (d.lines[at].asks !== undefined ? questionLabel(d.lines[at].asks) : '');
             (d.lines[at].replies || []).forEach((r, i) => {
                 const b = document.createElement('button');
                 b.type = 'button';
                 b.className = 'btn btn-sm btn-outline-primary';
-                b.textContent = `${i + 1}. ${r.text}`;
+                // (After a question the student answers it; here both ways can be tried.)
+                const way = r.on === 'right' ? str.editorasksright : str.editoraskswrong;
+                b.textContent = r.on ? way : `${i + 1}. ${r.text}`;
                 b.dataset.key = `${c.id}|preview|${i}`;
                 const next = d.lines[r.next] ? r.next : d.start;
                 b.addEventListener('click', () => go(r.end !== undefined ? `end:${r.end}` : next));

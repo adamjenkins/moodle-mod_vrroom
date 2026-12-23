@@ -42,6 +42,8 @@ import {itemChangeTexts} from 'vrroomruntime_builtin/announcer';
 import {createItemIcon} from 'vrroomruntime_builtin/inventory';
 import {cleanGlitch, glitchWords, writeGlitch} from 'vrroomruntime_builtin/glitch';
 import {renderQuestion} from 'vrroomruntime_builtin/question';
+import {askInList} from 'vrroomruntime_builtin/listquestion';
+import {createTalkQuestions} from 'vrroomruntime_builtin/talkquestion';
 import {mediaItems} from 'vrroomruntime_builtin/media';
 import {valueAt, shown, withUnit} from 'vrroomruntime_builtin/exhibitreadouts';
 import {eventId} from 'vrroomruntime_builtin/exhibit';
@@ -967,6 +969,9 @@ export const start = (root, session, config) => {
         {key: 'characterprogress', component: 'vrroomruntime_builtin'},
         {key: 'persongone', component: 'vrroomruntime_builtin', param: '{name}'},
         {key: 'personhere', component: 'vrroomruntime_builtin', param: '{name}'},
+        {key: 'talkquestionright', component: 'vrroomruntime_builtin'},
+        {key: 'talkquestionwrong', component: 'vrroomruntime_builtin'},
+        {key: 'talkquestionfailed', component: 'vrroomruntime_builtin'},
     ];
     // Each person's conversation by their id (played in the list by "Talk to").
     const dialogues = new Map();
@@ -982,7 +987,8 @@ export const start = (root, session, config) => {
         const [locked, available, completed, stationlocked, talk, talkended, talkagain, replygone] = strings;
         [freewords.thinking, freewords.send, freewords.saybox, freewords.progress] = strings.slice(8, 12);
         const [persongone, personhere] = strings.slice(12, 14);
-        const roomlabels = strings.slice(14);
+        const askwords = {right: strings[14], wrong: strings[15], failed: strings[16]};
+        const roomlabels = strings.slice(17);
         const labels = {locked: locked, available: available, completed: completed};
         const state = session.getState();
         const usable = usableIds(session.graph);
@@ -1132,6 +1138,9 @@ export const start = (root, session, config) => {
             // A person's conversation in the list, as in the 3D bubble: "Talk to" counts as talking to them; each
             // reply is a button; an ending is recorded as '<person>-<ending>' (a task can ask for it).
             const talks = new Map();
+            // The question a person has just asked in their talk, by the person (listquestion.js).
+            const questions = createTalkQuestions(session);
+            const askings = new Map();
             const glitchwords = glitchWords();
             const labelReply = (button, turn, index) => {
                 button.dataset.index = String(index);
@@ -1155,6 +1164,10 @@ export const start = (root, session, config) => {
             // The replies of every conversation begun, as a task is done or a time comes (the box is a live region: a new
             // button is read by itself, one that goes is said).
             updateTalks = () => listview.querySelectorAll('[data-region="vrroom-list-person"]').forEach((person) => {
+                if (askings.has(person.dataset.person)) {
+                    askings.get(person.dataset.person).check();
+                    return;
+                }
                 const group = person.querySelector('[data-region="vrroom-list-replies"]');
                 if (group && !group.dataset.glitch && talks.has(person.dataset.person)) {
                     refreshReplies(talks.get(person.dataset.person), group, {make: replyButton, label: labelReply,
@@ -1230,39 +1243,60 @@ export const start = (root, session, config) => {
                 },
                 say: say,
             });
-            const talkTo = (button, scripted = false) => {
+            const stopAsking = (id) => {
+                if (askings.has(id)) {
+                    askings.get(id).stop();
+                    askings.delete(id);
+                }
+            };
+            // The line just shown asks a question: its answers under it, then the talk goes on.
+            const askUnder = (id, slot, parts) => askings.set(id, askInList(slot, Object.assign({
+                questions: questions, words: askwords, page: (host) => renderQuestion(host, session, slot),
+                goOn: (right, feedback, from) => {
+                    const source = talks.get(id);
+                    talkTo(from, false, {turn: source ? source.answered(right) : null, said: feedback});
+                }}, parts)));
+            // What a button of a person's talk leads to: the talk begun, the line again, or on by the reply chosen.
+            const nextTurn = (button, id, sceneid, scripted) => {
+                if (button.dataset.action !== 'vrroom-list-talk') {
+                    const source = talks.get(id);
+                    const answer = () => (button.dataset.action === 'vrroom-list-again' ? source.again()
+                        : source.choose(Number(button.dataset.index)));
+                    return source ? answer() : null;
+                }
+                const source = directed(scriptedSource(dialogues.get(id), {facts: () => session.conditionFacts(),
+                    fill: (t) => session.fill(t),
+                    // A reply that shows an item records "showed item <id>" (DESIGN-carry-and-show §4).
+                    show: (itemid) => session.showItem(itemid),
+                    count: (name, line) => session.countReply(id, name, line, sceneid),
+                    asked: (slot) => questions.state(slot),
+                    glitch: (line) => session.takeGlitch(id, line)}), id, sceneid);
+                talks.set(id, source);
+                if (!scripted) {
+                    session.setScene(sceneid);
+                    session.record('interacted', 'object', id, sceneid);
+                }
+                return isGone(id) ? null : source.start();
+            };
+            const talkTo = (button, scripted = false, given = null) => {
                 const person = button.closest('[data-region="vrroom-list-person"]');
                 const id = person.dataset.person;
                 const sceneid = person.dataset.scene;
                 const box = person.querySelector('[data-region="vrroom-list-talk"]');
-                let turn;
-                if (button.dataset.action === 'vrroom-list-talk' && brains.has(id) && !scripted
+                stopAsking(id);
+                if (!given && button.dataset.action === 'vrroom-list-talk' && brains.has(id) && !scripted
                         && brainTalks(dialogues.get(id), startLineOf(dialogues.get(id), session.conditionFacts()))) {
                     talkFreely(button, box, id, sceneid);
                     return;
                 }
-                if (button.dataset.action === 'vrroom-list-talk') {
-                    const source = directed(scriptedSource(dialogues.get(id), {facts: () => session.conditionFacts(),
-                        fill: (t) => session.fill(t),
-                        // A reply that shows an item records "showed item <id>" (DESIGN-carry-and-show §4).
-                        show: (itemid) => session.showItem(itemid),
-                        count: (name, line) => session.countReply(id, name, line, sceneid),
-                        glitch: (line) => session.takeGlitch(id, line)}), id, sceneid);
-                    talks.set(id, source);
-                    if (!scripted) {
-                        session.setScene(sceneid);
-                        session.record('interacted', 'object', id, sceneid);
-                    }
-                    turn = isGone(id) ? null : source.start();
-                } else {
-                    const source = talks.get(id);
-                    const answer = () => (button.dataset.action === 'vrroom-list-again' ? source.again()
-                        : source.choose(Number(button.dataset.index)));
-                    turn = source ? answer() : null;
-                }
+                // On from a question just answered, or by the button.
+                const turn = given ? given.turn : nextTurn(button, id, sceneid, scripted);
                 if (!turn) {
                     return;
                 }
+                const note = document.createElement('p');
+                note.className = 'mb-1 fst-italic';
+                note.textContent = given ? given.said : '';
                 const said = document.createElement('p');
                 said.className = 'mb-1';
                 const replies = document.createElement('div');
@@ -1302,11 +1336,14 @@ export const start = (root, session, config) => {
                     said.textContent = plainText(turn.text);
                     turn.replies.forEach((text, i) => replies.append(replyButton(turn, i)));
                 }
-                box.replaceChildren(...(shown ? [card] : []), said, replies, replynews);
+                box.replaceChildren(...(shown ? [card] : []), note, said, replies, replynews);
                 const talkbutton = person.querySelector('[data-action="vrroom-list-talk"]');
                 talkbutton.textContent = talkagain;
                 const first = replies.querySelector('button');
                 (first || talkbutton).focus();
+                if (turn.asks) {
+                    askUnder(id, turn.asks, {said: said, note: note, group: replies, home: talkbutton});
+                }
             };
 
             // An exhibit's readouts table shown (its card or its station opened): each of its readouts counts as read, as

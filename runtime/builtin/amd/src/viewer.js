@@ -48,6 +48,7 @@ import {detect, createXr, createWristPanel} from 'vrroomruntime_builtin/xr';
 import {createXrInput} from 'vrroomruntime_builtin/xrinput';
 import {createXrPanels, openWhenReady} from 'vrroomruntime_builtin/xrpanel';
 import {createXrTalk} from 'vrroomruntime_builtin/xrtalk';
+import {createTalkQuestions} from 'vrroomruntime_builtin/talkquestion';
 import {briefOf as liveFallbackBrief} from 'vrroomruntime_builtin/live/fallback';
 import {createStagebar, isStageFullscreen} from 'vrroomruntime_builtin/stagebar';
 import {createKeyCapture} from 'vrroomruntime_builtin/keycapture';
@@ -3212,6 +3213,9 @@ const run = (p) => { // eslint-disable-line complexity
         showItem: (itemid) => session.showItem(itemid),
         count: (person, name, line) => session.countReply(person, name, line, sceneid()),
         glitch: (person, line) => session.takeGlitch(person, line),
+        // A question asked in a talk, and the page's own panel for one the bubble cannot show.
+        questions: createTalkQuestions(session),
+        openQuestion: (slot) => openQuestion(slot),
         item: (itemid) => session.getItems().find((i) => i.id === itemid)
             || (session.getItemDefs().has(itemid) ? session.getItemDefs().get(itemid) : null),
         // Character brains (vrroomcharacter_*): a character with a launch config talks through the brain's own module;

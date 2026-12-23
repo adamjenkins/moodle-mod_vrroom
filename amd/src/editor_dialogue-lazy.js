@@ -20,6 +20,10 @@
  * replies?: [{text, next, counts?} | {text, end}]}}}, with
  * the same limits as scene_validator.
  *
+ * A line can ask one of the activity's questions: {text, asks: <slot>, replies: [{on: 'right', text: '', next | end},
+ * {on: 'wrong', text: '', next | end}]}, always those two ways on, in that order. Its text may be empty: the room then
+ * shows the question's own.
+ *
  * Endings are named by the teacher ("Checked in"); they are stored as ids with underscores for spaces ("Checked_in")
  * and shown back with spaces. A reached ending is the task target '<character id>-<ending>'.
  *
@@ -43,8 +47,55 @@ export const STRATEGIES = Object.freeze(['ask-again', 'slower', 'not-understood'
 /** @var {string[]} Those the AI listens for in what a student says (counted::HEARD). */
 const HEARD = Object.freeze(['ask-again', 'slower', 'not-understood']);
 
+/** @var {string[]} The two ways on from a line that asks a question, in the order they are stored. */
+export const WAYS = Object.freeze(['right', 'wrong']);
+
 /** @var {RegExp} An id of a line or an ending (scene_validator ID_PATTERN). */
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * One way on from a line that asks, leading where a reply led; nowhere yet (next: '') without one.
+ *
+ * @param {string} on 'right' or 'wrong'.
+ * @param {Object} [reply] The reply whose target it takes.
+ * @returns {Object}
+ */
+const wayOn = (on, reply) => Object.assign({on: on, text: ''},
+    reply && reply.end !== undefined ? {end: String(reply.end)} : {next: String((reply && reply.next) || '')});
+
+/**
+ * What makes a line one that asks a question: its slot and its two ways on.
+ *
+ * @param {Object} line The line.
+ * @returns {Object} {asks, replies}
+ */
+const cleanAsking = (line) => {
+    const replies = Array.isArray(line.replies) ? line.replies : [];
+    return {asks: Number(line.asks) || 0, replies: WAYS.map((on) => wayOn(on, replies.find((r) => r && r.on === on)))};
+};
+
+/**
+ * A copy of an ordinary reply, with only what a reply may have.
+ *
+ * @param {Object} r The reply.
+ * @returns {Object}
+ */
+const cleanReply = (r) => {
+    const reply = r.end !== undefined ? {text: String(r.text || ''), end: String(r.end)}
+        : {text: String(r.text || ''), next: String(r.next || '')};
+    // Carry and show: a reply offered by condition (when) or showing an item (show) keeps both, so
+    // saving the conversation here never drops them (DESIGN-carry-and-show §2; agreed with VRRoom).
+    if (r.when !== undefined && r.when !== null) {
+        reply.when = JSON.parse(JSON.stringify(r.when));
+    }
+    if (typeof r.show === 'string' && r.show !== '') {
+        reply.show = r.show;
+    }
+    if (typeof r.counts === 'string' && r.counts !== '' && r.end === undefined) {
+        reply.counts = r.counts;
+    }
+    return reply;
+};
 
 /**
  * A copy of a dialogue, made whole: a start line that exists, replies as lists.
@@ -73,27 +124,17 @@ export const normalise = (dialogue, first = '') => {
             // "Lead the way" there, not only a point at it.
             lines[id].lead = true;
         }
+        if ((line.asks ?? null) !== null) {
+            // It asks a question: exactly two ways on. One that is missing leads nowhere yet, and problems() says so.
+            Object.assign(lines[id], cleanAsking(line));
+            return;
+        }
         if (line.glitch && typeof line.glitch === 'object') {
             lines[id].glitch = Object.assign({kind: String(line.glitch.kind || ''), text: String(line.glitch.text || '')},
                 line.glitch.lang ? {lang: String(line.glitch.lang)} : {});
         }
         if (Array.isArray(line.replies) && line.replies.length) {
-            lines[id].replies = line.replies.map((r) => {
-                const reply = r.end !== undefined ? {text: String(r.text || ''), end: String(r.end)}
-                    : {text: String(r.text || ''), next: String(r.next || '')};
-                // Carry and show: a reply offered by condition (when) or showing an item (show) keeps both, so
-                // saving the conversation here never drops them (DESIGN-carry-and-show §2; agreed with VRRoom).
-                if (r.when !== undefined && r.when !== null) {
-                    reply.when = JSON.parse(JSON.stringify(r.when));
-                }
-                if (typeof r.show === 'string' && r.show !== '') {
-                    reply.show = r.show;
-                }
-                if (typeof r.counts === 'string' && r.counts !== '' && r.end === undefined) {
-                    reply.counts = r.counts;
-                }
-                return reply;
-            });
+            lines[id].replies = line.replies.map(cleanReply);
         }
     });
     const list = dialogue && Array.isArray(dialogue.start) && dialogue.start.length ? dialogue.start : null;
@@ -216,6 +257,59 @@ export const removeLine = (dialogue, id) => {
 };
 
 /**
+ * Let a line ask a question. Its first two replies become the ways on after a right and a wrong answer (they keep where
+ * they led); a line that asks already keeps its ways and only changes its question.
+ *
+ * @param {Object} dialogue normalise()d (changed).
+ * @param {string} lineid The line.
+ * @param {number} slot The question's slot.
+ * @returns {boolean} whether it was set (false: no such line, or no slot)
+ */
+export const setAsks = (dialogue, lineid, slot) => {
+    const line = dialogue.lines[lineid];
+    if (!line || !Number.isInteger(slot) || slot < 1) {
+        return false;
+    }
+    const replies = line.replies || [];
+    line.replies = WAYS.map((on, i) => wayOn(on, replies[i]));
+    line.asks = slot;
+    // What a question asks is never shown wrong first.
+    delete line.glitch;
+    return true;
+};
+
+/**
+ * Make a line that asks an ordinary line again: its question and its two ways on go, its words stay.
+ *
+ * @param {Object} dialogue The dialogue (changed).
+ * @param {string} lineid The line.
+ * @returns {boolean} whether it asked
+ */
+export const clearAsks = (dialogue, lineid) => {
+    const line = dialogue.lines[lineid];
+    if (!line || line.asks === undefined) {
+        return false;
+    }
+    delete line.asks;
+    delete line.replies;
+    return true;
+};
+
+/**
+ * A question taken out of the activity: the lines that asked it are ordinary lines again.
+ *
+ * @param {Object[]} scenes The scenes (changed).
+ * @param {number} slot The question's slot.
+ */
+export const forgetQuestion = (scenes, slot) => (Array.isArray(scenes) ? scenes : []).forEach((scene) => {
+    (scene && Array.isArray(scene.characters) ? scene.characters : []).forEach((c) => {
+        const lines = (c && c.dialogue && c.dialogue.lines) || {};
+        Object.keys(lines).filter((id) => lines[id] && lines[id].asks !== undefined && Number(lines[id].asks) === slot)
+            .forEach((id) => clearAsks(c.dialogue, id));
+    });
+});
+
+/**
  * Things, zones or people taken out of the activity: no line points at them or leads the way to them any more, and the
  * scenes have no name for them. The lines keep their words.
  *
@@ -293,14 +387,19 @@ export const unreachable = (dialogue) => {
  * What the server would refuse (scene_validator's rules for a dialogue), so the form can say it before saving.
  *
  * @param {Object} dialogue normalise()d.
- * @returns {Object[]} [{line, reply (index or -1), problem: 'text' | 'long' | 'ending' | 'next' | 'glitch'}]
+ * @param {number[]|null} [slots] The slots of the activity's questions; without them only the slot's form is checked.
+ * @returns {Object[]} [{line, reply (index or -1), problem: 'text' | 'long' | 'ending' | 'next' | 'glitch' | 'asks' | 'way'}]
  */
-export const problems = (dialogue) => {
+export const problems = (dialogue, slots = null) => {
     const found = [];
     order(dialogue).forEach((id) => {
         const line = dialogue.lines[id];
         const text = String(line.text || '').trim();
-        if (!text) {
+        const asks = line.asks !== undefined;
+        if (asks && (!Number.isInteger(line.asks) || line.asks < 1 || (slots && !slots.includes(line.asks)))) {
+            found.push({line: id, reply: -1, problem: 'asks'});
+        }
+        if (!text && !asks) {
             found.push({line: id, reply: -1, problem: 'text'});
         } else if (text.length > MAX_TEXT) {
             found.push({line: id, reply: -1, problem: 'long'});
@@ -311,7 +410,7 @@ export const problems = (dialogue) => {
             found.push({line: id, reply: -1, problem: 'long'});
         }
         (line.replies || []).forEach((r, i) => {
-            if (!String(r.text || '').trim()) {
+            if (!asks && !String(r.text || '').trim()) {
                 found.push({line: id, reply: i, problem: 'text'});
             } else if (String(r.text).length > MAX_TEXT) {
                 found.push({line: id, reply: i, problem: 'long'});
@@ -320,7 +419,7 @@ export const problems = (dialogue) => {
                 found.push({line: id, reply: i, problem: 'ending'});
             }
             if (r.end === undefined && !dialogue.lines[r.next]) {
-                found.push({line: id, reply: i, problem: 'next'});
+                found.push({line: id, reply: i, problem: asks ? 'way' : 'next'});
             }
         });
     });

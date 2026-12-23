@@ -28,7 +28,7 @@
  */
 
 import Notification from 'core/notification';
-import {targets as dialogueTargets} from 'mod_vrroom/editor_dialogue-lazy';
+import {forgetQuestion, targets as dialogueTargets} from 'mod_vrroom/editor_dialogue-lazy';
 import Pending from 'core/pending';
 import {eventId} from 'vrroomruntime_builtin/exhibit';
 import Templates from 'core/templates';
@@ -271,12 +271,12 @@ const usedSlots = (doc) => {
 
 /**
  * Remove everything that refers to a question slot: its binding, open_question actions (and
- * rules left without actions) and hotspot questions in every room.
+ * rules left without actions), hotspot questions in every room, and the lines of people's talk that ask it.
  *
  * @param {Object} draft The draft document.
  * @param {number} slot The slot.
  */
-const removeSlot = (draft, slot) => {
+export const removeSlot = (draft, slot) => {
     const graph = ensureGraph(draft);
     draft.bindings = draft.bindings.filter((b) => !(isObject(b) && b.slot === slot));
     graph.rules = graph.rules.filter((rule) => {
@@ -296,6 +296,7 @@ const removeSlot = (draft, slot) => {
             }
         });
     });
+    forgetQuestion(draft.scenes, slot);
 };
 
 /**

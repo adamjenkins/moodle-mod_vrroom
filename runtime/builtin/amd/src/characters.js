@@ -81,6 +81,7 @@ import {isRepeat} from 'vrroomruntime_builtin/poke';
 import {firstHolding} from 'vrroomruntime_builtin/conditions';
 import {offeredReplies, createItemIcon} from 'vrroomruntime_builtin/inventory';
 import {refreshReplies, replyKey} from 'vrroomruntime_builtin/replies';
+import {asksOf} from 'vrroomruntime_builtin/talkquestion';
 import {brainTalks, createFreeTalk, cleanLine, MAX_SAY} from 'vrroomruntime_builtin/freetalk';
 import {entryOf, needsTarget} from 'vrroomruntime_builtin/actions';
 import {createTour, readingTime} from 'vrroomruntime_builtin/tour';
@@ -273,13 +274,15 @@ export const startLineOf = (dialogue, facts) => {
  * @param {Object} [options] {facts() (the condition facts now, for a start chosen by condition and the replies offered),
  *     fill(text) (the room clock's {time:name} written out), show(itemid) (a reply that shows an item was chosen),
  *     takes(line id, from line id) (whether something else goes on with that line: a tour), count(name, line id) (a reply that
- *     counts was chosen on that line), glitch(line id) (whether that line comes through wrong now: the first time)}; all
- *     optional
+ *     counts was chosen on that line), glitch(line id) (whether that line comes through wrong now: the first time),
+ *     asked(slot) (how a question of the activity stands: talkquestion.js state())}; all optional
  * @returns {Object} {start() → turn, choose(index) → turn}; a turn is {text, gesture, replies: [text], ending}, with
  *     shows: [item id or ''] (the item each reply shows) when a reply offered shows one, and shown (the item the reply
  *     chosen showed) when it did; choose() takes the place of a reply in the turn's replies; refresh() → {replies, shows}
  *     when the current line's replies are not those last given (a task was done meanwhile), else null; a turn that comes
- *     through wrong has glitch {kind, text, lang}, and again() → the same line as it is (it counts as glitch.js ASK_AGAIN)
+ *     through wrong has glitch {kind, text, lang}, and again() → the same line as it is (it counts as glitch.js ASK_AGAIN);
+ *     a line that asks a question to be answered now has asks (its slot) and no replies, and answered(right) → the turn it
+ *     goes on to; one answered before is passed over
  */
 export const scriptedSource = (dialogue, options = {}) => {
     const lines = (dialogue && dialogue.lines) || {};
@@ -308,17 +311,41 @@ export const scriptedSource = (dialogue, options = {}) => {
         return out;
     };
     let currentid = '';
+    // The question last asked, or passed over, in this talk.
+    let lastasked = 0;
+    const stateOf = (slot) => (typeof options.asked === 'function' ? options.asked(slot) : 'locked');
+    const isDone = (slot) => ['right', 'wrong'].includes(stateOf(slot));
+    // The replies that may be given now; not the way back to the question just asked when it has no further try.
+    const offerNow = (all) => offeredReplies(all, factsNow()).map((entry) => entry.reply)
+        .filter((reply) => !lastasked || asksOf(lines[reply.next]) !== lastasked || !isDone(lastasked));
     const count = (name) => {
         if (typeof name === 'string' && name && typeof options.count === 'function') {
             options.count(name, currentid);
         }
     };
-    const turn = (id, shown = '', plain = false) => {
+    // On after a question: its way for a right or a wrong answer.
+    const goOn = (line, right, passed) => {
+        const way = (Array.isArray(line.replies) ? line.replies : []).find((r) => r && r.on === (right ? 'right' : 'wrong')) || {};
+        if (typeof way.end === 'string' && way.end) {
+            current = null;
+            offered = [];
+            return {text: '', gesture: '', replies: [], ending: way.end};
+        }
+        return turn(way.next, '', false, passed);
+    };
+    const turn = (id, shown = '', plain = false, passed = []) => {
         currentid = id;
         const line = lines[id];
         current = line || null;
         written.clear();
-        offered = line ? offeredReplies(line.replies, factsNow()).map((entry) => entry.reply) : [];
+        const slot = asksOf(line);
+        if (slot) {
+            lastasked = slot;
+            if (isDone(slot) && !passed.includes(id)) {
+                return withItems(goOn(line, stateOf(slot) === 'right', passed.concat(id)), shown);
+            }
+        }
+        offered = line && !slot ? offerNow(line.replies) : [];
         if (!line) {
             return withItems({text: '', gesture: '', replies: [], ending: ''}, shown);
         }
@@ -330,6 +357,9 @@ export const scriptedSource = (dialogue, options = {}) => {
         }
         if (line.lead === true) {
             out.lead = true;
+        }
+        if (slot && !isDone(slot)) {
+            out.asks = slot;
         }
         const glitch = plain ? null : cleanGlitch(line.glitch);
         if (glitch && typeof options.glitch === 'function' && options.glitch(id)) {
@@ -364,6 +394,7 @@ export const scriptedSource = (dialogue, options = {}) => {
         },
         // A line by its id: what a reply led to, when it was to start a tour and none came of it.
         at: (id) => turn(id),
+        answered: (right) => (current ? goOn(current, right, []) : null),
         again: () => {
             if (!current) {
                 return null;
@@ -376,7 +407,7 @@ export const scriptedSource = (dialogue, options = {}) => {
             if (!all.some((r) => r && (r.when || r.show))) {
                 return null;
             }
-            const now = offeredReplies(all, factsNow()).map((entry) => entry.reply);
+            const now = offerNow(all);
             if (now.length === offered.length && now.every((r, i) => r === offered[i])) {
                 return null;
             }
@@ -947,6 +978,9 @@ export const createCharacters = (THREE, env) => {
     heading.id = 'vrroom-npc-name-' + Math.random().toString(36).slice(2);
     const text = document.createElement('p');
     text.className = 'vrroom-npc-text';
+    // What the question engine says of an answer just given in the talk, above what the person says to it.
+    const note = document.createElement('p');
+    note.className = 'vrroom-npc-note d-none';
     const replies = document.createElement('div');
     replies.className = 'vrroom-npc-replies';
     replies.setAttribute('role', 'group');
@@ -1003,7 +1037,7 @@ export const createCharacters = (THREE, env) => {
     const tail = document.createElement('span');
     tail.className = 'vrroom-npc-tail d-none';
     tail.setAttribute('aria-hidden', 'true');
-    bubble.append(close, waitsign, heading, text, replies, replynews, free);
+    bubble.append(close, waitsign, heading, note, text, replies, replynews, free);
     const words = {thinking: '', listening: ''};
     const glitchwords = glitchWords();
     // Directions (places.js): the words for where a place is, and the "Where is...?" choice.
@@ -1039,6 +1073,12 @@ export const createCharacters = (THREE, env) => {
     }).catch((e) => Log.debug(e));
     ['waiting', 'yours'].forEach((key) => getString('characterturn' + key, 'vrroomruntime_builtin', '{name}').then((word) => {
         turnwords[key] = word;
+        return undefined;
+    }).catch((e) => Log.debug(e)));
+    // A question asked in a talk: where only the page can show it, for a teacher's preview, and when an answer was lost.
+    const askwords = {open: '', right: '', wrong: '', failed: ''};
+    ['open', 'right', 'wrong', 'failed'].forEach((key) => getString('talkquestion' + key, 'vrroomruntime_builtin').then((word) => {
+        askwords[key] = word;
         return undefined;
     }).catch((e) => Log.debug(e)));
     const replywords = {added: '', gone: ''};
@@ -2830,6 +2870,13 @@ export const createCharacters = (THREE, env) => {
         if (nowms - (open.checkedat || 0) >= REFRESH) {
             open.checkedat = nowms;
             updateReplies();
+            const asking = open.asking;
+            const state = asking && !asking.busy && !open.glitch ? env.questions.state(asking.slot) : '';
+            if (state === 'right' || state === 'wrong') {
+                // Answered in the page's own panel meanwhile.
+                show(open.source.answered(state === 'right'));
+                return;
+            }
         }
         const waits = waitsNow();
         open.waitedat = waits || !open.waits ? nowms : open.waitedat;
@@ -2900,11 +2947,132 @@ export const createCharacters = (THREE, env) => {
     };
 
     /**
+     * Write above the line what is said of an answer, or why a question cannot be answered now.
+     *
+     * @param {string} words '' for nothing.
+     */
+    const writeNote = (words) => {
+        note.textContent = words;
+        note.classList.toggle('d-none', !words);
+    };
+
+    /**
+     * Put the answers of the question the open bubble asks under its line (talkquestion.js).
+     *
+     * @param {Object} asking {slot}: open.asking, which a later turn or another talk replaces.
+     * @param {Object[]} answers [{label, press()}]
+     */
+    const offerAnswers = (asking, answers) => {
+        replies.replaceChildren(...answers.map((answer, index) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'btn btn-sm btn-primary vrroom-npc-reply';
+            button.textContent = (index + 1) + '. ' + answer.label;
+            button.addEventListener('click', () => (open && open.asking === asking && !asking.busy ? answer.press() : undefined));
+            return button;
+        }));
+        if (!open.unasked && holdsFocus()) {
+            replies.querySelector('button').focus({preventScroll: true});
+        }
+    };
+
+    /**
+     * Send the answer chosen, and go on by what the engine makes of it.
+     *
+     * @param {Object} asking open.asking
+     * @param {Object} response What the engine expects for it.
+     */
+    const sendAnswer = (asking, response) => {
+        const buttons = Array.from(replies.querySelectorAll('button'));
+        const wait = (on) => {
+            asking.busy = on;
+            buttons.forEach((button) => (button.disabled = on));
+        };
+        wait(true);
+        env.questions.answer(asking.slot, response).then((result) => {
+            if (!open || open.asking !== asking) {
+                return undefined;
+            }
+            if (result.right === null) {
+                wait(false);
+                return undefined;
+            }
+            show(open.source.answered(result.right), result.feedback);
+            return undefined;
+        }).catch((e) => {
+            Log.debug(e);
+            if (open && open.asking === asking) {
+                wait(false);
+                writeNote(askwords.failed);
+                env.announce(askwords.failed);
+            }
+        });
+    };
+
+    /**
+     * The line just shown asks a question of the activity: its answers are the replies.
+     *
+     * @param {Object} turn {text, asks}
+     */
+    const askQuestion = (turn) => {
+        const asking = {slot: turn.asks, busy: false};
+        open.asking = asking;
+        const state = env.questions ? env.questions.state(turn.asks) : 'locked';
+        if (state === 'preview') {
+            // No attempt, so nothing to answer: a teacher tries both ways on.
+            offerAnswers(asking, [true, false].map((right) => ({label: askwords[right ? 'right' : 'wrong'],
+                press: () => show(open.source.answered(right))})));
+            return;
+        }
+        if (state !== 'open') {
+            writeNote(env.questions ? env.questions.locked(turn.asks) : '');
+            return;
+        }
+        env.questions.ask(turn.asks).then((question) => {
+            if (!open || open.asking !== asking) {
+                return undefined;
+            }
+            if (!turn.text) {
+                text.textContent = question.text;
+                env.announce(question.text);
+            }
+            offerAnswers(asking, question.choices.length ? question.choices.map((choice) => ({label: choice.label,
+                press: () => sendAnswer(asking, choice.response)}))
+                : [{label: askwords.open, press: () => env.openQuestion(turn.asks)}]);
+            return undefined;
+        }).catch((e) => {
+            Log.debug(e);
+            if (open && open.asking === asking) {
+                writeNote(askwords.failed);
+            }
+        });
+    };
+
+    /**
+     * The talk is over.
+     *
+     * @param {Object} person The character.
+     * @param {string} ending The ending it came to, or ''.
+     * @param {string} said What the engine says of the answer that led to it.
+     */
+    const endTalk = (person, ending, said) => {
+        closeBubble();
+        if (said) {
+            env.announce(said);
+        }
+        // Closed first: what the ending sets off (a rule's line by somebody near) opens a bubble of its own.
+        if (ending && env.record) {
+            env.record(person.data.id + '-' + ending);
+        }
+    };
+
+    /**
      * Show a turn of the dialogue.
      *
-     * @param {Object} turn {text, gesture, replies, ending, glitch}
+     * @param {Object} turn {text, gesture, replies, ending, glitch, asks}
+     * @param {string} [said] What the engine says of the answer that led to it.
      */
-    const show = (turn) => {
+    const show = (turn, said = '') => {
         if (!open || (turn && turn.taken)) {
             return;
         }
@@ -2915,12 +3083,10 @@ export const createCharacters = (THREE, env) => {
         }
         free.classList.add('d-none');
         replies.classList.remove('d-none');
+        open.asking = null;
+        writeNote(said);
         if (!turn || turn.ending) {
-            closeBubble();
-            // Closed first: what the ending sets off (a rule's line by somebody near) opens a bubble of its own.
-            if (turn && turn.ending && env.record) {
-                env.record(person.data.id + '-' + turn.ending);
-            }
+            endTalk(person, turn ? turn.ending : '', said);
             return;
         }
         if (turn.glitch) {
@@ -2941,7 +3107,10 @@ export const createCharacters = (THREE, env) => {
         if (turn.lead && (person.lead || (asking && asking.person === person))) {
             offerFollow(person);
         }
-        showWaiting(person.name + ': ' + turn.text);
+        showWaiting((said ? said + ' ' : '') + person.name + ': ' + turn.text);
+        if (turn.asks) {
+            askQuestion(turn);
+        }
         // A talk the student opened takes the keyboard (its replies, else its close button). A warning or a line nobody
         // asked for leaves it with the room, so the arrow keys still walk (Escape still closes it: the canvas's onKey).
         if (!open.unasked || held) {
@@ -3238,6 +3407,7 @@ export const createCharacters = (THREE, env) => {
         clearGlitch();
         const id = String(person.data.id);
         const script = scriptedSource(person.data.dialogue, {count: (name, line) => env.count && env.count(id, name, line),
+            asked: (slot) => (env.questions ? env.questions.state(slot) : 'locked'),
             glitch: (line) => !!env.glitch && env.glitch(id, line), facts: env.facts, fill: env.fill, show: env.showItem,
             takes: (to, from) => tour.takes(person.data, to, from)});
         open = {person: person, source: person.data.directions === true && placewords.directions ?

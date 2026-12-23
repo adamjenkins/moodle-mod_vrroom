@@ -280,6 +280,9 @@ final class conditions {
             case 'shown':
                 // Server only, never authored (not in ATOMS): the way through a show reply (evaluator::dialogue_paths()).
                 return is_string($value) && $in('shown');
+            case 'answered':
+                // Server only as well: the way through a line that asks a question (its slot).
+                return is_string($value) && $in('answered');
         }
         return false;
     }

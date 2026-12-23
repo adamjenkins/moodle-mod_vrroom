@@ -54,6 +54,9 @@ final class scene_validator {
     public const MAX_LINE_TEXT = 1000;
     /** @var string[] How a line may come through wrong the first time (a line's "glitch"). */
     public const GLITCHES = ['garbled', 'fast', 'language', 'static'];
+
+    /** @var string[] The ways on from a line that asks one of the activity's questions (asks: its slot), in their order. */
+    public const ASKS = ['right', 'wrong'];
     /** @var string The language code of a glitch's words. */
     public const GLITCH_LANG_PATTERN = '/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/D';
     /** @var string[] Gestures a line may play (the avatar's named set). */
@@ -1368,6 +1371,11 @@ final class scene_validator {
                         $errors[] = get_string('scenecheck_line_glitch_name', 'mod_vrroom', $at);
                     }
                 }
+                if (array_key_exists('asks', $line) && !self::asks_well($line)) {
+                    // A question asked in the talk (talkquestion.js): graded by the question engine, on by right or wrong.
+                    $errors[] = get_string('scenecheck_line_asks', 'mod_vrroom', $at);
+                    continue;
+                }
                 $replies = $line['replies'] ?? [];
                 if (!is_array($replies) || !array_is_list($replies) || count($replies) > self::MAX_REPLIES) {
                     $errors[] = get_string(
@@ -1426,6 +1434,26 @@ final class scene_validator {
                 array_push($errors, ...tours::check($c['tour'], $lines, $where));
             }
         }
+    }
+
+    /**
+     * Whether a line that asks a question is whole: a slot, and one way on after a right and one after a wrong answer, with
+     * nothing else on them (where they lead is checked as for any reply).
+     *
+     * @param array $line the line
+     * @return bool
+     */
+    private static function asks_well(array $line): bool {
+        $replies = $line['replies'] ?? null;
+        if (!is_int($line['asks']) || $line['asks'] < 1 || array_key_exists('glitch', $line) || !is_array($replies)) {
+            return false;
+        }
+        foreach ($replies as $reply) {
+            if (!is_array($reply) || array_diff(array_keys($reply), ['on', 'text', 'next', 'end'])) {
+                return false;
+            }
+        }
+        return array_column($replies, 'on') === self::ASKS && count($replies) === count(self::ASKS);
     }
 
     /**

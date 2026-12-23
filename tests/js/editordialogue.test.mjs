@@ -27,7 +27,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {forgetPlaces, normalise, order, lineTitle, endingId, endingName, addLine, removeLine, countedNames, endings, unreachable, problems, targets,
-    saved,
+    saved, setAsks, clearAsks, forgetQuestion,
     MAX_LINES} from '../../amd/src/editor_dialogue-lazy.js';
 
 const checkin = () => normalise({start: 'a', lines: {
@@ -142,4 +142,75 @@ test('a line that comes through wrong and a reply that counts are kept by the fo
         ['c-1', 'c-1-Bye', 'c-1-ask-again', 'c-1-slower']);
     removeLine(d, 'b');
     assert.deepEqual(saved(d).lines.a.replies[0], {text: 'Slower?', end: 'End'});
+});
+
+/**
+ * A conversation whose first line asks question 3.
+ *
+ * @returns {Object}
+ */
+const asking = () => ({start: 'a', lines: {
+    a: {text: '', asks: 3, replies: [{on: 'right', text: '', next: 'b'}, {on: 'wrong', text: '', end: 'Try_later'}]},
+    b: {text: 'Well done.'},
+}});
+
+test('a line that asks a question is kept by the form, and nothing is wrong with its empty texts', () => {
+    const d = normalise(asking());
+    assert.deepEqual(saved(d), asking());
+    assert.deepEqual(problems(d), []);
+    assert.deepEqual(problems(d, [1, 3]), []);
+    assert.deepEqual(problems(d, [1]), [{line: 'a', reply: -1, problem: 'asks'}], 'its question is not in the activity');
+    assert.deepEqual(unreachable(d), []);
+    assert.deepEqual(endings(d), ['Try_later']);
+});
+
+test('a line that asks always has its two ways on: a missing one leads nowhere and is reported', () => {
+    const source = asking();
+    source.lines.a.glitch = {kind: 'fast', text: 'x'};
+    source.lines.a.replies = [{on: 'wrong', text: 'No', next: 'b', counts: 'slower'}, {text: 'Hello', end: 'Bye'}];
+    const d = normalise(source);
+    assert.deepEqual(d.lines.a, {text: '', asks: 3, replies: [{on: 'right', text: '', next: ''},
+        {on: 'wrong', text: '', next: 'b'}]});
+    assert.deepEqual(problems(d, [3]), [{line: 'a', reply: 0, problem: 'way'}]);
+});
+
+test('a line is made to ask, keeps where its first two replies led, and is made an ordinary line again', () => {
+    const d = checkin();
+    d.lines.a.glitch = {kind: 'fast', text: 'x'};
+    assert.equal(setAsks(d, 'a', 2), true);
+    assert.deepEqual(d.lines.a, {text: 'Where are you flying?', gesture: 'wave', asks: 2,
+        replies: [{on: 'right', text: '', next: 'b'}, {on: 'wrong', text: '', end: 'Not_flying'}]});
+    assert.equal(setAsks(d, 'a', 5), true);
+    assert.equal(d.lines.a.asks, 5);
+    assert.equal(d.lines.a.replies[0].next, 'b', 'another question keeps the ways on');
+    assert.equal(setAsks(d, 'b', 2), true);
+    assert.deepEqual(problems(d, [2, 5]), [{line: 'b', reply: 1, problem: 'way'}], 'one reply gives one way on');
+    assert.equal(setAsks(d, 'a', 0), false);
+    assert.equal(setAsks(d, 'gone', 2), false);
+    assert.equal(clearAsks(d, 'a'), true);
+    assert.deepEqual(d.lines.a, {text: 'Where are you flying?', gesture: 'wave'});
+    assert.equal(clearAsks(d, 'a'), false);
+});
+
+test('a line removed after a question: that way on ends the conversation, still as the way for a right answer', () => {
+    const d = normalise(asking());
+    assert.equal(removeLine(d, 'b'), true);
+    assert.deepEqual(d.lines.a.replies[0], {on: 'right', text: '', end: 'End'});
+    assert.deepEqual(problems(d, [3]), []);
+});
+
+test('a question taken out of the activity: the lines that asked it are ordinary lines, the others still ask', async() => {
+    const other = asking();
+    other.lines.a.asks = 4;
+    const scenes = () => [{characters: [{id: 'x', dialogue: asking()}, {id: 'y', dialogue: other}, {id: 'z'}]}, null, {}];
+    const plain = {start: 'a', lines: {a: {text: ''}, b: {text: 'Well done.'}}};
+    const alone = scenes();
+    forgetQuestion(alone, 3);
+    assert.deepEqual(alone[0].characters.map((c) => c.dialogue), [plain, other, undefined]);
+    // And as the logic editor does it when the question's task is removed.
+    const {removeSlot} = await import('mod_vrroom/editor_logic-lazy');
+    const draft = {graph: {objectives: [], rules: []}, bindings: [{slot: 3}, {slot: 4}], scenes: scenes()};
+    removeSlot(draft, 3);
+    assert.deepEqual(draft.bindings, [{slot: 4}]);
+    assert.deepEqual(draft.scenes[0].characters.map((c) => c.dialogue), [plain, other, undefined]);
 });

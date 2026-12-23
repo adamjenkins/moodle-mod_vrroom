@@ -2347,6 +2347,14 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
     overflow-wrap: anywhere;
 }
 
+.vrroom-npc-note {
+    margin-bottom: 0.35rem;
+    padding-left: 0.5rem;
+    border-left: 3px solid var(--vrroom-page-accent);
+    font-size: 0.95rem;
+    overflow-wrap: anywhere;
+}
+
 .vrroom-npc-replies {
     display: flex;
     flex-direction: column;

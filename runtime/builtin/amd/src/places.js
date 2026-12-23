@@ -357,7 +357,8 @@ export const withDirections = (source, places, words, takes = () => false) => {
         const shown = said.point || (turn && turn.gesture === 'point' && typeof turn.point === 'string' ? turn.point : '');
         told = shown && takes(shown) ? shown : '';
         // One who sets off with the visitor answers nothing more.
-        if (!turn || turn.ending || !places().length || (turn.lead && takes(turn.point))) {
+        // Nor is "Where is...?" an answer to a question asked (talkquestion.js).
+        if (!turn || turn.ending || turn.asks || !places().length || (turn.lead && takes(turn.point))) {
             return Object.assign({}, turn, said);
         }
         own = [].concat(told ? words.directionstake : [], words.directions);
@@ -389,6 +390,7 @@ export const withDirections = (source, places, words, takes = () => false) => {
                 replies: listed.map((p) => p.name).concat(words.directionsnone)};
         },
         again: () => offer(source.again()),
+        answered: (right) => offer(source.answered(right)),
         at: (id) => offer(source.at(id)),
         refresh: () => {
             const now = line && !line.ending && typeof source.refresh === 'function' ? source.refresh() : null;
