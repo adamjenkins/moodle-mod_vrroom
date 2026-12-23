@@ -21,7 +21,7 @@ defined('MOODLE_INTERNAL') || die();
 require_once(__DIR__ . '/fixtures/page_output.php');
 
 /**
- * Tests of the order of the site's room library (library.php).
+ * Tests of the site's room library (library.php): the order of its tables and the names of its links.
  *
  * @package    mod_vrroom
  * @category   test
@@ -50,5 +50,26 @@ final class library_sort_test extends \advanced_testcase {
 
         $this->assertStringContainsString('Amber hall', $html);
         $this->assertLessThan(strpos($html, 'Amber hall'), strpos($html, 'Birch hall'), 'All rights reserved, then Public domain');
+    }
+
+    /**
+     * The names of a package's and a story's links, as a screen reader says them, have the title escaped once.
+     */
+    public function test_link_names_are_escaped_once(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        foreach (['room' => 'Bed & breakfast', 'world' => 'Tea & cake'] as $kind => $title) {
+            $DB->insert_record('vrroom_packages', (object)['vrroomid' => 0, 'packageid' => $kind, 'version' => '1.0.0',
+                'kind' => $kind, 'title' => $title, 'sha256' => hash('sha256', $title),
+                'manifest' => json_encode(['moodlelicence' => 'public']), 'userid' => 2, 'timecreated' => 1000]);
+        }
+
+        preg_match_all('/aria-label="([^"]*(?:breakfast|cake))"/', $this->page_output('library.php', []), $found);
+
+        $this->assertCount(5, $found[1]);
+        foreach ($found[1] as $label) {
+            $this->assertMatchesRegularExpression('/: (Bed &amp; breakfast|Tea &amp; cake)$/', $label);
+        }
     }
 }

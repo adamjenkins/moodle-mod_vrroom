@@ -98,6 +98,9 @@ if ($data = $form->get_data()) {
     }
 }
 
+// A title for an attribute: html_writer escapes it.
+$plain = fn(\stdClass $row): string => format_string($row->title, true, ['escape' => false]);
+
 echo $OUTPUT->header();
 echo $OUTPUT->heading(get_string('library', 'mod_vrroom'));
 echo html_writer::tag('p', get_string('library_desc', 'mod_vrroom'), ['class' => 'text-body-secondary']);
@@ -145,20 +148,20 @@ if (!$rows) {
             get_string('libraryremove', 'mod_vrroom'),
             new confirm_action(get_string('libraryremoveconfirm', 'mod_vrroom', format_string($row->title))),
             ['class' => 'btn btn-sm btn-outline-danger', 'aria-label' => get_string('libraryremove', 'mod_vrroom') . ': '
-            . format_string($row->title)]
+            . $plain($row)]
         );
         // The package as it was added, unchanged (packagedownload.php).
         $download = html_writer::link(
             package_store::download_url($row),
             get_string('packagedownload', 'mod_vrroom'),
             ['class' => 'btn btn-sm btn-outline-secondary me-2', 'aria-label' => get_string('packagedownload', 'mod_vrroom')
-            . ': ' . format_string($row->title)]
+            . ': ' . $plain($row)]
         );
         $changelicence = !$row->readable ? '' : html_writer::link(
             new moodle_url('/mod/vrroom/packagelicence.php', ['id' => $row->id]),
             get_string('packagelicencechange', 'mod_vrroom'),
             ['class' => 'd-block small', 'aria-label' => get_string('packagelicencechange', 'mod_vrroom') . ': '
-            . format_string($row->title)]
+            . $plain($row)]
         );
         $table->add_data([format_string($row->title) . package_store::unreadable_mark($row), s($row->packageid), s($row->version),
             ($row->readable ? package_store::licence_html($row) : '') . $changelicence,
@@ -208,13 +211,14 @@ if (!$stories) {
             new moodle_url($url, ['delete' => $row->id, 'sesskey' => sesskey()]),
             get_string('libraryremove', 'mod_vrroom'),
             new confirm_action(get_string('storyremoveconfirm', 'mod_vrroom', $name)),
-            ['class' => 'btn btn-sm btn-outline-danger', 'aria-label' => get_string('libraryremove', 'mod_vrroom') . ': ' . $name]
+            ['class' => 'btn btn-sm btn-outline-danger', 'aria-label' => get_string('libraryremove', 'mod_vrroom') . ': '
+            . $plain($row)]
         );
         $download = html_writer::link(
             package_store::download_url($row),
             get_string('packagedownload', 'mod_vrroom'),
             ['class' => 'btn btn-sm btn-outline-secondary me-2', 'aria-label' => get_string('packagedownload', 'mod_vrroom')
-            . ': ' . $name]
+            . ': ' . $plain($row)]
         );
         $table->add_data([$name . package_store::unreadable_mark($row), s($row->roomtitles), s($row->version),
             userdate($row->timecreated, get_string('strftimedatetimeshort', 'langconfig')), $download . $remove]);
