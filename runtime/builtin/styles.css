@@ -2131,8 +2131,13 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
 
 /* Fullscreen before joining: the live room panel under the room is a compact bar (what joining
    shares, then the rooms with Join), so the room keeps most of the screen. */
+.vrroom-liveroom [data-region="vrroom-live-room"] {
+    flex-wrap: wrap;
+}
+
 .vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom {
     flex: 0 0 auto;
+    max-height: 12rem;
     margin: 0;
     padding: 0.5rem 0.75rem;
     overflow-y: auto;
@@ -2167,8 +2172,8 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
         display: flex;
         align-items: center;
         gap: 0.75rem;
-        max-height: 4.75rem;
-        padding: 0.25rem 0.75rem;
+        max-height: 4.375rem;
+        padding: 0.125rem 0.75rem;
     }
 
     .vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom.vrroom-liveroom-open > * {
@@ -2177,9 +2182,32 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
         max-height: 100%;
     }
 
-    .vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom.vrroom-liveroom-open > p.small,
-    .vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom.vrroom-liveroom-open > .vrroom-live-rooms {
+    /* What joining shares takes the width that is left, so that it stays short enough to be read whole. */
+    .vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom.vrroom-liveroom-open > p.small {
         flex: 1 1 0;
+        margin: 0;
+        line-height: 1.25;
+    }
+
+    /* The rooms: name, how many and Join on one line each. */
+    .vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom.vrroom-liveroom-open > .vrroom-live-rooms {
+        flex: 0 1 20rem;
+        margin: 0;
+        overflow-y: auto;
+    }
+
+    .vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom.vrroom-liveroom-open .vrroom-live-roomlist {
+        margin: 0;
+    }
+
+    .vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom.vrroom-liveroom-open [data-region="vrroom-live-room"] {
+        flex-wrap: nowrap;
+        padding: 0.25rem 0.5rem;
+    }
+
+    .vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom.vrroom-liveroom-open [data-action="vrroom-live-joinroom"] {
+        flex: none;
+        margin-right: 0;
     }
 }
 

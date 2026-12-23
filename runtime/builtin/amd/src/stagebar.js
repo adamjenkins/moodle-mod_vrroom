@@ -86,8 +86,6 @@ const PREFGUIDE = 'mod_vrroom_controlsseen';
 let guidedismissed = false;
 /** @var {string[]} Bootstrap classes of the live room panel while it is inside the fullscreen viewport. */
 const LIVE_FULLSCREEN_CLASSES = ['overflow-auto', 'flex-shrink-0', 'rounded-0', 'm-0'];
-/** @var {string} Most height of the live room panel inside the fullscreen viewport. */
-const LIVE_FULLSCREEN_HEIGHT = '12rem';
 
 /**
  * The element shown fullscreen right now, with the WebKit fallback.
@@ -1023,7 +1021,6 @@ export const createStagebar = (root, controls, look) => {
             liveroom.classList.add(...LIVE_FULLSCREEN_CLASSES);
             // A live room (its panel shown): folded behind the HUD's join button until that opens it.
             syncLiveFold();
-            liveroom.style.maxHeight = LIVE_FULLSCREEN_HEIGHT;
         } else if (!inside && liveplace) {
             // Moving an element drops the focus inside it: give it back.
             const active = document.activeElement;
@@ -1035,7 +1032,6 @@ export const createStagebar = (root, controls, look) => {
             liveplace = null;
             syncLiveFold();
             liveroom.classList.remove(...LIVE_FULLSCREEN_CLASSES);
-            liveroom.style.maxHeight = '';
             if (refocus && typeof refocus.focus === 'function') {
                 refocus.focus({preventScroll: true});
             }
