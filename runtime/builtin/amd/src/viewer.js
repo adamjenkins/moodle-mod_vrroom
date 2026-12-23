@@ -5759,15 +5759,7 @@ const run = (p) => { // eslint-disable-line complexity
         }
         // The presenter's lectern bar (and the bigger view going when they leave the lectern).
         screens.update();
-        if (hands) {
-            hands.update();
-        }
-        if (dance) {
-            dance.update();
-        }
-        if (poke) {
-            poke.update();
-        }
+        [hands, dance, poke].forEach((shown) => shown && shown.update());
         guide.update(dt);
         slides.update(dt);
         exhibits.update();
