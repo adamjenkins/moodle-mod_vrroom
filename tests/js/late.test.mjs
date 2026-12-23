@@ -101,6 +101,14 @@ test('the room starts again: nothing that was to come comes', () => {
     assert.deepEqual(done, []);
 });
 
+test('the room starts again: the page hears it before what the start does', () => {
+    const {session} = made([{do: 'say', text: 'Next.'}]);
+    const heard = [];
+    session.on((message) => heard.push(message.type));
+    session.previewRestart();
+    assert.equal(heard[0], 'restart');
+});
+
 test('a notice names who speaks', () => {
     const {session} = made([LOOK]);
     assert.equal(session.saidBy('okada', 'Look!'), 'Ms Okada: Look!');

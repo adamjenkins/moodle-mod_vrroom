@@ -64,7 +64,8 @@ final class evaluator_test extends \advanced_testcase {
             'pass_fraction_retry', 'people_by_rule', 'people_come_and_go', 'people_reset',
             'question_once_mode',
             'question_retry_mode', 'roles_weather', 'rules_show_hide', 'score_at_least',
-            'sequence_strict', 'single_visit', 'unlock_action_cascade', 'visit_then_question', 'weather_reset_clears',
+            'sequence_strict', 'single_visit', 'turn_things', 'unlock_action_cascade', 'visit_then_question',
+            'weather_reset_clears',
             'weather_rules',
             'zero_points_required_ratio',
         ];

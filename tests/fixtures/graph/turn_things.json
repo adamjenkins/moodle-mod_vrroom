@@ -1,0 +1,133 @@
+{
+  "name": "turn_things",
+  "intent": "A turn action is done at once for the grader and passed on to the page: a part of an object turning about an axis, or one of the model's own animations, at a speed (0 stops it), with the seconds it takes to get there when there are any.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [
+      {
+        "id": "o1",
+        "type": "interact",
+        "title": "Close the switch",
+        "target": "switch",
+        "points": 1
+      }
+    ],
+    "rules": [
+      {
+        "id": "still",
+        "on": {
+          "on": "start"
+        },
+        "actions": [
+          {
+            "do": "turn",
+            "object": "motor",
+            "part": "pulley",
+            "speed": 0
+          },
+          {
+            "do": "turn",
+            "object": "globe",
+            "axis": "y",
+            "speed": 2
+          }
+        ]
+      },
+      {
+        "id": "run",
+        "on": {
+          "on": "objective_completed",
+          "objective": "o1"
+        },
+        "actions": [
+          {
+            "do": "turn",
+            "object": "motor",
+            "part": "pulley",
+            "axis": "x",
+            "speed": -90,
+            "over": 3,
+            "delay": 1
+          },
+          {
+            "do": "turn",
+            "object": "press",
+            "clip": "rollers",
+            "speed": 0.5,
+            "over": 0
+          }
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "switch",
+      "scene": null,
+      "fraction": null,
+      "t": 3
+    }
+  ],
+  "options": {
+    "now": 3
+  },
+  "expect": {
+    "eventstatus": [
+      "applied"
+    ],
+    "objectives": {
+      "o1": {
+        "status": "completed",
+        "earned": 1
+      }
+    },
+    "score": 1,
+    "failed": null,
+    "effects": [
+      {
+        "event": -1,
+        "rule": "still",
+        "do": "turn",
+        "target": "motor",
+        "part": "pulley",
+        "clip": "",
+        "axis": "z",
+        "speed": 0
+      },
+      {
+        "event": -1,
+        "rule": "still",
+        "do": "turn",
+        "target": "globe",
+        "part": "",
+        "clip": "",
+        "axis": "y",
+        "speed": 2
+      },
+      {
+        "event": 0,
+        "rule": "run",
+        "do": "turn",
+        "target": "motor",
+        "part": "pulley",
+        "clip": "",
+        "axis": "x",
+        "speed": -90,
+        "over": 3,
+        "delay": 1
+      },
+      {
+        "event": 0,
+        "rule": "run",
+        "do": "turn",
+        "target": "press",
+        "part": "",
+        "clip": "rollers",
+        "axis": "z",
+        "speed": 0.5
+      }
+    ]
+  }
+}

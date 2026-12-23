@@ -996,6 +996,8 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
                 disposeTree(placeholder);
             }
             record.group.add(model);
+            // Its own animations, for a rule that sets it moving (turning.js).
+            record.group.userData.vrroomModel = {model: model, clips: Array.isArray(gltf.animations) ? gltf.animations : []};
             refreshItem(record);
             return;
         }), record.item);

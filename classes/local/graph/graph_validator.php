@@ -64,7 +64,7 @@ final class graph_validator {
     /** @var string[] Rule action kinds. */
     public const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add',
         'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give',
-        'take', 'weather'];
+        'take', 'weather', 'turn'];
 
     /** @var string[] What a weather action may turn the room's weather to: clear, or a weather of contract C5. */
     public const WEATHER_TO = ['clear', 'rain', 'snow', 'autumn', 'winter', 'spring', 'summer'];
@@ -83,7 +83,22 @@ final class graph_validator {
 
     /** @var string[] The actions the page can keep back for some seconds: what a student sees, hears or is told. */
     public const DELAYED = ['show', 'hide', 'give', 'take', 'teleport', 'play_media', 'open_question', 'say', 'sound', 'light',
-        'scale'];
+        'scale', 'turn'];
+
+    /** @var int Fastest a turn action turns a thing, in turns a minute: one bright mark never flickers. */
+    public const MAX_TURN_SPEED = 120;
+
+    /** @var int Fastest a turn action plays a model's own animation, times its own pace. */
+    public const MAX_CLIP_SPEED = 10;
+
+    /** @var int Longest a turning thing takes to reach its speed, in seconds. */
+    public const MAX_TURN_TIME = 10;
+
+    /** @var int Longest name of a model's part or animation, in characters. */
+    public const MAX_PART = 100;
+
+    /** @var string[] The axes a thing turns about: the part's own. */
+    public const TURN_AXES = ['x', 'y', 'z'];
 
     /** @var int Longest a scale action takes to reach its size, in seconds. */
     public const MAX_SCALE_TIME = 10;
@@ -1077,6 +1092,55 @@ final class graph_validator {
     }
 
     /**
+     * Validate a turn action: an object, one of its model's parts or animations (neither: the whole object), an axis, a
+     * speed.
+     *
+     * @param array $action action definition
+     * @param string $where path for messages
+     * @param string[] $errors errors, appended to
+     */
+    private static function validate_turn(array $action, string $where, array &$errors): void {
+        if (!self::is_id($action['object'] ?? null)) {
+            $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.object");
+            return;
+        }
+        $clip = array_key_exists('clip', $action);
+        if ($clip && array_key_exists('part', $action)) {
+            $errors[] = get_string('graphcheck_partorclip', 'mod_vrroom', $where);
+        }
+        foreach (['part', 'clip'] as $key) {
+            $name = $action[$key] ?? null;
+            if (
+                array_key_exists($key, $action)
+                    && (!is_string($name) || trim($name) === '' || mb_strlen($name, 'UTF-8') > self::MAX_PART)
+            ) {
+                $errors[] = get_string(
+                    'graphcheck_textlength',
+                    'mod_vrroom',
+                    (object)['where' => "{$where}.{$key}", 'max' => self::MAX_PART]
+                );
+            }
+        }
+        if (array_key_exists('axis', $action) && !in_array($action['axis'], self::TURN_AXES, true)) {
+            $errors[] = get_string('graphcheck_axis', 'mod_vrroom', "{$where}.axis");
+        }
+        $max = $clip ? self::MAX_CLIP_SPEED : self::MAX_TURN_SPEED;
+        if (!self::is_number($action['speed'] ?? null) || abs($action['speed']) > $max) {
+            $errors[] = get_string('graphcheck_turnspeed', 'mod_vrroom', (object)['where' => "{$where}.speed", 'max' => $max]);
+        }
+        if (
+            array_key_exists('over', $action)
+                && (!self::is_number($action['over']) || $action['over'] < 0 || $action['over'] > self::MAX_TURN_TIME)
+        ) {
+            $errors[] = get_string(
+                'graphcheck_weatherfade',
+                'mod_vrroom',
+                (object)['where' => "{$where}.over", 'max' => self::MAX_TURN_TIME]
+            );
+        }
+    }
+
+    /**
      * Validate an action that changes only what the student sees or hears: scale and light (from a meter, or a fixed
      * size), say, sound and weather. Only weather is kept by the server (the weather in effect, evaluation_result).
      *
@@ -1130,6 +1194,9 @@ final class graph_validator {
                 ) {
                     $errors[] = get_string('graphcheck_colour', 'mod_vrroom', "{$where}.color");
                 }
+                break;
+            case 'turn':
+                self::validate_turn($action, $where, $errors);
                 break;
             case 'say':
                 if (array_key_exists('character', $action) && !self::is_id($action['character'])) {

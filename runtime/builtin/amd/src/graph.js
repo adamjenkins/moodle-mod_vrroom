@@ -71,7 +71,7 @@ const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked',
 const TIME_NAME_PATTERN = /^[a-z][a-z0-9_]{0,23}$/;
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
     'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give', 'take',
-    'weather'];
+    'weather', 'turn'];
 /** @var {RegExp} An item's id (conditions.php ITEM_PATTERN): a scene's items, give, take and the has condition. */
 const ITEM_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
 const METER_SHOWN = ['none', 'bar', 'number'];
@@ -116,7 +116,22 @@ export const MAX_FADE = 10;
 
 /** @var {string[]} The actions the page can keep back for some seconds (graph_validator::DELAYED). */
 export const DELAYED = ['show', 'hide', 'give', 'take', 'teleport', 'play_media', 'open_question', 'say', 'sound', 'light',
-    'scale'];
+    'scale', 'turn'];
+
+/** @var {number} Fastest a turn action turns a thing, in turns a minute: one bright mark never flickers. */
+export const MAX_TURN_SPEED = 120;
+
+/** @var {number} Fastest a turn action plays a model's own animation, times its own pace. */
+export const MAX_CLIP_SPEED = 10;
+
+/** @var {number} Longest a turning thing takes to reach its speed, in seconds (graph_validator::MAX_TURN_TIME). */
+export const MAX_TURN_TIME = 10;
+
+/** @var {number} Longest name of a model's part or animation, in Unicode code points. */
+export const MAX_PART = 100;
+
+/** @var {string[]} The axes a thing turns about: the part's own. */
+export const TURN_AXES = ['x', 'y', 'z'];
 
 /** @var {number} Longest a scale action takes to reach its size, in seconds (graph_validator::MAX_SCALE_TIME). */
 export const MAX_SCALE_TIME = 10;
@@ -1382,7 +1397,7 @@ class Run {
     }
 
     /**
-     * An action that changes only what the student sees or hears (scale, light, say, sound, weather): passed on as an
+     * An action that changes only what the student sees or hears (scale, light, turn, say, sound, weather): passed on as an
      * effect. A weather is also kept as the weather in effect from now on (as the server's evaluator), and its effect
      * carries the fade.
      *
@@ -1399,6 +1414,9 @@ class Run {
         } else if (what === 'light') {
             Object.assign(effect, {target: str(action.object), meter: str(action.meter),
                 color: str(action.color ?? DEFAULT_LIGHT_COLOR).toLowerCase()});
+        } else if (what === 'turn') {
+            Object.assign(effect, {target: str(action.object), part: str(action.part), clip: str(action.clip),
+                axis: str(action.axis ?? 'z'), speed: num(action.speed, 0), ...secondsOf(action, 'over')});
         } else if (what === 'say') {
             Object.assign(effect, {target: str(action.character), text: str(action.text), from: str(action.from)});
         } else if (what === 'sound') {
@@ -2762,6 +2780,38 @@ const validateLook = (action, what, where, meters, errors) => {
 };
 
 /**
+ * Validate a turn action: an object, one of its model's parts or animations (neither: the whole object), an axis, a speed.
+ *
+ * @param {Object} action the action
+ * @param {string} where path for messages
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
+ */
+const validateTurn = (action, where, errors) => {
+    const has = (key) => Object.hasOwn(action, key);
+    if (!isId(action.object)) {
+        errors.push({key: 'graphcheck_notid', a: `${where}.object`});
+        return;
+    }
+    if (has('part') && has('clip')) {
+        errors.push({key: 'graphcheck_partorclip', a: where});
+    }
+    ['part', 'clip'].filter(has).forEach((key) => {
+        const name = action[key];
+        if (typeof name !== 'string' || name.trim() === '' || Array.from(name).length > MAX_PART) {
+            errors.push({key: 'graphcheck_textlength', a: {where: `${where}.${key}`, max: MAX_PART}});
+        }
+    });
+    if (has('axis') && !TURN_AXES.includes(action.axis)) {
+        errors.push({key: 'graphcheck_axis', a: `${where}.axis`});
+    }
+    const max = has('clip') ? MAX_CLIP_SPEED : MAX_TURN_SPEED;
+    if (!isFiniteNumber(action.speed) || Math.abs(action.speed) > max) {
+        errors.push({key: 'graphcheck_turnspeed', a: {where: `${where}.speed`, max: max}});
+    }
+    validateSeconds(action, 'over', where, MAX_TURN_TIME, errors);
+};
+
+/**
  * Validate a weather action (DESIGN-weather-moods stage 4): a weather to turn to, and a fade of 0 to 120 seconds.
  *
  * @param {Object} action the action
@@ -2792,6 +2842,8 @@ const validatePresentationAction = (action, what, where, meters, errors) => {
     const has = (key) => Object.hasOwn(action, key);
     if (what === 'scale' || what === 'light') {
         validateLook(action, what, where, meters, errors);
+    } else if (what === 'turn') {
+        validateTurn(action, where, errors);
     } else if (what === 'say') {
         if (has('character') && !isId(action.character)) {
             errors.push({key: 'graphcheck_notid', a: `${where}.character`});

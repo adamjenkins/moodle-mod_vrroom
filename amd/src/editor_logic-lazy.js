@@ -48,18 +48,19 @@ const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked',
 
 /** Rule actions, in menu order. */
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
-    'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give', 'take', 'weather'];
+    'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give', 'take', 'weather',
+    'turn'];
 
 /** The actions of a room's mechanics, edited with fields (mechanicsFields()) rather than one target. */
 const FIELD_ACTIONS = ['meter_add', 'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say',
-    'sound', 'give', 'take', 'weather'];
+    'sound', 'give', 'take', 'weather', 'turn'];
 
 /** The actions with one target and a field besides: how long somebody or something takes to come or go; who is moved. */
 const TARGET_FIELDS = ['show', 'hide', 'teleport'];
 
 // What a rule can do some seconds later (graph_validator::DELAYED): what a student sees, hears or is told.
 export const DELAYED = ['show', 'hide', 'give', 'take', 'teleport', 'play_media', 'open_question', 'say', 'sound', 'light',
-    'scale'];
+    'scale', 'turn'];
 
 /** @var {string[]} The task types and rule triggers the editor offers, for the tests. */
 export const TASK_TYPES = TYPES;
@@ -96,6 +97,7 @@ const FIELD_STRINGS = ['logicweather', 'logicfade', ...WEATHERS.map((w) => `weat
     'logiccolor', 'logicperson', 'logicstudent', 'logicwho', 'logicnotice', 'logictext', 'logicmedia', 'logicloop', 'logicanywhere',
     'logicanygoal',
     'mechanicscollectroom', 'logicitem', 'logictime', 'logicfrom', 'logicfromnone', 'logicfrompa', 'logicfor',
+    'logicturnpart', 'logicturnclip', 'logicturnaxis', 'logicturnspeed', 'logicclipspeed',
     'logicfor_everyone', 'logicfor_roles', 'logicforrole'];
 
 // The story editor (DESIGN-story-editor.md stage 3) ---------------------------------------------------------------
@@ -537,6 +539,27 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
     };
 
     /**
+     * The fields of a turn action: the thing, one of its model's animations or a part and its axis, and the speed.
+     *
+     * @param {Function} f (key, label, spec) → a field
+     * @param {Function} v (key) → the action's value as text
+     * @param {Function} num (key) → its number, or ''
+     * @param {Object} doc The document.
+     * @returns {Object[]}
+     */
+    const turnFields = (f, v, num, doc) => {
+        const clip = v('clip');
+        const axis = v('axis') || 'z';
+        return [f('object', str.logicobject, {select: groups(doc, lookablesOf, v('object') || null, false)})]
+            .concat(clip ? [] : [f('part', str.logicturnpart, {text: v('part'), maxlength: 100}),
+                f('axis', str.logicturnaxis, {select: [{label: '', options: ['x', 'y', 'z'].map((a) => ({value: a, label: a,
+                    selected: a === axis}))}], col: 'col-6 col-md-3'})])
+            .concat([f('clip', str.logicturnclip, {text: clip, maxlength: 100}),
+                f('speed', clip ? str.logicclipspeed : str.logicturnspeed, {number: num('speed'), col: 'col-6 col-md-3'}),
+                f('over', str.logicover, {number: num('over'), min: 0, placeholder: 0, col: 'col-6 col-md-3'})]);
+    };
+
+    /**
      * The fields of a meter, carried_into or laid_wrong trigger, a mechanics action or a collect or meter_reached task.
      *
      * @param {Object} doc The document.
@@ -626,6 +649,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 }
                 return fields;
             }
+            case 'turn':
+                return turnFields(f, v, num, doc);
             case 'show':
             case 'hide':
                 // Things come and go at once.
@@ -1330,6 +1355,14 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             // Somebody else is moved: to the first place that is one for them.
             node.target = firstOf(draft, (scene) => standsOf(scene, node.character));
         }
+        if (node.do === 'turn' && key === 'clip') {
+            // An animation instead of a part, or a part again: each has a speed of its own kind.
+            if (node.clip) {
+                delete node.part;
+                delete node.axis;
+            }
+            node.speed = node.clip ? 1 : 30;
+        }
         if (node.do === 'scale' && key === 'meter') {
             if (raw === '') {
                 node.value = 1;
@@ -1479,6 +1512,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                     : {object: firstOf(doc, lookablesOf), value: 1};
             case 'light':
                 return {object: firstOf(doc, lookablesOf), meter: meterid, color: '#ffa040'};
+            case 'turn':
+                return {object: firstOf(doc, lookablesOf), speed: 30};
             case 'say':
                 return {text: ''};
             case 'weather':

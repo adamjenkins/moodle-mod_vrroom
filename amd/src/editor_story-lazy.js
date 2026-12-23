@@ -49,7 +49,7 @@ const KEYS = [
     'storydo_play_media', 'storydo_remove_object', 'storydo_say', 'storydo_scale', 'storydo_show', 'storydo_sound',
     'storydo_weather',
     'storydo_moveperson',
-    'storydo_teleport', 'storydo_unlock', 'storyedit', 'storyempty', 'storyfrom', 'storyintro', 'storyleadsto',
+    'storydo_teleport', 'storydo_turn', 'storydo_unlock', 'storyedit', 'storyempty', 'storyfrom', 'storyintro', 'storyleadsto',
     'storylegendblue', 'storylegendgrey', 'storylegendnotice', 'storylegendred', 'storylegendwarning', 'storylist',
     'storyneeds', 'storyopens', 'storyoptional', 'storyotherwise', 'storypreview', 'storyproblems',
     'storyproblemsnone', 'storyremove', 'storyruleallrequired', 'storyruleat', 'storyruledone', 'storyruleother',

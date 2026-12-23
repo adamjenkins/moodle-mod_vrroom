@@ -2153,6 +2153,8 @@ class Session {
         this.glitched = new Set();
         const view = this.active;
         const sceneid = this.sceneid;
+        // Before what the start sets going again: what a rule set turning stops.
+        this.emit({type: 'restart'});
         if (view) {
             this.record('initialized', 'activity', null, null);
             this.record('entered', 'scene', sceneid, sceneid);

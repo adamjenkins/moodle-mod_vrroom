@@ -98,6 +98,7 @@ import {createDirector, startAtView, reducedMotion} from 'vrroomruntime_builtin/
 import {guidanceOf} from 'vrroomruntime_builtin/places';
 import {askToLeave, createOpenBetween, createPortalWalk, isOneWay, tasksLeftIn} from 'vrroomruntime_builtin/portals';
 import {createPersonView} from 'vrroomruntime_builtin/personview';
+import {createTurning} from 'vrroomruntime_builtin/turning';
 import {createMeterHud, createMeterLooks, meterBar, shownMeters} from 'vrroomruntime_builtin/meterview';
 import {createDaylight, weatherOf} from 'vrroomruntime_builtin/daylight';
 import {createWeather} from 'vrroomruntime_builtin/weather';
@@ -4798,11 +4799,13 @@ const run = (p) => { // eslint-disable-line complexity
             {name: meter.name, value: Math.round(meter.value), max: meter.max, threshold: threshold.id}), meterlabels);
     const looks = createMeterLooks(THREE, {reduced: () => reducedMotion(), partOf: (name) => roomparts.get(name) || null,
         partLight: () => (daylight ? daylight.partLight() : 1)});
+    const turning = createTurning(THREE, {reduced: () => reducedMotion()});
     const objectOf = (id) => (current.handle && typeof current.handle.objectOf === 'function' ? current.handle.objectOf(id)
         : null);
     // Sizes and lights set before this view (a rule at the start) hold from the start.
     (session.local && Array.isArray(session.local.effects) ? session.local.effects : [])
-        .filter((effect) => effect.do === 'scale' || effect.do === 'light').forEach((effect) => looks.apply(effect));
+        .filter((effect) => ['scale', 'light', 'turn'].includes(effect.do))
+        .forEach((effect) => (effect.do === 'turn' ? turning : looks).apply(effect));
     meterhud.update(session.getMeters());
     looks.frame(session.getMeters(), objectOf);
     // The room's roles (shared state stage 3): chosen here, or taken by standing on a role's spot.
@@ -4933,6 +4936,10 @@ const run = (p) => { // eslint-disable-line complexity
         if (stopped) {
             return;
         }
+        if (message.type === 'restart') {
+            turning.dispose();
+            return;
+        }
         if (message.type === 'meters') {
             meterhud.update(message.meters);
             looks.frame(message.meters, objectOf);
@@ -5019,6 +5026,8 @@ const run = (p) => { // eslint-disable-line complexity
                 sayEffect(effect);
             } else if (effect.do === 'scale' || effect.do === 'light') {
                 looks.apply(effect, true);
+            } else if (effect.do === 'turn') {
+                turning.apply(effect, true);
             }
         });
         // The weather in effect (the session's, the server's once it says): faded in over its action's fade.
@@ -5287,6 +5296,7 @@ const run = (p) => { // eslint-disable-line complexity
         updateTapes();
         updateRoomClock(false);
         looks.glide(session.getMeters(), objectOf);
+        turning.update(dt, objectOf);
         testZones();
         watchPortals();
         stations.update(dt, awaiting);
@@ -5886,6 +5896,7 @@ const run = (p) => { // eslint-disable-line complexity
             unsubscribe();
             meterhud.destroy();
             looks.dispose();
+            turning.dispose();
             stage.removeEventListener('click', onHudClick);
             stage.removeEventListener('pointerdown', primeSound);
             stage.removeEventListener('keydown', primeSound);
