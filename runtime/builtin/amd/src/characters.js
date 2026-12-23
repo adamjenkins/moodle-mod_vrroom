@@ -634,14 +634,6 @@ export const placeSent = (scene, id) => {
 export const besideSeat = (place) => ({position: place.approach.slice(), yaw: place.yaw, seated: false,
     floor: place.approach[1]});
 
-/**
- * The height of a character's eyes: a seated one's SEATED_EYE above its seat, as a seated visitor's are (seats.js),
- * a standing one's HEAD above where it stands.
- *
- * @param {number[]} at Where it is: the seat's point when seated, else its feet.
- * @param {boolean} seated Whether it sits on a seat of the room.
- * @returns {number} y
- */
 /** @var {number} How long (ms) two people still look at each other after a line between them: the answer comes in it. */
 const LINGER = 500;
 
@@ -670,6 +662,14 @@ export const warnFacing = (facing, want, home, speaking, dt) => {
     return {facing: facing + delta * Math.min(1, dt / WARN_TURN), done: false};
 };
 
+/**
+ * The height of a character's eyes: a seated one's SEATED_EYE above its seat, as a seated visitor's are (seats.js),
+ * a standing one's HEAD above where it stands.
+ *
+ * @param {number[]} at Where it is: the seat's point when seated, else its feet.
+ * @param {boolean} seated Whether it sits on a seat of the room.
+ * @returns {number} y
+ */
 export const eyeOf = (at, seated) => Number(at[1]) + (seated ? SEATED_EYE : HEAD);
 
 /**
