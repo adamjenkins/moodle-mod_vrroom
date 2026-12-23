@@ -53,7 +53,8 @@ export const readingMs = (text) => {
  *     least: ms each stands at least, while nothing else comes (0),
  *     stays: they stand until the next one comes,
  *     now() → ms, set(fn, ms), clear(timer): the clock, for tests}
- * @returns {Object} {say(text, options) → fn() → whether it still waits or is still to be read, close(text)}; options: story (a rule says it: it may wait; else it answers the visitor),
+ * @returns {Object} {say(text, options) → fn() → whether it still waits or is still to be read, close(text)};
+ *     options: story (a rule says it: it may wait; else it answers the visitor),
  *     sticky (stands until it is closed), holds() → whether a voice still says it; close() without a text closes them all
  */
 export const createNotices = (env) => {
@@ -118,6 +119,8 @@ export const createNotices = (env) => {
             const same = standing.find((entry) => entry.text === text);
             if (same || waiting.some((entry) => entry.text === text)) {
                 if (same) {
+                    // (A voice may say it again, too.)
+                    same.options = options;
                     begin(same);
                 }
                 return unread(same || waiting.find((entry) => entry.text === text));
