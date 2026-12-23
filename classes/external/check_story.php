@@ -69,6 +69,9 @@ class check_story extends external_api {
         if ($params['documentjson'] === '') {
             return ['problems' => self::problems_of((int)$cm->instance)];
         }
+        if (strlen($params['documentjson']) > \mod_vrroom\local\editor\editor_manager::MAX_REQUEST_BYTES) {
+            throw new \invalid_parameter_exception('documentjson: too large');
+        }
         $document = json_decode($params['documentjson'], true, 64);
         if (
             !is_array($document) || array_is_list($document) || !is_array($document['scenes'] ?? null)

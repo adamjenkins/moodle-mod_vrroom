@@ -46,11 +46,13 @@ final class editor_manager {
     public const DOC_SCHEMA = 'vrroom-editdoc/1';
 
     /**
-     * @var int No longer used by mod_vrroom: the save has no size limit of its own (save()). Kept only because
-     * assignsubmission_vrtour still reads it for its own saves; remove it once that plugin no longer does.
-     * @deprecated since 0.2.6
+     * @var int The most one room, or one version of the tasks, may hold as JSON, in bytes: saved, imported and restored. Our
+     * largest room has 67 KB. Files are not in it. assignsubmission_vrtour reads it for its own saves too.
      */
     public const MAX_DOCUMENT_BYTES = 2097152;
+
+    /** @var int The most the editor may send at once (every room and the tasks), in bytes. */
+    public const MAX_REQUEST_BYTES = 4 * self::MAX_DOCUMENT_BYTES;
 
     /** @var string File area of the files uploaded in the editor. */
     public const ASSET_AREA = 'assets';
@@ -467,6 +469,19 @@ final class editor_manager {
     }
 
     /**
+     * The refusal of a room, or of the whole document, over the limit of its size.
+     *
+     * @param string $room What is too large, a room by its name or the tasks; '' for the whole document.
+     * @return \moodle_exception
+     */
+    private static function too_large(string $room): \moodle_exception {
+        $limit = display_size($room === '' ? self::MAX_REQUEST_BYTES : self::MAX_DOCUMENT_BYTES);
+        $text = $room === '' ? get_string('erroreditorlarge', 'mod_vrroom', $limit)
+            : get_string('erroreditorlargeroom', 'mod_vrroom', (object)['room' => $room, 'limit' => $limit]);
+        return new \moodle_exception('erroreditorinvalid', 'mod_vrroom', '', self::message($text));
+    }
+
+    /**
      * A room editor document decoded, its schema checked.
      *
      * @param string $documentjson The JSON vrroom-editdoc/1 document.
@@ -474,8 +489,9 @@ final class editor_manager {
      * @throws \moodle_exception erroreditorinvalid
      */
     private static function parse_document(string $documentjson): array {
-        // No size limit of its own: the request's size is the site's (PHP's post_max_size), and the rooms and
-        // the graph are stored in TEXT columns (LONGTEXT on MySQL and MariaDB, unbounded TEXT on PostgreSQL).
+        if (strlen($documentjson) > self::MAX_REQUEST_BYTES) {
+            throw self::too_large('');
+        }
         try {
             $document = json_decode($documentjson, true, 64, JSON_THROW_ON_ERROR);
         } catch (\JsonException $e) {
@@ -514,7 +530,13 @@ final class editor_manager {
         foreach ($scenes as $i => $scene) {
             if (is_array($scene)) {
                 $scenes[$i] = self::store_roleplaces(self::strip_runtime_keys($scene));
+                if (strlen((string)json_encode($scenes[$i], instance_manager::JSON_FLAGS)) > self::MAX_DOCUMENT_BYTES) {
+                    throw self::too_large(is_string($scene['name'] ?? null) ? $scene['name'] : '');
+                }
             }
+        }
+        if (strlen((string)json_encode($document['graph'] ?? null, instance_manager::JSON_FLAGS)) > self::MAX_DOCUMENT_BYTES) {
+            throw self::too_large(get_string('erroreditorlargetasks', 'mod_vrroom'));
         }
         self::check_rooms($scenes, $context, $stored, (int)$vrroom->id);
 

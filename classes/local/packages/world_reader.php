@@ -305,6 +305,14 @@ final class world_reader {
                 $this->fail($name, '', get_string('worldread_ratio', 'mod_vrroom', package_limits::RATIO));
                 continue;
             }
+            if (str_ends_with($name, '.json') && $declared > editor_manager::MAX_DOCUMENT_BYTES) {
+                $this->fail($name, '', get_string(
+                    'pkgread_jsonlarge',
+                    'mod_vrroom',
+                    display_size(editor_manager::MAX_DOCUMENT_BYTES)
+                ));
+                continue;
+            }
             $entries[$name] = $declared;
         }
         $archive->close();

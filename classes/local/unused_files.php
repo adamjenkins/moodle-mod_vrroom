@@ -38,6 +38,9 @@ final class unused_files {
     /** @var int How long an unused file is kept, in seconds. */
     public const KEEP = 30 * DAYSECS;
 
+    /** @var int The most an activity's rooms, or the versions of its tasks, may hold together to be looked at, in bytes. */
+    private const MAX_TOGETHER = 67108864;
+
     /** @var string A package's name anywhere in a text (pkg<id>, not a part of a longer word or number). */
     private const PACKAGE = '/(?<![A-Za-z0-9])' . environment_registry::PACKAGE_PREFIX . '(\d+)(?!\d)/';
 
@@ -172,6 +175,17 @@ final class unused_files {
      */
     private static function find(int $vrroomid, \context $context): array {
         global $DB;
+        // What is over the limits of its size is not read: what the activity uses cannot be known then.
+        foreach (['vrroom_scenes' => 'scenejson', 'vrroom_graphs' => 'graphjson'] as $table => $field) {
+            $length = $DB->sql_length($field);
+            $sizes = $DB->get_record_sql(
+                "SELECT MAX({$length}) AS largest, SUM({$length}) AS together FROM {{$table}} WHERE vrroomid = :vrroomid",
+                ['vrroomid' => $vrroomid]
+            );
+            if ($sizes->largest > editor_manager::MAX_DOCUMENT_BYTES || $sizes->together > self::MAX_TOGETHER) {
+                return [];
+            }
+        }
         $rooms = array_values($DB->get_records_menu('vrroom_scenes', ['vrroomid' => $vrroomid], '', 'id, scenejson'));
         foreach ($rooms ?: [''] as $room) {
             if (!is_array(json_decode((string)$room, true))) {

@@ -188,7 +188,7 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
         $data->vrroomid = $this->get_new_parentid('vrroom');
 
         // The whole set of rooms is validated in after_execute(); here only what the row needs.
-        $scene = json_decode((string)($data->scenejson ?? ''), true);
+        $scene = self::small_enough($data->scenejson ?? '') ? json_decode((string)($data->scenejson ?? ''), true) : null;
         $sceneid = is_array($scene) ? ($scene['id'] ?? null) : null;
         if (
             !is_string($sceneid) || preg_match(\mod_vrroom\local\scene\scene_validator::ID_PATTERN, $sceneid) !== 1
@@ -229,6 +229,16 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
     }
 
     /**
+     * Whether a room's document or a task graph of the backup is within the limit of its size.
+     *
+     * @param mixed $json The stored text.
+     * @return bool
+     */
+    private static function small_enough($json): bool {
+        return strlen((string)$json) <= \mod_vrroom\local\editor\editor_manager::MAX_DOCUMENT_BYTES;
+    }
+
+    /**
      * Restore a graph version.
      *
      * @param array|stdClass $data element data
@@ -242,7 +252,7 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
         $data->vrroomid = $this->get_new_parentid('vrroom');
         $data->version = (int)($data->version ?? 0);
 
-        $graph = json_decode((string)($data->graphjson ?? ''), true);
+        $graph = self::small_enough($data->graphjson ?? '') ? json_decode((string)($data->graphjson ?? ''), true) : null;
         $errors = is_array($graph) ? \mod_vrroom\local\graph\graph_validator::validate($graph) : ['not a JSON object'];
         if ($data->version < 1 || $errors) {
             $this->log('VR room task graph version ' . $data->version . ' is not valid (' .
