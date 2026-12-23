@@ -68,7 +68,7 @@ class template extends \mod_vrroom\local\template\base {
         $storedenvironment = $config !== null && is_string($config->environment ?? null) ? $config->environment : null;
         $environments = environment_registry::get_choices($storedenvironment, true, (int)($this->editinginstance ?? 0));
         // A room file (.vrpack): a whole room with its seats, slots and stages.
-        package_form::add_choice($environments, \context_course::instance($courseid));
+        package_form::add_choice($environments, package_form::upload_context($courseid, (int)($this->editinginstance ?? 0)));
         $mform->addElement('selectgroups', 'blank_environment', get_string('environment', self::COMPONENT), $environments);
         $mform->setDefault('blank_environment', self::DEFAULT_ENVIRONMENT);
         $mform->addHelpButton('blank_environment', 'environment', self::COMPONENT);

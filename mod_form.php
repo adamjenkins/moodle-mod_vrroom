@@ -755,16 +755,18 @@ class mod_vrroom_mod_form extends moodleform_mod {
             // Its licence beside its version, as its maker gave it.
             $licence = package_store::licence_label($row);
             $title = format_string($row->title) . ' (' . s($row->version) . '; ' . s($licence) . ')';
+            // The links' names go into attributes, which html_writer escapes itself.
+            $plain = format_string($row->title, true, ['escape' => false]) . ' (' . $row->version . '; ' . $licence . ')';
             $links = html_writer::link(
                 package_store::download_url($row),
                 get_string('packagedownload', 'vrroom'),
-                ['aria-label' => get_string('packagedownload', 'vrroom') . ': ' . $title]
+                ['aria-label' => get_string('packagedownload', 'vrroom') . ': ' . $plain]
             );
             if ($canlicence && $row->readable) {
                 $links .= ' · ' . html_writer::link(
                     new moodle_url('/mod/vrroom/packagelicence.php', ['id' => $row->id]),
                     get_string('packagelicencechange', 'vrroom'),
-                    ['aria-label' => get_string('packagelicencechange', 'vrroom') . ': ' . $title]
+                    ['aria-label' => get_string('packagelicencechange', 'vrroom') . ': ' . $plain]
                 );
             }
             return html_writer::tag('li', $title . package_store::unreadable_mark($row) . ' ' . $links);

@@ -37,7 +37,8 @@ class package_licence extends \moodleform {
         $mform = $this->_form;
         $mform->addElement('hidden', 'id');
         $mform->setType('id', PARAM_INT);
-        $mform->addElement('static', 'packagename', get_string('librarytitle', 'mod_vrroom'), s($this->_customdata['title']));
+        $title = format_string($this->_customdata['title']);
+        $mform->addElement('static', 'packagename', get_string('librarytitle', 'mod_vrroom'), $title);
         licences::add_field($mform, 'licence');
         $this->add_action_buttons(true, get_string('packagelicencesave', 'mod_vrroom'));
     }

@@ -1476,6 +1476,18 @@ class Session {
     }
 
     /**
+     * Close the room when the state that came with an answer or a hint says the attempt has ended: the answer itself may
+     * have failed it (a rule, a meter it emptied).
+     *
+     * @param {Object} state The attempt state, if any.
+     */
+    closeIfEnded(state) {
+        if (state && state.state && state.state !== 'inprogress') {
+            this.markClosed(state.state === 'failed' ? String(this.local.failed || '') : null);
+        }
+    }
+
+    /**
      * Report a web service error: an error that means the attempt is closed closes the session (the
      * page shows one notice for that) instead of the exception dialog; others get the dialog.
      *
@@ -1981,6 +1993,7 @@ class Session {
                     this.setServerState(result.state, this.pendingevents.length === 0);
                 }
                 this.update(true);
+                this.closeIfEnded(result.state);
                 return Object.assign({}, result, {answered: answered, retry: !!result.retry});
             }, (error) => this.checkClosed(error));
     }
@@ -2032,6 +2045,7 @@ class Session {
                     this.setServerState(result.state, this.pendingevents.length === 0);
                 }
                 this.update(true);
+                this.closeIfEnded(result.state);
                 return {
                     hintid: hintid,
                     text: String(result.text || ''),

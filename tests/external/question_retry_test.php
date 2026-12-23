@@ -257,4 +257,30 @@ final class question_retry_test extends \advanced_testcase {
         $this->assertSame($before->get_database_id(), $after->get_database_id());
         $this->assertFalse($after->get_state()->is_finished());
     }
+
+    /**
+     * An answer that fails the attempt (a rule on it) is answered with the attempt as failed: no other try, and no new
+     * question attempt in the closed usage; the right answer is not given away.
+     */
+    public function test_answer_that_fails_the_attempt(): void {
+        global $DB;
+        $fx = $this->setup_attempt(true);
+        $graph = instance_manager::get_graph((int)$fx->attempt->vrroomid, (int)$fx->attempt->graphversion);
+        $graph['rules'] = [['id' => 'boom', 'once' => true, 'on' => ['on' => 'event', 'verb' => 'answered',
+            'type' => 'question', 'id' => (string)$fx->slot], 'actions' => [['do' => 'fail_attempt', 'reason' => 'Boom']]]];
+        $DB->set_field('vrroom_graphs', 'graphjson', json_encode($graph), ['vrroomid' => $fx->attempt->vrroomid,
+            'version' => $fx->attempt->graphversion]);
+        $tries = $DB->count_records('question_attempts', ['questionusageid' => $fx->attempt->uniqueid]);
+
+        $result = external_api::clean_returnvalue(
+            submit_question::execute_returns(),
+            submit_question::execute($fx->attemptid, $fx->slot, $this->responses($fx, '0'))
+        );
+
+        $this->assertSame(attempt_manager::STATE_FAILED, attempt_manager::get_attempt($fx->attemptid)->state);
+        $this->assertSame(attempt_manager::STATE_FAILED, $result['state']['state']);
+        $this->assertFalse($result['retry']);
+        $this->assertSame($tries, $DB->count_records('question_attempts', ['questionusageid' => $fx->attempt->uniqueid]));
+        $this->assertStringNotContainsString('rightanswer', $result['html']);
+    }
 }

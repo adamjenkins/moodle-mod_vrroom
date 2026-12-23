@@ -76,13 +76,16 @@ foreach ($attempts as $attempt) {
 $summary = \mod_vrroom\output\attempts_summary::for_user($vrroom, $context, (int)$USER->id);
 $attemptcount = count($attempts);
 $maxattempts = (int)$vrroom->maxattempts;
-$canstart = $canattempt && ($hasinprogress || $maxattempts === 0 || $attemptcount < $maxattempts);
+$attemptsover = $maxattempts > 0 && $attemptcount >= $maxattempts;
+// After a failed attempt the activity may wait for a teacher, as attempt_manager does when an attempt is started.
+$waits = \mod_vrroom\local\attempt\attempt_manager::waits_for_teacher($vrroom, (int)$USER->id);
+$canstart = $canattempt && ($hasinprogress || (!$attemptsover && !$waits));
 $attemptsleft = $maxattempts === 0 ? -1 : max(0, $maxattempts - $attemptcount);
 
 $message = '';
 if ($canattempt) {
     if (!$canstart) {
-        $message = get_string('nomoreattempts', 'vrroom');
+        $message = get_string($attemptsover ? 'nomoreattempts' : 'errorfailedwaitteacher', 'vrroom');
     }
 } else if (!$canpreview) {
     $message = get_string('cannotattempt', 'vrroom');

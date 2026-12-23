@@ -50,6 +50,8 @@ class submit_question extends external_api {
         return new external_function_parameters([
             'attemptid' => new external_value(PARAM_INT, 'Attempt id'),
             'slot' => new external_value(PARAM_INT, 'Graph slot number'),
+            // Raw: the question engine's own field names and answers. usage::submit() keeps this slot's fields only, and the
+            // question type cleans each value (question_attempt::get_submitted_data()).
             'responses' => new external_multiple_structure(
                 new external_single_structure([
                     'name' => new external_value(PARAM_RAW, 'Form field name'),
@@ -105,8 +107,10 @@ class submit_question extends external_api {
             // The replay left the objective open (below its pass_fraction, or not fully correct in the
             // activity's retry question mode): the student tries again, so the feedback must not reveal
             // the right answer.
-            $retry = $objectivestatus === evaluator::OBJECTIVE_AVAILABLE;
-            [$html, $javascript] = usage::render($attempt, $slot, true, !$retry);
+            $open = $objectivestatus === evaluator::OBJECTIVE_AVAILABLE;
+            // The answer itself may have failed the attempt (a rule, a meter it emptied): then there is no other try in it.
+            $retry = $open && $attempt->state === attempt_manager::STATE_INPROGRESS;
+            [$html, $javascript] = usage::render($attempt, $slot, true, !$open);
             if ($retry) {
                 // Keep the graded try and start a fresh one in the same slot.
                 usage::restart($attempt, $slot, time());

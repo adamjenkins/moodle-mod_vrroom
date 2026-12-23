@@ -2988,7 +2988,6 @@ $string['subplugintype_vrroomtemplate'] = 'Template';
 $string['subplugintype_vrroomtemplate_plural'] = 'Templates';
 $string['taskclearunused'] = 'Delete VR room files and uploads that no room has used for 30 days';
 $string['taskfinishattempts'] = 'Finish VR room attempts whose time is up or that were left complete';
-$string['taskfinishoverdue'] = 'Finish VR room attempts whose time is up';
 $string['teachermute'] = 'Teachers may mute other teachers';
 $string['teachermute_help'] = 'A teacher can mute a student for everyone in a live room from the menu over them. With this on, a teacher can also mute another teacher; the muted teacher sees who muted them and can unmute themselves. Removing a teacher from the room is never possible.';
 $string['teachermute_label'] = 'Let a teacher mute another teacher for everyone in a live room';

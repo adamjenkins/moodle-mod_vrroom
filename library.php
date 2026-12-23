@@ -135,7 +135,7 @@ if (!$rows) {
         'title' => fn($row) => format_string($row->title),
         'packageid' => fn($row) => $row->packageid,
         'version' => fn($row) => $row->version,
-        'licence' => fn($row) => $row->licence,
+        'licence' => fn($row) => package_store::licence_label($row),
         'timecreated' => fn($row) => (int)$row->timecreated,
     ]);
     foreach ($rows as $row) {

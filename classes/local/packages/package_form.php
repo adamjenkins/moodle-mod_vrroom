@@ -50,6 +50,22 @@ final class package_form {
     }
 
     /**
+     * Where the right to upload a package is asked for: the activity itself, or its course while it is being made.
+     *
+     * @param int $courseid The course.
+     * @param int $vrroomid The activity; 0 for a new one.
+     * @return \context
+     */
+    public static function upload_context(int $courseid, int $vrroomid): \context {
+        if ($vrroomid <= 0) {
+            return \context_course::instance($courseid);
+        }
+        return \context_module::instance(
+            get_coursemodule_from_instance('vrroom', $vrroomid, $courseid, false, MUST_EXIST)->id
+        );
+    }
+
+    /**
      * Add the file field, shown when the choice is made.
      *
      * @param \MoodleQuickForm $mform The form.
@@ -177,6 +193,7 @@ final class package_form {
             MUST_EXIST
         )->instance;
         if ($choice === self::CHOICE) {
+            require_capability('mod/vrroom:uploadpackage', $context);
             $zip = self::draft_file((int)($formdata->$field ?? 0));
             if ($zip === null) {
                 throw new \moodle_exception('packagemissing', 'mod_vrroom');

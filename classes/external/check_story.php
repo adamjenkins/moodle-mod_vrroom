@@ -47,6 +47,7 @@ class check_story extends external_api {
     public static function execute_parameters(): external_function_parameters {
         return new external_function_parameters([
             'cmid' => new external_value(PARAM_INT, 'Course module id'),
+            // Raw: JSON, decoded here and only read by the checker; nothing of it is kept.
             'documentjson' => new external_value(PARAM_RAW, 'A vrroom-editdoc/1 document being edited, or empty for the '
                 . 'saved activity', VALUE_DEFAULT, ''),
         ]);

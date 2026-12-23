@@ -122,7 +122,7 @@ class template extends \mod_vrroom\local\template\base {
             self::ENVIRONMENT_UPLOAD => get_string('environmentupload', self::COMPONENT),
         ];
         // A room file (.vrpack): a whole room with its seats, slots and stages.
-        package_form::add_choice($environments, \context_course::instance($courseid));
+        package_form::add_choice($environments, package_form::upload_context($courseid, (int)($this->editinginstance ?? 0)));
         $mform->addElement('selectgroups', 'gallery_environment', get_string('environment', self::COMPONENT), $environments);
         $mform->setDefault('gallery_environment', self::new_environment());
         $mform->addHelpButton('gallery_environment', 'environment', self::COMPONENT);

@@ -104,7 +104,8 @@ final class hint_manager {
      * @param \context_module $context module context of the attempt
      * @return array ['hintid' => string, 'text' => string, 'hintsused' => int, 'hintstotal' => int,
      *     'result' => \mod_vrroom\local\graph\evaluation_result]
-     * @throws \moodle_exception errorhintunknown, errorhintlocked, errorhintcompleted, errornomorehints
+     * @throws \moodle_exception errorhintunknown, errorhintlocked, errorhintcompleted, errornomorehints,
+     *     errorattemptclosed
      */
     public static function request(\stdClass $attempt, string $objectiveid, \context_module $context): array {
         $graph = instance_manager::get_graph((int)$attempt->vrroomid, (int)$attempt->graphversion);
@@ -115,6 +116,10 @@ final class hint_manager {
         $hints = $objectives[$objectiveid];
 
         $result = attempt_manager::recompute($attempt);
+        if ($attempt->state !== attempt_manager::STATE_INPROGRESS) {
+            // A meter ran out meanwhile: the room failed the attempt just now, and no hint is given any more.
+            throw new \moodle_exception('errorattemptclosed', 'mod_vrroom');
+        }
         $status = (string)($result->objectives[$objectiveid]['status'] ?? evaluator::OBJECTIVE_LOCKED);
         if ($status === evaluator::OBJECTIVE_LOCKED) {
             throw new \moodle_exception('errorhintlocked', 'mod_vrroom');
