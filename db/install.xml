@@ -235,5 +235,18 @@
         <INDEX NAME="vrroomuser" UNIQUE="true" FIELDS="vrroomid, userid"/>
       </INDEXES>
     </TABLE>
+    <TABLE NAME="vrroom_unused" COMMENT="Since when a room package or an editor upload of an activity is named by nothing: the daily task deletes it after thirty days. No personal data. Not backed up: a restored activity starts counting anew.">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="vrroomid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The activity."/>
+        <FIELD NAME="area" TYPE="char" LENGTH="20" NOTNULL="true" SEQUENCE="false" COMMENT="The file area: packages (itemid is a vrroom_packages id) or assets (an editor upload)."/>
+        <FIELD NAME="itemid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The files' item id."/>
+        <FIELD NAME="timeunused" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="When it was first found unused."/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="vrroomid" TYPE="foreign" FIELDS="vrroomid" REFTABLE="vrroom" REFFIELDS="id"/>
+      </KEYS>
+    </TABLE>
   </TABLES>
 </XMLDB>

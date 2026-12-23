@@ -480,7 +480,7 @@ final class exhibit_test extends \advanced_testcase {
         $this->assertMatchesRegularExpression(scene_validator::ID_PATTERN, $long);
     }
 
-    public function test_unused_packages_removed(): void {
+    public function test_unused_packages_found(): void {
         global $DB;
         $this->resetAfterTest();
         $this->setAdminUser();
@@ -496,10 +496,9 @@ final class exhibit_test extends \advanced_testcase {
             'package' => 'pkg' . $used];
         $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
 
-        $this->assertSame(1, package_store::remove_unused((int)$vrroom->id));
-        $this->assertTrue($DB->record_exists('vrroom_packages', ['id' => $used]));
-        $this->assertFalse($DB->record_exists('vrroom_packages', ['id' => $unused]));
-        // The site library is never touched.
+        $notes = \mod_vrroom\local\unused_files::mark((int)$vrroom->id, \context_module::instance($vrroom->cmid));
+        // Neither the placed one nor the site library's.
+        $this->assertSame([(int)$unused], array_map('intval', array_values(array_column($notes, 'itemid'))));
         $this->assertTrue($DB->record_exists('vrroom_packages', ['id' => $library]));
     }
 

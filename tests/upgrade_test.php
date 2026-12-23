@@ -184,6 +184,23 @@ final class upgrade_test extends \advanced_testcase {
     }
 
     /**
+     * 2026122400 adds the table of unused files, empty: nothing counts as unused since before the upgrade.
+     */
+    public function test_unused_files_table_added(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $dbman = $DB->get_manager();
+        $dbman->drop_table(new \xmldb_table('vrroom_unused'));
+        set_config('version', 2026122301, 'mod_vrroom');
+
+        $this->assertTrue(xmldb_vrroom_upgrade(2026122301));
+
+        $this->assertSame(0, $DB->count_records('vrroom_unused'));
+        $DB->insert_record('vrroom_unused', (object)['vrroomid' => 1, 'area' => 'packages', 'itemid' => 1, 'timeunused' => 1]);
+        $this->assertSame(1, $DB->count_records('vrroom_unused'));
+    }
+
+    /**
      * The weather step adds the activity's weather as a nullable column: an activity made before it is clear (null),
      * and the column takes a weather afterwards.
      */

@@ -460,53 +460,6 @@ final class package_store {
     }
 
     /**
-     * Delete an activity's packages that nothing refers to any more: no room's surroundings, no placed exhibit, not the
-     * template's chosen room (uploads tried and replaced in the editor or the settings). A backup then carries only
-     * what the activity uses. A room made with the room composer is always kept (composed()).
-     *
-     * @param int $vrroomid The activity.
-     * @return int How many were deleted.
-     */
-    public static function remove_unused(int $vrroomid): int {
-        global $DB;
-        $used = [];
-        $prefix = environment_registry::PACKAGE_PREFIX;
-        $note = function ($value) use (&$used, $prefix): void {
-            if (is_string($value) && preg_match('/^' . $prefix . '(\d+)(\/|$)/', $value, $m)) {
-                $used[(int)$m[1]] = true;
-            }
-        };
-        foreach ($DB->get_records('vrroom_scenes', ['vrroomid' => $vrroomid], '', 'id, scenejson') as $row) {
-            $scene = json_decode((string)$row->scenejson, true);
-            if (!is_array($scene)) {
-                continue;
-            }
-            if (($scene['environment']['type'] ?? null) === 'pack') {
-                $note($scene['environment']['pack'] ?? null);
-            }
-            foreach (is_array($scene['interactables'] ?? null) ? $scene['interactables'] : [] as $item) {
-                if (is_array($item) && ($item['kind'] ?? null) === 'exhibit') {
-                    $note($item['package'] ?? null);
-                }
-            }
-        }
-        $config = json_decode((string)$DB->get_field('vrroom', 'templateconfig', ['id' => $vrroomid]), true);
-        $note(is_array($config) ? ($config['environment'] ?? null) : null);
-        $removed = 0;
-        foreach ($DB->get_records('vrroom_packages', ['vrroomid' => $vrroomid], '', 'id, manifest') as $row) {
-            // A room made with the room composer is a teacher's work: kept until they delete it (DESIGN-room-composer).
-            if (self::composed($row)) {
-                continue;
-            }
-            if (!isset($used[(int)$row->id])) {
-                self::delete((int)$row->id);
-                $removed++;
-            }
-        }
-        return $removed;
-    }
-
-    /**
      * Whether a package was made with the room composer ('composer' => true in its stored manifest).
      *
      * @param \stdClass $row The package (its manifest, or data decoded).

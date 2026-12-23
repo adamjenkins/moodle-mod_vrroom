@@ -426,8 +426,8 @@ final class composer_store {
     }
 
     /**
-     * Whether any of the activity's rooms (scenes) or its template's settings use a package (as package_store::remove_unused()
-     * reads them).
+     * Whether any of the activity's rooms (scenes) or its template's settings use a package (their
+     * surroundings).
      *
      * @param int $packageid The package.
      * @param int $vrroomid The activity.
