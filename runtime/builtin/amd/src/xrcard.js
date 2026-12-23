@@ -48,6 +48,8 @@ export const STYLES = {
     // What somebody says, to be read by learners: a headset draws thin letters pale.
     line: {size: 34, weight: '600', colour: '#1d2125'},
     note: {size: 30, weight: 'normal', colour: '#495057'},
+    // What the lesson says to the student beside what somebody says: as large, in a colour of its own.
+    aside: {size: 34, weight: '600', colour: '#664d03'},
     hint: {size: 30, weight: 'normal', colour: '#664d03'},
     success: {size: 36, weight: 'bold', colour: '#0f5132'},
     warning: {size: 36, weight: 'bold', colour: '#664d03'},

@@ -276,8 +276,8 @@ export const createXrTalk = (THREE, env) => {
             title: said.name + (said.waits ? ' ⏳' : ''),
             corner: {action: 'close', label: '×', look: 'secondary'},
             // The hint last, away from what the speaker says.
-            paragraphs: [{text: pages[page], style: 'line'}, {text: said.goals, style: 'note'},
-                {text: said.status, style: 'note'}, {text: heard, style: 'note'}, {text: said.hint, style: 'note'}],
+            paragraphs: [{text: pages[page], style: 'line'}, {text: said.goals, style: 'line'},
+                {text: said.status, style: 'note'}, {text: heard, style: 'note'}, {text: said.hint, style: 'aside'}],
             // The replies come with the end of the line.
             choices: last ? said.replies.map((reply, i) => ({action: 'choice:' + i, label: reply.label, look: 'primary'})) : [],
             columns: said.replies.length > ONE_COLUMN ? 2 : 1,

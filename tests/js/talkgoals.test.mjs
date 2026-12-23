@@ -195,7 +195,12 @@ test('the bubble keeps off the hint: under it on a phone, over it at the foot of
     assert.equal(fits(phone, top, 500), 380);
     assert.equal(fits({width: 700, height: 500}, {left: 110, top: 400, right: 590, bottom: 484}, 500), 384);
     assert.deepEqual(besideHint(phone, 344, null), {room: phone, most: null});
-    assert.equal(besideHint({width: 1458, height: 675}, 352, {left: 489, top: 580, right: 969, bottom: 660}).most, null);
+    // A wide stage with a long hint at the foot: over it, for the speaker's head stands at its side.
+    const wide = {width: 1458, height: 675};
+    const foot = besideHint(wide, 352, {left: 880, top: 560, right: 1430, bottom: 660});
+    assert.ok(foot.room.height <= 560, String(foot.room.height));
+    assert.equal(foot.most, null, 'as tall as it is');
+    assert.deepEqual(besideHint(wide, 352, {left: 489, top: 8, right: 969, bottom: 90}), {room: wide, most: null});
 });
 
 test('a notice\'s cross says that it was pressed; taken away by the room it says nothing', () => {

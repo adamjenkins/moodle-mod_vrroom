@@ -923,8 +923,8 @@ export const bubbleHeight = (stage, width, badge) => {
 };
 
 /**
- * The room a speech bubble has beside a talk's hint, which is read while the student writes: on a stage with no room at its
- * side, over it when it stands at the foot, under it when it stands at the top (a phone).
+ * The room a speech bubble has beside a talk's hint, which is read while the student writes: over it when it stands at the
+ * foot; when it stands at the top (a phone) under it, or beside it where the stage is wide enough.
  *
  * @param {Object} stage {width, height} of the box the bubble is in.
  * @param {number} width The bubble's width.
@@ -932,10 +932,11 @@ export const bubbleHeight = (stage, width, badge) => {
  * @returns {Object} {room: {width, height}, most: how tall the bubble may be (px), or null: as tall as it is}
  */
 export const besideHint = (stage, width, hint) => {
-    if (!hint || Math.max(hint.left, stage.width - hint.right) >= width + 2 * BUBBLE_GAP) {
+    const room = hint ? roomAbove(stage, hint) : stage;
+    // Over a hint at the foot always: the place at its side is where the speaker's head is seen (2026-12-23, 1280 x 720).
+    if (!hint || (room.height >= stage.height && Math.max(hint.left, stage.width - hint.right) >= width + 2 * BUBBLE_GAP)) {
         return {room: stage, most: null};
     }
-    const room = roomAbove(stage, hint);
     const under = room.height < stage.height ? 0 : hint.bottom;
     return {room: room, most: bubbleHeight(room, width, Object.assign({}, hint, {bottom: under}))};
 };
