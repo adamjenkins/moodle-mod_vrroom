@@ -23,6 +23,7 @@ use mod_vrroom\local\panorama;
 use mod_vrroom\local\questions\bank;
 use mod_vrroom\local\scene\roleplaces;
 use mod_vrroom\local\questions\slots;
+use mod_vrroom\local\packages\exhibit_view;
 use mod_vrroom\local\packages\package_store;
 use mod_vrroom\local\scene\environment_registry;
 use mod_vrroom\local\scene\scene_validator;
@@ -370,9 +371,10 @@ final class editor_manager {
      * @param array $scenes The rooms, decoded (runtime keys stripped).
      * @param \context_module $context The activity's context (where the files are).
      * @param array $stored The rooms as stored before (a start point or zone already outside stays allowed).
-     * @throws \moodle_exception erroreditorinvalid, erroreditorasset, erroreditorbadglb
+     * @param int $vrroomid The activity (whose exhibit packages the rooms may use).
+     * @throws \moodle_exception erroreditorinvalid, erroreditorgoal, erroreditorasset, erroreditorbadglb
      */
-    public static function check_rooms(array $scenes, \context_module $context, array $stored): void {
+    public static function check_rooms(array $scenes, \context_module $context, array $stored, int $vrroomid): void {
         $errors = scene_validator::validate_set($scenes);
         if ($errors) {
             $teacher = self::scene_set_problem($scenes, $context) ?? self::item_problem($scenes, [], $errors, $context);
@@ -384,6 +386,7 @@ final class editor_manager {
                 implode('; ', array_slice($errors, 0, 5))
             );
         }
+        self::check_goals($scenes, $vrroomid);
         $fs = get_file_storage();
         foreach (self::file_refs($scenes) as $ref) {
             $file = $fs->get_file(
@@ -504,7 +507,7 @@ final class editor_manager {
                 $scenes[$i] = self::store_roleplaces(self::strip_runtime_keys($scene));
             }
         }
-        self::check_rooms($scenes, $context, $stored);
+        self::check_rooms($scenes, $context, $stored, (int)$vrroom->id);
 
         // 4. Tasks.
         $graph = $document['graph'] ?? null;
@@ -814,6 +817,23 @@ final class editor_manager {
                             self::label($character['name'] ?? '', $context)
                         );
                     }
+                }
+            }
+        }
+
+        // What an exhibit's goal waits for: without it neither that goal nor those after it can ever be reached.
+        foreach ($scenes as $scene) {
+            foreach ($scene['interactables'] ?? [] as $item) {
+                foreach (is_array($item['goals'] ?? null) ? $item['goals'] : [] as $goal) {
+                    $asked = $goal['asked'] ?? null;
+                    if ($asked === null || isset($interactables[$asked]) || isset($plates[$asked]) || isset($props[$asked])) {
+                        continue;
+                    }
+                    $add(
+                        "the goal \"{$goal['id']}\" of \"{$item['id']}\" waits for \"{$asked}\", which is nothing in any room",
+                        'erroreditorgoalasked',
+                        (object)['exhibit' => self::label($item['name'] ?? $item['id'], $context), 'asked' => s($asked)]
+                    );
                 }
             }
         }
@@ -1614,20 +1634,31 @@ final class editor_manager {
     }
 
     /**
-     * Refuse a placed exhibit whose goals ask for something its simulation does not have.
+     * Refuse a placed exhibit whose goals ask for something its simulation does not have (rooms scene_validator has passed).
      *
-     * @param array $item The placed exhibit.
-     * @param array|null $described What it is (exhibit_view::describe()), null when this site does not have it.
+     * @param array $scenes The rooms.
+     * @param int $vrroomid The activity, whose exhibit packages they may use.
+     * @throws \moodle_exception erroreditorgoal
      */
-    private static function check_goals(array $item, ?array $described): void {
-        $fault = $described ? \mod_vrroom\local\packages\exhibit_view::goal_fault($item, $described) : null;
-        if ($fault !== null) {
-            throw new \moodle_exception(
-                'erroreditorgoal',
-                'mod_vrroom',
-                '',
-                (object)['exhibit' => s((string)($item['name'] ?? $item['id'] ?? '')), 'goal' => s($fault)]
-            );
+    private static function check_goals(array $scenes, int $vrroomid): void {
+        foreach ($scenes as $scene) {
+            foreach ($scene['interactables'] ?? [] as $item) {
+                if (($item['kind'] ?? null) !== 'exhibit' || empty($item['goals'])) {
+                    continue;
+                }
+                if (array_key_exists('builtin', $item)) {
+                    $described = exhibit_view::describe_builtin((string)$item['builtin'], $item['variant'] ?? null);
+                } else {
+                    $row = exhibit_view::package_of($item['package'] ?? null, $vrroomid);
+                    $described = $row ? exhibit_view::describe($row) : null;
+                }
+                // Null: this site does not have the exhibit, and cannot tell.
+                $fault = $described ? exhibit_view::goal_fault($item, $described) : null;
+                if ($fault !== null) {
+                    $names = ['exhibit' => s((string)($item['name'] ?? $item['id'] ?? '')), 'goal' => s($fault)];
+                    throw new \moodle_exception('erroreditorgoal', 'mod_vrroom', '', (object)$names);
+                }
+            }
         }
     }
 
@@ -1648,13 +1679,6 @@ final class editor_manager {
                 }
                 if (array_key_exists('builtin', $item)) {
                     // A room's own exhibit (builtin) has no package to copy.
-                    self::check_goals(
-                        $item,
-                        \mod_vrroom\local\packages\exhibit_view::describe_builtin(
-                            (string)$item['builtin'],
-                            $item['variant'] ?? null
-                        )
-                    );
                     continue;
                 }
                 $row = \mod_vrroom\local\packages\exhibit_view::package_of($item['package'] ?? null, $vrroomid);
@@ -1667,7 +1691,6 @@ final class editor_manager {
                         s((string)($item['name'] ?? $item['id'] ?? ''))
                     );
                 }
-                self::check_goals($item, empty($item['goals']) ? null : \mod_vrroom\local\packages\exhibit_view::describe($row));
                 if ((int)$row->vrroomid === 0) {
                     $copy = package_store::copy_to_activity((int)$row->id, $vrroomid, $context);
                     $document['scenes'][$i]['interactables'][$j]['package'] = environment_registry::PACKAGE_PREFIX . $copy;

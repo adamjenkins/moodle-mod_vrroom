@@ -169,6 +169,12 @@ final class scene_formatter {
      * @return array
      */
     private static function prepare_exhibit(array $item, \context $context): array {
+        // What is said to help with a goal: plain, as all that people say.
+        foreach (is_array($item['goals'] ?? null) ? $item['goals'] : [] as $i => $goal) {
+            if (is_string($goal['hint']['text'] ?? null)) {
+                $item['goals'][$i]['hint']['text'] = self::plain($goal['hint']['text'], $context);
+            }
+        }
         $vrroomid = 0;
         if ($context instanceof \context_module) {
             $cm = get_coursemodule_from_id('vrroom', $context->instanceid);

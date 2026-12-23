@@ -126,6 +126,9 @@ final class id_paths {
             ['places[].id', 'place'],
             ['interactables[].zone', 'zone'],
             ['interactables[].opens', 'object'],
+            // An exhibit's goals: what must have happened first (the ending of a person's talk), and who says the hint.
+            ['interactables[].goals[].asked', 'object'],
+            ['interactables[].goals[].hint.by', 'character'],
             ['interactables[].physics.plate.opens[]', 'object'],
             ['props[].physics.plate.opens[]', 'object'],
             ['interactables[].target.scene', 'scene'],

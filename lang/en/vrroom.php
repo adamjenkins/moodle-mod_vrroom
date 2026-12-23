@@ -1206,6 +1206,7 @@ $string['erroreditorbuiltin'] = 'The room editor needs the built-in viewer, whic
 $string['erroreditorconflict'] = 'The room was changed somewhere else after you opened the editor. Reload the editor and make your changes again.';
 $string['erroreditorexhibitmissing'] = 'The exhibit "{$a}" uses a package this activity cannot use (it was removed, or it belongs to another activity). Choose another exhibit for it, or delete it.';
 $string['erroreditorgoal'] = 'The exhibit "{$a->exhibit}" has a goal for something it does not have, or out of its range ({$a->goal}).';
+$string['erroreditorgoalasked'] = 'The exhibit "{$a->exhibit}" waits for "{$a->asked}" before its goals count, and nothing in the rooms has that name any more. Bring that person, conversation ending or object back, or remove the exhibit.';
 $string['erroreditorhiddenmissing'] = 'Something that should be hidden at the start no longer exists in any room.';
 $string['erroreditorinfoquestion'] = 'The information point "{$a}" opens a question that no objective asks. Choose another question for it.';
 $string['erroreditorinprogress'] = '{$a->count} students have attempts in progress that need "{$a->name}". Wait until they finish, or delete their attempts in the report.';

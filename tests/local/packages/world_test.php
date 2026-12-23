@@ -721,6 +721,73 @@ final class world_test extends \advanced_testcase {
     }
 
     /**
+     * A person who gives a job at a machine of the room, and the machine with a goal that waits for the job.
+     *
+     * @param array $goal Changes to the goal.
+     * @return callable Gets the annex's scene document and returns it with both.
+     */
+    private static function with_job(array $goal = []): callable {
+        return function (array $scene) use ($goal): array {
+            $scene['characters'] = [['id' => 'pia', 'name' => 'Pia', 'place' => ['position' => [2, 0, 6]],
+                'dialogue' => ['start' => 'hello', 'lines' => ['hello' => ['text' => 'Hello!',
+                    'replies' => [['text' => 'Yes?', 'end' => 'Job']]]]]]];
+            $scene['interactables'][] = ['id' => 'machine', 'kind' => 'exhibit', 'name' => 'Orrery', 'position' => self::start(),
+                'builtin' => 'orrery', 'goals' => [$goal + ['id' => 'g1', 'when' => [['of' => self::orrery_param()['id'],
+                    'is' => self::orrery_param()['min']]], 'asked' => 'pia-Job', 'hint' => ['text' => 'Look!', 'by' => 'pia']]]];
+            return $scene;
+        };
+    }
+
+    /**
+     * A parameter of the orrery.
+     *
+     * @return array
+     */
+    private static function orrery_param(): array {
+        return exhibit_view::describe_builtin('orrery')['sim']['params'][0];
+    }
+
+    /**
+     * Imported a second time beside the first, a machine's goal waits for the new person's job, and its hint is theirs.
+     */
+    public function test_goal_follows_renamed_people(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$vrroom, $context] = $this->activity();
+        foreach ([1, 2] as $time) {
+            $result = world_importer::import($this->world(null, self::with_job()), $vrroom, $context, 2, false);
+            $this->assertTrue($result['ok'], $time . ': ' . json_encode($result['errors']));
+        }
+        $goals = [];
+        foreach (instance_manager::get_scenes((int)$vrroom->id) as $scene) {
+            foreach ($scene['interactables'] ?? [] as $item) {
+                foreach ($item['goals'] ?? [] as $goal) {
+                    $goals[$scene['characters'][0]['id']] = [$goal['asked'], $goal['hint']['by']];
+                }
+            }
+        }
+        $this->assertCount(2, $goals);
+        foreach ($goals as $person => $names) {
+            $this->assertSame(["{$person}-Job", (string)$person], $names);
+        }
+    }
+
+    /**
+     * A goal for something the machine does not have, or set out of its range, is refused at the import as in the editor.
+     */
+    public function test_goal_names_are_checked(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $param = self::orrery_param();
+        foreach ([['when' => [['of' => 'slices', 'is' => 3]]], ['set' => [$param['id'] => $param['max'] + 1]]] as $wrong) {
+            [$vrroom, $context] = $this->activity();
+            $result = world_importer::import($this->world(null, self::with_job($wrong)), $vrroom, $context, 2, true);
+            $this->assertFalse($result['ok'], json_encode($wrong));
+            $this->assertStringContainsString('has a goal for something it does not have', json_encode($result['errors']));
+        }
+    }
+
+    /**
      * A zip bomb by overlap (I1): fifty names in the central directory, one stored entry. Each entry's ratio is 1, so
      * only the sum of the packed sizes (more than the file itself) shows it; nothing is unpacked.
      */

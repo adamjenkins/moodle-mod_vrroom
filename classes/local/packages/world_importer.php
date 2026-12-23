@@ -1330,7 +1330,7 @@ final class world_importer {
         int $vrroomid
     ): void {
         try {
-            editor_manager::check_rooms($scenes, $context, $before);
+            editor_manager::check_rooms($scenes, $context, $before, $vrroomid);
         } catch (\moodle_exception $e) {
             // The editor's messages carry names already escaped (s()) for its own HTML; the import's messages are plain
             // text, escaped once where they are shown (package_form::describe()).

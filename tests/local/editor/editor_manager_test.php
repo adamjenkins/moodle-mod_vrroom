@@ -1365,4 +1365,56 @@ final class editor_manager_test extends \advanced_testcase {
             'interactables' => [['kind' => 'image', 'slot' => 'a', 'alt' => 'x']],
         ], editor_manager::strip_runtime_keys($scene));
     }
+
+    /**
+     * The activity's document with a machine that has a goal, and Pia, whose talk ends in "Job".
+     *
+     * @param \stdClass $fx fixture
+     * @param array $goal Changes to the goal.
+     * @param bool $pia Whether Pia is there.
+     * @return array
+     */
+    private function with_goal(\stdClass $fx, array $goal, bool $pia = true): array {
+        $param = \mod_vrroom\local\packages\exhibit_view::describe_builtin('orrery')['sim']['params'][0];
+        $goal += ['id' => 'g1', 'when' => [['of' => $param['id'], 'is' => $param['min']]]];
+        $document = $this->load_document($fx);
+        $scene = &$document['scenes'][0];
+        $at = $scene['interactables'][0]['position'];
+        $scene['interactables'][] = ['id' => 'machine', 'kind' => 'exhibit', 'name' => 'Orrery', 'position' => $at,
+            'builtin' => 'orrery', 'goals' => [$goal]];
+        if ($pia) {
+            $scene['characters'] = [['id' => 'pia', 'name' => 'Pia', 'place' => ['position' => [$at[0], 0, $at[2]]], 'dialogue' => [
+                'start' => 'hello', 'lines' => ['hello' => ['text' => 'Hello!',
+                    'replies' => [['text' => 'Yes?', 'end' => 'Job']]]]]]];
+        }
+        return $document;
+    }
+
+    /**
+     * A machine's goals as a room is saved: malformed ones are said to be so (no PHP error), and a
+     * name the machine does not have is refused.
+     */
+    public function test_goals_of_an_exhibit(): void {
+        $fx = $this->setup_activity();
+        foreach ([null, ['of' => 'slices', 'is' => 3]] as $when) {
+            $this->assert_save_fails($fx, $this->with_goal($fx, ['when' => $when]), 'erroreditorinvalid');
+        }
+        $wrong = $this->with_goal($fx, ['when' => [['of' => 'slices', 'is' => 3]]]);
+        $this->assert_save_fails($fx, $wrong, 'erroreditorgoal', 'g1: slices');
+    }
+
+    /**
+     * A goal that waits for something nobody in the rooms does is refused: it could never be reached, nor those after it.
+     */
+    public function test_goal_waits_for_somebody(): void {
+        $fx = $this->setup_activity();
+        $work = ['asked' => 'pia-Work'];
+        $this->assert_save_fails($fx, $this->with_goal($fx, $work), 'erroreditorinvalid', 'waits for "pia-Work"');
+        $job = ['asked' => 'pia-Job'];
+        $this->assert_save_fails($fx, $this->with_goal($fx, $job, false), 'erroreditorinvalid', 'waits for "pia-Job"');
+        $this->save_document($fx, $this->with_goal($fx, $job));
+        $scenes = instance_manager::get_scenes($fx->vrroomid);
+        $items = array_column($scenes[0]['interactables'], null, 'id');
+        $this->assertSame('pia-Job', $items['machine']['goals'][0]['asked']);
+    }
 }

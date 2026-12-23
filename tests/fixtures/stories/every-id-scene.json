@@ -121,6 +121,33 @@
         "scene": "yard-scene",
         "spawn": "gatehouse"
       }
+    },
+    {
+      "id": "mixer",
+      "kind": "exhibit",
+      "name": "Mixer",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "builtin": "orrery",
+      "goals": [
+        {
+          "id": "g1",
+          "when": [
+            {
+              "of": "day",
+              "is": 1
+            }
+          ],
+          "asked": "box",
+          "hint": {
+            "text": "Look!",
+            "by": "guard"
+          }
+        }
+      ]
     }
   ],
   "characters": [
@@ -334,8 +361,25 @@
     ]
   },
   "labels": [
-    {"id": "checkin-sign", "text": "Check-in", "position": [0, 2.4, -3]},
-    {"id": "gate_7", "text": "Gate 7", "position": [6, 2.6, -8], "size": 0.5}
+    {
+      "id": "checkin-sign",
+      "text": "Check-in",
+      "position": [
+        0,
+        2.4,
+        -3
+      ]
+    },
+    {
+      "id": "gate_7",
+      "text": "Gate 7",
+      "position": [
+        6,
+        2.6,
+        -8
+      ],
+      "size": 0.5
+    }
   ],
   "items": [
     {

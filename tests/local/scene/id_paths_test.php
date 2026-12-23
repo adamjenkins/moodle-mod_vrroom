@@ -163,8 +163,8 @@ final class id_paths_test extends \basic_testcase {
         $this->assertSame([42, 43, 41, 44], $found['activity']);
         // Enforcers (3), then a cut scene's people: moves (2), cues (3), a view (1), and one each where a person or a
         // mark may be named (towards, beside, target, a way's from and to); never the visitor, the guards as a role, start,
-        // post or a mark, even one named like a person ("guard").
-        $people = array_merge(array_fill(0, 6, 'guard'), array_fill(0, 8, 'guard-2'));
+        // post or a mark, even one named like a person ("guard"). And who says an exhibit's hint.
+        $people = array_merge(array_fill(0, 7, 'guard'), array_fill(0, 8, 'guard-2'));
         $this->assertEqualsCanonicalizing($people, $found['character']);
         $this->assertContains('box', $found['object'], 'a mark at a scene object');
         // A cut scene's id and the reset that shows it; a built-in shown by a reset is not an id.
