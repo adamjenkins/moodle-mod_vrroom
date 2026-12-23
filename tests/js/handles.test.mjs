@@ -1,0 +1,129 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * Tests of a machine's handles (vrroomruntime_builtin/handles): what a hand's way does to a parameter.
+ *
+ * Run from the repository root: node --import ./tests/js/support/amd-names.mjs --test tests/js/handles.test.mjs
+ *
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {usable, grab, handleOf} from '../../runtime/builtin/amd/src/handles.js';
+
+const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
+const PARAMS = [{id: 'a', min: 0, max: 12, step: 1}, {id: 'amount', min: 0, max: 1000, step: 1}];
+
+/**
+ * A handle in a machine that stands turned and moved in the room, and somebody who looks at it from its front.
+ *
+ * @param {Object} entry The handle, without its object.
+ * @param {number} [start] The parameter's value.
+ * @returns {Object} {to(x, y) (points at that place of the handle's plane, in its parent's frame), at(z) (looks from another place), end()}
+ */
+const machine = (entry, start = 0, eye = [0, 0, 3]) => {
+    const parent = new THREE.Group();
+    parent.position.set(4, 1, -2);
+    parent.rotation.y = 1.1;
+    const object = new THREE.Group();
+    object.position.set(0.3, 0.2, 0.1);
+    parent.add(object);
+    parent.updateMatrixWorld(true);
+    const [handle] = usable([Object.assign({object: object}, entry)], PARAMS);
+    const from = parent.localToWorld(object.position.clone().add(new THREE.Vector3(...eye)));
+    const ray = (x, y, z = 0) => {
+        const point = parent.localToWorld(object.position.clone().add(new THREE.Vector3(x, y, z)));
+        return {ray: new THREE.Ray(from.clone(), point.clone().sub(from).normalize()), point: point};
+    };
+    return {handle: handle, grab: (x, y, z) => {
+        const first = ray(x, y, z);
+        const held = grab(THREE, handle, start, first.ray, first.point);
+        return {to: (a, b, c) => held.move(ray(a, b, c).ray), end: held.end};
+    }};
+};
+
+test('A crank follows the hand round, clockwise more, and settles on a step', () => {
+    const held = machine({param: 'a', kind: 'turn', axis: [0, 0, 1], from: 0, to: -2 * Math.PI}).grab(0, 0.2);
+    assert.ok(Math.abs(held.to(0.2, 0).value - 3) < 1e-6);
+    assert.ok(Math.abs(held.to(0.14, -0.14).value - 4.5) < 1e-6, 'between two steps while it is held');
+    held.to(0.12, -0.16);
+    assert.equal(held.end(), 5);
+});
+
+test('More than one turn is added up over the seam, both ways', () => {
+    const held = machine({param: 'a', kind: 'turn', axis: [0, 0, 1], from: 0, to: -12 * Math.PI}).grab(0, 0.2);
+    const round = (turns) => {
+        let last = null;
+        for (let i = 1; i <= Math.abs(turns) * 12; i++) {
+            const w = Math.sign(turns) * i * Math.PI / 6;
+            last = held.to(0.2 * Math.sin(w), 0.2 * Math.cos(w));
+        }
+        return last.value;
+    };
+    assert.ok(Math.abs(round(2) - 4) < 1e-6);
+    assert.ok(Math.abs(round(-1) - 2) < 1e-6);
+});
+
+test('At an end the hand may go on; back again it answers at once', () => {
+    const held = machine({param: 'a', kind: 'slide', axis: [1, 0, 0], from: 0, to: 0.6}).grab(0, 0);
+    assert.equal(held.to(0.9, 0).value, 12);
+    assert.ok(Math.abs(held.to(0.8, 0).value - 10) < 1e-6);
+    held.to(-3, 0);
+    assert.equal(held.end(), 0);
+});
+
+test('A handle without end: a notch at a time, another step for each wheel of the same parameter, stopped at the ends', () => {
+    const tenth = machine({param: 'amount', kind: 'turn', axis: [0, 0, 1], step: 10, travel: -Math.PI / 5}, 375).grab(0, 0.2);
+    const by = (held, notches) => {
+        let last = null;
+        for (let i = 1; i <= 20; i++) {
+            const w = notches * i / 20 * Math.PI / 5;
+            last = held.to(0.2 * Math.sin(w), 0.2 * Math.cos(w));
+        }
+        return last;
+    };
+    const first = by(tenth, 3.2);
+    assert.equal(first.value, 405, 'ten tenths have become one');
+    assert.ok(Math.abs(first.drag - 0.2) < 1e-6);
+    const one = machine({param: 'amount', kind: 'turn', axis: [0, 0, 1], step: 100, travel: -Math.PI / 5}, 950).grab(0, 0.2);
+    assert.equal(by(one, 2).value, 950, 'no whole one more has room');
+    const down = machine({param: 'amount', kind: 'turn', axis: [0, 0, 1], step: 10, travel: -Math.PI / 5}, 25).grab(0, 0.2);
+    assert.equal(by(down, -4).value, 5);
+});
+
+test('A wheel seen from its edge is rolled', () => {
+    // Its axis goes across the view; the hand moves up its rim.
+    const held = machine({param: 'a', kind: 'turn', axis: [1, 0, 0], from: 0, to: -Math.PI}).grab(0, 0, 0.2);
+    const value = held.to(0, 0.2 * Math.PI / 4, 0.2).value;
+    assert.ok(Math.abs(value - 3) < 0.05, String(value));
+});
+
+test('A sticky handle rests near a step; what cannot be used is left out; a handle is found from its parts', () => {
+    const held = machine({param: 'a', kind: 'slide', axis: [0, 1, 0], from: 0, to: 1.2, sticky: 0.3}).grab(0, 0);
+    assert.equal(held.to(0, 0.32).value, 3);
+    assert.ok(Math.abs(held.to(0, 0.35).value - 3.5) < 1e-6);
+    const object = new THREE.Group();
+    const part = new THREE.Mesh();
+    object.add(new THREE.Group().add(part));
+    const list = usable([{object: object, param: 'nope', kind: 'turn', axis: [0, 0, 1], from: 0, to: 1},
+        {object: object, param: 'a', kind: 'turn', axis: [0, 0, 1], from: 1, to: 1},
+        {object: object, param: 'a', kind: 'slide', axis: [0, 0, 1], from: 0, to: 1}], PARAMS);
+    assert.equal(list.length, 1);
+    assert.equal(handleOf(list, part), list[0]);
+    assert.equal(handleOf(list, new THREE.Mesh()), null);
+});

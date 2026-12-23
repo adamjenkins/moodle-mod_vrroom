@@ -1,0 +1,254 @@
+{
+ "pizza": {
+  "params": [
+   {
+    "id": "cut",
+    "min": 0,
+    "max": 5,
+    "step": 1,
+    "default": 2,
+    "names": [
+     "2",
+     "3",
+     "4",
+     "6",
+     "8",
+     "12"
+    ]
+   },
+   {
+    "id": "first",
+    "min": 0,
+    "max": 1,
+    "step": 0.041666666666666664,
+    "default": 0.25
+   },
+   {
+    "id": "second",
+    "min": 0,
+    "max": 1,
+    "step": 0.041666666666666664,
+    "default": 0
+   },
+   {
+    "id": "take",
+    "min": 0,
+    "max": 1,
+    "step": 1,
+    "default": 0,
+    "names": [
+     "+",
+     "−"
+    ]
+   }
+  ],
+  "outputs": [
+   "first",
+   "second",
+   "cut",
+   "sum",
+   "fits"
+  ],
+  "size": [
+   2.2,
+   2.1,
+   1.1
+  ]
+ },
+ "juice": {
+  "params": [
+   {
+    "id": "red",
+    "min": 0,
+    "max": 5,
+    "step": 1,
+    "default": 1
+   },
+   {
+    "id": "yellow",
+    "min": 0,
+    "max": 7,
+    "step": 1,
+    "default": 4
+   },
+   {
+    "id": "size",
+    "min": 1,
+    "max": 4,
+    "step": 1,
+    "default": 1
+   }
+  ],
+  "outputs": [
+   "red",
+   "yellow",
+   "all",
+   "ratio",
+   "same"
+  ],
+  "size": [
+   2.2,
+   2.1,
+   1.1
+  ]
+ },
+ "coins": {
+  "params": [
+   {
+    "id": "amount",
+    "min": 0,
+    "max": 1000,
+    "step": 1,
+    "default": 0,
+    "scale": 0.01,
+    "decimals": 2
+   },
+   {
+    "id": "start",
+    "min": 0,
+    "max": 1000,
+    "step": 1,
+    "default": 0,
+    "scale": 0.01,
+    "decimals": 2
+   },
+   {
+    "id": "first",
+    "min": 0,
+    "max": 1000,
+    "step": 1,
+    "default": 0,
+    "scale": 0.01,
+    "decimals": 2
+   },
+   {
+    "id": "second",
+    "min": 0,
+    "max": 1000,
+    "step": 1,
+    "default": 0,
+    "scale": 0.01,
+    "decimals": 2
+   }
+  ],
+  "outputs": [
+   "total",
+   "added",
+   "target",
+   "gap"
+  ],
+  "size": [
+   2.2,
+   2.1,
+   1.1
+  ]
+ },
+ "ribbons": {
+  "params": [
+   {
+    "id": "across",
+    "min": 0,
+    "max": 1,
+    "step": 0.08333333333333333,
+    "default": 0.25
+   },
+   {
+    "id": "up",
+    "min": 0,
+    "max": 1,
+    "step": 0.08333333333333333,
+    "default": 0.6666666666666666
+   },
+   {
+    "id": "roll",
+    "min": 0,
+    "max": 3,
+    "step": 0.125,
+    "default": 0
+   },
+   {
+    "id": "size",
+    "min": 0,
+    "max": 3,
+    "step": 1,
+    "default": 1,
+    "names": [
+     "1/8",
+     "1/4",
+     "1/2",
+     "1"
+    ]
+   },
+   {
+    "id": "length",
+    "min": 0,
+    "max": 3,
+    "step": 0.25,
+    "default": 3
+   },
+   {
+    "id": "part",
+    "min": 0,
+    "max": 1,
+    "step": 1,
+    "default": 0,
+    "names": [
+     "Windows",
+     "Ribbon"
+    ]
+   }
+  ],
+  "outputs": [
+   "across",
+   "up",
+   "product",
+   "panes",
+   "of",
+   "length",
+   "piece",
+   "turns",
+   "rest"
+  ],
+  "size": [
+   2.2,
+   2.1,
+   1.1
+  ]
+ },
+ "engine": {
+  "params": [
+   {
+    "id": "turns",
+    "min": 0,
+    "max": 10,
+    "step": 0.1,
+    "default": 0
+   },
+   {
+    "id": "gear",
+    "min": 0,
+    "max": 5,
+    "step": 1,
+    "default": 0,
+    "names": [
+     "0.25",
+     "0.5",
+     "0.6",
+     "1",
+     "1.5",
+     "2"
+    ]
+   }
+  ],
+  "outputs": [
+   "turns",
+   "ratio",
+   "wheel"
+  ],
+  "size": [
+   2.2,
+   2.28,
+   0.8
+  ]
+ }
+}

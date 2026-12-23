@@ -1,0 +1,84 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace vrroomsim_numbers;
+
+use mod_vrroom\local\packages\exhibit_view;
+use mod_vrroom\local\sim\registry;
+
+/**
+ * The number machines: each variant a module of its own, described for the viewer, and refused when there is none of that name.
+ *
+ * @package    vrroomsim_numbers
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+#[\PHPUnit\Framework\Attributes\CoversClass(sim::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(machine::class)]
+#[\PHPUnit\Framework\Attributes\CoversMethod(registry::class, 'get_variant')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(exhibit_view::class, 'describe_builtin')]
+final class sim_test extends \advanced_testcase {
+    /**
+     * Every machine is an exhibit with titles for all it has, its defaults within its limits.
+     */
+    public function test_every_machine_is_described(): void {
+        $names = registry::get('numbers')->variants();
+        $this->assertContains('pizza', $names);
+        foreach ($names as $name) {
+            $ex = exhibit_view::describe_builtin('numbers', $name);
+            $this->assertSame('numbers', $ex['builtin']);
+            $this->assertSame($name, $ex['variant']);
+            $this->assertSame($name, $ex['sim']['variant']);
+            $this->assertTrue($ex['sim']['available']);
+            $this->assertNotEmpty($ex['sim']['params']);
+            foreach (array_merge($ex['sim']['params'], $ex['sim']['outputs'], [$ex]) as $one) {
+                $this->assertStringNotContainsString('[[', $one['title']);
+                $this->assertNotSame('', $one['title']);
+            }
+            foreach ($ex['sim']['params'] as $p) {
+                $this->assertGreaterThanOrEqual($p['min'], $p['default']);
+                $this->assertLessThanOrEqual($p['max'], $p['default']);
+                if (isset($p['names'])) {
+                    $this->assertCount((int)round(($p['max'] - $p['min']) / $p['step']) + 1, $p['names']);
+                }
+            }
+        }
+        $this->assertDebuggingNotCalled();
+    }
+
+    /**
+     * A name that is no machine, a variant of a module that has none, and the module without a variant bring no exhibit.
+     */
+    public function test_no_such_machine(): void {
+        $this->assertNull(exhibit_view::describe_builtin('numbers', 'nosuchmachine'));
+        $this->assertNull(exhibit_view::describe_builtin('numbers', '../pizza'));
+        $this->assertNull(exhibit_view::describe_builtin('numbers', ['pizza']));
+        $this->assertNull(exhibit_view::describe_builtin('numbers'));
+        $this->assertNull(exhibit_view::describe_builtin('orrery', 'pizza'));
+        $this->assertNotNull(exhibit_view::describe_builtin('orrery'));
+    }
+
+    /**
+     * Two machines may each have a parameter of one name: each keeps its own title and limits.
+     */
+    public function test_titles_are_the_machines_own(): void {
+        $first = fn($name) => array_column(exhibit_view::describe_builtin('numbers', $name)['sim']['params'], null, 'id')['first'];
+        $this->assertSame('First slice', $first('pizza')['title']);
+        $this->assertSame('First piece', $first('coins')['title']);
+        $this->assertSame(0.01, $first('coins')['scale']);
+        $this->assertArrayNotHasKey('scale', $first('pizza'));
+    }
+}

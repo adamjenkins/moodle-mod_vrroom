@@ -177,7 +177,7 @@ final class scene_formatter {
         if (array_key_exists('builtin', $item)) {
             // A room's own exhibit: described by its simulation module, missing when this site does not have it.
             $described = is_string($item['builtin'])
-                ? \mod_vrroom\local\packages\exhibit_view::describe_builtin($item['builtin']) : null;
+                ? \mod_vrroom\local\packages\exhibit_view::describe_builtin($item['builtin'], $item['variant'] ?? null) : null;
             if (!$described) {
                 $item['missing'] = true;
                 unset($item['exhibit']);

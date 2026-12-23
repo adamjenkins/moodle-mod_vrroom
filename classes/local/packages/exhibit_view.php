@@ -134,10 +134,11 @@ final class exhibit_view {
      * C1): the same shape as describe(), with no model (the module draws everything) and builtin naming the module.
      *
      * @param string $name The module's name (vrroomsim_<name>).
+     * @param mixed $variant Which of its variants (sim\variants), or null for a module without any.
      * @return array|null null when no installed module of that name brings an exhibit
      */
-    public static function describe_builtin(string $name): ?array {
-        $module = \mod_vrroom\local\sim\registry::get($name);
+    public static function describe_builtin(string $name, $variant = null): ?array {
+        $module = \mod_vrroom\local\sim\registry::get_variant($name, $variant);
         if (!$module instanceof \mod_vrroom\local\sim\builtin_exhibit) {
             return null;
         }
@@ -145,20 +146,22 @@ final class exhibit_view {
         $component = "vrroomsim_{$name}";
         $sm = get_string_manager();
         $title = $sm->string_exists('exhibit_title', $component) ? get_string('exhibit_title', $component)
-            : get_string('pluginname', $component);
-        $summary = $sm->string_exists('exhibit_summary', $component) ? get_string('exhibit_summary', $component) : '';
+            : ($exhibit['title'] ?? get_string('pluginname', $component));
+        $summary = $sm->string_exists('exhibit_summary', $component) ? get_string('exhibit_summary', $component)
+            : ($exhibit['summary'] ?? '');
         $sim = \mod_vrroom\local\sim\registry::describe(['module' => $name, 'version' => $module->version(),
-            'box' => $exhibit['box'], 'params' => null]);
+            'box' => $exhibit['box'], 'params' => null] + ($variant !== null ? ['variant' => $variant] : []));
         $titles = array_column($sim['outputs'], 'title', 'id');
         return [
-            'key' => 'builtin:' . $name,
-            'id' => 'vrroom.' . $name,
+            'key' => 'builtin:' . $name . ($variant !== null ? '/' . $variant : ''),
+            'id' => 'vrroom.' . $name . ($variant !== null ? '.' . $variant : ''),
             'version' => (string)$module->version(),
             'title' => $title,
             'summary' => $summary,
             'size' => array_map('floatval', $exhibit['size']),
             'url' => null,
             'builtin' => $name,
+            'variant' => $variant,
             'previewurl' => null,
             'library' => false,
             'layers' => [],

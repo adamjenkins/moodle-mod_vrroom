@@ -43,6 +43,8 @@ import {createGauges, withUnit} from 'vrroomruntime_builtin/exhibitreadouts';
 import {createLens} from 'vrroomruntime_builtin/exhibitlens';
 import {attachScrollCue} from 'vrroomruntime_builtin/scrollcue';
 import {placesFor, choosePlace} from 'vrroomruntime_builtin/exhibitplaces';
+import {usable} from 'vrroomruntime_builtin/handles';
+import {createHolds} from 'vrroomruntime_builtin/handleholds';
 import {attachTips, fitRows, iconFor, keyboardScroll, panelSections, setTip, speedChange, speedLabel, speedMarks,
     speedStep, speedSteps, SECTION_ICONS}
     from 'vrroomruntime_builtin/exhibitpanel';
@@ -67,6 +69,9 @@ const ON_PLACE = 0.4;
 
 /** @var {number} Least time (ms) between two records sent while a simulation's control is dragged. */
 const SIM_SEND_EVERY = 250;
+
+/** @var {number} From how far (m) a handle can be taken: a machine one stands before, not one across the square. */
+const HANDS_REACH = 4;
 
 /** @var {number} Milliseconds of a follow view's glide to its place on a screen. */
 const GLIDE_MS = 1500;
@@ -507,6 +512,37 @@ export const createExhibits = (THREE, env) => {
     };
 
     /**
+     * An exhibit's machine for the hands (handleholds.js): the handles its module names, and what they change.
+     *
+     * @param {Object} x The exhibit, its module loaded.
+     * @returns {Object}
+     */
+    const machineOf = (x) => {
+        let from = null;
+        let list = [];
+        return {
+            get handles() {
+                const given = x.sim ? x.sim.run.handles : null;
+                if (given !== from) {
+                    from = given;
+                    list = usable(given, x.ex.sim.params);
+                }
+                return list;
+            },
+            hand: {held: null, over: null, drag: 0},
+            value: (index) => x.record.sim.values[index],
+            named: () => Object.fromEntries(x.ex.sim.params.map((p, i) => [p.id, x.record.sim.values[i]])),
+            set: (index, value, final) => {
+                changeSim(x, index, value, final);
+                if (open === x) {
+                    showSim(x);
+                }
+            },
+            shown: () => !!x.record && !!x.record.sim && x.group.visible,
+        };
+    };
+
+    /**
      * Load an exhibit's simulation module (vrroomsim_<name>/sim), only when such an exhibit is in the room. Without the
      * module on this site (or when it fails to load), the exhibit shows without it and its panel says so.
      *
@@ -533,7 +569,12 @@ export const createExhibits = (THREE, env) => {
             }
             x.sim = {module: module, parent: parent,
                 run: module.create(THREE, {box: sim.box, seed: module.hashSeed(x.id), parent: parent,
-                    timezone: timezone})};
+                    timezone: timezone, variant: sim.variant, ready: () => {
+                        // A module of several machines has loaded this one: it can be drawn now.
+                        x.simdrawn = '';
+                        apply(x);
+                    }})};
+            x.machine = machineOf(x);
             // The untouched opening record takes the module's opening moment (openingSim()).
             if (x.record && x.record.n === 0 && x.record.from === '' && x.record.sim) {
                 x.record.sim = openingSim(module, x.item.opens_with || {}, x.record.sim);
@@ -576,8 +617,10 @@ export const createExhibits = (THREE, env) => {
         }
         const acc = simAcc(x, x.record.sim, t);
         const key = x.record.sim.values.join('|');
-        if (!(typeof env.reducedMotion === 'function' && env.reducedMotion()) || x.simdrawn !== key) {
-            x.sim.run.draw(acc, x.record.sim.values);
+        const still = typeof env.reducedMotion === 'function' && env.reducedMotion();
+        // (While a hand is on it a machine is always drawn: it lights up.)
+        if (!still || x.simdrawn !== key || (x.machine && x.machine.hand.over)) {
+            x.sim.run.draw(acc, x.record.sim.values, {still: still, hand: x.machine ? x.machine.hand : null});
             x.simdrawn = key;
         }
         x.simout = x.sim.run.outputs(acc, x.record.sim.values);
@@ -597,6 +640,21 @@ export const createExhibits = (THREE, env) => {
     };
 
     /**
+     * A parameter's number as shown: with its unit; hundredths kept as whole numbers in units (its scale and decimals).
+     *
+     * @param {Object} p The parameter.
+     * @param {number} value Its value.
+     * @returns {string}
+     */
+    const shownValue = (p, value) => {
+        if (Array.isArray(p.names)) {
+            return withUnit(p.names[Math.round((value - p.min) / (p.step || 1))] || value, p.unit);
+        }
+        const number = p.scale ? (value * p.scale).toFixed(p.decimals || 0) : Math.round(value * 1000) / 1000;
+        return withUnit(number, p.unit);
+    };
+
+    /**
      * Change a simulation's parameter: the accumulators carried on to now at the old values, the new value from now (so
      * the same particles go on). Shown at once; while a control is dragged, sent at most every SIM_SEND_EVERY ms.
      *
@@ -611,14 +669,18 @@ export const createExhibits = (THREE, env) => {
         }
         const now = Date.now();
         const t = Math.round(clockAt(x.record, x.ex.time.loop, now) * 1000) / 1000;
-        const values = x.record.sim.values.slice();
+        let values = x.record.sim.values.slice();
         values[index] = value;
+        // What may not be (the crank stops where the machine does): the module says it for hands and sliders alike.
+        if (typeof x.sim.run.limit === 'function') {
+            values = x.sim.run.limit(values, x.record.sim.values);
+        }
         // A module may start its accumulators again on a change (the orrery's date: the day set is the day shown).
         const sim = carrySim(x.sim.module, x.record.sim, t, x.ex.time.loop, x.record.rate, values, x.ex.sim.box.size);
         const p = x.ex.sim.params[index];
         if (final) {
             const choice = Array.isArray(p.choices) && p.choices.some((c) => c.value === value);
-            say('exhibitsimset', {title: p.title, value: choice ? choiceTitle(p, value) : withUnit(value, p.unit)});
+            say('exhibitsimset', {title: p.title, value: choice ? choiceTitle(p, value) : shownValue(p, value)});
         }
         if (p.local) {
             // Each person's own (the heat map): shown here only, never sent, kept when the others' records come.
@@ -670,6 +732,8 @@ export const createExhibits = (THREE, env) => {
             return;
         }
         const t = clockAt(x.record, x.ex.time.loop, now);
+        // Whether a hand is on one of its handles (a goal counts only without).
+        x.held = !!(x.machine && x.machine.hand.held);
         if (x.mixer) {
             x.mixer.setTime(t);
         }
@@ -1570,8 +1634,8 @@ export const createExhibits = (THREE, env) => {
             // While it is dragged it shows what is dragged; otherwise what the simulation shows now (simShown()).
             const value = document.activeElement !== input && x.simshown ? x.simshown[i] : values[i];
             input.previousElementSibling.querySelector('.vrroom-exhibit-nametext').textContent =
-                `${p.title}: ${withUnit(value, p.unit)}`;
-            input.setAttribute('aria-valuetext', withUnit(value, p.unit));
+                `${p.title}: ${shownValue(p, value)}`;
+            input.setAttribute('aria-valuetext', shownValue(p, value));
             if (document.activeElement !== input) {
                 input.value = String(value);
             }
@@ -2245,12 +2309,43 @@ export const createExhibits = (THREE, env) => {
         return found;
     };
 
+    // The hands on the machines' handles (handleholds.js).
+    const holds = createHolds(THREE, {reach: HANDS_REACH,
+        machines: () => Array.from(exhibits.values()).filter((x) => x.machine).map((x) => x.machine),
+        click: (handle, holder) => (typeof env.notch === 'function' ? env.notch(holder) : undefined)});
+    let gripped = false;
+
+    /**
+     * The ray of a mouse or a finger through the picture.
+     *
+     * @param {PointerEvent} e
+     * @returns {Object} THREE.Ray
+     */
+    const rayOf = (e) => {
+        const rect = canvas.getBoundingClientRect();
+        raycaster.setFromCamera(new THREE.Vector2((e.clientX - rect.left) / rect.width * 2 - 1,
+            1 - (e.clientY - rect.top) / rect.height * 2), camera);
+        return raycaster.ray.clone();
+    };
+
     /**
      * The pointer moved: light the part under it up (a mouse, not while dragging).
      *
      * @param {PointerEvent} e The move.
      */
     const hover = (e) => {
+        if (e.pointerType !== 'touch' && !e.buttons && holds) {
+            const grips = holds.point('mouse', rayOf(e));
+            if (grips) {
+                canvas.style.cursor = 'grab';
+                gripped = true;
+                return;
+            }
+            if (gripped) {
+                gripped = false;
+                canvas.style.cursor = '';
+            }
+        }
         if (e.pointerType === 'touch' || e.buttons || !exhibits.size || Date.now() - hoverat < HOVER_EVERY) {
             return;
         }
@@ -2272,6 +2367,39 @@ export const createExhibits = (THREE, env) => {
         }
     };
     canvas.addEventListener('pointermove', hover);
+
+    // Taking hold with a mouse or a finger. Heard before the canvas hears it (the element round it, on the way down), so a drag
+    // on a handle never turns the view and its end is no click.
+    const round = canvas.parentElement || canvas;
+    const byhand = (e) => `p${e.pointerId}`;
+    const onTake = (e) => {
+        if (e.target !== canvas || (e.pointerType === 'mouse' && e.button !== 0) || !holds.take(byhand(e), rayOf(e))) {
+            return;
+        }
+        e.stopPropagation();
+        e.preventDefault();
+        canvas.style.cursor = 'grabbing';
+        try {
+            canvas.setPointerCapture(e.pointerId);
+        } catch (error) {
+            Log.debug(error);
+        }
+    };
+    const onLead = (e) => {
+        if (holds.holding(byhand(e))) {
+            e.stopPropagation();
+            holds.move(byhand(e), rayOf(e));
+        }
+    };
+    const onDrop = (e) => {
+        if (holds.holding(byhand(e))) {
+            e.stopPropagation();
+            holds.drop(byhand(e));
+            canvas.style.cursor = '';
+        }
+    };
+    const handlers = [['pointerdown', onTake], ['pointermove', onLead], ['pointerup', onDrop], ['pointercancel', onDrop]];
+    handlers.forEach(([type, handler]) => round.addEventListener(type, handler, true));
 
     // A follow view's glide on a screen: {id, from: [x, y, z], at: ms} (a headset fades instead, in the viewer).
     let glide = null;
@@ -2352,6 +2480,7 @@ export const createExhibits = (THREE, env) => {
          */
         setRoom(newhandle) {
             handle = newhandle;
+            holds.dropAll();
             exhibits.forEach((x) => {
                 x.strip.dispose();
                 x.gauges.dispose();
@@ -2491,6 +2620,9 @@ export const createExhibits = (THREE, env) => {
             return false;
         },
 
+        /** The hands on the machines' handles (handleholds.js), for a headset's hands too. */
+        holds: holds,
+
         /** Whether the panel is open. */
         isOpen: () => !!open,
 
@@ -2588,6 +2720,8 @@ export const createExhibits = (THREE, env) => {
         /** Release everything. */
         dispose() {
             canvas.removeEventListener('pointermove', hover);
+            holds.dropAll();
+            handlers.forEach(([type, handler]) => round.removeEventListener(type, handler, true));
             unsubscribe.forEach((u) => (typeof u === 'function' ? u() : null));
             if (panel) {
                 panel.removeEventListener('click', onPanelClick);

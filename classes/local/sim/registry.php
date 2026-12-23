@@ -70,6 +70,22 @@ final class registry {
     }
 
     /**
+     * An installed module's variant (variants), the module itself when it has none, or null.
+     *
+     * @param string $name The module's name.
+     * @param mixed $variant The variant's name, or null for a module without variants.
+     * @return module|null
+     */
+    public static function get_variant(string $name, $variant): ?module {
+        $module = self::get($name);
+        if ($variant === null || $variant === '') {
+            return $module;
+        }
+        return $module instanceof variants && is_string($variant) && preg_match(self::NAME_PATTERN, $variant) === 1
+            ? $module->variant($variant) : null;
+    }
+
+    /**
      * Check a package's parameter limits against a module's: each named parameter is the module's, its min and max
      * within the module's range and in order, its default within them.
      *
@@ -158,7 +174,8 @@ final class registry {
      */
     public static function describe(array $sim): array {
         $name = (string)($sim['module'] ?? '');
-        $module = self::get($name);
+        $variant = $sim['variant'] ?? null;
+        $module = self::get_variant($name, $variant);
         $view = ['module' => $name, 'version' => (int)($sim['version'] ?? 0), 'available' => false, 'kind' => '',
             'box' => $sim['box'] ?? null, 'params' => [], 'outputs' => [], 'actions' => [], 'budget' => null];
         if (!$module || $module->version() !== $view['version']) {
@@ -171,9 +188,13 @@ final class registry {
         $component = "vrroomsim_{$name}";
         $view['available'] = true;
         $view['kind'] = $module->kind();
+        if ($variant !== null) {
+            $view['variant'] = $variant;
+        }
         $view['budget'] = $module->budget();
         foreach ($module->params() as $p) {
-            $param = ['id' => $p['id'], 'title' => get_string('param_' . $p['id'], $component),
+            // A variant's parameters may share an id with another's: then the string says which title (<variant>_<id>).
+            $param = ['id' => $p['id'], 'title' => get_string('param_' . ($p['string'] ?? $p['id']), $component),
                 'unit' => (string)$p['unit'], 'step' => (float)$p['step']] + $limits[$p['id']];
             // A choice parameter is shown as buttons (titles: the module's choice_<id>_<value>), within its limits; a
             // local one is each person's own, never sent to the others in a live room.
@@ -199,6 +220,15 @@ final class registry {
                     }
                 }
             }
+            // A value shown otherwise than it is kept (hundredths as units): times scale, with so many decimals.
+            if (!empty($p['scale'])) {
+                $param['scale'] = (float)$p['scale'];
+                $param['decimals'] = (int)($p['decimals'] ?? 0);
+            }
+            // What its steps are called, where the number itself says nothing (a gear's steps): one for each, from its min on.
+            if (!empty($p['names'])) {
+                $param['names'] = array_values(array_map('strval', $p['names']));
+            }
             $param['local'] = !empty($p['local']);
             // A choice only a screen can show (the orrery's diagram view: a projection a headset cannot have) is greyed
             // out in a headset.
@@ -222,7 +252,7 @@ final class registry {
             $view['params'][] = $param;
         }
         foreach ($module->outputs() as $o) {
-            $view['outputs'][] = ['id' => $o['id'], 'title' => get_string('output_' . $o['id'], $component),
+            $view['outputs'][] = ['id' => $o['id'], 'title' => get_string('output_' . ($o['string'] ?? $o['id']), $component),
                 'unit' => (string)$o['unit']];
         }
         // Buttons a module may offer under its controls (the orrery's "Next lunar eclipse"): its actions(), each titled

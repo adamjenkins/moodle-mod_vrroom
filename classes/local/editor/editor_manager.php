@@ -751,7 +751,7 @@ final class editor_manager {
                         $interactables[$eventid] = $interactables[$eventid] ?? 'exhibitpart';
                     }
                 } else if (($item['kind'] ?? '') === 'exhibit' && is_string($item['builtin'] ?? null)) {
-                    foreach (self::builtin_event_ids((string)$item['id'], $item['builtin']) as $eventid) {
+                    foreach (self::builtin_event_ids((string)$item['id'], $item['builtin'], $item['variant'] ?? null) as $eventid) {
                         $interactables[$eventid] = $interactables[$eventid] ?? 'exhibitpart';
                     }
                 }
@@ -760,7 +760,7 @@ final class editor_manager {
             // readouts can be named too (contract C1).
             foreach (self::unsaved_room_exhibits($scene) as $item) {
                 $interactables[$item['id']] = $interactables[$item['id']] ?? 'exhibit';
-                foreach (self::builtin_event_ids($item['id'], $item['builtin']) as $eventid) {
+                foreach (self::builtin_event_ids($item['id'], $item['builtin'], $item['variant'] ?? null) as $eventid) {
                     $interactables[$eventid] = $interactables[$eventid] ?? 'exhibitpart';
                 }
             }
@@ -1918,10 +1918,11 @@ final class editor_manager {
      *
      * @param string $itemid The placed exhibit's id.
      * @param string $name The module's name (the item's builtin).
+     * @param mixed $variant Which of its variants (the item's variant), or null.
      * @return string[]
      */
-    private static function builtin_event_ids(string $itemid, string $name): array {
-        $described = \mod_vrroom\local\packages\exhibit_view::describe_builtin($name);
+    private static function builtin_event_ids(string $itemid, string $name, $variant = null): array {
+        $described = \mod_vrroom\local\packages\exhibit_view::describe_builtin($name, $variant);
         return $described ? \mod_vrroom\local\packages\exhibit_view::event_ids($itemid, ['exhibit' => $described]) : [];
     }
 
@@ -1966,9 +1967,12 @@ final class editor_manager {
     private static function builtin_exhibits(): array {
         $list = [];
         foreach (\mod_vrroom\local\sim\registry::names() as $name) {
-            $described = \mod_vrroom\local\packages\exhibit_view::describe_builtin($name);
-            if ($described) {
-                $list[] = $described;
+            $module = \mod_vrroom\local\sim\registry::get($name);
+            foreach ($module instanceof \mod_vrroom\local\sim\variants ? $module->variants() : [null] as $variant) {
+                $described = \mod_vrroom\local\packages\exhibit_view::describe_builtin($name, $variant);
+                if ($described) {
+                    $list[] = $described;
+                }
             }
         }
         return $list;

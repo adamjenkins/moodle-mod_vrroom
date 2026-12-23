@@ -1,0 +1,607 @@
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * The coin shop's machine: decimals to turn by hand.
+ *
+ * Three big wheels, ones, tenths and hundredths, with ten notches each. They all turn one amount, so a full turn of the
+ * tenths wheel is ten tenths, and in its last notch it takes the ones wheel along by one: that is what "carrying" is, and
+ * backwards it is "borrowing". Over the wheels the amount lies as things: an open whole, a square of ten columns of ten
+ * cells, fills cell by cell; ten cells grow together into a column, and ten columns into a whole, which leaves the square
+ * and lies down with the other wholes. A bar from 0 to 10 grows with it, and a second bar over it holds what is to be
+ * matched or compared: two pieces laid end to end. Nothing is asked and no answer is written: the bars are as long as each
+ * other, or they are not.
+ *
+ * All amounts are whole numbers of hundredths, so nothing is ever 0.1 + 0.2.
+ *
+ * What stands still is drawn from a few boxes copied many times, and so are the pieces: the whole machine is some twenty
+ * drawn pieces.
+ *
+ * @module     vrroomsim_numbers/machines/coins
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+/** @var {number} The most the machine holds (hundredths): ten wholes. */
+const MOST = 1000;
+
+/** @var {number} Notches in a full turn of a wheel. */
+const NOTCHES = 10;
+
+/** @var {number} The angle of a notch (radians). */
+const NOTCH = Math.PI * 2 / NOTCHES;
+
+/** The parameters, all in hundredths: the amount the wheels turn; where a job began; what is to be matched, in two pieces. */
+export const PARAMS = [
+    {id: 'amount', min: 0, max: MOST, step: 1, start: 0, scale: 0.01, decimals: 2},
+    {id: 'start', min: 0, max: MOST, step: 1, start: 0, scale: 0.01, decimals: 2},
+    {id: 'first', min: 0, max: MOST, step: 1, start: 0, scale: 0.01, decimals: 2},
+    {id: 'second', min: 0, max: MOST, step: 1, start: 0, scale: 0.01, decimals: 2},
+];
+
+/** What it measures, in units: the amount, what was added since the start, both pieces together, what is missing to them. */
+export const OUTPUTS = ['total', 'added', 'target', 'gap'];
+
+/** @var {Object[]} The wheels from the left: what a notch is worth (hundredths), the colour of its pieces, of its figures. */
+const WHEELS = Object.freeze([
+    {id: 'ones', worth: 100, colour: 0xf6c95a, ink: '#7a4a12', sign: '#a8701c'},
+    {id: 'tenths', worth: 10, colour: 0x8a5fd0, ink: '#ffffff', sign: '#7443c4'},
+    {id: 'hundredths', worth: 1, colour: 0x4fb3e8, ink: '#ffffff', sign: '#1f86c4'},
+]);
+
+/**
+ * An amount the machine can hold.
+ *
+ * @param {*} value Hundredths.
+ * @returns {number} A whole number from 0 to MOST.
+ */
+const clean = (value) => Math.max(0, Math.min(MOST, Math.round(Number(value) || 0)));
+
+/**
+ * An amount as wholes, tenths and hundredths.
+ *
+ * @param {number} amount Hundredths.
+ * @returns {number[]} [ones (0 to 10), tenths (0 to 9), hundredths (0 to 9)]
+ */
+export const digits = (amount) => {
+    const a = clean(amount);
+    return [Math.floor(a / 100), Math.floor(a / 10) % 10, a % 10];
+};
+
+/**
+ * Which way a wheel goes to show an amount, from where it is: the nearest way to its figure. So a wheel goes along when the
+ * one to its right passes its nine (6.99 and 0.01: all three move), and stands still when only a wheel to its left is turned.
+ *
+ * @param {number} now Where it is (notches, over many turns).
+ * @param {number} figure The figure it is to show (0 to 9).
+ * @returns {number} Where it goes (notches): a whole number, less than half a turn away
+ */
+export const nearest = (now, figure) => figure + NOTCHES * Math.round((now - figure) / NOTCHES);
+
+/**
+ * What can be read off the machine.
+ *
+ * @param {Object} v {amount, start, first, second} in hundredths
+ * @returns {Object} {total, added, target, gap (below 0 when there is too much)} in units
+ */
+export const measure = (v) => {
+    const amount = clean(v.amount);
+    const target = clean((Number(v.first) || 0) + (Number(v.second) || 0));
+    return {total: amount / 100, added: (amount - clean(v.start)) / 100, target: target / 100, gap: (target - amount) / 100};
+};
+
+/** @var {Object} The machine's measures (m): the wheels, the bars (length of ten wholes), the open whole, the wholes, the sign. */
+const SIZE = Object.freeze({
+    wheel: {radius: 0.19, width: 0.27, y: 0.82, z: 0.27, x: [-0.64, 0, 0.64], face: 0.46},
+    bar: {length: 1.84, y: 1.125, high: 0.07, second: 1.215, z: 0.045},
+    pane: {x: 0.6, y: 1.585, cell: 0.057},
+    whole: {x: -0.86, y: 1.705, side: 0.2, gap: 0.025, row: 5},
+    sign: {y: 2.09, wide: 0.86, high: 0.24},
+});
+
+/** @var {Object} How it moves: notches a second the pieces and the wheels follow, seconds a whole flies, cells grow together. */
+const PACE = Object.freeze({notch: 9, wheel: 14, flight: 1, fuse: 0.18});
+
+/** @var {string} The figures' type. */
+const FONT = '"Trebuchet MS", "Hiragino Sans", "Noto Sans", sans-serif';
+
+/**
+ * A smooth step from 0 to 1.
+ *
+ * @param {number} t
+ * @returns {number}
+ */
+const smooth = (t) => {
+    const k = Math.max(0, Math.min(1, t));
+    return k * k * (3 - 2 * k);
+};
+
+/**
+ * A picture with figures on it.
+ *
+ * @param {Object} THREE three.js.
+ * @param {number} width Pixels.
+ * @param {number} height Pixels.
+ * @returns {Object} {texture, paint(draw(context, width, height))}
+ */
+const board = (THREE, width, height) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 4;
+    return {
+        texture: texture,
+        paint(draw) {
+            const c = canvas.getContext('2d');
+            c.clearRect(0, 0, width, height);
+            c.textAlign = 'center';
+            c.textBaseline = 'middle';
+            draw(c, width, height);
+            texture.needsUpdate = true;
+        },
+    };
+};
+
+/**
+ * Boxes of one material, drawn as one piece.
+ *
+ * @param {Object} THREE three.js.
+ * @param {Object} box The box all are made of (1 m a side).
+ * @param {Object} material
+ * @param {number} most How many there can be.
+ * @returns {Object} {mesh, put(index, middle, size, colour), show(count)}
+ */
+const boxes = (THREE, box, material, most) => {
+    const mesh = new THREE.InstancedMesh(box, material, most);
+    mesh.frustumCulled = false;
+    mesh.count = 0;
+    const at = new THREE.Object3D();
+    return {
+        mesh: mesh,
+        put(index, middle, size, colour = null) {
+            at.position.set(...middle);
+            at.scale.set(...size);
+            at.updateMatrix();
+            mesh.setMatrixAt(index, at.matrix);
+            if (colour) {
+                mesh.setColorAt(index, colour);
+            }
+        },
+        show(count) {
+            mesh.count = count;
+            mesh.instanceMatrix.needsUpdate = true;
+            if (mesh.instanceColor) {
+                mesh.instanceColor.needsUpdate = true;
+            }
+        },
+    };
+};
+
+/**
+ * What stands still: the chest the wheels lie in, striped like the stall, the back wall in its brass frame, the rail of the bars.
+ *
+ * @param {Object} THREE three.js.
+ * @param {Object} kit The toolbox.
+ * @param {Object} box A box, 1 m a side.
+ * @returns {Object[]} Meshes
+ */
+const cabinet = (THREE, kit, box) => {
+    const B = SIZE.bar;
+    const P = SIZE.pane;
+    const H = SIZE.whole;
+    const S = SIZE.sign;
+    const lots = [
+        [kit.paint(0x2f66c4), [[2.06, 0.56, 0.5, 0, 0.32, 0.02], [S.wide + 0.06, S.high + 0.06, 0.05, P.x - 0.03, S.y, -0.015],
+            ...[-0.96, -0.32, 0.32, 0.96].map((x) => [x * x > 0.5 ? 0.14 : 0.24, 0.3, 0.46, x, 0.74, 0.03])]],
+        [kit.paint(0x27324a), [[2.12, 0.05, 0.56, 0, 0.025, 0.02]]],
+        [kit.cream(), [...Array.from({length: 6}, (_, k) => [0.17, 0.46, 0.01, -0.85 + k * 0.34, 0.31, 0.272]),
+            [2.02, 0.93, 0.05, 0, 1.44, -0.03], [2.02, 0.09, 0.07, 0, B.y - 0.085, 0.05]]],
+        [kit.brass(), [[2.08, 0.03, 0.1, 0, 0.995, 0.06], [2.12, 0.045, 0.09, 0, 1.925, 0], [0.05, 1.36, 0.08, -1.035, 1.27, 0],
+            [0.05, 1.36, 0.08, 1.035, 1.27, 0], [P.cell * 10 + 0.05, P.cell * 10 + 0.05, 0.02, P.x, P.y, 0]]],
+        [kit.paint(0xd3c6a6), [[P.cell * 10 + 0.012, P.cell * 10 + 0.012, 0.012, P.x, P.y, 0.009],
+            [B.length + 0.02, B.high + 0.014, 0.01, 0, B.y, 0], [B.length + 0.02, B.high + 0.014, 0.01, 0, B.second, 0],
+            ...Array.from({length: 10}, (_, k) => [H.side + 0.014, H.side + 0.014, 0.01,
+                H.x + (k % H.row) * (H.side + H.gap), H.y - Math.floor(k / H.row) * (H.side + H.gap + 0.03), 0])]],
+    ];
+    return lots.map(([material, list]) => {
+        const lot = boxes(THREE, box, material, list.length);
+        list.forEach(([w, h, d, x, y, z], k) => lot.put(k, [x, y, z], [w, h, d]));
+        lot.show(list.length);
+        return lot.mesh;
+    });
+};
+
+/**
+ * The outline of the first so many cells of the open whole (columns from the left, each from the bottom): straight pieces from
+ * corner to corner.
+ *
+ * @param {number} count Cells, 1 to 99.
+ * @returns {number[][]} [[x, y, to x, to y], ...] in cells from the lower left corner
+ */
+export const outline = (count) => {
+    const columns = Math.floor(count / 10);
+    const rest = count % 10;
+    const wide = columns + (rest ? 1 : 0);
+    const tall = columns ? 10 : rest;
+    const pieces = [[0, 0, wide, 0], [0, 0, 0, tall], [wide, 0, wide, rest || tall]];
+    if (columns) {
+        pieces.push([0, 10, columns, 10]);
+    }
+    if (rest) {
+        pieces.push([columns, rest, wide, rest]);
+    }
+    if (rest && columns) {
+        pieces.push([columns, rest, columns, 10]);
+    }
+    return pieces;
+};
+
+/**
+ * The figures round a wheel, one between every two bars: figure k faces the visitor when the wheel has turned k notches.
+ *
+ * @param {Object} THREE three.js.
+ * @returns {Object} THREE.BufferGeometry, its picture ten figures side by side
+ */
+const ringOfFigures = (THREE) => {
+    const W = SIZE.wheel;
+    const [r, half] = [W.radius + 0.002, 0.052];
+    const [points, normals, uvs, index] = [[], [], [], []];
+    for (let k = 0; k < NOTCHES; k++) {
+        const angle = W.face - k * NOTCH;
+        const [out, up] = [[Math.sin(angle), Math.cos(angle)], [Math.cos(angle), -Math.sin(angle)]];
+        [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([x, y]) => {
+            points.push(x * half, out[0] * r + up[0] * y * half, out[1] * r + up[1] * y * half);
+            normals.push(0, ...out);
+            uvs.push((k + 0.5 + x * 0.4) / NOTCHES, (y + 1) / 2);
+        });
+        index.push(4 * k, 4 * k + 1, 4 * k + 2, 4 * k, 4 * k + 2, 4 * k + 3);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geometry.setIndex(index);
+    return geometry;
+};
+
+/**
+ * Build the machine: its middle on the ground at the origin, its front to +z.
+ *
+ * @param {Object} THREE three.js.
+ * @param {Object} options {parent (THREE.Object3D), kit (the toolbox)}
+ * @param {Object} options.parent Where it stands.
+ * @param {Object} options.kit The toolbox.
+ * @returns {Object} {handles, draw(v, seconds, still, hand), dispose()}
+ */
+export const create = (THREE, {parent, kit}) => {
+    const top = new THREE.Group();
+    top.name = 'vrroomsim-numbers-coins';
+    parent.add(top);
+    const kept = [];
+    const keep = (item) => {
+        kept.push(item);
+        return item;
+    };
+    const box = keep(new THREE.BoxGeometry(1, 1, 1));
+    top.add(...cabinet(THREE, kit, box));
+    // Pieces take their colour each for themselves.
+    const white = kit.paint(0xffffff);
+    const figured = (texture) => keep(new THREE.MeshStandardMaterial({map: texture, transparent: true, roughness: 0.6,
+        polygonOffset: true, polygonOffsetFactor: -1}));
+
+    // The wheels: a drum in its colour, ten red bars to push, ten figures.
+    const W = SIZE.wheel;
+    const drum = keep(new THREE.CylinderGeometry(W.radius, W.radius, W.width, 40).rotateZ(Math.PI / 2));
+    const bar = keep(new THREE.CapsuleGeometry(0.015, W.width + 0.01, 4, 10).rotateZ(Math.PI / 2));
+    const ring = keep(ringOfFigures(THREE));
+    const red = new THREE.Color(kit.RED);
+    const lit = red.clone().lerp(new THREE.Color(0xffffff), 0.45);
+    const wheels = WHEELS.map((wheel, i) => {
+        const holder = new THREE.Group();
+        holder.name = wheel.id;
+        holder.position.set(W.x[i], W.y, W.z);
+        top.add(holder);
+        const turner = new THREE.Group();
+        holder.add(turner);
+        const bars = new THREE.InstancedMesh(bar, white, NOTCHES);
+        const at = new THREE.Object3D();
+        for (let k = 0; k < NOTCHES; k++) {
+            const angle = W.face + (0.5 - k) * NOTCH;
+            at.position.set(0, Math.sin(angle) * (W.radius + 0.008), Math.cos(angle) * (W.radius + 0.008));
+            at.updateMatrix();
+            bars.setMatrixAt(k, at.matrix);
+            bars.setColorAt(k, red);
+        }
+        const figures = board(THREE, 1280, 128);
+        keep(figures.texture);
+        figures.paint((c, w, h) => {
+            c.font = 'bold 108px ' + FONT;
+            c.fillStyle = wheel.ink;
+            for (let k = 0; k < NOTCHES; k++) {
+                c.fillText(String(k), (k + 0.5) * w / NOTCHES, h / 2 + 7);
+            }
+        });
+        turner.add(new THREE.Mesh(drum, kit.paint(wheel.colour)), bars, new THREE.Mesh(ring, figured(figures.texture)));
+        return {worth: wheel.worth, holder: holder, turner: turner, bars: bars, glows: false, at: 0};
+    });
+
+    // The rail's figures, 0 to 10.
+    const B = SIZE.bar;
+    const left = -B.length / 2;
+    const along = (amount) => left + amount / MOST * B.length;
+    const scale = board(THREE, 2048, 88);
+    keep(scale.texture);
+    scale.paint((c, w, h) => {
+        const long = w * B.length / 2;
+        const from = (w - long) / 2;
+        c.fillStyle = '#27324a';
+        for (let k = 0; k <= 100; k++) {
+            const whole = k % 10 === 0;
+            c.fillRect(from + long * k / 100 - (whole ? 2 : 1), 0, whole ? 4 : 2, whole ? 24 : 10);
+        }
+        c.font = 'bold 56px ' + FONT;
+        for (let k = 0; k <= 10; k++) {
+            c.fillText(String(k), from + long * k / 10, h - 30);
+        }
+    });
+    const ruler = new THREE.Mesh(keep(new THREE.PlaneGeometry(2, 0.086)), figured(scale.texture));
+    ruler.position.set(0, B.y - 0.084, 0.0865);
+    top.add(ruler);
+
+    // Everything that lies in the bars.
+    const lying = boxes(THREE, box, white, 32);
+    const colours = {pieces: WHEELS.map((wheel) => new THREE.Color(wheel.colour)), dark: new THREE.Color(0x27324a),
+        first: new THREE.Color(kit.A), second: new THREE.Color(kit.B), brass: new THREE.Color(0xd8a53a),
+        pale: new THREE.Color(kit.A).lerp(new THREE.Color(0xffffff), 0.72)};
+    top.add(lying.mesh);
+
+    // The open whole: the squares drawn on it, what is to be matched behind, and its cells.
+    const P = SIZE.pane;
+    const half = P.cell * 5;
+    const lines = board(THREE, 512, 512);
+    keep(lines.texture);
+    lines.paint((c, w) => {
+        c.strokeStyle = 'rgba(60, 50, 30, .4)';
+        c.lineWidth = 2;
+        for (let k = 0; k <= 10; k++) {
+            c.beginPath();
+            c.moveTo(k * w / 10, 0);
+            c.lineTo(k * w / 10, w);
+            c.moveTo(0, k * w / 10);
+            c.lineTo(w, k * w / 10);
+            c.stroke();
+        }
+    });
+    const square = keep(new THREE.PlaneGeometry(1, 1));
+    const lined = keep(new THREE.MeshBasicMaterial({map: lines.texture, transparent: true}));
+    const grids = boxes(THREE, square, lined, 11);
+    const cells = boxes(THREE, box, white, 200);
+    const plates = boxes(THREE, box, kit.paint(WHEELS[0].colour), 10);
+    top.add(cells.mesh, plates.mesh, grids.mesh);
+
+    // The sign: the amount in figures, each in the colour of its wheel.
+    const S = SIZE.sign;
+    const sign = board(THREE, 860, 240);
+    keep(sign.texture);
+    const face = new THREE.Mesh(keep(new THREE.PlaneGeometry(S.wide, S.high)),
+        keep(new THREE.MeshBasicMaterial({map: sign.texture})));
+    face.position.set(P.x - 0.03, S.y, 0.0125);
+    top.add(face);
+    let written = '';
+    const write = (amount) => {
+        const [o, t, h] = digits(amount).map(String);
+        if (written === o + t + h) {
+            return;
+        }
+        written = o + t + h;
+        sign.paint((c, w, high) => {
+            c.fillStyle = '#fffaf0';
+            c.fillRect(0, 0, w, high);
+            c.font = 'bold 200px ' + FONT;
+            const parts = [[o, WHEELS[0].sign], ['.', '#27324a'], [t, WHEELS[1].sign], [h, WHEELS[2].sign]];
+            const wide = parts.map(([text]) => c.measureText(text).width);
+            let x = (w - wide.reduce((sum, one) => sum + one, 0)) / 2;
+            parts.forEach(([text, ink], k) => {
+                c.fillStyle = ink;
+                c.fillText(text, x + wide[k] / 2, high / 2 + 12);
+                x += wide[k];
+            });
+        });
+    };
+
+    // What is shown now: it follows the amount, so that one sees every piece come and go.
+    let shown = null;
+    const flights = new Map();
+    const fused = new Array(10).fill(1);
+    const colour = new THREE.Color();
+
+    /**
+     * Move the picture towards the amount, and send wholes on their way when their number changes: out of the open whole
+     * when it filled up (or back into it, to be broken up), else up from their wheel (or down to it).
+     *
+     * @param {number} amount Hundredths.
+     * @param {number} seconds Since the last time.
+     */
+    const follow = (amount, seconds) => {
+        const before = shown;
+        const away = Math.abs(amount - shown);
+        // A notch of a wheel takes as long whatever it is worth; many at once go faster.
+        const worth = [100, 10, 1].find((one) => away >= one) || 1;
+        const go = PACE.notch * worth * seconds * Math.max(1, away / worth / 3);
+        shown = away <= go ? amount : shown + Math.sign(amount - shown) * go;
+        const [from, to] = [before, shown].map((one) => Math.floor(one / 100 + 1e-9));
+        const filled = away < 100 && Math.abs(amount % 100 - before % 100) > 0.5;
+        for (let k = Math.min(from, to); k < Math.max(from, to); k++) {
+            flights.set(k, {t: 0, comes: to > from, from: filled ? [P.x, P.y, 0.05] : [W.x[0], W.y + W.radius, 0.2],
+                size: filled ? half * 2 / SIZE.whole.side : 0.4});
+        }
+    };
+
+    /**
+     * Lay the wholes: at their places, or on their way.
+     *
+     * @param {number} count How many there are.
+     * @param {number} seconds Since the last time.
+     */
+    const layWholes = (count, seconds) => {
+        const H = SIZE.whole;
+        grids.put(0, [P.x, P.y, 0.0165], [half * 2, half * 2, 1]);
+        let n = 0;
+        for (let k = 0; k < 10; k++) {
+            const home = [H.x + (k % H.row) * (H.side + H.gap), H.y - Math.floor(k / H.row) * (H.side + H.gap + 0.03), 0.025];
+            const flight = flights.get(k);
+            let [at, size] = [home, H.side];
+            if (flight) {
+                flight.t += seconds / PACE.flight;
+                const go = smooth(flight.comes ? flight.t : 1 - flight.t);
+                at = home.map((v, axis) => flight.from[axis] + (v - flight.from[axis]) * go);
+                at[2] += Math.sin(go * Math.PI) * 0.14;
+                size *= flight.size + (1 - flight.size) * go;
+            }
+            if (k < count || (flight && flight.t < 1)) {
+                plates.put(n, at, [size, size, 0.04]);
+                grids.put(n + 1, [at[0], at[1], at[2] + 0.0212], [size, size, 1]);
+                n++;
+            }
+            if (flight && flight.t >= 1) {
+                flights.delete(k);
+            }
+        }
+        plates.show(n);
+        grids.show(n + 1);
+    };
+
+    /**
+     * Fill the open whole: ten cells grow together into a column.
+     *
+     * @param {number} rest Hundredths in it (0 to 100, also between two).
+     * @param {number} target What is to be matched, when it is less than a whole (else 0): it shows behind.
+     * @param {number} seconds Since the last time.
+     */
+    const fill = (rest, target, seconds) => {
+        const middle = (k, z) => [P.x - half + (Math.floor(k / 10) + 0.5) * P.cell, P.y - half + (k % 10 + 0.5) * P.cell, z];
+        let n = 0;
+        for (let k = 0; k < target; k++) {
+            cells.put(n++, middle(k, 0.0165), [P.cell * 0.96, P.cell * 0.96, 0.004], colours.pale);
+        }
+        for (let column = 0; column < 10; column++) {
+            fused[column] = rest >= (column + 1) * 10 - 1e-6 ? Math.min(1, fused[column] + seconds / PACE.fuse) : 0;
+        }
+        for (let k = 0; k < Math.min(100, Math.ceil(rest - 1e-6)); k++) {
+            const together = smooth(fused[Math.floor(k / 10)]);
+            const grown = Math.min(1, rest - k);
+            cells.put(n++, middle(k, 0.036), [P.cell * (0.8 + 0.14 * together) * grown, P.cell * (0.8 + 0.2 * together) * grown,
+                0.036], colour.copy(colours.pieces[2]).lerp(colours.pieces[1], together));
+        }
+        cells.show(n);
+    };
+
+    /**
+     * Lay the bars: the amount in its pieces, what is to be matched over it, a line where that ends, a pin at the start. What
+     * is to be matched and less than a whole is too short to be read off the bar: it stands round its cells in the open whole.
+     *
+     * @param {Object} v {start, first, target}, clean
+     */
+    const layBars = (v) => {
+        const ones = Math.floor(shown / 100 + 1e-9) * 100;
+        const tenths = Math.floor(shown / 10 + 1e-9) * 10;
+        let n = 0;
+        const piece = (from, to, y, ink) => {
+            if (to - from > 1e-3) {
+                lying.put(n++, [along((from + to) / 2), y, 0.03], [(to - from) / MOST * B.length, B.high, 0.05], ink);
+            }
+        };
+        piece(0, ones, B.y, colours.pieces[0]);
+        piece(ones, tenths, B.y, colours.pieces[1]);
+        piece(tenths, shown, B.y, colours.pieces[2]);
+        piece(0, v.first, B.second, colours.first);
+        piece(v.first, v.target, B.second, colours.second);
+        for (let k = 100; k <= ones; k += 100) {
+            lying.put(n++, [along(k), B.y, 0.031], [0.004, B.high * 1.02, 0.053], colours.dark);
+        }
+        if (v.target) {
+            lying.put(n++, [along(v.target), (B.y + B.second) / 2, 0.06], [0.008, B.second - B.y + B.high + 0.02, 0.012],
+                colours.dark);
+        }
+        if (v.start) {
+            lying.put(n++, [along(v.start), B.y, 0.035], [0.012, B.high + 0.04, 0.066], colours.brass);
+        }
+        (v.target && v.target < 100 ? outline(v.target) : []).forEach(([x, y, tox, toy]) => {
+            lying.put(n++, [P.x - half + (x + tox) / 2 * P.cell, P.y - half + (y + toy) / 2 * P.cell, 0.06],
+                [(tox - x) * P.cell + 0.011, (toy - y) * P.cell + 0.011, 0.012], colours.first);
+        });
+        lying.show(n);
+    };
+
+    return {
+        /** Each wheel turns the one amount by its worth a notch, without end; its front goes up for more. */
+        handles: wheels.map((wheel) => ({param: 'amount', object: wheel.holder, kind: 'turn', axis: [-1, 0, 0], step: wheel.worth,
+            travel: NOTCH})),
+
+        /**
+         * Show these values.
+         *
+         * @param {Object} v {amount, start, first, second} in hundredths
+         * @param {number} seconds Since the last frame.
+         * @param {boolean} still No motion: everything at its place at once.
+         * @param {Object} hand {held, over (a handle's object or null), drag (part of a notch the hand is on)}
+         */
+        draw(v, seconds = 0, still = false, hand = {}) {
+            const amount = clean(v.amount);
+            const first = clean(v.first);
+            const target = clean(first + clean(v.second));
+            const dt = Math.max(0, Math.min(0.1, Number(seconds) || 0));
+            if (still || shown === null) {
+                shown = amount;
+                flights.clear();
+                fused.fill(1);
+            } else {
+                follow(amount, dt);
+            }
+            const figures = digits(amount);
+            wheels.forEach((wheel, i) => {
+                const held = hand.held === wheel.holder;
+                const drag = held ? Math.max(-0.5, Math.min(0.5, Number(hand.drag) || 0)) : 0;
+                const goal = nearest(wheel.at, figures[i]) + drag;
+                const most = still ? Infinity : Math.max(PACE.wheel, Math.abs(goal - wheel.at) * PACE.wheel) * dt;
+                wheel.at += Math.max(-most, Math.min(most, goal - wheel.at));
+                wheel.turner.rotation.x = -wheel.at * NOTCH;
+                const glows = held || (!hand.held && hand.over === wheel.holder);
+                if (glows !== wheel.glows) {
+                    wheel.glows = glows;
+                    for (let k = 0; k < NOTCHES; k++) {
+                        wheel.bars.setColorAt(k, glows ? lit : red);
+                    }
+                    wheel.bars.instanceColor.needsUpdate = true;
+                }
+            });
+            const count = Math.min(10, Math.floor(shown / 100 + 1e-9));
+            layWholes(count, dt);
+            fill(shown - count * 100, target < 100 ? target : 0, dt);
+            layBars({start: clean(v.start), first: first, target: target});
+            write(amount);
+        },
+
+        /** Release everything. */
+        dispose() {
+            parent.remove(top);
+            top.traverse((o) => o.isInstancedMesh && o.dispose());
+            kept.forEach((item) => item.dispose());
+            kit.free(top);
+        },
+    };
+};

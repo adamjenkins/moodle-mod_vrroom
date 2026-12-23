@@ -840,6 +840,8 @@ final class scene_validator {
             if (
                 array_key_exists('package', $item) || !is_string($item['builtin'])
                     || preg_match(\mod_vrroom\local\sim\registry::NAME_PATTERN, $item['builtin']) !== 1
+                    || (array_key_exists('variant', $item) && (!is_string($item['variant'])
+                        || preg_match(\mod_vrroom\local\sim\registry::NAME_PATTERN, $item['variant']) !== 1))
             ) {
                 $errors[] = get_string('scenecheck_builtin_name_simulation_module', 'mod_vrroom', $where);
             }
