@@ -42,7 +42,7 @@ export const ROUND_ACTS = Object.freeze({
 });
 
 /** How far somebody who bends leans forwards (radians) and goes down in the knees (m), and how far one leans over a table. */
-const LOW = Object.freeze({lean: 0.7, drop: 0.25, table: 0.2});
+const LOW = Object.freeze({lean: 0.9, drop: 0.32, table: 0.2});
 
 /** The furthest a wrist goes from its shoulder (m): the arm is 0.515 long, and its elbow stays a little bent. */
 const REACH = 0.484;
@@ -245,7 +245,7 @@ const bend = (frame, elapsed, options) => {
     const over = 1.4 + 0.15 * vary(options, 2);
     const closed = ease(t, 1.7, 2.3) * (1 - ease(t, end - 1.1, end - 0.4));
     const stir = Math.sin(2 * Math.PI * t / 1.7);
-    frame.hands[lead] = handTo(options, lead, {at: [-0.06 + 0.02 * vary(options, 3), -0.42 + 0.01 * stir, -0.2],
+    frame.hands[lead] = handTo(options, lead, {at: [-0.06 + 0.02 * vary(options, 3), -0.46 + 0.01 * stir, -0.12],
         pole: [0.6, -0.1, 1], up: -0.7, grip: 0.1 + 0.6 * closed, inward: 0.2}, [0.05, -0.4, -0.26], there(t, end, over));
     frame.hands[1 - lead] = handTo(options, 1 - lead, {at: [0.01, -0.41, -0.14], pole: [1, -0.1, 0.8], up: -0.55, grip: 0,
         inward: 0}, [0.07, -0.43, -0.13], there(t, end, over, 0.1));

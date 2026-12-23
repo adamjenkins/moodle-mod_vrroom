@@ -227,7 +227,7 @@ test('who bends goes down to a thing on the floor, body and all, and stands up a
     avatar.gesture('bend', {seed: 0.3});
     run(ROUND_ACTS.bend.ms / 2);
     const lowest = Math.min(...hands().map((p) => p[1]));
-    assert.ok(lowest < 0.5, `the hand is ${lowest.toFixed(2)} m over the floor`);
+    assert.ok(lowest < 0.36, `the hand is ${lowest.toFixed(2)} m over the floor`);
     run(ROUND_ACTS.bend.ms / 2 + 300);
     hands().forEach((p, side) => assert.ok(apart(p, before[side]) < 0.05, 'upright again'));
     const wipe = gestureFrame('wipe', ROUND_ACTS.wipe.ms / 2, {});
