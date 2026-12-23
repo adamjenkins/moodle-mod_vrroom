@@ -2520,6 +2520,44 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
     padding: 0 0.5rem;
 }
 
+/* Touch screens: every button on the stage is as big as a finger needs, the cross too; what is drawn on it stays as it was. */
+@media (pointer: coarse) {
+    .vrroom-stage button.btn,
+    .vrroom-stage .vrroom-npc-bubble .vrroom-npc-close,
+    .vrroom-stage .btn-close {
+        box-sizing: border-box;
+        min-width: 44px;
+        min-height: 44px;
+    }
+
+    .vrroom-stage .vrroom-npc-bubble .vrroom-npc-close {
+        top: 0;
+        right: 0;
+    }
+
+    .vrroom-stage .vrroom-announcement-close {
+        top: 0;
+        right: 0;
+    }
+
+    /* A notice stays as low as its words are. */
+    .vrroom-stage .vrroom-notice .btn-close {
+        margin: -0.5rem -0.75rem -0.5rem 0;
+    }
+
+    .vrroom-stage .vrroom-npc-name {
+        margin-right: 2.25rem;
+    }
+
+    .vrroom-stage .vrroom-npc-waiting .vrroom-npc-name {
+        margin-right: 4.75rem;
+    }
+
+    .vrroom-stage .vrroom-npc-waitsign {
+        right: 3.25rem;
+    }
+}
+
 /* The outside view (selfview.js): no reticle; a pressed button on the seated bar (Point) in the toolbar's active amber. */
 .vrroom-selfview .vrroom-crosshair {
     display: none;

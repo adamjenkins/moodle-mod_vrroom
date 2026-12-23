@@ -132,6 +132,12 @@ const GOAL_MET = 4000;
 export const TALK_HINT = 'talkhint';
 /** @var {number} The bubble's point keeps this far from its corners (px). */
 const TAIL_IN = 20;
+
+/** @var {number} Whoever is not seen has the bubble's point on their side from this far off the middle of the view on (degrees). */
+const TAIL_TURN = 15;
+
+/** @var {number} How often (ms) it is looked whether a wall hides the one who speaks. */
+const SEEN_EVERY = 250;
 /** @var {number} Seconds a visitor must stay near before the character turns its body to them. */
 const TURN_AFTER = 1;
 /** @var {number} Height (m) of a standing character's head above its floor. */
@@ -984,6 +990,23 @@ export const tailSide = (head, box) => {
 };
 
 /**
+ * Where a bubble's point goes for somebody who is not seen (behind a wall, or out of the picture): to the side they are on, unless
+ * that would point at somebody else.
+ *
+ * @param {number} turn How far to the right of the view's middle they are (degrees; to the left below 0).
+ * @param {Object} box {left, top, width, height} The bubble.
+ * @param {Object[]} heads {x, y} The middles of the other heads that are seen.
+ * @returns {Object|null} As tailSide(), or null for none
+ */
+export const tailAway = (turn, box, heads) => {
+    const isRight = turn > 0;
+    const isThere = heads.some((head) => (isRight ? head.x > box.left + box.width : head.x < box.left)
+        && head.y > box.top - TAIL_IN && head.y < box.top + box.height + TAIL_IN);
+    return Math.abs(turn) < TAIL_TURN || isThere ? null
+        : {side: isRight ? 'right' : 'left', left: isRight ? box.width : 0, top: box.height / 2};
+};
+
+/**
  * Show or hide a character's name tag (hidden while its speech bubble is open: the bubble's title names them; and always
  * for one the teacher gave none, nametag: false: the bubble and the list view name them still).
  *
@@ -1098,6 +1121,7 @@ export const bubbleCovers = (at, size, box) => box.right > box.left && box.botto
  *     item <id>"), hint(text, dismissed) (optional: the room's own notice while a talk goes on, '' takes it away;
  *     dismissed() when the visitor closes it), item(itemid) (optional: {name, text, icon} of an item, for its card beside the
  *     bubble), canLead() (optional: whether characters may lead someone in this room now), canStand(point) (optional),
+ *     seesPast(from, to) (optional: whether no wall is between two points),
  *     sees(at) (optional: whether somebody whose feet are there is worth drawing; without it everybody is), passed (optional: a
  *     Set of who has said their line in passing, for the whole visit), watched() (optional: whether the visitor sees the room
  *     now; without it they do),
@@ -5238,17 +5262,70 @@ export const createCharacters = (THREE, env) => {
 
     const way = env.stage ? createWay(env.stage) : null;
 
+    // Whether the one who speaks is seen: {person, at (ms), is}.
+    let sight = null;
+
     /**
-     * Point the bubble at the head of the one who speaks: from its edge nearest to them.
+     * Whether somebody's head is in the picture with no wall before it.
+     *
+     * @param {Object} person The character.
+     * @returns {boolean}
+     */
+    const isInPicture = (person) => {
+        const eye = [person.at[0], eyeOf(person.at, person.seated), person.at[2]];
+        corner.set(...eye).project(viewing());
+        if (corner.z > 1 || Math.abs(corner.x) > 1 || Math.abs(corner.y) > 1) {
+            return false;
+        }
+        if (!sight || sight.person !== person || moment - sight.at >= SEEN_EVERY) {
+            const from = viewing().getWorldPosition(new THREE.Vector3());
+            sight = {person: person, at: moment, is: typeof env.seesPast !== 'function' || env.seesPast(from.toArray(), eye)};
+        }
+        return sight.is;
+    };
+
+    /**
+     * How far to the right of the view's middle somebody is.
+     *
+     * @param {Object} person The character.
+     * @returns {number} Degrees, below 0 to the left.
+     */
+    const turnTo = (person) => {
+        const look = viewing().getWorldDirection(new THREE.Vector3());
+        const from = viewing().getWorldPosition(new THREE.Vector3());
+        const [x, z] = [person.at[0] - from.x, person.at[2] - from.z];
+        return Math.atan2(z * look.x - x * look.z, x * look.x + z * look.z) * 180 / Math.PI;
+    };
+
+    /**
+     * The heads of the others in the picture, where they are seen.
+     *
+     * @param {Object} person All but this character's.
+     * @returns {Object[]} {x, y} each, in what the bubble is positioned in
+     */
+    const otherHeads = (person) => {
+        const rect = env.canvas.getBoundingClientRect();
+        const stage = (bubble.offsetParent || env.stage).getBoundingClientRect();
+        return people.filter((q) => q !== person && isThere(q)).map((q) => corner.set(q.at[0], eyeOf(q.at, q.seated), q.at[2])
+            .project(viewing()).clone()).filter((p) => p.z <= 1 && Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1)
+            .map((p) => ({x: rect.left - stage.left + (p.x + 1) / 2 * rect.width,
+                y: rect.top - stage.top + (1 - p.y) / 2 * rect.height}));
+    };
+
+    /**
+     * Point the bubble at the head of the one who speaks: from its edge nearest to them. Whoever is not seen is only on one side.
      *
      * @param {Object} put putBy()'s.
+     * @param {Object} person The one who speaks.
      */
-    const pointTail = (put) => {
+    const pointTail = (put, person) => {
         const {at, face} = put;
         const w = bubble.offsetWidth;
         const h = bubble.offsetHeight;
-        const to = face ? tailSide({x: (face.left + face.right) / 2, y: (face.top + face.bottom) / 2},
-            {left: at.left - w / 2, top: at.top - h, width: w, height: h}) : null;
+        const box = {left: at.left - w / 2, top: at.top - h, width: w, height: h};
+        const to = face && isInPicture(person)
+            ? tailSide({x: (face.left + face.right) / 2, y: (face.top + face.bottom) / 2}, box)
+            : tailAway(turnTo(person), box, otherHeads(person));
         tail.classList.toggle('d-none', !to);
         if (to) {
             tail.dataset.side = to.side;
@@ -5927,7 +6004,7 @@ export const createCharacters = (THREE, env) => {
                 talkbody = put.body ? [put.body] : [];
                 way.make(text.textContent, put.body, {left: put.at.left - bubble.offsetWidth / 2,
                     right: put.at.left + bubble.offsetWidth / 2, bottom: put.at.top});
-                pointTail(put);
+                pointTail(put, open.person);
             }
             aside.tick(nowms);
             if (aside.speaker()) {

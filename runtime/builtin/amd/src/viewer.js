@@ -3230,6 +3230,7 @@ const run = (p) => { // eslint-disable-line complexity
     const eyepoint = new THREE.Vector3();
     const characters = createCharacters(THREE, {
         passed: passedby.get(session),
+        seesPast: (from, to) => seesPast(from, to),
         // Whether the visitor is in the room and sees it: a line in passing is said once.
         watched: () => !unseen.waits() && isSeen(),
         // Whether somebody on a round is worth drawing (rounds.js SIGHT). In a headset everybody is who is not behind one's back:
