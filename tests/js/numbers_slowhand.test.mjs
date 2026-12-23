@@ -45,7 +45,15 @@ for (const variant of VARIANTS) {
         const {PARAMS} = machine;
         const count = run(THREE, machine, new THREE.Group()).handles.length;
         assert.ok(count > 0);
-        for (let k = 0; k < count; k++) {
+        // The ribbon's roll once with each wheel: the larger the wheel, the longer the way between two stops.
+        const tries = Array.from({length: count}, (_, k) => ({k}));
+        const sizeat = variant === 'ribbons' ? PARAMS.findIndex((q) => q.id === 'size') : -1;
+        if (sizeat >= 0) {
+            const {handles} = run(THREE, machine, new THREE.Group());
+            const k = usable(handles, PARAMS).findIndex((handle) => handle.param === 'roll');
+            tries.push(...[0, 2, 3].map((size) => ({k, size})));
+        }
+        for (const {k, size} of tries) {
             const stand = new THREE.Group();
             const works = run(THREE, machine, stand);
             const handles = usable(works.handles, PARAMS);
@@ -57,6 +65,9 @@ for (const variant of VARIANTS) {
             const partat = PARAMS.findIndex((q) => q.id === 'part');
             if (partat >= 0 && ['roll', 'size', 'length'].includes(p.id)) {
                 values[partat] = 1;
+            }
+            if (size !== undefined) {
+                values[sizeat] = size;
             }
             const [from, to] = isEndless(handle) ? [values[handle.index], values[handle.index] + 3 * handle.step] : [on(0.25), on(0.75)];
             values[handle.index] = from;
@@ -97,7 +108,10 @@ for (const variant of VARIANTS) {
             const step = isEndless(handle) ? Math.abs(handle.step) : p.step;
             assert.ok(Math.abs(held - to) <= step * 0.6, `${p.id}: brought to ${to}, but it is at ${held}`);
             holds.drop(1);
-            assert.ok(Math.abs(values[handle.index] - to) <= step * 1.01, `${p.id}: let go at ${to}, it stands at ${values[handle.index]}`);
+            // Where it may rest: at the stop nearest to the hand, if it has stops of its own.
+            const {rests} = handle;
+            const off = Array.isArray(rests) && rests.length ? Math.min(...rests.map((x) => Math.abs(x - held))) : 0;
+            assert.ok(Math.abs(values[handle.index] - to) <= off + step * 1.01, `${p.id}: let go at ${to}, it stands at ${values[handle.index]}`);
         }
     });
 }

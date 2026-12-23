@@ -251,3 +251,27 @@ test('the wheel comes to rest after a whole piece or at the end of the ribbon, n
         }
     }
 });
+
+test('A step of the roll\'s slider goes on to the next whole piece, or to the ribbon\'s end', () => {
+    const step = (values, by) => {
+        const now = {...start, part: 1, length: 3, size: 1, ...values};
+        return limit({...now, roll: now.roll + by / 8}, now).roll;
+    };
+    assert.equal(step({roll: 2.75}, 1), 3);
+    assert.equal(step({roll: 3}, -1), 2.75);
+    assert.equal(step({roll: 1, size: 3}, 1), 2);
+    assert.equal(step({roll: 1, size: 3}, -1), 0);
+    // The wheel does not fit: the last stop is the ribbon's end.
+    assert.equal(step({roll: 1.5, length: 1.75, size: 2}, 1), 1.75);
+    assert.equal(step({roll: 1.75, length: 1.75, size: 2}, -1), 1.5);
+    // The smallest wheel has a piece at every step.
+    assert.equal(step({roll: 1, size: 0}, 1), 1.125);
+});
+
+test('A job puts the roll anywhere, and a hand on its way is not moved on', () => {
+    const now = {...start, part: 1, length: 3, size: 1, roll: 0};
+    assert.equal(limit({...now, roll: 2.875}, now).roll, 2.875);
+    assert.equal(limit({...now, part: 0, roll: 0.125}, now).roll, 0.125);
+    assert.equal(limit({...now, roll: 0.125}).roll, 0.125);
+    assert.equal(limit({...now, roll: 0.125}, {...now, roll: 0.12}).roll, 0.125);
+});

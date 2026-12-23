@@ -133,6 +133,41 @@ const rested = (x, before) => {
 const round = (v) => ROUNDS[Math.max(0, Math.min(ROUNDS.length - 1, Math.round(v.size)))];
 
 /**
+ * Where the wheel comes to rest: after every whole piece, and at the ribbon's end. In the middle of a piece it would look as
+ * good as done, and the sign would give no answer. The last comes first: from halfway the wheel goes on, not back.
+ *
+ * @param {Object} v The values.
+ * @returns {number[]}
+ */
+const stops = (v) => {
+    const way = round(v);
+    const end = Math.ceil(clean(v.length * EIGHTHS)) / EIGHTHS;
+    const whole = Math.floor(end / way + 1e-6);
+    return [end, ...Array.from({length: whole + 1}, (_, k) => (whole - k) * way)];
+};
+
+/**
+ * Where the roll goes when its slider or a key moves it by one step: from a stop on to the next one that way. Hands and jobs come
+ * the same way (limit()), so anything else is left as it is: a hand's place, a longer jump, a change of more than the roll.
+ *
+ * @param {Object} v The values asked for.
+ * @param {Object|undefined} before The values before.
+ * @returns {number}
+ */
+const stepped = (v, before) => {
+    if (!before || Math.abs(Math.abs(v.roll - before.roll) * EIGHTHS - 1) > 1e-9
+            || PARAMS.some(({id}) => id !== 'roll' && v[id] !== before[id])) {
+        return v.roll;
+    }
+    const all = stops(v);
+    const on = all.filter((x) => (v.roll > before.roll ? x >= v.roll : x <= v.roll));
+    if (!all.includes(before.roll) || !on.length) {
+        return v.roll;
+    }
+    return v.roll > before.roll ? Math.min(...on) : Math.max(...on);
+};
+
+/**
  * The wheel stops at the ribbon's end, and a ribbon made shorter takes it along. A wheel that is exchanged starts at 0
  * again: the pieces are there to be rolled, not to jump.
  *
@@ -154,21 +189,7 @@ export const limit = (wanted, before) => {
         return Object.assign({}, v, {roll: 0});
     }
     const end = Math.ceil(clean(v.length * EIGHTHS)) / EIGHTHS;
-    return v.roll > end ? Object.assign({}, v, {roll: end}) : v;
-};
-
-/**
- * Where the wheel comes to rest: after every whole piece, and at the ribbon's end. In the middle of a piece it would look as
- * good as done, and the sign would give no answer. The last comes first: from halfway the wheel goes on, not back.
- *
- * @param {Object} v The values.
- * @returns {number[]}
- */
-const stops = (v) => {
-    const way = round(v);
-    const end = Math.ceil(clean(v.length * EIGHTHS)) / EIGHTHS;
-    const whole = Math.floor(end / way + 1e-6);
-    return [end, ...Array.from({length: whole + 1}, (_, k) => (whole - k) * way)];
+    return Object.assign({}, v, {roll: Math.min(end, stepped(v, before))});
 };
 
 /**
