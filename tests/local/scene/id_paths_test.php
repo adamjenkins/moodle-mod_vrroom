@@ -257,4 +257,23 @@ final class id_paths_test extends \basic_testcase {
         $renamed = id_paths::map($graph, id_paths::GRAPH, ['role' => fn($id) => 'new_' . $id]);
         $this->assertSame('new_box', $rule($renamed)['on']['id']);
     }
+
+    /**
+     * A person's goal lists and last lines name lines of their own conversation, whose ids an import never changes: with
+     * every id renamed they stay as they are.
+     */
+    public function test_goal_lists_stay(): void {
+        $ai = [
+            'enabled' => true,
+            'goals' => [['id' => 'g1', 'text' => 'Asks where the box is'], ['id' => 'g2', 'text' => 'Waves', 'opening' => 'l2']],
+            'closing' => [['text' => 'In the yard.', 'opening' => 'l2']],
+        ];
+        $scene = ['characters' => [['id' => 'l2', 'ai' => $ai,
+            'dialogue' => ['start' => 'l2', 'lines' => ['l2' => ['text' => 'Hello.', 'point' => 'box']]]]]];
+        $kinds = array_fill_keys(self::all_kinds(id_paths::SCENE), fn($id) => self::renamed($id));
+        $renamed = id_paths::map($scene, id_paths::SCENE, $kinds);
+        $this->assertSame('renamed-box', $renamed['characters'][0]['dialogue']['lines']['l2']['point']);
+        $this->assertArrayHasKey('l2', $renamed['characters'][0]['dialogue']['lines']);
+        $this->assertSame($ai, $renamed['characters'][0]['ai']);
+    }
 }

@@ -746,6 +746,8 @@ final class host_test extends \advanced_testcase {
             ['name' => 'voice', 'type' => 'select', 'label' => 'Voice', 'options' => ['a' => 'Alto', 'b' => 'Bass'],
                 'default' => 'b'],
             ['name' => 'opening', 'type' => 'textarea', 'label' => '<b>Opening</b>'],
+            ['name' => 'goals', 'type' => 'goals', 'label' => 'Goals', 'max' => 99, 'maxlength' => 120, 'default' => 'x'],
+            ['name' => 'few', 'type' => 'goals', 'max' => 0, 'maxlength' => 5000],
             ['name' => 'Bad Name', 'type' => 'text'],
             ['name' => 'colour', 'type' => 'colour'],
             ['name' => 'empty', 'type' => 'select', 'options' => []],
@@ -753,8 +755,11 @@ final class host_test extends \advanced_testcase {
         $cards = host::editor_cards();
         $this->assertCount(1, $cards);
         $this->assertSame('test', $cards[0]['key']);
-        $this->assertSame(['enabled', 'effort', 'voice', 'opening'], array_column($cards[0]['fields'], 'name'));
-        [$enabled, $effort, $voice, $opening] = $cards[0]['fields'];
+        $this->assertSame(
+            ['enabled', 'effort', 'voice', 'opening', 'goals', 'few'],
+            array_column($cards[0]['fields'], 'name')
+        );
+        [$enabled, $effort, $voice, $opening, $goals, $few] = $cards[0]['fields'];
         $this->assertTrue($enabled['default']);
         $this->assertSame(0, $effort['default']);
         $this->assertSame(50, $effort['max']);
@@ -762,6 +767,12 @@ final class host_test extends \advanced_testcase {
         $this->assertSame([['value' => 'a', 'label' => 'Alto'], ['value' => 'b', 'label' => 'Bass']], $voice['options']);
         $this->assertSame('Opening', $opening['label']);
         $this->assertSame(1000, $opening['maxlength']);
+        $this->assertSame(
+            ['name' => 'goals', 'type' => 'goals', 'label' => 'Goals', 'help' => '', 'max' => 20, 'maxlength' => 120,
+                'default' => []],
+            $goals
+        );
+        $this->assertSame([1, 1000], [$few['max'], $few['maxlength']]);
 
         host::set_brains_for_testing(['test' => [new test_brain(), false]]);
         $this->assertSame([], host::editor_cards(), 'switched off, no card');
@@ -820,5 +831,71 @@ final class host_test extends \advanced_testcase {
 
         host::set_brains_for_testing(['test' => [new test_brain(), false]]);
         $this->assertFalse($navigation()->find('vrroomcharacter_test_page', \navigation_node::TYPE_SETTING), 'switched off');
+    }
+
+    /**
+     * A brain's message on the activity page is for those who may see the reports: a teacher gets it, a student never does.
+     * No message, a brain switched off and a brain that throws give none.
+     */
+    public function test_activity_notices(): void {
+        $fx = $this->setup_activity(self::character());
+        $teacher = $this->getDataGenerator()->create_and_enrol($fx->course, 'editingteacher');
+        test_brain::$notice = '<a href="#">Two goals look hard to reach</a>';
+
+        $this->setUser($teacher);
+        $this->assertSame([test_brain::$notice], host::activity_notices($fx->cm));
+        $this->setUser($fx->student);
+        $this->assertSame([], host::activity_notices($fx->cm), 'a student sees it');
+
+        $this->setUser($teacher);
+        $failing = new class extends test_brain {
+            /**
+             * Always fails.
+             *
+             * @param \cm_info $cm the activity
+             * @return string
+             */
+            public function activity_notice(\cm_info $cm): string {
+                throw new \coding_exception('notice fails');
+            }
+        };
+        host::set_brains_for_testing(['failing' => $failing, 'test' => new test_brain()]);
+        $this->assertSame([test_brain::$notice], host::activity_notices($fx->cm), 'the others still show');
+        $this->assertDebuggingCalled();
+        host::set_brains_for_testing(['test' => [new test_brain(), false]]);
+        $this->assertSame([], host::activity_notices($fx->cm), 'switched off');
+        host::set_brains_for_testing(['test' => new test_brain()]);
+        test_brain::$notice = '';
+        $this->assertSame([], host::activity_notices($fx->cm), 'nothing to say');
+    }
+
+    /**
+     * Goals and last lines are kept in the room as they are, and never reach the viewer: also not from the key of a brain
+     * that is not installed here, which is otherwise left alone.
+     */
+    public function test_goals_are_kept_and_never_sent(): void {
+        $lists = [
+            'goals' => [
+                ['id' => 'g1', 'text' => 'Asks about the tray'],
+                ['id' => 'g2', 'text' => 'Says thanks', 'optional' => true, 'opening' => 'hello'],
+            ],
+            'closing' => [['text' => 'The key is under the mat.', 'opening' => 'hello']],
+        ];
+        $character = self::character([
+            'test' => ['enabled' => true] + $lists,
+            'elsewhere' => ['enabled' => true] + $lists,
+        ]);
+        $fx = $this->setup_activity($character);
+        $scene = instance_manager::get_scenes((int)$fx->vrroom->id)[0];
+        $this->assertSame($lists['goals'], $scene['characters'][0]['test']['goals']);
+        $this->assertSame($lists['closing'], $scene['characters'][0]['elsewhere']['closing']);
+        $this->assertSame([], host::validate_character($character, 'characters[0]'));
+
+        $sent = $this->launched_character($fx);
+        $this->assertArrayNotHasKey('test', $sent);
+        $this->assertSame(['enabled' => true], $sent['elsewhere']);
+        $json = json_encode($sent);
+        $this->assertStringNotContainsString('Asks about the tray', $json);
+        $this->assertStringNotContainsString('under the mat', $json);
     }
 }
