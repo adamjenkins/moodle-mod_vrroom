@@ -523,6 +523,13 @@ const BODIES = {
     broad: {radius: 0.225, length: 0.26},
 };
 
+/**
+ * @var {Object} A bend by a gesture's frame (gestureFrame()'s lean and drop): the most it leans (radians) and lowers the
+ *     hips (m), and how far the hips go back as the trunk goes forwards (a share of how far the trunk's top does), so
+ *     that the weight stays over the feet; seated, how much further than SIT_LEAN it leans the spine (radians).
+ */
+const BEND = Object.freeze({lean: 0.9, drop: 0.32, back: 0.3, seated: 0.2});
+
 /** How fast a seat is taken and left (s for the whole blend). */
 const SIT_BLEND = 0.3;
 
@@ -3272,6 +3279,9 @@ export const createAvatar = (THREE, appearance, options) => {
     let gesture = null;
     // The gestures given up for another, or ended early, still fading: as gesture, with left (when) and over (ms).
     let leaving = [];
+    // The bend of the gestures now (bentHead()): {lean (radians), centre ([x, y, z], the trunk's middle standing), base
+    // ([x, z], what the feet stand under), give (radians: how much further a seated spine leans)} or null.
+    let bent = null;
     // A move being played (avatarmotion MOVES) {name, start}, this frame of it, where it started
     // {x, z, yaw} and the elbow poles its (or a gesture's) hands ask for.
     let dance = null;
@@ -5546,6 +5556,65 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
+     * The head pose with the gestures' bend (a frame's lean and drop): the trunk and the head forwards about the hips and,
+     * standing, the hips down and a little back, over the feet; the steps and the floor are still measured from the pose
+     * given, so the feet stay and the knees bend. Seated only the lean, about the seat. Not for a head in a headset (the
+     * person's own), nor flying, dancing or acting. Sets bent for the rest of the frame.
+     *
+     * @param {number[]} h Head pose [x, y, z, qx, qy, qz, qw].
+     * @returns {number[]} Head pose to draw.
+     */
+    function bentHead(h) {
+        bent = null;
+        const immersive = lastmode === 'vr' || lastmode === 'mr' || lastmode === 'ar';
+        const playing = immersive || dance || action || flying || flyweight > 0 ? [] : gesturesNow(now());
+        const sum = {lean: 0, drop: 0};
+        playing.forEach((g) => {
+            const frame = MOTION.gestureFrame(g.gesture.name, g.elapsed, g.gesture.options);
+            sum.lean += (Number(frame.lean) || 0) * frame.weight * g.left;
+            sum.drop += (Number(frame.drop) || 0) * frame.weight * g.left;
+        });
+        const lean = Math.max(-BEND.lean, Math.min(BEND.lean, sum.lean));
+        const drop = Math.max(0, Math.min(BEND.drop, sum.drop));
+        if (!lean && !drop) {
+            return h;
+        }
+        const sat = seatweight * seatweight * (3 - 2 * seatweight);
+        const spec = BODIES[bodyshape] || BODIES.capsule;
+        const half = spec.length / 2 + spec.radius;
+        quaternion.set(h[3], h[4], h[5], h[6]).normalize();
+        forward.set(0, 0, -1).applyQuaternion(quaternion);
+        const facing = (Math.hypot(forward.x, forward.z) > MIN_YAW_LENGTH ? Math.atan2(-forward.x, -forward.z) : yaw) + travelturn;
+        // Standing: how high up the trunk's axis from the hips a point is → where it is, bent.
+        const hips = [h[0], h[1] - bodydrop - half - drop, h[2]];
+        const back = BEND.back * 2 * half * Math.sin(lean);
+        const along = (up) => {
+            const at = torsoFrame([0, up, 0], 0, lean);
+            return bodyPoint(hips, facing, [at[0], at[1], at[2] + back]);
+        };
+        let to = along(half + bodydrop);
+        let shown = lean;
+        if (sat > 0 && lastseat) {
+            const pivot = lastseat.position;
+            const c = Math.cos(lastseat.yaw);
+            const sn = Math.sin(lastseat.yaw);
+            const dx = h[0] - pivot[0];
+            const dz = h[2] - pivot[2];
+            const ahead = dx * sn + dz * c;
+            // No further than the seated spine leans: beyond it the neck would draw the hips off the seat.
+            const most = SIT_LEAN + Math.min(BEND.seated, Math.abs(lean));
+            const leans = Math.atan2(-ahead, Math.max(0.2, h[1] - pivot[1]));
+            const more = Math.max(Math.min(0, -most - leans), Math.min(Math.max(0, most - leans), lean));
+            const over = torsoFrame([dx * c - dz * sn, h[1] - pivot[1], ahead], 0, more);
+            shown += (more - lean) * sat;
+            const seated = bodyPoint(pivot, lastseat.yaw, over);
+            to = to.map((v, i) => v + (seated[i] - v) * sat);
+        }
+        bent = {lean: shown, centre: along(half), base: [h[0], h[2]], give: Math.min(BEND.seated, Math.abs(lean))};
+        return [to[0], to[1], to[2], h[3], h[4], h[5], h[6]];
+    }
+
+    /**
      * Give up the gesture playing now: it fades from wherever it is (LET_GO_MS; a point lowers its arm over
      * MOTION.POINT_OUT.down) under whatever comes next, never a snap.
      */
@@ -5894,11 +5963,13 @@ export const createAvatar = (THREE, appearance, options) => {
         if (talks > 0) {
             reaches.push({target: MOTION.talkFrame(at, motionseed).hand, weight: 0.8 * talks, arc: 0});
         }
-        const shoulder = shoulderPoint(BODIES[bodyshape] || BODIES.capsule, 0);
+        // Where the shoulder is in the body's frame, leaned with the trunk while a gesture bends it.
+        const own = shoulderPoint(BODIES[bodyshape] || BODIES.capsule, 0);
+        const shoulder = torsoFrame([-own[0], own[1], 0], 0, bent ? bent.lean : 0);
         gesturesNow(at).forEach((g) => {
             const options = g.gesture.options;
             const frame = MOTION.gestureFrame(g.gesture.name, g.elapsed, Object.assign({
-                shoulder: [-shoulder[0], shoulder[1], 0]}, options, {target: options.target ? toBody(options.target) : undefined}));
+                shoulder: shoulder}, options, {target: options.target ? toBody(options.target) : undefined}));
             if (frame.hands[hand.side]) {
                 reaches.push({target: frame.hands[hand.side], weight: frame.weight * g.left, arc: 0});
             }
@@ -7772,7 +7843,7 @@ export const createAvatar = (THREE, appearance, options) => {
         actframe = actionNow();
         idleframe = actionIdle();
         choosePosture();
-        const h = pokedHead(seatedHead(actedHead(dancedHead(raw), raw)));
+        const h = pokedHead(bentHead(seatedHead(actedHead(dancedHead(raw), raw))));
         // A device has no head to grow (its screen is big already); a body costume scales the head.
         const device = !!outfit && outfit.layout !== 'body';
         const grown = device ? {scale: 1, lift: 0} : videoHeadScale(headgrow);
@@ -7780,7 +7851,7 @@ export const createAvatar = (THREE, appearance, options) => {
         head.position.set(h[0], h[1] + grown.lift * headscale, h[2]);
         const designed = look && !outfit ? DESIGNED_HEAD : 1;
         head.scale.setScalar(grown.scale * headscale * designed);
-        placeShadow(h);
+        placeShadow(shadowHead(raw, h));
         quaternion.set(h[3], h[4], h[5], h[6]).normalize();
         head.quaternion.copy(quaternion);
         forward.set(0, 0, -1).applyQuaternion(quaternion);
@@ -8027,6 +8098,7 @@ export const createAvatar = (THREE, appearance, options) => {
                 planttilt: shifts.planttilt + flybank * flyBlend(),
                 plantlean: bodylean - shifts.idlelean,
                 feet: plantedFeet(),
+                base: bentBase(),
                 kneeup: kneeUp(),
                 fly: flyBlend(),
             });
@@ -8045,6 +8117,26 @@ export const createAvatar = (THREE, appearance, options) => {
         if (inhand) {
             placeHolding(immersive, now());
         }
+    }
+
+    /**
+     * The head pose the shadow lies under: a standing person's own when a gesture bends the body, as the feet stay.
+     *
+     * @param {number[]} raw The head pose given.
+     * @param {number[]} h The head pose drawn.
+     * @returns {number[]}
+     */
+    function shadowHead(raw, h) {
+        return bent && !(seatweight > 0) ? raw : h;
+    }
+
+    /**
+     * What the feet stand under while a gesture bends the body.
+     *
+     * @returns {number[]|null} [x, z]; null: the body's centre.
+     */
+    function bentBase() {
+        return bent ? bent.base : null;
     }
 
     /**
@@ -8199,7 +8291,8 @@ export const createAvatar = (THREE, appearance, options) => {
             const dz = h[2] - seatpoint[2];
             // How far the head is in front of the seat (the seated person looks along -Z of the seat's yaw).
             const ahead = -(dx * s + dz * c);
-            const lean = Math.max(-SIT_LEAN, Math.min(SIT_LEAN, Math.atan2(ahead, Math.max(0.2, h[1] - seatpoint[1]))));
+            const most = SIT_LEAN + (bent ? bent.give : 0);
+            const lean = Math.max(-most, Math.min(most, Math.atan2(ahead, Math.max(0.2, h[1] - seatpoint[1]))));
             const sat = [seatpoint[0] - s * Math.sin(lean) * lift, seatpoint[1] + Math.cos(lean) * lift,
                 seatpoint[2] - c * Math.sin(lean) * lift];
             bodycentre = [standing[0] + (sat[0] - standing[0]) * w, standing[1] + (sat[1] - standing[1]) * w,
@@ -8214,6 +8307,10 @@ export const createAvatar = (THREE, appearance, options) => {
             bodyyaw = yaw + travelturn;
             legyaw = bodyyaw;
             chestturn = 0;
+            if (bent) {
+                bodycentre = [bent.centre[0], bent.centre[1] - (standing[1] - bodycentre[1]), bent.centre[2]];
+                bodylean += bent.lean;
+            }
             if (danceframe) {
                 bodylean += danceframe.lean * danceframe.weight;
             }
@@ -8582,6 +8679,16 @@ export const createAvatar = (THREE, appearance, options) => {
          */
         stopPointing() {
             if (gesture && needsTarget(gesture.name)) {
+                letGesture();
+            }
+        },
+
+        /**
+         * End the gesture playing now, softly from wherever it is: the arms, the head and a bend go back over
+         * MOTION.LET_GO_MS. Harmless with none; one that may not be interrupted plays on.
+         */
+        stopGesture() {
+            if (gesture && entryOf('gesture', gesture.name).interrupt !== false) {
                 letGesture();
             }
         },

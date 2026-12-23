@@ -2173,7 +2173,8 @@ export const createLowerBody = (THREE, materials) => {
          *     pitch (radians, toe up positive; optional, default 0), weight (0..1)} or null: a foot planted
          *     there (a move's step) instead of under the hip, kneeup (0..1, optional): the knees bend upwards (an action's
          *     legs in front on the floor), fly (0..1, optional): the legs hang from the hips
-         *     together, trailing back, the toes pointing (flyingAnkle())}
+         *     together, trailing back, the toes pointing (flyingAnkle()), base ([x, z], optional): the place the standing
+         *     feet are under when it is not the body's centre (a bend)}
          */
         update(state) {
             const centre = state.centre;
@@ -2188,6 +2189,7 @@ export const createLowerBody = (THREE, materials) => {
             const fly = seated ? 0 : clamp(Number(state.fly) || 0, 0, 1);
             const kneeup = seated ? 0 : clamp(Number(state.kneeup) || 0, 0, 1);
             const hp = hipPoint(body);
+            const base = state.base || [centre[0], centre[2]];
             legs.forEach((leg) => {
                 const sign = leg.side === 0 ? -1 : 1;
                 // The hips follow the torso's tilt and lean.
@@ -2202,7 +2204,7 @@ export const createLowerBody = (THREE, materials) => {
                 // Standing, the ankle sits a little behind the hip (the line from the ear through the
                 // shoulder and the hip falls just in front of the ankle).
                 const fz = FOOT_BACK + dir[2] * step.forward;
-                const standfoot = bodyPoint([centre[0], ground, centre[2]], yaw, [fx, 0, fz]);
+                const standfoot = bodyPoint([base[0], ground, base[1]], yaw, [fx, 0, fz]);
                 let ankle = [standfoot[0], ground + LEG.ankle + step.lift, standfoot[2]];
                 const planted = state.feet ? state.feet[leg.side] : null;
                 // A planted foot's own pitch (a move's heel or toe up), blended in with it.
