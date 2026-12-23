@@ -219,6 +219,81 @@ final class checker_test extends \basic_testcase {
         );
     }
 
+    /**
+     * A small story: Nerys sends the student to the lamp; who lights it has done the last task, and a rule's action follows.
+     *
+     * @param string $last the last rule's action
+     * @param array $lamp more of the lamp's task
+     * @return array ['scenes' => array, 'graph' => array]
+     */
+    private static function lamp_story(string $last, array $lamp = []): array {
+        $bye = fn(string $text): array => ['text' => $text, 'replies' => [['text' => 'Bye', 'end' => 'Told']]];
+        $scene = ['schema' => 'vrroom-scene/1', 'spawn' => [['id' => 's', 'position' => [0, 0, 0], 'yaw' => 0]],
+            'interactables' => [['id' => 'x-lamp', 'kind' => 'hotspot', 'name' => 'Lamp', 'position' => [2, 1, 2]]],
+            'characters' => [
+                ['id' => 'nerys', 'name' => 'Nerys', 'place' => ['position' => [1, 0, 1]],
+                    'dialogue' => ['start' => 'hello', 'lines' => ['hello' => $bye('Light the lamp!')]]],
+                ['id' => 'ama', 'name' => 'Ama', 'place' => ['position' => [3, 0, 1]], 'dialogue' => ['start' => [
+                    ['when' => ['objective' => 'light'], 'line' => 'after'],
+                    ['when' => ['objective' => 'ask'], 'line' => 'hurry'],
+                    ['line' => 'hello'],
+                ], 'lines' => ['hello' => ['text' => 'Hi.'], 'hurry' => ['text' => 'Hurry!'], 'after' => ['text' => 'Done!']]]],
+            ]];
+        return ['scenes' => [$scene], 'graph' => ['schema' => 'vrroom-graph/1', 'objectives' => [
+            ['id' => 'ask', 'type' => 'interact', 'title' => 'Ask Nerys', 'target' => 'nerys-Told', 'required' => true],
+            $lamp + ['id' => 'light', 'type' => 'interact', 'title' => 'Light the lamp', 'target' => 'x-lamp',
+                'required' => true, 'unlock' => ['after' => ['ask']]],
+        ], 'rules' => [['id' => 'r', 'on' => ['on' => 'objective_completed', 'objective' => 'light'],
+            'actions' => [['do' => $last]]]]]];
+    }
+
+    /**
+     * Between two tasks the student may talk to anybody: an opening for that moment is used, whatever kind the next task is.
+     */
+    public function test_an_opening_between_two_tasks_is_used(): void {
+        $collect = ['type' => 'collect', 'targets' => ['x-lamp'], 'count' => 1];
+        foreach ([[], $collect] as $lamp) {
+            $this->assertSame(
+                ['warning start_never person:ama,line:ama/after'],
+                self::found(self::lamp_story('end_attempt', $lamp)),
+                'the visit ends with the lamp, so only what is said after it is never heard'
+            );
+        }
+    }
+
+    /**
+     * An opening for whoever still has a thing that a later deed takes away is used too.
+     */
+    public function test_an_opening_while_one_has_a_thing_is_used(): void {
+        $story = self::lamp_story('show');
+        $story['scenes'][0]['items'] = [['id' => 'oil', 'name' => 'Oil']];
+        $story['scenes'][0]['characters'][1]['dialogue']['start'] = [['when' => ['has' => 'oil'], 'line' => 'hurry'],
+            ['line' => 'hello']];
+        unset($story['scenes'][0]['characters'][1]['dialogue']['lines']['after']);
+        $story['graph']['rules'] = [
+            ['id' => 'r-oil', 'on' => ['on' => 'objective_completed', 'objective' => 'ask'],
+                'actions' => [['do' => 'give', 'item' => 'oil']]],
+            ['id' => 'r-lamp', 'on' => ['on' => 'objective_completed', 'objective' => 'light'],
+                'actions' => [['do' => 'take', 'item' => 'oil']]],
+        ];
+        $this->assertSame([], self::found($story));
+    }
+
+    /**
+     * The action "finish" ends the visit in an escape room only (launch.js attemptEndsNow()); elsewhere it opens Finish, and
+     * the student may go on talking.
+     */
+    public function test_finish_ends_the_visit_in_an_escape_room_only(): void {
+        $story = self::lamp_story('finish');
+        $this->assertSame([], self::found($story));
+        $codes = fn(string $template): array => array_column(
+            checker::check($story['scenes'], $story['graph'], checker::MAX_STATES, 0.0, $template),
+            'code'
+        );
+        $this->assertSame([], $codes('gallery'));
+        $this->assertSame(['start_never'], $codes('escape'));
+    }
+
     public function test_a_rule_closing_round_the_student(): void {
         $story = self::showcase(1146);
         self::houserule($story, 'hr-no-return')['from'] = [['ending' => 'c-airport-checkin-agent-Checked_in']];
