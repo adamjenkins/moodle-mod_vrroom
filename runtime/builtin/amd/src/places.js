@@ -26,6 +26,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {GUIDE_KEYS} from 'vrroomruntime_builtin/guide';
+
 /** @var {Object} The most places: in the list, offered in a scripted conversation; the longest name and words (characters). */
 export const LIMITS = Object.freeze({places: 40, offered: 6, name: 60, words: 120});
 
@@ -250,13 +252,14 @@ export const nameablePlaces = (scene, scenes, graph) => {
  * @param {Object} session The session (session.js).
  * @param {Object} config The launch config ({scenes, graph}).
  * @param {string[]} [taken] The pieces used up or in hand ("log", "log#2").
- * @returns {Object} {scenes, graph, done, gone}
+ * @returns {Object} {scenes, graph, done, open (the task can be done now and shows), gone}
  */
 export const guidanceOf = (session, config, taken = []) => {
     const state = session.getState();
     const away = new Set(taken.map((piece) => String(piece).replace(/#[0-9]+$/, '')));
     return {scenes: config.scenes, graph: config.graph,
         done: (id) => !!state.byid[id] && state.byid[id].status === 'completed',
+        open: (id) => !!state.byid[id] && state.byid[id].status === 'available' && !state.hidden.has(id),
         gone: (id) => state.hidden.has(id) || away.has(id) || session.isZoneLocked(id) || session.isObjectLocked(id)};
 };
 
@@ -268,9 +271,9 @@ export const guidanceOf = (session, config, taken = []) => {
  */
 export const loadWords = (getStrings) => {
     const keys = WORD_KEYS.concat('placenextto', 'placeup', 'placedown', 'directions', 'directionsask', 'directionsnone',
-        'directionsanswer', 'directionstake', 'directionsway');
+        'directionsanswer', 'directionstake', 'directionsway', GUIDE_KEYS);
     return getStrings(keys.map((key) => ({key: key, component: 'vrroomruntime_builtin',
-        param: {name: '{name}', words: '{words}', where: '{where}', place: '{place}'}})))
+        param: {name: '{name}', words: '{words}', where: '{where}', place: '{place}', title: '{title}'}})))
         .then((texts) => Object.fromEntries(keys.map((key, i) => [key, texts[i]])));
 };
 
@@ -340,9 +343,10 @@ export const placeNamed = (text, places) => {
  * @param {Object} words {directions ("Where is...?"), directionsask, directionsnone, directionsanswer (with {name} and
  *     {words}), directionstake ("Can you take me there?"), directionsway ("This way.")}
  * @param {Function} [takes] (place id) → whether the character can walk the visitor there now ("Lead the way").
+ * @param {Function} [fits] () → whether the reply belongs under the line shown now: a guide has it behind its own answer.
  * @returns {Object} The same {start, choose, refresh}.
  */
-export const withDirections = (source, places, words, takes = () => false) => {
+export const withDirections = (source, places, words, takes = () => false, fits = () => true) => {
     let line = null;
     let listed = null;
     // The place just told, when the character can take the visitor there.
@@ -358,7 +362,7 @@ export const withDirections = (source, places, words, takes = () => false) => {
         told = shown && takes(shown) ? shown : '';
         // One who sets off with the visitor answers nothing more.
         // Nor is "Where is...?" an answer to a question asked (talkquestion.js).
-        if (!turn || turn.ending || turn.asks || !places().length || (turn.lead && takes(turn.point))) {
+        if (!turn || turn.ending || turn.asks || !fits() || !places().length || (turn.lead && takes(turn.point))) {
             return Object.assign({}, turn, said);
         }
         own = [].concat(told ? words.directionstake : [], words.directions);

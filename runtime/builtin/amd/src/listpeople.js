@@ -59,7 +59,7 @@ export const showPeople = (listview, hidden, on) => {
  *
  * @param {Object|null} scene The room.
  * @param {Object} state {hidden (Set), people (id → where a rule sent them)}: session.getState().
- * @returns {Object[]} [{id, name, directions, at, yaw (radians)}]
+ * @returns {Object[]} [{id, name, directions, guide, at, yaw (radians)}]
  */
 export const whereaboutsOf = (scene, state) => (scene && Array.isArray(scene.characters) ? scene.characters : [])
     .filter((c) => c.place && !state.hidden.has(String(c.id))).map((c) => {
@@ -67,6 +67,7 @@ export const whereaboutsOf = (scene, state) => (scene && Array.isArray(scene.cha
         const place = (state.people || {})[c.id];
         const sent = place ? placeSent(scene, place) : null;
         return {id: String(c.id), name: plainText(c.name || ''), directions: c.directions === true,
+            guide: c.guide === true,
             at: sent ? sent.at : [own.position[0], own.floor, own.position[2]],
             yaw: (sent && sent.yaw !== null ? sent.yaw : own.yaw) * Math.PI / 180};
     });

@@ -34,6 +34,7 @@ import {showPeople, whereaboutsOf} from 'vrroomruntime_builtin/listpeople';
 import {brainTalks, loadBrain} from 'vrroomruntime_builtin/freetalk';
 import {createListFree} from 'vrroomruntime_builtin/listfree';
 import {refreshReplies, replyKey} from 'vrroomruntime_builtin/replies';
+import {answerOf, nextTask, withGuide} from 'vrroomruntime_builtin/guide';
 import {guidanceOf, loadWords, placesOf, withDirections} from 'vrroomruntime_builtin/places';
 import {screensOf, chooseFields, screenLines} from 'vrroomruntime_builtin/textscreens';
 import {getString, getStrings} from 'core/str';
@@ -1178,11 +1179,11 @@ export const start = (root, session, config) => {
                 }
             });
             // A person who gives directions says where things are as if the student stood in front of them.
-            const placesFor = (id, sceneid) => {
+            const placesFor = (id, sceneid, flag = 'directions') => {
                 const scene = scenes.find((s) => String(s.id) === sceneid);
                 const whereabouts = whereaboutsOf(scene, session.getState());
                 const own = whereabouts.find((c) => c.id === id);
-                if (!own || !own.directions || !placewords.directions) {
+                if (!own || !own[flag] || !placewords.directions) {
                     return null;
                 }
                 const front = [own.at[0] + 1.5 * Math.sin(own.yaw), own.at[1], own.at[2] + 1.5 * Math.cos(own.yaw)];
@@ -1191,7 +1192,10 @@ export const start = (root, session, config) => {
             };
             const directed = (source, id, sceneid) => {
                 const places = placesFor(id, sceneid);
-                return places ? withDirections(source, places, placewords) : source;
+                const guided = placesFor(id, sceneid, 'guide');
+                const talk = guided && placewords.guideask ? withGuide(source, () => answerOf(nextTask(guidanceOf(session, config)),
+                    {id: id, sceneid: sceneid}, guided(), placewords), placewords.guideask) : source;
+                return places ? withDirections(talk, places, placewords, undefined, talk.hasanswered) : talk;
             };
             // A person a character brain runs talks freely here too; on any failure the script takes over.
             const talkFreely = (button, box, id, sceneid) => {

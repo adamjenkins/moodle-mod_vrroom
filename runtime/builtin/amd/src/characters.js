@@ -89,6 +89,7 @@ import {createAside} from 'vrroomruntime_builtin/aside';
 import {fadePerson, prepareFade} from 'vrroomruntime_builtin/personfade';
 import {ASK_AGAIN as ASKED_AGAIN, cleanGlitch, glitchWords, writeGlitch} from 'vrroomruntime_builtin/glitch';
 import {LEAD, crosses, lengthOf, nextStep, paceWith, roundThem, wayTo} from 'vrroomruntime_builtin/lead';
+import {answerOf, nextTask, withGuide} from 'vrroomruntime_builtin/guide';
 import {loadWords, placesOf, placeNamed, withDirections, pointWord, wordTurn, doorsOf, pointable,
     placeOfId} from 'vrroomruntime_builtin/places';
 
@@ -2717,6 +2718,17 @@ export const createCharacters = (THREE, env) => {
     };
 
     /**
+     * A guide's scripted conversation, with "What should I do now?" under its opening line (guide.js); anybody else's as it is.
+     *
+     * @param {Object} person The character.
+     * @param {Object} script scriptedSource().
+     * @returns {Object}
+     */
+    const guided = (person, script) => (person.data.guide === true && placewords.guideask && typeof env.guidance === 'function' ?
+        withGuide(script, () => answerOf(nextTask(env.guidance()), {id: String(person.data.id), sceneid: scene.id},
+            placesNow(person), placewords), placewords.guideask) : script);
+
+    /**
      * Where the room's people are now.
      *
      * @returns {Object[]} [{id, name, at}]
@@ -3421,8 +3433,9 @@ export const createCharacters = (THREE, env) => {
             soon: (slot) => env.questions && env.questions.prepare(slot),
             glitch: (line) => !!env.glitch && env.glitch(id, line), facts: env.facts, fill: env.fill, show: env.showItem,
             takes: (to, from) => tour.takes(person.data, to, from)});
+        const talk = guided(person, script);
         open = {person: person, source: person.data.directions === true && placewords.directions ?
-            withDirections(script, () => placesNow(person), placewords, (id) => !!askWay(person, id)) : script};
+            withDirections(talk, () => placesNow(person), placewords, (id) => !!askWay(person, id), talk.hasanswered) : talk};
         const mine = open;
         open.guide = guide;
         aside.clear(person);
