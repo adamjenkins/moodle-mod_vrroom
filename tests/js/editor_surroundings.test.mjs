@@ -249,3 +249,35 @@ test('bug: the same surroundings chosen again move nobody, not even who sits', (
     assert.deepEqual(change(scene, ['hall', 'hall'], HALL, HALL, new Map()).moved, []);
     assert.deepEqual(scene.characters[0].place.position, [0, 0.34, 0]);
 });
+
+test('bug: whoever stands on a role-play place stays on it, on a round too, whether or not the place moved', () => {
+    const on = (id, one, more) => Object.assign({id: id, name: id, place: {spot: `roleplay:${one.pair}:${one.side}`,
+        position: one.position.slice(), yaw: one.yaw}}, more);
+    const pair = [place('talk', 'a', 0, 0, 'A'), place('talk', 'b', 1.2, 0, 'B')];
+    const scene = room(pair, []);
+    scene.characters = [on('Ann', pair[0]), on('Ben', pair[1], {routine: {kind: 'patrol', points: [[1.2, 0, 0], [3, 0, 3]]}})];
+    const said = change(scene, ['flat', 'other'], FLAT, Object.assign({}, FLAT, {walk: {heightAt: () => 0, heightBelow: () => 0}}),
+        new Map());
+    assert.deepEqual(said.moved, []);
+    assert.deepEqual(scene.characters.map((one) => one.place.position), [[0, 0, 0], [1.2, 0, 0]]);
+    assert.deepEqual(scene.characters[1].routine.points, [[1.2, 0, 0], [3, 0, 3]]);
+});
+
+test('bug: two people close together on a good floor are not parted', () => {
+    const scene = room([], []);
+    scene.characters = [{id: 'a', name: 'Ann', place: {position: [0, 0, 0], yaw: 0}},
+        {id: 'b', name: 'Ben', place: {position: [0.5, 0, 0], yaw: 0}}];
+    assert.deepEqual(change(scene, ['flat', 'other'], FLAT, Object.assign({}, FLAT, {walk: {heightAt: () => 0,
+        heightBelow: () => 0}}), new Map()).moved, []);
+    assert.deepEqual(scene.characters[1].place.position, [0.5, 0, 0]);
+});
+
+test('bug: a podium counts by its size, and a seat that is gone is none', () => {
+    const scene = room([], []);
+    scene.props = [{id: 'box', name: 'Stage', position: [0, 0.25, 0], rotation: [0, 90, 0], size: [2, 0.5, 6]}];
+    scene.characters = [{id: 'a', name: 'Ann', place: {position: [2.5, 0.5, 0], yaw: 0}},
+        {id: 'b', name: 'Ben', place: {position: [0, 0.5, 2.5], yaw: 0}},
+        {id: 'c', name: 'Kuba', place: {spot: 'seat:stool', position: [0, 0.34, 0], yaw: 0}}];
+    change(scene, ['flat', 'other'], FLAT, Object.assign({}, FLAT), new Map());
+    assert.deepEqual(scene.characters.map((one) => one.place.position[1]), [0.5, 0, 0]);
+});
