@@ -852,6 +852,8 @@ export class Controller {
         this.mode = '3d';
         this.root.querySelector('[data-region="vrroom-shell"]').classList.add('vrroom-mode-3d');
         return Viewer.start(this.root, this.session, this.config, {live: this.live,
+            // At once, not only when the room is there: its first words are for somebody who sees it.
+            onShown: () => this.bringIntoView(),
             toHeadset: () => this.wantheadset === true}).then((handle) => {
             this.view = handle;
             const aside = region(this.root, 'vrroom-progress');
@@ -1006,7 +1008,8 @@ export class Controller {
         const showing = message && !message.classList.contains('d-none') && message.offsetParent !== null;
         const target = showing ? message : viewport;
         const top = target.getBoundingClientRect().top;
-        if (top < 0 || top > window.innerHeight * 0.25) {
+        const cut = viewport.getBoundingClientRect().bottom > window.innerHeight && top > window.innerHeight * 0.12;
+        if (top < 0 || top > window.innerHeight * 0.25 || cut) {
             target.scrollIntoView({block: 'start'});
         }
     }

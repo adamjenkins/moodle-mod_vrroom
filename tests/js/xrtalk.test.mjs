@@ -227,15 +227,29 @@ test('What the room says is a strip in the view for its time, before a line in p
     assert.ok(r.talk.state().passing, 'still there after 3.8 s');
     r.run(12);
     assert.equal(r.talk.state().passing, '');
-    // The next line waits until the first has been read; the same one twice is said once.
-    r.talk.say('One.', 2);
-    r.talk.say('Two.', 2);
-    r.talk.say('Two.', 2);
+    // The next line stands under the first until that has been read; a third waits; the same one twice is said once.
+    r.talk.say('One.', 2, {story: true});
     r.run(1);
-    assert.equal(r.talk.state().passing, 'One.');
-    r.run(1.5);
-    assert.equal(r.talk.state().passing, 'Two.');
-    r.run(2.2);
+    r.talk.say('Two.', 2, {story: true});
+    r.talk.say('Two.', 2, {story: true});
+    r.talk.say('Three.', 2, {story: true});
+    r.run(0.5);
+    assert.equal(r.talk.state().passing, 'One.\nTwo.');
+    r.run(1);
+    assert.equal(r.talk.state().passing, 'Two.\nThree.');
+    // What answers the visitor does not wait.
+    r.talk.say('This is locked.', 1);
+    r.run(0.2);
+    assert.equal(r.talk.state().passing, 'Two.\nThis is locked.');
+    r.run(6);
+    assert.equal(r.talk.state().passing, '');
+    // One that is spoken stays until the voice has ended.
+    let speaks = true;
+    r.talk.say('Sit down.', 1, {story: true, holds: () => speaks});
+    r.run(3);
+    assert.equal(r.talk.state().passing, 'Sit down.');
+    speaks = false;
+    r.run(0.3);
     assert.equal(r.talk.state().passing, '');
 });
 

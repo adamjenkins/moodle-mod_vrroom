@@ -50,6 +50,7 @@ import {createTalkQuestions, saidOf} from 'vrroomruntime_builtin/talkquestion';
 import {mediaItems} from 'vrroomruntime_builtin/media';
 import {valueAt, shown, withUnit} from 'vrroomruntime_builtin/exhibitreadouts';
 import {eventId} from 'vrroomruntime_builtin/exhibit';
+import {createNotices} from 'vrroomruntime_builtin/notices';
 import {BADGES, region, plainText, announce, showMessage, clearMessage, startScene} from 'vrroomruntime_builtin/util';
 import {createMeterHud, shownMeters} from 'vrroomruntime_builtin/meterview';
 import {createRoleChoice} from 'vrroomruntime_builtin/rolechoice';
@@ -949,6 +950,8 @@ export const start = (root, session, config) => {
     let updateTalks = () => null;
     let stopholds = () => null;
     let unbindsound = () => null;
+    let story = null;
+    let forgetstory = () => null;
     // The lines of the script read aloud, where a character brain can.
     const voices = createVoices(config.reader, {load: loadBrain, rules: (config.graph && config.graph.rules) || [],
         cmid: Number(config.cmid) || 0, attemptid: Number(config.attemptid) || 0,
@@ -1485,6 +1488,21 @@ export const start = (root, session, config) => {
             };
 
             const listview = region(root, 'vrroom-listview');
+            // What rules say, over the list: the last lines, each until it was read and the next has come.
+            const saidbox = document.createElement('div');
+            saidbox.dataset.region = 'vrroom-list-said';
+            listview.before(saidbox);
+            story = createNotices({stays: true, crowded: () => false, show: (text) => {
+                const line = document.createElement('div');
+                line.className = 'alert alert-info mb-2';
+                line.textContent = text;
+                saidbox.append(line);
+                return {close: () => line.remove(), shorten: () => undefined};
+            }});
+            forgetstory = () => {
+                story.close();
+                saidbox.remove();
+            };
             const soundbutton = listview.querySelector('[data-action="vrroom-list-sound"]');
             if (soundbutton) {
                 unbindsound = bindSoundButton(soundbutton);
@@ -1599,9 +1617,8 @@ export const start = (root, session, config) => {
                         }
                         // The room's line, as a message (the list has no speech bubbles), the room clock's times written.
                         const line = session.saidBy(effect.target, session.fill(String(effect.text)));
-                        showMessage(root, line, 'info');
                         announce(root, line);
-                        voices.call(effect, 0);
+                        story.say(line, {story: true, holds: voices.call(effect, 0)});
                         return;
                     }
                     if (effect.do !== 'open_question') {
@@ -1710,6 +1727,7 @@ export const start = (root, session, config) => {
                 freetalks.forEach((talk) => talk.close());
                 voices.dispose();
                 unbindsound();
+                forgetstory();
                 unsubscribe();
                 stopclock();
                 stopholds();

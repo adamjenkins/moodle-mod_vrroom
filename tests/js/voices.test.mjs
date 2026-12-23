@@ -129,6 +129,19 @@ test('one speaks at a time: a call waits for the talk, a line of the talk stops 
     await over();
 });
 
+test('who asks for a call can tell whether it is still to be heard: until it was, or never will be', async() => {
+    const {voices, over, mute} = speaking();
+    const first = voices.call(calls('lew'), 0);
+    const second = voices.call(calls('glaukos'), 20);
+    await settled();
+    assert.deepEqual([first(), second()], [true, true], 'one speaks, one waits');
+    await over();
+    assert.deepEqual([first(), second()], [false, true]);
+    mute(true);
+    assert.equal(second(), false, 'switched off');
+    assert.equal(voices.call({...calls('lew'), text: 'Hey!'}, 0)(), false, 'nobody\'s line');
+});
+
 test('a free talk speaks by itself: a call waits for it, and the sound switch silences it', async() => {
     const {voices, done, mute} = speaking();
     let heard = noop;

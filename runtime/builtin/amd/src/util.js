@@ -216,6 +216,39 @@ const noticeIcon = (path) => {
 };
 
 /**
+ * Make a notice one line, which a press or Enter opens again; or whole.
+ *
+ * @param {HTMLElement} notice
+ * @param {HTMLElement} body Its text.
+ * @param {boolean} on
+ */
+const shortenNotice = (notice, body, on) => {
+    const short = on && notice.dataset.opened !== '1';
+    notice.classList.toggle('vrroom-notice-short', short);
+    if (!short) {
+        ['role', 'tabindex', 'aria-expanded'].forEach((name) => body.removeAttribute(name));
+        body.onclick = null;
+        body.onkeydown = null;
+        return;
+    }
+    const open = () => {
+        notice.dataset.opened = '1';
+        shortenNotice(notice, body, false);
+    };
+    body.setAttribute('role', 'button');
+    body.setAttribute('tabindex', '0');
+    body.setAttribute('aria-expanded', 'false');
+    body.onclick = open;
+    body.onkeydown = (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            e.stopPropagation();
+            open();
+        }
+    };
+};
+
+/**
  * Show a short notice inside the 3D stage (bottom centre; under the buttons on a phone), so it is
  * seen in fullscreen too. Each line is plain text, placed with textContent. A notice with the same
  * key replaces the one shown. Without the stage's notice region the text goes to the message region.
@@ -224,14 +257,14 @@ const noticeIcon = (path) => {
  * @param {string[]|string} lines The line or lines of text.
  * @param {Object} [options] {key, level ('info'|'warning'), timeout (ms, 0 = stays), closelabel, icon (SVG path),
  *     onDismiss() (its close button was pressed)}
- * @returns {Object} {close()}
+ * @returns {Object} {close(), shorten(on) (one line, or whole)}
  */
 export const showStageNotice = (root, lines, options = {}) => {
     const list = (Array.isArray(lines) ? lines : [lines]).filter((line) => typeof line === 'string' && line !== '');
     const host = region(root, 'vrroom-notices');
     if (!host) {
         showMessage(root, list.join(' '), options.level === 'info' ? 'info' : 'warning');
-        return {close: () => clearMessage(root, list.join(' '))};
+        return {close: () => clearMessage(root, list.join(' ')), shorten: () => undefined};
     }
     const key = String(options.key || '');
     if (key) {
@@ -280,7 +313,7 @@ export const showStageNotice = (root, lines, options = {}) => {
     if (timeout > 0) {
         timer = window.setTimeout(close, timeout);
     }
-    return {close: close};
+    return {close: close, shorten: (on) => shortenNotice(notice, body, on)};
 };
 
 /**

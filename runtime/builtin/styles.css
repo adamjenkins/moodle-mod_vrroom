@@ -547,6 +547,26 @@ html.vrroom-noscroll body {
     flex: 0 0 auto;
 }
 
+/* The older of two where there is no room for both (notices.js): one line, opened by a press. */
+.vrroom-notice-short {
+    padding-top: 0.25rem;
+    padding-bottom: 0.25rem;
+}
+
+.vrroom-notice-short .vrroom-notice-body {
+    cursor: pointer;
+}
+
+.vrroom-notice-short .vrroom-notice-body > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vrroom-notice-short .vrroom-notice-body > span + span {
+    display: none;
+}
+
 .vrroom-notice .vrroom-icon {
     flex: 0 0 auto;
     margin-top: 0.125rem;

@@ -101,6 +101,7 @@ import {askToLeave, createOpenBetween, createPortalWalk, isOneWay, tasksLeftIn} 
 import {createPersonView} from 'vrroomruntime_builtin/personview';
 import {createTurning} from 'vrroomruntime_builtin/turning';
 import {createUnseen} from 'vrroomruntime_builtin/unseen';
+import {createNotices, readingMs} from 'vrroomruntime_builtin/notices';
 import {createMeterHud, createMeterLooks, meterBar, shownMeters} from 'vrroomruntime_builtin/meterview';
 import {createDaylight, weatherOf} from 'vrroomruntime_builtin/daylight';
 import {createWeather} from 'vrroomruntime_builtin/weather';
@@ -130,6 +131,9 @@ const SEATED_SPACE = 0.35;
 
 /** How long the "locked" message stays (ms). */
 const MESSAGE_TIME = 4000;
+
+/** The most of the picture's height two notices may take: beyond that the older one is a single line. */
+const NOTICES_SHARE = 0.35;
 
 /** The carrying notices shown as well as said (carry.js say()): what a sighted visitor would otherwise not know. */
 const SHOWN_CARRY = ['carryheld', 'carrysomeonehas', 'carrynothing', 'carryempty', 'carryspilt', 'carryheavy', 'carryhelping',
@@ -391,6 +395,7 @@ const prepareRoom = (base, values) => {
     stage.classList.remove('d-none');
     // The loading bar over the stage, fed by the model downloads, with the room's picture behind it.
     const loadbar = showLoading(root, loading, previewUrlOf(startScene(config)));
+    base.shown();
 
     // The canvas keeps one renderer for all the room's starts, sized for this one (glcontext.js).
     const renderer = startRenderer(THREE, canvas, window.devicePixelRatio);
@@ -461,12 +466,13 @@ const prepareRoom = (base, values) => {
  * @param {Object} session The session.
  * @param {Object} config Launch config.
  * @param {Object} [options] {live: LiveController|null} — the live room, when there is one; toHeadset() → whether the visitor is
- *     on the way into a headset (chosen on the page).
+ *     on the way into a headset (chosen on the page); onShown() (the picture is on the page, the room still loads).
  * @returns {Promise<Object>} {stop()}
  */
 export const start = (root, session, config, options = {}) => {
     const live = options && options.live ? options.live : null;
     const toheadset = options && typeof options.toHeadset === 'function' ? options.toHeadset : () => false;
+    const shown = options && typeof options.onShown === 'function' ? options.onShown : () => undefined;
     const pending = new Pending('vrroomruntime_builtin/viewer:start');
     const stage = region(root, 'vrroom-stage');
     const canvas = region(root, 'vrroom-canvas');
@@ -489,7 +495,8 @@ export const start = (root, session, config, options = {}) => {
         {key: 'roommodelfailed', component: 'vrroomruntime_builtin'},
         {key: 'roommodelfailedreason', component: 'vrroomruntime_builtin', param: '{reason}'},
         {key: 'roompackmissing', component: 'vrroomruntime_builtin', param: '{room}'},
-    ]).then((values) => prepareRoom({root, session, config, live, toheadset, stage, canvas, scenes}, values)).then((handle) => {
+    ]).then((values) => prepareRoom({root, session, config, live, toheadset, shown, stage, canvas, scenes},
+        values)).then((handle) => {
         pending.resolve();
         return handle;
     }, (error) => {
@@ -1033,33 +1040,38 @@ const run = (p) => { // eslint-disable-line complexity
     // The notice the room gives with nobody to say it (a house rule's warning out of earshot, a say effect, a locked
     // station): inside the stage, where it is seen with the stage filling the window and in fullscreen, placed clear of
     // the bars at the foot (hudlayout.js). The page's message region above the stage was scrolled out of view.
-    let notified = null;
-    const unnotify = (text) => {
-        if (notified && (text === undefined || notified.text === text)) {
-            notified.close();
-            notified = null;
-        }
-    };
-    const notify = (text, level = 'warning', sticky = false) => {
+    const noticehost = region(root, 'vrroom-notices');
+    let noticecount = 0;
+    const notices = createNotices({
+        show: (text, options, gone) => showStageNotice(root, text, {key: 'notify-' + (++noticecount),
+            level: options.level === 'warning' ? 'warning' : 'info', closelabel: strings.closelabel, onDismiss: gone}),
+        crowded: () => !!noticehost && noticehost.offsetHeight > stage.offsetHeight * NOTICES_SHARE,
+        least: MESSAGE_TIME,
+    });
+    const unnotify = (text) => notices.close(text);
+    /**
+     * @param {string} text
+     * @param {string} [level] info or warning
+     * @param {boolean} [sticky] It stands until it is closed.
+     * @param {Object} [how] {story: a rule says it, not an answer to the visitor; holds() → whether a voice still says it}
+     */
+    const notify = (text, level = 'warning', sticky = false, how = {}) => {
         announce(root, text);
         if (xrmode && worldPanels()) {
             // What is only said is a strip low in the view and goes by itself; what must stay is a panel to close.
             if (xrtalk && !(sticky && xrpanels)) {
-                xrtalk.say(text);
+                xrtalk.say(text, undefined, how);
             } else if (xrpanels) {
                 xrpanels.showMessage(text);
             }
             return;
         }
-        if (xrmode && xrstatus) {
-            xrstatus.textContent = text;
-            xrstatus.classList.remove('d-none');
-        } else {
-            unnotify();
-            const shown = showStageNotice(root, text, {key: 'notify', level: level === 'warning' ? 'warning' : 'info',
-                closelabel: strings.closelabel});
-            notified = {text: text, close: shown.close};
+        if (!(xrmode && xrstatus)) {
+            notices.say(text, {level: level, sticky: sticky, story: how.story === true, holds: how.holds});
+            return;
         }
+        xrstatus.textContent = text;
+        xrstatus.classList.remove('d-none');
         if (messagetimer) {
             window.clearTimeout(messagetimer);
             messagetimer = null;
@@ -1069,12 +1081,11 @@ const run = (p) => { // eslint-disable-line complexity
         }
         messagetimer = window.setTimeout(() => {
             messagetimer = null;
-            unnotify(text);
             if (xrstatus && xrstatus.textContent === text) {
                 xrstatus.textContent = '';
                 xrstatus.classList.add('d-none');
             }
-        }, MESSAGE_TIME);
+        }, Math.max(MESSAGE_TIME, readingMs(text)));
     };
 
     // What the last locked thing said (lockedText()): taken away once something opens.
@@ -4963,15 +4974,13 @@ const run = (p) => { // eslint-disable-line complexity
         }
         const away = effect.target ? characters.distanceOf(effect.target) : null;
         const seen = !!effect.target && characters.warn(effect.target, text, '');
-        if (away !== null) {
-            voices.call(effect, away);
-        }
+        const holds = away !== null ? voices.call(effect, away) : null;
         if (seen) {
             // Said to screen readers there, with the speaker's name.
             return;
         }
         // Too far off for a speech bubble, or in another room: the notice says who speaks.
-        notify(session.saidBy(effect.target, text), 'info');
+        notify(session.saidBy(effect.target, text), 'info', false, {story: true, holds: holds});
     };
 
     /**
@@ -5007,15 +5016,26 @@ const run = (p) => { // eslint-disable-line complexity
     const leadsAway = (effect) => effect.do === 'teleport' && !effect.character
         && !spawnsOf(current.doc).some((spawn) => spawn.id === effect.target)
         && scenes.some((one) => spawnsOf(one).some((spawn) => spawn.id === effect.target));
+    let entered = false;
+    // Whether the foot of the picture, where notices stand, is in the window.
+    const inSight = () => {
+        const box = stage.getBoundingClientRect();
+        const high = window.innerHeight;
+        return !!xrmode || (box.bottom <= high + 1 && box.bottom > 0) || (box.height > high * 0.75 && box.top <= high * 0.25);
+    };
     // What rules say and play while no room is to be seen waits until one is.
     const unseen = createUnseen({
         // (Somebody on the way into a headset sees the room there: the page's first lines would be gone by then.)
         there: () => root.dataset.vrroomReady === '3d' && !switching && !cutscene.playing() && !enteringxr && !p.toheadset()
             && !(typeof director.isSweeping === 'function' && director.isSweeping()),
-        ready: () => characters.areThere(),
+        // The first words wait until the page has scrolled the room into view, too.
+        ready: () => characters.areThere() && (entered || inSight()),
         has: (id) => characters.distanceOf(id) !== null,
         building: () => !!switching,
-        seen: () => session.seen(),
+        seen: () => {
+            entered = true;
+            session.seen();
+        },
         run: runEffect,
     });
     session.late.holds(() => unseen.waits());

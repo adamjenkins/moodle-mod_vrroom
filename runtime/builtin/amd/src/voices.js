@@ -82,7 +82,8 @@ export const actionOf = (rules, effect) => {
  *     onMuted(fn) → stops following it (optional), fill(text) (optional)}
  * @returns {Object} line({id, dialogue}, text, manner): somebody says this in a talk now; manner is '', 'slower', or the kind of a
  *     glitch whose words these are; free(id, start() → Promise, hush()): a free talk speaks by itself; call(effect, metres): a
- *     rule's say action has somebody call out; stop(): the talk is over; room(ids): another room, with these people; dispose()
+ *     rule's say action has somebody call out → fn() → whether it is
+ *     still to be heard; stop(): the talk is over; room(ids): another room, with these people; dispose()
  */
 export const createVoices = (reader, env) => {
     let loading = null;
@@ -105,6 +106,9 @@ export const createVoices = (reader, env) => {
     };
     const quiet = () => {
         turn++;
+        if (now) {
+            now.over();
+        }
         if (now && now.hush) {
             now.hush();
         }
@@ -113,28 +117,33 @@ export const createVoices = (reader, env) => {
             speaker.stop();
         }
     };
-    const speak = (who, talk, read, hush = null) => {
+    const speak = (who, talk, read, hush = null, over = () => undefined) => {
         quiet();
         const mine = turn;
-        now = {who: who, talk: talk, hush: hush};
+        now = {who: who, talk: talk, hush: hush, over: over};
         const reading = hush ? Promise.resolve(read()) : load().then((voice) => (mine === turn ? read(voice) : null));
         reading.catch((error) => Log.debug(error)).then(() => {
             if (mine === turn) {
                 now = null;
+                over();
                 callNext();
             }
             return undefined;
         }).catch(() => undefined);
     };
+    const keepCalls = (keep) => {
+        calls.filter((call) => !keep(call)).forEach((call) => call.over());
+        calls = calls.filter(keep);
+    };
     const callNext = () => {
-        calls = calls.filter((call) => Date.now() - call.since < PATIENCE);
+        keepCalls((call) => Date.now() - call.since < PATIENCE);
         const call = now ? null : calls.shift();
         if (call) {
-            speak(call.who, false, call.read);
+            speak(call.who, false, call.read, null, call.over);
         }
     };
     const silence = () => {
-        calls = [];
+        keepCalls(() => false);
         quiet();
     };
     const unfollow = typeof env.onMuted === 'function' ? env.onMuted((muted) => (muted ? silence() : undefined)) : null;
@@ -157,11 +166,14 @@ export const createVoices = (reader, env) => {
         },
         call(effect, metres) {
             const action = effect.target && able() ? actionOf(env.rules, effect) : -1;
+            let heard = action < 0;
             if (action >= 0) {
-                calls.push({who: String(effect.target), since: Date.now(),
-                    read: (voice) => voice.call(effect.rule, action, loudnessAt(metres))});
+                calls.push({who: String(effect.target), since: Date.now(), over: () => {
+                    heard = true;
+                }, read: (voice) => voice.call(effect.rule, action, loudnessAt(metres))});
                 callNext();
             }
+            return () => !heard;
         },
         stop() {
             if (now && now.talk) {
@@ -170,7 +182,7 @@ export const createVoices = (reader, env) => {
             callNext();
         },
         room(ids) {
-            calls = calls.filter((call) => ids.includes(call.who));
+            keepCalls((call) => ids.includes(call.who));
             if (now && !ids.includes(now.who)) {
                 quiet();
             }

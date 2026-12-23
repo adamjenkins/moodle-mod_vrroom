@@ -28,7 +28,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {readingTime} from 'vrroomruntime_builtin/tour';
+import {MOST, readingMs} from 'vrroomruntime_builtin/notices';
 import {XrCard, STYLES, fontOf, wrapLines} from 'vrroomruntime_builtin/xrcard';
 
 /**
@@ -39,7 +39,10 @@ import {XrCard, STYLES, fontOf, wrapLines} from 'vrroomruntime_builtin/xrcard';
 const PANEL = {metres: 0.76, width: 640, density: 2, bodylines: 18, choicelines: 4};
 
 /** The strip for a line in passing, its letters as high in the view as the panel's. */
-const STRIP = {metres: 0.95, width: 760, density: 2, bodylines: 5};
+const STRIP = {metres: 0.95, width: 760, density: 2, bodylines: 10};
+
+/** How far under the eyes the strip ends at the top (m): the one who speaks is over it. */
+const UNDER = 0.42;
 
 /** Lines of a text shown at a time; the rest is on the next page. */
 const PAGE_LINES = 8;
@@ -341,10 +344,11 @@ export const createXrTalk = (THREE, env) => {
     };
 
     const showPassing = () => {
-        const notice = notices[0];
-        const element = notice ? null : env.passing();
+        const said = notices.slice(0, MOST).map((notice) => notice.text);
+        const element = said.length ? null : env.passing();
         const parts = element && isShown(element, element) ? Array.from(element.children).map((one) => one.textContent.trim()) : [];
-        const text = notice ? notice.text : parts.filter((part) => part).join(': ');
+        const texts = said.length ? said : [parts.filter((part) => part).join(': ')];
+        const text = texts.join('\n');
         if (text !== stripped) {
             stripped = text;
             strip.clearMeshes();
@@ -352,7 +356,7 @@ export const createXrTalk = (THREE, env) => {
             stripyaw = null;
             if (text) {
                 strip.colours = element ? coloursOf(element) : panel.colours;
-                strip.build({paragraphs: [{text: text, style: 'line'}]});
+                strip.build({paragraphs: texts.map((one) => ({text: one, style: 'line'}))});
             }
         }
         if (!text) {
@@ -363,7 +367,8 @@ export const createXrTalk = (THREE, env) => {
         if (turned > 0.5 || stripyaw.eye.distanceTo(eye) > MOVED) {
             // Low in the view, under a talk that is open.
             stripyaw = {yaw: yaw, eye: eye.clone()};
-            put(strip, [eye.x - Math.sin(yaw) * 1.3, Math.max(eye.y - 0.62, env.floor() + FOOT), eye.z - Math.cos(yaw) * 1.3]);
+            const low = Math.min(eye.y - 0.62, eye.y - UNDER - strip.panelheight * strip.px / 2);
+            put(strip, [eye.x - Math.sin(yaw) * 1.3, Math.max(low, env.floor() + FOOT), eye.z - Math.cos(yaw) * 1.3]);
         }
     };
 
@@ -411,8 +416,10 @@ export const createXrTalk = (THREE, env) => {
             const seconds = Number(dt) || 0;
             wait -= seconds;
             if (notices.length) {
-                notices[0].left -= seconds;
-                notices = notices.filter((notice) => notice.left > 0);
+                notices.slice(0, MOST).forEach((notice) => {
+                    notice.left -= seconds;
+                });
+                notices = notices.filter((notice) => notice.left > 0 || (notice.holds && notice.holds()));
             }
             if (wait <= 0) {
                 wait = LOOK;
@@ -426,15 +433,20 @@ export const createXrTalk = (THREE, env) => {
         },
 
         /**
-         * Something the room says, low in the view for as long as it takes to read; the next waits for it.
+         * Something the room says, low in the view for as long as it takes to read: two at a time, the older above; a third waits.
          *
          * @param {string} text The words.
          * @param {number} [seconds] How long.
+         * @param {Object} [how] {story (a rule says it: it may wait; else it answers the visitor, at once), holds() → whether a
+         *     voice still says it}
          */
-        say(text, seconds = Math.max(LEAST, readingTime(text, false) / 1000)) {
-            if (!notices.length || notices[notices.length - 1].text !== text) {
+        say(text, seconds = Math.max(LEAST, readingMs(text) / 1000), how = {}) {
+            if (!notices.some((notice) => notice.text === text)) {
+                const notice = {text: text, left: seconds, holds: how.holds};
+                const first = notices.slice(0, how.story ? MOST : MOST - 1);
+                const rest = notices.slice(first.length);
                 // A student who falls behind hears the latest ones.
-                notices = notices.slice(0, 1).concat(notices.slice(1).slice(-(WAITING - 1)), {text: text, left: seconds});
+                notices = how.story ? first.concat(rest.slice(-(WAITING - 1)), notice) : first.concat(notice, rest.slice(-WAITING));
             }
             wait = 0;
         },
