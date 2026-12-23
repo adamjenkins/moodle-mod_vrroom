@@ -314,8 +314,10 @@ export const create = (THREE, {parent, kit}) => {
     };
     const box = keep(new THREE.BoxGeometry(1, 1, 1));
     top.add(...cabinet(THREE, kit, box));
-    // Pieces take their colour each for themselves.
-    const white = kit.paint(0xffffff);
+    // Pieces take their colour each for themselves. A paint of the toolbox shines a little in its own colour; this one can only
+    // shine white, which washes the pieces out, so it hardly shines, and their colours are that much stronger.
+    const white = kit.paint(0xffffff, {glow: 0.02});
+    const strong = (value) => new THREE.Color(value).multiplyScalar(1.22);
     const figured = (texture) => keep(new THREE.MeshStandardMaterial({map: texture, transparent: true, roughness: 0.6,
         polygonOffset: true, polygonOffsetFactor: -1}));
 
@@ -324,7 +326,7 @@ export const create = (THREE, {parent, kit}) => {
     const drum = keep(new THREE.CylinderGeometry(W.radius, W.radius, W.width, 40).rotateZ(Math.PI / 2));
     const bar = keep(new THREE.CapsuleGeometry(0.015, W.width + 0.01, 4, 10).rotateZ(Math.PI / 2));
     const ring = keep(ringOfFigures(THREE));
-    const red = new THREE.Color(kit.RED);
+    const red = strong(kit.RED);
     const lit = red.clone().lerp(new THREE.Color(0xffffff), 0.45);
     const wheels = WHEELS.map((wheel, i) => {
         const holder = new THREE.Group();
@@ -383,8 +385,8 @@ export const create = (THREE, {parent, kit}) => {
 
     // Everything that lies in the bars.
     const lying = boxes(THREE, box, white, 32);
-    const colours = {pieces: WHEELS.map((wheel) => new THREE.Color(wheel.colour)), dark: new THREE.Color(0x27324a),
-        first: new THREE.Color(kit.A), second: new THREE.Color(kit.B), brass: new THREE.Color(0xd8a53a),
+    const colours = {pieces: WHEELS.map((wheel) => strong(wheel.colour)), dark: new THREE.Color(0x27324a),
+        first: strong(kit.A), second: strong(kit.B), brass: strong(0xd8a53a),
         pale: new THREE.Color(kit.A).lerp(new THREE.Color(0xffffff), 0.72)};
     top.add(lying.mesh);
 

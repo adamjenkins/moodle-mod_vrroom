@@ -1650,7 +1650,10 @@ final class editor_manager {
                     // A room's own exhibit (builtin) has no package to copy.
                     self::check_goals(
                         $item,
-                        \mod_vrroom\local\packages\exhibit_view::describe_builtin((string)$item['builtin'], $item['variant'] ?? null)
+                        \mod_vrroom\local\packages\exhibit_view::describe_builtin(
+                            (string)$item['builtin'],
+                            $item['variant'] ?? null
+                        )
                     );
                     continue;
                 }
