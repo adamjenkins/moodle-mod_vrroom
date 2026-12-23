@@ -42,6 +42,7 @@ import {isDecal} from 'vrroomruntime_builtin/util';
 import {boardPlaces, boardsBlocked} from 'vrroomruntime_builtin/exhibitreadouts';
 import {placesFor} from 'vrroomruntime_builtin/exhibitplaces';
 import {register as registerMozLightmap} from 'vrroomruntime_builtin/mozlightmap';
+import {register as mendingNormals} from 'vrroomruntime_builtin/normals';
 import Log from 'core/log';
 import Notification from 'core/notification';
 import {getString} from 'core/str';
@@ -301,7 +302,7 @@ export const init = (stage, model, context) => {
     const camera = new THREE.PerspectiveCamera(FOV, 16 / 9, 0.05, 500);
     camera.position.set(0, 6, 12);
     // Hubs rooms keep their baked lighting (MOZ_lightmap), as in the viewer.
-    const loader = registerMozLightmap(new GLTFLoader());
+    const loader = mendingNormals(registerMozLightmap(new GLTFLoader()));
     const textureloader = new THREE.TextureLoader();
 
     const orbit = new OrbitControls(camera, canvas);

@@ -43,6 +43,7 @@
 import * as THREE from 'vrroomruntime_builtin/three-lazy';
 import {GLTFLoader, OrbitControls} from 'vrroomruntime_builtin/three-lazy';
 import {register as registerMozLightmap} from 'vrroomruntime_builtin/mozlightmap';
+import {register as mendingNormals} from 'vrroomruntime_builtin/normals';
 import {facing} from 'mod_vrroom/composer_listview-lazy';
 
 /** Size (metres) of the grid drawn at the level's y, and its step. */
@@ -643,7 +644,7 @@ export const createView = (region, handlers) => {
         const buffer = bytes instanceof ArrayBuffer ? bytes
             : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
         return new Promise((resolve) => {
-            const loader = registerMozLightmap(new GLTFLoader());
+            const loader = mendingNormals(registerMozLightmap(new GLTFLoader()));
             loader.parse(buffer, '', (gltf) => {
                 if (destroyed || token !== modeltoken) {
                     resolve(null);
@@ -721,7 +722,7 @@ export const createView = (region, handlers) => {
                 }
                 const buffer = bytes instanceof ArrayBuffer ? bytes
                     : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-                new GLTFLoader().parse(buffer, '', (gltf) => resolve(gltf.scene), () => resolve(null));
+                mendingNormals(new GLTFLoader()).parse(buffer, '', (gltf) => resolve(gltf.scene), () => resolve(null));
             })).catch(() => null);
             propcache.set(key, promise);
         }

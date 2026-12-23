@@ -34,6 +34,7 @@
 import * as THREE from 'vrroomruntime_builtin/three-lazy';
 import {GLTFLoader} from 'vrroomruntime_builtin/three-lazy';
 import {register as registerMozLightmap} from 'vrroomruntime_builtin/mozlightmap';
+import {register as mendingNormals} from 'vrroomruntime_builtin/normals';
 import Log from 'core/log';
 import Pending from 'core/pending';
 import {getString, getStrings} from 'core/str';
@@ -427,7 +428,7 @@ const prepareRoom = (base, values) => {
     rig.add(camera);
     scene3.add(rig);
     // Hubs rooms keep their baked lighting (MOZ_lightmap).
-    const loader = loadbar.wrap(registerMozLightmap(new GLTFLoader()));
+    const loader = loadbar.wrap(mendingNormals(registerMozLightmap(new GLTFLoader())));
     const textureloader = new THREE.TextureLoader();
     let stopped = false;
 
