@@ -220,3 +220,33 @@ test('ended half way, the hands come down without a jump', () => {
     endAct(null);
     endAct({});
 });
+
+test('who bends goes down to a thing on the floor, body and all, and stands up again; who wipes leans over the table', () => {
+    const {avatar, hands, run} = standing();
+    const before = hands();
+    avatar.gesture('bend', {seed: 0.3});
+    run(ROUND_ACTS.bend.ms / 2);
+    const lowest = Math.min(...hands().map((p) => p[1]));
+    assert.ok(lowest < 0.5, `the hand is ${lowest.toFixed(2)} m over the floor`);
+    run(ROUND_ACTS.bend.ms / 2 + 300);
+    hands().forEach((p, side) => assert.ok(apart(p, before[side]) < 0.05, 'upright again'));
+    const wipe = gestureFrame('wipe', ROUND_ACTS.wipe.ms / 2, {});
+    assert.ok(wipe.lean > 0.1 && !wipe.drop);
+    each((id, options, name) => {
+        const all = frames(id, options);
+        all.forEach((frame, i) => ['lean', 'drop'].forEach((k) => {
+            const step = Math.abs((frame[k] || 0) - (i ? all[i - 1][k] || 0 : 0));
+            assert.ok(step < 0.03, `${name}: ${k} moved ${step.toFixed(3)} in a frame`);
+        }));
+        assert.ok(Math.abs(all[all.length - 1].lean || 0) < 0.01, name);
+    });
+    avatar.dispose();
+});
+
+test('to end an act is the avatar\'s own way of stopping, and harmless for one that has none', () => {
+    let stopped = 0;
+    endAct({gesture: () => assert.fail('no other gesture'), stopGesture: () => stopped++});
+    assert.equal(stopped, 1);
+    endAct(null);
+    endAct({});
+});
