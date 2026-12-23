@@ -142,3 +142,22 @@ test('a drive that returns null (got off) ends the mount', () => {
     r.controls.update(1 / 60);
     assert.equal(r.controls.isMounted(), false);
 });
+
+test('a walk to somebody ends with a turn to them: the controls say so until the view rests', () => {
+    const r = rider();
+    r.controls.teleport([0, 0, 0], 0);
+    assert.equal(r.controls.isTurning(), false);
+    assert.equal(r.controls.walkToGoal([0, 0, -1.5], {face: [3, 1.5, -1.5], nojump: true}), true);
+    let frames = 0;
+    while (r.controls.isWalking() && frames++ < 600) {
+        r.controls.update(1 / 60);
+    }
+    // The walk is over and the turn begins: here a talk opened, a quarter turn away from the one talked to.
+    const away = () => Math.abs(r.controls.getYaw() - -90);
+    assert.ok(away() > 45, 'still facing ' + r.controls.getYaw());
+    assert.equal(r.controls.isTurning(), true);
+    while (r.controls.isTurning() && frames++ < 700) {
+        r.controls.update(1 / 60);
+    }
+    assert.ok(away() < 2, 'at rest facing ' + r.controls.getYaw());
+});

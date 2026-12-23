@@ -3634,7 +3634,9 @@ export const createCharacters = (THREE, env) => {
         // Only one who goes on can lead the visitor about; the way to somebody who stays may well go round a building.
         const goes = !!person.patrol || !!outing(person) || !!person.away;
         const late = goes && walkup.since >= WALK_UP;
-        if (!late && (env.walking() || (goes && walkup.walked < WALK_AGAIN))) {
+        // (The walk ends with a turn to them: a bubble opened before it stood over a wall, then slid off under the mouse.)
+        const comes = env.walking() || (typeof env.turning === 'function' && env.turning());
+        if (!late && (comes || (goes && walkup.walked < WALK_AGAIN))) {
             return;
         }
         if (gap <= EARSHOT) {

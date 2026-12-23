@@ -4182,6 +4182,15 @@ export const attach = (camera, canvas, options = {}) => {
         },
 
         /**
+         * Whether the view still turns to what the walker was taken to: a walk is over, and one does not face it yet.
+         *
+         * @returns {boolean}
+         */
+        isTurning() {
+            return turning !== null;
+        },
+
+        /**
          * Whether a point is floor this walker can stand on (the navigation grid's free cells; false before it exists).
          *
          * @param {number[]} point [x, y, z]

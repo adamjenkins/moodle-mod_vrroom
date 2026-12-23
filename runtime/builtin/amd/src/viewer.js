@@ -2161,9 +2161,9 @@ const run = (p) => { // eslint-disable-line complexity
         }
         approaching = {item: item, handle: current.handle, until: Date.now() + APPROACH_TIMEOUT, view: view};
     };
-    /** Each frame: open the station walked up to once the walk is over. */
+    /** Each frame: open the station walked up to once the walk is over and one faces it. */
     const checkApproach = () => {
-        if (!approaching || (controls.isWalking() && Date.now() < approaching.until)) {
+        if (!approaching || ((controls.isWalking() || controls.isTurning()) && Date.now() < approaching.until)) {
             return;
         }
         const {item, handle, view} = approaching;
@@ -3192,6 +3192,7 @@ const run = (p) => { // eslint-disable-line complexity
         walkTo: (goal, face) => !xrmode && !isPanorama() && !tourride.riding() && !cutscene.playing()
             && controls.getMovement() === 'walk' && controls.walkToGoal(goal, {face: face, nojump: true}),
         walking: () => controls.isWalking(),
+        turning: () => controls.isTurning(),
         tooFar: (name) => getString('characterfar', 'vrroomruntime_builtin', name).then((text) => notify(text, 'info'))
             .catch((e) => Log.debug(e)),
         filming: () => cutscene.playing(),

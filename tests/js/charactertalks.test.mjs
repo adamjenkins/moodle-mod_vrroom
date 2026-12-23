@@ -216,6 +216,22 @@ test('a click from across the room is not a talk: the visitor walks up first', a
     assert.deepEqual(room.records, ['mika']);
 });
 
+test('walked up to somebody, the talk opens when the view has turned to them, not while one still faces a wall', async() => {
+    // Week 1: sent from the back row to Ms Okada, her bubble stood over a bare wall, then slid away under the mouse.
+    const walk = {on: false, turns: false};
+    const room = await roomOf([person('mika', [0, 0, -9])], {findPath: (from, to) => ({points: [from, to]}),
+        walkTo: (goal) => (walk.on = !!(walk.goal = goal)), walking: () => walk.on, turning: () => walk.turns});
+    room.c.click(MIDDLE);
+    room.feet = walk.goal;
+    walk.on = false;
+    walk.turns = true;
+    room.frames(400);
+    assert.deepEqual([room.who(), room.records], ['', []], 'she waits while the view swings round');
+    walk.turns = false;
+    room.frames(50);
+    assert.deepEqual([room.who(), room.records], ['Mika', ['mika']]);
+});
+
 test('a walk up that is given up for something else opens nothing; where no walk goes, the page says so', async() => {
     const walk = {on: false, far: []};
     const env = {findPath: (from, to) => ({points: [from, to]}), walkTo: () => (walk.on = !walk.none), walking: () => walk.on,
