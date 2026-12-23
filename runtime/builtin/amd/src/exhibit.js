@@ -41,7 +41,8 @@ import {getString, getStrings} from 'core/str';
 import {createTools} from 'vrroomruntime_builtin/exhibittools';
 import {createStrip} from 'vrroomruntime_builtin/exhibitxr';
 import {createGauges, shownValue} from 'vrroomruntime_builtin/exhibitreadouts';
-import {goalsAt} from 'vrroomruntime_builtin/exhibitgoals';
+import {createDrives} from 'vrroomruntime_builtin/drives';
+import {goalsAt, heldBy} from 'vrroomruntime_builtin/exhibitgoals';
 import {createLens} from 'vrroomruntime_builtin/exhibitlens';
 import {attachScrollCue} from 'vrroomruntime_builtin/scrollcue';
 import {placesFor, choosePlace} from 'vrroomruntime_builtin/exhibitplaces';
@@ -328,7 +329,9 @@ export const newer = (a, b) => !b || a.n > b.n || (a.n === b.n && String(a.from)
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} env {camera, canvas, root (the viewer root), announce(text), record(objectid),
- *     recorded(objectid) (whether it was before), resets() (how often a house rule has started the room again),
+ *     recorded(objectid) (whether it was before), locked(objectid) (whether its task is still
+ *     locked), lockedText(objectid) (what is said of that), objectOf(id) (the Object3D of a thing of the room: what a machine
+ *     drives), resets() (how often a house rule has started the room again),
  *     hint(text, by) (a goal's hint is said, by a person of the room or nobody),
  *     position() (feet),
  *     live (the live controller or null), mayPresent(atExhibit), canFollow (bool: live)}
@@ -548,6 +551,12 @@ export const createExhibits = (THREE, env) => {
         apply(x);
     };
 
+    // What machines drive elsewhere in the room (drives.js).
+    const drives = createDrives(THREE, {reduced: () => typeof env.reducedMotion === 'function' && env.reducedMotion()});
+    const drivesOf = (x) => Array.isArray(x.item.drives) && x.item.drives.length > 0 && typeof env.objectOf === 'function';
+    const isRecorded = (id) => typeof env.recorded === 'function' && env.recorded(id);
+    const heldOf = (x) => heldBy(x.item.goals, {idOf: (id) => eventId(x.id, 'goal', id), recorded: isRecorded, locked: env.locked});
+
     /**
      * An exhibit's machine for the hands (handleholds.js): the handles its module names, and what they change.
      *
@@ -668,6 +677,44 @@ export const createExhibits = (THREE, env) => {
     };
 
     /**
+     * What a machine drives in the room (its item's drives, drives.js), once a frame. It has caught when it is turned all the way,
+     * or when its last goal was reached before: on coming back all runs as it did.
+     *
+     * @param {Object} x The exhibit.
+     * @param {number} now Milliseconds.
+     */
+    const stepDrives = (x, now) => {
+        if (!drivesOf(x) || !x.sim || !x.record.sim) {
+            return;
+        }
+        const [p] = x.ex.sim.params;
+        const put = (value) => {
+            const values = x.record.sim.values.slice();
+            values[0] = value;
+            x.record = Object.assign({}, x.record, {sim: Object.assign({}, x.record.sim, {values: values})});
+        };
+        const d = x.drive || {at: now, looked: -Infinity, runs: runs, back: false, held: null};
+        if (now - d.looked >= 250) {
+            const goals = Array.isArray(x.item.goals) ? x.item.goals : [];
+            const last = goals[goals.length - 1];
+            d.looked = now;
+            d.back = !!last && isRecorded(eventId(x.id, 'goal', last.id));
+            d.held = d.back ? null : heldOf(x);
+        }
+        if (!x.drive && d.back) {
+            put(p.max);
+        } else if (runs > d.runs) {
+            put(p.min);
+        }
+        d.runs = runs;
+        x.drive = d;
+        const share = (x.record.sim.values[0] - p.min) / (p.max - p.min);
+        const state = {share: share, runs: d.back || (share >= 1 && !d.held)};
+        drives.step(x.id, x.item.drives, state, (now - d.at) / 1000, env.objectOf);
+        d.at = now;
+    };
+
+    /**
      * The goals set for an exhibit in this room (exhibitgoals.js), once a frame: what its simulation shows, by the names of its
      * outputs and parameters. For whoever stands at it: a machine is moved for everybody in a live room.
      *
@@ -695,7 +742,7 @@ export const createExhibits = (THREE, env) => {
             },
         }, {
             idOf: (id) => eventId(x.id, 'goal', id),
-            recorded: (id) => typeof env.recorded === 'function' && env.recorded(id),
+            recorded: isRecorded,
             record: tell,
             resets: () => runs,
             nextLine: () => (typeof env.nextLine === 'function' ? env.nextLine() : null),
@@ -707,7 +754,9 @@ export const createExhibits = (THREE, env) => {
         if (feet && Math.hypot(feet[0] - goalAt.x, feet[2] - goalAt.z) > GOAL_FAR + Math.max(x.ex.size[0], x.ex.size[2]) / 2) {
             return;
         }
-        x.goals.step(!!x.held, now);
+        // (What has caught runs on without the hand: it need not let go first.)
+        const [turned] = x.record.sim.values;
+        x.goals.step(!!x.held && !(drivesOf(x) && turned >= x.ex.sim.params[0].max), now);
     };
 
     /**
@@ -739,14 +788,21 @@ export const createExhibits = (THREE, env) => {
         const t = Math.round(clockAt(x.record, x.ex.time.loop, now) * 1000) / 1000;
         let values = x.record.sim.values.slice();
         values[index] = value;
+        // What holds it back (looked for in stepDrives()).
+        const held = x.drive ? x.drive.held : null;
         // What may not be (the crank stops where the machine does): the module says it for hands and sliders alike.
         if (typeof x.sim.run.limit === 'function') {
-            values = x.sim.run.limit(values, x.record.sim.values);
+            values = x.sim.run.limit(values, x.record.sim.values, {byhand: true, letgo: final, locked: !!held});
         }
         // A module may start its accumulators again on a change (the orrery's date: the day set is the day shown).
         const sim = carrySim(x.sim.module, x.record.sim, t, x.ex.time.loop, x.record.rate, values, x.ex.sim.box.size);
         const p = x.ex.sim.params[index];
-        if (final) {
+        if (final && held) {
+            const why = typeof env.lockedText === 'function' ? env.lockedText(held) : '';
+            if (why && typeof env.announce === 'function') {
+                env.announce(why);
+            }
+        } else if (final) {
             const got = values[index];
             const choice = Array.isArray(p.choices) && p.choices.some((c) => c.value === got);
             say('exhibitsimset', {title: p.title, value: choice ? choiceTitle(p, got) : shownValue(p, got)});
@@ -2635,6 +2691,7 @@ export const createExhibits = (THREE, env) => {
         setRoom(newhandle) {
             handle = newhandle;
             holds.dropAll();
+            drives.forget();
             exhibits.forEach((x) => {
                 x.strip.dispose();
                 x.gauges.dispose();
@@ -2677,6 +2734,7 @@ export const createExhibits = (THREE, env) => {
                 showMarks(x);
                 tick(x, now);
                 stepGoals(x, now);
+                stepDrives(x, now);
                 if (x.strip) {
                     x.strip.setVisible(xr, x.record.rate !== 0);
                 }

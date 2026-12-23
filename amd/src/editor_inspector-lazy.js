@@ -69,7 +69,8 @@ const STRINGKEYS = [
     'editorexhibittool_time', 'editorexhibitopenat', 'editorexhibitopenspeed', 'editorexhibitopenpaused',
     'editorexhibitopenlayer', 'editorexhibitfollow', 'editorexhibittool_cut', 'editorexhibittool_xray',
     'editorexhibittool_readouts', 'editorexhibittool_explode', 'editorexhibitopencut', 'editorexhibitopenexplode',
-    'editorexhibitopensim', 'editorexhibitroom',
+    'editorexhibitopensim', 'editorexhibitroom', 'editorexhibitdrive', 'editorexhibitdrivenone', 'editorexhibitdrivespeed',
+    'editorexhibitdrivelamps', 'logicturnpart', 'logicturnaxis',
     'editorexhibitopenxray', 'editorexhibitplinth', 'editorexhibitopenparts', 'editorexhibittool_inside',
     'editorphysical', 'editorphysicalon', 'editorphysicsbody', 'editorphysicsbody_dynamic', 'editorphysicsbody_fixed',
     'editorphysicsmass', 'editorphysicsshape', 'editorphysicsshape_item', 'editorphysicscalm', 'editorphysicssnap',
@@ -82,6 +83,12 @@ const STRINGKEYS = [
 
 /** @var {number} Most people a thing too heavy for one may need (scene_validator::MAX_NEEDS). */
 export const MAX_NEEDS = 4;
+
+/** @var {number} Most things one exhibit sets going (scene_validator::MAX_DRIVES). */
+export const MAX_DRIVES = 4;
+
+/** @var {number} The fastest of them, turns a minute (graph_validator::MAX_TURN_SPEED). */
+const MAX_TURN_SPEED = 120;
 
 /** Shapes a physical thing's body may take (runtime physics.js settingsOf()). */
 const PHYSICSSHAPES = ['box', 'sphere', 'cylinder'];
@@ -385,6 +392,67 @@ const setPath = (object, path, value, vectordefault = [0, 0, 0]) => {
 };
 
 /**
+ * The things an exhibit may set going, by id and name: the room's items and props but itself, and any id it names already.
+ *
+ * @param {Object} scene The room.
+ * @param {Object} exhibit The placed exhibit.
+ * @returns {Object[]} [{id, name}]
+ */
+export const driveTargets = (scene, exhibit) => {
+    const list = (Array.isArray(scene.interactables) ? scene.interactables : [])
+        .concat(Array.isArray(scene.props) ? scene.props : [])
+        .filter((o) => o && o.id && o.id !== exhibit.id)
+        .map((o) => ({id: String(o.id), name: displayName(o) || String(o.id)}));
+    (Array.isArray(exhibit.drives) ? exhibit.drives : []).map((drive) => String(drive.object))
+        .filter((id) => !list.some((o) => o.id === id)).forEach((id) => list.push({id: id, name: id}));
+    return list;
+};
+
+/**
+ * Change one field of what an exhibit sets going.
+ *
+ * @param {Object} exhibit The placed exhibit (changed).
+ * @param {string} path drives.<n>.<object, part, axis, speed or lamps>; the n after the last adds one.
+ * @param {string|boolean} raw The field's value; no object takes the entry away.
+ * @returns {boolean} False when the value is not usable (nothing changes).
+ */
+export const applyDrive = (exhibit, path, raw) => {
+    const [, n, key] = path.split('.');
+    const list = (Array.isArray(exhibit.drives) ? exhibit.drives : []).map((drive) => Object.assign({}, drive));
+    const drive = list[Number(n)];
+    const text = String(raw).trim();
+    if (key === 'object') {
+        if (!text) {
+            list.splice(Number(n), 1);
+        } else if (drive) {
+            drive.object = text;
+        } else if (list.length < MAX_DRIVES) {
+            list.push({object: text, axis: 'z', speed: 2});
+        }
+    } else if (!drive) {
+        return false;
+    } else if (key === 'speed') {
+        const speed = Number(raw);
+        if (!text || !speed || Math.abs(speed) > MAX_TURN_SPEED) {
+            return false;
+        }
+        drive.speed = speed;
+    } else if (key === 'axis') {
+        drive.axis = text;
+    } else if (key === 'lamps' ? raw : text) {
+        drive[key] = key === 'lamps' ? true : text;
+    } else {
+        delete drive[key];
+    }
+    if (list.length) {
+        exhibit.drives = list;
+    } else {
+        delete exhibit.drives;
+    }
+    return true;
+};
+
+/**
  * The display name of an object.
  *
  * @param {Object} object Scene object.
@@ -488,9 +556,10 @@ const start = (container, model, context, str) => {
      * (amendment b of the exhibit design: the package offers, the teacher decides).
      *
      * @param {Object} object The exhibit item.
+     * @param {Object} scene Its room.
      * @returns {Object[]}
      */
-    const exhibitFields = (object) => {
+    const exhibitFields = (object, scene) => {
         const exhibits = Array.isArray(context.info.exhibits) ? context.info.exhibits : [];
         const ex = exhibits.find((e) => e.key === exhibitKey(object)) || null;
         const list = [];
@@ -507,6 +576,7 @@ const start = (container, model, context, str) => {
             list.push(selectField(str.editorexhibitpackage, 'package', 'select', options,
                 ex && ex.downloadurl ? {download: {url: ex.downloadurl, label: `${str.packagedownload}: ${ex.title}`}} : {}));
         }
+        list.push(...driveFields(object, scene, ex));
         const tools = object.tools || {};
         const has = {parts: !ex || ex.parts.length > 0, layers: !ex || ex.layers.length > 0, time: !ex || !!ex.time,
             cut: !ex || !!ex.cut, xray: !ex || ex.layers.some((l) => l.xray), explode: !ex || !!ex.explode,
@@ -526,6 +596,39 @@ const start = (container, model, context, str) => {
         list.push(numberField(str.editorexhibitplinth, 'plinth', num(object.plinth, 0), '0.05', {min: '0', max: '2'}));
         list.push(field('follow', str.editorexhibitfollow, 'follow', 'checkbox', {checked: object.follow !== false}));
         return list;
+    };
+
+    /**
+     * What an exhibit sets going (applyDrive()): each thing with its part, axis, speed and lamps, and room for one more.
+     *
+     * @param {Object} object The exhibit item.
+     * @param {Object} scene Its room.
+     * @param {Object|null} ex The exhibit's description.
+     * @returns {Object[]} None for an exhibit that drives nothing.
+     */
+    const driveFields = (object, scene, ex) => {
+        const set = Array.isArray(object.drives) ? object.drives : [];
+        if (!set.length && !(ex && ex.drives)) {
+            return [];
+        }
+        const things = driveTargets(scene, object);
+        const rows = set.concat(set.length < MAX_DRIVES ? [null] : []);
+        return rows.flatMap((drive, i) => {
+            const at = (key, label, extra) => field(`drives-${i}-${key}`, label, `drives.${i}.${key}`, 'drive', extra);
+            const chosen = drive ? String(drive.object) : '';
+            const name = str.editorexhibitdrive.replace('{$a}', String(i + 1));
+            const own = (label) => `${name}: ${label}`;
+            const row = [at('object', name, {isselect: true, options: [option('', str.editorexhibitdrivenone, !chosen)]
+                .concat(things.map((o) => option(o.id, o.name, o.id === chosen)))})];
+            return !drive ? row : row.concat([
+                at('part', own(str.logicturnpart), {istext: true, value: drive.part || ''}),
+                at('axis', own(str.logicturnaxis), {isselect: true,
+                    options: ['x', 'y', 'z'].map((a) => option(a, a, a === (drive.axis || 'z')))}),
+                at('speed', own(str.editorexhibitdrivespeed), {isnumber: true, value: drive.speed, step: '0.5',
+                    min: String(-MAX_TURN_SPEED), max: String(MAX_TURN_SPEED)}),
+                at('lamps', own(str.editorexhibitdrivelamps), {ischeckbox: true, checked: drive.lamps === true}),
+            ]);
+        });
     };
 
     /**
@@ -1045,7 +1148,7 @@ const start = (container, model, context, str) => {
             fields.push(field('loop', str.editorloop, 'loop', 'checkbox', {checked: object.loop === true}));
             fields.push(field('autoplay', str.editorautoplay, 'autoplay', 'checkbox', {checked: object.autoplay === true}));
         } else if (kind === 'exhibit') {
-            fields.push(...exhibitFields(object));
+            fields.push(...exhibitFields(object, scene));
         }
         if ((kind === 'grabbable' || kind === 'model') && !photo) {
             fields.push(...physicsFields(scene, object));
@@ -1183,6 +1286,8 @@ const start = (container, model, context, str) => {
             case 'checkbox':
                 setPath(target, path, !!raw);
                 return true;
+            case 'drive':
+                return applyDrive(target, path, raw);
             case 'physics':
                 return applyPhysics(scene, target, path === 'physics' ? '' : path.slice('physics.'.length), raw);
             case 'scenecalm':

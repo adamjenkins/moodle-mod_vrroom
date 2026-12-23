@@ -49,7 +49,7 @@ import {askInList} from 'vrroomruntime_builtin/listquestion';
 import {createTalkQuestions, saidOf} from 'vrroomruntime_builtin/talkquestion';
 import {mediaItems} from 'vrroomruntime_builtin/media';
 import {valueAt, shown, shownValue, withUnit} from 'vrroomruntime_builtin/exhibitreadouts';
-import {goalsAt} from 'vrroomruntime_builtin/exhibitgoals';
+import {goalsAt, heldBy} from 'vrroomruntime_builtin/exhibitgoals';
 import {settled, slid} from 'vrroomruntime_builtin/handles';
 import {eventId} from 'vrroomruntime_builtin/exhibit';
 import {createNotices} from 'vrroomruntime_builtin/notices';
@@ -310,8 +310,9 @@ const simReadoutsContext = (item) => {
  *
  * @param {Element} list The readouts list (dl data-region="vrroom-list-simreadouts").
  * @param {Object} how {item, timezone, read(block, sceneid), live() still running, load(name, done) the AMD loader,
- *     say(title, value) a number was not taken as it was typed; for its goals: recorded(event), record(event, sceneid) → false
- *     when not taken, hint(text, by), resets(), often(step(now)): call it a few times a second}
+ *     say(title, value) a number was not taken as it was typed; for its goals: recorded(event), locked(event) and
+ *     refused(event) (its task is still locked: say so), record(event, sceneid) → false when not taken, hint(text, by),
+ *     resets(), often(step(now)): call it a few times a second}
  */
 export const wireSim = (list, how) => {
     const block = list.closest('[data-region="vrroom-list-sim"]');
@@ -390,9 +391,16 @@ export const wireSim = (list, how) => {
                 const next = values.slice();
                 next[i] = rested(i, Math.min(p.max, Math.max(p.min, v)));
                 touched = true;
-                put(limit ? limit(next, values) : next);
+                // A machine that drives something is held while its goal's task is locked, as in the room.
+                const held = Array.isArray(item.drives) && typeof how.recorded === 'function'
+                    ? heldBy(item.goals, {idOf: (id) => eventId(item.id, 'goal', id), recorded: how.recorded,
+                        locked: how.locked}) : null;
+                put(limit ? limit(next, values, {byhand: true, letgo: true, locked: !!held}) : next);
                 const got = shownValue(p, values[i]);
-                if (got !== shownValue(p, v) && typeof how.say === 'function') {
+                // One thing is said: what comes first, or else where the number came to rest.
+                if (held && typeof how.refused === 'function') {
+                    how.refused(held);
+                } else if (got !== shownValue(p, v) && typeof how.say === 'function') {
                     how.say(plainText(p.title || p.id), got);
                 }
             });
@@ -1530,6 +1538,8 @@ export const start = (root, session, config) => {
                         read: readTables,
                         live: () => !stopped,
                         recorded: (id) => session.wasUsed(id),
+                        locked: (id) => session.isObjectLocked(id),
+                        refused: (id) => announce(root, session.lockedText({id: id})),
                         record: (id, sceneid) => !['locked', 'closed'].includes(
                             session.record('interacted', 'object', id, sceneid)),
                         say: (title, value) => announceSet(root, title, value),

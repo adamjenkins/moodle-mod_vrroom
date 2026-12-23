@@ -37,7 +37,7 @@ const LONGEST_STEP = 0.1;
  * @param {string} name The name.
  * @returns {Object|null}
  */
-const partOf = (root, name) => {
+export const partOf = (root, name) => {
     let found = null;
     root.traverse((node) => {
         if (!found && ((node.userData && node.userData.name === name) || node.name === name)) {
@@ -45,6 +45,58 @@ const partOf = (root, name) => {
         }
     });
     return found;
+};
+
+/**
+ * Take hold of a node: its rest, and the point it turns about (its own origin; a whole object's middle).
+ *
+ * @param {Object} THREE three.js.
+ * @param {Object} object The object drawn.
+ * @param {Object} node The node to turn.
+ * @param {boolean} whole Whether the node is the whole object.
+ * @param {string} axis x, y or z: the node's own.
+ * @returns {Object} {object, at(angle) (radians from its rest), turn(step)}
+ */
+const holdNode = (THREE, object, node, whole, axis) => {
+    const rest = node.quaternion.clone();
+    const about = new THREE.Vector3(axis === 'x' ? 1 : 0, axis === 'y' ? 1 : 0, axis === 'z' ? 1 : 0);
+    const spin = new THREE.Quaternion();
+    const middle = node.position.clone();
+    const arm = new THREE.Vector3();
+    if (whole && node.parent) {
+        node.updateWorldMatrix(true, true);
+        node.parent.worldToLocal(new THREE.Box3().setFromObject(node).getCenter(middle));
+        arm.copy(node.position).sub(middle).applyQuaternion(rest.clone().invert());
+    }
+    let angle = 0;
+    const at = (to) => {
+        angle = to % (2 * Math.PI);
+        node.quaternion.copy(rest).multiply(spin.setFromAxisAngle(about, angle));
+        if (whole) {
+            node.position.copy(arm).applyQuaternion(node.quaternion).add(middle);
+        }
+    };
+    // Turns a minute.
+    return {object: object, at: at, turn: (step) => at(angle + step * Math.PI / 30)};
+};
+
+/**
+ * Take hold of a part of an object's model, or of all of it.
+ *
+ * @param {Object} THREE three.js.
+ * @param {Object} object The object drawn.
+ * @param {string} part The part's name, or none for the whole object.
+ * @param {string} axis x, y or z.
+ * @returns {Object|null} As holdNode(); null while its model has not come, or has no such part.
+ */
+export const gripPart = (THREE, object, part, axis) => {
+    const kept = object.userData && object.userData.vrroomModel;
+    const model = kept ? kept.model : null;
+    if (part) {
+        const node = model ? partOf(model, part) : null;
+        return node ? holdNode(THREE, object, node, false, axis) : null;
+    }
+    return model || object.isMesh ? holdNode(THREE, object, model || object, true, axis) : null;
 };
 
 /**
@@ -58,37 +110,6 @@ export const createTurning = (THREE, options = {}) => {
     const reduced = typeof options.reduced === 'function' ? options.reduced : () => false;
     // Object, part and clip => {effect, speed, from, since, over, grip}: grip is what turns it, found in the object drawn.
     const turns = new Map();
-
-    /**
-     * Take hold of a node: its rest, and the point it turns about (its own origin; a whole object's middle).
-     *
-     * @param {Object} object The object drawn.
-     * @param {Object} node The node to turn.
-     * @param {boolean} whole Whether the node is the whole object.
-     * @param {string} axis x, y or z: the node's own.
-     * @returns {Object} {object, turn(step)}
-     */
-    const holdNode = (object, node, whole, axis) => {
-        const rest = node.quaternion.clone();
-        const about = new THREE.Vector3(axis === 'x' ? 1 : 0, axis === 'y' ? 1 : 0, axis === 'z' ? 1 : 0);
-        const spin = new THREE.Quaternion();
-        const middle = node.position.clone();
-        const arm = new THREE.Vector3();
-        if (whole && node.parent) {
-            node.updateWorldMatrix(true, true);
-            node.parent.worldToLocal(new THREE.Box3().setFromObject(node).getCenter(middle));
-            arm.copy(node.position).sub(middle).applyQuaternion(rest.clone().invert());
-        }
-        let angle = 0;
-        return {object: object, turn(step) {
-            // Turns a minute.
-            angle = (angle + step * Math.PI / 30) % (2 * Math.PI);
-            node.quaternion.copy(rest).multiply(spin.setFromAxisAngle(about, angle));
-            if (whole) {
-                node.position.copy(arm).applyQuaternion(node.quaternion).add(middle);
-            }
-        }};
-    };
 
     /**
      * Take hold of one of a model's own animations: it goes round and round, forwards or backwards.
@@ -122,11 +143,8 @@ export const createTurning = (THREE, options = {}) => {
         if (clip) {
             const found = model ? kept.clips.find((c) => c.name === clip) : null;
             turn.grip = found ? holdClip(object, model, found) : null;
-        } else if (part) {
-            const node = model ? partOf(model, part) : null;
-            turn.grip = node ? holdNode(object, node, false, axis) : null;
-        } else if (model || object.isMesh) {
-            turn.grip = holdNode(object, model || object, true, axis);
+        } else {
+            turn.grip = gripPart(THREE, object, part, axis);
         }
         return turn.grip;
     };

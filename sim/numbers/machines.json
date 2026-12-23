@@ -251,5 +251,25 @@
    2.28,
    0.8
   ]
+ },
+ "crank": {
+  "params": [
+   {
+    "id": "turns",
+    "min": 0,
+    "max": 3,
+    "step": 0.05,
+    "default": 0
+   }
+  ],
+  "outputs": [
+   "turns"
+  ],
+  "size": [
+   1.0,
+   1.9,
+   0.9
+  ],
+  "drives": true
  }
 }

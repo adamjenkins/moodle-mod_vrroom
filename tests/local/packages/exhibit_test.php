@@ -300,6 +300,40 @@ final class exhibit_test extends \advanced_testcase {
     }
 
     /**
+     * What an exhibit sets going: its form, and that an import renames it with the thing it names.
+     */
+    public function test_drives_are_checked(): void {
+        $this->resetAfterTest();
+        $errors = function ($drives): array {
+            $scene = ['id' => 'scene1', 'name' => 'Fair', 'environment' => ['type' => 'preset', 'preset' => 'hall'],
+                'spawn' => [['id' => 's1', 'position' => [0, 0, 0], 'yaw' => 0]],
+                'interactables' => [['id' => 'crank', 'kind' => 'exhibit', 'builtin' => 'numbers', 'variant' => 'crank',
+                'name' => 'Crank', 'position' => [0, 0, 0], 'drives' => $drives]]];
+            return array_values(array_filter(scene_validator::validate($scene), fn($e) => str_contains($e, 'interactables')));
+        };
+        $drive = ['object' => 'wheel', 'part' => 'rotor', 'axis' => 'z', 'speed' => -2, 'lamps' => true];
+        $this->assertSame([], $errors([$drive, ['object' => 'lights', 'speed' => 0.5]]));
+        $this->assertSame([], $errors([]));
+        $wrong = [
+            'list' => ['a' => $drive],
+            'too many' => array_fill(0, scene_validator::MAX_DRIVES + 1, $drive),
+            'no thing' => [['object' => ''] + $drive],
+            'an empty part' => [['part' => ' '] + $drive],
+            'axis' => [['axis' => 'w'] + $drive],
+            'no speed' => [['speed' => 0] + $drive],
+            'too fast' => [['speed' => 121] + $drive],
+            'lamps' => [['lamps' => 'yes'] + $drive],
+            'no object' => ['wheel'],
+        ];
+        foreach ($wrong as $what => $drives) {
+            $this->assertCount(1, $errors($drives), $what);
+        }
+        $this->assertContains(['interactables[].drives[].object', 'object'], \mod_vrroom\local\scene\id_paths::scene());
+        $this->assertTrue(exhibit_view::describe_builtin('numbers', 'crank')['drives']);
+        $this->assertFalse(exhibit_view::describe_builtin('numbers', 'pizza')['drives']);
+    }
+
+    /**
      * What a placed exhibit can send: its own events and one for each goal, a room's own machine too; and what a goal may name.
      */
     public function test_goals_of_a_placed_exhibit(): void {

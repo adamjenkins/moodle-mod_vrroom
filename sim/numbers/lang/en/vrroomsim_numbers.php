@@ -25,6 +25,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 $string['machine_coins'] = 'Decimal wheels';
+$string['machine_crank'] = 'Crank';
 $string['machine_engine'] = 'Gears';
 $string['machine_juice'] = 'Mixer';
 $string['machine_pizza'] = 'Fraction wheels';
@@ -33,6 +34,7 @@ $string['output_coins_added'] = 'Added since the start';
 $string['output_coins_gap'] = 'Still missing';
 $string['output_coins_target'] = 'To match';
 $string['output_coins_total'] = 'Total';
+$string['output_crank_turns'] = 'Turns of the crank';
 $string['output_engine_ratio'] = 'One turn of the hand turns the wheel by';
 $string['output_engine_turns'] = 'Turns of the hand';
 $string['output_engine_wheel'] = 'Turns of the wheel';
@@ -60,6 +62,7 @@ $string['param_coins_amount'] = 'Amount';
 $string['param_coins_first'] = 'First piece';
 $string['param_coins_second'] = 'Second piece';
 $string['param_coins_start'] = 'Start';
+$string['param_crank_turns'] = 'Turns of the crank';
 $string['param_engine_gear'] = 'Gear';
 $string['param_engine_turns'] = 'Turns of the hand';
 $string['param_juice_red'] = 'Red cups';
@@ -80,6 +83,7 @@ $string['privacy:metadata'] = 'The Number machines simulation stores no personal
 $string['step_ribbons_part_0'] = 'Windows';
 $string['step_ribbons_part_1'] = 'Ribbon';
 $string['summary_coins'] = 'Turn ones, tenths and hundredths, and see them carry over.';
+$string['summary_crank'] = 'Turn it three times, and it sets something in the room going.';
 $string['summary_engine'] = 'Turn a crank, change the gear, and see how far the wheel goes.';
 $string['summary_juice'] = 'Mix two colours by the cup, and keep the mix when everything doubles.';
 $string['summary_pizza'] = 'Open two slices, cut them alike, and see what they make together.';

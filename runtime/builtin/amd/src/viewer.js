@@ -2982,6 +2982,11 @@ const run = (p) => { // eslint-disable-line complexity
         bodies: () => (characters ? characters.rayTargets() : []),
         // Whether it was recorded before, on this page or an earlier one of the same attempt.
         recorded: (objectid) => session.wasUsed(objectid),
+        // Whether its task is still locked, and what is said of that.
+        locked: (objectid) => session.isObjectLocked(objectid),
+        lockedText: (objectid) => session.lockedText({id: objectid}),
+        // What a machine drives elsewhere in the room.
+        objectOf: (id) => objectOf(id),
         resets: () => session.resets(),
         nextLine: () => session.late.nextLine(),
         // A goal's hint: said as a rule's words are; the job comes back after it.

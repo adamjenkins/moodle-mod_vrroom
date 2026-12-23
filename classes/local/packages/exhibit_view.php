@@ -178,6 +178,8 @@ final class exhibit_view {
                 'unit' => (string)$r['unit'], 'source' => 'sim', 'table' => [], 'output' => $r['output'],
                 'range' => $r['range'], 'show' => array_values($r['show'])], $exhibit['readouts']),
             'sim' => $sim,
+            // Whether the placed exhibit may set other things in the room going (scene_validator validate_drives()).
+            'drives' => !empty($exhibit['drives']),
             'inside' => null,
         ];
     }

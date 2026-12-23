@@ -221,6 +221,22 @@ export const createGoals = (goals, env, again = false) => {
 };
 
 /**
+ * What holds a machine back: the first goal not yet reached, while its task is still locked or its job has not been given.
+ *
+ * @param {Object[]} goals The exhibit's goals.
+ * @param {Object} env {idOf(goal) → its event's id, recorded(event), locked(event) → whether its task is still locked (optional)}
+ * @returns {string|null} The goal's event, or null: nothing holds it.
+ */
+export const heldBy = (goals, env) => {
+    const next = (Array.isArray(goals) ? goals : []).find((goal) => goal && !env.recorded(env.idOf(goal.id)));
+    if (!next) {
+        return null;
+    }
+    const event = env.idOf(next.id);
+    return (next.asked && !env.recorded(next.asked)) || (typeof env.locked === 'function' && env.locked(event)) ? event : null;
+};
+
+/**
  * Follow the goals set for a machine in this room, wherever one works it: at the exhibit itself (exhibit.js) or in the list view.
  *
  * @param {Object[]} goals The exhibit's goals.

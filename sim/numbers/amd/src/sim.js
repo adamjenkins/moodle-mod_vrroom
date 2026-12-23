@@ -31,7 +31,7 @@ import {createKit} from 'vrroomsim_numbers/kit';
 export const ACCUMULATORS = 0;
 
 /** @var {string[]} The machines (classes/sim.php VARIANTS). */
-export const VARIANTS = ['pizza', 'juice', 'coins', 'ribbons', 'engine'];
+export const VARIANTS = ['pizza', 'juice', 'coins', 'ribbons', 'engine', 'crank'];
 
 /**
  * A seed from an id: these machines need none.
@@ -63,13 +63,14 @@ const named = (machine, values) => Object.fromEntries(
  * @param {Object} machine The machine's module.
  * @param {number[]} values
  * @param {number[]} before
+ * @param {Object} [how] {byhand, letgo, locked}: who wants it (exhibit.js changeSim())
  * @returns {number[]}
  */
-const limited = (machine, values, before) => {
+const limited = (machine, values, before, how) => {
     if (typeof machine.limit !== 'function') {
         return values;
     }
-    const kept = machine.limit(named(machine, values), named(machine, before));
+    const kept = machine.limit(named(machine, values), named(machine, before), how);
     return machine.PARAMS.map((p) => Math.min(p.max, Math.max(p.min, kept[p.id])));
 };
 
@@ -94,7 +95,7 @@ export const reader = (options = {}) => {
     });
     return {
         outputs: (acc, values) => (machine ? machine.measure(named(machine, values)) : {}),
-        limit: (values, before) => (machine ? limited(machine, values, before) : values),
+        limit: (values, before, how) => (machine ? limited(machine, values, before, how) : values),
         rests: (values) => {
             const own = machine && typeof machine.rests === 'function' ? machine.rests(named(machine, values)) : {};
             return machine ? machine.PARAMS.map((p) => own[p.id] || null) : [];
@@ -148,9 +149,10 @@ export const run = (THREE, machine, parent) => {
          *
          * @param {number[]} values
          * @param {number[]} before
+         * @param {Object} [how] {byhand, letgo, locked}
          * @returns {number[]}
          */
-        limit: (values, before) => limited(machine, values, before),
+        limit: (values, before, how) => limited(machine, values, before, how),
 
         /** Release it. */
         dispose() {
@@ -187,7 +189,7 @@ export const create = (THREE, options) => {
         },
         draw: (acc, values, how) => (works ? works.draw(acc, values, how) : null),
         outputs: (acc, values) => (works ? works.outputs(acc, values) : {}),
-        limit: (values, before) => (works ? works.limit(values, before) : values),
+        limit: (values, before, how) => (works ? works.limit(values, before, how) : values),
         dispose() {
             gone = true;
             if (works) {

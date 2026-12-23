@@ -264,7 +264,7 @@ const room = (more = {}) => {
         parent.updateMatrixWorld(true);
         return {handles: [{object: grip, param: 'a', kind: 'slide', axis: [0, 1, 0], from: 0, to: 1, rests: more.rests}],
             draw: (acc, values, how) => drawn.push([values[0], how.hand && how.hand.held]), dispose() {},
-            limit: (v) => [Math.min(more.most || 4, v[0])], outputs: (acc, values) => {
+            limit: more.limit || ((v) => [Math.min(more.most || 4, v[0])]), outputs: (acc, values) => {
                 outputs = values.slice();
                 return {a: values[0]};
             }};
@@ -284,7 +284,7 @@ const room = (more = {}) => {
     const model = new THREE.Group();
     const group = new THREE.Group();
     group.add(model);
-    const record = {kind: 'exhibit', item: {id: 'machine', name: 'Machine', goals: more.goals}, model: model, group: group,
+    const record = {kind: 'exhibit', item: {id: 'machine', name: 'Machine', goals: more.goals, drives: more.drives}, model: model, group: group,
         clips: [], exhibit: {title: 'Machine', size: [1, 1, 1], builtin: true, readouts: [],
             sim: {module: 'test', available: true, box: {size: [1, 1, 1], centre: [0, 0, 0]},
                 params: [{id: 'a', title: 'A', unit: '', min: 0, max: 10, step: 1, default: 0}],
@@ -541,5 +541,62 @@ test('The toolbar\'s button opens the exhibit one faces, before the last one and
     press();
     press();
     assert.equal(title(), 'Machine');
+    r.exhibits.dispose();
+});
+
+/** A machine that sets a wheel going: turned from 0 to 10, held as the crank is. */
+const driver = (env) => {
+    const wheel = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+    const room1 = room({goals: [{id: 'runs', when: [{of: 'a', min: 10}], hold: 0, set: {a: 0}}],
+        drives: [{object: 'wheel', axis: 'z', speed: 120}],
+        limit: (v, before, how = {}) => (how.locked ? [how.letgo ? 0 : Math.min(0.5, v[0])] : v),
+        env: Object.assign({objectOf: (id) => (id === 'wheel' ? wheel : null), reducedMotion: () => false}, env)});
+    return Object.assign(room1, {wheel});
+};
+const wait = (ms) => new Promise((resolve) => {
+    setTimeout(resolve, ms);
+});
+
+test('A machine that drives something is held while its goal\'s task is locked, and says why when it is let go', () => {
+    let locked = true;
+    const r = driver({locked: (id) => locked && id === 'machine-goal-runs', lockedText: () => 'First: light the lamps', recorded: () => false});
+    r.send('pointerdown', 0);
+    r.send('pointermove', 0.8);
+    assert.equal(r.value(), 0.5);
+    r.send('pointerup', 0.8);
+    assert.equal(r.value(), 0);
+    assert.ok(r.said.includes('First: light the lamps'));
+    locked = false;
+    r.exhibits.dispose();
+    const free = driver({locked: () => false, recorded: () => false});
+    free.send('pointerdown', 0);
+    free.send('pointermove', 0.8);
+    assert.ok(free.value() > 7);
+    free.exhibits.dispose();
+});
+
+test('Turned all the way its goal is reached with the hand still on it, and what it drives runs on', async() => {
+    const r = driver({locked: () => false, recorded: () => false});
+    r.send('pointerdown', 0);
+    r.send('pointermove', 1.1);
+    r.exhibits.update();
+    assert.ok(r.recorded.includes('machine-goal-runs'));
+    await wait(60);
+    r.exhibits.update();
+    const one = r.wheel.quaternion.clone();
+    await wait(60);
+    r.exhibits.update();
+    assert.ok(one.angleTo(r.wheel.quaternion) > 0);
+    r.exhibits.dispose();
+});
+
+test('Coming back after the goal was reached: it stands turned, and what it drives runs', async() => {
+    const r = driver({locked: () => false, recorded: (id) => id === 'machine-goal-runs'});
+    r.exhibits.update();
+    assert.equal(r.value(), 10);
+    const one = r.wheel.quaternion.clone();
+    await wait(60);
+    r.exhibits.update();
+    assert.ok(one.angleTo(r.wheel.quaternion) > 0.3, 'at its speed at once');
     r.exhibits.dispose();
 });

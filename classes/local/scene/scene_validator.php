@@ -16,6 +16,8 @@
 
 namespace mod_vrroom\local\scene;
 
+use mod_vrroom\local\graph\graph_validator;
+
 /**
  * Validates vrroom-scene/1 documents.
  *
@@ -115,6 +117,9 @@ final class scene_validator {
 
     /** @var int Longest a goal must stay so to count (s). */
     public const MAX_GOAL_HOLD = 10;
+
+    /** @var int Most things one exhibit sets going (drives). */
+    public const MAX_DRIVES = 4;
 
     /** @var float Highest plinth an exhibit may stand on (m). */
     public const MAX_PLINTH = 2.0;
@@ -904,6 +909,47 @@ final class scene_validator {
     }
 
     /**
+     * Check what a placed exhibit sets going (the page's drives.js): [{object, part?, axis?, speed (turns a minute, not 0),
+     * lamps? (they come on one after the other)}, ...], the fields of a rule's turn action (graph_validator validate_turn()).
+     *
+     * @param array $item The interactable.
+     * @param string $where Its place, for the errors.
+     * @param string[] $errors Errors, appended to.
+     */
+    private static function validate_drives(array $item, string $where, array &$errors): void {
+        if (!array_key_exists('drives', $item)) {
+            return;
+        }
+        $drives = $item['drives'];
+        if (!is_array($drives) || !array_is_list($drives) || count($drives) > self::MAX_DRIVES) {
+            $errors[] = get_string('scenecheck_drives_list', 'mod_vrroom', (object)['where' => $where, 'max' => self::MAX_DRIVES]);
+            return;
+        }
+        foreach ($drives as $n => $drive) {
+            if (!is_array($drive) || !self::is_drive($drive)) {
+                $a = (object)['where' => "{$where}.drives[{$n}]", 'max' => graph_validator::MAX_TURN_SPEED];
+                $errors[] = get_string('scenecheck_drive', 'mod_vrroom', $a);
+            }
+        }
+    }
+
+    /**
+     * Whether one thing an exhibit sets going is well formed.
+     *
+     * @param array $drive The entry.
+     * @return bool
+     */
+    private static function is_drive(array $drive): bool {
+        $part = $drive['part'] ?? 'all';
+        $speed = $drive['speed'] ?? null;
+        return self::is_id($drive['object'] ?? null)
+            && is_string($part) && trim($part) !== '' && mb_strlen($part, 'UTF-8') <= graph_validator::MAX_PART
+            && in_array($drive['axis'] ?? 'z', graph_validator::TURN_AXES, true)
+            && self::is_number($speed) && $speed != 0 && abs($speed) <= graph_validator::MAX_TURN_SPEED
+            && is_bool($drive['lamps'] ?? false);
+    }
+
+    /**
      * Whether a value can be the id of something recorded (an object's, a talk's ending: a person's id and the ending's name).
      *
      * @param mixed $id The value.
@@ -993,6 +1039,7 @@ final class scene_validator {
             $errors[] = get_string('scenecheck_package_name_exhibit_package', 'mod_vrroom', $where);
         }
         self::validate_goals($item, $where, $errors);
+        self::validate_drives($item, $where, $errors);
         // The teacher's choices (amendment b): which tools students have, the state it opens in, following.
         $tools = $item['tools'] ?? [];
         if (!is_array($tools) || array_is_list($tools) && $tools !== []) {

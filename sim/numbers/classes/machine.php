@@ -120,7 +120,7 @@ final class machine implements builtin_exhibit, module {
     /**
      * The machine as an exhibit: all drawn by its own file, its foot's middle at the exhibit's place, its front to +z.
      *
-     * @return array {size, box, readouts}
+     * @return array {size, box, readouts, clock, drives (whether it can set other things in the room going), title, summary}
      */
     public function exhibit(): array {
         [$w, $h, $d] = $this->data['size'];
@@ -132,6 +132,7 @@ final class machine implements builtin_exhibit, module {
                 $this->data['outputs']
             ),
             'clock' => false,
+            'drives' => !empty($this->data['drives']),
             'title' => get_string("machine_{$this->name}", 'vrroomsim_numbers'),
             'summary' => get_string("summary_{$this->name}", 'vrroomsim_numbers'),
         ];
