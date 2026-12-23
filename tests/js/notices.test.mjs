@@ -261,3 +261,14 @@ test('of more than three that wait, the oldest that others say to each other go;
     }
     assert.deepEqual(seen, ['Room 1.', 'Room 2.', 'Room 3.', 'Room 4.']);
 });
+
+test('bug: said again while it waits, it is true as the second time says', () => {
+    const s = stage();
+    let first = true;
+    s.notices.hold(true);
+    s.say('Turn the handle.', {story: true, still: () => first});
+    first = false;
+    s.say('Turn the handle.', {story: true, still: () => true});
+    s.notices.hold(false);
+    assert.deepEqual(s.shown(), ['Turn the handle.']);
+});

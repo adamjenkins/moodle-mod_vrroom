@@ -134,13 +134,16 @@ export const createNotices = (env) => {
     return {
         say(text, options = {}) {
             const same = standing.find((entry) => entry.text === text);
-            if (same || waiting.some((entry) => entry.text === text)) {
+            const later = waiting.find((entry) => entry.text === text);
+            if (same || later) {
                 if (same) {
                     // (A voice may say it again, too.)
                     same.options = options;
                     begin(same);
+                } else {
+                    later.options = options;
                 }
-                return unread(same || waiting.find((entry) => entry.text === text));
+                return unread(same || later);
             }
             const entry = {text: text, options: options, needs: readingMs(text), since: 0, timer: null, view: null};
             // What was read makes room; of what answers the visitor only the latest counts.

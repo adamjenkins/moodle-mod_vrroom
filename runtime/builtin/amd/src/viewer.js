@@ -5320,6 +5320,8 @@ const run = (p) => { // eslint-disable-line complexity
         const unread = notify(session.saidBy(effect.target, text), 'info', false, {story: true, holds: holds, still: stands,
             minor: !!effect.to});
         if (effect.target) {
+            // What a rule does after this line waits for it, so for the end of the visitor's own talk too: first the line, then
+            // the door that opens.
             heard.set(String(effect.target), unread);
             characters.address(effect.target, effect.to, unread);
         }
