@@ -270,8 +270,13 @@ const room = (more = {}) => {
     camera.position.set(0, 0, 3);
     camera.updateMatrixWorld(true);
     const canvas = element('canvas');
+    const calls = [];
+    canvas.focus = () => calls.push('focus');
+    if (more.stage) {
+        canvas.parentElement = more.stage;
+    }
     const exhibits = createExhibits(THREE, Object.assign({camera: camera, canvas: canvas, root: root,
-        announce: (text) => said.push(text), record: (id) => recorded.push(id), position: () => [0, 0, 3], live: null,
+        announce: (text) => said.push(text), stopWalk: () => calls.push('stopWalk'), record: (id) => recorded.push(id), position: () => [0, 0, 3], live: null,
         renderer: null}, more.env));
     const model = new THREE.Group();
     const group = new THREE.Group();
@@ -290,11 +295,12 @@ const room = (more = {}) => {
             clientY: 300 - y / (3 * Math.tan(Math.PI / 6)) * 300, stopped: false, preventDefault() {}, stopPropagation() {
                 e.stopped = true;
             }}, how);
-        (canvas.listeners[type] || []).slice().forEach((fn) => e.stopped || fn(e));
+        ((more.stage && more.stage.listeners[type]) || []).concat(canvas.listeners[type] || [])
+            .forEach((fn) => e.stopped || fn(e));
         exhibits.update();
         return e;
     };
-    return {exhibits, panel, recorded, said, drawn, grip, send, value: () => outputs[0]};
+    return {exhibits, panel, recorded, said, drawn, grip, calls, send, value: () => outputs[0]};
 };
 
 test('Working a machine by its handle records the exhibit as used', () => {
@@ -377,5 +383,31 @@ test('A finger beside a grip takes it (a mouse does not); one far from it turns 
     r.send('pointermove', beside + 0.2, {pointerType: 'touch'});
     r.send('pointerup', beside + 0.2, {pointerType: 'touch'});
     assert.equal(r.value(), 2);
+    r.exhibits.dispose();
+});
+
+test('Taking a handle ends a walk on its way and takes the keyboard into the room; the stage hears of the press', () => {
+    const heard = [];
+    const stage = Object.assign(element('div'), {dispatchEvent: (e) => heard.push(e.type)});
+    const r = room({stage: stage});
+    r.send('pointerdown', 0);
+    assert.deepEqual(r.calls.sort(), ['focus', 'stopWalk']);
+    assert.deepEqual(heard, ['pointerdown']);
+    r.send('pointerup', 0);
+    r.send('pointerdown', 0.9);
+    assert.equal(heard.length, 1, 'a press beside it goes its own way');
+    r.exhibits.dispose();
+});
+
+test('A click beside the grips of a machine opens no panel, and counts as its use; Enter on it opens the panel', () => {
+    const r = room();
+    const hidden = () => r.panel.classList.contains('d-none');
+    r.panel.classList.add('d-none');
+    assert.equal(r.exhibits.click({x: 0, y: 0}), true, 'nobody walks through it');
+    assert.equal(hidden(), true);
+    assert.deepEqual(r.recorded, ['machine']);
+    assert.equal(r.exhibits.activate({x: 0, y: 0}), true);
+    assert.equal(hidden(), false);
+    assert.equal(r.exhibits.activate({x: 0.9, y: 0.9}), false);
     r.exhibits.dispose();
 });

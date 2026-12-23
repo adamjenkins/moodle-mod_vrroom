@@ -2502,6 +2502,9 @@ const run = (p) => { // eslint-disable-line complexity
                 activate(item);
                 return;
             }
+            if (exhibits.activate({x: 0, y: 0})) {
+                return;
+            }
             if (characters.activate() || seats.click({x: 0, y: 0})) {
                 return;
             }
@@ -2969,6 +2972,8 @@ const run = (p) => { // eslint-disable-line complexity
         position: () => controls.getPosition(),
         announce: (text) => announce(root, text),
         record: (objectid) => session.record('interacted', 'object', objectid, roomScene()),
+        // A machine's handle is taken: a walk on its way ends.
+        stopWalk: () => controls.stopWalk(),
         // What hides a machine's handle: walls and things, and the people of the room.
         obstacles: () => obstacleMeshes(),
         bodies: () => (characters ? characters.rayTargets() : []),

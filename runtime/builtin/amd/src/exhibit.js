@@ -959,6 +959,7 @@ export const createExhibits = (THREE, env) => {
     };
 
     // The panel: title, time (play, speed, scrub, moments), layers, parts, following.
+    const isWorked = (x) => !!x.machine && x.machine.handles.length > 0;
     const openPanel = (x) => {
         open = x;
         lastOpen = x;
@@ -2497,6 +2498,15 @@ export const createExhibits = (THREE, env) => {
         }
         e.stopPropagation();
         e.preventDefault();
+        // What any other press in the room does: a walk on its way ends (the view would move under the hand), the keyboard is
+        // the room's, and the stage hears of it (open menus shut, the sound wakes).
+        if (typeof env.stopWalk === 'function') {
+            env.stopWalk();
+        }
+        canvas.focus({preventScroll: true});
+        if (round !== canvas) {
+            round.dispatchEvent(new Event('pointerdown', {bubbles: true}));
+        }
         canvas.style.cursor = 'grabbing';
         try {
             canvas.setPointerCapture(e.pointerId);
@@ -2679,7 +2689,8 @@ export const createExhibits = (THREE, env) => {
         },
 
         /**
-         * A click or tap: a part shows its card, the rest of an exhibit its panel.
+         * A click or tap: a part shows its card, the rest of an exhibit its panel; a machine with handles does nothing (a near miss
+         * would lay the panel over it: the toolbar's button and Enter open it).
          *
          * @param {Object} ndc {x, y}
          * @returns {boolean} Whether an exhibit took it.
@@ -2694,9 +2705,28 @@ export const createExhibits = (THREE, env) => {
                 readReadout(hit.x, hit.readout);
             } else if (hit.index >= 0 && offers(hit.x, 'parts')) {
                 readPart(hit.x, hit.index);
+            } else if (isWorked(hit.x)) {
+                once(hit.x.id);
+                lastOpen = hit.x;
+                showReopen();
             } else {
                 openPanel(hit.x);
             }
+            return true;
+        },
+
+        /**
+         * Enter on what one looks at: a machine with handles opens its panel, whose sliders do what the handles do.
+         *
+         * @param {Object} ndc {x, y}
+         * @returns {boolean} Whether there was one.
+         */
+        activate(ndc) {
+            const hit = pick(ndc);
+            if (!hit || !isWorked(hit.x)) {
+                return false;
+            }
+            openPanel(hit.x);
             return true;
         },
 
