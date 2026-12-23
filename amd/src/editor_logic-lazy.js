@@ -36,8 +36,8 @@ import {getStrings} from 'core/str';
 import {carryablesOf, lookablesOf, rolesOf, setTaskRoles} from 'mod_vrroom/editor_mechanics-lazy';
 import {itemOptions} from 'mod_vrroom/editor_items-lazy';
 import {WALK_STRINGS, afterField, saidToField, settleWalk, walkFields} from 'mod_vrroom/editor_walks-lazy';
-import {validate, PROBLEM_KEYS} from 'vrroomruntime_builtin/graph';
-import {text} from 'vrroomruntime_builtin/problems';
+import {validate, PROBLEM_KEYS, MAX_CLIP_SPEED, MAX_DELAY, MAX_MIN_INTERVAL, MAX_SCALE, MAX_TURN_SPEED} from 'vrroomruntime_builtin/graph';
+import {numberWithin, problemInWords, WORD_KEYS} from 'mod_vrroom/editor_words-lazy';
 import {forgetTask} from 'mod_vrroom/editor_tour-lazy';
 
 /** Objective types, in menu order. */
@@ -502,7 +502,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         id: `${id}-${key}`, field: where, key, label, col: spec.col || 'col-12 col-md-4',
         isselect: spec.select !== undefined, groups: spec.select,
         isnumber: spec.number !== undefined, value: spec.number ?? spec.text ?? spec.color ?? '', step: 'any',
-        min: spec.min ?? '', placeholder: spec.placeholder ?? '',
+        // As texts: the template leaves a bare 0 out.
+        min: String(spec.min ?? ''), max: String(spec.max ?? ''), placeholder: spec.placeholder ?? '',
         istext: spec.text !== undefined, maxlength: spec.maxlength || 255,
         // Several values (a together task's things and zones): stored as a list.
         multiple: !!spec.multiple,
@@ -541,8 +542,9 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 f('axis', str.logicturnaxis, {select: [{label: '', options: ['x', 'y', 'z'].map((a) => ({value: a, label: a,
                     selected: a === axis}))}], col: 'col-6 col-md-3'})])
             .concat([f('clip', str.logicturnclip, {text: clip, maxlength: 100}),
-                f('speed', clip ? str.logicclipspeed : str.logicturnspeed, {number: num('speed'), col: 'col-6 col-md-3'}),
-                f('over', str.logicover, {number: num('over'), min: 0, placeholder: 0, col: 'col-6 col-md-3'})]);
+                f('speed', clip ? str.logicclipspeed : str.logicturnspeed, {number: num('speed'),
+                    min: clip ? -MAX_CLIP_SPEED : -MAX_TURN_SPEED, max: clip ? MAX_CLIP_SPEED : MAX_TURN_SPEED, col: 'col-6 col-md-3'}),
+                f('over', str.logicover, {number: num('over'), min: 0, max: 10, placeholder: 0, col: 'col-6 col-md-3'})]);
     };
 
     /**
@@ -567,7 +569,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             case 'carried_into':
                 return [f('object', str.logicthing, {select: groups(doc, thingsOf, v('object') || null, false)}),
                     f('zone', str.logicinto, {select: groups(doc, zonesOf, v('zone') || null, false)}),
-                    f('min_interval', str.logicmininterval, {number: num('min_interval'), min: 0, placeholder: 5,
+                    f('min_interval', str.logicmininterval, {number: num('min_interval'), min: 0, max: MAX_MIN_INTERVAL,
+                        placeholder: 5,
                         col: 'col-6 col-md-4'}),
                     f('label', str.logicbuttonlabel, {text: v('label'), maxlength: 100, col: 'col-12 col-md-8'})];
             case 'laid_wrong':
@@ -576,7 +579,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                     selected: !v('object')}]}].concat(groups(doc, thingsOf, v('object') || null, false))}),
                     f('zone', str.logicinto, {select: [{label: '', options: [{value: '', label: str.logicanygoal,
                     selected: !v('zone')}]}].concat(groups(doc, zonesOf, v('zone') || null, false))}),
-                    f('min_interval', str.logicmininterval, {number: num('min_interval'), min: 0, placeholder: 5,
+                    f('min_interval', str.logicmininterval, {number: num('min_interval'), min: 0, max: MAX_MIN_INTERVAL,
+                        placeholder: 5,
                         col: 'col-6 col-md-4'})];
             case 'together': {
                 // Several people at once (DESIGN-shared-state stage 4): using these things or carrying them into these
@@ -587,8 +591,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                         col: 'col-12 col-md-6'}),
                     f('zones', str.logiczones, {select: groups(doc, zonesOf, zones, false), multiple: true,
                         col: 'col-12 col-md-6'}),
-                    f('within', str.logicwithin, {number: num('within'), min: 1, placeholder: 2, col: 'col-6 col-md-3'}),
-                    f('people', str.logicpeople, {number: num('people'), min: 2, placeholder: str.logicpeopledefault,
+                    f('within', str.logicwithin, {number: num('within'), min: 1, max: 30, placeholder: 2, col: 'col-6 col-md-3'}),
+                    f('people', str.logicpeople, {number: num('people'), min: 2, max: 8, placeholder: str.logicpeopledefault,
                         col: 'col-6 col-md-5'})];
             }
             case 'collect':
@@ -625,10 +629,10 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                     f('meter', str.logicmeter,
                         {select: meterGroups(doc, v('meter'), kind === 'scale' ? str.logicfixedsize : null)})];
                 if (kind === 'scale' && !v('meter')) {
-                    fields.push(f('value', str.logicsize, {number: num('value'), min: 0, col: 'col-6 col-md-3'}));
+                    fields.push(f('value', str.logicsize, {number: num('value'), min: 0, max: MAX_SCALE, col: 'col-6 col-md-3'}));
                 }
                 if (kind === 'scale') {
-                    fields.push(f('over', str.logicover, {number: num('over'), min: 0, placeholder: 0, col: 'col-6 col-md-3'}));
+                    fields.push(f('over', str.logicover, {number: num('over'), min: 0, max: 10, placeholder: 0, col: 'col-6 col-md-3'}));
                 }
                 if (kind === 'light') {
                     fields.push(f('color', str.logiccolor, {color: v('color') || '#ffa040', col: 'col-6 col-md-3'}));
@@ -644,7 +648,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                     return [];
                 }
                 return walkFields(doc, node, str).map((one) => f(one.key, one.label, one.spec)).concat(v('by') ? []
-                    : [f('over', str.logicover, {number: num('over'), min: 0, placeholder: 0, col: 'col-6 col-md-3'})]);
+                    : [f('over', str.logicover, {number: num('over'), min: 0, max: 10, placeholder: 0, col: 'col-6 col-md-3'})]);
             case 'teleport':
                 return [f('character', str.logicwho, {select: [{label: '', options: [{value: '', label: str.logicstudent,
                     selected: !v('character')}]}].concat(groups(doc, peopleOptionsOf, v('character') || null, false))})]
@@ -668,7 +672,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 const options = weathers.concat(weathers.includes(to) ? [] : [to])
                     .map((w) => ({value: w, label: str[`weather_${w}`] || w, selected: w === to}));
                 return [f('to', str.logicweather, {select: [{label: '', options: options}]}),
-                    f('fade', str.logicfade, {number: v('fade'), min: 0, col: 'col-6 col-md-3'})];
+                    f('fade', str.logicfade, {number: v('fade'), min: 0, max: MAX_WEATHER_FADE, col: 'col-6 col-md-3'})];
             }
             case 'sound':
                 return [f('media', str.logicmedia, {select: groups(doc, mediaOf, v('media') || null, false)}),
@@ -906,7 +910,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         const {after, delay} = actions[index];
         const f = (one) => fieldOf('action', id, one.key, one.label, one.spec);
         return afterField(doc, actions, index, str).map(f).concat(after ? [] : [f({key: 'delay', label: str.logicdelay,
-            spec: {number: Number.isFinite(delay) ? delay : '', min: 0, placeholder: 0, col: 'col-6 col-md-3'}})]);
+            spec: {number: Number.isFinite(delay) ? delay : '', min: 0, max: MAX_DELAY, placeholder: 0, col: 'col-6 col-md-3'}})]);
     };
 
     const actionContext = (doc, actions, index, ruleindex) => {
@@ -1022,7 +1026,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         const graph = isObject(doc.graph) ? doc.graph : {};
         // Each a problem {key, a}: its string was prefetched with PROBLEM_KEYS (setup()), so it shows in words.
         validate(graph).slice(0, MAX_PROBLEMS).forEach((error) => {
-            problems.push({text: fill(str.logicinvalid, text(error, str))});
+            problems.push({text: fill(str.logicinvalid, problemInWords(error, graph, str))});
         });
         objectivesOf(doc).forEach((o, i) => {
             if (o.type !== 'answer_question') {
@@ -1343,8 +1347,10 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         } else if (raw === '') {
             delete node[key];
         } else if (kind === 'number') {
-            const n = Number(raw);
+            const n = numberWithin(target);
             if (Number.isFinite(n)) {
+                // Shown at once: nothing is drawn anew where the number stays what it was.
+                target.value = String(n);
                 node[key] = n;
             }
         } else {

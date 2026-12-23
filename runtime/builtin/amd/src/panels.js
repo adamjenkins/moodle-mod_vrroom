@@ -391,7 +391,8 @@ const renew = (old, fresh) => {
                 old.append(node);
             }
         } else if (same.tagName !== 'BUTTON') {
-            same.getAttributeNames().filter((name) => node.getAttribute(name) === null).forEach((name) => same.removeAttribute(name));
+            same.getAttributeNames().filter((name) => node.getAttribute(name) === null)
+                .forEach((name) => same.removeAttribute(name));
             node.getAttributeNames().forEach((name) => same.setAttribute(name, node.getAttribute(name)));
             renew(same, node);
         }

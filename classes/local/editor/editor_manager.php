@@ -1858,6 +1858,11 @@ final class editor_manager {
         'interactables' => ['erroreditoritem_thing', 'name', ['name' => 'editorname']],
         'zones' => ['erroreditoritem_zone', 'name', ['name' => 'editorname']],
         'spawn' => ['erroreditoritem_spawn', 'name', ['name' => 'editorname']],
+        'items' => ['erroreditoritem_item', 'name', ['name' => 'itemsname', 'text' => 'itemstext',
+            'icon' => 'itemsicon']],
+        'props' => ['erroreditoritem_thing', 'name', ['name' => 'editorname']],
+        'roleplaces' => ['erroreditoritem_roleplace', 'name', ['name' => 'editorname']],
+        'creatures' => ['erroreditoritem_animal', '', []],
         'objectives' => ['erroreditoritem_task', 'title', []],
         'rules' => ['erroreditoritem_rule', '', []],
     ];
@@ -1890,7 +1895,9 @@ final class editor_manager {
             $name = is_array($item) && $namekey !== '' && is_string($item[$namekey] ?? null) && trim($item[$namekey]) !== ''
                 ? self::label($item[$namekey], $context) : get_string('erroreditoritemnumber', 'mod_vrroom', (int)$m[3] + 1);
             $field = $m[4] ?? '';
-            $fieldlabel = isset($fields[$field]) ? get_string($fields[$field], 'mod_vrroom') : $field;
+            // Never the field's name in the data: where the page has no word for it, the item is named alone.
+            $fieldlabel = $ingraph ? path_words::of(substr((string)$error, strlen("{$m[2]}[{$m[3]}]")))
+                : (isset($fields[$field]) ? get_string($fields[$field], 'mod_vrroom') : '');
             $a = (object)['item' => get_string($itemstring, 'mod_vrroom'), 'name' => $name, 'field' => $fieldlabel,
                 'room' => is_array($scene) ? self::label($scene['name'] ?? '', $context) : ''];
             $key = 'erroreditorinvaliditem' . ($a->room !== '' ? 'room' : '') . ($fieldlabel !== '' ? 'field' : '');
@@ -2371,6 +2378,10 @@ final class editor_manager {
                 return get_string('erroreditorinvalidcutscene', 'mod_vrroom', (object)['title' => $title,
                     'problem' => \mod_vrroom\local\scene\cutscene_words::of($scene, $entry, $m[3])]);
             }
+        }
+        if (preg_match('/^(?:scenes\[(\d+)\]:\s*)?[a-z_]+(?:\[\d+\])?(?:\.|\[|\s+must\b)/', $error)) {
+            // A place in the data says nothing to a teacher: the path is in the debugging details.
+            return get_string('erroreditorinvalidgeneric', 'mod_vrroom');
         }
         return get_string('erroreditorinvalidcheck', 'mod_vrroom', $error);
     }

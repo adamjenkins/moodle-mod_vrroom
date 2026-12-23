@@ -755,6 +755,44 @@ final class editor_manager_test extends \advanced_testcase {
     }
 
     /**
+     * Bug (2026-12-24, seen on the site): the save told the teacher places in the data ("rules[0].actions[2].delay",
+     * "scenes[0]: items[1].icon"). It names the rule or the thing and the field by the page's words, or says no more than it can.
+     */
+    public function test_refusals_name_no_place_in_the_data(): void {
+        $fx = $this->setup_activity();
+        $document = $this->load_document($fx);
+        $delay = $document;
+        $delay['graph']['rules'][] = ['id' => 'r-late', 'on' => ['on' => 'start'], 'actions' => [
+            ['do' => 'finish'], ['do' => 'finish', 'delay' => 20]]];
+        $icon = $document;
+        $icon['scenes'][0]['items'] = [['id' => 'note', 'name' => 'Note from the guard', 'icon' => 'letter']];
+        $animal = $document;
+        $animal['scenes'][0]['creatures'] = [['kind' => 'dragon', 'position' => [0, 0, 0]]];
+        $weather = $document;
+        $weather['scenes'][0]['environment'] = 'nowhere';
+        $cases = [
+            'a delay' => [$delay, [get_string('erroreditoritem_rule', 'mod_vrroom'), get_string('logicactionno', 'mod_vrroom', 2),
+                get_string('logicdelay', 'mod_vrroom')], 'actions[1].delay'],
+            'an item' => [$icon, ['Note from the guard', get_string('itemsicon', 'mod_vrroom')], 'items[0].icon'],
+            'an animal' => [$animal, [get_string('erroreditoritem_animal', 'mod_vrroom')], 'creatures[0]'],
+            'the surroundings' => [$weather, [], 'environment'],
+        ];
+        foreach ($cases as $name => [$broken, $words, $path]) {
+            try {
+                $this->save_document($fx, $broken);
+                $this->fail("{$name}: saving did not fail.");
+            } catch (\moodle_exception $e) {
+                $this->assertSame('erroreditorinvalid', $e->errorcode, $name);
+                foreach ($words as $word) {
+                    $this->assertStringContainsString(s($word), $e->a, $name);
+                }
+                $this->assertDoesNotMatchRegularExpression('/[a-z]\[\d+\]|scenes\[|"actions"/', $e->a, $name);
+                $this->assertStringContainsString($path, (string)$e->debuginfo, "{$name}: the path is in the details");
+            }
+        }
+    }
+
+    /**
      * A person whose brain refuses its card: the message names the person and says why, in the brain's own words.
      */
     public function test_invalid_brain_card_says_why(): void {
