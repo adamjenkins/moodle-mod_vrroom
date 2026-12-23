@@ -30,6 +30,7 @@ import Notification from 'core/notification';
 import Pending from 'core/pending';
 import Templates from 'core/templates';
 import {scriptedSource, startLineOf} from 'vrroomruntime_builtin/characters';
+import {isSilent} from 'vrroomruntime_builtin/rounds';
 import {onFootWords, showPeople, whereaboutsOf} from 'vrroomruntime_builtin/listpeople';
 import {brainTalks, loadBrain, loadGoalWords} from 'vrroomruntime_builtin/freetalk';
 import {createListFree} from 'vrroomruntime_builtin/listfree';
@@ -1208,10 +1209,10 @@ export const start = (root, session, config) => {
             });
         });
 
-        // The characters of the rooms, with what they say first; "Talk to" plays their conversation in place.
+        // The characters of the rooms one can talk to, with what they say first; "Talk to" plays their conversation in place.
         const people = [];
         scenes.forEach((scene) => {
-            (Array.isArray(scene.characters) ? scene.characters : []).forEach((c) => {
+            (Array.isArray(scene.characters) ? scene.characters : []).filter((c) => !isSilent(c)).forEach((c) => {
                 const lines = (c.dialogue && c.dialogue.lines) || {};
                 // The line it opens with now (a start chosen by condition: the first that holds), its times written out.
                 const opens = startLineOf(c.dialogue || null, session.conditionFacts());
@@ -1322,8 +1323,9 @@ export const start = (root, session, config) => {
                 if (!own || !own[flag] || !placewords.directions) {
                     return null;
                 }
+                const silent = new Set(scene.characters.filter(isSilent).map((c) => String(c.id)));
                 const front = [own.at[0] + 1.5 * Math.sin(own.yaw), own.at[1], own.at[2] + 1.5 * Math.cos(own.yaw)];
-                return () => placesOf(Object.assign({scene: scene, people: whereabouts, self: id,
+                return () => placesOf(Object.assign({scene: scene, people: whereabouts.filter((c) => !silent.has(c.id)), self: id,
                     at: own.at, visitor: front, words: placewords}, guidanceOf(session, config)));
             };
             const directed = (source, id, sceneid) => {

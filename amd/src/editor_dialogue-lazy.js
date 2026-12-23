@@ -310,8 +310,34 @@ export const forgetQuestion = (scenes, slot) => (Array.isArray(scenes) ? scenes 
 });
 
 /**
- * Things, zones or people taken out of the activity: no line points at them or leads the way to them any more, and the
- * scenes have no name for them. The lines keep their words.
+ * Whether somebody is only there to be seen: no conversation, and no AI that talks for them (room_characters::is_silent()).
+ *
+ * @param {Object|null} c The person.
+ * @returns {boolean}
+ */
+export const isSilent = (c) => !(c && c.dialogue && typeof c.dialogue === 'object') && !(c && c.ai && c.ai.enabled);
+
+/**
+ * Store what a walker does at each point of the round: an empty entry as null, none after the last that says something.
+ *
+ * @param {Object} routine The routine (changed).
+ * @param {Array} stops One entry for each point: {do, look, pause}, {} or null.
+ */
+export const putStops = (routine, stops) => {
+    const kept = stops.map((stop) => (stop && Object.keys(stop).length ? stop : null));
+    while (kept.length && !kept[kept.length - 1]) {
+        kept.pop();
+    }
+    if (kept.length) {
+        routine.stops = kept;
+    } else {
+        delete routine.stops;
+    }
+};
+
+/**
+ * Things, zones or people taken out of the activity: no line points at them or leads the way to them any more, no walker
+ * looks at them, and the scenes have no name for them. The lines keep their words.
  *
  * @param {Object[]} scenes The scenes (changed).
  * @param {string[]} ids The ids gone.
@@ -324,6 +350,12 @@ export const forgetPlaces = (scenes, ids) => (Array.isArray(scenes) ? scenes : [
                 delete line.lead;
             }
         });
+        const stops = c && c.routine && Array.isArray(c.routine.stops) ? c.routine.stops : [];
+        const gone = stops.filter((stop) => stop && ids.includes(stop.look));
+        if (gone.length) {
+            gone.forEach((stop) => delete stop.look);
+            putStops(c.routine, stops);
+        }
     });
     if (scene && Array.isArray(scene.places)) {
         scene.places = scene.places.filter((place) => !place || !ids.includes(place.id));
@@ -430,14 +462,15 @@ export const problems = (dialogue, slots = null) => {
 export const AI_ENDINGS = Object.freeze(['goal', 'effort']);
 
 /**
- * The task targets of a scene's characters: each person ("talk to") and each of their endings ("reach this ending").
+ * The task targets of a scene's characters: each person who talks ("talk to") and each of their endings ("reach this
+ * ending").
  *
  * @param {Object[]} characters The scene's characters.
  * @returns {Object[]} [{value, label, ending}]
  */
 export const targets = (characters) => {
     const found = [];
-    (Array.isArray(characters) ? characters : []).filter((c) => c && typeof c === 'object').forEach((c) => {
+    (Array.isArray(characters) ? characters : []).filter((c) => c && typeof c === 'object' && !isSilent(c)).forEach((c) => {
         const name = String(c.name || c.id);
         found.push({value: String(c.id), label: name, ending: ''});
         const ends = endings(c.dialogue);

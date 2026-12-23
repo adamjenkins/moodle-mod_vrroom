@@ -74,6 +74,7 @@ import {waysOf} from 'vrroomruntime_builtin/onfoot';
 import {leastSize, nearSmall} from 'vrroomruntime_builtin/leastsize';
 import {createRail, createShowing, createTourRide} from 'vrroomruntime_builtin/tourride';
 import {createTourBar} from 'vrroomruntime_builtin/tourbar';
+import {inSight as isWorthDrawing} from 'vrroomruntime_builtin/rounds';
 import {createCharacters, attentionOf, placeSent, TALK_HINT} from 'vrroomruntime_builtin/characters';
 import {loadBrain} from 'vrroomruntime_builtin/freetalk';
 import {createHouseRules, rulesOf, tapeLine} from 'vrroomruntime_builtin/houserules';
@@ -223,6 +224,13 @@ const introdone = new WeakSet();
  * @type {WeakMap<Object, Object>} session → {scene, position, yaw, key}
  */
 const lastplaces = new WeakMap();
+
+/**
+ * Who has said their line in passing (characters.js): once a visit, also when the room starts again after the list view.
+ *
+ * @type {WeakMap<Object, Set<string>>} session → '<room> <person>'
+ */
+const passedby = new WeakMap();
 
 /**
  * Whether the browser can create a WebGL context.
@@ -3209,7 +3217,26 @@ const run = (p) => { // eslint-disable-line complexity
     const voices = createVoices(config.reader, {load: loadBrain, rules: (config.graph && config.graph.rules) || [],
         cmid: Number(config.cmid) || 0, attemptid: Number(config.attemptid) || 0,
         muted: isMuted, onMuted: onMuted, fill: (text) => session.fill(text)});
+    if (!passedby.has(session)) {
+        passedby.set(session, new Set());
+    }
+    const seenpoint = new THREE.Vector3();
+    const eyepoint = new THREE.Vector3();
     const characters = createCharacters(THREE, {
+        passed: passedby.get(session),
+        // Whether the visitor is in the room and sees it: a line in passing is said once.
+        watched: () => !unseen.waits() && isSeen(),
+        // Whether somebody on a round is worth drawing (rounds.js SIGHT). In a headset everybody is who is not behind one's back:
+        // a head turns fast, and each eye sees more than this camera.
+        sees: (at) => {
+            const eye = (cutsceneview ? cutsceneview() : null) || viewCamera();
+            const far = eyepoint.setFromMatrixPosition(eye.matrixWorld).distanceTo(seenpoint.set(at[0], at[1] + 1, at[2]));
+            if (xrmode) {
+                const ahead = seenpoint.sub(eyepoint).dot(eye.getWorldDirection(eyepoint));
+                return isWorthDrawing(far, {x: 0, y: 0, z: ahead < -0.17 * far ? 2 : 0});
+            }
+            return isWorthDrawing(far, seenpoint.project(eye));
+        },
         tour: {
             // By oneself; in a live room there is one for everybody (group), where all see the same guide.
             may: () => (!p.live || !p.live.isJoined()) && !isPanorama() && !xrmode,
@@ -5111,11 +5138,13 @@ const run = (p) => { // eslint-disable-line complexity
         const high = window.innerHeight;
         return !!xrmode || (box.bottom <= high + 1 && box.bottom > 0) || (box.height > high * 0.75 && box.top <= high * 0.25);
     };
+    // Whether the visitor is in the room and sees it. (Somebody on the way into a headset sees the room there: the page's first
+    // lines would be gone by then.)
+    const isSeen = () => root.dataset.vrroomReady === '3d' && !switching && !cutscene.playing() && !enteringxr && !p.toheadset()
+        && !(typeof director.isSweeping === 'function' && director.isSweeping());
     // What rules say and play while no room is to be seen waits until one is.
     const unseen = createUnseen({
-        // (Somebody on the way into a headset sees the room there: the page's first lines would be gone by then.)
-        there: () => root.dataset.vrroomReady === '3d' && !switching && !cutscene.playing() && !enteringxr && !p.toheadset()
-            && !(typeof director.isSweeping === 'function' && director.isSweeping()),
+        there: isSeen,
         // The first words wait until the page has scrolled the room into view, too.
         ready: () => characters.areThere() && (entered || inSight()),
         has: (id) => characters.distanceOf(id) !== null,

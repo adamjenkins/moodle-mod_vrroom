@@ -362,6 +362,36 @@ final class checker_test extends \basic_testcase {
     }
 
     /**
+     * A task to talk to somebody without a conversation is an error, and a rule that starts with such a talk a warning. With
+     * somebody who has a conversation neither is, and people who are only there to be seen are no problem by themselves.
+     */
+    public function test_a_task_to_talk_to_somebody_silent(): void {
+        $scene = ['schema' => 'vrroom-scene/1', 'spawn' => [['id' => 's', 'position' => [0, 0, 0], 'yaw' => 0]], 'characters' => [
+            ['id' => 'c-jogger', 'name' => 'Jogger', 'place' => ['position' => [1, 0, 1]], 'passing' => 'I must go!'],
+            ['id' => 'c-ann', 'name' => 'Ann', 'place' => ['position' => [2, 0, 1]], 'dialogue' => ['start' => 'a',
+                'lines' => ['a' => ['text' => 'Hi']]]],
+        ]];
+        $graph = fn(string $target): array => ['schema' => 'vrroom-graph/1', 'rules' => [], 'objectives' => [
+            ['id' => 'talk', 'type' => 'interact', 'title' => 'Talk to them', 'target' => $target]]];
+        $this->assertSame(
+            ['error task_silent objective:talk,person:c-jogger'],
+            self::found(['scenes' => [$scene], 'graph' => $graph('c-jogger')], true)
+        );
+        $this->assertSame([], self::found(['scenes' => [$scene], 'graph' => $graph('c-ann')], true));
+
+        // A rule that starts with a talk to somebody silent never starts; one that only moves or shows them is fine.
+        $rules = fn(string $who): array => ['schema' => 'vrroom-graph/1', 'objectives' => [], 'rules' => [
+            ['id' => 'r-talk', 'on' => ['on' => 'event', 'verb' => 'interacted', 'type' => 'object', 'id' => $who],
+                'actions' => [['do' => 'show', 'target' => 'c-ann']]],
+            ['id' => 'r-show', 'on' => ['on' => 'start'], 'actions' => [['do' => 'show', 'target' => 'c-jogger']]]]];
+        $this->assertSame(
+            ['warning rule_silent rule:r-talk,person:c-jogger'],
+            self::found(['scenes' => [$scene], 'graph' => $rules('c-jogger')], true)
+        );
+        $this->assertSame([], self::found(['scenes' => [$scene], 'graph' => $rules('c-ann')], true));
+    }
+
+    /**
      * An AI character whose conversation opens by condition reaches its goal only from the start that leads to it, as
      * the evaluator counts it (evaluator::refused_ending()). The airport's security officer made an AI character, its
      * "let through" ending the AI's goal: the officer talks only after check-in. Before, the checker took the goal as

@@ -103,7 +103,8 @@ final class room_places {
 
     /**
      * What a character may point at in its scene: not itself, nothing the scene leaves out, hides or has in a find-it task
-     * not done yet (a person may be pointed at even then), nor a house rule's zone the scene gives no name as a place.
+     * not done yet (a person may be pointed at even then), nor somebody who does not talk, nor a house rule's zone the scene
+     * gives no name as a place.
      *
      * @param array $scene The scene document.
      * @param array $graph The task graph.
@@ -117,6 +118,8 @@ final class room_places {
         $out = array_diff_key(self::find_targets($graph, $completed), $people);
         $out += array_fill_keys(array_map('strval', $hidden), true);
         $out[$characterid] = true;
+        $silent = array_filter(room_characters::of($scene), [room_characters::class, 'is_silent']);
+        $out += array_fill_keys(array_filter(array_column($silent, 'id'), 'is_string'), true);
         $named = [];
         foreach (is_array($scene['places'] ?? null) ? $scene['places'] : [] as $place) {
             if (!is_array($place) || !is_string($place['id'] ?? null)) {

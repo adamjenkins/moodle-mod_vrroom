@@ -1209,4 +1209,129 @@ JSON
             scene_validator::validate($scene)
         );
     }
+
+    /**
+     * Somebody without a conversation is only there to be seen, with a line in passing or none. A conversation that is there
+     * must still be one, and somebody who talks with the AI needs one to fall back on.
+     */
+    public function test_a_silent_person(): void {
+        $scene = self::valid_scene();
+        $jogger = ['id' => 'c-jogger', 'name' => 'Jogger', 'place' => ['position' => [0, 0, 5], 'yaw' => 0]];
+        $most = str_repeat('é', scene_validator::MAX_PASSING);
+        foreach ([[], ['passing' => 'I must go!'], ['passing' => $most]] as $more) {
+            $scene['characters'] = [$jogger + $more];
+            $this->assertSame([], scene_validator::validate($scene), json_encode($more));
+        }
+        $this->assertTrue(room_characters::is_silent($jogger + ['ai' => ['enabled' => false]]));
+        $this->assertFalse(room_characters::is_silent($jogger + ['ai' => ['enabled' => true]]));
+        $passing = get_string(
+            'scenecheck_passing',
+            'mod_vrroom',
+            (object)['where' => 'characters[0]', 'max' => scene_validator::MAX_PASSING]
+        );
+        $talk = ['dialogue' => ['start' => 'a', 'lines' => ['a' => ['text' => 'Hello.']]]];
+        $wrong = [
+            'too long' => ['passing' => $most . 'x'],
+            'empty' => ['passing' => ' '],
+            'two lines' => ['passing' => "I must\ngo!"],
+            'no text' => ['passing' => ['I must go!']],
+            'nothing' => ['passing' => null],
+            'with a conversation' => $talk + ['passing' => 'I must go!'],
+        ];
+        foreach ($wrong as $case => $more) {
+            $scene['characters'] = [$jogger + $more];
+            $this->assertSame([$passing], scene_validator::validate($scene), $case);
+        }
+        $dialogue = get_string(
+            'scenecheck_dialogue_lines_most_start',
+            'mod_vrroom',
+            (object)['where' => 'characters[0]', 'max' => scene_validator::MAX_LINES]
+        );
+        foreach ([null, [], 'Hello.', ['start' => 'a', 'lines' => []]] as $broken) {
+            $scene['characters'] = [$jogger + ['dialogue' => $broken]];
+            $this->assertContains($dialogue, scene_validator::validate($scene), json_encode($broken));
+        }
+        $scene['characters'] = [$jogger + ['ai' => ['enabled' => true]]];
+        $this->assertContains($dialogue, scene_validator::validate($scene));
+        // No tour without lines to stop at.
+        $scene['characters'] = [$jogger + ['tour' => ['along' => 'own', 'stops' => [['line' => 'a']]]]];
+        $this->assertContains(
+            get_string('scenecheck_tour_stop_line', 'mod_vrroom', (object)['where' => 'characters[0]', 'stop' => 0]),
+            scene_validator::validate($scene)
+        );
+    }
+
+    /**
+     * What a walker does at the points of the round: an act or a gesture made at nobody, a look at something of the same room
+     * or at a spot, and a pause.
+     */
+    public function test_what_a_walker_does_at_each_point(): void {
+        $scene = self::valid_scene();
+        $other = ['id' => 'c-other', 'name' => 'Other', 'place' => ['position' => [2, 0, 5]]];
+        $walker = fn($stops): array => [['id' => 'c-lamps', 'name' => 'Theano', 'place' => ['position' => [0, 0, 5]],
+            'routine' => ['kind' => 'patrol', 'points' => [[0, 0, 5], [3, 0, 8], [0, 0, 8]], 'pause' => 6,
+                'stops' => $stops]], $other];
+        $right = [
+            'none' => [],
+            'fewer than points' => [null, ['do' => 'reach', 'look' => 'h-1', 'pause' => 8]],
+            'a person, a zone, a spot' => [['look' => 'c-other'], ['look' => 'z-1'], ['look' => [3, 1.5, -4]]],
+            'the shortest and the longest pause' => [['pause' => 0], ['pause' => scene_validator::MAX_PAUSE]],
+        ];
+        foreach (array_merge(scene_validator::ROUND_ACTS, scene_validator::ROUND_GESTURES) as $act) {
+            $right[$act] = [['do' => $act]];
+        }
+        foreach ($right as $case => $stops) {
+            $scene['characters'] = $walker($stops);
+            $this->assertSame([], scene_validator::validate($scene), $case);
+        }
+        $list = implode(', ', array_merge(scene_validator::ROUND_ACTS, scene_validator::ROUND_GESTURES));
+        $where = ['where' => 'characters[0]', 'stop' => 1];
+        $shape = get_string('scenecheck_routine_stops', 'mod_vrroom', 'characters[0]');
+        $do = get_string('scenecheck_routine_stop_do', 'mod_vrroom', (object)($where + ['list' => $list]));
+        $look = get_string('scenecheck_routine_stop_look', 'mod_vrroom', (object)$where);
+        $pause = get_string(
+            'scenecheck_routine_stop_pause',
+            'mod_vrroom',
+            (object)($where + ['max' => scene_validator::MAX_PAUSE])
+        );
+        $wrong = [
+            'more than points' => [[null, null, null, null], $shape],
+            'no list' => [['a' => ['do' => 'reach']], $shape],
+            'a word' => ['reach', $shape],
+            'an entry that is a word' => [[null, 'reach'], $shape],
+            'an unknown key' => [[null, ['do' => 'reach', 'say' => 'Hi']], $shape],
+            'an unknown act' => [[null, ['do' => 'dance']], $do],
+            'a gesture made at something' => [[null, ['do' => 'point']], $do],
+            'an act that is no word' => [[null, ['do' => ['reach']]], $do],
+            'an id the room lacks' => [[null, ['look' => 'lamp-nowhere']], $look],
+            'the walker' => [[null, ['look' => 'c-lamps']], $look],
+            'two numbers' => [[null, ['look' => [1, 2]]], $look],
+            'far away' => [[null, ['look' => [1, 2, 5000]]], $look],
+            'too long a pause' => [[null, ['pause' => 121]], $pause],
+            'a pause below nothing' => [[null, ['pause' => -1]], $pause],
+            'a pause in words' => [[null, ['pause' => '5']], $pause],
+        ];
+        foreach ($wrong as $case => [$stops, $message]) {
+            $scene['characters'] = $walker($stops);
+            $this->assertSame([$message], scene_validator::validate($scene), $case);
+        }
+        // Somebody who stands has no points for them.
+        $scene['characters'] = $walker([['do' => 'reach']]);
+        $scene['characters'][0]['routine'] = ['kind' => 'stand', 'stops' => [['do' => 'reach']]];
+        $this->assertSame([$shape], scene_validator::validate($scene));
+    }
+
+    /**
+     * An act of a newer version is left out of a round that comes in; the rest of that point stays.
+     */
+    public function test_an_unknown_act_of_a_round_is_dropped(): void {
+        $stops = [['do' => 'juggle', 'pause' => 3], ['do' => 'juggle'], null, ['do' => 'wipe', 'look' => 'h-1']];
+        [$scene, $unknown] = actions::drop_unknown(['characters' => [['id' => 'c-a', 'routine' => ['kind' => 'patrol',
+            'points' => [], 'stops' => $stops]], ['id' => 'c-b']]]);
+        $this->assertSame(['juggle'], $unknown);
+        $this->assertSame(
+            [['pause' => 3], null, null, ['do' => 'wipe', 'look' => 'h-1']],
+            $scene['characters'][0]['routine']['stops']
+        );
+    }
 }

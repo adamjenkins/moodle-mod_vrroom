@@ -226,8 +226,12 @@ SPEEDS.forEach(([speed, fps]) => test(`a patrolling character walks up to who wa
         assert.deepEqual(r.at(), there, 'it stays while they talk');
         r.stop('bob');
         r.feet.bob = [3, 0, 8];
-        r.frames(12);
-        assert.ok(Math.hypot(r.at()[0] - there[0], r.at()[2] - there[2]) > 1, 'nobody waits: on with its round');
+        // The furthest it gets: it may just be passing here again.
+        let gone = 0;
+        r.frames(12, () => {
+            gone = Math.max(gone, Math.hypot(r.at()[0] - there[0], r.at()[2] - there[2]));
+        });
+        assert.ok(gone > 1, 'nobody waits: on with its round');
     }));
 
 test('it does not walk away from someone else who waits', async() => {

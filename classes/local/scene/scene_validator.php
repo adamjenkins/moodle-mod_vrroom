@@ -76,6 +76,14 @@ final class scene_validator {
     /** @var int Most patrolling characters in a room: they and the creatures (MAX_CREATURES) share the live room's 12 actors
      * (codec.js MAX_ACTORS; viewer.js drops any past the 12th). */
     public const MAX_PATROLS = 6;
+    /** @var string[] What a walker does at a point of the round (vrroomruntime_builtin/roundmoves ROUND_ACTS: the same ids). */
+    public const ROUND_ACTS = ['look', 'reach', 'wipe', 'work', 'bend', 'stretch'];
+    /** @var string[] The gestures a walker may make at a point: those that are made at nothing and nobody. */
+    public const ROUND_GESTURES = ['wave', 'nod', 'shake', 'shrug', 'beckon'];
+    /** @var int Longest pause at a point, in seconds. */
+    public const MAX_PAUSE = 120;
+    /** @var int Longest line said in passing, in characters. */
+    public const MAX_PASSING = 200;
     /** @var int Fewest strikes of a house rule (1: the reset comes at once, no warning). */
     public const MIN_STRIKES = 1;
     /** @var int Most strikes of a house rule. */
@@ -1394,10 +1402,77 @@ final class scene_validator {
     }
 
     /**
+     * Check what a walker does at the points of the round: stops[i] belongs to points[i] and is null, or has any of do (an
+     * act or a gesture), look (a thing, zone or person of the scene, or a position) and pause (seconds).
+     *
+     * @param mixed $stops the routine's stops
+     * @param int $points how many points the round has
+     * @param array $lookable id => true (what may be looked at: never the walker)
+     * @param string $where the character, for the messages ("characters[0]")
+     * @param string[] $errors errors, appended to
+     */
+    private static function validate_stops($stops, int $points, array $lookable, string $where, array &$errors): void {
+        $ok = is_array($stops) && array_is_list($stops) && count($stops) <= $points;
+        foreach ($ok ? $stops : [] as $stop) {
+            $ok = $ok && ($stop === null || (is_array($stop) && !array_diff(array_keys($stop), ['do', 'look', 'pause'])));
+        }
+        if (!$ok) {
+            $errors[] = get_string('scenecheck_routine_stops', 'mod_vrroom', $where);
+            return;
+        }
+        $acts = array_merge(self::ROUND_ACTS, self::ROUND_GESTURES);
+        foreach ($stops as $n => $stop) {
+            if ($stop === null) {
+                continue;
+            }
+            if (array_key_exists('do', $stop) && !in_array($stop['do'], $acts, true)) {
+                $errors[] = get_string(
+                    'scenecheck_routine_stop_do',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'stop' => $n, 'list' => implode(', ', $acts)]
+                );
+            }
+            if (array_key_exists('look', $stop)) {
+                $look = $stop['look'];
+                $far = is_array($look) && array_filter($look, fn($v) => self::is_number($v) && abs($v) > 1000);
+                if ($far || !self::pointable($look, $lookable)) {
+                    $errors[] = get_string(
+                        'scenecheck_routine_stop_look',
+                        'mod_vrroom',
+                        (object)['where' => $where, 'stop' => $n]
+                    );
+                }
+            }
+            if (array_key_exists('pause', $stop)) {
+                $pause = $stop['pause'];
+                if (!self::is_number($pause) || $pause < 0 || $pause > self::MAX_PAUSE) {
+                    $errors[] = get_string(
+                        'scenecheck_routine_stop_pause',
+                        'mod_vrroom',
+                        (object)['where' => $where, 'stop' => $n, 'max' => self::MAX_PAUSE]
+                    );
+                }
+            }
+        }
+    }
+
+    /**
+     * Whether a line in passing is one: some words on one line, at most MAX_PASSING characters.
+     *
+     * @param mixed $passing the character's passing
+     * @return bool
+     */
+    private static function is_passing($passing): bool {
+        return is_string($passing) && trim($passing) !== '' && \core_text::strlen($passing) <= self::MAX_PASSING
+            && preg_match('/^[^\x00-\x1F\x7F]+$/Du', $passing) === 1;
+    }
+
+    /**
      * Check a scene's characters (scripted people): id, name, look (a costume id or an avatar design), place (a
-     * position and yaw, or a spot of the room by name), routine, a dialogue (lines by id: text, optional gesture,
-     * up to MAX_REPLIES replies each leading to another line or an ending), persona and goal (for a character brain's
-     * conversation; stored, unused by the scripted dialogue), each installed brain's own key (host), and a tour (tours).
+     * position and yaw, or a spot of the room by name), routine (with what they do at each point), a dialogue (lines by
+     * id: text, optional gesture, up to MAX_REPLIES replies each leading to another line or an ending), persona and goal
+     * (for a character brain's conversation; stored, unused by the scripted dialogue), each installed brain's own key
+     * (host), and a tour (tours). Somebody without a dialogue is silent, and may have a line said in passing.
      *
      * @param mixed $characters the scene's characters
      * @param callable $checkid checks an id is valid and unique in the scene
@@ -1473,6 +1548,20 @@ final class scene_validator {
                     $errors[] = get_string('scenecheck_most_characters_room_may', 'mod_vrroom', self::MAX_PATROLS);
                 }
             }
+            if (is_array($c['routine'] ?? null) && array_key_exists('stops', $c['routine'])) {
+                $points = $c['routine']['points'] ?? null;
+                $lookable = $context['pointable'] ?? [];
+                if (is_string($c['id'] ?? null)) {
+                    unset($lookable[$c['id']]);
+                }
+                self::validate_stops(
+                    $c['routine']['stops'],
+                    is_array($points) ? min(count($points), self::MAX_PATROL_POINTS) : 0,
+                    $lookable,
+                    $where,
+                    $errors
+                );
+            }
             if (array_key_exists('directions', $c) && !is_bool($c['directions'])) {
                 // Whether they give directions ("Where is...?"); missing: no.
                 $errors[] = get_string('scenecheck_directions', 'mod_vrroom', $where);
@@ -1501,6 +1590,20 @@ final class scene_validator {
             // A character brain's own key (`ai` for vrroomcharacter_ai) is checked by the brain; a key no installed
             // brain owns is kept and ignored (a room restored onto a site without the plugin must load).
             array_push($errors, ...\mod_vrroom\local\character\host::validate_character($c, $where));
+            $silent = !array_key_exists('dialogue', $c) && room_characters::is_silent($c);
+            if (array_key_exists('passing', $c) && (!$silent || !self::is_passing($c['passing']))) {
+                $errors[] = get_string(
+                    'scenecheck_passing',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'max' => self::MAX_PASSING]
+                );
+            }
+            if ($silent) {
+                if (array_key_exists('tour', $c)) {
+                    array_push($errors, ...tours::check($c['tour'], [], $where));
+                }
+                continue;
+            }
             $dialogue = $c['dialogue'] ?? null;
             $lines = is_array($dialogue) ? ($dialogue['lines'] ?? null) : null;
             $start = is_array($dialogue) ? ($dialogue['start'] ?? null) : null;

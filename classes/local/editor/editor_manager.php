@@ -1841,7 +1841,8 @@ final class editor_manager {
     /** @var array<string, array> A validator's list => [the item's lang string, its name key, field => label string]. */
     private const ITEM_FIELDS = [
         'characters' => ['erroreditoritem_person', 'name', ['name' => 'editorcharactername', 'look' => 'editorcharactercostume',
-            'place' => 'editorcharacterplace', 'routine' => 'editorroutine', 'dialogue' => 'editorcharacterline']],
+            'place' => 'editorcharacterplace', 'routine' => 'editorroutine', 'dialogue' => 'editorcharacterline',
+            'passing' => 'editorcharacterpassing']],
         'houserules' => ['erroreditoritem_houserule', 'name', ['name' => 'editorhouserulename', 'zone' => 'editorhouserulezone',
             'from' => 'storyhouserulefrom', 'until' => 'editorhouseruleuntil', 'enforcers' => 'editorhouseruleenforcers',
             'strikes' => 'editorhouserulestrikes', 'reset' => 'editorhouseruleshow']],

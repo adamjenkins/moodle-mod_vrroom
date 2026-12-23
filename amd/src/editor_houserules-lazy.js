@@ -104,13 +104,24 @@ export const forgetZone = (scene, zoneid) => {
  * @param {string[]} others The ids of the people still in the room.
  */
 export const forgetPerson = (scene, personid, others) => {
+    (Array.isArray(scene.houserules) ? scene.houserules : []).filter((r) => Array.isArray(r.enforcers)).forEach((r) => {
+        r.enforcers = r.enforcers.filter((id) => id !== personid);
+    });
+    forgetEndings(scene, personid, others);
+};
+
+/**
+ * When a person has no conversation any more, no house rule waits for one of its endings. They may still say the warnings.
+ *
+ * @param {Object} scene The scene (changed).
+ * @param {string} personid The person's id.
+ * @param {string[]} others The ids of the people in the room.
+ */
+export const forgetEndings = (scene, personid, others) => {
     const longer = others.filter((id) => id !== personid && id.startsWith(personid + '-'));
     const theirs = (ending) => typeof ending === 'string' && ending.startsWith(personid + '-')
         && !longer.some((id) => ending.startsWith(id + '-'));
     (Array.isArray(scene.houserules) ? scene.houserules : []).forEach((r) => {
-        if (Array.isArray(r.enforcers)) {
-            r.enforcers = r.enforcers.filter((id) => id !== personid);
-        }
         if (Array.isArray(r.until)) {
             r.until = r.until.filter((c) => !(c && theirs(c.ending)));
         }

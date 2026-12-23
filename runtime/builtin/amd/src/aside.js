@@ -16,7 +16,7 @@
 /**
  * A line somebody in the room says that nobody asked for, while the visitor talks to somebody else (characters.js warn()):
  * a small caption by its speaker's head, for as long as it takes to read, so the open conversation goes on where it was.
- * Clicks pass through it. Several at once wait for each other.
+ * Clicks pass through it. Several at once wait for each other. A line in passing (rounds.js) shows here too.
  *
  * @module     vrroomruntime_builtin/aside
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -30,7 +30,7 @@ const MOST = 20000;
  * @param {HTMLElement|null} stage What the caption is placed in.
  * @param {Function} readingTime (text) → ms.
  * @param {Function} [onSay] (person, gesture): their line shows now.
- * @returns {Object} {element, say(person, text, gesture, to), speaker() (whose caption shows, or null), to(), tick(nowms),
+ * @returns {Object} {element, say(person, text, gesture, to, turns), speaker() (whose caption shows, or null), to(), tick(nowms),
  *     clear(person), remove()}
  */
 export const createAside = (stage, readingTime, onSay = () => null) => {
@@ -58,14 +58,17 @@ export const createAside = (stage, readingTime, onSay = () => null) => {
         if (lines.length) {
             name.textContent = lines[0].person.name;
             text.textContent = lines[0].text;
-            onSay(lines[0].person, lines[0].gesture);
+            if (lines[0].turns) {
+                onSay(lines[0].person, lines[0].gesture);
+            }
         }
         spoken.textContent = lines.length ? lines[0].person.name + ': ' + lines[0].text : '';
     };
     return {
         element: element,
-        say(person, line, gesture = '', to = '') {
-            lines.push({person: person, text: line, gesture: String(gesture || ''), to: String(to || '')});
+        // (turns: false for whoever goes on with what they do as they say it.)
+        say(person, line, gesture = '', to = '', turns = true) {
+            lines.push({person: person, text: line, gesture: String(gesture || ''), to: String(to || ''), turns: turns});
             if (lines.length === 1) {
                 next();
             }

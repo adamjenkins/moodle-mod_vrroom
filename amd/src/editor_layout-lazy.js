@@ -29,7 +29,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {forgetPlaces} from 'mod_vrroom/editor_dialogue-lazy';
+import {forgetPlaces, targets} from 'mod_vrroom/editor_dialogue-lazy';
 
 /**
  * How far (metres) start points and zone centres stay inside the bounds: the 3D room's own
@@ -330,6 +330,17 @@ const patrolOf = (person) => {
 };
 
 /**
+ * The spots of the room a walker looks at, one for each point of the round (null: a thing, a person or nothing).
+ *
+ * @param {Object} person A person of the room.
+ * @returns {Array}
+ */
+const looksOf = (person) => (patrolOf(person) || []).map((point, i) => {
+    const stop = list(person.routine.stops)[i];
+    return stop && isVector(stop.look) ? stop.look.map(Number) : null;
+});
+
+/**
  * The people of a room who have a place.
  *
  * @param {Object} scene Scene.
@@ -338,7 +349,8 @@ const patrolOf = (person) => {
 const peopleOf = (scene) => list(scene.characters).filter((c) => c && c.id && c.place && isVector(c.place.position));
 
 /**
- * Where everything of a room is, people included: {'<kind>:<id>': {position, yaw} or, for a person, {position, place, points}}.
+ * Where everything of a room is, people included: {'<kind>:<id>': {position, yaw} or, for a person, {position, place, points,
+ * looks}}.
  *
  * @param {Object} scene Scene.
  * @returns {Object}
@@ -348,13 +360,13 @@ const layoutOf = (scene) => {
     peopleOf(scene).forEach((person) => {
         const points = patrolOf(person);
         out[`character:${person.id}`] = {position: person.place.position.map(Number), place: {...person.place},
-            points: points ? points.map((point) => point.map(Number)) : null};
+            points: points ? points.map((point) => point.map(Number)) : null, looks: looksOf(person)};
     });
     return out;
 };
 
 /**
- * Whether something is still where it was: a person's walk too.
+ * Whether something is still where it was: a person's walk too, and the spots they look at on it.
  *
  * @param {Object} a A place of layoutOf().
  * @param {Object} b Another.
@@ -363,7 +375,9 @@ const layoutOf = (scene) => {
 const sameSpot = (a, b) => {
     const walk = a.points || [];
     const other = b.points || [];
-    return samePlace(a.position, b.position) && walk.length === other.length && walk.every((p, i) => samePlace(p, other[i]));
+    const looks = b.looks || [];
+    return samePlace(a.position, b.position) && walk.length === other.length && walk.every((p, i) => samePlace(p, other[i]))
+        && (a.looks || []).every((look, i) => !look || !looks[i] || samePlace(look, looks[i]));
 };
 
 /**
@@ -395,6 +409,11 @@ const putBack = (scene, back, now) => {
             person.place = {...then.place, position: then.position.slice()};
             if (then.points) {
                 person.routine.points = then.points.map((point) => point.slice());
+                looksOf(person).forEach((look, i) => {
+                    if (look && then.looks[i]) {
+                        person.routine.stops[i].look = then.looks[i].slice();
+                    }
+                });
             }
             restored.push(person);
         }
@@ -449,6 +468,11 @@ const fitPeople = (scene, oldbounds, bounds, kept) => {
         }
         person.place = {...person.place, position: fitted(person.place.position)};
         if (points) {
+            looksOf(person).forEach((look, i) => {
+                if (look) {
+                    person.routine.stops[i].look = fitted(look);
+                }
+            });
             person.routine.points = points.map(fitted);
         }
         return true;
@@ -580,6 +604,20 @@ export const graphReferences = (doc, ids, sceneids = new Set()) => {
         }
     });
     return found;
+};
+
+/**
+ * The tasks and rules that wait for a talk with somebody: with them at all, for one of its endings, or for what it counts.
+ * A rule that only shows, hides or moves them is not among these.
+ *
+ * @param {Object} doc Document (with 'graph').
+ * @param {Object} person The person, who talks.
+ * @returns {Object[]} As graphReferences().
+ */
+export const talkReferences = (doc, person) => {
+    const graph = doc && doc.graph && typeof doc.graph === 'object' ? doc.graph : {};
+    const rules = list(graph.rules).map((rule) => (rule && typeof rule === 'object' ? {...rule, actions: []} : rule));
+    return graphReferences({graph: {...graph, rules: rules}}, new Set(targets([person]).map((target) => target.value)));
 };
 
 /**
