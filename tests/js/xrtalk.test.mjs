@@ -459,14 +459,17 @@ test('bug: a reply on the panel is taken though the ray brushes somebody who sit
 });
 
 test('bug: a door or a thing the ray really meets goes before somebody it only brushes, a piece of scenery and the wall do not', async() => {
-    const met = async(off, usable, blocks = false) => {
+    const met = async(off, usable, blocks = false, walled = false) => {
         const r = await room([person('leonardo', [off, 0, -1.5])]);
         const thing = new THREE.Mesh(new THREE.BoxGeometry(1, 2, 0.1), new THREE.MeshBasicMaterial());
         thing.position.set(0, 1, -3);
         thing.updateMatrixWorld(true);
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 0.1), new THREE.MeshBasicMaterial());
+        wall.position.set(0, 1, -2.4);
+        wall.updateMatrixWorld(true);
         let taken = null;
         const right = hand(r, blocks ? [] : [thing], {usable: (object) => usable && object === thing,
-            getBlockers: () => (blocks ? [thing] : []), onSelect: (object) => {
+            getBlockers: () => (blocks ? [thing] : []).concat(walled ? [wall] : []), onSelect: (object) => {
                 taken = object;
             }});
         const shown = right.aim([0, 1.2, -3]);
@@ -479,4 +482,5 @@ test('bug: a door or a thing the ray really meets goes before somebody it only b
     assert.equal(await met(0.05, true), 'vrroom-raybody', 'he himself is before it');
     assert.equal(await met(0.24, false), 'vrroom-raybody', 'scenery');
     assert.equal(await met(0.24, true, true), 'vrroom-raybody', 'the room itself');
+    assert.equal(await met(0.24, true, false, true), 'vrroom-raybody', 'a thing behind the wall');
 });

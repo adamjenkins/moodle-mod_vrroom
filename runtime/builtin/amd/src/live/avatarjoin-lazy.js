@@ -254,17 +254,19 @@ export const joinParts = (THREE, group, options = {}) => {
     };
 
     /**
-     * The mesh that draws the parts with this picture on them (made once: what it wears meanwhile stays on it).
+     * The mesh that draws the parts with this picture on them, seen from the same sides (made once: what it wears meanwhile
+     * stays on it).
      *
      * @param {Object|null} map THREE.Texture
+     * @param {number} side The parts' own: a skull is seen from outside only, or a camera in it would look at its inside.
      * @returns {Object} {mesh, material, parts}
      */
-    const drawerOf = (map) => {
-        const key = map ? map.uuid : '';
+    const drawerOf = (map, side) => {
+        const key = (map ? map.uuid : '') + '|' + side;
         if (!drawers.has(key)) {
             const material = new THREE.MeshStandardMaterial({color: 0xffffff, vertexColors: true, map: map, roughness: 1,
                 metalness: 1, roughnessMap: finish, metalnessMap: finish, emissive: 0xffffff, emissiveMap: glow,
-                side: THREE.DoubleSide});
+                side: side});
             const mesh = new THREE.SkinnedMesh(new THREE.BufferGeometry(), material);
             mesh.name = 'joined';
             mesh.castShadow = false;
@@ -342,7 +344,7 @@ export const joinParts = (THREE, group, options = {}) => {
             column += columnsOf(run.material);
             p.size = spanOf(p.mesh.geometry, run.start, run.count).size;
             p.room = run.count;
-            p.drawer = drawerOf(run.material.map || null);
+            p.drawer = drawerOf(run.material.map || null, run.material.side);
             p.drawer.parts.push(p);
         });
         const now = new Set(found.map((f) => f.mesh));
@@ -387,6 +389,10 @@ export const joinParts = (THREE, group, options = {}) => {
             geometry.setIndex(new THREE.BufferAttribute(size > 65535 ? new Uint32Array(room) : new Uint16Array(room), 1));
             drawer.mesh.geometry.dispose();
             drawer.mesh.geometry = geometry;
+            // A ghost's depth pass draws the same.
+            drawer.mesh.children.filter((child) => child.userData.ghostdepth).forEach((child) => {
+                child.geometry = geometry;
+            });
             drawer.drawn = '';
         });
     };
@@ -664,7 +670,8 @@ export const joinParts = (THREE, group, options = {}) => {
             return fits;
         });
         const now = found.map(({mesh, runs}) => mesh.id + ':' + runs.map((run) =>
-            (run.material.map ? run.material.map.uuid : '') + '*' + columnsOf(run.material)).join('/')).join();
+            [run.material.map ? run.material.map.uuid : '', run.material.side, columnsOf(run.material)].join('*'))
+            .join('/')).join();
         let i = 0;
         const small = () => found.some(({mesh, runs}) => runs.some((run) => {
             const p = parts[i++];

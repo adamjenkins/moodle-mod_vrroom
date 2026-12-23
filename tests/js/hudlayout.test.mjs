@@ -116,3 +116,24 @@ test('bug: on a low screen (a phone held sideways) the bar of a held thing is no
     // Where there is room it stays under the pills, above what is held.
     assert.equal(barOn(720, 144).top, 150);
 });
+
+test('bug: notices moved off the joystick stay as narrow as they were, or they run under the bubble again', () => {
+    // A phone held sideways: beside a bubble the stylesheet lets them be 246 px wide.
+    const rectOf = (el) => rect(el.style.left ? parseFloat(el.style.left) : 12, 180, el.style.maxWidth
+        ? Math.min(684, parseFloat(el.style.maxWidth)) : 246, 40);
+    const el = (box) => {
+        const one = {style: {setProperty: () => undefined}, dataset: {}, addEventListener: () => undefined,
+            classList: {contains: () => false}};
+        one.getBoundingClientRect = () => box(one);
+        return one;
+    };
+    const notices = el(rectOf);
+    const parts = {'.vrroom-hud-buttons': el(() => rect(200, 8, 500, 48)), '.vrroom-hud-topleft': el(() => rect(8, 62, 180, 30)),
+        '.vrroom-stick': el(() => rect(16, 96, 120, 120)), '[data-region="vrroom-notices"]': notices};
+    const stage = Object.assign(el(() => rect(0, 0, 716, 288)), {querySelector: (selector) => parts[selector] || null,
+        querySelectorAll: () => []});
+    keepClear(stage)();
+    const now = rectOf(notices);
+    assert.ok(now.left >= 136, 'off the joystick');
+    assert.ok(now.width <= 246, 'as narrow as before: ' + now.width);
+});

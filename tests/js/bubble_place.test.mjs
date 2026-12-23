@@ -240,3 +240,41 @@ test('the room\'s notices go beside the speaker; on a narrow stage beside the bu
     assert.equal(noticesSide(low, yuto, {left: 303, right: 655, bottom: 150}), '', 'the bubble ends above them');
     assert.equal(noticesSide({width: 366, height: 560}, yuto, {left: 8, right: 358, bottom: 500}), '', 'a phone held upright: nowhere to go');
 });
+
+/** A stage of 716 x 288 (a phone held sideways) whose classes and marks can be read. */
+const lowStage = (stick = null) => {
+    const names = new Set();
+    const marks = new Map();
+    return {names, marks, getBoundingClientRect: () => ({left: 0, top: 0, right: 716, bottom: 288, width: 716, height: 288}),
+        querySelector: (what) => (what === '.vrroom-stick' && stick ? {getBoundingClientRect: () => stick} : null),
+        style: {setProperty: (name, value) => marks.set(name, value), removeProperty: (name) => marks.delete(name)},
+        classList: {add: (name) => names.add(name), remove: (...gone) => gone.forEach((name) => names.delete(name))}};
+};
+
+test('the notices make way line by line: a taller one of the same talk moves them, a short one lets them back', () => {
+    const stage = lowStage();
+    const way = characters.createWay(stage);
+    const yuto = {left: 290, right: 350, bottom: 250};
+    way.make('Hi.', yuto, {left: 303, right: 655, bottom: 150});
+    assert.deepEqual([...stage.names], []);
+    way.make('A long line.', yuto, {left: 303, right: 655, bottom: 280});
+    assert.deepEqual([...stage.names], ['vrroom-notices-left']);
+    way.make('A long line.', yuto, {left: 60, right: 412, bottom: 280});
+    assert.deepEqual([...stage.names], ['vrroom-notices-left'], 'once a line');
+    way.make('Bye.', yuto, {left: 303, right: 655, bottom: 150});
+    assert.deepEqual([...stage.names], []);
+    way.back();
+});
+
+test('the notices do not go between the joystick and a bubble too near to it, and take no more room than there is', () => {
+    const yuto = {left: 290, right: 350, bottom: 250};
+    const stick = {left: 16, right: 136, top: 96, bottom: 216, width: 120, height: 120};
+    const near = lowStage(stick);
+    characters.createWay(near).make('A line.', yuto, {left: 303, right: 655, bottom: 280});
+    assert.deepEqual([...near.names], [], '161 px are too few');
+    const far = lowStage(stick);
+    characters.createWay(far).make('A line.', yuto, {left: 360, right: 712, bottom: 280});
+    assert.deepEqual([...far.names], ['vrroom-notices-left']);
+    const room = parseFloat(far.marks.get('--vrroom-notices-room'));
+    assert.ok(room >= 200 && 136 + 6 + room <= 360, 'between the two: ' + room);
+});

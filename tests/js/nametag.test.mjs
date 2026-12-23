@@ -143,3 +143,19 @@ test('a tag of two lines grows upwards: its foot stays over the head, the marks 
         two.avatar.dispose();
     }
 });
+
+test('a very long name with spaces is broken at one of them, never inside a word', () => {
+    ['Christopher Montgomery-Featherstonehaugh', 'María Fernanda de los Ángeles Rodríguez Echeverría'].forEach((name) => {
+        const p = person(name);
+        try {
+            const [first, second] = p.lines();
+            assert.ok(name.startsWith(first.text + ' '), 'whole words: ' + first.text);
+            const rest = name.slice(first.text.length + 1);
+            const begins = second.text.replace(/…$/, '');
+            assert.ok(rest.startsWith(begins) && begins.length > 15, second.text);
+            assert.ok(widthOf(second.text, second.size) <= 218, 'on the plate: ' + second.text);
+        } finally {
+            p.avatar.dispose();
+        }
+    });
+});

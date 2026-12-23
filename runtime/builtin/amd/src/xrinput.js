@@ -77,6 +77,9 @@ const HEADROOM = 1.8;
 /** A landing point that moved less than this keeps its headroom answer (m). */
 const HEADROOM_CACHE = 0.1;
 
+/** @var {number} How long (ms) it is taken for true whether a wall stands before a thing the ray has met. */
+const WALLED_EVERY = 100;
+
 /**
  * @var {number} The wall before a landing is looked for once the hand has rested on it this long (ms), not while it sweeps: a
  *     look tests the whole room, too much for each frame of a headset. A jump always looks.
@@ -262,18 +265,37 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         return typeof options.usable === 'function' && options.usable(object);
     };
 
+    // Whether the room itself stands before what the ray has met. The room is large to look through: for the same thing ten times a
+    // second at most.
+    const isWalledOff = (entry, hit) => {
+        const known = entry.walled;
+        const now = Date.now();
+        if (known && known.object === hit.object && now - known.at < WALLED_EVERY) {
+            return known.is;
+        }
+        const {far} = raycaster;
+        raycaster.far = hit.distance;
+        const is = raycaster.intersectObjects(getBlockers(), true).some(({object}) => isShown(object) && !object.isSprite
+            && !object.isLine && !object.isLineSegments);
+        raycaster.far = far;
+        entry.walled = {object: hit.object, at: now, is: is};
+        return is;
+    };
+
     // Of people the ray meets one behind the other: the first it is really held at, else the one it passes nearest to. Their bodies
     // for the ray are wide (userData.vrroomWide), so that one still hits them from afar; but what the ray really meets
-    // behind them goes before somebody it only brushes, when it can be used: a panel's button, a door, a thing.
-    const heldAt = (hits, behind) => {
+    // behind them goes before somebody it only brushes, when it can be used: a panel's button, a door, a thing; not through a
+    // wall, which stops the trigger's ray too.
+    const heldAt = (hits, behind, entry) => {
         const {origin, direction} = raycaster.ray;
         const level = Math.hypot(direction.x, direction.z) || 1;
         const beside = (hit) => {
             middle.setFromMatrixPosition(hit.object.matrixWorld).sub(origin);
             return Math.abs(middle.x * direction.z - middle.z * direction.x) / level;
         };
-        const met = behind && isUsable(behind.object) ? behind : null;
-        return hits.find((hit) => beside(hit) <= FIGURE) || met
+        const held = hits.find((hit) => beside(hit) <= FIGURE);
+        const met = !held && behind && isUsable(behind.object) && !isWalledOff(entry, behind) ? behind : null;
+        return held || met
             || hits.reduce((best, hit) => (beside(hit) < beside(best) ? hit : best));
     };
 
@@ -287,7 +309,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             .filter(({object}) => isShown(object) && !object.isSprite && !object.isLine && !object.isLineSegments);
         const solid = hits.findIndex((hit) => !hit.object.userData.vrroomWide);
         const people = solid < 0 ? hits : hits.slice(0, solid);
-        return people.length ? heldAt(people, hits[solid]) : hits[0] || null;
+        return people.length ? heldAt(people, hits[solid], entry) : hits[0] || null;
     };
 
     const inBounds = (point) => {

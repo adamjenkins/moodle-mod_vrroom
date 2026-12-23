@@ -138,10 +138,12 @@ const resetAcross = (el) => {
 const clearStick = (stage, el) => {
     const keep = ['.vrroom-stick', '[data-region="vrroom-fly-pad"]'].map((selector) => stage.querySelector(selector))
         .filter((part) => part).map((part) => part.getBoundingClientRect());
-    const place = beside({box: el.getBoundingClientRect(), keep: keep, stage: stage.getBoundingClientRect()});
+    const box = el.getBoundingClientRect();
+    const place = beside({box: box, keep: keep, stage: stage.getBoundingClientRect()});
     if (place) {
         el.style.left = Math.round(place.left) + 'px';
-        el.style.maxWidth = Math.floor(place.width) + 'px';
+        // Never wider than it was: the stylesheet may hold it clear of a bubble.
+        el.style.maxWidth = Math.min(Math.floor(place.width), Math.ceil(box.width)) + 'px';
         el.style.transform = 'none';
     }
 };

@@ -122,10 +122,11 @@ const sum = (list) => list.reduce((s, x) => s + x, 0);
 
 /**
  * The triangles of the parts as they would draw themselves: per triangle a line of numbers (three points, three normals, the
- * colours, the finish, the glow), by picture.
+ * colours, the finish, the glow), by picture and
+ * side.
  *
  * @param {Object} a
- * @returns {Map} picture → lines
+ * @returns {Map} picture|side → lines
  */
 const wanted = (a) => {
     const all = new Map();
@@ -156,8 +157,9 @@ const wanted = (a) => {
         };
         runs.forEach(([start, count, m]) => {
             const key = m.map ? m.map.uuid : '';
-            const lines = all.get(key) || [];
-            all.set(key, lines);
+            const piece = `${key}|${m.side}`;
+            const lines = all.get(piece) || [];
+            all.set(piece, lines);
             for (let t = start; t < start + count; t += 3) {
                 const line = [];
                 const three = o.matrixWorld.determinant() < 0 ? [t, t + 2, t + 1] : [t, t + 1, t + 2];
@@ -185,7 +187,7 @@ const wanted = (a) => {
  * The triangles that are drawn for them, in the same lines: by the bones and the tables, as the shader reads them.
  *
  * @param {Object} a
- * @returns {Map} picture → lines
+ * @returns {Map} picture|side → lines
  */
 const drawn = (a) => {
     const all = new Map();
@@ -199,7 +201,7 @@ const drawn = (a) => {
             return [...texture.image.data.slice(x, x + 4)];
         };
         const lines = [];
-        all.set(o.material.map ? o.material.map.uuid : '', lines);
+        all.set(`${o.material.map ? o.material.map.uuid : ''}|${o.material.side}`, lines);
         for (let t = 0; t < g.drawRange.count; t += 3) {
             const line = [];
             let u = 0;
@@ -229,7 +231,7 @@ const drawn = (a) => {
 const same = (a, what) => {
     const want = wanted(a);
     const got = drawn(a);
-    assert.deepEqual([...got.keys()].sort(), [...want.keys()].sort(), `${what}: the pictures`);
+    assert.deepEqual([...got.keys()].sort(), [...want.keys()].sort(), `${what}: the pictures and sides`);
     want.forEach((lines, key) => {
         const own = got.get(key);
         assert.equal(own.length, lines.length, `${what}: as many triangles`);
@@ -413,4 +415,35 @@ test('disposed: the parts have their own drawing back, and nothing of it stays i
     assert.equal(gone, count * 2);
     assert.equal(drawers(a).length, 0);
     parts.forEach((o) => assert.equal(o.layers.mask, 1));
+});
+
+test('a part that shows its outside only is drawn so: from inside a head one sees out', () => {
+    const a = person(LOOKS.plain);
+    a.step(100);
+    const count = (list) => list.reduce((sum, n) => sum + n, 0);
+    // A run for each material of a part.
+    const parts = joinedParts(a).filter((o) => shownIn(a, o)).flatMap((o) => (Array.isArray(o.material)
+        ? o.geometry.groups.map((run) => ({side: o.material[run.materialIndex].side, count: run.count}))
+        : [{side: o.material.side, count: (o.geometry.index || o.geometry.attributes.position).count}]));
+    [THREE.FrontSide, THREE.DoubleSide].forEach((side) => {
+        const own = count(parts.filter((run) => run.side === side).map((run) => run.count));
+        const drawn = count(drawers(a).filter((o) => o.material.side === side && o.visible).map((o) => o.geometry.drawRange.count));
+        assert.equal(drawn, own, 'side ' + side);
+    });
+    assert.ok(parts.some((run) => run.side === THREE.FrontSide));
+    a.dispose();
+});
+
+test('a ghost that is laid out anew: its depth pass draws what it draws, in the same frame', () => {
+    const a = person(LOOKS.kuba);
+    a.step(200);
+    a.setFlyMode('noclip');
+    a.step(200);
+    const before = drawers(a)[0].geometry;
+    a.group.add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshStandardMaterial()));
+    a.group.updateMatrixWorld(true);
+    assert.notEqual(drawers(a)[0].geometry, before, 'laid out anew');
+    drawers(a).forEach((o) => o.children.filter((c) => c.userData.ghostdepth).forEach((c) =>
+        assert.ok(c.geometry === o.geometry, 'its own geometry')));
+    a.dispose();
 });

@@ -1569,7 +1569,8 @@ export const hueOf = (peerid) => {
 
 /**
  * A name as it stands on the label: on one line, or on two where one would be cut or its letters small. It breaks at the
- * space nearest the middle, and without one (Japanese) in the middle.
+ * space nearest the middle, and without one (Japanese) in the middle; a line of whole words too long for the smallest letters
+ * ends in an ellipsis.
  *
  * @param {string} name Plain text name.
  * @param {Function} width The width of a text in letters of a size: (text, size) => drawing units.
@@ -1578,9 +1579,10 @@ export const hueOf = (peerid) => {
  */
 export const nameLines = (name, width, space) => {
     const chars = Array.from(String(name || '').replace(/\s+/g, ' ').trim());
+    const fits = (lines, size) => lines.every((line) => width(line, size) <= space);
     const fitting = (lines) => {
         let size = NAME_SIZE.most;
-        while (size > NAME_SIZE.least && lines.some((line) => width(line, size) > space)) {
+        while (size > NAME_SIZE.least && !fits(lines, size)) {
             size -= 2;
         }
         return {lines, size};
@@ -1591,10 +1593,22 @@ export const nameLines = (name, width, space) => {
     }
     const kept = chars.length > 2 * LINE_MAX ? chars.slice(0, 2 * LINE_MAX).concat('…') : chars;
     const middle = kept.length / 2;
-    const breaks = kept.map((c, i) => i).filter((i) => kept[i] === ' ' && Math.max(i, kept.length - i - 1) <= LINE_MAX + 1);
+    const breaks = kept.map((c, i) => i).filter((i) => kept[i] === ' ');
     const at = breaks.sort((i, j) => Math.abs(i + 0.5 - middle) - Math.abs(j + 0.5 - middle))[0];
     const first = at === undefined ? Math.ceil(middle) : at;
-    return fitting([kept.slice(0, first).join('').trim(), kept.slice(first).join('').trim()]);
+    const two = fitting([kept.slice(0, first).join('').trim(), kept.slice(first).join('').trim()]);
+    // (A little over the room is still on the plate.)
+    const most = space * 1.05;
+    two.lines = two.lines.map((line) => {
+        const letters = Array.from(line.replace(/…$/, ''));
+        let text = line;
+        while (letters.length > 1 && width(text, two.size) > most) {
+            letters.pop();
+            text = letters.join('').trim() + '…';
+        }
+        return text;
+    });
+    return two;
 };
 
 /**
