@@ -901,6 +901,8 @@ export const createAvatarLayer = (THREE, options) => {
                 onError: costumeFailed,
                 // The site's ghost opacity (VRRoom's setting), for flying through walls.
                 ghostopacity: options.ghostopacity,
+                // Drawn in few pieces.
+                joined: true,
             });
             entry.avatar.object.visible = false;
             if (roomroot) {

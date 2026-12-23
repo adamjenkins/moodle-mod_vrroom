@@ -129,6 +129,7 @@ import {entryOf, needsTarget} from 'vrroomruntime_builtin/actions';
 import * as HANDS from 'vrroomruntime_builtin/live/avatarhands-lazy';
 import * as ACC from 'vrroomruntime_builtin/live/avataraccessory-lazy';
 import * as HOLDING from 'vrroomruntime_builtin/live/avatarholding-lazy';
+import {joinParts} from 'vrroomruntime_builtin/live/avatarjoin-lazy';
 import {torsoRadiusAt, limbThickness, TORSO_DEPTH, WAIST, restPole, lastGeometry} from 'vrroomruntime_builtin/live/avatarbody-lazy';
 
 /** Schema name of the appearance document. */
@@ -3213,6 +3214,8 @@ export const createAvatar = (THREE, appearance, options) => {
     // A scripted character (mode 'npc'): no webcam, no picture; its gesture {name, start, options},
     // talking, idle motion and the point it looks at.
     const npc = opts.mode === 'npc';
+    // Drawn in few pieces (avatarjoin-lazy), in a room; null: each part draws itself.
+    let join = null;
     const motionseed = MOTION.seedOf(seed);
     let gesture = null;
     // The gestures given up for another, or ended early, still fading: as gesture, with left (when) and over (ms).
@@ -6583,7 +6586,8 @@ export const createAvatar = (THREE, appearance, options) => {
     function ghost() {
         const found = new Set();
         group.traverse((o) => {
-            if (!o.isMesh || o.userData.ghostdepth || GHOST.keep.indexOf(o.name) >= 0 || hasKeptParent(o)) {
+            // (A joined part is not drawn itself: what draws it is ghosted.)
+            if (!o.isMesh || o.userData.ghostdepth || o.userData.joined || GHOST.keep.indexOf(o.name) >= 0 || hasKeptParent(o)) {
                 return;
             }
             found.add(o);
@@ -6693,6 +6697,18 @@ export const createAvatar = (THREE, appearance, options) => {
     /** No ghost: every mesh as it was. */
     function unghost() {
         ghosts.forEach((g, o) => dropGhost(o, g, false));
+    }
+
+    /**
+     * How many steps of the depth buffer a layered mesh comes towards a viewer this far away (DEPTH_LAYERS).
+     *
+     * @param {number} level Its level.
+     * @param {number} away Metres.
+     * @returns {number}
+     */
+    function layerSteps(level, away) {
+        return -DEPTH_LAYERS.units * level * Math.max(0, Math.min(1, (away - DEPTH_LAYERS.near) /
+            (DEPTH_LAYERS.far - DEPTH_LAYERS.near)));
     }
 
     /**
@@ -9132,6 +9148,9 @@ export const createAvatar = (THREE, appearance, options) => {
             }
             disposed = true;
             unghost();
+            if (join) {
+                join.dispose();
+            }
             heldobjects = [];
             picturetoken++;
             pendingvideo = null;
@@ -9165,6 +9184,11 @@ export const createAvatar = (THREE, appearance, options) => {
     look = cleanAppearance(appearance);
     pictureurl = npc ? '' : cleanPictureUrl(opts.pictureurl);
     build();
+    if (opts.joined === undefined ? npc : opts.joined) {
+        layerDepths();
+        join = joinParts(THREE, group, {skip: GHOST.keep, layer: layerSteps});
+        join.sync();
+    }
     loadPicture();
     return avatar;
 };

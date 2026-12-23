@@ -225,14 +225,23 @@ const paintCut = (p, cut) => {
 };
 
 /**
+ * A cut, ring by ring along the whole arm (m), for whoever draws the arm without its picture (avatarjoin-lazy).
+ *
+ * @param {number[]} cut One of CUTS.
+ * @returns {number[]}
+ */
+const swell = (cut) => Array.from({length: ARM_RINGS}, (_, k) => cut[k] || 0);
+
+/**
  * The cloth of a sleeve that stands off the arm by the cut in the picture (paintCut()): the arm itself, made thicker.
  *
  * @param {Object} tools The wardrobe's own tools.
  * @param {Object} w workshop(), painted.
  * @param {string} colour '#rrggbb'
+ * @param {number[]} shape The cut that was painted, one of CUTS.
  * @returns {Object} MeshStandardMaterial
  */
-const sleeveCloth = (tools, w, colour) => {
+const sleeveCloth = (tools, w, colour, shape) => {
     if (!w.map) {
         return w.cloth(colour);
     }
@@ -241,7 +250,8 @@ const sleeveCloth = (tools, w, colour) => {
     cut.rotation = Math.PI / 2;
     cut.repeat.set(1, 0);
     cut.offset.set(0, CUT.v);
-    return tools.cloth(w.kit, colour, null, {displacementMap: cut, displacementScale: CUT_MOST});
+    return tools.cloth(w.kit, colour, null, {displacementMap: cut, displacementScale: CUT_MOST,
+        userData: {swell: swell(shape)}});
 };
 
 /**
@@ -380,8 +390,8 @@ export const plainDresses = (tools) => ({
         const skirt = flared(hangingCloth(kit, w.fabric(1, dress, 0.5, CLOTHS.under), {top: -0.29, length: 0.85, flare: 0.06,
             gap: 0.004, over: 0.012, opening: 0, pleats: 13, gathered: true, segments: COLUMNS, hemband: 0.5}), 0.17);
         return w.done({
-            arms: Object.assign(w.sleeves('rolled', sleeveCloth(tools, w, dress)),
-                {elbow: sleeveCloth(tools, w, LINEN)}),
+            arms: Object.assign(w.sleeves('rolled', sleeveCloth(tools, w, dress, CUTS.shift)),
+                {elbow: sleeveCloth(tools, w, LINEN, CUTS.shift)}),
             legs: w.legwear('bare', w.cloth('#d9d3c4')),
             shoe: w.shoes('#33261d', '#1f1712', 0.6),
             shoegeometry: footwear(kit, {height: 0.95}),
@@ -434,7 +444,7 @@ export const plainDresses = (tools) => ({
             0.016));
         const skin = o.skinmaterial;
         return w.done({
-            arms: w.sleeves('rolled', sleeveCloth(tools, w, base)),
+            arms: w.sleeves('rolled', sleeveCloth(tools, w, base, CUTS.padded)),
             legs: w.legwear('bare', null),
             shoe: {shoe: w.metal('#1c1a1c', 0.05, 0.35), sole: w.metal('#141214', 0, 0.6), collar: skin},
             shoegeometry: courtShoes(tools, kit),
@@ -504,9 +514,9 @@ export const plainDresses = (tools) => ({
         const dress = flared(hangingCloth(kit, w.fabric(1, o.colour, 0.5, CLOTHS.under), {top: -0.3, length: 0.6,
             flare: 0.04, gap: 0.004, over: 0.008, opening: 0, pleats: 0, segments: COLUMNS, hemband: 0.5}), 0.09);
         const smock = w.fabric(1, white, 0, CLOTHS.over);
-        const sleeve = sleeveCloth(tools, w, white);
+        const sleeve = sleeveCloth(tools, w, white, CUTS.gathered);
         return w.done({
-            arms: w.sleeves('long', sleeve, sleeveCloth(tools, w, mix(white, FOLD, 0.2))),
+            arms: w.sleeves('long', sleeve, sleeveCloth(tools, w, mix(white, FOLD, 0.2), CUTS.gathered)),
             legs: Object.assign(w.legwear('bare', null), {ankle: w.cloth('#efece4')}),
             shoe: {shoe: w.metal('#7a4a3c', 0, 0.75), sole: w.metal('#4a352b', 0, 0.8), collar: w.cloth('#efece4')},
             shoegeometry: footwear(kit, {width: 1.04, height: 0.8, sole: 0.9}),

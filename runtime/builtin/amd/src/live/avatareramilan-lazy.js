@@ -120,14 +120,23 @@ const paintSlits = (p, wool, linen) => {
 };
 
 /**
+ * A cut, ring by ring along the whole arm (m), for whoever draws the arm without its picture (avatarjoin-lazy).
+ *
+ * @param {number[]} cut One of CUTS.
+ * @returns {number[]}
+ */
+const swell = (cut) => Array.from({length: ARM_RINGS}, (_, k) => cut[k] || 0);
+
+/**
  * The cloths of a sleeve that stands off the arm by the cut in the picture (paintCut()): the arm itself, made thicker.
  *
  * @param {Object} tools The wardrobe's own tools.
  * @param {Object} w workshop(), painted.
  * @param {string[]} colours '#rrggbb' each.
+ * @param {number[]} shape The cut that was painted, one of CUTS.
  * @returns {Object[]} MeshStandardMaterial each
  */
-const sleeveCloth = (tools, w, colours) => {
+const sleeveCloth = (tools, w, colours, shape) => {
     if (!w.map) {
         return colours.map((colour) => w.cloth(colour));
     }
@@ -136,7 +145,8 @@ const sleeveCloth = (tools, w, colours) => {
     cut.rotation = Math.PI / 2;
     cut.repeat.set(1, 0);
     cut.offset.set(0, PICTURE.cut.v);
-    return colours.map((colour) => tools.cloth(w.kit, colour, null, {displacementMap: cut, displacementScale: CUT_MOST}));
+    return colours.map((colour) => tools.cloth(w.kit, colour, null, {displacementMap: cut, displacementScale: CUT_MOST,
+        userData: {swell: swell(shape)}}));
 };
 
 /**
@@ -199,7 +209,7 @@ export const renaissance = (tools) => ({
         w.part(accent, waistBand(kit, f, -0.3, 0.03, 0.016));
         w.add(w.metal('#b08a3e', 0.7, 0.35), stick(kit, new kit.THREE.TorusGeometry(0.016, 0.0035, 6, 14), 0, -0.3 * f.half,
             0.019));
-        const [sleeve, shirt, elbow] = sleeveCloth(tools, w, [wool, linen, linen]);
+        const [sleeve, shirt, elbow] = sleeveCloth(tools, w, [wool, linen, linen], CUTS.puffed);
         if (w.map) {
             elbow.map = kit.bt(w.map.clone());
             elbow.map.repeat.set(1, 0);
@@ -239,7 +249,7 @@ export const renaissance = (tools) => ({
             strap(kit, f, onBody(kit, f, [[Math.PI - 0.6, 0.47], [Math.PI - 0.72, 0.76], [Math.PI / 2, 0.83], [0, 0.81],
                 [-Math.PI / 2, 0.83], [0.72 - Math.PI, 0.76], [0.6 - Math.PI, 0.47]], 0.012, 6), 0.02)]);
         w.part(leather, bib(0.7, 0.495, 0.012));
-        const [sleeve, shirt] = sleeveCloth(tools, w, [wool, linen]);
+        const [sleeve, shirt] = sleeveCloth(tools, w, [wool, linen], CUTS.rolled);
         // The tunic's skirt leaves out what the apron covers (seated, the two would lie through each other on the lap).
         const side = 0.95;
         return w.done(Object.assign({
@@ -273,7 +283,7 @@ export const renaissance = (tools) => ({
         w.part(linen, neckBand(kit, f, {top: 1.085, bottom: 0.96, ease: 0.007, off: 0.002, cols: 24}));
         w.part(accent, [neckBand(kit, f, {top: 1.055, bottom: 0.93, ease: 0.013, off: 0.008, cols: 24}),
             waistBand(kit, f, -0.28, 0.02, 0.018)]);
-        const [sleeve, lining] = sleeveCloth(tools, w, [wool, accent]);
+        const [sleeve, lining] = sleeveCloth(tools, w, [wool, accent], CUTS.wide);
         return w.done(Object.assign({
             arms: w.sleeves('long', sleeve, lining),
             legs: w.legwear('bare', w.cloth('#2b2724')),
