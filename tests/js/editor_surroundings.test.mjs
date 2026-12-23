@@ -211,3 +211,15 @@ test('bug: a machine of the room that a task names stays as well', () => {
     change(scene, ['fair', 'cafe'], FAIR, CAFE, new Map(), graph);
     assert.deepEqual(scene.interactables.map((one) => one.id), ['room-orrery', 'room-gas']);
 });
+
+test('who or what would stand where no floor is near is named so, moved or not', () => {
+    // No floor from z = 9 on: the first two are right at its edge (behind a counter, say), the others well beyond it.
+    const scene = room([place('edge', 'a', 0, 9.3, 'A'), place('edge', 'b', 1, 9.3, 'B'),
+        place('wall', 'a', 0, 9.7, 'C'), place('wall', 'b', 1, 9.7, 'D')], []);
+    scene.characters = [{id: 'c', name: 'Ann', place: {position: [2, 0, 9.7], yaw: 0}},
+        {id: 'd', name: 'Ben', place: {position: [2, 0, 5], yaw: 0}}];
+    const said = change(scene, ['flat', 'hall'], FLAT, HALL, new Map());
+    assert.deepEqual(said.moved.map((one) => [one.object.name, one.nofloor]), [['C', true], ['D', true], ['Ann', true]]);
+    assert.deepEqual(change(room(scene.roleplaces, []), ['hall', 'flat'], HALL, FLAT, new Map()).moved.length, 0,
+        'where the floors are not known, nothing is claimed');
+});

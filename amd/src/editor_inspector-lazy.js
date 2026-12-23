@@ -59,7 +59,7 @@ const STRINGKEYS = [
     'editorenvironmentmodel', 'editorsky', 'editorarscale', 'editorarscalehint', 'editorrenamescene',
     'editoraddhotspot', 'editoraddmodel', 'editoraddimage', 'editoraddtext', 'editoraddzone', 'editoraddspawn',
     'editorroleplace', 'editorrolename', 'editorroleprompt', 'editorroleplacepartner', 'editorroleplacesreset',
-    'editorroleplacesresethint',
+    'editorroleplacesresethint', 'editorenvnofloor',
     'editoraddportal', 'editoraddgrabbable', 'editoraddmedia', 'editoraddprop', 'editorquestionunavailable',
     'editorenvironmentmissing', 'envpreviewmissing', 'envpreviewmodel', 'envpreviewnone',
     'packagegroup', 'packageupload', 'composermakeroom',
@@ -1524,7 +1524,8 @@ const start = (container, model, context, str) => {
         }
         if (changed && report.fitted && context.actions.environmentFitted) {
             context.actions.environmentFitted({start: report.fitted.start,
-                moved: report.fitted.moved.map((m) => nameOf(m.object)),
+                moved: report.fitted.moved.map((m) => (m.nofloor ? str.editorenvnofloor.replace('{$a}', nameOf(m.object))
+                    : nameOf(m.object))),
                 restored: report.fitted.restored.map(nameOf)});
         }
         report = {clamped: false, fitted: null, blockers: []};

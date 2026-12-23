@@ -477,6 +477,8 @@ const remember = (memory, from, before, after) => {
 const FLOORSLACK = 0.05;
 /** @var {number} How far (m) from a spot without a floor one is looked for. */
 const FLOORSEARCH = 6;
+/** @var {number} So near (m) a floor is still under a person: a walk mesh ends a little before walls and furniture. */
+const FLOORNEAR = 0.5;
 
 /**
  * The floors of some surroundings.
@@ -484,27 +486,29 @@ const FLOORSEARCH = 6;
  * @param {Object|null} walk Their walk mesh (createWalk()), or null when it is not there.
  * @param {Array<{y: number}>} [levels] The heights of their floors; without both, the floor is flat at 0.
  * @returns {Object} {at(x, z, y) → the height of the floor there nearest to y, or of the nearest floor where there is none;
- *     under(x, z, y) → of the one a thing at height y stands on or hangs over}
+ *     under(x, z, y) → of the one a thing at height y stands on or hangs over; isBare(point) → whether no floor is near}
  */
 export const floorOf = (walk, levels) => {
     const heights = list(levels).map((level) => Number(level && level.y)).filter(Number.isFinite);
     const flat = heights.length ? heights : [0];
     const isHeight = (y) => y !== null && y !== undefined && Number.isFinite(y);
     const closest = (ys, y) => ys.slice().sort((a, b) => Math.abs(a - y) - Math.abs(b - y))[0];
-    const at = (x, z, y) => {
-        if (!walk) {
-            return closest(flat, y);
-        }
-        for (let away = 0; away <= FLOORSEARCH; away += 0.25) {
+    const search = (x, z, y, far) => {
+        for (let away = 0; away <= far; away += 0.25) {
             const found = Array.from({length: away ? 16 : 1}, (v, i) => i * Math.PI / 8)
                 .map((a) => walk.heightAt(x + away * Math.cos(a), z + away * Math.sin(a), y)).filter(isHeight);
             if (found.length) {
                 return closest(found, y);
             }
         }
-        return closest(flat, y);
+        return null;
     };
-    return {at: at, under: (x, z, y) => {
+    const at = (x, z, y) => {
+        const found = walk ? search(x, z, y, FLOORSEARCH) : null;
+        return found === null ? closest(flat, y) : found;
+    };
+    const isBare = (point) => !!walk && search(Number(point[0]), Number(point[2]), Number(point[1]), FLOORNEAR) === null;
+    return {at: at, isBare: isBare, under: (x, z, y) => {
         if (walk) {
             const below = walk.heightBelow(x, z, y + FLOORSLACK);
             return isHeight(below) ? below : at(x, z, y);
@@ -556,17 +560,19 @@ const hasMoved = (a, b) => !samePlace(a.map(Number), b.map(Number));
 const fitPeople = (scene, oldbounds, bounds, kept, floors) => {
     const inset = insetFor('character');
     const outside = (point) => clampPoint(point, bounds, inset).clamped;
+    const isBare = (point) => !!floors && floors.to.isBare(point);
     return peopleOf(scene).filter((person) => {
         if (kept.has(person)) {
             return false;
         }
         const points = patrolOf(person);
         const all = outside(person.place.position) || (points && points.some(outside));
-        const fitted = (point, stands) => onFloor(point, all ? clampPoint(mapPoint(point, oldbounds, bounds), bounds, inset).point
-            : point.map(Number), floors, stands);
+        const fitted = (point, stands) => onFloor(point, all
+            ? clampPoint(mapPoint(point, oldbounds, bounds), bounds, inset).point : point.map(Number), floors, stands);
         const place = fitted(person.place.position, true);
         const walk = points ? points.map((point) => fitted(point, true)) : [];
-        if (!all && !hasMoved(place, person.place.position) && !walk.some((point, i) => hasMoved(point, points[i]))) {
+        if (!all && !isBare(place) && !hasMoved(place, person.place.position)
+                && !walk.some((point, i) => hasMoved(point, points[i]))) {
             return false;
         }
         person.place = {...person.place, position: place};
@@ -579,7 +585,7 @@ const fitPeople = (scene, oldbounds, bounds, kept, floors) => {
             person.routine.points = walk;
         }
         return true;
-    }).map((person) => ({kind: 'character', object: person}));
+    }).map((person) => ({kind: 'character', object: person, nofloor: isBare(person.place.position)}));
 };
 
 /**
@@ -615,10 +621,11 @@ const fitRolePlaces = (scene, oldbounds, bounds, kept, floors) => {
         }
         places.forEach((place, i) => {
             place.position = onFloor(before[i], place.position, floors, true);
-            if (!hasMoved(place.position, before[i])) {
+            const nofloor = !!floors && floors.to.isBare(place.position);
+            if (!nofloor && !hasMoved(place.position, before[i])) {
                 return;
             }
-            moved.push({kind: 'roleplace', object: place});
+            moved.push({kind: 'roleplace', object: place, nofloor: nofloor});
             peopleOf(scene).filter((person) => person.place.spot === `roleplay:${place.pair}:${place.side}`
                 && samePlace(person.place.position, before[i])).forEach((person) => {
                 person.place = {...person.place, position: place.position.slice()};
@@ -673,7 +680,8 @@ const fitAnimals = (scene, oldbounds, bounds, back, now, floors) => {
  * @param {Object|null} oldbounds The bounds of the old surroundings.
  * @param {Object|null} start {position, yaw} of the new surroundings, or null.
  * @param {Object} [options] {memory: Map, from: old key, to: new key, floors: {from, to} (floorOf()), own: {roleplaces, exhibits}}.
- * @returns {Object} {start: boolean (the first start point was set), moved: [{kind, object}], restored: [objects]}
+ * @returns {Object} {start: boolean (the first start point was set), moved: [{kind, object,
+ *     nofloor (a place or a person: no floor is near)}], restored: [objects]}
  */
 export const fitToEnvironment = (scene, oldbounds, start, options = {}) => {
     const bounds = boundsOf(scene);

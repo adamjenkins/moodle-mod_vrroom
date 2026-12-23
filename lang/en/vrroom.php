@@ -804,6 +804,7 @@ $string['editorenvironmentmodel'] = 'Uploaded model';
 $string['editorenvironmentpanorama'] = '360° photos';
 $string['editorenvironmentpreset'] = 'Built-in surroundings';
 $string['editorenvmoved'] = 'These did not fit the new surroundings and have been moved inside or onto the floor there: {$a}. Check where they are now.';
+$string['editorenvnofloor'] = '{$a} (no floor under it)';
 $string['editorenvrestored'] = 'Back in these surroundings: {$a} went back to where they were in them.';
 $string['editorenvstart'] = 'The start point has been moved to the start of the new surroundings.';
 $string['editorenvstartmoved'] = 'The start point has been moved to the start of the new surroundings. These did not fit and have been moved inside or onto the floor there: {$a}. Check where they are now.';
