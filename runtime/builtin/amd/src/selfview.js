@@ -189,10 +189,11 @@ const FOLLOW_CHOICES = Object.freeze([0, 1, 2, 3]);
  * far apart (m) two hits of one thing are at most; start: the share of the view slim things cover from which it slips,
  * clear: the share that counts as free, better: how much less must be covered from another place; still: how long the
  * visitor must have stood (ms) before it slips, and how long the usual place must be free before it goes back: walking
- * past a row of posts moves nothing; again: how long until it looks anew (ms); ease (s).
+ * past a row of posts moves nothing; again: how long until it looks anew (ms); ease (s); there: how near it is when it has arrived.
  */
 const SLIP = Object.freeze({across: 9, down: 4, rays: 6, second: 360, most: 144, wide: 0.6, apart: 0.35, start: 0.08,
-    clear: 0.03, better: 0.07, still: 300, again: 700, ease: 0.3});
+    clear: 0.03, better: 0.07, still: 300, again: 700,
+    ease: 0.3, there: 0.02});
 /**
  * @var {number[][]} The places it tries, the nearest to the usual one first: [m outwards over the shoulder (less than 0:
  * inwards), how much nearer to the avatar (share of the way)], for a step of FOLLOW's length; longer steps in proportion.
@@ -862,7 +863,8 @@ export const createSelfView = (THREE, env) => {
      * @param {Object} from {middle (what it follows), point (the usual place), yaw, length (m, a full step)}
      * @param {number} side Metres outwards (SLIP_PLACES).
      * @param {number} near Share of the way nearer.
-     * @returns {Object} {point (THREE.Vector3), reach (m from the middle; Infinity: nothing in the way)}
+     * @returns {Object} {point (THREE.Vector3), reach (m from the middle; Infinity: nothing in the way), full (THREE.Vector3:
+     *     the place itself, whatever is in the way)}
      */
     const slipPoint = (from, side, near) => {
         const out = side * (level === 3 ? 1 : shoulder) * from.length / Math.hypot(FOLLOW.back, FOLLOW.side, FOLLOW.rise);
@@ -876,10 +878,10 @@ export const createSelfView = (THREE, env) => {
         raycaster.far = length + MARGIN;
         const hit = raycaster.intersectObjects(env.obstacles(), true).find((h) => !isIn(h.object, avatar.group));
         if (!hit) {
-            return {point: point, reach: Infinity};
+            return {point: point, reach: Infinity, full: point};
         }
         const reach = Math.max(FOLLOW.least, Math.min(length, hit.distance - MARGIN));
-        return {point: from.middle.clone().addScaledVector(way, reach), reach: reach};
+        return {point: from.middle.clone().addScaledVector(way, reach), reach: reach, full: point};
     };
 
     /**
@@ -1030,7 +1032,10 @@ export const createSelfView = (THREE, env) => {
             slip.side = slip.near = 0;
             return null;
         }
-        return slipPoint(from, slip.side, slip.near);
+        const past = slipPoint(from, slip.side, slip.near);
+        // On its way between two places that are free, what it passes behind is slim: no wall to spring forwards for.
+        const gliding = !moved && Math.abs(side - slip.side) + Math.abs(near - slip.near) > SLIP.there;
+        return gliding ? {point: past.full, reach: Infinity} : past;
     };
 
     /**
