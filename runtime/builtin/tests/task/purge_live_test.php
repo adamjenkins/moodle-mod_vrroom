@@ -46,7 +46,7 @@ final class purge_live_test extends \advanced_testcase {
         $generator = $this->getDataGenerator()->get_plugin_generator('vrroomruntime_builtin');
 
         $stale = $generator->create_peer(['vrroomid' => $one->id, 'userid' => $users[0]->id, 'room' => 2,
-            'timeseen' => $now - room_manager::STALE_AFTER - 5]);
+            'timeseen' => $now - room_manager::KEPT_FOR - 5]);
         $fresh = $generator->create_peer(['vrroomid' => $one->id, 'userid' => $users[1]->id, 'room' => 1, 'timeseen' => $now]);
         $otherfresh = $generator->create_peer(['vrroomid' => $two->id, 'userid' => $users[2]->id, 'room' => 1,
             'timeseen' => $now]);

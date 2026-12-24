@@ -74,8 +74,15 @@ const CONNECT_TIMEOUT = 20000;
 /** Re-creations of one peer's link before giving up until something changes. */
 const MAX_REGENERATIONS = 5;
 
-/** A 'gone' poll within this time of the last good poll means another window took over (ms). */
-const REPLACED_WINDOW = 15000;
+/**
+ * A 'gone' poll within this time of the last good one means another window took over (ms): the server keeps who is only silent
+ * longer than that (room_manager::KEPT_FOR).
+ */
+const REPLACED_WINDOW = 70000;
+
+/** How often, and after how long (ms), coming back into the room is tried again while there is no network. */
+const REJOIN_TRIES = 20;
+const REJOIN_DELAY = 3000;
 
 /** Ask for fresh TURN credentials when they expire within this many seconds. */
 const ICE_REFRESH_MARGIN = 600;
@@ -935,6 +942,7 @@ class MeshTransport extends Transport {
         this.lastok = 0;
         this.joining = null;
         this.rejoining = false;
+        this.rejointimer = null;
         this.disposed = false;
         this.unsubscribe = this.signalling.onSendError((detail) => this.onSendError(detail));
     }
@@ -1098,6 +1106,10 @@ class MeshTransport extends Transport {
         this.iceservers = toIceServers(result.iceservers);
         this.iceexpires = Number(result.iceexpires) || 0;
         this.icerequested = 0;
+        // Whoever left while coming back was being tried, and has joined again, is not coming back any more.
+        this.rejoining = false;
+        clearTimeout(this.rejointimer);
+        this.rejointimer = null;
         this.lastok = Date.now();
         this.regens.clear();
         this.applyRoster(result.peers);
@@ -1231,14 +1243,18 @@ class MeshTransport extends Transport {
             return;
         }
         if (result.status !== 'ok') {
-            if (Date.now() - this.lastok < REPLACED_WINDOW) {
+            if (result.status === 'full') {
+                // Silent for a while, and others have taken every place meanwhile.
+                this.shutdown('failed', 'full');
+            } else if (Date.now() - this.lastok < REPLACED_WINDOW) {
                 this.shutdown('left', 'replaced');
             } else {
                 this.rejoin();
             }
             return;
         }
-        this.lastok = Date.now();
+        // When it was asked, not when the answer was read: a computer may have slept between the two.
+        this.lastok = result.asked || Date.now();
         if (this.state === 'reconnecting') {
             this.setState('joined', '');
         }
@@ -1297,10 +1313,12 @@ class MeshTransport extends Transport {
     }
 
     /**
-     * Our presence expired (for example after a long network outage): join again once, with a
-     * new peer id; links are re-created.
+     * Our presence expired (a computer that slept, a long network outage): join again, with a new peer id; links are
+     * re-created. The others stay in the picture meanwhile.
+     *
+     * @param {number} [tries] How often it has been tried without a network.
      */
-    rejoin() {
+    rejoin(tries = 0) {
         this.rejoining = true;
         this.setState('reconnecting', 'gone');
         Array.from(this.links.keys()).forEach((peerid) => this.closeLink(peerid, true));
@@ -1314,6 +1332,16 @@ class MeshTransport extends Transport {
             this.setState('joined', '');
             return;
         }, (error) => {
+            if (this.state === 'reconnecting' && reasonFor(error) === 'network' && tries < REJOIN_TRIES) {
+                // A computer that has just woken up may have no network yet.
+                this.rejointimer = setTimeout(() => {
+                    this.rejointimer = null;
+                    if (!this.disposed && this.state === 'reconnecting') {
+                        this.rejoin(tries + 1);
+                    }
+                }, REJOIN_DELAY);
+                return;
+            }
             this.rejoining = false;
             if (this.state === 'reconnecting') {
                 this.shutdown('failed', reasonFor(error));

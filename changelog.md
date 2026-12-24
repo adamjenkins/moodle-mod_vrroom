@@ -27,6 +27,12 @@ Version 2026122500, with a database change: `vrroom_packages` gains `missing`.
 
 ### Fixed
 
+- **Somebody whose computer pauses stays in the live room.** A slow computer, a tab in the background, a locked phone or a server
+  that answers late no longer takes them out of the others' picture after seconds: they stand where they stood for up to
+  75 seconds and are there again with their browser's next word. After 20 seconds of silence somebody else may have their place in a
+  full room. Who closes the page leaves at once, as before.
+- A laptop opened again after a longer time goes back into its live room by itself, also when the network takes a moment to come
+  back. It could read its own absence as another window having taken over, and stay out.
 - A guided walk whose end sets off a rule that hides its guide ends without an error.
 - Pages in one live room agree better on the time: a slow answer of the server no longer puts a page's clock back by seconds.
 - The face of somebody very tall is in the picture as a talk with them opens, also for somebody whose device asks for less movement

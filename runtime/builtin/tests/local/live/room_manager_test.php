@@ -94,7 +94,7 @@ final class room_manager_test extends \advanced_testcase {
             $this->assertSame(get_string('errorliveroomfull', 'vrroomruntime_builtin', 2), $e->getMessage());
         }
 
-        // A goes stale: C may join, and A's row is purged.
+        // A is silent: C may join, and has A in the picture for the rest of the minute.
         $DB->set_field(
             'vrroomruntime_builtin_peers',
             'timeseen',
@@ -102,9 +102,61 @@ final class room_manager_test extends \advanced_testcase {
             ['peerid' => $peera->peerid]
         );
         $joinedc = $this->join($activity, $c, $attemptc);
-        $this->assertCount(1, $joinedc['peers']);
-        $this->assertSame($joinedb['peer']->peerid, $joinedc['peers'][0]['peerid']);
-        $this->assertFalse($DB->record_exists('vrroomruntime_builtin_peers', ['peerid' => $peera->peerid]));
+        $this->assertEqualsCanonicalizing(
+            [$peera->peerid, $joinedb['peer']->peerid],
+            array_column($joinedc['peers'], 'peerid')
+        );
+    }
+
+    /**
+     * Somebody whose browser says nothing for a while (a slow computer, a tab in the background, a locked phone) stays in the
+     * others' room and is simply back with their next question, also when that comes a minute later (all a browser grants a tab in
+     * the background); who does not come back is gone soon after.
+     */
+    public function test_a_pause_keeps_the_presence(): void {
+        $this->resetAfterTest();
+        $activity = $this->create_activity();
+        [$a, $attempta] = $this->learner($activity);
+        [$b, $attemptb] = $this->learner($activity);
+        $peera = $this->join($activity, $a, $attempta)['peer'];
+        $peerb = $this->join($activity, $b, $attemptb)['peer'];
+
+        // The other asks on, every ten seconds, while the first is silent for 62 seconds.
+        foreach ([10, 20, 30, 40, 50, 60] as $seconds) {
+            $own = room_manager::get_own_peer($peerb->peerid, (int)$b->id, $this->now + $seconds);
+            $answer = $this->poll($activity, $own, $this->now + $seconds);
+            $this->assertSame([$peera->peerid], array_column($answer['peers'], 'peerid'), "after {$seconds} seconds");
+        }
+        $back = room_manager::get_own_peer($peera->peerid, (int)$a->id, $this->now + 62);
+        $this->assertNotNull($back);
+        $answer = $this->poll($activity, $back, $this->now + 62);
+        $this->assertSame('ok', $answer['status']);
+        $this->assertSame([$peerb->peerid], array_column($answer['peers'], 'peerid'));
+
+        // Who does not come back is gone 76 seconds after their last question.
+        $this->assertNull(room_manager::get_own_peer($peera->peerid, (int)$a->id, $this->now + 62 + 76));
+        $own = room_manager::get_own_peer($peerb->peerid, (int)$b->id, $this->now + 100);
+        $this->poll($activity, $own, $this->now + 100);
+        $this->assertSame([], $this->poll($activity, $own, $this->now + 62 + 76)['peers']);
+    }
+
+    /**
+     * Who is silent for a while takes nobody's place: somebody else may have it, and then the room is full for them.
+     */
+    public function test_a_pause_keeps_no_place(): void {
+        $this->resetAfterTest();
+        $activity = $this->create_activity(NOGROUPS, 2);
+        [$a, $attempta] = $this->learner($activity);
+        [$b, $attemptb] = $this->learner($activity);
+        [$c, $attemptc] = $this->learner($activity);
+        $peera = $this->join($activity, $a, $attempta)['peer'];
+        $this->join($activity, $b, $attemptb, 0, $this->now + 20);
+        $later = $this->now + room_manager::STALE_AFTER + 5;
+        $this->assertSame(1, room_manager::list_rooms($activity['vrroom'], 0, (int)$c->id, $later)['rooms'][0]['count']);
+        $this->join($activity, $c, $attemptc, 0, $later);
+        $own = room_manager::get_own_peer($peera->peerid, (int)$a->id, $later + 1);
+        $this->assertSame('full', $this->poll($activity, $own, $later + 1)['status']);
+        $this->assertNull(room_manager::get_own_peer($peera->peerid, (int)$a->id, $later + 2));
     }
 
     /**
@@ -154,7 +206,7 @@ final class room_manager_test extends \advanced_testcase {
         $DB->set_field(
             'vrroomruntime_builtin_peers',
             'timeseen',
-            $this->now - room_manager::STALE_AFTER - 1,
+            $this->now - room_manager::KEPT_FOR - 1,
             ['peerid' => $peerb->peerid]
         );
 
@@ -341,7 +393,7 @@ final class room_manager_test extends \advanced_testcase {
         $this->assertEquals($this->now, $DB->get_field('vrroomruntime_builtin_peers', 'timeseen', ['peerid' => $peera->peerid]));
         $this->assertNull(room_manager::get_own_peer('nonsense', (int)$a->id, $this->now));
         $this->assertNotNull(room_manager::get_own_peer($peera->peerid, (int)$a->id, $this->now + 5));
-        $this->assertNull(room_manager::get_own_peer($peera->peerid, (int)$a->id, $this->now + room_manager::STALE_AFTER + 1));
+        $this->assertNull(room_manager::get_own_peer($peera->peerid, (int)$a->id, $this->now + room_manager::KEPT_FOR + 1));
 
         // Leaving with another user's id removes nothing.
         room_manager::leave($peera->peerid, (int)$b->id);
@@ -443,7 +495,7 @@ final class room_manager_test extends \advanced_testcase {
         $this->assertSame(2, $DB->count_records('vrroomruntime_builtin_peers', ['vrroomid' => $elsewhere['vrroom']->id]));
         $this->assertSame(1, $DB->count_records('vrroomruntime_builtin_signals', ['vrroomid' => $elsewhere['vrroom']->id]));
 
-        $removed = room_manager::purge_expired($this->now + room_manager::SIGNAL_TTL + 1);
+        $removed = room_manager::purge_expired($this->now + max(room_manager::SIGNAL_TTL, room_manager::KEPT_FOR) + 1);
         $this->assertSame(['peers' => 2, 'signals' => 1], $removed);
         $this->assertSame(0, $DB->count_records('vrroomruntime_builtin_peers'));
         $this->assertSame(0, $DB->count_records('vrroomruntime_builtin_signals'));
@@ -879,7 +931,7 @@ final class room_manager_test extends \advanced_testcase {
         $this->refused($activity, $student, $sattempt, 1, 'errorliveremoved');
 
         // Once the room is empty (everyone's presence stale), the student may come back.
-        $later = $this->now + room_manager::STALE_AFTER + 5;
+        $later = $this->now + room_manager::KEPT_FOR + 5;
         $back = $this->join($activity, $student, $sattempt, 0, $later);
         $this->assertTrue(room_manager::is_peerid((string)$back['peer']->peerid));
     }
@@ -930,7 +982,7 @@ final class room_manager_test extends \advanced_testcase {
         $this->assertNull(room_manager::user_of_peer(
             $vrroomid,
             (string)$peer->peerid,
-            $this->now + room_manager::STALE_AFTER + 1
+            $this->now + room_manager::KEPT_FOR + 1
         ));
         $this->assertNull(room_manager::user_of_peer($vrroomid, 'not a peer id', $this->now));
     }

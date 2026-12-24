@@ -107,6 +107,47 @@ const fakeLive = (peers) => {
     };
 };
 
+test('somebody whose browser says nothing for a minute stands where they stood, until the server says they are gone', () => {
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const peers = [{peerid: 'p1', name: 'Ana', appearance: '', picture: '', assets: ''}];
+    const live = fakeLive(peers);
+    const root = new THREE.Group();
+    const layer = createAvatarLayer(THREE, {live: live, camera: new THREE.PerspectiveCamera(), getRoomRoot: () => root,
+        getSceneId: () => 'room1'});
+    try {
+        let q = 0;
+        const pass = (ms, talking) => {
+            for (let t = 0; t < ms; t += 100) {
+                at += 100;
+                if (talking) {
+                    live.handlers.pose({peerid: 'p1', pose: {q: ++q, ts: at, h: [1, 1.6, -2, 0, 0, 0, 1], l: null, r: null,
+                        sc: 'room1', m: '3d'}});
+                }
+                layer.update(0.1, at);
+            }
+        };
+        pass(1500, true);
+        const avatar = root.children.find((o) => o.visible);
+        assert.ok(avatar, 'drawn');
+        const stood = avatar.position.clone();
+        for (const seconds of [5, 20, 40, 60]) {
+            pass(seconds === 5 ? 5000 : 20000, false);
+            assert.equal(avatar.visible, true, `in the picture after ${seconds} seconds and more`);
+        }
+        assert.ok(avatar.position.distanceTo(stood) < 0.05, `moved ${avatar.position.distanceTo(stood).toFixed(2)} m`);
+        // The server's word: gone.
+        peers.length = 0;
+        live.handlers.peerleft({peerid: 'p1'});
+        pass(3000, false);
+        assert.ok(!avatar.visible || !avatar.parent, 'gone');
+    } finally {
+        globalThis.performance.now = real;
+        layer.dispose();
+    }
+});
+
 test('raise hand: setHandRaised on a person, kept for an avatar built later; the own state; head tops', () => {
     const real = globalThis.performance.now;
     let at = 1000;

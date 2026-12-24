@@ -20,8 +20,8 @@ namespace vrroomruntime_builtin\local\live;
  * Live rooms: presences refreshed by polling, and the connection messages between their browsers.
  *
  * A presence (peer) is one row of vrroomruntime_builtin_peers with a random peer id made here. It
- * stays while its browser polls; after STALE_AFTER seconds without a poll it is gone. A room is
- * (activity, group, room number): fixed rooms 1..N always exist; rooms students open exist while
+ * stays while its browser polls; after STALE_AFTER seconds without a poll it takes no place any more, after KEPT_FOR
+ * seconds it is gone. A room is (activity, group, room number): fixed rooms 1..N always exist; rooms students open exist while
  * they have a fresh presence and vanish with the last one. Signals are only ever stored for a fresh
  * peer of the same activity, group and room, rebuilt by signal_validator, and deleted when
  * delivered or after SIGNAL_TTL seconds. Every limit is enforced here, on the server.
@@ -37,8 +37,15 @@ namespace vrroomruntime_builtin\local\live;
 final class room_manager {
     /** @var int Hard cap of people in one room (each browser connects to every other). */
     public const MAX_PEERS = 6;
-    /** @var int Seconds without a poll after which a presence is gone. */
+    /** @var int Seconds without a poll after which a presence takes no place in its room: somebody else may have it. */
     public const STALE_AFTER = 20;
+    /**
+     * @var int Seconds without a poll after which a presence is gone. Until then a silent browser (a slow computer, a tab in
+     * the background, a locked phone) is still in the room for the others, and simply back with its next poll. More than a
+     * minute, because browsers let a tab in the background run its timers once a minute only. Who closes the page leaves at
+     * once (live_leave).
+     */
+    public const KEPT_FOR = 75;
     /** @var int Seconds a signal is kept at most. */
     public const SIGNAL_TTL = 60;
     /** @var int Seconds after a join or a signal during which the poll interval stays short. */
@@ -258,7 +265,7 @@ final class room_manager {
             return null;
         }
         $peer = $DB->get_record(self::TABLE_PEERS, ['peerid' => $peerid]);
-        if (!$peer || (int)$peer->userid !== $userid || (int)$peer->timeseen < $now - self::STALE_AFTER) {
+        if (!$peer || (int)$peer->userid !== $userid || (int)$peer->timeseen < $now - self::KEPT_FOR) {
             return null;
         }
         return $peer;
@@ -298,6 +305,16 @@ final class room_manager {
             self::remove_peer($peer);
             $result['status'] = 'closed';
             return $result;
+        }
+
+        if ((int)$peer->timeseen < $now - self::STALE_AFTER) {
+            // Back after a silence in which they held no place: others may have taken every one.
+            $others = self::fresh_rooms((int)$peer->vrroomid, (int)$peer->groupid, $now, (int)$peer->userid);
+            if (($others[(int)$peer->room] ?? 0) >= access::max_peers($vrroom)) {
+                self::remove_peer($peer);
+                $result['status'] = 'full';
+                return $result;
+            }
         }
 
         $update = (object)['id' => (int)$peer->id];
@@ -397,7 +414,7 @@ final class room_manager {
         }
 
         $signalcount = (int)$peer->signalcount;
-        $fresh = $now - self::STALE_AFTER;
+        $fresh = $now - self::KEPT_FOR;
         $targets = [];
         $results = [];
         $accepted = 0;
@@ -528,7 +545,7 @@ final class room_manager {
             'groupid' => (int)$peer->groupid,
             'room' => (int)($peer->room ?? 0),
             'self' => (int)($peer->id ?? 0),
-            'fresh' => $now - self::STALE_AFTER,
+            'fresh' => $now - self::KEPT_FOR,
         ]));
         $viewfullnames = has_capability('moodle/site:viewfullnames', $context, (int)$peer->userid);
         $looks = self::appearances($rows, $context);
@@ -649,7 +666,7 @@ final class room_manager {
         $target = $DB->get_record(self::TABLE_PEERS, ['peerid' => $targetpeerid]);
         if (
             !$target || (int)$target->vrroomid !== (int)$moderator->vrroomid || (int)$target->groupid !== (int)$moderator->groupid
-                || (int)$target->room !== (int)$moderator->room || (int)$target->timeseen < $now - self::STALE_AFTER
+                || (int)$target->room !== (int)$moderator->room || (int)$target->timeseen < $now - self::KEPT_FOR
                 || (int)$target->id === (int)$moderator->id
         ) {
             throw new \moodle_exception('errorliveremovenotfound', 'vrroomruntime_builtin');
@@ -717,7 +734,7 @@ final class room_manager {
             self::TABLE_PEERS,
             'userid',
             'vrroomid = :vrroomid AND peerid = :peerid AND timeseen >= :fresh',
-            ['vrroomid' => $vrroomid, 'peerid' => $peerid, 'fresh' => ($now ?? time()) - self::STALE_AFTER]
+            ['vrroomid' => $vrroomid, 'peerid' => $peerid, 'fresh' => ($now ?? time()) - self::KEPT_FOR]
         );
         return $userid === false ? null : (int)$userid;
     }
@@ -754,7 +771,7 @@ final class room_manager {
             self::TABLE_PEERS,
             'peerid',
             'vrroomid = :vrroomid AND groupid = :groupid AND timeseen < :fresh',
-            ['vrroomid' => $vrroomid, 'groupid' => $groupid, 'fresh' => $now - self::STALE_AFTER]
+            ['vrroomid' => $vrroomid, 'groupid' => $groupid, 'fresh' => $now - self::KEPT_FOR]
         );
         if ($stale) {
             self::delete_peers_by_peerid($stale);
@@ -779,7 +796,7 @@ final class room_manager {
             self::TABLE_PEERS,
             'peerid',
             'timeseen < :fresh',
-            ['fresh' => $now - self::STALE_AFTER]
+            ['fresh' => $now - self::KEPT_FOR]
         );
         $signals = 0;
         if ($stale) {
@@ -898,9 +915,9 @@ final class room_manager {
         try {
             self::purge_room($vrroomid, $groupid, $now);
             $select = 'vrroomid = :vrroomid AND groupid = :groupid AND room = :room AND timeseen >= :fresh';
-            $params = ['vrroomid' => $vrroomid, 'groupid' => $groupid, 'room' => $room, 'fresh' => $now - self::STALE_AFTER];
+            $params = ['vrroomid' => $vrroomid, 'groupid' => $groupid, 'room' => $room, 'fresh' => $now - self::KEPT_FOR];
 
-            // An open room exists while it has a fresh presence (the caller's own counts too).
+            // An open room exists while somebody is in it, silent or not (the caller's own counts too).
             if ($mustexist && !$DB->record_exists_select(self::TABLE_PEERS, $select, $params)) {
                 throw new \moodle_exception('errorliveroomgone', 'vrroomruntime_builtin');
             }
@@ -916,6 +933,8 @@ final class room_manager {
                 throw new \moodle_exception('errorliveremoved', 'vrroomruntime_builtin');
             }
 
+            // Who is silent takes no place.
+            $params['fresh'] = $now - self::STALE_AFTER;
             if ($DB->count_records_select(self::TABLE_PEERS, $select, $params) >= $max) {
                 throw new \moodle_exception('errorliveroomfull', 'vrroomruntime_builtin', '', $max);
             }
@@ -955,7 +974,9 @@ final class room_manager {
             if ($maxrooms > 0 && count($occupied) >= $maxrooms) {
                 throw new \moodle_exception('errorliveroomlimit', 'vrroomruntime_builtin', '', $maxrooms);
             }
-            $room = self::lowest_free(array_keys($occupied));
+            // The number of a room whose people are only silent stays theirs.
+            $kept = self::fresh_rooms($vrroomid, $groupid, $now + self::STALE_AFTER - self::KEPT_FOR, 0);
+            $room = self::lowest_free(array_keys($kept));
             if ($room > self::MAX_ROOM_NUMBER) {
                 throw new \moodle_exception('errorliveroomlimit', 'vrroomruntime_builtin', '', self::MAX_ROOM_NUMBER);
             }
@@ -965,7 +986,7 @@ final class room_manager {
                 $taken = $DB->count_records_select(
                     self::TABLE_PEERS,
                     'vrroomid = :vrroomid AND groupid = :groupid AND room = :room AND timeseen >= :fresh',
-                    ['vrroomid' => $vrroomid, 'groupid' => $groupid, 'room' => $room, 'fresh' => $now - self::STALE_AFTER]
+                    ['vrroomid' => $vrroomid, 'groupid' => $groupid, 'room' => $room, 'fresh' => $now - self::KEPT_FOR]
                 );
                 if ($taken > 0) {
                     throw new \moodle_exception('errorlivebusy', 'vrroomruntime_builtin');

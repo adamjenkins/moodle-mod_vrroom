@@ -69,8 +69,11 @@ const MOVE_MIN = 0.01;
 /** Turns smaller than this are not sent: cos of half of 1 degree. */
 const TURN_MIN_DOT = Math.cos((Math.PI / 180) / 2);
 
-/** An avatar without a pose for this long is hidden (ms). */
-const HIDE_AFTER = 3000;
+/**
+ * An avatar without a pose for this long is hidden (ms). Somebody whose browser says nothing for a while stands where they stood
+ * until the server says they are gone (room_manager::KEPT_FOR, and the time until it is asked).
+ */
+const HIDE_AFTER = 90000;
 
 /** How often the floor under a peer is looked up (ms). */
 const FLOOR_MS = 200;
