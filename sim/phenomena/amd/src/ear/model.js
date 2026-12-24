@@ -55,13 +55,6 @@ const LENGTH = 35;
 /** Its width at the tip and at the base, in mm. */
 const WIDTH = {tip: 0.5, base: 0.1};
 
-/**
- * The coil the membrane follows, in mm: so many turns, from so far off its axis to so far, and so high.
- * Its turns are the sheet's; how far off the axis it runs is chosen so that it is as long as the membrane and fits in the size
- * measured.
- */
-const COIL = {turns: 2.6, base: 3.45, tip: 0.8, high: 3};
-
 /** Eardrum and footplate in square mm, and the lever of the small bones. */
 const AREAS = {eardrum: 69, footplate: 3.4};
 const LEVER = 1.31;
@@ -122,24 +115,6 @@ export const fromBase = (f) => LENGTH * (1 - place(f));
  */
 export const width = (x) => WIDTH.tip + (WIDTH.base - WIDTH.tip) * x;
 
-/**
- * A place on the rolled-up membrane.
- *
- * @param {number} x 0 at the tip, 1 at the base.
- * @param {string} side Which ear: 'right' or 'left'.
- * @returns {Array} [x, y, z] in mm: z along the coil's axis from its base to its tip
- */
-export const coil = (x, side = 'right') => {
-    const along = 1 - x;
-    // Equal steps of x are equal lengths of the membrane, so the turns near the tip take less of it than those near the base.
-    const far = Math.sqrt(COIL.base ** 2 - along * (COIL.base ** 2 - COIL.tip ** 2));
-    const angle = 2 * Math.PI * COIL.turns * (COIL.base - far) / (COIL.base - COIL.tip);
-    return [far * Math.cos(angle), (side === 'left' ? -1 : 1) * far * Math.sin(angle), COIL.high * along];
-};
-
-/** How often the coil goes round. */
-export const turns = () => COIL.turns;
-
 /** How much the eardrum's size and the lever of the bones would raise the pressure if nothing were lost. */
 export const idealGain = () => AREAS.eardrum / AREAS.footplate * LEVER;
 
@@ -188,13 +163,13 @@ export const pace = (ratio) => (ratio <= FOLLOWED ? ratio
     : FOLLOWED + (FASTEST - FOLLOWED) * Math.log(ratio / FOLLOWED) / Math.log(WIDEST / FOLLOWED));
 
 /**
- * How loud a tone is: it comes, lasts, and goes.
+ * How loud a tone is: it comes, within half of its first vibration, lasts, and goes.
  *
  * @param {number} swings The time, in vibrations of the lowest tone.
  * @param {number} fast How many of this tone are drawn in one of those.
  * @returns {number} 0 to 1
  */
-const loud = (swings, fast) => smooth(swings * fast) * smooth(SWINGS - QUIET - swings);
+const loud = (swings, fast) => smooth(2 * swings * fast) * smooth(SWINGS - QUIET - swings);
 
 /**
  * One tone at the eardrum and the stapes; above 0 inward.
@@ -279,6 +254,22 @@ const highest = (f, all) => {
     return peak * all.length > 0.8 && beside ? when : null;
 };
 
+/**
+ * When the wave starts: the membrane is far from its middle at the base, and as little as can be farther in.
+ *
+ * @param {Array} all From beats().
+ * @returns {number} The time in vibrations of the lowest tone
+ */
+const starts = (all) => {
+    const {f, fast} = all.reduce((quick, one) => (one.fast > quick.fast ? one : quick));
+    // After the windows; for a tone that peaks right at the base later, or nothing could be seen.
+    const from = place(f) > 0.97 ? 1.9 : 0.31;
+    const alone = (t) => Math.abs(sum(1, t, all))
+        - 2 * Math.max(...Array.from({length: 18}, (_, i) => Math.abs(sum(i / 20, t, all))));
+    return Array.from({length: 102}, (_, i) => (from + i / 100) / fast)
+        .reduce((best, t) => (alone(t) > alone(best) + 1e-9 ? t : best));
+};
+
 /** What was found for a pair of tones: the kit asks at every frame. */
 const known = new Map();
 
@@ -287,16 +278,12 @@ export const moments = (v) => {
     if (!known.has(key)) {
         const all = beats(v);
         const quickest = Math.max(...all.map((one) => one.fast));
-        // The eardrum is farthest in, once the sound has come: with two tones they decide it together.
-        const farthest = Array.from({length: 101}, (_, i) => 1 + i / 100)
+        // Cause before effect, all in the first vibration of the quicker tone: the eardrum goes in, and is farthest in.
+        const farthest = Array.from({length: 31}, (_, i) => i / 100 / quickest)
             .reduce((best, t) => (together(t, all) > together(best, all) + 1e-9 ? t : best));
-        // At the base the membrane is farthest from its middle a quarter or half a vibration before the stapes is. The tones that
-        // peak right at the base are one vibration further then, or nothing could be seen.
-        const first = all.find((one) => one.fast === quickest);
-        const start = (1.25 - lead(first.f) + (place(first.f) > 0.97 ? 1 : 0)) / first.fast;
         const peaks = all.map(({f}) => highest(f, all));
         // The hair bundle's turn: which way the membrane goes then is not told.
-        const after = {pressure: farthest - 0.13 / quickest, windows: farthest, start, peak: peaks[0], channels: 5.6};
+        const after = {pressure: 0.18 / quickest, windows: farthest, start: starts(all), peak: peaks[0], channels: 5.6};
         if (all[1] && all[1].f !== all[0].f) {
             after.peak2 = peaks[1];
         }

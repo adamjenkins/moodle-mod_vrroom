@@ -27,7 +27,7 @@ import {built, check, phenomenon} from './support/phenomenon.mjs';
 import * as ear from '../../sim/phenomena/amd/src/ear/model.js';
 import * as shape from '../../sim/phenomena/amd/src/ear/shape.js';
 
-const {coil, fromBase, height, idealGain, lag, pace, place, tone, turns, wave, width} = ear;
+const {fromBase, height, idealGain, lag, pace, place, tone, wave, width} = ear;
 const {along} = shape;
 const {model, start} = await phenomenon('ear');
 
@@ -85,26 +85,6 @@ check('C5', 'the membrane is 0.5 mm wide at the tip and 0.1 mm at the base', () 
     near(width(1), 0.1, 1e-9);
 });
 
-check('C6', 'from base to tip a right cochlea is a right-handed screw, a left one a left-handed one', () => {
-    // The turn from one place to the next about the way the coil climbs: above 0 is a right-handed screw.
-    const hand = (side) => {
-        const list = Array.from({length: 200}, (_, i) => coil(1 - i / 199, side));
-        return list.slice(1).map((b, i) => (list[i][0] * b[1] - list[i][1] * b[0]) * (b[2] - list[i][2]));
-    };
-    assert.ok(hand('right').every((x) => x > 0));
-    assert.ok(hand('left').every((x) => x < 0));
-});
-
-check('C7', 'the coil makes between 2.5 and 2.75 turns', () => {
-    let angle = 0;
-    for (let i = 0; i < 2000; i++) {
-        const [a, b] = [coil(1 - i / 2000), coil(1 - (i + 1) / 2000)];
-        angle += Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]);
-    }
-    near(angle / 2 / Math.PI, turns(), 1e-6);
-    assert.ok(turns() >= 2.5 && turns() <= 2.75);
-});
-
 check('C9', 'the wave runs from the base to the tip, for every tone', () => {
     ALL.forEach((f) => {
         for (let x = 0.98; x > place(f); x -= 0.02) {
@@ -149,15 +129,6 @@ check('C12', 'the base moves visibly for every tone', () => {
     });
 });
 
-test('the coil is as long as the membrane, equal steps on it are equal lengths, and it fits the size measured', () => {
-    const list = Array.from({length: 2001}, (_, i) => coil(i / 2000));
-    const step = list.slice(1).map((b, i) => Math.hypot(...b.map((x, k) => x - list[i][k])));
-    near(step.reduce((a, b) => a + b, 0), 35, 1);
-    near(Math.max(...step) / Math.min(...step), 1, 0.2);
-    assert.ok(Math.max(...list.map(([x, y]) => Math.hypot(x, y))) * 2 < 9.7);
-    assert.ok(Math.max(...list.map((c) => c[2])) < 3.8);
-});
-
 test('with every choice of tones each moment that is offered is true, rounded as the room does and a little off', () => {
     const places = Array.from({length: 141}, (_, i) => i / 140);
     let both = 0;
@@ -167,6 +138,9 @@ test('with every choice of tones each moment that is offered is true, rounded as
         const two = tones.length > 1 && tones[0] !== tones[1];
         assert.equal(['pressure', 'windows', 'start', 'channels'].every((id) => id in moments), true);
         assert.ok(two || (moments.peak && !('peak2' in moments)));
+        // Cause before effect, in the time as in the list.
+        const order = ['pressure', 'windows', 'start', 'peak'].filter((id) => id in moments).map((id) => moments[id]);
+        assert.ok(order.every((turn, i) => !i || turn > order[i - 1] + 1e-4), `${JSON.stringify(v)}: ${order}`);
         both += two && moments.peak && moments.peak2 ? 1 : 0;
         Object.entries(moments).forEach(([id, turn]) => [-1e-6, 0, 1e-6].forEach((off) => {
             const s = model.state(rounded(turn) + off, v);
@@ -184,6 +158,8 @@ test('with every choice of tones each moment that is offered is true, rounded as
                 const farther = s.membrane.filter((x, i) => places[i] < Math.min(...tones.map(place)) - 0.1);
                 assert.ok(Math.abs(s.membrane[140]) / v.loudness > 0.05 / tones.length, `${what}: ${s.membrane[140]}`);
                 assert.ok(farther.every((x) => Math.abs(x) < 0.01), what);
+                const [base, rest] = [s.membrane.slice(126), s.membrane.slice(0, 126)].map((l) => Math.max(...l.map(Math.abs)));
+                assert.ok(base > rest, `${what}: ${base} at the base, ${rest} farther in`);
             } else {
                 const x = place(tones[id === 'peak' ? 0 : 1]);
                 const y = (k) => Math.abs(s.membrane[Math.max(0, Math.min(140, Math.round(k * 140)))]);
@@ -194,6 +170,17 @@ test('with every choice of tones each moment that is offered is true, rounded as
     });
     // Only the lowest tones lie so close that two waves make one.
     assert.ok(both / 4 >= 104, `${both / 4} of 110 pairs`);
+});
+
+test('where the wave starts, the base is seen moving and nothing farther in', () => {
+    model.TONES.forEach((f, tone) => {
+        const v = {tone, second: 0, loudness: 1, unrolled: 0};
+        const {membrane} = model.state(rounded(model.moments(v).start), v);
+        const most = Math.max(...membrane.map(Math.abs));
+        assert.ok(most === Math.max(...membrane.slice(126).map(Math.abs)), `${f} Hz: highest elsewhere`);
+        assert.ok(membrane.every((x, i) => i > 98 || Math.abs(x) < most / 3), `${f} Hz`);
+        assert.ok(most > 0.12, `${f} Hz: ${most}`);
+    });
 });
 
 test('no readout says what is not there: no higher tone without two different ones, and the slowing is the tone\'s own', () => {
@@ -284,12 +271,17 @@ check('C8', 'in the picture each part of the chain touches the next, and only th
     assert.ok(gap('eardrum', 'incus') > 0.6 && gap('eardrum', 'malleus') < 0.1);
 });
 
-test('in the picture the coil climbs as a right-handed screw from the base to the tip', () => {
+check('C6', 'the drawn coil climbs as a right-handed screw from the base to the tip, as in a right ear', () => {
     const path = Array.from({length: 101}, (_, i) => along(1 - i / 100)).map(({outer}) => new THREE.Vector3(...outer));
     const c = middle(path);
     const area = new THREE.Vector3();
     path.slice(1).forEach((p, i) => area.add(path[i].clone().sub(c).cross(p.clone().sub(c))));
     assert.ok(path.at(-1).clone().sub(path[0]).dot(area.normalize()) > 1);
+    // Its mirror image, a left ear's, is a left-handed one.
+    const other = path.map((p) => new THREE.Vector3(-p.x, p.y, p.z));
+    const [mid, round] = [middle(other), new THREE.Vector3()];
+    other.slice(1).forEach((p, i) => round.add(other[i].clone().sub(mid).cross(p.clone().sub(mid))));
+    assert.ok(other.at(-1).clone().sub(other[0]).dot(round.normalize()) < -1);
     // The tip looks forward, outward (the visitor's left) and a little down.
     assert.ok(area.z > 0.7 && area.x < -0.4 && area.y < 0 && area.y > -0.4, area.toArray().join(' '));
 });
@@ -374,7 +366,7 @@ test('one looks through the hole of the outer ear into the canal: the hole is as
     }
 });
 
-test('the drawn membrane goes round as often as the scanned channels, to the tip', () => {
+check('C7', 'the drawn membrane goes round as often as the scanned channels, to the tip', () => {
     const path = Array.from({length: 401}, (_, i) => along(1 - i / 400));
     const axis = path.map(({up}) => new THREE.Vector3(...up)).reduce((sum, a) => sum.add(a), new THREE.Vector3()).normalize();
     let angle = 0;
@@ -430,4 +422,29 @@ test('the wave has one colour that only gets stronger with the swing', () => {
     const list = model.state(moment, v).membrane.map((x, i) => [Math.abs(x), colour.getX(i * 5) + colour.getY(i * 5) + colour.getZ(i * 5)])
         .sort((a, b) => a[0] - b[0]);
     list.slice(1).forEach(([, light], i) => assert.ok(light >= list[i][1] - 1e-6));
+});
+
+test('the hair cell\'s line ends on the membrane, without a ball that could be taken for a tone\'s mark', () => {
+    const thread = drawn.scene.nodes.haircell.children.at(-1);
+    const p = thread.geometry.attributes.position;
+    const all = Array.from({length: p.count}, (_, i) => new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(thread.matrixWorld));
+    const lowest = all.reduce((low, q) => (q.y < low.y ? q : low));
+    const end = all.filter((q) => q.distanceTo(lowest) < 0.02);
+    // As thick as the line, and between the two edges of the membrane.
+    const spot = along(0.72);
+    const [inner, outer] = [spot.inner, spot.outer].map((a) => new THREE.Vector3(...a.map((x, i) => [0.11, 0.7, 0][i] + x * 0.025)));
+    const line = new THREE.Line3(inner, outer);
+    const part = line.closestPointToPointParameter(lowest, false);
+    assert.ok(part > 0.4 && part < 0.95 && line.closestPointToPoint(lowest, true, new THREE.Vector3()).distanceTo(lowest) < 0.006,
+        `at ${part}`);
+    assert.ok(end.every((q) => q.distanceTo(new THREE.Line3(lowest, middle(all.filter((x) => x.distanceTo(lowest) < 0.03)))
+        .closestPointToPoint(q, false, new THREE.Vector3())) < 0.006));
+});
+
+test('of the outer ear only the nearest surface is painted, after what is seen through it', () => {
+    const [skin, first] = drawn.scene.nodes.pinna.children;
+    assert.equal(first.geometry, skin.geometry);
+    assert.ok(first.material.depthWrite && !first.material.colorWrite && first.material.transparent);
+    assert.ok(first.renderOrder > 0 && skin.renderOrder > first.renderOrder);
+    assert.deepEqual([first.position.toArray(), first.scale.toArray()], [skin.position.toArray(), skin.scale.toArray()]);
 });

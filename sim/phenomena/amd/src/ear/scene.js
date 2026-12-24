@@ -60,7 +60,7 @@ const COLOURS = {pinna: 0xd9a68c, canal: 0xf6dccc, canalouter: 0xb9c6d2, hoop: 0
     ring: 0xc98f7c, malleus: 0xd8893a, incus: 0x8fbf62, stapes: 0xd8574a,
     window: 0x8f2f2a, roundwindow: 0x33506e, tympani: 0x5c86dc, vestibuli: 0xa06ad0, media: 0xe88bb0, vestibule: 0x9a78c8,
     canals: 0x9a78c8, nerve: 0xe6cc3e, lamina: 0x8d8674, still: 0x0b3f47, strong: 0x4dfff0,
-    pressure: 0xff8a2a, line: 0xf4f6f8, stand: 0x59626b,
+    pressure: 0x2f7bff, line: 0xf4f6f8, stand: 0x59626b,
     cell: 0xe8b48c, nucleus: 0x9a5a48, hair: 0xf3ead8, potassium: 0x7a3cff, tones: [0xffffff, 0xff3fb4]};
 
 /** The tones written at the strip: the others would stand too close. */
@@ -222,10 +222,18 @@ export const create = async(THREE, {parent, kit}) => {
     };
     const glass = (id, clear) => kit.paint(COLOURS[id], {clear, rough: 0.35});
     const plain = (id) => kit.paint(COLOURS[id], {rough: 0.55});
-    scanned('pinna', glass('pinna', 0.3));
-    scanned('canal', glass('canal', 0.45));
+    // Of the outer ear only the nearest surface is painted, or its folds would shine through each other with ragged edges: it is
+    // drawn unseen first, after everything one sees through it.
+    const skinned = scanned('pinna', glass('pinna', 0.3));
+    const nearest = kit.mesh(skinned.geometry, new THREE.MeshBasicMaterial({colorWrite: false, transparent: true}));
+    nearest.scale.copy(skinned.scale);
+    nearest.position.copy(skinned.position);
+    nearest.renderOrder = 1;
+    skinned.renderOrder = 2;
+    nodes.pinna.add(nearest);
+    scanned('canal', glass('canal', 0.4));
     // The drawn part of the canal has hoops, so that nobody takes it for scanned.
-    const outer = scanned('canalouter', glass('canalouter', 0.3)).geometry.attributes.position;
+    const outer = scanned('canalouter', glass('canalouter', 0.4)).geometry.attributes.position;
     const spot = (i) => [outer.getX(i), outer.getY(i), outer.getZ(i)].map((x) => x * SCALE);
     const hoops = [2, 6, 10, 14].map((row) => shape.tube(Array.from({length: AROUND}, (_, i) => spot(row * AROUND + i)), 0.0035,
         {sides: 6, steps: 56, closed: true}));
@@ -308,7 +316,7 @@ export const create = async(THREE, {parent, kit}) => {
     const body = kit.mesh(shape.lathe([[0, -0.2], [0.02, -0.196], [0.036, -0.186], [0.047, -0.17], [0.052, -0.148], [0.052, -0.125],
         [0.049, -0.095], [0.046, -0.065],
         [0.046, -0.04], [0.048, -0.02], [0.049, -0.008], [0.045, 0], [0, 0]],
-    null, null, {sides: 28}), glass('cell', 0.72));
+    null, null, {sides: 28}), glass('cell', 0.6));
     const core = kit.mesh(shape.ball(0.024, [0, -0.14, 0], 18), plain('nucleus'));
     const rows = HAIRS.map((high, r) => {
         const row = kit.piece([-2, -1, 0, 1, 2].flatMap((n) => [shape.rod(0.005, high, [0, high / 2, n * 0.015], null, {sides: 10}),
@@ -316,10 +324,11 @@ export const create = async(THREE, {parent, kit}) => {
         row.position.x = (r - 1) * 0.022;
         return row;
     });
-    // A thin line to the place where such a cell stands.
-    const home = plus(world(places[Math.round(CELLAT * (PLACES - 1))].outer), CELL, -1);
-    const thread = kit.piece([shape.tube([home, plus(home, [0.02, 0.06, 0.02]), [0, -0.2, 0]], 0.0018, {sides: 6, steps: 24}),
-        shape.ball(0.007, home, 12)], kit.paint(COLOURS.line, {light: true}));
+    // A thin line to the place on the membrane where such a cell stands.
+    const spotted = places[Math.round(CELLAT * (PLACES - 1))];
+    const home = plus(world(plus(spotted.edge, plus(spotted.outer, spotted.edge, -1), 0.5)), CELL, -1);
+    const thread = kit.piece([shape.tube([home, plus(home, [0.02, 0.06, 0.02]), [0, -0.2, 0]], 0.0018, {sides: 6, steps: 24})],
+        kit.paint(COLOURS.line, {light: true}));
     thread.userData.plain = true;
     node('haircell', body, core, ...rows, thread).position.set(...CELL);
     const ions = kit.swarm(IONS, shape.ball(0.0075, null, 12), kit.paint(COLOURS.potassium));
@@ -370,7 +379,8 @@ export const create = async(THREE, {parent, kit}) => {
             // Only the main ones; every other part says its name when it is pointed at.
             pinna: {at: [-0.72, 1.56, 0.1], to: [-0.8, 0.55, -0.2]},
             canal: {at: [-0.12, 0.5, 0.2], to: CANAL[2].map((x) => x * SCALE)},
-            canalouter: {at: [-0.5, 0.42, 0.2], to: CANAL[SCANNED + 2].map((x) => x * SCALE)},
+            // (In front of the outer ear, which hides what is behind it.)
+            canalouter: {at: [-0.45, 0.4, 0.42], to: CANAL[SCANNED + 2].map((x) => x * SCALE)},
             eardrum: {at: [0.13, 0.4, 0.2], to: [0.02, -0.08, 0.05]},
             malleus: {at: [0.04, 1.02, 0.1], to: plus([0, 6.6, 1.6], HINGE.at, -1).map((x) => x * SCALE)},
             incus: {at: [0.1, 1.13, 0.05], to: plus([0.6, 7.2, -0.6], HINGE.at, -1).map((x) => x * SCALE)},
@@ -393,7 +403,7 @@ export const create = async(THREE, {parent, kit}) => {
             const [out, drumside] = [world(far), world(plus(UMBO, plus(far, UMBO, -1), 0.13))];
             const size = Math.min(1, Math.abs(s.eardrum));
             const back = drumside.map((x, i) => x + (out[i] - x) * size * 0.85);
-            const shown = size > 0.05;
+            const shown = size > 0.03;
             // Not shown it still lies where it always lies then.
             push.set(...(shown && s.eardrum < 0 ? [drumside, back] : [shown ? back : out, drumside]));
             push.visible = shown;
