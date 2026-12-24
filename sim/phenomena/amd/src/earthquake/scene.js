@@ -296,7 +296,9 @@ export const create = (THREE, {parent, kit}) => {
             tags.crust.to[0] = Math.sign(rim) * 0.38;
             name(tags.quake, [0], 1.16, state.place);
             name(tags.station, [state.station], 1.3, state.place);
-            name(tags.pshadow, [112, -112], 1.36, state.place, 1.07);
+            // Not where the station's name is.
+            const free = Math.abs(state.station - 112) < 15 ? 130 : 112;
+            name(tags.pshadow, [free, -free], 1.36, state.place, 1.07);
             name(tags.sshadow, [144, -144], 1.4, state.place, 1.15);
             write(state);
         },
