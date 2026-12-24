@@ -287,3 +287,66 @@ test('one that was struck before glows from the start when its glow stays', () =
     assert.deepEqual(it.lit(), ['vrroom-strike-glow']);
     assert.deepEqual(it.recorded, []);
 });
+
+test('its materials are made ready at the start and used again: no shader is built while lightning strikes', () => {
+    const ready = [];
+    const it = room({compile: (group) => group.traverse((one) => one.isMesh && ready.push(one.material))});
+    assert.equal(ready.length, 3, 'a bolt, a glow, a light on the ground');
+    let dropped = 0;
+    ready.forEach((material) => material.addEventListener('dispose', () => dropped++));
+    const used = new Set();
+    for (const id of ['tree', 'plain', 'tree']) {
+        it.s.strike(id);
+        for (let k = 0; k < 24; k++) {
+            it.run(0.5);
+            it.parent.traverse((one) => one.name.startsWith('vrroom-strike') && used.add(one.material));
+        }
+    }
+    assert.deepEqual([...used].filter((material) => !ready.includes(material)).length, 0);
+    assert.equal(dropped, 0);
+    it.s.dispose();
+    assert.equal(dropped, 3);
+});
+
+test('a bolt comes from the clouds: far off it begins above the picture too', () => {
+    const it = room();
+    it.s.strike('plain');
+    it.run(0.2);
+    let top = 0;
+    it.parent.traverse((one) => {
+        if (one.name === 'vrroom-strike-bolt') {
+            one.geometry.computeBoundingBox();
+            top = one.geometry.boundingBox.max.y;
+        }
+    });
+    assert.ok(top / Math.hypot(70, 95) > 0.8, `${top}`);
+});
+
+test('alone, every visit has other strikes; the first of them still goes to the first place', () => {
+    const visit = (start) => {
+        const sky = stormOf();
+        sky.t = start;
+        sky.run(100);
+        return sky.struck.map(([id, at]) => `${id} ${Math.round((at - start) * 10)}`);
+    };
+    const [one, two, three] = [visit(1000), visit(1017), visit(1300)];
+    assert.deepEqual([one, two, three].map((strikes) => strikes[0].split(' ')[0]), Array(3).fill('first-light'));
+    assert.equal(new Set([one, two, three].map((strikes) => strikes.slice(1).join())).size, 3);
+});
+
+test('the first one is not lost to a room that is still loading', () => {
+    const sky = stormOf();
+    sky.run(3);
+    // The page stood still for as long as shaders were built.
+    sky.t += 8;
+    sky.run(1);
+    assert.deepEqual(sky.struck.map(([id]) => id), ['first-light']);
+    // Its model comes late.
+    let there = false;
+    const other = stormOf({spotOf: (place) => (there || place.id !== 'first-light' ? place.at : null)});
+    other.run(9);
+    assert.deepEqual(other.struck, []);
+    there = true;
+    other.run(0.5);
+    assert.deepEqual(other.struck.map(([id]) => id), ['first-light']);
+});

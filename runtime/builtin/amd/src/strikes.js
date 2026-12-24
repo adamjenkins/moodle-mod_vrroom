@@ -38,6 +38,9 @@ export const timeOf = {stroke: 0.45, bright: 0.6, dark: 2.8};
 /** @var {number} How long after its time a strike that comes by itself may still come (s): the page may have slept. */
 const LATE = 1.5;
 
+/** @var {number} How long the first strike waits for a model that is still loading (s). */
+const PATIENT = 20;
+
 /** @var {number[]} The soonest and the latest a place a rule turned to is struck, in seconds. */
 const NEXT = [3, 6];
 
@@ -207,6 +210,9 @@ export const createDirector = (strikes, env) => {
     let since = null;
     let done = -1;
     let count = 0;
+    // Alone, a visit's strikes are its own: where in the row of numbers it begins.
+    let salt = 0;
+    const turn = (n) => (shared() ? n : n + salt) % 100000;
 
     const near = (place) => {
         const spot = env.spotOf(place);
@@ -222,7 +228,7 @@ export const createDirector = (strikes, env) => {
     };
     // Every slot has one strike, somewhere in its first part: so the gaps between them lie within `every`.
     const timeOfSlot = (n) => {
-        const late = chance(n % 100000, 1) * (most - least) / 2;
+        const late = chance(turn(n), 1) * (most - least) / 2;
         return shared() ? n * middle + late : since + (strikes.first || 6) + n * middle + (n ? late : 0);
     };
     const choose = (n) => {
@@ -233,7 +239,7 @@ export const createDirector = (strikes, env) => {
         }
         // Each draws its own number: whoever may strike less often needs a better one; the others' do not change with it.
         return strikes.places.map((place, i) => ({place: place, i: i})).filter(({place}) => may(place))
-            .map(({place, i}) => ({place: place, score: Math.pow(chance(n % 100000, 20 + i), 1 / (place.often || 1))}))
+            .map(({place, i}) => ({place: place, score: Math.pow(chance(turn(n), 20 + i), 1 / (place.often || 1))}))
             .reduce((best, one) => (!best || one.score > best.score ? one : best), null)?.place || null;
     };
     const byThemselves = (now) => {
@@ -244,6 +250,16 @@ export const createDirector = (strikes, env) => {
         if (since === null) {
             since = now;
             done = -1;
+            salt = Math.floor(now) % 100000;
+        }
+        if (!shared() && done < 0) {
+            // The first one is not lost to a page that stood still or a model that is still loading: the others go by it.
+            const [first, due] = [strikes.places[0], since + (strikes.first || 6)];
+            if (now < due || now - last < GAP || (draws.get(first.id) && !env.spotOf(first) && now < due + PATIENT)) {
+                return;
+            }
+            // A little more, or a sum of large numbers may say that it is not its time yet.
+            since = now - (strikes.first || 6) - 0.001;
         }
         const start = shared() ? 0 : since + (strikes.first || 6);
         const n = Math.floor((now - start) / middle);
@@ -254,7 +270,7 @@ export const createDirector = (strikes, env) => {
         done = n;
         const place = now - at <= LATE ? choose(n) : null;
         if (place) {
-            fire(place, n % 100000, true);
+            fire(place, turn(n), true);
         }
     };
 
@@ -320,40 +336,13 @@ export const createDirector = (strikes, env) => {
 const LIGHT = {transparent: true, depthWrite: false, fog: false};
 
 /**
- * One bolt: all its channels as one ribbon that faces whoever looks.
+ * What a bolt is drawn with: its core, its halo and how far down it has come.
  *
  * @param {Object} THREE three.js.
- * @param {Object[]} lines boltLines().
- * @returns {Object} The mesh; material.uniforms {reach, light}
+ * @returns {Object}
  */
-const boltMesh = (THREE, lines) => {
-    const [at, along, side, down, index] = [[], [], [], [], []];
-    const main = lines[0].points;
-    const [top, foot] = [main[0][1], main[main.length - 1][1]];
-    lines.forEach(({points, wide}) => {
-        points.forEach((point, i) => {
-            const [a, b] = [points[Math.max(0, i - 1)], points[Math.min(points.length - 1, i + 1)]];
-            // A branch runs out to a point.
-            const width = wide === 1 ? 1 : wide * (1 - 0.8 * i / (points.length - 1));
-            [-1, 1].forEach((s) => {
-                at.push(...point);
-                along.push(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
-                side.push(s, width);
-                down.push((top - point[1]) / (top - foot));
-            });
-            if (i) {
-                const n = at.length / 3 - 4;
-                index.push(n, n + 1, n + 2, n + 2, n + 1, n + 3);
-            }
-        });
-    });
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
-    geometry.setAttribute('along', new THREE.Float32BufferAttribute(along, 3));
-    geometry.setAttribute('side', new THREE.Float32BufferAttribute(side, 2));
-    geometry.setAttribute('down', new THREE.Float32BufferAttribute(down, 1));
-    geometry.setIndex(index);
-    const material = new THREE.ShaderMaterial({
+const boltMaterial = (THREE) => {
+    return new THREE.ShaderMaterial({
         ...LIGHT, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
         uniforms: {reach: {value: 0}, light: {value: 0}},
         vertexShader: `attribute vec3 along;
@@ -386,32 +375,23 @@ void main() {
     float halo = (1.0 - off) * (1.0 - off) * 0.4;
     // While it feels its way down its tip is the brightest of it.
     float tip = reach < 1.0 ? 1.0 + 2.0 * smoothstep(reach - 0.12, reach, low) : 1.0;
-    float all = light * tip * mix(0.55, 1.0, across.y);
+    // It leaves the clouds: no end of it hangs in the sky.
+    float all = light * smoothstep(0.0, 0.15, low) * tip * mix(0.55, 1.0, across.y);
     gl_FragColor = vec4(mix(vec3(0.55, 0.66, 1.0), vec3(1.0), core), min(1.0, all * (core + halo)));
 }`,
     });
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.name = 'vrroom-strike-bolt';
-    mesh.frustumCulled = false;
-    mesh.renderOrder = 6;
-    mesh.raycast = () => null;
-    return mesh;
 };
 
 /**
- * The glow on what was struck: its own shapes once more, with light alone.
+ * What a glow is drawn with: from the tip down to the foot.
  *
  * @param {Object} THREE three.js.
- * @param {Object} object What was struck.
- * @param {Object} spot {top, foot: heights}
- * @param {string} colour Its colour.
- * @returns {Object} {objects, uniforms, material}
+ * @returns {Object}
  */
-const glowOn = (THREE, object, spot, colour) => {
-    const uniforms = {colour: {value: new THREE.Color().setStyle(colour, THREE.LinearSRGBColorSpace)}, light: {value: 0},
-        front: {value: 0}, top: {value: spot.top}, foot: {value: spot.foot}};
-    const material = new THREE.ShaderMaterial({
-        ...LIGHT, blending: THREE.AdditiveBlending, uniforms: uniforms,
+const glowMaterial = (THREE) => {
+    return new THREE.ShaderMaterial({
+        ...LIGHT, blending: THREE.AdditiveBlending,
+        uniforms: {colour: {value: new THREE.Color()}, light: {value: 0}, front: {value: 0}, top: {value: 0}, foot: {value: 0}},
         polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
         vertexShader: `varying float high;
 void main() {
@@ -437,6 +417,78 @@ void main() {
     gl_FragColor = vec4(colour, min(1.0, light * (lit * 0.85 + crest)));
 }`,
     });
+};
+
+/**
+ * What the light on the ground is drawn with.
+ *
+ * @param {Object} THREE three.js.
+ * @returns {Object}
+ */
+const groundMaterial = (THREE) => {
+    return new THREE.ShaderMaterial({
+        ...LIGHT, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+        uniforms: {colour: {value: new THREE.Color()}, light: {value: 0}},
+        vertexShader: 'attribute float off;\nvarying float out1;\nvoid main() {\n    out1 = off;\n'
+            + '    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);\n}',
+        fragmentShader: 'uniform vec3 colour;\nuniform float light;\nvarying float out1;\nvoid main() {\n'
+            + '    float near1 = max(0.0, 1.0 - out1);\n    gl_FragColor = vec4(colour, 0.5 * light * near1 * near1);\n}',
+    });
+};
+
+/**
+ * One bolt: all its channels as one ribbon that faces whoever looks.
+ *
+ * @param {Object} THREE three.js.
+ * @param {Object[]} lines boltLines().
+ * @param {Object} material boltMaterial().
+ * @returns {Object} The mesh; material.uniforms {reach, light}
+ */
+const boltMesh = (THREE, lines, material) => {
+    const [at, along, side, down, index] = [[], [], [], [], []];
+    const main = lines[0].points;
+    const [top, foot] = [main[0][1], main[main.length - 1][1]];
+    lines.forEach(({points, wide}) => {
+        points.forEach((point, i) => {
+            const [a, b] = [points[Math.max(0, i - 1)], points[Math.min(points.length - 1, i + 1)]];
+            // A branch runs out to a point.
+            const width = wide === 1 ? 1 : wide * (1 - 0.8 * i / (points.length - 1));
+            [-1, 1].forEach((s) => {
+                at.push(...point);
+                along.push(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+                side.push(s, width);
+                down.push((top - point[1]) / (top - foot));
+            });
+            if (i) {
+                const n = at.length / 3 - 4;
+                index.push(n, n + 1, n + 2, n + 2, n + 1, n + 3);
+            }
+        });
+    });
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+    geometry.setAttribute('along', new THREE.Float32BufferAttribute(along, 3));
+    geometry.setAttribute('side', new THREE.Float32BufferAttribute(side, 2));
+    geometry.setAttribute('down', new THREE.Float32BufferAttribute(down, 1));
+    geometry.setIndex(index);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = 'vrroom-strike-bolt';
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 6;
+    mesh.raycast = () => null;
+    return mesh;
+};
+
+/**
+ * The glow on what was struck: its own shapes once more, with light alone.
+ *
+ * @param {Object} THREE three.js.
+ * @param {Object} object What was struck.
+ * @param {Object} material glowMaterial().
+ * @returns {Object} {objects, uniforms, material}
+ */
+const glowOn = (THREE, object, material) => {
     const meshes = [];
     object.traverse((one) => {
         if (one.isMesh && one.name !== 'vrroom-strike-glow') {
@@ -459,7 +511,7 @@ void main() {
         glow.updateMatrixWorld(true);
         return glow;
     });
-    return {objects: objects, uniforms: uniforms, material: material};
+    return {objects: objects, uniforms: material.uniforms, material: material};
 };
 
 /**
@@ -467,11 +519,11 @@ void main() {
  *
  * @param {Object} THREE three.js.
  * @param {number[]} foot Its middle, [x, y, z].
- * @param {string} colour Its colour.
  * @param {Function} floorAt (x, z, y) The height of the floor there, or null.
+ * @param {Object} material groundMaterial().
  * @returns {Object} The mesh; material.uniforms.light
  */
-const groundLight = (THREE, foot, colour, floorAt) => {
+const groundLight = (THREE, foot, floorAt, material) => {
     const geometry = new THREE.RingGeometry(0.01, GROUND, 16, 3);
     geometry.rotateX(-Math.PI / 2);
     const at = geometry.getAttribute('position');
@@ -484,15 +536,7 @@ const groundLight = (THREE, foot, colour, floorAt) => {
         off.push(Math.hypot(x, z) / GROUND);
     }
     geometry.setAttribute('off', new THREE.Float32BufferAttribute(off, 1));
-    const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
-        ...LIGHT, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-        uniforms: {colour: {value: new THREE.Color().setStyle(colour, THREE.LinearSRGBColorSpace)}, light: {value: 0}},
-        vertexShader: 'attribute float off;\nvarying float out1;\nvoid main() {\n    out1 = off;\n'
-            + '    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);\n}',
-        fragmentShader: 'uniform vec3 colour;\nuniform float light;\nvarying float out1;\nvoid main() {\n'
-            + '    float near1 = max(0.0, 1.0 - out1);\n    gl_FragColor = vec4(colour, 0.5 * light * near1 * near1);\n}',
-    }));
+    const mesh = new THREE.Mesh(geometry, material);
     mesh.name = 'vrroom-strike-ground';
     mesh.position.set(...foot);
     mesh.renderOrder = 4;
@@ -506,13 +550,34 @@ const groundLight = (THREE, foot, colour, floorAt) => {
  * @param {Object} THREE three.js.
  * @param {Object} strikes The scene's strikes.
  * @param {Object} env As createDirector's, without spotOf and show, and {parent (the room's group), objectOf(place) (the thing or
- *     node it is, or null), reduced() (less movement), floorAt(x, z, y), thunder(metres) (plays it), hasStruck(event id)}
+ *     node it is, or null), reduced() (less movement), floorAt(x, z, y), thunder(metres) (plays it), hasStruck(event id),
+ *     compile(group) (makes ready what a group is drawn with)}
  * @returns {Object} {update(), strike(id), draw(id, on, next), seen(id), state(), dispose()}
  */
 export const createStrikes = (THREE, strikes, env) => {
     const {parent} = env;
     const states = new Map(strikes.places.map((place) => [place.id, {place: place, spot: null, since: null, bolts: []}]));
     let claps = [];
+
+    // What they are drawn with is made and compiled once, as the room loads, and used again: with a material of its own each
+    // strike had its shaders built as it came, and the picture stood still.
+    const spare = {bolt: [boltMaterial(THREE)], glow: [glowMaterial(THREE)], ground: [groundMaterial(THREE)]};
+    const make = {bolt: boltMaterial, glow: glowMaterial, ground: groundMaterial};
+    const take = (kind, colour) => {
+        const material = spare[kind].pop() || make[kind](THREE);
+        material.uniforms.light.value = 0;
+        if (colour) {
+            material.uniforms.colour.value.setStyle(colour, THREE.LinearSRGBColorSpace);
+        }
+        return material;
+    };
+    if (env.compile) {
+        const group = new THREE.Group();
+        const flat = new THREE.PlaneGeometry();
+        group.add(...Object.values(spare).map(([material]) => new THREE.Mesh(flat, material)));
+        env.compile(group);
+        flat.dispose();
+    }
 
     // Where a place is: a thing or node from its highest point to its foot, as it stands now; the spot of a point is its foot.
     const measure = (state) => {
@@ -557,25 +622,33 @@ export const createStrikes = (THREE, strikes, env) => {
         const {place, spot} = state;
         const colour = place.glow || '#dfe9ff';
         if (spot.object && !state.glow) {
-            state.glow = glowOn(THREE, spot.object, spot, colour);
+            const material = take('glow', colour);
+            material.uniforms.front.value = 0;
+            material.uniforms.top.value = spot.top;
+            material.uniforms.foot.value = spot.foot;
+            state.glow = glowOn(THREE, spot.object, material);
         }
         if (!state.ground) {
-            state.ground = groundLight(THREE, parent.worldToLocal(new THREE.Vector3(...spot.base)).toArray(), colour, env.floorAt);
+            state.ground = groundLight(THREE, parent.worldToLocal(new THREE.Vector3(...spot.base)).toArray(), env.floorAt,
+                take('ground', colour));
             parent.add(state.ground);
+        }
+    };
+    const unground = (state) => {
+        if (state.ground) {
+            state.ground.removeFromParent();
+            state.ground.geometry.dispose();
+            spare.ground.push(state.ground.material);
+            state.ground = null;
         }
     };
     const unlight = (state) => {
         if (state.glow) {
             state.glow.objects.forEach((one) => one.removeFromParent());
-            state.glow.material.dispose();
+            spare.glow.push(state.glow.material);
             state.glow = null;
         }
-        if (state.ground) {
-            state.ground.removeFromParent();
-            state.ground.geometry.dispose();
-            state.ground.material.dispose();
-            state.ground = null;
-        }
+        unground(state);
     };
     const show = (place, how) => {
         const state = states.get(place.id);
@@ -592,17 +665,20 @@ export const createStrikes = (THREE, strikes, env) => {
         if (!how.bolt || state.reduced) {
             return;
         }
-        const [turn, high] = [chance(how.seed, 5) * Math.PI * 2, 55 + 20 * chance(how.seed, 6)];
+        // Far off it comes from higher up, so that it leaves the picture at the top.
+        const [me] = env.feet();
+        const far = me ? Math.hypot(me[0] - spot.tip[0], me[2] - spot.tip[2]) : 0;
+        const [turn, high] = [chance(how.seed, 5) * Math.PI * 2, Math.max(55, 0.9 * far) + 20 * chance(how.seed, 6)];
         const from = [spot.tip[0] + Math.cos(turn) * 14, spot.tip[1] + high, spot.tip[2] + Math.sin(turn) * 14];
         const [a, b] = [from, spot.tip].map((at) => parent.worldToLocal(new THREE.Vector3(...at)).toArray());
-        const mesh = boltMesh(THREE, boltLines(a, b, how.seed));
+        const mesh = boltMesh(THREE, boltLines(a, b, how.seed), take('bolt'));
         parent.add(mesh);
         state.bolts.push({mesh: mesh, at: env.now()});
     };
     const dropBolt = ({mesh}) => {
         mesh.removeFromParent();
         mesh.geometry.dispose();
-        mesh.material.dispose();
+        spare.bolt.push(mesh.material);
     };
     const director = createDirector(strikes, {...env, spotOf: spotOf, show: show});
 
@@ -632,9 +708,14 @@ export const createStrikes = (THREE, strikes, env) => {
                 one.visible = bright > 0;
             });
         }
-        const ground = glowLight(now - state.since, false, state.reduced).light;
-        state.ground.material.uniforms.light.value = ground;
-        state.ground.visible = ground > 0;
+        const ground = state.ground ? glowLight(now - state.since, false, state.reduced).light : 0;
+        if (state.ground) {
+            state.ground.material.uniforms.light.value = ground;
+            state.ground.visible = ground > 0;
+        }
+        if (now > state.since && !ground) {
+            unground(state);
+        }
         if (now > state.since && !bright && !ground) {
             unlight(state);
             state.since = null;
@@ -681,6 +762,7 @@ export const createStrikes = (THREE, strikes, env) => {
                 state.bolts = [];
                 unlight(state);
             });
+            Object.values(spare).flat().forEach((material) => material.dispose());
         },
     };
 };
