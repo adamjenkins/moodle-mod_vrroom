@@ -1,5 +1,5 @@
 {
-  "size": [1.6, 1.5, 0.9],
+  "size": [2, 1.3, 0.95],
   "params": [
     {"id": "near", "min": 10, "max": 100, "step": 5, "default": 25, "unit": "cm"},
     {"id": "light", "min": 0, "max": 2, "step": 1, "default": 1, "unit": "", "names": 3},
@@ -17,6 +17,30 @@
     {"id": "spot", "unit": "", "names": 3}
   ],
   "moments": ["far", "unfocused", "contracts", "sharp", "bright", "dim", "blindspot"],
-  "layers": [],
-  "parts": []
+  "layers": [
+    {"id": "outer", "xray": true},
+    {"id": "inside"},
+    {"id": "focusing"},
+    {"id": "light"},
+    {"id": "near", "default": false}
+  ],
+  "parts": [
+    {"id": "cornea", "layer": "outer"},
+    {"id": "sclera", "layer": "outer"},
+    {"id": "nerve", "layer": "outer"},
+    {"id": "choroid", "layer": "inside"},
+    {"id": "retina", "layer": "inside"},
+    {"id": "fovea", "layer": "inside"},
+    {"id": "disc", "layer": "inside"},
+    {"id": "vitreous", "layer": "inside"},
+    {"id": "iris", "layer": "focusing"},
+    {"id": "lens", "layer": "focusing"},
+    {"id": "zonules", "layer": "focusing"},
+    {"id": "ciliary", "layer": "focusing"},
+    {"id": "object", "layer": "light"},
+    {"id": "lamp", "layer": "light"},
+    {"id": "rays", "layer": "light"},
+    {"id": "image", "layer": "light"},
+    {"id": "nearhalf", "layer": "near"}
+  ]
 }

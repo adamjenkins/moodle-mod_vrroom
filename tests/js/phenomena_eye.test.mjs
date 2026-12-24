@@ -23,8 +23,8 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {check, phenomenon} from './support/phenomenon.mjs';
-import {disc, falls, lens, long, optics, outline, pupil} from '../../sim/phenomena/amd/src/eye/model.js';
+import {built, check, phenomenon, solid} from './support/phenomenon.mjs';
+import {beam, disc, falls, lens, long, optics, outline, pupil} from '../../sim/phenomena/amd/src/eye/model.js';
 
 const {model, start} = await phenomenon('eye');
 
@@ -114,6 +114,18 @@ check('C12', 'the two faces of the lens never cross', () => {
     });
 });
 
+test('the lens is bent outward everywhere, and its faces follow the formula as far as the pupil is wide in dim light', () => {
+    ALL.forEach((a) => {
+        const line = outline(a);
+        for (let i = 1; i < line.length - 1; i++) {
+            const [p, q, r] = [line[i - 1], line[i], line[i + 1]];
+            const bend = (q[0] - p[0]) * (r[1] - q[1]) - (q[1] - p[1]) * (r[0] - q[0]);
+            assert.ok(bend > -1e-9, `hollow ${q[0]} mm out at ${a} D`);
+        }
+    });
+    assert.ok(pupil(1) / 2 < 2.6);
+});
+
 test('the image height of a tree 1 m wide 10 m away is 1.65 mm', () => {
     near(Math.abs(falls(Math.atan(0.1) * 180 / Math.PI, 0).x), 1.65, 0.005);
 });
@@ -135,4 +147,75 @@ test('the spot is seen, vanishes on the disc and is seen again, on the side of t
     const spots = Array.from({length: 60}, (_, i) => model.state(0.881 + i * 0.00198, start).spot);
     assert.ok(spots.every((s) => s.right > 0));
     assert.deepEqual(spots.map((s) => s.seen).filter((x, i, all) => !i || x !== all[i - 1]), [true, false, true]);
+});
+
+test('the lines of light meet on the retina when the eye is focused, and cross before nowhere else', () => {
+    ALL.forEach((a) => {
+        const [low, , high] = [-1, 0, 1].map((k) => beam(a, a, 1, k).points);
+        near(low[4][1], high[4][1], 0.02, `${a} D`);
+        [0, 1, 2, 3].forEach((i) => assert.ok(low[i][1] < high[i][1]));
+    });
+    // 5 degrees up falls 1.44 mm below: 16.50 mm times the tangent.
+    near(beam(0, 0, 1, 0).points[4][1], -1.44, 0.02);
+});
+
+/** The places a part takes in the exhibit: {min, max, middle}. */
+const taken = (THREE, node) => {
+    const box = new THREE.Box3().setFromObject(node);
+    return {min: box.min, max: box.max, middle: box.getCenter(new THREE.Vector3())};
+};
+
+test('the picture: a right eye looking right, the disc and the nerve on the side of the nose, away from the visitor', async() => {
+    const one = await built('eye');
+    const {nodes} = one.at(0.05);
+    const of = (id) => taken(one.THREE, nodes[id]);
+    // Looking to +x with up +y, a person has their right at +z and their nose at -z.
+    const mm = (of('sclera').max.y - of('sclera').min.y) / 24;
+    assert.ok(of('cornea').middle.x > of('lens').middle.x && of('lens').middle.x > of('retina').min.x);
+    near((of('fovea').middle.z - of('disc').middle.z) / mm, 4.5, 0.1);
+    near((of('disc').middle.y - of('fovea').middle.y) / mm, 0.8, 0.1);
+    assert.ok(of('nerve').middle.z < -4 * mm && of('nerve').min.x < of('sclera').min.x);
+    near((of('cornea').max.x - of('fovea').max.x) / mm, 24, 0.15, 'length');
+    assert.ok(of('iris').middle.x > of('lens').middle.x && of('iris').max.x < of('cornea').max.x);
+    assert.ok(of('sclera').max.z < 1e-6 && of('nearhalf').min.z > -1e-6, 'the two halves');
+    one.scene.dispose();
+});
+
+test('the picture moves as the numbers say, and is upside down on the retina', async() => {
+    const one = await built('eye');
+    const wide = (id, turn, axis = 'y', values = {}) => {
+        const box = taken(one.THREE, one.at(turn, values).nodes[id]);
+        return (box.max[axis] - box.min[axis]) / 0.036;
+    };
+    const m = model.moments(start);
+    near(wide('lens', m.far), 9.42, 0.01);
+    near(wide('lens', m.sharp, 'y', {near: 10}), 9.42 - 0.75, 0.01);
+    near(wide('lens', m.far, 'x'), 3.767, 0.01);
+    near(wide('lens', m.sharp, 'x', {near: 10}), 3.767 + 0.4, 0.01);
+    one.at(m.sharp);
+    // The candle's flame is its top: of its colours the orange one. In the image it is below.
+    const [sharp] = one.scene.nodes.image.children;
+    const matrix = new one.THREE.Matrix4();
+    sharp.getMatrixAt(0, matrix);
+    const flame = new one.THREE.Vector3(0, 1, 0).applyMatrix4(matrix);
+    const foot = new one.THREE.Vector3(0, -1, 0).applyMatrix4(matrix);
+    assert.ok(flame.y < foot.y, 'upside down');
+    one.scene.dispose();
+});
+
+test('every half of the eye is closed, at rest and focused near, with its outside out', async() => {
+    const one = await built('eye');
+    ['far', 'sharp', 'dim'].forEach((id) => {
+        const {nodes} = one.at(model.moments(start)[id], {near: 10});
+        ['cornea', 'sclera', 'choroid', 'retina', 'vitreous', 'iris', 'lens', 'ciliary', 'zonules', 'nearhalf'].forEach((part) => {
+            nodes[part].traverse((o) => {
+                if (o.isMesh) {
+                    const {open, volume} = solid(o);
+                    assert.equal(open, 0, `${part} has ${open} open edges at ${id}`);
+                    assert.ok(volume > 0, `${part} is inside out`);
+                }
+            });
+        });
+    });
+    one.scene.dispose();
 });

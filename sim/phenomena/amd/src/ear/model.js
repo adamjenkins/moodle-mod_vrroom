@@ -33,9 +33,18 @@ export const PARAMS = [
     {id: 'unrolled', min: 0, max: 1, step: 1, start: 0},
 ];
 
-/** Vibrations in one round, and how many seconds each is drawn in, whatever the tone. */
+/** Vibrations of one tone, or of the lower of two, in one round, and how many seconds each is drawn in. */
 const SWINGS = 8;
 const SECONDS = 2;
+
+/**
+ * Two tones are slowed by the same factor while the higher makes no more than so many vibrations to one of the lower.
+ * Beyond that the eye can't follow: up to a thousand to one is pressed into the rest, a larger ratio always drawn faster
+ * than a smaller.
+ */
+const FOLLOWED = 4;
+const FASTEST = 6;
+const WIDEST = 1000;
 
 /** The usual round length of the basilar membrane, in mm. */
 const LENGTH = 35;
@@ -55,7 +64,8 @@ const AREAS = {eardrum: 69, footplate: 3.4};
 const LEVER = 1.31;
 
 /**
- * The shape of the wave, a drawing choice. It grows before its peak over so much of the length, or of the way there when that is
+ * The shape of the wave, a drawing choice. It grows before its peak over so much of the length, or of the way there when
+ * that is
  * short (never below the last), and dies after it; so many vibrations on the way.
  */
 const GROWS = {most: 0.3, way: 0.6, least: 0.02};
@@ -146,22 +156,33 @@ export const height = (x, f) => {
 };
 
 /**
- * The sound at the eardrum, after so many vibrations: it comes, lasts, and goes; above 0 pushes inward.
+ * How many vibrations of a tone are drawn while the lowest that sounds makes one.
  *
- * @param {number} swings
+ * @param {number} ratio How many there are in reality.
  * @returns {number}
  */
-const push = (swings) => smooth(swings) * smooth(SWINGS - 0.5 - swings) * Math.sin(2 * Math.PI * swings);
+export const pace = (ratio) => (ratio <= FOLLOWED ? ratio
+    : FOLLOWED + (FASTEST - FOLLOWED) * Math.log(ratio / FOLLOWED) / Math.log(WIDEST / FOLLOWED));
 
 /**
- * The membrane at a place, after so many vibrations: what the footplate did a while ago.
+ * The sound of one tone at the eardrum: it comes, lasts, and goes; above 0 pushes inward.
+ *
+ * @param {number} swings The time, in vibrations of the lowest tone.
+ * @param {number} fast How many of this tone are drawn in one of those.
+ * @returns {number}
+ */
+const push = (swings, fast) => smooth(swings) * smooth(SWINGS - 0.5 - swings) * Math.sin(2 * Math.PI * fast * swings);
+
+/**
+ * The membrane at a place: what the footplate did a while ago.
  *
  * @param {number} x 0 at the tip, 1 at the base.
  * @param {number} f Hz
- * @param {number} swings
+ * @param {number} swings The time, in vibrations of the lowest tone.
+ * @param {number} fast How many of this tone are drawn in one of those.
  * @returns {number}
  */
-export const wave = (x, f, swings) => height(x, f) * push(swings - lag(x, f));
+export const wave = (x, f, swings, fast = 1) => height(x, f) * push(swings - lag(x, f) / fast, fast);
 
 /**
  * The tones that sound, in Hz.
@@ -171,24 +192,51 @@ export const wave = (x, f, swings) => height(x, f) * push(swings - lag(x, f));
  */
 export const sounding = (v) => [TONES[v.tone], ...(v.second ? [TONES[v.second - 1]] : [])];
 
+/**
+ * How often each tone vibrates against the lowest that sounds.
+ *
+ * @param {Object} v The settings.
+ * @returns {Array} [{f, ratio (in reality), fast (as drawn)}, ...]
+ */
+const beats = (v) => {
+    const tones = sounding(v);
+    return tones.map((f) => ({f, ratio: f / Math.min(...tones), fast: pace(f / Math.min(...tones))}));
+};
+
+/**
+ * What all tones do to the eardrum together. They share the room there is, so that the sum stays within what one may be.
+ *
+ * @param {number} swings The time, in vibrations of the lowest tone.
+ * @param {Array} all From beats().
+ * @returns {number}
+ */
+const together = (swings, all) => all.reduce((sum, {fast}) => sum + push(swings, fast), 0) / all.length;
+
 export const rate = () => 1 / (SWINGS * SECONDS);
 
 export const moments = (v) => {
-    const there = lag(place(TONES[v.tone]), TONES[v.tone]);
+    const all = beats(v);
+    const [{f, fast}] = all;
+    // The eardrum is farthest in, once the sound has come: with two tones they decide it together.
+    const farthest = Array.from({length: 101}, (_, i) => 1 + i / 100)
+        .reduce((best, t) => (together(t, all) > together(best, all) + 1e-9 ? t : best));
+    // The first tone's wave is highest at its place a whole number of its vibrations and a quarter after it has come.
+    const there = (lag(place(f), f) + Math.ceil(2 * fast) + 0.25) / fast;
     // The hair bundle's turn is a whole vibration later than the wave's peak: which way the membrane goes then is not told.
-    const after = {pressure: 1.12, windows: 1.25, start: 0.3, peak: there + 2.25, channels: 5.6};
+    const after = {pressure: farthest - 0.13 / Math.max(...all.map((one) => one.fast)), windows: farthest, start: 0.3,
+        peak: there,
+        channels: 5.6};
     return Object.fromEntries(Object.entries(after).map(([id, swings]) => [id, swings / SWINGS]));
 };
 
 export const state = (turn, v) => {
     const swings = (turn - Math.floor(turn)) * SWINGS;
-    const tones = sounding(v);
-    // Two tones share the room there is, so that the sum stays within what one may be.
-    const share = v.loudness / tones.length;
-    const drum = v.loudness * push(swings);
+    const all = beats(v);
+    const drum = v.loudness * together(swings, all);
     const bend = v.loudness * smooth(swings) * smooth(SWINGS - 0.5 - swings) * Math.sin(2 * Math.PI * (swings - 5.35));
     return {
-        swings, tones,
+        swings,
+        tones: all,
         eardrum: drum,
         stapes: drum,
         // In volume: the fluid cannot be squeezed, so the one goes out as far as the other goes in.
@@ -196,9 +244,9 @@ export const state = (turn, v) => {
         round: -drum + 0,
         membrane: Array.from({length: PLACES}, (_, i) => {
             const x = i / (PLACES - 1);
-            return share * tones.reduce((sum, f) => sum + wave(x, f, swings), 0);
+            return v.loudness / all.length * all.reduce((sum, {f, fast}) => sum + wave(x, f, swings, fast), 0);
         }),
-        peaks: tones.map((f) => ({f, x: place(f), mm: fromBase(f)})),
+        peaks: all.map(({f}) => ({f, x: place(f), mm: fromBase(f)})),
         // The close-up of one hair bundle: above 0 toward its tallest hairs.
         bundle: {bend, open: bend > 0.02},
         unrolled: v.unrolled,
@@ -214,11 +262,13 @@ export const state = (turn, v) => {
 const moved = (x) => [2, 0, 1][Math.sign(Math.abs(x) < 0.02 ? 0 : x) + 1];
 
 export const measure = (s, v) => ({
-    hertz: s.tones[0],
+    hertz: s.tones[0].f,
     mm: s.peaks[0].mm,
-    hertz2: s.tones[1] || 0,
+    hertz2: s.tones[1] ? s.tones[1].f : 0,
     mm2: s.peaks[1] ? s.peaks[1].mm : 0,
-    period: 1000 / s.tones[0],
+    period: 1000 / s.tones[0].f,
+    ratio: Math.max(...s.tones.map((one) => one.ratio)),
+    ratiodrawn: Math.max(...s.tones.map((one) => one.fast)),
     oval: moved(s.oval),
     round: moved(s.round),
     channels: s.bundle.open ? 1 : 0,

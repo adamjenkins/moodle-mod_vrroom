@@ -24,7 +24,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {check, phenomenon} from './support/phenomenon.mjs';
-import {coil, fromBase, height, idealGain, lag, place, tone, turns, wave, width} from '../../sim/phenomena/amd/src/ear/model.js';
+import {coil, fromBase, height, idealGain, lag, pace, place, tone, turns, wave, width} from '../../sim/phenomena/amd/src/ear/model.js';
 
 const {model, start} = await phenomenon('ear');
 
@@ -151,4 +151,30 @@ test('two tones make two peaks', () => {
     assert.deepEqual(s.peaks.map((p) => p.f), [100, 8000]);
     near(s.peaks[0].mm, 32.1, 0.1);
     near(s.peaks[1].mm, 6.8, 0.1);
+});
+
+test('of two tones the higher vibrates faster, as much as in reality while one can follow it, and always in the right order', () => {
+    // How often the membrane at a tone's own place goes through its middle upward.
+    const often = (tone, second) => {
+        const v = Object.assign({}, start, {tone, second: second + 1});
+        const spot = Math.round(place(model.TONES[tone]) * 140);
+        const there = Array.from({length: 2000}, (_, i) => model.state(0.35 + i * 0.5 / 2000, v).membrane[spot]);
+        return there.filter((x, i) => i && x > 0 && there[i - 1] <= 0).length;
+    };
+    // 500 and 2,000 Hz: four to one, as it is. (Each is asked at its own place, the other sounding.)
+    assert.equal(Math.round(often(6, 4) / often(4, 6)), 4);
+    // 100 and 8,000 Hz: still visibly faster.
+    assert.ok(often(8, 2) > 4 * often(2, 8));
+    [1, 2, 2.5, 4].forEach((ratio) => assert.equal(pace(ratio), ratio));
+    const paces = Array.from({length: 61}, (_, i) => pace(1000 ** (i / 60)));
+    assert.ok(paces.every((x, i) => !i || x > paces[i - 1]));
+    near(paces[60], 6, 1e-9);
+});
+
+test('with two tones too, the named moments show what their names say', () => {
+    for (let tone = 0; tone < 11; tone++) {
+        for (let second = 1; second < 12; second++) {
+            assert.deepEqual([at('windows', {tone, second}).oval, at('windows', {tone, second}).round], [1, 2], `${tone} ${second}`);
+        }
+    }
 });

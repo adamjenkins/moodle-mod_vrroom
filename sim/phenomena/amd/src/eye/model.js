@@ -46,9 +46,13 @@ const CORNEA = {front: 7.8, back: 6.5, thick: 0.55, conic: -0.25, index: 1.377};
 const AQUEOUS = 1.337;
 const VITREOUS = 1.336;
 const VITREOUSLENGTH = 16.713;
+const RETINA = 13.4;
 
-/** As far out from the axis as the faces of the lens follow their formula; a round rim closes it. */
-const FACES = 3;
+/** As far out from the axis as the faces of the lens follow their formula (all that light passes); a round rim closes it. */
+const FACES = 2.6;
+
+/** How full the rim is, 0 to 1: a drawing choice. */
+const ROUNDED = 0.7;
 
 /** The optic disc from the middle of the fovea, and the part of it that is blind whichever way its longer side lies. */
 const DISC = {aside: 4.5, up: 0.8, across: 1.75};
@@ -128,9 +132,13 @@ export const outline = (a, steps = 12) => {
         const h = FACES * i / steps;
         return [h, one.at + way * sag(h, one)];
     });
+    // It goes on as steep as the face ends, towards the corner it makes there with the widest place, and is bent outward all
+    // the way.
     const rim = (z, steep) => Array.from({length: steps}, (_, i) => {
-        const [k, out] = [i / steps, (edge - FACES) * 0.5];
-        return [bezier(k, FACES, FACES + out, edge, edge), bezier(k, z, z + steep * out, middle + (z - middle) * 0.55, middle)];
+        const [k, out] = [i / steps, (edge - FACES) * ROUNDED];
+        const corner = z + steep * (edge - FACES);
+        return [bezier(k, FACES, FACES + out, edge, edge),
+            bezier(k, z, z + steep * out, middle + (corner - middle) * ROUNDED, middle)];
     });
     return [...face(front, 1), ...rim(f, slope(FACES, front)), [edge, middle],
         ...rim(b, -slope(FACES, back)).reverse(), ...face(back, -1).reverse()];
@@ -190,21 +198,41 @@ export const optics = (a, thing) => {
         image, retina: VITREOUSLENGTH, behind: image - VITREOUSLENGTH};
 };
 
+/** How high the thing looks, from its middle to its top, as a slope: 5 degrees. */
+const HIGH = Math.tan(5 * Math.PI / 180);
+
 /**
- * Where light from the middle of the thing goes: a line for each place in the pupil.
+ * How far in front of its vertex the retina is, this far out from the axis.
+ *
+ * @param {number} h
+ * @returns {number}
+ */
+const retina = (h) => VITREOUSLENGTH - sag(h, {radius: RETINA, conic: 0});
+
+/**
+ * A line of light from an end of the thing through the pupil.
  *
  * @param {number} a Accommodation, in dioptres.
- * @param {number} thing One over its distance in metres.
- * @param {number} height How far from the axis it arrives.
- * @returns {Array} [[z, y], ...] at the four faces and on the retina
+ * @param {number} thing One over the distance of the thing in metres.
+ * @param {number} end 1 for its top, -1 for its foot.
+ * @param {number} pass How far above the axis it goes through the pupil, in mm.
+ * @returns {Object} {points: [[z, y], ...] at the four faces and on the retina, focus: [z, y] where all from this end meet}
  */
-export const ray = (a, thing, height) => {
+export const beam = (a, thing, end, pass) => {
     const l = lens(a);
-    const {y, u, heights} = trace(faces(a), height, height * thing / 1000);
+    const through = (y) => trace(faces(a), y, y * thing / 1000 - end * HIGH);
+    // Where a line crosses the pupil follows evenly from where it meets the cornea.
+    const [none, one] = [through(0).heights[2], through(1).heights[2]];
+    const {y, u, heights} = through((pass - none) / (one - none));
     const at = [[0, CORNEA.front, CORNEA.conic, 1], [CORNEA.thick, CORNEA.back, CORNEA.conic, 1],
         [l.front.at, l.front.radius, l.front.conic, 1], [l.back.at, l.back.radius, l.back.conic, -1]];
-    return [...heights.map((h, i) => [at[i][0] + at[i][3] * sag(h, {radius: at[i][1], conic: at[i][2]}), h]),
-        [l.back.at + VITREOUSLENGTH, y + u * VITREOUSLENGTH]];
+    const far = retina(y + u * VITREOUSLENGTH);
+    const image = optics(a, thing).image;
+    return {
+        points: [...heights.map((h, i) => [at[i][0] + at[i][3] * sag(h, {radius: at[i][1], conic: at[i][2]}), h]),
+            [l.back.at + far, y + u * far]],
+        focus: [l.back.at + image, y + u * image],
+    };
 };
 
 /**
@@ -255,7 +283,8 @@ const toDisc = () => {
 
 export const rate = () => 1 / ROUND;
 
-export const moments = () => ({far: 0.05, unfocused: 0.24, contracts: 0.34, sharp: 0.46, bright: 0.56, dim: 0.66, blindspot: 0.94});
+export const moments = () => ({far: 0.05, unfocused: 0.24, contracts: 0.34, sharp: 0.46, bright: 0.56, dim: 0.66,
+    blindspot: 0.94});
 
 export const state = (turn, v) => {
     const at = turn - Math.floor(turn);
@@ -263,7 +292,8 @@ export const state = (turn, v) => {
     const comes = track(at, [[0.1, 0], [0.2, 1], [0.76, 1], [0.86, 0]]);
     const focused = v.focus ? track(at, [[0.28, 0], [0.4, 1], [0.76, 1], [0.86, 0]]) : 0;
     const own = LIGHTS[v.light];
-    const light = Math.pow(10, track(at, [[0.5, own], [0.54, LIGHTS[2]], [0.59, LIGHTS[2]], [0.64, LIGHTS[0]], [0.69, LIGHTS[0]],
+    const light = Math.pow(10, track(at, [[0.5, own], [0.54, LIGHTS[2]], [0.59, LIGHTS[2]], [0.64, LIGHTS[0]], [0.69,
+        LIGHTS[0]],
         [0.74, own]]));
     const a = focused * thing;
     const see = optics(a, comes * thing);
@@ -273,12 +303,18 @@ export const state = (turn, v) => {
     const spot = {shown: at >= 0.88 && at < 1, right: side.right + (at - 0.94) / 0.06 * 9, up: side.up};
     const image = falls(spot.right, spot.up);
     const {x, y} = disc();
+    // From the top of the thing and from its foot, through both edges and the middle of the pupil.
+    const beams = [1, -1].map((end) => [-1, 0, 1].map((k) => beam(a, comes * thing, end, k * wide / 2)));
+    const middle = (one) => one[1].points[4][1];
     return {
         a, light, comes, thing: comes * thing, near: thing,
         lens: lens(a), outline: outline(a), optics: see, pupil: wide,
         // 1: as tight as they are when the eye rests. Only that they slacken is known, not by how much.
         tension: (lens(a).gap - lens(10).gap) / (lens(0).gap - lens(10).gap),
-        rays: [-1, -0.5, 0, 0.5, 1].map((k) => ray(a, comes * thing, k * wide / 2)),
+        beams, picture: {top: middle(beams[0]), foot: middle(beams[1]),
+            blur: Math.abs(beams[0][0].points[4][1] - beams[0][2].points[4][1])},
+        // From dim to bright: 0 to 1.
+        lit: Math.log10(light) / LIGHTS[2],
         spot: Object.assign(spot, {image, seen: spot.shown && Math.hypot(image.x - x, image.y - y) > DISC.across / 2}),
     };
 };

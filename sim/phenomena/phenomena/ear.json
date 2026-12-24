@@ -12,6 +12,8 @@
     {"id": "hertz2", "unit": "Hz"},
     {"id": "mm2", "unit": "mm"},
     {"id": "period", "unit": "ms"},
+    {"id": "ratio", "unit": "×"},
+    {"id": "ratiodrawn", "unit": "×"},
     {"id": "oval", "unit": "", "names": 3},
     {"id": "round", "unit": "", "names": 3},
     {"id": "channels", "unit": "", "names": 2},
