@@ -29,21 +29,22 @@ export const WITH = '@visitor';
 export const HOME = '@home';
 
 /**
- * How a companion walks: stands so far off (m, and half their width more, and tall for each metre over 1.9 m, or one would
- * see no face), sets off when the visitor is further off than that by off (m), or walks while they are not at their place by
- * lags (m), for where the visitor is in lead (s); as fast as the visitor and faster by catches for each metre to go, slow to
- * fast (m/s); looks for the way again after again (s); steps aside for a visitor nearer than room (m); is lost further off
- * than lost (m) or after stuck (s) without a way, and then stands at the visitor's side again, out of sight or at the latest
- * after late (s). With less movement they come once the visitor has stood for calm (s).
+ * How a companion walks: stands so far off (m, and half their width more, and tall for each metre over 1.9 m, or one would see
+ * no face), sets off when the visitor is further off than that by off (m), or walks while they are not at their place by lags
+ * (m), for where the visitor is in lead (s); as fast as the visitor and faster by catches for each metre to go, slow to fast
+ * (m/s); looks for the way again after again (s); steps aside for a visitor nearer than room (m); is lost further off than lost
+ * (m; so many places by the visitor are tried for a way there each time) or after stuck (s) without a way, and then stands at
+ * the visitor's side again, out of sight or at the latest after late (s). With less movement they come once the visitor has
+ * stood for calm (s).
  */
 export const STEPS = Object.freeze({apart: 1.5, tall: 1.2, off: 1.3, lags: 0.6, lead: 0.8, catches: 1.5, slow: 0.7, fast: 3.4,
-    again: 0.4, room: 0.55, lost: 16, stuck: 2, late: 8, calm: 0.7, still: 0.25});
+    again: 0.4, room: 0.55, lost: 16, tries: 3, stuck: 2, late: 8, calm: 0.7, still: 0.25});
 
 /**
  * Where they walk, in degrees from the visitor's way, the best first: a little ahead, where the picture ends, to be seen and never
  * in its middle; on their own side, then on the other, then behind. From out of sight they come from behind.
  */
-const SIDES = Object.freeze({ahead: [[40, 56, 75, 100, 125], [150, 172]], behind: [[125, 105, 150], [172]]});
+const SIDES = Object.freeze({ahead: [[40, 56, 28, 75, 100, 125], [150, 172]], behind: [[125, 105, 150], [172]]});
 
 /** Taller than this (m) they walk further off. */
 const ORDINARY = 1.9;
@@ -122,6 +123,74 @@ export const stepsOf = (from, points) => points.flatMap((to, i) => {
     return Array.from({length: n}, (_, k) => start.map((v, axis) => v + (to[axis] - v) * (k + 1) / n));
 });
 
+/** Thrown by fits() and way() when this frame's time for looking is used up: what is known is kept, and the next goes on. */
+export const LATER = new Error('later');
+
+/** How a way for somebody wide is looked for: from cell to cell (m) of one grid for all of the room, at so many at most. */
+const WIDE = Object.freeze({cell: 0.7, most: 300});
+
+/**
+ * A way for somebody wider than the walker's own paths are made for: round a lamp where a slim one goes close by.
+ *
+ * @param {number[]} from [x, y, z]
+ * @param {number[]} to [x, y, z]
+ * @param {Function} stands ([x, y, z]) → whether they fit there
+ * @param {Function} [floor] (x, z, y) → the floor's height near y
+ * @returns {number[][]|null} The way's corners, the first left out; null when there is none near by
+ */
+export const wideWay = (from, to, stands, floor = (x, z, y) => y) => {
+    let left = WIDE.most;
+    const known = new Map();
+    const free = (at) => {
+        const key = at.map((v) => Math.round(v * 20)).join();
+        if (!known.has(key)) {
+            left--;
+            known.set(key, left >= 0 && stands(at));
+        }
+        return known.get(key);
+    };
+    const clear = (a, b) => stepsOf(a, [b]).every(free);
+    if (!free(to)) {
+        return null;
+    }
+    const cells = new Map([['from', {i: Math.round(from[0] / WIDE.cell), j: Math.round(from[2] / WIDE.cell), at: from, gone: 0,
+        by: null, done: false}]]);
+    const next = () => Array.from(cells.values()).filter((one) => !one.done)
+        .reduce((best, one) => (!best || one.gone + flat(one.at, to) < best.gone + flat(best.at, to) ? one : best), null);
+    for (let one = next(); one && known.size < WIDE.most; one = next()) {
+        one.done = true;
+        if (flat(one.at, to) < WIDE.cell * 1.5 && clear(one.at, to)) {
+            const way = [to];
+            for (let back = one; back.by; back = back.by) {
+                way.unshift(back.at);
+            }
+            // Straight wherever they can.
+            const short = [];
+            for (let at = from, k = 0; k < way.length; k++) {
+                if (k === way.length - 1 || !clear(at, way[k + 1])) {
+                    short.push(way[k]);
+                    at = way[k];
+                }
+            }
+            return left >= 0 ? short : null;
+        }
+        for (let turn = 0; turn < 8; turn++) {
+            const i = one.i + Math.round(Math.cos(turn * Math.PI / 4));
+            const j = one.j + Math.round(Math.sin(turn * Math.PI / 4));
+            const x = i * WIDE.cell;
+            const z = j * WIDE.cell;
+            const y = floor(x, z, one.at[1]);
+            const at = [x, Number.isFinite(y) ? y : one.at[1], z];
+            const gone = one.gone + flat(one.at, at);
+            const there = cells.get(i + ',' + j);
+            if ((!there || (!there.done && gone < there.gone)) && clear(one.at, at)) {
+                cells.set(i + ',' + j, {i: i, j: j, at: at, gone: gone, by: one, done: false});
+            }
+        }
+    }
+    return null;
+};
+
 /**
  * A place at the visitor's side.
  *
@@ -167,6 +236,9 @@ export const createCompanion = (env) => {
     let going = false;
     let goal = null;
     let stale = false;
+    let route = null;
+    // What is being looked for: where the visitor and they were as it began.
+    let asked = null;
 
     const watch = (visitor, dt) => {
         const by = last ? flat(visitor.at, last) : 0;
@@ -181,10 +253,42 @@ export const createCompanion = (env) => {
         last = visitor.at.slice();
     };
 
+    const spend = (dt) => (env.spend ? env.spend(dt) : undefined);
+
+    // Where to walk now, and how: false when it takes longer than this frame has.
+    const look = () => {
+        const {ahead, here, who, near} = asked;
+        let tries = near ? STEPS.tries : 0;
+        let found = null;
+        const reached = (point, half) => {
+            if (tries <= 0 || !env.fits(point, half)) {
+                return false;
+            }
+            tries--;
+            found = env.way(who.at, point, who);
+            return !!found;
+        };
+        try {
+            // One they can walk to; else any, to be put there.
+            goal = besideVisitor(ahead, who, reached) || besideVisitor(here, who, reached)
+                || besideVisitor(ahead, who, env.fits) || besideVisitor(here, who, env.fits);
+        } catch (e) {
+            if (e !== LATER) {
+                throw e;
+            }
+            return false;
+        }
+        route = found;
+        asked = null;
+        return true;
+    };
+
     // At their side at once: with the visitor's own arrival, or while nobody sees it.
     const appear = (visitor, who, from) => {
+        spend(null);
         const place = besideVisitor({at: visitor.at, way: way}, who, env.fits, from);
         if (place) {
+            asked = null;
             env.put(place, visitor.yaw);
             path = null;
             lost = 0;
@@ -196,6 +300,7 @@ export const createCompanion = (env) => {
         /** They are to be at the visitor's side at once: a room is entered. */
         start() {
             path = null;
+            asked = null;
             last = null;
             way = null;
             fresh = true;
@@ -236,9 +341,11 @@ export const createCompanion = (env) => {
             const ahead = {at: [visitor.at[0] - Math.sin(way) * by, visitor.at[1], visitor.at[2] - Math.cos(way) * by], way: way};
             looked -= dt;
             if (looked <= 0) {
-                looked = STEPS.again;
-                goal = besideVisitor(ahead, who, env.fits) || besideVisitor({at: visitor.at, way: way}, who, env.fits);
-                stale = true;
+                asked = asked || {ahead: ahead, here: {at: visitor.at.slice(), way: way}, near: gap <= STEPS.lost,
+                    who: {at: who.at.slice(), half: who.half, tall: who.tall}};
+                spend(dt);
+                stale = look();
+                looked = stale ? STEPS.again : 0;
             }
             going = moves && (going || (!!goal && flat(goal, who.at) > STEPS.lags));
             if (!path && !lost && !crowds && !going && gap <= far + STEPS.off) {
@@ -256,7 +363,7 @@ export const createCompanion = (env) => {
             }
             if (stale) {
                 stale = false;
-                path = goal && gap <= STEPS.lost ? env.way(who.at, goal, who) : null;
+                path = route;
             } else if (!path && goal && !lost && flat(goal, who.at) <= STEPS.lags) {
                 // There already: on in a moment.
                 env.stand(dt, visitor.at);
@@ -264,11 +371,14 @@ export const createCompanion = (env) => {
             }
             if (!path) {
                 lost += dt;
-                const place = besideVisitor({at: visitor.at, way: way}, who, env.fits, 'behind');
-                const unseen = !env.seen(who.at) && !!place && !env.seen(place);
-                if ((lost >= STEPS.stuck || gap > STEPS.lost) && (unseen || lost >= STEPS.late)
-                        && appear(visitor, who, 'behind')) {
-                    return 'stand';
+                // Not in every frame: a place is dear to look at.
+                if ((lost >= STEPS.stuck || gap > STEPS.lost) && looked === STEPS.again) {
+                    spend(null);
+                    const place = besideVisitor({at: visitor.at, way: way}, who, env.fits, 'behind');
+                    const unseen = !env.seen(who.at) && !!place && !env.seen(place);
+                    if ((unseen || lost >= STEPS.late) && appear(visitor, who, 'behind')) {
+                        return 'stand';
+                    }
                 }
                 env.stand(dt, visitor.at);
                 return 'lost';
