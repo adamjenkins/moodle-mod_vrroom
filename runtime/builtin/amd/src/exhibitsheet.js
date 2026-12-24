@@ -55,7 +55,8 @@ export const sharesHeight = (view, sheet) => (view.height > 0 && sheet.height > 
  * @param {Object} env {camera, canvas, panel, fold(on), isStill() (reduced motion)}
  * @returns {Object} {update(state, now), dispose()}
  */
-export const createSheet = ({camera, canvas, panel, fold, isStill}) => {
+export const createSheet = (env) => {
+    const {camera, canvas, panel, fold, isStill} = env;
     let [share, from, to, since] = [0, 0, 0, 0];
     let size = '';
     // The exhibit whose panel this is, and whether one has stood at it since it was opened.
@@ -80,7 +81,8 @@ export const createSheet = ({camera, canvas, panel, fold, isStill}) => {
          * @param {Object} state {open: the exhibit whose panel is open or null, isAt: whether one stands at it, isWorn: a headset}
          * @param {number} now ms
          */
-        update({open, isAt, isWorn}, now) {
+        update(state, now) {
+            const {open, isAt, isWorn} = state;
             const shown = !!open && !!panel && !isWorn && isSheet();
             if (open !== of) {
                 [of, been] = [open, false];
