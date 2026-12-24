@@ -266,6 +266,10 @@ final class registry {
                 // It has no value at times (a lens without an image): what is said then.
                 $output['none'] = get_string('none');
             }
+            if (!empty($o['group'])) {
+                // The heading over it and those after it that have the same one.
+                $output['group'] = (string)$o['group'];
+            }
             $view['outputs'][] = $output;
         }
         // Buttons a module may offer under its controls (the orrery's "Next lunar eclipse"): its actions(), each titled

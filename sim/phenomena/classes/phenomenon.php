@@ -71,7 +71,7 @@ final class phenomenon implements builtin_exhibit, module {
     /**
      * A string of this phenomenon.
      *
-     * @param string $what param, output, moment, part, parttext, layer or word.
+     * @param string $what param, output, group, moment, part, parttext, layer or word.
      * @param string $id Which one.
      * @return string
      */
@@ -123,7 +123,7 @@ final class phenomenon implements builtin_exhibit, module {
      */
     public function outputs(): array {
         return array_map(
-            fn($o) => $this->names($o) + $o
+            fn($o) => (empty($o['group']) ? [] : ['group' => $this->text('group', $o['group'])]) + $this->names($o) + $o
                 + ['unit' => '', 'string' => in_array($o['id'], self::SHARED, true) ? $o['id'] : "{$this->name}_{$o['id']}"],
             $this->data['outputs'] ?? []
         );

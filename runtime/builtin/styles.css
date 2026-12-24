@@ -2950,6 +2950,14 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
     font-weight: 600;
 }
 
+/* A heading over several readouts. */
+.vrroom-exhibit-readouts dt.vrroom-exhibit-readoutgroup {
+    grid-column: 1 / -1;
+    margin-top: 0.375rem;
+    font-weight: 400;
+    font-style: italic;
+}
+
 .vrroom-exhibit-readouts dd {
     margin: 0;
     font-variant-numeric: tabular-nums;

@@ -32,6 +32,7 @@ const sim = await import('../../sim/phenomena/amd/src/sim.js');
 const {createKit} = await import('../../sim/phenomena/amd/src/kit.js');
 const {createExhibits} = await import('../../runtime/builtin/amd/src/exhibit.js');
 const listview = await import('../../runtime/builtin/amd/src/listview.js');
+const {headings} = await import('../../runtime/builtin/amd/src/exhibitreadouts.js');
 
 /** A made-up phenomenon: a disc that goes round once in 8 seconds of the truth, "up" at the start and "down" half way. */
 const model = {
@@ -127,7 +128,8 @@ const EXHIBIT = {title: 'Wheel', words: {axis: 'Angle'}, about: 'Made up.', size
     parts: [{node: 'shell', title: 'Shell', text: '', layer: 'case'}, {node: 'disc', title: 'Disc', text: '', layer: 'works'}],
     cut: {planes: [{axis: 'z', min: -0.5, max: 0.5}], keep: ['disc'], cap: '#c0392b'},
     readouts: [{id: 'angle', title: 'Angle', source: 'sim', output: 'angle', unit: '°', show: ['card']},
-        {id: 'height', title: 'Height', source: 'sim', output: 'height', unit: 'm', none: 'None', show: ['card']}],
+        {id: 'height', title: 'Height', source: 'sim', output: 'height', unit: 'm', none: 'None', group: 'Example wheel',
+            show: ['card']}],
     time: {clips: [], loop: 3600, unit: '', speeds: [0.5, 1, 2], bysim: true, clock: true,
         markers: [{id: 'up', title: 'Up', t: 0}, {id: 'down', title: 'Down', t: 0}]},
     sim: {module: 'phenomena', variant: 'wheel', available: true, box: {centre: [0, 0.5, 0], size: [1, 1, 1]}, outputs: [],
@@ -295,6 +297,7 @@ test('a readout that has no value with some settings says so in a word, without 
     r.exhibits.clickItem('w');
     const line = () => r.panel.querySelectorAll('button[data-readout="height"]').map((b) => b.textContent);
     r.exhibits.update();
+    assert.deepEqual(r.panel.querySelectorAll('dt').map((dt) => dt.textContent), ['Angle', 'Example wheel', 'Height']);
     assert.deepEqual(line(), ['2 m']);
     const pace = r.panel.querySelector('input[data-index="0"]');
     pace.value = '3';
@@ -367,6 +370,7 @@ test('the list view has its moments to choose from, and the readouts are those o
     const s = listview.listSim(item);
     assert.deepEqual(s.moments, [{id: 'up', title: 'Up'}, {id: 'down', title: 'Down'}]);
     assert.deepEqual(s.controls.map((c) => c.id), ['pace']);
+    assert.deepEqual(s.readouts.map((r) => r.head), ['', 'Example wheel']);
     globalThis.CSS = globalThis.CSS || {escape: String};
     const cell = {dataset: {output: 'angle'}, textContent: ''};
     const pace = {dataset: {index: '0'}, value: '2', addEventListener(type, handler) {
@@ -396,4 +400,15 @@ test('the list view has its moments to choose from, and the readouts are those o
     pace.value = '3';
     pace.change();
     assert.equal(cell.textContent, 'None');
+});
+
+test('a heading stands once over the readouts in a row that share it', () => {
+    assert.deepEqual(headings([{}, {group: 'A'}, {group: 'A'}, {group: 'B'}, {}, {group: 'A'}]), ['', 'A', '', 'B', '', 'A']);
+});
+
+test('the list tells what can be changed: choices by their words, and nothing that only the 3D picture has', () => {
+    const params = EXHIBIT.sim.params.concat({id: 'side', title: 'Side', unit: '', min: 0, max: 2, step: 1, default: 1,
+        names: ['Left', 'Middle', 'Right']});
+    const got = listview.simContext(Object.assign({}, EXHIBIT.sim, {params})).simparams;
+    assert.deepEqual(got, [{title: 'Pace', range: '1–4', start: '2'}, {title: 'Side', range: 'Left, Middle, Right', start: 'Middle'}]);
 });

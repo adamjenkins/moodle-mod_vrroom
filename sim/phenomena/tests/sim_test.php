@@ -53,6 +53,10 @@ final class sim_test extends \advanced_testcase {
                 $this->assertNotSame('', $one['title']);
             }
             $this->assertStringNotContainsString('[[', json_encode($ex));
+            // A heading over several readouts is in words, and goes with each of them.
+            foreach ($ex['readouts'] as $i => $readout) {
+                $this->assertSame($ex['sim']['outputs'][$i]['group'] ?? null, $readout['group'] ?? null);
+            }
             foreach ($ex['sim']['params'] as $p) {
                 $this->assertGreaterThanOrEqual($p['min'], $p['default']);
                 $this->assertLessThanOrEqual($p['max'], $p['default']);

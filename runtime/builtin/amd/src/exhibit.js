@@ -40,7 +40,7 @@ import Log from 'core/log';
 import {getString, getStrings} from 'core/str';
 import {createTools, meant} from 'vrroomruntime_builtin/exhibittools';
 import {createStrip} from 'vrroomruntime_builtin/exhibitxr';
-import {createGauges, saidValue, shownValue} from 'vrroomruntime_builtin/exhibitreadouts';
+import {createGauges, headings, saidValue, shownValue} from 'vrroomruntime_builtin/exhibitreadouts';
 import {createDrives} from 'vrroomruntime_builtin/drives';
 import {goalsAt, heldBy} from 'vrroomruntime_builtin/exhibitgoals';
 import {simModule} from 'vrroomruntime_builtin/modulenames';
@@ -1378,7 +1378,8 @@ export const createExhibits = (THREE, env) => {
         list.classList.toggle('d-none', !values.length);
         if (list.dataset.exhibit !== x.id) {
             list.dataset.exhibit = x.id;
-            list.replaceChildren(...values.flatMap((v) => {
+            const heads = headings(values);
+            list.replaceChildren(...values.flatMap((v, i) => {
                 const dt = document.createElement('dt');
                 dt.textContent = v.title || v.id;
                 const dd = document.createElement('dd');
@@ -1391,7 +1392,13 @@ export const createExhibits = (THREE, env) => {
                 line.dataset.action = 'vrroom-exhibit-readout';
                 line.dataset.readout = v.id;
                 dd.append(line);
-                return [dt, dd];
+                if (!heads[i]) {
+                    return [dt, dd];
+                }
+                const head = document.createElement('dt');
+                head.className = 'vrroom-exhibit-readoutgroup';
+                head.textContent = heads[i];
+                return [head, dt, dd];
             }));
         }
         // A simulation may give an output a tooltip (outputs().tips: the orrery's time in UTC).

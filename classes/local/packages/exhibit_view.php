@@ -154,6 +154,7 @@ final class exhibit_view {
         $titles = array_column($sim['outputs'], 'title', 'id');
         $names = array_column($sim['outputs'], 'names', 'id');
         $none = array_column($sim['outputs'], 'none', 'id');
+        $groups = array_column($sim['outputs'], 'group', 'id');
         return [
             'key' => 'builtin:' . $name . ($variant !== null ? '/' . $variant : ''),
             'id' => 'vrroom.' . $name . ($variant !== null ? '.' . $variant : ''),
@@ -187,7 +188,8 @@ final class exhibit_view {
                 'unit' => (string)$r['unit'], 'source' => 'sim', 'table' => [], 'output' => $r['output'],
                 'range' => $r['range'], 'show' => array_values($r['show'])]
                 + (isset($names[$r['output']]) ? ['names' => $names[$r['output']]] : [])
-                + (isset($none[$r['output']]) ? ['none' => $none[$r['output']]] : []), $exhibit['readouts']),
+                + (isset($none[$r['output']]) ? ['none' => $none[$r['output']]] : [])
+                + (isset($groups[$r['output']]) ? ['group' => $groups[$r['output']]] : []), $exhibit['readouts']),
             'sim' => $sim,
             // Whether the placed exhibit may set other things in the room going (scene_validator validate_drives()).
             'drives' => !empty($exhibit['drives']),
