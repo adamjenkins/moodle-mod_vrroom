@@ -57,6 +57,12 @@ export const behind = (turn, stood, rate) => {
     return lag > 0.5 && 1 / rate > LONG ? lag - 1 : lag;
 };
 
+/** @var {number} How far a turn rounded for sending can lie from its moment (turns). */
+const ROUNDED = 1e-6;
+
+/** @var {number} So much after a moment (turns) it is shown: what begins there has begun. */
+const HAIR = 1e-9;
+
 /**
  * A seed from an id: a phenomenon needs none.
  *
@@ -83,6 +89,21 @@ export const named = (model, values) => Object.fromEntries(
     model.PARAMS.map((p, i) => [p.id, Number.isFinite(values[i]) ? values[i] : p.start]));
 
 /**
+ * A turn as the model gets it. What stands at a named moment has had its turn rounded on the way (exhibit.js: six decimals), so it
+ * may lie just before what happens there: it is set to the moment, and a hair after.
+ *
+ * @param {Object} model The phenomenon's model.
+ * @param {number} turn
+ * @param {Object} v The values by name.
+ * @returns {number}
+ */
+export const settle = (model, turn, v) => {
+    const all = typeof model.moments === 'function' ? Object.values(model.moments(v)) : [];
+    const at = all.map((share) => Math.round(turn - share) + share).find((there) => Math.abs(there - turn) <= ROUNDED);
+    return at === undefined ? turn : at + HAIR;
+};
+
+/**
  * What the readouts show at a turn: the model's own, and how much slower or faster than in truth it is shown.
  *
  * @param {Object} model The phenomenon's model.
@@ -92,7 +113,7 @@ export const named = (model, values) => Object.fromEntries(
  * @returns {Object}
  */
 export const read = (model, turn, v, speed = 1) => {
-    const out = Object.assign({}, model.measure(model.state(turn, v), v));
+    const out = Object.assign({}, model.measure(model.state(settle(model, turn, v), v), v));
     if (typeof model.real === 'function') {
         // How many seconds of the truth pass in one second here; to two figures.
         const pace = model.real(v) * model.rate(v) * Math.abs(speed || 1);
@@ -334,7 +355,8 @@ export const bind = (variant) => {
                     lag = share < 1 && mark === how.mark ? lag : 0;
                     shown = Math.max(0, turnOf(acc) - lag * (1 - share) * (1 - share));
                     mark = how.mark;
-                    scene.draw(model.state(shown, v), v, {still: !!how.still, hand: how.hand || {held: null, over: null, drag: 0}});
+                    scene.draw(model.state(settle(model, shown, v), v), v,
+                        {still: !!how.still, hand: how.hand || {held: null, over: null, drag: 0}});
                     // The viewer's own setting follows the model's: whether the parts' names show.
                     tags.show(names && !how.far);
                 },

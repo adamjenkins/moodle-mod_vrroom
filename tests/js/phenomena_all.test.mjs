@@ -79,6 +79,18 @@ for (const name of NAMES) {
         assert.deepEqual([...stops(model).keys()].sort(), [...data.moments].sort(), 'each moment is there with some setting');
     });
 
+    test(`${name}: at a moment, rounded as the room rounds it, stands what begins there`, async() => {
+        const {data, model} = await phenomenon(name);
+        // What changes at once: values with names, and those there are not always.
+        const sudden = data.outputs.filter((o) => o.names || o.optional);
+        const kinds = (out) => sudden.map((o) => (o.names || out[o.id] === null ? out[o.id] : 'some'));
+        tries(model).forEach((v) => Object.entries(model.moments(v)).forEach(([id, at]) => [0, 1, 7, 200].forEach((n) => {
+            const rounded = Math.round((n + at) * 1e6) / 1e6;
+            assert.deepEqual(kinds(read(model, rounded, v)), kinds(model.measure(model.state(n + at + 1e-7, v), v)),
+                `${id} in round ${n} with ${JSON.stringify(v)}`);
+        })));
+    });
+
     test(`${name}: every name it needs is written`, async() => {
         const {data} = await phenomenon(name);
         const own = data.outputs.filter((o) => !['slower', 'faster'].includes(o.id));

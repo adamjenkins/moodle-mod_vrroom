@@ -126,7 +126,8 @@ const casing = (shape) => {
             ...[-HALF, HALF - 10].map((x) => shape.plate(end, 10, {holes: [circle(26).reverse()], at: [x, 0, 0], turn: ALONG}))],
         // (The pieces go into one another a little: two faces in the same place would flicker where the head is cut.)
         head: [slab(DECK + over, over, bores), slab(DECK + 62, 62 - over + 1.5),
-            ...ACROSS.map((x) => shape.lathe([...dome, [SIZE.bore / 2 + 1, 0], [SIZE.bore / 2 + 1, over - 0.5], [0, over - 0.5]], [x, DECK, 0], null, {sharp: true}))],
+            ...ACROSS.map((x) => shape.lathe([...dome, [SIZE.bore / 2 + 1, 0], [SIZE.bore / 2 + 1, over - 0.5], [0, over - 0.5]],
+                [x, DECK, 0], null, {sharp: true}))],
     };
 };
 

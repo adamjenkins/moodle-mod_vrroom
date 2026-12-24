@@ -25,6 +25,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {built, check, phenomenon} from './support/phenomenon.mjs';
+import {read} from '../../sim/phenomena/amd/src/sim.js';
 
 const {model, start} = await phenomenon('engine');
 const at = (angle, v = {}) => model.state(angle / 720, Object.assign({}, start, v));
@@ -109,10 +110,8 @@ test('the moments are those of the cylinder one follows, and the highest pressur
 });
 
 test('at each moment the readouts say what its name says', () => {
-    const said = (id) => {
-        const v = start;
-        return model.measure(model.state(model.moments(v)[id], v), v);
-    };
+    // (Rounded as the room does it.)
+    const said = (id) => read(model, Math.round(model.moments(start)[id] * 1e6) / 1e6, start);
     assert.deepEqual([said('blowdown').exhaust, said('blowdown').intake], [1, 0]);
     assert.deepEqual([said('overlap').exhaust, said('overlap').intake], [1, 1]);
     assert.deepEqual([said('closed').exhaust, said('closed').intake], [0, 0]);

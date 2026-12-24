@@ -409,6 +409,9 @@ function toCore(wave) {
     return trace(wave, 1e-6).points.find((q) => q.r <= CORE + 1e-6).t;
 }
 
+/** @var {number} How much too early something counts as come (min): the room rounds a moment to a millionth of the turn. */
+const NEAR = 1e-4;
+
 export const state = (turn, v) => {
     const minutes = turn % 1 * RUN;
     const at = record(v.station);
@@ -420,8 +423,8 @@ export const state = (turn, v) => {
         // What the pen writes: of the waves that are shown.
         writes: {p: shows.p ? at.p : null, s: shows.s ? at.s : null},
         // How the ground shakes: P along the way the wave goes, S across it.
-        shake: Math.sin(minutes * 9), run: RUN, shadows: minutes >= 26,
-        came: {p: shows.p && at.p !== null && minutes >= at.p - 1e-9, s: shows.s && at.s !== null && minutes >= at.s - 1e-9}};
+        shake: Math.sin(minutes * 9), run: RUN, shadows: minutes >= 26 - NEAR,
+        came: {p: shows.p && at.p !== null && minutes >= at.p - NEAR, s: shows.s && at.s !== null && minutes >= at.s - NEAR}};
 };
 
 export const measure = (s) => ({

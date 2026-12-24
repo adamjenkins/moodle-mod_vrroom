@@ -62,6 +62,15 @@ window.require = (names, done, failed) => {
 };
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
+/**
+ * An angle as it should be; at a moment it is shown a hair after it (sim.js, settle()).
+ *
+ * @param {number} angle
+ * @param {number} wanted
+ * @param {string} [why]
+ */
+const near = (angle, wanted, why) => assert.ok(Math.abs(angle - wanted) < 1e-6, `${why || 'the angle'}: ${angle}, not ${wanted}`);
+
 test('a phenomenon goes on by its own rate, says how much slower it is, and has its moments', async() => {
     const wheel = sim.bind('wheel');
     assert.deepEqual(wheel.accumulate([0.25], [2], 4), [0.25], 'it waits for its model');
@@ -172,10 +181,10 @@ test('an exhibit that draws itself is stopped at a moment, has a cutaway, and se
     const {shell, disc, arrow} = scene.last;
     assert.deepEqual(scene.words, {axis: 'Angle'}, 'what is written in the picture');
     r.press('next');
-    assert.equal(scene.angle, 180, 'the next moment');
+    near(scene.angle, 180, 'the next moment');
     await settle();
     r.exhibits.update();
-    assert.equal(scene.angle, 180, 'it stands still there');
+    near(scene.angle, 180, 'it stands still there');
     assert.ok(r.recorded.includes('w-marker-down'), r.recorded.join());
     r.press('cut');
     assert.ok(shell.material.clippingPlanes && shell.material.clippingPlanes.length === 1, 'the shell is cut');
@@ -277,7 +286,7 @@ test('only the moments there are with its settings are offered', async() => {
     r.exhibits.update();
     assert.deepEqual(offered(), ['Up']);
     r.press('next');
-    assert.equal(scene.angle, 0, 'the next moment is the only one');
+    near(scene.angle, 0, 'the next moment is the only one');
     r.exhibits.dispose();
 });
 
@@ -345,7 +354,7 @@ test('with less motion asked for it does not start by itself, and goes when it i
     const r = await room({reducedMotion: () => true});
     await settle();
     r.exhibits.update();
-    assert.equal(scene.angle, 0);
+    near(scene.angle, 0);
     r.press('play');
     await settle();
     r.exhibits.update();
