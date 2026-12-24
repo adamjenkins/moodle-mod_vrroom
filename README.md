@@ -203,8 +203,8 @@ How it works and what it discloses:
   not take the same standing place), what you pick up, carry, turn, put down or push, and which character you talk to. A presenter's slide, exhibit controls and who has the floor are seen by all.
 - Voice, camera pictures, movements and messages are not stored. What stays with a student's attempt is which live room they
   were in and when, the actions that count for tasks, and the last place they were at. The list of who is in a room now
-  loses a person when they leave or stop responding for 20 seconds, and connection messages go when delivered or after 60
-  seconds.
+  loses a person when they leave or their browser says nothing for 75 seconds, and connection messages go when delivered or
+  after 60 seconds.
 - Voice needs HTTPS. On a plain-HTTP site avatars and the participant list work, but browsers
   refuse the microphone.
 

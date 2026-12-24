@@ -212,6 +212,33 @@ final class room_timeline_test extends \advanced_testcase {
     }
 
     /**
+     * A task for two at once, with a third in the room whose browser says nothing: the third does not count as one of the
+     * two, and the other two need not wait for them.
+     */
+    public function test_together_with_somebody_silent(): void {
+        $this->resetAfterTest();
+        $activity = $this->activity();
+        $graph = self::campfire();
+        $graph['objectives'][] = ['id' => 'both', 'type' => 'together', 'title' => 'Two at the wood at once',
+            'objects' => ['wood'], 'people' => 2, 'within' => 3, 'points' => 1];
+        $t0 = time() - 2000;
+        $a = $this->attempt($activity, $t0);
+        $b = $this->attempt($activity, $t0);
+        $silent = $this->attempt($activity, $t0);
+        self::present($a, 'g0r1', [$t0, $t0 + 30, $t0 + 60, $t0 + 90]);
+        self::present($b, 'g0r1', [$t0, $t0 + 30, $t0 + 60, $t0 + 90]);
+        // The third's last word came at second 30: still in the room at second 50.
+        self::present($silent, 'g0r1', [$t0, $t0 + 30]);
+        $own = ['verb' => 'interacted', 'type' => 'object', 'id' => 'wood', 'scene' => null, 'fraction' => null, 't' => 50.0];
+        $status = fn(): string => (new evaluator($graph, ['now' => 80.0, 'shared' => room_timeline::shared_option($a, $graph)]))
+            ->evaluate([$own])->objectives['both']['status'];
+
+        $this->assertSame(evaluator::OBJECTIVE_AVAILABLE, $status(), 'one and somebody silent are not two');
+        self::wood($b, $t0 + 51);
+        $this->assertSame(evaluator::OBJECTIVE_COMPLETED, $status(), 'two are enough');
+    }
+
+    /**
      * An attempt with no witnessed presence is ignored, whatever events it has: its wood, even a present row it sent as
      * a client (clientasserted 1, as no handler would store), adds nothing; and the attempt itself with no presence gets
      * no session.
