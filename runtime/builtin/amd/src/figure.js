@@ -71,8 +71,14 @@ const AJAR = 0.6;
 /** The name tag: its size (m) and picture (units), how far above the head, and from how far away it grows, and how much. */
 const TAG = Object.freeze({wide: 0.6, tall: 0.15, units: [256, 64], two: 96, sharp: 2, above: 0.2, near: 3, most: 2.8});
 
-/** @var {Map<string, Promise>} The models read so far, by address: each is read once, every person is a copy. */
+/**
+ * @var {Map<string, Object>} The models read so far, by address: {model (a promise), users (how many people look like it now)}.
+ *     Each is read once, every person is a copy. The one left last stands last.
+ */
 const files = new Map();
+
+/** How many models nobody looks like any more are kept, for a way back. */
+const SPARE = 8;
 
 /** Forget the models read (tests). */
 export const clearFigures = () => files.clear();
@@ -107,7 +113,7 @@ const isFigure = (gltf) => {
 };
 
 /**
- * Read a figure's model, once.
+ * Read a figure's model, once, for one person more; leave() when that person goes.
  *
  * @param {Object} THREE three.js namespace.
  * @param {string} url Its address.
@@ -116,18 +122,59 @@ const isFigure = (gltf) => {
  */
 const read = (THREE, url, loader) => {
     if (!files.has(url)) {
-        files.set(url, Promise.resolve().then(() => (loader || new THREE.GLTFLoader()).loadAsync(url)).then((gltf) => {
+        const file = {users: 0};
+        file.model = Promise.resolve().then(() => (loader || new THREE.GLTFLoader()).loadAsync(url)).then((gltf) => {
             if (!isFigure(gltf)) {
                 throw new Error('Not a figure: ' + url);
             }
             return gltf;
         }).catch((error) => {
             // The next room tries again.
-            files.delete(url);
+            if (files.get(url) === file) {
+                files.delete(url);
+            }
             throw error;
-        }));
+        });
+        files.set(url, file);
     }
-    return files.get(url);
+    const file = files.get(url);
+    file.users++;
+    return file.model;
+};
+
+/**
+ * Take a model's shape and colours out of the memory.
+ *
+ * @param {Object} gltf The model as read.
+ */
+const free = (gltf) => gltf.scene.traverse((o) => {
+    if (o.geometry) {
+        o.geometry.dispose();
+    }
+    [o.material].flat().filter(Boolean).forEach((material) => {
+        Object.values(material).filter((value) => value && value.isTexture).forEach((texture) => texture.dispose());
+        material.dispose();
+    });
+});
+
+/**
+ * One person fewer looks like a model. A journey through many rooms meets many: only the last few unused ones are kept.
+ *
+ * @param {string} url Its address.
+ */
+const leave = (url) => {
+    const file = files.get(url);
+    if (!file) {
+        return;
+    }
+    file.users--;
+    files.delete(url);
+    files.set(url, file);
+    const unused = [...files].filter(([, one]) => one.users <= 0);
+    unused.slice(0, Math.max(0, unused.length - SPARE)).forEach(([address, one]) => {
+        files.delete(address);
+        one.model.then(free).catch(() => undefined);
+    });
 };
 
 /**
@@ -536,7 +583,11 @@ export const createFigure = (THREE, def, options) => {
         group: group,
         eyes: def.eye,
         dispose() {
+            if (gone) {
+                return;
+            }
             gone = true;
+            leave(def.url);
             if (ordinary) {
                 ordinary.dispose();
             }
