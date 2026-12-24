@@ -243,10 +243,14 @@ check('C20', 'the wave grows where the water gets shallow, and sinks to nothing 
     // No step at the shore.
     for (let minutes = 0; minutes < 30; minutes += 0.25) {
         for (let x = model.COAST - 12; x < model.COAST + 12; x += 0.5) {
-            assert.ok(Math.abs(model.wave(x, minutes) - model.wave(x + 0.5, minutes)) < 0.6, `at ${x} km after ${minutes} minutes`);
+            assert.ok(Math.abs(model.wave(x, minutes) - model.wave(x + 0.5, minutes)) < 0.7, `at ${x} km after ${minutes} minutes`);
         }
         near(model.wave(model.COAST + 8, minutes), 0, 1e-9);
     }
+    // It does not die down as it arrives: at the shore line it is no lower than 5 km out.
+    const most = (x) => Math.max(...Array.from({length: 300}, (_, i) => model.wave(x, i / 10)));
+    const [shore, before] = [most(model.COAST), most(model.COAST - 5)];
+    assert.ok(shore >= before - 0.01, `${shore} at the shore, ${before} before it`);
     const on = Math.max(...Array.from({length: 120}, (_, i) => model.wave(model.COAST + 2, i / 4)));
     assert.ok(on > 0.5, `it runs up onto the land: ${on}`);
 });
@@ -363,3 +367,13 @@ test('a moment is the same after the room has rounded it (exhibit.js SIM_ROUND: 
         }
     }
 });
+
+test('a title goes before it gets untrue', () => [2, 8, 10].forEach((speed) => {
+    const [long, quake] = [having({speed}), having({speed, story: 1})];
+    const stage = (turn, v) => model.STAGES[model.measure(model.state(turn, v)).stage];
+    assert.ok(model.state(model.moments(long).erupts + model.lasts(long).erupts, long).erupting);
+    assert.equal(stage(model.moments(quake).slips + model.lasts(quake).slips, quake), 'slips');
+    // The stages: until the next moment.
+    const at = model.moments(quake);
+    assert.ok(stage(at.wave, quake) === 'wave' && stage(at.arrives - 0.03, quake) === 'wave' && stage(0.9999, quake) === 'after');
+}));

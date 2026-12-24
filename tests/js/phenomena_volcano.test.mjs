@@ -360,7 +360,7 @@ check('C22', 'each story has its own readouts', () => {
     }
 });
 
-test('C23: each sign at the edge of the block is seen at some time', async() => {
+check('C23', 'each sign at the edge of the block is seen at some time', async() => {
     const one = await built('volcano');
     const seen = new Set();
     const all = new Set();

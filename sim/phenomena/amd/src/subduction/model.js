@@ -235,7 +235,7 @@ const hump = (x, middle, wide) => Math.exp(-Math.pow((x - middle) / wide, 2));
 export const lift = (x, s) => HEAVE * s.strain * (hump(x, 150, 22) * MOVES[1] / MOVES[0]
     - hump(x, 42, 28) * Math.min(1, Math.max(0, x) / 12));
 
-/** @var {number} How far from the shore, on both sides, the wave sinks to nothing (km). A design choice. */
+/** @var {number} How far it runs over the land and sinks to nothing (km). A design choice. */
 const RUNSOUT = 5;
 
 /**
@@ -280,7 +280,7 @@ const between = (list, from, to, value) => {
 /**
  * How high the sea is over its level (km, as it is drawn: TIMES too high). It starts as the floor's own movement and splits in
  * two halves; each goes as fast as the water is deep, and grows as the fourth root of the depth it comes from over the depth
- * where it is (Green's law), at most to twice its height. At the shore it runs up a little and sinks to nothing.
+ * where it is (Green's law), at most to twice its height. Behind the shore it runs up a little and sinks to nothing.
  *
  * @param {number} x km from the trench
  * @param {number} minutes since the slip began
@@ -295,7 +295,7 @@ export const wave = (x, minutes, strain = 1) => {
     }
     const here = between(way, 'x', 't', Math.min(x, COAST));
     const up = Math.min(1, minutes / RUPTURE);
-    const runs = Math.min(1, (COAST + RUNSOUT - x) / (2 * RUNSOUT));
+    const runs = Math.min(1, (COAST + RUNSOUT - x) / RUNSOUT);
     return runs * [-1, 1].reduce((sum, to) => {
         const t = here + to * Math.max(0, minutes - RUPTURE / 2);
         if (t < first.t || t > last.t) {
@@ -343,7 +343,7 @@ const BURST = 2.4;
 const STILL = 3;
 
 /** @var {number[]} Minutes after the slip: the first wave comes to the coast; it is over there. */
-const COMES = [13.5, 17];
+const COMES = [14, 18];
 
 /** @var {number} How deep the parcel is when rock above begins to melt, and at the earthquake inside the plate (km). */
 const MELTS = 100;
@@ -355,19 +355,22 @@ const INSIDE = [220, 238];
  * @param {Object} v
  * @returns {number} seconds
  */
-const lasts = (v) => (v.story ? YEARS + MINUTES : SECONDS * 8 / v.speed);
+const takes = (v) => (v.story ? YEARS + MINUTES : SECONDS * 8 / v.speed);
 
 const shareAt = (path) => path / WAY * SINKS;
 
-export const rate = (v) => 1 / lasts(v);
+export const rate = (v) => 1 / takes(v);
 
 // Each when it is well under way: then there is something to see.
+/** @var {number} Minutes after the slip began: its moment. */
+const SHAKES = 1.6;
+
 export const moments = (v) => {
     if (v.story) {
         const after = (minutes) => SLIP + (1 - SLIP) * minutes / AFTER;
-        return {locked: SLIP * 0.9, slips: after(1.6), wave: after(5), arrives: after(14.5), after: after(25)};
+        return {locked: SLIP * 0.9, slips: after(SHAKES), wave: after(5), arrives: after(15.5), after: after(25)};
     }
-    const melting = (seconds) => shareAt(pathTo(MELTS)) + seconds / lasts(v);
+    const melting = (seconds) => shareAt(pathTo(MELTS)) + seconds / takes(v);
     return {
         trench: 0,
         water: shareAt(pathTo(96)),
@@ -378,6 +381,14 @@ export const moments = (v) => {
     };
 };
 
+/**
+ * How long a moment's title is true, where that is short.
+ *
+ * @param {Object} v
+ * @returns {Object} {moment: turns}
+ */
+export const lasts = (v) => (v.story ? {slips: (1 - SLIP) * (RUPTURE - SHAKES) / AFTER * 0.95} : {erupts: 0.95 / takes(v)});
+
 export const state = (turn, v) => {
     const share = turn % 1;
     const quake = v.story === 1;
@@ -387,7 +398,7 @@ export const state = (turn, v) => {
     const years = quake ? Math.min(1, share / SLIP) * LOCKED : null;
     const slipped = minutes === null ? 0 : Math.min(1, minutes / RUPTURE);
     // Seconds since rock began to melt. In the story of the earthquake water and melt are there all the time.
-    const since = quake ? ERUPTS - 0.5 : (share - shareAt(pathTo(MELTS))) * lasts(v);
+    const since = quake ? ERUPTS - 0.5 : (share - shareAt(pathTo(MELTS))) * takes(v);
     const grown = (x, from, to) => Math.min(1, Math.max(0, (x - from) / (to - from)));
     return {
         share: share, quake: quake, view: quake ? v.view : 0, path: path, parcel: parcel, years: path * 1e5 / v.speed,
@@ -399,8 +410,8 @@ export const state = (turn, v) => {
         // What the water sets going, 0 to 1 each.
         water: quake ? 1 : grown(parcel.z, ...WATER), melt: grown(since, 0, INCRUST - 0.6),
         risen: grown(since, INCRUST - 1.5, INCRUST + 1),
-        stored: grown(since, INCRUST, ERUPTS - 1), seconds: quake ? STILL : share * lasts(v),
-        since: since, erupting: !quake && since >= ERUPTS - NEAR * lasts(v) && (since - ERUPTS) % AGAIN < BURST,
+        stored: grown(since, INCRUST, ERUPTS - 1), seconds: quake ? STILL : share * takes(v),
+        since: since, erupting: !quake && since >= ERUPTS - NEAR * takes(v) && (since - ERUPTS) % AGAIN < BURST,
         inside: !quake && parcel.z >= INSIDE[0] && parcel.z < INSIDE[1],
         mantle: 'solid',
     };

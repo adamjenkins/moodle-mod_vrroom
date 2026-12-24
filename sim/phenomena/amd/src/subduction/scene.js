@@ -42,7 +42,8 @@ const BIGGER = 3;
 
 const COLOURS = {ocean: 0x3f4a52, slab: 0x6f8088, crust: 0xc2a680, plate: 0x9a8a72, wedge: 0x8c5a44, below: 0x855646,
     sediment: 0xd9c79a, water: 0x3f86b5, land: 0x7d8a5c, seabed: 0x9c8d70, tick: 0xaeb9be, parcel: 0xf06bd6,
-    locked: 0xe23b2e, slips: 0xfff176, drop: 0x7fd3ff, melt: 0xff8a1f, magma: 0xf0591e, contact: 0xffe14d, level: 0x0f4f86,
+    locked: 0xe23b2e, slips: 0xfff176, drop: 0x7fd3ff, melt: 0xff8a1f, magma: 0xf0591e, contact: 0xffe14d,
+    level: 0x0f4f86, runs: 0xeafaff,
     deep: 0xf4f6f8, own: 0x1c2126, cone: 0x6e645c, puff: 0xb3aeaa, arrow: 0xf4f6f8, stand: 0x3b4148};
 
 /** @var {string[][]} The names at each stage: what one should look at; more at once would lie over each other. */
@@ -285,8 +286,11 @@ export const create = (THREE, {parent, kit, words = {}}) => {
                 const level = floor > sea ? sea : floor + 0.5;
                 seaFront.pair(i, at(x, Math.max(floor, level), 0.0002), at(x, level, 0.0002));
                 seaTop.pair(i, at(x, level), back(x, level));
-                seaLine.pair(i, at(x, floor > sea ? sea : floor, 0.003), at(x, floor > sea ? sea + 0.004 / m : floor, 0.003));
+                const [line, thick] = [Math.min(floor, sea), floor > sea ? (s.minutes === null ? 0.004 : 0.007) / m : 0];
+                seaLine.pair(i, at(x, line, 0.003), at(x, line + thick, 0.003));
             });
+            // Light while the wave runs: then it is what one should look at.
+            seaLine.material.color.set(s.minutes === null ? COLOURS.level : COLOURS.runs);
             seaEnd.pair(0, at(left, Math.min(0, slabTop(left))), at(left, -SEA));
             seaEnd.pair(1, back(left, Math.min(0, slabTop(left))), back(left, -SEA));
             g.before.visible = s.minutes !== null;
@@ -335,9 +339,9 @@ export const create = (THREE, {parent, kit, words = {}}) => {
                 const {x} = inSlab(pathTo(z));
                 const high = x > 184 ? z - (60 + (x - 185) * 65 / 55) - 9 : 16;
                 const up = (chance(i, 2) + s.seconds * 0.12) % 1 * high;
-                // What doesn't reach the melt gets less and less as it rises, and none is left in the end.
+                // What doesn't reach the melt gets less on the second half of its way, and none is left in the end.
                 wetdrops.put(i, ...at(x, z - 1.5 - up, 0.003),
-                    s.water > 0 && z <= low && inside(x, z) ? (x > 184 ? 1 : 1 - up / high) : 0);
+                    s.water > 0 && z <= low && inside(x, z) ? (x > 184 ? 1 : Math.min(1, 2 - 2 * up / high)) : 0);
             }
             melted.forEach((q, i) => beads.put(i, ...at(q.x, q.z, 0.004),
                 i < s.melt * melted.length && inside(q.x, q.z) ? 0.7 + 0.6 * chance(i, 4) : 0));

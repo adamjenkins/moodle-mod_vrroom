@@ -18,7 +18,8 @@
  * Two scenes that are never mixed. The ideal ocean, deep everywhere and without land, shows the cause: seen from above the
  * north pole, the Moon to the right. The real ocean shows one basin in which high water runs round a still point, and typical
  * curves of five ports. A cycle is 57 days by the Moon, nearly two months from new Moon to new Moon: then place, Moon and Sun
- * are as they were (to 0.7 degrees), and nothing jumps. SI units inside; times in hours, angles in degrees.
+ * are as they were (to 0.76 degrees); the curve of a port begins anew
+ * on a new sheet. SI units inside; times in hours, angles in degrees.
  *
  * @module     vrroomsim_phenomena/tides/model
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -59,7 +60,7 @@ export const PORTS = [
 const SECONDS = 480;
 
 export const PARAMS = [
-    {id: 'ocean', min: 0, max: 1, step: 1, start: 0},
+    {id: 'ocean', min: 0, max: 2, step: 1, start: 0},
     {id: 'pull', min: 0, max: 2, step: 1, start: 2},
     {id: 'away', min: 363300, max: 405500, step: 100, start: 384400},
     {id: 'tilt', min: -20, max: 20, step: 5, start: 0},
@@ -122,9 +123,11 @@ export const moonHeight = (angle, away) => height(moonPull(away), Math.cos(angle
  * @returns {Object[]} {id, pull (m/s2), east (degrees from the Moon's line), north (degrees from the equator)}
  */
 export const bodies = (hours, v) => [
-    // The Moon goes on eastward from the Sun, once round in a month. The Sun stays over the equator here.
-    ...(v.pull !== 1 ? [{id: 'moon', pull: moonPull(v.away), east: 0, north: v.tilt}] : []),
-    ...(v.pull !== 0 ? [{id: 'sun', pull: sunPull(), east: -hours / MONTH * 360, north: 0}] : []),
+    // The Moon goes on eastward from the Sun, once round in a month. The Sun stays over the equator here; so the Moon is only
+    // off it when it pulls alone: both together would make a sky that cannot be.
+    ...(v.pull !== 1 ? [{id: 'moon', pull: moonPull(v.away), east: 0, north: v.pull === 0 ? v.tilt : 0}] : []),
+    // Alone, the Sun is what the view turns with.
+    ...(v.pull !== 0 ? [{id: 'sun', pull: sunPull(), east: v.pull === 1 ? 0 : -hours / MONTH * 360, north: 0}] : []),
 ];
 
 /**
@@ -225,6 +228,14 @@ export const curve = (port, hours, parts = Object.keys(PARTS)) => Object.entries
  */
 export const springs = () => 360 / (PARTS.S2 - PARTS.M2) / 24;
 
+/**
+ * How long after new or full Moon the spring tide comes at a port (NOAA's glossary: age of phase inequality).
+ *
+ * @param {number} port Its number.
+ * @returns {number} hours
+ */
+export const springDelay = (port) => 0.984 * (PORTS[port].lag[1] - PORTS[port].lag[0]);
+
 export const rate = () => 1 / SECONDS;
 
 export const real = () => CYCLE * 3600;
@@ -235,19 +246,23 @@ export const real = () => CYCLE * 3600;
  * @param {Object} v
  * @returns {string[]} Their ids
  */
-export const offers = (v) => (v.ocean === 1 ? ['ocean', 'half', 'port', 'span']
-    : ['ocean', 'pull', ...(v.pull === 1 ? [] : ['away', 'tilt']), 'north']);
+export const offers = (v) => [
+    ['ocean', 'pull', ...(v.pull === 1 ? [] : ['away']), ...(v.pull === 0 ? ['tilt'] : []), 'north'],
+    ['ocean', 'half'],
+    ['ocean', 'port', 'span'],
+][v.ocean];
 
 /**
- * The readouts that count.
+ * The readouts that count: days are counted from new Moon only where Moon and Sun are both there.
  *
  * @param {Object} v
  * @returns {string[]} Their ids
  */
-export const shows = (v) => (v.ocean === 1 ? ['shore', 'port'] : ['day', 'now', 'range']);
+export const shows = (v) => [[v.pull === 2 ? 'day' : 'days', 'now', 'range'], ['days', 'shore'], ['days', 'port']][v.ocean];
 
-// The place turns with the Earth, once in a day by the Moon.
-const placeAt = (hours) => hours / LUNARDAY * 360 % 360;
+// The place turns with the Earth, once in a day by the Moon, or by the Sun alone.
+const dayOf = (v) => (v.pull === 1 ? 24 : LUNARDAY);
+const placeAt = (hours, v) => hours / dayOf(v) * 360 % 360;
 
 /**
  * When the water at the place is highest or lowest, between two times.
@@ -262,7 +277,7 @@ const turning = (v, from, to, way) => {
     let best = from;
     let most = -Infinity;
     for (let hours = from; hours <= to; hours += 1 / 30) {
-        const high = way * ideal(placeAt(hours), v.north || 0, hours, v);
+        const high = way * ideal(placeAt(hours, v), v.north || 0, hours, v);
         [best, most] = high > most ? [hours, high] : [best, most];
     }
     return best;
@@ -272,10 +287,17 @@ export const moments = (v) => {
     const at = (hours) => hours / CYCLE;
     if (v.ocean === 1) {
         const round = 360 / PARTS.M2;
-        return {east: 0, quarterlater: at(round / 4), west: at(round / 2)};
+        return {eastshore: 0, quarter: at(round / 4), westshore: at(round / 2)};
+    }
+    if (v.ocean === 2) {
+        // The highest and the lowest water of the first day by the Moon, away from its ends.
+        const all = Array.from({length: 1400}, (_, i) => 0.5 + i / 60).map((hours) => [hours, curve(v.port, hours)])
+            .filter(([hours, high]) => (high - curve(v.port, hours - 0.3)) * (high - curve(v.port, hours + 0.3)) > 0);
+        const most = (way) => all.reduce((best, q) => (way * q[1] > way * best[1] ? q : best))[0];
+        return {porthigh: at(most(1)), portlow: at(most(-1))};
     }
     // The low water between the two high ones, the second high water, and the next first one.
-    const day = v.pull === 1 ? 24 : LUNARDAY;
+    const day = dayOf(v);
     const far = turning(v, 0.4 * day, 0.6 * day, 1);
     const list = {low: at(turning(v, 0, far, -1)), far: at(far), near: at(turning(v, 0.9 * day, 1.1 * day, 1))};
     // Only Sun and Moon together make spring and neap tides.
@@ -283,31 +305,51 @@ export const moments = (v) => {
         [id, at((i + 1) / 4 * MONTH)]))) : list;
 };
 
+/**
+ * How long a moment's title is true: the water doesn't stand still.
+ *
+ * @param {Object} v
+ * @returns {Object} {moment: turns}
+ */
+export const lasts = (v) => [
+    {low: 1 / CYCLE, far: 1 / CYCLE, near: 1 / CYCLE},
+    {eastshore: 1.5 / CYCLE, quarter: 1.5 / CYCLE, westshore: 1.5 / CYCLE},
+    {porthigh: 1 / CYCLE, portlow: 1 / CYCLE},
+][v.ocean];
+
 /** @var {number[]} How many points of a curve are drawn: of two days, of a month. */
 const POINTS = [240, 1440];
 
 export const state = (turn, v) => {
     const hours = turn % 1 * CYCLE;
-    const common = {hours: hours, day: hours % MONTH / 24};
+    const common = {hours: hours, day: hours % MONTH / 24, days: hours / 24};
     if (v.ocean === 1) {
+        return Object.assign(common, {scene: 'basin', global: false, land: true, half: v.half,
+            turned: (v.half ? -1 : 1) * PARTS.M2 * hours % 360});
+    }
+    if (v.ocean === 2) {
+        // A sheet of paper, along which the time runs; then the next one. So one sees where the curve begins anew.
         const span = v.span ? MONTH : 48;
-        const from = v.span ? Math.floor(hours / MONTH) * MONTH : hours - span / 2;
+        const from = Math.floor(hours / span) * span;
         const count = POINTS[Number(v.span === 1)];
-        return Object.assign(common, {scene: 'real', global: false, land: true, half: v.half, port: v.port,
-            turned: (v.half ? -1 : 1) * PARTS.M2 * hours % 360, now: curve(v.port, hours),
+        return Object.assign(common, {scene: 'port', global: false, land: true, port: v.port, now: curve(v.port, hours),
             curve: Array.from({length: count}, (_, i) => curve(v.port, from + span * i / (count - 1))),
             from: from, span: span, at: (hours - from) / span});
     }
     // The place that is watched stands under the Moon at new Moon, and goes round with the Earth.
-    const place = placeAt(hours);
+    const place = placeAt(hours, v);
     return Object.assign(common, {scene: 'ideal', global: true, land: false, place: place, north: v.north || 0,
-        phase: hours / MONTH * 360 % 360, tilt: v.tilt, away: v.away, pull: v.pull, bodies: bodies(hours, v),
+        phase: v.pull === 1 ? 0 : hours / MONTH * 360 % 360, tilt: v.pull === 0 ? v.tilt : 0,
+        away: v.away, pull: v.pull, bodies: bodies(hours, v),
         now: ideal(place, v.north || 0, hours, v), range: range(hours, v)});
 };
 
-export const measure = (s) => ({
-    day: s.scene === 'ideal' ? s.day : null, now: s.scene === 'ideal' ? s.now : null, port: s.scene === 'real' ? s.now : null,
-    range: s.scene === 'ideal' ? s.range : null,
-    // At which shore high water is: 0 east, 1 north, 2 west, 3 south; the nearest.
-    shore: s.scene === 'ideal' ? null : Math.round((s.turned + 360) % 360 / 90) % 4,
-});
+export const measure = (s) => {
+    const [ideally, basinly] = [s.scene === 'ideal', s.scene === 'basin'];
+    const both = ideally && s.pull === 2;
+    return {
+        day: both ? s.day : null, days: both ? null : s.days, now: ideally ? s.now : null, range: ideally ? s.range : null,
+        // At which shore high water is: 0 east, 1 north, 2 west, 3 south; the nearest.
+        shore: basinly ? Math.round((s.turned + 360) % 360 / 90) % 4 : null, port: s.scene === 'port' ? s.now : null,
+    };
+};

@@ -123,9 +123,12 @@ check('C14', 'high waters in a day by the Moon', () => {
 check('C15', 'the two oceans are never mixed', () => {
     const [one, two] = [model.state(0.3, start), model.state(0.3, having({ocean: 1}))];
     assert.ok(one.scene === 'ideal' && one.land === false && one.global === true);
-    assert.ok(two.scene === 'real' && two.land === true && two.global === false);
+    assert.ok(two.scene === 'basin' && two.land === true && two.global === false);
     assert.equal(two.range, undefined);
     assert.equal(one.curve, undefined);
+    // Nor the basin and the ports: they don't belong together either.
+    const three = model.state(0.3, having({ocean: 2}));
+    assert.ok(three.scene === 'port' && three.global === false && three.turned === undefined && two.curve === undefined);
 });
 
 test('the sideways pull of the picture is that of the sheet, and the slope of the water', () => {
@@ -138,8 +141,8 @@ test('the sideways pull of the picture is that of the sheet, and the slope of th
 });
 
 /** All settings of the ideal ocean, in a few steps. */
-const all = [0, 1, 2].flatMap((pull) => [363300, 384400, 405500].flatMap((away) => [-20, -10, 0, 15, 20].flatMap((tilt) =>
-    [0, 30].map((north) => having({pull, away, tilt, north})))));
+const all = [0, 1, 2].flatMap((pull) => [363300, 384400, 405500].flatMap((away) =>
+    (pull ? [0] : [-20, -10, 0, 15, 20]).flatMap((tilt) => [0, 30].map((north) => having({pull, away, tilt, north})))));
 
 test('at each named moment the water at the place is as high or low as it says, with all settings', () => {
     all.forEach((v) => {
@@ -173,7 +176,8 @@ test('nothing jumps when a cycle begins anew', () => {
 });
 
 test('each setting that is offered changes something, and each readout that is shown has a number', () => {
-    [...all, ...[0, 1].flatMap((half) => [0, 1].map((span) => having({ocean: 1, half, span, port: 2})))].forEach((v) => {
+    [...all, ...[0, 1].map((half) => having({ocean: 1, half})),
+        ...[0, 1].map((span) => having({ocean: 2, span, port: 2}))].forEach((v) => {
         const seen = (values) => JSON.stringify([0.013, 0.031].map((turn) => model.state(turn, values)));
         model.offers(v).forEach((id) => {
             const {min, max} = model.PARAMS.find((p) => p.id === id);
@@ -187,12 +191,12 @@ test('each setting that is offered changes something, and each readout that is s
 test('the picture: high water of the basin is where the readout says, and the globe has no land', async() => {
     const one = await built('tides');
     one.at(0.1, {});
-    assert.equal(one.scene.nodes.land.visible, false);
+    assert.equal(one.scene.nodes.land.children[0].visible, false);
     for (const half of [0, 1]) {
         for (let turn = 0; turn < 0.01; turn += 0.0007) {
             one.at(turn, {ocean: 1, half});
-            assert.equal(one.scene.nodes.ocean.visible, false);
-            const water = one.scene.nodes.basin.children[0];
+            assert.equal(one.scene.nodes.ocean.children[0].visible, false);
+            const water = one.scene.nodes.basin.children[0].children[0];
             const s = model.state(turn, having({ocean: 1, half}));
             const a = s.turned * Math.PI / 180;
             const at = (angle) => new one.THREE.Vector3(Math.cos(angle) * 0.5, 0, -Math.sin(angle) * 0.5)
@@ -201,4 +205,120 @@ test('the picture: high water of the basin is where the readout says, and the gl
         }
     }
     one.scene.dispose();
+});
+
+check('C16', 'no sky that cannot be: the Moon off the equator only without the Sun', () => {
+    assert.deepEqual([0, 1, 2].map((pull) => model.offers(having({pull})).includes('tilt')), [true, false, false]);
+    // What was set before, with the Moon alone, doesn't count any more.
+    [1, 2].forEach((pull) => model.bodies(100, having({pull, tilt: 20})).forEach((one) => assert.equal(one.north, 0)));
+});
+
+check('C17', 'the Sun alone: a day of 24 hours, two high waters 12 hours apart, no Moon in the readouts', () => {
+    const v = having({pull: 1});
+    const list = highs((h) => model.state(h / model.CYCLE, v).now, 60);
+    list.slice(1).forEach((h, i) => near(h - list[i], 12, 1 / 60 + 1e-6));
+    assert.ok(!model.shows(v).includes('day') && model.shows(v).includes('days'));
+    assert.ok(model.shows(start).includes('day') && !model.shows(start).includes('days'));
+    // Nothing turns with a Moon that isn't there.
+    assert.equal(new Set([0, 0.2, 0.7].map((turn) => model.state(turn, v).phase)).size, 1);
+});
+
+check('C18', 'a moment names the shore where high water is then', () => {
+    [0, 1].forEach((half) => {
+        const v = having({ocean: 1, half});
+        const shore = {eastshore: 0, quarter: half ? 3 : 1, westshore: 2};
+        const at = model.moments(v);
+        assert.ok(Object.keys(at).length >= 3);
+        Object.entries(at).forEach(([id, turn]) =>
+            assert.equal(model.measure(model.state(turn, v)).shore, shore[id], `${id}, half ${half}`));
+    });
+    PORTS.forEach((port) => {
+        const v = having({ocean: 2, port});
+        const at = model.moments(v);
+        const level = (hours) => model.curve(port, hours);
+        const now = (id) => model.state(at[id], v).hours;
+        [['porthigh', 1], ['portlow', -1]].forEach(([id, way]) => [-0.3, 0.3].forEach((step) =>
+            assert.ok(way * (level(now(id)) - level(now(id) + step)) > 0, `${id} ${port}`)));
+    });
+});
+
+check('C19', 'how long after new and full Moon the spring tide comes at a port', () => {
+    // NOAA: 0.984 (S2 lag - M2 lag) hours.
+    near(model.springDelay(0), 36.4, 0.1);
+    near(model.springDelay(4), 39.8, 0.1);
+    assert.ok([1, 2, 3].every((port) => Math.abs(model.springDelay(port)) < 12));
+});
+
+const PORTS = [0, 1, 2, 3, 4];
+test('the paper of a port: a new sheet begins at the beginning, and on a sheet nothing jumps', () => {
+    for (const span of [0, 1]) {
+        for (const port of PORTS) {
+            const v = having({ocean: 2, port, span});
+            let before = model.state(0, v);
+            assert.equal(before.at, 0);
+            for (let turn = 0.0002; turn < 1; turn += 0.0002) {
+                const s = model.state(turn, v);
+                if (s.from === before.from) {
+                    assert.ok(s.at > before.at && Math.abs(s.now - before.now) < 0.6);
+                    // It runs on the line that is drawn.
+                    const [i, part] = [Math.floor(s.at * (s.curve.length - 1)), s.at * (s.curve.length - 1) % 1];
+                    const next = s.curve[Math.min(i + 1, s.curve.length - 1)];
+                    near(s.now, s.curve[i] * (1 - part) + next * part, 0.03, `port ${port}`);
+                } else {
+                    assert.ok(s.at < 0.02, 'a new sheet begins at its left edge');
+                }
+                before = s;
+            }
+        }
+    }
+});
+
+test('the picture: the place is no arrow, nothing red and with a head points at the Moon; one thing at a time', async() => {
+    const one = await built('tides');
+    const {nodes} = one.scene;
+    one.at(0, {});
+    // An arrow's head: a cone. (The Sun's arrows lie on the table; the pull's are along the ground.)
+    const heads = (node) => {
+        let count = 0;
+        node.traverse((o) => {
+            const p = o.isMesh && !o.isInstancedMesh && o.geometry.parameters;
+            count += Number(Boolean(p && p.radiusTop === 0));
+        });
+        return count;
+    };
+    assert.deepEqual([heads(nodes.place), heads(nodes.moon)], [0, 0]);
+    const red = ({r, g, b}) => r > 0.6 && g < 0.2 && b < 0.2;
+    nodes.place.traverse((o) => o.isMesh && assert.ok(!red(o.material.color), 'red'));
+    const seen = (values) => {
+        one.at(0.01, values);
+        return ['ocean', 'basin', 'land', 'curve', 'now'].filter((id) => nodes[id].children[0].visible);
+    };
+    assert.deepEqual([0, 1, 2].map((ocean) => seen({ocean})), [['ocean'], ['basin', 'land'], ['curve', 'now']]);
+    // What a layer hides stays hidden.
+    Object.values(nodes).forEach((node) => {
+        node.visible = false;
+    });
+    one.at(0.02, {});
+    assert.ok(Object.values(nodes).every((node) => !node.visible));
+    one.scene.dispose();
+});
+
+test('a title goes before it gets untrue', () => {
+    const last = (v, id) => {
+        const at = model.moments(v)[id];
+        return model.state(at + model.lasts(v)[id], v);
+    };
+    all.forEach((v) => ['low', 'far', 'near'].forEach((id) => {
+        const then = model.state(model.moments(v)[id], v);
+        assert.ok(Math.abs(last(v, id).now - then.now) < 0.25 * then.range, `${id} ${JSON.stringify(v)}`);
+    }));
+    [0, 1].forEach((half) => ['eastshore', 'quarter', 'westshore'].forEach((id) => {
+        const v = having({ocean: 1, half});
+        assert.equal(model.measure(last(v, id)).shore, model.measure(model.state(model.moments(v)[id], v)).shore);
+    }));
+    PORTS.forEach((port) => ['porthigh', 'portlow'].forEach((id) => {
+        const v = having({ocean: 2, port});
+        const high = Math.max(...model.state(0, v).curve);
+        assert.ok(Math.abs(last(v, id).now - model.state(model.moments(v)[id], v).now) < 0.3 * high);
+    }));
 });
