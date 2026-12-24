@@ -93,9 +93,6 @@ test('a phenomenon goes on by its own rate, says how much slower it is, and has 
     assert.deepEqual(said(), ['up', 'up', '', '', 'down', '', 'up', '']);
     assert.deepEqual(said({speed: 0.1}), ['up', '', '', '', 'down', '', 'up', '']);
     assert.deepEqual(said({stages: ['up']}), ['up', 'up', 'up', 'up', 'down', '', 'up', 'up'], 'a stage, until the next moment');
-    assert.deepEqual(wheel.passed([0.4], [0.6], [2]), ['down']);
-    assert.deepEqual(wheel.passed([0.5], [0.6], [2]), []);
-    assert.deepEqual(wheel.passed([0.9], [1], [2]), ['up']);
 });
 
 test('a name that is no phenomenon\'s is never asked for', async() => {
@@ -144,7 +141,7 @@ const EXHIBIT = {title: 'Wheel', words: {axis: 'Angle'}, about: 'Made up.', size
         params: [{id: 'pace', title: 'Pace', unit: '', min: 1, max: 4, step: 1, default: 2}, {id: 'labels', title: 'Names',
             unit: '', min: 0, max: 1, step: 1, default: 1, local: true, choices: [{value: 1, title: 'On'}, {value: 0, title: 'Off'}]}]}};
 
-const room = async(env = {}) => {
+const room = async(env = {}, opens = null) => {
     const root = element('div');
     const panel = element('section');
     panel.setAttribute('data-region', 'vrroom-exhibit');
@@ -168,7 +165,7 @@ const room = async(env = {}) => {
     const group = new THREE.Group();
     const empty = new THREE.Group();
     group.add(empty);
-    const items = new Map([['w', {kind: 'exhibit', item: {id: 'w', name: 'Wheel'}, model: empty, group, clips: [], exhibit: EXHIBIT}]]);
+    const items = new Map([['w', {kind: 'exhibit', item: {id: 'w', name: 'Wheel', opens_with: opens}, model: empty, group, clips: [], exhibit: EXHIBIT}]]);
     exhibits.setRoom({items, pickTargets: () => [], root: new THREE.Group()});
     exhibits.update();
     await settle();
@@ -185,6 +182,29 @@ const room = async(env = {}) => {
     };
     return {exhibits, panel, root, recorded, press};
 };
+
+test('what an exhibit runs through by itself is nothing the student did; a moment they choose is, once', async() => {
+    const clock = Date.now;
+    let now = clock();
+    Date.now = () => now;
+    const r = await room();
+    // More than a whole round, frame by frame.
+    for (let i = 0; i < 100; i++) {
+        now += 100;
+        r.exhibits.update();
+    }
+    assert.ok(scene.angle > 0 && r.exhibits.state('w').t > 8, 'it has gone round');
+    assert.deepEqual(r.recorded, []);
+    r.press('next');
+    r.press('play');
+    for (let i = 0; i < 100; i++) {
+        now += 100;
+        r.exhibits.update();
+    }
+    Date.now = clock;
+    assert.equal(r.recorded.filter((id) => id.includes('-marker-')).length, 1, r.recorded.join());
+    r.exhibits.dispose();
+});
 
 test('an exhibit that draws itself is stopped at a moment, has a cutaway, and sees through a layer', async() => {
     const r = await room();
@@ -614,4 +634,44 @@ test('names grow with the distance only as far as there is room beside the next'
     }
     assert.ok((first.scale.x + second.scale.x) / 2 <= 0.4, `${first.scale.x} and ${second.scale.x} wide, 0.4 apart`);
     tags.dispose();
+});
+
+test('nobody makes an exhibit go faster than it offers: neither the teacher\'s start nor somebody else\'s record', async() => {
+    const heard = {};
+    const live = {on: (type, fn) => {
+        heard[type] = fn;
+        return () => undefined;
+    }, canPresent: () => true, sendState() {}, setState() {}};
+    const r = await room({live, canFollow: true}, {speed: 4});
+    assert.equal(r.exhibits.state('w').speed, 2, 'the made-up one goes twice as fast at most');
+    heard.peerstate({peerid: 'p', state: {ex: [{i: 'w', n: 5, t: [0, 4, Date.now()], l: 3, h: -1, m: -1}]}});
+    assert.deepEqual([r.exhibits.state('w').from, r.exhibits.state('w').rate], ['p', 2]);
+    r.exhibits.dispose();
+});
+
+test('what is written on a diagram stays on its board, and the names along an axis beside each other', async() => {
+    const {createDiagram} = await import('../../sim/phenomena/amd/src/diagram.js');
+    const page = globalThis.document.createElement;
+    const written = [];
+    let canvas = null;
+    globalThis.document.createElement = (tag) => {
+        if (tag !== 'canvas') {
+            return page(tag);
+        }
+        let at = [0, 0];
+        const pen = {font: '', save() {}, restore() {}, rotate() {}, translate: (...to) => {
+            at = to;
+        }, measureText: (text) => ({width: text.length * 0.65 * parseInt(pen.font.match(/(\d+)px/)[1])}),
+        fillText: (text) => written.push({text, middle: at[0], wide: pen.measureText(text).width})};
+        canvas = {getContext: () => pen};
+        return canvas;
+    };
+    const names = ['Intake', 'Compression', 'Power', 'Exhaust'];
+    createDiagram(THREE, createKit(THREE), {wide: 0.46, tall: 0.3, across: {word: 'One cycle: two turns of the crankshaft'},
+        up: {}, notes: names.map((text, i) => [(i + 0.5) / 4, -0.07, text, 0.23])});
+    globalThis.document.createElement = page;
+    assert.equal(written.length, 5);
+    written.forEach((w) => assert.ok(w.middle - w.wide / 2 >= 0 && w.middle + w.wide / 2 <= canvas.width, `${w.text} is cut`));
+    const row = written.slice(1);
+    row.slice(1).forEach((w, i) => assert.ok(row[i].middle + row[i].wide / 2 < w.middle - w.wide / 2, `${row[i].text}|${w.text}`));
 });

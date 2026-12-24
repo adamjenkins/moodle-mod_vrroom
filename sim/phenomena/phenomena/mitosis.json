@@ -1,0 +1,36 @@
+{
+  "size": [1.6, 1.85, 1.1],
+  "params": [
+    {"id": "all", "min": 0, "max": 1, "step": 1, "default": 1, "unit": "", "names": 2},
+    {"id": "follow", "min": 0, "max": 1, "step": 1, "default": 0, "unit": "", "names": 2}
+  ],
+  "outputs": [
+    {"id": "phase", "unit": "", "names": 7},
+    {"id": "when", "unit": "", "names": 5},
+    {"id": "count", "unit": ""},
+    {"id": "chromatids", "unit": ""},
+    {"id": "each", "unit": "", "optional": true},
+    {"id": "envelope", "unit": "", "names": 5},
+    {"id": "cell", "unit": "", "names": 3},
+    {"id": "poles", "unit": "µm"},
+    {"id": "pair", "unit": "µm", "optional": true},
+    {"id": "drawn", "unit": ""},
+    {"id": "held", "unit": ""},
+    {"id": "faster", "unit": "×"}
+  ],
+  "moments": ["g2", "prophase", "breakdown", "attached", "facing", "plate", "anaphase", "apart", "furrow", "nuclei", "twocells"],
+  "stages": ["g2", "prophase", "breakdown", "plate", "anaphase", "nuclei", "twocells"],
+  "layers": [{"id": "cell"}, {"id": "nucleus"}, {"id": "chromosomes"}, {"id": "spindle"}, {"id": "others"}],
+  "parts": [
+    {"id": "membrane", "layer": "cell"},
+    {"id": "ring", "layer": "cell"},
+    {"id": "envelope", "layer": "nucleus"},
+    {"id": "nucleolus", "layer": "nucleus"},
+    {"id": "chromosomes", "layer": "chromosomes"},
+    {"id": "kinetochores", "layer": "chromosomes"},
+    {"id": "centrosomes", "layer": "spindle"},
+    {"id": "fibres", "layer": "spindle"},
+    {"id": "overlap", "layer": "others"},
+    {"id": "astral", "layer": "others"}
+  ]
+}

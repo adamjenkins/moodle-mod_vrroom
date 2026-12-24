@@ -221,3 +221,27 @@ test('a spring reaches from the head to its valve\'s top, and is shorter while t
     assert.ok(long(467.5) > 10);
     one.scene.dispose();
 });
+
+test('the engine that is not open lets nothing of its inside be seen from the front, back or above', async() => {
+    const {THREE, scene: {nodes}} = await built('engine');
+    Object.values(nodes).forEach((n) => n.updateWorldMatrix(true, true));
+    const casing = new THREE.Box3().setFromObject(nodes.block);
+    const [middle, size] = [casing.getCenter(new THREE.Vector3()), casing.getSize(new THREE.Vector3())];
+    const ray = new THREE.Raycaster();
+    const leaks = [];
+    for (let i = 1; i < 60; i++) {
+        for (let k = 1; k < 40; k++) {
+            // From before it and a little above, as one stands: at a place inside, at the crankcase's height.
+            const to = new THREE.Vector3(casing.min.x + size.x * i / 60, casing.min.y + size.y * 0.95 * k / 40, middle.z);
+            [1, -1].forEach((side) => {
+                const from = new THREE.Vector3(to.x, to.y + 0.7, middle.z + side * 2);
+                ray.set(from, to.clone().sub(from).normalize());
+                ray.far = from.distanceTo(to);
+                if (!ray.intersectObjects([nodes.block, nodes.head], true).length) {
+                    leaks.push([to.x, to.y, side].map((v) => Math.round(v * 100) / 100));
+                }
+            });
+        }
+    }
+    assert.deepEqual(leaks.slice(0, 5), []);
+});

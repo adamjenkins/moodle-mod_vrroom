@@ -124,6 +124,8 @@ const casing = (shape) => {
     // A plate that lies: its outline from above, its thickness down from `top`.
     const slab = (top, thick, holes) => shape.plate(outline, thick, {holes, at: [0, top, 0], turn: flat});
     const pan = [[-82, foot], [-82, -84], [82, -84], [82, foot], [72, foot], [72, -74], [-72, -74], [-72, foot]];
+    // The crankcase is wider than the cylinders: a deck shuts it beside them, and leaves the rods their way.
+    const deck = {holes: [[[-178, -50], [-178, 50], [178, 50], [178, -50]]], at: [0, foot + 3, 0], turn: flat};
     const end = [[-82, foot], [-82, -84], [82, -84], [82, foot]];
     // Walls between the cylinders carry the crankshaft's middle bearings (F23); a little inside the block's own faces.
     const wall = [[-80, foot + 2], [-80, -82], [80, -82], [80, foot + 2]];
@@ -134,6 +136,7 @@ const casing = (shape) => {
     dome[12][1] = 0;
     return {
         block: [slab(DECK, DECK - foot, bores),
+            shape.plate([[1 - HALF, -83], [HALF - 1, -83], [HALF - 1, 83], [1 - HALF, 83]], 9, deck),
             shape.plate(pan, 2 * HALF - 20, {at: [-HALF + 10, 0, 0], turn: ALONG}),
             ...[-90, 0, 90].map((x) => shape.plate(wall, 14, {holes: [circle(26).reverse()], at: [x - 7, 0, 0], turn: ALONG})),
             ...[-HALF, HALF - 10].map((x) => shape.plate(end, 10, {holes: [circle(26).reverse()], at: [x, 0, 0], turn: ALONG}))],
@@ -320,12 +323,12 @@ export const create = (THREE, {parent, kit, words}) => {
 
     // The pressure in the cylinder one follows, over its cycle with the top in the middle.
     const cycle = (a) => (a + 360) % 720 / 720;
-    const board = createDiagram(THREE, kit, {wide: 0.46, tall: 0.3, across: {word: words.angle, marks: []},
+    const board = createDiagram(THREE, kit, {wide: 0.54, tall: 0.3, across: {word: words.angle, marks: []},
         up: {word: words.pressure, marks: [0, 10, 20].map((bar) => [bar / MOST, String(bar)])},
-        notes: ['intake', 'compression', 'power', 'exhaust'].map((id, i) => [(i + 0.5) / 4, -0.07, words[id]])});
+        notes: ['intake', 'compression', 'power', 'exhaust'].map((id, i) => [(i + 0.5) / 4, -0.07, words[id], 0.23])});
     board.curve(Array.from({length: 241}, (_, i) => [i / 240, pressure((i * 3 + 360) % 720) / MOST]));
     nodes.pressurecurve = new THREE.Group();
-    nodes.pressurecurve.position.set(0.7, 1.12, 0);
+    nodes.pressurecurve.position.set(0.66, 1.12, 0);
     nodes.pressurecurve.add(board.group);
     parent.add(nodes.pressurecurve);
 

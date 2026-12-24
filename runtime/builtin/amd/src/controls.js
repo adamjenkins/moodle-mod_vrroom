@@ -216,6 +216,9 @@ const PATH_AHEAD = 1.2;
 /** @var {number} Time constant (s) of the view turning to follow a route (about 0.4 s for most of a turn). */
 const FACE_EASE = 0.15;
 
+/** @var {number} A walk to an exhibit shorter than this (m) keeps it in view, instead of looking where it goes. */
+const STEP_ASIDE = 2;
+
 /** @var {number} Seconds of the move into a seat or out of it. */
 const SIT_TIME = 0.6;
 
@@ -1917,23 +1920,34 @@ export const attach = (camera, canvas, options = {}) => {
     };
 
     /**
+     * Where to look to have a point in the middle.
+     *
+     * @param {Object} point THREE.Vector3 (tilt: also looked at up or down, so all of an exhibit is in view).
+     * @returns {Object|null} {delta: the turn there, tilt: the pitch, or null to keep it}; null when standing at it
+     */
+    const lookTo = (point) => {
+        const dx = point.x - position.x;
+        const dz = point.z - position.z;
+        if (Math.hypot(dx, dz) < 0.05) {
+            return null;
+        }
+        // Yaw θ looks toward (−sin θ, 0, −cos θ).
+        const delta = Math.atan2(-dx, -dz) - yaw;
+        return {delta: Math.atan2(Math.sin(delta), Math.cos(delta)), tilt: point.tilt && !locky
+            ? Math.max(-pitchlimit, Math.min(pitchlimit, Math.atan2(point.y - (position.y + eye), Math.hypot(dx, dz)))) : null};
+    };
+
+    /**
      * Start the turn towards a point (at once under prefers-reduced-motion).
      *
      * @param {Object} point THREE.Vector3.
      */
     const faceTowards = (point) => {
-        const dx = point.x - position.x;
-        const dz = point.z - position.z;
-        if (Math.hypot(dx, dz) < 0.05) {
+        const look = lookTo(point);
+        if (!look) {
             return;
         }
-        // Yaw θ looks toward (−sin θ, 0, −cos θ).
-        const want = Math.atan2(-dx, -dz);
-        let delta = want - yaw;
-        delta = Math.atan2(Math.sin(delta), Math.cos(delta));
-        // A point marked tilt (an exhibit's middle) is also looked at up or down, so all of it is in view.
-        const tilt = point.tilt && !locky
-            ? Math.max(-pitchlimit, Math.min(pitchlimit, Math.atan2(point.y - (position.y + eye), Math.hypot(dx, dz)))) : null;
+        const {delta, tilt} = look;
         if (reducedMotion()) {
             yaw += delta;
             pitch = tilt === null ? pitch : tilt;
@@ -2051,6 +2065,17 @@ export const attach = (camera, canvas, options = {}) => {
         if (!route || route.userlook || motion.on) {
             return;
         }
+        const k = reducedMotion() ? 1 : 1 - Math.exp(-step / FACE_EASE);
+        // A step or two to stand better before an exhibit: it is looked at all the way.
+        if (route.face && route.face.tilt && route.length < STEP_ASIDE) {
+            const look = lookTo(route.face);
+            if (look) {
+                turning = null;
+                yaw += look.delta * k;
+                pitch += look.tilt === null ? 0 : (look.tilt - pitch) * k;
+            }
+            return;
+        }
         // The point PATH_AHEAD metres further along the path from here.
         let left = PATH_AHEAD;
         let from = {x: position.x, z: position.z};
@@ -2073,7 +2098,6 @@ export const attach = (camera, canvas, options = {}) => {
         const want = Math.atan2(-(target.x - position.x), -(target.z - position.z));
         let delta = want - yaw;
         delta = Math.atan2(Math.sin(delta), Math.cos(delta));
-        const k = reducedMotion() ? 1 : 1 - Math.exp(-step / FACE_EASE);
         turning = null;
         yaw += delta * k;
         pitch += (0 - pitch) * k;

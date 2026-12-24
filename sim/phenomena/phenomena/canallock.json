@@ -1,0 +1,48 @@
+{
+  "size": [2.7, 1.6, 0.6],
+  "params": [
+    {"id": "way", "min": 0, "max": 1, "step": 1, "default": 0, "unit": "", "names": 2},
+    {"id": "rise", "min": 1.8, "max": 3.6, "step": 0.1, "default": 2.4, "unit": "m"},
+    {"id": "opening", "min": 0.1, "max": 0.6, "step": 0.05, "default": 0.3, "unit": "m²"},
+    {"id": "byhand", "min": 0, "max": 1, "step": 1, "default": 0, "unit": "", "names": 2},
+    {"id": "toppaddles", "min": 0, "max": 1, "step": 1, "default": 0, "unit": "", "names": 2},
+    {"id": "gatepaddles", "min": 0, "max": 1, "step": 1, "default": 0, "unit": "", "names": 2},
+    {"id": "topgate", "min": 0, "max": 1, "step": 1, "default": 0, "unit": "", "names": 2},
+    {"id": "bottompaddles", "min": 0, "max": 1, "step": 1, "default": 0, "unit": "", "names": 2},
+    {"id": "bottomgates", "min": 0, "max": 1, "step": 1, "default": 0, "unit": "", "names": 2}
+  ],
+  "outputs": [
+    {"id": "doing", "unit": "", "names": 9},
+    {"id": "level", "unit": "m"},
+    {"id": "above", "unit": "m"},
+    {"id": "flow", "unit": "m³/s"},
+    {"id": "toppaddles", "unit": "", "names": 2},
+    {"id": "gatepaddles", "unit": "", "names": 3},
+    {"id": "topgate", "unit": "", "names": 3},
+    {"id": "bottompaddles", "unit": "", "names": 2},
+    {"id": "bottomgates", "unit": "", "names": 3},
+    {"id": "cill", "unit": "", "names": 2},
+    {"id": "time", "optional": true, "unit": "s"},
+    {"id": "water", "unit": "m³"},
+    {"id": "faster", "unit": "×"}
+  ],
+  "moments": ["enters", "shut", "paddles", "covered", "cill", "level", "opens", "leaves", "after", "empty", "full"],
+  "layers": [{"id": "ground"}, {"id": "water"}, {"id": "gates"}, {"id": "paddles"}, {"id": "boat"}, {"id": "flow"}],
+  "parts": [
+    {"id": "ground", "layer": "ground"},
+    {"id": "cill", "layer": "ground"},
+    {"id": "marker", "layer": "ground"},
+    {"id": "culvert", "layer": "ground"},
+    {"id": "upper", "layer": "water"},
+    {"id": "chamber", "layer": "water"},
+    {"id": "lower", "layer": "water"},
+    {"id": "topgate", "layer": "gates"},
+    {"id": "bottomgates", "layer": "gates"},
+    {"id": "beams", "layer": "gates"},
+    {"id": "toppaddles", "layer": "paddles"},
+    {"id": "gatepaddles", "layer": "paddles"},
+    {"id": "bottompaddles", "layer": "paddles"},
+    {"id": "boat", "layer": "boat"},
+    {"id": "flow", "layer": "flow"}
+  ]
+}

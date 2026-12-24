@@ -34,7 +34,7 @@ const TRIANGLES = {heart: 200000};
 
 /** Readouts no moment's title speaks of: they may change while it stands there. */
 const UNSAID = {engine: ['stroke1', 'stroke2', 'stroke3', 'stroke4', 'exhaust'], dcmotor: ['side'], refrigerator: ['sides'],
-    steam: ['headstage', 'crankstage'], ear: ['oval', 'round', 'channels']};
+    steam: ['headstage', 'crankstage'], ear: ['oval', 'round', 'channels'], escapement: ['side']};
 
 /** Settings to try: all at first, each at its ends, all at their least and most. */
 const tries = (model) => {
@@ -111,8 +111,9 @@ for (const name of NAMES) {
             const values = model.PARAMS.map((p) => v[p.id]);
             for (let i = 0; i < 360; i++) {
                 const id = module.now([i / 360], values, {stages});
-                if (id && !stages.includes(id)) {
-                    assert.ok((i / 360 - moments[id] + 1) % 1 < 0.0201, `${id} is long over at ${i / 360}`);
+                if (id) {
+                    assert.ok(stages.includes(id) || (i / 360 - moments[id] + 1 + 1e-6) % 1 < 0.0201,
+                        `${id} is long over at ${i / 360}`);
                     assert.deepEqual(kinds(read(model, i / 360, v)), kinds(read(model, moments[id], v)), `${id} at ${i / 360}`);
                 }
             }

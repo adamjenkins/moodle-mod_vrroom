@@ -1,0 +1,39 @@
+{
+  "size": [2.2, 1.75, 0.85],
+  "params": [
+    {"id": "speed", "min": 2000, "max": 4000, "step": 500, "default": 3000, "unit": "rev/min"}
+  ],
+  "outputs": [
+    {"id": "does", "unit": "", "names": 11},
+    {"id": "volume", "unit": "cm³"},
+    {"id": "exhaust", "unit": "", "names": 2},
+    {"id": "intake", "unit": "", "names": 3},
+    {"id": "shaft", "unit": "°"},
+    {"id": "rotor", "unit": "°"},
+    {"id": "rotorspeed", "unit": "rev/min"},
+    {"id": "slower", "unit": "×"}
+  ],
+  "moments": ["top", "half", "burnt", "exhaust", "large", "small", "intake", "exhaustshuts", "full", "intakeshuts", "spark"],
+  "layers": [
+    {"id": "housing", "xray": true},
+    {"id": "works"},
+    {"id": "gears"},
+    {"id": "gas"},
+    {"id": "diagram"}
+  ],
+  "parts": [
+    {"id": "housing", "layer": "housing"},
+    {"id": "sidewall", "layer": "housing"},
+    {"id": "intake", "layer": "housing"},
+    {"id": "exhaust", "layer": "housing"},
+    {"id": "plugs", "layer": "works"},
+    {"id": "rotor", "layer": "works"},
+    {"id": "seals", "layer": "works"},
+    {"id": "shaft", "layer": "works"},
+    {"id": "ringgear", "layer": "gears"},
+    {"id": "fixedgear", "layer": "gears"},
+    {"id": "gas", "layer": "gas"},
+    {"id": "chart", "layer": "diagram"}
+  ],
+  "words": ["volume", "angle", "exhaust", "intake", "burning", "fresh", "burnt", "marked"]
+}
