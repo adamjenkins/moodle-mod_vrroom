@@ -59,8 +59,13 @@ const HALF = 6.5;
 export const SEA = 9;
 export const COAST = 145;
 
-/** @var {number} How far the ground is shown to move at the edge (km): 3 m, a thousand times too far; at the coast a third. */
-export const HEAVE = 3;
+/** @var {number} How many times too far the ground is shown to move, and the wave too high. */
+export const TIMES = 1500;
+
+/** @var {number} How far the ground moves for 8 m of slip (m): at the edge, at the coast; and that as it is drawn (km). */
+const MOVES = [1.8, 0.8];
+const SAVED = 8;
+export const HEAVE = MOVES[0] * TIMES / 1000;
 
 /** @var {number} How long the plates were locked (years, an example), how long the slip takes, how long it is shown (minutes). */
 const LOCKED = 100;
@@ -76,9 +81,12 @@ const MINUTES = 15;
 const SLIP = YEARS / (YEARS + MINUTES);
 const SINKS = 0.96;
 
+/** @var {number} How much too early something counts as come: the room rounds a moment to a millionth of the turn. */
+const NEAR = 1e-5;
+
 export const PARAMS = [
     {id: 'story', min: 0, max: 1, step: 1, start: 0},
-    {id: 'view', min: 0, max: 1, step: 1, start: 0},
+    {id: 'view', min: 0, max: 1, step: 1, start: 1},
     {id: 'speed', min: 2, max: 10, step: 1, start: 8},
 ];
 
@@ -91,12 +99,14 @@ export const PARAMS = [
 export const offers = (v) => (v.story ? ['story', 'view', 'speed'] : ['story', 'speed']);
 
 /**
- * Which readouts count: each story has its own clock.
+ * Which readouts count: each story has its own clock, and the minutes only run from the slip on.
  *
  * @param {Object} v
+ * @param {number} [turn] Without it: all that may count.
  * @returns {string[]}
  */
-export const shows = (v) => (v.story ? ['stage', 'locked', 'saved', 'minutes'] : ['stage', 'depth', 'dip', 'age']);
+export const shows = (v, turn = SLIP) => (v.story
+    ? ['stage', 'locked', 'saved', ...(turn % 1 >= SLIP - NEAR ? ['minutes'] : [])] : ['stage', 'depth', 'dip', 'age']);
 
 /** @var {number} Where the bend ends (x), and how long it is (km). */
 const BENT = BEND * (Math.sin(LAST * RAD) - Math.sin(FIRST * RAD));
@@ -219,10 +229,22 @@ const hump = (x, middle, wide) => Math.exp(-Math.pow((x - middle) / wide, 2));
  * How far the ground is up (km, as it is drawn).
  *
  * @param {number} x km from the trench
- * @param {Object} s {strain (0: at rest, 1: a hundred years locked)}
+ * @param {Object} s {strain (0: at rest, 1: 8 m of slip saved up)}
  * @returns {number}
  */
-export const lift = (x, s) => HEAVE * s.strain * (hump(x, 150, 22) / 3 - hump(x, 42, 28) * Math.min(1, Math.max(0, x) / 12));
+export const lift = (x, s) => HEAVE * s.strain * (hump(x, 150, 22) * MOVES[1] / MOVES[0]
+    - hump(x, 42, 28) * Math.min(1, Math.max(0, x) / 12));
+
+/** @var {number} How far from the shore, on both sides, the wave sinks to nothing (km). A design choice. */
+const RUNSOUT = 5;
+
+/**
+ * How deep the sea is.
+ *
+ * @param {number} x km from the trench
+ * @returns {number} km
+ */
+const depth = (x) => Math.max(0.05, SEA + Math.min(ground(x), slabTop(x)));
 
 /** @var {Object[]|null} How long a wave takes from the trench (minutes, less than 0 to the left): {x, t}. */
 let times = null;
@@ -234,7 +256,7 @@ let times = null;
  */
 const table = () => {
     if (!times) {
-        const minutes = (x) => 1000 / Math.sqrt(9.81 * 1000 * Math.max(0.05, SEA + Math.min(ground(x), slabTop(x)))) / 60;
+        const minutes = (x) => 1000 / Math.sqrt(9.81 * 1000 * depth(x)) / 60;
         times = [{x: 0, t: 0}];
         for (let x = 0; x > -700; x--) {
             times.unshift({x: x - 1, t: times[0].t - minutes(x - 0.5)});
@@ -256,24 +278,32 @@ const between = (list, from, to, value) => {
 };
 
 /**
- * How high the sea is over its level (km, as it is drawn: a thousand times too high). It starts as the floor's own movement and
- * splits in two halves; each goes as fast as the water is deep.
+ * How high the sea is over its level (km, as it is drawn: TIMES too high). It starts as the floor's own movement and splits in
+ * two halves; each goes as fast as the water is deep, and grows as the fourth root of the depth it comes from over the depth
+ * where it is (Green's law), at most to twice its height. At the shore it runs up a little and sinks to nothing.
  *
  * @param {number} x km from the trench
  * @param {number} minutes since the slip began
+ * @param {number} [strain] What was saved up before (1: 8 m of slip).
  * @returns {number}
  */
-export const wave = (x, minutes) => {
+export const wave = (x, minutes, strain = 1) => {
     const way = table();
     const [first, last] = [way[0], way[way.length - 1]];
-    if (minutes <= 0 || x > COAST) {
+    if (minutes <= 0 || x >= COAST + RUNSOUT) {
         return 0;
     }
-    const here = between(way, 'x', 't', x);
+    const here = between(way, 'x', 't', Math.min(x, COAST));
     const up = Math.min(1, minutes / RUPTURE);
-    return [-1, 1].reduce((sum, to) => {
+    const runs = Math.min(1, (COAST + RUNSOUT - x) / (2 * RUNSOUT));
+    return runs * [-1, 1].reduce((sum, to) => {
         const t = here + to * Math.max(0, minutes - RUPTURE / 2);
-        return t < first.t || t > last.t ? sum : sum - lift(between(way, 't', 'x', t), {strain: 1}) * up / 2;
+        if (t < first.t || t > last.t) {
+            return sum;
+        }
+        const from = between(way, 't', 'x', t);
+        const grows = Math.min(2, Math.pow(depth(from) / depth(Math.min(x, COAST)), 0.25));
+        return sum - lift(from, {strain: strain}) * grows * up / 2;
     }, 0);
 };
 
@@ -309,12 +339,15 @@ const ERUPTS = 8;
 const AGAIN = 5;
 const BURST = 2.4;
 
+/** @var {number} In the story of the earthquake water and magma stand still, as they are after so many seconds. */
+const STILL = 3;
+
+/** @var {number[]} Minutes after the slip: the first wave comes to the coast; it is over there. */
+const COMES = [13.5, 17];
+
 /** @var {number} How deep the parcel is when rock above begins to melt, and at the earthquake inside the plate (km). */
 const MELTS = 100;
 const INSIDE = [220, 238];
-
-/** @var {number} How much too early something counts as come: the room rounds a moment to a millionth of the turn. */
-const NEAR = 1e-5;
 
 /**
  * How long the long story takes. The plate's speed sets it, so that its clock runs alike at every speed.
@@ -332,7 +365,7 @@ export const rate = (v) => 1 / lasts(v);
 export const moments = (v) => {
     if (v.story) {
         const after = (minutes) => SLIP + (1 - SLIP) * minutes / AFTER;
-        return {locked: SLIP * 0.9, slips: after(1.6), wave: after(8), after: after(27)};
+        return {locked: SLIP * 0.9, slips: after(1.6), wave: after(5), arrives: after(14.5), after: after(25)};
     }
     const melting = (seconds) => shareAt(pathTo(MELTS)) + seconds / lasts(v);
     return {
@@ -359,13 +392,14 @@ export const state = (turn, v) => {
     return {
         share: share, quake: quake, view: quake ? v.view : 0, path: path, parcel: parcel, years: path * 1e5 / v.speed,
         // The earthquake: how many years the plates were locked; how much slip is saved up (m);
-        // minutes since it began; what the ground has of its strain.
+        // minutes since it began; what the ground has of its strain, and what it had just before the slip.
         locked: years, saved: quake ? years * v.speed / 100 * (1 - slipped) : null, minutes: minutes,
-        strain: quake ? years / LOCKED * (1 - slipped) : 0, slipping: minutes !== null && minutes < RUPTURE,
+        strain: quake ? years * v.speed / 100 / SAVED * (1 - slipped) : 0,
+        sprung: v.speed * LOCKED / 100 / SAVED, slipping: minutes !== null && minutes < RUPTURE,
         // What the water sets going, 0 to 1 each.
         water: quake ? 1 : grown(parcel.z, ...WATER), melt: grown(since, 0, INCRUST - 0.6),
         risen: grown(since, INCRUST - 1.5, INCRUST + 1),
-        stored: grown(since, INCRUST, ERUPTS - 1), seconds: share * lasts(v),
+        stored: grown(since, INCRUST, ERUPTS - 1), seconds: quake ? STILL : share * lasts(v),
         since: since, erupting: !quake && since >= ERUPTS - NEAR * lasts(v) && (since - ERUPTS) % AGAIN < BURST,
         inside: !quake && parcel.z >= INSIDE[0] && parcel.z < INSIDE[1],
         mantle: 'solid',
@@ -373,11 +407,12 @@ export const state = (turn, v) => {
 };
 
 /** @var {string[]} What happens now, by its number. */
-export const STAGES = ['trench', 'water', 'melting', 'crust', 'erupts', 'inside', 'locked', 'slips', 'wave'];
+export const STAGES = ['trench', 'water', 'melting', 'crust', 'erupts', 'inside', 'locked', 'slips', 'wave',
+    'arrives', 'after'];
 
 const stageOf = (s) => {
     if (s.quake) {
-        return s.minutes === null ? 6 : 7 + Number(!s.slipping);
+        return s.minutes === null ? 6 : 7 + Number(!s.slipping) + COMES.filter((at) => s.minutes >= at - 0.001).length;
     }
     if (s.inside) {
         return 5;

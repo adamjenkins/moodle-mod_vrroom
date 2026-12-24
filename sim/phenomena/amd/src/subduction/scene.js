@@ -42,20 +42,21 @@ const BIGGER = 3;
 
 const COLOURS = {ocean: 0x3f4a52, slab: 0x6f8088, crust: 0xc2a680, plate: 0x9a8a72, wedge: 0x8c5a44, below: 0x855646,
     sediment: 0xd9c79a, water: 0x3f86b5, land: 0x7d8a5c, seabed: 0x9c8d70, tick: 0xaeb9be, parcel: 0xf06bd6,
-    locked: 0xe23b2e, slips: 0xfff176, drop: 0x7fd3ff, melt: 0xff8a1f, magma: 0xf0591e, contact: 0xffe14d,
+    locked: 0xe23b2e, slips: 0xfff176, drop: 0x7fd3ff, melt: 0xff8a1f, magma: 0xf0591e, contact: 0xffe14d, level: 0x0f4f86,
     deep: 0xf4f6f8, own: 0x1c2126, cone: 0x6e645c, puff: 0xb3aeaa, arrow: 0xf4f6f8, stand: 0x3b4148};
 
 /** @var {string[][]} The names at each stage: what one should look at; more at once would lie over each other. */
 const NAMES = [['oceanplate', 'overplate', 'mantle', 'trench', 'sea', 'parcel'], ['water', 'parcel', 'mantle'],
     ['melt', 'water', 'parcel'], ['magma', 'melt'], ['volcanoes', 'magma'], ['quakes', 'parcel'],
-    ['contact', 'push', 'trench', 'sea'], ['contact', 'push', 'before'], ['sea', 'before']];
+    ['contact', 'push', 'heave', 'ago', 'trench'], ['contact', 'push', 'heave', 'before'], ['sea', 'before'], ['sea', 'before'],
+    ['sea', 'before']];
 
 /** @var {number[]} Where a name is that isn't said now (m): with the end of its line far below the floor. */
 const AWAY = [0, -60, 0];
 
 /** @var {string[]} The parts. */
 const PARTS = ['oceanplate', 'oceancrust', 'overplate', 'mantle', 'trench', 'sediment', 'sea', 'contact', 'parcel', 'water', 'melt',
-    'magma', 'volcanoes', 'quakes', 'motion', 'push', 'before'];
+    'magma', 'volcanoes', 'quakes', 'motion', 'push', 'heave', 'ago', 'before'];
 
 const mix = (a, b, t) => a + (b - a) * t;
 
@@ -146,19 +147,25 @@ export const create = (THREE, {parent, kit, words = {}}) => {
         const seaFront = strip(waves, paint(COLOURS.water, wet), [0, 0, 1]);
         const seaTop = strip(waves, paint(COLOURS.water, wet), [0, 1, 0]);
         const seaEnd = strip(2, paint(COLOURS.water, wet), [-1, 0, 0]);
-        g.sea.add(seaFront, seaTop, seaEnd);
+        // The sea's level at the cut, as a line: so one sees the wave.
+        const seaLine = strip(waves, paint(COLOURS.level, shine), [0, 0, 1]);
+        g.sea.add(seaFront, seaTop, seaEnd, seaLine);
         // The bottom of the trench as a line across the block, and a thin wedge of scraped-off sediment.
         g.trench.add(plain(mesh(shape.box(0.007, 0.004, FACE - BACK, [at(0, 0)[0], LEVEL + 0.002, (FACE + BACK) / 2]),
             paint(COLOURS.own))));
         const heap = strip(15, paint(COLOURS.sediment, flat), [0, 0, 1]);
         g.sediment.add(heap);
-        // Where the ground was just before the slip.
-        const ghost = strip(steps, paint(COLOURS.arrow, shine), [0, 0, 1], 3);
-        along.forEach((x, i) => {
-            const y = top(x, {strain: 1});
-            ghost.pair(i, at(x, y, 0.004), at(x, y - 0.0032 / m, 0.004));
-        });
-        g.before.add(ghost);
+        // Where the ground was, as a dashed line: when the plates locked, and just before the slip.
+        const ghost = (node) => {
+            const made = strip(steps, paint(COLOURS.arrow, shine), [0, 0, 1], 3);
+            node.add(made);
+            return (strain) => along.forEach((x, i) => {
+                const y = top(x, {strain: strain});
+                made.pair(i, at(x, y, 0.004), at(x, y - 0.0032 / m, 0.004));
+            });
+        };
+        const [ago, before] = [ghost(g.ago), ghost(g.before)];
+        ago(0);
 
         // Marks on the sinking crust, evenly spaced along the whole way, so that one sees it move; and the parcel one follows.
         const way = pathTo(BOTTOM);
@@ -232,6 +239,15 @@ export const create = (THREE, {parent, kit, words = {}}) => {
         const [from, to] = [inSlab(deep, 45), inSlab(deep + long, 45)];
         second.set(at(from.x, from.z, 0.012), at(to.x, to.z, 0.012));
         g.push.add(push);
+        // Up or down, at the edge and at the coast: in the rock under the ground. How long they are means nothing.
+        const upright = [['edge', 36, -1], ['coast', 150, 1]].map(([id, x, way]) => {
+            const one = arrow(white, 0.006);
+            one.traverse(plain);
+            one.userData.at = id;
+            g.heave.add(one);
+            return {one, x, way};
+        });
+        const tall = Math.min(0.055, 9.5 * m);
 
         // What is drawn too big has to say so.
         const sign = words.heave ? kit.plate(words.heave) : null;
@@ -264,15 +280,27 @@ export const create = (THREE, {parent, kit, words = {}}) => {
             }
             over.forEach((x, i) => {
                 const floor = x < 0 ? Math.min(0, slabTop(x)) : top(x, s);
-                const sea = -SEA - (s.minutes === null ? 0 : wave(x, s.minutes));
+                const sea = -SEA - (s.minutes === null ? 0 : wave(x, s.minutes, s.sprung));
                 // Where the land stands out of the sea, its edge is hidden under it.
                 const level = floor > sea ? sea : floor + 0.5;
                 seaFront.pair(i, at(x, Math.max(floor, level), 0.0002), at(x, level, 0.0002));
                 seaTop.pair(i, at(x, level), back(x, level));
+                seaLine.pair(i, at(x, floor > sea ? sea : floor, 0.003), at(x, floor > sea ? sea + 0.004 / m : floor, 0.003));
             });
             seaEnd.pair(0, at(left, Math.min(0, slabTop(left))), at(left, -SEA));
             seaEnd.pair(1, back(left, Math.min(0, slabTop(left))), back(left, -SEA));
             g.before.visible = s.minutes !== null;
+            g.ago.visible = s.quake && s.minutes === null;
+            if (g.before.visible) {
+                before(s.sprung);
+            }
+            g.heave.visible = s.quake && (s.minutes === null || s.slipping);
+            upright.forEach(({one, x, way}) => {
+                one.userData.way = s.slipping ? -way : way;
+                const high = top(x, s) + 0.008 / m;
+                const span = [high + tall / m, high].map((y) => at(x, y, 0.014));
+                one.set(...(one.userData.way > 0 ? span : span.reverse()));
+            });
             g.push.visible = s.quake && (s.minutes === null || s.slipping);
             // Pushed landwards while the plates are locked, back towards the trench in the slip.
             const ends = [58, 58 + long * 0.55].map((x) => at(x, 7, 0.014));
@@ -307,7 +335,9 @@ export const create = (THREE, {parent, kit, words = {}}) => {
                 const {x} = inSlab(pathTo(z));
                 const high = x > 184 ? z - (60 + (x - 185) * 65 / 55) - 9 : 16;
                 const up = (chance(i, 2) + s.seconds * 0.12) % 1 * high;
-                wetdrops.put(i, ...at(x, z - 1.5 - up, 0.003), s.water > 0 && z <= low && inside(x, z) ? 1 : 0);
+                // What doesn't reach the melt gets less and less as it rises, and none is left in the end.
+                wetdrops.put(i, ...at(x, z - 1.5 - up, 0.003),
+                    s.water > 0 && z <= low && inside(x, z) ? (x > 184 ? 1 : 1 - up / high) : 0);
             }
             melted.forEach((q, i) => beads.put(i, ...at(q.x, q.z, 0.004),
                 i < s.melt * melted.length && inside(q.x, q.z) ? 0.7 + 0.6 * chance(i, 4) : 0));
@@ -365,7 +395,9 @@ export const create = (THREE, {parent, kit, words = {}}) => {
                 sea: by(at(s.quake && s.minutes !== null ? swell : (left - 20) / 2, -SEA, -0.1), s.quake ? 0.12 : -0.1, 0.18, 0),
                 contact: by(at(near ? 88 : 70, slabTop(near ? 88 : 70)), -0.21, near ? -0.2 : -0.32),
                 push: by(at(near ? 66 : 84, 7, 0.014), 0.36, near ? -0.08 : -0.1),
-                before: by(at(42, top(42, {strain: 1}), 0.004), near ? -0.3 : -0.42, near ? 0.24 : 0.14, 0.02),
+                before: by(at(42, top(42, {strain: s.sprung}), 0.004), near ? -0.3 : -0.42, near ? 0.24 : 0.14, 0.02),
+                ago: by(at(near ? 75 : 150, top(near ? 75 : 150, rest), 0.004), near ? 0.12 : 0.2, near ? 0.22 : 0.26, 0.02),
+                heave: by(at(150, top(150, s) + 0.03 / m, 0.014), near ? 0.12 : 0.34, near ? -0.2 : 0.06, 0.05),
                 parcel: by(at(x, z, 0.002), -0.1, -0.12, 0.05),
                 water: by(at(174, 80), -0.3, -0.2),
                 melt: by(at(205, 84), 0.3, 0.02),

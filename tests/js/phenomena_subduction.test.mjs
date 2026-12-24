@@ -137,6 +137,8 @@ check('C12', 'two stories, each with its clock', () => {
     });
     assert.deepEqual(model.shows(start), ['stage', 'depth', 'dip', 'age']);
     assert.deepEqual(model.shows(QUAKE), ['stage', 'locked', 'saved', 'minutes']);
+    // While the plates are locked no minutes run, so none are named.
+    turns.forEach((turn) => assert.equal(model.shows(QUAKE, turn).includes('minutes'), model.state(turn, QUAKE).minutes !== null));
     const s = model.measure(model.state(model.moments(QUAKE).locked, QUAKE), QUAKE);
     near(s.saved, s.locked * 0.08, 1e-9, 'saved up');
 });
@@ -172,10 +174,10 @@ check('C15', 'the ground stays changed after the slip', () => {
     const at = model.moments(QUAKE);
     const lift = (turn, x) => model.lift(x, model.state(turn, QUAKE));
     assert.ok(lift(at.locked, 42) < 0 && lift(at.locked, 150) > 0);
-    near(-lift(at.locked, 150) / lift(at.locked, 42), 1 / 3, 0.02);
+    near(-lift(at.locked, 150) / lift(at.locked, 42), 0.8 / 1.8, 0.03);
     [at.wave, at.after, 0.9999].forEach((turn) => {
         assert.ok(lift(turn, 42) - lift(at.locked, 42) > 0.8 * model.HEAVE);
-        assert.ok(lift(turn, 150) - lift(at.locked, 150) < -0.8 * model.HEAVE / 3);
+        assert.ok(lift(turn, 150) - lift(at.locked, 150) < -0.8 * model.HEAVE * 0.8 / 1.8);
         near(lift(turn, 42), lift(at.after, 42), 1e-9);
     });
     // The next hundred years begin where this one ended.
@@ -215,6 +217,67 @@ check('C18', 'earthquakes in the bend near the trench', () => {
     list.forEach((q) => assert.ok(q.z <= 50 && q.z > model.slabTop(q.x)));
 });
 
+check('C19', 'ground and wave go with the slip that was saved up', () => {
+    // 1.8 m up and 0.8 m down for 8 m of slip, drawn 1,500 times too big (km).
+    [[2, 0.45, 0.2], [8, 1.8, 0.8], [10, 2.25, 1]].forEach(([speed, up, down]) => {
+        const v = having({story: 1, speed});
+        const [last, after] = [model.moments(v).locked, model.moments(v).after].map((turn) => model.state(turn, v));
+        assert.ok(last.minutes === null && after.minutes > 20);
+        const most = (from, to) => Math.max(...Array.from({length: to - from}, (_, i) =>
+            Math.abs(model.lift(from + i, after) - model.lift(from + i, last)))) / 1.5 * last.locked / 100;
+        const part = Math.pow(last.locked / 100, 2);
+        near(most(10, 90), up * part, 0.08 * up, `up at ${speed} cm a year`);
+        near(most(130, 180), down * part, 0.08 * down, `down at ${speed} cm a year`);
+        const highest = (minutes, by) => Math.max(...Array.from({length: 200}, (_, i) => model.wave(i / 2, minutes, by)));
+        near(highest(5, speed / 8) / highest(5, 1), speed / 8, 1e-6, 'the wave');
+    });
+    assert.equal(model.TIMES, 1500);
+});
+
+check('C20', 'the wave grows where the water gets shallow, and sinks to nothing on the land', () => {
+    const crest = (minutes) => Math.max(...Array.from({length: 600}, (_, i) => model.wave(60 + i / 7, minutes)));
+    // As the fourth root of the depth it began in over the depth here.
+    const heights = [5, 8, 10, 12].map(crest);
+    heights.slice(1).forEach((h, i) => assert.ok(h > heights[i], `${heights}`));
+    assert.ok(crest(12) / crest(5) > 1.25 && crest(12) / crest(5) < 2);
+    // No step at the shore.
+    for (let minutes = 0; minutes < 30; minutes += 0.25) {
+        for (let x = model.COAST - 12; x < model.COAST + 12; x += 0.5) {
+            assert.ok(Math.abs(model.wave(x, minutes) - model.wave(x + 0.5, minutes)) < 0.6, `at ${x} km after ${minutes} minutes`);
+        }
+        near(model.wave(model.COAST + 8, minutes), 0, 1e-9);
+    }
+    const on = Math.max(...Array.from({length: 120}, (_, i) => model.wave(model.COAST + 2, i / 4)));
+    assert.ok(on > 0.5, `it runs up onto the land: ${on}`);
+});
+
+check('C21', 'what is said of the wave is what one sees', () => {
+    const at = model.moments(QUAKE);
+    const said = (turn) => model.STAGES[model.measure(model.state(turn, QUAKE)).stage];
+    assert.deepEqual([at.wave, at.arrives, at.after].map(said), ['wave', 'arrives', 'after']);
+    // Both halves are in the near view (-45 to 162 km) at the moment "Tsunami".
+    const minutes = model.state(at.wave, QUAKE).minutes;
+    assert.ok(Math.max(...Array.from({length: 40}, (_, i) => model.wave(-42 + i, minutes))) > 0.8);
+    assert.ok(Math.max(...Array.from({length: 40}, (_, i) => model.wave(65 + i, minutes))) > 0.8);
+    // The first wave stands at the shore when it is said to arrive; when none is there any more, none is said to run.
+    assert.ok(model.wave(model.COAST - 3, model.state(at.arrives, QUAKE).minutes) > 1);
+    turns.map((turn) => model.state(turn, QUAKE)).filter((s) => s.minutes !== null).forEach((s) => {
+        const high = Math.max(...Array.from({length: 190}, (_, i) => Math.abs(model.wave(-40 + i, s.minutes))));
+        const stage = model.STAGES[model.measure(s).stage];
+        assert.ok(['slips', 'after'].includes(stage) || high > 0.5, `${stage}, ${s.minutes} minutes: ${high}`);
+    });
+});
+
+check('C22', 'water and magma stand still in the story of the earthquake', () => {
+    const seen = new Set(turns.map((turn) => model.state(turn, QUAKE).seconds));
+    assert.equal(seen.size, 1);
+    assert.ok(new Set(turns.map((turn) => model.state(turn, start).seconds)).size > 900);
+    // It opens in the near view.
+    assert.equal(model.PARAMS.find((p) => p.id === 'view').start, 1);
+    assert.equal(model.state(0, start).view, 0);
+    assert.equal(model.state(0, QUAKE).view, 1);
+});
+
 test('the picture: one scale both ways, the slab where the numbers put it, water and melt over it', async() => {
     const one = await built('subduction');
     const {nodes} = one.scene;
@@ -241,8 +304,30 @@ test('the picture: one scale both ways, the slab where the numbers put it, water
             return top.getY(Array.from({length: top.count / 2}, (_, i) => i * 2).reduce((best, i) =>
                 (Math.abs(top.getX(i) - left - x * km) < Math.abs(top.getX(best) - left - x * km) ? i : best))) / km;
         };
-        near(height(at.after, 42) - height(at.locked, 42), 3, 0.5, 'the edge');
-        near(height(at.after, 150) - height(at.locked, 150), -1, 0.2, 'the coast');
+        near(height(at.after, 42) - height(at.locked, 42), 1.8 * 1.5 * 0.9, 0.35, 'the edge');
+        near(height(at.after, 150) - height(at.locked, 150), -0.8 * 1.5 * 0.9, 0.15, 'the coast');
+    });
+    // Locked: the edge goes down and the coast up; in the slip the other way round; then nothing moves.
+    const quake = model.moments(QUAKE);
+    const ways = (turn) => {
+        one.at(turn, {story: 1});
+        const seen = [];
+        nodes.heave.traverseVisible((o) => o.userData.way && seen.push([o.userData.at, Math.sign(o.userData.way)]));
+        return seen;
+    };
+    assert.deepEqual(ways(quake.locked), [['edge', -1], ['coast', 1]]);
+    assert.deepEqual(ways(quake.slips), [['edge', 1], ['coast', -1]]);
+    assert.deepEqual(ways(quake.after), []);
+    const drawn = (id) => {
+        let any = false;
+        nodes[id].traverseVisible((o) => {
+            any = any || Boolean(o.isMesh);
+        });
+        return any;
+    };
+    [[quake.locked, true, false], [quake.slips, false, true], [quake.after, false, true]].forEach(([turn, ago, before]) => {
+        one.at(turn, {story: 1});
+        assert.deepEqual([drawn('ago'), drawn('before')], [ago, before]);
     });
     const at = model.moments(start);
     const km = 0.0031;
