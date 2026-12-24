@@ -92,11 +92,23 @@ export const lens = (a) => {
     };
 };
 
-/** How far a face lies behind its pole, this far out from the axis. */
-const sag = (h, {radius, conic}) => h * h / (radius * (1 + Math.sqrt(1 - (1 + conic) * h * h / (radius * radius))));
+/**
+ * How far a face lies behind its pole, this far out from the axis.
+ *
+ * @param {number} h How far out, in mm.
+ * @param {Object} face {radius, conic}
+ * @returns {number}
+ */
+const sag = (h, face) => h * h / (face.radius * (1 + Math.sqrt(1 - (1 + face.conic) * h * h / (face.radius * face.radius))));
 
-/** How steep a face is there. */
-const slope = (h, {radius, conic}) => h / (radius * Math.sqrt(1 - (1 + conic) * h * h / (radius * radius)));
+/**
+ * How steep a face is there.
+ *
+ * @param {number} h How far out, in mm.
+ * @param {Object} face {radius, conic}
+ * @returns {number}
+ */
+const slope = (h, face) => h / (face.radius * Math.sqrt(1 - (1 + face.conic) * h * h / (face.radius * face.radius)));
 
 const bezier = (k, a, b, c, d) => (1 - k) ** 3 * a + 3 * (1 - k) ** 2 * k * b + 3 * (1 - k) * k * k * c + k ** 3 * d;
 
@@ -124,7 +136,12 @@ export const outline = (a, steps = 12) => {
         ...rim(b, -slope(FACES, back)).reverse(), ...face(back, -1).reverse()];
 };
 
-/** The four faces light goes through: [radius, index behind it, way to the next]. */
+/**
+ * The four faces light goes through: [radius, index behind it, way to the next].
+ *
+ * @param {number} a Accommodation, in dioptres.
+ * @returns {Array}
+ */
 const faces = (a) => {
     const l = lens(a);
     return [[CORNEA.front, CORNEA.index, CORNEA.thick], [CORNEA.back, AQUEOUS, l.front.at - CORNEA.thick],
@@ -145,7 +162,13 @@ const trace = (through, y, u, n = 1) => through.reduce((ray, [radius, index, way
     return {y: ray.y + way * bent, u: bent, n: index, heights: [...ray.heights, ray.y]};
 }, {y, u, n, heights: []});
 
-/** What some faces do to light together, in dioptres. */
+/**
+ * What some faces do to light together, in dioptres.
+ *
+ * @param {Array} through The faces.
+ * @param {number} n The index light comes from.
+ * @returns {number}
+ */
 const strength = (through, n = 1) => {
     const ray = trace(through, 1, 0, n);
     return -1000 * ray.n * ray.u;
@@ -196,7 +219,12 @@ export const pupil = (light) => {
     return Math.min(8, Math.max(2, wide + (AGE - 28.58) * (0.021323 - 0.0095623 * wide)));
 };
 
-/** How long the eye is, from the front of the cornea to the retina. */
+/**
+ * How long the eye is, from the front of the cornea to the retina.
+ *
+ * @param {number} a Accommodation, in dioptres.
+ * @returns {number}
+ */
 export const long = (a) => lens(a).back.at + VITREOUSLENGTH;
 
 /**
@@ -259,7 +287,7 @@ export const state = (turn, v) => {
 const SHARP = 0.03;
 
 export const measure = (s) => ({
-    object: s.comes <= 0 ? 0 : (s.comes < 1 ? 1 : 2),
+    object: Number(s.comes > 0) + Number(s.comes >= 1),
     muscle: s.a > 0 ? 1 : 0,
     zonules: s.a > 0 ? 1 : 0,
     eyepower: s.optics.power,
@@ -267,5 +295,5 @@ export const measure = (s) => ({
     lenspower: s.optics.lens,
     pupil: s.pupil,
     image: Math.abs(s.optics.behind) < SHARP ? 0 : 1,
-    spot: s.spot.shown ? (s.spot.seen ? 1 : 2) : 0,
+    spot: s.spot.shown ? 2 - Number(s.spot.seen) : 0,
 });

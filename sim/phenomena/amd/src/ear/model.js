@@ -45,7 +45,8 @@ const WIDTH = {tip: 0.5, base: 0.1};
 
 /**
  * The coil the membrane follows, in mm: so many turns, from so far off its axis to so far, and so high.
- * Its turns are the sheet's; how far off the axis it runs is chosen so that it is as long as the membrane and fits in the size measured.
+ * Its turns are the sheet's; how far off the axis it runs is chosen so that it is as long as the membrane and fits in the size
+ * measured.
  */
 const COIL = {turns: 2.6, base: 3.45, tip: 0.8, high: 3};
 
@@ -85,10 +86,20 @@ export const tone = (x) => 165.4 * (Math.pow(10, 2.1 * x) - 0.88);
  */
 export const place = (f) => Math.log10(f / 165.4 + 0.88) / 2.1;
 
-/** That place in mm from the base, along the membrane. */
+/**
+ * That place in mm from the base, along the membrane.
+ *
+ * @param {number} f Hz
+ * @returns {number}
+ */
 export const fromBase = (f) => LENGTH * (1 - place(f));
 
-/** How wide the membrane is at a place, in mm. */
+/**
+ * How wide the membrane is at a place, in mm.
+ *
+ * @param {number} x 0 at the tip, 1 at the base.
+ * @returns {number}
+ */
 export const width = (x) => WIDTH.tip + (WIDTH.base - WIDTH.tip) * x;
 
 /**
@@ -112,23 +123,52 @@ export const turns = () => COIL.turns;
 /** How much the eardrum's size and the lever of the bones would raise the pressure if nothing were lost. */
 export const idealGain = () => AREAS.eardrum / AREAS.footplate * LEVER;
 
-/** How far the wave of a tone has turned on its way from the base, in vibrations. */
+/**
+ * How far the wave of a tone has turned on its way from the base, in vibrations.
+ *
+ * @param {number} x 0 at the tip, 1 at the base.
+ * @param {number} f Hz
+ * @returns {number}
+ */
 export const lag = (x, f) => WAY * Math.pow((1 - x) / (1 - place(f)), 1.5);
 
-/** How high the wave of a tone gets at a place, 1 at its peak. */
+/**
+ * How high the wave of a tone gets at a place, 1 at its peak.
+ *
+ * @param {number} x 0 at the tip, 1 at the base.
+ * @param {number} f Hz
+ * @returns {number}
+ */
 export const height = (x, f) => {
     const past = place(f) - x;
     const grows = Math.max(GROWS.least, Math.min(GROWS.most, GROWS.way * (1 - place(f))));
     return Math.exp(-Math.pow(past / (past > 0 ? DIES : grows), 2));
 };
 
-/** The sound at the eardrum, after so many vibrations: it comes, lasts, and goes; above 0 pushes inward. */
+/**
+ * The sound at the eardrum, after so many vibrations: it comes, lasts, and goes; above 0 pushes inward.
+ *
+ * @param {number} swings
+ * @returns {number}
+ */
 const push = (swings) => smooth(swings) * smooth(SWINGS - 0.5 - swings) * Math.sin(2 * Math.PI * swings);
 
-/** The membrane at a place, after so many vibrations: what the footplate did a while ago. */
+/**
+ * The membrane at a place, after so many vibrations: what the footplate did a while ago.
+ *
+ * @param {number} x 0 at the tip, 1 at the base.
+ * @param {number} f Hz
+ * @param {number} swings
+ * @returns {number}
+ */
 export const wave = (x, f, swings) => height(x, f) * push(swings - lag(x, f));
 
-/** The tones that sound, in Hz. */
+/**
+ * The tones that sound, in Hz.
+ *
+ * @param {Object} v The settings.
+ * @returns {Array}
+ */
 export const sounding = (v) => [TONES[v.tone], ...(v.second ? [TONES[v.second - 1]] : [])];
 
 export const rate = () => 1 / (SWINGS * SECONDS);
@@ -165,14 +205,22 @@ export const state = (turn, v) => {
     };
 };
 
+/**
+ * A window's place in words.
+ *
+ * @param {number} x Above 0 inward.
+ * @returns {number} 0 at rest, 1 inward, 2 outward
+ */
+const moved = (x) => [2, 0, 1][Math.sign(Math.abs(x) < 0.02 ? 0 : x) + 1];
+
 export const measure = (s, v) => ({
     hertz: s.tones[0],
     mm: s.peaks[0].mm,
     hertz2: s.tones[1] || 0,
     mm2: s.peaks[1] ? s.peaks[1].mm : 0,
     period: 1000 / s.tones[0],
-    oval: Math.abs(s.oval) < 0.02 ? 0 : (s.oval > 0 ? 1 : 2),
-    round: Math.abs(s.round) < 0.02 ? 0 : (s.round > 0 ? 1 : 2),
+    oval: moved(s.oval),
+    round: moved(s.round),
     channels: s.bundle.open ? 1 : 0,
     unrolled: v.unrolled,
 });

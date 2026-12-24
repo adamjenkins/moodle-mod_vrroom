@@ -65,10 +65,20 @@ const NAMED = 3;
 const CROSSING = 1.5;
 const MOLECULES = 12;
 
-/** The air of one breath. */
+/**
+ * The air of one breath.
+ *
+ * @param {Object} v The settings.
+ * @returns {number}
+ */
 const breath = (v) => VOLUMES.tidal + (v.depth ? VOLUMES.inspiratory : 0);
 
-/** How long one breath lasts. */
+/**
+ * How long one breath lasts.
+ *
+ * @param {Object} v The settings.
+ * @returns {number}
+ */
 const lasts = (v) => 60 / v.breaths;
 
 /**
@@ -100,10 +110,20 @@ export const blood = (u) => {
     return {oxygen: oxygen.air + (oxygen.arrives - oxygen.air) * left, carbon: carbon.air + (carbon.arrives - carbon.air) * left};
 };
 
-/** What is breathed in a minute, and what of it reaches the alveoli. */
+/**
+ * What is breathed in a minute, and what of it reaches the alveoli.
+ *
+ * @param {Object} v The settings.
+ * @returns {Object}
+ */
 export const minute = (v) => ({all: v.breaths * breath(v), alveoli: v.breaths * (breath(v) - DEAD)});
 
-/** Where a molecule is that goes by itself from the higher to the lower pressure: -1 in the one with more, 1 in the other. */
+/**
+ * Where a molecule is that goes by itself from the higher to the lower pressure: -1 in the one with more, 1 in the other.
+ *
+ * @param {number} phase 0 to 1.
+ * @returns {number}
+ */
 const crosses = (phase) => 2 * phase - 1;
 
 export const rate = (v) => v.breaths / 60;
@@ -143,13 +163,13 @@ export const state = (turn, v) => {
 
 /** Below this a pressure or a flow counts as none. */
 const NONE = 1e-6;
-const sign = (x) => (Math.abs(x) < NONE ? 0 : (x < 0 ? 1 : 2));
+const words = (x) => [1, 0, 2][Math.sign(Math.abs(x) < NONE ? 0 : x) + 1];
 
 export const measure = (s, v) => ({
     volume: s.volume / 1000,
-    air: s.flow > NONE ? 1 : (s.flow < -NONE ? 2 : 0),
+    air: words(-s.flow),
     muscles: s.contracted ? 1 : 0,
-    alveolar: sign(s.alveolar),
+    alveolar: words(s.alveolar),
     diaphragm: s.lower,
     cell: s.cell.oxygen,
     cellcarbon: s.cell.carbon,
