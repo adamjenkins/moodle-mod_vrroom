@@ -227,7 +227,7 @@ test('for somebody who asks for less movement it neither blinks, swings, nods no
         figure.update(t);
         assert.equal(bone(figure, 'eyel').scale.y, 1);
         near(bone(figure, 'tail1').quaternion.w, 1);
-        near(2 * Math.asin(bone(figure, 'jaw').quaternion.x), 0.3 * 0.5);
+        near(2 * Math.asin(bone(figure, 'jaw').quaternion.x), 0.6 * 0.5);
         near(bone(figure, 'head').quaternion.w, 1);
     }
     figure.setTalking(false);

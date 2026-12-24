@@ -62,8 +62,11 @@ const LATE = Object.freeze({pull: 60, calm: 7, most: 0.49, gain: 21});
 /** How far the jaw opens (radians), when the model does not say. */
 const JAW = 0.42;
 
-/** How open the mouth of somebody who speaks is (0 to 1) for a visitor who asks for less movement: it stays so. */
-const AJAR = 0.3;
+/**
+ * How open the mouth of somebody who speaks is (0 to 1) for a visitor who asks for less movement: it stays so. Wide enough to
+ * see: under a muzzle a third of the way does not show.
+ */
+const AJAR = 0.6;
 
 /** The name tag: its size (m) and picture (units), how far above the head, and from how far away it grows, and how much. */
 const TAG = Object.freeze({wide: 0.6, tall: 0.15, units: [256, 64], two: 96, sharp: 2, above: 0.2, near: 3, most: 2.8});
