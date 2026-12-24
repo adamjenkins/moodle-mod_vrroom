@@ -175,6 +175,9 @@ export const MAX_CLIP_SPEED = 10;
 /** @var {number} Longest a turning thing takes to reach its speed, in seconds (graph_validator::MAX_TURN_TIME). */
 export const MAX_TURN_TIME = 10;
 
+/** @var {number} Latest moment an animation stands at for whoever wants less movement, in seconds (graph_validator::MAX_STILL). */
+export const MAX_STILL = 600;
+
 /** @var {number} Longest name of a model's part or animation, in Unicode code points. */
 export const MAX_PART = 100;
 
@@ -214,7 +217,7 @@ export const PROBLEM_KEYS = Object.freeze([
     'graphcheck_dupthreshold', 'graphcheck_frommintomax', 'graphcheck_hidden', 'graphcheck_hints',
     'graphcheck_hintssequence', 'graphcheck_idarray', 'graphcheck_integernonneg', 'graphcheck_integerpositive',
     'graphcheck_itemid', 'graphcheck_meterorvalue', 'graphcheck_meterroom', 'graphcheck_meters', 'graphcheck_minmax',
-    'graphcheck_nonemptyarray', 'graphcheck_notbool', 'graphcheck_notid', 'graphcheck_notnegative',
+    'graphcheck_needsclip', 'graphcheck_nonemptyarray', 'graphcheck_notbool', 'graphcheck_notid', 'graphcheck_notnegative',
     'graphcheck_notobject', 'graphcheck_notspot', 'graphcheck_notstring', 'graphcheck_notunique', 'graphcheck_number',
     'graphcheck_numberfromzero', 'graphcheck_numberornull', 'graphcheck_numberpositive', 'graphcheck_objectives',
     'graphcheck_partorclip', 'graphcheck_passfraction', 'graphcheck_passfractiononly', 'graphcheck_repeat',
@@ -1501,7 +1504,8 @@ class Run {
                 color: str(action.color ?? DEFAULT_LIGHT_COLOR).toLowerCase()});
         } else if (what === 'turn') {
             Object.assign(effect, {target: str(action.object), part: str(action.part), clip: str(action.clip),
-                axis: str(action.axis ?? 'z'), speed: num(action.speed, 0), ...secondsOf(action, 'over')});
+                axis: str(action.axis ?? 'z'), speed: num(action.speed, 0), ...secondsOf(action, 'over')},
+            action.once === true ? {once: true} : {}, isGiven(action.still) ? {still: num(action.still, 0)} : {});
         } else if (what === 'ride') {
             Object.assign(effect, {target: str(action.object), stop: str(action.stop)});
         } else if (what === 'strike') {
@@ -3158,6 +3162,15 @@ const validateTurn = (action, where, errors) => {
         errors.push({key: 'graphcheck_turnspeed', a: {where: `${where}.speed`, max: max}});
     }
     validateSeconds(action, 'over', where, MAX_TURN_TIME, errors);
+    // An animation plays once and then stands, or says where it stands for whoever wants less movement.
+    if (has('once') && !(has('clip') && typeof action.once === 'boolean')) {
+        errors.push({key: has('clip') ? 'graphcheck_notbool' : 'graphcheck_needsclip', a: `${where}.once`});
+    }
+    if (has('still') && !has('clip')) {
+        errors.push({key: 'graphcheck_needsclip', a: `${where}.still`});
+    } else {
+        validateSeconds(action, 'still', where, MAX_STILL, errors);
+    }
 };
 
 /**

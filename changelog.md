@@ -21,6 +21,8 @@ Version 2026122500, with a database change: `vrroom_packages` gains `missing`.
 - Rule actions **Call a lightning strike** and **Let a place draw lightning** (the next strike can go there); tasks and rules can
   wait for a strike on a place. Everybody in a live room sees the same strikes, and the list view says those of the story.
 - The story check warns of a place that names a part of the room's model that is not there or is more than one thing.
+- **A model's animation can play once** and then stand still when a rule starts it, instead of going round and round; for one that
+  goes round, the maker can choose the moment at which it stands for people who want less movement.
 - **A rule can wait up to 30 seconds** before it does something (it was 10).
 - **Ring in the middle** is a choice among the view options in the room's toolbar, off to begin with and remembered for each
   person. The ring in the middle of the picture used to be there always.

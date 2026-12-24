@@ -16,6 +16,7 @@
 /**
  * Things a rule sets turning (the turn action): a part of an object's model, the whole object, or one of the model's own
  * animations. They come up to speed gently, stop where they stand, and hold still for a visitor who wants less motion.
+ * An animation can also play once: it stands at its end then, at once for whoever comes later or wants less motion.
  *
  * What always moves in a room needs no rule: the room's own loop:* animations and its clocks (environment.js).
  *
@@ -112,17 +113,20 @@ export const createTurning = (THREE, options = {}) => {
     const turns = new Map();
 
     /**
-     * Take hold of one of a model's own animations: it goes round and round, forwards or backwards.
+     * Take hold of one of a model's own animations: it goes round and round, forwards or backwards, or is set to a moment.
      *
      * @param {Object} object The object drawn.
      * @param {Object} model The model.
      * @param {Object} clip The animation.
-     * @returns {Object} {object, turn(step)}
+     * @returns {Object} {object, length (seconds), time() (the moment it is at), turn(step), set(time)}
      */
     const holdClip = (object, model, clip) => {
         const mixer = new THREE.AnimationMixer(model);
-        mixer.clipAction(clip).setLoop(THREE.LoopRepeat, Infinity).play();
-        return {object: object, turn: (step) => mixer.update(step)};
+        const action = mixer.clipAction(clip).setLoop(THREE.LoopRepeat, Infinity).play();
+        return {object: object, length: clip.duration, time: () => action.time, turn: (step) => mixer.update(step), set: (time) => {
+            action.time = Math.min(clip.duration, Math.max(0, time));
+            mixer.update(0);
+        }};
     };
 
     /**
@@ -149,11 +153,37 @@ export const createTurning = (THREE, options = {}) => {
         return turn.grip;
     };
 
+    /**
+     * Play an animation that plays once on, to its end (backwards: to its start), where it stands from then on.
+     *
+     * @param {Object} turn The turn.
+     * @param {Object} object The object drawn.
+     * @param {number} step Seconds since the last frame.
+     * @param {boolean} still Whether it is at its end at once.
+     */
+    const playOnce = (turn, object, step, still) => {
+        const held = turn.grip;
+        const grip = gripOf(turn, object);
+        if (!grip || (turn.done && grip === held)) {
+            return;
+        }
+        const end = turn.goal < 0 ? 0 : grip.length;
+        if (turn.at === null || (!turn.done && !turn.begun && turn.at === end)) {
+            turn.at = grip.length - end;
+        }
+        turn.begun = true;
+        const on = turn.at + step * turn.speed;
+        turn.done = turn.done || still || (turn.goal < 0 ? on <= end : on >= end);
+        turn.at = turn.done ? end : on;
+        grip.set(turn.at);
+    };
+
     return {
         /**
          * Take a turn effect: from now on the thing turns at its speed (0: it stops).
          *
-         * @param {Object} effect {target, part, clip, axis, speed: turns a minute, or an animation's times its own pace, over}
+         * @param {Object} effect {target, part, clip, axis, speed: turns a minute, or an animation's times its own pace, over,
+         *     once: an animation plays to its end and stands, still: the second of it at which it stands with less motion}
          * @param {boolean} [glide] Whether it takes its time (not when a room is shown as it already stood).
          */
         apply(effect, glide = false) {
@@ -164,11 +194,21 @@ export const createTurning = (THREE, options = {}) => {
             const before = turns.get(key);
             const goal = Number(effect.speed) || 0;
             const speed = before ? before.speed : 0;
+            const once = !!effect.clip && effect.once === true && goal !== 0;
+            // Played once it has its own pace from the first moment, unless the rule gives it time.
+            const glides = glide && !(once && !(Number(effect.over) > 0));
+            let at = null;
+            if (before && before.effect.clip) {
+                at = before.once || !before.grip ? before.at : before.grip.time();
+            }
+            // The latest comes last: of two that stand still, it is the one that shows when a room is built again.
+            turns.delete(key);
             turns.set(key, {
-                effect: effect, goal: goal, speed: glide ? speed : goal, from: speed, since: 0,
-                over: glide ? Math.max(LEAST_OVER, Number(effect.over) || 0) : 0,
-                // Another axis: held anew, from where it stands.
-                grip: before && before.effect.axis === effect.axis ? before.grip : null,
+                effect: effect, goal: goal, speed: glides ? speed : goal, from: speed, since: 0,
+                over: glides ? Math.max(LEAST_OVER, Number(effect.over) || 0) : 0,
+                once: once, at: at, begun: false, done: once && !glide,
+                // Another axis, or an animation set to a moment: held anew, from where it stands.
+                grip: before && !once && !before.once && before.effect.axis === effect.axis ? before.grip : null,
             });
         },
 
@@ -190,12 +230,30 @@ export const createTurning = (THREE, options = {}) => {
                     const t = Math.min(1, turn.since / turn.over);
                     turn.speed = t >= 1 ? turn.goal : turn.from + (turn.goal - turn.from) * t * t * (3 - 2 * t);
                 }
-                if (still || !turn.speed) {
+                const pose = still && !turn.once && turn.effect.clip && Number.isFinite(turn.effect.still);
+                // An animation that was at some moment when its rule came stands there, and goes on from there.
+                const stands = !!turn.effect.clip && turn.at !== null;
+                if (!turn.once && !pose && !stands && (still || !turn.speed)) {
                     return;
                 }
                 const object = objectOf(turn.effect.target);
-                const grip = object && object.visible ? gripOf(turn, object) : null;
-                if (grip) {
+                if (!object || !object.visible) {
+                    return;
+                }
+                if (turn.once) {
+                    playOnce(turn, object, step, still);
+                    return;
+                }
+                const held = turn.grip;
+                const grip = gripOf(turn, object);
+                if (grip && pose) {
+                    grip.set(turn.effect.still);
+                    return;
+                }
+                if (grip && stands && grip !== held) {
+                    grip.set(turn.at);
+                }
+                if (grip && !still && turn.speed) {
                     grip.turn(step * turn.speed);
                 }
             });

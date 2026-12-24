@@ -1,6 +1,6 @@
 {
   "name": "turn_things",
-  "intent": "A turn action is done at once for the grader and passed on to the page: a part of an object turning about an axis, or one of the model's own animations, at a speed (0 stops it), with the seconds it takes to get there when there are any.",
+  "intent": "A turn action is done at once for the grader and passed on to the page: a part of an object turning about an axis, or one of the model's own animations, at a speed (0 stops it), with the seconds it takes to get there when there are any; an animation can play once and then stand (once), or say where it stands for whoever wants less movement (still).",
   "graph": {
     "schema": "vrroom-graph/1",
     "objectives": [
@@ -55,6 +55,21 @@
             "clip": "rollers",
             "speed": 0.5,
             "over": 0
+          },
+          {
+            "do": "turn",
+            "object": "cart",
+            "clip": "land",
+            "speed": 1,
+            "once": true
+          },
+          {
+            "do": "turn",
+            "object": "kite",
+            "clip": "sway",
+            "speed": 1,
+            "once": false,
+            "still": 2.5
           }
         ]
       }
@@ -127,6 +142,28 @@
         "clip": "rollers",
         "axis": "z",
         "speed": 0.5
+      },
+      {
+        "event": 0,
+        "rule": "run",
+        "do": "turn",
+        "target": "cart",
+        "part": "",
+        "clip": "land",
+        "axis": "z",
+        "speed": 1,
+        "once": true
+      },
+      {
+        "event": 0,
+        "rule": "run",
+        "do": "turn",
+        "target": "kite",
+        "part": "",
+        "clip": "sway",
+        "axis": "z",
+        "speed": 1,
+        "still": 2.5
       }
     ]
   }

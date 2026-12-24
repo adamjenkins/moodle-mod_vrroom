@@ -113,6 +113,9 @@ final class graph_validator {
     /** @var int Longest a turning thing takes to reach its speed, in seconds. */
     public const MAX_TURN_TIME = 10;
 
+    /** @var int Latest moment of an animation at which it stands for whoever wants less movement (still), in seconds. */
+    public const MAX_STILL = 600;
+
     /** @var int Longest name of a model's part or animation, in characters. */
     public const MAX_PART = 100;
 
@@ -1273,6 +1276,23 @@ final class graph_validator {
                 'mod_vrroom',
                 (object)['where' => "{$where}.over", 'max' => self::MAX_TURN_TIME]
             );
+        }
+        // An animation plays once and then stands, or says where it stands for whoever wants less movement.
+        foreach (['once', 'still'] as $key) {
+            if (array_key_exists($key, $action) && !$clip) {
+                $errors[] = get_string('graphcheck_needsclip', 'mod_vrroom', "{$where}.{$key}");
+            } else if ($key === 'once' && array_key_exists($key, $action) && !is_bool($action[$key])) {
+                $errors[] = get_string('graphcheck_notbool', 'mod_vrroom', "{$where}.once");
+            } else if (
+                $key === 'still' && array_key_exists($key, $action)
+                    && (!self::is_number($action[$key]) || $action[$key] < 0 || $action[$key] > self::MAX_STILL)
+            ) {
+                $errors[] = get_string(
+                    'graphcheck_weatherfade',
+                    'mod_vrroom',
+                    (object)['where' => "{$where}.still", 'max' => self::MAX_STILL]
+                );
+            }
         }
     }
 

@@ -39,7 +39,7 @@ import {carryablesOf, lookablesOf, rolesOf, setTaskRoles} from 'mod_vrroom/edito
 import {itemOptions} from 'mod_vrroom/editor_items-lazy';
 import {WALK_STRINGS, afterField, isSpecialPlace, personPlaces, personSpecials, saidToField, settleWalk,
     walkFields} from 'mod_vrroom/editor_walks-lazy';
-import {validate, PROBLEM_KEYS, MAX_CLIP_SPEED, MAX_DELAY, MAX_MIN_INTERVAL, MAX_SCALE,
+import {validate, PROBLEM_KEYS, MAX_CLIP_SPEED, MAX_DELAY, MAX_MIN_INTERVAL, MAX_SCALE, MAX_STILL,
     MAX_TURN_SPEED} from 'vrroomruntime_builtin/graph';
 import {numberWithin, problemInWords, WORD_KEYS} from 'mod_vrroom/editor_words-lazy';
 import {forgetTask} from 'mod_vrroom/editor_tour-lazy';
@@ -106,7 +106,8 @@ const FIELD_STRINGS = ['logicweather', 'logicfade', ...WEATHERS.map((w) => `weat
     'mechanicscollectroom', 'logicitem', 'logictime', 'logicfrom', 'logicfromnone', 'logicfrompa', 'logicfor',
     'logicstrikeplace', 'logicstruck', 'logicdrawon', 'logicdrawnext',
     'logicrideat', 'logicrideleft', 'logicridestop', 'logicridestopn',
-    'logicturnpart', 'logicturnclip', 'logicturnaxis', 'logicturnspeed', 'logicclipspeed',
+    'logicturnpart', 'logicturnclip', 'logicturnaxis', 'logicturnspeed', 'logicclipspeed', 'logicturnonce',
+    'logicturnstill',
     'logicfor_everyone', 'logicfor_roles', 'logicforrole', ...WALK_STRINGS];
 
 // The story editor (DESIGN-story-editor.md stage 3) ---------------------------------------------------------------
@@ -559,7 +560,10 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                     min: clip ? -MAX_CLIP_SPEED : -MAX_TURN_SPEED,
                     max: clip ? MAX_CLIP_SPEED : MAX_TURN_SPEED, col: 'col-6 col-md-3'}),
                 f('over', str.logicover, {number: num('over'), min: 0, max: 10,
-                        placeholder: 0, col: 'col-6 col-md-3'})]);
+                        placeholder: 0, col: 'col-6 col-md-3'})])
+            .concat(clip ? [f('once', str.logicturnonce, {checkbox: v('once') === 'true'})] : [])
+            .concat(clip && v('once') !== 'true' ? [f('still', str.logicturnstill, {number: num('still'), min: 0, max: MAX_STILL,
+                col: 'col-6 col-md-3'})] : []);
     };
 
     /**
@@ -1409,11 +1413,21 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             // Another ride has stops of its own.
             node.stop = (rideStops(draft, raw)[0] || {value: ''}).value;
         }
+        if (node.do === 'turn' && key === 'once') {
+            // Played once it stands at its end, with less movement too.
+            delete node.still;
+            if (!node.once) {
+                delete node.once;
+            }
+        }
         if (node.do === 'turn' && key === 'clip') {
             // An animation instead of a part, or a part again: each has a speed of its own kind.
             if (node.clip) {
                 delete node.part;
                 delete node.axis;
+            } else {
+                delete node.once;
+                delete node.still;
             }
             node.speed = node.clip ? 1 : 30;
         }

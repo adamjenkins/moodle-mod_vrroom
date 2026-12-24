@@ -2286,6 +2286,12 @@ final class evaluator {
                 if (self::num($action['over'] ?? 0, 0.0) > 0) {
                     $effect['over'] = self::num($action['over'], 0.0);
                 }
+                if (($action['once'] ?? null) === true) {
+                    $effect['once'] = true;
+                }
+                if (isset($action['still'])) {
+                    $effect['still'] = self::num($action['still'], 0.0);
+                }
                 $this->effects[] = $effect;
                 break;
             case 'say':
