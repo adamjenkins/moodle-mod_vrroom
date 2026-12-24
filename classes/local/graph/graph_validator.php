@@ -70,7 +70,7 @@ final class graph_validator {
     /** @var string[] Rule action kinds. */
     public const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add',
         'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give',
-        'take', 'weather', 'turn', 'ride', 'show_item', 'strike', 'draw'];
+        'take', 'weather', 'turn', 'move', 'ride', 'show_item', 'strike', 'draw'];
 
     /** @var string[] What a weather action may turn the room's weather to: clear, or a weather of contract C5. */
     public const WEATHER_TO = ['clear', 'rain', 'snow', 'autumn', 'winter', 'spring', 'summer', 'storm', 'mist',
@@ -102,7 +102,7 @@ final class graph_validator {
 
     /** @var string[] The actions the page can keep back for some seconds: what a student sees, hears or is told. */
     public const DELAYED = ['show', 'hide', 'give', 'take', 'teleport', 'play_media', 'open_question', 'say', 'sound', 'light',
-        'scale', 'turn', 'ride', 'show_item', 'strike', 'draw'];
+        'scale', 'turn', 'move', 'ride', 'show_item', 'strike', 'draw'];
 
     /** @var int Fastest a turn action turns a thing, in turns a minute: one bright mark never flickers. */
     public const MAX_TURN_SPEED = 120;
@@ -121,6 +121,9 @@ final class graph_validator {
 
     /** @var int Longest a scale action takes to reach its size, in seconds. */
     public const MAX_SCALE_TIME = 10;
+
+    /** @var int longest a thing takes to its place, in seconds (move) */
+    public const MAX_MOVE_TIME = 60;
 
     /** @var int Most meters in a graph. */
     public const MAX_METERS = 8;
@@ -1228,6 +1231,55 @@ final class graph_validator {
     }
 
     /**
+     * Validate a move action: an object, and where to: a place, a turn, a size, or more than one of them.
+     *
+     * @param array $action action definition
+     * @param string $where path for messages
+     * @param string[] $errors errors, appended to
+     */
+    private static function validate_move(array $action, string $where, array &$errors): void {
+        if (!self::is_id($action['object'] ?? null)) {
+            $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.object");
+            return;
+        }
+        if (!array_intersect(['position', 'rotation', 'size'], array_keys($action))) {
+            $errors[] = get_string('graphcheck_movewhere', 'mod_vrroom', $where);
+        }
+        foreach (['position', 'rotation'] as $key) {
+            if (array_key_exists($key, $action) && !self::is_vector($action[$key])) {
+                $errors[] = get_string('graphcheck_vector', 'mod_vrroom', "{$where}.{$key}");
+            }
+        }
+        $size = $action['size'] ?? null;
+        if (array_key_exists('size', $action) && (!self::is_number($size) || $size <= 0 || $size > self::MAX_SCALE)) {
+            $errors[] = get_string(
+                'graphcheck_scalevalue',
+                'mod_vrroom',
+                (object)['where' => "{$where}.size", 'max' => self::MAX_SCALE]
+            );
+        }
+        $over = $action['over'] ?? null;
+        if (array_key_exists('over', $action) && (!self::is_number($over) || $over < 0 || $over > self::MAX_MOVE_TIME)) {
+            $errors[] = get_string(
+                'graphcheck_weatherfade',
+                'mod_vrroom',
+                (object)['where' => "{$where}.over", 'max' => self::MAX_MOVE_TIME]
+            );
+        }
+    }
+
+    /**
+     * Whether a value is three numbers in a list: a place, or a turn.
+     *
+     * @param mixed $value the value
+     * @return bool
+     */
+    public static function is_vector(mixed $value): bool {
+        return is_array($value) && array_is_list($value) && count($value) === 3
+            && count(array_filter($value, [self::class, 'is_number'])) === 3;
+    }
+
+    /**
      * Validate a turn action: an object, one of its model's parts or animations (neither: the whole object), an axis, a
      * speed.
      *
@@ -1330,6 +1382,9 @@ final class graph_validator {
                 ) {
                     $errors[] = get_string('graphcheck_colour', 'mod_vrroom', "{$where}.color");
                 }
+                break;
+            case 'move':
+                self::validate_move($action, $where, $errors);
                 break;
             case 'turn':
                 self::validate_turn($action, $where, $errors);

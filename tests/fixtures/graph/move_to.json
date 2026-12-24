@@ -1,0 +1,133 @@
+{
+  "name": "move_to",
+  "intent": "A thing moves to a place, turn and size over some seconds and stays there: the effect carries where to and how long, and only what the action names.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [
+      {
+        "id": "o1",
+        "type": "interact",
+        "title": "Pull the lever",
+        "target": "lever",
+        "points": 1
+      }
+    ],
+    "rules": [
+      {
+        "id": "open",
+        "on": {
+          "on": "objective_completed",
+          "objective": "o1"
+        },
+        "actions": [
+          {
+            "do": "move",
+            "object": "stone",
+            "position": [
+              2,
+              0.5,
+              -3
+            ],
+            "rotation": [
+              0,
+              90,
+              0
+            ],
+            "size": 1.5,
+            "over": 8
+          },
+          {
+            "do": "move",
+            "object": "lamp",
+            "position": [
+              0,
+              4,
+              0
+            ],
+            "over": 0,
+            "delay": 2
+          },
+          {
+            "do": "move",
+            "object": "door",
+            "rotation": [
+              0,
+              -80.5,
+              0
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "lever",
+      "scene": null,
+      "fraction": null,
+      "t": 3
+    }
+  ],
+  "options": {
+    "now": 3
+  },
+  "expect": {
+    "eventstatus": [
+      "applied"
+    ],
+    "objectives": {
+      "o1": {
+        "status": "completed",
+        "earned": 1
+      }
+    },
+    "score": 1,
+    "failed": null,
+    "effects": [
+      {
+        "event": 0,
+        "rule": "open",
+        "do": "move",
+        "target": "stone",
+        "position": [
+          2,
+          0.5,
+          -3
+        ],
+        "rotation": [
+          0,
+          90,
+          0
+        ],
+        "size": 1.5,
+        "over": 8
+      },
+      {
+        "event": 0,
+        "rule": "open",
+        "do": "move",
+        "target": "lamp",
+        "position": [
+          0,
+          4,
+          0
+        ],
+        "delay": 2
+      },
+      {
+        "event": 0,
+        "rule": "open",
+        "do": "move",
+        "target": "door",
+        "rotation": [
+          0,
+          -80.5,
+          0
+        ]
+      }
+    ],
+    "hidden": []
+  }
+}

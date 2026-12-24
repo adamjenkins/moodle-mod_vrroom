@@ -864,6 +864,7 @@ $string['talkquestionright'] = 'Preview: a right answer';
 $string['talkquestionwrong'] = 'Preview: a wrong answer';
 $string['taskpurgelive'] = 'Remove expired live room data';
 $string['taskunderfoot'] = 'You are in the right place. Next: {$a}. Take a step when you are ready.';
+$string['thingmoved'] = '{$a} is somewhere else now.';
 $string['timeleft'] = 'Time left: {$a}';
 $string['timeup'] = 'The time is up. Your attempt is being finished.';
 $string['timewarning'] = '{$a} left.';

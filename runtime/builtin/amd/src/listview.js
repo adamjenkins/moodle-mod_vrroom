@@ -29,6 +29,7 @@ import Log from 'core/log';
 import Notification from 'core/notification';
 import Pending from 'core/pending';
 import Templates from 'core/templates';
+import {movedThings} from 'vrroomruntime_builtin/moving';
 import {createListStrikes} from 'vrroomruntime_builtin/strikeroom';
 import {scriptedSource, startLineOf} from 'vrroomruntime_builtin/characters';
 import {isSilent} from 'vrroomruntime_builtin/rounds';
@@ -712,6 +713,39 @@ const buildWeather = (root, listview, scenes, own, session) => {
         shown = now;
         say('weatherstarts_' + (now || 'clear'), true);
     };
+};
+
+/**
+ * The things a rule has moved, in words: a line for each at the top, said to screen readers as it happens.
+ *
+ * @param {HTMLElement} root The runtime root (its live region).
+ * @param {HTMLElement} listview The list view.
+ * @param {Object[]} scenes The activity's scenes.
+ * @param {Object} session The session.
+ * @returns {Function} fn(effects): what the rules have just done.
+ */
+const buildMoved = (root, listview, scenes, session) => {
+    const names = new Map(scenes.flatMap((scene) => [scene.interactables, scene.props]).flat()
+        .filter((thing) => thing && (thing.title || thing.name)).map((thing) => [String(thing.id), thing.title || thing.name]));
+    const lines = new Map();
+    const tell = (effects, aloud) => movedThings(effects).filter((id) => names.has(id)).forEach((id) =>
+        getString('thingmoved', 'vrroomruntime_builtin', names.get(id)).then((text) => {
+            if (!lines.has(id)) {
+                const line = document.createElement('p');
+                line.className = 'vrroom-list-moved text-muted';
+                line.dataset.interactable = id;
+                line.hidden = session.getState().hidden.has(id);
+                line.textContent = text;
+                lines.set(id, line);
+                listview.prepend(line);
+            }
+            if (aloud && !lines.get(id).hidden) {
+                announce(root, text);
+            }
+            return undefined;
+        }).catch((e) => Log.debug(e)));
+    tell(session.standing(), false);
+    return (effects) => tell(effects, true);
 };
 
 /**
@@ -1947,6 +1981,7 @@ export const start = (root, session, config) => {
             const weatherchanged = buildWeather(root, listview, Array.isArray(config.scenes) ? config.scenes : [],
                 config.weather, session);
             const strikes = buildStrikes(root, listview, config, scenes, session);
+            const tellmoved = buildMoved(root, listview, scenes, session);
             stopclock = buildClock(root, listview, session, scenes);
             // In a live room: who holds which thing (the 3D room's name tags), in words.
             stopholds = buildHolds(root, listview, config.live || null, Array.isArray(config.scenes) ? config.scenes : []);
@@ -1961,6 +1996,7 @@ export const start = (root, session, config) => {
                     updateTalks();
                     showRoles();
                     weatherchanged();
+                    tellmoved(message.effects);
                     if (strikes) {
                         message.effects.filter((effect) => ['strike', 'draw'].includes(effect.do)).forEach(strikes.run);
                     }

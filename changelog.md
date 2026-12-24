@@ -9,6 +9,8 @@ Version 2026122500, with a database change: `vrroom_packages` gains `missing`.
 
 ### Added
 
+- Rule action **Move a thing** (`move`): a thing goes from where it stands to a place, a turn and a size, over up to 60 seconds,
+  gently at both ends, once, and stays there, after a reload too. With less movement it is there at once; the list view says so.
 - **Somebody who walks with the visitor.** A person's routine "Walk with the visitor" in the room editor, or a rule that sends
   them there: they come along from room to room, a little ahead at the edge of the picture, stand when the visitor stands and
   look where the visitor looks. A rule can leave them at a place of any room, let them join again, or send them home. In a live

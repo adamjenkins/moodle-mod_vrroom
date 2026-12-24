@@ -641,6 +641,21 @@ Tasks and rules name a stop as `<thing>-at-<stop>` (arrived there, riding) and `
 riding): an `interact` task with the target `boat-at-island` is "Take the boat to the island". A thing with a `line` has no
 `physics`.
 
+**A thing that moves when a rule says so.** A stone rolls aside, a lamp comes down, a bridge swings over: once, gently at both
+ends, and it stays where it went. In the room editor: the rule action "Move a thing", which starts from where the thing stands
+and can take over the place of a start point or of another thing.
+
+```json
+{"do": "move", "object": "stone", "position": [2, 0.5, -3], "rotation": [0, 90, 0], "size": 1.5, "over": 8}
+```
+
+`position` (metres) and `rotation` (degrees) are as in the thing itself, `size` is a multiple of its own size, `over` is 0 to 60
+seconds. At least one of the first three; what is left out stays as it is. It goes the short way round and passes through
+whatever is in between; for a way with bends give the thing a `line`. Whoever comes back later finds it there, and so does
+whoever has asked their device for less movement, without the journey. In a live room everybody sees it by their own rules, as
+with show and hide. The list view says of a thing with a name that it is somewhere else now. A thing with a `line`, or one that
+is pushed or carried (`physics`), is not moved this way, and people walk (`teleport` with `walk`).
+
 **Somebody who walks with the visitor.** A person of a room can come along through all rooms of the activity. In the room
 editor: a person's routine "Walk with the visitor", or a rule that moves them to "With the visitor".
 

@@ -113,6 +113,7 @@ import {createDirector, startAtView, reducedMotion} from 'vrroomruntime_builtin/
 import {guidanceOf} from 'vrroomruntime_builtin/places';
 import {askToLeave, createOpenBetween, createPortalWalk, isOneWay, tasksLeftIn} from 'vrroomruntime_builtin/portals';
 import {createPersonView} from 'vrroomruntime_builtin/personview';
+import {createMoving} from 'vrroomruntime_builtin/moving';
 import {createTurning} from 'vrroomruntime_builtin/turning';
 import {createApproach} from 'vrroomruntime_builtin/approach';
 import {createUnseen} from 'vrroomruntime_builtin/unseen';
@@ -5292,6 +5293,14 @@ const run = (p) => { // eslint-disable-line complexity
     const looks = createMeterLooks(THREE, {reduced: () => reducedMotion(), partOf: (name) => roomparts.get(name) || null,
         partLight: () => (daylight ? daylight.partLight() : 1)});
     const turning = createTurning(THREE, {reduced: () => reducedMotion()});
+    // What a rule moves: its size goes the way of every size.
+    const moving = createMoving(THREE, {reduced: () => reducedMotion()});
+    const moveThing = (effect, glide = false) => {
+        moving.apply(effect, glide);
+        if (effect.size) {
+            looks.apply({'do': 'scale', target: effect.target, value: effect.size, over: effect.over}, glide);
+        }
+    };
     const objectOf = (id) => (current.handle && typeof current.handle.objectOf === 'function' ? current.handle.objectOf(id)
         : null);
     // Lightning on the places of the room that draw it.
@@ -5317,8 +5326,8 @@ const run = (p) => { // eslint-disable-line complexity
     strikeroom.enter(current.handle, current.doc);
     // Sizes and lights set before this view (a rule at the start) hold from the start.
     session.standing()
-        .filter((effect) => ['scale', 'light', 'turn'].includes(effect.do))
-        .forEach((effect) => (effect.do === 'turn' ? turning : looks).apply(effect));
+        .filter((effect) => ['scale', 'light', 'turn', 'move'].includes(effect.do))
+        .forEach((effect) => (effect.do === 'move' ? moveThing(effect) : (effect.do === 'turn' ? turning : looks).apply(effect)));
     meterhud.update(session.getMeters());
     looks.frame(session.getMeters(), objectOf);
     // The room's roles (shared state stage 3): chosen here, or taken by standing on a role's spot.
@@ -5502,6 +5511,8 @@ const run = (p) => { // eslint-disable-line complexity
             looks.apply(effect, true);
         } else if (effect.do === 'turn') {
             turning.apply(effect, true);
+        } else if (effect.do === 'move') {
+            moveThing(effect, true);
         } else if (effect.do === 'ride') {
             linerides.send(effect.target, effect.stop);
         } else if (effect.do === 'strike' || effect.do === 'draw') {
@@ -5548,6 +5559,7 @@ const run = (p) => { // eslint-disable-line complexity
         }
         if (message.type === 'restart') {
             turning.dispose();
+            moving.dispose();
             strikeroom.enter(current.handle, current.doc);
             notes.forget();
             // The way back to the first room, if there is one, begins only now: what the start says waits for it.
@@ -5902,6 +5914,9 @@ const run = (p) => { // eslint-disable-line complexity
         updateRoomClock(false);
         looks.glide(session.getMeters(), objectOf);
         turning.update(dt, objectOf);
+        if (moving.update(objectOf)) {
+            obstacleversion++;
+        }
         unseen.update();
         testZones();
         watchPortals();
@@ -6513,6 +6528,7 @@ const run = (p) => { // eslint-disable-line complexity
             meterhud.destroy();
             looks.dispose();
             turning.dispose();
+            moving.dispose();
             stage.removeEventListener('click', onHudClick);
             stage.removeEventListener('pointerdown', primeSound);
             stage.removeEventListener('keydown', primeSound);
