@@ -233,7 +233,7 @@ const passing = (one, kind, t, v) => {
     return a.map((x, i) => (x.size > 0.05 && b[i].size > 0.05 ? Math.sign(b[i].z - x.z) : 0)).filter(Boolean);
 };
 
-test('reading 1: in the dark a little oxygen goes in and a little carbon dioxide comes out', async() => {
+check('C14', 'in the dark a little oxygen goes in and a little carbon dioxide comes out', async() => {
     const one = await built('leaf');
     [5, 7.5, 12.5].forEach((open) => ['dark', 'close'].forEach((id) => {
         const v = {...start, open};
@@ -251,7 +251,7 @@ test('reading 1: in the dark a little oxygen goes in and a little carbon dioxide
     one.scene.dispose();
 });
 
-test('reading 2: no oxygen comes out before the first is set free, and splitting water does not wait for the pore', async() => {
+check('C15', 'no oxygen comes out before the first is set free, and splitting water does not wait for the pore', async() => {
     const one = await built('leaf');
     for (let t = 0; t < SPLITS[0]; t += 0.25) {
         assert.ok(!passing(one, 1, t, start).includes(1), `oxygen comes out at minute ${t}, the first is set free at ${SPLITS[0]}`);
@@ -312,7 +312,7 @@ test('reading 4: "the guard cells swell" and "the pore closes" show it at every 
     });
 });
 
-test('reading 5: in the sugar no carbon has more than four bonds: it is glyceraldehyde', async() => {
+check('C16', 'in the sugar no carbon has more than four bonds: it is glyceraldehyde', async() => {
     const one = await built('leaf');
     one.at(159 / LONG, start);
     const swarm = one.scene.nodes.atoms.children[0];
