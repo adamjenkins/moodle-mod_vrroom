@@ -10,9 +10,9 @@ Version 2026122500, with a database change: `vrroom_packages` gains `missing`.
 ### Added
 
 - **Somebody who walks with the visitor.** A person's routine "Walk with the visitor" in the room editor, or a rule that sends
-  them there: they come along from room to room, a little behind and to one side, stand when the visitor stands and look where
-  the visitor looks. A rule can leave them at a place of any room, let them join again, or send them home. In a live room everybody
-  has their own. The list view says who joins and shows who walks along.
+  them there: they come along from room to room, a little ahead at the edge of the picture, stand when the visitor stands and
+  look where the visitor looks. A rule can leave them at a place of any room, let them join again, or send them home. In a live
+  room everybody has their own. The list view says who joins and shows who walks along.
 - **Lightning that strikes.** Places of a room can draw it: a thing or a station (in the room editor: "Draws lightning"), a part
   of the room's model or a point (in a package, scene key `strikes`). In a storm a branched bolt, another one each time, comes
   down on one of them now and then; what is struck glows from its tip to its foot and fades, with light on the ground round it

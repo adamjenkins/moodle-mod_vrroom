@@ -29,17 +29,32 @@ export const WITH = '@visitor';
 export const HOME = '@home';
 
 /**
- * How a companion walks: stands beside or behind so far off (m, and half their width more), sets off when the visitor is further
- * off than that by off (m), and is there within near (m); as fast as the visitor and faster by catches for each metre behind,
- * slow to fast (m/s); looks for the way again after again (s); steps aside for a visitor nearer than room (m); is lost further
- * off than lost (m) or after stuck (s) without a way, and then stands at the visitor's side again, out of sight or at the latest
+ * How a companion walks: stands so far off (m, and half their width more, and tall for each metre over 1.9 m, or one would
+ * see no face), sets off when the visitor is further off than that by off (m), or walks while they are not at their place by
+ * lags (m), for where the visitor is in lead (s); as fast as the visitor and faster by catches for each metre to go, slow to
+ * fast (m/s); looks for the way again after again (s); steps aside for a visitor nearer than room (m); is lost further off
+ * than lost (m) or after stuck (s) without a way, and then stands at the visitor's side again, out of sight or at the latest
  * after late (s). With less movement they come once the visitor has stood for calm (s).
  */
-export const STEPS = Object.freeze({apart: 1.5, off: 1.3, near: 0.25, catches: 0.9, slow: 0.7, fast: 3.4, again: 0.4,
-    room: 0.55, lost: 16, stuck: 2, late: 8, calm: 0.7, still: 0.25});
+export const STEPS = Object.freeze({apart: 1.5, tall: 1.2, off: 1.3, lags: 0.6, lead: 0.5, catches: 0.9, slow: 0.7, fast: 3.4,
+    again: 0.4, room: 0.55, lost: 16, stuck: 2, late: 8, calm: 0.7, still: 0.25});
 
-/** Where they stand, in degrees from the visitor's way, the best first: never before them, in the middle of the picture. */
-const SIDES = Object.freeze([125, 105, 150, 90, 172]);
+/**
+ * Where they walk, in degrees from the visitor's way, the best first: a little ahead, where the picture ends, to be seen and never
+ * in its middle; on their own side, then on the other, then behind. From out of sight they come from behind.
+ */
+const SIDES = Object.freeze({ahead: [[44, 56, 75, 100, 125], [150, 172]], behind: [[125, 105, 150], [172]]});
+
+/** Taller than this (m) they walk further off. */
+const ORDINARY = 1.9;
+
+/**
+ * How far off somebody walks.
+ *
+ * @param {Object} who {half, tall}
+ * @returns {number} m
+ */
+const farOf = (who) => STEPS.apart + who.half + STEPS.tall * Math.max(0, (who.tall || 0) - ORDINARY);
 
 const flat = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
 const listOf = (value) => (Array.isArray(value) ? value.filter((one) => one && typeof one === 'object') : []);
@@ -111,21 +126,22 @@ export const stepsOf = (from, points) => points.flatMap((to, i) => {
  * A place at the visitor's side.
  *
  * @param {Object} visitor {at: [x, y, z], way (radians: where they go or, before they have gone anywhere, look; 0 is along -z)}
- * @param {Object} who {at, half (half their width, m)}
+ * @param {Object} who {at, half (half their width, m), tall (m)}
  * @param {Function} fits (point, half) → whether somebody so wide can stand there
+ * @param {string} from 'ahead', or 'behind' for one who comes from out of sight
  * @returns {number[]|null}
  */
-export const besideVisitor = (visitor, who, fits) => {
+export const besideVisitor = (visitor, who, fits, from = 'ahead') => {
     const ahead = [-Math.sin(visitor.way), -Math.cos(visitor.way)];
     const right = [-ahead[1], ahead[0]];
     const across = (who.at[0] - visitor.at[0]) * right[0] + (who.at[2] - visitor.at[2]) * right[1];
     // The side they are on already: they do not cross behind the visitor for nothing.
     const sides = across < 0 ? [-1, 1] : [1, -1];
-    const far = STEPS.apart + who.half;
-    const places = SIDES.flatMap((degrees) => sides.map((side) => {
+    const far = farOf(who);
+    const places = SIDES[from].flatMap((list) => sides.flatMap((side) => list.map((degrees) => {
         const a = degrees * Math.PI / 180;
         return [0, 2].map((axis, i) => visitor.at[axis] + (ahead[i] * Math.cos(a) + right[i] * Math.sin(a) * side) * far);
-    }));
+    })));
     const found = places.find(([x, z]) => fits([x, visitor.at[1], z], who.half));
     return found ? [found[0], visitor.at[1], found[1]] : null;
 };
@@ -148,6 +164,9 @@ export const createCompanion = (env) => {
     let way = null;
     let stood = 0;
     let fresh = true;
+    let going = false;
+    let goal = null;
+    let stale = false;
 
     const watch = (visitor, dt) => {
         const by = last ? flat(visitor.at, last) : 0;
@@ -163,8 +182,8 @@ export const createCompanion = (env) => {
     };
 
     // At their side at once: with the visitor's own arrival, or while nobody sees it.
-    const appear = (visitor, who) => {
-        const place = besideVisitor({at: visitor.at, way: way}, who, env.fits);
+    const appear = (visitor, who, from) => {
+        const place = besideVisitor({at: visitor.at, way: way}, who, env.fits, from);
         if (place) {
             env.put(place, visitor.yaw);
             path = null;
@@ -190,7 +209,7 @@ export const createCompanion = (env) => {
         /**
          * One frame.
          *
-         * @param {Object} who {at, half}
+         * @param {Object} who {at, half, tall}
          * @param {number} dt Seconds.
          * @returns {string} 'walk', 'stand' or 'lost' (they wait where they are)
          */
@@ -208,10 +227,21 @@ export const createCompanion = (env) => {
                 fresh = !appear(visitor, who);
                 return fresh ? 'lost' : 'stand';
             }
-            const far = STEPS.apart + who.half;
+            const far = farOf(who);
+            const moves = speed > STEPS.still;
             const gap = Math.hypot(flat(visitor.at, who.at), (visitor.at[1] - who.at[1]) * 2);
-            const crowds = gap < STEPS.room + who.half && speed > STEPS.still;
-            if (!path && !lost && !crowds && gap <= far + STEPS.off) {
+            const crowds = gap < STEPS.room + who.half && moves;
+            // Where they want to be: for a visitor who walks, where that one is in a moment.
+            const by = moves ? speed * STEPS.lead : 0;
+            const ahead = {at: [visitor.at[0] - Math.sin(way) * by, visitor.at[1], visitor.at[2] - Math.cos(way) * by], way: way};
+            looked -= dt;
+            if (looked <= 0) {
+                looked = STEPS.again;
+                goal = besideVisitor(ahead, who, env.fits) || besideVisitor({at: visitor.at, way: way}, who, env.fits);
+                stale = true;
+            }
+            going = moves && (going || (!!goal && flat(goal, who.at) > STEPS.lags));
+            if (!path && !lost && !crowds && !going && gap <= far + STEPS.off) {
                 // Looking where the visitor looks.
                 env.stand(dt, [visitor.at[0] - Math.sin(visitor.yaw) * 8, visitor.at[1] + 1.4,
                     visitor.at[2] - Math.cos(visitor.yaw) * 8]);
@@ -224,24 +254,28 @@ export const createCompanion = (env) => {
                 env.stand(dt, visitor.at);
                 return 'stand';
             }
-            looked -= dt;
-            if (looked <= 0 || !path) {
-                looked = STEPS.again;
-                const goal = besideVisitor({at: visitor.at, way: way}, who, env.fits);
+            if (stale) {
+                stale = false;
                 path = goal && gap <= STEPS.lost ? env.way(who.at, goal, who) : null;
+            } else if (!path && goal && !lost && flat(goal, who.at) <= STEPS.lags) {
+                // There already: on in a moment.
+                env.stand(dt, visitor.at);
+                return 'walk';
             }
             if (!path) {
                 lost += dt;
-                const place = besideVisitor({at: visitor.at, way: way}, who, env.fits);
+                const place = besideVisitor({at: visitor.at, way: way}, who, env.fits, 'behind');
                 const unseen = !env.seen(who.at) && !!place && !env.seen(place);
-                if ((lost >= STEPS.stuck || gap > STEPS.lost) && (unseen || lost >= STEPS.late) && appear(visitor, who)) {
+                if ((lost >= STEPS.stuck || gap > STEPS.lost) && (unseen || lost >= STEPS.late)
+                        && appear(visitor, who, 'behind')) {
                     return 'stand';
                 }
                 env.stand(dt, visitor.at);
                 return 'lost';
             }
             lost = 0;
-            const pace = Math.max(STEPS.slow, Math.min(STEPS.fast, speed + Math.max(0, gap - far) * STEPS.catches));
+            const pace = Math.max(STEPS.slow, Math.min(STEPS.fast, (moves ? speed : 0)
+                + (goal ? flat(goal, who.at) - by : 0) * STEPS.catches));
             const moved = env.walk(path, dt, pace);
             path = moved.there ? null : moved.path;
             return 'walk';

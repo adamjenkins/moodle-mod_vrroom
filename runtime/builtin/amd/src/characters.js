@@ -5078,7 +5078,8 @@ export const createCharacters = (THREE, env) => {
             // Somebody else's talk: they stand by, and listen.
             person.avatar.lookAt([open.person.at[0], headOf(open.person), open.person.at[2]]);
         } else {
-            person.along.walker.step({at: person.at, half: Math.max(0.3, (bulkOf(person) || {half: 0}).half)}, dt);
+            const bulk = bulkOf(person) || {half: 0, height: 0};
+            person.along.walker.step({at: person.at, half: Math.max(0.3, bulk.half), tall: bulk.height}, dt);
         }
     };
 

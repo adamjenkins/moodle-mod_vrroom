@@ -76,7 +76,7 @@ test('two visitors with the same companion each have one of their own: nothing a
  */
 const walk = (more = {}) => {
     const visitor = {at: [0, 0, 0], yaw: 0, onfoot: true};
-    const who = {at: [1, 0, 1], half: more.half || 0.3};
+    const who = {at: [1, 0, 1], half: more.half || 0.3, tall: more.tall || 1.8};
     const log = {puts: 0, looks: null, fastest: 0};
     const fits = more.fits || (() => true);
     const companion = createCompanion({visitor: () => visitor, fits: fits, way: more.way || ((from, to) => [to.slice()]),
@@ -115,7 +115,7 @@ test('they are at the visitor\'s side when a room is entered, and stand while th
     w.run(0.5);
     assert.equal(w.log.puts, 1);
     assert.ok(Math.abs(flat(w.visitor.at, w.who.at) - STEPS.apart - 0.3) < 0.01);
-    assert.ok(aside(w.visitor, w.who.at) >= 90);
+    assert.ok(aside(w.visitor, w.who.at) > 40 && aside(w.visitor, w.who.at) < 60, 'at the edge of the picture, to be seen');
     const stood = w.who.at.slice();
     w.visitor.yaw = Math.PI / 2;
     w.run(3);
@@ -123,14 +123,17 @@ test('they are at the visitor\'s side when a room is entered, and stand while th
     assert.ok(w.log.looks[0] < -7 && Math.abs(w.log.looks[2]) < 0.1, 'where the visitor looks');
 });
 
-test('they keep up with a visitor who walks or runs, never before them, and stand again when the visitor does', () => {
+test('they keep up with a visitor who walks or runs, a little ahead at the edge of the picture and never in its middle, and stand again when the visitor does', () => {
     [[1.4, 5], [2.5, 6]].forEach(([speed, most]) => {
         const w = walk();
         w.run(1);
         w.run(12, 0, -speed, (t) => {
             const gap = flat(w.visitor.at, w.who.at);
             assert.ok(gap < most && gap > 0.7, `${gap} m apart after ${t} s at ${speed} m/s`);
-            assert.ok(aside(w.visitor, w.who.at) > 60, `${aside(w.visitor, w.who.at)} degrees aside after ${t} s`);
+            const by = aside(w.visitor, w.who.at);
+            assert.ok(by > 35, `${by} degrees aside after ${t} s`);
+            assert.ok(t < 3 || by < 70, `to be seen: ${by} degrees aside after ${t} s at ${speed} m/s`);
+            assert.ok(t < 3 || w.log.step === 'walk', 'they do not stop and go');
         });
         w.run(4);
         const stood = w.who.at.slice();
@@ -140,6 +143,29 @@ test('they keep up with a visitor who walks or runs, never before them, and stan
         assert.equal(w.log.puts, 1, 'they walked');
         assert.ok(w.log.fastest <= STEPS.fast);
     });
+});
+
+test('the taller they are the further off, so that their face is in the picture', () => {
+    // As wide and high as a view of 70 degrees at 16 to 9 shows, seen from 1.6 m up.
+    [[1.8, 0.3, 1.6, 2], [3, 0.6, 2.8, 4], [4, 0.8, 3.75, 5.2]].forEach(([tall, half, eyes, most]) => {
+        const w = walk({half: half, tall: tall});
+        w.run(1);
+        const check = () => {
+            const [far, a] = [flat(w.visitor.at, w.who.at), aside(w.visitor, w.who.at) * Math.PI / 180];
+            assert.ok(far < most, `${far} m off, ${tall} m tall`);
+            const up = (eyes - 1.6) / (far * Math.cos(a)) / Math.tan(35 * Math.PI / 180);
+            assert.ok(up < 1, `${tall} m tall, ${far} m off: the eyes at ${up} of the upper half`);
+        };
+        check();
+        w.run(8, 0, -1.4);
+        check();
+    });
+});
+
+test('they keep to their side: with a wall ahead there they fall back on it, and do not cross before the visitor', () => {
+    const visitor = {at: [0, 0, 0], way: 0};
+    const at = besideVisitor(visitor, {at: [1.5, 0, 0], half: 0.3, tall: 1.8}, (point) => point[2] > -0.5);
+    assert.ok(at[0] > 1, `${at}`);
 });
 
 test('they step out of the way of a visitor who walks into them', () => {

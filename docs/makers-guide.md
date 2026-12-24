@@ -648,9 +648,10 @@ editor: a person's routine "Walk with the visitor", or a rule that moves them to
 - By a rule: `{"do": "teleport", "character": "harrand", "target": "@visitor"}`. The same action leaves them at a start point or
   zone of any room, where they wait, or sends them back with `"target": "@home"`. With `"walk": true` they go there on foot
   when the place is in the room.
-- They walk a little behind and to one side, stand when the visitor stands, look where the visitor looks, step out of the way
-  and walk faster to catch up. A tall or wide person (section 7.1) goes only where they fit; where they do not, they wait and are
-  at the visitor's side again beyond it, while nobody looks. During a ride they wait where the visitor got on.
+- They walk a little ahead and to one side, at the edge of the picture, tall ones further off, stand when the visitor stands,
+  look where the visitor looks, step out of the way and walk faster to catch up. A tall or wide person (section 7.1) goes only
+  where they fit; where they do not, they wait and are at the visitor's side again beyond it, while nobody looks. During a ride
+  they wait where the visitor got on.
 - The visitor can talk to them at any time; their lines (`say`, `passing`) work as anybody's.
 - In a live room everybody has a companion of their own and sees nobody else's: whether somebody walks with a visitor
   follows from that visitor's own tasks.
