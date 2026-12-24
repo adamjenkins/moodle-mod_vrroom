@@ -21,8 +21,9 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {check} from './support/phenomenon.mjs';
+import {built, check} from './support/phenomenon.mjs';
 import * as model from '../../sim/phenomena/amd/src/volcano/model.js';
 
 /** Near enough: what the sheet says, and its tolerance. */
@@ -129,4 +130,54 @@ check('C13', 'lava is slower than a flow of ash and rock', () => {
         const s = model.state(0.6, v);
         assert.ok(Math.max(...s.lavaspeed) < Math.min(...s.flowspeed));
     }
+});
+
+test('1980: as much is gone as slid away, the summit as much lower, the crater open to the north', () => {
+    const [before, after] = [{bulge: 0, slid: 0}, {bulge: 0, slid: 1}];
+    let [gone, summit] = [0, 0];
+    const step = 0.04;
+    for (let north = -6; north <= 6; north += step) {
+        for (let east = -6; east <= 6; east += step) {
+            const left = model.ground(north, east, after);
+            gone += (model.ground(north, east, before) - left) * step * step;
+            summit = Math.max(summit, left);
+        }
+    }
+    near(gone, 2.5, 0.1, 'cubic km');
+    near(2.5 - summit, 0.4, 0.01, 'the summit');
+    // From the vent to the north one goes nowhere far up; to the south there is a wall.
+    const floor = model.ground(0, 0, after);
+    assert.ok(Math.max(...Array.from({length: 60}, (_, i) => model.ground(i / 10, 0, after))) < floor + 0.15);
+    assert.ok(model.ground(-1, 0, after) > floor + 0.5);
+});
+
+test('the picture is true to scale: the column over the cone, the store under it; 1980 goes north, to the right', async() => {
+    const one = await built('volcano');
+    const box = (o) => new one.THREE.Box3().setFromObject(o);
+    const cone = box(one.at(0, {}).nodes.cone);
+    const km = (cone.max.x - cone.min.x) / 16.8;
+    const {nodes} = one.scene;
+    const foot = one.THREE.MathUtils.clamp(cone.max.y - 2.5 * km, 0, 2);
+    near((foot - box(nodes.store).max.y) / km, 6, 0.1, 'the top of the store');
+    near((foot - box(nodes.store).min.y) / km, 14, 0.1, 'its foot');
+    assert.ok((box(nodes.store).max.x - box(nodes.store).min.x) / km <= 1.01, 'at most 1 km wide');
+    // Where the bodies of a swarm are.
+    const places = (made) => {
+        const matrix = new one.THREE.Matrix4();
+        return Array.from({length: made.count}, (_, i) => {
+            made.getMatrixAt(i, matrix);
+            const e = matrix.elements;
+            return {size: e[0], x: e[12] / km, y: (e[13] - foot) / km};
+        }).filter((q) => q.size > 0);
+    };
+    const helens = {story: 1};
+    one.at(model.moments(helens).umbrella, helens);
+    const roof = places(nodes.umbrella.children[0]).map((q) => q.y);
+    near(roof.reduce((a, b) => a + b, 0) / roof.length, model.HELENS.column + 1, 1, 'the cloud of 1980');
+    one.at(model.moments(helens).blast, helens);
+    [nodes.blast, nodes.slide].forEach((node) => assert.ok(places(node.children[0]).every((q) => q.x > 0), 'to the north'));
+    one.at(model.moments(helens).flows, helens);
+    const flow = places(nodes.flow.children[nodes.flow.children.length - 1]).map((q) => q.x);
+    assert.ok(Math.min(...flow) > 0 && Math.max(...flow) <= 8.1);
+    one.scene.dispose();
 });

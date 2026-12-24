@@ -48,6 +48,17 @@ export const FLOWS = {lava: [1, 5], own: {speed: [80, 130], heat: [200, 700]}, h
 /** @var {Object} Mount St. Helens: the summit before and after (feet), the column (km), which way the side went. */
 export const HELENS = {before: 9677, after: 8363, column: 24, towards: 'north'};
 
+/**
+ * The crater of 1980 (km): how far it reaches from the old summit, east-west 1.9 and north-south 2.9 in all, open to the north.
+ * Its floor is as high as the volume that slid away asks for.
+ *
+ * @var {Object}
+ */
+export const SCAR = {east: 0.95, south: -0.95, north: 1.95, floor: 1.45};
+
+/** @var {Object} The bulge of 1980: how far north of the summit, how wide (km). */
+export const BULGE = {north: 1.2, wide: 0.5};
+
 /** @var {number} Seconds a story takes. */
 const SECONDS = 60;
 
@@ -90,6 +101,35 @@ export const cone = (r) => {
     const wide = CONE.foot - CONE.crater;
     const inward = Math.min(1, Math.max(0, (CONE.foot - r) / wide));
     return wide * (LOW * inward + (HIGH - LOW) * Math.pow(inward, HOLLOW + 1) / (HOLLOW + 1));
+};
+
+/**
+ * How high the ground is, with what 1980 did to it.
+ *
+ * @param {number} north km from the middle of the cone; in the visitor's own eruption any way is like any other
+ * @param {number} east km
+ * @param {Object} s {bulge (m), slid (0 to 1)}
+ * @returns {number} km above the foot of the cone
+ */
+export const ground = (north, east, s) => {
+    const r = Math.hypot(north, east);
+    const inside = Math.min(1, r / CONE.crater);
+    const before = cone(Math.max(r, CONE.crater)) - 0.2 * (1 - inside * inside);
+    if (!s.bulge && !s.slid) {
+        return before;
+    }
+    // Pushed outward: as much higher as the slope is steep.
+    const near = Math.exp(-(Math.pow(north - BULGE.north, 2) + east * east) / (BULGE.wide * BULGE.wide));
+    const swollen = before + s.bulge / 1000 * near * Math.tan(slope(r) * RAD);
+    // The summit's height is what is left of its rim.
+    const lower = Math.min(before, CONE.height - (HELENS.before - HELENS.after) * 0.3048 / 1000);
+    const wide = (SCAR.north - SCAR.south) / 2;
+    const out = Math.hypot((north - (SCAR.north + SCAR.south) / 2) / wide, east / SCAR.east);
+    const wall = Math.min(1, Math.max(0, (out - 0.75) / 0.25));
+    // No wall in the north: there it is open.
+    const mouth = north > 0.5 ? Math.min(1, Math.max(0, (0.9 - Math.abs(east) / SCAR.east) / 0.3)) : 0;
+    const after = Math.min(lower, SCAR.floor + Math.max(0, lower - SCAR.floor) * wall * (1 - mouth));
+    return swollen + (after - swollen) * s.slid;
 };
 
 /**
@@ -190,7 +230,12 @@ const stepsOf = (v) => STEPS[v.story === 1 ? 'helens' : outcome(v)];
 
 export const rate = () => 1 / SECONDS;
 
-export const moments = (v) => Object.assign({}, stepsOf(v));
+// Each when its step is well under way, not when it begins: then there is something to see.
+export const moments = (v) => {
+    const steps = Object.entries(stepsOf(v));
+    const next = (i) => (i + 1 < steps.length ? steps[i + 1][1] : 1);
+    return Object.fromEntries(steps.map(([id, at], i) => [id, at + (id === 'flows' ? 0.5 : 0.7) * (next(i) - at)]));
+};
 
 export const state = (turn, v) => {
     const share = turn % 1;
@@ -204,14 +249,20 @@ export const state = (turn, v) => {
     const heat = helens ? FLOWS.helens : FLOWS.own;
     return {
         share: share, kind: kind, helens: helens, levels: levels(v),
+        breaks: breaking(v), vent: ground(0, 0, {bulge: 0, slid: grown('slides', 0.04)}),
         step: Object.keys(steps).filter((id) => steps[id] <= share).pop(),
+        // How far the magma has risen in its conduit (0: in the store, 1: at the vent).
+        risen: Math.max(0.8 * grown('bubbles', 0.1), ...['foam', 'column', 'dome', 'lava'].map((id) => grown(id, 0.03))),
         bubbles: grown('bubbles', 0.1), foam: grown('foam', 0.03) * ends,
         // 1980: the earthquake, the bulge on the north side (m), the slide and the blast.
         quake: helens && share >= QUAKE && share < steps.slides, bulge: 140 * grown('bulge', 0.1),
-        slid: grown('slides', 0.04), blast: grown('blast', 0.05), towards: helens ? HELENS.towards : null,
+        slid: grown('slides', 0.04), blast: grown('blast', 0.05), blasting: helens && share >= steps.blast && share < steps.foam,
+        towards: helens ? HELENS.towards : null,
         lost: helens && share >= steps.slides ? HELENS.before - HELENS.after : 0,
         // The column: how high it stands now (km), how far its cloud has spread, how strong it is.
-        column: high * grown('column', 0.07) * ends, umbrella: grown('umbrella', 0.12), wind: v.wind,
+        column: ends > 0 ? high * grown('column', 0.07) : 0, ends: ends, umbrella: grown('umbrella', 0.12),
+        // 1980 goes without the wind: the visitor's setting is not that day's.
+        wind: helens ? 0 : v.wind,
         peak: helens && share >= PEAK && share < ENDS - 0.03,
         ash: grown('umbrella', 0.12) * ends,
         // Flows of ash and rock, up to 8 km out; mud; lava; the dome.
@@ -226,5 +277,5 @@ export const STAGES = ['stored', 'bubbles', 'bulge', 'slides', 'blast', 'foam', 
     'lava'];
 
 export const measure = (s) => ({
-    stage: STAGES.indexOf(s.step), outcome: OUTCOMES.indexOf(s.kind), column: s.column,
+    stage: STAGES.indexOf(s.step), outcome: OUTCOMES.indexOf(s.kind), column: s.column || null,
 });
