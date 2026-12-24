@@ -40,7 +40,7 @@ const across = (line, i) => {
 
 /**
  * Half a body turned round an axis. It is given by two lines from its middle outward, equally many points each: its front
- * and its back.
+ * and its back. A line may differ round the axis: then it is a function of the angle.
  *
  * @param {Object} THREE three.js namespace.
  * @param {number} count Points of each line.
@@ -93,26 +93,42 @@ export const half = (THREE, count, place, {sides = SIDES, ripple = null} = {}) =
     };
     geometry.form = (front, behind) => {
         const angles = Array.from({length: row}, (_, k) => Math.PI * k / sides);
-        const wide = (i, angle) => behind[i][0] + (ripple ? ripple(i, angle) : 0);
-        for (let i = 0; i < count; i++) {
-            const [f, b] = [across(front, i), across(behind, i)];
-            angles.forEach((angle, k) => {
-                put(i * row + k, place(front[i][0], front[i][1], angle), way(f[0], f[1], angle));
-                put(back + i * row + k, place(wide(i, angle), behind[i][1], angle), way(-b[0], -b[1], angle));
-            });
-            [0, Math.PI].forEach((angle, side) => {
-                const flat = way(0, 0, 0).map((x, n) => x + way(1, 0, side ? Math.PI * 1.5 : -Math.PI / 2)[n]);
+        const [fronts, backs] = [front, behind].map((given) => {
+            const same = typeof given === 'function' ? null : given;
+            return angles.map((angle) => same || given(angle));
+        });
+        const wide = (i, k) => backs[k][i][0] + (ripple ? ripple(i, angles[k]) : 0);
+        angles.forEach((angle, k) => {
+            for (let i = 0; i < count; i++) {
+                const [f, b] = [across(fronts[k], i), across(backs[k], i)];
+                put(i * row + k, place(fronts[k][i][0], fronts[k][i][1], angle), way(f[0], f[1], angle));
+                const facing = way(-b[0], -b[1], angle);
+                if (ripple) {
+                    // The flank of a ridge faces round the axis as well.
+                    const steep = (ripple(i, angle + 1e-3) - ripple(i, angle - 1e-3)) / 2e-3 / wide(i, k);
+                    way(1, 0, angle + Math.PI / 2).forEach((x, n) => {
+                        facing[n] += b[0] * steep * x;
+                    });
+                }
+                put(back + i * row + k, place(wide(i, k), backs[k][i][1], angle), facing);
+            }
+        });
+        [0, sides].forEach((k, side) => {
+            const angle = angles[k];
+            const zero = way(0, 0, 0);
+            const flat = way(1, 0, side ? Math.PI * 1.5 : -Math.PI / 2).map((x, n) => x + zero[n]);
+            for (let i = 0; i < count; i++) {
                 const n = faces + side * 2 * count + 2 * i;
-                put(n, place(front[i][0], front[i][1], angle), flat);
-                put(n + 1, place(wide(i, angle), behind[i][1], angle), flat);
-            });
-        }
+                put(n, place(fronts[k][i][0], fronts[k][i][1], angle), flat);
+                put(n + 1, place(wide(i, k), backs[k][i][1], angle), flat);
+            }
+        });
         [[outer, count - 1, 1], [inner, 0, -1]].forEach(([first, i, sign]) => {
-            const edge = across([front[i], behind[i]], 0);
             angles.forEach((angle, k) => {
-                const facing = way(-sign * edge[0], -sign * edge[1], angle);
-                put(first + k, place(front[i][0], front[i][1], angle), facing);
-                put(first + row + k, place(wide(i, angle), behind[i][1], angle), facing);
+                const end = across([fronts[k][i], backs[k][i]], 0);
+                const facing = way(-sign * end[0], -sign * end[1], angle);
+                put(first + k, place(fronts[k][i][0], fronts[k][i][1], angle), facing);
+                put(first + row + k, place(wide(i, k), backs[k][i][1], angle), facing);
             });
         });
         geometry.attributes.position.needsUpdate = true;

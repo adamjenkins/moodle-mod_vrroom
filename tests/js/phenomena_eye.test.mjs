@@ -24,7 +24,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {built, check, phenomenon, solid} from './support/phenomenon.mjs';
-import {beam, disc, falls, lens, long, optics, outline, pupil} from '../../sim/phenomena/amd/src/eye/model.js';
+import {aside, beam, disc, falls, lens, long, optics, outline, pupil} from '../../sim/phenomena/amd/src/eye/model.js';
+import {ciliary, edge, floor, moving, ora, still} from '../../sim/phenomena/amd/src/eye/shape.js';
 
 const {model, start} = await phenomenon('eye');
 
@@ -59,7 +60,7 @@ check('C4', 'a resting eye has the image of a thing at 25 cm 1.54 mm behind the 
 });
 
 check('C5', 'focusing nearer: the ring and the lens narrower, the fibres slacker, the lens thicker and rounder on both faces', () => {
-    const v = Object.assign({}, start, {near: 10});
+    const v = Object.assign({}, start, {near: 15});
     const states = Array.from({length: 30}, (_, i) => model.state(0.285 + i * 0.0038, v));
     [(s) => s.lens.ring, (s) => s.lens.width, (s) => s.tension, (s) => -s.lens.thick, (s) => s.lens.front.radius,
         (s) => s.lens.back.radius].forEach((of) => assert.ok(falling(states.map(of))));
@@ -82,7 +83,7 @@ check('C8', 'the optic disc is 4.5 mm to the side of the nose and 0.8 mm above t
 });
 
 check('C9', 'the pupil is 5.1 mm wide in dim light, 2.9 mm at 100 and 2.2 mm at 10,000 cd/m2, and never beyond 2 to 8', () => {
-    [[1, 5.1], [100, 2.9], [10000, 2.2]].forEach(([light, wide]) => near(pupil(light), wide, 0.1));
+    [[1, 5.1], [100, 2.9], [10000, 2.2]].forEach(([light, wide]) => near(pupil(light, 0, 30), wide, 0.1));
     for (let p = -6; p <= 8; p++) {
         assert.ok(pupil(10 ** p) >= 2 && pupil(10 ** p) <= 8);
     }
@@ -123,7 +124,14 @@ test('the lens is bent outward everywhere, and its faces follow the formula as f
             assert.ok(bend > -1e-9, `hollow ${q[0]} mm out at ${a} D`);
         }
     });
-    assert.ok(pupil(1) / 2 < 2.6);
+    ALL.forEach((a) => {
+        const {front, back} = lens(a);
+        const sag = (h, {radius, conic}) => h * h / (radius * (1 + Math.sqrt(1 - (1 + conic) * h * h / (radius * radius))));
+        const line = outline(a, 60);
+        const wide = pupil(1, a) / 2;
+        line.slice(0, 121).filter(([h]) => h <= wide).forEach(([h, z]) => near(z, front.at + sag(h, front), 0.03, `${h}`));
+        line.slice(121).filter(([h]) => h <= wide).forEach(([h, z]) => near(z, back.at - sag(h, back), 0.03, `${h}`));
+    });
 });
 
 test('the image height of a tree 1 m wide 10 m away is 1.65 mm', () => {
@@ -159,6 +167,89 @@ test('the lines of light meet on the retina when the eye is focused, and cross b
     near(beam(0, 0, 1, 0).points[4][1], -1.44, 0.02);
 });
 
+test('the edge of the lens is full and round: about 1.7 mm thick half a millimetre in, and nowhere sharply bent', () => {
+    ALL.forEach((a) => {
+        const line = outline(a, 200);
+        const middle = (line.length - 1) / 2;
+        const in05 = lens(a).width / 2 - 0.5;
+        const at = (list) => list.reduce((best, p) => (Math.abs(p[0] - in05) < Math.abs(best[0] - in05) ? p : best));
+        near(at(line.slice(middle))[1] - at(line.slice(0, middle))[1], 1.7, 0.08, `thick at ${a} D`);
+        // The radius through three neighbours.
+        const few = outline(a, 12);
+        for (let i = 1; i < few.length - 1; i++) {
+            const [p, q, r] = [few[i - 1], few[i], few[i + 1]];
+            const [u, v, w] = [[p, q], [q, r], [p, r]].map(([m, n]) => Math.hypot(m[0] - n[0], m[1] - n[1]));
+            const area = Math.abs((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])) / 2;
+            assert.ok(u * v * w / (4 * area) > 0.7, `${u * v * w / (4 * area)} mm at ${q} and ${a} D`);
+        }
+    });
+});
+
+test('focusing near narrows the pupil by 0.45 mm for each dioptre, never below 2 mm', () => {
+    near(pupil(1, 0) - pupil(1, 4), 1.8, 1e-9);
+    assert.equal(pupil(10000, 6), 2);
+    assert.ok(at('sharp').pupil < at('unfocused').pupil);
+});
+
+test('before the cornea light comes 4.6 to 5.3 degrees steep from a thing at 25 cm, and bends more there than in the lens', () => {
+    const steep = [-1, 0, 1].map((k) => Math.abs(Math.atan(beam(0, 4, 1, k * 1.45).steep) * 180 / Math.PI));
+    near(Math.max(...steep), 5.3, 0.1);
+    near(Math.min(...steep), 4.6, 0.1);
+});
+
+test('the light at the side comes in at 15.5 degrees, bends at the cornea to the same side, and ends on the disc', () => {
+    const {spot} = model.state(model.moments(start).blindspot, start);
+    const {points, steep} = aside(spot.right, spot.up, 0);
+    near(Math.atan(Math.hypot(steep.x, steep.y)) * 180 / Math.PI, 15.5, 0.1);
+    assert.ok(points[0].x > 0 && Math.abs(points[2].x) < 1e-9);
+    points.slice(1).forEach((p, i) => assert.ok(p.x < points[i].x && p.y > points[i].y));
+    near(points[4].x, disc().x, 0.05);
+    near(points[4].y, disc().y, 0.05);
+    assert.ok((points[0].x - points[1].x) / 0.55 < Math.abs(steep.x));
+});
+
+test('the coats: cornea 12 by 11 mm and joined to the sclera, which is thickest at the back; the retina ends where it was measured', () => {
+    near(2 * edge(Math.PI / 2), 12, 1e-9);
+    near(2 * edge(0), 11, 1e-9);
+    [[1, 5.75], [-1, 6.5]].forEach(([side, way]) => {
+        const {cornea, sclera, retina, choroid} = still(side);
+        [0, 0.7, Math.PI / 2, Math.PI].forEach((from) => [0, 1].forEach((face) => {
+            const [a, b] = [cornea[face](from), sclera[face ? 0 : 1](from)].map((list) => list[list.length - 1]);
+            near(Math.hypot(a[0] - b[0], a[1] - b[1]), 0, 1e-6, 'join');
+        }));
+        const thick = ([front, back], i) => {
+            const [a, b] = [front(Math.PI / 2)[i], back(Math.PI / 2)[i]];
+            return Math.hypot(a[0] - b[0], a[1] - b[1]);
+        };
+        const last = sclera[0](0).length - 1;
+        near(thick(sclera, 0), 0.94, 0.005);
+        near(thick(choroid, 0), 0.29, 0.005);
+        near(thick(retina, 0), 0.18, 0.005);
+        near(Math.max(...Array.from({length: last}, (_, i) => thick(retina, i))), 0.32, 0.01);
+        near(thick(retina, last), 0.08, 0.005);
+        near(Math.min(...Array.from({length: last}, (_, i) => thick(sclera, i))), 0.42, 0.01);
+        near((ora(Math.PI / 2, side) - 30) * Math.PI / 180 * 12, way, 0.01);
+    });
+});
+
+test('the ciliary body: the ring is its innermost edge, it is thickest there and thin behind; the iris is thickest near the pupil', () => {
+    [0, 4, 6.67].forEach((a) => {
+        const s = {lens: lens(a), pupil: pupil(100, a)};
+        const {body, iris, muscle} = moving(s, 1);
+        const [out, inner] = body.map((of) => of(0));
+        near(Math.min(...inner.map(([r]) => r)), lens(a).ring / 2, 1e-6);
+        near(inner.find(([r]) => Math.abs(r - lens(a).ring / 2) < 1e-6)[1], ciliary(36, 0, lens(a).ring / 2)[1], 1e-6);
+        assert.ok(Math.hypot(inner[12][0] - out[12][0], inner[12][1] - out[12][1]) < 0.2);
+        const [under, over] = muscle.map((of) => of(0));
+        const wide = under.map((p, i) => Math.hypot(p[0] - over[i][0], p[1] - over[i][1]));
+        assert.ok(wide.slice(4).every((x, i, all) => !i || x < all[i - 1]), 'the muscle thins backward');
+        const [front, back] = iris.map((of) => of());
+        const thick = front.map(([, z], i) => back[i][1] - z);
+        near(Math.max(...thick), 0.72, 0.005);
+        near(thick[8], 0.42, 0.005);
+    });
+});
+
 /** The places a part takes in the exhibit: {min, max, middle}. */
 const taken = (THREE, node) => {
     const box = new THREE.Box3().setFromObject(node);
@@ -172,10 +263,11 @@ test('the picture: a right eye looking right, the disc and the nerve on the side
     // Looking to +x with up +y, a person has their right at +z and their nose at -z.
     const mm = (of('sclera').max.y - of('sclera').min.y) / 24;
     assert.ok(of('cornea').middle.x > of('lens').middle.x && of('lens').middle.x > of('retina').min.x);
-    near((of('fovea').middle.z - of('disc').middle.z) / mm, 4.5, 0.1);
+    // The open half has half of the fovea, up to the cut.
+    near((of('fovea').max.z - of('disc').middle.z) / mm, 4.5, 0.1);
     near((of('disc').middle.y - of('fovea').middle.y) / mm, 0.8, 0.1);
     assert.ok(of('nerve').middle.z < -4 * mm && of('nerve').min.x < of('sclera').min.x);
-    near((of('cornea').max.x - of('fovea').max.x) / mm, 24, 0.15, 'length');
+    near(floor(0), 24, 0.01, 'from the front of the cornea to the bottom of the pit');
     assert.ok(of('iris').middle.x > of('lens').middle.x && of('iris').max.x < of('cornea').max.x);
     assert.ok(of('sclera').max.z < 1e-6 && of('nearhalf').min.z > -1e-6, 'the two halves');
     one.scene.dispose();
@@ -189,9 +281,9 @@ test('the picture moves as the numbers say, and is upside down on the retina', a
     };
     const m = model.moments(start);
     near(wide('lens', m.far), 9.42, 0.01);
-    near(wide('lens', m.sharp, 'y', {near: 10}), 9.42 - 0.75, 0.01);
+    near(wide('lens', m.sharp, 'y', {near: 15}), 9.42 - 0.5, 0.01);
     near(wide('lens', m.far, 'x'), 3.767, 0.01);
-    near(wide('lens', m.sharp, 'x', {near: 10}), 3.767 + 0.4, 0.01);
+    near(wide('lens', m.sharp, 'x', {near: 15}), 3.767 + 0.267, 0.01);
     one.at(m.sharp);
     // The candle's flame is its top: of its colours the orange one. In the image it is below.
     const [sharp] = one.scene.nodes.image.children;
@@ -206,8 +298,9 @@ test('the picture moves as the numbers say, and is upside down on the retina', a
 test('every half of the eye is closed, at rest and focused near, with its outside out', async() => {
     const one = await built('eye');
     ['far', 'sharp', 'dim'].forEach((id) => {
-        const {nodes} = one.at(model.moments(start)[id], {near: 10});
-        ['cornea', 'sclera', 'choroid', 'retina', 'vitreous', 'iris', 'lens', 'ciliary', 'zonules', 'nearhalf'].forEach((part) => {
+        const {nodes} = one.at(model.moments(start)[id], {near: 15});
+        ['cornea', 'sclera', 'choroid', 'retina', 'vitreous', 'iris', 'pupil', 'aqueous', 'fovea', 'lens',
+            'ciliary', 'zonules', 'nearhalf'].forEach((part) => {
             nodes[part].traverse((o) => {
                 if (o.isMesh) {
                     const {open, volume} = solid(o);

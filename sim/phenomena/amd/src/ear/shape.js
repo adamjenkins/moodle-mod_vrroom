@@ -39,7 +39,7 @@ export const ROUND = [5.44, 0.4, -2.96];
 export const UMBO = [1.39, -0.51, -0.14];
 export const CANAL = [-11.72, 1.35, -2.15];
 
-/** Where the two outer channels meet, from the base to the tip in equal steps: [x, y, z] towards the axis, then at the outer wall. */
+/** Where the two outer channels meet, from the base to the tip in equal steps: [x, y, z] towards the axis, then outside. */
 const PATH = [
     [6.97, 0.81, -1.08, 5.28, 0.23, -1.59],
     [7.1, 0.55, -0.94, 5.5, -0.19, -1.51],
