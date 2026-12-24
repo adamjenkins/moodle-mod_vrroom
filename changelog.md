@@ -112,6 +112,8 @@ its own copy of a library room). The other templates and simulations are unchang
   the body on a slow computer.
 - Live rooms: a character's gestures are seen in the browser that drives the room too, and are not lost when the driver changes.
 - A slider in an exhibit's panel no longer loses the keyboard after each press, nor when a person's line goes away.
+- Exhibit panel and group panel: the buttons no longer have near white letters on white in light mode; the chosen one has a ring as
+  well as a colour. Grey badges in the roles panel and the attempt report have dark letters.
 - A person's mouth stops when their line is over, not when the bubble closes.
 - A marker over a hole in its floor or over furniture opens after a walk from afar, on its own storey.
 - Click walking goes on over shadow strips, and a station clicked from afar opens after a long walk.

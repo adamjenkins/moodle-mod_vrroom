@@ -16,9 +16,9 @@
 /**
  * A phenomenon at rest: the picture as it stands now, in a few drawn pieces, for as long as nobody is near.
  *
- * All that shows is copied into one piece for each kind of surface (dull or metal, see-through, shining by itself; cut or not), each
- * point with its colour. So it looks the same, cut and see-through layers too, but costs a tenth to draw. The copying is spread
- * over many frames. What has a picture on it, and lines, are taken over as they are: a drawn piece each.
+ * All that shows is copied into one piece for each kind of surface (dull or metal, see-through, shining by itself; cut or not),
+ * each point with its colour. So it looks the same, cut and see-through layers too, but costs a tenth to draw. The copying is
+ * spread over many frames. What has a picture on it, and lines, are taken over as they are: a drawn piece each.
  *
  * @module     vrroomsim_phenomena/rest
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -52,6 +52,103 @@ const kind = (m) => [m.isMeshBasicMaterial ? 'light' : 'lit', m.side, m.transpar
     m.metalness >= METAL ? 'metal' : 'dull', (m.clippingPlanes || []).length].join('|');
 
 /**
+ * Reads the points of an object as they are now, key shapes included.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @returns {Function} (into, o, name, i) → into: point i of its attribute "position" or "normal"
+ */
+const pointsOf = (THREE) => {
+    const [first, moved] = [new THREE.Vector3(), new THREE.Vector3()];
+    return (into, o, name, i) => {
+        into.fromBufferAttribute(o.geometry.attributes[name], i);
+        const weights = o.morphTargetInfluences;
+        first.copy(into);
+        ((weights && o.geometry.morphAttributes[name]) || []).forEach((shape, k) => {
+            if (weights[k]) {
+                moved.fromBufferAttribute(shape, i);
+                into.addScaledVector(o.geometry.morphTargetsRelative ? moved : moved.sub(first), weights[k]);
+            }
+        });
+        return into;
+    };
+};
+
+/**
+ * What shows, sorted: what can be copied by the kind of its surface, and the rest.
+ *
+ * @param {Object} stage The group the phenomenon is drawn in.
+ * @param {Object} home The inverse of its place in the world.
+ * @returns {Object} {kinds: Map of kind → {material, list, points, corners, rough}, others: [{o, matrix}]}
+ */
+const sorted = (stage, home) => {
+    const kinds = new Map();
+    const others = [];
+    stage.traverseVisible((o) => {
+        const matrix = home.clone().multiply(o.matrixWorld);
+        if (plain(o)) {
+            const key = kind(o.material);
+            const times = o.isInstancedMesh ? o.count : 1;
+            const points = o.geometry.attributes.position.count;
+            const at = kinds.get(key) || {material: o.material, list: [], points: 0, corners: 0, rough: 0};
+            at.list.push({o, times, matrix});
+            at.points += points * times;
+            at.corners += (o.geometry.index ? o.geometry.index.count : points) * times;
+            at.rough += (o.material.roughness || 0) * points * times;
+            kinds.set(key, at);
+        } else if (o.isMesh || o.isLine || o.isPoints || o.isSprite) {
+            others.push({o, matrix});
+        }
+    });
+    return {kinds, others};
+};
+
+/**
+ * Copy one object, once: a generator that stops now and then.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} o The object.
+ * @param {number} n Which of its instances.
+ * @param {Object} matrix Its place in the stage.
+ * @param {Object} into {position, normal, colours, corners: the lists, first, corner: where to go on, where: pointsOf()}
+ * @yields {undefined}
+ */
+const copyOne = function* (THREE, o, n, matrix, into) {
+    const g = o.geometry;
+    const count = g.attributes.position.count;
+    const [at, tint, colour] = [new THREE.Vector3(), new THREE.Color().copy(o.material.color), new THREE.Color()];
+    const own = matrix.clone();
+    if (o.isInstancedMesh) {
+        const move = new THREE.Matrix4();
+        o.getMatrixAt(n, move);
+        own.multiply(move);
+    }
+    if (o.instanceColor) {
+        tint.multiply(colour.fromBufferAttribute(o.instanceColor, n));
+    }
+    const turn = new THREE.Matrix3().getNormalMatrix(own);
+    const painted = o.material.vertexColors && g.attributes.color;
+    for (let i = 0; i < count; i++) {
+        const to = (into.first + i) * 3;
+        into.where(at, o, 'position', i).applyMatrix4(own).toArray(into.position, to);
+        if (g.attributes.normal) {
+            into.where(at, o, 'normal', i).applyMatrix3(turn).normalize().toArray(into.normal, to);
+        }
+        (painted ? colour.fromBufferAttribute(g.attributes.color, i).multiply(tint) : tint).toArray(into.colours, to);
+        if (i % LOOK === LOOK - 1) {
+            yield;
+        }
+    }
+    // A mirrored object has its sides the other way round.
+    const sides = g.index ? g.index.count : count;
+    const flip = own.determinant() < 0 ? [0, 2, 1] : [0, 1, 2];
+    for (let i = 0; i < sides; i++) {
+        const c = i - i % 3 + flip[i % 3];
+        into.corners[into.corner++] = into.first + (g.index ? g.index.getX(c) : c);
+    }
+    into.first += count;
+};
+
+/**
  * What stands now, copied: a generator, so that it can be done a little at a time.
  *
  * @param {Object} THREE three.js namespace.
@@ -59,94 +156,29 @@ const kind = (m) => [m.isMeshBasicMaterial ? 'light' : 'lit', m.side, m.transpar
  * @param {Object} group Where the copy goes.
  * @yields {undefined}
  */
-// eslint-disable-next-line complexity
 const copying = function* (THREE, stage, group) {
     stage.updateWorldMatrix(true, true);
-    const home = stage.matrixWorld.clone().invert();
-    const kinds = new Map();
-    stage.traverseVisible((o) => {
-        if (plain(o)) {
-            const key = kind(o.material);
-            const times = o.isInstancedMesh ? o.count : 1;
-            const points = o.geometry.attributes.position.count;
-            const at = kinds.get(key) || {material: o.material, list: [], points: 0, corners: 0, rough: 0};
-            at.list.push({o, times, matrix: home.clone().multiply(o.matrixWorld)});
-            at.points += points * times;
-            at.corners += (o.geometry.index ? o.geometry.index.count : points) * times;
-            at.rough += (o.material.roughness || 0) * points * times;
-            kinds.set(key, at);
-        } else if (o.isMesh || o.isLine || o.isPoints || o.isSprite) {
-            const same = o.clone(false);
-            same.matrixAutoUpdate = false;
-            same.matrix.copy(home).multiply(o.matrixWorld);
-            same.userData.shared = true;
-            group.add(same);
-        }
+    const {kinds, others} = sorted(stage, stage.matrixWorld.clone().invert());
+    others.forEach(({o, matrix}) => {
+        const same = o.clone(false);
+        same.matrixAutoUpdate = false;
+        same.matrix.copy(matrix);
+        same.userData.shared = true;
+        group.add(same);
     });
-    const [at, side, moved] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-    const [colour, tint, own] = [new THREE.Color(), new THREE.Color(), new THREE.Matrix4()];
-    const turn = new THREE.Matrix3();
-    let done = 0;
-    // A point (or its normal) where the shape's key shapes have it now.
-    const where = (into, o, name, i) => {
-        into.fromBufferAttribute(o.geometry.attributes[name], i);
-        const shapes = o.geometry.morphAttributes[name];
-        const weights = o.morphTargetInfluences;
-        if (shapes && weights) {
-            const from = side.copy(into);
-            shapes.forEach((shape, k) => {
-                if (weights[k]) {
-                    moved.fromBufferAttribute(shape, i);
-                    into.addScaledVector(o.geometry.morphTargetsRelative ? moved : moved.sub(from), weights[k]);
-                }
-            });
-        }
-        return into;
-    };
     for (const one of kinds.values()) {
         const [position, normal, colours] = [0, 1, 2].map(() => new Float32Array(one.points * 3));
-        const corners = new Uint32Array(one.corners);
-        let [first, corner] = [0, 0];
+        const into = {position, normal, colours, corners: new Uint32Array(one.corners), first: 0, corner: 0,
+            where: pointsOf(THREE)};
         for (const {o, times, matrix} of one.list) {
-            const g = o.geometry;
-            const count = g.attributes.position.count;
             for (let n = 0; n < times; n++) {
-                own.copy(matrix);
-                if (o.isInstancedMesh) {
-                    o.getMatrixAt(n, moveOf(THREE));
-                    own.multiply(moveOf(THREE));
-                }
-                turn.getNormalMatrix(own);
-                tint.copy(o.material.color);
-                if (o.instanceColor) {
-                    tint.multiply(colour.fromBufferAttribute(o.instanceColor, n));
-                }
-                for (let i = 0; i < count; i++) {
-                    where(at, o, 'position', i).applyMatrix4(own).toArray(position, (first + i) * 3);
-                    if (g.attributes.normal) {
-                        where(at, o, 'normal', i).applyMatrix3(turn).normalize().toArray(normal, (first + i) * 3);
-                    }
-                    colour.copy(tint);
-                    if (o.material.vertexColors && g.attributes.color) {
-                        colour.multiply(new THREE.Color().fromBufferAttribute(g.attributes.color, i));
-                    }
-                    colour.toArray(colours, (first + i) * 3);
-                    done++;
-                    if (done % LOOK === 0) {
-                        yield;
-                    }
-                }
-                const sides = g.index ? g.index.count : count;
-                for (let i = 0; i < sides; i++) {
-                    corners[corner++] = first + (g.index ? g.index.getX(i) : i);
-                }
-                first += count;
+                yield* copyOne(THREE, o, n, matrix, into);
             }
         }
         const geometry = new THREE.BufferGeometry();
         [['position', position], ['normal', normal], ['color', colours]].forEach(([name, list]) =>
             geometry.setAttribute(name, new THREE.BufferAttribute(list, 3)));
-        geometry.setIndex(new THREE.BufferAttribute(corners, 1));
+        geometry.setIndex(new THREE.BufferAttribute(into.corners, 1));
         geometry.computeBoundingSphere();
         const material = one.material.clone();
         // (A clone has its own copies of the planes; the cut goes on moving with the exhibit's.)
@@ -162,19 +194,6 @@ const copying = function* (THREE, stage, group) {
         group.add(piece);
         yield;
     }
-};
-
-let moving = null;
-
-/**
- * A matrix to read into, the same each time.
- *
- * @param {Object} THREE three.js namespace.
- * @returns {Object}
- */
-const moveOf = (THREE) => {
-    moving = moving || new THREE.Matrix4();
-    return moving;
 };
 
 /**
