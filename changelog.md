@@ -3,19 +3,21 @@
 All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.2.9] - 2026-12-24
 
-Database changes: `vrroom` gains `characterai` and `characterhint`; `vrroom_attempts` gains `brains`; a new table
-`vrroom_unused` notes since when a room package or an upload is unused. New daily task `clear_unused_files`. New sub-plugin
-type `vrroomcharacter` (folder `character/`; none is bundled) and new bundled simulation `vrroomsim_numbers`.
+Version 2026122402, with database changes: `vrroom` gains `characterai` and `characterhint`; `vrroom_attempts` gains `brains`; a
+new table `vrroom_unused` notes since when a room package or an upload is unused. New daily task `clear_unused_files`. New
+sub-plugin type `vrroomcharacter` (folder `character/`; none is bundled) and new bundled simulation `vrroomsim_numbers` 0.1.0
+(2026122300). Released with it: `vrroomruntime_builtin` 0.2.9 (2026122402) and `vrroomtemplate_escape` 0.2.4 (2026122402: keeps
+its own copy of a library room). The other templates and simulations are unchanged for users.
 
 ### Added
 
 - Guided tours: a person's Tour in the room editor (stops, what is said and waited for, visitors on their own, with the
   guide or taken along, "Counts as a task", "Try the tour"), for one visitor or a whole live room.
 - Directions ("Where is...?"), Lead the way, and a guide's reply about the next open task.
-- Rounds with something to do at each stop (look, reach, wipe, work, bend, stretch), a thing carried in the hand, a line in
-  passing, or a person who stays silent.
+- Rounds with something to do at each stop (look, reach, wipe, work, bend, stretch), a line in passing, or a person who
+  stays silent.
 - Rule actions on people: show, hide and move them, walk there, leave or come in by a door, fast or slowly.
 - Questions of the activity asked in a person's talk, in 3D, in a headset, in the list view and in the editor.
 - Lines that come through wrong the first time (garbled, too fast, with static or in another language), with the button "Sorry,
@@ -26,25 +28,27 @@ type `vrroomcharacter` (folder `character/`; none is bundled) and new bundled si
 - Lines read aloud where a character brain offers voices, one voice at a time.
 - Headset: talks with people by ray or pinch on a panel beside their head, lines from afar as a strip low in the view, the
   bag as a card, meters as bars on the wrist, and a jump that ends at a wall or a shut door.
-- Exhibits with handles for mouse and finger, resting places, goals as events that tasks wait for, hints, a crank that sets
+- Exhibits with handles for mouse and finger, resting places, goals that tasks wait for (in imported rooms and stories; the
+  editor lists them but does not make them), hints, a crank that sets
   other things in the room going; all of it in the list view and by keyboard too.
 - `vrroomsim_numbers`: machines for fractions, ratios, decimals and gears, and a crank.
-- Painting in the room editor: spray can, chalk, brush, marker, marks, words and pictures.
+- Painting by the teacher in the room editor: spray can, chalk, brush, marker, marks, words and pictures.
 - Rules: a delay of 0 to 10 seconds, "Show an item", turning a thing or a part of it, the trigger "a thing is laid in the
   goal of another", tasks hidden at the start, a finished task kept in the list when a rule hides it, locked names kept back.
 - Portals are walked through, with a question before a way of no return.
 - For room makers: a thing in a room can be one to ride (a bicycle, a cart).
-- Animals in any room: dog, parrot, small birds and hen beside the cat, placed by the teacher.
+- Animals in any 3D room: dog, parrot, small birds and hen beside the cat, placed by the teacher.
 - Avatars: costumes of ancient Greece, Milan 1490, England 1684, London 1843, workshops of 1880 to 1900, the 1940s and
-  Japan 1958; five hats (linen cap, peaked
-  cap, small hat, school cap, towel); the Shaggy hairstyle; 15 things for the right hand; any colour for
-  skin, hair, eyes and clothes; several parts of one kind worn together; costumes for roles.
+  Japan 1958, for people and roles. Chosen in the separate plugin VR avatar (`local_vravatar`): five hats (linen cap, peaked
+  cap, small hat, school cap, towel), the Shaggy hairstyle, 15 things for the right hand, any colour for skin, hair, eyes
+  and clothes, and several parts of one kind worn together.
 
 ### Changed
 
 - Room editor: titles only, with the explanations behind Moodle's help icons; a refused save names the task, rule, action and
   field; the list of keys is behind "?" over the preview; after a change Tab goes on to the next field.
-- Speech bubbles, panels, toolbar and chips follow dark mode and the accessibility plugin's colour schemes.
+- Speech bubbles and panels follow Moodle's light and dark mode; with the separate plugin Accessibility
+  (`local_accessibility`) they, the toolbar and the chips follow its colour schemes.
 - Speech bubbles and notices keep clear of the meters, the joystick, "Join the live room" and the person who speaks; a
   notice stays as long as it takes to read.
 - Drawing: a person in 5 to 7 pieces, fewer triangles far away, rays tested only against the triangles near them, the next room
@@ -58,11 +62,34 @@ type `vrroomcharacter` (folder `character/`; none is bundled) and new bundled si
 - A long name stands on two lines over a person's head.
 - Whoever waves looks at the one who sees it, a person who points at something behind turns half way and shows the whole arm,
   and nobody in the clothes of a time without phones takes one out.
+- Room editor: a rate over 1000 a second, and a timer that comes round faster than once a second, are refused.
+- Restore leaves out, with a line in the log: a package whose description is over 2 MB, or over 512 KB with more than 20,000
+  lists and objects; an exhibit whose .glb has a wrong chunk layout; an exhibit package the disk has no room to unpack.
+- The notice before joining a live room says what is not recorded (voice, picture, movements) and what the attempt keeps (the
+  live room and when, the actions for tasks, the last place); the privacy metadata names the live room too.
+
+### Security
+
+- Uploaded models are checked more strictly, and messages about them are shown as plain text.
+- Room packages: `package.json` and the texts hold at most 512 KB together, a package needs its unpacked size free on the disk,
+  and a stored package that cannot be read is marked in the library and leaves other rooms alone.
+- Rooms and tasks: at most 2 MB each when saved or imported.
+- An activity that is restored or copied keeps what an earlier version took in, but for the packages named under Changed.
+- Surroundings: a room's own files are loaded only from the site itself.
+- Meters and timers: the work they give the server is limited.
+- Reports about people: only for those who may see both people, never for the person reported; without another teacher they
+  go to a manager or a site administrator.
+- Slides: at most 8000 by 8000 pixels a picture, and ten minutes for a PDF.
+- Exhibits in live rooms: limits on the records of people who present only by standing at the exhibit.
+- Changing the licence of an activity's room package also needs the right to edit its rooms (`mod/vrroom:manage`); the upload
+  choice in the settings form asks for the upload right in the activity itself.
+- Live rooms: at most four notices at once, invitations from one person at most every 10 seconds, and no pokes from somebody
+  muted.
 
 ### Fixed
 
 - Source headers: the "This file is part of Moodle" banner in `runtime/builtin/amd/src/mozlightmap.js` (adapted from
-  Hubs, still MPL-2.0, its notice and copyright lines kept) and the full header in five files of `tests/js`. Reported
+  Hubs, still MPL-2.0, its notice and copyright lines kept) and the full header in three files of `tests/js`. Reported
   by Volodymyr Dovhan (`@volodymyrdovhan`) in #1.
 - One `thirdpartylibs.xml` at the plugin's root instead of one each in `runtime/builtin` and `sim/orrery`; it also names
   `runtime/builtin/thirdparty/rapier`. Reported by Volodymyr Dovhan (`@volodymyrdovhan`) in #2.
@@ -83,10 +110,29 @@ type `vrroomcharacter` (folder `character/`; none is bundled) and new bundled si
 - Live rooms: a character's gestures are seen in the browser that drives the room too, and are not lost when the driver changes.
 - A slider in an exhibit's panel no longer loses the keyboard after each press, nor when a person's line goes away.
 - A person's mouth stops when their line is over, not when the bubble closes.
+- A marker over a hole in its floor or over furniture opens after a walk from afar, on its own storey.
 - Click walking goes on over shadow strips, and a station clicked from afar opens after a long walk.
 - Rods: a slid rod is stopped by walls and by other rods along its whole way.
 - Story checker: things shown and items given by rules, and openings said between tasks, no longer read as dead ends; a page
   waits at most two seconds for it.
+- Gradebook: a change of the grading method, or of how failed attempts count, updates the grades when the settings are saved;
+  overridden and locked grades stay. The update itself regrades nothing.
+- Failed attempts: no other try and no hint after the answer that fails the attempt; where the activity waits until a teacher
+  deletes the failed attempt, its page no longer promises a new one.
+- List view: a Carry button for things whose physics settings were left as they were.
+- Costumes have names in the room editor without the separate plugin VR avatar.
+- A rule that sends the student to a room that is not there no longer stops what waits its seconds.
+- Slides: a deck replaced while it is prepared stays replaced; a preparation that fails or is stopped ends as failed.
+- Composer: memory and time are raised before a model is read; over 1.5 million triangles it is refused.
+- Live rooms: an activity or group with a `<` in its name can be joined.
+- A world package whose description names no format is HTML.
+- The room library sorts by licence, and a package's title is escaped once on the licence page and in the names of its links.
+- Room editor: the hidden skip links leave no empty line above the preview.
+- Uninstalling removes question usages without questions on MySQL and MariaDB too.
+
+Known gaps: not yet tried in VR headsets, Firefox or Safari; live voice still not heard with real voices. The steps of timers are
+limited: about 10,000 rounds of a plain timer in two quiet hours, and 300,000 steps in one attempt (a timer of 2 seconds rings
+every time in 60 days of half-hour visits, one of 10 seconds in 120).
 
 ## [0.2.8] - 2026-12-15
 

@@ -14,6 +14,8 @@ description: |
   - A room editor for teachers: choose a room, place stations and items,
     upload models, images and 360° photos.
   - 360° photo rooms and tours, with points placed on the photo.
+  - People in the room who talk, ask questions, show the way and give tours.
+  - Machines worked by hand for fractions, ratios, decimals and gears.
   - Live rooms where several people meet, see each other as avatars and talk.
   - A list view of every activity that shows the same stations, texts and
     questions as an ordinary page, works with a keyboard and a screen reader,
@@ -21,7 +23,7 @@ description: |
 
   No external services: the 3D viewer (three.js) is bundled. Live mode
   connects browsers directly; STUN and TURN servers are used only if an
-  administrator adds them. Moodle 5.2 and 5.3. BETA.
+  administrator adds them. Moodle 5.3. BETA.
 labels:
   # Disclosure labels (RFC §4.7):
   #   fully-free | freemium | paid-service | external-account
@@ -30,17 +32,17 @@ labels:
   - fully-free
 screenshots:
   - path: .camp/screenshots/01-museum-walk.jpg
-    caption: 'A gallery walk in the Museum entrance hall room (Joshua Johanson, CC BY 3.0) from the bundled room pack.'
+    caption: 'A gallery walk in the Museum entrance hall room (Joshua Johanson, CC BY 3.0) from the separate plugin Bundled rooms.'
   - path: .camp/screenshots/02-space-station.jpg
-    caption: 'Living in orbit: stations around the space station room. Students walk with keyboard, mouse or touch.'
+    caption: 'Living in orbit: a space station to walk through. Room from the separate plugin Bundled rooms.'
   - path: .camp/screenshots/03-station.jpg
-    caption: 'Opening a station: its title and text appear in a panel beside the room.'
+    caption: 'An open station: title and text in a panel. Room from the separate plugin Bundled rooms.'
   - path: .camp/screenshots/04-question.jpg
-    caption: 'A question-bank question at a station, unlocked by walking there. Answers are graded on the server.'
+    caption: 'A question-bank question at a station, graded on the server. Room from the separate plugin Bundled rooms.'
   - path: .camp/screenshots/05-room-editor.jpg
     caption: 'The room editor: rooms, zones and stations on the left, the 3D room with move handles on the right.'
   - path: .camp/screenshots/06-live-room.jpg
-    caption: 'A live room: two students in the café see each other as avatars, among the people of the room.'
+    caption: 'A live room: two students meet as avatars in the café. Avatar designed with the separate plugin VR avatar.'
   - path: .camp/screenshots/07-photo-room-editor.jpg
     caption: 'A 360° photo room in the editor, with information points placed on the photo (photo: Poly Haven, CC0).'
   - path: .camp/screenshots/08-photo-room.jpg
@@ -48,6 +50,6 @@ screenshots:
   - path: .camp/screenshots/09-list-view.jpg
     caption: 'The list view: the same stations and questions as an ordinary page, for keyboards and screen readers.'
   - path: .camp/screenshots/10-phone.jpg
-    caption: 'On a phone in fullscreen: the touch stick, a station panel and the drag settings.'
+    caption: 'On a phone in fullscreen: touch stick and station panel. Room from the separate plugin Bundled rooms.'
 links:
   issues: https://github.com/adamjenkins/moodle-mod_vrroom/issues
