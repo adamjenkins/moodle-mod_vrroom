@@ -374,6 +374,8 @@ every key in use. The main ones:
 | `slots` | Places for pictures; `lecterns`, `slides` and `stages` for presentations |
 | `roleplay` | Places for role-play roles |
 | `creatures`, `floor` | Where creatures (the room's cat) can go |
+| `props` | Models a thing in the room can be, each `{name, file, size}` (`models/<name>.glb`, at most 200 KB) |
+| `figures` | People of another kind: models the room's characters can look like (section 7.1) |
 | `view`, `sky`, `lights`, `lightmap`, `env` | How the room is lit and what is outside it |
 
 - **Texts:** the names of places, levels and seat labels are text keys, in your language file like any other.
@@ -384,6 +386,46 @@ every key in use. The main ones:
   for what loads well on phones.
 - **Check against a working room:** the checker runs the same checks as a site does on a built-in room, and names the
   key and the problem.
+
+### 7.1 figures: people of another kind
+
+A character is a human avatar unless the room brings something else: a fox with a satchel, a pile of stones, a bird on
+long legs. List them in `"room"`:
+
+```json
+"figures": [
+  {"name": "barker", "file": "models/barker.glb", "eye": 1.1, "height": 1.34},
+  {"name": "wadewell", "file": "models/wadewell.glb", "eye": 1.95, "height": 2.2, "seat": 0.8}
+]
+```
+
+A teacher then chooses the figure in the room editor, under Characters. In a scene file it is
+`"look": {"figure": "barker"}`; a `costume` or `avatar` beside it is what the person wears if the figure can't be shown.
+
+| Key | What it is |
+|---|---|
+| `name` | Lower-case letters, digits, `-` and `_`; the editor shows `stone_folk` as "Stone folk" |
+| `file` | `models/<name>.glb`, at most 600 KB |
+| `eye` | How high its eyes are above its feet, in metres (0.2 to 3.5): visitors and other characters look there |
+| `height` | How high its top is, ears and hat included (at most 5): the name and the speech bubble go above it |
+| `seat` | Only if it can sit: how high its eyes are above a seat. A figure without it stands beside the seat |
+
+The model:
+
+- **One skinned mesh**, one material, no more than about 7,000 triangles. Colours on the corners (`COLOR_0`) need no
+  picture. A room with ten of them still runs on a phone.
+- It looks towards **+z**, stands with its feet at y = 0, in metres.
+- A bone named **`head`**, and the animations **`rest`** and **`walk`** (on the spot). The checker refuses a figure without
+  them.
+- If it has them, these are used too: the animations `talk`, `hello` (a greeting, also for waving) and `sit`; the bones `jaw`
+  (opens while it speaks, by turning about x), `eyel` and `eyer` (blink, by getting flatter in y).
+- The glTF scene's `extras` may say more: `{"vrroom": {"pace": 0.9, "jaw": 0.4, "seat": 0.45, "follow": [["tail1", "tail2"]]}}`.
+  `pace` is how fast `walk` goes in metres a second, `jaw` how far the jaw opens in radians, `seat` how high the seat is in the
+  animation `sit`, and `follow` lists chains of bones that swing a little late, such as a tail or ears.
+
+VR room turns the head to whoever it talks to, blinks, moves the jaw with the voice and walks it along its round. Where a
+visitor asks for less movement, it only turns its head, opens its mouth while it speaks, and takes its steps when it walks. It can't point with an arm,
+dance or wear clothes. If the file can't be loaded, an ordinary avatar stands there, and the editor says so.
 
 ---
 

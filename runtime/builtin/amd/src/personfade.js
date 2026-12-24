@@ -72,7 +72,8 @@ export const prepareFade = (group, compile) => {
  * @param {Object} group THREE.Group, the avatar's.
  * @param {boolean} comes Whether it fills in (else it thins out).
  * @param {number} seconds How long it takes.
- * @returns {Object} {step(dt) → whether it is over, end()}: at its end the avatar has its own materials again, and is not
+ * @returns {Object} {step(dt) → whether it is over, end(), join(): what has come into the group
+ *     meanwhile fades along}: at its end the avatar has its own materials again, and is not
  *     drawn when it has gone
  */
 export const fadePerson = (group, comes, seconds) => {
@@ -91,13 +92,14 @@ export const fadePerson = (group, comes, seconds) => {
         });
         one.node.material = Array.isArray(own) ? one.copies.map((c) => c.copy) : one.copies[0].copy;
     };
-    group.traverse((node) => {
-        if (node.material) {
+    const dress = () => group.traverse((node) => {
+        if (node.material && !worn.some((one) => one.node === node)) {
             const one = {node: node};
             wear(one);
             worn.push(one);
         }
     });
+    dress();
     const show = (amount) => worn.forEach((one) => {
         if (!wears(one)) {
             one.copies.forEach(({copy}) => copy.dispose());
@@ -136,5 +138,11 @@ export const fadePerson = (group, comes, seconds) => {
             return done;
         },
         end: end,
+        join() {
+            if (!over) {
+                dress();
+                show(seconds > 0 ? Math.min(1, comes ? gone / seconds : 1 - gone / seconds) : Number(comes));
+            }
+        },
     };
 };

@@ -17,6 +17,7 @@
 namespace mod_vrroom\local\packages;
 
 use mod_vrroom\local\scene\environment_registry;
+use mod_vrroom\local\scene\room_looks;
 use mod_vrroom\local\sim\registry as sim_registry;
 
 /**
@@ -571,6 +572,17 @@ final class package_reader {
         $source = new package_file_source($id, $files);
         foreach (environment_registry::check_package_room($id, $room, $source) as $error) {
             $this->fail('package.json', 'room', $error);
+        }
+        // A figure is a person: it needs a head to look with and the movements everybody has.
+        foreach (is_array($room['figures'] ?? null) ? $room['figures'] : [] as $i => $figure) {
+            $file = is_array($figure) && is_string($figure['file'] ?? null) ? $figure['file'] : '';
+            if (!isset($stats[$file])) {
+                continue;
+            }
+            $lacks = room_looks::figure_lacks($stats[$file]['nodenames'], $stats[$file]['clipnames'], isset($figure['seat']));
+            if ($lacks) {
+                $this->fail($file, "room.figures[{$i}]", get_string('pkgread_figure', 'mod_vrroom', implode(', ', $lacks)));
+            }
         }
         foreach ($this->text_keys($room) as $key) {
             if (!self::has_text($texts, $key) && !isset($this->refusedtexts[$key])) {

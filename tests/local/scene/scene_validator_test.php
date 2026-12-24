@@ -344,6 +344,9 @@ JSON
             'reply leading nowhere' => ['dialogue', 'lines', 'hello', 'replies', 0, 'next', 'nowhere'],
             'unknown gesture' => ['dialogue', 'lines', 'hello', 'gesture', 'dance'],
             'bad costume' => ['look', 'costume', 'Not A Costume'],
+            'a figure at an address' => ['look', 'figure', 'https://example.org/fox.glb'],
+            'a figure in a folder' => ['look', 'figure', '../other/fox'],
+            'a figure that is no name' => ['look', 'figure', ['fox']],
             'bad routine' => ['routine', 'kind', 'fly'],
             'missing start' => ['dialogue', 'start', 'nope'],
         ];
@@ -549,7 +552,7 @@ JSON
     public function test_houserules(): void {
         $scene = self::valid_scene();
         $scene['characters'] = [[
-            'id' => 'c-guard', 'name' => 'Guard', 'look' => ['costume' => 'security'],
+            'id' => 'c-guard', 'name' => 'Guard', 'look' => ['costume' => 'security', 'figure' => 'stone-folk_2'],
             'place' => ['position' => [0, 0, 5], 'yaw' => 180], 'routine' => ['kind' => 'stand'],
             'dialogue' => ['start' => 'a', 'lines' => ['a' => ['text' => 'This way, please.']]],
         ]];

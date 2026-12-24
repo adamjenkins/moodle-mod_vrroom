@@ -141,20 +141,23 @@ final class room_exporter {
         if (isset($raw['env']) && is_string($raw['env']) && is_readable("{$dir}/{$raw['env']}")) {
             $zip->addFile("{$dir}/{$raw['env']}", $prefix . $raw['env']);
         }
-        // The room's props (room_looks: the campsite's log) go in the package's models/ folder, its root files being
-        // fixed; a prop whose file is missing is left out.
-        if (isset($room0['props'])) {
-            $props = [];
-            foreach (is_array($room0['props']) ? $room0['props'] : [] as $prop) {
-                $file = is_array($prop) && is_string($prop['file'] ?? null) ? $prop['file'] : '';
+        // The room's props (room_looks: the campsite's log) and figures go in the package's models/ folder, its root files
+        // being fixed; one whose file is missing is left out.
+        foreach (['props', 'figures'] as $list) {
+            if (!isset($room0[$list])) {
+                continue;
+            }
+            $models = [];
+            foreach (is_array($room0[$list]) ? $room0[$list] : [] as $model) {
+                $file = is_array($model) && is_string($model['file'] ?? null) ? $model['file'] : '';
                 if (preg_match(room_looks::PROP_FILE_PATTERN, $file) === 1 && is_readable("{$dir}/{$file}")) {
                     $zip->addFile("{$dir}/{$file}", $prefix . 'models/' . $file);
-                    $props[] = array_merge($prop, ['file' => 'models/' . $file]);
+                    $models[] = array_merge($model, ['file' => 'models/' . $file]);
                 }
             }
-            $room0['props'] = $props;
-            if (!$props) {
-                unset($room0['props']);
+            $room0[$list] = $models;
+            if (!$models) {
+                unset($room0[$list]);
             }
         }
         $preview = $found['dir'] . '/' . ($raw['preview'] ?? '');

@@ -114,7 +114,8 @@ final class environment_registry {
     /** @var string[] Every optional key a room keeps working without: a bad one is dropped, never the room. */
     public const OPTIONAL_KEYS = ['walk', 'levels', 'links', 'view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats',
         'lecterns', 'walkclear', 'stages', 'creatures', 'floor', 'stairs', 'audience', 'movement', 'keepout', 'spawns',
-        'zones', 'spots', 'cameras', 'doors', 'exhibits', 'moods', 'parts', 'props', 'screens', 'weathers'];
+        'zones', 'spots', 'cameras', 'doors', 'exhibits', 'moods', 'parts', 'props', 'figures', 'screens',
+        'weathers'];
     /** @var string[] A room's movement: "fly" makes flying the only pace (no walking, no landing, no floor). */
     public const MOVEMENTS = ['fly'];
     /** @var string[] The room keys of named places for house rules and cut scenes (VRRoom, 2026-12-13). */
@@ -566,7 +567,7 @@ final class environment_registry {
     /**
      * A file of an installed pack room, by the name the manifest gives it.
      *
-     * Only the model ('room.glb'), the walk mesh, the props, ambient sound and environment map the manifest names
+     * Only the model ('room.glb'), the walk mesh, the props, the figures, ambient sound and environment map the manifest names
      * and the manifest's preview image are served; no path is ever built from the request.
      *
      * @param string $pack pack name
@@ -587,7 +588,7 @@ final class environment_registry {
         }
         if (
             (isset($raw['walk']) && $filename === $raw['walk']) || (isset($raw['floor']) && $filename === $raw['floor'])
-                || room_looks::names_prop($raw, $filename)
+                || room_looks::names_model($raw, $filename)
         ) {
             $path = self::inside($dir, dirname($raw['file']) . '/' . $filename);
             return $path === null ? null : ['path' => $path, 'mimetype' => 'model/gltf-binary'];
@@ -1161,7 +1162,7 @@ final class environment_registry {
         self::check_places($room, $errors);
         self::check_stairs($room, $errors);
         self::check_exhibits($room, $errors);
-        // Times of day, parts a meter drives and props (room_looks, contract C4).
+        // Times of day, parts a meter drives, props and figures (room_looks, contract C4).
         room_looks::check($room, function (string $name) use ($id, $files): ?int {
             $path = $files->path("rooms/{$id}/{$name}");
             return $path === null ? null : $files->size($path);
@@ -2719,6 +2720,8 @@ final class environment_registry {
             'weathers' => room_looks::def_weathers($raw),
             'parts' => room_looks::def_parts($raw),
             'props' => room_looks::def_props($raw, fn(string $file) => self::file_url($pack, $room, $file)->out(false)),
+            // The figures its people may look like (room_looks).
+            'figures' => room_looks::def_figures($raw, fn(string $file) => self::file_url($pack, $room, $file)->out(false)),
             // Live text screens (room_screens): where each hangs and what it says when no scene changes it.
             'screens' => room_screens::def_screens($raw),
             'pack' => $pack,
