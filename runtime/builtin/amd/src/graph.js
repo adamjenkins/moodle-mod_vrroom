@@ -65,12 +65,15 @@ export const TRIGGER_CAP = 100;
 /**
  * @var {number} Most steps the clock may take in one evaluation (a threshold passed as time runs is one, and so is every
  *     action its rules run); what the clock's rules leave in memory is bounded with it. One stretch, from an event to the
- *     next, takes at most a quarter of what is left step by step; the rest of its repeats are made up for at once
- *     (Run.lookForRepeat()). The PHP evaluator has the same number.
+ *     next, takes at most MAX_STRETCH_STEPS of them, or a quarter of what is left, step by step; the rest of its repeats
+ *     are made up for at once (Run.lookForRepeat()). The PHP evaluator has the same number.
  */
-export const MAX_CLOCK_STEPS = 60000;
+export const MAX_CLOCK_STEPS = 300000;
 
-/** @var {number} Thresholds passed after that quarter in which a stretch's repeat is looked for, before it settles. */
+/** @var {number} Most of them one stretch may take step by step: fewer when it is over a quarter of what is left. */
+export const MAX_STRETCH_STEPS = 1000;
+
+/** @var {number} Thresholds passed after that share in which a stretch's repeat is looked for, before it settles. */
 export const MAX_LOOKS = 300;
 
 /** @var {number} What two meter values may differ by and still be the same (values are kept to 7 decimals). */
@@ -1590,11 +1593,12 @@ class Run {
     }
 
     /**
-     * Start a stretch of time (from one event to the next, or to now): it may take a quarter of the steps the evaluation
-     * has left. With none left it settles from the start.
+     * Start a stretch of time (from one event to the next, or to now): it may take MAX_STRETCH_STEPS, or a quarter
+     * of the steps the evaluation has left. With none left it settles from the start.
      */
     beginStretch() {
-        this.allowance = this.clockSteps + Math.floor(Math.max(0, MAX_CLOCK_STEPS - this.clockSteps) / 4);
+        const left = Math.max(0, MAX_CLOCK_STEPS - this.clockSteps);
+        this.allowance = this.clockSteps + Math.min(MAX_STRETCH_STEPS, Math.floor(left / 4));
         this.looks = 0;
         // What was found at each threshold looked at since the last skip, and each meter's [lowest, highest] since then.
         this.sightings = [];

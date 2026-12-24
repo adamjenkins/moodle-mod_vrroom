@@ -96,9 +96,37 @@ final class meter_crossings_test extends \advanced_testcase {
     }
 
     public function test_an_ordinary_timer_keeps_every_time_it_comes_round(): void {
-        $result = self::run_to(self::room(50), 2 * HOURSECS + 1);
-        $this->assertCount(3600, $result->effects);
+        $result = self::run_to(self::room(50), 10 * MINSECS + 1);
+        $this->assertCount(300, $result->effects);
         $this->assertEqualsWithDelta(50, $result->meters['timer'], self::DELTA);
+    }
+
+    /**
+     * When a student did something who comes every day for half an hour, does something each minute, and stays ten minutes more.
+     *
+     * @param int $days for how many days
+     * @return float[]
+     */
+    private static function visits(int $days): array {
+        $times = [];
+        for ($day = 0; $day < $days; $day++) {
+            foreach ([...range(0, 29), 40] as $minute) {
+                $times[] = $day * DAYSECS + $minute * MINSECS + 1.0;
+            }
+        }
+        return $times;
+    }
+
+    public function test_the_timer_rings_every_time_in_the_visits_of_four_months(): void {
+        $times = self::visits(120);
+        foreach ([10 => 240, 60 => 40] as $seconds => $rings) {
+            memory_reset_peak_usage();
+            $before = memory_get_usage();
+            $result = self::run_to(self::room(100 / $seconds), end($times), $times);
+            $last = array_filter($result->effects, fn(array $effect): bool => $effect['event'] > count($times) - 31);
+            $this->assertCount($rings, $last, "every {$seconds} seconds");
+            $this->assertLessThan(25 * 1024 * 1024, memory_get_peak_usage() - $before);
+        }
     }
 
     public function test_a_timer_left_for_weeks_ends_in_bounded_steps_and_memory(): void {

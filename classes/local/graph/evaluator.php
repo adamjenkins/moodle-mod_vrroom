@@ -78,12 +78,15 @@ final class evaluator {
     /**
      * @var int Most steps the clock may take in one evaluation (a threshold passed as time runs is one, and so is every
      *     action its rules run); what the clock's rules leave in memory is bounded with it. One stretch, from an event to
-     *     the next, takes at most a quarter of what is left step by step; the rest of its repeats are made up for at once
-     *     (look_for_repeat()). graph.js has the same number.
+     *     the next, takes at most MAX_STRETCH_STEPS of them, or a quarter of what is left, step by step; the rest of its
+     *     repeats are made up for at once (look_for_repeat()). graph.js has the same number.
      */
-    public const MAX_CLOCK_STEPS = 60000;
+    public const MAX_CLOCK_STEPS = 300000;
 
-    /** @var int Thresholds passed after that quarter in which a stretch's repeat is looked for, before it settles. */
+    /** @var int Most of them one stretch may take step by step: fewer when it is over a quarter of what is left. */
+    public const MAX_STRETCH_STEPS = 1000;
+
+    /** @var int Thresholds passed after that share in which a stretch's repeat is looked for, before it settles. */
     public const MAX_LOOKS = 300;
 
     /** @var float What two meter values may differ by and still be the same (values are kept to 7 decimals). */
@@ -157,6 +160,9 @@ final class evaluator {
 
     /** @var float Run state: the time the meters stand at (seconds into the attempt). */
     private float $clock = 0.0;
+
+    /** @var array[] Run state: the effects of this stretch's clock, each kept once (share_effects()). */
+    private array $clockeffects = [];
 
     /** @var int Run state: steps the clock has taken (MAX_CLOCK_STEPS). */
     private int $clocksteps = 0;
@@ -2358,11 +2364,13 @@ final class evaluator {
     }
 
     /**
-     * Start a stretch of time (from one event to the next, or to now): it may take a quarter of the steps the evaluation
-     * has left. With none left it settles from the start.
+     * Start a stretch of time (from one event to the next, or to now): it may take MAX_STRETCH_STEPS, or a quarter
+     * of the steps the evaluation has left. With none left it settles from the start.
      */
     private function begin_stretch(): void {
-        $this->allowance = $this->clocksteps + intdiv(max(0, self::MAX_CLOCK_STEPS - $this->clocksteps), 4);
+        $left = max(0, self::MAX_CLOCK_STEPS - $this->clocksteps);
+        $this->allowance = $this->clocksteps + min(self::MAX_STRETCH_STEPS, intdiv($left, 4));
+        $this->clockeffects = [];
         $this->looks = 0;
         $this->sightings = [];
         $this->ranges = [];
@@ -2382,10 +2390,25 @@ final class evaluator {
         $this->queue = [];
         $this->byclock = true;
         $this->crossed($meter, $threshold);
+        $first = count($this->effects);
         $this->clocksteps += 1 + $this->process_queue($i);
+        $this->share_effects($first);
         $this->byclock = false;
         if (!$this->stopped()) {
             $this->look_for_repeat($meter . '|' . $threshold, $horizon);
+        }
+    }
+
+    /**
+     * Keep equal effects of a stretch's clock as one array in memory: a timer's rule gives the same ones each time.
+     *
+     * @param int $first The first effect to look at.
+     */
+    private function share_effects(int $first): void {
+        for ($k = $first; $k < count($this->effects); $k++) {
+            $key = serialize($this->effects[$k]);
+            $this->clockeffects[$key] ??= $this->effects[$k];
+            $this->effects[$k] = $this->clockeffects[$key];
         }
     }
 

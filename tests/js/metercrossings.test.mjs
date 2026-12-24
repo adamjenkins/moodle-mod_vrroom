@@ -49,9 +49,18 @@ const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-4,
 const bounded = (result, most = MOST) => assert.ok(result.effects.length <= most, `${result.effects.length} lines`);
 
 test('an ordinary timer keeps every time it comes round', () => {
-    const result = runTo(room(50), 7201);
-    assert.equal(result.effects.length, 3600);
+    const result = runTo(room(50), 601);
+    assert.equal(result.effects.length, 300);
     near(result.meters.timer, 50);
+});
+
+test('the timer rings every time in the visits of four months: half an hour a day, and ten minutes more', () => {
+    const times = Array.from({length: 120}, (_, day) => [...Array(30).keys(), 40].map((minute) => day * DAY + minute * 60 + 1)).flat();
+    [[10, 240], [60, 40]].forEach(([seconds, rings]) => {
+        const result = runTo(room(100 / seconds), times[times.length - 1], times);
+        const last = result.effects.filter((effect) => effect.event > times.length - 31);
+        assert.equal(last.length, rings, `every ${seconds} seconds`);
+    });
 });
 
 test('a timer left for weeks ends in bounded steps, where it would be by then', () => {
@@ -145,9 +154,9 @@ test('the browser and the server have the same numbers', () => {
     const numbers = (source, pattern) => Object.fromEntries(Array.from(source.matchAll(pattern),
         ([, name, value]) => [name, value]));
     const php = numbers(read('classes/local/graph/evaluator.php') + read('classes/local/graph/graph_validator.php'),
-        /const (MAX_CLOCK_STEPS|MAX_LOOKS|SAME_VALUE|SAME_TIME|MAX_DECAY|MIN_REPEAT) = ([^;]+);/g);
+        /const (MAX_CLOCK_STEPS|MAX_STRETCH_STEPS|MAX_LOOKS|SAME_VALUE|SAME_TIME|MAX_DECAY|MIN_REPEAT) = ([^;]+);/g);
     const js = numbers(read('runtime/builtin/amd/src/graph.js'),
-        /const (MAX_CLOCK_STEPS|MAX_LOOKS|SAME_VALUE|SAME_TIME|MAX_DECAY|MIN_REPEAT) = ([^;]+);/g);
-    assert.equal(Object.keys(js).length, 6);
+        /const (MAX_CLOCK_STEPS|MAX_STRETCH_STEPS|MAX_LOOKS|SAME_VALUE|SAME_TIME|MAX_DECAY|MIN_REPEAT) = ([^;]+);/g);
+    assert.equal(Object.keys(js).length, 7);
     assert.deepEqual(php, js);
 });
