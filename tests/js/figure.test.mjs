@@ -177,6 +177,35 @@ test('one taken away before its model comes stays away', async() => {
     await figure.ready;
 });
 
+test('of the models nobody looks like any more the last eight are kept, the others leave the memory', async() => {
+    const freed = [];
+    const read = {loadAsync: async(url) => {
+        const gltf = await loader.loadAsync(url);
+        gltf.scene.traverse((o) => o.isSkinnedMesh && [o.geometry, o.material].forEach((x) => x.addEventListener('dispose',
+            () => freed.push(url))));
+        return gltf;
+    }};
+    const look = async(n) => {
+        const figure = make({...BARKER, url: `/room${n}.glb`}, {loader: read});
+        await figure.ready;
+        return figure;
+    };
+    const stays = await look(0);
+    for (let n = 1; n <= 10; n++) {
+        (await look(n)).dispose();
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.deepEqual(freed, ['/room1.glb', '/room1.glb', '/room2.glb', '/room2.glb']);
+    // One come back to is not read again, unless it has left.
+    reads.length = 0;
+    (await look(3)).dispose();
+    (await look(1)).dispose();
+    assert.deepEqual(reads, ['/room1.glb']);
+    assert.ok(!freed.includes('/room0.glb'), 'somebody still looks like it');
+    stays.dispose();
+    stays.dispose();
+});
+
 test('the head looks at somebody, to a neck\'s limit, and does not turn further frame after frame in a still movement', async() => {
     const figure = make(BARKER);
     figure.setPose(poseAt(0, 0.8, 0), '3d');
