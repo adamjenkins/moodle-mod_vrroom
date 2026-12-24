@@ -149,3 +149,25 @@ test('what the last step of a walk gives shows on the meter, though the walk end
     session.stop();
     assert.equal(messages.filter((m) => m.type === 'meters').pop().meters[0].value, 100);
 });
+
+test('a page left open for over two hours still plays what comes next', () => {
+    const {session, messages, at} = clocked({schema: 'vrroom-graph/1',
+        meters: [{id: 'timer', name: 'Timer', start: 100, min: 0, max: 100, decay: 50,
+            thresholds: [{id: 'zero', at: 0, direction: 'down'}]}],
+        objectives: [{id: 'a', type: 'interact', title: 'A', target: 'bell'}],
+        rules: [{id: 'tick', once: false, on: {on: 'meter', meter: 'timer', threshold: 'zero'},
+            actions: [{do: 'meter_set', meter: 'timer', value: 100}, {do: 'say', text: 'Tick'}]},
+        {id: 'r', on: {on: 'objective_completed', objective: 'a'}, actions: [{do: 'say', text: 'Ding'}]},
+        // With a rule on a clock time an action carries its second.
+        {id: 'noon', on: {on: 'time_reached', time: 'noon'}, actions: [{do: 'say', text: 'Noon'}]}]});
+    at(7000);
+    at(7300);
+    const realnow = Date.now;
+    Date.now = () => 1_000_000 + 7301000;
+    try {
+        session.record('interacted', 'object', 'bell', 'room');
+    } finally {
+        Date.now = realnow;
+    }
+    assert.ok(said(messages).includes('Ding'));
+});

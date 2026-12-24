@@ -65,13 +65,22 @@ export const TRIGGER_CAP = 100;
 /**
  * @var {number} Most steps the clock may take in one evaluation (a threshold passed as time runs is one, and so is every
  *     action its rules run); what the clock's rules leave in memory is bounded with it. One stretch, from an event to the
- *     next, takes at most MAX_STRETCH_STEPS of them, or a quarter of what is left, step by step; the rest of its repeats
- *     are made up for at once (Run.lookForRepeat()). The PHP evaluator has the same number.
+ *     next, takes at most MAX_STRETCH_STEPS of them (MAX_ABSENCE_STEPS when it is long), or a quarter of what is left, step by
+ *     step; the rest of its repeats are made up for at once (Run.lookForRepeat()). The PHP evaluator has the same number.
  */
 export const MAX_CLOCK_STEPS = 300000;
 
-/** @var {number} Most of them one stretch may take step by step: fewer when it is over a quarter of what is left. */
-export const MAX_STRETCH_STEPS = 1000;
+/**
+ * @var {number} Most of them a stretch of up to LONG_STRETCH seconds may take step by step (fewer when it is over a quarter of
+ *     what is left): enough for a timer of one second to ring all the while somebody sits and listens.
+ */
+export const MAX_STRETCH_STEPS = 30000;
+
+/** @var {number} Seconds: a longer stretch is an absence. */
+export const LONG_STRETCH = 7200;
+
+/** @var {number} Most steps an absence may take, so that a visit every day for months leaves enough for the visits. */
+export const MAX_ABSENCE_STEPS = 1000;
 
 /** @var {number} Thresholds passed after that share in which a stretch's repeat is looked for, before it settles. */
 export const MAX_LOOKS = 300;
@@ -1538,7 +1547,7 @@ class Run {
      * @param {number} i Index of the event about to be processed (the number of events, after them).
      */
     advance(to, i) {
-        this.beginStretch();
+        this.beginStretch(to - this.clock);
         if (this.shared) {
             this.advanceShared(to, i);
             return;
@@ -1593,12 +1602,16 @@ class Run {
     }
 
     /**
-     * Start a stretch of time (from one event to the next, or to now): it may take MAX_STRETCH_STEPS, or a quarter
-     * of the steps the evaluation has left. With none left it settles from the start.
+     * Start a stretch of time (from one event to the next, or to now): it may take MAX_STRETCH_STEPS
+     * (MAX_ABSENCE_STEPS when it is longer than LONG_STRETCH), or a quarter of the steps the evaluation has left. With none
+     * left it settles from the start.
+     *
+     * @param {number} [seconds] How long it is.
      */
-    beginStretch() {
+    beginStretch(seconds = 0) {
         const left = Math.max(0, MAX_CLOCK_STEPS - this.clockSteps);
-        this.allowance = this.clockSteps + Math.min(MAX_STRETCH_STEPS, Math.floor(left / 4));
+        this.allowance = this.clockSteps + Math.min(seconds > LONG_STRETCH ? MAX_ABSENCE_STEPS : MAX_STRETCH_STEPS,
+            Math.floor(left / 4));
         this.looks = 0;
         // What was found at each threshold looked at since the last skip, and each meter's [lowest, highest] since then.
         this.sightings = [];

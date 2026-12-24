@@ -78,13 +78,22 @@ final class evaluator {
     /**
      * @var int Most steps the clock may take in one evaluation (a threshold passed as time runs is one, and so is every
      *     action its rules run); what the clock's rules leave in memory is bounded with it. One stretch, from an event to
-     *     the next, takes at most MAX_STRETCH_STEPS of them, or a quarter of what is left, step by step; the rest of its
-     *     repeats are made up for at once (look_for_repeat()). graph.js has the same number.
+     *     the next, takes at most MAX_STRETCH_STEPS of them (MAX_ABSENCE_STEPS when it is long), or a quarter of what is left,
+     *     step by step; the rest of its repeats are made up for at once (look_for_repeat()). graph.js has the same number.
      */
     public const MAX_CLOCK_STEPS = 300000;
 
-    /** @var int Most of them one stretch may take step by step: fewer when it is over a quarter of what is left. */
-    public const MAX_STRETCH_STEPS = 1000;
+    /**
+     * @var int Most of them a stretch of up to LONG_STRETCH seconds may take step by step (fewer when it is over a quarter of
+     *     what is left): enough for a timer of one second to ring all the while somebody sits and listens.
+     */
+    public const MAX_STRETCH_STEPS = 30000;
+
+    /** @var int Seconds: a longer stretch is an absence. */
+    public const LONG_STRETCH = 7200;
+
+    /** @var int Most steps an absence may take, so that a visit every day for months leaves enough for the visits. */
+    public const MAX_ABSENCE_STEPS = 1000;
 
     /** @var int Thresholds passed after that share in which a stretch's repeat is looked for, before it settles. */
     public const MAX_LOOKS = 300;
@@ -2315,7 +2324,7 @@ final class evaluator {
      * @param int $i Index of the event about to be processed (the number of events, after them).
      */
     private function advance(float $to, int $i): void {
-        $this->begin_stretch();
+        $this->begin_stretch($to - $this->clock);
         if ($this->shared !== null) {
             $this->advance_shared($to, $i);
             return;
@@ -2364,12 +2373,16 @@ final class evaluator {
     }
 
     /**
-     * Start a stretch of time (from one event to the next, or to now): it may take MAX_STRETCH_STEPS, or a quarter
-     * of the steps the evaluation has left. With none left it settles from the start.
+     * Start a stretch of time (from one event to the next, or to now): it may take MAX_STRETCH_STEPS
+     * (MAX_ABSENCE_STEPS when it is longer than LONG_STRETCH), or a quarter of the steps the evaluation has left. With none
+     * left it settles from the start.
+     *
+     * @param float $seconds How long it is.
      */
-    private function begin_stretch(): void {
+    private function begin_stretch(float $seconds = 0): void {
         $left = max(0, self::MAX_CLOCK_STEPS - $this->clocksteps);
-        $this->allowance = $this->clocksteps + min(self::MAX_STRETCH_STEPS, intdiv($left, 4));
+        $most = $seconds > self::LONG_STRETCH ? self::MAX_ABSENCE_STEPS : self::MAX_STRETCH_STEPS;
+        $this->allowance = $this->clocksteps + min($most, intdiv($left, 4));
         $this->clockeffects = [];
         $this->looks = 0;
         $this->sightings = [];

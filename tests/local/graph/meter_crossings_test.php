@@ -96,9 +96,16 @@ final class meter_crossings_test extends \advanced_testcase {
     }
 
     public function test_an_ordinary_timer_keeps_every_time_it_comes_round(): void {
-        $result = self::run_to(self::room(50), 10 * MINSECS + 1);
-        $this->assertCount(300, $result->effects);
+        $result = self::run_to(self::room(50), 2 * HOURSECS - 1);
+        $this->assertCount(3599, $result->effects);
         $this->assertEqualsWithDelta(50, $result->meters['timer'], self::DELTA);
+    }
+
+    public function test_a_timer_rings_on_for_two_hours_while_nobody_does_anything(): void {
+        foreach ([1 => 7199, 2 => 3599, 10 => 719] as $seconds => $rings) {
+            $result = self::run_to(self::room(100 / $seconds), 2 * HOURSECS - 0.5);
+            $this->assertCount($rings, $result->effects, "every {$seconds} seconds");
+        }
     }
 
     /**

@@ -49,9 +49,15 @@ const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-4,
 const bounded = (result, most = MOST) => assert.ok(result.effects.length <= most, `${result.effects.length} lines`);
 
 test('an ordinary timer keeps every time it comes round', () => {
-    const result = runTo(room(50), 601);
-    assert.equal(result.effects.length, 300);
+    const result = runTo(room(50), 7199);
+    assert.equal(result.effects.length, 3599);
     near(result.meters.timer, 50);
+});
+
+test('a timer rings on for two hours while nobody does anything', () => {
+    [[1, 7199], [2, 3599], [10, 719]].forEach(([seconds, rings]) => {
+        assert.equal(runTo(room(100 / seconds), 7199.5).effects.length, rings, `every ${seconds} seconds`);
+    });
 });
 
 test('the timer rings every time in the visits of four months: half an hour a day, and ten minutes more', () => {
@@ -154,9 +160,9 @@ test('the browser and the server have the same numbers', () => {
     const numbers = (source, pattern) => Object.fromEntries(Array.from(source.matchAll(pattern),
         ([, name, value]) => [name, value]));
     const php = numbers(read('classes/local/graph/evaluator.php') + read('classes/local/graph/graph_validator.php'),
-        /const (MAX_CLOCK_STEPS|MAX_STRETCH_STEPS|MAX_LOOKS|SAME_VALUE|SAME_TIME|MAX_DECAY|MIN_REPEAT) = ([^;]+);/g);
+        /const (MAX_CLOCK_STEPS|MAX_STRETCH_STEPS|LONG_STRETCH|MAX_ABSENCE_STEPS|MAX_LOOKS|SAME_VALUE|SAME_TIME|MAX_DECAY|MIN_REPEAT) = ([^;]+);/g);
     const js = numbers(read('runtime/builtin/amd/src/graph.js'),
-        /const (MAX_CLOCK_STEPS|MAX_STRETCH_STEPS|MAX_LOOKS|SAME_VALUE|SAME_TIME|MAX_DECAY|MIN_REPEAT) = ([^;]+);/g);
-    assert.equal(Object.keys(js).length, 7);
+        /const (MAX_CLOCK_STEPS|MAX_STRETCH_STEPS|LONG_STRETCH|MAX_ABSENCE_STEPS|MAX_LOOKS|SAME_VALUE|SAME_TIME|MAX_DECAY|MIN_REPEAT) = ([^;]+);/g);
+    assert.equal(Object.keys(js).length, 9);
     assert.deepEqual(php, js);
 });

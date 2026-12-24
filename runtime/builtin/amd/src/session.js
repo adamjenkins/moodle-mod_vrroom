@@ -1035,6 +1035,9 @@ class Session {
         } else {
             this.local = local;
             this.relayShared(local);
+            // An open page left alone for over two hours has fewer lines than before (graph.js LONG_STRETCH): what comes
+            // next is new all the same.
+            this.effectsseen = Math.min(this.effectsseen, local.effects.length);
         }
         if (this.hasMeters()) {
             this.emit({type: 'meters', meters: this.getMeters()});
