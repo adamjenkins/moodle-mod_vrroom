@@ -755,7 +755,8 @@ export const createExhibits = (THREE, env) => {
         const still = reduced();
         // (A phenomenon with moments goes when it is asked to, tick().)
         if (!still || bySim(x) || x.simdrawn !== key) {
-            x.sim.run.draw(acc, x.record.sim.values, {still: still, hand: hand, far: bySim(x) && isFar(x), mark: x.changes || 0});
+            const far = bySim(x) && isFar(x);
+            x.sim.run.draw(acc, x.record.sim.values, {still: still, hand: hand, far: far, mark: x.changes || 0});
             x.simdrawn = key;
         }
         x.simout = x.sim.run.outputs(acc, x.record.sim.values, x.record.rate || x.record.speed);
