@@ -38,7 +38,8 @@ const model = {
     PARAMS: [{id: 'pace', min: 1, max: 4, step: 1, start: 2}],
     rate: (v) => v.pace / 16,
     real: () => 4,
-    moments: () => ({up: 0, down: 0.5}),
+    // At its fastest it is never seen "down".
+    moments: (v) => (v.pace === 4 ? {up: 0} : {up: 0, down: 0.5}),
     state: (turn, v) => ({angle: turn % 1 * 360, pace: v.pace}),
     measure: (s) => ({angle: Math.round(s.angle * 10) / 10}),
 };
@@ -204,6 +205,23 @@ test('the cut face follows a shape that moves between key shapes, and stands whe
     assert.ok(many.children[0].isInstancedMesh && many.children[0].instanceMatrix === many.instanceMatrix);
 });
 
+test('only the moments there are with its settings are offered', async() => {
+    const r = await room();
+    r.exhibits.clickItem('w');
+    const offered = () => r.panel.querySelectorAll('button[data-action="vrroom-exhibit-marker"]')
+        .filter((b) => !b.classList.contains('d-none')).map((b) => b.textContent);
+    assert.deepEqual(offered(), ['Up', 'Down']);
+    const pace = r.panel.querySelector('input[data-index="0"]');
+    pace.value = '4';
+    (pace.listeners.change || pace.listeners.input || []).forEach((fn) => fn({type: 'change', target: pace}));
+    r.panel.listeners.change.forEach((fn) => fn({type: 'change', target: pace}));
+    r.exhibits.update();
+    assert.deepEqual(offered(), ['Up']);
+    r.press('next');
+    assert.equal(scene.angle, 0, 'the next moment is the only one');
+    r.exhibits.dispose();
+});
+
 test('one that nobody is near stands still for a tenth of the cost, and wakes at the place it stood, then catches up', async() => {
     let feet = [0, 0, 6];
     const r = await room({position: () => feet});
@@ -261,10 +279,13 @@ test('the list view has its moments to choose from, and the readouts are those o
     assert.deepEqual(s.controls.map((c) => c.id), ['pace']);
     globalThis.CSS = globalThis.CSS || {escape: String};
     const cell = {dataset: {output: 'angle'}, textContent: ''};
-    const choice = {value: 'up', addEventListener(type, handler) {
+    const pace = {dataset: {index: '0'}, value: '2', addEventListener(type, handler) {
         this.change = handler;
     }};
-    const block = {querySelectorAll: () => [], querySelector: () => choice};
+    const choice = {value: 'up', options: [{value: 'up'}, {value: 'down'}], addEventListener(type, handler) {
+        this.change = handler;
+    }};
+    const block = {querySelectorAll: (sel) => (sel.includes('simparam') ? [pace] : []), querySelector: () => choice};
     const list = {dataset: {}, closest: (sel) => (sel.includes('list-sim') ? block : null), querySelector: () => cell};
     const events = [];
     listview.wireSim(list, {item, live: () => true, read() {}, record: (id) => events.push(id),
@@ -275,4 +296,9 @@ test('the list view has its moments to choose from, and the readouts are those o
     choice.change();
     assert.equal(cell.textContent, '180°');
     assert.deepEqual(events, ['w-marker-down']);
+    pace.value = '4';
+    pace.change();
+    assert.deepEqual(choice.options.map((o) => o.hidden), [false, true], 'a moment there is not with this setting');
+    assert.equal(choice.value, 'up');
+    assert.equal(cell.textContent, '0°');
 });
