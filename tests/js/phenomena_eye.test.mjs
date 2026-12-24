@@ -29,10 +29,13 @@ import {ciliary, edge, floor, moving, ora, still} from '../../sim/phenomena/amd/
 
 const {model, start} = await phenomenon('eye');
 
+/** As the room rounds a moment (exhibit.js, SIM_ROUND). */
+const rounded = (turn) => Math.round(turn * 1e6) / 1e6;
+
 /** What the readouts say at a named moment. */
 const at = (id, values = {}) => {
     const v = Object.assign({}, start, values);
-    return model.measure(model.state(model.moments(v)[id], v), v);
+    return model.measure(model.state(rounded(model.moments(v)[id]), v), v);
 };
 
 const near = (value, wanted, off, what = '') => assert.ok(Math.abs(value - wanted) <= off, `${what} ${value}, not ${wanted}`);
@@ -161,8 +164,33 @@ test('every moment visibly changes what its title names, however near the object
     });
 });
 
+test('with every setting each moment that is offered is true, rounded either way, and none is offered that is not', () => {
+    const told = {
+        far: (m) => m.object === 0 && m.muscle === 0 && m.zonules === 0 && m.image === 0,
+        unfocused: (m) => m.object === 2 && m.muscle === 0 && m.image === 1,
+        contracts: (m) => m.object === 2 && m.muscle === 1 && m.zonules === 1,
+        sharp: (m, v) => m.image === 0 && m.muscle === 1 && Math.abs(m.eyepower - optics(100 / v.near, 0).power) < 0.01,
+        bright: (m) => Math.abs(m.pupil - 2.15) < 0.01 && m.object === 0,
+        dim: (m) => Math.abs(m.pupil - 5.4) < 0.01 && m.object === 0,
+        blindspot: (m) => m.spot === 2,
+    };
+    for (let distance = 15; distance <= 100; distance += 5) {
+        [0, 1, 2].forEach((light) => [0, 1].forEach((focus) => {
+            const v = {near: distance, light, focus};
+            const moments = model.moments(v);
+            assert.deepEqual(['contracts', 'sharp', 'bright', 'dim'].map((id) => id in moments), [!!focus, !!focus, light < 2, light > 0]);
+            Object.entries(moments).forEach(([id, turn]) => [-1e-6, 0, 1e-6].forEach((off) => {
+                const m = model.measure(model.state(rounded(turn) + off, v), v);
+                assert.ok(told[id](m, v), `${id} ${JSON.stringify([v, m])}`);
+            }));
+        }));
+    }
+});
+
 test('an eye that cannot focus keeps the near thing blurred', () => {
-    assert.deepEqual([at('sharp', {focus: 0}).muscle, at('sharp', {focus: 0}).image], [0, 1]);
+    const v = Object.assign({}, start, {focus: 0});
+    const {muscle, image} = model.measure(model.state(model.moments(start).sharp, v), v);
+    assert.deepEqual([muscle, image], [0, 1]);
 });
 
 test('the spot is seen, vanishes on the disc and is seen again, on the side of the temple', () => {

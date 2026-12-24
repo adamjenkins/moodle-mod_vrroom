@@ -349,8 +349,9 @@ const toDisc = () => {
 
 export const rate = () => 1 / ROUND;
 
-export const moments = () => ({far: 0.05, unfocused: 0.21, contracts: 0.305, sharp: 0.41, bright: 0.61, dim: 0.72,
-    blindspot: 0.94});
+// Only what happens with these settings: an eye that cannot focus does not, and light that is there already does not come.
+export const moments = (v) => Object.assign({far: 0.05, unfocused: 0.21}, v.focus ? {contracts: 0.305, sharp: 0.41} : {},
+    v.light < 2 ? {bright: 0.61} : {}, v.light > 0 ? {dim: 0.72} : {}, {blindspot: 0.94});
 
 export const state = (turn, v) => {
     const at = turn - Math.floor(turn);
