@@ -399,3 +399,36 @@ test('1980 ends with a dome and says so', () => {
     assert.equal(model.measure(model.state(model.moments(v).blast, v), v).outcome, 0);
     assert.equal(model.measure(model.state(model.moments(v).dome, v), v).outcome, 2);
 });
+
+test('1980: nothing of the magma and no boulder hangs over the ground', async() => {
+    const one = await built('volcano');
+    const {nodes} = one.scene;
+    const matrix = new one.THREE.Matrix4();
+    const at = model.moments(HELENS);
+    for (const view of [0, 1]) {
+        const km = [0.05, 0.2][view];
+        // From the slide to the dome, and a little beyond each moment.
+        for (let turn = at.slides; turn < 1; turn += 0.004) {
+            const v = having({story: 1, view});
+            one.at(turn, v);
+            const s = model.state(turn, v);
+            const over = (x, y, z) => (y - 0.8) / km - model.ground(-x / km, -z / km, s);
+            nodes.crypto.traverseVisible((o) => {
+                const points = o.isMesh && o.geometry.getAttribute('position');
+                for (let i = 0; points && i < points.count; i++) {
+                    const p = new one.THREE.Vector3().fromBufferAttribute(points, i).applyMatrix4(o.matrixWorld);
+                    assert.ok(over(p.x, p.y, p.z) < 0.05, `magma ${over(p.x, p.y, p.z)} km over the ground at ${turn}`);
+                }
+            });
+            nodes.lahar.traverseVisible((o) => o.isInstancedMesh && Array.from({length: o.count}, (_, i) => {
+                o.getMatrixAt(i, matrix);
+                const e = matrix.elements;
+                // The mud of the three smaller valleys is 0.05 km thick, the largest one lies on the rubble of the slide.
+                const [size, valley] = [e[0] / km, model.VALLEYS[i % model.VALLEYS.length]];
+                return e[0] > 0 && !valley.largest && assert.ok(over(e[12], e[13], e[14]) <= 0.055 + size,
+                    `boulder ${over(e[12], e[13], e[14])} km over the ground, size ${size}`);
+            }));
+        }
+    }
+    one.scene.dispose();
+});

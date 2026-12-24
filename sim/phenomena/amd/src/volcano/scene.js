@@ -353,10 +353,12 @@ export const create = (THREE, {parent, kit, words = {}}) => {
         const narrow = (t) => Math.min(1, 0.12 + t * 5);
         const channels = [winds(valley, 0.1, 24), ...VALLEYS.map((one) =>
             winds(from80(one.way), one.largest ? 0.2 : 0.11, one.largest ? 26 : 19))];
-        const muds = [sheet(wet, channels[0], (t) => (0.12 + t * 0.2) * narrow(t), () => 0.06, Object.assign({over: 0.08}, smooth)),
-            ...VALLEYS.map((one, i) => sheet(wet, channels[i + 1],
-                (t) => (one.largest ? 0.12 + 0.3 * t : 0.08 + 0.2 * t) * narrow(t), () => 0.05,
-                Object.assign({over: one.largest ? 0.1 : 0}, smooth)))];
+        // Half as wide as the mud is, and how deep it is in the middle (km).
+        const mudbeds = [{half: (t) => (0.12 + t * 0.2) * narrow(t), deep: 0.14},
+            ...VALLEYS.map(({largest}) => ({half: (t) => (largest ? 0.12 + 0.3 * t : 0.08 + 0.2 * t) * narrow(t),
+                deep: largest ? 0.15 : 0.05}))];
+        const muds = mudbeds.map((bed, i) => sheet(wet, channels[i], bed.half, () => 0.05,
+            Object.assign({over: bed.deep - 0.05}, smooth)));
         const boulders = plain(swarm(45, new THREE.BoxGeometry(1, 0.8, 1.2), paint(COLOURS.boulder, {rough: 0.6})));
         g.lahar.add(...muds, boulders);
         const crust = sheet(paint(COLOURS.lava, flat), bend, () => 0.24, () => 0.08);
@@ -387,7 +389,7 @@ export const create = (THREE, {parent, kit, words = {}}) => {
         const hidden = new THREE.Group();
         const cap = strip(33, paint(COLOURS.magma, bright), [0, 0, 1]);
         hidden.add(behind(paint(COLOURS.store, {rough: 0.6, both: true})));
-        const neck = strip(2, paint(COLOURS.magma, bright), [0, 0, 1]);
+        const neck = strip(16, paint(COLOURS.magma, bright), [0, 0, 1]);
         g.crypto.add(hidden, cap, neck);
 
         // What the mountain was before it slid, as a thin line, and the rim of the crater all round.
@@ -746,12 +748,17 @@ export const create = (THREE, {parent, kit, words = {}}) => {
                 const x = Math.cos(i / 32 * Math.PI) * ball;
                 const high = Math.sqrt(Math.max(0, ball * ball - x * x));
                 const surface = s.slid ? land(x - CRYPTO.north, 0, s) + 0.03 : 100;
-                cap.pair(i, at(x - CRYPTO.north, CRYPTO.up - high, 0.004 / m),
-                    at(x - CRYPTO.north, Math.max(CRYPTO.up - high, Math.min(CRYPTO.up + high, surface)), 0.004 / m));
+                cap.pair(i, ...[-high, high].map((y) => at(x - CRYPTO.north, Math.min(CRYPTO.up + y, surface), 0.004 / m)));
             }
+            // Its way there grows with it, ends at the new ground as it does, and gets thin with it in the blast.
             const end = CRYPTO.north * (s.slid ? 1 : Math.min(1, s.crypto * 3));
-            [[0, 1.12], [end, mix(1.12, CRYPTO.up, end / CRYPTO.north)]].forEach(([north, y], i) =>
-                neck.pair(i, at(-north, y - 0.07, 0.003 / m), at(-north, y + 0.07, 0.003 / m)));
+            const half = 0.07 * (s.slid ? Math.cbrt(s.crypto) : 1);
+            for (let i = 0; i < 16; i++) {
+                const north = end * i / 15;
+                const y = mix(1.12, CRYPTO.up, north / CRYPTO.north);
+                const high = Math.min(y + half, s.slid ? land(-north, 0, s) + 0.03 : 100);
+                neck.pair(i, at(-north, Math.min(high, y - half), 0.003 / m), at(-north, high, 0.003 / m));
+            }
             // Mud: one valley in the own eruption, several in 1980.
             const grown = [helens ? 0 : s.lahar, ...VALLEYS.map((_, k) => (helens ? s.lahars[k].grown : 0))];
             muds.forEach((mud, k) => {
@@ -761,9 +768,11 @@ export const create = (THREE, {parent, kit, words = {}}) => {
             g.lahar.visible = grown.some((x) => x > 0);
             for (let i = 0; i < boulders.instanceMatrix.count; i++) {
                 const k = helens ? 1 + i % VALLEYS.length : 0;
-                const [x, z0] = channels[k]((chance(i, 1) + s.share * 6) % 1 * grown[k]);
-                const z = z0 + (chance(i, 2) - 0.5) * 0.14;
-                boulders.put(i, ...at(x, land(x, z, s) + (helens ? heap(x, z) : 0) + (helens ? 0.17 : 0.08), z),
+                const t = (chance(i, 1) + s.share * 6) % 1 * grown[k];
+                const [x, z0] = channels[k](t);
+                const z = z0 + (chance(i, 2) - 0.5) * Math.min(0.14, mudbeds[k].half(t));
+                // Each in the mud of its own valley.
+                boulders.put(i, ...at(x, land(x, z, s) + (helens ? heap(x, z) : 0) + mudbeds[k].deep * 0.8, z),
                     grown[k] && inside(x, z) ? (0.02 + 0.035 * chance(i, 3)) * m : 0);
             }
             const [ox] = from80(VALLEYS[0].way)(1);
