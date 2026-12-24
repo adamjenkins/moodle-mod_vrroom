@@ -353,8 +353,9 @@ final class scene_formatter_test extends \advanced_testcase {
             'yaw' => 90, 'spot' => 'seat:a'], 'routine' => ['kind' => 'patrol', 'points' => [[0, 0, 0], [1, 0, 1]], 'pause' => 2,
             'stops' => [['act' => 'wipe']]], 'dialogue' => ['start' => 'a', 'lines' => ['a' => ['text' => 'Hello', 'point' => 'x',
             'replies' => [['text' => 'Bye', 'end' => true]]]]], 'directions' => true, 'guide' => true, 'leads' => true,
-            'nametag' => false, 'passing' => 'Good morning'];
-        $this->assertSame($all, scene_formatter::prepare_characters([$all], $fx->context)[0]);
+            'nametag' => false, 'passing' => 'Good morning', 'tour' => ['along' => 'ride', 'stops' => [['line' => 'a']]]];
+        $scene = ['environment' => ['type' => 'preset', 'preset' => 'vrroom/plain'], 'characters' => [$all]];
+        $this->assertSame($all, scene_formatter::prepare_scene($scene, $fx->context)['characters'][0]);
 
         $found = [];
         $collect = function ($data) use (&$collect, &$found): void {
@@ -385,6 +386,48 @@ final class scene_formatter_test extends \advanced_testcase {
             unset($found[$i]['persona'], $found[$i]['goal'], $found[$i]['ai']);
             $this->assertSame(array_keys($found[$i]), array_keys($sent), $found[$i]['name'] ?? '');
         }
+    }
+
+    /**
+     * Every key of a person and of a room's surroundings that the check of a room or the room editor knows is in one of the
+     * lists: sent, or left out on purpose. A new key that is in none fails here, instead of never reaching the viewer.
+     */
+    public function test_every_known_key_is_in_a_list(): void {
+        global $CFG;
+        $keys = function (string $code, string $pattern): array {
+            preg_match_all($pattern, $code, $found);
+            return array_values(array_unique($found[1]));
+        };
+        $method = function (string $name): string {
+            $method = new \ReflectionMethod(\mod_vrroom\local\scene\scene_validator::class, $name);
+            $first = $method->getStartLine() - 1;
+            return implode('', array_slice(file($method->getFileName()), $first, $method->getEndLine() - $first));
+        };
+        $editor = '';
+        foreach (glob($CFG->dirroot . '/mod/vrroom/amd/src/editor_*.js') as $file) {
+            $editor .= file_get_contents($file);
+        }
+        $people = file_get_contents($CFG->dirroot . '/mod/vrroom/amd/src/editor_characters-lazy.js');
+
+        $known = array_merge(
+            $keys($method('validate_characters'), '/\$c\[\'(\w+)\'\]/'),
+            $keys($people, '/\bc\.(\w+)\b(?!\()/')
+        );
+        $this->assertContains('tour', $known);
+        $this->assertContains('persona', scene_formatter::CHARACTER_KEYS_KEPT);
+        $lists = [scene_formatter::CHARACTER_KEYS, scene_formatter::CHARACTER_KEYS_KEPT];
+        $this->assertSame([], array_values(array_diff($known, ...$lists)), 'a person');
+        $this->assertSame([], array_intersect(...$lists));
+
+        $known = array_merge(
+            $keys($method('validate_environment'), '/\$environment\[\'(\w+)\'\]/'),
+            $keys($editor, '/\benvironment\.(\w+) = /')
+        );
+        $this->assertContains('northoffset', $known);
+        $lists = [scene_formatter::ENVIRONMENT_KEYS_STORED, scene_formatter::ENVIRONMENT_KEYS];
+        // The sizes of a photo are found by the server each time (variants); the editor sets them in its preview only.
+        $this->assertSame([], array_values(array_diff($known, ['variants'], ...$lists)), 'surroundings');
+        $this->assertSame([], array_intersect(...$lists));
     }
 
     /**

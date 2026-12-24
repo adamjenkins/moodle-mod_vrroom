@@ -48,7 +48,14 @@ final class scene_formatter {
 
     /** @var string[] What the viewer reads of a character (scene_validator::validate_characters()). */
     public const CHARACTER_KEYS = ['id', 'name', 'look', 'place', 'routine', 'dialogue', 'passing', 'directions', 'guide', 'leads',
-        'nametag'];
+        'nametag', 'tour'];
+
+    /** @var string[] What is stored of a character and never sent; nor are the keys of the installed brains (host). */
+    public const CHARACTER_KEYS_KEPT = ['persona', 'goal', 'ai'];
+
+    /** @var string[] What the editor and the check of a room know of a scene's surroundings as stored: all of it is sent. */
+    public const ENVIRONMENT_KEYS_STORED = ['type', 'preset', 'pack', 'room', 'file', 'shape', 'sky', 'bounds', 'lights',
+        'northoffset'];
 
     /** @var string[] File areas a scene may reference (mod_vrroom's own areas). */
     public const FILE_AREAS = ['models', 'media', 'environment', 'assets'];
