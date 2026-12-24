@@ -34,6 +34,10 @@ export const AXIS = [-0.36, 0.46, 0.06];
 const RING = [0.48, 1.0, -0.1];
 const BANDS = {transfer: 0.25, exhaust: 0.212, inlet: 0.174, burning: 0.212};
 const BAND = 0.032;
+/** The board of the ring, and the one below it that tells the grains apart: width, height; how large is written on both (m). */
+const BOARD = [0.74, 0.82];
+const KEY = [0.74, 0.13];
+const LETTERS = 0.038;
 
 /** The crankcase inside and outside; the cylinder's wall and its fins outside. */
 const CASE = {r: 50, out: 58, back: -23, wall: 8};
@@ -226,35 +230,35 @@ export const create = (THREE, {parent, kit, words = {}}) => {
         board.add(made);
         return made;
     };
-    board.add(kit.mesh(shape.box(0.64, 0.68, 0.01, [0, 0, -0.006]), kit.paint(COLOURS.dark, {rough: 0.9})),
-        kit.mesh(shape.box(0.64, 0.68, 0.003, [0, 0, -0.0125]), kit.paint(COLOURS.back, {rough: 0.9})));
+    board.add(kit.mesh(shape.box(...BOARD, 0.01, [0, 0, -0.006]), kit.paint(COLOURS.dark, {rough: 0.9})),
+        kit.mesh(shape.box(...BOARD, 0.003, [0, 0, -0.0125]), kit.paint(COLOURS.back, {rough: 0.9})));
     ['exhaust', 'transfer', 'inlet'].forEach((id) => ring(id, OPEN[id], COLOURS[id]));
     // It turns with the spark: from its middle.
     const burning = ring('burning', [-FLAME / 2, FLAME / 2], COLOURS.flame);
     const hand = kit.piece([shape.box(0.006, 0.235, 0.004, [0, 0.1175, 0.01]), shape.rod(0.012, 0.004, [0, 0, 0.01], lying)],
         paper(COLOURS.line));
     board.add(hand);
-    const names = sheet(THREE, 0.62, 0.66, [['top', 0, 0.3], ['bottom', 0, -0.3], ['exhaust', 0.25, -0.008],
-        ['transfer', 0.245, -0.285], ['inlet', -0.212, 0.245], ['burning', 0.225, 0.245]].filter(([id]) => words[id])
-        .map(([id, x, y]) => ({text: words[id], at: [x, y], size: 0.024})));
+    const names = sheet(THREE, BOARD[0] - 0.02, BOARD[1] - 0.02, [['top', 0, 0.37], ['bottom', 0, -0.37], ['exhaust', 0.268, 0.01],
+        ['transfer', 0.262, -0.31], ['inlet', -0.222, 0.312], ['burning', 0.262, 0.312]].filter(([id]) => words[id])
+        .map(([id, x, y]) => ({text: words[id], at: [x, y], size: LETTERS})));
     // From each word a line to its band.
-    board.add(kit.piece([[0.215, -0.262, 0.185, -0.185], [-0.2, 0.225, -0.13, 0.128], [0.2, 0.225, 0.085, 0.205]].map(([a, b, c,
+    board.add(kit.piece([[0.225, -0.285, 0.185, -0.185], [-0.2, 0.287, -0.13, 0.128], [0.2, 0.287, 0.085, 0.205]].map(([a, b, c,
         d]) =>
         shape.box(Math.hypot(c - a, d - b), 0.0025, 0.002, [(a + c) / 2, (b + d) / 2, 0.006], [0, 0, Math.atan2(d - b, c - a)])),
     paper(COLOURS.line)));
     // What the grains stand for.
     const key = new THREE.Group();
-    key.position.set(0, -0.42, 0);
-    key.add(kit.mesh(shape.box(0.64, 0.07, 0.01, [0, 0, -0.006]), kit.paint(COLOURS.dark, {rough: 0.9})),
-        kit.mesh(shape.box(0.64, 0.07, 0.003, [0, 0, -0.0125]), kit.paint(COLOURS.back, {rough: 0.9})));
-    const spots = {fresh: [-0.295, -0.175], burning: [-0.045, 0.037], burnt: [0.135, 0.225]};
+    key.position.set(0, -(BOARD[1] + KEY[1]) / 2 - 0.02, 0);
+    key.add(kit.mesh(shape.box(...KEY, 0.01, [0, 0, -0.006]), kit.paint(COLOURS.dark, {rough: 0.9})),
+        kit.mesh(shape.box(...KEY, 0.003, [0, 0, -0.0125]), kit.paint(COLOURS.back, {rough: 0.9})));
+    const spots = {fresh: [-0.33, -0.145, 0.029], burning: [0.09, 0.22, 0.029], burnt: [-0.33, -0.175, -0.029]};
     Object.entries(kinds).forEach(([id, one]) => {
-        const grain = kit.mesh(one, paper(COLOURS[id]), [spots[id][0], 0, 0.006]);
+        const grain = kit.mesh(one, paper(COLOURS[id]), [spots[id][0], spots[id][2], 0.006]);
         grain.scale.setScalar(SCALE * 1.4);
         key.add(grain);
     });
-    const told = sheet(THREE, 0.62, 0.06, Object.entries(spots).filter(([id]) => words[id]).map(([id, [, x]]) => ({text: words[id],
-        at: [x, 0], size: 0.023})));
+    const told = sheet(THREE, KEY[0] - 0.02, KEY[1] - 0.01, Object.entries(spots).filter(([id]) => words[id])
+        .map(([id, [, x, y]]) => ({text: words[id], at: [x, y], size: LETTERS})));
     [[names, board, 0.008], [told, key, 0.004]].forEach(([one, on, z]) => {
         if (one) {
             one.position.z = z;
@@ -276,17 +280,17 @@ export const create = (THREE, {parent, kit, words = {}}) => {
         tags: {
             plug: {at: [-0.6, high(200), 0.1], to: [-5, DECK + DOME + 26, 3]}, piston: {at: [-0.78, high(100), 0.15], to: [-20,
                 24, 1]},
-            exhaustport: {at: [0.06, high(140), 0.15], to: [74, ex1 + 3, 0]}, transfer: {at: [0.04, high(70), 0.3], to: [22, 70,
-                38]},
-            crankshaft: {at: [0.1, high(-20), 0.25], to: [0, 0, -8]}, valve: {at: [-0.8, high(20), 0.15], to: [0, 0, 0]},
+            exhaustport: {at: [-0.08, 1.48, 0.1], to: [74, ex1 + 3, 0]}, transfer: {at: [-0.84, high(60), 0.2],
+                to: [DUCT.outer * Math.cos(left * RAD), 70, DUCT.outer * Math.sin(left * RAD)]},
+            crankshaft: {at: [0.1, high(-20), 0.25], to: [0, 0, -8]}, valve: {at: [-0.8, high(18), 0.15], to: [0, 0, 0]},
             crankcase: {at: [-0.74, high(-62), 0.15], to: [-38, -38, 0]},
         },
         draw(s) {
             const turned = -s.angle * RAD;
             nodes.crankshaft.rotation.z = nodes.valve.rotation.z = hand.rotation.z = turned;
-            // Its name stays at the disc's edge, wherever that is.
+            // Its name stays below the shaft, inside of what is cut out of the disc.
             const [a, b] = [Math.cos(-turned), Math.sin(-turned)];
-            const at = arc(44, HOLE.middle, HOLE.middle)[0];
+            const at = arc(37, HOLE.middle, HOLE.middle)[0];
             this.tags.valve.to = [at[0] * a - at[1] * b, at[0] * b + at[1] * a, HOLE.z];
             const pin = [-SIZE.crank * Math.sin(turned), SIZE.crank * Math.cos(turned)];
             nodes.rod.position.set(...pin, 0);

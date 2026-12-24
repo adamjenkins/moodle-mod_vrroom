@@ -327,10 +327,11 @@ export const create = (THREE, {parent, kit}) => {
                 tags.troponin.to = spot(x, GAP + 4, strand);
             }
             if (Math.abs(x - 20) <= repeat / 2) {
-                tags.calcium.to = spot(x + 2.4, GAP + 5, strand + 1.6);
+                tags.calcium.to = spot(x + 2.4 + 6 * (1 - s.calcium), GAP + 4.6 + 9 * (1 - s.calcium), strand + 1.6);
             }
         }
         let balls = 0;
+        const carried = [];
         s.near.forEach((one, i) => {
             near[i].forEach((made, k) => Object.values(made).forEach((mesh) => {
                 mesh.visible = k === Number(one.attached);
@@ -352,7 +353,11 @@ export const create = (THREE, {parent, kit}) => {
             const gone = Math.max(1 - one.adp, 0);
             const bound = one.atp > 0 && one.adp < 0.01 ? one.atp : one.adp;
             const far = (1 - bound) * 12;
-            put(base, i, x + 1.2 + far, y - 0.2 - far * 0.6, 3.4, bound);
+            const at = [x + 1.2 + far, y - 0.2 - far * 0.6, 3.4];
+            put(base, i, ...at, bound);
+            if (bound > 0.02) {
+                carried[i] = at;
+            }
             for (let k = 0; k < 3; k++) {
                 const own = k < 2 ? bound : one.atp && gone > 0.99 ? one.atp : one.pi;
                 const away = k < 2 || (one.atp && gone > 0.99) ? far : (1 - one.pi) * 12;
@@ -363,7 +368,10 @@ export const create = (THREE, {parent, kit}) => {
             }
         });
         const followed = s.near[1];
-        tags.nucleotide.to = spot(followed.base + followed.tip + 1, GAP - THIN - 3, 4);
+        // The name goes with what the followed head carries, or another one; there is none without ATP.
+        const one = carried[1] || carried[0] || carried[2];
+        nodes.nucleotide.visible = Boolean(one);
+        tags.nucleotide.to = one ? spot(...one) : [0, 0, 0];
         tags.myosin.to = spot(followed.base + followed.tip - 2, GAP - THIN - 3, 2);
         arrow.visible = Boolean(s.sliding);
     }};

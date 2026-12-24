@@ -319,24 +319,29 @@ export const create = (THREE, {parent, kit, words = {}}) => {
             -0.13]))],
     kit.paint(COLOURS.base, {rough: 0.7})));
 
+    const tags = {
+        fan: {at: [-1.12, 1.12, 0.3], to: [400, 600, 60]}, fancase: {at: [-1.02, 0.12, 0.3], to: [300, -800, 0]},
+        vanes: {at: [-1.0, 1.24, 0.1], to: [832, 640, -10]}, booster: {at: [-0.66, 0.0, 0.45], to: [785, -300, 120]},
+        compressor: {at: [-0.22, 0.1, 0.45], to: [1324, -180, 100]}, chamber: {at: [0.3, 0.0, 0.45], to: [1817, -286, 0]},
+        highturbine: {at: [0.36, 1.12, 0.2], to: [2022, 260, 40]}, lowturbine: {at: [0.82, 1.04, 0.3], to: [2356, 330, 80]},
+        corenozzle: {at: [1.08, 0.9, 0.2], to: [2837, 365, 0]}, outershaft: {at: [0.84, 0.12, 0.4], to: [1864, -60, 60]},
+        innershaft: {at: [1.1, 0.3, 0.35], to: [2081, -20, 44]},
+    };
+    // Where the names of the turning parts point to: they stay there while the part turns under them.
+    const turning = {fan: ['fan', 'booster', 'lowturbine', 'innershaft'], core: ['compressor', 'highturbine', 'outershaft']};
+    const pointed = Object.fromEntries(Object.values(turning).flat().map((id) => [id, tags[id].to]));
+
     return {
         nodes,
-        tags: {
-            fan: {at: [-1.12, 1.12, 0.3], to: [400, 600, 60]}, fancase: {at: [-1.02, 0.12, 0.3], to: [300, -800, 0]},
-            vanes: {at: [-1.0, 1.24, 0.1], to: [832, 640, -10]}, booster: {at: [-0.66, 0.0, 0.45], to: [785, -300, 120]},
-            compressor: {at: [-0.22, 0.1, 0.45], to: [1324, -180, 100]}, chamber: {at: [0.3, 0.0, 0.45], to: [1817, -286, 0]},
-            highturbine: {at: [0.36, 1.12, 0.2], to: [2022, 260, 40]}, lowturbine: {at: [0.82, 1.04, 0.3], to: [2356, 330, 80]},
-            corenozzle: {at: [1.08, 0.9, 0.2], to: [2837, 365, 0]}, outershaft: {at: [0.84, 0.12, 0.4], to: [1864, -60, 60]},
-            innershaft: {at: [1.1, 0.3, 0.35], to: [2081, -20, 44]},
-        },
+        tags,
         draw(s) {
             // Clockwise seen from behind: over the top away from who stands at the cut.
-            ['fan', 'booster', 'lowturbine', 'innershaft'].forEach((id) => {
-                nodes[id].rotation.x = -(s.fan % 360) * RAD;
-            });
-            ['compressor', 'highturbine', 'outershaft'].forEach((id) => {
-                nodes[id].rotation.x = -(s.core % 360) * RAD;
-            });
+            Object.entries(turning).forEach(([shaft, ids]) => ids.forEach((id) => {
+                const angle = -(s[shaft] % 360) * RAD;
+                nodes[id].rotation.x = angle;
+                const [x, y, z] = pointed[id];
+                tags[id].to = [x, y * Math.cos(angle) + z * Math.sin(angle), z * Math.cos(angle) - y * Math.sin(angle)];
+            }));
             const count = {bypass: 0, air: 0, burning: 0, gas: 0};
             [marked, thread].forEach((one) => {
                 one.visible = false;

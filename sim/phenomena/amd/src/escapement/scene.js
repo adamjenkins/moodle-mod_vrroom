@@ -199,7 +199,8 @@ export const create = (THREE, {parent, kit, words = {}}) => {
         shape.rod(0.014, 0.008, [0, 0, DEEP.crutch], [Math.PI / 2, 0, 0]),
         shape.box(0.034, 0.008, 0.006, [0, -FORK, DEEP.crutch]),
         ...[-1, 1].map((k) => shape.box(0.006, 0.02, 0.036, [k * 0.013, -FORK, DEEP.crutch - 0.015]))], dark));
-    const rod = kit.mesh(shape.rod(0.0045, 1, [0, -0.5, 0], null, {sides: 12}), steel);
+    // Neither light nor dark: seen before a light wall and before a dark one.
+    const rod = kit.mesh(shape.rod(0.006, 1, [0, -0.5, 0], null, {sides: 12}), kit.paint(0x66727e, {rough: 0.5}));
     rod.position.set(0, -0.019, DEEP.pendulum);
     const bob = kit.mesh(shape.lathe([[0, -0.018], [0.05, -0.012], [0.07, 0], [0.05, 0.012], [0, 0.018]], null,
         [Math.PI / 2, 0, 0]), brass);
@@ -209,13 +210,15 @@ export const create = (THREE, {parent, kit, words = {}}) => {
         nodes,
         tags: {
             pallets: {at: [-0.2, 1.78, 0], to: [-0.07, -0.05, 0.008]},
-            wheel: {at: [0.36, 1.22, 0], to: [0.1, 0, 0.006]},
+            wheel: {at: [0.36, 1.11, 0], to: [0.1, 0, 0.006]},
             hand: {at: [-0.36, 1.22, 0.04], to: [0, 0, 0]},
-            crutch: {at: [0.36, 1.08, 0], to: [0, -FORK, DEEP.crutch]},
-            near: {at: [ASIDE[0], 0.94, 0], to: [ASIDE[0], ASIDE[1] - 0.21, 0]},
+            crutch: {at: [0.36, 1.0, 0], to: [0, -FORK, DEEP.crutch]},
+            near: {at: [ASIDE[0] + 0.04, 1.23, 0.04], to: [ASIDE[0], ASIDE[1] - 0.21, 0]},
         },
         draw(s, v) {
             nodes.wheel.rotation.z = -s.teeth[0] * DEG;
+            // Its name stays at the rim, on the right.
+            this.tags.wheel.to = [...polar(0.8, 110 - s.teeth[0]), 0.006];
             nodes.hand.rotation.z = -s.wheel * DEG;
             turning.forEach((node) => {
                 node.rotation.z = s.angle * DEG;

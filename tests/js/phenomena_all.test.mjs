@@ -24,7 +24,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {NAMES, built, cost, phenomenon, solid} from './support/phenomenon.mjs';
+import {NAMES, away, built, cost, phenomenon, solid} from './support/phenomenon.mjs';
 import {bind, named, read} from '../../sim/phenomena/amd/src/sim.js';
 import {createRest} from '../../sim/phenomena/amd/src/rest.js';
 
@@ -35,6 +35,12 @@ const TRIANGLES = {heart: 200000};
 /** Readouts no moment's title speaks of: they may change while it stands there. */
 const UNSAID = {engine: ['stroke1', 'stroke2', 'stroke3', 'stroke4', 'exhaust'], dcmotor: ['side'], refrigerator: ['sides'],
     steam: ['headstage', 'crankstage'], ear: ['oval', 'round', 'channels'], escapement: ['side']};
+
+/** Names whose line ends in the middle of a hole or of a thick body, farther than usual from any surface. */
+const MIDST = {eye: ['pupil', 'nerve'], ear: ['canalouter'], tides: ['moon']};
+
+/** How far beside its part a name's line may end (m): the volcano's clouds are named where they are about to come. */
+const BESIDE = {volcano: 0.07};
 
 /** Settings to try: all at first, each at its ends, all at their least and most. */
 const tries = (model) => {
@@ -118,6 +124,40 @@ for (const name of NAMES) {
                 }
             }
         });
+    });
+
+    test(`${name}: a readout without a value is not shown`, async() => {
+        const {data, model} = await phenomenon(name);
+        const module = bind(name);
+        const before = globalThis.window;
+        globalThis.window = {require: (files, done) => done(model)};
+        await module.reader().ready;
+        globalThis.window = before;
+        tries(model).forEach((v) => {
+            const values = model.PARAMS.map((p) => v[p.id]);
+            [...Object.values(model.moments(v)), 0.1, 0.35, 0.6, 0.85].forEach((at) => {
+                const shows = module.shows(values, [at]) || data.outputs.map((o) => o.id);
+                const out = read(model, at, v);
+                assert.deepEqual(shows.filter((id) => out[id] === null), [], `at ${at} with ${JSON.stringify(v)}`);
+                // And nothing else is missing but what the model itself leaves out.
+                const own = model.shows ? model.shows(v, at) : data.outputs.map((o) => o.id);
+                assert.deepEqual(own.filter((id) => out[id] !== null && !shows.includes(id)), []);
+            });
+        });
+    });
+
+    test(`${name}: the line of each name ends at its part, however that has turned and moved`, async() => {
+        const {model} = await phenomenon(name);
+        const one = await built(name);
+        const all = [...stops(model).values(), ...[0.1, 0.35, 0.6, 0.85].map((at) => [at, {}])];
+        for (const [at, v] of all) {
+            one.at(at, v);
+            Object.entries(one.scene.tags).filter(([id]) => !(MIDST[name] || []).includes(id)).forEach(([id, {to}]) => {
+                const far = away(one.THREE, one.scene.nodes[id], to);
+                assert.ok(far === null || far < (BESIDE[name] || 0.05), `${id} at ${at} ${JSON.stringify(v)}: ${far} m beside it`);
+            });
+        }
+        one.scene.dispose();
     });
 
     test(`${name}: every name it needs is written`, async() => {

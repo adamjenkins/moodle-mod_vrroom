@@ -214,15 +214,11 @@ export const create = (THREE, {parent, kit}) => {
             mouth.fit(x0 - 0.4, x0 + 0.4, FLOOR + MOUTH - 0.3, FLOOR + MOUTH + 0.3, z0, z0 + 0.015);
             lower[0].fit(LOCK.length, LOCK.length + 3, -DEEP, 0, -HALF, HALF);
             lower[1].fit(LOCK.length + 3, END, -DEEP, 0, WIDE, HALF);
-            places.upper.to[1] = places.topgate.to[1] = rise;
+            places.upper.to[1] = rise;
             places.chamber.to[1] = level;
-            places.bottomgates.to[1] = rise + 0.5;
             places.cill.to[1] = s.cill;
-            places.gatepaddles.to[1] = s.cill + HOLE.middle;
             places.marker.to[1] = bank + 0.1;
             places.toppaddles.to[1] = bank + 1;
-            places.beams.to[1] = bank + 0.5;
-            places.bottompaddles.to[1] = bank + 0.8;
 
             const beam = bank + 0.35;
             const stand = ({hinge, wall, arm}, low, x, z, turn) => {
@@ -246,6 +242,13 @@ export const create = (THREE, {parent, kit}) => {
             stand(leaves[1], FLOOR, LOCK.length, HALF, swung);
             hang(gated, top, HALF);
             gated.set(s.cill, beam, s.gated);
+            // The names go with what swings: a place in the hinge's frame, in the canal's.
+            const swing = ({position, rotation}, x, y, z) => [position.x + x * Math.cos(rotation.y) + z * Math.sin(rotation.y), y,
+                position.z - x * Math.sin(rotation.y) + z * Math.cos(rotation.y)];
+            places.topgate.to = swing(top.hinge, 0, bank, HALF);
+            places.gatepaddles.to = swing(top.hinge, -0.1, s.cill + HOLE.middle, 2 * HALF);
+            places.bottomgates.to = swing(leaves[0].hinge, -0.11, bank, LEAF * 0.9);
+            places.beams.to = swing(leaves[0].arm, -0.11, beam + 0.13, -1.6);
             // The paddle in the ground: beside the gate, before the pipe under the bank.
             ground.hinge.position.set(ROUND[2][0], 0, ROUND[2][1]);
             ground.set(bank, bank + 0.6, s.ground);
@@ -253,6 +256,7 @@ export const create = (THREE, {parent, kit}) => {
                 hang(one, leaves[i], (i ? -1 : 1) * LEAF / 2);
                 one.set(FLOOR + 0.1, beam, s.bottom);
             });
+            places.bottompaddles.to = swing(bottom[0].hinge, -0.27, beam + 0.8 + s.bottom * WOUND, 0);
 
             nodes.boat.position.set(s.boat, s.floats, 0);
             // Its bow goes first.

@@ -227,14 +227,21 @@ export const bind = (variant) => {
         offers: (values) => (model && typeof model.offers === 'function' ? model.offers(named(model, values)) : null),
 
         /**
-         * The readouts that count as it is set now, and at this moment (the model's shows()).
+         * The readouts that count as it is set now, and at this moment: the model's shows(), or all; never one without a value.
          *
          * @param {number[]} values
          * @param {number[]} [acc]
          * @returns {string[]|null} The outputs' ids; null for all
          */
-        shows: (values, acc) => (model && typeof model.shows === 'function'
-            ? model.shows(named(model, values), settle(model, turnOf(acc), named(model, values))) : null),
+        shows: (values, acc) => {
+            if (!model) {
+                return null;
+            }
+            const v = named(model, values);
+            const out = read(model, turnOf(acc), v);
+            const some = typeof model.shows === 'function' ? model.shows(v, settle(model, turnOf(acc), v)) : Object.keys(out);
+            return some.filter((id) => out[id] !== null);
+        },
 
         /**
          * The accumulators at a named moment, in the cycle that runs now.

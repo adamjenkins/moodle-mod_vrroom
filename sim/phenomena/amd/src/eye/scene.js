@@ -527,6 +527,9 @@ export const create = (THREE, {parent, kit}) => {
             lamp.material.color.copy(dim).lerp(bright, s.lit);
             drawImage(s);
             drawRays(s, x);
+            // The one ray of the blind spot's moment runs elsewhere: its name goes with it, half way to the eye.
+            this.tags.rays.to = s.spot.shown ? glow.position.toArray().map((c, i) => (c + world(0, 0, 0)[i]) / 2)
+                : [0.45, HIGH + 0.095, 0];
         },
         dispose() {
             lamp.material.dispose();

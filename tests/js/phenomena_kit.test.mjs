@@ -366,7 +366,7 @@ test('only the moments there are with its settings are offered', async() => {
     r.exhibits.dispose();
 });
 
-test('a readout that has no value with some settings says so in a word, without a unit', async() => {
+test('a readout that has no value with some settings is not shown with them', async() => {
     const r = await room();
     r.exhibits.clickItem('w');
     const line = () => r.panel.querySelectorAll('button[data-readout="height"]').map((b) => b.textContent);
@@ -377,7 +377,8 @@ test('a readout that has no value with some settings says so in a word, without 
     pace.value = '3';
     r.panel.listeners.change.forEach((fn) => fn({type: 'change', target: pace}));
     r.exhibits.update();
-    assert.deepEqual(line(), ['None']);
+    assert.deepEqual(line(), []);
+    assert.ok(!r.panel.querySelectorAll('dt').some((dt) => dt.textContent === 'Height'));
     r.exhibits.dispose();
 });
 
@@ -446,7 +447,10 @@ test('the list view has its moments to choose from, and the readouts are those o
     assert.deepEqual(s.controls.map((c) => c.id), ['pace']);
     assert.deepEqual(s.readouts.map((r) => r.head), ['', 'Example wheel']);
     globalThis.CSS = globalThis.CSS || {escape: String};
-    const cell = {dataset: {output: 'angle'}, textContent: ''};
+    const cell = {dataset: {output: 'angle'}, textContent: '', previousElementSibling: null, away: false,
+        classList: {toggle: (name, on) => {
+            cell.away = on;
+        }}};
     const pace = {dataset: {index: '0'}, value: '2', addEventListener(type, handler) {
         this.change = handler;
     }};
@@ -470,10 +474,11 @@ test('the list view has its moments to choose from, and the readouts are those o
     assert.deepEqual(choice.options.map((o) => o.hidden), [false, true], 'a moment there is not with this setting');
     assert.equal(choice.value, 'up');
     assert.equal(cell.textContent, '0°');
+    assert.equal(cell.away, false);
     cell.dataset.output = 'height';
     pace.value = '3';
     pace.change();
-    assert.equal(cell.textContent, 'None');
+    assert.equal(cell.away, true, 'without a value it is not there');
 });
 
 test('a heading stands once over the readouts in a row that share it', () => {

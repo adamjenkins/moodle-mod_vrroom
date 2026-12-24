@@ -61,21 +61,23 @@ export const create = (THREE, {parent, kit}) => {
 
     const OVER = HIGH + 0.1;
     // The bar's way is only 3 mm: a hand on a dial shows it larger.
-    nodes.dial.add(kit.piece([shape.rod(0.075, 0.012, [0, OVER, END], [Math.PI / 2, 0, 0], {sides: 40}),
-        shape.box(0.012, 0.05, 0.012, [0.05, HIGH + 0.012, END])], kit.paint(0xe9edf1)),
+    nodes.dial.add(kit.mesh(shape.rod(0.075, 0.012, [0, OVER, END], [Math.PI / 2, 0, 0], {sides: 40}), kit.paint(0xe9edf1)),
+        kit.piece([shape.pipe(0.075, 0.081, 0.014, [0, OVER, END], [Math.PI / 2, 0, 0], 40),
+            shape.box(0.012, 0.05, 0.012, [0.05, HIGH + 0.012, END])], dark),
         kit.piece([-1, 0, 1].map((k) => shape.box(k ? 0.003 : 0.004, 0.018, 0.004,
             [k * BAR * DIAL, OVER + 0.045, END + 0.007])), dark));
     const hand = kit.mesh(shape.box(0.005, 0.09, 0.004, [0, 0, 0]), kit.paint(0xd13c6a));
     nodes.dial.add(hand);
 
-    const thin = kit.paint(0xdfe4e8, {light: true});
-    const calm = kit.paint(0x7f93a8, {rough: 0.4});
+    // Neither light nor dark: seen before a light wall and before a dark one.
+    const thin = kit.paint(0x66727e, {light: true});
+    const calm = kit.paint(0x4a7099, {rough: 0.4});
     const chosen = kit.paint(0xe07b1a, {rough: 0.4});
     const hung = LENGTHS.map((length, i) => {
-        const string = kit.mesh(shape.rod(0.0016, length, [0, -length / 2, 0], null, {sides: 8}), thin);
+        const string = kit.mesh(shape.rod(0.0024, length, [0, -length / 2, 0], null, {sides: 8}), thin);
         const bob = kit.mesh(shape.ball(BOB, null, 24), calm);
         // How far it swings now, to the left and to the right of the mark.
-        const reach = kit.mesh(shape.box(1, 0.003, 0.012), kit.paint(0xe9dfc3, {light: true}));
+        const reach = kit.mesh(shape.box(1, 0.005, 0.012), kit.paint(0x1f8a7a, {light: true}));
         nodes.strings.add(string);
         nodes.bobs.add(bob);
         const under = HIGH - length - BOB - 0.02;

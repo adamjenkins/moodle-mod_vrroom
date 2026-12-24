@@ -252,13 +252,12 @@ export const create = (THREE, {parent, kit, words = {}}) => {
         ...[-0.25, 0.25].map((x) => shape.rod(0.011, 1.2, [BOARD[0] + x, 0.62, BOARD[2] - 0.034]))], kit.paint(COLOURS.base,
         {rough: 0.7})));
 
-    const [tip, middle] = [[0, 0, HALF], [0, 0, HALF]];
     return {
         nodes,
         tags: {
-            plugs: {at: [-0.1, 1.62, 0.15], to: along(PLUGS[1], 34)}, housing: {at: [-1.0, 1.5, 0.15], to: [...beyond(140, 12),
+            plugs: {at: [-0.3, 1.72, 0.1], to: along(PLUGS[1], 34)}, housing: {at: [-1.0, 1.5, 0.15], to: [...beyond(140, 12),
                 HALF]},
-            seals: {at: [0.16, 1.5, 0.25], to: tip}, rotor: {at: [-0.72, 1.66, 0.25], to: middle},
+            seals: {at: [0.02, 1.61, 0.1], to: [0, 0, HALF]}, rotor: {at: [-0.76, 1.66, 0.2], to: [0, 0, HALF]},
             exhaust: {at: [-1.0, 0.44, 0.2], to: [...beyond(EXHAUST[0], 50), HALF]},
             intake: {at: [0.1, 0.5, 0.3], to: [...INTAKE.front[14], HALF + 5]},
             fixedgear: {at: [-0.2, 0.42, 0.35], to: [0, -84, 50]}, shaft: {at: [-1.06, 0.98, 0.35], to: [-8, 0, 61]},
@@ -274,7 +273,8 @@ export const create = (THREE, {parent, kit, words = {}}) => {
             const turned = s.shaft / 3;
             const near = (wanted, of) => of.reduce((best,
                 a) => (Math.cos((a - wanted) * RAD) > Math.cos((best - wanted) * RAD) ? a : best));
-            const at = (a, r) => [x + r * Math.cos(a * RAD), y + r * Math.sin(a * RAD), HALF];
+            // (In the rotor's own frame, which turns and moves with it.)
+            const at = (a, r) => [r * Math.cos((a - turned) * RAD), r * Math.sin((a - turned) * RAD), HALF];
             this.tags.seals.to = at(near(20, [0, 120, 240].map((a) => a + turned)), 101);
             this.tags.rotor.to = at(near(120, [60, 180, 300].map((a) => a + turned)), 58);
             sparks.forEach((spark, i) => {

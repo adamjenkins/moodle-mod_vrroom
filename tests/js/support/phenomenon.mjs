@@ -104,6 +104,43 @@ export const cost = (parent) => {
 };
 
 /**
+ * How far the end of a name's line is from what is drawn of its part.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} node The part, its places in the world reckoned.
+ * @param {number[]} [to] As tags() of the kit takes it: in the part's own frame.
+ * @returns {number|null} m; null when nothing of the part shows, or its name is put away
+ */
+export const away = (THREE, node, to = [0, 0, 0]) => {
+    const end = node.localToWorld(new THREE.Vector3(...to));
+    const [side, near, place] = [new THREE.Triangle(), new THREE.Vector3(), new THREE.Matrix4()];
+    let least = Infinity;
+    node.traverseVisible((o) => {
+        if (!o.isMesh) {
+            return;
+        }
+        const {index, attributes: {position}, drawRange} = o.geometry;
+        const count = Math.min(index ? index.count : position.count, drawRange.start + drawRange.count);
+        for (let n = 0; n < (o.isInstancedMesh ? o.count : 1); n++) {
+            place.identity();
+            if (o.isInstancedMesh) {
+                o.getMatrixAt(n, place);
+            }
+            place.premultiply(o.matrixWorld);
+            for (let i = 0; i < count; i += 3) {
+                [side.a, side.b, side.c].forEach((corner, k) => corner.fromBufferAttribute(position,
+                    index ? index.getX(i + k) : i + k).applyMatrix4(place));
+                side.closestPointToPoint(end, near);
+                // (A side without a size has no nearest point.)
+                const far = near.distanceTo(end);
+                least = Number.isNaN(far) ? least : Math.min(least, far);
+            }
+        }
+    });
+    return least === Infinity || end.y < -20 ? null : least;
+};
+
+/**
  * A shape as a solid: whether it is closed (each edge has a face on both sides), and its volume (above 0 with its outside out).
  *
  * @param {Object} shape A geometry, or a mesh: as its key shapes stand now, in its own frame.
@@ -138,3 +175,21 @@ export const solid = (shape) => {
     }
     return {open: [...edges.values()].reduce((n, k) => n + k, 0), volume};
 };
+
+/**
+ * How well a colour is told from another: 1 not at all, 21 black from white (WCAG).
+ *
+ * @param {number} one 0xrrggbb
+ * @param {number} other
+ * @returns {number}
+ */
+export const contrast = (one, other) => {
+    const light = (hex) => [16, 8, 0].map((shift) => (hex >> shift & 255) / 255)
+        .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+        .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+    const [low, high] = [light(one), light(other)].sort((a, b) => a - b);
+    return (high + 0.05) / (low + 0.05);
+};
+
+/** A light wall and a dark one, as rooms have them. */
+export const WALLS = [0xd5dacd, 0x1c2126];

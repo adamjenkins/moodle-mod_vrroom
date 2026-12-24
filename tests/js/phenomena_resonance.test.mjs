@@ -23,7 +23,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {check, phenomenon} from './support/phenomenon.mjs';
+import {WALLS, built, check, contrast, phenomenon} from './support/phenomenon.mjs';
 import {BAR, G, LENGTHS, QUALITY, damping, driven, own, steady} from '../../sim/phenomena/amd/src/resonance/model.js';
 
 const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
@@ -256,4 +256,11 @@ test('the ring stays round the string of the matching pendulum', async () => {
         }
     });
     made.dispose();
+});
+
+test('what is thin can be told from a light wall and from a dark one', async() => {
+    const one = await built('resonance');
+    [...one.scene.nodes.strings.children, one.scene.nodes.reach.children[0]].forEach(({material}) => WALLS.forEach((wall) =>
+        assert.ok(contrast(material.color.getHex(), wall) > 2.5, `${material.color.getHexString()} on ${wall.toString(16)}`)));
+    one.scene.dispose();
 });

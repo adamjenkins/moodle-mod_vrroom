@@ -346,7 +346,7 @@ export const create = (THREE, {parent, kit, words}) => {
             piston1: {at: [-1.08, high(150), 0.2], to: [-39, 10, 0]}, belt: {at: [-1.08, high(70), 0], to: [-HALF - 14, 100, 50]},
             crankshaft: {at: [-1.08, high(0), 0.2], to: [-HALF - 24, 0, 8]},
             exhaustvalves: {at: [-1.1, high(DECK + 60), -0.1], to: [-135 - VALVE.beside, seat + 60, 0]},
-            intakevalves: {at: [0.26, high(DECK + 26), 0.24], to: [135 + VALVE.beside, seat + 12, 14]},
+            intakevalves: {at: [0.26, high(DECK + 26), 0.24], to: [135 + VALVE.beside, seat + 36, 3]},
             plugs: {at: [-ASIDE, high(396), 0], to: [-45, DECK + 75, 0]},
             intakecam: {at: [-ASIDE - 0.3, high(388), 0.2], to: [-90, 11, 0]},
             exhaustcam: {at: [-ASIDE + 0.27, high(388), -0.2], to: [90, 11, 0]},
@@ -394,6 +394,10 @@ export const create = (THREE, {parent, kit, words}) => {
                 }));
                 sparks.put(i, x, DECK + DOME.high - 7, 0, c.spark ? 1 : 0);
             });
+            // The name of the rods goes with the last one, at its middle.
+            const {rod} = cylinders[3];
+            const [sin, cos] = [Math.sin(rod.rotation.x), Math.cos(rod.rotation.x)];
+            this.tags.rods.to = [rod.position.x, rod.position.y + 70 * cos - 10 * sin, rod.position.z + 70 * sin + 10 * cos];
             const on = s.angle / 720 * steps * step;
             for (let i = 0; i < marks; i++) {
                 lines.put(i, ...onBelt(on + i * step, 0.3));

@@ -26,6 +26,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {built, check, phenomenon} from './support/phenomenon.mjs';
+import {bind} from '../../sim/phenomena/amd/src/sim.js';
 import {ABOVE, BELOW, FLAME, OPEN, SIZE, advance, depth, isOpen} from '../../sim/phenomena/amd/src/twostroke/model.js';
 import {BORE, CROWN, DECK, DOME, DUCT, GRAINS, HOLE, PISTON, PORT, grains,
     roof} from '../../sim/phenomena/amd/src/twostroke/gas.js';
@@ -325,4 +326,16 @@ test('in the picture the rotary valve uncovers its hole just while the model has
         assert.equal(rod.position.x > 0, angle < 180);
     }
     one.scene.dispose();
+});
+
+test('how much of the filling is fresh is only spoken of while it is known: never "None" while mixture flows in, nor at the spark',
+    async() => {
+    const module = bind('twostroke');
+    const before = globalThis.window;
+    globalThis.window = {require: (files, done) => done(model)};
+    await module.reader().ready;
+    globalThis.window = before;
+    const said = (id) => (module.shows([start.speed], [model.moments(start)[id]]) || ['filling']).includes('filling');
+    ['transfer', 'bottom', 'spark', 'top', 'exhaust'].forEach((id) => assert.equal(said(id), false, id));
+    assert.equal(said('compression'), true);
 });

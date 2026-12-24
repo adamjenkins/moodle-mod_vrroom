@@ -27,7 +27,7 @@ const HIGH = 1.3;
 /** The chromosome one can follow. */
 const FOLLOWED = '1a';
 
-const COLOURS = {membrane: 0x9fd0ea, ring: 0xd8456b, envelope: 0x9a7fd1, nucleolus: 0x6d5aa8, kinetochore: 0xfff3c4,
+const COLOURS = {membrane: 0x9fd0ea, edge: 0x2a78ad, ring: 0xd8456b, envelope: 0x9a7fd1, nucleolus: 0x6d5aa8, kinetochore: 0xfff3c4,
     centriole: 0xf2f4f6,
     fibre: 0xf0a63a, overlap: 0x57b894, astral: 0x8fb4d8};
 
@@ -188,7 +188,19 @@ export const create = (THREE, {parent, kit}) => {
         .map((angle) => [Math.cos(angle), -Math.sin(angle)]);
     const skin = new THREE.SphereGeometry(1, round, across);
     skin.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 20);
-    const membrane = kit.mesh(skin, kit.paint(COLOURS.membrane, {clear: 0.16, rough: 0.3}));
+    // One looks through it, but along its edge, where one looks along the skin, it is dark: seen before a light wall as well.
+    const film = new THREE.MeshStandardMaterial({color: COLOURS.membrane, transparent: true, opacity: 0.16, depthWrite: false,
+        roughness: 0.3});
+    film.onBeforeCompile = (shader) => {
+        shader.uniforms.edge = {value: new THREE.Color(COLOURS.edge)};
+        shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 edge;')
+            .replace('#include <opaque_fragment>', `
+                float along = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 3.0);
+                outgoingLight = mix(outgoingLight, edge, along);
+                diffuseColor.a = mix(diffuseColor.a, 0.95, along);
+                #include <opaque_fragment>`);
+    };
+    const membrane = kit.mesh(skin, film);
     membrane.frustumCulled = false;
     nodes.membrane.add(membrane);
 
@@ -361,6 +373,7 @@ export const create = (THREE, {parent, kit}) => {
         },
         dispose() {
             parent.remove(frame);
+            film.dispose();
         },
     };
 };

@@ -23,7 +23,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {check, phenomenon} from './support/phenomenon.mjs';
+import {WALLS, built, check, contrast, phenomenon} from './support/phenomenon.mjs';
 import {ARBOR, INNER, OUTER, PALLETS, PUSH, TEETH, TOOTH, needed, period, placed, times, tooth}
     from '../../sim/phenomena/amd/src/escapement/model.js';
 
@@ -314,4 +314,11 @@ test('in the large views no tooth comes or goes in sight, only behind the ring',
         assert.ok(jumps > 0);
     });
     made.dispose();
+});
+
+test('what is thin can be told from a light wall and from a dark one', async() => {
+    const one = await built('escapement');
+    [one.scene.nodes.pendulum.children[0]].forEach(({material}) => WALLS.forEach((wall) =>
+        assert.ok(contrast(material.color.getHex(), wall) > 2.5, `${material.color.getHexString()} on ${wall.toString(16)}`)));
+    one.scene.dispose();
 });

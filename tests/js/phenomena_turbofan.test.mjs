@@ -369,3 +369,16 @@ test('while it runs at 1x no title of a moment goes before a tenth of a second i
             `${id} ${lasts[id] / model.rate(v)}`));
     });
 });
+
+test('the lines of the names stand still while the parts turn under them', async() => {
+    const one = await built('turbofan');
+    const ends = (turn) => {
+        one.at(turn);
+        return Object.entries(one.scene.tags).map(([id, {to}]) => [id,
+            one.scene.nodes[id].localToWorld(new one.THREE.Vector3(...to))]);
+    };
+    const first = ends(0);
+    [0.013, 0.2, 0.37, 0.71].forEach((turn) => ends(turn).forEach(([id, end], i) => assert.ok(end.distanceTo(first[i][1]) < 1e-6,
+        `${id} at ${turn}: ${end.distanceTo(first[i][1])} m away`)));
+    one.scene.dispose();
+});

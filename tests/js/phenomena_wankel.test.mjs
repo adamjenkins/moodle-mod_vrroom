@@ -357,3 +357,20 @@ test('no grain lies in the rotor', () => {
             `${g.id} at ${psi}`));
     }
 });
+
+test('the names of the tip seal and the rotor point to a tip and to the rotor, on their own side, all the way round', async() => {
+    const one = await built('wankel');
+    const {Vector3} = one.THREE;
+    for (let psi = 0; psi < 1080; psi += 15) {
+        one.at(psi / 1080, {});
+        const {tags, nodes} = one.scene;
+        const [seal, rotor] = ['seals', 'rotor'].map((id) => nodes.housing.worldToLocal(nodes[id].localToWorld(
+            new Vector3(...tags[id].to))));
+        const tips = [0, 120, 240].map((a) => nodes.housing.worldToLocal(nodes.rotor.localToWorld(
+            new Vector3(SIZE.tip * Math.cos(a * RAD), SIZE.tip * Math.sin(a * RAD), HALF))));
+        assert.ok(Math.min(...tips.map((tip) => tip.distanceTo(seal))) < 5, `seal at ${psi}`);
+        assert.ok(within(rotor.x, rotor.y, at(psi).shaft) < 0, `rotor at ${psi}`);
+        assert.ok(seal.x > -20 && rotor.x < 50, `${seal.x} ${rotor.x} at ${psi}`);
+    }
+    one.scene.dispose();
+});
