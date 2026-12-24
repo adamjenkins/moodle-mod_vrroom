@@ -86,7 +86,7 @@ for (const name of NAMES) {
             (_, i) => `value_${name}_${o.id}_${i}`));
         const keys = [`phenomenon_${name}`, `summary_${name}`, `about_${name}`, ...values,
             ...(data.params || []).map((p) => `param_${name}_${p.id}`), ...own.map((o) => `output_${name}_${o.id}`),
-            ...data.moments.map((m) => `moment_${name}_${m}`), ...(data.layers || []).map((l) => `layer_${name}_${l.id}`),
+            ...data.moments.map((m) => `moment_${name}_${m}`), ...(data.words || []).map((w) => `word_${name}_${w}`), ...(data.layers || []).map((l) => `layer_${name}_${l.id}`),
             ...(data.parts || []).flatMap((p) => [`part_${name}_${p.id}`, `parttext_${name}_${p.id}`])];
         assert.deepEqual(keys.filter((key) => !words.includes(`$string['${key}'] = '`)), []);
     });

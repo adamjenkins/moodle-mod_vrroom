@@ -171,6 +171,7 @@ final class exhibit_view {
             // A module that names its parts once it has drawn them (exhibit.js adopt()) has layers, cards and a cutaway too.
             'layers' => $exhibit['layers'] ?? [],
             'parts' => $exhibit['parts'] ?? [],
+            'words' => (object)($exhibit['words'] ?? []),
             // A module that runs backwards offers the speeds each way; one whose clock's seconds mean nothing to a
             // learner (the orrery shows its date instead) hides them.
             'time' => ['clips' => [], 'loop' => self::SIM_LOOP, 'unit' => '',

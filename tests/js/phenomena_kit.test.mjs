@@ -43,7 +43,8 @@ const model = {
     state: (turn, v) => ({angle: turn % 1 * 360, pace: v.pace}),
     measure: (s) => ({angle: Math.round(s.angle * 10) / 10, height: s.pace === 3 ? null : 2}),
 };
-const scene = {create: (T, {parent, kit}) => {
+const scene = {create: (T, {parent, kit, words}) => {
+    scene.words = words;
     const shell = kit.mesh(kit.shape.box(1, 1, 1), kit.paint(0x888888));
     const disc = kit.mesh(kit.shape.rod(0.2, 0.1), kit.paint(0xcc3333));
     const arrow = kit.mesh(kit.shape.box(0.1, 0.1, 0.1), kit.paint(0x33cc33));
@@ -112,7 +113,7 @@ const REGIONS = ['title', 'body', 'time', 'scrub', 'readouts', 'speed', 'simlist
     'insidecount', 'insidebox', 'following', 'followbox', 'follow', 'explodebox', 'explode', 'cuton', 'cutat', 'cut',
     'cardtitle', 'cardtext'];
 
-const EXHIBIT = {title: 'Wheel', about: 'Made up.', size: [1, 1, 1], builtin: 'phenomena', variant: 'wheel',
+const EXHIBIT = {title: 'Wheel', words: {axis: 'Angle'}, about: 'Made up.', size: [1, 1, 1], builtin: 'phenomena', variant: 'wheel',
     layers: [{id: 'case', title: 'Case', xray: true, default: true}, {id: 'works', title: 'Works', xray: false, default: true}],
     parts: [{node: 'shell', title: 'Shell', text: '', layer: 'case'}, {node: 'disc', title: 'Disc', text: '', layer: 'works'}],
     cut: {planes: [{axis: 'z', min: -0.5, max: 0.5}], keep: ['disc'], cap: '#c0392b'},
@@ -169,6 +170,7 @@ const room = async(env = {}) => {
 test('an exhibit that draws itself is stopped at a moment, has a cutaway, and sees through a layer', async() => {
     const r = await room();
     const {shell, disc, arrow} = scene.last;
+    assert.deepEqual(scene.words, {axis: 'Angle'}, 'what is written in the picture');
     r.press('next');
     assert.equal(scene.angle, 180, 'the next moment');
     await settle();

@@ -62,7 +62,7 @@ export const phenomenon = async(name) => {
 export const built = async(name) => {
     const THREE = await import(new URL('../../runtime/builtin/amd/src/three-lazy.js', HOME).href);
     const {createKit} = await import(new URL('amd/src/kit.js', HOME).href);
-    const {model, start} = await phenomenon(name);
+    const {data, model, start} = await phenomenon(name);
     const {create} = await import(new URL(`amd/src/${name}/scene.js`, HOME).href);
     const kit = createKit(THREE);
     // A model's file is read from the disk, not over the net.
@@ -73,7 +73,7 @@ export const built = async(name) => {
         return gltf.scene;
     };
     const parent = new THREE.Group();
-    const scene = await create(THREE, {parent, kit});
+    const scene = await create(THREE, {parent, kit, words: Object.fromEntries((data.words || []).map((id) => [id, id]))});
     return {THREE, parent, scene, kit,
         at(turn, values = {}) {
             const v = Object.assign({}, start, values);
