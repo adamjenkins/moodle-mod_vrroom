@@ -370,6 +370,17 @@ export const wireSim = (list, how) => {
         // The moment chosen (a phenomenon's), kept when a setting changes.
         const choice = sim.moments.length ? block.querySelector('[data-region="vrroom-list-simmoment"]') : null;
         const stand = () => {
+            if (choice) {
+                // Only the moments there are with these settings; where the chosen one is gone, the first.
+                const now = Object.keys(module.moments(values));
+                const options = Array.from(choice.options);
+                options.forEach((o) => {
+                    o.hidden = !now.includes(o.value);
+                    o.disabled = o.hidden;
+                });
+                const first = options.find((o) => !o.hidden);
+                choice.value = now.includes(choice.value) || !first ? choice.value : first.value;
+            }
             acc = (choice && module.at(choice.value, [0], values)) || acc;
         };
         if (choice) {

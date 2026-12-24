@@ -36,7 +36,18 @@ const TRIANGLES = {heart: 200000};
 const tries = (model) => {
     const start = model.PARAMS.map((p) => p.start);
     const ends = model.PARAMS.flatMap((p, i) => [p.min, p.max].map((x) => start.map((s, k) => (k === i ? x : s))));
-    return [start, ...ends, model.PARAMS.map((p) => p.min), model.PARAMS.map((p) => p.max)].map((values) => named(model, values));
+    // One with few steps at each of them.
+    const steps = model.PARAMS.flatMap((p, i) => (p.step && (p.max - p.min) / p.step <= 8
+        ? Array.from({length: Math.round((p.max - p.min) / p.step) + 1}, (_, n) => start.map((s, k) => (k === i ? p.min + n * p.step : s)))
+        : []));
+    return [start, ...ends, ...steps, model.PARAMS.map((p) => p.min), model.PARAMS.map((p) => p.max)].map((values) => named(model, values));
+};
+
+/** Each moment of a phenomenon, at the first of those settings that has it: [turn, values]. */
+const stops = (model) => {
+    const found = new Map();
+    tries(model).forEach((v) => Object.entries(model.moments(v)).forEach(([id, at]) => found.has(id) || found.set(id, [at, v])));
+    return found;
 };
 
 const words = readFileSync(new URL('../../sim/phenomena/lang/en/vrroomsim_phenomena.php', import.meta.url), 'utf8');
@@ -53,7 +64,9 @@ for (const name of NAMES) {
         tries(model).forEach((v) => {
             assert.ok(model.rate(v) > 0 && Number.isFinite(model.rate(v)));
             const moments = model.moments(v);
-            assert.deepEqual(Object.keys(moments).sort(), [...data.moments].sort());
+            // Some may be missing with some settings; there is always one.
+            assert.ok(Object.keys(moments).length > 0);
+            assert.deepEqual(Object.keys(moments).filter((id) => !data.moments.includes(id)), []);
             Object.values(moments).forEach((at) => assert.ok(at >= 0 && at < 1, `a moment at ${at}`));
             for (let turn = 0; turn < 2; turn += 0.0625) {
                 const out = read(model, turn, v);
@@ -62,6 +75,7 @@ for (const name of NAMES) {
                     && out[o.id] < o.names, `${o.id} is ${out[o.id]}`));
             }
         });
+        assert.deepEqual([...stops(model).keys()].sort(), [...data.moments].sort(), 'each moment is there with some setting');
     });
 
     test(`${name}: every name it needs is written`, async() => {
@@ -89,14 +103,14 @@ for (const name of NAMES) {
             one.parent.traverse((o) => list.push(...o.matrixWorld.elements.map((x) => Math.round(x * 1e6) / 1e6 + 0), Number(o.visible)));
             return list;
         };
-        for (const at of [0, ...Object.values(model.moments(named(model, [])))]) {
-            one.at(at);
+        for (const [at, v] of [[0, {}], ...stops(model).values()]) {
+            one.at(at, v);
             const before = places();
             assert.ok(before.every((x) => Number.isFinite(x)));
             assert.ok(cost(one.parent).draws <= DRAWS, `${cost(one.parent).draws} drawn pieces`);
             assert.ok(cost(one.parent).triangles <= (TRIANGLES[name] || 120000), `${cost(one.parent).triangles} triangles`);
-            one.at(at + 0.37);
-            one.at(at);
+            one.at(at + 0.37, v);
+            one.at(at, v);
             assert.deepEqual(places(), before, 'the same moment, the same picture');
         }
         const frame = new one.THREE.Group();
@@ -110,14 +124,14 @@ for (const name of NAMES) {
     });
 
     test(`${name}: what is cut open is solid`, async() => {
-        const {data, model, start} = await phenomenon(name);
+        const {data, model} = await phenomenon(name);
         if (!data.cut) {
             return;
         }
         const one = await built(name);
         const keep = data.cut.keep || [];
-        for (const at of Object.values(model.moments(start))) {
-            one.at(at);
+        for (const [at, v] of stops(model).values()) {
+            one.at(at, v);
             Object.entries(one.scene.nodes).filter(([id]) => !keep.includes(id)).forEach(([id, node]) => node.traverse((o) => {
                 if (o.isMesh && !o.userData.plain) {
                     const {open, volume} = solid(o);
