@@ -2897,6 +2897,17 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
     right: 0.25rem;
 }
 
+.vrroom-exhibit-about {
+    flex: 0 0 auto;
+    max-height: 40%;
+    margin: 0 0 0.5rem;
+    padding: 0.5rem 0.75rem;
+    overflow-y: auto;
+    border-radius: 10px;
+    font-size: 0.875rem;
+    background-color: var(--vrroom-glass-button);
+}
+
 .vrroom-exhibit-following {
     margin: 0 0 0.25rem;
     font-size: 0.875rem;
@@ -2905,6 +2916,7 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
 
 .vrroom-exhibit.vrroom-exhibit-collapsed .vrroom-exhibit-body,
 .vrroom-exhibit.vrroom-exhibit-collapsed .vrroom-exhibit-card,
+.vrroom-exhibit.vrroom-exhibit-collapsed .vrroom-exhibit-about,
 .vrroom-exhibit.vrroom-exhibit-collapsed .vrroom-exhibit-speedbox {
     display: none;
 }

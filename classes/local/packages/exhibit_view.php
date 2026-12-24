@@ -165,14 +165,20 @@ final class exhibit_view {
             'variant' => $variant,
             'previewurl' => null,
             'library' => false,
-            'layers' => [],
-            'parts' => [],
+            // What the module says of itself beyond its summary (how it is simplified): behind the panel's "?" and in the list.
+            'about' => (string)($exhibit['about'] ?? ''),
+            // A module that names its parts once it has drawn them (exhibit.js adopt()) has layers, cards and a cutaway too.
+            'layers' => $exhibit['layers'] ?? [],
+            'parts' => $exhibit['parts'] ?? [],
             // A module that runs backwards offers the speeds each way; one whose clock's seconds mean nothing to a
             // learner (the orrery shows its date instead) hides them.
             'time' => ['clips' => [], 'loop' => self::SIM_LOOP, 'unit' => '',
-                'speeds' => !empty($exhibit['reverse']) ? self::SIM_SPEEDS_BOTH_WAYS : self::SIM_SPEEDS, 'markers' => [],
+                'speeds' => !empty($exhibit['reverse']) ? self::SIM_SPEEDS_BOTH_WAYS : self::SIM_SPEEDS,
+                // The module knows when its moments are (its sim.js moments()): bysim.
+                'markers' => array_map(fn($m) => $m + ['t' => 0.0], $exhibit['moments'] ?? []),
+                'bysim' => !empty($exhibit['moments']),
                 'clock' => ($exhibit['clock'] ?? true) !== false],
-            'cut' => null,
+            'cut' => $exhibit['cut'] ?? null,
             'explode' => null,
             'open' => [],
             'readouts' => array_map(fn($r) => ['id' => $r['id'], 'title' => $titles[$r['output']] ?? $r['id'],

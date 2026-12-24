@@ -28,7 +28,10 @@ interface builtin_exhibit {
     /**
      * The exhibit, as a package's exhibit block would give it after checking.
      *
-     * @return array {size: [w, h, d] (m), box: {centre, size}, readouts: [{id, unit, output, range, show}]}
+     * @return array {size: [w, h, d] (m), box: {centre, size}, readouts: [{id, unit, output, range, show}],
+     *     and optionally title, summary, about, clock, reverse, drives, layers: [{id, title, xray, default}], parts: [{node,
+     *     title, text, layer}], cut: {planes: [{axis, min, max}], keep, cap}, moments: [{id, title}] (sim.js moments() has
+     *     when each is)}
      */
     public function exhibit(): array;
 }

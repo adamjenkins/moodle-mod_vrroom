@@ -59,6 +59,9 @@ const ID_LENGTH = 64;
 /** @var {number} How far round an exhibit's footprint a person stands at it (m): the lectern's ZONE. */
 const NEAR = 1.2;
 
+/** @var {number[]} How far from an exhibit's footprint (m) one that draws itself wakes, and rests again. */
+const WAKES = [3, 3.6];
+
 /** @var {number} Farther than this from an exhibit's ring (m), a click on it first walks there. */
 const STEP_UP = 1.5;
 
@@ -472,6 +475,16 @@ export const createExhibits = (THREE, env) => {
         runs = n;
     };
 
+    const reduced = () => typeof env.reducedMotion === 'function' && env.reducedMotion();
+
+    /**
+     * Whether an exhibit's simulation knows its own named moments (its module's moments(), at(), now() and passed()).
+     *
+     * @param {Object} x The exhibit.
+     * @returns {boolean}
+     */
+    const bySim = (x) => !!(x.ex.time && x.ex.time.bysim);
+
     /**
      * The exhibit's starting record, from the teacher's choices (opens_with) and the package's layers.
      *
@@ -497,7 +510,9 @@ export const createExhibits = (THREE, env) => {
         const start = opens.sim && typeof opens.sim === 'object' ? opens.sim : {};
         const sim = x.ex.sim && x.ex.sim.available ? {s: 0, acc: [], values: x.ex.sim.params.map((p) => (Number.isFinite(
             Number(start[p.id])) ? Math.min(p.max, Math.max(p.min, Number(start[p.id]))) : p.default))} : null;
-        return {n: 0, from: '', phase: Number(opens.t) || 0, rate: openingRate(opens, !!sim, speed), speed: speed,
+        // A phenomenon that is stopped at its moments does not start by itself for somebody who asked for less motion.
+        const rate = bySim(x) && reduced() ? 0 : openingRate(opens, !!sim, speed);
+        return {n: 0, from: '', phase: Number(opens.t) || 0, rate: rate, speed: speed,
             t0: Date.now(), layers: mask, highlight: -1, marker: -1, plane: cut,
             explode: Math.min(1, Math.max(0, Number(opens.explode) || 0)), xray: see, sim: sim};
     };
@@ -609,6 +624,32 @@ export const createExhibits = (THREE, env) => {
     };
 
     /**
+     * The parts of an exhibit that its module has drawn itself: named now, so that they can be pointed at, hidden, seen through
+     * and cut like a model's.
+     *
+     * @param {Object} x The exhibit.
+     * @param {Object} [nodes] {part: its object}; without, the module names none.
+     */
+    const adopt = (x, nodes) => {
+        if (!nodes) {
+            return;
+        }
+        x.parts.forEach((part) => {
+            part.object = nodes[part.node] || null;
+            part.meshes = [];
+            if (part.object) {
+                part.object.traverse((o) => {
+                    if (o.isMesh && !o.userData.plain) {
+                        o.material = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone();
+                        part.meshes.push(o);
+                    }
+                });
+            }
+        });
+        tools.setup(x);
+    };
+
+    /**
      * Load an exhibit's simulation module (vrroomsim_<name>/sim), only when such an exhibit is in the room. Without the
      * module on this site (or when it fails to load), the exhibit shows without it and its panel says so.
      *
@@ -623,10 +664,12 @@ export const createExhibits = (THREE, env) => {
         if (!sim || x.simfail || typeof window.require !== 'function') {
             return;
         }
-        window.require([name], (module) => {
+        window.require([name], (loaded) => {
             if (!exhibits.has(x.id)) {
                 return;
             }
+            // A module whose variants differ in more than their picture gives the one this exhibit is.
+            const module = typeof loaded.bind === 'function' ? loaded.bind(sim.variant) : loaded;
             // A room's own exhibit is all drawn by its module, into its (empty) model, so it is picked like a model.
             const parent = x.ex.builtin ? x.model : (x.model.parent || x.group);
             // Its dates and times in the user's time zone (the moment itself stays UTC).
@@ -636,8 +679,10 @@ export const createExhibits = (THREE, env) => {
             }
             x.sim = {module: module, parent: parent,
                 run: module.create(THREE, {box: sim.box, seed: module.hashSeed(x.id), parent: parent,
-                    timezone: timezone, variant: sim.variant, ready: () => {
+                    timezone: timezone, variant: sim.variant,
+                    title: x.ex.title, titles: Object.fromEntries(x.parts.map((p) => [p.node, p.title || p.node])), ready: (nodes) => {
                         // A module of several machines has loaded this one: it can be drawn now.
+                        adopt(x, nodes);
                         x.simdrawn = '';
                         apply(x);
                     }})};
@@ -672,6 +717,26 @@ export const createExhibits = (THREE, env) => {
     };
 
     /**
+     * Whether nobody here needs to see an exhibit go: this person is not near it, does not work it (its panel, a handle), and
+     * follows nobody who shows it from beside it.
+     *
+     * @param {Object} x The exhibit.
+     * @returns {boolean}
+     */
+    const isFar = (x) => {
+        const feet = typeof env.position === 'function' ? env.position() : null;
+        if (!feet || open === x || x.held) {
+            x.far = false;
+            return false;
+        }
+        x.group.getWorldPosition(goalAt);
+        const off = (at) => Math.hypot(at[0] - goalAt.x, at[2] - goalAt.z) - Math.max(x.ex.size[0], x.ex.size[2]) / 2;
+        const shows = heads.get(x.record.from);
+        x.far = off(feet) > WAKES[x.far === false ? 1 : 0] && !(shows && off(shows) < WAKES[1]);
+        return x.far;
+    };
+
+    /**
      * Draw an exhibit's simulation at time t and read its outputs (with reduced motion asked for, the particles are
      * drawn again only when a value changes; the readouts go on).
      *
@@ -687,12 +752,20 @@ export const createExhibits = (THREE, env) => {
         const hand = x.machine ? x.machine.hand : null;
         const key = x.record.sim.values.concat(hand ? [hand.drag].concat([hand.held, hand.over].map((o) => (o ? o.id : ''))) : [])
             .join('|');
-        const still = typeof env.reducedMotion === 'function' && env.reducedMotion();
-        if (!still || x.simdrawn !== key) {
-            x.sim.run.draw(acc, x.record.sim.values, {still: still, hand: hand});
+        const still = reduced();
+        // (A phenomenon with moments goes when it is asked to, tick().)
+        if (!still || bySim(x) || x.simdrawn !== key) {
+            x.sim.run.draw(acc, x.record.sim.values, {still: still, hand: hand, far: bySim(x) && isFar(x), mark: x.changes || 0});
             x.simdrawn = key;
         }
-        x.simout = x.sim.run.outputs(acc, x.record.sim.values);
+        x.simout = x.sim.run.outputs(acc, x.record.sim.values, x.record.rate || x.record.speed);
+        if (bySim(x)) {
+            // The moments passed since the last frame count as reached, as a clip's do.
+            if (x.record.rate !== 0 && x.lastacc) {
+                x.sim.module.passed(x.lastacc, acc, x.record.sim.values).forEach((id) => once(eventId(x.id, 'marker', id)));
+            }
+            x.lastacc = acc;
+        }
         x.simshown = simShown(x.sim.module, acc, x.record.sim.values);
     };
 
@@ -881,7 +954,8 @@ export const createExhibits = (THREE, env) => {
             tools.update(x, x.record);
             return;
         }
-        const t = clockAt(x.record, x.ex.time.loop, now);
+        // With less motion asked for, what somebody else set going stands still here, each time where it was set.
+        const t = bySim(x) && reduced() && !x.moving ? x.record.phase : clockAt(x.record, x.ex.time.loop, now);
         // Whether a hand is on one of its handles (a goal counts only without).
         x.held = !!(x.machine && x.machine.hand.held);
         if (x.mixer) {
@@ -895,7 +969,7 @@ export const createExhibits = (THREE, env) => {
             showSim(x);
         }
         tools.update(x, x.record);
-        if (x.record.rate !== 0 && x.last !== undefined) {
+        if (x.record.rate !== 0 && x.last !== undefined && !bySim(x)) {
             (x.ex.time.markers || []).forEach((m) => {
                 const passed = x.last <= t ? m.t > x.last && m.t <= t : m.t > x.last || m.t <= t;
                 if (passed) {
@@ -904,6 +978,20 @@ export const createExhibits = (THREE, env) => {
             });
         }
         x.last = t;
+    };
+
+    /**
+     * An exhibit has another record: no moment was passed on the way to it, and one at rest wakes.
+     *
+     * @param {Object} x The exhibit.
+     * @param {boolean} own Whether this person did it.
+     * @param {number} [rate] The rate it was given; one they set going themselves goes with less motion asked for, too.
+     */
+    const stirred = (x, own, rate) => {
+        x.moving = x.moving || !!(own && rate);
+        x.last = undefined;
+        x.lastacc = null;
+        x.changes = (x.changes || 0) + 1;
     };
 
     /**
@@ -956,7 +1044,7 @@ export const createExhibits = (THREE, env) => {
             x.following = false;
         }
         x.record = record;
-        x.last = undefined;
+        stirred(x, own, change.rate);
         apply(x);
     };
 
@@ -1150,6 +1238,14 @@ export const createExhibits = (THREE, env) => {
             return;
         }
         q('title').textContent = x.ex.title || x.item.name || '';
+        const about = panel.querySelector('[data-action="vrroom-exhibit-about"]');
+        if (about && about.dataset.exhibit !== x.id) {
+            about.dataset.exhibit = x.id;
+            about.classList.toggle('d-none', !x.ex.about);
+            about.setAttribute('aria-expanded', 'false');
+            q('about').classList.add('d-none');
+            q('about').textContent = x.ex.about || '';
+        }
         // Its controls scroll from the keyboard too, named by its title.
         keyboardScroll(q('body'), q('title').textContent);
         showReadouts(x, Date.now());
@@ -1467,7 +1563,7 @@ export const createExhibits = (THREE, env) => {
         const scrub = q('scrub');
         // A simulation with no clip has no moments to scrub to: play, pause and speed only.
         scrub.classList.toggle('d-none', !time.clips.length);
-        q('markers').classList.toggle('d-none', !time.clips.length);
+        q('markers').classList.toggle('d-none', !time.clips.length && !time.bysim);
         scrub.max = String(time.loop);
         scrub.value = String(Math.round(clockAt(r, time.loop, Date.now()) * 100) / 100);
         const markers = q('markers');
@@ -1877,6 +1973,32 @@ export const createExhibits = (THREE, env) => {
     };
 
     /**
+     * Go to a marked moment, which counts as reached. A phenomenon stops there, to be looked at.
+     *
+     * @param {Object} x The exhibit.
+     * @param {Object} marker One of its time.markers.
+     */
+    const goMoment = (x, marker) => {
+        const index = x.ex.time.markers.indexOf(marker);
+        if (bySim(x)) {
+            if (!x.sim || !x.record.sim) {
+                return;
+            }
+            const t = Math.round(clockAt(x.record, x.ex.time.loop, Date.now()) * 1000) / 1000;
+            const values = x.record.sim.values;
+            const acc = x.sim.module.at(marker.id, simAcc(x, x.record.sim, t), values);
+            if (!acc) {
+                return;
+            }
+            change(x, {phase: t, rate: 0, marker: index,
+                sim: {s: t, acc: acc.map((v) => Math.round(v * SIM_ROUND) / SIM_ROUND), values: values}});
+        } else {
+            change(x, {phase: marker.t, marker: index});
+        }
+        once(eventId(x.id, 'marker', marker.id));
+    };
+
+    /**
      * The panel's buttons, by their data-action: each is given the open exhibit and the button.
      */
     const ACTIONS = {
@@ -1907,8 +2029,7 @@ export const createExhibits = (THREE, env) => {
         'vrroom-exhibit-marker': (x, target) => {
             const marker = (x.ex.time.markers || [])[Number(target.dataset.index)];
             if (marker) {
-                change(x, {phase: marker.t, marker: Number(target.dataset.index)});
-                once(eventId(x.id, 'marker', marker.id));
+                goMoment(x, marker);
                 say('exhibitjumped', marker.title || marker.id);
             }
         },
@@ -1924,6 +2045,12 @@ export const createExhibits = (THREE, env) => {
         },
         'vrroom-exhibit-collapse': () => foldPanel(!panel.classList.contains('vrroom-exhibit-collapsed')),
         'vrroom-exhibit-section': (x, target) => toggleSection(target),
+        // The "?" by its title: how the exhibit is simplified, and what it leaves out.
+        'vrroom-exhibit-about': (x, target) => {
+            const on = target.getAttribute('aria-expanded') !== 'true';
+            target.setAttribute('aria-expanded', on ? 'true' : 'false');
+            q('about').classList.toggle('d-none', !on);
+        },
     };
 
     // The panel's controls.
@@ -2074,6 +2201,11 @@ export const createExhibits = (THREE, env) => {
      * @returns {string}
      */
     const momentOf = (x, t) => {
+        if (bySim(x)) {
+            const id = x.sim && x.record.sim ? x.sim.module.now(simAcc(x, x.record.sim, t), x.record.sim.values) : '';
+            const at = x.ex.time.markers.find((m) => m.id === id);
+            return at ? (at.title || at.id) : '';
+        }
         const markers = (x.ex.time && x.ex.time.markers) || [];
         const before = markers.filter((m) => m.t <= t + 1e-6).sort((a, b) => b.t - a.t)[0];
         return before ? (before.title || before.id) : `${Math.round(t * 10) / 10} s`;
@@ -2102,7 +2234,7 @@ export const createExhibits = (THREE, env) => {
             speed: rec.t[1] !== 0 ? rec.t[1] : (x.record.speed || 1), layers: rec.l, highlight: rec.h,
             marker: rec.m, plane: rec.p === undefined ? null : rec.p, explode: rec.a || 0, xray: rec.x || 0,
             sim: simOf(x, rec.v) || x.record.sim};
-        x.last = undefined;
+        stirred(x, false, 0);
         apply(x);
     };
 
@@ -2234,15 +2366,33 @@ export const createExhibits = (THREE, env) => {
             change(x, r.rate !== 0 ? {speed: speed, rate: speed} : {speed: speed});
             return true;
         }
-        const markers = (time.markers || []).slice().sort((a, b) => a.t - b.t);
-        const t = clockAt(r, time.loop, Date.now());
-        const found = action === 'next' ? markers.find((m) => m.t > t + 0.01) || markers[0]
-            : markers.slice().reverse().find((m) => m.t < t - 0.05) || markers[markers.length - 1];
+        const {markers, t, near} = momentsNow(x);
+        const found = action === 'next' ? markers.find((m) => m.t > t + near[0]) || markers[0]
+            : markers.slice().reverse().find((m) => m.t < t - near[1]) || markers[markers.length - 1];
         if (found) {
-            change(x, {phase: found.t, marker: time.markers.indexOf(found)});
-            once(eventId(x.id, 'marker', found.id));
+            goMoment(x, time.markers.find((m) => m.id === found.id));
         }
         return true;
+    };
+
+    /**
+     * An exhibit's marked moments in their order, and where it is among them: seconds of its clip, or shares of a phenomenon's
+     * cycle.
+     *
+     * @param {Object} x The exhibit.
+     * @returns {Object} {markers: [{id, t}], t, near: how close to the next one and the one before counts as at it}
+     */
+    const momentsNow = (x) => {
+        const r = x.record;
+        const now = clockAt(r, x.ex.time.loop, Date.now());
+        const all = x.ex.time.markers || [];
+        const sorted = (list) => list.filter((m) => Number.isFinite(m.t)).sort((a, b) => a.t - b.t);
+        if (!bySim(x)) {
+            return {markers: sorted(all.slice()), t: now, near: [0.01, 0.05]};
+        }
+        const when = x.sim && r.sim ? x.sim.module.moments(r.sim.values) : {};
+        return {markers: sorted(all.map((m) => ({id: m.id, t: when[m.id]}))),
+            t: x.sim && r.sim ? simAcc(x, r.sim, now)[0] % 1 : 0, near: [0.001, 0.001]};
     };
 
     /**

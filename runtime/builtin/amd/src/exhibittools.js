@@ -130,7 +130,8 @@ export const createTools = (THREE, renderer) => {
             x.planes = new Map([[-1, x.plane]]);
             x.meshes = [];
             x.model.traverse((mesh) => {
-                if (!mesh.isMesh) {
+                if (!mesh.isMesh || mesh.userData.plain) {
+                    // (userData.plain: what a module draws that is no part of the thing, a handle or an arrow: never cut.)
                     return;
                 }
                 let index = -1;
@@ -184,8 +185,23 @@ export const createTools = (THREE, renderer) => {
                 m.mesh.material = materialOf(m, x, see, cut);
                 m.mesh.renderOrder = see ? 1 : 0;
                 if (cut && !m.cap) {
-                    m.cap = new THREE.Mesh(m.mesh.geometry, new THREE.MeshBasicMaterial({
-                        color: new THREE.Color(x.ex.cut.cap || '#c0392b'), side: THREE.BackSide, clippingPlanes: [m.plane]}));
+                    const flat = new THREE.MeshBasicMaterial({color: new THREE.Color(x.ex.cut.cap || '#c0392b'),
+                        side: THREE.BackSide, clippingPlanes: [m.plane]});
+                    if (m.mesh.isInstancedMesh) {
+                        // Many in one piece: the caps stand where they do.
+                        m.cap = new THREE.InstancedMesh(m.mesh.geometry, flat, m.mesh.instanceMatrix.count);
+                        m.cap.instanceMatrix = m.mesh.instanceMatrix;
+                        m.cap.frustumCulled = false;
+                        m.cap.onBeforeRender = () => {
+                            m.cap.count = m.mesh.count;
+                        };
+                    } else {
+                        m.cap = new THREE.Mesh(m.mesh.geometry, flat);
+                        if (m.mesh.morphTargetInfluences) {
+                            // A shape that moves between key shapes: the cut face moves with it.
+                            m.cap.morphTargetInfluences = m.mesh.morphTargetInfluences;
+                        }
+                    }
                     m.cap.name = 'vrroom-exhibit-cap';
                     m.cap.raycast = () => null;
                     m.mesh.add(m.cap);

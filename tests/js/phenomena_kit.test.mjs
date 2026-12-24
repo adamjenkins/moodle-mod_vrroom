@@ -1,0 +1,278 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+/**
+ * Tests of the phenomena's common ground: the contract (vrroomsim_phenomena/sim), the toolbox (kit), and an exhibit that draws
+ * itself having moments, parts and a cutaway (vrroomruntime_builtin/exhibit, listview). The phenomenon here is made up.
+ *
+ * Run from the repository root: node --import ./tests/js/support/amd-names.mjs --test tests/js/phenomena_kit.test.mjs
+ *
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {element} from './support/smallpage.mjs';
+import {solid} from './support/phenomenon.mjs';
+
+const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
+const sim = await import('../../sim/phenomena/amd/src/sim.js');
+const {createKit} = await import('../../sim/phenomena/amd/src/kit.js');
+const {createExhibits} = await import('../../runtime/builtin/amd/src/exhibit.js');
+const listview = await import('../../runtime/builtin/amd/src/listview.js');
+
+/** A made-up phenomenon: a disc that goes round once in 8 seconds of the truth, "up" at the start and "down" half way. */
+const model = {
+    PARAMS: [{id: 'pace', min: 1, max: 4, step: 1, start: 2}],
+    rate: (v) => v.pace / 16,
+    real: () => 4,
+    moments: () => ({up: 0, down: 0.5}),
+    state: (turn, v) => ({angle: turn % 1 * 360, pace: v.pace}),
+    measure: (s) => ({angle: Math.round(s.angle * 10) / 10}),
+};
+const scene = {create: (T, {parent, kit}) => {
+    const shell = kit.mesh(kit.shape.box(1, 1, 1), kit.paint(0x888888));
+    const disc = kit.mesh(kit.shape.rod(0.2, 0.1), kit.paint(0xcc3333));
+    const arrow = kit.mesh(kit.shape.box(0.1, 0.1, 0.1), kit.paint(0x33cc33));
+    arrow.userData.plain = true;
+    parent.add(shell, disc, arrow);
+    scene.last = {shell, disc, arrow};
+    return {nodes: {shell, disc}, draw: (s) => {
+        disc.rotation.z = s.angle * Math.PI / 180;
+        scene.angle = s.angle;
+    }, dispose() {}};
+}};
+window.require = (names, done, failed) => {
+    const known = {'vrroomsim_phenomena/sim': sim, 'vrroomsim_phenomena/wheel/model': model, 'vrroomsim_phenomena/wheel/scene': scene};
+    Promise.resolve().then(() => (known[names[0]] ? done(known[names[0]]) : failed(new Error(names[0]))));
+};
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+test('a phenomenon goes on by its own rate, says how much slower it is, and has its moments', async() => {
+    const wheel = sim.bind('wheel');
+    assert.deepEqual(wheel.accumulate([0.25], [2], 4), [0.25], 'it waits for its model');
+    const reader = wheel.reader();
+    await reader.ready;
+    assert.deepEqual(wheel.accumulate([0.25], [2], 4), [0.75]);
+    assert.deepEqual(wheel.accumulate([0.25], [2], -4), [0], 'never before its beginning');
+    // A cycle takes 4 s, and here 8 s.
+    assert.deepEqual(reader.outputs([1.25], [2]), {angle: 90, faster: 0.5, slower: 2});
+    assert.deepEqual(wheel.at('down', [3.75], [2]), [3.5]);
+    assert.deepEqual(wheel.at('down', wheel.at('down', [3.9999999], [2]), [2]), [4.5], 'a turn rounded for sending');
+    assert.equal(wheel.at('constructor', [0], [2]), null);
+    assert.deepEqual([0, 0.49, 0.5, 1.2].map((turn) => wheel.now([turn], [2])), ['up', 'up', 'down', 'up']);
+    assert.deepEqual(wheel.passed([0.4], [0.6], [2]), ['down']);
+    assert.deepEqual(wheel.passed([0.5], [0.6], [2]), []);
+    assert.deepEqual(wheel.passed([0.9], [1], [2]), ['up']);
+});
+
+test('a name that is no phenomenon\'s is never asked for', async() => {
+    const asked = [];
+    const before = window.require;
+    window.require = (names) => asked.push(names[0]);
+    await assert.rejects(sim.bind('../wheel').reader().ready);
+    await assert.rejects(sim.bind(undefined).reader().ready.then(() => {
+        throw new Error('loaded');
+    }));
+    window.require = before;
+    assert.deepEqual(asked.filter((n) => n.includes('..')), []);
+});
+
+test('the toolbox\'s solids are closed, with their outsides out', () => {
+    const {shape} = createKit(THREE);
+    const solids = {box: [shape.box(1, 2, 3), 6], ball: [shape.ball(1, null, 48), 4.18], rod: [shape.rod(1, 2), 6.28],
+        cone: [shape.rod(1, 3, null, null, {top: 0}), 3.14], pipe: [shape.pipe(1, 2, 1), 9.42],
+        turned: [shape.pipe(1, 2, 1, [3, 0, 0], [Math.PI / 2, 0, 0]), 9.42],
+        lathe: [shape.lathe([[0, 0], [1, 0], [1, 1], [0, 1]], null, null, {sharp: true}), 3.14],
+        plate: [shape.plate([[0, 0], [2, 0], [2, 2], [0, 2]], 1, {holes: [[[0.5, 0.5], [0.5, 1.5], [1.5, 1.5], [1.5, 0.5]]]}), 3]};
+    Object.entries(solids).forEach(([name, [geometry, volume]]) => {
+        const got = solid(geometry);
+        assert.equal(got.open, 0, `${name}: ${got.open} open edges`);
+        assert.ok(Math.abs(got.volume - volume) < volume * 0.03, `${name}: volume ${got.volume}`);
+    });
+    assert.ok(solid(shape.tube([[0, 0, 0], [0, 1, 0], [1, 1, 0]], 0.1)).open > 0, 'and an open one is found out');
+});
+
+/** The panel's regions (shell.mustache). */
+const REGIONS = ['title', 'body', 'time', 'scrub', 'readouts', 'speed', 'simlist', 'sim', 'markers', 'clock', 'card', 'about',
+    'xraylist', 'xray', 'speedvalue', 'speedticks', 'simnote', 'playlabel', 'partsbox', 'parts', 'layers', 'layerlist',
+    'insidecount', 'insidebox', 'following', 'followbox', 'follow', 'explodebox', 'explode', 'cuton', 'cutat', 'cut',
+    'cardtitle', 'cardtext'];
+
+const EXHIBIT = {title: 'Wheel', about: 'Made up.', size: [1, 1, 1], builtin: 'phenomena', variant: 'wheel',
+    layers: [{id: 'case', title: 'Case', xray: true, default: true}, {id: 'works', title: 'Works', xray: false, default: true}],
+    parts: [{node: 'shell', title: 'Shell', text: '', layer: 'case'}, {node: 'disc', title: 'Disc', text: '', layer: 'works'}],
+    cut: {planes: [{axis: 'z', min: -0.5, max: 0.5}], keep: ['disc'], cap: '#c0392b'},
+    readouts: [{id: 'angle', title: 'Angle', source: 'sim', output: 'angle', unit: '°', show: ['card']}],
+    time: {clips: [], loop: 3600, unit: '', speeds: [0.5, 1, 2], bysim: true, clock: true,
+        markers: [{id: 'up', title: 'Up', t: 0}, {id: 'down', title: 'Down', t: 0}]},
+    sim: {module: 'phenomena', variant: 'wheel', available: true, box: {centre: [0, 0.5, 0], size: [1, 1, 1]}, outputs: [],
+        params: [{id: 'pace', title: 'Pace', unit: '', min: 1, max: 4, step: 1, default: 2}, {id: 'labels', title: 'Names',
+            unit: '', min: 0, max: 1, step: 1, default: 1, local: true, choices: [{value: 1, title: 'On'}, {value: 0, title: 'Off'}]}]}};
+
+const room = async(env = {}) => {
+    const root = element('div');
+    const panel = element('section');
+    panel.setAttribute('data-region', 'vrroom-exhibit');
+    REGIONS.forEach((name) => {
+        const r = element('div');
+        r.setAttribute('data-region', `vrroom-exhibit-${name}`);
+        panel.append(r);
+    });
+    ['play', 'about'].forEach((name) => {
+        const b = element('button');
+        b.setAttribute('data-action', `vrroom-exhibit-${name}`);
+        panel.append(b);
+    });
+    root.append(panel);
+    const recorded = [];
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 50);
+    camera.position.set(0, 0, 3);
+    camera.updateMatrixWorld(true);
+    const exhibits = createExhibits(THREE, Object.assign({camera, canvas: element('canvas'), root, announce() {}, stopWalk() {},
+        record: (id) => recorded.push(id), position: () => [0, 0, 3], live: null, renderer: null}, env));
+    const group = new THREE.Group();
+    const empty = new THREE.Group();
+    group.add(empty);
+    const items = new Map([['w', {kind: 'exhibit', item: {id: 'w', name: 'Wheel'}, model: empty, group, clips: [], exhibit: EXHIBIT}]]);
+    exhibits.setRoom({items, pickTargets: () => [], root: new THREE.Group()});
+    exhibits.update();
+    await settle();
+    exhibits.update();
+    // As a headset's button does it.
+    const press = (action) => {
+        let button = null;
+        group.traverse((o) => {
+            button = o.name === `vrroom-exhibit-button-${action}` ? o : button;
+        });
+        assert.ok(button, `a button for ${action}`);
+        exhibits.select(button);
+        exhibits.update();
+    };
+    return {exhibits, panel, recorded, press};
+};
+
+test('an exhibit that draws itself is stopped at a moment, has a cutaway, and sees through a layer', async() => {
+    const r = await room();
+    const {shell, disc, arrow} = scene.last;
+    r.press('next');
+    assert.equal(scene.angle, 180, 'the next moment');
+    await settle();
+    r.exhibits.update();
+    assert.equal(scene.angle, 180, 'it stands still there');
+    assert.ok(r.recorded.includes('w-marker-down'), r.recorded.join());
+    r.press('cut');
+    assert.ok(shell.material.clippingPlanes && shell.material.clippingPlanes.length === 1, 'the shell is cut');
+    assert.ok(!(disc.material.clippingPlanes || []).length, 'the disc is kept whole');
+    assert.ok(!(arrow.material.clippingPlanes || []).length, 'an arrow is no part');
+    r.press('xray');
+    assert.equal(shell.material.transparent, true);
+    r.exhibits.dispose();
+});
+
+test('the cut face follows a shape that moves between key shapes, and stands wherever one of many does', async() => {
+    const {createTools} = await import('../../runtime/builtin/amd/src/exhibittools.js');
+    const geometry = new THREE.BoxGeometry(1, 1, 1);
+    const wide = geometry.attributes.position.clone();
+    wide.applyMatrix4(new THREE.Matrix4().makeScale(2, 1, 1));
+    geometry.morphAttributes.position = [wide];
+    const wall = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial());
+    const many = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial(), 3);
+    const model3d = new THREE.Group();
+    model3d.add(wall, many);
+    const x = {model: model3d, parts: [], ex: {cut: EXHIBIT.cut, layers: []}};
+    const tools = createTools(THREE, null);
+    tools.setup(x);
+    tools.apply(x, {plane: 0, xray: 0, highlight: -1}, -1);
+    const cap = wall.children[0];
+    wall.morphTargetInfluences[0] = 1;
+    assert.equal(cap.morphTargetInfluences[0], 1);
+    assert.equal(solid(wall).open, 0);
+    assert.ok(Math.abs(solid(wall).volume - 2) < 1e-6, 'and a test measures it as it stands');
+    assert.ok(many.children[0].isInstancedMesh && many.children[0].instanceMatrix === many.instanceMatrix);
+});
+
+test('one that nobody is near stands still for a tenth of the cost, and wakes at the place it stood, then catches up', async() => {
+    let feet = [0, 0, 6];
+    const r = await room({position: () => feet});
+    const stage = scene.last.shell.parent;
+    const group = stage.parent;
+    for (let i = 0; i < 20; i++) {
+        r.exhibits.update();
+    }
+    const rest = group.children.find((o) => o.name === 'vrroomsim-phenomena-rest');
+    assert.ok(rest, 'it rests');
+    assert.equal(stage.visible, false);
+    assert.equal(rest.children.length, 1, 'three dull bodies are one piece');
+    const box = new THREE.Box3().setFromObject(rest);
+    const was = new THREE.Box3().setFromObject(stage);
+    assert.ok(box.min.distanceTo(was.min) < 1e-5 && box.max.distanceTo(was.max) < 1e-5, 'as large as it was');
+    const stood = scene.angle;
+    r.press('cut');
+    for (let i = 0; i < 20; i++) {
+        r.exhibits.update();
+    }
+    const again = group.children.find((o) => o.name === 'vrroomsim-phenomena-rest');
+    assert.ok(again && again !== rest, 'cut from afar, it is seen cut');
+    assert.equal(again.children.filter((o) => o.material.clippingPlanes).length, 2, 'the cut body and its cut face');
+    assert.ok(scene.angle - stood < 45);
+    feet = [0, 0, 1];
+    const last = scene.angle;
+    r.exhibits.update();
+    assert.ok(!group.children.some((o) => o.name === 'vrroomsim-phenomena-rest') && stage.visible, 'awake');
+    assert.ok(Math.abs(scene.angle - last) < 5, 'without a jump');
+    r.exhibits.dispose();
+});
+
+test('how far behind a waking one is', () => {
+    assert.ok(Math.abs(sim.behind(7.75, 2.25, 1) - 0.5) < 1e-9);
+    assert.ok(Math.abs(sim.behind(7.1, 2.2, 1) - 0.9) < 1e-9, 'a short cycle goes on forwards');
+    assert.ok(Math.abs(sim.behind(7.1, 2.2, 0.01) + 0.1) < 1e-9, 'a long one the shorter way');
+});
+
+test('with less motion asked for it does not start by itself, and goes when it is told to', async() => {
+    const r = await room({reducedMotion: () => true});
+    await settle();
+    r.exhibits.update();
+    assert.equal(scene.angle, 0);
+    r.press('play');
+    await settle();
+    r.exhibits.update();
+    assert.ok(scene.angle > 0);
+    r.exhibits.dispose();
+});
+
+test('the list view has its moments to choose from, and the readouts are those of the moment', async() => {
+    const item = {id: 'w', kind: 'exhibit', name: 'Wheel', exhibit: EXHIBIT};
+    const s = listview.listSim(item);
+    assert.deepEqual(s.moments, [{id: 'up', title: 'Up'}, {id: 'down', title: 'Down'}]);
+    assert.deepEqual(s.controls.map((c) => c.id), ['pace']);
+    globalThis.CSS = globalThis.CSS || {escape: String};
+    const cell = {dataset: {output: 'angle'}, textContent: ''};
+    const choice = {value: 'up', addEventListener(type, handler) {
+        this.change = handler;
+    }};
+    const block = {querySelectorAll: () => [], querySelector: () => choice};
+    const list = {dataset: {}, closest: (sel) => (sel.includes('list-sim') ? block : null), querySelector: () => cell};
+    const events = [];
+    listview.wireSim(list, {item, live: () => true, read() {}, record: (id) => events.push(id),
+        load: (name, done) => window.require([name], done)});
+    await settle();
+    assert.equal(cell.textContent, '0°');
+    choice.value = 'down';
+    choice.change();
+    assert.equal(cell.textContent, '180°');
+    assert.deepEqual(events, ['w-marker-down']);
+});

@@ -156,6 +156,7 @@ $string['errorliveroomgone'] = 'This room has closed because everyone left it. C
 $string['errorliveroomlimit'] = 'No more rooms can be opened: the most allowed at once is {$a}.';
 $string['errorliveroomnotfound'] = 'There is no such live room.';
 $string['errortoomanyiceurls'] = 'Enter at most 10 URLs.';
+$string['exhibitabout'] = 'About this exhibit';
 $string['exhibitcardclose'] = 'Close the part\'s card';
 $string['exhibitchoosepart'] = 'Choose a part';
 $string['exhibitclose'] = 'Close the exhibit\'s controls';

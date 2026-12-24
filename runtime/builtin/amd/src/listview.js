@@ -179,6 +179,7 @@ const exhibitContext = (item) => {
     const inside = (!item.tools || item.tools.inside !== false) ? item.exhibit.inside || null : null;
     return {
         summary: plainText(item.exhibit.summary || ''),
+        about: plainText(item.exhibit.about || ''),
         parts: (item.exhibit.parts || []).map((p) => ({title: plainText(p.title || p.node), text: plainText(p.text || '')})),
         hasmoments: markers.length > 0,
         moments: markers.map((m) => ({title: plainText(m.title || m.id)})),
@@ -276,6 +277,8 @@ export const listSim = (item) => {
         readouts: readouts.map((r) => ({id: r.id, title: plainText(r.title || r.id), unit: r.unit || '', output: r.output,
             names: r.names})),
         events: readouts.map((r) => eventId(item.id, 'readout', r.id)),
+        moments: ex.time && ex.time.bysim && (!item.tools || item.tools.time !== false)
+            ? ex.time.markers.map((m) => ({id: m.id, title: plainText(m.title || m.id)})) : [],
     };
 };
 
@@ -301,6 +304,9 @@ const simReadoutsContext = (item) => {
         simcontrols: sim ? sim.controls.map((c) => Object.assign({}, c, {isnumber: !c.options, options: c.options || []})) : [],
         simreadouts: sim ? sim.readouts : [],
         simevents: sim ? sim.events.join(' ') : '',
+        // A phenomenon's named moments, to choose from: the readouts are those of the moment chosen.
+        hassimmoments: !!sim && sim.moments.length > 0,
+        simmoments: sim ? sim.moments : [],
     };
 };
 
@@ -328,7 +334,8 @@ export const wireSim = (list, how) => {
     // Closed while the module or its strings loaded: nothing more is shown or read (no 'interacted' after the
     // session's 'terminated'; review of list-sim 2026-12-15, finding 1).
     const live = () => how.live() && list.isConnected !== false;
-    how.load(name, (module) => {
+    how.load(name, (loaded) => {
+        const module = typeof loaded.bind === 'function' ? loaded.bind(sim.variant) : loaded;
         if (!live() || typeof module.reader !== 'function') {
             return;
         }
@@ -360,6 +367,19 @@ export const wireSim = (list, how) => {
         };
         const params = item.exhibit.sim.params;
         const inputs = Array.from(block.querySelectorAll('[data-region="vrroom-list-simparam"]'));
+        // The moment chosen (a phenomenon's), kept when a setting changes.
+        const choice = sim.moments.length ? block.querySelector('[data-region="vrroom-list-simmoment"]') : null;
+        const stand = () => {
+            acc = (choice && module.at(choice.value, [0], values)) || acc;
+        };
+        if (choice) {
+            choice.addEventListener('change', () => {
+                stand();
+                fill();
+                const scene = list.closest('[data-scene]');
+                how.record(eventId(item.id, 'marker', choice.value), scene ? scene.dataset.scene : null);
+            });
+        }
         const limit = typeof reader.limit === 'function' ? reader.limit : null;
         let touched = false;
         // Where a typed number comes to rest: where the machine's handle does, for one that says where that is.
@@ -375,6 +395,7 @@ export const wireSim = (list, how) => {
         const put = (next) => {
             acc = typeof module.rebase === 'function' ? module.rebase(acc, values, next) : acc;
             values = next;
+            stand();
             inputs.forEach((input) => {
                 const i = Number(input.dataset.index);
                 if (params[i]) {
@@ -433,6 +454,7 @@ export const wireSim = (list, how) => {
             if (!live()) {
                 return null;
             }
+            stand();
             fill();
             block.querySelectorAll('.d-none[data-region="vrroom-list-simset"], .d-none[data-region='
                 + '"vrroom-list-simreadouts"]').forEach((e) => e.classList.remove('d-none'));
