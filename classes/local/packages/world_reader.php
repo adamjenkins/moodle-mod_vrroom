@@ -254,7 +254,7 @@ final class world_reader {
             $known = array_column($rooms[$roomid]['read']['room']['figures'] ?? [], 'name');
             foreach (is_array($scene['characters'] ?? null) ? $scene['characters'] : [] as $i => $person) {
                 $figure = $person['look']['figure'] ?? null;
-                if ($figure !== null && !in_array($figure, $known, true)) {
+                if (is_string($figure) && !in_array($figure, $known, true)) {
                     $this->warnings[] = ['file' => "scenes/{$roomid}.json", 'key' => "characters[{$i}].look.figure",
                         'message' => get_string('worldread_figureunknown', 'mod_vrroom', $figure)];
                 }

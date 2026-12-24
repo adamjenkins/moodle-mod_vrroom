@@ -215,20 +215,23 @@ test('the jaw opens with the words and shuts after them', async() => {
     near(widest(6000), 0.5, 0.01);
 });
 
-test('for somebody who asks for less movement it neither blinks nor swings, and still speaks', async() => {
+test('for somebody who asks for less movement it neither blinks, swings, nods nor greets, and its mouth is open while it speaks', async() => {
     calm = true;
     const figure = make(BARKER);
     await figure.ready;
     figure.setTalking(true);
-    let spoke = 0;
+    figure.gesture('nod');
     for (let t = 0; t < 9000; t += 40) {
         figure.setPose(poseAt(0, 0.8, 0, t / 10), '3d');
         figure.update(t);
         assert.equal(bone(figure, 'eyel').scale.y, 1);
         near(bone(figure, 'tail1').quaternion.w, 1);
-        spoke = Math.max(spoke, bone(figure, 'jaw').quaternion.x);
+        near(2 * Math.asin(bone(figure, 'jaw').quaternion.x), 0.3 * 0.5);
+        near(bone(figure, 'head').quaternion.w, 1);
     }
-    assert.ok(spoke > 0.1);
+    figure.setTalking(false);
+    figure.update(9000);
+    near(bone(figure, 'jaw').quaternion.x, 0);
 });
 
 test('one that can sit sits with the seat of its movement on the seat; one that cannot stays standing', async() => {

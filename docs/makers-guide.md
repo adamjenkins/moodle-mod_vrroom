@@ -424,7 +424,7 @@ The model:
   animation `sit`, and `follow` lists chains of bones that swing a little late, such as a tail or ears.
 
 VR room turns the head to whoever it talks to, blinks, moves the jaw with the voice and walks it along its round. Where a
-visitor asks for less movement, it keeps still apart from its mouth, its head and its steps. It can't point with an arm,
+visitor asks for less movement, it only turns its head, opens its mouth while it speaks, and takes its steps when it walks. It can't point with an arm,
 dance or wear clothes. If the file can't be loaded, an ordinary avatar stands there, and the editor says so.
 
 ---

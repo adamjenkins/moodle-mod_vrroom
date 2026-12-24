@@ -62,6 +62,9 @@ const LATE = Object.freeze({pull: 60, calm: 7, most: 0.49, gain: 21});
 /** How far the jaw opens (radians), when the model does not say. */
 const JAW = 0.42;
 
+/** How open the mouth of somebody who speaks is (0 to 1) for a visitor who asks for less movement: it stays so. */
+const AJAR = 0.3;
+
 /** The name tag: its size (m) and picture (units), how far above the head, and from how far away it grows, and how much. */
 const TAG = Object.freeze({wide: 0.6, tall: 0.15, units: [256, 64], two: 96, sharp: 2, above: 0.2, near: 3, most: 2.8});
 
@@ -516,9 +519,11 @@ export const createFigure = (THREE, def, options) => {
                 return;
             }
             const isStill = isCalm();
-            body.play(movement(), speed, isStill && !doing);
-            const words = talking ? syllables(time / 1000 + seed) : 0;
-            const said = level === null ? words : level;
+            // Less movement: no greeting, no nod, and a mouth that is open while it speaks, as an avatar's.
+            doing = isStill ? null : doing;
+            body.play(movement(), speed, isStill);
+            const words = isStill ? AJAR : syllables(time / 1000 + seed);
+            const said = level === null ? Number(talking) * words : level;
             body.update(dt, {to: towards(glance ? glance.at : target), tilt: tilted(), voice: said, yaw: pose.yaw, speed: speed,
                 isStill: isStill});
         },

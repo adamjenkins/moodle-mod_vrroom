@@ -494,13 +494,14 @@ final class world_story_test extends \advanced_testcase {
      */
     public function test_unknown_figure_is_warned_of(): void {
         $this->resetAfterTest();
-        $read = world_reader::read($this->world(null, function (\ZipArchive $zip): void {
-            $scene = json_decode($zip->getFromName('scenes/annex.json'), true);
-            $scene['characters'] = [['id' => 'c-fox', 'name' => 'Fox', 'look' => ['figure' => 'fox'],
-                'place' => ['position' => [0, 0, 0]]]];
-            $zip->addFromString('scenes/annex.json', json_encode($scene));
+        $n = 0;
+        $read = world_reader::read($this->world(function (array $scene) use (&$n): array {
+            $n = count($scene['characters'] ?? []);
+            $scene['characters'][] = ['id' => 'c-fox', 'name' => 'Fox', 'look' => ['figure' => 'fox'],
+                'place' => ['position' => [0, 0, 0]]];
+            return $scene;
         }), make_request_directory());
         $this->assertTrue($read['ok'], json_encode($read['errors']));
-        $this->assertContains('characters[0].look.figure', array_column($read['warnings'], 'key'));
+        $this->assertContains("characters[{$n}].look.figure", array_column($read['warnings'], 'key'));
     }
 }
