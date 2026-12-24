@@ -41,6 +41,7 @@ import {getString, getStrings} from 'core/str';
 import {createTools, meant} from 'vrroomruntime_builtin/exhibittools';
 import {copyMaterial} from 'vrroomruntime_builtin/util';
 import {PHONE} from 'vrroomruntime_builtin/hudlayout';
+import {createSheet, isSheet} from 'vrroomruntime_builtin/exhibitsheet';
 import {createStrip} from 'vrroomruntime_builtin/exhibitxr';
 import {createGauges, headings, saidValue, shownValue} from 'vrroomruntime_builtin/exhibitreadouts';
 import {createDrives} from 'vrroomruntime_builtin/drives';
@@ -1102,22 +1103,31 @@ export const createExhibits = (THREE, env) => {
     const onlyLooking = (fields) => Object.keys(fields).every((key) => key === 'highlight');
 
     /**
+     * How far feet stand from an exhibit's footprint (0 or less: within it).
+     *
+     * @param {Object} x The exhibit.
+     * @param {number[]|null} feet [x, y, z]
+     * @returns {number} m; Infinity on another floor
+     */
+    const farFrom = (x, feet) => {
+        if (!Array.isArray(feet)) {
+            return Infinity;
+        }
+        const at = new THREE.Vector3();
+        x.group.getWorldPosition(at);
+        const size = x.ex.size || [1, 1, 1];
+        return Math.abs(feet[1] - at.y) >= 2 ? Infinity
+            : Math.hypot(feet[0] - at.x, feet[2] - at.z) - Math.max(size[0], size[2]) / 2;
+    };
+
+    /**
      * Whether feet stand at an exhibit: within its footprint and NEAR round it.
      *
      * @param {Object} x The exhibit.
      * @param {number[]|null} feet [x, y, z]
      * @returns {boolean}
      */
-    const atExhibit = (x, feet) => {
-        if (!Array.isArray(feet)) {
-            return false;
-        }
-        const at = new THREE.Vector3();
-        x.group.getWorldPosition(at);
-        const size = x.ex.size || [1, 1, 1];
-        const reach = Math.max(size[0], size[2]) / 2 + NEAR;
-        return Math.hypot(feet[0] - at.x, feet[2] - at.z) <= reach && Math.abs(feet[1] - at.y) < 2;
-    };
+    const atExhibit = (x, feet) => farFrom(x, feet) <= NEAR;
 
     /**
      * The exhibit part under a point of the view.
@@ -1224,8 +1234,10 @@ export const createExhibits = (THREE, env) => {
             panel.classList.remove('d-none');
         }
         if (fresh && bySim(x) && typeof window.matchMedia === 'function' && window.matchMedia(PHONE).matches) {
-            // On a phone the panel would hide the exhibit one has just touched: its title, play and moments only.
-            foldPanel(true);
+            // On a phone held sideways the panel would hide the exhibit one has just touched: its title, play and moments only.
+            foldPanel(!isSheet());
+        } else if (fresh && isSheet()) {
+            foldPanel(false);
         }
         showReopen();
     };
@@ -1241,12 +1253,14 @@ export const createExhibits = (THREE, env) => {
      * Fold the panel away to its title, or open it out again.
      *
      * @param {boolean} fold Whether to fold it.
+     * @param {boolean} [left] Whether because one walked away: then its title is all that stays.
      */
-    const foldPanel = (fold) => {
+    const foldPanel = (fold, left = false) => {
         if (!panel) {
             return;
         }
         panel.classList.toggle('vrroom-exhibit-collapsed', fold);
+        panel.classList.toggle('vrroom-exhibit-left', fold && left);
         const button = panel.querySelector('[data-action="vrroom-exhibit-collapse"]');
         if (button) {
             button.setAttribute('aria-expanded', fold ? 'false' : 'true');
@@ -1254,6 +1268,9 @@ export const createExhibits = (THREE, env) => {
         hideTip();
         showReopen();
     };
+    const sheet = createSheet({camera, canvas, panel, fold: (on) => foldPanel(on, on),
+        isStill: () => typeof env.reducedMotion === 'function' && env.reducedMotion()});
+
     /**
      * The toolbar's button for the exhibit's controls: there while the room has an exhibit, pressed while they are open
      * and not folded away.
@@ -3146,6 +3163,8 @@ export const createExhibits = (THREE, env) => {
             if (want) {
                 want.group.getWorldPosition(focusAt);
             }
+            sheet.update({open: open, isWorn: xr,
+                far: open && typeof env.position === 'function' ? farFrom(open, env.position()) : 0}, now);
             lens.update(!!want && !xr, want ? focusAt.toArray() : null, now,
                 xr || (typeof env.reducedMotion === 'function' && env.reducedMotion()));
             if (open) {
@@ -3411,6 +3430,7 @@ export const createExhibits = (THREE, env) => {
 
         /** Release everything. */
         dispose() {
+            sheet.dispose();
             canvas.removeEventListener('pointermove', hover);
             holds.dropAll();
             handlers.forEach(([type, handler]) => round.removeEventListener(type, handler, true));

@@ -733,6 +733,8 @@ const showPill = (pill, objectives, next, justdone = null) => {
     }
     const button = pill.closest('.vrroom-pill');
     if (button) {
+        // Without a task there is nothing to say or to open (one finishes from the Exit menu).
+        button.hidden = total === 0;
         button.classList.toggle('vrroom-pill-flash', !!justdone);
     }
     getString(key, 'vrroomruntime_builtin', {title: title, done: done, total: total}).then((text) => {

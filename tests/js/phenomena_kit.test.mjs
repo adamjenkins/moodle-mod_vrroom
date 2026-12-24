@@ -603,16 +603,18 @@ test('the click that opens it lets one see all of it beside the panel; later cli
     r.exhibits.dispose();
 });
 
-test('on a phone the panel opens folded, and stays as one has it', async() => {
+test('on a phone held sideways the panel opens folded, on an upright one as a sheet; and it stays as one has it', async() => {
     const before = window.matchMedia;
-    window.matchMedia = () => ({matches: true, addEventListener() {}, removeEventListener() {}});
-    const r = await room();
-    r.exhibits.click({x: 0, y: 0});
-    assert.equal(r.panel.classList.contains('vrroom-exhibit-collapsed'), true);
-    r.panel.classList.remove('vrroom-exhibit-collapsed');
-    r.exhibits.click({x: 0, y: 0});
-    assert.equal(r.panel.classList.contains('vrroom-exhibit-collapsed'), false);
-    r.exhibits.dispose();
+    for (const upright of [false, true]) {
+        window.matchMedia = (query) => ({matches: upright || !query.includes('portrait'), addEventListener() {}, removeEventListener() {}});
+        const r = await room();
+        r.exhibits.click({x: 0, y: 0});
+        assert.equal(r.panel.classList.contains('vrroom-exhibit-collapsed'), !upright);
+        r.panel.classList.toggle('vrroom-exhibit-collapsed', upright);
+        r.exhibits.click({x: 0, y: 0});
+        assert.equal(r.panel.classList.contains('vrroom-exhibit-collapsed'), upright);
+        r.exhibits.dispose();
+    }
     window.matchMedia = before;
 });
 
