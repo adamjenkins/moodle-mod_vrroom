@@ -829,8 +829,8 @@ const drawScaled = (ctx, x, y, scale, draw) => {
  * display graphics (LED pixels, dark on the lit glass). The glass is a mid, saturated cool colour (the
  * accent colour when it is green, teal, cyan, blue, indigo or purple; teal otherwise), so it is never
  * near white, near black, a skin tone or a warm hue that could read as a painted face. The first
- * screen (near black, with white eyes and a white mouth on a human head) read as blackface (owner,
- * 2026-11-29); a pale screen could read as a white mask on a dark face.
+ * screen face was so dark that it could be taken for skin instead of a screen (2026-11-29);
+ * a pale screen could read as a white mask on a dark face.
  */
 
 /**

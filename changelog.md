@@ -733,8 +733,8 @@ Version 2026112905 (2026112903 and 2026112904 were release candidates on the tes
 - The screen face (VR Avatar, 5fcfa71, `avatarmodel`, `avatarface`, `avatarhair`): an appearance without a face key is
   `drawn`; `plate` is a rounded screen of lit coloured glass (the accent when green, teal, cyan, blue, indigo or purple,
   else teal) in a grey frame in front of the face, with no nose or facial hair on it; the plain look's visor band is
-  pale glass. It replaces the first screen face, whose look could
-  offend.
+  pale glass. The first screen face was so dark that
+  it could be taken for skin instead of a screen.
 
 - Rooms (`environments/builtin`, VR EnvRooms, d166afa): post office, café bar and two-storey gallery on walk floors
   without the cut-back's notches; gated on 97cef71's walker (routes post office 0/262, café bar 0/290, gallery 0/244;

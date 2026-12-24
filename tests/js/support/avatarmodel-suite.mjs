@@ -240,8 +240,8 @@ test('the choices are the allowed values of the contract', () => {
 
 test('the defaults are those of the contract and are frozen', () => {
     // The first versions' keys keep their defaults (the look of the first version) but the face, drawn on the
-    // skin since 2026-11-29 (the owner: the first, dark screen face read as blackface); every key a module adds
-    // has the module's default.
+    // skin since 2026-11-29 (the first screen face was so dark that it could be taken for skin instead of a screen);
+    // every key a module adds has the module's default.
     const first = {
         schema: SCHEMA, body: 'capsule', head: 'round', color: 'blue', accent: 'grey', hair: 'none',
         haircolor: 'brown', glasses: false, hat: 'none', picture: true, skin: 'match', eyes: 'dots', brows: 'none',
@@ -926,8 +926,7 @@ test('eyes, brows and stubble are drawn on the designed face', () => {
 });
 
 test('the face is drawn on the skin unless a design chose the screen, and the screen is coloured glass', () => {
-    // The owner (2026-11-29): the first screen face, near black with white eyes and a white mouth on a human head,
-    // read as blackface. A look that does not say which face it has gets the drawn face.
+    // The first screen face was so dark that it could be taken for skin instead of a screen (2026-11-29). A look that does not say which face it has gets the drawn face.
     assert.equal(DEFAULT_APPEARANCE.face, 'drawn');
     assert.equal(cleanAppearance({schema: SCHEMA}).face, 'drawn');
     assert.equal(cleanAppearance({schema: SCHEMA, skin: 'brown', hair: 'afro'}).face, 'drawn');
