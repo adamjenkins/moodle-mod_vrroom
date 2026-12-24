@@ -43,8 +43,8 @@ use mod_vrroom\local\xapi\iri;
 final class scene_formatter {
     /** @var string[] What only the server adds to a scene's surroundings for the viewer (prepare_pack_environment()). */
     public const ENVIRONMENT_KEYS = ['url', 'roomname', 'credit', 'missing', 'walk', 'levels', 'links', 'previewurl', 'view',
-        'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats', 'lecterns', 'walkclear', 'stages', 'creatures', 'floor', 'stairs',
-        'movement', 'keepout', 'places', 'moods', 'parts', 'props', 'figures', 'screens', 'weathers'];
+        'ambient', 'thunder', 'env', 'roleplay', 'slides', 'slots', 'seats', 'lecterns', 'walkclear', 'stages', 'creatures',
+        'floor', 'stairs', 'movement', 'keepout', 'places', 'moods', 'parts', 'props', 'figures', 'screens', 'weathers'];
 
     /** @var string[] What the viewer reads of a character (scene_validator::validate_characters()). */
     public const CHARACTER_KEYS = ['id', 'name', 'look', 'place', 'routine', 'dialogue', 'passing', 'directions', 'guide', 'leads',
@@ -580,7 +580,7 @@ final class scene_formatter {
      * The viewer falls back to a plain hall sized from the stored bounds when there is no URL. A room
      * with a walk mesh also gets 'walk' (its URL), 'levels' (key, display name, y, optional start) and
      * 'links' (teleport pads: from, to, yaw) when it has any, and 'view' (position, look), 'ambient' (url,
-     * gain), 'env' (image URL or colours), 'roleplay' (spots with display-text roles) and 'slides' (poles
+     * gain), 'thunder' (as ambient), 'env' (image URL or colours), 'roleplay' (spots with display-text roles) and 'slides' (poles
      * down to the floor below) when given. A block without its own 'sky' or 'lights' gets the room's.
      *
      * @param array $environment environment block of type 'pack'
@@ -634,7 +634,7 @@ final class scene_formatter {
         // places of house rules and cut scenes (cameras, doors, spots); its times of day, the parts a meter drives and
         // its props and figures (room_looks); its live text screens (room_screens).
         foreach (
-            ['view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats', 'lecterns', 'walkclear', 'stages',
+            ['view', 'ambient', 'thunder', 'env', 'roleplay', 'slides', 'slots', 'seats', 'lecterns', 'walkclear', 'stages',
                 'stairs', 'movement', 'keepout', 'places', 'moods', 'parts', 'props', 'figures', 'screens', 'weathers'] as $key
         ) {
             if (!empty($def[$key])) {

@@ -709,12 +709,18 @@ final class package_test extends \advanced_testcase {
      * @param string $bytes The sound file.
      * @param array $ambient What the room says of it.
      * @param string $name The file's name in the package.
+     * @param array|null $thunder What the room says of its thunder.
      * @return string The .vrpack file.
      */
-    private function with_sound(string $bytes, array $ambient, string $name = 'waves.mp3'): string {
-        return $this->broken(function (\ZipArchive $zip) use ($bytes, $ambient, $name): void {
+    private function with_sound(string $bytes, array $ambient, string $name = 'waves.mp3', ?array $thunder = null): string {
+        return $this->broken(function (\ZipArchive $zip) use ($bytes, $ambient, $name, $thunder): void {
             $package = json_decode($zip->getFromName('package.json'), true);
             $package['room']['ambient'] = $ambient;
+            if ($thunder) {
+                $package['room']['thunder'] = $thunder;
+                $zip->addFromString($thunder['src'], $bytes);
+                $zip->setCompressionName($thunder['src'], \ZipArchive::CM_STORE);
+            }
             $zip->addFromString('package.json', json_encode($package));
             $zip->addFromString($name, $bytes);
             $zip->setCompressionName($name, \ZipArchive::CM_STORE);
@@ -744,6 +750,18 @@ final class package_test extends \advanced_testcase {
         $this->assertSame(0.2, $def['ambient']['gain']);
         $this->assertStringContainsString('Waves by Ann Example, CC0', $def['credit']);
         $this->assertSame($mp3, package_store::file($row, 'waves.mp3')->get_content());
+
+        // The thunder of its storm, the same way.
+        $thunder = ['src' => 'thunder.mp3', 'credit' => 'Thunder by Bo Example, CC0'];
+        $zip = $this->with_sound($mp3, $waves, 'waves.mp3', $thunder);
+        $row = package_store::get(package_store::upload($zip, 0, 2)['id']);
+        $def = environment_registry::get(environment_registry::PACKAGE_PREFIX . $row->id . '/cafe-bar');
+        $this->assertStringEndsWith('/thunder.mp3', $def['thunder']['url']);
+        $this->assertStringContainsString('Bo Example', $def['credit']);
+        $this->assertStringContainsString(
+            'room.thunder.credit]: must say who made the sound',
+            $this->refusal($this->with_sound($mp3, $waves, 'waves.mp3', ['src' => 'thunder.mp3']))
+        );
 
         // Something else under a sound's name, no word on who made it, a sound nobody names, one that is missing.
         $this->assertStringContainsString('waves.mp3 []: is not a sound', $this->refusal($this->with_sound('<script>', $waves)));

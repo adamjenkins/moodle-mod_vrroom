@@ -112,8 +112,8 @@ final class environment_registry {
     /** @var string[] Optional floor keys a room keeps working without: an error in them leaves the room flat. */
     public const FLOOR_KEYS = ['walk', 'levels', 'links'];
     /** @var string[] Every optional key a room keeps working without: a bad one is dropped, never the room. */
-    public const OPTIONAL_KEYS = ['walk', 'levels', 'links', 'view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats',
-        'lecterns', 'walkclear', 'stages', 'creatures', 'floor', 'stairs', 'audience', 'movement', 'keepout', 'spawns',
+    public const OPTIONAL_KEYS = ['walk', 'levels', 'links', 'view', 'ambient', 'thunder', 'env', 'roleplay', 'slides', 'slots',
+        'seats', 'lecterns', 'walkclear', 'stages', 'creatures', 'floor', 'stairs', 'audience', 'movement', 'keepout', 'spawns',
         'zones', 'spots', 'cameras', 'doors', 'exhibits', 'moods', 'parts', 'props', 'figures', 'screens',
         'weathers'];
     /** @var string[] A room's movement: "fly" makes flying the only pace (no walking, no landing, no floor). */
@@ -130,7 +130,9 @@ final class environment_registry {
     public const ENV_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,39}\.(jpg|jpeg|png)$/';
     /** @var float How far in metres an opening view's eye point may lie above bounds.max in y. */
     public const VIEW_EYE_ALLOWANCE = 2.0;
-    /** @var float Default ambient sound gain. */
+    /** @var string[] A room's sounds: the one heard all round it, and a storm's thunder. */
+    public const SOUND_KEYS = ['ambient', 'thunder'];
+    /** @var float Default gain of a room's sound. */
     public const DEFAULT_AMBIENT_GAIN = 0.35;
 
     /** @var string A slide's name and trigger node name (the node of room.glb that is clicked). */
@@ -387,6 +389,7 @@ final class environment_registry {
             'walkurl' => null,
             'view' => null,
             'ambient' => null,
+            'thunder' => null,
             'env' => null,
             'roleplay' => [],
             'slides' => [],
@@ -594,8 +597,10 @@ final class environment_registry {
             return $path === null ? null : ['path' => $path, 'mimetype' => 'model/gltf-binary'];
         }
         $extras = [];
-        if (isset($raw['ambient']['src'])) {
-            $extras[] = $raw['ambient']['src'];
+        foreach (self::SOUND_KEYS as $key) {
+            if (isset($raw[$key]['src'])) {
+                $extras[] = $raw[$key]['src'];
+            }
         }
         if (isset($raw['env']) && is_string($raw['env'])) {
             $extras[] = $raw['env'];
@@ -1150,7 +1155,7 @@ final class environment_registry {
         self::check_levels($room, $errors);
         self::check_links($room, $errors);
         self::check_view($room, $errors);
-        self::check_ambient($id, $room, $files, $errors);
+        self::check_sounds($id, $room, $files, $errors);
         self::check_env($id, $room, $files, $errors);
         self::check_roleplay($room, $errors);
         self::check_slides($room, $errors);
@@ -1411,28 +1416,26 @@ final class environment_registry {
     }
 
     /**
-     * Check a room's ambient sound: a sound file in the room's folder and an optional gain from 0 to 1.
+     * Check a room's sounds (SOUND_KEYS): a sound file in the room's folder and an optional gain from 0 to 1.
      *
      * @param string $id room id
      * @param array $room manifest room
      * @param file_source $files where the pack's files are
      * @param string[] $errors errors, appended to
      */
-    private static function check_ambient(string $id, array $room, file_source $files, array &$errors): void {
-        if (!array_key_exists('ambient', $room)) {
-            return;
-        }
-        $ambient = $room['ambient'];
-        if (!is_array($ambient) || ($ambient !== [] && array_is_list($ambient))) {
-            $errors[] = get_string('roomcheck_ambient', 'mod_vrroom');
-            return;
-        }
-        $src = $ambient['src'] ?? null;
-        $types = get_string('roomcheck_soundfiles', 'mod_vrroom');
-        self::check_extra_file($id, $src, self::AMBIENT_PATTERN, 'ambient.src', $types, $files, $errors);
-        $gain = $ambient['gain'] ?? null;
-        if (array_key_exists('gain', $ambient) && (!self::is_number($gain) || $gain < 0 || $gain > 1)) {
-            $errors[] = get_string('roomcheck_gain', 'mod_vrroom');
+    private static function check_sounds(string $id, array $room, file_source $files, array &$errors): void {
+        foreach (array_intersect(self::SOUND_KEYS, array_keys($room)) as $key) {
+            $sound = $room[$key];
+            if (!is_array($sound) || ($sound !== [] && array_is_list($sound))) {
+                $errors[] = get_string('roomcheck_sound', 'mod_vrroom', $key);
+                continue;
+            }
+            $types = get_string('roomcheck_soundfiles', 'mod_vrroom');
+            self::check_extra_file($id, $sound['src'] ?? null, self::AMBIENT_PATTERN, "{$key}.src", $types, $files, $errors);
+            $gain = $sound['gain'] ?? null;
+            if (array_key_exists('gain', $sound) && (!self::is_number($gain) || $gain < 0 || $gain > 1)) {
+                $errors[] = get_string('roomcheck_gain', 'mod_vrroom', $key);
+            }
         }
     }
 
@@ -2320,20 +2323,17 @@ final class environment_registry {
     }
 
     /**
-     * The ambient sound a definition carries.
+     * A sound a definition carries (SOUND_KEYS).
      *
      * @param string $pack pack name
      * @param string $room room id
-     * @param array $raw manifest room (already checked)
+     * @param array|null $sound the manifest's {src, gain} (already checked), or null
      * @return array|null ['url' => string, 'gain' => float], or null
      */
-    private static function def_ambient(string $pack, string $room, array $raw): ?array {
-        if (!isset($raw['ambient'])) {
-            return null;
-        }
-        return [
-            'url' => self::file_url($pack, $room, $raw['ambient']['src'])->out(false),
-            'gain' => (float)($raw['ambient']['gain'] ?? self::DEFAULT_AMBIENT_GAIN),
+    private static function def_sound(string $pack, string $room, ?array $sound): ?array {
+        return $sound === null ? null : [
+            'url' => self::file_url($pack, $room, $sound['src'])->out(false),
+            'gain' => (float)($sound['gain'] ?? self::DEFAULT_AMBIENT_GAIN),
         ];
     }
 
@@ -2701,7 +2701,8 @@ final class environment_registry {
                 $raw['stairs'] ?? []
             ),
             'view' => self::def_view($raw),
-            'ambient' => self::def_ambient($pack, $room, $raw),
+            'ambient' => self::def_sound($pack, $room, $raw['ambient'] ?? null),
+            'thunder' => self::def_sound($pack, $room, $raw['thunder'] ?? null),
             'env' => self::def_env($pack, $room, $raw),
             'roleplay' => self::def_roleplay($pack, $raw),
             'slides' => self::def_slides($raw),

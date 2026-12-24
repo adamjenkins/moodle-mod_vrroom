@@ -14,7 +14,8 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * Falling weather (DESIGN-weather-moods.md): rain, snow, autumn leaves, a few winter flakes or spring petals in the
+ * Falling weather (DESIGN-weather-moods.md): rain, snow, autumn leaves, a few winter flakes or spring petals, a storm's
+ * rain, and mist, sand and ash on the wind, in the
  * box a room declares for its weather (contract C5). The look of the weather (fog, tint, dimmer light) is
  * daylight.js's withWeather(); this module only lets things fall.
  *
@@ -37,7 +38,15 @@ export const KINDS = {
     // (half of autumn's leaves). Summer has nothing falling: no kind, so a box given there is ignored.
     winter: {count: 240, speed: 0.5, drift: 0.5, size: 0.1, color: '#ffffff', opacity: 0.9},
     spring: {count: 150, speed: 0.45, drift: 1.4, size: 0.1, color: '#f4c6d6', opacity: 1},
+    // What a wind carries (wind: m/s to the east and south): a storm's slanting rain, slow banks of mist, sand and ash.
+    storm: {count: 1800, speed: 10, drift: 0.05, size: 0.4, color: '#a4adba', opacity: 0.5, wind: [3, 1]},
+    mist: {count: 70, speed: 0.02, drift: 0.8, size: 5, color: '#dfe5e8', opacity: 0.09, wind: [0.25, 0.1]},
+    sand: {count: 1100, speed: 0.15, drift: 0.3, size: 0.05, color: '#d8b878', opacity: 0.6, wind: [5, 1.5]},
+    ash: {count: 500, speed: 0.3, drift: 0.8, size: 0.07, color: '#6f6a66', opacity: 0.9, wind: [0.3, 0]},
 };
+
+/** @var {string[]} The kinds that fall as streaks (two vertices each). */
+const STREAKS = ['rain', 'storm'];
 
 /** @var {number} The most keep-out boxes (shelters, tents) a weather may have. */
 export const MAX_KEEPOUT = 8;
@@ -48,7 +57,7 @@ export const HEADSET_SHARE = 0.5;
 /**
  * How many fall: the kind's budget, half of it in a headset, none with reduced motion.
  *
- * @param {string} kind rain, snow, autumn, winter or spring.
+ * @param {string} kind One of KINDS.
  * @param {boolean} headset In a WebXR session.
  * @param {boolean} reduced Reduced motion.
  * @returns {number}
@@ -78,15 +87,15 @@ const seeded = (seed) => {
 };
 
 /**
- * The fixed buffers of a weather: start points inside the unit box, a seed each, and for rain a tail flag (each streak
+ * The fixed buffers of a weather: start points inside the unit box, a seed each, and for streaks a tail flag (each streak
  * is two vertices).
  *
- * @param {string} kind rain, snow, autumn, winter or spring.
+ * @param {string} kind One of KINDS.
  * @param {number} count How many.
  * @returns {Object} {position: Float32Array, seed: Float32Array, tail: Float32Array, vertices}
  */
 export const buffersOf = (kind, count) => {
-    const per = kind === 'rain' ? 2 : 1;
+    const per = STREAKS.includes(kind) ? 2 : 1;
     const random = seeded(count * 31 + kind.length);
     const position = new Float32Array(count * per * 3);
     const seed = new Float32Array(count * per);
@@ -112,6 +121,7 @@ uniform vec3 boxmin;
 uniform vec3 boxsize;
 uniform float speed;
 uniform float drift;
+uniform vec2 wind;
 uniform float size;
 uniform vec3 keepmin[KEEPOUT];
 uniform vec3 keepmax[KEEPOUT];
@@ -119,13 +129,15 @@ uniform int keepcount;
 attribute float seed;
 attribute float tail;
 varying float vseed;
+varying float vfar;
 void main() {
     float fall = speed * (0.8 + 0.4 * seed);
     // Each point keeps its place in the room as the box moves with the walker: wrapped into the box in room metres.
     vec3 at = position * boxsize + vec3(drift * sin(time * (0.7 + seed) + seed * 6.2831), -time * fall,
-        drift * cos(time * 0.9 + seed * 9.0));
+        drift * cos(time * 0.9 + seed * 9.0)) + vec3(wind.x, 0.0, wind.y) * time * (0.8 + 0.4 * seed);
     vec3 p = boxmin + mod(at - boxmin, boxsize);
-    p.y += tail * size;
+    // A streak leans the way it falls.
+    p += tail * size * vec3(-wind.x / speed, 1.0, -wind.y / speed);
     for (int i = 0; i < KEEPOUT; i++) {
         if (i < keepcount && all(greaterThan(p, keepmin[i])) && all(lessThan(p, keepmax[i]))) {
             // Under a roof: put behind the camera's far plane (not drawn).
@@ -136,19 +148,26 @@ void main() {
     vseed = seed;
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     gl_Position = projectionMatrix * mv;
-    gl_PointSize = size * 300.0 / max(0.5, -mv.z);
+    vfar = -mv.z;
+    gl_PointSize = min(size * 300.0 / max(0.5, vfar), 400.0);
 }`;
 
 const FRAGMENT = `
 uniform vec3 color;
 uniform float opacity;
 varying float vseed;
+varying float vfar;
 void main() {
 #ifdef ROUND
     vec2 c = gl_PointCoord - 0.5;
     if (dot(c, c) > 0.25) {
         discard;
     }
+#endif
+#ifdef SOFT
+    // A bank of mist has no edge, and is not there right before the eyes.
+    gl_FragColor = vec4(color, opacity * (1.0 - 4.0 * dot(c, c)) * smoothstep(1.0, 5.0, vfar));
+    return;
 #endif
 #ifdef LEAVES
 #ifdef PETALS
@@ -189,13 +208,17 @@ export const createWeather = (THREE, options) => {
     geometry.setAttribute('position', new THREE.BufferAttribute(data.position, 3));
     geometry.setAttribute('seed', new THREE.BufferAttribute(data.seed, 1));
     geometry.setAttribute('tail', new THREE.BufferAttribute(data.tail, 1));
-    const defines = weather.name === 'rain' ? {KEEPOUT: MAX_KEEPOUT} : {ROUND: '', KEEPOUT: MAX_KEEPOUT};
+    const streaks = STREAKS.includes(weather.name);
+    const defines = streaks ? {KEEPOUT: MAX_KEEPOUT} : {ROUND: '', KEEPOUT: MAX_KEEPOUT};
     if (weather.name === 'autumn' || weather.name === 'spring') {
         // Leaves and petals turn as they fall; petals go from pink to white, leaves to brown.
         defines.LEAVES = '';
         if (weather.name === 'spring') {
             defines.PETALS = '';
         }
+    }
+    if (weather.name === 'mist') {
+        defines.SOFT = '';
     }
     const material = new THREE.ShaderMaterial({
         uniforms: {
@@ -207,6 +230,7 @@ export const createWeather = (THREE, options) => {
             boxsize: {value: new THREE.Vector3(size[0], size[1], size[2])},
             speed: {value: def.speed},
             drift: {value: def.drift},
+            wind: {value: new THREE.Vector2(...(def.wind || [0, 0]))},
             size: {value: def.size},
             color: {value: new THREE.Color(def.color)},
             opacity: {value: def.opacity},
@@ -218,12 +242,12 @@ export const createWeather = (THREE, options) => {
         depthWrite: false,
         fog: false,
     });
-    const object = weather.name === 'rain' ? new THREE.LineSegments(geometry, material) : new THREE.Points(geometry, material);
+    const object = streaks ? new THREE.LineSegments(geometry, material) : new THREE.Points(geometry, material);
     object.name = 'vrroom-weather';
     // The box is bounded and the shader moves the points: never culled by a bounding sphere of the unit box.
     object.frustumCulled = false;
     object.renderOrder = 2;
-    const per = weather.name === 'rain' ? 2 : 1;
+    const per = streaks ? 2 : 1;
     const shown = () => {
         const n = countFor(weather.name, headset(), reduced());
         object.visible = n > 0;

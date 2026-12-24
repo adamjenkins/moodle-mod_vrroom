@@ -45,7 +45,7 @@ final class room_looks {
     /** @var string[] The times of day a room may have, in the order a day cycles through them. */
     public const MOODS = ['day', 'dusk', 'night'];
     /** @var string[] A room's weathers (and seasons), laid over its time of day (DESIGN-weather-moods.md, contract C5). */
-    public const WEATHERS = ['rain', 'snow', 'autumn', 'winter', 'spring', 'summer'];
+    public const WEATHERS = ['rain', 'snow', 'autumn', 'winter', 'spring', 'summer', 'storm', 'mist', 'sand', 'ash'];
     /** @var float The darkest a weather may make the room's lights. */
     public const MIN_DIM = 0.3;
     /** @var float The largest side of a weather's particle box, in metres. */

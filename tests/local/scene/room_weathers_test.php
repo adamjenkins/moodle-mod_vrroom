@@ -96,6 +96,19 @@ final class room_weathers_test extends \advanced_testcase {
     }
 
     /**
+     * A room may have every weather an activity can be set to and a rule can turn to: a storm, mist, sand and ash too.
+     */
+    public function test_every_weather(): void {
+        $room = self::room();
+        $names = array_diff(\mod_vrroom\local\graph\graph_validator::WEATHER_TO, ['clear']);
+        $this->assertSame([], array_diff(['storm', 'mist', 'sand', 'ash'], $names));
+        $room['weathers'] = array_map(fn($name) => ['name' => $name], array_values($names));
+        environment_registry::phpunit_set_packs(['testpack' => self::make_pack($room)]);
+        $this->assertSame(array_values($names), array_column(environment_registry::get('testpack/a')['weathers'], 'name'));
+        $this->assertSame('storm', weather::clean_weather('storm'));
+    }
+
+    /**
      * A room without weathers has none: it is drawn as before.
      */
     public function test_room_without_weathers(): void {
@@ -130,9 +143,9 @@ final class room_weathers_test extends \advanced_testcase {
     public static function bad_provider(): array {
         $area = ['center' => [0, 5, 0], 'size' => [20, 10, 20]];
         return [
-            'not a list' => [['name' => 'rain'], 'weathers must be a list of 1 to 6'],
+            'not a list' => [['name' => 'rain'], 'weathers must be a list of 1 to 10'],
             'unknown name' => [[['name' => 'hail']],
-                'weathers[0].name must be one of rain, snow, autumn, winter, spring, summer'],
+                'weathers[0].name must be one of rain, snow, autumn, winter, spring, summer, storm, mist, sand, ash'],
             'twice' => [[['name' => 'rain'], ['name' => 'rain']], 'weathers[1].name must be one of'],
             'too dark' => [[['name' => 'rain', 'dim' => 0.1]], 'weathers[0].dim must be a number from 0.3 to 1'],
             'fog backwards' => [[['name' => 'rain', 'fog' => ['color' => '#000000', 'near' => 50, 'far' => 10]]],
@@ -157,14 +170,17 @@ final class room_weathers_test extends \advanced_testcase {
     }
 
     /**
-     * The setting is cleaned to what it may be, and the form offers clear, the three weathers and the three seasons.
+     * The setting is cleaned to what it may be, and the form offers clear, the weathers and the seasons.
      */
     public function test_weather_setting_cleaned(): void {
         $this->resetAfterTest();
         $this->assertSame('', weather::clean_weather(null));
         $this->assertSame('', weather::clean_weather('hail'));
         $this->assertSame('rain', weather::clean_weather('rain'));
-        $this->assertSame(['', 'rain', 'snow', 'autumn', 'winter', 'spring', 'summer'], array_keys(weather::options()));
+        $this->assertSame(
+            ['', 'rain', 'snow', 'autumn', 'winter', 'spring', 'summer', 'storm', 'mist', 'sand', 'ash'],
+            array_keys(weather::options())
+        );
         foreach (['winter', 'spring', 'summer'] as $season) {
             $this->assertSame($season, weather::clean_weather($season));
         }

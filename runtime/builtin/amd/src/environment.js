@@ -1091,7 +1091,7 @@ const AMBIENT_FADE = 0.8;
  * @param {ArrayBuffer} buffer Encoded sound.
  * @returns {Promise} Resolves with the AudioBuffer.
  */
-const decodeAudio = (ctx, buffer) => new Promise((resolve, reject) => {
+export const decodeAudio = (ctx, buffer) => new Promise((resolve, reject) => {
     const result = ctx.decodeAudioData(buffer, resolve, reject);
     if (result && typeof result.catch === 'function') {
         result.catch(reject);

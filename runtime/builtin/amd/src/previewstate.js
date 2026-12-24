@@ -430,7 +430,7 @@ export const snapshot = (session, words, places = null) => {
  *
  * @param {Object|null} config The launch config (weather, graph).
  * @param {Object} view The session's view (weather).
- * @returns {Object} {has, name: '' (clear), rain, snow, autumn, winter, spring or summer}
+ * @returns {Object} {has, name: '' (clear), rain, snow, autumn, winter, spring, summer, storm, mist, sand or ash}
  */
 export const weatherRow = (config, view) => {
     const own = config && typeof config.weather === 'string' ? config.weather : '';

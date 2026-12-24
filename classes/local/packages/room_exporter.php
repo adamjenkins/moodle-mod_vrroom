@@ -106,7 +106,8 @@ final class room_exporter {
             $room0['credit'],
             $room0['licence'],
             $room0['source'],
-            $room0['ambient']
+            $room0['ambient'],
+            $room0['thunder']
         );
         // Text keys the room names: level and anchor names.
         $keyed = function (array &$list) use ($text, &$texts): void {

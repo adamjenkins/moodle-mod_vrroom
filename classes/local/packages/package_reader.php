@@ -604,31 +604,33 @@ final class package_reader {
     }
 
     /**
-     * A package's sound: only the one a room plays all round (room.ambient), and who made it said beside it, since a
-     * recording is somebody else's more often than not.
+     * A package's sounds: only those a room plays (environment_registry::SOUND_KEYS), and who made each said beside it,
+     * since a recording is somebody else's more often than not.
      *
      * @param array $package package.json
      * @param array $files [path => extracted file]
      * @param string $kind room or exhibit
-     * @return string[] who made it, for the room's credit
+     * @return string[] who made them, for the room's credit
      */
     private function sound(array $package, array $files, string $kind): array {
-        $ambient = $kind === 'exhibit' ? null : ($package['room']['ambient'] ?? null);
-        $src = is_array($ambient) ? ($ambient['src'] ?? null) : null;
+        $room = $kind !== 'exhibit' && is_array($package['room'] ?? null) ? $package['room'] : [];
+        $sounds = array_filter(array_intersect_key($room, array_flip(environment_registry::SOUND_KEYS)), 'is_array');
+        $named = array_column($sounds, 'src');
         foreach (array_keys($files) as $name) {
-            if (self::type_of($name) === 'sound' && $name !== $src) {
+            if (self::type_of($name) === 'sound' && !in_array($name, $named, true)) {
                 $this->fail($name, '', get_string('pkgread_soundunused', 'mod_vrroom'));
             }
         }
-        if (!is_array($ambient)) {
-            return [];
+        $credits = [];
+        foreach ($sounds as $key => $sound) {
+            $credit = $sound['credit'] ?? null;
+            if (self::plain($credit) && trim($credit) !== '') {
+                $credits[] = trim($credit);
+            } else {
+                $this->fail('package.json', "room.{$key}.credit", get_string('pkgread_soundcredit', 'mod_vrroom'));
+            }
         }
-        $credit = $ambient['credit'] ?? null;
-        if (!self::plain($credit) || trim($credit) === '') {
-            $this->fail('package.json', 'room.ambient.credit', get_string('pkgread_soundcredit', 'mod_vrroom'));
-            return [];
-        }
-        return [trim($credit)];
+        return array_values(array_unique($credits));
     }
 
     /**

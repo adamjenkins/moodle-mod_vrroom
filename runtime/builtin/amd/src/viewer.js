@@ -121,11 +121,13 @@ import {createNotices, readingMs} from 'vrroomruntime_builtin/notices';
 import {createMeterHud, createMeterLooks, meterBar, shownMeters} from 'vrroomruntime_builtin/meterview';
 import {createDaylight, weatherOf} from 'vrroomruntime_builtin/daylight';
 import {createWeather} from 'vrroomruntime_builtin/weather';
+import {createStorm, createThunder} from 'vrroomruntime_builtin/storm';
 import {createSharedRoom} from 'vrroomruntime_builtin/sharedroom';
 import {needsOf, pickUp, helpersNear, helpersOn, heavyHold, stillHelping, helpDistance, gripsOf, assignGrips, helperSpot,
     standableSpot, helperMove, afterLostTake, HOLD_HANDS, holdPose, handsAhead, FRONT_MOST}
     from 'vrroomruntime_builtin/heavy';
-import {prime as primeSound, setMuted, isMuted, onMuted, followMedia, bindSoundButton, playChime, playDoor, playAnnouncement}
+import {prime as primeSound, audioOutput, setMuted, isMuted, onMuted, followMedia, bindSoundButton, playChime, playDoor,
+    playAnnouncement}
     from 'vrroomruntime_builtin/sound';
 import {createVoices} from 'vrroomruntime_builtin/voices';
 import {createAnnouncer, spotOf, chimeFrom, itemChangeTexts} from 'vrroomruntime_builtin/announcer';
@@ -774,6 +776,8 @@ const run = (p) => { // eslint-disable-line complexity
     let daylight = null;
     // The activity's weather falling in this room (weather.js), and when it began; null in a room without it.
     let falling = null;
+    // Its lightning, in a storm.
+    let storm = null;
     let shownweather = '';
     let fallsince = 0;
     // The room's parts a meter drives (the campsite's fire), by name, found in the room's model once per room.
@@ -803,10 +807,11 @@ const run = (p) => { // eslint-disable-line complexity
         if (daylight) {
             daylight.update();
         }
-        if (falling) {
+        if (falling || storm) {
             // A box that follows the walker is centred on them (room-local, as zonePoint() gives it).
             const at = zonePoint();
-            falling.update((performance.now() - fallsince) / 1000, at ? {x: at[0], z: at[2]} : null);
+            [falling, storm].filter(Boolean).forEach((weather) => weather.update((performance.now() - fallsince) / 1000,
+                at ? {x: at[0], z: at[2]} : null));
         }
     };
 
@@ -833,11 +838,12 @@ const run = (p) => { // eslint-disable-line complexity
      *
      * @param {Object} handle the room's handle
      * @param {Object|null} weather weatherOf()
+     * @param {Object|null} doc the room's scene
      */
-    const startFalling = (handle, weather) => {
-        if (falling) {
-            falling.dispose();
-        }
+    const startFalling = (handle, weather, doc) => {
+        [falling, storm].filter(Boolean).forEach((before) => before.dispose());
+        storm = weather && weather.name === 'storm' ? createStorm(THREE, {parent: handle.root, reduced: () => reducedMotion(),
+            thunder: createThunder(doc && doc.environment ? doc.environment.thunder : null, {audioOutput})}) : null;
         falling = createWeather(THREE, {weather: weather, parent: handle.root,
             reduced: () => reducedMotion(), headset: () => !!xrmode});
         fallsince = performance.now();
@@ -862,7 +868,7 @@ const run = (p) => { // eslint-disable-line complexity
         if (daylight) {
             daylight.setWeather(weather, fade);
         }
-        startFalling(current.handle, weather);
+        startFalling(current.handle, weather, current.doc);
         getString('weatherstarts_' + (name || 'clear'), 'vrroomruntime_builtin').then((text) => announce(root, text))
             .catch((e) => Log.debug(e));
     };
@@ -877,7 +883,7 @@ const run = (p) => { // eslint-disable-line complexity
      */
     const enterWeather = (handle, doc) => {
         const weather = weatherOf(doc ? doc.environment : null, weatherName());
-        startFalling(handle, weather);
+        startFalling(handle, weather, doc);
         const name = weather ? weather.name : '';
         if (name !== shownweather) {
             shownweather = name;

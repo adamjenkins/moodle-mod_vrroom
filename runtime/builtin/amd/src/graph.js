@@ -147,7 +147,8 @@ export const MAX_SCALE = 100;
 export const DEFAULT_LIGHT_COLOR = '#ffa040';
 
 /** @var {string[]} What a weather action may turn the weather to (graph_validator::WEATHER_TO). */
-export const WEATHER_TO = ['clear', 'rain', 'snow', 'autumn', 'winter', 'spring', 'summer'];
+export const WEATHER_TO = ['clear', 'rain', 'snow', 'autumn', 'winter', 'spring', 'summer', 'storm', 'mist', 'sand',
+    'ash'];
 
 /** @var {number} Longest fade of a weather action, in seconds (graph_validator::MAX_WEATHER_FADE). */
 export const MAX_WEATHER_FADE = 120;
