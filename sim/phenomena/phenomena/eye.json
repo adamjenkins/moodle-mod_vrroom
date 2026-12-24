@@ -1,0 +1,22 @@
+{
+  "size": [1.6, 1.5, 0.9],
+  "params": [
+    {"id": "near", "min": 10, "max": 100, "step": 5, "default": 25, "unit": "cm"},
+    {"id": "light", "min": 0, "max": 2, "step": 1, "default": 1, "unit": "", "names": 3},
+    {"id": "focus", "min": 0, "max": 1, "step": 1, "default": 1, "unit": "", "names": 2}
+  ],
+  "outputs": [
+    {"id": "object", "unit": "", "names": 3},
+    {"id": "image", "unit": "", "names": 2},
+    {"id": "muscle", "unit": "", "names": 2},
+    {"id": "zonules", "unit": "", "names": 2},
+    {"id": "eyepower", "unit": "D"},
+    {"id": "corneapower", "unit": "D"},
+    {"id": "lenspower", "unit": "D"},
+    {"id": "pupil", "unit": "mm"},
+    {"id": "spot", "unit": "", "names": 3}
+  ],
+  "moments": ["far", "unfocused", "contracts", "sharp", "bright", "dim", "blindspot"],
+  "layers": [],
+  "parts": []
+}

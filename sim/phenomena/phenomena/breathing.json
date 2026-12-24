@@ -1,0 +1,22 @@
+{
+  "size": [1.4, 1.6, 0.8],
+  "params": [
+    {"id": "breaths", "min": 12, "max": 18, "step": 1, "default": 12, "unit": "/min"},
+    {"id": "depth", "min": 0, "max": 1, "step": 1, "default": 0, "unit": "", "names": 2}
+  ],
+  "outputs": [
+    {"id": "volume", "unit": "L"},
+    {"id": "air", "unit": "", "names": 3},
+    {"id": "muscles", "unit": "", "names": 2},
+    {"id": "alveolar", "unit": "", "names": 3},
+    {"id": "diaphragm", "unit": "cm"},
+    {"id": "cell", "unit": "mmHg"},
+    {"id": "cellcarbon", "unit": "mmHg"},
+    {"id": "minute", "unit": "L/min"},
+    {"id": "reaching", "unit": "L/min"},
+    {"id": "slower", "unit": "×"}
+  ],
+  "moments": ["rest", "contracts", "flowsin", "full", "flowsout", "cellarrives", "exchanged"],
+  "layers": [],
+  "parts": []
+}
