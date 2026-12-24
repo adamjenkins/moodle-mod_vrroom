@@ -186,7 +186,7 @@ export const create = (THREE, {parent, kit}) => {
     const plume = plain(swarm(70, new THREE.IcosahedronGeometry(1, 1), paint(COLOURS.puff, {rough: 1})));
     nodes.volcanoes.add(pipe, plume);
 
-    // Earthquakes, told apart by their shapes: balls between the plates, diamonds inside the slab, cubes in the other plate's crust.
+    // Earthquakes told apart by shape: balls between the plates, diamonds inside the slab, cubes in the other plate's crust.
     const shocks = quakes();
     const kinds = {contact: [new THREE.IcosahedronGeometry(0.0042, 1), COLOURS.contact],
         slab: [new THREE.OctahedronGeometry(0.0062), COLOURS.deep],
