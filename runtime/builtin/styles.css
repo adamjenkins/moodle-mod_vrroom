@@ -2730,6 +2730,11 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
     flex: 1 1 auto;
 }
 
+/* The one chosen: a ring too, not its colour alone. */
+.vrroom-exhibit-choices .btn.active {
+    box-shadow: inset 0 0 0 2px var(--bs-btn-active-color);
+}
+
 .vrroom-exhibit-words {
     min-width: 0;
     overflow: hidden;
