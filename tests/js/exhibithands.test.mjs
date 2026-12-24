@@ -735,6 +735,15 @@ test('Who may present only by standing at the machine cannot count so far ahead 
     r.exhibits.dispose();
 });
 
+test('Who comes in late sees an exhibit that was changed thousands of times, from somebody who only stands there', () => {
+    const {live, tell} = liveRoom();
+    const r = room({env: {live: live, presentersAtExhibit: () => true}});
+    tell('pose', {peerid: 'student', pose: {h: [0, 1.6, 0.6]}});
+    [1500, 1501].forEach((n) => tell('peerstate', {peerid: 'student', state: {ex: [record('machine', n)]}}));
+    assert.equal(r.exhibits.get('machine').seen, 1501);
+    r.exhibits.dispose();
+});
+
 test('Records of exhibits that are not there yet: the last three of a person are kept, and none once they have left', () => {
     const {live, tell} = liveRoom();
     const r = room({env: {live: live}});

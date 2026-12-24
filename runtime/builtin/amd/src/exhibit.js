@@ -332,6 +332,9 @@ export const zoneShown = (given) => {
  */
 const AHEAD = 1000;
 
+/** Up to here every count is believed: who has just come in knows none yet, and a class at work gets into the thousands. */
+const HONEST = 1000000;
+
 /** The most records kept for one person whose exhibits have not loaded yet: as many as one state carries (codec MAX_EXHIBITS). */
 const WAITING = 3;
 
@@ -2168,7 +2171,7 @@ export const createExhibits = (THREE, env) => {
         const presents = typeof live.canPresent === 'function' && live.canPresent(peerid);
         const allowed = presents
             || (typeof env.presentersAtExhibit === 'function' && env.presentersAtExhibit() && atExhibit(x, feet));
-        if (!allowed || (!presents && r.n > x.seen + AHEAD)) {
+        if (!allowed || (!presents && r.n > Math.max(HONEST, x.seen + AHEAD))) {
             return;
         }
         const rec = {n: r.n, from: peerid, t: [r.t[0], r.t[1], typeof live.localTime === 'function'
