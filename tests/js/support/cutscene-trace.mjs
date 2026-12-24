@@ -120,9 +120,10 @@ export const SCENARIOS = Object.freeze({
  * @param {Function} createCutScene cutscene.js createCutScene
  * @param {string} name A SCENARIOS key.
  * @param {string} scenename The cut scene's name in the registry.
+ * @param {Object} eyes The eye height (m) of guards that are figures, by id: {guard1: 3.2}.
  * @returns {Promise<Object>} {frames: [{t, self, guards, camera, look, events}], end: t}
  */
-export const trace = async(createCutScene, name, scenename = 'airport-thrown-out') => {
+export const trace = async(createCutScene, name, scenename = 'airport-thrown-out', eyes = {}) => {
     const scenario = SCENARIOS[name];
     const room = JSON.parse(readFileSync(new URL('environments/builtin/environments.json', ROOT))).rooms.airport;
     const cameras = room.cameras.filter((c) => !scenario.cameras || scenario.cameras.includes(c.name));
@@ -135,6 +136,7 @@ export const trace = async(createCutScene, name, scenename = 'airport-thrown-out
     const guards = {};
     const avatar = (id) => ({
         id: id,
+        ...(eyes[id] ? {eyes: eyes[id]} : {}),
         act: (what, opts = {}) => {
             log('act', id, what, opts.side || '', opts.by ? opts.by.map((a) => (a ? a.id : null)).join('+') : '');
             return id === 'self' && what === 'stumble' && scenario.travel ? 1 : 0;

@@ -800,7 +800,15 @@ export const createCutScene = (THREE, env) => {
     };
 
     const middle = (points) => [0, 1, 2].map((i) => points.reduce((sum, p) => sum + p[i], 0) / points.length);
-    const chest = (p) => [p[0], p[1] + 1.2, p[2]];
+    // How big somebody is beside an avatar: by their eyes, which a figure has at a height of its own (figure.js). A point
+    // where somebody stands carries it as its fourth number; without one they are an avatar's size.
+    const sized = (p, avatar) => {
+        const size = avatar && Number(avatar.eyes) > 0 ? avatar.eyes / EYE : 1;
+        return size === 1 ? p : [p[0], p[1], p[2], size];
+    };
+    const sizeOf = (p) => p[3] || 1;
+    const biggest = (points) => Math.max(1, ...points.map(sizeOf));
+    const chest = (p) => [p[0], p[1] + 1.2 * sizeOf(p), p[2]];
     const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
     // Whether someone stands in the way of the line from the eye to a person (seen from above, within a body's width).
     const hides = (eye, target, other) => {
@@ -815,7 +823,7 @@ export const createCutScene = (THREE, env) => {
     };
     // How well a camera sees the people: each seen (chest and head clear) counts, the first (the visitor) twice, and
     // only if nobody else stands in front of them.
-    const head = (p) => [p[0], p[1] + 1.6, p[2]];
+    const head = (p) => [p[0], p[1] + EYE * sizeOf(p), p[2]];
     // Across the line of sight from the eye to p, a unit on the ground.
     const across = (eye, p) => {
         const dx = p[0] - eye[0];
@@ -828,8 +836,9 @@ export const createCutScene = (THREE, env) => {
     // its tape or a sign edge in front of them is in the way), with nobody in front.
     const whole = (eye, p, others) => {
         const side = across(eye, p);
-        return [head(p), chest(p), [p[0], p[1] + 0.9, p[2]], [p[0], p[1] + 0.45, p[2]], aside(p, side, 0.22, 1.2),
-            aside(p, side, -0.22, 1.2), aside(p, side, 0.22, 0.9), aside(p, side, -0.22, 0.9)]
+        const size = sizeOf(p);
+        const by = (metres, height) => aside(p, side, metres * size, height * size);
+        return [head(p), chest(p), by(0, 0.9), by(0, 0.45), by(0.22, 1.2), by(-0.22, 1.2), by(0.22, 0.9), by(-0.22, 0.9)]
             .every((q) => !env.blocked(eye, q))
             && others.every((other) => !hides(eye, p, other));
     };
@@ -899,10 +908,14 @@ export const createCutScene = (THREE, env) => {
         return null;
     };
 
+    // Further off and higher by as much as the biggest is bigger than an avatar, so that their head is in the picture too.
+    const offsetFor = (offset, size) => offset.map((v) => v * size);
+
     const pickShot = (named, moments, dir, namedfirst, offsets = null) => {
         if (typeof env.blocked !== 'function') {
             return {named: named};
         }
+        const size = biggest(moments.flat());
         const total = moments.reduce((sum, people) => sum + best(people), 0);
         const namedscore = named ? moments.reduce((sum, people) => sum + seen(named.position, people), 0) : -1;
         if (namedfirst && namedscore === total) {
@@ -918,11 +931,11 @@ export const createCutScene = (THREE, env) => {
                 if (pick && score + left <= pick.score) {
                     break;
                 }
-                score += seen(add(middle(people), offset), people);
+                score += seen(add(middle(people), offsetFor(offset, size)), people);
                 left -= best(people);
             }
             if (!pick || score > pick.score) {
-                pick = {offset: offset, score: score};
+                pick = {offset: offset, size: size, score: score};
             }
             if (score === total) {
                 break;
@@ -937,7 +950,7 @@ export const createCutScene = (THREE, env) => {
             // the people.
             const centre = middle(people);
             const position = pick.rail ? dollyAt(pick.rail.start, pick.rail.end, people[0], DOLLY) : pick.named.position;
-            shot({position: position, look: [centre[0], centre[1] + 1.0, centre[2]]});
+            shot({position: position, look: [centre[0], centre[1] + biggest(people), centre[2]]});
             return;
         }
         if (pick.named) {
@@ -945,7 +958,8 @@ export const createCutScene = (THREE, env) => {
             return;
         }
         const centre = middle(people);
-        shot({position: add(centre, pick.offset), look: [centre[0], centre[1] + 1.0, centre[2]]});
+        // As big as whoever is in it at any time, so that it does not jump as they come and go.
+        shot({position: add(centre, offsetFor(pick.offset, pick.size)), look: [centre[0], centre[1] + pick.size, centre[2]]});
     };
 
     // Beside someone walking along dir: side 1 is their right.
@@ -990,17 +1004,19 @@ export const createCutScene = (THREE, env) => {
         const outstart = r.marks.outstart || along(plan, WALK_OUT[0]);
         const outend = r.marks.outend || along(plan, WALK_OUT[1]);
         const landed = along(plan, WALK_OUT[1] + STUMBLE.travel);
-        const trio = (p, dir) => [p, besideOf(p, dir, 1), besideOf(p, dir, -1)];
+        const guardAt = (side) => (r.guards.find((g) => g.side === side) || {}).avatar;
+        const trio = (p, dir) => [sized(p, r.avatar)].concat([1, -1].map((side) => sized(besideOf(p, dir, side), guardAt(side))));
         r.hdir = hdir;
         r.hallend = hallend;
         r.outstart = outstart;
         r.outend = outend;
         // While the guards come up (a quarter, half and three quarters of the way), holding at the start, and every
         // eighth of the walk (a thin post can cross the line between two samples further apart).
-        const coming = (k) => [r.from].concat(r.guards.map((g) => lerp(g.home, besideOf(r.from, hdir, g.side), k)));
+        const coming = (k) => [sized(r.from, r.avatar)].concat(r.guards.map((g) =>
+            sized(lerp(g.home, besideOf(r.from, hdir, g.side), k), g.avatar)));
         r.hallshot = pickShot(r.cameras.hall, [coming(0.25), coming(0.5), coming(0.75)].concat(
             [0, 1, 2, 3, 4, 5, 6, 7, 8].map((k) => trio(lerp(r.from, hallend, k / 8), hdir))), hdir, false);
-        r.outshot = pickShot(r.cameras.outside, [trio(outend, plan.out), [landed]], plan.out, false);
+        r.outshot = pickShot(r.cameras.outside, [trio(outend, plan.out), [sized(landed, r.avatar)]], plan.out, false);
         const lurched = along(plan, WALK_OUT[1] + STUMBLE.travel / 2);
         // The room's own shots, where it names them and they see everyone: the grab, each stretch of the walk, the
         // shove.
@@ -1024,7 +1040,7 @@ export const createCutScene = (THREE, env) => {
         });
         lastshots = {hall: r.hallshot, out: r.outshot, grab: r.grabshot, walk: r.walkshots, rejected: rejected,
             from: r.from, hallend: hallend};
-        const shoving = [trio(outend, plan.out), [lurched].concat(trio(outend, plan.out).slice(1))];
+        const shoving = [trio(outend, plan.out), [sized(lurched, r.avatar)].concat(trio(outend, plan.out).slice(1))];
         r.shoveshot = lastshots.shove = authored(r.cameras.shove, shoving)
             || pickShot(null, shoving, plan.out, false, shoveOffsets(plan.out));
     };
@@ -1097,6 +1113,17 @@ export const createCutScene = (THREE, env) => {
      * @returns {number[]|null}
      */
     const refAt = (r, ref) => (Object.prototype.hasOwnProperty.call(r.marks, ref) ? r.marks[ref] : r.at[ref] || null);
+
+    /**
+     * What is looked at or pointed at in a person: their chest, by their own height; at a mark, as high as an avatar's.
+     *
+     * @param {Object} r The run.
+     * @param {string} ref
+     * @param {number[]} at Where it is.
+     * @returns {number[]}
+     */
+    const chestOf = (r, ref, at) => chest(sized(at, Object.prototype.hasOwnProperty.call(r.marks, ref) ? null
+        : avatarsOf(r, ref)[0]));
 
     /**
      * The script's named ways (dirs: from a mark or a person to another), fixed as the scene starts.
@@ -1323,7 +1350,7 @@ export const createCutScene = (THREE, env) => {
         } else if (c.gesture) {
             const at = c.target !== undefined ? refAt(r, c.target) : null;
             avatarsOf(r, who).filter((a) => typeof a.gesture === 'function').forEach((a) => a.gesture(c.gesture,
-                at ? {target: [at[0], at[1] + 1.2, at[2]]} : {}));
+                at ? {target: chestOf(r, c.target, at)} : {}));
         } else if (c.dance) {
             avatarsOf(r, who).filter((a) => typeof a.move === 'function').forEach((a) => a.move(c.dance));
         } else if (c.say && typeof c.say === 'object') {
@@ -1390,7 +1417,7 @@ export const createCutScene = (THREE, env) => {
             if (Array.isArray(look)) {
                 at = look;
             } else if (target) {
-                at = [target[0], target[1] + 1.2, target[2]];
+                at = chestOf(r, look.who, target);
             }
             shot({position: stretch.view.position, look: at});
             return;
@@ -1399,18 +1426,20 @@ export const createCutScene = (THREE, env) => {
             // A camera the room no longer has: the view stays where it was.
             return;
         }
-        const people = [self].concat(t < r.script.guardsout ? guards : []);
-        const outend = r.marks.outend;
+        const me = sized(self, r.avatar);
+        const people = [me].concat(t < r.script.guardsout ? guards.map((at, i) => sized(at, r.guards[i].avatar)) : []);
+        const outend = r.marks.outend ? sized(r.marks.outend, r.avatar) : me;
         switch (stretch.shot) {
             case 'grab':
-                film(r.grabshot || r.hallshot, [self]);
+                film(r.grabshot || r.hallshot, [me]);
                 return;
             case 'walk':
                 film(hallShot(r, t, stretch), people);
                 return;
             case 'shove':
                 if (r.shoveshot && (r.shoveshot.offset || r.shoveshot.aim)) {
-                    film(r.shoveshot, [outend].concat(r.guards.map((g) => besideOf(outend, r.plan.out, g.side))));
+                    film(r.shoveshot, [outend].concat(r.guards.map((g) =>
+                        sized(besideOf(outend, r.plan.out, g.side), g.avatar))));
                     return;
                 }
         }

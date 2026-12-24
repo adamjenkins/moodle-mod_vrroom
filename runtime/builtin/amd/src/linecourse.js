@@ -133,7 +133,7 @@ export const createCourse = (line, most = Infinity) => {
         const t = Math.max(0, Math.min(times[STEPS], seconds));
         let [low, high] = [0, STEPS];
         while (high - low > 1) {
-            const middle = (low + high) >> 1;
+            const middle = Math.floor((low + high) / 2);
             [low, high] = times[middle] <= t ? [middle, high] : [low, middle];
         }
         const part = (low + (t - times[low]) / ((times[high] - times[low]) || 1)) / STEPS;

@@ -3687,7 +3687,7 @@ const run = (p) => { // eslint-disable-line complexity
             facingOf: (id) => characters.facingOf(id),
         },
         say: (text, at, who) => characters.say(who ? personName(who)
-            : (config.selflook && config.selflook.name) || '', text, at),
+            : (config.selflook && config.selflook.name) || '', text, at, who),
         hush: () => characters.hush(),
         finish: (land) => fadeAround(land, RESET_FADE),
         log: (error) => Log.warn(['cutscene: the own avatar stopped moving: ' + error,

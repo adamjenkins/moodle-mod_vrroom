@@ -5827,21 +5827,24 @@ export const createCharacters = (THREE, env) => {
         },
 
         /**
-         * A line in the speech bubble by the head of someone who is not one of the room's people (the visitor's own
-         * avatar in a cut scene), standing at a point; it stays however far away the visitor's own place is.
+         * A line in the speech bubble by the head of someone in a cut scene (the visitor's own avatar, or somebody of the
+         * room away from their own place), standing at a point; it stays however far away the visitor's own place is.
          *
          * @param {string} name Who says it (the bubble's title).
          * @param {string} line What they say.
          * @param {number[]} at Their feet [x, y, z].
+         * @param {string|null} [id] Who of the room's people they are, for how tall they are; null: an avatar.
          */
-        say(name, line, at) {
+        say(name, line, at, id = null) {
             aside.clear();
             // A tour's line comes back after it (closeBubble()).
             const guide = open ? open.guide || (open.tour && open.tour.closed) || null : null;
             if (open) {
                 closeBubble('other');
             }
-            const person = {name: String(name || ''), at: at.slice(0, 3), seated: false, avatar: null, data: {id: ''}};
+            const who = id ? people.find((p) => String(p.data.id) === String(id)) : null;
+            const person = {name: String(name || ''), at: at.slice(0, 3), seated: false, avatar: null, data: {id: ''},
+                figure: who ? who.figure : null};
             open = {person: person, said: true, unasked: true, guide: guide, source: {start: () => null, choose: () => null}};
             show({text: String(line), gesture: '', replies: [], ending: ''});
         },

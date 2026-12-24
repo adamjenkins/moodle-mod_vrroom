@@ -336,7 +336,7 @@ export const createLineRides = (THREE, env) => {
     // The stop the visitor stands at, or -1.
     const stopHere = (line) => {
         const feet = env.controls.getPosition();
-        const all = line.course.stops.map((stop, i) => Math.min(far(stop.at, feet), stop.off ? far(stop.off, feet) : Infinity));
+        const all = line.course.stops.map((stop) => Math.min(far(stop.at, feet), stop.off ? far(stop.off, feet) : Infinity));
         const least = Math.min(...all);
         return least <= LINE.call ? all.indexOf(least) : -1;
     };

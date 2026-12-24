@@ -122,8 +122,9 @@ const addStop = (scene, line, at, tools) => {
     if (stops.length >= LINES.stops || stopAt(line, at)) {
         return;
     }
+    const taken = new Set(stops.map((stop) => stop.id));
     let n = 1;
-    while (stops.some((stop) => stop.id === `stop-${n}`)) {
+    while (taken.has(`stop-${n}`)) {
         n++;
     }
     const stop = {id: `stop-${n}`, at: at, off: besideWay(line, at)};

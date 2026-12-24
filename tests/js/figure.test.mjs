@@ -365,6 +365,36 @@ test('a room\'s person: a figure posed at its own height, beside a seat it canno
     assert.equal(made.length, 2);
 });
 
+test('a line in a cut scene stands over the head of the one who says it, however small or tall they are', async() => {
+    const topOf = async(def, id) => {
+        const made = [];
+        const camera = new THREE.PerspectiveCamera(70, 800 / 600, 0.1, 100);
+        camera.position.set(0, 1.6, 12);
+        camera.updateMatrixWorld(true);
+        const create = document.createElement;
+        document.createElement = (...args) => {
+            made.push(Object.assign(create(...args), {offsetWidth: 200, offsetHeight: 60}));
+            return made.at(-1);
+        };
+        const characters = createCharacters(THREE, {camera: camera, canvas: element(), stage: element(),
+            position: () => [9, 0, 9], announce: noop, record: noop, isXr: () => false, onPosts: noop,
+            loadModel: () => Promise.resolve({...lib, createAvatar: plain})});
+        THREE.GLTFLoader.prototype.loadAsync = loader.loadAsync;
+        characters.setRoom(new THREE.Group(), {id: 'r', environment: {figures: [def]}, characters: [{id: 'fox', name: 'Fox',
+            look: {figure: def.name}, place: {position: [3, 0, 0]}}]});
+        characters.say('Fox', 'This way, please.', [0, 0, 0], id);
+        characters.update(0.016, 16);
+        document.createElement = create;
+        const tops = made.map((one) => parseFloat(one.style.top)).filter(Number.isFinite);
+        characters.dispose();
+        return Math.min(...tops);
+    };
+    const usual = await topOf(BARKER, null);
+    assert.ok(Number.isFinite(usual));
+    assert.ok(await topOf(BARKER, 'fox') > usual + 20, 'a small one\'s stands lower');
+    assert.ok(await topOf(WADER, 'fox') < usual - 5, 'a tall one\'s stands higher');
+});
+
 test('the editor draws a figure, says when its model does not come, and leaves the others alone', async() => {
     THREE.GLTFLoader.prototype.loadAsync = loader.loadAsync;
     const broken = [];
