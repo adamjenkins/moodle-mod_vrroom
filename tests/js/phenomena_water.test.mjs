@@ -200,10 +200,10 @@ check('C11', 'boiling takes 6.75 times as long as melting', () => {
 
 check('C12', 'one slowing at every stop, and it is the one that is said', () => {
     model.STOPS.forEach((stop) => {
-        near(stop.secs, 9.8, 1e-9);
+        // 49 steps of the film, 0.12 ps each (the film's own clock, read in OpenMM), at half a picosecond a second.
+        near(stop.secs * 0.5, 49 * 0.12, 1e-9);
         assert.equal(stop.pace, 0.5);
         assert.equal(model.measure(model.state((stop.at + 1) / model.CYCLE, ALL)).pace, 0);
-        // 49 steps of the film, 0.1 ps each.
         assert.ok(stop.rests === 'steam' || stop.pictures[1] - stop.pictures[0] === 49);
     });
     near(1 / (0.5e-12), 2e12, 1);

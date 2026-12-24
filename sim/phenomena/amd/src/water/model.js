@@ -25,6 +25,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {reader, readTurn, smooth} from 'vrroomsim_phenomena/film';
 import {chance} from 'vrroomsim_phenomena/strip';
 import {BOX, CUTS, DATA, RANGE, RANK} from 'vrroomsim_phenomena/water/film-lazy';
 
@@ -38,7 +39,7 @@ export const PARAMS = [
 ];
 
 /** @var {Object} The free molecule (A, degrees). */
-export const MOLECULE = {long: 0.958, angle: 104.48};
+export const MOLECULE = {'long': 0.958, angle: 104.48};
 
 /** @var {Object} One gram at 1 atmosphere: J for a degree, J to melt and to boil it, and densities (g/cm3) where they are known. */
 export const HEAT = {ice: 2.09, melt: 334, water: 4.186, boil: 2256, steam: 2.02};
@@ -49,10 +50,14 @@ export const [COLDEST, HOTTEST] = [-20, 120];
 export const STEPS = [-COLDEST * HEAT.ice, HEAT.melt, 100 * HEAT.water, HEAT.boil, (HOTTEST - 100) * HEAT.steam]
     .reduce((list, more) => [...list, list[list.length - 1] + more], [0]).slice(1);
 
-/** @var {number} The heater: J a second for the gram; ps in a second while it rests; how long it rests (s). */
+/**
+ * @var {number} The heater: J a second for the gram; ps in a second while it rests; ps from picture to picture there;
+ * how long it rests (s): 50 pictures.
+ */
 const POWER = 100;
 export const SLOW = 0.5;
-const REST = 4.9 / SLOW;
+export const APART = 0.12;
+const REST = 49 * APART / SLOW;
 
 /** @var {number} Molecules of steam in a cubic angstrom, at 100 degrees and 1 atmosphere. */
 const MASS = 18.0153;
@@ -89,21 +94,21 @@ export const warmth = (heat) => {
 
 const share = (x) => Math.min(1, Math.max(0, x));
 
-/** How much of it has melted, and how much has boiled away, after so much heat (0 to 1). */
+// How much of it has melted, and how much has boiled away, after so much heat (0 to 1).
 export const melted = (heat) => share((heat - STEPS[0]) / HEAT.melt);
 export const boiled = (heat) => share((heat - STEPS[2]) / HEAT.boil);
 
 // ---- The film: all its pictures one after the other.
 
 const film = (() => {
-    const raw = atob(DATA);
+    const take = reader(DATA);
     const total = CUTS.reduce((n, cut) => n + cut.pictures, 0);
     const place = new Float32Array(total * COUNT * 3);
     const turned = new Float32Array(total * COUNT * 4);
     // Up to which picture each molecule is in the film.
     const until = new Array(COUNT).fill(0);
     const begin = {};
-    let [byte, first] = [0, 0];
+    let first = 0;
     CUTS.forEach(({id, pictures, all, upto}) => {
         begin[id] = first;
         for (let k = 0; k < pictures; k++) {
@@ -111,18 +116,13 @@ const film = (() => {
                 if (!all && upto[i] <= k) {
                     continue;
                 }
-                const b = Array.from({length: 9}, (_, n) => raw.charCodeAt(byte + n));
-                byte += 9;
                 const at = (first + k) * COUNT + i;
-                [(b[0] << 4) | (b[1] >> 4), ((b[1] & 15) << 8) | b[2], (b[3] << 4) | (b[4] >> 4)].forEach((x, axis) => {
-                    place[at * 3 + axis] = RANGE.low[axis] + x / 4095 * RANGE.wide;
+                RANGE.low.forEach((low, axis) => {
+                    place[at * 3 + axis] = low + take(12) / 4095 * RANGE.wide;
                 });
-                // The number left out is the largest; the four squares together are 1.
-                const left = (b[4] >> 2) & 3;
-                const rest = [((b[4] & 3) << 9) | (b[5] << 1) | (b[6] >> 7), ((b[6] & 127) << 4) | (b[7] >> 4),
-                    ((b[7] & 15) << 7) | (b[8] >> 1)].map((x) => (x / 2047 * 2 - 1) * Math.SQRT1_2);
-                rest.splice(left, 0, Math.sqrt(Math.max(0, 1 - rest.reduce((sum, x) => sum + x * x, 0))));
-                turned.set(rest, at * 4);
+                turned.set(readTurn(take, 11), at * 4);
+                // Nine whole bytes for each.
+                take(1);
                 until[i] = first + k;
             }
         }
@@ -131,8 +131,10 @@ const film = (() => {
     return {place, turned, until, begin, total};
 })();
 
-/** @var {number} In a melting stretch the last molecule is let go in this picture; then the water comes to rest, in so many seconds;
- * so do the last molecules to boil away. */
+/**
+ * @var {number} In a melting stretch the last molecule is let go in this picture; then the water comes to rest,
+ * in so many seconds; so do the last molecules to boil away.
+ */
 const FRONT = 13;
 const SETTLE = 0.8;
 
@@ -347,7 +349,7 @@ const flights = Array.from({length: COUNT}, (_, i) => {
 const steamStop = STOPS[4];
 const ASIDE = [BOX[0] / 2 + 14, 27, BOX[2] / 2 + 8];
 
-/** Folded at both ends: what flies to a wall comes back from it. */
+// Folded at both ends: what flies to a wall comes back from it.
 const fold = (x, long) => {
     const y = ((x % (2 * long)) + 2 * long) % (2 * long);
     return y > long ? 2 * long - y : y;
@@ -383,9 +385,6 @@ const leaves = film.until.map((picture) => {
 
 /** How long it takes from the water to its flight (s). */
 const OFF = 0.5;
-
-// A smooth way through four pictures of the film.
-const smooth = (a, b, c, d, u) => b + 0.5 * u * (c - a + u * (2 * a - 5 * b + 4 * c - d + u * (3 * (b - c) + d - a)));
 
 const turnBy = (axis, angle) => [...axis.map((x) => x * Math.sin(angle / 2)), Math.cos(angle / 2)];
 
@@ -458,7 +457,8 @@ const [WIDE, HIGH] = [Math.sin, Math.cos].map((f) => MOLECULE.long * f(MOLECULE.
  * @param {number} i
  * @returns {number[][]} A
  */
-export const hydrogens = ({place, turned}, i) => {
+export const hydrogens = (s, i) => {
+    const {place, turned} = s;
     const [x, y, z, w] = turned.subarray(i * 4, i * 4 + 4);
     return [WIDE, -WIDE].map((a) => [
         place[i * 3] + (1 - 2 * (y * y + z * z)) * a + 2 * (x * y - w * z) * HIGH,
@@ -544,10 +544,9 @@ export const state = (turn, v) => {
 
 export const measure = (s) => {
     const takes = room(s.heat);
-    const some = [s.melted < 1, s.melted > 0 && s.boiled < 1, s.boiled > 0];
     return {
         // Ice, ice and water, water, water and steam, steam.
-        state: some[0] ? (some[1] ? 1 : 0) : (some[1] ? (some[2] ? 3 : 2) : 4),
+        state: [s.melted > 0, s.melted >= 1, s.boiled > 0, s.boiled >= 1].filter(Boolean).length,
         warmth: s.warmth, heat: s.heat,
         // Beside the ice; and the side of a cube of all of them, as large as they are drawn here (m).
         room: takes === null ? null : takes * DENSITY.ice,

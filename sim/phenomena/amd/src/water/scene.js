@@ -121,9 +121,10 @@ export const create = (THREE, {parent, kit, words = {}}) => {
         const made = piece(list, paint(colour, {light: true}));
         made.userData.plain = true;
         nodes[part].add(made);
+        return made;
     };
     edges([0, -BELOW, 0], [BOX[0], BOX[1] - BELOW, BOX[2]], 0.003, COLOURS.outline, 'outline');
-    edges(VIEW.low, VIEW.high, 0.004, COLOURS.view, 'view');
+    const view = edges(VIEW.low, VIEW.high, 0.004, COLOURS.view, 'view');
 
     // ---- The desk: temperature over heat.
     const all = STEPS[4];
@@ -133,18 +134,62 @@ export const create = (THREE, {parent, kit, words = {}}) => {
         up: {word: words.warmth, marks: [COLDEST, 0, 100, HOTTEST].map((x) => [up(x), String(x).replace('-', '\u2212')])},
         notes: [...(words.melting ? [[0.17, 0.05, words.melting]] : []), ...(words.boiling ? [[0.62, 0.76, words.boiling]] : [])]});
     diagram.curve([0, ...STEPS].map((heat) => [heat / all, up(warmth(heat))]));
-    diagram.group.position.set(0, 0.5, 0.42);
+    diagram.group.position.set(0, 0.42, 0.46);
     diagram.group.rotation.x = -0.6;
     nodes.curve.add(diagram.group);
 
     const tags = Object.fromEntries(PARTS.map((id) => [id, {at: [...AWAY]}]));
-    tags.curve = {at: [0.56, 0.72, 0.4], to: [0.4, 0.6, 0.34]};
+    tags.curve = {at: [0.7, 0.34, 0.5], to: [0.43, 0.38, 0.49]};
     const tag = (id, at, to) => {
         const on = !!at;
         tags[id].at.splice(0, 3, ...(on ? at : AWAY));
         tags[id].to = on ? to : AWAY;
     };
     const right = BOX[0] / 2 * SCALE;
+
+    // The molecule of steam its name hangs at.
+    const forName = (s, at, over) => {
+        const taken = [over, [-right - 0.24, BASE + BOX[1] * SCALE + 0.02]];
+        const free = Array.from(s.kind, (kind, i) => i).filter((i) => s.kind[i] === 2 && s.seen[i] && i !== MARKED).map(at);
+        const score = (p) => p[2] - 1.5 * Math.abs(p[1] - 1.4)
+            - (taken.some(([x, y]) => Math.abs(p[0] - x) < 0.42 && Math.abs(p[1] + 0.1 - y) < 0.16) ? 5 : 0);
+        return free.length ? free.reduce((best, p) => (score(p) > score(best) ? p : best)) : null;
+    };
+    // The names: at what one sees now.
+    const name = (s, at, counts) => {
+        const [icy, watery, steamy] = counts;
+        // The one furthest right of its kind, near the visitor: the line ends at a molecule.
+        const edge = (kind, height) => {
+            let best = null;
+            for (let i = 0; i < COUNT; i++) {
+                if (s.seen[i] && s.kind[i] === kind && i !== MARKED) {
+                    const p = at(i);
+                    const score = p[0] + p[2] * 0.6 - Math.abs(p[1] - height) * 1.5;
+                    best = best && best.score >= score ? best : {p, score};
+                }
+            }
+            return best.p;
+        };
+        tag('ice', icy ? [right + 0.2, BASE + 0.12, 0.2] : null, icy && edge(0, BASE + 0.12));
+        tag('water', watery ? [right + 0.22, BASE + (s.boiled ? 0.2 : 0.42), 0.2] : null,
+            watery && edge(1, BASE + (s.boiled ? 0.15 : 0.4)));
+        // One in front, at the height of the eyes, clear of the other names (over the sample and at its left).
+        const m = at(MARKED);
+        const over = s.kind[MARKED] === 2 ? [m[0], m[1] + 0.14, m[2]] : [0.02, BASE + BOX[1] * SCALE + 0.12, 0.25];
+        const flying = steamy ? forName(s, at, over) : null;
+        // (On the left its name hangs below it, clear of the outline's.)
+        tag('steam', flying && [flying[0], flying[1] + (flying[0] < -right ? -0.13 : 0.13), flying[2]], flying);
+        const link = s.bonds.length ? s.bonds.reduce((best, b) => (b.h[2] - b.h[0] > best.h[2] - best.h[0] ? b : best)) : null;
+        tag('bonds', link && [-right - 0.24, BASE + 0.1, 0.2], link && spot(link.h).map((x, n) => (x + at(link.to)[n]) / 2));
+        const [r, n] = [at(RING[0]), at(NEXT[MARKED][0])];
+        tag('ring', s.crystal ? [-right - 0.2, BASE + 0.27, 0.22] : null, r);
+        tag('four', s.crystal ? [right + 0.24, BASE + 0.27, 0.22] : null, at(MARKED).map((x, k) => (x + n[k]) / 2));
+        tag('marked', s.seen[MARKED] ? over : null, m);
+        tag('outline', s.melted > 0 ? [-right - 0.24, BASE + BOX[1] * SCALE + 0.02, 0.1] : null,
+            [-right, BASE + (BOX[1] - BELOW) * SCALE, 0.1]);
+        const above = spot(VIEW.high)[1];
+        tag('view', s.boiled > 0 ? [-0.75, above + 0.07, 0] : null, [-0.75, above, spot(VIEW.low)[2]]);
+    };
 
     return {
         nodes, tags,
@@ -179,41 +224,10 @@ export const create = (THREE, {parent, kit, words = {}}) => {
             NEXT[MARKED].forEach((i, k) => four.put(k, at(MARKED), at(i)));
             halo.position.set(...at(MARKED));
             halo.visible = s.seen[MARKED];
+            // Only steam goes on outside the frame.
+            view.visible = s.boiled > 0;
             diagram.dot(s.heat / all, up(s.warmth));
-
-            // Names: at what one sees now.
-            const [icy, watery, steamy] = counts;
-            // The one furthest right of its kind, near the visitor: the line ends at a molecule.
-            const edge = (kind, height) => {
-                let best = null;
-                for (let i = 0; i < COUNT; i++) {
-                    if (s.seen[i] && s.kind[i] === kind && i !== MARKED) {
-                        const p = at(i);
-                        const score = p[0] + p[2] * 0.6 - Math.abs(p[1] - height) * 1.5;
-                        best = best && best.score >= score ? best : {p, score};
-                    }
-                }
-                return best.p;
-            };
-            tag('ice', icy ? [right + 0.2, BASE + 0.12, 0.2] : null, icy && edge(0, BASE + 0.12));
-            tag('water', watery ? [right + 0.22, BASE + (s.boiled ? 0.2 : 0.42), 0.2] : null,
-                watery && edge(1, BASE + (s.boiled ? 0.15 : 0.4)));
-            const free = steamy ? s.kind.findIndex((kind, i) => kind === 2 && s.seen[i] && i !== MARKED) : -1;
-            const flying = free < 0 ? null : at(free);
-            // (On the left its name hangs below it, clear of the outline's.)
-            tag('steam', flying && [flying[0], flying[1] + (flying[0] < -right ? -0.13 : 0.13), flying[2]], flying);
-            const link = s.bonds.length ? s.bonds.reduce((best, b) => (b.h[2] - b.h[0] > best.h[2] - best.h[0] ? b : best)) : null;
-            tag('bonds', link && [-right - 0.24, BASE + 0.1, 0.2], link && spot(link.h).map((x, n) => (x + at(link.to)[n]) / 2));
-            const [r, n] = [at(RING[0]), at(NEXT[MARKED][0])];
-            tag('ring', s.crystal ? [-right - 0.2, BASE + 0.27, 0.22] : null, r);
-            tag('four', s.crystal ? [right + 0.24, BASE + 0.27, 0.22] : null, at(MARKED).map((x, k) => (x + n[k]) / 2));
-            const m = at(MARKED);
-            const over = s.kind[MARKED] === 2 ? [m[0], m[1] + 0.14, m[2]] : [0.02, BASE + BOX[1] * SCALE + 0.12, 0.25];
-            tag('marked', s.seen[MARKED] ? over : null, m);
-            tag('outline', s.melted > 0 ? [-right - 0.24, BASE + BOX[1] * SCALE + 0.02, 0.1] : null,
-                [-right, BASE + (BOX[1] - BELOW) * SCALE, 0.1]);
-            const above = spot(VIEW.high)[1];
-            tag('view', s.boiled > 0 ? [-0.75, above + 0.07, 0] : null, [-0.75, above, spot(VIEW.low)[2]]);
+            name(s, at, counts);
         },
         dispose() {
             diagram.dispose();

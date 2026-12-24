@@ -40,7 +40,7 @@ export const RANK = [
         34, 2, 36, 1, 58, 16, 63, 20, 42, 15,
 ];
 
-/** @var {Object[]} The stretches of the film, one after the other: how many pictures, and up to which picture each molecule is in it. */
+/** @var {Object[]} The stretches of the film: how many pictures, and up to which picture each molecule is in it. */
 export const CUTS = [
     {id: 'ice', pictures: 50, all: true},
     {id: 'melt1', pictures: 29, all: true},
