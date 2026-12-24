@@ -47,6 +47,10 @@ The plugin includes these sub-plugins, which install with it:
 On installation the plugin registers the `.glb` file type (`model/gltf-binary`) if the site does
 not have it yet, so teachers can upload 3D models. Uninstalling the plugin removes it again.
 
+**Compressed answers.** What a room holds is sent to the browser as JSON, about 1 MB for an activity of 50 rooms; a web server
+that compresses JSON sends about a fifth of that. In nginx this is `gzip on;` with `application/json` in `gzip_types`; as
+installed it compresses HTML only.
+
 ## Using it
 
 1. In a course, add a **VR room** activity and choose its **Template** at the top of the settings:
