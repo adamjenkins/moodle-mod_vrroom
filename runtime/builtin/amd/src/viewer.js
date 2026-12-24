@@ -835,6 +835,19 @@ const run = (p) => { // eslint-disable-line complexity
         .filter((action) => action && action.do === 'weather' && typeof action.to === 'string' && action.to !== 'clear')
         .map((action) => action.to)));
     /**
+     * Have the shaders of something built before it is first seen: built as it lights up, the picture would stand still.
+     *
+     * @param {Object} object
+     */
+    const readyToDraw = (object) => {
+        try {
+            look3d.asDrawn(() => renderer.compile(object, camera, scene3), isPanorama());
+        } catch (e) {
+            // Then they are built as it is drawn.
+            Log.debug(e);
+        }
+    };
+    /**
      * Rain, snow or leaves falling in this room for a weather (none with reduced motion), in place of any before.
      *
      * @param {Object} handle the room's handle
@@ -844,6 +857,7 @@ const run = (p) => { // eslint-disable-line complexity
     const startFalling = (handle, weather, doc) => {
         [falling, storm].filter(Boolean).forEach((before) => before.dispose());
         storm = weather && weather.name === 'storm' ? createStorm(THREE, {parent: handle.root, reduced: () => reducedMotion(),
+            compile: readyToDraw,
             thunder: createThunder(doc && doc.environment ? doc.environment.thunder : null, {audioOutput})}) : null;
         falling = createWeather(THREE, {weather: weather, parent: handle.root,
             reduced: () => reducedMotion(), headset: () => !!xrmode});
@@ -5286,14 +5300,7 @@ const run = (p) => { // eslint-disable-line complexity
         },
         isShared: () => worldsync.isShared(),
         share: (key, value) => worldsync.share(key, value),
-        compile: (group) => {
-            try {
-                look3d.asDrawn(() => renderer.compile(group, camera, scene3), isPanorama());
-            } catch (e) {
-                // Then they are built as they are drawn.
-                Log.debug(e);
-            }
-        },
+        compile: readyToDraw,
     });
     strikeroom.enter(current.handle, current.doc);
     // Sizes and lights set before this view (a rule at the start) hold from the start.

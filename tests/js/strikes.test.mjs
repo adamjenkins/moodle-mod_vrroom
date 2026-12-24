@@ -290,7 +290,14 @@ test('one that was struck before glows from the start when its glow stays', () =
 
 test('its materials are made ready at the start and used again: no shader is built while lightning strikes', () => {
     const ready = [];
-    const it = room({compile: (group) => group.traverse((one) => one.isMesh && ready.push(one.material))});
+    // A shader for a form with normals is another one than for a form without.
+    const normals = new Map();
+    const it = room({compile: (group) => group.traverse((one) => {
+        if (one.isMesh) {
+            ready.push(one.material);
+            normals.set(one.material, Boolean(one.geometry.getAttribute('normal')));
+        }
+    })});
     assert.equal(ready.length, 3, 'a bolt, a glow, a light on the ground');
     let dropped = 0;
     ready.forEach((material) => material.addEventListener('dispose', () => dropped++));
@@ -299,7 +306,12 @@ test('its materials are made ready at the start and used again: no shader is bui
         it.s.strike(id);
         for (let k = 0; k < 24; k++) {
             it.run(0.5);
-            it.parent.traverse((one) => one.name.startsWith('vrroom-strike') && used.add(one.material));
+            it.parent.traverse((one) => {
+                if (one.name.startsWith('vrroom-strike')) {
+                    used.add(one.material);
+                    assert.equal(Boolean(one.geometry.getAttribute('normal')), normals.get(one.material), one.name);
+                }
+            });
         }
     }
     assert.deepEqual([...used].filter((material) => !ready.includes(material)).length, 0);
