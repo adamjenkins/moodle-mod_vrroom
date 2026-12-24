@@ -484,7 +484,7 @@ export const setRoleField = (role, field, value) => {
  * by name when the names have come (else the ids); the role's own costume stays listed when the list lacks it.
  *
  * @param {Object} role
- * @param {Object} names costume id → its name (local_vravatar's costume_<id>), maybe empty
+ * @param {Object} names costume id → its name (the string costume_<id>), maybe empty
  * @param {string} none the label of "their own clothes"
  * @returns {Object[]} [{value, label}]
  */
@@ -615,7 +615,7 @@ export const init = (container, model, hooks = {}) => {
         'mechanicsrolecostume', 'mechanicsrolecostume_help', 'mechanicsrolecostume_none',
         'mechanicsrolesalone_all', 'mechanicsrolesalone_one', 'mechanicsrolesalone_help'];
     const str = {};
-    // The costumes' names (local_vravatar's), when they have come; the ids are shown until then, or without it.
+    // The costumes' names, when they have come; the ids are shown until then.
     let costumenames = {};
     let ready = false;
     let destroyed = false;
@@ -1143,9 +1143,9 @@ export const init = (container, model, hooks = {}) => {
         refresh();
         return undefined;
     }).catch(Notification.exception);
-    // The costumes' names, from the avatar designer (local_vravatar) when it is installed; a separate chain, so the
+    // The costumes' names; a separate chain, so the
     // panel never waits for them.
-    getStrings(COSTUMES.map((id) => ({key: 'costume_' + id, component: 'local_vravatar'}))).then((names) => {
+    getStrings(COSTUMES.map((id) => ({key: 'costume_' + id, component: 'mod_vrroom'}))).then((names) => {
         costumenames = {};
         COSTUMES.forEach((id, i) => {
             costumenames[id] = names[i];

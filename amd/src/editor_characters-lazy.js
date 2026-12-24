@@ -2486,8 +2486,8 @@ export const init = (region, model, context, deps) => {
         });
         ready = true;
         refresh();
-        // The costumes' names, when the avatar designer (local_vravatar) is there to give them.
-        return getStrings(COSTUMES.map((id) => ({key: 'costume_' + id, component: 'local_vravatar'})));
+        // The costumes' names: this plugin's own, as costumes are worn without the avatar designer (local_vravatar) too.
+        return getStrings(COSTUMES.map((id) => ({key: 'costume_' + id, component: 'mod_vrroom'})));
     }).then((names) => {
         COSTUMES.forEach((id, i) => {
             costumes[id] = names[i];

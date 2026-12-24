@@ -280,3 +280,13 @@ test('the own avatar (follow view, See yourself) wears the taken role\'s costume
     assert.equal(ANA.outfit, 'summer');
     view.giveBack();
 });
+
+test('every costume of the editor has a name of this plugin, so the lists need no other plugin', async() => {
+    const fs = await import('node:fs');
+    const read = (path) => fs.readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
+    const lang = read('lang/en/vrroom.php');
+    assert.deepEqual(COSTUMES.filter((id) => !lang.includes(`$string['costume_${id}'] = '`)), []);
+    fs.readdirSync(new URL('../../amd/src/', import.meta.url)).filter((file) => file.endsWith('.js')).forEach((file) => {
+        assert.doesNotMatch(read('amd/src/' + file), /component: 'local_/, file);
+    });
+});
