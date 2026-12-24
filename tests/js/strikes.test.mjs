@@ -177,6 +177,27 @@ test('a bolt is branched, comes from the clouds down to its place and is another
     assert.deepEqual(boltLines([0, 60, 0], [3, 6, -20], 1), one, 'the same one for everybody');
 });
 
+test('the nearer a bolt is to the eyes, the finer its bends, with the same bolt for everybody and few more triangles', () => {
+    const [from, to] = [[0, 66, -15], [3, 6, -15]];
+    const lines = (eye) => boltLines(from, to, 4, eye);
+    const longest = (points, eye) => Math.max(...points.slice(1).map((p, i) => [Math.hypot(...p.map((v, k) => v - points[i][k])),
+        Math.hypot(...p.map((v, k) => v - eye[k]))]).filter(([, far]) => far < 20).map(([long]) => long));
+    const near = [0, 1.6, 0];
+    const plain = boltLines(from, to, 4);
+    assert.ok(longest(plain[0].points, near) > 1.5, 'one for no eyes in particular is coarse');
+    assert.ok(longest(lines(near)[0].points, near) < 1.1, `${longest(lines(near)[0].points, near)} m`);
+    // Every bend of the coarse one is there, whoever looks.
+    [near, [40, 1.6, 0], [0, 1.6, 200]].forEach((eye) => lines(eye).forEach(({points, wide}, i) => {
+        const all = new Set(points.map((p) => p.join()));
+        assert.equal(wide, plain[i].wide);
+        assert.ok(plain[i].points.every((p) => all.has(p.join())));
+    }));
+    assert.deepEqual(lines([0, 1.6, 200]), plain, 'far off nothing is added');
+    const count = (all) => all.reduce((sum, {points}) => sum + 2 * (points.length - 1), 0);
+    assert.ok(count(lines(near)) - count(plain) <= 300, `${count(lines(near))} against ${count(plain)}`);
+    assert.ok(count(lines([3, 6, -9])) - count(plain) <= 300, 'nor from very near');
+});
+
 test('one bright stroke with a soft swell after the leader has felt its way down, then an afterglow; no flicker', () => {
     let rises = 0;
     let before = 0;

@@ -41,6 +41,12 @@ const LATE = 4;
 /** @var {number} How long the first strike waits for a model that is still loading (s). */
 const PATIENT = 20;
 
+/**
+ * @var {Object} A bolt near the eyes has finer bends: a straight piece longer than this share of its distance is halved, this
+ * often at most, with a middle this far off (a share of its length), and with so many more points in all.
+ */
+const FINER = {seen: 0.05, halvings: 3, bend: 0.2, points: 150};
+
 /** @var {number[]} The soonest and the latest a place a rule turned to is struck, in seconds. */
 const NEXT = [3, 6];
 
@@ -153,14 +159,47 @@ const bent = (from, to, halvings, bend, random) => {
 };
 
 /**
+ * A way with finer bends where it is near somebody's eyes, all of its own points kept. The bends come from the seed and their
+ * place alone, so that two people who see the same bolt from different places see the same bends, one more of them than the other.
+ *
+ * @param {Array} points The way.
+ * @param {number[]} eye [x, y, z].
+ * @param {Function} random (n) → a number from 0 to 1, the same one for the same n.
+ * @param {Object} left {points: how many more there may be}; counted down.
+ * @returns {Array}
+ */
+const finer = (points, eye, random, left) => {
+    const next = [points[0]];
+    const halve = (a, b, n, depth) => {
+        const long = Math.hypot(...b.map((v, i) => v - a[i]));
+        const middle = a.map((v, i) => (v + b[i]) / 2);
+        const far = Math.hypot(...middle.map((v, i) => v - eye[i]));
+        if (depth === FINER.halvings || left.points < 1 || long < far * FINER.seen) {
+            next.push(b);
+            return;
+        }
+        left.points--;
+        const at = middle.map((v, i) => v + (random(n * 3 + i) * 2 - 1) * long * FINER.bend * (i === 1 ? 0.25 : 1));
+        halve(a, at, n * 2, depth + 1);
+        halve(at, b, n * 2 + 1, depth + 1);
+    };
+    for (let i = 1; i < points.length; i++) {
+        // (A number of its own for every middle: 1, then 2 and 3, then 4 to 7.)
+        halve(points[i - 1], points[i], i * 2 ** FINER.halvings + 1, 0);
+    }
+    return next;
+};
+
+/**
  * The channels of a bolt: the one that strikes, and branches that end in the air.
  *
  * @param {number[]} from Where it leaves the clouds, [x, y, z].
  * @param {number[]} to What it strikes.
  * @param {number} seed The same number gives the same bolt.
+ * @param {number[]|null} eye Whose eyes see it: the nearer, the finer its bends.
  * @returns {Object[]} {points, wide: 1 for the main one, less for a branch}; the main one first
  */
-export const boltLines = (from, to, seed) => {
+export const boltLines = (from, to, seed, eye = null) => {
     let n = 0;
     const random = () => chance(seed, 10 + n++);
     const high = from[1] - to[1];
@@ -185,7 +224,9 @@ export const boltLines = (from, to, seed) => {
             branch(way, 0.25, 0.3, 0.8);
         }
     }
-    return lines;
+    const left = {points: FINER.points};
+    return eye ? lines.map(({points, wide}, i) =>
+        ({points: finer(points, eye, (m) => chance(seed, 1000 * (i + 1) + m), left), wide: wide})) : lines;
 };
 
 /**
@@ -355,8 +396,8 @@ void main() {
     vec3 way = (modelViewMatrix * vec4(along, 0.0)).xyz;
     vec3 out1 = cross(way, at.xyz);
     float far = length(at.xyz);
-    // Thin, but never thinner than an eye sees nor wide from near.
-    float wide = clamp(0.8, far * 0.009, far * 0.03) * side.y;
+    // Thin, but never thinner than an eye sees; from near thinner still, or it hides its own bends.
+    float wide = max(far * 0.009, min(0.8, far * far * 0.0009)) * side.y;
     at.xyz += out1 / max(length(out1), 0.0001) * side.x * wide;
     across = side;
     low = down;
@@ -673,8 +714,9 @@ export const createStrikes = (THREE, strikes, env) => {
         const far = me ? Math.hypot(me[0] - spot.tip[0], me[2] - spot.tip[2]) : 0;
         const [turn, high] = [chance(how.seed, 5) * Math.PI * 2, Math.max(55, 0.9 * far) + 20 * chance(how.seed, 6)];
         const from = [spot.tip[0] + Math.cos(turn) * 14, spot.tip[1] + high, spot.tip[2] + Math.sin(turn) * 14];
-        const [a, b] = [from, spot.tip].map((at) => parent.worldToLocal(new THREE.Vector3(...at)).toArray());
-        const mesh = boltMesh(THREE, boltLines(a, b, how.seed), take('bolt'));
+        const [a, b, eye] = [from, spot.tip, me ? [me[0], me[1] + 1.6, me[2]] : from]
+            .map((at) => parent.worldToLocal(new THREE.Vector3(...at)).toArray());
+        const mesh = boltMesh(THREE, boltLines(a, b, how.seed, me ? eye : null), take('bolt'));
         parent.add(mesh);
         state.bolts.push({mesh: mesh, at: env.now()});
     };
