@@ -218,7 +218,7 @@ test('a part\'s name goes where its place goes, and only while there is somethin
     core.add(iron);
     parent.add(core);
     const places = {core: {at: [1, 0, 0]}};
-    const tags = createKit(THREE).tags(parent, {core}, places, {core: 'Core'});
+    const tags = createKit(THREE).tags(parent, {core}, places, {core: 'Core'}, 0.7);
     globalThis.document.createElement = page;
     const sprite = parent.children[1].children.find((o) => o.isSprite);
     tags.show(true);
@@ -227,7 +227,13 @@ test('a part\'s name goes where its place goes, and only while there is somethin
     iron.visible = false;
     tags.show(true);
     assert.deepEqual([sprite.visible, sprite.position.x], [false, 2]);
+    // Its depth is that of a place so much nearer, and no wall between is looked through.
+    const shader = {vertexShader: THREE.ShaderChunk.sprite_vert};
+    sprite.material.onBeforeCompile(shader);
+    assert.match(shader.vertexShader, /mvPosition\.z \+ 0\.700/);
     tags.dispose();
+    assert.equal(sim.signAt({size: [1, 1, 1]}, {}), 1.2);
+    assert.equal(sim.signAt({size: [1, 1, 1]}, {a: {at: [0, 1.5, 0]}}), 1.7, 'over the names');
 });
 
 test('one points at what one sees: not at what is cut away, hidden or see-through', async() => {
@@ -318,6 +324,14 @@ test('one that nobody is near stands still for a tenth of the cost, and wakes at
     r.exhibits.update();
     assert.ok(!group.children.some((o) => o.name === 'vrroomsim-phenomena-rest') && stage.visible, 'awake');
     assert.ok(Math.abs(scene.angle - last) < 5, 'without a jump');
+    r.press('cut');
+    feet = [0, 0, 6];
+    for (let i = 0; i < 20; i++) {
+        r.exhibits.update();
+    }
+    assert.equal(stage.visible, false);
+    r.exhibits.click({x: 0, y: 0});
+    assert.ok(r.recorded.includes('w-part-shell'), 'at rest it can be pointed at');
     r.exhibits.dispose();
 });
 

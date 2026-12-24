@@ -269,12 +269,22 @@ export const createStations = (THREE, env) => {
         });
     };
 
+    // Whether a mesh is in the room still, and not opened: an exhibit's part that is cut or see-through would show its rim's
+    // inside, over all that is in it.
+    const isWhole = (mesh) => {
+        let top = mesh;
+        while (top.parent) {
+            top = top.parent;
+        }
+        return top === scene3 && !mesh.userData.vrroomXray && !materialsOf(mesh).some((m) => (m.clippingPlanes || []).length);
+    };
+
     // Follow the outlined meshes (a carried object moves).
     const followOutline = () => {
         hulls.forEach((h) => {
             h.hull.matrix.multiplyMatrices(h.mesh.matrixWorld, h.local);
             h.hull.matrixWorldNeedsUpdate = true;
-            h.hull.visible = isShown(h.mesh);
+            h.hull.visible = isShown(h.mesh) && isWhole(h.mesh);
         });
     };
 

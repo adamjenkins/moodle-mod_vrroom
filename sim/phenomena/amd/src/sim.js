@@ -124,6 +124,23 @@ const limited = (model, values, before, how) => {
 };
 
 /**
+ * How far an exhibit's own parts can be in front of its names (m).
+ *
+ * @param {Object} box {size}
+ * @returns {number}
+ */
+const reachOf = (box) => Math.hypot(box.size[0], box.size[2]) / 2;
+
+/**
+ * How high the title is: over the exhibit and over all its parts' names.
+ *
+ * @param {Object} box {size}
+ * @param {Object} tags {part: {at}}
+ * @returns {number}
+ */
+export const signAt = (box, tags) => Math.max(box.size[1], ...Object.values(tags).map((t) => t.at[1])) + 0.2;
+
+/**
  * One phenomenon's module (the simulation contract, for the one the exhibit names): its functions wait for its model.
  *
  * @param {string} variant The phenomenon's name.
@@ -230,7 +247,8 @@ export const bind = (variant) => {
          * Draw it in an exhibit, once its files have come.
          *
          * @param {Object} THREE three.js namespace.
-         * @param {Object} options {parent (the exhibit's frame), titles ({part: its name}), words ({id: text}), title, box, ready(nodes) (it stands:
+         * @param {Object} options {parent (the exhibit's frame), titles ({part: its name}),
+         *     words ({id: text}), title, box, ready(nodes) (it stands:
          *     its parts' objects by their ids)}
          * @returns {Object} {handles, draw(acc, values, how), outputs(acc, values, speed), limit(values, before, how), dispose()}
          */
@@ -266,17 +284,19 @@ export const bind = (variant) => {
                 }
                 kit.dispose();
             };
-            Promise.all([modelled(), load('scene')]).then(([, file]) => file.create(THREE, {parent: stage, kit: kit, words: options.words || {}}))
+            Promise.all([modelled(), load('scene')])
+                .then(([, file]) => file.create(THREE, {parent: stage, kit: kit, words: options.words || {}}))
                 .then((made) => {
                     if (gone) {
                         clear(made);
                         return null;
                     }
                     scene = made;
-                    tags = kit.tags(stage, made.nodes || {}, made.tags || {}, options.titles || {});
-                    sign = options.title ? kit.plate(options.title) : null;
+                    tags = kit.tags(stage, made.nodes || {}, made.tags || {}, options.titles || {},
+                        reachOf(options.box));
+                    sign = options.title ? kit.plate(options.title, reachOf(options.box)) : null;
                     if (sign) {
-                        sign.position.set(0, options.box.size[1] + 0.12, 0);
+                        sign.position.set(0, signAt(options.box, made.tags || {}), 0);
                         options.parent.add(sign);
                     }
                     if (typeof options.ready === 'function') {
