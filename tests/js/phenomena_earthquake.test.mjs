@@ -21,8 +21,9 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {check} from './support/phenomenon.mjs';
+import {built, check} from './support/phenomenon.mjs';
 import * as model from '../../sim/phenomena/amd/src/earthquake/model.js';
 
 /** Near enough: what the sheet says, and its tolerance. */
@@ -108,4 +109,36 @@ check('C13', 'the shadows as they are named', () => {
     for (let d = 105; d <= 180; d += 5) {
         assert.equal(model.record(d).s, null);
     }
+});
+
+test('the picture: the earthquake on top, the station at its distance, S outside the core, both sides alike', async() => {
+    const one = await built('earthquake');
+    const {nodes} = one.at(26 / 30, {station: 90});
+    const middle = nodes.mantle.getWorldPosition(new one.THREE.Vector3());
+    const at = (o) => o.getWorldPosition(new one.THREE.Vector3()).sub(middle);
+    const quake = at(nodes.quake.children[0]);
+    const globe = quake.y;
+    near(quake.x, 0, 1e-6);
+    near(at(nodes.station).x, globe, 1e-6, 'the station');
+    near(at(nodes.station).y, 0, 1e-6);
+    const reach = (mesh) => {
+        const p = mesh.geometry.attributes.position;
+        const all = Array.from({length: p.count}, (_, i) => [p.getX(i), p.getY(i)]);
+        return {deep: Math.min(...all.map(([x, y]) => Math.hypot(x, y))) / globe, left: Math.min(...all.map(([x]) => x)),
+            right: Math.max(...all.map(([x]) => x)), low: Math.min(...all.map(([, y]) => y)) / globe};
+    };
+    const [p, s] = [reach(nodes.pwaves.children[0]), reach(nodes.swaves.children[0])];
+    near(s.deep, 0.546, 0.005, 'the deepest S');
+    near(s.left, -s.right, 1e-6);
+    near(p.left, -p.right, 1e-6);
+    near(p.low, -1, 0.01, 'P at the far side');
+    // The cores as they are drawn beside the Earth.
+    const wide = (node) => new one.THREE.Box3().setFromObject(node).getSize(new one.THREE.Vector3()).x / 2 / globe;
+    near(wide(nodes.outercore), 0.546, 0.002);
+    near(wide(nodes.innercore), 0.192, 0.002);
+    // An earthquake at another place takes everything with it.
+    one.at(0.5, {station: 90, place: 90});
+    near(at(nodes.quake.children[0]).x, globe, 1e-6);
+    near(at(nodes.station).y, -globe, 1e-6);
+    one.scene.dispose();
 });

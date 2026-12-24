@@ -256,7 +256,8 @@ export const record = (distance) => {
         const [p, s] = [arrival('p', distance), arrival('s', distance)];
         const without = distance <= SHADOWS.p[0] ? 'creeping' : 'none';
         const way = p ? {mantle: 'direct', outer: 'outer', inner: 'inner'}[p.through] : without;
-        stations.set(distance, {p: p ? p.time : null, s: s ? s.time : null, way: way, deepest: p ? p.deepest : 0});
+        const late = way === 'creeping' ? creeping(distance - edges().p).time : null;
+        stations.set(distance, {p: p ? p.time : late, s: s ? s.time : null, way: way, deepest: p ? p.deepest : 0});
     }
     return stations.get(distance);
 };
@@ -266,7 +267,8 @@ export const record = (distance) => {
  *
  * @param {Object} ray
  * @param {number} t minutes
- * @returns {Object|null} {r, angle}; null when it has come to the ray's end
+ * @returns {Object|null} {r, angle, way (which way it goes there, degrees from straight up)}; null when it has come to the
+ *     ray's end
  */
 export const along = (ray, t) => {
     if (t >= ray.time) {
@@ -275,7 +277,27 @@ export const along = (ray, t) => {
     const i = Math.max(1, ray.points.findIndex((q) => q.t > t));
     const [a, b] = [ray.points[i - 1], ray.points[i]];
     const share = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0;
-    return {r: a.r + (b.r - a.r) * share, angle: a.angle + (b.angle - a.angle) * share};
+    const r = a.r + (b.r - a.r) * share;
+    return {r: r, angle: a.angle + (b.angle - a.angle) * share,
+        way: Math.atan2((b.angle - a.angle) * Math.PI / 180 * r, b.r - a.r) * 180 / Math.PI};
+};
+
+/**
+ * P that creeps round the edge of the core: down along the last direct ray, a way along the edge, and up again.
+ *
+ * @param {number} more How far it creeps (degrees).
+ * @returns {Object} A ray, as from trace()
+ */
+export const creeping = (more) => {
+    const p = CORE / speed('p', 2891) + 1e-6;
+    const ray = trace('p', p);
+    const low = (ray.points.length - 1) / 2;
+    const late = p * more * Math.PI / 180 / 60;
+    const steps = Array.from({length: Math.max(1, Math.round(more))}, (_, i, all = Math.max(1, Math.round(more))) => ({
+        r: ray.points[low].r, angle: ray.points[low].angle + more * (i + 1) / all, t: ray.points[low].t + late * (i + 1) / all}));
+    const up = ray.points.slice(low + 1).map((q) => ({r: q.r, angle: q.angle + more, t: q.t + late}));
+    return Object.assign({}, ray, {points: [...ray.points.slice(0, low + 1), ...steps, ...up], distance: ray.distance + more,
+        time: ray.time + late, creeps: true});
 };
 
 let fans = null;
@@ -283,16 +305,27 @@ let fans = null;
 /**
  * The rays that are drawn: evenly spread by the angle they leave the earthquake with, those a jump throws back left out.
  *
- * @returns {Object} {p: rays, s: rays}
+ * @returns {Object} {p: rays, s: rays, creeping: P that creeps round the core's edge}
  */
 export const fan = () => {
     if (!fans) {
         const of = (wave, count) => Array.from({length: count}, (_, i) =>
             trace(wave, EARTH / speed(wave, 24.4, true) * Math.sin(Math.PI / 2 * (i + 0.02) / count))).filter(Boolean);
-        fans = {p: of('p', 60), s: of('s', 60)};
+        fans = {p: of('p', 44), s: of('s', 44), creeping: [2, 4, 6].map(creeping)};
     }
     return fans;
 };
+
+/**
+ * What the station's pen writes: still until a wave comes, then shaking. How strong it shakes is not worked out: every wave is
+ * drawn alike.
+ *
+ * @param {number} t minutes
+ * @param {Object} at record()
+ * @returns {number} -1 to 1
+ */
+export const pen = (t, at) => [at.p, at.s].reduce((sum, from) => sum + (from !== null && t > from
+    ? Math.sin((t - from) * 14) * Math.min(1, (t - from) * 6) * Math.exp(-(t - from) * 0.9) : 0), 0) * 0.7;
 
 export const rate = () => 1 / SECONDS;
 
@@ -322,10 +355,13 @@ function toCore(wave) {
 export const state = (turn, v) => {
     const minutes = turn % 1 * RUN;
     const at = record(v.station);
-    const shows = {p: v.waves !== 1, s: v.waves !== 0};
+    const shows = {p: v.waves !== 1, s: v.waves !== 0, creeping: v.waves !== 1};
     const fronts = (wave) => (shows[wave] ? fan()[wave].map((ray) => along(ray, minutes)) : []);
     return {minutes: minutes, place: v.place, station: v.station, record: at, shows: shows,
-        rays: v.view !== 1, fronts: v.view !== 0, p: fronts('p'), s: fronts('s'), shadows: minutes >= 26,
+        rays: v.view !== 1, fronts: v.view !== 0,
+        p: fronts('p'), s: fronts('s'), creeping: fronts('creeping'),
+        // How the ground shakes: P along the way the wave goes, S across it.
+        shake: Math.sin(minutes * 9), run: RUN, shadows: minutes >= 26,
         came: {p: at.p !== null && minutes >= at.p - 1e-9, s: at.s !== null && minutes >= at.s - 1e-9}};
 };
 
