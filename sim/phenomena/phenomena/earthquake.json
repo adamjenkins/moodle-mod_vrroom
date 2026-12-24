@@ -52,7 +52,8 @@
     },
     {
       "id": "ptime",
-      "unit": "min"
+      "unit": "min",
+      "optional": true
     },
     {
       "id": "sway",
@@ -61,7 +62,8 @@
     },
     {
       "id": "stime",
-      "unit": "min"
+      "unit": "min",
+      "optional": true
     },
     {
       "id": "came",

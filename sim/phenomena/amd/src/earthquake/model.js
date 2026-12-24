@@ -422,8 +422,8 @@ export const state = (turn, v) => {
 export const measure = (s) => ({
     minutes: s.minutes,
     way: WAYS.indexOf(s.record.way),
-    ptime: s.record.p || 0,
+    ptime: s.record.p,
     sway: s.record.s === null ? 1 : 0,
-    stime: s.record.s || 0,
+    stime: s.record.s,
     came: Number(s.came.p) + Number(s.came.s),
 });
