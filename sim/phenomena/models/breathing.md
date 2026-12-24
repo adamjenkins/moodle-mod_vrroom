@@ -43,6 +43,10 @@ spine FMA9140; diaphragm FJ3131; heart FMA7088; windpipe FJ2541; main bronchi FJ
   and the airways alike: all of it at the height of the domes, less and less above and below. The middle of the diaphragm and the heart on it go
   down by 3.7 cm: that share is a drawing choice. The edge of the diaphragm does not go down: it goes with the ribs and their
   cartilages (key shape `ribs`), and the further from it, the more a point follows the domes. The lungs follow the same field.
+- The windpipe and the main bronchi don't follow that field: in the deep breath the fork goes down by 5 mm, and the main bronchi turn about it
+  as stiff pieces (right 9, left 11 degrees, a drawing choice) and keep their length. Measured from fully out to fully in: windpipe 4.7 mm
+  longer, main bronchi unchanged (Li and others 2020, PMID 33032277, abstract only). The branches and the lung around them take up the rest:
+  the nearer to the diaphragm, the more they go with it. In front the lobes together follow a slightly smoothed movement.
 - `ribs`: each rib turns about its head as in T. A. Wilson and others, Geometry and respiratory displacement of human ribs, J Appl Physiol
   62 (1987) 1872-1877 (two men lying down, from the end of a quiet breath out to full lungs): 11 degrees up and 13 outward for rib 3,
   falling to 7 and 10 for rib 7. Ribs 1 and 2 turn like rib 3, ribs 8 to 10 like rib 7, 11 and 12 less. Breastbone and cartilages go with the

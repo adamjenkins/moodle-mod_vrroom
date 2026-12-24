@@ -713,6 +713,64 @@ check('C18', 'the main bronchi that can be chosen are 2.5 and 5 cm long', () => 
     });
 });
 
+check('C21', 'the windpipe gets at most 0.6 cm longer in a breath, and the main bronchi keep their length', () => {
+    // The points at both ends are chosen at rest and followed through the breath.
+    picture.at(0);
+    const ends = (id) => {
+        const {points} = body(id);
+        const pick = (wanted) => points.map((p, i) => [p, i]).filter(([p]) => wanted(p)).map(([, i]) => i);
+        if (id === 'trachea') {
+            const [low, high] = reach(points, 1);
+            return [pick((p) => p[1] > high - 0.003), pick((p) => p[1] < low + 0.003)];
+        }
+        const root = pick((p) => Math.abs(p[0]) < 0.004);
+        const middle = [0, 1, 2].map((k) => root.reduce((sum, i) => sum + points[i][k] / root.length, 0));
+        const far = (p) => Math.hypot(...p.map((x, k) => x - middle[k]));
+        const most = Math.max(...points.map(far));
+        return [root, pick((p) => far(p) > most - 0.004)];
+    };
+    const followed = new Map(['trachea', 'bronchusr', 'bronchusl'].map((id) => [id, ends(id)]));
+    const long = (id) => {
+        const {points} = body(id);
+        const [a, b] = followed.get(id).map((list) => [0, 1, 2].map((k) => list.reduce((sum, i) => sum + points[i][k] / list.length, 0)));
+        return Math.hypot(...a.map((x, k) => x - b[k]));
+    };
+    const rest = new Map([...followed.keys()].map((id) => [id, long(id)]));
+    const wrong = [];
+    [0, 1].forEach((depth) => [0.1, 0.2, 0.3, 0.4].forEach((share) => {
+        picture.at(when(share, {depth}), {depth});
+        rest.forEach((before, id) => {
+            const more = long(id) - before;
+            if (id === 'trachea' ? more < -0.0005 || more > 0.006 : Math.abs(more) > 0.0015) {
+                wrong.push(`${id} ${(before * 100).toFixed(2)} to ${((before + more) * 100).toFixed(2)} cm at ${share}, depth ${depth}`);
+            }
+        });
+    }));
+    assert.deepEqual(wrong, []);
+});
+
+test('the picture: the bases of the lungs stay on the diaphragm in a deep breath', () => {
+    const above = (id) => {
+        const under = both('diaphragm').flatMap(({points}) => points);
+        const {points} = body(id);
+        return points.map((p) => {
+            const near = under.filter((q) => Math.hypot(p[0] - q[0], p[2] - q[2]) < 0.006).map((q) => q[1]);
+            return near.length ? p[1] - Math.max(...near) : NaN;
+        });
+    };
+    const middle = (list) => list.filter(Number.isFinite).sort((a, b) => a - b)[Math.floor(list.filter(Number.isFinite).length / 2)];
+    ['loberl', 'loberlfront', 'lobell', 'lobellfront'].forEach((id) => {
+        picture.at(0);
+        const rest = above(id);
+        const base = rest.map((gap, i) => [gap, i]).filter(([gap]) => gap > -0.002 && gap < 0.009).map(([, i]) => i);
+        assert.ok(base.length > 50, id);
+        picture.at(when(0.4, {depth: 1}), {depth: 1});
+        const full = above(id);
+        const [before, now] = [rest, full].map((list) => middle(base.map((i) => list[i])));
+        assert.ok(now < before + 0.004, `${id}: ${(before * 100).toFixed(2)} cm at rest, ${(now * 100).toFixed(2)} cm with full lungs`);
+    });
+});
+
 test('the picture: nothing is torn, folded or swollen in a deep breath', () => {
     const soft = ['diaphragm', 'diaphragmfront', 'bronchusr', 'bronchusl', 'treer', 'treel', 'trachea', 'rings', 'heart'];
     picture.at(0);
