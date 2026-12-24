@@ -153,6 +153,7 @@ final class exhibit_view {
             'box' => $exhibit['box'], 'params' => null] + ($variant !== null ? ['variant' => $variant] : []));
         $titles = array_column($sim['outputs'], 'title', 'id');
         $names = array_column($sim['outputs'], 'names', 'id');
+        $none = array_column($sim['outputs'], 'none', 'id');
         return [
             'key' => 'builtin:' . $name . ($variant !== null ? '/' . $variant : ''),
             'id' => 'vrroom.' . $name . ($variant !== null ? '.' . $variant : ''),
@@ -184,7 +185,8 @@ final class exhibit_view {
             'readouts' => array_map(fn($r) => ['id' => $r['id'], 'title' => $titles[$r['output']] ?? $r['id'],
                 'unit' => (string)$r['unit'], 'source' => 'sim', 'table' => [], 'output' => $r['output'],
                 'range' => $r['range'], 'show' => array_values($r['show'])]
-                + (isset($names[$r['output']]) ? ['names' => $names[$r['output']]] : []), $exhibit['readouts']),
+                + (isset($names[$r['output']]) ? ['names' => $names[$r['output']]] : [])
+                + (isset($none[$r['output']]) ? ['none' => $none[$r['output']]] : []), $exhibit['readouts']),
             'sim' => $sim,
             // Whether the placed exhibit may set other things in the room going (scene_validator validate_drives()).
             'drives' => !empty($exhibit['drives']),

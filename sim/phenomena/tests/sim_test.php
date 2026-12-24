@@ -79,11 +79,12 @@ final class sim_test extends \advanced_testcase {
         $one = new phenomenon('wheel', [
             'size' => [1, 2, 3],
             'params' => [['id' => 'pace', 'min' => 1, 'max' => 4, 'step' => 1, 'default' => 2]],
-            'outputs' => [['id' => 'slower', 'unit' => '×'], ['id' => 'angle', 'unit' => '°']],
+            'outputs' => [['id' => 'slower', 'unit' => '×'], ['id' => 'angle', 'unit' => '°', 'optional' => true]],
             'parts' => [['id' => 'disc', 'layer' => 'works']],
         ]);
         $this->assertSame(['wheel_pace', 'labels'], array_map(fn($p) => $p['string'] ?? $p['id'], $one->params()));
         $this->assertSame(['slower', 'wheel_angle'], array_column($one->outputs(), 'string'));
+        $this->assertTrue($one->outputs()[1]['optional']);
         $this->assertTrue($one->params()[1]['local']);
         $this->assertSame([], (new phenomenon('wheel', ['size' => [1, 1, 1]]))->params(), 'no parts, no names to hide');
     }
