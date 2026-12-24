@@ -344,7 +344,7 @@ export const create = (THREE, {parent, kit, words = {}}) => {
         tags: {
             // Not all at once: the letters at the slots name the windings, and every part has its card.
             stator: {at: [-1.42, 1.34, 0.3], to: [-0.31, 0.36, FRONT]}, windinga: {at: [-1, 1.4, 0.35], to: [0, WIRE.at, FRONT]},
-            rotor: {at: [-0.46, 0.95, 0.4], to: [0.06, 0.02, FRONT]}, fieldcoil: {at: [-1.52, 0.9, 0.4], to: [0, 0, FRONT]},
+            rotor: {at: [-0.46, 0.95, 0.4], to: [0.06, 0.02, FRONT]}, fieldcoil: {at: [-1.52, 0.9, 0.4], to: [0.22, -0.05, 0.119]},
             sliprings: {at: [-0.6, 1.42, -0.4], to: [0.06, 0, -0.41]},
             phasors: {at: [0.01, 1.7, -0.18], to: [0, 0.47, 0]}, curves: {at: [0.95, 1.7, -0.18], to: [0, 0.47, 0]},
         },

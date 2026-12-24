@@ -283,6 +283,7 @@ export const createStations = (THREE, env) => {
     // Follow the outlined meshes (a carried object moves).
     const followOutline = () => {
         hulls.forEach((h) => {
+            h.mesh.updateWorldMatrix(true, false);
             h.hull.matrix.multiplyMatrices(h.mesh.matrixWorld, h.local);
             h.hull.matrixWorldNeedsUpdate = true;
             h.hull.visible = isShown(h.mesh) && isWhole(h.mesh);
@@ -341,7 +342,6 @@ export const createStations = (THREE, env) => {
         }
         hoverclock -= dt;
         if (hoverclock > 0) {
-            followOutline();
             return;
         }
         hoverclock = HOVER_INTERVAL;
@@ -361,7 +361,6 @@ export const createStations = (THREE, env) => {
             item = null;
         }
         setHover(handle, item, !!item && !gaze && !bykey);
-        followOutline();
     };
 
     // Each frame: the dwell of every open station zone. With range dwells (on the screen and in VR) a
@@ -523,7 +522,17 @@ export const createStations = (THREE, env) => {
         },
 
         /**
-         * Each frame: dwells, the outline, and the next station's glow.
+         * Each frame, when all that moves has moved: the outline goes with it. (Before that it would stand where its thing was
+         * a frame ago.)
+         */
+        follow() {
+            if (!disposed) {
+                followOutline();
+            }
+        },
+
+        /**
+         * Each frame: dwells, what the pointer is on, and the next station's glow.
          *
          * @param {number} dt Seconds since the last frame.
          * @param {Set} awaiting Zones the walker is in whose visit waits for a deliberate act (with range

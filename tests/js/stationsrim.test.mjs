@@ -57,8 +57,9 @@ const room = (how) => {
         stations.update(1, []);
         return scene3.getObjectByName('vrroom-outline').children.length;
     };
-    return {items, scene3, shown: () => {
+    return {items, scene3, stations, shown: () => {
         stations.update(1, []);
+        stations.follow();
         return scene3.getObjectByName('vrroom-outline').children.filter((o) => o.visible).length;
     }, point: (id) => {
         at = id ? {id, kind: 'exhibit'} : null;
@@ -93,6 +94,20 @@ test('what is cut open or see-through has no rim: one would look into it, and se
     assert.equal(shown(), 1);
     items.get('vase').group.remove(mesh);
     assert.equal(shown(), 0, 'it is gone from the room');
+});
+
+test('the rim is where its thing is now, not where it was a frame ago', () => {
+    const {point, items, scene3, stations} = room({reachable: () => false});
+    const {group} = items.get('vase');
+    point('vase');
+    [1, 2, 3].forEach((x) => {
+        // As a frame goes: what the pointer is on, then an exhibit moves its parts, then the rim.
+        stations.update(1 / 60, []);
+        group.position.x = x;
+        stations.follow();
+        const [rim] = scene3.getObjectByName('vrroom-outline').children;
+        assert.equal(new THREE.Vector3().setFromMatrixPosition(rim.matrix).x, x);
+    });
 });
 
 test('a finger, too, sees the grips only', () => {

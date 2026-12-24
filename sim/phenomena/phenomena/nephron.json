@@ -1,0 +1,42 @@
+{
+  "size": [1.95, 1.9, 0.6],
+  "params": [
+    {"id": "adh", "min": 0, "max": 1, "step": 0.25, "default": 1, "unit": ""}
+  ],
+  "outputs": [
+    {"id": "part", "unit": "", "names": 7},
+    {"id": "osmolarity", "unit": "mOsm/L"},
+    {"id": "around", "unit": "mOsm/L"},
+    {"id": "water", "unit": "", "names": 2},
+    {"id": "salt", "unit": "", "names": 2},
+    {"id": "left", "unit": "%"},
+    {"id": "urine", "unit": "mOsm/L"},
+    {"id": "volume", "unit": "L"},
+    {"id": "blood", "unit": "", "names": 7}
+  ],
+  "moments": ["filtration", "pct", "down", "hairpin", "up", "macula", "connecting", "duct", "urine", "vasa"],
+  "layers": [{"id": "region"}, {"id": "tubule"}, {"id": "fluid"}, {"id": "blood"}, {"id": "water"}, {"id": "salt"}],
+  "parts": [
+    {"id": "cortex", "layer": "region"},
+    {"id": "medulla", "layer": "region"},
+    {"id": "capsule", "layer": "tubule"},
+    {"id": "pct", "layer": "tubule"},
+    {"id": "descending", "layer": "tubule"},
+    {"id": "ascending", "layer": "tubule"},
+    {"id": "macula", "layer": "tubule", "minor": true},
+    {"id": "dct", "layer": "tubule"},
+    {"id": "connecting", "layer": "tubule", "minor": true},
+    {"id": "duct", "layer": "tubule"},
+    {"id": "channels", "layer": "tubule", "minor": true},
+    {"id": "fluid", "layer": "fluid", "minor": true},
+    {"id": "afferent", "layer": "blood", "minor": true},
+    {"id": "glomerulus", "layer": "blood"},
+    {"id": "efferent", "layer": "blood", "minor": true},
+    {"id": "peritubular", "layer": "blood", "minor": true},
+    {"id": "vasa", "layer": "blood"},
+    {"id": "vein", "layer": "blood", "minor": true},
+    {"id": "water", "layer": "water"},
+    {"id": "salt", "layer": "salt"},
+    {"id": "glucose", "layer": "salt", "minor": true}
+  ]
+}

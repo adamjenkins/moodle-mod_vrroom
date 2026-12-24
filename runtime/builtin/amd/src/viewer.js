@@ -5783,6 +5783,7 @@ const run = (p) => { // eslint-disable-line complexity
         if (avatars) {
             avatars.update(dt, performance.now());
         }
+        stations.follow();
     };
 
     let framefailed = false;
