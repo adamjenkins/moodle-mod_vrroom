@@ -490,7 +490,9 @@ const bondsOf = (s) => {
         }
         const own = hydrogens(s, i);
         for (let j = 0; j < COUNT; j++) {
-            const [x, y, z] = [0, 1, 2].map((axis) => place[j * 3 + axis] - place[i * 3 + axis]);
+            const x = place[j * 3] - place[i * 3];
+            const y = place[j * 3 + 1] - place[i * 3 + 1];
+            const z = place[j * 3 + 2] - place[i * 3 + 2];
             const long = x * x + y * y + z * z;
             if (j === i || kind[j] === 2 || long > BOND.far * BOND.far) {
                 continue;
