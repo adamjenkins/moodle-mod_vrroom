@@ -76,7 +76,7 @@ const LITRES = [0, 6.2];
 const PRESSURES = [[-8, 2], [-20, 5]];
 
 const COLOURS = {loberu: 0xe8a3a0, loberm: 0xf0c08f, loberl: 0xc97f86, lobelu: 0xe8a3a0, lobell: 0xc97f86, pleura: 0x9fc4d8,
-    fluid: 0x3f86ad, ribs: 0xeadfc8, cartilage: 0xb9d0d8, spine: 0xd6c8ab, windpipe: 0xe9c3b4, rings: 0xf4f8fa, bronchi: 0xf6e3b8,
+    fluid: 0x3f86ad, ribs: 0xeadfc8, cartilage: 0xf4f8fa, spine: 0xd6c8ab, windpipe: 0xe9c3b4, rings: 0xf4f8fa, bronchi: 0xf6e3b8,
     mains: 0xe3b97a, relaxed: 0xa8635a, contracted: 0xe0342b, heart: 0x9c3b3f, air: 0x4aa3ff, wall: 0xb86f6c, alveolus: 0xf0c4b8,
     poor: 0x2f56c8, rich: 0xe01f2d, followed: 0xffd23f, oxygen: 0xffffff, carbon: 0x2b2f36, alveolar: 0xffb347, pleural: 0x7fd1ff,
     line: 0xf4f6f8, stand: 0x59626b};

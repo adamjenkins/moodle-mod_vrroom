@@ -246,9 +246,12 @@ test('no airway leaves its lung, except at the root', () => {
             const within = lobes.map((lobe) => ahead(lobe, 0));
             // Between two lobes a branch may cross the fissure: up to 4 mm from a lobe.
             const beside = (p) => lobes.some(({points}) => points.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < 0.004));
-            // (The left root lies farther out, behind the heart.)
-            const out = body(`tree${side}`).points.filter((p) => Math.abs(p[0]) > (side === 'l' ? 0.074 : 0.068)
-                && !within.some((count) => count(p) % 2 === 1) && !beside(p));
+            // The left root lies farther out, behind the heart: there lung lies farther to the side still, at most 1 cm away.
+            const outer = lobes.map(({points, faces}) => ahead({points: points.map(([x, y, z]) => [Math.abs(x), y, z]), faces}, 0));
+            const root = ([x, y, z]) => side === 'l' && x < 0.075 && outer.some((count) => count([x, y, z]) > 0)
+                && lobes.some(({points}) => points.some((q) => Math.hypot(x - q[0], y - q[1], z - q[2]) < 0.011));
+            const out = body(`tree${side}`).points.filter((p) => Math.abs(p[0]) > 0.068
+                && !within.some((count) => count(p) % 2 === 1) && !beside(p) && !root(p));
             assert.deepEqual(out, [], `${side} at ${at}, depth ${depth}`);
         });
     }));
@@ -498,6 +501,8 @@ test('the texts: what they say about numbers is what is drawn and reckoned', () 
     assert.match(say('parttext_breathing_cells'), /[Hh]aemoglobin/);
     assert.match(say('parttext_breathing_ribs'), /muscles between them/);
     assert.match(say('parttext_breathing_trachea'), /150 mL/);
+    assert.match(say('parttext_breathing_bronchusl'), /coloured piece ends shortly before/);
+    assert.match(say('parttext_breathing_front'), /ribs 8, 9 and 10/);
     assert.match(say('parttext_breathing_air'), /16 to 17% oxygen/);
     assert.match(say('word_breathing_pressure'), /mmHg/);
     const about = say('about_breathing');
@@ -556,6 +561,146 @@ check('C17', 'the horizontal fissure is level with the 4th rib cartilage in fron
     assert.ok(beside.length > border.length * 0.9, `${beside.length} of ${border.length}`);
 });
 
+/**
+ * How far a point is from a face.
+ *
+ * @param {number[]} p
+ * @param {Array} corners Three points
+ * @returns {number}
+ */
+const toFace = (p, [a, b, c]) => {
+    const less = (u, w) => u.map((x, k) => x - w[k]);
+    const dot = (u, w) => u.reduce((sum, x, k) => sum + x * w[k], 0);
+    const line = (from, to) => {
+        const [way, off] = [less(to, from), less(p, from)];
+        const share = Math.min(1, Math.max(0, dot(way, off) / (dot(way, way) || 1)));
+        return Math.hypot(...less(off, way.map((x) => x * share)));
+    };
+    const [u, w, off] = [less(b, a), less(c, a), less(p, a)];
+    const [uu, uw, ww, pu, pw] = [dot(u, u), dot(u, w), dot(w, w), dot(off, u), dot(off, w)];
+    const whole = uu * ww - uw * uw;
+    const [i, j] = [(ww * pu - uw * pw) / whole, (uu * pw - uw * pu) / whole];
+    return i >= 0 && j >= 0 && i + j <= 1 ? Math.hypot(...off.map((x, k) => x - i * u[k] - j * w[k]))
+        : Math.min(line(a, b), line(b, c), line(c, a));
+};
+
+/** The numbers of the points that hang together, by where they are. */
+const solids = ({points, faces}) => {
+    const spots = new Map();
+    const same = points.map((p) => {
+        const key = p.map((x) => Math.round(x * 1e5)).join();
+        return spots.get(key) ?? spots.set(key, spots.size).get(key);
+    });
+    const group = Array.from({length: spots.size}, (_, i) => i);
+    const top = (i) => {
+        while (group[i] !== i) {
+            i = group[i];
+        }
+        return i;
+    };
+    faces.forEach((face) => face.forEach((i) => {
+        group[top(same[i])] = top(same[face[0]]);
+    }));
+    return same.map(top);
+};
+
+const CAGE = ['ribs', 'ribsfront', 'cartilagefront', 'sternumfront'];
+
+check('C19', 'the edge of the diaphragm stays fastened to the breastbone’s tip, the rib cartilages and the ribs', () => {
+    picture.at(0);
+    const dome = () => both('diaphragm').flatMap((half) => half.points);
+    const still = dome();
+    // The lowest place of its wall in each direction, from one side round the front to the other (every 5 degrees).
+    const [round, far] = [(p) => Math.atan2(p[0], p[2] - 0.06) / Math.PI * 180, (p) => Math.hypot(p[0], p[2] - 0.06)];
+    const edge = Array.from({length: 45}, (_, i) => i * 5 - 110).map((angle) => {
+        const there = still.map((p, i) => i).filter((i) => Math.abs(round(still[i]) - angle) < 4
+            && (Math.abs(angle) > 20 || still[i][2] > 0.185));
+        const outside = Math.max(...there.map((i) => far(still[i])));
+        return there.filter((i) => far(still[i]) > outside - 0.035).reduce((low, i) => (still[i][1] < still[low][1] ? i : low));
+    });
+    const gaps = () => {
+        const faces = CAGE.map(body).flatMap(({points, faces: all}) => all.map((face) => face.map((i) => points[i])));
+        const now = dome();
+        return edge.map((i) => {
+            const p = now[i];
+            const close = faces.filter((corners) => corners.some((q) => Math.abs(q[0] - p[0]) < 0.1 && Math.abs(q[1] - p[1]) < 0.1
+                && Math.abs(q[2] - p[2]) < 0.1));
+            return Math.min(1, ...close.map((corners) => toFace(p, corners))) * 100;
+        });
+    };
+    const rest = gaps();
+    rest.forEach((gap, i) => assert.ok(gap < 1.5, `at rest ${gap.toFixed(2)} cm at ${i * 5 - 110} degrees`));
+    [0, 1].forEach((depth) => {
+        for (let share = 0.05; share < 1; share += 0.05) {
+            picture.at(when(share, {depth}), {depth});
+            gaps().forEach((gap, i) => assert.ok(gap < 1.5 && Math.abs(gap - rest[i]) < 0.6,
+                `${gap.toFixed(2)} cm, at rest ${rest[i].toFixed(2)}, at ${i * 5 - 110} degrees, share ${share.toFixed(2)}, depth ${depth}`));
+        }
+    });
+});
+
+check('C20', 'ribs 1 to 10 have a cartilage in front, those of ribs 8, 9 and 10 join the one above; ribs 11 and 12 have none', () => {
+    [[0, 0], [0.4, 0], [0.4, 1]].forEach(([share, depth]) => {
+        picture.at(when(share, {depth}), {depth});
+        const [ribs, cartilage] = ['ribsfront', 'cartilagefront'].map(body);
+        const [rib, piece] = [ribs, cartilage].map(solids);
+        [-1, 1].forEach((side) => {
+            const touch = (points) => new Set(cartilage.points.map((q, i) => i).filter((i) => points.some((p) =>
+                Math.hypot(...p.map((x, k) => x - cartilage.points[i][k])) < 0.006)).map((i) => piece[i]));
+            // The front ends of the ribs, from the top: the solids by how high they reach.
+            const all = [...new Set(rib)].map((n) => ribs.points.filter((_, i) => rib[i] === n))
+                .filter((points) => points[0][0] * side > 0 && points.length > 12)
+                .sort((a, b) => reach(b, 1)[1] - reach(a, 1)[1]);
+            const ends = all.map((points) => {
+                const front = reach(points, 2)[1];
+                return points.filter((p) => p[2] > front - 0.008);
+            });
+            assert.ok(ends.length >= 10, `${ends.length} ribs`);
+            const own = ends.map(touch);
+            own.slice(0, 10).forEach((some, i) => assert.ok(some.size > 0, `rib ${i + 1}, side ${side}: no cartilage`));
+            own.slice(10).forEach((some, i) => assert.equal(some.size, 0, `rib ${i + 11}`));
+            // Rib 8, 9, 10: their cartilage touches that of the rib above.
+            [7, 8, 9].forEach((i) => {
+                const mine = cartilage.points.filter((_, k) => own[i].has(piece[k]));
+                assert.ok([...own[i - 1]].some((n) => touch(mine).has(n)), `cartilage ${i + 1} joins none, side ${side}`);
+            });
+        });
+    });
+});
+
+test('the picture: no piece of airway stands alone in the cut face, its stem hidden behind it', () => {
+    picture.at(0);
+    ['r', 'l'].forEach((side) => {
+        const tree = body(`tree${side}`);
+        const inside = LOBES.filter((id) => id[4] === side).map((id) => ahead(body(id), 0));
+        const hidden = (p) => inside.some((count) => count(p) % 2 === 1);
+        // What stands out in front of the cut (9.2 cm), taken together where it touches.
+        const faces = tree.faces.filter((face) => face.some((i) => tree.points[i][2] > 0.0925));
+        const part = solids({points: tree.points, faces});
+        const groups = [...new Set(faces.map((face) => part[face[0]]))].map((n) => {
+            const own = faces.filter((face) => part[face[0]] === n);
+            const points = [...new Set(own.flat())].map((i) => tree.points[i]);
+            // Where it goes through the cut.
+            const foot = own.flatMap((face) => face.flatMap((i, k) => {
+                const [a, b] = [tree.points[i], tree.points[face[(k + 1) % 3]]];
+                const share = (0.092 - a[2]) / (b[2] - a[2]);
+                return share > 0 && share < 1 ? [[0, 1].map((x) => a[x] + share * (b[x] - a[x])).concat(0.0915)] : [];
+            }));
+            return {points, foot};
+        });
+        const seen = groups.filter(({foot}) => foot.some((p) => !hidden(p)));
+        let more = true;
+        while (more) {
+            const next = groups.filter((g) => !seen.includes(g) && seen.some((h) => h.points.some((p) => g.points.some((q) =>
+                Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < 0.003))));
+            seen.push(...next);
+            more = next.length > 0;
+        }
+        const alone = groups.filter((g) => !seen.includes(g) && reach(g.points, 2)[1] > 0.094);
+        assert.deepEqual(alone.map(({points}) => points[0].map((x) => x.toFixed(3)).join(' ')), [], side);
+    });
+});
+
 check('C18', 'the main bronchi that can be chosen are 2.5 and 5 cm long', () => {
     picture.at(0);
     Object.entries({bronchusr: 0.025, bronchusl: 0.05}).forEach(([id, wanted]) => {
@@ -589,11 +734,13 @@ test('the picture: nothing is torn, folded or swollen in a deep breath', () => {
             }
             assert.ok(Number.isFinite(now));
         });
-        assert.ok(turned / all < 0.002, `${id}: ${(turned / all * 100).toFixed(2)}% of it turned over`);
-        // Pipes and the heart keep their shape; the diaphragm gets shorter from top to bottom.
-        const most = Math.max(...long);
-        assert.ok(most < 1.75, `${id}: a part is drawn out ${most.toFixed(2)} times`);
+        // In front the diaphragm slopes down to its edge at rest and up to it with full lungs: a little of it tips over by that.
+        assert.ok(turned / all < ({diaphragm: 0.004, diaphragmfront: 0.02}[id] ?? 0.002), `${id}: ${(turned / all * 100).toFixed(2)}% of it turned over`);
+        // Pipes and the heart keep their shape; the diaphragm gets shorter from top to bottom, and its front is drawn out (the text
+        // says so): hardly any of it to more than twice its length.
         long = long.sort((a, b) => a - b);
+        const most = long[Math.floor((long.length - 1) * (id.startsWith('diaphragm') ? 0.98 : 1))];
+        assert.ok(most < (id.startsWith('diaphragm') ? 2.1 : 1.75), `${id}: a part is drawn out ${most.toFixed(2)} times`);
         assert.ok(id.startsWith('diaphragm') || long[Math.floor(long.length * 0.02)] > 0.6, `${id} shrinks to ${long[0]}`);
     });
 });
