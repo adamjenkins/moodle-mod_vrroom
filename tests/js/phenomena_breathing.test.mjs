@@ -23,10 +23,15 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {built, check, phenomenon, solid} from './support/phenomenon.mjs';
-import {GAS, LUNGS, VOLUMES, air, blood, minute} from '../../sim/phenomena/amd/src/breathing/model.js';
+import {CAPILLARIES, CROSSINGS, GAS, LUNGS, VOLUMES, air, blood, minute} from '../../sim/phenomena/amd/src/breathing/model.js';
 
 const {model, start} = await phenomenon('breathing');
+
+/** Every setting there is, and the turn at a share of its first breath (the deep one, where there is one). */
+const settings = Array.from({length: 7}, (_, i) => 12 + i).flatMap((breaths) => [0, 1].map((depth) => ({breaths, depth})));
+const when = (share, v = {}) => model.moments(Object.assign({}, start, v)).full / 0.4 * share;
 
 /** What the readouts say at a named moment. */
 const at = (id, values = {}) => {
@@ -121,7 +126,7 @@ check('C11', 'the blood is within 2 mmHg of the air after a quarter of a second'
 
 check('C12', 'the four volumes make 6 L', () => {
     assert.deepEqual(VOLUMES, {residual: 1200, expiratory: 1200, tidal: 500, inspiratory: 3100});
-    near(model.state(0.4, {breaths: 12, depth: 1}).volume, 6000, 0.001);
+    near(at('full', {depth: 1}).volume, 6, 1e-6);
 });
 
 check('C13', 'oxygen goes from the air to the blood, carbon dioxide from the blood to the air', () => {
@@ -134,7 +139,7 @@ check('C13', 'oxygen goes from the air to the blood, carbon dioxide from the blo
     }
 });
 
-test('each named moment shows what its name says, in every breath and at every rate', () => {
+test('each named moment shows what its name says, in every breath and at every rate of quiet breathing', () => {
     [12, 15, 18].forEach((breaths) => [0, 1, 7].forEach((turn) => {
         const v = {breaths, depth: 0};
         const is = (id) => model.measure(model.state(turn + model.moments(v)[id], v), v);
@@ -157,7 +162,6 @@ test('a deep breath takes the diaphragm down 5.5 cm', () => {
 /** The picture, and its solids as they stand at a moment, in the body's own metres (x to the person's left, y up, z to the front). */
 const picture = await built('breathing');
 const LOBES = ['loberu', 'loberm', 'loberl', 'lobelu', 'lobell'];
-const settings = [12, 15, 18].flatMap((breaths) => [0, 1].map((depth) => ({breaths, depth})));
 
 /**
  * A mesh of the chest as it stands now.
@@ -216,7 +220,7 @@ const ahead = ({points, faces}, axis) => {
 test('no lung goes through a rib, the breastbone, the spine, the heart or the diaphragm, at any moment', () => {
     settings.filter((v) => v.breaths === 12).forEach((v) => {
         [0, ...Array.from({length: 8}, (_, i) => (i + 1) / 20)].forEach((at) => {
-            picture.at(at, v);
+            picture.at(when(at, v), v);
             const hard = ['ribs', 'ribsfront', 'cartilagefront', 'sternumfront', 'spine', 'heart'].map((id) => [id, body(id)]);
             const under = both('diaphragm').map((half) => ahead(half, 1));
             LOBES.flatMap((id) => [id, `${id}front`]).forEach((id) => {
@@ -236,13 +240,14 @@ test('no lung goes through a rib, the breastbone, the spine, the heart or the di
 
 test('no airway leaves its lung, except at the root', () => {
     [0, 1].forEach((depth) => [0, 0.1, 0.2, 0.3, 0.4].forEach((at) => {
-        picture.at(at, {depth});
+        picture.at(when(at, {depth}), {depth});
         ['r', 'l'].forEach((side) => {
             const lobes = LOBES.filter((id) => id[4] === side).flatMap(both);
             const within = lobes.map((lobe) => ahead(lobe, 0));
             // Between two lobes a branch may cross the fissure: up to 4 mm from a lobe.
             const beside = (p) => lobes.some(({points}) => points.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < 0.004));
-            const out = body(`tree${side}`).points.filter((p) => Math.abs(p[0]) > 0.068
+            // (The left root lies farther out, behind the heart.)
+            const out = body(`tree${side}`).points.filter((p) => Math.abs(p[0]) > (side === 'l' ? 0.074 : 0.068)
                 && !within.some((count) => count(p) % 2 === 1) && !beside(p));
             assert.deepEqual(out, [], `${side} at ${at}, depth ${depth}`);
         });
@@ -263,24 +268,27 @@ test('the picture: right and left, three lobes and two, the heart to the left in
     const front = both('lobelu')[1].points;
     const edge = (low, high) => Math.min(...front.filter((p) => p[1] > low && p[1] < high && p[2] > 0.13).map((p) => p[0]));
     assert.ok(edge(1.19, 1.215) > edge(1.27, 1.295) + 0.015, `${edge(1.19, 1.215)} and ${edge(1.27, 1.295)}`);
-    // The right main bronchus is the steeper one.
-    const slope = (id) => {
-        const points = body(id).points.filter((p) => p[1] > 1.24);
-        return (reach(points, 1)[1] - reach(points, 1)[0]) / Math.max(...points.map((p) => Math.abs(p[0])));
-    };
-    assert.ok(slope('bronchusr') > slope('bronchusl') * 1.2);
+    // The right main bronchus is the steeper one: 5 cm below the fork its pipe has gone less far to the side than the left one.
+    const side = (id) => Math.min(...body(id).points.filter((p) => Math.abs(p[1] - 1.235) < 0.004).map((p) => Math.abs(p[0])));
+    assert.ok(side('treer') < side('treel') * 0.75, `${side('treer')} and ${side('treel')}`);
 });
 
 test('the picture: two domes, the right one 1 cm higher; they go down by 2 and by 5.5 cm and get flatter', () => {
-    const domes = () => [-1, 1].map((side) => Math.max(...both('diaphragm').flatMap((half) => half.points)
-        .filter((p) => p[0] * side > 0.03).map((p) => p[1])));
-    const high = () => domes()[0] - reach(both('diaphragm').flatMap((half) => half.points), 1)[0];
+    const points = () => both('diaphragm').flatMap((half) => half.points);
+    picture.at(0);
+    const still = points();
+    // The top of each dome, the left one beside the heart.
+    const tops = [(p) => p[0] < -0.04, (p) => p[0] > 0.082].map((there) => still.reduce((best, p, i) =>
+        (there(p) && (best < 0 || p[1] > still[best][1]) ? i : best), -1));
+    const domes = () => tops.map((i) => points()[i][1]);
+    const high = () => domes()[0] - reach(points(), 1)[0];
     picture.at(0);
     const [rest, before] = [domes(), high()];
-    near((rest[0] - rest[1]) * 100, 1, 0.15, 'right above left, cm');
+    const highest = (side) => Math.max(...points().filter((p) => p[0] * side > 0.03).map((p) => p[1]));
+    near((highest(-1) - highest(1)) * 100, 1, 0.15, 'right above left, cm');
     [[0, 2], [1, 5.5]].forEach(([depth, goes]) => {
-        picture.at(0.4, {depth});
-        domes().forEach((top, i) => near((rest[i] - top) * 100, goes, depth ? 0.8 : 0.3, `depth ${depth}, dome ${i}`));
+        picture.at(when(0.4, {depth}), {depth});
+        domes().forEach((top, i) => near((rest[i] - top) * 100, goes, depth ? 0.6 : 0.3, `depth ${depth}, dome ${i}`));
         assert.ok(high() < before);
     });
 });
@@ -290,7 +298,7 @@ test('the picture: from rest to full lungs the ribs swing as measured, and only 
     const tops = {ribs: body('ribs'), front: body('sternumfront')};
     picture.at(0);
     const rest = {side: body('ribs').points, bone: body('sternumfront').points, tip: body('ribsfront').points};
-    picture.at(0.4, {depth: 1});
+    picture.at(when(0.4, {depth: 1}), {depth: 1});
     const full = {side: body('ribs').points, bone: body('sternumfront').points, tip: body('ribsfront').points};
     assert.ok(tops.ribs.points.length === rest.side.length);
     const mean = (a, b, k) => a.reduce((sum, p, i) => sum + (b[i][k] - p[k]) / a.length, 0);
@@ -327,7 +335,7 @@ test('the picture: the windpipe’s cartilages are open at the back', () => {
 
 test('the picture: what is drawn of the chest is closed, and no key shape turns it inside out', () => {
     [[0, {}], [0.4, {}], [0.4, {depth: 1}]].forEach(([at, v]) => {
-        picture.at(at, v);
+        picture.at(when(at, v), v);
         [...LOBES.flatMap((id) => [id, `${id}front`]), 'ribs', 'ribsfront', 'diaphragm', 'diaphragmfront',
             'heart', 'trachea', 'rings', 'treer', 'treel'].forEach((id) => {
             const {open, volume} = solid(picture.parent.getObjectByName(id));
@@ -364,7 +372,7 @@ test('the picture: oxygen goes from the air into the capillary, carbon dioxide o
         }
         const arrow = nodes.air.children[0];
         const up = (at) => {
-            picture.at(at, v);
+            picture.at(when(at, v), v);
             return arrow.visible ? Math.sign(arrow.children[1].getWorldPosition(arrow.position.clone()).y
                 - arrow.getWorldPosition(arrow.position.clone()).y) : 0;
         };
@@ -384,6 +392,9 @@ test('the readouts at the moments hold with every setting, also rounded', () => 
                 assert.deepEqual([say('full', off).air, say('full', off).alveolar], [0, 0]);
                 assert.deepEqual([say('flowsout', off).air, say('flowsout', off).muscles, say('flowsout', off).alveolar], [2, 0, 2]);
             });
+            if (depth) {
+                return;
+            }
             near(say('cellarrives', 1e-6).cell, 40, 0.1);
             near(say('cellarrives', 1e-6).cellcarbon, 45, 0.1);
             near(say('exchanged', 0).cell, 104, 2);
@@ -391,4 +402,222 @@ test('the readouts at the moments hold with every setting, also rounded', () => 
             assert.equal(say('cellarrives', -0.01).cell, null);
         });
     }
+});
+
+/** The middles of the air spaces of the close-up: the end of the airway, five round about, and the middle one (scene.js). */
+const SPACES = [[0, 0], ...[90, 30, -30, -90, -150, 150].map((a) => [0.185 * Math.cos(a / 180 * Math.PI),
+    0.185 * Math.sin(a / 180 * Math.PI)])];
+
+/** Where the bodies of a swarm are. */
+const swarmed = (id) => {
+    const swarm = picture.scene.nodes[id].children[0];
+    const matrix = picture.parent.matrix.clone();
+    return Array.from({length: swarm.count}, (_, i) => {
+        swarm.getMatrixAt(i, matrix);
+        return matrix.elements.slice(12, 15);
+    });
+};
+
+check('C14', 'both gases cross in every alveolus, on both sides of each capillary, and none after a third of the way', () => {
+    settings.forEach((v) => {
+        const met = {oxygen: SPACES.map(() => new Set()), carbon: SPACES.map(() => new Set())};
+        for (let at = 0; at < 1; at += 0.01) {
+            const now = model.state(at, v);
+            picture.at(at, v);
+            ['oxygen', 'carbon'].forEach((id) => swarmed(id).forEach(([x, y], i) => {
+                // Those that are in the air: the space whose middle is nearest.
+                if (now[id][i] < -0.6) {
+                    const far = SPACES.map(([a, b]) => Math.hypot(a - x, b - y));
+                    met[id][far.indexOf(Math.min(...far))].add(i);
+                }
+            }));
+        }
+        Object.entries(met).forEach(([id, spaces]) => spaces.forEach((some, i) => assert.ok(some.size > 0, `no ${id} in space ${i}`)));
+    });
+    ['oxygen', 'carbon'].forEach((id) => {
+        assert.ok(CROSSINGS[id].every(({along}) => along > 0 && along <= 1 / 3));
+        assert.equal(new Set(CROSSINGS[id].map(({capillary, side}) => `${capillary}|${side}`)).size, CAPILLARIES * 2);
+        // Most of them near the beginning.
+        assert.ok(CROSSINGS[id].filter(({along}) => along < 1 / 6).length > CROSSINGS[id].length / 2);
+    });
+});
+
+check('C15', 'a deep breath is taken once, then come four quiet ones; no gas pressure and no figure for a minute with it', () => {
+    for (let breaths = 12; breaths <= 18; breaths++) {
+        const [quiet, deep] = [0, 1].map((depth) => ({breaths, depth}));
+        const round = 1 / model.rate(deep);
+        const all = Array.from({length: 6001}, (_, i) => air(i / 6000 * round, deep));
+        const tops = all.filter((a, i) => i > 0 && i < 6000 && a.volume >= all[i - 1].volume && a.volume > all[i + 1].volume);
+        assert.deepEqual(tops.map((a) => Math.round(a.volume / 100)), [60, 29, 29, 29, 29]);
+        // The quiet ones are the same as without it, second for second.
+        near(round, model.real(deep), 1e-9);
+        const long = 60 / breaths;
+        for (let t = 0.05; t < long; t += 0.1) {
+            near(air(round - long + t, deep).volume, air(t, quiet).volume, 1e-6);
+            near(air(round - long + t, deep).alveolar, air(t, quiet).alveolar, 1e-9);
+        }
+        for (let at = 0; at < 1; at += 0.01) {
+            const out = model.measure(model.state(at, deep), deep);
+            assert.deepEqual([out.cell, out.cellcarbon, out.minute, out.reaching], [null, null, null, null]);
+        }
+        assert.deepEqual(Object.keys(model.moments(deep)), ['rest', 'contracts', 'flowsin', 'full', 'flowsout']);
+    }
+});
+
+test('with every setting, at every moment: each readout is true of the picture’s own numbers', () => {
+    settings.forEach((v) => {
+        const steps = 2000;
+        const second = 1 / steps / model.rate(v);
+        const said = Array.from({length: steps + 1}, (_, i) => model.measure(model.state(i / steps, v), v));
+        said.slice(0, -1).forEach((out, i) => {
+            const grows = (said[i + 1].volume - out.volume) * 1000 / second;
+            // Words and numbers: air flows in while the volume grows, and the pressure is below that outside just then.
+            assert.ok(out.air !== 1 || grows > -1, `flows in at ${i}, ${grows}`);
+            assert.ok(out.air !== 2 || grows < 1, `flows out at ${i}, ${grows}`);
+            assert.equal(out.alveolar, out.air, 'below while it flows in, above while it flows out');
+            assert.ok(out.air !== 1 || out.muscles === 1 || said[(i + 1) % steps].muscles === 1,
+                `flows in with the muscles relaxed at ${i}`);
+            assert.ok(out.air !== 2 || out.muscles === 0 || said[i + 1].muscles === 0, `flows out with them contracted at ${i}`);
+            assert.ok(out.volume >= 2.4 - 1e-9 && out.volume <= 6 + 1e-9);
+            // 2 cm for 500 mL, 5.5 cm for 3,600.
+            assert.ok(out.diaphragm >= 0 && out.diaphragm <= (v.depth ? 5.5 : 2) + 1e-9);
+        });
+        if (!v.depth) {
+            const flows = said.slice(0, -1).reduce((sum, out, i) => sum + Math.max(0, said[i + 1].volume - out.volume), 0);
+            near(flows * v.breaths, said[0].minute, 1e-3);
+            near(said[0].reaching, said[0].minute - v.breaths * 0.15, 1e-9);
+        }
+    });
+});
+
+test('the texts: what they say about numbers is what is drawn and reckoned', () => {
+    const lang = readFileSync(new URL('../../sim/phenomena/lang/en/vrroomsim_phenomena.php', import.meta.url), 'utf8');
+    const say = (key) => lang.match(new RegExp(`'${key}'\\] = '(.*)';`))[1];
+    // Numbers of quiet breathing are said to be that.
+    ['oxygen', 'carbon', 'cells'].forEach((id) => assert.match(say(`parttext_breathing_${id}`), /[Ii]n quiet breathing/, id));
+    assert.match(say('parttext_breathing_cells'), /[Hh]aemoglobin/);
+    assert.match(say('parttext_breathing_ribs'), /muscles between them/);
+    assert.match(say('parttext_breathing_trachea'), /150 mL/);
+    assert.match(say('parttext_breathing_air'), /16 to 17% oxygen/);
+    assert.match(say('word_breathing_pressure'), /mmHg/);
+    const about = say('about_breathing');
+    assert.match(about, /great vessels/);
+    // The drawn lungs' own volume, in L.
+    const drawn = (share, v) => {
+        picture.at(when(share, v), v);
+        return LOBES.flatMap((id) => [id, `${id}front`])
+            .reduce((sum, id) => sum + solid(picture.parent.getObjectByName(id)).volume, 0) * 1000;
+    };
+    const [, rest, full] = about.match(/about ([\d.]+) L at rest and ([\d.]+) L in a deep breath/);
+    near(drawn(0, {}), Number(rest), 0.06, 'drawn at rest');
+    near(drawn(0.4, {depth: 1}), Number(full), 0.06, 'drawn in a deep breath');
+});
+
+check('C16', 'the heart rests on the diaphragm all through a quiet and a deep breath', () => {
+    // Columns of 8 mm: the lowest of the heart, the highest of the diaphragm.
+    const columns = (points, better) => {
+        const map = new Map();
+        points.forEach((p) => {
+            const key = `${Math.floor(p[0] / 0.008)},${Math.floor(p[2] / 0.008)}`;
+            map.set(key, map.has(key) ? better(map.get(key), p[1]) : p[1]);
+        });
+        return map;
+    };
+    const gaps = () => {
+        const [low, top] = [columns(body('heart').points, Math.min), columns(both('diaphragm').flatMap((h) => h.points), Math.max)];
+        return new Map([...low].filter(([key]) => top.has(key)).map(([key, y]) => [key, (y - top.get(key)) * 100]));
+    };
+    [0, 1].forEach((depth) => {
+        picture.at(0, {depth});
+        const lies = [...gaps()].filter(([, gap]) => gap < 0.7).map(([key]) => key);
+        assert.ok(lies.length > 15, `it lies on it at ${lies.length} places`);
+        for (let share = 0; share < 1; share += 0.05) {
+            picture.at(when(share, {depth}), {depth});
+            const now = gaps();
+            const found = lies.map((key) => now.get(key)).filter((gap) => gap !== undefined).sort((a, b) => a - b);
+            const middle = found[Math.floor(found.length / 2)];
+            assert.ok(middle > -0.5 && middle < 1, `${middle} cm between them at ${share}, depth ${depth}`);
+        }
+    });
+});
+
+check('C17', 'the horizontal fissure is level with the 4th rib cartilage in front; the middle lobe lies beside the heart', () => {
+    picture.at(0);
+    const [upper, middle] = ['loberu', 'loberm'].map((id) => both(id).flatMap((half) => half.points));
+    // In front, toward the middle. That cartilage meets the breastbone at 1.230 m in this body.
+    const front = (points) => points.filter((p) => p[0] > -0.05 && p[2] > 0.15).map((p) => p[1]);
+    near(Math.min(...front(upper)), 1.23, 0.012, 'the upper lobe ends at');
+    near(Math.max(...front(middle)), 1.23, 0.012, 'the middle lobe begins at');
+    // What of the right lung is nearest to the heart's right border, below that height.
+    const nearest = (points, p) => Math.min(...points.map((q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])));
+    const border = body('heart').points.filter((p) => p[0] < -0.026 && p[1] > 1.185 && p[1] < 1.222 && p[2] > 0.1);
+    assert.ok(border.length > 10);
+    const beside = border.filter((p) => nearest(middle, p) < nearest(upper, p) && nearest(middle, p) < 0.025);
+    assert.ok(beside.length > border.length * 0.9, `${beside.length} of ${border.length}`);
+});
+
+check('C18', 'the main bronchi that can be chosen are 2.5 and 5 cm long', () => {
+    picture.at(0);
+    Object.entries({bronchusr: 0.025, bronchusl: 0.05}).forEach(([id, wanted]) => {
+        const {points} = body(id);
+        const mean = (list) => [0, 1, 2].map((k) => list.reduce((sum, p) => sum + p[k] / list.length, 0));
+        const root = mean(points.filter((p) => Math.abs(p[0]) < 0.004));
+        const far = points.map((p) => [Math.hypot(...p.map((x, k) => x - root[k])), p]).sort((a, b) => b[0] - a[0]);
+        const end = mean(far.filter(([d]) => d > far[0][0] - 0.004).map(([, p]) => p));
+        near(Math.hypot(...end.map((x, k) => x - root[k])), wanted, 0.006, id);
+    });
+});
+
+test('the picture: nothing is torn, folded or swollen in a deep breath', () => {
+    const soft = ['diaphragm', 'diaphragmfront', 'bronchusr', 'bronchusl', 'treer', 'treel', 'trachea', 'rings', 'heart'];
+    picture.at(0);
+    const rest = new Map(soft.map((id) => [id, body(id)]));
+    picture.at(when(0.4, {depth: 1}), {depth: 1});
+    const minus = (a, b) => a.map((x, k) => x - b[k]);
+    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    soft.forEach((id) => {
+        const [before, {points}] = [rest.get(id), body(id)];
+        let [turned, all, long] = [0, 0, []];
+        before.faces.forEach(([a, b, c]) => {
+            const [m, n] = [before.points, points].map((p) => cross(minus(p[b], p[a]), minus(p[c], p[a])));
+            const [big, now] = [Math.hypot(...m), Math.hypot(...n)];
+            all += big;
+            turned += m.reduce((sum, x, k) => sum + x * n[k], 0) < 0 ? big : 0;
+            const edge = (p) => Math.hypot(...minus(p[b], p[a]));
+            if (edge(before.points) > 0.001) {
+                long.push(edge(points) / edge(before.points));
+            }
+            assert.ok(Number.isFinite(now));
+        });
+        assert.ok(turned / all < 0.002, `${id}: ${(turned / all * 100).toFixed(2)}% of it turned over`);
+        // Pipes and the heart keep their shape; the diaphragm gets shorter from top to bottom.
+        const most = Math.max(...long);
+        assert.ok(most < 1.75, `${id}: a part is drawn out ${most.toFixed(2)} times`);
+        long = long.sort((a, b) => a - b);
+        assert.ok(id.startsWith('diaphragm') || long[Math.floor(long.length * 0.02)] > 0.6, `${id} shrinks to ${long[0]}`);
+    });
+});
+
+test('the picture: the blue sheet behind the cut never comes in front of a cut face', () => {
+    // The cut faces: those that lie flat at 9.2 cm at rest.
+    picture.at(0);
+    const cut = new Map(LOBES.map((id) => {
+        const {points, faces} = body(id);
+        return [id, faces.filter((face) => face.every((i) => Math.abs(points[i][2] - 0.092) < 1e-5))];
+    }));
+    assert.ok([...cut.values()].every((faces) => faces.length > 0));
+    [0, 1].forEach((depth) => [0, 0.2, 0.4].forEach((share) => {
+        picture.at(when(share, {depth}), {depth});
+        [['fluidr', ['loberu', 'loberm', 'loberl']], ['fluidl', ['lobelu', 'lobell']]].forEach(([sheet, lobes]) => {
+            const {points, faces} = body(sheet);
+            const solids = lobes.map((id) => ahead({points: body(id).points, faces: cut.get(id)}, 2));
+            const seen = faces.filter((face) => {
+                const spots = [[1, 1, 1], [4, 1, 1], [1, 4, 1], [1, 1, 4]].map((w) => [0, 1, 2].map((k) =>
+                    face.reduce((sum, i, n) => sum + points[i][k] * w[n], 0) / w.reduce((a, b) => a + b, 0)));
+                // In front of a lobe's cut face: it doesn't lie ahead, but does from 2 cm farther back.
+                return spots.some((p) => solids.some((count) => count(p) === 0 && count([p[0], p[1], p[2] - 0.02]) > 0));
+            });
+            assert.equal(seen.length, 0, `${sheet} at ${share}, depth ${depth}: ${seen.length} faces`);
+        });
+    }));
 });

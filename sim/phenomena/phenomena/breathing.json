@@ -12,8 +12,8 @@
     {"id": "diaphragm", "unit": "cm"},
     {"id": "cell", "unit": "mmHg", "optional": true},
     {"id": "cellcarbon", "unit": "mmHg", "optional": true},
-    {"id": "minute", "unit": "L/min"},
-    {"id": "reaching", "unit": "L/min"},
+    {"id": "minute", "unit": "L/min", "optional": true},
+    {"id": "reaching", "unit": "L/min", "optional": true},
     {"id": "slower", "unit": "×"}
   ],
   "moments": ["rest", "contracts", "flowsin", "full", "flowsout", "cellarrives", "exchanged"],

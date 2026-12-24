@@ -22,17 +22,24 @@ spine FMA9140; diaphragm FJ3131; heart FMA7088; windpipe FJ2541; main bronchi FJ
 - The lungs are another person's: their lobes were moved outward to the ribs and down to the diaphragm by smooth maps that keep the
   fissures and the notch for the heart, then drawn back from the chest wall by 3 mm (the gap, drawn too wide), and moved a little farther
   (up to 11 mm at single places) where they touched a rib, the heart or the diaphragm.
+- The horizontal fissure of the right lung was cut anew: nearly level, meeting the front border at the height of the breastbone's end of
+  the fourth rib cartilage (Gray, Anatomy, 1918, "The Lungs"). In the source, thus fitted, it fell steeply toward the middle. All lobes
+  have smoothed edges.
 - The skin on the chest wall (`pleura`) and the blue filling of the gap (`fluid`) are made from the outside of the lungs.
 - The right dome of the diaphragm stands 1.5 cm above the left in this body; it was lowered to 1 cm.
 - Everything but the spine, heart, windpipe and airways is cut at one plane from side to side; the front parts are meshes of their own.
 - The heart is only its outside, slightly smoothed. Airways that reached to within 5 mm of the lung's surface or out of it are cut off
   there, and pieces that hung on nothing are left out.
+- The main bronchi end 2.5 cm (right) and 5 cm (left) after the windpipe's fork; the rest of those pipes belongs to the branching
+  airways.
 - The C-shaped cartilages (`rings`) are drawn, 18 of them, on the outline of the windpipe.
 
 ## Movement (key shapes)
 
-- `down`: the domes go down by 5.5 cm, less toward their edges; lungs and airways follow, less and less toward the top.
+- `down`: the domes go down by 5.5 cm. How far a point goes follows from its height by one smooth curve, for the diaphragm, the lungs
+  and the airways alike: all of it at the height of the domes, less and less above and below. The middle of the diaphragm and the heart on it go
+  down by 4.1 cm: that share is a drawing choice.
 - `ribs`: each rib turns about its head as in T. A. Wilson and others, Geometry and respiratory displacement of human ribs, J Appl Physiol
   62 (1987) 1872-1877 (two men lying down, from the end of a quiet breath out to full lungs): 11 degrees up and 13 outward for rib 3,
   falling to 7 and 10 for rib 7. Ribs 1 and 2 turn like rib 3, ribs 8 to 10 like rib 7, 11 and 12 less. Breastbone and cartilages go with the
-  ends of the ribs.
+  ends of the ribs; lungs and airways follow outward by a smooth map fitted to the ribs' movement.

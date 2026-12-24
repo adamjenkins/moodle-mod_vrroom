@@ -47,6 +47,10 @@ const RESISTANCE = 1 / (250 * Math.PI / 2);
 /** The lungs pull inward by so much at rest, and by so much more for each 500 mL: known is only that it grows. */
 const RECOIL = {rest: 4, more: 2};
 
+/** A deep breath is taken once and slowly (s: a drawing choice), then so many quiet ones follow. */
+const SLOWLY = 10;
+const QUIETS = 4;
+
 /** How far the diaphragm goes down in a quiet and in a deep breath, and how much higher its right dome is. */
 const DOWN = [2, 5.5];
 const DOME = 1;
@@ -61,42 +65,77 @@ export const GAS = {oxygen: {air: 104, arrives: 40}, carbon: {air: 40, arrives: 
 const EVERY = 0.15;
 const NAMED = 0.5;
 
-/** Molecules of each gas on their way, and about how long each takes (s): a drawing choice. */
+/** The exchange is over so far along the capillary (F18). */
+const OVER = 1 / 3;
+
+/** About how long a molecule is on its way (s): a drawing choice, much longer than in truth. */
 const CROSSING = 1.5;
-const MOLECULES = 12;
+
+/** Capillaries that are drawn, and molecules of each gas on each side of each. */
+export const CAPILLARIES = 3;
+const BESIDE = 5;
 
 /**
- * The air of one breath.
+ * Where the molecules cross: both gases on both sides of each capillary, more of them near its beginning, none after a third of it.
+ *
+ * @param {number} shift Oxygen and carbon dioxide cross beside each other, not at the same place.
+ * @returns {Object[]} [{capillary, side (-1 or 1), along (0 to 1: the way beside the air)}, ...]
+ */
+const crossings = (shift) => Array.from({length: CAPILLARIES * 2 * BESIDE}, (_, i) => ({
+    capillary: Math.floor(i / BESIDE / 2),
+    side: Math.floor(i / BESIDE) % 2 ? 1 : -1,
+    along: OVER * ((i % BESIDE + 0.5 + shift) / BESIDE) ** 1.3,
+}));
+
+export const CROSSINGS = {oxygen: crossings(-0.25), carbon: crossings(0.25)};
+
+/** A quiet and a deep breath: the air of each (mL). */
+const SIZES = [VOLUMES.tidal, VOLUMES.tidal + VOLUMES.inspiratory];
+
+/**
+ * How long one round lasts: a quiet breath, or a deep one and the quiet ones after it.
  *
  * @param {Object} v The settings.
  * @returns {number}
  */
-const breath = (v) => VOLUMES.tidal + (v.depth ? VOLUMES.inspiratory : 0);
+const cycle = (v) => (v.depth ? SLOWLY + QUIETS * 60 / v.breaths : 60 / v.breaths);
 
 /**
- * How long one breath lasts.
+ * The breath that is taken at a moment.
  *
- * @param {Object} v The settings.
- * @returns {number}
+ * @param {number} t Seconds from the start of the round.
+ * @param {Object} v
+ * @returns {Object} {deep (0 or 1), whole (s: how long it is), since (s)}
  */
-const cycle = (v) => 60 / v.breaths;
+const breathAt = (t, v) => {
+    if (v.depth && t < SLOWLY) {
+        return {deep: 1, whole: SLOWLY, since: t};
+    }
+    const [whole, later] = [60 / v.breaths, t - (v.depth ? SLOWLY : 0)];
+    // (The end of the round is the end of its last breath.)
+    const before = Math.min(v.depth ? QUIETS - 1 : 0, Math.floor(later / whole));
+    return {deep: 0, whole, since: later - before * whole};
+};
 
 /**
  * The air at a moment of the breath.
  *
- * @param {number} t Seconds from its start.
+ * @param {number} t Seconds from the start of the round.
  * @param {Object} v
- * @returns {Object} {volume, flow (above 0 inward), alveolar, pleural, recoil}
+ * @returns {Object} {volume, flow (above 0 inward), alveolar, pleural, recoil, deep, share (of this breath), still}
  */
 export const air = (t, v) => {
-    const [half, into, out] = [breath(v) / 2, IN * cycle(v), (1 - IN) * cycle(v)];
-    const inward = t <= into;
-    const angle = Math.PI * (inward ? t / into : (t - into) / out);
+    const {deep, whole, since} = breathAt(t, v);
+    const [half, into, out] = [SIZES[deep] / 2, IN * whole, (1 - IN) * whole];
+    const inward = since <= into;
+    const angle = Math.PI * (inward ? since / into : (since - into) / out);
     const volume = REST + half * (inward ? 1 - Math.cos(angle) : 1 + Math.cos(angle));
     const flow = (inward ? 1 : -1) * half * Math.PI / (inward ? into : out) * Math.sin(angle);
     const alveolar = -RESISTANCE * flow;
     const recoil = RECOIL.rest + RECOIL.more * (volume - REST) / VOLUMES.tidal;
-    return {volume, flow, alveolar, recoil, pleural: alveolar - recoil};
+    // At the two turns of a breath: the least that still counts as flowing is a hundredth of its fastest.
+    const still = Math.abs(flow) < 0.01 * half * Math.PI / into;
+    return {volume, flow, alveolar, recoil, pleural: alveolar - recoil, deep, share: since / whole, still};
 };
 
 /**
@@ -111,12 +150,12 @@ export const blood = (u) => {
 };
 
 /**
- * What is breathed in a minute, and what of it reaches the alveoli.
+ * What is breathed in a minute of quiet breathing, and what of it reaches the alveoli.
  *
  * @param {Object} v The settings.
  * @returns {Object}
  */
-export const minute = (v) => ({all: v.breaths * breath(v), alveoli: v.breaths * (breath(v) - DEAD)});
+export const minute = (v) => ({all: v.breaths * VOLUMES.tidal, alveoli: v.breaths * (VOLUMES.tidal - DEAD)});
 
 /**
  * Where a molecule is that goes by itself from the higher to the lower pressure: -1 in the one with more, 1 in the other.
@@ -126,46 +165,66 @@ export const minute = (v) => ({all: v.breaths * breath(v), alveoli: v.breaths * 
  */
 const crosses = (phase) => 2 * phase - 1;
 
-export const rate = (v) => v.breaths / 60;
+export const rate = (v) => 1 / cycle(v);
 
 export const real = cycle;
 
+/**
+ * How large a part of the round the first breath is, whose moments are named.
+ *
+ * @param {Object} v The settings.
+ * @returns {number}
+ */
+const first = (v) => (v.depth ? SLOWLY : 60 / v.breaths) / cycle(v);
+
+/**
+ * The gases are followed in quiet breathing alone: a deep breath thins the carbon dioxide in the alveoli and adds oxygen, so the
+ * steady values don't hold then (F37).
+ *
+ * @param {Object} v
+ * @returns {Object}
+ */
 export const moments = (v) => {
-    return {rest: 0, contracts: 0.04, flowsin: IN / 2, full: IN, flowsout: (1 + IN) / 2, cellarrives: NAMED,
-        exchanged: NAMED + GAS.stay / 3 / cycle(v)};
+    const breath = {rest: 0, contracts: 0.04, flowsin: IN / 2, full: IN, flowsout: (1 + IN) / 2};
+    const named = Object.fromEntries(Object.entries(breath).map(([id, at]) => [id, at * first(v)]));
+    return v.depth ? named : Object.assign(named, {cellarrives: NAMED, exchanged: NAMED + GAS.stay * OVER / cycle(v)});
 };
 
-/** How long after a turn of the breath it still counts as the turn (turns). */
+/** How long after a turn of the breath it still counts as the turn (shares of the breath). */
 const TURNS = 0.001;
 
-/** At a turn the title is true only for a moment: then the air flows again. */
-const stands = 0.0008;
-export const lasts = () => ({rest: stands, full: stands});
+/**
+ * At a turn the title is true only for a moment: then the air flows again.
+ *
+ * @param {Object} v
+ * @returns {Object}
+ */
+export const lasts = (v) => ({rest: 0.0008 * first(v), full: 0.0008 * first(v)});
 
 export const state = (turn, v) => {
     const at = turn - Math.floor(turn);
     const now = air(at * cycle(v), v);
-    const lower = DOWN[v.depth] * (now.volume - REST) / breath(v);
+    const lower = DOWN[now.deep] * (now.volume - REST) / SIZES[now.deep];
     const part = (x) => x - Math.floor(x);
     // Whole numbers of cells and of crossings in a breath, so that each breath looks like the one before.
-    const [cells, crossings] = [Math.round(cycle(v) / EVERY), Math.round(cycle(v) / CROSSING)];
+    const [cells, often] = [Math.round(cycle(v) / EVERY), Math.round(cycle(v) / CROSSING)];
+    // Those that cross beside each other don't start together.
+    const way = (list, later) => list.map((_, i) => crosses(part(at * often + i * 0.382 + later)));
     const since = (i) => part(at - NAMED - i / cells + 1e-9) * cycle(v);
     const cell = (u) => Object.assign({u, along: u / GAS.stay}, blood(u));
     return Object.assign(now, {
         at,
-        // At the two turns of a breath: the least that still counts as flowing is a hundredth of the fastest.
-        still: Math.abs(now.flow) < 0.01 * breath(v) / 2 * Math.PI / (IN * cycle(v)),
-        contracted: at > TURNS && at < IN + TURNS,
+        contracted: now.share > TURNS && now.share < IN + TURNS,
         filled: (now.volume - REST) / VOLUMES.tidal,
         // From the left dome at rest.
         domes: {right: DOME - lower, left: -lower + 0},
         lower,
         // The one that is followed, and all that are beside the air now.
-        cell: cell(since(0)),
+        cell: v.depth ? null : cell(since(0)),
         cells: Array.from({length: cells}, (_, i) => since(i)).filter((u) => u < GAS.stay).map(cell),
         // How far each is on its way: air is -1, blood is 1.
-        oxygen: Array.from({length: MOLECULES}, (_, i) => crosses(part(at * crossings + i / MOLECULES))),
-        carbon: Array.from({length: MOLECULES}, (_, i) => -crosses(part(at * crossings + (i + 0.5) / MOLECULES))),
+        oxygen: way(CROSSINGS.oxygen, 0),
+        carbon: way(CROSSINGS.carbon, 0.5).map((x) => -x),
     });
 };
 
@@ -185,8 +244,9 @@ export const measure = (s, v) => ({
     alveolar: words(s.alveolar, s.still),
     diaphragm: s.lower,
     // Only while the cell that is followed is beside the air.
-    cell: s.cell.along < 1 ? s.cell.oxygen : null,
-    cellcarbon: s.cell.along < 1 ? s.cell.carbon : null,
-    minute: minute(v).all / 1000,
-    reaching: minute(v).alveoli / 1000,
+    cell: s.cell && s.cell.along < 1 ? s.cell.oxygen : null,
+    cellcarbon: s.cell && s.cell.along < 1 ? s.cell.carbon : null,
+    // So much is breathed in a minute only if all breaths are quiet.
+    minute: v.depth ? null : minute(v).all / 1000,
+    reaching: v.depth ? null : minute(v).alveoli / 1000,
 });
