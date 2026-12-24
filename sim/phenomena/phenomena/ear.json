@@ -1,5 +1,5 @@
 {
-  "size": [1.8, 1.5, 0.9],
+  "size": [1.9, 1.6, 1],
   "params": [
     {"id": "tone", "min": 0, "max": 10, "step": 1, "default": 5, "unit": "", "names": 11},
     {"id": "second", "min": 0, "max": 11, "step": 1, "default": 0, "unit": "", "names": 12},
@@ -9,8 +9,8 @@
   "outputs": [
     {"id": "hertz", "unit": "Hz"},
     {"id": "mm", "unit": "mm"},
-    {"id": "hertz2", "unit": "Hz"},
-    {"id": "mm2", "unit": "mm"},
+    {"id": "hertz2", "unit": "Hz", "optional": true},
+    {"id": "mm2", "unit": "mm", "optional": true},
     {"id": "period", "unit": "ms"},
     {"id": "ratio", "unit": "×"},
     {"id": "ratiodrawn", "unit": "×"},
@@ -20,6 +20,32 @@
     {"id": "unrolled", "unit": "", "names": 2}
   ],
   "moments": ["pressure", "windows", "start", "peak", "channels"],
-  "layers": [],
-  "parts": []
+  "layers": [
+    {"id": "outer", "xray": true},
+    {"id": "middle"},
+    {"id": "inner", "xray": true},
+    {"id": "wave"},
+    {"id": "closeup"}
+  ],
+  "parts": [
+    {"id": "pinna", "layer": "outer"},
+    {"id": "canal", "layer": "outer"},
+    {"id": "eardrum", "layer": "middle"},
+    {"id": "malleus", "layer": "middle"},
+    {"id": "incus", "layer": "middle"},
+    {"id": "stapes", "layer": "middle"},
+    {"id": "ovalwindow", "layer": "middle"},
+    {"id": "roundwindow", "layer": "middle"},
+    {"id": "vestibuli", "layer": "inner"},
+    {"id": "media", "layer": "inner"},
+    {"id": "tympani", "layer": "inner"},
+    {"id": "vestibule", "layer": "inner"},
+    {"id": "canals", "layer": "inner"},
+    {"id": "nerve", "layer": "inner"},
+    {"id": "pressure", "layer": "wave"},
+    {"id": "membrane", "layer": "wave"},
+    {"id": "strip", "layer": "closeup"},
+    {"id": "haircell", "layer": "closeup"},
+    {"id": "potassium", "layer": "closeup"}
+  ]
 }

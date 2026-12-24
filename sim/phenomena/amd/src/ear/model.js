@@ -223,7 +223,7 @@ export const moments = (v) => {
     // The first tone's wave is highest at its place a whole number of its vibrations and a quarter after it has come.
     const there = (lag(place(f), f) + Math.ceil(2 * fast) + 0.25) / fast;
     // The hair bundle's turn is a whole vibration later than the wave's peak: which way the membrane goes then is not told.
-    const after = {pressure: farthest - 0.13 / Math.max(...all.map((one) => one.fast)), windows: farthest, start: 0.3,
+    const after = {pressure: farthest - 0.13 / Math.max(...all.map((one) => one.fast)), windows: farthest, start: 1,
         peak: there,
         channels: 5.6};
     return Object.fromEntries(Object.entries(after).map(([id, swings]) => [id, swings / SWINGS]));
@@ -247,8 +247,8 @@ export const state = (turn, v) => {
             return v.loudness / all.length * all.reduce((sum, {f, fast}) => sum + wave(x, f, swings, fast), 0);
         }),
         peaks: all.map(({f}) => ({f, x: place(f), mm: fromBase(f)})),
-        // The close-up of one hair bundle: above 0 toward its tallest hairs.
-        bundle: {bend, open: bend > 0.02},
+        // The close-up of one hair bundle: above 0 toward its tallest hairs; how much of the time it is open has gone.
+        bundle: {bend, open: bend > 0.02, gone: Math.min(1, 2 * ((swings + 0.65) % 1))},
         unrolled: v.unrolled,
     };
 };
@@ -264,8 +264,8 @@ const moved = (x) => [2, 0, 1][Math.sign(Math.abs(x) < 0.02 ? 0 : x) + 1];
 export const measure = (s, v) => ({
     hertz: s.tones[0].f,
     mm: s.peaks[0].mm,
-    hertz2: s.tones[1] ? s.tones[1].f : 0,
-    mm2: s.peaks[1] ? s.peaks[1].mm : 0,
+    hertz2: s.tones[1] ? s.tones[1].f : null,
+    mm2: s.peaks[1] ? s.peaks[1].mm : null,
     period: 1000 / s.tones[0].f,
     ratio: Math.max(...s.tones.map((one) => one.ratio)),
     ratiodrawn: Math.max(...s.tones.map((one) => one.fast)),

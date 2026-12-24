@@ -23,8 +23,9 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {check, phenomenon} from './support/phenomenon.mjs';
+import {built, check, phenomenon} from './support/phenomenon.mjs';
 import {coil, fromBase, height, idealGain, lag, pace, place, tone, turns, wave, width} from '../../sim/phenomena/amd/src/ear/model.js';
+import {along} from '../../sim/phenomena/amd/src/ear/shape.js';
 
 const {model, start} = await phenomenon('ear');
 
@@ -177,4 +178,105 @@ test('with two tones too, the named moments show what their names say', () => {
             assert.deepEqual([at('windows', {tone, second}).oval, at('windows', {tone, second}).round], [1, 2], `${tone} ${second}`);
         }
     }
+});
+
+/** The picture, for what only it can get wrong. */
+const drawn = await built('ear');
+const {THREE} = drawn;
+
+/** All points of a part as it stands now, in the exhibit's metres. */
+const points = (id) => {
+    const list = [];
+    drawn.scene.nodes[id].traverse((o) => {
+        if (o.isMesh && !o.isInstancedMesh) {
+            for (let i = 0; i < o.geometry.attributes.position.count; i++) {
+                list.push(o.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(o.matrixWorld));
+            }
+        }
+    });
+    return list;
+};
+
+const middle = (list) => list.reduce((sum, p) => sum.add(p), new THREE.Vector3()).divideScalar(list.length);
+
+/** The smallest distance between two parts, in mm. */
+const gap = (a, b) => {
+    const [one, two] = [points(a), points(b)];
+    return Math.min(...one.filter((_, i) => i % 2 === 0).map((p) => two.reduce((least, q) => Math.min(least, p.distanceTo(q)), 9))) / 0.025;
+};
+
+check('C8', 'in the picture each part of the chain touches the next, and only the next', () => {
+    drawn.at(0);
+    const chain = ['canal', 'eardrum', 'malleus', 'incus', 'stapes', 'ovalwindow'];
+    chain.slice(1).forEach((id, i) => assert.ok(gap(chain[i], id) < 0.5, `${chain[i]} to ${id}: ${gap(chain[i], id)} mm`));
+    [['eardrum', 'stapes'], ['malleus', 'stapes'], ['malleus', 'ovalwindow'], ['incus', 'ovalwindow']]
+        .forEach(([a, b]) => assert.ok(gap(a, b) > 0.8, `${a} to ${b}: ${gap(a, b)} mm`));
+    // Here the incus comes near the eardrum, but not as near as the malleus.
+    assert.ok(gap('eardrum', 'incus') > 0.6 && gap('eardrum', 'malleus') < 0.1);
+});
+
+test('in the picture the coil climbs as a right-handed screw from the base to the tip', () => {
+    const path = Array.from({length: 101}, (_, i) => along(1 - i / 100)).map(({outer}) => new THREE.Vector3(...outer));
+    const c = middle(path);
+    const area = new THREE.Vector3();
+    path.slice(1).forEach((p, i) => area.add(path[i].clone().sub(c).cross(p.clone().sub(c))));
+    assert.ok(path.at(-1).clone().sub(path[0]).dot(area.normalize()) > 1);
+    // The tip looks forward, outward (the visitor's left) and a little down.
+    assert.ok(area.z > 0.7 && area.x < -0.4 && area.y < 0 && area.y > -0.4, area.toArray().join(' '));
+});
+
+test('the membrane is drawn wider at the tip than at the base, in the coil and unrolled', () => {
+    drawn.at(0, {unrolled: 1});
+    const across = (geometry, i) => new THREE.Vector3().fromBufferAttribute(geometry.attributes.position, i * 5)
+        .distanceTo(new THREE.Vector3().fromBufferAttribute(geometry.attributes.position, i * 5 + 4));
+    const coil = drawn.scene.nodes.membrane.children[1].geometry;
+    const flat = drawn.scene.nodes.strip.children[0].children[0].geometry;
+    assert.ok(across(coil, 0) > across(coil, 140));
+    near(across(flat, 0) / across(flat, 140), 5, 1e-3);
+});
+
+test('the round window lies below the oval one, the cochlea in front of the vestibule, the heads of the bones above the eardrum', () => {
+    drawn.at(0);
+    const at = (id) => middle(points(id));
+    assert.ok(at('roundwindow').y < at('ovalwindow').y);
+    assert.ok(at('tympani').z > at('vestibule').z && at('vestibuli').z > at('vestibule').z);
+    const top = (id) => Math.max(...points(id).map((p) => p.y));
+    assert.ok(top('malleus') > top('eardrum') && top('incus') > top('eardrum'));
+    assert.ok(at('pinna').x < at('canal').x && at('canal').x < at('eardrum').x && at('eardrum').x < at('stapes').x
+        && at('stapes').x < at('nerve').x);
+});
+
+test('when the eardrum goes in, handle and stapes go in too, and the round window goes out', () => {
+    const v = {tone: 5};
+    const {windows} = model.moments(Object.assign({}, start, v));
+    const read = (turn) => {
+        drawn.at(turn, v);
+        const deepest = points('malleus').reduce((low, p) => (p.y < low.y ? p : low));
+        return {malleus: deepest, stapes: middle(points('stapes')), eardrum: middle(points('eardrum')),
+            round: middle(points('roundwindow')),
+            lids: drawn.scene.nodes.strip.children[0].children.slice(4, 6).map((o) => o.position.x)};
+    };
+    const rest = read(0);
+    const now = read(windows);
+    ['malleus', 'stapes', 'eardrum'].forEach((id) => assert.ok(now[id].x > rest[id].x, id));
+    // Out of the inner ear: away from the channel that ends there.
+    const channel = points('tympani').filter((p) => p.distanceTo(rest.round) < 0.06);
+    const out = rest.round.clone().sub(middle(channel));
+    assert.ok(now.round.clone().sub(rest.round).dot(out) > 0);
+    assert.ok(now.lids[0] > rest.lids[0] && now.lids[1] < rest.lids[1]);
+});
+
+test('the drawn wave is highest where the model says', () => {
+    [2, 5, 8].forEach((tone) => {
+        const v = Object.assign({}, start, {tone, unrolled: 1});
+        drawn.at(model.moments(v).peak, v);
+        const flat = drawn.scene.nodes.strip.children[0].children[0].geometry.attributes.position;
+        let best = 0;
+        for (let i = 0; i < 141; i++) {
+            best = Math.abs(flat.getY(i * 5 + 2) - 0.27) > Math.abs(flat.getY(best * 5 + 2) - 0.27) ? i : best;
+        }
+        const needle = drawn.scene.nodes.strip.children[0].children.find((o) => o.visible
+            && Math.abs(o.position.z - 0.31) < 1e-6);
+        near(flat.getX(best * 5 + 2), needle.position.x, 0.02);
+    });
 });
