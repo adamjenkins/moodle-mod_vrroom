@@ -75,7 +75,7 @@ export const showAlong = (listview, scenes, places, word) => {
             }
         } else if (!said && word) {
             const span = document.createElement('span');
-            span.className = 'badge text-bg-secondary ms-2';
+            span.className = 'badge bg-secondary text-dark ms-2';
             span.dataset.region = 'vrroom-list-along';
             span.textContent = word;
             person.querySelector('strong').after(span);

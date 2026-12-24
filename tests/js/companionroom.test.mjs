@@ -55,7 +55,8 @@ const pageOf = (more = {}, rooms = ROOMS()) => {
     const camera = new THREE.PerspectiveCamera(70, 4 / 3);
     const stage = new El('div');
     const page = {said: [], told: [], groups: {}, feet: [0, 0, 0], now: 1000, places: {}, looks: {}, heads: {}};
-    const look = () => {
+    const look = (yaw = camera.rotation.y) => {
+        camera.rotation.y = yaw;
         camera.position.set(page.feet[0], 1.6, page.feet[2]);
         camera.updateMatrixWorld();
     };
@@ -66,6 +67,7 @@ const pageOf = (more = {}, rooms = ROOMS()) => {
             setPose: ({h}) => (page.heads[seed] = h), update: () => undefined, lookAt: (at) => (page.looks[seed] = at), dispose: () => undefined})}),
         ...more});
     page.c = c;
+    page.look = look;
     page.enter = async(id, at = [0, 0, 0]) => {
         page.feet = at;
         look();
@@ -153,13 +155,13 @@ test('until there is a place at the visitor\'s side they are not to be seen nor 
     await page.enter('road', [20, 0, 20]);
     page.walk(2);
     assert.ok(page.heads.harrand[1] < -100, `drawn at ${page.heads.harrand}`);
-    page.c.activate();
+    page.c.activate(true);
     assert.equal(page.talking(), '');
     ready = true;
     page.walk(0.5);
     assert.ok(page.gap('harrand') < 2.5 && page.groups.harrand.visible);
     assert.ok(Math.abs(page.heads.harrand[1] - 1.5) < 1, `drawn at ${page.heads.harrand}`);
-    page.c.activate();
+    page.c.activate(true);
     assert.equal(page.talking(), 'Harrand');
 });
 
@@ -169,7 +171,7 @@ test('they are in nobody\'s way, turn to the visitor who talks to them, and stan
     page.rules(WITH);
     page.walk(6);
     assert.equal(page.c.posts().length, 1, 'Ada only');
-    page.c.activate();
+    page.c.activate(true);
     assert.equal(page.talking(), 'Harrand');
     page.walk(3);
     const {at, facing} = page.of('harrand');
@@ -187,6 +189,23 @@ test('they are in nobody\'s way, turn to the visitor who talks to them, and stan
     assert.deepEqual(page.looks.harrand.map((v) => Math.round(v)), [6, 2, -6]);
 });
 
+test('Enter comes to them last, after seats and doors, unless one looks at them; a tall one hears it from where they walk', async() => {
+    const page = pageOf();
+    await page.enter('road');
+    page.rules(WITH);
+    page.walk(6);
+    // Turned away from them.
+    page.look(Math.atan2(page.of('harrand').at[0] - page.feet[0], page.of('harrand').at[2] - page.feet[2]));
+    assert.equal(page.c.activate(), false, 'something else may want it');
+    assert.equal(page.talking(), '');
+    page.feet = [page.feet[0], 0, page.feet[2] + 4];
+    page.look(0);
+    assert.ok(page.gap('harrand') > 4.5, page.gap('harrand'));
+    assert.equal(page.c.activate(true), true);
+    page.walk(1);
+    assert.equal(page.talking(), 'Harrand', 'and it stays open');
+});
+
 test('in a live room each visitor has their own: nothing of it is sent, and what others do with theirs changes nothing', async() => {
     const live = {live: () => true, shared: () => true, where: () => [3, 0, -5]};
     const [ana, ben] = [pageOf({...live, drives: () => true}), pageOf({...live, drives: () => false})];
@@ -196,7 +215,7 @@ test('in a live room each visitor has their own: nothing of it is sent, and what
     ana.walk(6);
     // Ben has not met him: one Harrand, on the road.
     assert.deepEqual(ben.c.state().filter((one) => one.id === 'harrand').map((one) => one.at), [[2, 0, -5]]);
-    ana.c.activate();
+    ana.c.activate(true);
     assert.equal(ana.talking(), 'Harrand');
     assert.deepEqual(ana.told, []);
     // Ben talks to his, whom Ana's browser drives for him: he is looked at there, and hers stays with her.
@@ -245,7 +264,7 @@ test('one who is hidden in the moment of arriving, or by the end of their own ta
     page.walk(8);
     assert.ok(page.gap('harrand') < 3.5, page.gap('harrand'));
     hide = 'talk';
-    page.c.activate();
+    page.c.activate(true);
     assert.equal(page.talking(), 'Harrand');
     page.bubble.querySelector('.vrroom-npc-reply').click();
     assert.equal(page.of('harrand').hidden, true);

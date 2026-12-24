@@ -2765,7 +2765,10 @@ const run = (p) => { // eslint-disable-line complexity
             const pad = padUnderfoot() || pickPad(middle);
             if (pad) {
                 usePad(pad);
+                return;
             }
+            // Nothing else: who walks with the visitor.
+            characters.activate(true);
         },
         onTouch: () => stage.classList.add('vrroom-touch'),
         onZoom: (factor) => zoomBy(factor),

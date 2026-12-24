@@ -96,9 +96,10 @@ const walk = (more = {}) => {
             log.looks = point;
         }});
     const run = (seconds, vx = 0, vz = 0, each = () => undefined) => {
-        for (let t = 0; t < seconds; t += 0.033) {
-            visitor.at = [visitor.at[0] + vx * 0.033, visitor.at[1], visitor.at[2] + vz * 0.033];
-            log.step = companion.step(who, 0.033);
+        const dt = more.frame || 0.033;
+        for (let t = 0; t < seconds; t += dt) {
+            visitor.at = [visitor.at[0] + vx * dt, visitor.at[1], visitor.at[2] + vz * dt];
+            log.step = companion.step(who, dt);
             each(t);
         }
     };
@@ -115,7 +116,7 @@ test('they are at the visitor\'s side when a room is entered, and stand while th
     w.run(0.5);
     assert.equal(w.log.puts, 1);
     assert.ok(Math.abs(flat(w.visitor.at, w.who.at) - STEPS.apart - 0.3) < 0.01);
-    assert.ok(aside(w.visitor, w.who.at) > 40 && aside(w.visitor, w.who.at) < 60, 'at the edge of the picture, to be seen');
+    assert.ok(aside(w.visitor, w.who.at) > 35 && aside(w.visitor, w.who.at) < 52, 'at the edge of the picture, to be seen');
     const stood = w.who.at.slice();
     w.visitor.yaw = Math.PI / 2;
     w.run(3);
@@ -160,6 +161,22 @@ test('the taller they are the further off, so that their face is in the picture'
         w.run(8, 0, -1.4);
         check();
     });
+});
+
+test('a visitor who walks has them in the picture all the while, on a slow computer too', () => {
+    // Half as wide as 16 to 9 shows: 51 degrees.
+    [[1.4, 0.033], [2.5, 0.033], [1.4, 0.3], [2.5, 0.3]].forEach(([speed, frame]) =>
+        [{half: 0.3, tall: 1.8}, {half: 0.8, tall: 4}].forEach((size) => {
+            const w = walk({...size, frame: frame});
+            w.run(1);
+            let most = 0;
+            let least = 90;
+            w.run(15, 0, -speed, (t) => {
+                most = t < 4 ? 0 : Math.max(most, aside(w.visitor, w.who.at));
+                least = Math.min(least, aside(w.visitor, w.who.at));
+            });
+            assert.ok(most < 52 && least > 28, `${least} to ${most} degrees aside, ${size.tall} m tall at ${speed} m/s, ${frame} s a frame`);
+        }));
 });
 
 test('they keep to their side: with a wall ahead there they fall back on it, and do not cross before the visitor', () => {

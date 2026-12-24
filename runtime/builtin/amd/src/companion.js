@@ -36,14 +36,14 @@ export const HOME = '@home';
  * than lost (m) or after stuck (s) without a way, and then stands at the visitor's side again, out of sight or at the latest
  * after late (s). With less movement they come once the visitor has stood for calm (s).
  */
-export const STEPS = Object.freeze({apart: 1.5, tall: 1.2, off: 1.3, lags: 0.6, lead: 0.5, catches: 0.9, slow: 0.7, fast: 3.4,
+export const STEPS = Object.freeze({apart: 1.5, tall: 1.2, off: 1.3, lags: 0.6, lead: 0.8, catches: 1.5, slow: 0.7, fast: 3.4,
     again: 0.4, room: 0.55, lost: 16, stuck: 2, late: 8, calm: 0.7, still: 0.25});
 
 /**
  * Where they walk, in degrees from the visitor's way, the best first: a little ahead, where the picture ends, to be seen and never
  * in its middle; on their own side, then on the other, then behind. From out of sight they come from behind.
  */
-const SIDES = Object.freeze({ahead: [[44, 56, 75, 100, 125], [150, 172]], behind: [[125, 105, 150], [172]]});
+const SIDES = Object.freeze({ahead: [[40, 56, 75, 100, 125], [150, 172]], behind: [[125, 105, 150], [172]]});
 
 /** Taller than this (m) they walk further off. */
 const ORDINARY = 1.9;

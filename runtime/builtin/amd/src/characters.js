@@ -115,6 +115,8 @@ const ITEM_CARD_TIME = 4000;
 const REFRESH = 250;
 /** @var {number} How near (m) a visitor must be for Enter to talk. */
 const TALK = 2.2;
+/** @var {number} So much further off (m) one can talk to somebody who walks with the visitor. */
+const AT_SIDE = 4;
 /** @var {number} How far off and down (m) one waits who walks with the visitor and has no place at their side yet. */
 const AFAR = 500;
 /** @var {number} How far (m) a visitor may walk before the bubble closes. */
@@ -3538,6 +3540,15 @@ export const createCharacters = (THREE, env) => {
     };
 
     /**
+     * How far off somebody is for a talk (m). Who walks with the visitor hears them from where they walk: a tall one's place
+     * is some metres off.
+     *
+     * @param {Object} person The character.
+     * @returns {number}
+     */
+    const gapTo = (person) => Math.max(0, distance(person) - (person.along ? AT_SIDE : 0));
+
+    /**
      * Pose a character: its head over its place, facing yaw (an item's rotation y: 0 faces +Z; the avatar faces
      * -Z at 0, so half a turn more).
      *
@@ -4726,7 +4737,7 @@ export const createCharacters = (THREE, env) => {
         if (!late && (comes || (goes && walkup.walked < WALK_AGAIN))) {
             return;
         }
-        if (gap <= EARSHOT) {
+        if (gapTo(person) <= EARSHOT) {
             // Next time round, once the view has looked up.
             if (!looksUpTo(person)) {
                 talk(person);
@@ -4748,7 +4759,7 @@ export const createCharacters = (THREE, env) => {
      */
     const talkOrWalkUp = (person) => {
         const talking = !!open && open.person === person && !open.line;
-        if (!talking && !tour.isOn(String(person.data.id)) && distance(person) > EARSHOT) {
+        if (!talking && !tour.isOn(String(person.data.id)) && gapTo(person) > EARSHOT) {
             endWalkUp();
             walkUpTo(person);
         } else {
@@ -4771,7 +4782,7 @@ export const createCharacters = (THREE, env) => {
         }
         const box = env.canvas.getBoundingClientRect();
         const behind = characterAt({x: (e.clientX - box.left) / box.width * 2 - 1, y: 1 - (e.clientY - box.top) / box.height * 2});
-        const person = behind && distance(behind.person) <= EARSHOT ? behind.person : open.person;
+        const person = behind && gapTo(behind.person) <= EARSHOT ? behind.person : open.person;
         if (!isSilent(person.data)) {
             talkOrWalkUp(person);
         } else {
@@ -5952,7 +5963,7 @@ export const createCharacters = (THREE, env) => {
          */
         rayTargets() {
             return people.filter((person) => person.avatar && !person.hidden && !isSilent(person.data)
-                && distance(person) <= EARSHOT).map(raybodyOf).filter(Boolean);
+                && gapTo(person) <= EARSHOT).map(raybodyOf).filter(Boolean);
         },
 
         /**
@@ -6055,13 +6066,15 @@ export const createCharacters = (THREE, env) => {
         /**
          * Enter: talk to the character looked at (up to EARSHOT), else to the nearest within TALK, one in view first.
          *
+         * @param {boolean} [companion] Whether the nearest is to be one who walks with the visitor: they are always near, so
+         *     they are asked for once nothing else wants the key.
          * @returns {boolean}
          */
-        activate() {
+        activate(companion = false) {
             const ahead = characterAt(middleOf(env.camera));
             const unseen = (p) => (sideways(p) <= IN_VIEW ? 0 : 1);
-            const near = ahead && distance(ahead.person) <= EARSHOT ? ahead.person : people
-                .filter((p) => p.avatar && !p.hidden && !isSilent(p.data) && distance(p) <= TALK)
+            const near = ahead && gapTo(ahead.person) <= EARSHOT ? ahead.person : people
+                .filter((p) => p.avatar && !p.hidden && !isSilent(p.data) && gapTo(p) <= TALK && !!p.along === companion)
                 .sort((a, b) => unseen(a) - unseen(b) || distance(a) - distance(b))[0];
             if (!near) {
                 return false;
@@ -6100,7 +6113,7 @@ export const createCharacters = (THREE, env) => {
             const person = people.find((p) => p.avatar && isThere(p) && String(p.data.id) === String(id));
             // Out of earshot (a seat refused from across the hall): the bubble would close at the next frame (AWAY), so
             // the page's notice says it instead.
-            if (!person || distance(person) > AWAY) {
+            if (!person || gapTo(person) > AWAY) {
                 return false;
             }
             const before = still ? lastLine(person) : '';
@@ -6449,7 +6462,7 @@ export const createCharacters = (THREE, env) => {
             });
             sayPassing();
             if (open) {
-                if (!open.said && distance(open.person) > AWAY && !(open.tour && open.tour.stays())) {
+                if (!open.said && gapTo(open.person) > AWAY && !(open.tour && open.tour.stays())) {
                     closeBubble('far');
                     return;
                 }
