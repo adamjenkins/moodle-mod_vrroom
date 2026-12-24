@@ -19,6 +19,10 @@ namespace mod_vrroom\local\scene;
 use mod_vrroom\local\graph\graph_validator;
 use mod_vrroom\local\story\checker;
 
+defined('MOODLE_INTERNAL') || die();
+
+require_once(__DIR__ . '/scene_validator_test.php');
+
 /**
  * Tests of the places of a room that draw lightning.
  *

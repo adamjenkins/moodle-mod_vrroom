@@ -1116,6 +1116,7 @@ final class world_test extends \advanced_testcase {
         $this->setAdminUser();
         [$vrroom, $context] = $this->activity();
         $annex = function (array $scene): array {
+            $scene['zones'][0]['center'][2] += 6;
             $scene['strikes'] = ['places' => [
                 ['id' => 'till', 'name' => 'The till', 'thing' => 'counter'],
                 ['id' => 'far', 'at' => [60, 0, 60]],
