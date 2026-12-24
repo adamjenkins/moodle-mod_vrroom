@@ -954,8 +954,10 @@ export const createTour = (env) => {
                 return;
             }
             if (typeof reply.end === 'string') {
-                run.guide.finish(reply.end);
+                // Over first: what the ending sets off may hide the guide, or open a line of somebody near.
+                const {guide} = run;
                 finish();
+                guide.finish(reply.end);
                 return;
             }
             const next = run.tour.stops[run.stop + 1];

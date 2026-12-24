@@ -121,14 +121,24 @@ const room = async(change = {}) => {
         }});
     const facts = {objectives: {}};
     const c = createCharacters(THREE, {camera: camera, canvas: canvas, stage: element(), position: () => controls.getPosition(),
-        announce: noop, record: (id) => recorded.push(id), isXr: () => false,
+        announce: noop, record: (id) => {
+            recorded.push(id);
+            if (change.record) {
+                change.record(id, c);
+            }
+        }, isXr: () => false,
         onPosts: () => {
             posts = c.posts();
         },
         facts: () => ({objectives: facts.objectives, objective: () => false}),
         findPath: (from, to) => controls.findPathBetween(from, to), canStand: (q) => controls.canStand(q),
         loadModel: () => Promise.resolve({createAvatar: () => avatar}),
-        count: (...what) => recorded.push(what.join(' ')),
+        count: (...what) => {
+            recorded.push(what.join(' '));
+            if (change.record) {
+                change.record(what[1], c);
+            }
+        },
         guidance: () => ({scenes: [], graph: {}, done: () => false, gone: () => false}),
         tour: {may: () => true, busy: () => busy.on, ride: ride, showing: showing, question: change.question || (() => null), ask: change.ask || noop,
             onChange: (state) => {
@@ -459,6 +469,26 @@ test('Leave ends it at once: on one\'s feet, nothing recorded, the guide goes ho
     assert.ok(away(r.guide().at, GUIDE.place.position) < 0.3);
     assert.deepEqual(r.recorded, ['anna']);
 });
+
+['taken', 'own', 'stay'].forEach((along) => ['anna-Tour_done', 'thanks'].forEach((by) =>
+    test(`An answer sets off a rule that hides the guide: the walk is over, without a fault (${along}, ${by})`, async() => {
+        const counts = by === 'thanks';
+        const r = await room({along: along, stops: counts ? [{line: 's1'}, {line: 's2'}] : [{line: 's1'}],
+            record: (id, c) => id === by && c.setState(new Set(['anna']), {}, {}, new Set(), {}),
+            lines: {s1: {...LINES.s1, replies: [{text: 'Thank you', ...(counts ? {next: 's2', counts: by} : {end: 'Tour_done'})}]}}});
+        r.start();
+        assert.ok(r.run(900, () => r.labels().includes('Thank you')), 'the line');
+        r.choose('Thank you');
+        assert.equal(r.guide().hidden, true);
+        assert.equal(r.c.tour.state(), null);
+        assert.equal(r.bar(), null);
+        assert.equal(r.controls.isMounted(), false);
+        r.run(3);
+        // Shown again, she is there to talk to.
+        r.c.setState(new Set(), {}, {}, new Set(), {});
+        r.run(60, () => !r.guide().lead);
+        assert.ok(away(r.guide().at, GUIDE.place.position) < 0.3);
+    })));
 
 test('A stop waits for a question: Answer opens it, one answer given offers to go on, a locked one is not waited for', async() => {
     const lines = {s1: {text: 'What is it?', gesture: 'point', point: 'kitchen',

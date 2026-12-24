@@ -27,6 +27,7 @@ Version 2026122500, with a database change: `vrroom_packages` gains `missing`.
 
 ### Fixed
 
+- A guided walk whose end sets off a rule that hides its guide ends without an error.
 - Pages in one live room agree better on the time: a slow answer of the server no longer puts a page's clock back by seconds.
 - The face of somebody very tall is in the picture as a talk with them opens, also for somebody whose device asks for less movement
   (the view is there at once), and a visitor who walks up to them stops further off.

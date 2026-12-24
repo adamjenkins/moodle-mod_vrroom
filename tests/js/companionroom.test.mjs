@@ -198,3 +198,38 @@ test('in a live room each visitor has their own: nothing of it is sent, and what
     assert.ok(ben.gap('harrand') < 3);
 });
 
+
+test('one who is hidden in the moment of arriving, or by the end of their own talk, is gone, and comes back to the visitor', async() => {
+    let hide = false;
+    const rooms = ROOMS();
+    rooms[0].characters[1].dialogue = {start: 'a', lines: {a: {text: 'Well?', replies: [{text: 'Go', end: 'Gone'}]}}};
+    const page = pageOf({record: (id) => hide && id === 'harrand-Gone' && gone(true),
+        // Asked for in the middle of their step.
+        canStand: () => {
+            if (hide === 'step') {
+                gone(true);
+            }
+            return true;
+        }}, rooms);
+    const gone = (is) => {
+        hide = false;
+        page.c.setState(new Set(is ? ['harrand'] : []), WITH, {}, new Set(), {});
+    };
+    await page.enter('road');
+    page.rules(WITH);
+    page.walk(0.3);
+    hide = 'step';
+    page.walk(6, 0, 1);
+    assert.equal(hide, false, 'they were hidden on their way');
+    assert.equal(page.of('harrand').hidden, true);
+    gone(false);
+    page.walk(8);
+    assert.ok(page.gap('harrand') < 3.5, page.gap('harrand'));
+    hide = 'talk';
+    page.c.activate();
+    assert.equal(page.talking(), 'Harrand');
+    page.bubble.querySelector('.vrroom-npc-reply').click();
+    assert.equal(page.of('harrand').hidden, true);
+    assert.equal(page.talking(), '');
+    page.walk(2);
+});
