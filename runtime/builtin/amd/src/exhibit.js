@@ -1103,22 +1103,31 @@ export const createExhibits = (THREE, env) => {
     const onlyLooking = (fields) => Object.keys(fields).every((key) => key === 'highlight');
 
     /**
+     * How far feet stand from an exhibit's footprint (0 or less: within it).
+     *
+     * @param {Object} x The exhibit.
+     * @param {number[]|null} feet [x, y, z]
+     * @returns {number} m; Infinity on another floor
+     */
+    const farFrom = (x, feet) => {
+        if (!Array.isArray(feet)) {
+            return Infinity;
+        }
+        const at = new THREE.Vector3();
+        x.group.getWorldPosition(at);
+        const size = x.ex.size || [1, 1, 1];
+        return Math.abs(feet[1] - at.y) >= 2 ? Infinity
+            : Math.hypot(feet[0] - at.x, feet[2] - at.z) - Math.max(size[0], size[2]) / 2;
+    };
+
+    /**
      * Whether feet stand at an exhibit: within its footprint and NEAR round it.
      *
      * @param {Object} x The exhibit.
      * @param {number[]|null} feet [x, y, z]
      * @returns {boolean}
      */
-    const atExhibit = (x, feet) => {
-        if (!Array.isArray(feet)) {
-            return false;
-        }
-        const at = new THREE.Vector3();
-        x.group.getWorldPosition(at);
-        const size = x.ex.size || [1, 1, 1];
-        const reach = Math.max(size[0], size[2]) / 2 + NEAR;
-        return Math.hypot(feet[0] - at.x, feet[2] - at.z) <= reach && Math.abs(feet[1] - at.y) < 2;
-    };
+    const atExhibit = (x, feet) => farFrom(x, feet) <= NEAR;
 
     /**
      * The exhibit part under a point of the view.
@@ -3154,8 +3163,8 @@ export const createExhibits = (THREE, env) => {
             if (want) {
                 want.group.getWorldPosition(focusAt);
             }
-            sheet.update({open: open, isAt: !!open && atExhibit(open, typeof env.position === 'function' ? env.position() : null),
-                isWorn: xr}, now);
+            sheet.update({open: open, isWorn: xr,
+                far: open && typeof env.position === 'function' ? farFrom(open, env.position()) : 0}, now);
             lens.update(!!want && !xr, want ? focusAt.toArray() : null, now,
                 xr || (typeof env.reducedMotion === 'function' && env.reducedMotion()));
             if (open) {

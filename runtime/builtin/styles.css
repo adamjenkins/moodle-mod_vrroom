@@ -710,6 +710,7 @@ html.vrroom-noscroll body {
 }
 
 .vrroom-stage .vrroom-hud-pills .d-none,
+.vrroom-stage .vrroom-pill[hidden],
 .vrroom-stage .vrroom-hud-pills [hidden] {
     display: none;
 }

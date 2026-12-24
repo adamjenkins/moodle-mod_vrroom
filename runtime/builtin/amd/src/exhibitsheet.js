@@ -29,6 +29,10 @@ export const UPRIGHT = '(max-width: 575.98px) and (orientation: portrait)';
 /** @var {number} The most of the view's height the picture gives way to. */
 const MOST = 0.5;
 
+/** @var {number} So much farther (m) than where one worked at it is walking away; and what is always near enough. */
+const AWAY = 0.8;
+const NEAR = 1.2;
+
 /** @var {number} How long the picture takes to move (ms). */
 const MOVE = 250;
 
@@ -59,8 +63,8 @@ export const createSheet = (env) => {
     const {camera, canvas, panel, fold, isStill} = env;
     let [share, from, to, since] = [0, 0, 0, 0];
     let size = '';
-    // The exhibit whose panel this is, and whether one has stood at it since it was opened.
-    let [of, been] = [null, false];
+    // The exhibit whose panel this is, and the nearest one has been to it since it was opened.
+    let [of, nearest] = [null, Infinity];
     const lens = () => {
         const {clientWidth: wide, clientHeight: high} = canvas;
         const now = share > 0 && wide > 0 && high > 0 ? `${wide} ${high} ${share.toFixed(4)}` : '';
@@ -78,18 +82,20 @@ export const createSheet = (env) => {
         /**
          * Each frame.
          *
-         * @param {Object} state {open: the exhibit whose panel is open or null, isAt: whether one stands at it, isWorn: a headset}
+         * @param {Object} state {open: the exhibit whose panel is open or null, far: how far one stands from it (m),
+         *     isWorn: a headset}
          * @param {number} now ms
          */
         update(state, now) {
-            const {open, isAt, isWorn} = state;
+            const {open, far, isWorn} = state;
             const shown = !!open && !!panel && !isWorn && isSheet();
             if (open !== of) {
-                [of, been] = [open, false];
+                [of, nearest] = [open, Infinity];
             }
-            been = been || isAt;
-            if (shown && been && !isAt) {
-                been = false;
+            nearest = Math.min(nearest, far);
+            if (shown && far > Math.max(NEAR, nearest) + AWAY) {
+                // Opened out again from here, it stays.
+                nearest = far;
                 fold(true);
             }
             const isFolded = !shown || panel.classList.contains('vrroom-exhibit-collapsed');

@@ -61,7 +61,7 @@ test('what one looks at stands in the middle of the part the sheet leaves free, 
     const {camera, sheet, at} = phone();
     const [place, way] = [camera.position.clone(), camera.quaternion.clone()];
     assert.ok(Math.abs(at(0, 1, 0).y) < 1e-6);
-    sheet.update({open: {}, isAt: true, isWorn: false}, 1000);
+    sheet.update({open: {}, far: 0.5, isWorn: false}, 1000);
     // 40 % of the height is covered: the middle of the rest is 0.4 above the middle, of 1.
     assert.ok(Math.abs(at(0, 1, 0).y - 0.4) < 1e-6, String(at(0, 1, 0).y));
     assert.ok(Math.abs(at(0, 1, 0).x) < 1e-6);
@@ -77,13 +77,13 @@ test('closed, folded, worn, or not on an upright phone, the picture is where it 
         upright = true;
         const {sheet, at, classes} = phone();
         const open = {};
-        sheet.update({open, isAt: true, isWorn: false}, 1000);
+        sheet.update({open, far: 0.5, isWorn: false}, 1000);
         assert.ok(at(0, 1, 0).y > 0.3);
         if (how === 'folded') {
             classes.add('vrroom-exhibit-collapsed');
         }
         upright = how !== 'wide';
-        sheet.update({open, isAt: true, isWorn: false, ...more}, 2000);
+        sheet.update({open, far: 0.5, isWorn: false, ...more}, 2000);
         assert.ok(Math.abs(at(0, 1, 0).y) < 1e-6, how);
     });
 });
@@ -91,7 +91,7 @@ test('closed, folded, worn, or not on an upright phone, the picture is where it 
 test('the picture glides there, or is there at once with reduced motion', () => {
     upright = true;
     const {sheet, at} = phone(false);
-    const state = {open: {}, isAt: true, isWorn: false};
+    const state = {open: {}, far: 0.5, isWorn: false};
     const seen = [1000, 1060, 1130, 1400].map((now) => {
         sheet.update(state, now);
         return at(0, 1, 0).y;
@@ -100,26 +100,31 @@ test('the picture glides there, or is there at once with reduced motion', () => 
     assert.ok(Math.abs(seen[3] - 0.4) < 1e-6, String(seen));
 });
 
-test('whoever walks away has it folded, once; whoever opens it from afar has it open', () => {
+test('whoever walks away has it folded, once, from wherever they worked at it', () => {
     upright = true;
-    const {sheet, folds, classes} = phone();
+    [0.5, 1.7, 3].forEach((stood) => {
+        const {sheet, folds, classes} = phone();
+        const open = {};
+        const go = (far) => sheet.update({open, far, isWorn: false}, 1000);
+        // On the way there, and a step to and fro.
+        [5, 4, stood, stood + 0.6, stood].forEach(go);
+        assert.deepEqual(folds, [], `at ${stood}`);
+        go(stood + 2);
+        go(stood + 2.5);
+        assert.deepEqual(folds, [true], `from ${stood}`);
+        // Opened out again from there, it stays.
+        classes.clear();
+        go(stood + 2.5);
+        assert.deepEqual(folds, [true]);
+    });
+    // Up the stairs is away as well.
+    const stairs = phone();
     const open = {};
-    const go = (isAt) => sheet.update({open, isAt, isWorn: false}, 1000);
-    go(false);
-    go(false);
-    assert.deepEqual(folds, [], 'on the way there');
-    go(true);
-    go(false);
-    go(false);
-    assert.deepEqual(folds, [true]);
-    // Opened out again from there, it stays.
-    classes.clear();
-    go(false);
-    assert.deepEqual(folds, [true]);
+    [1, Infinity, Infinity].forEach((far) => stairs.sheet.update({open, far, isWorn: false}, 1));
+    assert.deepEqual(stairs.folds, [true]);
     upright = false;
     const wide = phone();
-    wide.sheet.update({open, isAt: true, isWorn: false}, 1);
-    wide.sheet.update({open, isAt: false, isWorn: false}, 2);
+    [0.5, 4].forEach((far) => wide.sheet.update({open, far, isWorn: false}, 1));
     assert.deepEqual(wide.folds, [], 'only on a phone');
 });
 
