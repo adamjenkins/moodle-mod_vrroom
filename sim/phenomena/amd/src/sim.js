@@ -230,7 +230,7 @@ export const bind = (variant) => {
          * Draw it in an exhibit, once its files have come.
          *
          * @param {Object} THREE three.js namespace.
-         * @param {Object} options {parent (the exhibit's frame), titles ({part: its name}), title, box, ready(nodes) (it stands:
+         * @param {Object} options {parent (the exhibit's frame), titles ({part: its name}), words ({id: text}), title, box, ready(nodes) (it stands:
          *     its parts' objects by their ids)}
          * @returns {Object} {handles, draw(acc, values, how), outputs(acc, values, speed), limit(values, before, how), dispose()}
          */
@@ -266,7 +266,7 @@ export const bind = (variant) => {
                 }
                 kit.dispose();
             };
-            Promise.all([modelled(), load('scene')]).then(([, file]) => file.create(THREE, {parent: stage, kit: kit}))
+            Promise.all([modelled(), load('scene')]).then(([, file]) => file.create(THREE, {parent: stage, kit: kit, words: options.words || {}}))
                 .then((made) => {
                     if (gone) {
                         clear(made);
