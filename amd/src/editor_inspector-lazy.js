@@ -81,7 +81,7 @@ const STRINGKEYS = [
     'editorphysicscount', 'editorphysicsgap', 'editorphysicscontainer', 'editorphysicscapacity', 'editorphysicsfillmass',
     'editorphysicssource', 'editorphysicssource_none', 'editorphysicssource_water', 'editorphysicsplate',
     'editorphysicsplateweight', 'editorphysicsplateopens', 'editorphysicsscenecalm', 'editorphysicscountlarge',
-    'editorphysicsgapzero', ...LINE_STRINGS,
+    'editorphysicsgapzero', 'editorguidesroom', 'editorportalbeyond', 'editorportalframe', ...LINE_STRINGS,
 ];
 
 /** @var {number} Most people a thing too heavy for one may need (scene_validator::MAX_NEEDS). */
@@ -941,6 +941,11 @@ const start = (container, model, context, str) => {
             }
             fields.push(field('environment-sky', str.editorsky, 'environment.sky', 'colour',
                 {value: /^#[0-9a-fA-F]{6}$/.test(env.sky || '') ? env.sky.toLowerCase() : '#20242a'}));
+            // Whom the room's guides know: guide.js nextTask().
+            if (scene.guides === 'room' || (Array.isArray(scene.characters) && scene.characters.some((c) => c.guide === true))) {
+                fields.push(field('scene-guides', str.editorguidesroom, 'guides', 'sceneguides',
+                    {ischeckbox: true, checked: scene.guides === 'room'}));
+            }
             if (photo) {
                 // No AR in a photo room.
                 return {heading: kindlabels.environment, fields: fields, candelete: false, canduplicate: false};
@@ -1121,6 +1126,11 @@ const start = (container, model, context, str) => {
                 // In a photo room a portal is a round marker: its size is the run mode's.
                 fields.push(numberField(str.editorwidth, 'width', num(object.width, 1.2), '0.1', {min: '0.01'}));
                 fields.push(numberField(str.editorheight, 'height', num(object.height, 2.2), '0.1', {min: '0.01'}));
+                fields.push(field('portalframe', str.editorportalframe, 'frame', 'checkbox', {checked: object.frame !== false}));
+                fields.push(field('portalcolour', str.editorcolour, 'colour', 'colour',
+                    {value: /^#[0-9a-fA-F]{6}$/.test(object.colour || '') ? object.colour.toLowerCase() : '#6ea8fe'}));
+                fields.push(fileField(str.editorportalbeyond, 'file', object.file || null, 'image', ['media', 'assets'], 'fileref',
+                    str.editornofile));
             }
             fields.push(selectField(str.editortargetscene, 'target.scene', 'targetscene',
                 (doc.scenes || []).map((s) => option(s.id, displayName(s), target.scene === s.id))));
@@ -1302,6 +1312,13 @@ const start = (container, model, context, str) => {
                     {newId: model.newId, barrier: str.editorridebarrier});
             case 'physics':
                 return applyPhysics(scene, target, path === 'physics' ? '' : path.slice('physics.'.length), raw);
+            case 'sceneguides':
+                if (raw) {
+                    scene.guides = 'room';
+                } else {
+                    delete scene.guides;
+                }
+                return true;
             case 'scenecalm':
                 if (raw) {
                     scene.physics = Object.assign({}, isObject(scene.physics) ? scene.physics : {}, {calm: true});
@@ -1320,6 +1337,11 @@ const start = (container, model, context, str) => {
                 return true;
             case 'fileref': {
                 const ref2 = parseKey(String(raw));
+                if (!ref2 && target.kind === 'portal' && target.file) {
+                    // A door needs no picture.
+                    delete target.file;
+                    return true;
+                }
                 if (!ref2) {
                     return false;
                 }

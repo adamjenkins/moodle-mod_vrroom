@@ -3807,8 +3807,10 @@ export const createCharacters = (THREE, env) => {
      * @returns {Object}
      */
     const guided = (person, script) => (person.data.guide === true && placewords.guideask && typeof env.guidance === 'function' ?
-        withGuide(script, () => answerOf(nextTask(env.guidance()), {id: String(person.data.id), sceneid: scene.id},
-            placesNow(person), placewords), placewords.guideask) : script);
+        withGuide(script, () => {
+            const me = {id: String(person.data.id), sceneid: scene.id};
+            return answerOf(nextTask(env.guidance(), me), me, placesNow(person), placewords);
+        }, placewords.guideask) : script);
 
     /**
      * Where the room's people are now.

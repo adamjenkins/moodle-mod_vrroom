@@ -310,9 +310,10 @@ final class host_test extends \advanced_testcase {
      * @param \stdClass $fx the fixture
      * @param int $attemptid the attempt
      * @param string $objectid the object id
+     * @param string|null $sceneid the room it is in, null for the first
      * @return bool whether the handler stored it
      */
-    private function browser_says(\stdClass $fx, int $attemptid, string $objectid): bool {
+    private function browser_says(\stdClass $fx, int $attemptid, string $objectid, ?string $sceneid = null): bool {
         global $CFG;
         $this->setUser($fx->student);
         $statement = \core_xapi\local\statement::create_from_data((object) [
@@ -322,7 +323,7 @@ final class host_test extends \advanced_testcase {
             ],
             'verb' => (object) ['id' => iri::verb_iri('interacted'), 'display' => (object) ['en' => 'interacted']],
             'object' => (object) ['objectType' => 'Activity',
-                'id' => iri::for_object((int)$fx->cm->id, 'object', $fx->sceneid, $objectid)],
+                'id' => iri::for_object((int)$fx->cm->id, 'object', $sceneid ?? $fx->sceneid, $objectid)],
             'context' => (object) ['extensions' => (object) [
                 iri::EXT_STATEMENT => \core\uuid::generate(),
                 iri::EXT_VOCAB => iri::VOCAB,
@@ -522,6 +523,67 @@ final class host_test extends \advanced_testcase {
         $this->assertNull(host::story($fx->cm, 'c-nobody', $attempt));
         $elsewhere = $this->setup_activity(self::character(['guide' => true]));
         $this->assertNull(host::story($elsewhere->cm, 'c-officer', $attempt), 'an attempt of another activity');
+    }
+
+    /**
+     * In a room whose guides speak of it only: its own next task, tasks done and people met; with none open there, the room
+     * beyond while its door can be used; the whole story in the other room, as without the setting.
+     *
+     * @return void
+     */
+    public function test_story_of_one_room(): void {
+        global $DB;
+        $fx = $this->setup_activity(self::character(['guide' => true]));
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $fx->vrroom->id], '*', IGNORE_MULTIPLE);
+        $scene = json_decode($row->scenejson, true);
+        $task = fn(string $id, string $title, string $target, array $more = []): array => $more + ['id' => $id,
+            'type' => 'interact', 'title' => $title, 'target' => $target, 'points' => 1, 'required' => true];
+        $door = fn(string $id, string $to): array => ['id' => $id, 'kind' => 'portal', 'name' => 'A door', 'position' => [0, 0, 0],
+            'target' => ['scene' => $to, 'spawn' => 's']];
+        $talk = ['dialogue' => ['start' => 'a', 'lines' => ['a' => ['text' => 'Hm.', 'replies' => [['text' => 'Yes.',
+            'end' => 'Told']]]]]];
+        $vase = ['id' => 't-vase', 'kind' => 'hotspot', 'name' => 'The vase', 'position' => [0, 1, 0]];
+        $far = ['id' => 'far', 'name' => 'The far land', 'interactables' => [$door('p-back', $scene['id'])],
+            'characters' => [array_merge(self::character(['guide' => true]), $talk, ['id' => 'c-far', 'name' => 'Ben'])]] + $scene;
+        $scene['guides'] = 'room';
+        array_push($scene['interactables'], $vase, $door('p-on', 'far'));
+        $scene['characters'][] = array_merge(self::character(), $talk, ['id' => 'c-near', 'name' => 'Ana']);
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+        $second = clone $row;
+        unset($second->id);
+        [$second->idnumber, $second->name, $second->scenejson] = ['far', 'The far land', json_encode($far)];
+        $second->sortorder = (int)$row->sortorder + 1;
+        $DB->insert_record('vrroom_scenes', $second);
+        $graph = instance_manager::get_graph((int)$fx->vrroom->id);
+        $graph['rules'] = [];
+        $graph['objectives'] = [
+            $task('ben', 'Hear Ben out', 'c-far-Told'),
+            $task('vase', 'Find the vase', 't-vase'),
+            $task('more', 'Greet Ben again', 'c-far-goal'),
+            $task('go', 'Go on', 'p-on', ['unlock' => ['after' => ['ben']]]),
+        ];
+        $DB->set_field('vrroom', 'graphjson', json_encode($graph), ['id' => $fx->vrroom->id]);
+        $DB->set_field('vrroom_graphs', 'graphjson', json_encode($graph), ['vrroomid' => $fx->vrroom->id]);
+        [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id);
+
+        $story = host::story($fx->cm, 'c-officer', $attempt);
+        $this->assertSame(['Find the vase', ''], [$story['next']['title'], $story['onward']]);
+        $this->assertSame('Hear Ben out', host::story($fx->cm, 'c-far', $attempt)['next']['title']);
+
+        $this->assertTrue($this->browser_says($fx, (int)$attempt->id, 't-vase'));
+        $story = host::story($fx->cm, 'c-officer', $attempt);
+        $this->assertSame([null, ''], [$story['next'], $story['onward']], 'the door has a task that still waits');
+
+        $this->assertTrue($this->browser_says($fx, (int)$attempt->id, 'c-near-Told'));
+        $this->assertTrue($this->browser_says($fx, (int)$attempt->id, 'c-far-Told', 'far'));
+        $this->assertTrue($this->browser_says($fx, (int)$attempt->id, 'p-on'));
+        $story = host::story($fx->cm, 'c-officer', $attempt);
+        $this->assertSame([null, 'The far land'], [$story['next'], $story['onward']]);
+        $this->assertSame(['Go on', 'Find the vase'], $story['done']);
+        $this->assertSame([['name' => 'Ana', 'ending' => 'Told']], $story['met']);
+        $there = host::story($fx->cm, 'c-far', $attempt);
+        $this->assertSame(['Greet Ben again', ''], [$there['next']['title'], $there['onward']]);
+        $this->assertSame(['Go on', 'Hear Ben out', 'Find the vase'], $there['done']);
     }
 
     /**

@@ -187,6 +187,8 @@ final class scene_validator {
      * @var float The smallest positive normal 32-bit float: a mass below it is 0 in the physics engine. A format bound.
      */
     public const MIN_FLOAT32 = 1.17549435e-38;
+    /** @var string[] What a room's guides speak of: the whole activity (as without it), or their own room only. */
+    public const GUIDES = ['activity', 'room'];
     /** @var string[] Prop shapes. */
     public const PROP_SHAPES = ['box', 'cylinder', 'sphere'];
     /** @var string[] Shapes of a grabbable without a model file. */
@@ -384,6 +386,11 @@ final class scene_validator {
             }
         }
 
+        // Whom the room's guides speak of: the whole activity, or this room only.
+        if (array_key_exists('guides', $scene) && !in_array($scene['guides'], self::GUIDES, true)) {
+            $errors[] = get_string('scenecheck_guides', 'mod_vrroom', implode(', ', self::GUIDES));
+        }
+
         // Physical things (0.2.6): checked once every id of the scene is known (a plate opens items and props).
         $physical = [];
         if (array_key_exists('physics', $scene)) {
@@ -555,6 +562,16 @@ final class scene_validator {
                             || strlen($target['scene']) > self::MAX_SCENE_ID_LENGTH || !self::is_id($target['spawn'] ?? null)
                     ) {
                         $errors[] = get_string('scenecheck_target_name_room_start', 'mod_vrroom', $where);
+                    }
+                    // Its look: the room's own frame in place of ours, the colour of its light, a picture of the place beyond.
+                    if (array_key_exists('frame', $item) && !is_bool($item['frame'])) {
+                        $errors[] = get_string('scenecheck_portal_frame', 'mod_vrroom', $where);
+                    }
+                    if (array_key_exists('colour', $item) && !self::is_colour($item['colour'])) {
+                        $errors[] = get_string('scenecheck_colour_rrggbb_colour', 'mod_vrroom', $where);
+                    }
+                    if (($item['file'] ?? null) !== null) {
+                        self::check_file($item['file'], ['media', 'assets'], "{$where}.file", $errors);
                     }
                     break;
                 case 'grabbable':

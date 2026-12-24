@@ -51,6 +51,9 @@ final class story {
      *     - next: the next open main task, for a guide only: ['title' => , 'target' => id or '', 'name' => its person, thing or
      *       place ('' when it has none), 'room' => its room's name, 'here' => in the character's own room, 'self' => with this
      *       very character]; null when there is none, or for others;
+     *       In a room whose guides speak of it only, done, met and next are of that room;
+     *     - onward: string, for a guide of a room whose guides speak of it only (its guides: 'room'), with nothing open there:
+     *       the name of the room its open door leads on to ('' else);
      *     - guides: string[], names of the guides in the character's room, itself left out;
      *     - waits: bool, whether the character's own goal belongs to a task that is still locked: reached now, it would not count.
      */
@@ -78,14 +81,32 @@ final class story {
             && (string)$id !== $characterid, ARRAY_FILTER_USE_BOTH);
         $goals = array_filter($objectives, fn($o) => ($o['target'] ?? null) === $characterid . '-goal');
         $states = array_map(fn($o) => $status((string)$o['id']), $goals);
-        [$met, $ending] = self::met($events, $people, $characterid);
+
+        $own = null;
+        foreach ($scenes as $scene) {
+            $own = ($scene['guides'] ?? '') === 'room' && (string)($scene['id'] ?? '') === $me['sceneid'] ? $scene : $own;
+        }
+        $about = $objectives;
+        $known = $people;
+        if ($own !== null) {
+            // What lies in other rooms is not theirs to speak of.
+            $about = array_filter($objectives, fn($o) => self::where($scenes, $people, $o)[2] === $me['sceneid']);
+            $known = array_filter($people, fn($p) => $p['sceneid'] === $me['sceneid']);
+        }
+        [$met, $ending] = self::met($events, $known, $characterid);
+        $next = $guide ? self::next($scenes, $people, $about, $status, $result->hidden, $me) : null;
         return [
             'guide' => $guide,
-            'done' => self::done((int)$attempt->id, $objectives, $result->completed_ids()),
+            'done' => self::done((int)$attempt->id, $about, array_values(array_filter(
+                $result->completed_ids(),
+                fn($id) => isset($about[$id])
+            ))),
             'carries' => self::carries($scenes, $result->items),
             'met' => $met,
             'ending' => $ending,
-            'next' => $guide ? self::next($scenes, $people, $objectives, $status, $result->hidden, $me) : null,
+            'next' => $next,
+            'onward' => $guide && $own !== null && $next === null
+                ? self::onward($scenes, $own, $objectives, $status, $result->hidden) : '',
             'guides' => array_values(array_map(fn($p) => (string)($p['name'] ?? ''), $guides)),
             'waits' => in_array(evaluator::OBJECTIVE_LOCKED, $states, true)
                 && !in_array(evaluator::OBJECTIVE_AVAILABLE, $states, true),
@@ -207,6 +228,36 @@ final class story {
                 'self' => $target !== '' && $target === (string)$me['id']];
         }
         return null;
+    }
+
+    /**
+     * The way on from a room: the room after it that an open door of it leads to.
+     *
+     * @param array $scenes
+     * @param array $room the room
+     * @param array $objectives id => objective
+     * @param callable $status objective id => its status
+     * @param string[] $hidden ids hidden now
+     * @return string the room's name, '' when no door there is open
+     */
+    private static function onward(array $scenes, array $room, array $objectives, callable $status, array $hidden): string {
+        $ids = array_map(fn($scene) => (string)($scene['id'] ?? ''), $scenes);
+        $after = array_slice(array_combine($ids, $scenes), (int)array_search((string)$room['id'], $ids, true) + 1, null, true);
+        foreach (is_array($room['interactables'] ?? null) ? $room['interactables'] : [] as $door) {
+            $to = is_array($door) && ($door['kind'] ?? '') === 'portal' ? (string)($door['target']['scene'] ?? '') : '';
+            if (!isset($after[$to]) || in_array((string)$door['id'], $hidden, true)) {
+                continue;
+            }
+            // A door whose own tasks all wait for another is locked.
+            $states = array_map(
+                fn($o) => $status((string)$o['id']),
+                array_filter($objectives, fn($o) => ($o['target'] ?? null) === $door['id'])
+            );
+            if (!$states || array_diff($states, [evaluator::OBJECTIVE_LOCKED])) {
+                return (string)($after[$to]['name'] ?? '');
+            }
+        }
+        return '';
     }
 
     /**

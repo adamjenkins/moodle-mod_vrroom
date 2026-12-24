@@ -29,7 +29,8 @@
 const listOf = (value) => (Array.isArray(value) ? value.filter((v) => v && typeof v === 'object') : []);
 
 /** @var {string[]} The strings a guide speaks with (vrroomruntime_builtin). */
-export const GUIDE_KEYS = Object.freeze(['guideask', 'guidenext', 'guidenextat', 'guidenextwith', 'guidenextroom']);
+export const GUIDE_KEYS = Object.freeze(['guideask', 'guidenext', 'guidenextat', 'guidenextwith', 'guidenextroom', 'guideonward',
+    'guideonwardat']);
 
 /**
  * The thing a task's target is: the target itself, or the machine whose goal it is ("pizza-machine-goal-g3", the event a
@@ -71,15 +72,41 @@ const whereOf = (scenes, task) => {
 };
 
 /**
- * The next open main task: the first required one, in the author's order, that can be done now and is not hidden.
+ * The way on from a room: an open door to a room that comes after it.
  *
- * @param {Object} about {graph, scenes, open: (task id) → whether it can be done now and shows}
- * @returns {Object|null} {title, target (id or ''), name, scene (the room it is in, or null)}
+ * @param {Object[]} scenes The activity's rooms.
+ * @param {Object} room The room.
+ * @param {Function} gone (thing id) → whether it is not to be had now.
+ * @returns {Object|null} {onward: true, target (the door), name}
  */
-export const nextTask = (about) => {
-    const task = listOf(about.graph && about.graph.objectives).find((o) => o.required === true && String(o.title || '').trim()
+const wayOn = (scenes, room, gone) => {
+    const after = scenes.slice(scenes.indexOf(room) + 1).map((scene) => String(scene.id));
+    const door = listOf(room.interactables).find((thing) => thing.kind === 'portal' && thing.target
+        && after.includes(String(thing.target.scene)) && !gone(String(thing.id)));
+    return door ? {onward: true, target: String(door.id), name: String(door.name || '')} : null;
+};
+
+/**
+ * The next open main task: the first required one, in the author's order, that can be done now and is not hidden. A guide of a
+ * room whose guides speak of it only (its guides: 'room') knows its own tasks, and when none is open there, the way on.
+ *
+ * @param {Object} about {graph, scenes, open: (task id) → whether it can be done now and shows, gone: (thing id) → whether it
+ *     is not to be had now}
+ * @param {Object} [me] {sceneid} of the guide.
+ * @returns {Object|null} {title, target (id or ''), name, scene (the room it is in, or null)}, or wayOn()
+ */
+export const nextTask = (about, me = {}) => {
+    const scenes = listOf(about.scenes);
+    const own = scenes.find((scene) => scene.guides === 'room' && String(scene.id) === String(me.sceneid));
+    const open = listOf(about.graph && about.graph.objectives).filter((o) => o.required === true && String(o.title || '').trim()
         && about.open(String(o.id)));
-    return task ? Object.assign({title: String(task.title).trim()}, whereOf(listOf(about.scenes), task)) : null;
+    for (const task of open) {
+        const where = whereOf(scenes, task);
+        if (!own || where.scene === own) {
+            return Object.assign({title: String(task.title).trim()}, where);
+        }
+    }
+    return own ? wayOn(scenes, own, about.gone) : null;
 };
 
 /** @var {number} The most replies an opening line has with the guide's own. */
@@ -99,6 +126,10 @@ export const answerOf = (task, me, places, words) => {
         return null;
     }
     const place = places.find((p) => p.id === task.target);
+    if (task.onward) {
+        return place ? {text: String(words.guideonwardat).replace('{name}', () => place.name).replace('{words}', () => place.words),
+            gesture: 'point', point: place.id} : {text: String(words.guideonward), gesture: '', point: undefined};
+    }
     const elsewhere = task.scene && String(task.scene.id) !== String(me.sceneid);
     const key = (elsewhere && 'guidenextroom') || (place && 'guidenextat') || (task.name && 'guidenextwith') || 'guidenext';
     const text = String(words[key]).replace('{title}', () => task.title).replace('{name}', () => (place ? place.name : task.name))

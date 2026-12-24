@@ -88,6 +88,13 @@ JSON
             $scene['zones'][] = ['id' => 'extra-' . $i, 'center' => [0, 0, 0], 'size' => [1, 1, 1]];
         }
         $this->assertSame([], scene_validator::validate($scene));
+
+        // A door with a look of its own, in a room whose guides speak of it only.
+        $scene['guides'] = 'room';
+        $scene['interactables'][] = ['id' => 'pt-look', 'kind' => 'portal', 'position' => [0, 0, 0], 'frame' => false,
+            'target' => ['scene' => 'room-2', 'spawn' => 's-1'], 'colour' => '#d8c27a',
+            'file' => ['area' => 'assets', 'itemid' => 1, 'filepath' => '/', 'filename' => 'beyond.jpg']];
+        $this->assertSame([], scene_validator::validate($scene));
     }
 
     /**
@@ -147,6 +154,19 @@ JSON
                 $s['interactables'][3] = ['id' => 'pt-1', 'kind' => 'portal', 'position' => [0, 0, 0], 'height' => 0,
                     'target' => ['scene' => 'room-2', 'spawn' => 's-1']];
             }],
+            'portal frame a word' => [function (array &$s) {
+                $s['interactables'][3] = ['id' => 'pt-1', 'kind' => 'portal', 'position' => [0, 0, 0],
+                    'target' => ['scene' => 'room-2', 'spawn' => 's-1'], 'frame' => 'arch'];
+            }],
+            'portal colour a word' => [function (array &$s) {
+                $s['interactables'][3] = ['id' => 'pt-1', 'kind' => 'portal', 'position' => [0, 0, 0],
+                    'target' => ['scene' => 'room-2', 'spawn' => 's-1'], 'colour' => 'gold'];
+            }],
+            'portal picture a name' => [function (array &$s) {
+                $s['interactables'][3] = ['id' => 'pt-1', 'kind' => 'portal', 'position' => [0, 0, 0],
+                    'target' => ['scene' => 'room-2', 'spawn' => 's-1'], 'file' => 'beyond.jpg'];
+            }],
+            'guides of nobody' => [fn(array &$s) => $s['guides'] = 'house'],
             'grabbable without shape or file' => [fn(array &$s) => $s['interactables'][3]['kind'] = 'grabbable'],
             'grabbable size zero' => [function (array &$s) {
                 $s['interactables'][3] = ['id' => 'g-1', 'kind' => 'grabbable', 'position' => [0, 0, 0], 'shape' => 'box',

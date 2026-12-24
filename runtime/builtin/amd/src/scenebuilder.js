@@ -40,6 +40,7 @@ import {getString} from 'core/str';
 import {buildEnvironment, buildPanoramaPlaceholder, isPhone} from 'vrroomruntime_builtin/environment';
 import {PLINTH_EDGE} from 'vrroomruntime_builtin/exhibitstand';
 import {buildPortalMarker} from 'vrroomruntime_builtin/markers';
+import {buildPortalLook, showBeyond} from 'vrroomruntime_builtin/portallook';
 import {paintMesh} from 'vrroomruntime_builtin/paint';
 import {placementTransform} from 'vrroomruntime_builtin/placement';
 import {quicken} from 'vrroomruntime_builtin/quickrays';
@@ -1480,29 +1481,24 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         const item = record.item;
         const width = positive(item.width, 1.2);
         const height = positive(item.height, 2.2);
-        const t = 0.08;
-        const framematerial = new THREE.MeshStandardMaterial({color: COLOURS.frame, roughness: 0.7});
-        [
-            {size: [t, height, t], position: [-width / 2, height / 2, 0]},
-            {size: [t, height, t], position: [width / 2, height / 2, 0]},
-            {size: [width + t, t, t], position: [0, height, 0]},
-            {size: [width + t, t / 2, t], position: [0, t / 4, 0]},
-        ].forEach((part) => {
-            const mesh = new THREE.Mesh(new THREE.BoxGeometry(part.size[0], part.size[1], part.size[2]), framematerial.clone());
-            mesh.position.set(part.position[0], part.position[1], part.position[2]);
-            record.group.add(mesh);
-        });
-        framematerial.dispose();
-        const plane = new THREE.Mesh(
-            new THREE.PlaneGeometry(width, height),
-            new THREE.MeshStandardMaterial({
-                color: COLOURS.portal, emissive: COLOURS.portal, emissiveIntensity: 0.6,
-                transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false,
-            })
-        );
-        plane.position.set(0, height / 2, 0);
-        record.group.add(plane);
-        record.portal = plane;
+        const {parts, light} = buildPortalLook(THREE, {width: width, height: height,
+            frame: item.frame === false ? null : COLOURS.frame, light: colourOf(item.colour, COLOURS.portal)});
+        record.group.add(...parts);
+        record.portal = light;
+        const picture = resolveUrl(item.file);
+        if (picture) {
+            track(textureloader.loadAsync(picture).then((texture) => {
+                if (disposed || record.disposed) {
+                    texture.dispose();
+                    return;
+                }
+                showBeyond(THREE, light, texture);
+                // A picture does not pulse.
+                record.portal = null;
+                refreshItem(record);
+                return;
+            }), item);
+        }
         const target = item.target && typeof item.target === 'object' ? item.target : {};
         const name = plainText(roomName(target.scene) || '');
         const labeltext = name ? getString('portalto', 'vrroomruntime_builtin', name) : Promise.resolve(plainText(item.name || ''));

@@ -623,6 +623,16 @@ Tasks and rules name a stop as `<thing>-at-<stop>` (arrived there, riding) and `
 riding): an `interact` task with the target `boat-at-island` is "Take the boat to the island". A thing with a `line` has no
 `physics`.
 
+**What a door looks like.** A door (`"kind": "portal"`) is a frame with a blue light in it, `width` by `height` metres. For a
+look of the land's own: `"frame": false` leaves the frame out, so that an arch or two trees of the room's model can stand
+there; `"colour": "#d8c27a"` is the light's colour; `"file"` is a picture of the place beyond, which fills the opening (what is
+too wide or too high is cut off). In the room editor: the door's Frame, Colour and Picture of the place beyond.
+
+**Guides who know their own room.** A guide (a person with `guide`) tells a visitor who asks the next open task of the whole
+activity. With `"guides": "room"` in a room's scene, the people of that room know only its own tasks and people; when none of
+its tasks is open, its guides say that the way on is open, if a door to a later room is. In the room editor: the room's
+surroundings, "Guides speak of this room only".
+
 **Make one** from an activity built in the room editor, on the command line of the Moodle server:
 `php mod/vrroom/cli/export_room_package.php --world --cmid=<the activity's course module id>`.
 

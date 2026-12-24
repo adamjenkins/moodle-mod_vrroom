@@ -1440,8 +1440,9 @@ export const start = (root, session, config) => {
             const directed = (source, id, sceneid) => {
                 const places = placesFor(id, sceneid);
                 const guided = placesFor(id, sceneid, 'guide');
-                const talk = guided && placewords.guideask ? withGuide(source, () => answerOf(nextTask(guidanceOf(session, config)),
-                    {id: id, sceneid: sceneid}, guided(), placewords), placewords.guideask) : source;
+                const me = {id: id, sceneid: sceneid};
+                const talk = guided && placewords.guideask ? withGuide(source, () => answerOf(
+                    nextTask(guidanceOf(session, config), me), me, guided(), placewords), placewords.guideask) : source;
                 return places ? withDirections(talk, places, placewords, undefined, talk.hasanswered) : talk;
             };
             // A person a character brain runs talks freely here too; on any failure the script takes over.

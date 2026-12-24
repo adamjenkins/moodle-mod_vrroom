@@ -42,7 +42,7 @@ const GRAPH = {objectives: [{id: 'side', required: false, title: 'A side task', 
     {id: 'home', required: true, title: 'Read the sheet', target: 'kuba-lab-goal'}]};
 const ME = {id: 'kuba-milan', sceneid: 'milan'};
 const PLACES = [{id: 'leonardo', name: 'Leonardo', words: 'on your left'}];
-const answer = (...open) => answerOf(nextTask({graph: GRAPH, scenes: SCENES, open: (id) => open.includes(id)}), ME, PLACES, WORDS);
+const answer = (...open) => answerOf(nextTask({graph: GRAPH, scenes: SCENES, open: (id) => open.includes(id)}, ME), ME, PLACES, WORDS);
 
 test('the first open main task is what comes next, never a side task', () => {
     assert.equal(answer('side', 'plan', 'sheet').text, 'Next: Join the supper. Go to: The supper.');
@@ -105,4 +105,23 @@ test('not offered with four replies, with nothing to answer, or when the next ta
     assert.equal(withGuide(scriptedSource(four), () => answer('leo'), 'What now?').start().replies.length, 4);
     assert.deepEqual(withGuide(scriptedSource(TALK), () => answer('asks'), 'What now?').start(), scriptedSource(TALK).start());
     assert.deepEqual(withGuide(scriptedSource(TALK), () => answer(), 'What now?').start(), scriptedSource(TALK).start());
+});
+
+test('a guide who knows their own room only speaks of its tasks, and when none is open there, of the way on', () => {
+    const words = {...WORDS, guideonward: 'The way on is open.', guideonwardat: 'The way on is open. {name}: {words}.'};
+    const door = (id, scene) => ({id: id, kind: 'portal', target: {scene: scene}});
+    const scenes = [{...SCENES[0], id: 'first', characters: [], interactables: [door('p-0', 'milan')]},
+        {...SCENES[0], guides: 'room', interactables: SCENES[0].interactables.concat(door('p-back', 'first'), door('p-on', 'lab'))},
+        SCENES[1]];
+    const tell = (open, gone = [], places = PLACES, me = ME) => answerOf(nextTask({graph: GRAPH, scenes: scenes,
+        open: (id) => open.includes(id), gone: (id) => gone.includes(id)}, me), me, places, words);
+    assert.equal(tell(['leo', 'home']).text, 'Next: Talk Leonardo round. Leonardo: on your left.');
+    assert.equal(tell(['home', 'sheet']).text, 'Next: Find what was left. Go to: The study table.', 'the order of the room\'s own');
+    // Nothing open here: the lab's task is not theirs to tell.
+    assert.deepEqual(tell(['home']), {text: 'The way on is open.', gesture: '', point: undefined});
+    assert.deepEqual(tell(['home'], [], [{id: 'p-on', name: 'The lab', words: 'behind you'}]),
+        {text: 'The way on is open. The lab: behind you.', gesture: 'point', point: 'p-on'});
+    assert.equal(tell(['home'], ['p-on']), null, 'it is shut: nothing is said of it');
+    // A guide of a room without the setting speaks of the whole story, as ever.
+    assert.equal(tell(['leo'], [], [], {id: 'kuba-lab', sceneid: 'lab'}).text, 'Next: Talk Leonardo round. In Milan.');
 });
