@@ -24,7 +24,8 @@
 
 /** @var {string[]} The settings' strings. */
 export const WALK_STRINGS = ['logicdoneby', 'logiccomesby', 'logiccomesbynone', 'logicleavesby',
-    'logicleavesbynone', 'logicgoeson', 'logicsaidto', 'logicslow', 'logicwalk', 'logicwalkplaces', 'logicwalkstarts'];
+    'logicleavesbynone', 'logicgoeson', 'logicsaidto', 'logicslow', 'logicwalk', 'logicwalkplaces', 'logicwalkstarts',
+    'logicwithvisitor', 'logicownplace'];
 
 const list = (value) => (Array.isArray(value) ? value.filter((one) => one && typeof one === 'object') : []);
 const named = (one) => ({value: String(one.id), label: String(one.name || one.id)});
@@ -82,6 +83,53 @@ const choice = (none, groups, chosen) => {
         .concat(known ? [] : [{value: chosen, label: chosen, selected: true}])}].concat(marked);
 };
 
+/** Where a rule sends somebody who joins the visitor, and one who goes back to their own place (companion.js). */
+const WITH = '@visitor';
+const HOME = '@home';
+
+/**
+ * Whether somebody of the rooms walks with the visitor at some time: from the start, or once a rule sends them there.
+ *
+ * @param {Object} doc The document.
+ * @param {string} who Their id.
+ * @returns {boolean}
+ */
+export const comesAlong = (doc, who) => {
+    const own = list(doc.scenes).flatMap((scene) => list(scene.characters)).find((c) => String(c.id) === String(who));
+    const joins = (a) => a.do === 'teleport' && String(a.character) === String(who) && a.target === WITH;
+    return !!own && ((own.routine || {}).kind === 'companion'
+        || list((doc.graph || {}).rules).some((rule) => list(rule.actions).some(joins)));
+};
+
+/**
+ * Where a person can be sent in a room: its start points and zones, when it is theirs or they come along with the visitor.
+ *
+ * @param {Object} doc The document.
+ * @param {Object} scene The room.
+ * @param {string} who The person's id.
+ * @returns {Object[]} [{value, label}]
+ */
+export const personPlaces = (doc, scene, who) => (scene === roomOf(doc, who) || comesAlong(doc, who)
+    ? [...list(scene.spawn).map(named), ...list(scene.zones).map(named)] : []);
+
+/**
+ * Where a person can be sent, whichever the room: to the visitor, and home.
+ *
+ * @param {Object} str WALK_STRINGS
+ * @param {string} chosen The target now.
+ * @returns {Object} A group of a select.
+ */
+export const personSpecials = (str, chosen) => ({label: '', options: [[WITH, str.logicwithvisitor], [HOME, str.logicownplace]]
+    .map(([value, label]) => ({value, label, selected: value === chosen}))});
+
+/**
+ * Whether a target is one of personSpecials().
+ *
+ * @param {*} target
+ * @returns {boolean}
+ */
+export const isSpecialPlace = (target) => target === WITH || target === HOME;
+
 /**
  * The settings of an action that moves, hides or shows a person; none for a thing, a task or the student.
  *
@@ -94,7 +142,8 @@ export const walkFields = (doc, action, str) => {
     const slow = {key: 'slow', label: str.logicslow, spec: {checkbox: action.slow === true, col: 'col-6 col-md-3'}};
     if (action.do === 'teleport') {
         const walks = action.walk === true;
-        return !action.character ? [] : [{key: 'walk', label: str.logicwalk, spec: {checkbox: walks, col: 'col-6 col-md-3'}}]
+        return !action.character || action.target === WITH ? [] : [{key: 'walk',
+            label: str.logicwalk, spec: {checkbox: walks, col: 'col-6 col-md-3'}}]
             .concat(walks ? [slow] : []);
     }
     const room = ['show', 'hide'].includes(action.do) ? roomOf(doc, action.target) : null;
@@ -179,7 +228,7 @@ export const settleWalk = (doc, action, key, was = '') => {
         drop('delay');
     }
     if (action.do === 'teleport') {
-        if (!action.character) {
+        if (!action.character || action.target === WITH) {
             drop('walk', 'slow');
         } else if (key === 'character' && !was) {
             action.walk = true;

@@ -640,6 +640,22 @@ Tasks and rules name a stop as `<thing>-at-<stop>` (arrived there, riding) and `
 riding): an `interact` task with the target `boat-at-island` is "Take the boat to the island". A thing with a `line` has no
 `physics`.
 
+**Somebody who walks with the visitor.** A person of a room can come along through all rooms of the activity. In the room
+editor: a person's routine "Walk with the visitor", or a rule that moves them to "With the visitor".
+
+- From the start: `"routine": {"kind": "companion"}` on the person.
+- By a rule: `{"do": "teleport", "character": "harrand", "target": "@visitor"}`. The same action leaves them at a start point or
+  zone of any room, where they wait, or sends them back with `"target": "@home"`. With `"walk": true` they go there on foot
+  when the place is in the room.
+- They walk a little behind and to one side, stand when the visitor stands, look where the visitor looks, step out of the way
+  and walk faster to catch up. A tall or wide person (section 7.1) goes only where they fit; where they do not, they wait and are
+  at the visitor's side again beyond it, while nobody looks. During a ride they wait where the visitor got on.
+- The visitor can talk to them at any time; their lines (`say`, `passing`) work as anybody's.
+- In a live room everybody has a companion of their own and sees nobody else's: whether somebody walks with a visitor
+  follows from that visitor's own tasks.
+- With less movement they do not walk: they are there once the visitor stands. In the list view "With you" stands beside their
+  name.
+
 **What a door looks like.** A door (`"kind": "portal"`) is a frame with a blue light in it, `width` by `height` metres. For a
 look of the land's own: `"frame": false` leaves the frame out, so that an arch or two trees of the room's model can stand
 there; `"colour": "#d8c27a"` is the light's colour; `"file"` is a picture of the place beyond, which fills the opening (what is

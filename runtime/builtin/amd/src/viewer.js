@@ -73,6 +73,7 @@ import {createScreens} from 'vrroomruntime_builtin/screens';
 import {createTextScreens, screenMaterial, screensOf} from 'vrroomruntime_builtin/textscreens';
 import {createFadeVeil} from 'vrroomruntime_builtin/fadeveil';
 import {createComfortRim} from 'vrroomruntime_builtin/comfortrim';
+import {HOME, isHere, isWith} from 'vrroomruntime_builtin/companion';
 import {createExhibits, insideSceneId, insideEventId} from 'vrroomruntime_builtin/exhibit';
 import {createInside} from 'vrroomruntime_builtin/exhibitinside';
 import {middleOf} from 'vrroomruntime_builtin/exhibitsheet';
@@ -3010,10 +3011,13 @@ const run = (p) => { // eslint-disable-line complexity
         const moved = state.people || {};
         const people = (Array.isArray(current.doc.characters) ? current.doc.characters : [])
             .filter((c) => c && c.place && !state.hidden.has(String(c.id)));
-        roleplay.setTakenBy(people.map((c) => (typeof c.place.spot === 'string' && !moved[c.id] ? c.place.spot : ''))
+        // Who walks with the visitor, or was left in another room, holds no spot.
+        const here = people.filter((c) => !isWith(c, moved) && isHere(c, current.doc, current.doc, session.scenes || [], moved));
+        const athome = (c) => !moved[c.id] || moved[c.id] === HOME;
+        roleplay.setTakenBy(here.map((c) => (typeof c.place.spot === 'string' && athome(c) ? c.place.spot : ''))
             .filter((spot) => spot.startsWith('roleplay:')),
-            people.map((c) => {
-                const sent = moved[c.id] ? placeSent(current.doc, moved[c.id]) : null;
+            here.map((c) => {
+                const sent = athome(c) ? null : placeSent(current.doc, moved[c.id]);
                 const own = Array.isArray(c.place.position) ? c.place.position.map(Number) : null;
                 return sent ? sent.at : own;
             }));

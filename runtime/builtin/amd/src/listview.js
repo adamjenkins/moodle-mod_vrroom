@@ -31,7 +31,7 @@ import Pending from 'core/pending';
 import Templates from 'core/templates';
 import {scriptedSource, startLineOf} from 'vrroomruntime_builtin/characters';
 import {isSilent} from 'vrroomruntime_builtin/rounds';
-import {onFootWords, showPeople, whereaboutsOf} from 'vrroomruntime_builtin/listpeople';
+import {onFootWords, showAlong, showPeople, whereaboutsOf} from 'vrroomruntime_builtin/listpeople';
 import {brainTalks, loadBrain, loadGoalWords} from 'vrroomruntime_builtin/freetalk';
 import {createListFree} from 'vrroomruntime_builtin/listfree';
 import {createVoices} from 'vrroomruntime_builtin/voices';
@@ -1205,12 +1205,18 @@ export const start = (root, session, config) => {
     const freetalks = new Map();
     const freewords = {thinking: '', moment: '', send: '', saybox: '', progress: '', close: '', ask: ''};
     // Somebody a rule sends off on foot (onfoot.js): the list says it.
-    const footwords = {walks: '', walksto: '', leaves: '', comes: ''};
+    const footwords = {walks: '', walksto: '', leaves: '', comes: '', joins: ''};
     Object.keys(footwords).forEach((key) => getString('person' + key, 'vrroomruntime_builtin',
         key === 'walksto' ? {name: '{name}', place: '{place}'} : '{name}').then((word) => {
         footwords[key] = word;
         return undefined;
     }).catch((e) => Log.debug(e)));
+    let withword = '';
+    getString('personwith', 'vrroomruntime_builtin').then((word) => {
+        withword = word;
+        showAlong(root, scenes, session.getState().people, word);
+        return undefined;
+    }).catch((e) => Log.debug(e));
     loadGoalWords(getStrings).then((loaded) => Object.assign(freewords, loaded)).catch((e) => Log.debug(e));
     getString('characterask', 'vrroomruntime_builtin').then((word) => {
         freewords.ask = word;
@@ -1427,14 +1433,15 @@ export const start = (root, session, config) => {
             // A person who gives directions says where things are as if the student stood in front of them.
             const placesFor = (id, sceneid, flag = 'directions') => {
                 const scene = scenes.find((s) => String(s.id) === sceneid);
-                const whereabouts = whereaboutsOf(scene, session.getState());
+                const whereabouts = whereaboutsOf(scene, session.getState(), scenes);
                 const own = whereabouts.find((c) => c.id === id);
                 if (!own || !own[flag] || !placewords.directions) {
                     return null;
                 }
                 const silent = new Set(scene.characters.filter(isSilent).map((c) => String(c.id)));
                 const front = [own.at[0] + 1.5 * Math.sin(own.yaw), own.at[1], own.at[2] + 1.5 * Math.cos(own.yaw)];
-                return () => placesOf(Object.assign({scene: scene, people: whereabouts.filter((c) => !silent.has(c.id)), self: id,
+                return () => placesOf(Object.assign({scene: scene,
+                    people: whereabouts.filter((c) => !silent.has(c.id) && !c.away), self: id,
                     at: own.at, visitor: front, words: placewords}, guidanceOf(session, config)));
             };
             const directed = (source, id, sceneid) => {
@@ -1492,16 +1499,19 @@ export const start = (root, session, config) => {
             };
             // Somebody a rule hides is not in the list (listpeople.js), and nothing goes on with them.
             const isGone = (id) => session.getState().hidden.has(id);
-            const updatePeople = (say) => showPeople(listview, session.getState().hidden, {
-                end: (id) => {
-                    if (freetalks.has(id)) {
-                        freetalks.get(id).close();
-                        freetalks.delete(id);
-                    }
-                    talks.delete(id);
-                },
-                say: say,
-            });
+            const updatePeople = (say) => {
+                showAlong(listview, scenes, session.getState().people, withword);
+                showPeople(listview, session.getState().hidden, {
+                    end: (id) => {
+                        if (freetalks.has(id)) {
+                            freetalks.get(id).close();
+                            freetalks.delete(id);
+                        }
+                        talks.delete(id);
+                    },
+                    say: say,
+                });
+            };
             const stopAsking = (id) => {
                 if (askings.has(id)) {
                     askings.get(id).stop();

@@ -6732,7 +6732,8 @@ export const createCharacters = (THREE, env) => {
          *
          * @returns {Object} {id: 'me' | peer id | ''}
          */
-        faces: () => Object.fromEntries(people.filter((q) => !q.patrol && !q.guest).map((q) => [q.data.id, faces.get(q.data.id) || ''])),
+        faces: () => Object.fromEntries(people.filter((q) => !q.patrol && !q.guest)
+            .map((q) => [q.data.id, faces.get(q.data.id) || ''])),
 
         /**
          * The seats characters sit on: a seat's name → the character's name (no visitor may sit there).
@@ -6748,7 +6749,8 @@ export const createCharacters = (THREE, env) => {
          */
         state: () => people.map((q) => ({id: q.data.id, name: q.name, at: q.at.map((v) => Math.round(v * 100) / 100),
             facing: Math.round(q.facing), patrol: q.patrol ? {state: q.patrol.state, next: q.patrol.index} : null,
-            along: !!q.along, hidden: !!q.hidden, lead: q.lead ? {step: q.lead.step, who: q.lead.who, place: q.lead.place.id} : null,
+            along: !!q.along, hidden: !!q.hidden,
+            lead: q.lead ? {step: q.lead.step, who: q.lead.who, place: q.lead.place.id} : null,
             t: Date.now()})),
 
         /**

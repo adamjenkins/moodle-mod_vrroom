@@ -89,7 +89,8 @@ export const isHere = (data, home, room, rooms, places) => {
  * @param {Object} places Person id → where a rule sent them last.
  * @returns {Object[]} [{data, home (their room), index (among the people of theirs)}]
  */
-export const guestsOf = (room, rooms, places) => listOf(rooms).filter((home) => home !== room && String(home.id) !== String(room.id))
+export const guestsOf = (room, rooms, places) => listOf(rooms)
+    .filter((home) => home !== room && String(home.id) !== String(room.id))
     .flatMap((home) => listOf(home.characters).map((data, index) => ({data, home, index}))
         .filter(({data}) => isHere(data, home, room, rooms, places)));
 

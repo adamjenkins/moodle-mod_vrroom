@@ -244,6 +244,9 @@ export const groupOf = (o, needs) => {
  */
 const actionWord = (action) => {
     if (action.do === 'teleport' && action.character) {
+        if (action.target === '@visitor') {
+            return 'joinperson';
+        }
         return action.walk === true ? 'walkperson' : 'moveperson';
     }
     const onfoot = {hide: 'leaveperson', show: 'comeperson'}[action.do];
@@ -461,7 +464,7 @@ export const screenName = (id) => {
 /** The rule actions that have words of their own (graph_validator ACTIONS); others are said by their name. */
 const ACTION_WORDS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add',
     'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'weather',
-    'moveperson', 'turn', 'ride', 'show_item', 'walkperson', 'leaveperson', 'comeperson'];
+    'moveperson', 'turn', 'ride', 'show_item', 'walkperson', 'leaveperson', 'comeperson', 'joinperson'];
 
 /**
  * What a box says: its name, and a second line where one helps (how a rule starts and what it does, the people in the

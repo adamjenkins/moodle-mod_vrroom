@@ -604,6 +604,7 @@ $string['personunmuteself'] = 'Unmute myself';
 $string['personunsilence'] = 'Unmute {$a} for everyone';
 $string['personwalks'] = '{$a} walks to another place.';
 $string['personwalksto'] = '{$a->name} walks to: {$a->place}.';
+$string['personwith'] = 'With you';
 $string['personxrcancel'] = 'Cancel';
 $string['personxrclear'] = 'Hear clearly';
 $string['personxrendtalk'] = 'End the talk';

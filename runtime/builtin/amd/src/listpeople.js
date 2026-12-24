@@ -23,6 +23,7 @@
  */
 
 import {placeOf, placeSent} from 'vrroomruntime_builtin/characters';
+import {HOME, WITH, isHere, isWith} from 'vrroomruntime_builtin/companion';
 import {placeCalled} from 'vrroomruntime_builtin/onfoot';
 import {plainText} from 'vrroomruntime_builtin/util';
 
@@ -56,11 +57,38 @@ export const showPeople = (listview, hidden, on) => {
 };
 
 /**
+ * Say beside the name of whoever walks with the visitor that they do.
+ *
+ * @param {HTMLElement} listview The list.
+ * @param {Object[]} scenes The activity's rooms.
+ * @param {Object} places Person id → where a rule sent them last (session.getState().people).
+ * @param {string} word "With you"
+ */
+export const showAlong = (listview, scenes, places, word) => {
+    const along = new Set(scenes.flatMap((scene) => (Array.isArray(scene.characters) ? scene.characters : []))
+        .filter((c) => isWith(c, places)).map((c) => String(c.id)));
+    listview.querySelectorAll('[data-region="vrroom-list-person"]').forEach((person) => {
+        const said = person.querySelector('[data-region="vrroom-list-along"]');
+        if (!along.has(person.dataset.person)) {
+            if (said) {
+                said.remove();
+            }
+        } else if (!said && word) {
+            const span = document.createElement('span');
+            span.className = 'badge text-bg-secondary ms-2';
+            span.dataset.region = 'vrroom-list-along';
+            span.textContent = word;
+            person.querySelector('strong').after(span);
+        }
+    });
+};
+
+/**
  * What the list says of people a rule sends somewhere on foot: "Kuba walks to the window."
  *
  * @param {Object[]} scenes The activity's rooms.
  * @param {Object[]} effects What the rules have just done.
- * @param {Object} words {walks, walksto, leaves, comes}, with {name} and {place}
+ * @param {Object} words {walks, walksto, leaves, comes, joins}, with {name} and {place}
  * @returns {Object} {words: string[], told: Set of the people who come or go with these words, or go on as another part}
  */
 export const onFootWords = (scenes, effects, words) => {
@@ -68,7 +96,8 @@ export const onFootWords = (scenes, effects, words) => {
     const told = new Set();
     const roomOf = (id) => scenes.find((scene) => (scene.characters || []).some((c) => String(c.id) === String(id)));
     effects.forEach((effect) => {
-        const goes = effect.do === 'teleport' && effect.walk === true;
+        const joins = effect.do === 'teleport' && effect.target === WITH && !!effect.character;
+        const goes = joins || (effect.do === 'teleport' && effect.walk === true);
         const id = goes ? effect.character : effect.target;
         const scene = goes || effect.by ? roomOf(id) : null;
         if (!scene) {
@@ -78,8 +107,9 @@ export const onFootWords = (scenes, effects, words) => {
             told.add(String(id)).add(String(effect.by));
             return;
         }
-        const place = goes ? plainText(placeCalled(scene, effect.target)) : '';
-        const word = (goes && (place ? 'walksto' : 'walks')) || (effect.do === 'hide' ? 'leaves' : 'comes');
+        const called = goes && !joins ? [scene, ...scenes].map((one) => placeCalled(one, effect.target)).find(Boolean) : '';
+        const place = plainText(called || '');
+        const word = (joins && 'joins') || (goes && (place ? 'walksto' : 'walks')) || (effect.do === 'hide' ? 'leaves' : 'comes');
         if (!goes) {
             told.add(String(id));
         }
@@ -94,15 +124,17 @@ export const onFootWords = (scenes, effects, words) => {
  *
  * @param {Object|null} scene The room.
  * @param {Object} state {hidden (Set), people (id → where a rule sent them)}: session.getState().
- * @returns {Object[]} [{id, name, directions, guide, at, yaw (radians)}]
+ * @param {Object[]} [scenes] The activity's rooms.
+ * @returns {Object[]} [{id, name, directions, guide, at, yaw (radians), away (with the visitor, or left in another room)}]
  */
-export const whereaboutsOf = (scene, state) => (scene && Array.isArray(scene.characters) ? scene.characters : [])
+export const whereaboutsOf = (scene, state, scenes = []) => (scene && Array.isArray(scene.characters) ? scene.characters : [])
     .filter((c) => c.place && !state.hidden.has(String(c.id))).map((c) => {
         const own = placeOf(c, scene.environment);
         const place = (state.people || {})[c.id];
-        const sent = place ? placeSent(scene, place) : null;
+        const sent = place && place !== HOME ? placeSent(scene, place) : null;
         return {id: String(c.id), name: plainText(c.name || ''), directions: c.directions === true,
             guide: c.guide === true,
+            away: isWith(c, state.people) || !isHere(c, scene, scene, scenes, state.people),
             at: sent ? sent.at : [own.position[0], own.floor, own.position[2]],
             yaw: (sent && sent.yaw !== null ? sent.yaw : own.yaw) * Math.PI / 180};
     });

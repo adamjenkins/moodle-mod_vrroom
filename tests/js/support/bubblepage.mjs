@@ -81,6 +81,9 @@ export class El {
     appendChild(kid) {
         return this.insertBefore(kid, null);
     }
+    after(kid) {
+        this.parent.insertBefore(kid, this.parent.kids[this.parent.kids.indexOf(this) + 1] || null);
+    }
     append(...kids) {
         kids.forEach((kid) => this.insertBefore(kid, null));
     }
@@ -94,7 +97,9 @@ export class El {
         this.append(...kids);
     }
     querySelectorAll(what) {
-        const fits = (k) => (what.startsWith('.') ? k.classes.has(what.slice(1)) : k.tag === what);
+        const region = (/^\[data-region="([^"]+)"\]$/.exec(what) || [])[1];
+        const fits = (k) => (region ? k.dataset.region === region
+            : (what.startsWith('.') ? k.classes.has(what.slice(1)) : k.tag === what));
         return this.kids.filter((k) => k instanceof El).flatMap((k) => (fits(k) ? [k] : []).concat(k.querySelectorAll(what)));
     }
     querySelector(what) {

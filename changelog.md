@@ -3,6 +3,15 @@
 All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- **Somebody who walks with the visitor.** A person's routine "Walk with the visitor" in the room editor, or a rule that sends
+  them there: they come along from room to room, a little behind and to one side, stand when the visitor stands and look where
+  the visitor looks. A rule can leave them at a place of any room, let them join again, or send them home. In a live room everybody
+  has their own. The list view says who joins and shows who walks along.
+
 ## [0.2.9] - 2026-12-24
 
 Version 2026122402, with database changes: `vrroom` gains `characterai` and `characterhint`; `vrroom_attempts` gains `brains`; a

@@ -25,7 +25,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import * as walks from '../../amd/src/editor_walks-lazy.js';
-import {afterField, settleWalk, walkFields, walkerOf, WALK_STRINGS} from '../../amd/src/editor_walks-lazy.js';
+import {afterField, personPlaces, personSpecials, settleWalk, walkFields, walkerOf, WALK_STRINGS} from '../../amd/src/editor_walks-lazy.js';
 import {nodeWords, storyFlow} from '../../amd/src/editor_storyflow-lazy.js';
 import {validate} from '../../runtime/builtin/amd/src/graph.js';
 
@@ -104,6 +104,24 @@ test('what a person says can be waited for as well: a talk between two', () => {
         {do: 'say', text: '...'}];
     assert.deepEqual(talk.map(walkerOf), ['kuba', 'mika', '']);
     assert.deepEqual(shown(afterField(DOC, talk, 2, str)[0])[0][1], ['', ['kuba', 'mika']]);
+});
+
+test('a person can be sent to the visitor and home; who walks with the visitor can be left in any room', () => {
+    const rules = [{id: 'r', on: {on: 'start'}, actions: [{do: 'teleport', character: 'mika', target: '@visitor'}]}];
+    const doc = {scenes: [{...DOC.scenes[0], characters: [...DOC.scenes[0].characters,
+        {id: 'ada', name: 'Ada', routine: {kind: 'companion'}}]}, DOC.scenes[1]], graph: {rules}};
+    const places = (who) => doc.scenes.map((scene) => personPlaces(doc, scene, who).map((one) => one.value));
+    assert.deepEqual(places('kuba'), [['s-1', 'z-door'], []]);
+    assert.deepEqual(places('mika'), [['s-1', 'z-door'], ['s-2']], 'a rule lets them join');
+    assert.deepEqual(places('ada'), [['s-1', 'z-door'], ['s-2']], 'they walk along from the start');
+    assert.deepEqual(personSpecials(str, '@home').options.map((o) => [o.value, o.label, o.selected]),
+        [['@visitor', 'logicwithvisitor', false], ['@home', 'logicownplace', true]]);
+    const joins = change({do: 'teleport', character: 'mika', target: 's-2', walk: true, slow: true}, 'target', '@visitor');
+    assert.deepEqual(joins, {do: 'teleport', character: 'mika', target: '@visitor'});
+    assert.deepEqual(walkFields(doc, joins, str), []);
+    assert.deepEqual(valid(joins), []);
+    const flow = storyFlow({...doc, graph: {objectives: [], rules}});
+    assert.deepEqual(flow.nodes.find((node) => node.kind === 'rule').actions, ['joinperson']);
 });
 
 test('the story tells who walks, leaves and comes in', () => {

@@ -91,7 +91,8 @@ const STRINGS = ['editorcharacterai', 'editorcharacterai_help', 'editorcharacter
     'editorproblem_long', 'editorproblem_ending', 'editorproblem_next', 'editorbubblepreview', 'editorpreviewrestart',
     'editorpreviewended', 'editorreplydefault', 'editorendingdefault', 'editorcharacterexamples', 'editorcharacterroleplay',
     'editorcharacterseattaken', 'editorcharactersmany',
-    'editorroutine', 'editorroutine_stand', 'editorroutine_patrol', 'editorpatrolpoint', 'editorpatroladd', 'editorpatrolremove',
+    'editorroutine', 'editorroutine_stand', 'editorroutine_patrol', 'editorroutine_companion',
+    'editorpatrolpoint', 'editorpatroladd', 'editorpatrolremove',
     'editorpatrolpause', 'editorpatrolpick', 'editorpatrolpickadd', 'editorpatrolpicked', 'editorpatrolpickhint',
     'editorpatroltwo', 'storyopeningadd', 'storyopeningfirst', 'storyopeningif', 'storyopeningotherwise',
     'storyopeningremove', 'storyopenings', 'storyopeningshelp', 'storyopeningsays', 'editorcharacterleads',
@@ -799,7 +800,7 @@ export const init = (region, model, context, deps) => {
         if (field === 'routine') {
             c.routine = value === 'patrol'
                 ? {kind: 'patrol', points: (c.routine && c.routine.points) || [], pause: (c.routine && c.routine.pause) || 6}
-                : {kind: 'stand'};
+                : {kind: value === 'companion' ? 'companion' : 'stand'};
         } else if (field === 'addpoint') {
             const p = deps.view && deps.view.getPlacement ? deps.view.getPlacement() : [0, 0, 0];
             const point = [0, 1, 2].map((k) => Math.round((Number(p[k]) || 0) * 100) / 100);
@@ -1816,8 +1817,10 @@ export const init = (region, model, context, deps) => {
         kind.className = 'form-select form-select-sm w-auto';
         kind.dataset.key = `${c.id}|routine`;
         const patrol = (c.routine || {}).kind === 'patrol';
-        kind.add(new Option(str.editorroutine_stand, 'stand', false, !patrol));
+        const along = (c.routine || {}).kind === 'companion';
+        kind.add(new Option(str.editorroutine_stand, 'stand', false, !patrol && !along));
         kind.add(new Option(str.editorroutine_patrol, 'patrol', false, patrol));
+        kind.add(new Option(str.editorroutine_companion, 'companion', false, along));
         kind.addEventListener('change', () => edit(c.id, 'routine', kind.value));
         wrap.append(field(str.editorroutine, kind));
         if (!patrol) {

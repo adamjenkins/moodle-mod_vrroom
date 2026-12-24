@@ -36,7 +36,8 @@ import Templates from 'core/templates';
 import {getStrings} from 'core/str';
 import {carryablesOf, lookablesOf, rolesOf, setTaskRoles} from 'mod_vrroom/editor_mechanics-lazy';
 import {itemOptions} from 'mod_vrroom/editor_items-lazy';
-import {WALK_STRINGS, afterField, saidToField, settleWalk, walkFields} from 'mod_vrroom/editor_walks-lazy';
+import {WALK_STRINGS, afterField, isSpecialPlace, personPlaces, personSpecials, saidToField, settleWalk,
+    walkFields} from 'mod_vrroom/editor_walks-lazy';
 import {validate, PROBLEM_KEYS, MAX_CLIP_SPEED, MAX_DELAY, MAX_MIN_INTERVAL, MAX_SCALE,
     MAX_TURN_SPEED} from 'vrroomruntime_builtin/graph';
 import {numberWithin, problemInWords, WORD_KEYS} from 'mod_vrroom/editor_words-lazy';
@@ -482,14 +483,9 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
     };
     const hideablesOf = (scene) => interactablesOf(scene).concat(list(scene.props).filter(isObject)
         .map((p) => ({value: String(p.id), label: String(p.name || p.id)}))).concat(peopleOptionsOf(scene));
-    // Where a move may lead: the student to any room's start point, a person to one of their own room, or to a zone there.
-    const standsOf = (scene, who) => {
-        if (!who) {
-            return spawnsOf(scene);
-        }
-        const here = peopleOf(scene).some((c) => isObject(c) && String(c.id) === String(who));
-        return here ? spawnsOf(scene).concat(zonesOf(scene)) : [];
-    };
+    // Where a move may lead: the student to any room's start point, a person to a place of their own room (of any, when they
+    // walk with the visitor), to the visitor or home.
+    const standsOf = (doc, scene, who) => (who ? personPlaces(doc, scene, who) : spawnsOf(scene));
     const mediaOf = (scene) => list(scene.interactables).filter((i) => isObject(i) && i.kind === 'media')
         .map((item) => ({value: String(item.id), label: String(item.name || item.id)}));
     const spawnsOf = (scene) => list(scene.spawn).filter(isObject)
@@ -962,8 +958,11 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 ctx.targetgroups = hideableGroups(doc, action.target ? String(action.target) : null, true);
                 break;
             case 'teleport':
-                ctx.targetgroups = groups(doc, (scene) => standsOf(scene, action.character),
-                    action.target ? String(action.target) : null, true);
+                ctx.targetgroups = groups(doc, (scene) => standsOf(doc, scene, action.character),
+                    action.target && !isSpecialPlace(action.target) ? String(action.target) : null, !isSpecialPlace(action.target));
+                if (action.character) {
+                    ctx.targetgroups.unshift(personSpecials(str, action.target));
+                }
                 break;
             case 'play_media':
                 ctx.targetgroups = groups(doc, mediaOf, action.target ? String(action.target) : null, true);
@@ -1392,10 +1391,11 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             const first = meter ? list(meter.thresholds).find(isObject) : null;
             node.threshold = first ? String(first.id) : '';
         }
-        if (node.do === 'teleport' && key === 'character' && !scenesOf(draft).flatMap((scene) => standsOf(scene, node.character))
-            .some((stand) => stand.value === node.target)) {
+        if (node.do === 'teleport' && key === 'character' && !(node.character && isSpecialPlace(node.target))
+            && !scenesOf(draft).flatMap((scene) => standsOf(draft, scene, node.character))
+                .some((stand) => stand.value === node.target)) {
             // Somebody else is moved: to the first place that is one for them.
-            node.target = firstOf(draft, (scene) => standsOf(scene, node.character));
+            node.target = firstOf(draft, (scene) => standsOf(draft, scene, node.character));
         }
         if (node.do === 'ride' && key === 'object') {
             // Another ride has stops of its own.
