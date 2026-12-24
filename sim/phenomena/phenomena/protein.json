@@ -1,0 +1,57 @@
+{
+  "size": [2.66, 1.56, 0.5],
+  "params": [
+    {"id": "change", "min": 0, "max": 3, "step": 1, "default": 0, "unit": "", "names": 4}
+  ],
+  "outputs": [
+    {"id": "where", "names": 4, "unit": ""},
+    {"id": "doing", "names": 17, "unit": ""},
+    {"id": "bases", "unit": ""},
+    {"id": "open", "unit": ""},
+    {"id": "hybrid", "unit": ""},
+    {"id": "cap", "names": 2, "unit": ""},
+    {"id": "introns", "unit": ""},
+    {"id": "tail", "unit": ""},
+    {"id": "rnatime", "unit": "s"},
+    {"id": "psite", "names": 15, "unit": ""},
+    {"id": "asite", "names": 15, "unit": ""},
+    {"id": "chain", "unit": ""},
+    {"id": "chaintime", "unit": "s"}
+  ],
+  "moments": ["promoter", "opens", "starts", "cap", "copying", "intron1", "intron2", "tail", "pore",
+    "scan", "joined", "changed", "bond", "step", "stop", "free"],
+  "words": ["gap"],
+  "layers": [
+    {"id": "gene"},
+    {"id": "dna"},
+    {"id": "enzymes"},
+    {"id": "rna"},
+    {"id": "cell"},
+    {"id": "ribosome"},
+    {"id": "trna"},
+    {"id": "chain"}
+  ],
+  "parts": [
+    {"id": "gene", "layer": "gene"},
+    {"id": "coding", "layer": "dna"},
+    {"id": "template", "layer": "dna"},
+    {"id": "polymerase", "layer": "enzymes"},
+    {"id": "factors", "layer": "enzymes"},
+    {"id": "spliceosome", "layer": "enzymes"},
+    {"id": "prerna", "layer": "rna"},
+    {"id": "cap", "layer": "rna"},
+    {"id": "introns", "layer": "rna"},
+    {"id": "mrna", "layer": "rna"},
+    {"id": "changed", "layer": "rna"},
+    {"id": "nucleus", "layer": "cell"},
+    {"id": "envelope", "layer": "cell", "minor": true},
+    {"id": "pore", "layer": "cell"},
+    {"id": "cytoplasm", "layer": "cell"},
+    {"id": "small", "layer": "ribosome"},
+    {"id": "large", "layer": "ribosome"},
+    {"id": "reader", "layer": "ribosome"},
+    {"id": "trna", "layer": "trna"},
+    {"id": "factor", "layer": "trna"},
+    {"id": "chain", "layer": "chain"}
+  ]
+}
