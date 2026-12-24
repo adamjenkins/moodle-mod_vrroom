@@ -135,8 +135,8 @@ export const labels = (THREE, texts, size, colours = []) => {
  * @param {Object} how.up The same for the axis upward.
  * @param {number} [how.large] How much larger than usual it is written.
  * @param {boolean} [how.axes] false: only the board, for a plan.
- * @param {Array} [how.notes] [[across, up, text, most], ...] written at places of the diagram, in shares of the axes; most:
- *     how long it may be.
+ * @param {Array} [how.notes] [[across, up, text, most, size], ...] written at places of the diagram, in shares of the axes; most:
+ *     how long it may be; size: how high the writing is (m).
  * @returns {Object} {group, spot(across, up), curve(points, thick), live(count, colour, thick), only(key, points), dot(across,
  * up), dispose()}
  */
@@ -161,7 +161,8 @@ export const createDiagram = (THREE, kit, {wide, tall, across, up, notes = [], l
         ...(up.word ? [{text: up.word, at: [left - 0.068 * large, bottom + tall / 2], size: 0.026 * large, up: true}] : []),
         ...(across.marks || []).map(([a, text]) => ({text, at: [left + a * wide, bottom - 0.023 * large], size: 0.021 * large})),
         ...(up.marks || []).map(([b, text]) => ({text, at: [left - 0.026 * large, bottom + b * tall], size: 0.021 * large})),
-        ...notes.map(([a, b, text, most]) => ({text, at: [left + a * wide, bottom + b * tall], size: 0.024, most: most * wide})),
+        ...notes.map(([a, b, text, most, size = 0.024]) => ({text, at: [left + a * wide, bottom + b * tall], size,
+            most: most * wide})),
     ]);
     if (written) {
         written.position.z = 0.004;

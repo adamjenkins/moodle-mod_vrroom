@@ -115,6 +115,8 @@ const ITEM_CARD_TIME = 4000;
 const REFRESH = 250;
 /** @var {number} How near (m) a visitor must be for Enter to talk. */
 const TALK = 2.2;
+/** @var {number} How far off and down (m) one waits who walks with the visitor and has no place at their side yet. */
+const AFAR = 500;
 /** @var {number} How far (m) a visitor may walk before the bubble closes. */
 const AWAY = 4.5;
 /** @var {number} A click talks from this near (m), else the visitor walks up first. Less than AWAY, or it would close at once. */
@@ -5823,7 +5825,9 @@ export const createCharacters = (THREE, env) => {
         moveTo(person, sentTo(person, wanted.places));
         if (person.along) {
             person.along.walker.start();
-            person.at = feet().slice();
+            // Far off and below, where nobody sees them or talks to them, until there is a place at the visitor's side.
+            const [x, y, z] = feet();
+            person.at = [x + AFAR, y - AFAR, z];
         }
     };
 

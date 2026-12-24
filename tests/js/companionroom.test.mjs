@@ -54,7 +54,7 @@ const pageOf = (more = {}, rooms = ROOMS()) => {
     document.activeElement = null;
     const camera = new THREE.PerspectiveCamera(70, 4 / 3);
     const stage = new El('div');
-    const page = {said: [], told: [], groups: {}, feet: [0, 0, 0], now: 1000, places: {}, looks: {}};
+    const page = {said: [], told: [], groups: {}, feet: [0, 0, 0], now: 1000, places: {}, looks: {}, heads: {}};
     const look = () => {
         camera.position.set(page.feet[0], 1.6, page.feet[2]);
         camera.updateMatrixWorld();
@@ -63,7 +63,7 @@ const pageOf = (more = {}, rooms = ROOMS()) => {
         announce: (text) => page.said.push(text), record: () => undefined, isXr: () => false, onPosts: () => undefined,
         rooms: () => rooms, onTalk: (id, on) => page.told.push([id, on]),
         loadModel: () => Promise.resolve({createAvatar: (three, looks, {seed}) => ({group: (page.groups[seed] = new THREE.Group()),
-            setPose: () => undefined, update: () => undefined, lookAt: (at) => (page.looks[seed] = at), dispose: () => undefined})}),
+            setPose: ({h}) => (page.heads[seed] = h), update: () => undefined, lookAt: (at) => (page.looks[seed] = at), dispose: () => undefined})}),
         ...more});
     page.c = c;
     page.enter = async(id, at = [0, 0, 0]) => {
@@ -142,6 +142,25 @@ test('one who walks along from the start is at the visitor\'s side as the first 
     const page = pageOf({}, rooms);
     await page.enter('road', [20, 0, 20]);
     assert.ok(page.gap('harrand') < 2.5, page.gap('harrand'));
+});
+
+test('until there is a place at the visitor\'s side they are not to be seen nor talked to, rather than where the visitor stands', async() => {
+    let ready = false;
+    const rooms = ROOMS();
+    rooms[0].characters[1].routine = {kind: 'companion'};
+    // The ways of a room are worked out in its first seconds.
+    const page = pageOf({canStand: () => ready}, rooms);
+    await page.enter('road', [20, 0, 20]);
+    page.walk(2);
+    assert.ok(page.heads.harrand[1] < -100, `drawn at ${page.heads.harrand}`);
+    page.c.activate();
+    assert.equal(page.talking(), '');
+    ready = true;
+    page.walk(0.5);
+    assert.ok(page.gap('harrand') < 2.5 && page.groups.harrand.visible);
+    assert.ok(Math.abs(page.heads.harrand[1] - 1.5) < 1, `drawn at ${page.heads.harrand}`);
+    page.c.activate();
+    assert.equal(page.talking(), 'Harrand');
 });
 
 test('they are in nobody\'s way, turn to the visitor who talks to them, and stand by while the visitor talks to somebody else', async() => {

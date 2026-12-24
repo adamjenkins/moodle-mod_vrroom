@@ -918,3 +918,118 @@ test('the picture: the blue sheet behind the cut never comes in front of a cut f
         });
     }));
 });
+
+/** The words a visitor reads, and a page that notes what is written (letters 0.57 of their height wide, as in system fonts). */
+const ENGLISH = readFileSync(new URL('../../sim/phenomena/lang/en/vrroomsim_phenomena.php', import.meta.url), 'utf8');
+const said = (kind) => Object.fromEntries([...ENGLISH.matchAll(new RegExp(`\\['${kind}_breathing_(\\w+)'\\] = '(.*)';`, 'g'))]
+    .map((m) => [m[1], m[2]]));
+const writing = async(run) => {
+    const make = globalThis.document?.createElement;
+    const had = !!globalThis.document;
+    const notes = [];
+    const pen = () => {
+        const g = {font: '', roundRect() {}, fillRect() {}, beginPath() {}, fill() {}, save() {}, restore() {}, translate() {},
+            rotate() {}, setTransform() {}, scale() {},
+            measureText: (text) => ({width: text.length * 0.57 * Number(g.font.match(/(\d+)px/)[1])}),
+            fillText: (text) => notes.push({text, high: Number(g.font.match(/(\d+)px/)[1])})};
+        return g;
+    };
+    globalThis.document = globalThis.document || {};
+    globalThis.document.createElement = (tag) => (tag === 'canvas' ? {getContext: pen} : make?.call(globalThis.document, tag));
+    try {
+        return {made: await run(), notes};
+    } finally {
+        if (had) {
+            globalThis.document.createElement = make;
+        } else {
+            delete globalThis.document;
+        }
+    }
+};
+
+test('the names cover neither the graphs nor the close-up, nor each other, from 2.5 m, in front and 30 degrees aside', async() => {
+    const {THREE, parent, scene, kit} = picture;
+    const {made: tags} = await writing(() => kit.tags(parent, scene.nodes, scene.tags, said('part')));
+    // As at first: without the front of the chest.
+    const front = ['front', 'lungfront', 'heart'].map((id) => scene.nodes[id]);
+    front.forEach((node) => {
+        node.visible = false;
+    });
+    [0, 1].forEach((depth) => [-30, 0, 30].forEach((aside) => {
+        picture.at(when(0.4, {depth}), {depth});
+        const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.01, 50);
+        camera.position.set(2.5 * Math.sin(aside * Math.PI / 180), 1.6, 2.5 * Math.cos(aside * Math.PI / 180));
+        camera.lookAt(0, 1, 0);
+        camera.updateMatrixWorld(true);
+        // Twice: how large a name is written goes by which others are shown.
+        tags.show(true, {eye: camera.position});
+        tags.show(true, {eye: camera.position});
+        const plates = [];
+        parent.traverseVisible((o) => o.isSprite && plates.push(o));
+        assert.ok(plates.length > 8, `${plates.length} names are shown`);
+        const seen = (v) => v.clone().applyMatrix4(camera.matrixWorldInverse);
+        const boxes = plates.map((plate) => {
+            const at = seen(plate.getWorldPosition(new THREE.Vector3()));
+            return {x: at.x / -at.z, y: at.y / -at.z, w: plate.scale.x / 2 / -at.z, h: plate.scale.y / 2 / -at.z,
+                name: plate.position.toArray().map((v) => v.toFixed(2)).join(' ')};
+        });
+        boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => assert.ok(Math.abs(a.x - b.x) > a.w + b.w - 0.002
+            || Math.abs(a.y - b.y) > a.h + b.h - 0.002, `the names at ${a.name} and ${b.name} from ${aside} degrees`)));
+        // The upper graph hides nothing of the lower one: a corner of that is never behind it.
+        const upper = new THREE.Box3().setFromObject(scene.nodes.volumegraph);
+        const lower = new THREE.Box3().setFromObject(scene.nodes.pressuregraph);
+        const [bottom, top] = [new THREE.Vector3(0.5, upper.min.y, upper.max.z), new THREE.Vector3(0.5, lower.max.y, lower.min.z)]
+            .map(seen);
+        assert.ok(top.y / -top.z < bottom.y / -bottom.z + 0.012, `the graphs one before the other from ${aside} degrees`);
+        ['alveoli', 'capillary', 'volumegraph', 'pressuregraph'].forEach((id) => scene.nodes[id].traverseVisible((mesh) => {
+            // (The thread from the lung to the close-up may pass behind a name.)
+            if (!mesh.isMesh || (id === 'alveoli' && mesh.userData.plain)) {
+                return;
+            }
+            const {index, attributes: {position: p}} = mesh.geometry;
+            const corner = (i) => {
+                const v = seen(mesh.localToWorld(new THREE.Vector3().fromBufferAttribute(p, i)));
+                return [v.x / -v.z, v.y / -v.z];
+            };
+            const spots = Array.from({length: p.count}, (_, i) => corner(i));
+            const cover = boxes.find((b) => {
+                const inside = ([x, y]) => Math.abs(x - b.x) < b.w && Math.abs(y - b.y) < b.h;
+                if (spots.some(inside)) {
+                    return true;
+                }
+                // Large faces have few corners: points across each.
+                for (let i = 0; index && i < index.count; i += 3) {
+                    const [o, q, r] = [0, 1, 2].map((k) => spots[index.getX(i + k)]);
+                    if (Math.hypot(q[0] - o[0], q[1] - o[1]) + Math.hypot(r[0] - o[0], r[1] - o[1]) > 0.04) {
+                        for (let u = 0; u <= 12; u++) {
+                            for (let w = 0; w <= 12 - u; w++) {
+                                if (inside([0, 1].map((k) => o[k] + (q[k] - o[k]) * u / 12 + (r[k] - o[k]) * w / 12))) {
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+                }
+                return false;
+            });
+            assert.ok(!cover, `the name at ${cover?.name} covers the ${id} from ${aside} degrees`);
+        }));
+    }));
+    front.forEach((node) => {
+        node.visible = true;
+    });
+    tags.dispose();
+});
+
+test('what stands at the axes of the graphs can be read from the ring on the floor', async() => {
+    const words = said('word');
+    const {notes} = await writing(() => built('breathing').then(async({THREE, kit}) => {
+        const {create} = await import('../../sim/phenomena/amd/src/breathing/scene.js');
+        return create(THREE, {parent: new THREE.Group(), kit, words});
+    }));
+    // From 2.05 m, eyes at 1.6 m, on a screen 720 points high that shows 60 to 70 degrees: 10 points are 3.6 cm.
+    ['breath', 'volume', 'pressure', 'alveoli', 'around'].forEach((id) => {
+        const sizes = notes.filter(({text}) => text === words[id]).map(({high}) => high / 1600);
+        assert.ok(sizes.length > 0 && Math.min(...sizes) >= 0.034, `${words[id]}: ${sizes.map((x) => (x * 100).toFixed(1))} cm`);
+    });
+});
