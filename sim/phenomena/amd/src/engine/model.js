@@ -16,8 +16,8 @@
 /**
  * The numbers of a four-cylinder four-stroke petrol engine (dev-docs phenomena/facts/01-inline-four-engine.md: the F numbers).
  *
- * A cycle is two turns of the crankshaft. It begins with cylinder 1 at the top, at the start of its power stroke. Lengths are in mm,
- * angles in degrees of the crankshaft.
+ * A cycle is two turns of the crankshaft. It begins with cylinder 1 at the top, at the start of its power stroke. Lengths are in
+ * mm, angles in degrees of the crankshaft.
  *
  * @module     vrroomsim_phenomena/engine/model
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -87,6 +87,15 @@ export const lift = (which, a) => {
 };
 
 /**
+ * Whether a valve is open: from the angle at which it begins to.
+ *
+ * @param {string} which intake or exhaust.
+ * @param {number} a The cylinder's own angle.
+ * @returns {boolean}
+ */
+const isOpen = (which, a) => a >= VALVES[which].opens && a < VALVES[which].closes;
+
+/**
  * A cam's outline, for a flat follower: where its edge pushes the valve so far as lift() says, whichever way it is turned.
  *
  * @param {string} which intake or exhaust.
@@ -109,13 +118,28 @@ export const camOutline = (which, base, steps = 72) => {
     });
 };
 
-/** Cycles a second here: the engine's own (two turns each), slowed down. */
+/**
+ * Cycles a second here: the engine's own (two turns each), slowed down.
+ *
+ * @param {Object} v The settings.
+ * @returns {number}
+ */
 export const rate = (v) => v.speed / 60 / 2 / SLOWER;
 
-/** Seconds a cycle takes in reality. */
+/**
+ * Seconds a cycle takes in reality.
+ *
+ * @param {Object} v The settings.
+ * @returns {number}
+ */
 export const real = (v) => 120 / v.speed;
 
-/** The moments of the cylinder one follows. */
+/**
+ * The moments of the cylinder one follows.
+ *
+ * @param {Object} v The settings.
+ * @returns {Object} {id: share of the cycle}
+ */
 export const moments = (v) => {
     const at = (a) => within(a + BEHIND[v.cylinder - 1]) / CYCLE;
     return Object.assign({burn: at(0)}, v.advance === BEST ? {pressure: at(15)} : {}, {
@@ -128,7 +152,7 @@ export const moments = (v) => {
  * Where everything is.
  *
  * @param {number} turn Cycles gone by.
- * @param {Object} v
+ * @param {Object} v The settings.
  * @returns {Object} {angle, cam (degrees), cylinders: [{angle (its own), stroke (0 power, 1 exhaust, 2 intake, 3 compression),
  *     down (mm below the top), intake, exhaust (mm open), spark, flame (0 to 1 while it crosses the chamber, else 0),
  *     burnt (whether the gas is burnt)}]}
@@ -151,10 +175,16 @@ export const state = (turn, v) => {
     };
 };
 
-/** What the readouts say. */
+/**
+ * What the readouts say.
+ *
+ * @param {Object} s One of state().
+ * @param {Object} v The settings.
+ * @returns {Object}
+ */
 export const measure = (s, v) => {
     const one = s.cylinders[v.cylinder - 1];
     return Object.assign({angle: Math.round(s.angle) % CYCLE, piston: round(one.down, 10),
-        intake: one.intake > 0 ? 1 : 0, exhaust: one.exhaust > 0 ? 1 : 0},
+        intake: isOpen('intake', one.angle) ? 1 : 0, exhaust: isOpen('exhaust', one.angle) ? 1 : 0},
     Object.fromEntries(s.cylinders.map((c, i) => [`stroke${i + 1}`, c.stroke])));
 };

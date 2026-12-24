@@ -1,5 +1,5 @@
 {
-  "size": [1.26, 1.32, 0.66],
+  "size": [1.26, 1.36, 0.66],
   "params": [
     {"id": "speed", "min": 600, "max": 6000, "step": 100, "default": 1500, "unit": "rpm"},
     {"id": "advance", "min": 10, "max": 50, "step": 5, "default": 30, "unit": "°"},

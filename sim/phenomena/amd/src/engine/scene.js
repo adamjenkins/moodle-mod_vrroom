@@ -59,7 +59,7 @@ const HALF = 183;
 /** @var {number} The belt's wheel on the crankshaft; those on the camshafts are twice as large, so that they turn half as fast. */
 const WHEEL = 25;
 
-const COLOURS = {block: 0x8d98a5, head: 0xa9b2bc, steel: 0xc9d0d6, crank: 0x6f7a86, piston: 0xdfe3e6, intake: 0x3f8fd0,
+const COLOURS = {block: 0x8d98a5, head: 0xa9b2bc, rod: 0xe0c27a, crank: 0x6f7a86, piston: 0xdfe3e6, intake: 0x3f8fd0,
     exhaust: 0xa8704a, plug: 0xf1efe8, spark: 0xfff6c0, belt: 0x23272c, tooth: 0xffc94d, fresh: 0x3d9be0, fire: 0xff7a1a,
     burnt: 0x77706a};
 
@@ -99,7 +99,12 @@ const round = (points) => {
     return half(sorted).concat(half(sorted.reverse()));
 };
 
-/** The block with its four bores, open below, and the head with a dome over each. */
+/**
+ * The block with its four bores, open below, and the head with a dome over each.
+ *
+ * @param {Object} shape The kit's shapes.
+ * @returns {Object} {block, head}: shapes
+ */
 const casing = (shape) => {
     const flat = [Math.PI / 2, 0, 0];
     const outline = [[-HALF, -58], [HALF, -58], [HALF, 58], [-HALF, 58]];
@@ -124,7 +129,12 @@ const casing = (shape) => {
     };
 };
 
-/** The crankshaft: outer pins up, inner pins down (F6), a weight opposite each; the belt's wheel in front, the flywheel behind. */
+/**
+ * The crankshaft: outer pins up, inner pins down (F6), a weight opposite each; the belt's wheel in front, the flywheel behind.
+ *
+ * @param {Object} shape The kit's shapes.
+ * @returns {Object[]} Shapes
+ */
 const crankshaft = (shape) => {
     const list = [];
     const main = [-HALF - 24, ...ACROSS.flatMap((x) => [x - 24, x + 24]), HALF + 8];
@@ -143,14 +153,23 @@ const crankshaft = (shape) => {
     return list;
 };
 
-/** How far a lobe's nose is turned from upright when the cycle begins, for the valve of a cylinder. */
+/**
+ * How far a lobe's nose is turned from upright when the cycle begins, for the valve of a cylinder.
+ *
+ * @param {string} which intake or exhaust.
+ * @param {number} behind How far the cylinder's cycle is behind the first one's (degrees).
+ * @param {number} middle Where in the cylinder's cycle the valve is open widest (degrees).
+ * @returns {number}
+ */
 const nose = (which, behind, middle) => Math.PI + SIDE[which] * VALVE.lean - (behind + middle) / 2 * RAD;
 
 /**
  * Build it.
  *
  * @param {Object} THREE three.js namespace.
- * @param {Object} options {parent, kit}
+ * @param {Object} options
+ * @param {Object} options.parent The exhibit's frame.
+ * @param {Object} options.kit The toolbox (kit.js).
  * @returns {Object} {nodes, tags, moving (what a test looks at), draw(state), dispose()}
  */
 export const create = (THREE, {parent, kit}) => {
@@ -170,7 +189,7 @@ export const create = (THREE, {parent, kit}) => {
         ...[14, 20, 26].flatMap((y) => [[edge, y], [edge - 2.5, y], [edge - 2.5, y + 2], [edge, y + 2]]),
         [edge, PISTON.crown], [0, PISTON.crown]], null, null, {sharp: true});
     const beam = kit.piece([shape.pipe(21, 29, 22, null, LYING), shape.pipe(9, 15, 22, [0, SIZE.rod, 0], LYING),
-        shape.box(12, SIZE.rod - 41, 20, [0, (SIZE.rod + 14) / 2, 0])], metal(COLOURS.steel));
+        shape.box(12, SIZE.rod - 41, 20, [0, (SIZE.rod + 14) / 2, 0])], metal(COLOURS.rod));
     // The gas: from the piston's crown to the dome. Its lower end goes down with the piston (a key shape).
     const inside = SIZE.bore / 2 - 1;
     const body = shape.lathe([[0, 0], [inside, 0], ...Array.from({length: 9}, (_, i) => {
@@ -210,8 +229,9 @@ export const create = (THREE, {parent, kit}) => {
         const group = nodes[`${which}valves`] = new THREE.Group();
         group.position.y = middle;
         group.rotation.x = lean;
-        const one = shape.lathe([[0, -2], [r, -2], [r, 0], [4, 9], [3, 12], [3, CAM.far - CAM.base - 6], [11, CAM.far - CAM.base - 6],
-            [11, CAM.far - CAM.base], [0, CAM.far - CAM.base]], null, null, {sharp: true, sides: 24});
+        const top = CAM.far - CAM.base;
+        const one = shape.lathe([[0, -2], [r, -2], [r, 0], [4, 9], [3, 12], [3, top - 6], [11, top - 6], [11, top], [0, top]],
+        null, null, {sharp: true, sides: 24});
         valves[which] = kit.swarm(8, one, metal(COLOURS[which]));
         group.add(valves[which]);
         const shaft = nodes[`${which}cam`] = new THREE.Group();
@@ -271,12 +291,14 @@ export const create = (THREE, {parent, kit}) => {
         nodes,
 
         tags: {
-            block: {at: [0.4, high(-60), 0.34], to: [100, -60, 82]}, head: {at: [0.66, high(DECK + 40), 0.1], to: [HALF, DECK + 40, 0]},
+            block: {at: [0.66, high(-70), 0.1], to: [HALF, -70, -20]},
+            head: {at: [0.66, high(DECK + 40), 0.1], to: [HALF, DECK + 40, 0]},
             crankshaft: {at: [-0.36, high(-60), 0.34], to: [-90, 0, 24]}, rods: {at: [0.66, high(70), 0.2], to: [135, 70, 10]},
-            piston1: {at: [-0.66, high(150), 0.2], to: [-39, 10, 0]}, belt: {at: [-0.66, high(70), 0], to: [-HALF - 14, 100, 50]},
+            piston1: {at: [-0.74, high(150), 0.2], to: [-39, 10, 0]}, belt: {at: [-0.74, high(70), 0], to: [-HALF - 14, 100, 50]},
             intakecam: {at: [-0.3, high(388), 0.2], to: [-90, 11, 0]}, exhaustcam: {at: [0.25, high(388), -0.2], to: [90, 11, 0]},
             intakevalves: {at: [0.66, high(DECK + 85), 0.24], to: [135 + VALVE.beside, seat + 60, 0]},
-            plugs: {at: [0, high(405), 0], to: [-45, DECK + 75, 0]},
+            plugs: {at: [0, high(396), 0], to: [-45, DECK + 75, 0]},
+            exhaustvalves: {at: [-0.76, high(DECK + 60), -0.1], to: [-135 - VALVE.beside, seat + 60, 0]},
         },
 
         moving: {

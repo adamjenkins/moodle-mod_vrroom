@@ -73,6 +73,7 @@ import {createTextScreens, screenMaterial, screensOf} from 'vrroomruntime_builti
 import {createFadeVeil} from 'vrroomruntime_builtin/fadeveil';
 import {createExhibits, insideSceneId, insideEventId} from 'vrroomruntime_builtin/exhibit';
 import {createInside} from 'vrroomruntime_builtin/exhibitinside';
+import {isShown} from 'vrroomruntime_builtin/exhibittools';
 import {createLeadFollow} from 'vrroomruntime_builtin/lead';
 import {waysOf} from 'vrroomruntime_builtin/onfoot';
 import {leastSize, nearSmall} from 'vrroomruntime_builtin/leastsize';
@@ -1200,16 +1201,6 @@ const run = (p) => { // eslint-disable-line complexity
 
     // Picking with the mouse or a tap.
     const raycaster = new THREE.Raycaster();
-    const isShown = (object) => {
-        let o = object;
-        while (o) {
-            if (o.visible === false) {
-                return false;
-            }
-            o = o.parent;
-        }
-        return true;
-    };
     /**
      * Where the middle of the view meets the room or a thing in it (the pointer's point), in room coordinates.
      *

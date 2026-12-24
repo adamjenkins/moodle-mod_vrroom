@@ -210,6 +210,7 @@ export const createRest = (THREE, parent, stage) => {
     let work = null;
     const wake = () => {
         stage.visible = true;
+        stage.userData.vrroomResting = false;
         work = null;
         if (group) {
             parent.remove(group);
@@ -244,6 +245,7 @@ export const createRest = (THREE, parent, stage) => {
                     });
                     parent.add(group);
                     stage.visible = false;
+                    stage.userData.vrroomResting = true;
                     return;
                 }
             } while (clock() < until);

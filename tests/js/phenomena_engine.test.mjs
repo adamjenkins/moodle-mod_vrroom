@@ -108,6 +108,18 @@ test('the moments are those of the cylinder one follows, and the highest pressur
     assert.deepEqual(deg({cylinder: 4}).closed, 220);
 });
 
+test('at each moment the readouts say what its name says', () => {
+    const said = (id) => {
+        const v = start;
+        return model.measure(model.state(model.moments(v)[id], v), v);
+    };
+    assert.deepEqual([said('blowdown').exhaust, said('blowdown').intake], [1, 0]);
+    assert.deepEqual([said('overlap').exhaust, said('overlap').intake], [1, 1]);
+    assert.deepEqual([said('closed').exhaust, said('closed').intake], [0, 0]);
+    assert.deepEqual([said('burn').stroke1, said('burn').piston], [0, 0]);
+    assert.equal(said('bottom').piston, 83.6);
+});
+
 test('the picture: the pins, rods, pistons, cams and valves meet, and turn clockwise seen from the front', async() => {
     const one = await built('engine');
     const {SCALE, ACROSS, HIGH} = await import('../../sim/phenomena/amd/src/engine/scene.js');

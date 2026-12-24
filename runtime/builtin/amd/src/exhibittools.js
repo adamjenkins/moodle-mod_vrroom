@@ -49,16 +49,29 @@ export const ease = (t) => {
 };
 
 /**
+ * Whether an object and all it hangs on is shown. What rests (vrroomResting: a copy is drawn in its place) counts as shown.
+ *
+ * @param {Object} object
+ * @returns {boolean}
+ */
+export const isShown = (object) => {
+    for (let o = object; o; o = o.parent) {
+        if (o.visible === false && !o.userData.vrroomResting) {
+            return false;
+        }
+    }
+    return true;
+};
+
+/**
  * Whether one sees what a ray has met: it and all it hangs on are shown, and it is not cut away there.
  *
  * @param {Object} hit A raycaster's hit.
  * @returns {boolean}
  */
 export const isMet = (hit) => {
-    for (let o = hit.object; o; o = o.parent) {
-        if (!o.visible) {
-            return false;
-        }
+    if (!isShown(hit.object)) {
+        return false;
     }
     return ![].concat(hit.object.material || []).some((m) => (m.clippingPlanes || [])
         .some((plane) => plane.distanceToPoint(hit.point) < -1e-4));
