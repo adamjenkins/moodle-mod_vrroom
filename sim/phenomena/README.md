@@ -6,7 +6,7 @@ Exhibits one can stop, slow down and open. Each phenomenon has a description (`p
 - `model.js` exports `PARAMS`, `rate(v)` (cycles a second), `moments(v)` (`{id: share of the cycle}`), `state(turn, v)`,
   `measure(state, v)`, and optionally `real(v)` (how many seconds a cycle takes in reality), `limit(next, before, how)` and
   `rebase(turn, before, next)`.
-- `scene.js` exports `create(THREE, {parent, kit})`, which returns (or promises) `{nodes, tags, draw(state, v, how), handles,
+- `scene.js` exports `create(THREE, {parent, kit, words})`, which returns (or promises) `{nodes, tags, draw(state, v, how), handles,
   dispose()}`.
 - `measure()` may give `null` for an output with `"optional": true` in the description: there is no such value now. The readout
   says "None".

@@ -57,7 +57,10 @@ const room = (how) => {
         stations.update(1, []);
         return scene3.getObjectByName('vrroom-outline').children.length;
     };
-    return {point: (id) => {
+    return {items, scene3, shown: () => {
+        stations.update(1, []);
+        return scene3.getObjectByName('vrroom-outline').children.filter((o) => o.visible).length;
+    }, point: (id) => {
         at = id ? {id, kind: 'exhibit'} : null;
         listeners.pointermove({pointerType: 'mouse', clientX: 50, clientY: 50});
         return rims();
@@ -74,6 +77,22 @@ test('a machine within reach of the mouse has no rim, a vase has', () => {
     assert.equal(point('vase'), 1);
     assert.equal(point('machine'), 0);
     assert.equal(point(null), 0);
+});
+
+test('what is cut open or see-through has no rim: one would look into it, and see only the rim', () => {
+    const {point, items, shown} = room({reachable: () => false});
+    const mesh = items.get('vase').group.children[0];
+    point('vase');
+    assert.equal(shown(), 1);
+    mesh.material.clippingPlanes = [new THREE.Plane()];
+    assert.equal(shown(), 0);
+    mesh.material.clippingPlanes = null;
+    mesh.userData.vrroomXray = true;
+    assert.equal(shown(), 0);
+    mesh.userData.vrroomXray = false;
+    assert.equal(shown(), 1);
+    items.get('vase').group.remove(mesh);
+    assert.equal(shown(), 0, 'it is gone from the room');
 });
 
 test('a finger, too, sees the grips only', () => {

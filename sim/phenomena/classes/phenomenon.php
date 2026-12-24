@@ -71,7 +71,7 @@ final class phenomenon implements builtin_exhibit, module {
     /**
      * A string of this phenomenon.
      *
-     * @param string $what param, output, moment, part, parttext or layer.
+     * @param string $what param, output, moment, part, parttext, layer or word.
      * @param string $id Which one.
      * @return string
      */
@@ -160,11 +160,12 @@ final class phenomenon implements builtin_exhibit, module {
     /**
      * The phenomenon as an exhibit: all drawn by its own files, its foot's middle at the exhibit's place, its front to +z.
      *
-     * @return array {size, box, readouts, title, summary, about, layers, parts, cut, moments}
+     * @return array {size, box, readouts, title, summary, about, layers, parts, words, cut, moments}
      */
     public function exhibit(): array {
         [$w, $h, $d] = $this->data['size'];
         $cut = $this->data['cut'] ?? null;
+        $words = $this->data['words'] ?? [];
         return [
             'size' => [$w, $h, $d],
             'box' => ['centre' => [0.0, $h / 2, 0.0], 'size' => [$w, $h, $d]],
@@ -179,6 +180,8 @@ final class phenomenon implements builtin_exhibit, module {
                 'xray' => !empty($l['xray']), 'default' => $l['default'] ?? true], $this->data['layers'] ?? []),
             'parts' => array_map(fn($p) => ['node' => $p['id'], 'title' => $this->text('part', $p['id']),
                 'text' => $this->text('parttext', $p['id']), 'layer' => $p['layer'] ?? null], $this->data['parts'] ?? []),
+            // What the picture itself has written on it (a diagram's axes).
+            'words' => array_combine($words, array_map(fn($id) => $this->text('word', $id), $words)),
             'cut' => $cut ? ['planes' => [['axis' => $cut['axis'], 'min' => (float)$cut['min'], 'max' => (float)$cut['max']]],
                 'keep' => $cut['keep'] ?? [], 'cap' => $cut['cap'] ?? '#c0392b'] : null,
             'moments' => array_map(

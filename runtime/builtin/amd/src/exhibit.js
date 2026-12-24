@@ -680,7 +680,8 @@ export const createExhibits = (THREE, env) => {
             x.sim = {module: module, parent: parent,
                 run: module.create(THREE, {box: sim.box, seed: module.hashSeed(x.id), parent: parent,
                     timezone: timezone, variant: sim.variant,
-                    title: x.ex.title, titles: Object.fromEntries(x.parts.map((p) => [p.node, p.title || p.node])),
+                    title: x.ex.title, words: x.ex.words || {},
+                    titles: Object.fromEntries(x.parts.map((p) => [p.node, p.title || p.node])),
                     ready: (nodes) => {
                         // A module of several machines has loaded this one: it can be drawn now.
                         adopt(x, nodes);

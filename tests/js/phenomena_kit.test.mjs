@@ -43,7 +43,8 @@ const model = {
     state: (turn, v) => ({angle: turn % 1 * 360, pace: v.pace}),
     measure: (s) => ({angle: Math.round(s.angle * 10) / 10, height: s.pace === 3 ? null : 2}),
 };
-const scene = {create: (T, {parent, kit}) => {
+const scene = {create: (T, {parent, kit, words}) => {
+    scene.words = words;
     const shell = kit.mesh(kit.shape.box(1, 1, 1), kit.paint(0x888888));
     const disc = kit.mesh(kit.shape.rod(0.2, 0.1), kit.paint(0xcc3333));
     const arrow = kit.mesh(kit.shape.box(0.1, 0.1, 0.1), kit.paint(0x33cc33));
@@ -112,7 +113,7 @@ const REGIONS = ['title', 'body', 'time', 'scrub', 'readouts', 'speed', 'simlist
     'insidecount', 'insidebox', 'following', 'followbox', 'follow', 'explodebox', 'explode', 'cuton', 'cutat', 'cut',
     'cardtitle', 'cardtext'];
 
-const EXHIBIT = {title: 'Wheel', about: 'Made up.', size: [1, 1, 1], builtin: 'phenomena', variant: 'wheel',
+const EXHIBIT = {title: 'Wheel', words: {axis: 'Angle'}, about: 'Made up.', size: [1, 1, 1], builtin: 'phenomena', variant: 'wheel',
     layers: [{id: 'case', title: 'Case', xray: true, default: true}, {id: 'works', title: 'Works', xray: false, default: true}],
     parts: [{node: 'shell', title: 'Shell', text: '', layer: 'case'}, {node: 'disc', title: 'Disc', text: '', layer: 'works'}],
     cut: {planes: [{axis: 'z', min: -0.5, max: 0.5}], keep: ['disc'], cap: '#c0392b'},
@@ -169,6 +170,7 @@ const room = async(env = {}) => {
 test('an exhibit that draws itself is stopped at a moment, has a cutaway, and sees through a layer', async() => {
     const r = await room();
     const {shell, disc, arrow} = scene.last;
+    assert.deepEqual(scene.words, {axis: 'Angle'}, 'what is written in the picture');
     r.press('next');
     assert.equal(scene.angle, 180, 'the next moment');
     await settle();
@@ -216,7 +218,7 @@ test('a part\'s name goes where its place goes, and only while there is somethin
     core.add(iron);
     parent.add(core);
     const places = {core: {at: [1, 0, 0]}};
-    const tags = createKit(THREE).tags(parent, {core}, places, {core: 'Core'});
+    const tags = createKit(THREE).tags(parent, {core}, places, {core: 'Core'}, 0.7);
     globalThis.document.createElement = page;
     const sprite = parent.children[1].children.find((o) => o.isSprite);
     tags.show(true);
@@ -225,7 +227,13 @@ test('a part\'s name goes where its place goes, and only while there is somethin
     iron.visible = false;
     tags.show(true);
     assert.deepEqual([sprite.visible, sprite.position.x], [false, 2]);
+    // Its depth is that of a place so much nearer, and no wall between is looked through.
+    const shader = {vertexShader: THREE.ShaderChunk.sprite_vert};
+    sprite.material.onBeforeCompile(shader);
+    assert.match(shader.vertexShader, /mvPosition\.z \+ 0\.700/);
     tags.dispose();
+    assert.equal(sim.signAt({size: [1, 1, 1]}, {}), 1.2);
+    assert.equal(sim.signAt({size: [1, 1, 1]}, {a: {at: [0, 1.5, 0]}}), 1.7, 'over the names');
 });
 
 test('one points at what one sees: not at what is cut away, hidden or see-through', async() => {
@@ -316,6 +324,14 @@ test('one that nobody is near stands still for a tenth of the cost, and wakes at
     r.exhibits.update();
     assert.ok(!group.children.some((o) => o.name === 'vrroomsim-phenomena-rest') && stage.visible, 'awake');
     assert.ok(Math.abs(scene.angle - last) < 5, 'without a jump');
+    r.press('cut');
+    feet = [0, 0, 6];
+    for (let i = 0; i < 20; i++) {
+        r.exhibits.update();
+    }
+    assert.equal(stage.visible, false);
+    r.exhibits.click({x: 0, y: 0});
+    assert.ok(r.recorded.includes('w-part-shell'), 'at rest it can be pointed at');
     r.exhibits.dispose();
 });
 

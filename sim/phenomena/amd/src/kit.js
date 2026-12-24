@@ -236,9 +236,10 @@ export const createKit = (THREE) => {
      * A name on a small plate that faces whoever looks.
      *
      * @param {string} text
+     * @param {number} [before] How far (m) things that are nearer to the viewer still don't hide it: the exhibit's own parts.
      * @returns {Object|null} THREE.Sprite; null where nothing can be written (a test)
      */
-    const plate = (text) => {
+    const plate = (text, before = 0) => {
         const canvas = typeof document === 'undefined' ? null : document.createElement('canvas');
         const g = canvas && canvas.getContext ? canvas.getContext('2d') : null;
         if (!g) {
@@ -261,6 +262,14 @@ export const createKit = (THREE) => {
         map.colorSpace = THREE.SRGBColorSpace;
         const made = new THREE.Sprite(new THREE.SpriteMaterial({map: map, transparent: true, depthWrite: false}));
         made.scale.set(TAG * canvas.width / canvas.height, TAG, 1);
+        // Drawn where it is, but as near as that; so a wall or somebody in front of the exhibit still hides it.
+        made.material.onBeforeCompile = (shader) => {
+            shader.vertexShader = shader.vertexShader.replace('gl_Position = projectionMatrix * mvPosition;',
+                `gl_Position = projectionMatrix * mvPosition;
+                vec4 nearer = projectionMatrix * vec4(mvPosition.xy, min(mvPosition.z + ${before.toFixed(3)}, -0.15), 1.0);
+                gl_Position.z = nearer.z / nearer.w * gl_Position.w;`);
+        };
+        made.material.customProgramCacheKey = () => `vrroom-plate-${before.toFixed(3)}`;
         // (Sprite.raycast needs a camera, which a headset's ray has not; and a name is not what one points at.)
         made.raycast = () => undefined;
         made.renderOrder = 3;
@@ -279,11 +288,12 @@ export const createKit = (THREE) => {
          * @param {Object} places {part: {at: [x, y, z] (the name's place in the frame), to: [x, y, z] (where the line ends in the
          *     part's own frame; default its origin)}}
          * @param {Object} titles {part: its name}
+         * @param {number} [before] As plate()'s.
          * @returns {Object} {show(on), dispose()}
          */
-        tags(parent, nodes, places, titles) {
+        tags(parent, nodes, places, titles, before) {
             const list = Object.keys(places).filter((id) => nodes[id] && titles[id])
-                .map((id) => ({node: nodes[id], place: places[id], sprite: plate(titles[id])})).filter((t) => t.sprite);
+                .map((id) => ({node: nodes[id], place: places[id], sprite: plate(titles[id], before)})).filter((t) => t.sprite);
             const group = new THREE.Group();
             group.name = 'vrroomsim-phenomena-tags';
             const points = new Float32Array(list.length * 6);
