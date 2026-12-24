@@ -38,7 +38,7 @@
 
 import Log from 'core/log';
 import {getString, getStrings} from 'core/str';
-import {createTools} from 'vrroomruntime_builtin/exhibittools';
+import {createTools, meant} from 'vrroomruntime_builtin/exhibittools';
 import {createStrip} from 'vrroomruntime_builtin/exhibitxr';
 import {createGauges, saidValue, shownValue} from 'vrroomruntime_builtin/exhibitreadouts';
 import {createDrives} from 'vrroomruntime_builtin/drives';
@@ -1092,7 +1092,7 @@ export const createExhibits = (THREE, env) => {
             if (!x.group.visible) {
                 return;
             }
-            const hit = raycaster.intersectObject(x.model, true).find((h) => h.object.visible);
+            const hit = meant(raycaster.intersectObject(x.model, true));
             if (hit && (!best || hit.distance < best.distance)) {
                 let index = -1;
                 for (let o = hit.object; o && o !== x.model && index < 0; o = o.parent) {

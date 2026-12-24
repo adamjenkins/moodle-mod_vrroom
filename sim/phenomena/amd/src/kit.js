@@ -66,6 +66,14 @@ export const join = (THREE, parts) => {
 };
 
 /**
+ * Whether there is something to see in a part: a shown mesh, or a shown line.
+ *
+ * @param {Object} node
+ * @returns {boolean}
+ */
+const isDrawn = (node) => node.visible && ((!!node.isMesh && node.count !== 0) || !!node.isLine || node.children.some(isDrawn));
+
+/**
  * The toolbox.
  *
  * @param {Object} THREE three.js namespace.
@@ -263,7 +271,8 @@ export const createKit = (THREE) => {
         paint, mesh, shape, piece, swarm, arrow, plate,
 
         /**
-         * The parts' names beside them, each with a line to its part. A part's name shows while the part does.
+         * The parts' names beside them, each with a line to its part. A part's name shows while something of the part does; a
+         * place may move (the scene changes its array).
          *
          * @param {Object} parent The exhibit's frame.
          * @param {Object} nodes {part: Object3D}
@@ -298,7 +307,8 @@ export const createKit = (THREE) => {
                     }
                     parent.updateWorldMatrix(true, true);
                     list.forEach((t, i) => {
-                        let seen = true;
+                        let seen = isDrawn(t.node);
+                        t.sprite.position.set(...t.place.at);
                         for (let o = t.node; o && o !== parent; o = o.parent) {
                             seen = seen && o.visible;
                         }

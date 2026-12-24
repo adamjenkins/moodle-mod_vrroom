@@ -41,7 +41,7 @@ const model = {
     // At its fastest it is never seen "down".
     moments: (v) => (v.pace === 4 ? {up: 0} : {up: 0, down: 0.5}),
     state: (turn, v) => ({angle: turn % 1 * 360, pace: v.pace}),
-    measure: (s) => ({angle: Math.round(s.angle * 10) / 10}),
+    measure: (s) => ({angle: Math.round(s.angle * 10) / 10, height: s.pace === 3 ? null : 2}),
 };
 const scene = {create: (T, {parent, kit}) => {
     const shell = kit.mesh(kit.shape.box(1, 1, 1), kit.paint(0x888888));
@@ -69,7 +69,7 @@ test('a phenomenon goes on by its own rate, says how much slower it is, and has 
     assert.deepEqual(wheel.accumulate([0.25], [2], 4), [0.75]);
     assert.deepEqual(wheel.accumulate([0.25], [2], -4), [0], 'never before its beginning');
     // A cycle takes 4 s, and here 8 s.
-    assert.deepEqual(reader.outputs([1.25], [2]), {angle: 90, faster: 0.5, slower: 2});
+    assert.deepEqual(reader.outputs([1.25], [2]), {angle: 90, height: 2, faster: 0.5, slower: 2});
     assert.deepEqual(wheel.at('down', [3.75], [2]), [3.5]);
     assert.deepEqual(wheel.at('down', wheel.at('down', [3.9999999], [2]), [2]), [4.5], 'a turn rounded for sending');
     assert.equal(wheel.at('constructor', [0], [2]), null);
@@ -116,7 +116,8 @@ const EXHIBIT = {title: 'Wheel', about: 'Made up.', size: [1, 1, 1], builtin: 'p
     layers: [{id: 'case', title: 'Case', xray: true, default: true}, {id: 'works', title: 'Works', xray: false, default: true}],
     parts: [{node: 'shell', title: 'Shell', text: '', layer: 'case'}, {node: 'disc', title: 'Disc', text: '', layer: 'works'}],
     cut: {planes: [{axis: 'z', min: -0.5, max: 0.5}], keep: ['disc'], cap: '#c0392b'},
-    readouts: [{id: 'angle', title: 'Angle', source: 'sim', output: 'angle', unit: '°', show: ['card']}],
+    readouts: [{id: 'angle', title: 'Angle', source: 'sim', output: 'angle', unit: '°', show: ['card']},
+        {id: 'height', title: 'Height', source: 'sim', output: 'height', unit: 'm', none: 'None', show: ['card']}],
     time: {clips: [], loop: 3600, unit: '', speeds: [0.5, 1, 2], bysim: true, clock: true,
         markers: [{id: 'up', title: 'Up', t: 0}, {id: 'down', title: 'Down', t: 0}]},
     sim: {module: 'phenomena', variant: 'wheel', available: true, box: {centre: [0, 0.5, 0], size: [1, 1, 1]}, outputs: [],
@@ -205,6 +206,56 @@ test('the cut face follows a shape that moves between key shapes, and stands whe
     assert.ok(many.children[0].isInstancedMesh && many.children[0].instanceMatrix === many.instanceMatrix);
 });
 
+test('a part\'s name goes where its place goes, and only while there is something of the part', () => {
+    const page = globalThis.document.createElement;
+    const pen = new Proxy({}, {get: (t, key) => (key === 'measureText' ? () => ({width: 100}) : () => undefined), set: () => true});
+    globalThis.document.createElement = (tag) => (tag === 'canvas' ? {getContext: () => pen} : page(tag));
+    const parent = new THREE.Group();
+    const core = new THREE.Group();
+    const iron = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+    core.add(iron);
+    parent.add(core);
+    const places = {core: {at: [1, 0, 0]}};
+    const tags = createKit(THREE).tags(parent, {core}, places, {core: 'Core'});
+    globalThis.document.createElement = page;
+    const sprite = parent.children[1].children.find((o) => o.isSprite);
+    tags.show(true);
+    assert.deepEqual([sprite.visible, sprite.position.x], [true, 1]);
+    places.core.at[0] = 2;
+    iron.visible = false;
+    tags.show(true);
+    assert.deepEqual([sprite.visible, sprite.position.x], [false, 2]);
+    tags.dispose();
+});
+
+test('one points at what one sees: not at what is cut away, hidden or see-through', async() => {
+    const r = await room();
+    const {shell} = scene.last;
+    const on = () => {
+        r.exhibits.update();
+        r.recorded.length = 0;
+        r.exhibits.click({x: 0, y: 0});
+        return r.recorded.filter((id) => id.includes('-part-'))[0];
+    };
+    assert.equal(on(), 'w-part-shell');
+    shell.visible = false;
+    assert.equal(on(), 'w-part-disc', 'nobody sees the shell');
+    shell.visible = true;
+    r.exhibits.dispose();
+    const cut = await room();
+    cut.press('cut');
+    cut.recorded.length = 0;
+    cut.exhibits.click({x: 0, y: 0});
+    assert.ok(cut.recorded.includes('w-part-disc'), `cut open: ${cut.recorded}`);
+    cut.exhibits.dispose();
+    const clear = await room();
+    clear.press('xray');
+    clear.recorded.length = 0;
+    clear.exhibits.click({x: 0, y: 0});
+    assert.ok(clear.recorded.includes('w-part-disc'), `see-through: ${clear.recorded}`);
+    clear.exhibits.dispose();
+});
+
 test('only the moments there are with its settings are offered', async() => {
     const r = await room();
     r.exhibits.clickItem('w');
@@ -219,6 +270,20 @@ test('only the moments there are with its settings are offered', async() => {
     assert.deepEqual(offered(), ['Up']);
     r.press('next');
     assert.equal(scene.angle, 0, 'the next moment is the only one');
+    r.exhibits.dispose();
+});
+
+test('a readout that has no value with some settings says so in a word, without a unit', async() => {
+    const r = await room();
+    r.exhibits.clickItem('w');
+    const line = () => r.panel.querySelectorAll('button[data-readout="height"]').map((b) => b.textContent);
+    r.exhibits.update();
+    assert.deepEqual(line(), ['2 m']);
+    const pace = r.panel.querySelector('input[data-index="0"]');
+    pace.value = '3';
+    r.panel.listeners.change.forEach((fn) => fn({type: 'change', target: pace}));
+    r.exhibits.update();
+    assert.deepEqual(line(), ['None']);
     r.exhibits.dispose();
 });
 
@@ -286,7 +351,8 @@ test('the list view has its moments to choose from, and the readouts are those o
         this.change = handler;
     }};
     const block = {querySelectorAll: (sel) => (sel.includes('simparam') ? [pace] : []), querySelector: () => choice};
-    const list = {dataset: {}, closest: (sel) => (sel.includes('list-sim') ? block : null), querySelector: () => cell};
+    const list = {dataset: {}, closest: (sel) => (sel.includes('list-sim') ? block : null),
+        querySelector: (sel) => (sel.includes(`"${cell.dataset.output}"`) ? cell : null)};
     const events = [];
     listview.wireSim(list, {item, live: () => true, read() {}, record: (id) => events.push(id),
         load: (name, done) => window.require([name], done)});
@@ -301,4 +367,8 @@ test('the list view has its moments to choose from, and the readouts are those o
     assert.deepEqual(choice.options.map((o) => o.hidden), [false, true], 'a moment there is not with this setting');
     assert.equal(choice.value, 'up');
     assert.equal(cell.textContent, '0°');
+    cell.dataset.output = 'height';
+    pace.value = '3';
+    pace.change();
+    assert.equal(cell.textContent, 'None');
 });

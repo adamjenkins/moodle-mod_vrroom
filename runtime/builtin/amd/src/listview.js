@@ -275,7 +275,7 @@ export const listSim = (item) => {
             .map(({p, index}) => Object.assign({index: index, id: p.id,
                 title: plainText(p.unit ? `${p.title || p.id} (${p.unit})` : p.title || p.id)}, fieldOf(p, values[index]))),
         readouts: readouts.map((r) => ({id: r.id, title: plainText(r.title || r.id), unit: r.unit || '', output: r.output,
-            names: r.names})),
+            names: r.names, none: r.none})),
         events: readouts.map((r) => eventId(item.id, 'readout', r.id)),
         moments: ex.time && ex.time.bysim && (!item.tools || item.tools.time !== false)
             ? ex.time.markers.map((m) => ({id: m.id, title: plainText(m.title || m.id)})) : [],
@@ -361,7 +361,8 @@ export const wireSim = (list, how) => {
                 const v = out[r.output];
                 if (dd) {
                     // Only a value: the module's other outputs (its tips, an object) are not readouts.
-                    dd.textContent = typeof v === 'number' || typeof v === 'string' ? readoutText(r, v) : '';
+                    const says = typeof v === 'number' || typeof v === 'string' || (v === null && r.none);
+                    dd.textContent = says ? readoutText(r, v) : '';
                 }
             });
         };

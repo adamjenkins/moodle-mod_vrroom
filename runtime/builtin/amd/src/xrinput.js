@@ -36,6 +36,7 @@
  */
 
 import {wallBetween} from 'vrroomruntime_builtin/arcwall';
+import {isMet, meant} from 'vrroomruntime_builtin/exhibittools';
 
 /** @var {number} How far from the middle of somebody (m) a ray still meets the figure itself, not only the wide body round it. */
 const FIGURE = 0.18;
@@ -306,7 +307,13 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         const scenery = options.scenery ? options.scenery() : [];
         const seen = scenery.length ? targets.filter((target) => !scenery.includes(target)) : targets;
         const hits = raycaster.intersectObjects(seen, true)
-            .filter(({object}) => isShown(object) && !object.isSprite && !object.isLine && !object.isLineSegments);
+            .filter((hit) => isMet(hit) && !hit.object.isSprite && !hit.object.isLine && !hit.object.isLineSegments);
+        if (hits.length && hits[0].object.userData.vrroomXray) {
+            // An exhibit's layer made see-through: what is in it is meant.
+            const isIn = (object, whole) => object === whole || (!!object.parent && isIn(object.parent, whole));
+            const whole = seen.find((target) => isIn(hits[0].object, target));
+            return meant(hits.filter((hit) => isIn(hit.object, whole)));
+        }
         const solid = hits.findIndex((hit) => !hit.object.userData.vrroomWide);
         const people = solid < 0 ? hits : hits.slice(0, solid);
         return people.length ? heldAt(people, hits[solid], entry) : hits[0] || null;
