@@ -48,11 +48,20 @@ final class package_limits {
      */
     public const DESCRIPTION = 524288;
 
+    /**
+     * @var int The most a description stored before there was a limit may hold and still be read, in bytes: version 0.2.8
+     * kept the names of all parts of the models with it.
+     */
+    public const STORED = 2097152;
+
+    /** @var int The most lists and objects in a stored description over DESCRIPTION: names are few lists, however many. */
+    public const STORED_LISTS = 20000;
+
     /** @var int The most the stored description of a story (a whole activity, site library only) may hold, in bytes. */
     public const STORY = 16777216;
 
-    /** @var int What stays free on the disk when a package is unpacked, in bytes. */
-    public const KEEP_FREE = 268435456;
+    /** @var int What stays free on the disk when a package is unpacked, in bytes (10 MB). */
+    public const KEEP_FREE = 10485760;
 
     /** @var int|null The free space a test sets (phpunit_set_free_space()). */
     private static ?int $freespace = null;
@@ -66,7 +75,8 @@ final class package_limits {
      * @return bool True also when the free space cannot be told.
      */
     public static function fits(int $bytes, string $dir): bool {
-        $free = self::$freespace ?? @disk_free_space($dir);
+        // Some hosts switch the function off (MDL-43039).
+        $free = self::$freespace ?? (function_exists('disk_free_space') ? @disk_free_space($dir) : false);
         return $free === false || $bytes + self::KEEP_FREE <= $free;
     }
 

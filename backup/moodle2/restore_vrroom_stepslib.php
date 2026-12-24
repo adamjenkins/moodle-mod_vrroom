@@ -281,7 +281,12 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
         $oldid = $data->id;
         unset($data->id);
         $data->vrroomid = $this->get_new_parentid('vrroom');
+        // The names of a model's parts, which version 0.2.8 stored too, are left out; the rest is within the limit.
         $manifest = \mod_vrroom\local\packages\package_store::decode((string)($data->manifest ?? ''));
+        $data->manifest = json_encode($manifest, \mod_vrroom\local\packages\package_store::JSON_FLAGS);
+        if (strlen($data->manifest) > \mod_vrroom\local\packages\package_limits::DESCRIPTION) {
+            $manifest = null;
+        }
         if (
             !is_string($data->packageid ?? null)
                 || preg_match(\mod_vrroom\local\scene\environment_registry::ROOM_PATTERN, $data->packageid) !== 1

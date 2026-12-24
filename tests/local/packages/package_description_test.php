@@ -197,6 +197,55 @@ final class package_description_test extends \advanced_testcase {
     }
 
     /**
+     * A package stored by version 0.2.8 with the names of very many parts (1 MB) is still read: its room opens, the library
+     * lists it, its licence can be changed, and the activity can be copied.
+     */
+    public function test_stored_with_many_names_is_still_read(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $vrroom = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
+        $names = array_map(fn($i) => "Part number {$i} of the building", range(1, 32000));
+        $old = function (int $id) use ($DB, $names): void {
+            $manifest = json_decode($DB->get_field('vrroom_packages', 'manifest', ['id' => $id]), true);
+            foreach ($manifest['stats'] as $model => $stats) {
+                $manifest['stats'][$model] = $stats + ['nodenames' => $names, 'clipnames' => []];
+                break;
+            }
+            $json = json_encode($manifest);
+            $this->assertGreaterThan(1024 * 1024, strlen($json));
+            $DB->set_field('vrroom_packages', 'manifest', $json, ['id' => $id]);
+        };
+        $id = package_store::upload($this->cafe(), (int)$vrroom->id, 2)['id'];
+        $old($id);
+        $pack = environment_registry::PACKAGE_PREFIX . $id;
+        [$bytes, $def] = self::peak(fn() => environment_registry::get_pack_room($pack, 'cafe-bar', (int)$vrroom->id));
+        $this->assertNotNull($def, 'its room');
+        $this->assertLessThan(self::ENOUGH, $bytes);
+        $newcm = \core_courseformat\formatactions::cm($course->id)->duplicate((int)$vrroom->cmid);
+        $this->assertSame(1, $DB->count_records('vrroom_packages', ['vrroomid' => $newcm->instance]), 'a copy of the activity');
+
+        $library = package_store::upload($this->cafe(), 0, 2)['id'];
+        $old($library);
+        $this->assertEquals(1, package_store::list(0)[$library]->readable ?? array_values(package_store::list(0))[0]->readable);
+        package_store::set_licence($library, licences::FROM_PACKAGE);
+        $this->assertNotNull(package_store::decode($DB->get_field('vrroom_packages', 'manifest', ['id' => $library])));
+    }
+
+    /**
+     * A package is unpacked on a site whose temporary directory is small, when it fits.
+     */
+    public function test_small_temporary_directory_is_enough(): void {
+        $this->resetAfterTest();
+        $zip = $this->cafe();
+        package_limits::phpunit_set_free_space(64 * 1024 * 1024);
+        $read = package_reader::read($zip, make_request_directory());
+        package_limits::phpunit_set_free_space(null);
+        $this->assertTrue($read['ok'], json_encode($read['errors']));
+    }
+
+    /**
      * The library lists a package it cannot read, marked as such, and reads the others; such a package is not copied into
      * an activity and its licence is not changed, and it can be removed.
      */

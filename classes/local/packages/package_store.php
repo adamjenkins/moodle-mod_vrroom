@@ -75,11 +75,11 @@ final class package_store {
      * @return int
      */
     private static function limit(string $kind): int {
-        return $kind === world_reader::KIND ? package_limits::STORY : package_limits::DESCRIPTION;
+        return $kind === world_reader::KIND ? package_limits::STORY : package_limits::STORED;
     }
 
     /**
-     * A stored manifest, decoded.
+     * A stored manifest, decoded, without the names of nodes and clips that version 0.2.8 kept in it.
      *
      * @param string|null $manifest The JSON.
      * @param string $kind The package's kind.
@@ -89,8 +89,20 @@ final class package_store {
         if ($manifest === null || strlen($manifest) > self::limit($kind)) {
             return null;
         }
+        if (
+            $kind !== world_reader::KIND && strlen($manifest) > package_limits::DESCRIPTION
+                && substr_count($manifest, '{') + substr_count($manifest, '[') > package_limits::STORED_LISTS
+        ) {
+            return null;
+        }
         $data = json_decode($manifest, true);
-        return is_array($data) ? $data : null;
+        if (!is_array($data)) {
+            return null;
+        }
+        if (is_array($data['stats'] ?? null)) {
+            $data['stats'] = self::stored_stats(array_filter($data['stats'], 'is_array'));
+        }
+        return $data;
     }
 
     /**
@@ -125,7 +137,7 @@ final class package_store {
     private static function fits_sql(): string {
         global $DB;
         return $DB->sql_length('manifest') . " <= CASE WHEN kind = '" . world_reader::KIND . "' THEN " . package_limits::STORY
-            . ' ELSE ' . package_limits::DESCRIPTION . ' END';
+            . ' ELSE ' . package_limits::STORED . ' END';
     }
 
     /**
