@@ -23,7 +23,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {built, check} from './support/phenomenon.mjs';
+import {built, check, phenomenon} from './support/phenomenon.mjs';
 import * as model from '../../sim/phenomena/amd/src/subduction/model.js';
 
 /** Near enough: what the sheet says, and its tolerance. */
@@ -169,4 +169,22 @@ test('the picture: one scale both ways, the slab where the numbers put it, water
     assert.ok(height(at.locked, 32) < height(0, 32) && height(at.slips, 32) > height(0, 32));
     assert.ok(height(at.locked, 120) > height(0, 120) && height(at.slips, 120) < height(0, 120));
     one.scene.dispose();
+});
+
+test('a moment is the same after the room has rounded it (exhibit.js SIM_ROUND: a millionth)', async() => {
+    const {data} = await phenomenon('subduction');
+    const said = (v, turn) => {
+        const out = model.measure(model.state(turn, v), v);
+        return data.outputs.filter((o) => o.id in out).map((o) => (o.names || out[o.id] === null ? out[o.id] : 'a number'));
+    };
+    const all = model.PARAMS.flatMap((p) => Array.from({length: Math.round((p.max - p.min) / p.step) + 1}, (_, n) =>
+        Object.assign({}, start, {[p.id]: p.min + n * p.step})));
+    for (const v of all) {
+        for (const [id, at] of Object.entries(model.moments(v))) {
+            const now = said(v, at);
+            for (const near of [-2e-6, -1e-6, 0, 1e-6, 2e-6].map((d) => Math.round((at + d) * 1e6) / 1e6).filter((x) => x >= 0)) {
+                assert.deepEqual(said(v, near), now, `${id} at ${near} ${JSON.stringify(v)}`);
+            }
+        }
+    }
 });
