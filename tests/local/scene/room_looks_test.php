@@ -231,6 +231,20 @@ final class room_looks_test extends \advanced_testcase {
     }
 
     /**
+     * A giant's eyes may be up to 4.5 m above its feet and its top up to 5 m; higher ones are refused.
+     */
+    public function test_giants(): void {
+        $room = self::room();
+        unset($room['props']);
+        foreach ([[4.5, 5.0, true], [4.6, 5.0, false], [4.5, 5.1, false]] as [$eye, $height, $fits]) {
+            $room['figures'] = [['name' => 'giant', 'file' => 'log.glb', 'eye' => $eye, 'height' => $height]];
+            $dir = self::make_pack($room);
+            $parsed = environment_registry::parse_manifest(file_get_contents("{$dir}/environments.json"), 'testpack', $dir);
+            $this->assertSame($fits, $parsed['errors'] === [], "eyes at {$eye} m, top at {$height} m");
+        }
+    }
+
+    /**
      * A figure too large for a prop is no larger than a figure may be; a larger one is refused.
      */
     public function test_figure_size(): void {

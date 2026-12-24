@@ -460,6 +460,38 @@ test('two in the same boat: the other sits in one beside it', () => {
     near([r.shift.ana[0], r.shift.ana[2]], [copy.position.x - r.boat.position.x, copy.position.z - r.boat.position.z], 0.1);
 });
 
+test('somebody else sits in the boat they ride in, along with it, and stands in a lift and after getting off', () => {
+    const r = shared();
+    const start = r.time;
+    const seat = (head) => r.rides.seatOf('ana', head);
+    const ana = () => ({ana: headAt((r.time - start) / 1000 - 1)});
+    r.frames(6000, ana);
+    const on = seat(ana().ana);
+    const [boat] = r.copies();
+    near(on.position, [boat.position.x, boat.position.y + 0.4, boat.position.z], 0.05);
+    near([on.ground], [boat.position.y], 0.01);
+    // An avatar looks along -Z where a thing's front is +Z.
+    const front = new THREE.Vector3(0, 0, 1).applyQuaternion(boat.quaternion);
+    const looks = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), on.yaw);
+    assert.ok(front.dot(looks) > 0.99);
+    r.frames(33, () => ({ana: [2, 1.6, -20]}));
+    assert.equal(seat([2, 1.6, -20]), null, 'they got off');
+    const lift = shared({seat: [0, 1.6, 0]});
+    const from = lift.time;
+    const high = () => headAt((lift.time - from) / 1000 - 1).map((v, i) => v + (i === 1 ? 0.4 : 0));
+    lift.frames(6000, () => ({ana: high()}));
+    assert.equal(lift.copies().length, 1);
+    assert.equal(lift.rides.seatOf('ana', high()), null, 'they stand');
+});
+
+test('somebody else sits in one that goes by a timetable, and whoever stands beside it stands', () => {
+    const r = shared({starts: 'always'});
+    const head = () => [r.boat.position.x, r.boat.position.y + 1.2, r.boat.position.z];
+    r.frames(9000, () => ({ana: head()}));
+    near(r.rides.seatOf('ana', head()).position, [r.boat.position.x, r.boat.position.y + 0.4, r.boat.position.z], 0.05);
+    assert.equal(r.rides.seatOf('ben', [head()[0] + 1, 1.6, head()[2]]), null);
+});
+
 test('one by a timetable is the same for all: no other is made, and a room left has none', () => {
     const r = shared({starts: 'always'});
     r.frames(12000, () => ({ana: [r.boat.position.x, 1.2, r.boat.position.z]}));

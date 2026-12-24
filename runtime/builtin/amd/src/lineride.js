@@ -31,6 +31,7 @@
 import {createCourse, REST} from 'vrroomruntime_builtin/linecourse';
 import {createLineCopies} from 'vrroomruntime_builtin/linecopies';
 import {eventId} from 'vrroomruntime_builtin/exhibit';
+import {SEATED_EYE} from 'vrroomruntime_builtin/seats';
 
 /**
  * reach: from so near (m) one gets on; call: so near a stop one calls it there; worn: the fastest (m/s) with a headset on, and by
@@ -41,6 +42,9 @@ export const LINE = Object.freeze({reach: 3, call: 4, worn: 2, turn: 0.8, settle
 
 /** The rider's eyes over the thing's place (m), where it does not say. */
 export const SEAT = [0, 1.2, 0];
+
+/** From this eye height on (m, over the thing's place) one stands in it: a seat for sitting is 0.6 m high at most. */
+const STANDS = 1.4;
 
 /** Height of the eyes over the feet (m), as controls.js takes it back off. */
 const EYE = 1.6;
@@ -72,7 +76,8 @@ export const stopEvent = (itemid, what, stop) => eventId(itemid, what, stop);
  *     somebody who asks for less movement rides all the same, null for everybody else), ask() → Promise of that choice, in a
  *     headset, null when unanswered}
  * @returns {Object} {load(), leave(), update(), click(id), enter(), getOff(), choose(along), send(id, stop), gates() → the ids
- *     of the gates that are open, moves(id), other(id, head) (somebody else of a live room), riding() → {id} or null,
+ *     of the gates that are open, moves(id), other(id, head) and seatOf(id, head) (somebody else of a live room),
+ *     riding() → {id} or null,
  *     stands(), dispose()}
  */
 export const createLineRides = (THREE, env) => {
@@ -86,7 +91,24 @@ export const createLineRides = (THREE, env) => {
     const up = new THREE.Vector3(0, 1, 0);
     // What others of a live room ride in, shown under them.
     const copies = createLineCopies(THREE, {objectOf: env.objectOf, now: env.now, seatOf: (line) => line.item.line.seat || SEAT,
-        turn: LINE.turn});
+        sits: (line, at, yaw) => seatOn(line, at, yaw), turn: LINE.turn});
+
+    /**
+     * The seat of a ride one sits in: with the eyes as low as on a chair. In a lift, with them higher, one stands.
+     *
+     * @param {Object} line One of lines.
+     * @param {number[]} at Where it is.
+     * @param {number} yaw Which way it looks (radians).
+     * @returns {Object|null} {position (the seat's top), yaw (radians, 0 looks along -Z), ground}
+     */
+    const seatOn = (line, at, yaw) => {
+        const seat = line.item.line.seat || SEAT;
+        if (seat[1] >= STANDS) {
+            return null;
+        }
+        const over = new THREE.Vector3(...seat).applyAxisAngle(up, yaw);
+        return {position: [at[0] + over.x, at[1] + over.y - SEATED_EYE, at[2] + over.z], yaw: yaw + Math.PI, ground: at[1]};
+    };
 
     const lineOf = (id) => lines.find((line) => line.item.id === id) || null;
     const isAlways = (line) => line.item.line.starts === 'always';
@@ -466,6 +488,26 @@ export const createLineRides = (THREE, env) => {
             const shared = lines.filter((line) => !isAlways(line) && !isGone(line));
             return shared.length ? copies.see(id, head, shared.map((line) => ({line: line, stands: !isAway(line),
                 ridden: !!rider && rider.line === line}))) : null;
+        },
+
+        /**
+         * The seat somebody else of a live room rides on, after other() was asked for them.
+         *
+         * @param {string} id Who.
+         * @param {number[]} head Where their head is.
+         * @returns {Object|null} {position, yaw, ground} (seatOn()); null: they do not ride, or stand
+         */
+        seatOf(id, head) {
+            const own = copies.seatOf(id);
+            if (own) {
+                return own;
+            }
+            // One that goes by a timetable is there for everybody: whoever has their eyes at its seat.
+            const line = lines.filter((one) => isAlways(one) && !isGone(one)).find((one) => {
+                const over = new THREE.Vector3(...(one.item.line.seat || SEAT)).applyAxisAngle(up, one.yaw);
+                return Math.hypot(head[0] - one.at[0] - over.x, head[1] - one.at[1] - over.y, head[2] - one.at[2] - over.z) < 0.3;
+            });
+            return line ? seatOn(line, line.at, line.yaw) : null;
         },
 
         /**

@@ -8626,6 +8626,18 @@ export const createAvatar = (THREE, appearance, options) => {
             endAction();
         },
 
+        /**
+         * The seat they sit on goes along (a boat): sit() would end the wave they are giving.
+         *
+         * @param {Object} where {position, yaw, ground} as sit() takes them.
+         */
+        moveSeat(where) {
+            if (seat) {
+                Object.assign(seat, {position: where.position.map(Number), yaw: Number(where.yaw) || 0,
+                    ground: Number.isFinite(where.ground) ? Number(where.ground) : null});
+            }
+        },
+
         /** Stand up from a seat (blended out over SIT_BLEND). */
         stand() {
             seat = null;

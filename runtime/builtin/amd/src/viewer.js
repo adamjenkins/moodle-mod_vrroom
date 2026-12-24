@@ -975,6 +975,7 @@ const run = (p) => { // eslint-disable-line complexity
         getPointing: () => (pointer ? pointer.point() : null),
         // Somebody else on a ride: what they ride in goes with them (lineride.js, made further on).
         beside: (id, head) => linerides.other(id, head),
+        rideSeat: (id, head) => linerides.seatOf(id, head),
         // The walk floor under a person (null: none there, or no walk mesh): avatars stand on it.
         floorAt: (x, z, nearY) => {
             const walk = currentWalk();
@@ -3536,6 +3537,8 @@ const run = (p) => { // eslint-disable-line complexity
             && controls.getMovement() === 'walk' && controls.walkToGoal(goal, {face: face, nojump: true}),
         walking: () => controls.isWalking(),
         turning: () => controls.isTurning(),
+        lookUp: (face) => !xrmode && !isPanorama() && !carriedAlong() && !cutscene.playing() && controls.lookUp(face),
+        lookBack: () => controls.lookBack(),
         tooFar: (name) => getString('characterfar', 'vrroomruntime_builtin', name).then((text) => notify(text, 'info'))
             .catch((e) => Log.debug(e)),
         filming: () => cutscene.playing(),

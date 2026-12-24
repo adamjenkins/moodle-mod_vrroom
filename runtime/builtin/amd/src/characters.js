@@ -1170,6 +1170,7 @@ export const bubbleCovers = (at, size, box) => box.right > box.left && box.botto
  *     the visitor chose to follow the character that leads them), ruleHolds(id) (optional: whether a house
  *     rule holds for this visitor now; without it every one does), tour (optional: what a guided tour needs of the room,
  *     tour.js createTour(): may(), busy(), ride, follows(id), follow(id), stopFollow(), question(id), ask(id), onChange(state)),
+ *     lookUp([x, y, z] of a face) → whether the view turns up to it, lookBack() (both optional: controls.js),
  *     foldRole(on, fresh) (optional: the bubble cannot clear the role-play prompt card, which folds to its badge; off once
  *     the bubble closes; fresh: a new talk begins)}
  * @returns {Object} {setRoom(root, doc, environment), click(ndc), activate(), posts(), seats(), close(),
@@ -3776,6 +3777,9 @@ export const createCharacters = (THREE, env) => {
         const guide = open && why !== 'other' ? open.guide : null;
         const ended = open && open.ended ? open.ended : '';
         const keeps = !!open && !!open.keeps;
+        if (open && why !== 'other' && typeof env.lookBack === 'function') {
+            env.lookBack();
+        }
         open = null;
         bubble.classList.add('d-none');
         tail.classList.add('d-none');
@@ -4674,6 +4678,23 @@ export const createCharacters = (THREE, env) => {
     };
 
     /**
+     * Before a talk with somebody much taller: the view looks up to their face, where nobody has tilted it (controls.js
+     * lookUp()). The talk waits for it, or its words would slide away under the mouse.
+     *
+     * @param {Object} person The character.
+     * @returns {boolean} Whether the view is on its way up.
+     */
+    const looksUpTo = (person) => {
+        if (typeof env.lookUp !== 'function' || (walkup && walkup.lookedup)
+                || !env.lookUp([person.at[0], headOf(person), person.at[2]])) {
+            return false;
+        }
+        walkup = walkup || {person: person, best: Infinity, since: 0, asked: false, walked: 0};
+        walkup.lookedup = true;
+        return true;
+    };
+
+    /**
      * Each frame: at the end of a walk up to a character, talk to it, or go after one who has gone on, for a while.
      *
      * @param {number} dt Seconds.
@@ -4698,7 +4719,10 @@ export const createCharacters = (THREE, env) => {
             return;
         }
         if (gap <= EARSHOT) {
-            talk(person);
+            // Next time round, once the view has looked up.
+            if (!looksUpTo(person)) {
+                talk(person);
+            }
             return;
         }
         if (!goes || (late && (walkup.asked || !askToWait(person)))) {
@@ -4720,7 +4744,12 @@ export const createCharacters = (THREE, env) => {
             endWalkUp();
             walkUpTo(person);
         } else {
-            talk(person);
+            if (walkup && walkup.person !== person) {
+                endWalkUp();
+            }
+            if (talking || tour.isOn(String(person.data.id)) || !looksUpTo(person)) {
+                talk(person);
+            }
         }
     };
 
@@ -4785,7 +4814,7 @@ export const createCharacters = (THREE, env) => {
                 person.fade.end();
             }
             if (person.raybody) {
-                person.raybody.geometry.dispose();
+                person.raypost.dispose();
                 person.raybody.material.dispose();
             }
             if (person.avatar) {
@@ -5218,6 +5247,67 @@ export const createCharacters = (THREE, env) => {
     };
 
     /**
+     * What a ray meets of somebody, never drawn: an upright cylinder, or the shape of a figure (figure.js shape()).
+     *
+     * @param {Object} person The character.
+     * @returns {Object|null} THREE.Mesh where they are now; null without a room
+     */
+    const raybodyOf = (person) => {
+        // Where the ring is: the room's root.
+        const root = ring.mesh.parent;
+        if (!root) {
+            return person.raybody || null;
+        }
+        if (!person.raybody) {
+            person.raypost = new THREE.CylinderGeometry(BODY, BODY, 1, 8);
+            person.raybody = new THREE.Mesh(person.raypost, new THREE.MeshBasicMaterial({visible: false}));
+            person.raybody.name = 'vrroom-raybody';
+            // Wider than they are: xrinput.js chooses among several.
+            person.raybody.userData.vrroomWide = true;
+            // Not in the room, or a click on a seat behind it would meet it: only its matrix says where it is.
+            person.raybody.matrixAutoUpdate = false;
+            person.raybody.matrixWorldAutoUpdate = false;
+        }
+        const {raybody} = person;
+        const shape = person.figure && person.avatar.shape ? person.avatar.shape() : null;
+        if (shape) {
+            raybody.geometry = shape.geometry;
+            raybody.position.fromArray(shape.at);
+            raybody.rotation.set(0, shape.yaw, 0);
+            raybody.scale.set(1, 1, 1);
+        } else {
+            const top = crownOf(person);
+            const floor = floorOf(person);
+            raybody.geometry = person.raypost;
+            raybody.position.set(person.at[0], (floor + top) / 2, person.at[2]);
+            raybody.rotation.set(0, 0, 0);
+            raybody.scale.set(1, Math.max(0.1, top - floor), 1);
+        }
+        root.updateWorldMatrix(true, false);
+        raybody.updateMatrix();
+        raybody.matrixWorld.multiplyMatrices(root.matrixWorld, raybody.matrix);
+        return raybody;
+    };
+
+    /**
+     * Where a ray meets the shape of a figure.
+     *
+     * @param {Object} person The character.
+     * @param {Object} ray A THREE.Ray.
+     * @returns {Object|null} {at (THREE.Vector3), along (how far along the ray their upright axis is, as everybody's is measured)};
+     *     null: beside it, or it has no shape of its own
+     */
+    const metAt = (person, ray) => {
+        const mesh = person.figure && person.avatar.shape && person.avatar.shape() ? raybodyOf(person) : null;
+        const hit = mesh ? new THREE.Raycaster(ray.origin, ray.direction).intersectObject(mesh, false)[0] : null;
+        if (!hit) {
+            return null;
+        }
+        const along = new THREE.Vector3(person.at[0], hit.point.y, person.at[2]).sub(ray.origin).dot(ray.direction);
+        return along > 0 ? {at: hit.point, along: along} : null;
+    };
+
+    /**
      * The character at a point of the view, of those one can talk to: past the others the view goes on.
      *
      * @param {Object} ndc {x, y}.
@@ -5238,6 +5328,13 @@ export const createCharacters = (THREE, env) => {
             let best = Infinity;
             const point = new THREE.Vector3();
             shown.forEach((p) => {
+                // A figure is as wide as it is made: all of it counts.
+                const met = metAt(p, raycaster.ray);
+                if (met && met.along < best) {
+                    best = met.along;
+                    person = p;
+                    at = met.at;
+                }
                 // Up its body from the floor to just above its eyes.
                 const floor = floorOf(p);
                 const top = crownOf(p);
@@ -5635,31 +5732,8 @@ export const createCharacters = (THREE, env) => {
          * @returns {Object[]} THREE.Mesh each
          */
         rayTargets() {
-            // Where the ring is: the room's root.
-            const root = ring.mesh.parent;
-            if (root) {
-                root.updateWorldMatrix(true, false);
-            }
             return people.filter((person) => person.avatar && !person.hidden && !isSilent(person.data)
-                && distance(person) <= EARSHOT).map((person) => {
-                if (!person.raybody) {
-                    person.raybody = new THREE.Mesh(new THREE.CylinderGeometry(BODY, BODY, 1, 8),
-                        new THREE.MeshBasicMaterial({visible: false}));
-                    person.raybody.name = 'vrroom-raybody';
-                    // Wider than they are: xrinput.js chooses among several.
-                    person.raybody.userData.vrroomWide = true;
-                    // Not in the room, or a click on a seat behind it would meet it: only its matrix says where it is.
-                    person.raybody.matrixAutoUpdate = false;
-                    person.raybody.matrixWorldAutoUpdate = false;
-                }
-                const top = crownOf(person);
-                const floor = floorOf(person);
-                person.raybody.position.set(person.at[0], (floor + top) / 2, person.at[2]);
-                person.raybody.scale.set(1, Math.max(0.1, top - floor), 1);
-                person.raybody.updateMatrix();
-                person.raybody.matrixWorld.multiplyMatrices(root.matrixWorld, person.raybody.matrix);
-                return person.raybody;
-            });
+                && distance(person) <= EARSHOT).map(raybodyOf).filter(Boolean);
         },
 
         /**
@@ -5713,7 +5787,8 @@ export const createCharacters = (THREE, env) => {
 
         /**
          * How far along a ray the nearest character stands, by the click's own test (within BODY of its upright axis,
-         * floor to just above the eyes), or Infinity: personview.js leaves a person standing behind a character unpicked.
+         * floor to just above the eyes, or a figure's own shape), or Infinity: personview.js leaves a person standing
+         * behind a character unpicked.
          *
          * @param {Object} ray A THREE.Ray.
          * @returns {number}
@@ -5722,6 +5797,8 @@ export const createCharacters = (THREE, env) => {
             let best = Infinity;
             const point = new THREE.Vector3();
             people.filter((p) => p.avatar && !p.hidden).forEach((p) => {
+                const met = metAt(p, ray);
+                best = met ? Math.min(best, met.along) : best;
                 const top = crownOf(p);
                 for (let y = floorOf(p) + 0.2; y <= top + 1e-6; y += 0.2) {
                     point.set(p.at[0], y, p.at[2]);

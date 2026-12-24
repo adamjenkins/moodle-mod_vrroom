@@ -846,12 +846,21 @@ export const createAvatarLayer = (THREE, options) => {
     };
 
     /**
-     * Seat a peer's avatar on the seat their pose names, or stand it up (only when that changes).
+     * Seat a peer's avatar on the seat their pose names, or on the one they ride on, or stand it up (only when that changes).
      *
      * @param {Object} entry Peer entry.
+     * @param {Object|null} [ride] {position, yaw, ground} of what they ride on now (options.rideSeat).
      */
-    const sitOrStand = (entry) => {
+    const sitOrStand = (entry, ride = null) => {
         const seat = entry.seat || 0;
+        if (ride && !seat && typeof entry.avatar.moveSeat === 'function') {
+            if (entry.seated !== 'ride') {
+                entry.avatar.sit(ride);
+                entry.seated = 'ride';
+            }
+            entry.avatar.moveSeat(ride);
+            return;
+        }
         if (seat === (entry.seated || 0) || typeof entry.avatar.sit !== 'function') {
             return;
         }
@@ -1002,7 +1011,7 @@ export const createAvatarLayer = (THREE, options) => {
         const onray = new THREE.Vector3();
         peers.forEach((entry, peerid) => {
             const avatar = entry.avatar;
-            const seated = entry.seated > 0;
+            const seated = !!entry.seated;
             if (!avatar || (seatedonly && !seated) || !avatar.object || !avatar.object.visible) {
                 return;
             }
@@ -1317,7 +1326,8 @@ export const createAvatarLayer = (THREE, options) => {
                 // In a photo room the received position is replaced by the peer's place on the ring.
                 let pose = sampled && ringed() ? ringPose(sampled, peerid) : sampled;
                 // Beside where they are, for two in the same ride (options.beside).
-                const by = pose && !ringed() && options.beside ? options.beside(peerid, pose.h.slice(0, 3).map(Number)) : null;
+                const unmoved = pose ? pose.h.slice(0, 3).map(Number) : null;
+                const by = pose && !ringed() && options.beside ? options.beside(peerid, unmoved) : null;
                 pose = by ? movedPose(pose, by[0], by[2]) : pose;
                 entry.avatar.object.visible = !!pose;
                 if (!pose) {
@@ -1355,7 +1365,7 @@ export const createAvatarLayer = (THREE, options) => {
                         entry.avatar.setFlying(flies);
                     }
                 }
-                sitOrStand(entry);
+                sitOrStand(entry, options.rideSeat && !ringed() ? options.rideSeat(peerid, unmoved) : null);
                 entry.avatar.setPose(pose, entry.mode);
                 holdThings(entry, peerid, pose);
                 showPointer(entry, pose);
