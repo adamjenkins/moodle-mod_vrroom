@@ -240,7 +240,8 @@ export const create = async(THREE, {parent, kit, words = {}}) => {
     };
     inside('ribs', scanned('ribs', plain('ribs')));
     inside('spine', scanned('spine', plain('spine')));
-    inside('trachea', scanned('trachea', plain('windpipe')), scanned('rings', plain('rings')));
+    const windpipe = scanned('trachea', plain('windpipe'));
+    inside('trachea', windpipe, scanned('rings', plain('rings')));
     inside('bronchusr', scanned('bronchusr', plain('mains')));
     inside('bronchusl', scanned('bronchusl', plain('mains')));
     inside('tree', scanned('treer', plain('bronchi')), scanned('treel', plain('bronchi')));
@@ -261,6 +262,12 @@ export const create = async(THREE, {parent, kit, words = {}}) => {
     stream.userData.plain = true;
     const mouth = [CHEST[0], CHEST[1] + (1.395 - BODY[1]) * SCALE + 0.02, (0.082 - BODY[2]) * SCALE + CHEST[2]];
     node('air', stream);
+    // The windpipe slides down as one breathes in, and the arrow with it: how far its upper end goes in each key shape.
+    const {position} = windpipe.geometry.attributes;
+    const upper = Array.from({length: position.count}, (_, i) => i)
+        .reduce((a, b) => (position.getY(b) > position.getY(a) ? b : a), 0);
+    const slides = Object.entries(windpipe.morphTargetDictionary).map(([name, i]) =>
+        [name, windpipe.geometry.morphAttributes.position[i].getY(upper) * SCALE]);
 
     // The close-up.
     const {wall, spaces} = foam(THREE, shape);
@@ -423,12 +430,13 @@ export const create = async(THREE, {parent, kit, words = {}}) => {
             cells: {at: [0.37, 0.84, 0.12], to: [0, -0.1, 0.01]},
         },
         draw(s, v) {
+            const gone = {down: s.lower / LOWEST, ribs: (s.volume - 2400) / FULLEST};
             moving.forEach(({morphTargetInfluences: shares, morphTargetDictionary: names}) => {
                 if (shares && 'down' in names) {
-                    shares[names.down] = s.lower / LOWEST;
+                    shares[names.down] = gone.down;
                 }
                 if (shares && 'ribs' in names) {
-                    shares[names.ribs] = (s.volume - 2400) / FULLEST;
+                    shares[names.ribs] = gone.ribs;
                 }
             });
             [muscle, muscle2].forEach((mesh) => {
@@ -436,7 +444,8 @@ export const create = async(THREE, {parent, kit, words = {}}) => {
             });
             // As long as the air is fast: longest in the fastest breath there is.
             const fast = 0.03 + (s.still ? 0 : Math.min(1, Math.sqrt(Math.abs(s.flow) / 4300)) * 0.14);
-            const [low, high] = [mouth, plus(mouth, [0, fast, 0])];
+            const low = plus(mouth, [0, slides.reduce((sum, [name, far]) => sum + far * gone[name], 0), 0]);
+            const high = plus(low, [0, fast, 0]);
             // (Where it isn't shown it stands as always, so that the same moment is the same picture.)
             stream.set(...(s.flow > 0 || s.still ? [high, low] : [low, high]));
             stream.visible = !s.still;
