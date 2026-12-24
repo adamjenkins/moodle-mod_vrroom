@@ -680,7 +680,8 @@ export const createExhibits = (THREE, env) => {
             x.sim = {module: module, parent: parent,
                 run: module.create(THREE, {box: sim.box, seed: module.hashSeed(x.id), parent: parent,
                     timezone: timezone, variant: sim.variant,
-                    title: x.ex.title, titles: Object.fromEntries(x.parts.map((p) => [p.node, p.title || p.node])), ready: (nodes) => {
+                    title: x.ex.title, titles: Object.fromEntries(x.parts.map((p) => [p.node, p.title || p.node])),
+                    ready: (nodes) => {
                         // A module of several machines has loaded this one: it can be drawn now.
                         adopt(x, nodes);
                         x.simdrawn = '';
@@ -1580,6 +1581,10 @@ export const createExhibits = (THREE, env) => {
                 return b;
             }));
         }
+        // Only the moments a phenomenon has as it is set now (all of them until it has loaded).
+        const now = bySim(x) && x.sim && r.sim ? Object.keys(x.sim.module.moments(r.sim.values)) : [];
+        markers.querySelectorAll('button').forEach((b) =>
+            b.classList.toggle('d-none', now.length > 0 && !now.includes(time.markers[Number(b.dataset.index)].id)));
     };
 
     /**

@@ -205,7 +205,8 @@ globalThis.ResizeObserver = Observer;
 globalThis.IntersectionObserver = Observer;
 const docel = element('html');
 globalThis.document = {
-    createElement: element, createElementNS: (ns, tag) => element(tag), documentElement: docel, body: element('body'),
+    createElement: element, createElementNS: (ns, tag) => element(tag),
+    createTextNode: (text) => Object.assign(element('span'), {textContent: text}), documentElement: docel, body: element('body'),
     activeElement: null, addEventListener() {}, removeEventListener() {}, querySelector: () => null,
     querySelectorAll: () => [], getElementById: () => null, hidden: false,
 };
