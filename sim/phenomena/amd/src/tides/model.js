@@ -15,8 +15,8 @@
 /**
  * The tides: the numbers (dev-docs phenomena/facts/32-tides.md).
  *
- * Two scenes that are never mixed. The ideal ocean, deep everywhere and without land, shows the cause: seen from above the
- * north pole, the Moon to the right. The real ocean shows one basin in which high water runs round a still point, and typical
+ * Three scenes that are never mixed. The ideal ocean, deep everywhere and without land, shows the cause: seen from above the
+ * north pole, the Moon to the right. Then a simple basin in which high water runs round a still point, and typical
  * curves of five ports. A cycle is 57 days by the Moon, nearly two months from new Moon to new Moon: then place, Moon and Sun
  * are as they were (to 0.76 degrees); the curve of a port begins anew
  * on a new sheet. SI units inside; times in hours, angles in degrees.
@@ -236,9 +236,28 @@ export const springs = () => 360 / (PARTS.S2 - PARTS.M2) / 24;
  */
 export const springDelay = (port) => 0.984 * (PORTS[port].lag[1] - PORTS[port].lag[0]);
 
-export const rate = () => 1 / SECONDS;
+/**
+ * How long a round is (h): for a port full sheets of paper, 29 of two days or two of a month,
+ * so that the next round begins on a new one.
+ *
+ * @param {Object} v
+ * @returns {number}
+ */
+const roundOf = (v) => (v.ocean === 2 ? (v.span ? 2 * MONTH : 58 * 24) : CYCLE);
 
-export const real = () => CYCLE * 3600;
+export const rate = (v) => CYCLE / roundOf(v) / SECONDS;
+
+/**
+ * Another round is as long as it is: the time that has gone by stays.
+ *
+ * @param {number} turn
+ * @param {Object} before
+ * @param {Object} next
+ * @returns {number}
+ */
+export const rebase = (turn, before, next) => turn % 1 * roundOf(before) / roundOf(next) % 1;
+
+export const real = (v) => roundOf(v) * 3600;
 
 /**
  * The settings that count: the others are not offered.
@@ -284,7 +303,7 @@ const turning = (v, from, to, way) => {
 };
 
 export const moments = (v) => {
-    const at = (hours) => hours / CYCLE;
+    const at = (hours) => hours / roundOf(v);
     if (v.ocean === 1) {
         const round = 360 / PARTS.M2;
         return {eastshore: 0, quarter: at(round / 4), westshore: at(round / 2)};
@@ -314,14 +333,14 @@ export const moments = (v) => {
 export const lasts = (v) => [
     {low: 1 / CYCLE, far: 1 / CYCLE, near: 1 / CYCLE},
     {eastshore: 1.5 / CYCLE, quarter: 1.5 / CYCLE, westshore: 1.5 / CYCLE},
-    {porthigh: 1 / CYCLE, portlow: 1 / CYCLE},
+    {porthigh: 1 / roundOf(v), portlow: 1 / roundOf(v)},
 ][v.ocean];
 
 /** @var {number[]} How many points of a curve are drawn: of two days, of a month. */
 const POINTS = [240, 1440];
 
 export const state = (turn, v) => {
-    const hours = turn % 1 * CYCLE;
+    const hours = turn % 1 * roundOf(v);
     const common = {hours: hours, day: hours % MONTH / 24, days: hours / 24};
     if (v.ocean === 1) {
         return Object.assign(common, {scene: 'basin', global: false, land: true, half: v.half,

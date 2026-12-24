@@ -392,7 +392,13 @@ export const create = (THREE, {parent, kit, words = {}}) => {
 
     const tags = Object.fromEntries(['floor', 'ocean', 'calm', 'moon', 'sun', 'place', 'still', 'highwater', 'curve', 'now']
         .map((id) => [id, {at: [...AWAY], to: [...AWAY]}]));
-    const plates = [simple, ...shores, ...ends.flat(), ...spans, ...ports].filter(Boolean);
+    const whole = words.whole ? kit.plate(words.whole) : null;
+    if (whole) {
+        whole.position.set(0, TOP - 0.1, 0.86);
+        whole.userData.plain = true;
+        inner.ocean.add(whole);
+    }
+    const plates = [simple, whole, ...shores, ...ends.flat(), ...spans, ...ports].filter(Boolean);
 
     return {
         nodes: nodes,

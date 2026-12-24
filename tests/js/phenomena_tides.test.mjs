@@ -322,3 +322,24 @@ test('a title goes before it gets untrue', () => {
         assert.ok(Math.abs(last(v, id).now - model.state(model.moments(v)[id], v).now) < 0.3 * high);
     }));
 });
+
+test('a round ends with a full sheet: on a sheet neither the mark nor the water jumps', () => {
+    [0, 1, 2, 3, 4].forEach((port) => [0, 1].forEach((span) => {
+        const v = having({ocean: 2, port, span});
+        const high = Math.max(...model.state(0, v).curve);
+        const steps = 4000;
+        for (let i = 1; i <= steps; i++) {
+            const [a, b] = [model.state((i - 1) / steps, v), model.state(i / steps, v)];
+            if (b.at < a.at) {
+                // A new sheet, also where the round begins anew: the old one is full.
+                assert.ok(a.at > 0.98 && b.at < 0.02, `port ${port}, span ${span}: from ${a.at} to ${b.at} of a sheet`);
+            } else {
+                assert.ok(Math.abs(b.now - a.now) < 0.25 * high, `port ${port}: ${a.now} to ${b.now}`);
+            }
+        }
+    }));
+    // All run equally fast, and a change of the view keeps the time.
+    const [sea, port] = [having({}), having({ocean: 2})];
+    near(model.real(port) * model.rate(port), model.real(sea) * model.rate(sea), 1e-6);
+    near(model.state(model.rebase(0.4, sea, port), port).hours, model.state(0.4, sea).hours, 1e-6);
+});
