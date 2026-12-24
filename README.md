@@ -108,6 +108,9 @@ The current release is 0.2.9 (BETA); `CHANGES.md` lists what it adds and its kno
 - Teacher reports, privacy provider, backup and restore, course reset and clean uninstall. Reports about people sent
   from a live room's person menu are not backed up (they concern people in the room at that time, not the course's
   content); course reset and the privacy API remove them.
+- **Backups: leave "Include files" ticked.** Room packages, models, pictures, sounds and slides are files; a backup made without
+  them restores rooms that cannot be entered. The activity's page then names what is missing. Back up again with "Include
+  files", or upload the same package to the site, and the room is whole again.
 - Rooms with seats, stairs, picture slots, presentation screens with a lectern, and role-play places a teacher
   can move and re-word.
 - Room and exhibit packages (below), with exhibits that can be taken apart, cut open, seen through, played in time,
