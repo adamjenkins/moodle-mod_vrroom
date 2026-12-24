@@ -770,7 +770,8 @@ const run = (p) => { // eslint-disable-line complexity
 
     // How the room is drawn (environment map, glow, quality, loop animations, clocks, ambient sound),
     // and the camera's arrival: fade in, eased moves, the opening view's sweep (render.js, arrival.js).
-    const look3d = createRenderPipeline(THREE, renderer, scene3, {root: root, stage: stage, isPanorama: () => isPanorama()});
+    const look3d = createRenderPipeline(THREE, renderer, scene3, {root: root, stage: stage, isPanorama: () => isPanorama(),
+        reduced: () => reducedMotion()});
     look3d.setRoom(current.handle, current.doc);
 
     // The room's time of day (daylight.js): null in a room without times of day, which is never touched. The light can

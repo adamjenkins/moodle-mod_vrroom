@@ -413,7 +413,7 @@ const createBloom = (THREE, renderer) => {
  *
  * Options: root (the VR room root: holds the quality select data-action="vrroom-quality"), stage
  * (the element whose first click or key starts the ambient sound), isPanorama() (a 360° photo room
- * is drawn without glow).
+ * is drawn without glow), reduced() (less movement is asked for: the room's loops stand still).
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} renderer THREE.WebGLRenderer (configureRenderer() already applied).
@@ -716,7 +716,7 @@ export const createRenderPipeline = (THREE, renderer, scene, options = {}) => {
                 return undefined;
             }).catch(() => null);
             try {
-                life = createRoomLife(THREE, handle.environment);
+                life = createRoomLife(THREE, handle.environment, options.reduced);
             } catch (error) {
                 Log.debug(error);
             }

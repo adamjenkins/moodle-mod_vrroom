@@ -957,15 +957,17 @@ const CLOCK_HAND = /^clock:(hour|minute|second)(:.+)?$/;
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object|null} environment The built environment (model, animations).
+ * @param {Function} [reduced] Whether less movement is asked for: the loops stand still at their first picture.
  * Doors (the room's doors entry) are clips too: time 0 closed, the end open; untouched, a door stays in its rest pose
  * (open). door() moves one, for a cut scene.
  *
  * @returns {Object} {update(dt), door(clip, how, seconds), dispose()}
  */
-export const createRoomLife = (THREE, environment) => {
+export const createRoomLife = (THREE, environment, reduced = () => false) => {
     const model = environment && environment.model ? environment.model : null;
     const clips = environment && Array.isArray(environment.animations) ? environment.animations : [];
     let mixer = null;
+    const turning = [];
     const loops = model ? clips.filter((clip) => clip && typeof clip.name === 'string' && clip.name.indexOf('loop:') === 0) : [];
     if (loops.length) {
         mixer = new THREE.AnimationMixer(model);
@@ -973,6 +975,7 @@ export const createRoomLife = (THREE, environment) => {
             const action = mixer.clipAction(clip);
             action.setLoop(THREE.LoopRepeat, Infinity);
             action.play();
+            turning.push(action);
         });
     }
     const hands = [];
@@ -1017,6 +1020,12 @@ export const createRoomLife = (THREE, environment) => {
         update(dt) {
             const step = Math.min(0.1, Math.max(0, Number(dt) || 0));
             if (mixer) {
+                // Less movement: they stand still at their first picture. What the story moves (door()) goes on.
+                const still = reduced();
+                turning.forEach((action) => {
+                    action.paused = still;
+                    action.time = still ? 0 : action.time;
+                });
                 mixer.update(step);
             }
             if (hands.length) {

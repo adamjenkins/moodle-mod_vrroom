@@ -27,6 +27,8 @@ Version 2026122500, with a database change: `vrroom_packages` gains `missing`.
 
 ### Fixed
 
+- A room's looping movements (clips named `loop:...`) stand still for somebody whose device asks for less movement. A gate or door
+  of the story still opens to its end.
 - **A backup without files no longer empties the rooms without a word.** Restored on another site, an activity keeps the names
   of the room packages, pictures, models, sounds and slide decks whose files did not come. Whoever may edit it reads on the
   activity's page what is missing and what helps; students read that the room is not ready. When the same package comes to the
