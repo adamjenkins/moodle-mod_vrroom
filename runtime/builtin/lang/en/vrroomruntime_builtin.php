@@ -565,6 +565,7 @@ $string['personhint'] = 'Point at a person for more.';
 $string['personhinttouch'] = 'Long-press a person for more.';
 $string['personinvite'] = 'Invite {$a} to a one-to-one talk';
 $string['personinvited'] = '{$a} invites you to a one-to-one talk.';
+$string['personjoins'] = '{$a} walks with you.';
 $string['personleaves'] = '{$a} leaves.';
 $string['personletthrough'] = 'Let {$a} through';
 $string['personletthroughdone'] = 'You let {$a} through.';

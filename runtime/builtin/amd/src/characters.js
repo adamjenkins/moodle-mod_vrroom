@@ -93,6 +93,7 @@ import {entryOf, needsTarget} from 'vrroomruntime_builtin/actions';
 import {createTour, readingTime} from 'vrroomruntime_builtin/tour';
 import {createAside} from 'vrroomruntime_builtin/aside';
 import {createSpeaking} from 'vrroomruntime_builtin/speaking';
+import {HOME, WITH, createCompanion, guestsOf, isHere, isWith, stepsOf} from 'vrroomruntime_builtin/companion';
 import {createFigure, figureOf} from 'vrroomruntime_builtin/figure';
 import {middleOf} from 'vrroomruntime_builtin/exhibitsheet';
 import {fadePerson, prepareFade} from 'vrroomruntime_builtin/personfade';
@@ -1313,7 +1314,7 @@ export const createCharacters = (THREE, env) => {
     // Waiting for a character, and having it: {name} is filled in when it is said.
     const turnwords = {waiting: '', yours: '', follow: '', answer: '', gone: ''};
     // Somebody a rule sends off on foot, for those who cannot see it.
-    const footwords = {walks: '', walksto: '', leaves: '', comes: ''};
+    const footwords = {walks: '', walksto: '', leaves: '', comes: '', joins: ''};
     Object.keys(footwords).forEach((key) => getString('person' + key, 'vrroomruntime_builtin',
         key === 'walksto' ? {name: '{name}', place: '{place}'} : '{name}').then((word) => {
         footwords[key] = word;
@@ -2441,7 +2442,7 @@ export const createCharacters = (THREE, env) => {
 
     /**
      * Whether something else moves and turns a character now: a cut scene (script()), its way with someone (guide(), or the
-     * browser that drives it: followAway()), a rule (onfoot.js), or its round.
+     * browser that drives it: followAway()), a rule (onfoot.js), the visitor it walks with (companion.js), or its round.
      *
      * @param {Object} person The character.
      * @returns {boolean}
@@ -2454,7 +2455,7 @@ export const createCharacters = (THREE, env) => {
      * @param {Object} person The character.
      * @returns {boolean}
      */
-    const isMovedByOthers = (person) => !!person.scripted || !!outing(person) || !!person.away || !!person.walk;
+    const isMovedByOthers = (person) => !!person.scripted || !!outing(person) || !!person.away || !!person.walk || !!person.along;
 
     /**
      * The posts the walker stops at move with the characters that walk (at most twice a second).
@@ -2733,7 +2734,7 @@ export const createCharacters = (THREE, env) => {
      * @returns {boolean} Whether its way is walked.
      */
     const leadOn = (person, dt, pace) => {
-        const lead = outing(person) || person.walk;
+        const lead = outing(person) || person.walk || person.along;
         lead.walks = false;
         if (!lead.path.length) {
             return true;
@@ -3766,7 +3767,7 @@ export const createCharacters = (THREE, env) => {
         unmarkGoal();
         free.classList.add('d-none');
         replies.classList.remove('d-none');
-        if (open && !open.said && !open.tour && typeof env.onTalk === 'function') {
+        if (open && !open.said && !open.tour && !open.person.along && typeof env.onTalk === 'function') {
             env.onTalk(open.person.data.id, false);
         }
         if (open) {
@@ -3865,7 +3866,7 @@ export const createCharacters = (THREE, env) => {
     const showGesture = (id, gesture, who = '') => {
         const person = people.find((q) => q.data.id === id && !q.patrol);
         const word = gesture.replace(/-[0-9]+$/, '');
-        if (!person || seengesture.get(id) === gesture) {
+        if (!person || (person.along && who && who !== 'me') || seengesture.get(id) === gesture) {
             return;
         }
         seengesture.set(id, gesture);
@@ -4281,7 +4282,7 @@ export const createCharacters = (THREE, env) => {
         }
         open.unasked = true;
         open.leads = true;
-        if (person.lead && typeof env.onTalk === 'function') {
+        if (person.lead && !person.along && typeof env.onTalk === 'function') {
             // Under way (as keepAsking()): no talk holds it back, in this browser or in one that walks it after this one.
             env.onTalk(person.data.id, false);
         }
@@ -4603,7 +4604,7 @@ export const createCharacters = (THREE, env) => {
         open.guide = guide;
         aside.clear(person);
         showTag(person, false);
-        if (typeof env.onTalk === 'function') {
+        if (!person.along && typeof env.onTalk === 'function') {
             env.onTalk(person.data.id, true);
         }
         if (env.record) {
@@ -4880,7 +4881,7 @@ export const createCharacters = (THREE, env) => {
      */
     const homeOf = (person) => {
         const out = person.lead || (person.scripted && person.scripted.lead) || person.tour || person.away
-            || person.walk;
+            || person.walk || person.along;
         return (out && out.home) || person.scripted || null;
     };
 
@@ -4942,25 +4943,167 @@ export const createCharacters = (THREE, env) => {
     };
 
     /**
+     * Where the rules want somebody now.
+     *
+     * @param {Object} person The character.
+     * @param {Object} places Person id → where a rule sent them last.
+     * @returns {string|undefined} moveTo()
+     */
+    const sentTo = (person, places) => (isWith(person.data, places) ? WITH : places[person.data.id]);
+
+    /**
+     * How much room somebody needs, when it is more than a visitor does.
+     *
+     * @param {Object} person The character.
+     * @returns {Object|null} {half (their width, m), height (m)}
+     */
+    const bulkOf = (person) => {
+        const shape = person.figure && person.avatar.shape ? person.avatar.shape() : null;
+        if (person.bulk === undefined && shape) {
+            shape.geometry.computeBoundingBox();
+            const {min, max} = shape.geometry.boundingBox;
+            const bulk = {half: Math.max(-min.x, max.x), height: person.figure.height};
+            person.bulk = bulk.half > 0.4 || bulk.height > 1.9 ? bulk : null;
+        }
+        return person.bulk || null;
+    };
+
+    /**
+     * Somebody at this visitor's side: they walk with them from now on, and are this browser's alone (companion.js).
+     *
+     * @param {Object} person The character.
+     * @returns {boolean}
+     */
+    const goAlong = (person) => {
+        if (person.along) {
+            return false;
+        }
+        if (open && open.person === person && typeof env.onTalk === 'function') {
+            // For the others the talk is over: theirs stands where it always did.
+            env.onTalk(person.data.id, false);
+        }
+        if (person.seated && person.avatar && person.avatar.stand) {
+            person.avatar.stand();
+        }
+        const home = {at: person.own.at.slice(), facing: person.own.yaw};
+        Object.assign(person, {seated: false, seat: null, lead: null, away: null, gaze: null, gazed: null, warned: null});
+        const looks = new THREE.Vector3();
+        // On the visitor's own side of a wall.
+        const isBeside = (from, point) => {
+            const way = typeof env.findPath === 'function' ? env.findPath(from, point) : null;
+            return !env.findPath || (!!way && Array.isArray(way.points)
+                && lengthOf(way.points) <= 1.3 * Math.hypot(point[0] - from[0], point[2] - from[2]) + 0.3);
+        };
+        const stands = (point) => (typeof env.canStand === 'function' ? !!env.canStand(point, bulkOf(person) || undefined) : true);
+        const settle = () => {
+            if (person.avatar.setGround) {
+                person.avatar.setGround(person.at[1]);
+            }
+            pose(person);
+        };
+        person.along = {home: home, path: [], blocked: 0, walks: false, turning: false, walker: createCompanion({
+            visitor: () => {
+                viewing().getWorldDirection(looks);
+                return {at: feet(), yaw: Math.atan2(-looks.x, -looks.z), onfoot: typeof env.onFoot !== 'function' || env.onFoot()};
+            },
+            fits: (point) => stands(point) && !crosses([point, point], closedZones('')) && isBeside(feet(), point)
+                && !people.some((q) => q !== person && isThere(q) && Math.abs(q.at[1] - point[1]) < 1.5
+                    && Math.hypot(q.at[0] - point[0], q.at[2] - point[2]) < 2 * BODY),
+            way: (from, to) => {
+                const found = typeof env.findPath === 'function' ? env.findPath(from, to) : {points: [from, to]};
+                const points = found && Array.isArray(found.points) ? found.points.slice(1) : [];
+                if (!points.length || !openWay(person, points, '')) {
+                    return null;
+                }
+                // Wide or tall: only where they fit all the way.
+                return !bulkOf(person) || stepsOf(from, points).every(stands) ? points : null;
+            },
+            seen: (point) => (typeof env.sees === 'function' ? env.sees(point) : true),
+            calm: isCalm,
+            walk: (path, dt, pace) => {
+                person.along.path = path;
+                const there = walkOn(person, dt, pace);
+                lookAhead(person);
+                settle();
+                return {path: person.along.path, there: there};
+            },
+            put: (point, yaw) => {
+                const floor = typeof env.floorAt === 'function' ? env.floorAt(point[0], point[2], point[1]) : point[1];
+                Object.assign(person, {at: [point[0], Number.isFinite(floor) ? floor : point[1], point[2]],
+                    facing: yaw * 180 / Math.PI + 180});
+                if (person.fade) {
+                    person.fade.end();
+                }
+                person.fade = isCalm() || person.hidden ? null : fadePerson(person.avatar.group, true, 0.4);
+                settle();
+            },
+            stand: (dt, point) => {
+                person.avatar.lookAt(point);
+                // The feet follow only a wide turn.
+                const want = bearingTo(person, point);
+                const off = Math.abs(((want - person.facing + 540) % 360) - 180);
+                person.along.turning = person.along.turning ? off > 1 : off > 50;
+                if (person.along.turning) {
+                    turnTowards(person, want, Math.min(LEAD_STEP, dt) * 0.6);
+                }
+            },
+        })};
+        if (person.avatar && !person.guest && !person.hidden) {
+            // Here already: they come over.
+            person.along.walker.comes();
+        }
+        return true;
+    };
+
+    /**
+     * One frame of somebody who walks with this visitor.
+     *
+     * @param {Object} person The character (person.along).
+     * @param {number} dt Seconds.
+     */
+    const stepAlong = (person, dt) => {
+        if (!person.avatar || person.hidden || person.scripted) {
+            return;
+        }
+        if ((open && open.person === person && !open.said) || speaks(person)) {
+            faceVisitor(person, dt);
+        } else if (open && !open.unasked && !open.line) {
+            // Somebody else's talk: they stand by, and listen.
+            person.avatar.lookAt([open.person.at[0], headOf(open.person), open.person.at[2]]);
+        } else {
+            person.along.walker.step({at: person.at, half: Math.max(0.3, (bulkOf(person) || {half: 0}).half)}, dt);
+        }
+    };
+
+    /**
      * Put somebody where a rule sent them, or back at their own place. In a live room nobody is moved who walks about there,
      * as one browser walks them for everybody: they are once the visitor has left it.
      *
      * @param {Object} person The character.
-     * @param {string} [to] A start point's or a zone's id; none: their own place.
+     * @param {string} [to] A start point's or a zone's id, or WITH: to this visitor's side; none or HOME: their own place.
      * @returns {boolean} Whether they were moved.
      */
     const moveTo = (person, to) => {
-        const place = to === undefined ? null : standAt(String(to));
-        if ((to !== undefined && !place) || (to === undefined && !person.own)) {
+        const back = to === undefined || to === HOME;
+        const place = back || to === WITH ? null : standAt(String(to));
+        if (to !== WITH && (back ? !person.own : !place)) {
+            // (Also one who waits in another room from now on.)
+            person.along = null;
             return false;
         }
-        person.stays = isLive() && (!!person.patrol || person.data.leads === true || !!person.data.tour);
+        // Who walks with this visitor is theirs alone, unless one browser walks them about for everybody.
+        person.stays = isLive() && !person.guest && !person.along
+            && (!!person.patrol || !!person.data.tour || (to !== WITH && person.data.leads === true));
         if (person.stays) {
             return false;
         }
         // Their own place is their post, wherever they are just now.
         person.own = person.own || {at: (homeOf(person) || person).at.slice(), yaw: person.yaw, seated: person.seated,
             floor: person.floor, seat: person.seat};
+        if (to === WITH) {
+            return goAlong(person);
+        }
+        person.along = null;
         const post = place ? {at: place.at, yaw: place.yaw === null ? person.yaw : place.yaw, seated: false, floor: place.at[1],
             seat: null} : seatOrBeside(person, person.own);
         takePost(person, post);
@@ -4979,7 +5122,7 @@ export const createCharacters = (THREE, env) => {
         late.forEach((person) => {
             onfoot.end(person);
             person.stays = false;
-            moveTo(person, wanted.places[person.data.id]);
+            moveTo(person, sentTo(person, wanted.places));
         });
         if (late.length && env.onPosts) {
             env.onPosts();
@@ -5235,6 +5378,12 @@ export const createCharacters = (THREE, env) => {
         const door = way.leaves || way.comes;
         if (turns) {
             hideOrShow(person, now.hide, door ? 0 : now.over, now.taken || !!door, !!way.leaves && canWalk(person));
+        }
+        if (moved && person.along) {
+            if (!person.hidden) {
+                env.announce(footwords.joins.replace('{name}', () => person.name));
+            }
+            return true;
         }
         const from = way.comes ? {at: way.comes.at, facing: person.facing} : way.part || now.stood[person.data.id];
         if ((door || way.part || (moved && way.walks)) && from) {
@@ -5601,6 +5750,125 @@ export const createCharacters = (THREE, env) => {
         }
     };
 
+    // What the people of this room look at, and the seats taken (one person a seat: a seat already held, by a character before
+    // this one or by a visitor sitting there now, leaves this one standing beside it).
+    let attention = null;
+    const held = new Set();
+
+    /** @returns {Object[]} All rooms of the activity. */
+    const roomsNow = () => (typeof env.rooms === 'function' ? env.rooms() : []);
+
+    /** @returns {Object} This room, as it is among them. */
+    const homeRoom = () => roomsNow().find((room) => String(room.id) === String(scene.id)) || scene;
+
+    /**
+     * A person of the room.
+     *
+     * @param {Object} data The person, as their scene has them.
+     * @param {number} index Which one of their room's people.
+     * @param {Object|null} home The room they come from, of a guest.
+     * @returns {Object}
+     */
+    const enrol = (data, index, home) => {
+        const room = home || scene;
+        let place = placeOf(data, room.environment);
+        const figure = figureOf(data.look, room.environment);
+        if (place.seated && ((figure && !figure.seat) || held.has(place.seat)
+                || (env.seatHeld && env.seatHeld(place.seat)))) {
+            // (Or it is a figure that cannot sit.)
+            place = besideSeat(place);
+        } else if (place.seated) {
+            held.add(place.seat);
+        }
+        const round = place.seated ? null : roundOf(data.routine);
+        return {data: data, name: String(data.name || ''), at: place.position, yaw: place.yaw, facing: place.yaw,
+            seated: place.seated, floor: place.floor, seat: place.seated ? place.seat : null, avatar: null, near: 0,
+            key: (home ? 'nc' : 'np') + index, home: home, guest: !!home, along: null, figure: figure,
+            post: {at: place.position.slice(), yaw: place.yaw}, unseen: false,
+            mover: null, turn: index % SIGHT.every,
+            // (here: the point they stand at, -1 for none; doing: what they do there; passes: until when they give way
+            // to nobody; tries, wait: passTalk(); faces: the way they came to that point; stayed: follow(); owed: s not
+            // walked yet; real, shown: showCalm().)
+            patrol: round ? Object.assign(round, {index: 0, path: null, until: 0, blocked: 0, state: STATES.still, here: -1,
+                doing: null, acting: 0, eyes: null, target: null, whom: null, passes: 0, tries: 0,
+                wait: TRY_AGAIN / 2, faces: 0, stayed: -1, owed: 0, real: null, shown: null}) : null, remote: null};
+    };
+
+    const enrolGuest = ({data, home, index}) => enrol(data, index, home);
+
+    /**
+     * Whether somebody is not to be seen in this room now: hidden by a rule, or in another room.
+     *
+     * @param {Object} person The character.
+     * @returns {boolean}
+     */
+    const isGone = (person) => {
+        const here = homeRoom();
+        return wanted.hidden.has(String(person.data.id))
+            || !isHere(person.data, person.home || here, here, roomsNow(), wanted.places);
+    };
+
+    /**
+     * Somebody new in the room is where the rules want them.
+     *
+     * @param {Object} person The character.
+     */
+    const settleIn = (person) => {
+        person.hidden = isGone(person);
+        moveTo(person, sentTo(person, wanted.places));
+        if (person.along) {
+            person.along.walker.start();
+            person.at = feet().slice();
+        }
+    };
+
+    /**
+     * Give people of the room their bodies.
+     *
+     * @param {Object[]} newcomers The characters.
+     * @param {Object} root The room's root group.
+     */
+    const embody = (newcomers, root) => {
+        const mine = token;
+        env.loadModel().then((model) => {
+            if (mine !== token) {
+                return null;
+            }
+            newcomers.forEach((person) => {
+                const look = person.data.look || {};
+                const ordinary = () => {
+                    const avatar = model.createAvatar(THREE, look.avatar || null,
+                        {name: person.name, seed: person.data.id, mode: 'npc'});
+                    if (look.costume && avatar.setLook) {
+                        avatar.setLook({costume: look.costume});
+                    }
+                    return avatar;
+                };
+                person.avatar = person.figure ? createFigure(THREE, person.figure, {model: model, name: person.name,
+                    seed: person.data.id, ordinary: ordinary, onReady: (came) => figureCame(person, came)}) : ordinary();
+                if (person.avatar.setGround) {
+                    // The floor under it: a seated character's feet are on the floor, not on the seat.
+                    person.avatar.setGround(floorOf(person));
+                }
+                if (person.avatar.setAttention) {
+                    person.avatar.setAttention(attention);
+                }
+                if (person.seated && person.avatar.sit) {
+                    person.avatar.sit({position: person.at, yaw: person.yaw * Math.PI / 180 + Math.PI});
+                }
+                person.avatar.group.userData.vrroomCharacter = person.data.id;
+                person.avatar.group.visible = !person.hidden;
+                root.add(person.avatar.group);
+                showTag(person, true);
+                pose(person);
+                if (typeof env.fades === 'function' && env.fades(String(person.data.id))) {
+                    person.ready = prepareFade(person.avatar.group, env.compile);
+                }
+            });
+            return null;
+        }).catch((e) => Log.debug(e));
+    };
+
     return {
         /**
          * Take this room's characters (none in a photo room).
@@ -5612,7 +5880,11 @@ export const createCharacters = (THREE, env) => {
         setRoom(root, doc, environment) {
             clear();
             scene = doc || null;
-            const list = root && doc && Array.isArray(doc.characters) ? doc.characters : [];
+            const rooms = roomsNow();
+            const own = root && doc && Array.isArray(doc.characters) ? doc.characters : [];
+            // Who comes from another room, with the visitor or before them, is one of this room's from here on.
+            const guests = root && doc ? guestsOf(homeRoom(), rooms, wanted.places) : [];
+            const list = own.concat(guests.map((guest) => guest.data));
             if (env.voices) {
                 env.voices.room(list.map((data) => String(data.id)));
             }
@@ -5620,78 +5892,15 @@ export const createCharacters = (THREE, env) => {
                 return;
             }
             root.add(ring.mesh);
-            const mine = token;
-            const attention = attentionOf(doc.environment, environment);
-            // One person a seat: a seat already held (by a character before this one, or by a visitor sitting there now)
-            // leaves this one standing beside it.
-            const held = new Set();
-            people = list.map((data, index) => {
-                let place = placeOf(data, doc.environment);
-                const figure = figureOf(data.look, doc.environment);
-                if (place.seated && ((figure && !figure.seat) || held.has(place.seat)
-                        || (env.seatHeld && env.seatHeld(place.seat)))) {
-                    // (Or it is a figure that cannot sit.)
-                    place = besideSeat(place);
-                } else if (place.seated) {
-                    held.add(place.seat);
-                }
-                const round = place.seated ? null : roundOf(data.routine);
-                return {data: data, name: String(data.name || ''), at: place.position, yaw: place.yaw, facing: place.yaw,
-                    seated: place.seated, floor: place.floor, seat: place.seated ? place.seat : null, avatar: null, near: 0,
-                    key: 'np' + index, figure: figure, post: {at: place.position.slice(), yaw: place.yaw}, unseen: false,
-                    mover: null, turn: index % SIGHT.every,
-                    // (here: the point they stand at, -1 for none; doing: what they do there; passes: until when they give way
-                    // to nobody; tries, wait: passTalk(); faces: the way they came to that point; stayed: follow(); owed: s not
-                    // walked yet; real, shown: showCalm().)
-                    patrol: round ? Object.assign(round, {index: 0, path: null, until: 0, blocked: 0, state: STATES.still, here: -1,
-                        doing: null, acting: 0, eyes: null, target: null, whom: null, passes: 0, tries: 0,
-                        wait: TRY_AGAIN / 2, faces: 0, stayed: -1, owed: 0, real: null, shown: null}) : null, remote: null};
-            });
+            attention = attentionOf(doc.environment, environment);
+            held.clear();
+            people = own.map((data, index) => enrol(data, index, null)).concat(guests.map(enrolGuest));
             passers = people.filter((q) => passingLine(q.data) && !passed.has(scene.id + ' ' + q.data.id));
-            people.forEach((person) => {
-                person.hidden = wanted.hidden.has(String(person.data.id));
-                moveTo(person, wanted.places[person.data.id]);
-            });
+            people.forEach(settleIn);
             if (env.onPosts) {
                 env.onPosts();
             }
-            env.loadModel().then((model) => {
-                if (mine !== token) {
-                    return null;
-                }
-                people.forEach((person) => {
-                    const look = person.data.look || {};
-                    const ordinary = () => {
-                        const avatar = model.createAvatar(THREE, look.avatar || null,
-                            {name: person.name, seed: person.data.id, mode: 'npc'});
-                        if (look.costume && avatar.setLook) {
-                            avatar.setLook({costume: look.costume});
-                        }
-                        return avatar;
-                    };
-                    person.avatar = person.figure ? createFigure(THREE, person.figure, {model: model, name: person.name,
-                        seed: person.data.id, ordinary: ordinary, onReady: (came) => figureCame(person, came)}) : ordinary();
-                    if (person.avatar.setGround) {
-                        // The floor under it: a seated character's feet are on the floor, not on the seat.
-                        person.avatar.setGround(floorOf(person));
-                    }
-                    if (person.avatar.setAttention) {
-                        person.avatar.setAttention(attention);
-                    }
-                    if (person.seated && person.avatar.sit) {
-                        person.avatar.sit({position: person.at, yaw: person.yaw * Math.PI / 180 + Math.PI});
-                    }
-                    person.avatar.group.userData.vrroomCharacter = person.data.id;
-                    person.avatar.group.visible = !person.hidden;
-                    root.add(person.avatar.group);
-                    showTag(person, true);
-                    pose(person);
-                    if (typeof env.fades === 'function' && env.fades(String(person.data.id))) {
-                        person.ready = prepareFade(person.avatar.group, env.compile);
-                    }
-                });
-                return null;
-            }).catch((e) => Log.debug(e));
+            embody(people, root);
         },
 
         /**
@@ -5857,7 +6066,7 @@ export const createCharacters = (THREE, env) => {
          * @returns {Object[]} [{x, z, r, y0, y1}]
          */
         posts() {
-            return people.filter((p) => !p.hidden).map(postOf);
+            return people.filter((p) => !p.hidden && !p.along).map(postOf);
         },
 
         /** Close the bubble. */
@@ -6000,6 +6209,14 @@ export const createCharacters = (THREE, env) => {
             const before = wanted;
             wanted = {hidden: new Set(hidden), places: Object.assign({}, places)};
             let changed = false;
+            const root = ring.mesh.parent;
+            const here = scene && root ? guestsOf(homeRoom(), roomsNow(), places)
+                .filter(({data}) => !people.some((person) => person.data.id === data.id)).map(enrolGuest) : [];
+            people.push(...here);
+            here.forEach(settleIn);
+            if (here.length) {
+                embody(here, root);
+            }
             const stood = {};
             people.filter((person) => !person.hidden || person.walk).forEach((person) => {
                 stood[person.data.id] = {at: onFeet(person, person), facing: person.facing};
@@ -6007,7 +6224,7 @@ export const createCharacters = (THREE, env) => {
             const parts = new Set(Object.values(ways).map((way) => way.by));
             people.forEach((person) => {
                 const id = String(person.data.id);
-                changed = changeOne(person, {hide: wanted.hidden.has(id), to: places[id], over: Number(over[id]) || 0,
+                changed = changeOne(person, {hide: isGone(person), to: sentTo(person, places), over: Number(over[id]) || 0,
                     moves: id in moved && (before.places[id] !== places[id] || sent.has(id)), way: ways[id], stood: stood,
                     taken: parts.has(id)}) || changed;
             });
@@ -6142,7 +6359,14 @@ export const createCharacters = (THREE, env) => {
             guides.forEach((person) => guide(person, dt));
             const sentoff = people.filter((person) => person.walk);
             sentoff.forEach((person) => onfoot.step(person, dt));
-            const walkers = people.filter((person) => person.patrol && !person.scripted && !person.walk);
+            people.filter((person) => person.along && !person.walk).forEach((person) => {
+                stepAlong(person, dt);
+                if (driving && sharedFacing()) {
+                    // The others have them where they always stood: whoever talks to them there is looked at.
+                    faces.set(person.data.id, talkerOf(person.data.id));
+                }
+            });
+            const walkers = people.filter((person) => person.patrol && !person.scripted && !person.walk && !person.along);
             const rounds = walkers.filter((person) => !outing(person));
             people.filter((person) => person.patrol && !rounds.includes(person)).forEach((person) => {
                 Object.assign(person.patrol, {real: null, shown: null, here: -1});
@@ -6246,7 +6470,7 @@ export const createCharacters = (THREE, env) => {
                 q.away.back = !leads.has(String(q.data.id)) && !tour.goesOn(String(q.data.id));
             });
             (Array.isArray(list) ? list : []).forEach(([key, x, y, z, yaw, st]) => {
-                const person = people.find((q) => q.key === key && !q.seated);
+                const person = people.find((q) => q.key === key && !q.seated && !q.along);
                 if (person) {
                     if (!person.patrol) {
                         const from = person.scripted || {at: person.at, facing: person.yaw};
@@ -6278,7 +6502,7 @@ export const createCharacters = (THREE, env) => {
          *
          * @returns {Array[]} [[id, yaw, face ('me', a peer id or '')]]
          */
-        sharedState: () => people.filter((q) => !q.patrol).map((q) => [q.data.id,
+        sharedState: () => people.filter((q) => !q.patrol && !q.guest).map((q) => [q.data.id,
             Math.round(((q.facing % 360) + 540) % 360 - 180), faces.get(q.data.id) || '']),
 
         /**
@@ -6347,7 +6571,7 @@ export const createCharacters = (THREE, env) => {
          */
         applyShared(list, self) {
             (Array.isArray(list) ? list : []).forEach(([id, , face, gesture]) => {
-                const person = people.find((q) => q.data.id === id && !q.patrol);
+                const person = people.find((q) => q.data.id === id && !q.patrol && !q.along);
                 if (!person) {
                     return;
                 }
@@ -6391,7 +6615,7 @@ export const createCharacters = (THREE, env) => {
          * @param {string} id
          * @returns {boolean}
          */
-        knows: (id) => people.some((q) => q.data.id === id && !q.patrol),
+        knows: (id) => people.some((q) => q.data.id === id && !q.patrol && !q.guest),
 
         /**
          * Whether this room has a character with this id that visitors may talk to: standing, sitting or patrolling
@@ -6421,7 +6645,7 @@ export const createCharacters = (THREE, env) => {
          */
         postPlaceOf: (id) => {
             const person = people.find((q) => q.data.id === id);
-            return person ? ((outing(person) || person.away || {home: person}).home.at).slice(0, 3) : null;
+            return person ? ((outing(person) || person.away || person.along || {home: person}).home.at).slice(0, 3) : null;
         },
 
         /**
@@ -6434,7 +6658,7 @@ export const createCharacters = (THREE, env) => {
             const person = people.find((q) => q.data.id === id);
             // (On a round shown elsewhere to this visitor alone: where the others see them.)
             const real = person && person.patrol ? person.patrol.real : null;
-            return person ? (person.scripted || real || person).at.slice(0, 3) : null;
+            return person ? (person.scripted || real || (person.along && person.along.home) || person).at.slice(0, 3) : null;
         },
 
         /**
@@ -6508,7 +6732,7 @@ export const createCharacters = (THREE, env) => {
          *
          * @returns {Object} {id: 'me' | peer id | ''}
          */
-        faces: () => Object.fromEntries(people.filter((q) => !q.patrol).map((q) => [q.data.id, faces.get(q.data.id) || ''])),
+        faces: () => Object.fromEntries(people.filter((q) => !q.patrol && !q.guest).map((q) => [q.data.id, faces.get(q.data.id) || ''])),
 
         /**
          * The seats characters sit on: a seat's name → the character's name (no visitor may sit there).
@@ -6524,7 +6748,7 @@ export const createCharacters = (THREE, env) => {
          */
         state: () => people.map((q) => ({id: q.data.id, name: q.name, at: q.at.map((v) => Math.round(v * 100) / 100),
             facing: Math.round(q.facing), patrol: q.patrol ? {state: q.patrol.state, next: q.patrol.index} : null,
-            lead: q.lead ? {step: q.lead.step, who: q.lead.who, place: q.lead.place.id} : null,
+            along: !!q.along, hidden: !!q.hidden, lead: q.lead ? {step: q.lead.step, who: q.lead.who, place: q.lead.place.id} : null,
             t: Date.now()})),
 
         /**

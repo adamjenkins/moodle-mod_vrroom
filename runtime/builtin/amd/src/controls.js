@@ -1306,9 +1306,10 @@ export const attach = (camera, canvas, options = {}) => {
      * @param {boolean} [checkback] Whether to refuse spots that see the back of single-sided faces.
      *     Only for spots nobody chose: some rooms are built of single-sided faces seen from behind
      *     everywhere (a pack room's own start point does), so a walked-to or authored spot skips it.
+     * @param {number} [headroom] How high they are (m).
      * @returns {boolean}
      */
-    const roomToStand = (meshes, originals, x, z, needfloor, clearance, checkback = true) => {
+    const roomToStand = (meshes, originals, x, z, needfloor, clearance, checkback = true, headroom = HEADROOM) => {
         const below = firstHit(meshes, x, eye, z, down, eye + 1);
         if (below) {
             if (eye - below.distance > FLOORTOP) {
@@ -1319,7 +1320,7 @@ export const attach = (camera, canvas, options = {}) => {
         }
         const knee = STEPHEIGHTS[0];
         const chest = STEPHEIGHTS[STEPHEIGHTS.length - 1];
-        if (firstHit(meshes, x, knee, z, up, HEADROOM - knee)) {
+        if (firstHit(meshes, x, knee, z, up, headroom - knee)) {
             return false;
         }
         let enclosed = 0;
@@ -3828,9 +3829,12 @@ export const attach = (camera, canvas, options = {}) => {
          * a wall, a piece of furniture or a model (a saved position is checked with this).
          *
          * @param {number[]} pos [x, y, z]
+         * @param {Object} [body] {half, height}: of somebody wider or taller than a visitor (m).
          * @returns {boolean}
          */
-        canStand(pos) {
+        canStand(pos, body) {
+            const clearance = Math.max(STANDCLEARANCE, body ? body.half : 0);
+            const headroom = Math.max(HEADROOM, body ? body.height : 0);
             if (!Array.isArray(pos) || pos.length !== 3) {
                 return false;
             }
@@ -3847,6 +3851,11 @@ export const attach = (camera, canvas, options = {}) => {
                 if (floory === null) {
                     return false;
                 }
+                if (body && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) =>
+                    wm.heightAt(x + dx * body.half, z + dz * body.half, floory, SAMELEVEL) === null)) {
+                    // Over the edge, or into what the mesh leaves out.
+                    return false;
+                }
                 const solids = obstacles() || [];
                 if (!solids.length) {
                     return true;
@@ -3854,7 +3863,7 @@ export const attach = (camera, canvas, options = {}) => {
                 return withDoubleSided(solids, (originals) => {
                     probebase = floory;
                     try {
-                        return roomToStand(solids, originals, x, z, false, STANDCLEARANCE, false);
+                        return roomToStand(solids, originals, x, z, false, clearance, false, headroom);
                     } finally {
                         probebase = 0;
                     }
@@ -3866,7 +3875,7 @@ export const attach = (camera, canvas, options = {}) => {
             }
             // Walking keeps the body radius only along the direction of travel, so a walked-to spot
             // can be closer than that to the side: only a spot in or right against geometry is refused.
-            return withDoubleSided(meshes, (originals) => roomToStand(meshes, originals, x, z, false, STANDCLEARANCE, false));
+            return withDoubleSided(meshes, (originals) => roomToStand(meshes, originals, x, z, false, clearance, false, headroom));
         },
 
         /**

@@ -28,7 +28,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 
-const {WITH, HOME, STEPS, isWith, peopleOf, besideVisitor, createCompanion} =
+const {WITH, HOME, STEPS, isWith, isHere, guestsOf, besideVisitor, createCompanion} =
     await import('../../runtime/builtin/amd/src/companion.js');
 
 const flat = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
@@ -41,7 +41,8 @@ const ROOMS = [
     {id: 'inn', characters: [{id: 'host', name: 'Host', look: {figure: 'brae'}, place: {position: [0, 0, 0]}}],
         spawn: [{id: 'door'}], zones: [{id: 'hearth'}], environment: {figures: [{name: 'brae', eye: 1, height: 1.2, url: '/small.glb'}]}},
 ];
-const ids = (room, places) => peopleOf(room, ROOMS, places).characters.map((one) => one.id);
+const ids = (room, places) => room.characters.filter((one) => isHere(one, room, room, ROOMS, places))
+    .concat(guestsOf(room, ROOMS, places).map((one) => one.data)).map((one) => one.id);
 
 test('who walks with the visitor: from the start, or once a rule says so, until one sends them elsewhere', () => {
     assert.equal(isWith(HARRAND, {}), false);
@@ -51,13 +52,10 @@ test('who walks with the visitor: from the start, or once a rule says so, until 
     assert.equal(isWith(HARRAND, {harrand: 'hearth'}), false);
 });
 
-test('a companion comes into the next room with their own figure, waits where they are left, and is in one room only', () => {
+test('a companion comes into the next room waits where they are left, and is in one room only', () => {
     assert.deepEqual([ids(ROOMS[0], {}), ids(ROOMS[1], {})], [['harrand', 'ada'], ['host']]);
-    const {characters, figures} = peopleOf(ROOMS[1], ROOMS, {harrand: WITH});
-    assert.deepEqual(characters.map((one) => one.id), ['host', 'harrand']);
-    const look = (who) => figures.find((one) => one.name === characters.find((c) => c.id === who).look.figure).url;
-    assert.deepEqual([look('host'), look('harrand')], ['/small.glb', '/brae.glb']);
-    assert.equal(HARRAND.look.figure, 'brae', 'the room they come from is as it was');
+    assert.deepEqual(ids(ROOMS[1], {harrand: WITH}), ['host', 'harrand']);
+    assert.equal(guestsOf(ROOMS[1], ROOMS, {harrand: WITH})[0].home, ROOMS[0], 'whose figures theirs is one of');
     // Left at the hearth: there when one comes back to the inn, not on the road.
     assert.deepEqual([ids(ROOMS[0], {harrand: 'hearth'}), ids(ROOMS[1], {harrand: 'hearth'})], [['ada'], ['host', 'harrand']]);
     assert.deepEqual([ids(ROOMS[0], {harrand: HOME}), ids(ROOMS[1], {harrand: HOME})], [['harrand', 'ada'], ['host']]);

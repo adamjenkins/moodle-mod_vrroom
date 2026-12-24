@@ -419,8 +419,8 @@ final class checker_test extends \basic_testcase {
         $this->assertFalse($found($sent('@visitor')));
         $this->assertFalse($found([], ['kind' => 'companion']));
         $this->assertTrue($found($sent('@home'), ['kind' => 'companion']));
-        $this->assertFalse($found($sent('hearth')), 'in the other room');
-        $this->assertTrue($found($sent('cellar')));
+        $this->assertFalse($found($sent('hearth'), ['kind' => 'companion']), 'in the other room');
+        $this->assertTrue($found($sent('cellar'), ['kind' => 'companion']));
     }
 
     /**

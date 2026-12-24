@@ -57,40 +57,54 @@ export const isWith = (data, places) => {
     return sent ? sent === WITH : routine.kind === 'companion' && routine.from !== 'rule';
 };
 
+const hasPlace = (room, place) => !!room && listOf(room.spawn).concat(listOf(room.zones)).some((one) => String(one.id) === place);
+
 /**
- * The people of a room as it is entered: its own, without those who are with the visitor somewhere else or wait in another
- * room, and those of other rooms who are with the visitor or were left here. One from another room brings their figure.
+ * Whether somebody is in a room now: at the visitor's side there, left there, or at their own place in it.
  *
- * @param {Object} scene The room.
- * @param {Object[]} scenes All rooms of the activity.
+ * @param {Object} data The person.
+ * @param {Object} home The room they belong to.
+ * @param {Object} room The room.
+ * @param {Object[]} rooms All rooms of the activity.
  * @param {Object} places Person id → where a rule sent them last.
- * @returns {Object} {characters, figures}
+ * @returns {boolean}
  */
-export const peopleOf = (scene, scenes, places) => {
-    const has = (room, place) => listOf(room.spawn).concat(listOf(room.zones)).some((one) => String(one.id) === place);
-    const own = listOf(scene.characters);
-    const figures = listOf((scene.environment || {}).figures).slice();
-    const others = listOf(scenes).filter((room) => room.id !== scene.id).flatMap((room) => listOf(room.characters)
-        .filter((data) => {
-            const sent = (places || {})[data.id];
-            return !own.some((one) => String(one.id) === String(data.id))
-                && (isWith(data, places) || (!!sent && sent !== HOME && !has(room, sent) && has(scene, sent)));
-        }).map((data) => {
-            const figure = listOf((room.environment || {}).figures).find((one) => data.look && one.name === data.look.figure);
-            // Another figure of the same name may be here: theirs has a name of its own.
-            const name = figure ? `${room.id}/${figure.name}` : '';
-            if (figure && !figures.some((one) => one.name === name)) {
-                figures.push({...figure, name: name});
-            }
-            return {...data, look: figure ? {...data.look, figure: name} : data.look, from: String(room.id)};
-        }));
-    const stays = own.filter((data) => {
-        const sent = (places || {})[data.id];
-        return !sent || sent === WITH || sent === HOME || has(scene, sent)
-            || !listOf(scenes).some((room) => room.id !== scene.id && has(room, sent));
-    });
-    return {characters: stays.concat(others), figures: figures};
+export const isHere = (data, home, room, rooms, places) => {
+    const sent = (places || {})[data.id];
+    if (isWith(data, places)) {
+        return true;
+    }
+    if (!sent || sent === HOME || hasPlace(home, sent)) {
+        return home === room;
+    }
+    // Left in some other room, or at a place that is no more: then where they belong.
+    return hasPlace(room, sent) || (home === room && !listOf(rooms).some((one) => hasPlace(one, sent)));
 };
+
+/**
+ * The people of other rooms who are in this one now, each with the figure they have there.
+ *
+ * @param {Object} room The room.
+ * @param {Object[]} rooms All rooms of the activity.
+ * @param {Object} places Person id → where a rule sent them last.
+ * @returns {Object[]} [{data, home (their room), index (among the people of theirs)}]
+ */
+export const guestsOf = (room, rooms, places) => listOf(rooms).filter((home) => home !== room && String(home.id) !== String(room.id))
+    .flatMap((home) => listOf(home.characters).map((data, index) => ({data, home, index}))
+        .filter(({data}) => isHere(data, home, room, rooms, places)));
+
+/**
+ * Points along a way, half a metre apart.
+ *
+ * @param {number[]} from [x, y, z]
+ * @param {number[][]} points The way's corners, the first left out.
+ * @returns {number[][]}
+ */
+export const stepsOf = (from, points) => points.flatMap((to, i) => {
+    const start = i ? points[i - 1] : from;
+    const n = Math.max(1, Math.ceil(flat(start, to) / 0.5));
+    return Array.from({length: n}, (_, k) => start.map((v, axis) => v + (to[axis] - v) * (k + 1) / n));
+});
 
 /**
  * A place at the visitor's side.
@@ -122,7 +136,7 @@ export const besideVisitor = (visitor, who, fits) => {
  *     → [[x, y, z]] without the first or null: no way that is wide and high enough, seen(point) → whether the visitor sees it,
  *     walk(path, dt, pace) → {path, there}: walks on along it, put(point, yaw): stands there at once, stand(dt, point): stands and
  *     looks at a point, calm() → whether less movement is asked for}
- * @returns {Object} {start(), step(who {at, half}, dt) → 'walk', 'stand' or 'lost'}
+ * @returns {Object} {start(), comes(), step(who {at, half}, dt) → 'walk', 'stand' or 'lost'}
  */
 export const createCompanion = (env) => {
     let path = null;
@@ -165,6 +179,11 @@ export const createCompanion = (env) => {
             last = null;
             way = null;
             fresh = true;
+        },
+
+        /** They are in the room and join the visitor now: they walk over. */
+        comes() {
+            fresh = false;
         },
 
         /**

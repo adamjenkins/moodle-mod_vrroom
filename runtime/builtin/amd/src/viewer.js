@@ -3529,7 +3529,10 @@ const run = (p) => { // eslint-disable-line complexity
         canLead: () => (!p.live || !p.live.isJoined() || (worldsync.isShared() && p.live.sharesActors())) && !isPanorama(),
         askLead: (id, place) => worldsync.askLead(id, place),
         ruleHolds: (id) => houserules.inForce(id),
-        canStand: (point) => controls.canStand(point),
+        canStand: (point, body) => controls.canStand(point, body),
+        // Who walks with the visitor (companion.js): all rooms, and whether one goes on foot now.
+        rooms: () => session.scenes || [],
+        onFoot: () => !carriedAlong() && (controls.getMovement() === 'walk' || !!xrmode),
         floorAt: (x, z, y) => controls.floorAt(x, z, y),
         live: () => !!p.live && p.live.isJoined(),
         // A click on someone far off walks up to them first.
