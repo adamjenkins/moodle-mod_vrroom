@@ -82,4 +82,28 @@
       <copyright>The Database Center for Life Science</copyright>
     </copyrights>
   </library>
+  <library>
+    <location>sim/phenomena/models/breathing.glb</location>
+    <name>BodyParts3D, chest</name>
+    <description>Ribs, breastbone, spine, diaphragm, heart, windpipe and airways; thinned, cut and given a movement; details in sim/phenomena/models/breathing.md.</description>
+    <version>4.0</version>
+    <license>CC-BY</license>
+    <licenseversion>4.0</licenseversion>
+    <repository>https://dbarchive.biosciencedbc.jp/en/bodyparts3d/</repository>
+    <copyrights>
+      <copyright>The Database Center for Life Science</copyright>
+    </copyrights>
+  </library>
+  <library>
+    <location>sim/phenomena/models/breathing.glb</location>
+    <name>Human Reference Atlas, 3D reference organ lung, female</name>
+    <description>The five lobes of the lungs, fitted into the chest of BodyParts3D; details in sim/phenomena/models/breathing.md.</description>
+    <version>1.4</version>
+    <license>CC-BY</license>
+    <licenseversion>4.0</licenseversion>
+    <repository>https://purl.humanatlas.io/ref-organ/lung-female/v1.4</repository>
+    <copyrights>
+      <copyright>HuBMAP; Kristen Browne, Heidi Schlehlein</copyright>
+    </copyrights>
+  </library>
 </libraries>
