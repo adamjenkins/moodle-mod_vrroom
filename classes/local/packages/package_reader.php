@@ -76,7 +76,7 @@ final class package_reader {
 
     /** @var array Allowed extensions => the kind of check. */
     public const TYPES = ['glb' => 'glb', 'jpg' => 'image', 'jpeg' => 'image', 'png' => 'image', 'webp' => 'image',
-        'json' => 'json', 'md' => 'text'];
+        'json' => 'json', 'md' => 'text', 'mp3' => 'sound', 'ogg' => 'sound'];
 
     /** @var bool Whether the package was taken in before (read()). */
     private bool $stored = false;
@@ -263,9 +263,10 @@ final class package_reader {
             $this->fail($name, '', get_string('pkgread_badname', 'mod_vrroom'));
             return false;
         }
-        // At the root: the known files, and pictures the room names (its environment picture).
+        // At the root: the known files, pictures the room names (its environment picture) and its sound.
         $picture = preg_match('/^[a-z0-9][a-z0-9_-]*\.(jpg|jpeg|png)$/', $name) === 1;
-        if ($root && !in_array($name, self::ROOT_FILES, true) && !$picture) {
+        $sound = self::type_of($name) === 'sound' && preg_match(environment_registry::AMBIENT_PATTERN, $name) === 1;
+        if ($root && !in_array($name, self::ROOT_FILES, true) && !$picture && !$sound) {
             $this->fail($name, '', get_string('pkgread_rootfile', 'mod_vrroom', implode(', ', self::ROOT_FILES)));
             return false;
         }
@@ -288,7 +289,7 @@ final class package_reader {
      * The kind of check a file gets, by its extension.
      *
      * @param string $name The file's name.
-     * @return string|null 'glb', 'image', 'json', 'text', or null for a type a package may not hold
+     * @return string|null 'glb', 'image', 'json', 'text', 'sound', or null for a type a package may not hold
      */
     private static function type_of(string $name): ?string {
         if ($name === 'LICENSE') {
@@ -389,6 +390,15 @@ final class package_reader {
                         $a = (object)['width' => $size['width'], 'height' => $size['height'],
                             'limit' => package_limits::ADVICE['texture']];
                         $this->advise($name, '', get_string('pkgread_imagelarge', 'mod_vrroom', $a));
+                    }
+                    break;
+                case 'sound':
+                    if (sound_header::type($file) !== pathinfo($name, PATHINFO_EXTENSION)) {
+                        $this->fail($name, '', get_string('pkgread_notsound', 'mod_vrroom'));
+                    } else if (filesize($file) > package_limits::ADVICE['sound']) {
+                        $a = (object)['size' => display_size(filesize($file)),
+                            'limit' => display_size(package_limits::ADVICE['sound'])];
+                        $this->advise($name, '', get_string('pkgread_soundlarge', 'mod_vrroom', $a));
                     }
                     break;
                 case 'json':
@@ -542,6 +552,7 @@ final class package_reader {
         if (array_key_exists('review', $package) && !is_array($package['review'])) {
             $this->fail('package.json', 'review', get_string('pkgread_review', 'mod_vrroom'));
         }
+        $names = array_merge($names, $this->sound($package, $files, $kind));
         if ($kind === 'exhibit') {
             return [$package, $this->exhibit($package, $files, $stats, $texts), $texts];
         }
@@ -590,6 +601,34 @@ final class package_reader {
             }
         }
         return [$package, $room, $texts];
+    }
+
+    /**
+     * A package's sound: only the one a room plays all round (room.ambient), and who made it said beside it, since a
+     * recording is somebody else's more often than not.
+     *
+     * @param array $package package.json
+     * @param array $files [path => extracted file]
+     * @param string $kind room or exhibit
+     * @return string[] who made it, for the room's credit
+     */
+    private function sound(array $package, array $files, string $kind): array {
+        $ambient = $kind === 'exhibit' ? null : ($package['room']['ambient'] ?? null);
+        $src = is_array($ambient) ? ($ambient['src'] ?? null) : null;
+        foreach (array_keys($files) as $name) {
+            if (self::type_of($name) === 'sound' && $name !== $src) {
+                $this->fail($name, '', get_string('pkgread_soundunused', 'mod_vrroom'));
+            }
+        }
+        if (!is_array($ambient)) {
+            return [];
+        }
+        $credit = $ambient['credit'] ?? null;
+        if (!self::plain($credit) || trim($credit) === '') {
+            $this->fail('package.json', 'room.ambient.credit', get_string('pkgread_soundcredit', 'mod_vrroom'));
+            return [];
+        }
+        return [trim($credit)];
     }
 
     /**

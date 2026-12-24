@@ -40,6 +40,8 @@ final class package_limits {
         // 4096 px works on every WebGL2 device; past it some devices show the picture scaled down or not at all.
         'texture' => 4096,
         'texturebytes' => 268435456,
+        // A room's sound, in bytes: about five minutes at 128 kbit/s, all of it fetched before it is heard.
+        'sound' => 5242880,
     ];
 
     /**

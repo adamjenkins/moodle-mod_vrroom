@@ -86,9 +86,11 @@ A `.vrpack` file is an ordinary zip file. Its files sit at the top of the zip, o
 | `walk.glb`, `floor.glb` | Where people and creatures can walk in a room | for a room, as its `package.json` says |
 | `models/*.glb` | An exhibit's models (and the inside's) | for an exhibit |
 | `media/*` | Pictures (`.jpg`, `.png`) | no |
+| A sound beside `room.glb`, such as `waves.mp3` | The sound heard all round a room (`ambient`, section 7) | no |
 
 Rules for every file:
-- Only these kinds: `.glb`, `.jpg`/`.jpeg`, `.png`, `.json`, `.md`, and the file `LICENSE`.
+- Only these kinds: `.glb`, `.jpg`/`.jpeg`, `.png`, `.json`, `.md`, `.mp3`, `.ogg` (a room's sound only), and the
+  file `LICENSE`.
 - Names use letters, digits, dots, dashes and underscores only, at most one folder deep, never `..`. Two names that
   differ only in capital letters count as the same name, and that is refused.
 - No other folders than `models/`, `media/` and `lang/`.
@@ -377,6 +379,7 @@ every key in use. The main ones:
 | `props` | Models a thing in the room can be, each `{name, file, size}` (`models/<name>.glb`, at most 200 KB) |
 | `figures` | People of another kind: models the room's characters can look like (section 7.1) |
 | `view`, `sky`, `lights`, `lightmap`, `env` | How the room is lit and what is outside it |
+| `ambient` | A sound heard all round the room, over and over: `{src, gain, credit}`. `src` is an `.mp3` or `.ogg` file beside `room.glb` (`.mp3` plays everywhere), `gain` how loud it is (0 to 1; 0.35 if left out), `credit` who made it and under what terms, which is needed and shown with the room's credits. It starts at the visitor's first click or key, goes quiet with the room's sound button, and drops while somebody speaks. Over 5 MB the checker warns |
 
 - **Texts:** the names of places, levels and seat labels are text keys, in your language file like any other.
 - **Size and counts:** no limit on the size of `room.glb`, `walk.glb`, `floor.glb` or an environment picture, nor on

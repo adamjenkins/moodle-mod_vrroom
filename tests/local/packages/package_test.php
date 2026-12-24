@@ -704,6 +704,61 @@ final class package_test extends \advanced_testcase {
     }
 
     /**
+     * The café with a sound of its own.
+     *
+     * @param string $bytes The sound file.
+     * @param array $ambient What the room says of it.
+     * @param string $name The file's name in the package.
+     * @return string The .vrpack file.
+     */
+    private function with_sound(string $bytes, array $ambient, string $name = 'waves.mp3'): string {
+        return $this->broken(function (\ZipArchive $zip) use ($bytes, $ambient, $name): void {
+            $package = json_decode($zip->getFromName('package.json'), true);
+            $package['room']['ambient'] = $ambient;
+            $zip->addFromString('package.json', json_encode($package));
+            $zip->addFromString($name, $bytes);
+            $zip->setCompressionName($name, \ZipArchive::CM_STORE);
+        });
+    }
+
+    /**
+     * A room's sound comes with its package: told by its own bytes, credited, and served to the room.
+     */
+    public function test_sound_in_a_package(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        // Two silent frames of MPEG-1 layer III, 128 kbit/s at 44100 Hz (417 bytes each), alone and after a title.
+        $frame = "\xFF\xFB\x90\x00" . str_repeat("\0", 413);
+        $mp3 = $frame . $frame;
+        $page = "OggS\0\x02" . str_repeat("\0", 20) . "\x01\x13";
+        $waves = ['src' => 'waves.mp3', 'gain' => 0.2, 'credit' => 'Waves by Ann Example, CC0'];
+        foreach ([$mp3, "ID3\x04\0\0\0\0\x01\x02" . str_repeat('t', 130) . $mp3] as $bytes) {
+            $read = package_reader::read($this->with_sound($bytes, $waves), make_request_directory());
+            $this->assertTrue($read['ok'], json_encode($read['errors']));
+        }
+        $ogg = $this->with_sound($page . 'OpusHead' . str_repeat("\1", 11), ['src' => 'sea.ogg'] + $waves, 'sea.ogg');
+        $this->assertTrue(package_reader::read($ogg, make_request_directory())['ok']);
+        $row = package_store::get(package_store::upload($this->with_sound($mp3, $waves), 0, 2)['id']);
+        $def = environment_registry::get(environment_registry::PACKAGE_PREFIX . $row->id . '/cafe-bar');
+        $this->assertStringEndsWith('/waves.mp3', $def['ambient']['url']);
+        $this->assertSame(0.2, $def['ambient']['gain']);
+        $this->assertStringContainsString('Waves by Ann Example, CC0', $def['credit']);
+        $this->assertSame($mp3, package_store::file($row, 'waves.mp3')->get_content());
+
+        // Something else under a sound's name, no word on who made it, a sound nobody names, one that is missing.
+        $this->assertStringContainsString('waves.mp3 []: is not a sound', $this->refusal($this->with_sound('<script>', $waves)));
+        $this->assertStringContainsString('waves.mp3 []: is not a sound', $this->refusal($this->with_sound($frame, $waves)));
+        $this->assertStringContainsString(
+            'room.ambient.credit]: must say who made the sound',
+            $this->refusal($this->with_sound($mp3, ['src' => 'waves.mp3']))
+        );
+        $this->assertStringContainsString(
+            'wind.mp3 []: is a sound no room names',
+            $this->refusal($this->with_sound($mp3, $waves, 'wind.mp3'))
+        );
+    }
+
+    /**
      * A figure in a package is checked as every model is, has what every figure needs, and is served from its package.
      */
     public function test_figure_in_a_package(): void {
