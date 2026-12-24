@@ -212,6 +212,7 @@ final class world_reader {
         foreach ($roomids as $n => $roomid) {
             $rooms[$roomid] = $this->room($roomid, $roomfiles[$roomid] ?? [], $scenes[$roomid] ?? null, $workdir, $n);
         }
+        $this->figures($scenes, $rooms);
         $used = $this->editor_files($scenes, $editorfiles);
         $exhibits = [];
         $placed = self::placed_exhibits($scenes);
@@ -237,6 +238,28 @@ final class world_reader {
         return ['ok' => !$this->errors, 'errors' => $this->errors, 'warnings' => $this->warnings, 'package' => $package,
             'world' => $world, 'rooms' => $rooms, 'scenes' => $scenes, 'graph' => $graph, 'cleared' => $cleared,
             'files' => $used, 'exhibits' => $exhibits, 'settings' => $settings];
+    }
+
+    /**
+     * Warn of a person whose figure the world's own room does not have: an ordinary avatar would stand there.
+     *
+     * @param array $scenes [room id => scene document]
+     * @param array $rooms [room id => room(), or null for a room without files]
+     */
+    private function figures(array $scenes, array $rooms): void {
+        foreach ($scenes as $roomid => $scene) {
+            if (!isset($rooms[$roomid]['read'])) {
+                continue;
+            }
+            $known = array_column($rooms[$roomid]['read']['room']['figures'] ?? [], 'name');
+            foreach (is_array($scene['characters'] ?? null) ? $scene['characters'] : [] as $i => $person) {
+                $figure = $person['look']['figure'] ?? null;
+                if ($figure !== null && !in_array($figure, $known, true)) {
+                    $this->warnings[] = ['file' => "scenes/{$roomid}.json", 'key' => "characters[{$i}].look.figure",
+                        'message' => get_string('worldread_figureunknown', 'mod_vrroom', $figure)];
+                }
+            }
+        }
     }
 
     /**

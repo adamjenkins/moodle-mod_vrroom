@@ -30,6 +30,10 @@ namespace mod_vrroom\local\scene;
  *   actions may drive by the part's name (the fire). full is the size at a meter's top.
  * - props: [{name, file, size}]: a .glb in the room's folder that a scene's grabbable may be ("prop": "log"); size is
  *   its box in metres for carrying.
+ * - figures: [{name, file, eye, height, seat?}]: a .glb in the room's folder that a person of a scene may look like
+ *   ("look": {"figure": "barker"}): one skinned model with a head bone and the movements rest and walk (docs/makers-guide.md
+ *   section 7). eye and height are its eyes and its top above its feet in metres; seat, its eyes above a seat, is given by
+ *   one that has the movement sit.
  *
  * A room without these keys is drawn exactly as before.
  *
@@ -58,6 +62,18 @@ final class room_looks {
     public const PROP_FILE_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,39}\.glb$/';
     /** @var string Pattern of a prop's file in an uploaded room package (its models/ folder: the root files are fixed). */
     public const PACKAGE_PROP_FILE_PATTERN = '/^models\/[a-z0-9][a-z0-9_-]{0,39}\.glb$/';
+    /** @var int Largest figure file, in bytes. */
+    public const MAX_FIGURE_BYTES = 600 * 1024;
+    /** @var float[] The lowest and the highest eyes of a figure, in metres. */
+    public const FIGURE_EYES = [0.2, 3.5];
+    /** @var float[] The lowest and the highest eyes of a figure that sits, in metres above the seat. */
+    public const FIGURE_SEAT = [0.1, 2.0];
+    /** @var float Tallest figure, in metres. */
+    public const MAX_FIGURE_HEIGHT = 5.0;
+    /** @var string[] The movements a figure's model must have. */
+    public const FIGURE_CLIPS = ['rest', 'walk'];
+    /** @var string The bone a figure looks with. */
+    public const FIGURE_HEAD = 'head';
     /** @var int Largest prop file, in bytes. */
     public const MAX_PROP_BYTES = 200 * 1024;
     /** @var int Most parts, props, nodes of a part, tinted materials and glowing nodes of a mood. */
@@ -72,18 +88,19 @@ final class room_looks {
     public const MAX_PROP_SIZE = 3.0;
 
     /**
-     * Check a room's moods, parts and props.
+     * Check a room's moods, parts, props and figures.
      *
      * @param array $room manifest room
      * @param callable $fileok fn(string name): ?int the size in bytes of a file in the room's folder, or null when absent
      * @param string[] $errors errors, appended to
-     * @param bool $package an uploaded room package's room (its props in models/)
+     * @param bool $package an uploaded room package's room (its props and figures in models/)
      */
     public static function check(array $room, callable $fileok, array &$errors, bool $package = false): void {
         self::check_moods($room, $errors);
         self::check_weathers($room, $errors);
         self::check_parts($room, $errors);
         self::check_props($room, $fileok, $errors, $package);
+        self::check_figures($room, $fileok, $errors, $package);
     }
 
     /**
@@ -378,33 +395,7 @@ final class room_looks {
                 $errors[] = get_string('looks_object', 'mod_vrroom', $where);
                 continue;
             }
-            $name = $prop['name'] ?? null;
-            if (!is_string($name) || preg_match(self::WORD_PATTERN, $name) !== 1 || isset($names[$name])) {
-                $errors[] = get_string(
-                    'looks_uniquename',
-                    'mod_vrroom',
-                    (object)['where' => "{$where}.name", 'pattern' => self::WORD_PATTERN]
-                );
-            } else {
-                $names[$name] = true;
-            }
-            $file = $prop['file'] ?? null;
-            $pattern = $package ? self::PACKAGE_PROP_FILE_PATTERN : self::PROP_FILE_PATTERN;
-            if (!is_string($file) || preg_match($pattern, $file) !== 1) {
-                $errors[] = $package ? get_string('looks_filepackage', 'mod_vrroom', "{$where}.file")
-                    : get_string('looks_fileroom', 'mod_vrroom', "{$where}.file");
-            } else {
-                $bytes = $fileok($file);
-                if ($bytes === null) {
-                    $errors[] = get_string('looks_notinpack', 'mod_vrroom', "{$where}.file");
-                } else if ($bytes > self::MAX_PROP_BYTES) {
-                    $errors[] = get_string(
-                        'looks_filesize',
-                        'mod_vrroom',
-                        (object)['where' => "{$where}.file", 'max' => self::MAX_PROP_BYTES]
-                    );
-                }
-            }
+            self::check_model($prop, $where, $names, $fileok, self::MAX_PROP_BYTES, $errors, $package);
             $size = $prop['size'] ?? null;
             if (!self::is_vector($size) || min($size) <= 0 || max($size) > self::MAX_PROP_SIZE) {
                 $errors[] = get_string(
@@ -414,6 +405,111 @@ final class room_looks {
                 );
             }
         }
+    }
+
+    /**
+     * Check the name and the file of a model a room ships: a name of its own in its list, and a .glb in the room's folder
+     * (in a package, its models/ folder) that is not too large.
+     *
+     * @param array $model the prop or figure
+     * @param string $where where it stands in the manifest
+     * @param array $names the names so far (name => true), added to
+     * @param callable $fileok fn(string name): ?int
+     * @param int $most the most bytes its file may have
+     * @param string[] $errors errors, appended to
+     * @param bool $package an uploaded room package's room
+     */
+    private static function check_model(
+        array $model,
+        string $where,
+        array &$names,
+        callable $fileok,
+        int $most,
+        array &$errors,
+        bool $package
+    ): void {
+        $name = $model['name'] ?? null;
+        if (!is_string($name) || preg_match(self::WORD_PATTERN, $name) !== 1 || isset($names[$name])) {
+            $errors[] = get_string(
+                'looks_uniquename',
+                'mod_vrroom',
+                (object)['where' => "{$where}.name", 'pattern' => self::WORD_PATTERN]
+            );
+        } else {
+            $names[$name] = true;
+        }
+        $file = $model['file'] ?? null;
+        $pattern = $package ? self::PACKAGE_PROP_FILE_PATTERN : self::PROP_FILE_PATTERN;
+        if (!is_string($file) || preg_match($pattern, $file) !== 1) {
+            $errors[] = $package ? get_string('looks_filepackage', 'mod_vrroom', "{$where}.file")
+                : get_string('looks_fileroom', 'mod_vrroom', "{$where}.file");
+            return;
+        }
+        $bytes = $fileok($file);
+        if ($bytes === null) {
+            $errors[] = get_string('looks_notinpack', 'mod_vrroom', "{$where}.file");
+        } else if ($bytes > $most) {
+            $errors[] = get_string('looks_filesize', 'mod_vrroom', (object)['where' => "{$where}.file", 'max' => $most]);
+        }
+    }
+
+    /**
+     * Check a room's figures: name and file as a prop's, and where the eyes and the top are.
+     *
+     * @param array $room manifest room
+     * @param callable $fileok fn(string name): ?int
+     * @param string[] $errors errors, appended to
+     * @param bool $package an uploaded room package's room
+     */
+    private static function check_figures(array $room, callable $fileok, array &$errors, bool $package): void {
+        if (!array_key_exists('figures', $room)) {
+            return;
+        }
+        $figures = $room['figures'];
+        if (!is_array($figures) || !array_is_list($figures) || count($figures) > self::MAX_ITEMS) {
+            $errors[] = get_string('looks_figureslist', 'mod_vrroom', self::MAX_ITEMS);
+            return;
+        }
+        $names = [];
+        foreach ($figures as $i => $figure) {
+            $where = "figures[{$i}]";
+            if (!self::is_object($figure)) {
+                $errors[] = get_string('looks_object', 'mod_vrroom', $where);
+                continue;
+            }
+            self::check_model($figure, $where, $names, $fileok, self::MAX_FIGURE_BYTES, $errors, $package);
+            $eye = $figure['eye'] ?? null;
+            $ranges = ['eye' => self::FIGURE_EYES,
+                'height' => [self::is_number($eye) ? (float)$eye : self::FIGURE_EYES[0], self::MAX_FIGURE_HEIGHT]];
+            if (array_key_exists('seat', $figure)) {
+                $ranges['seat'] = self::FIGURE_SEAT;
+            }
+            foreach ($ranges as $key => [$min, $max]) {
+                $value = $figure[$key] ?? null;
+                if (!self::is_number($value) || $value < $min || $value > $max) {
+                    $errors[] = get_string(
+                        'looks_metres',
+                        'mod_vrroom',
+                        (object)['where' => "{$where}.{$key}", 'min' => $min, 'max' => $max]
+                    );
+                }
+            }
+        }
+    }
+
+    /**
+     * What a figure's model lacks to be a person: the bone it looks with, and the movements everybody has.
+     *
+     * @param string[] $nodes the names of the model's nodes
+     * @param string[] $clips the names of its movements
+     * @param bool $sits whether the manifest says that it can sit
+     * @return string[] the names of what is missing
+     */
+    public static function figure_lacks(array $nodes, array $clips, bool $sits): array {
+        return array_merge(
+            array_values(array_diff([self::FIGURE_HEAD], $nodes)),
+            array_values(array_diff(array_merge(self::FIGURE_CLIPS, $sits ? ['sit'] : []), $clips))
+        );
     }
 
     /**
@@ -521,17 +617,33 @@ final class room_looks {
     }
 
     /**
-     * Whether a room's manifest names a file as one of its props (envfile serves only those, and the room's other
-     * named files).
+     * A room's figures for the room page: name, eye height, height, eyes above a seat (null: it cannot sit) and the URL of
+     * its file.
+     *
+     * @param array $raw manifest room (already checked)
+     * @param callable $url fn(string file): string its URL
+     * @return array list of figures
+     */
+    public static function def_figures(array $raw, callable $url): array {
+        return array_map(fn($figure) => ['name' => (string)$figure['name'], 'eye' => (float)$figure['eye'],
+            'height' => (float)$figure['height'], 'seat' => isset($figure['seat']) ? (float)$figure['seat'] : null,
+            'url' => $url((string)$figure['file'])], $raw['figures'] ?? []);
+    }
+
+    /**
+     * Whether a room's manifest names a file as one of its props or figures (envfile serves only those, and the room's
+     * other named files).
      *
      * @param array $raw manifest room
      * @param string $file file name
      * @return bool
      */
-    public static function names_prop(array $raw, string $file): bool {
-        foreach (is_array($raw['props'] ?? null) ? $raw['props'] : [] as $prop) {
-            if (is_array($prop) && ($prop['file'] ?? null) === $file) {
-                return true;
+    public static function names_model(array $raw, string $file): bool {
+        foreach (['props', 'figures'] as $list) {
+            foreach (is_array($raw[$list] ?? null) ? $raw[$list] : [] as $model) {
+                if (is_array($model) && ($model['file'] ?? null) === $file) {
+                    return true;
+                }
             }
         }
         return false;

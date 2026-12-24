@@ -23,7 +23,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {placeOf, besideSeat, eyeOf} from 'vrroomruntime_builtin/characters';
+import {placeOf, besideSeat, headOf} from 'vrroomruntime_builtin/characters';
+import {createFigure, figureOf} from 'vrroomruntime_builtin/figure';
 
 /** @var {string} Colour of a patrol's dots and loop. */
 const PATROL_COLOUR = '#f0b429';
@@ -71,16 +72,18 @@ export const placesOf = (scene, spots) => {
  *
  * @param {Object} scene The scene (its characters).
  * @param {Object[]} spots The room's spots (seats, role-play places).
- * @returns {Object[]} [{id, name, look, at: [x, y, z], yaw (degrees), seated, floor, patrol: [[x, y, z]...]}]
+ * @param {Object[]} figures The room's figures ([{name, eye, height, seat, url}]).
+ * @returns {Object[]} [{id, name, look, figure (or null), at: [x, y, z], yaw (degrees), seated, floor, patrol: [[x, y, z]...]}]
  */
-export const peopleOf = (scene, spots = []) => {
+export const peopleOf = (scene, spots = [], figures = []) => {
     const env = placesOf(scene, spots);
     const held = new Set();
     return (scene && Array.isArray(scene.characters) ? scene.characters : [])
         .filter((c) => c && typeof c === 'object' && c.id !== undefined)
         .map((c) => {
             let place = placeOf(c, env);
-            if (place.seated && held.has(place.seat)) {
+            const figure = figureOf(c.look, {figures: figures});
+            if (place.seated && ((figure && !figure.seat) || held.has(place.seat))) {
                 place = besideSeat(place);
             } else if (place.seated) {
                 held.add(place.seat);
@@ -88,7 +91,7 @@ export const peopleOf = (scene, spots = []) => {
             const routine = c.routine || {};
             const points = routine.kind === 'patrol' && Array.isArray(routine.points)
                 ? routine.points.filter((q) => Array.isArray(q) && q.length === 3).map((q) => q.map(Number)) : [];
-            return {id: String(c.id), name: String(c.name || ''), look: c.look || {}, at: place.position,
+            return {id: String(c.id), name: String(c.name || ''), look: c.look || {}, figure: figure, at: place.position,
                 yaw: place.yaw, seated: place.seated, floor: place.floor,
                 patrol: !place.seated && points.length >= 2 ? points : []};
         });
@@ -98,7 +101,8 @@ export const peopleOf = (scene, spots = []) => {
  * The people layer of the editor's view.
  *
  * @param {Object} THREE three.js namespace.
- * @param {Object} options {loadModel: () → Promise of live/avatarmodel-lazy}
+ * @param {Object} options {loadModel: () → Promise of live/avatarmodel-lazy, onBroken(person's name, figure's name) (optional): the
+ *     figure's model could not be loaded, an ordinary avatar stands there}
  * @returns {Object} {group, sync(scene, spots) → Promise, update(nowms), list(), dispose()}
  */
 /**
@@ -167,22 +171,37 @@ export const createPeopleLayer = (THREE, options) => {
         return marks;
     };
 
+    // As characters.js pose(), seated or not: the head at eye height over the place (a seated one's lower), facing its yaw.
+    // Without it a seated avatar has no head pose and lies wherever its body falls.
+    const placeHead = (avatar, person) => {
+        const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, person.yaw * Math.PI / 180 + Math.PI, 0, 'YXZ'));
+        avatar.setPose({h: [person.at[0], headOf(person), person.at[2], q.x, q.y, q.z, q.w], l: null, r: null}, '3d');
+    };
+
     const avatarOf = (person) => {
-        const avatar = model.createAvatar(THREE, person.look.avatar || null, {name: person.name, seed: person.id, mode: 'npc'});
-        if (person.look.costume && avatar.setLook) {
-            avatar.setLook({costume: person.look.costume});
-        }
+        const ordinary = () => {
+            const made = model.createAvatar(THREE, person.look.avatar || null, {name: person.name, seed: person.id, mode: 'npc'});
+            if (person.look.costume && made.setLook) {
+                made.setLook({costume: person.look.costume});
+            }
+            return made;
+        };
+        const avatar = person.figure ? createFigure(THREE, person.figure, {model: model, name: person.name, seed: person.id,
+            ordinary: ordinary, onReady: (came) => {
+                if (!came) {
+                    placeHead(avatar, Object.assign({}, person, {figure: null}));
+                    if (options.onBroken) {
+                        options.onBroken(person.name, person.figure.name);
+                    }
+                }
+            }}) : ordinary();
         if (avatar.setGround) {
             avatar.setGround(person.floor);
         }
         if (person.seated && avatar.sit) {
             avatar.sit({position: person.at, yaw: person.yaw * Math.PI / 180 + Math.PI});
         }
-        // As characters.js pose(), seated or not: the head at eye height over the place (a seated one's lower), facing
-        // its yaw. Without it a seated avatar has no head pose and lies wherever its body falls.
-        const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, person.yaw * Math.PI / 180 + Math.PI, 0, 'YXZ'));
-        avatar.setPose({h: [person.at[0], eyeOf(person.at, person.seated), person.at[2], q.x, q.y, q.z, q.w], l: null, r: null},
-            '3d');
+        placeHead(avatar, person);
         avatar.group.userData.vrroomCharacter = person.id;
         return avatar;
     };
@@ -196,10 +215,11 @@ export const createPeopleLayer = (THREE, options) => {
          *
          * @param {Object|null} scene The scene being edited.
          * @param {Object[]} spots The room's spots.
+         * @param {Object[]} figures The room's figures.
          * @returns {Promise}
          */
-        sync(scene, spots) {
-            const people = peopleOf(scene, spots);
+        sync(scene, spots, figures) {
+            const people = peopleOf(scene, spots, figures);
             const mine = ++token;
             const ids = new Set(people.map((p) => p.id));
             drawn.forEach((entry, id) => {

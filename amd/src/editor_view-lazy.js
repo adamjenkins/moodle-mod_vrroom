@@ -48,7 +48,7 @@ import Notification from 'core/notification';
 import {getString} from 'core/str';
 import {COLLECTIONS, clone, exhibitKey, findRef, findScene} from 'mod_vrroom/editor_model-lazy';
 import {findAsset} from 'mod_vrroom/editor_assets-lazy';
-import {displayName} from 'mod_vrroom/editor_inspector-lazy';
+import {displayName, propLabel} from 'mod_vrroom/editor_inspector-lazy';
 import {boundsOf, keepInside, moveStation} from 'mod_vrroom/editor_layout-lazy';
 import {EYE, directionToAngles, isPhotoScene, placementOf, setPlacement} from 'mod_vrroom/editor_photo-lazy';
 import {createPeopleLayer, personOfHit} from 'mod_vrroom/editor_people-lazy';
@@ -289,7 +289,14 @@ export const init = (stage, model, context) => {
     // The room's people, as in the room (editor_people-lazy.js); a click on one opens their card (handleClick).
     const people = createPeopleLayer(THREE, {loadModel: () => new Promise((resolve, reject) => {
         window.require(['vrroomruntime_builtin/live/avatarmodel-lazy'], resolve, reject);
-    })});
+    }), onBroken: (name, figure) => {
+        getString('editorcharacterfigurebroken', 'mod_vrroom', {name: name, figure: propLabel(figure)}).then((text) => {
+            // A notification is HTML, a person's name is not.
+            const plain = document.createElement('span');
+            plain.textContent = text;
+            return Notification.addNotification({message: plain.innerHTML, type: 'warning'});
+        }).catch((e) => Log.debug(e));
+    }});
     scene3.add(people.group);
     const syncPeople = (scene) => {
         const env = scene && scene.environment;
@@ -297,7 +304,7 @@ export const init = (stage, model, context) => {
         const spots = (def && Array.isArray(def.spots) ? def.spots : []).concat((scene && Array.isArray(scene.roleplaces)
             ? scene.roleplaces : []).filter((p) => p && p.pair && p.side)
             .map((p) => ({spot: `roleplay:${p.pair}:${p.side}`, position: p.position, yaw: Number(p.yaw) || 0})));
-        people.sync(scene && !isPhotoScene(scene) ? scene : null, spots).catch((e) => Log.debug(e));
+        people.sync(scene && !isPhotoScene(scene) ? scene : null, spots, (def && def.figures) || []).catch((e) => Log.debug(e));
     };
     const camera = new THREE.PerspectiveCamera(FOV, 16 / 9, 0.05, 500);
     camera.position.set(0, 6, 12);

@@ -754,7 +754,7 @@ export const createCutScene = (THREE, env) => {
         if (avatar.setGround) {
             avatar.setGround(at[1]);
         }
-        avatar.setPose({h: [at[0], at[1] + EYE, at[2], q.x, q.y, q.z, q.w], l: null, r: null}, '3d');
+        avatar.setPose({h: [at[0], at[1] + (avatar.eyes || EYE), at[2], q.x, q.y, q.z, q.w], l: null, r: null}, '3d');
     };
 
     const end = () => {

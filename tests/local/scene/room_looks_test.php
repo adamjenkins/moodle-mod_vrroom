@@ -177,6 +177,18 @@ final class room_looks_test extends \advanced_testcase {
                 'props[0].file must be the name of a .glb'],
             'prop missing' => ['props', [['name' => 'log', 'file' => 'nowhere.glb', 'size' => [1, 1, 1]]],
                 'props[0].file does not exist'],
+            'figure at an address' => ['figures', [['name' => 'fox', 'file' => 'https://example.org/fox.glb', 'eye' => 1,
+                'height' => 1.2]], 'figures[0].file must be the name of a .glb'],
+            'figure missing' => ['figures', [['name' => 'fox', 'file' => 'nowhere.glb', 'eye' => 1, 'height' => 1.2]],
+                'figures[0].file does not exist'],
+            'figure twice' => ['figures', array_fill(0, 2, ['name' => 'fox', 'file' => 'log.glb', 'eye' => 1, 'height' => 1.2]),
+                'figures[1].name must be a unique name'],
+            'figure without eyes' => ['figures', [['name' => 'fox', 'file' => 'log.glb', 'height' => 1.2]],
+                'figures[0].eye must be a number of metres'],
+            'figure lower than its eyes' => ['figures', [['name' => 'fox', 'file' => 'log.glb', 'eye' => 1, 'height' => 0.8]],
+                'figures[0].height must be a number of metres from 1 to 5'],
+            'figure seat' => ['figures', [['name' => 'fox', 'file' => 'log.glb', 'eye' => 1, 'height' => 1.2, 'seat' => true]],
+                'figures[0].seat must be a number of metres'],
             'prop size' => ['props', [['name' => 'log', 'file' => 'log.glb', 'size' => [0, 1, 1]]], 'props[0].size must be'],
         ];
     }
@@ -189,6 +201,57 @@ final class room_looks_test extends \advanced_testcase {
         $parsed = environment_registry::parse_manifest(file_get_contents("{$dir}/environments.json"), 'testpack', $dir);
         $this->assertArrayNotHasKey('props', $parsed['rooms']['a']);
         $this->assertStringContainsString('props[0].file is larger than', implode("\n", $parsed['errors']));
+    }
+
+    /**
+     * A room's figures reach its definition by name, with where their eyes are and an address of the room's own; only the
+     * named file is served.
+     */
+    public function test_figures(): void {
+        $room = self::room();
+        $room['figures'] = [['name' => 'barker', 'file' => 'log.glb', 'eye' => 1.1, 'height' => 1.34],
+            ['name' => 'wader', 'file' => 'log.glb', 'eye' => 1.9, 'height' => 2.2, 'seat' => 0.8]];
+        unset($room['props']);
+        $dir = self::make_pack($room);
+        $parsed = environment_registry::parse_manifest(file_get_contents("{$dir}/environments.json"), 'testpack', $dir);
+        $this->assertSame([], $parsed['errors']);
+        environment_registry::phpunit_set_packs(['testpack' => $dir]);
+        [$barker, $wader] = environment_registry::get('testpack/a')['figures'];
+        $this->assertSame(['barker', 1.1, 1.34, null], [$barker['name'], $barker['eye'], $barker['height'], $barker['seat']]);
+        $this->assertSame(0.8, $wader['seat']);
+        $this->assertMatchesRegularExpression('#/testpack/1-[0-9a-f]{10}/a/log\.glb$#', $barker['url']);
+        $this->assertSame('model/gltf-binary', environment_registry::get_file('testpack', 'a', 'log.glb')['mimetype']);
+        $this->assertNull(environment_registry::get_file('testpack', 'a', 'secret.glb'));
+        // The room page and the editor get them.
+        $surroundings = \mod_vrroom\local\launch\scene_formatter::prepare_scene(['id' => 's', 'environment' =>
+            ['type' => 'pack', 'pack' => 'testpack', 'room' => 'a']], \context_system::instance())['environment'];
+        $this->assertSame(['barker', 'wader'], array_column($surroundings['figures'], 'name'));
+        $client = \mod_vrroom\local\editor\editor_manager::client_room('testpack/a');
+        $this->assertSame(['barker', 'wader'], array_column($client['figures'], 'name'));
+    }
+
+    /**
+     * A figure too large for a prop is no larger than a figure may be; a larger one is refused.
+     */
+    public function test_figure_size(): void {
+        $room = self::room();
+        unset($room['props']);
+        $room['figures'] = [['name' => 'barker', 'file' => 'log.glb', 'eye' => 1.1, 'height' => 1.34]];
+        foreach ([room_looks::MAX_PROP_BYTES + 1 => true, room_looks::MAX_FIGURE_BYTES + 1 => false] as $bytes => $fits) {
+            $dir = self::make_pack($room, $bytes);
+            $parsed = environment_registry::parse_manifest(file_get_contents("{$dir}/environments.json"), 'testpack', $dir);
+            $this->assertSame($fits, isset($parsed['rooms']['a']['figures']));
+        }
+        $this->assertStringContainsString('figures[0].file is larger than', implode("\n", $parsed['errors']));
+    }
+
+    /**
+     * What a figure's model lacks.
+     */
+    public function test_figure_lacks(): void {
+        $this->assertSame([], room_looks::figure_lacks(['hips', 'head'], ['walk', 'rest', 'talk'], false));
+        $this->assertSame(['sit'], room_looks::figure_lacks(['head'], ['walk', 'rest'], true));
+        $this->assertSame(['head', 'walk'], room_looks::figure_lacks(['Head'], ['rest'], false));
     }
 
     /**

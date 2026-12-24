@@ -93,6 +93,7 @@ import {entryOf, needsTarget} from 'vrroomruntime_builtin/actions';
 import {createTour, readingTime} from 'vrroomruntime_builtin/tour';
 import {createAside} from 'vrroomruntime_builtin/aside';
 import {createSpeaking} from 'vrroomruntime_builtin/speaking';
+import {createFigure, figureOf} from 'vrroomruntime_builtin/figure';
 import {fadePerson, prepareFade} from 'vrroomruntime_builtin/personfade';
 import {createOnFoot, placeCalled} from 'vrroomruntime_builtin/onfoot';
 import {ASK_AGAIN as ASKED_AGAIN, cleanGlitch, glitchWords, writeGlitch} from 'vrroomruntime_builtin/glitch';
@@ -698,6 +699,23 @@ export const warnFacing = (facing, want, home, speaking, dt) => {
  * @returns {number} y
  */
 export const eyeOf = (at, seated) => Number(at[1]) + (seated ? SEATED_EYE : HEAD);
+
+/**
+ * The height of somebody's own eyes: a figure's are where the room says (figure.js), everybody else's as eyeOf().
+ *
+ * @param {Object} person {at, seated, figure (figure.js figureOf(), or null)}
+ * @returns {number} y
+ */
+export const headOf = (person) => (person.figure
+    ? Number(person.at[1]) + (person.seated ? person.figure.seat : person.figure.eye) : eyeOf(person.at, person.seated));
+
+/**
+ * How high somebody reaches: what a click meets, and what a bubble stands over.
+ *
+ * @param {Object} person {at, seated, figure}
+ * @returns {number} y
+ */
+export const crownOf = (person) => headOf(person) + (person.figure ? person.figure.height - person.figure.eye : 0.2);
 
 /**
  * The floor under a character now: a seated one's (placeOf's floor), else where its feet are (a walker's changes on
@@ -1968,7 +1986,7 @@ export const createCharacters = (THREE, env) => {
             // Where they are by now.
             t.target = t.target || [0, 0, 0];
             t.target[0] = t.whom.at[0];
-            t.target[1] = eyeOf(t.whom.at, t.whom.seated);
+            t.target[1] = headOf(t.whom);
             t.target[2] = t.whom.at[2];
         }
         if (driving) {
@@ -2183,11 +2201,11 @@ export const createCharacters = (THREE, env) => {
             if (!q.avatar || q.hidden || q.scripted || !isThere(q)) {
                 return false;
             }
-            corner.set(q.at[0], eyeOf(q.at, q.seated), q.at[2]).project(viewing());
+            corner.set(q.at[0], headOf(q), q.at[2]).project(viewing());
             return passes({far: distance(q), up: floorOf(q) - floor, said: false, busy: false,
                 seen: corner.z < 1 && Math.abs(corner.x) < 1 && Math.abs(corner.y) < 1})
                 && (typeof env.seesPast !== 'function' || env.seesPast(viewing().getWorldPosition(new THREE.Vector3()).toArray(),
-                    [q.at[0], eyeOf(q.at, q.seated), q.at[2]]));
+                    [q.at[0], headOf(q), q.at[2]]));
         });
         if (!person || (typeof env.watched === 'function' && !env.watched())
                 || (typeof env.heard === 'function' && people.some((q) => env.heard(String(q.data.id))))) {
@@ -3399,7 +3417,7 @@ export const createCharacters = (THREE, env) => {
             const {at} = gaze;
             person.beside = true;
             if (person.avatar.lookAt) {
-                person.avatar.lookAt([at.at[0], eyeOf(at.at, at.seated), at.at[2]]);
+                person.avatar.lookAt([at.at[0], headOf(at), at.at[2]]);
             }
             if (gaze.body && !person.seated && !person.walk) {
                 person.gazed = person.gazed || {home: person.warned ? person.warned.home : person.facing};
@@ -3514,7 +3532,7 @@ export const createCharacters = (THREE, env) => {
             return;
         }
         const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, person.facing * Math.PI / 180 + Math.PI, 0, 'YXZ'));
-        const y = eyeOf(person.at, person.seated);
+        const y = headOf(person);
         // Where they are seen to stand (watchSight()).
         person.drawn = person.at.slice();
         person.avatar.setPose({h: [person.at[0], y, person.at[2], q.x, q.y, q.z, q.w], l: null, r: null}, '3d');
@@ -4616,7 +4634,7 @@ export const createCharacters = (THREE, env) => {
         const place = {target: person.at, floor: floorOf(person), size: null};
         const way = typeof env.walkTo === 'function' && typeof env.findPath === 'function'
             ? wayTo(feet(), place, env.findPath, env.canStand || (() => true)) : null;
-        if (way && way.length && env.walkTo(way[way.length - 1], [person.at[0], eyeOf(person.at, person.seated), person.at[2]])) {
+        if (way && way.length && env.walkTo(way[way.length - 1], [person.at[0], headOf(person), person.at[2]])) {
             walkup = walkup || {person: person, best: Infinity, since: 0, asked: false, walked: 0};
         } else {
             giveUpWalk(person);
@@ -4824,14 +4842,15 @@ export const createCharacters = (THREE, env) => {
     };
 
     /**
-     * A post on a seat, or beside it when a visitor sits there now.
+     * A post on a seat, or beside it when a visitor sits there now, or for a figure that cannot sit.
      *
      * @param {Object} person The character.
      * @param {Object} post {at, yaw, seated, floor, seat}
      * @returns {Object}
      */
     const seatOrBeside = (person, post) => {
-        if (!post.seated || !env.seatHeld || !env.seatHeld(post.seat)) {
+        const isFree = !env.seatHeld || !env.seatHeld(post.seat);
+        if (!post.seated || (isFree && !(person.figure && !person.figure.seat))) {
             return post;
         }
         const place = placeOf(person.data, (scene || {}).environment);
@@ -5207,7 +5226,7 @@ export const createCharacters = (THREE, env) => {
             shown.forEach((p) => {
                 // Up its body from the floor to just above its eyes.
                 const floor = floorOf(p);
-                const top = eyeOf(p.at, p.seated) + 0.2;
+                const top = crownOf(p);
                 for (let y = floor + 0.2; y <= top + 1e-6; y += 0.2) {
                     point.set(p.at[0], y, p.at[2]);
                     const along = point.clone().sub(raycaster.ray.origin).dot(raycaster.ray.direction);
@@ -5247,7 +5266,7 @@ export const createCharacters = (THREE, env) => {
      */
     const putBy = (element, person, clear = [], also = []) => { // eslint-disable-line complexity
         // Keep the bubble over the head.
-        const head = new THREE.Vector3(person.at[0], eyeOf(person.at, person.seated) + 0.45, person.at[2]);
+        const head = new THREE.Vector3(person.at[0], crownOf(person) + 0.25, person.at[2]);
         head.project(viewing());
         const rect = env.canvas.getBoundingClientRect();
         // Measured against what the bubble is positioned in (the stage's positioned box, in fullscreen too).
@@ -5280,7 +5299,7 @@ export const createCharacters = (THREE, env) => {
             return box;
         };
         // The speaker's head as seen (a box 0.3 m across round it): the bubble never covers it. And all of them.
-        const eye = eyeOf(person.at, person.seated);
+        const eye = headOf(person);
         const face = head.z <= 1 ? seen(0.15, eye - 0.15, eye + 0.15) : null;
         const body = head.z <= 1 ? seen(BODY, floorOf(person), eye + 0.15) : null;
         // "Join the live room" is pressed while somebody talks: on a low screen the bubble may cover the tasks, not this.
@@ -5333,7 +5352,7 @@ export const createCharacters = (THREE, env) => {
      * @returns {boolean}
      */
     const isInPicture = (person) => {
-        const eye = [person.at[0], eyeOf(person.at, person.seated), person.at[2]];
+        const eye = [person.at[0], headOf(person), person.at[2]];
         corner.set(...eye).project(viewing());
         if (corner.z > 1 || Math.abs(corner.x) > 1 || Math.abs(corner.y) > 1) {
             return false;
@@ -5367,7 +5386,7 @@ export const createCharacters = (THREE, env) => {
     const otherHeads = (person) => {
         const rect = env.canvas.getBoundingClientRect();
         const stage = (bubble.offsetParent || env.stage).getBoundingClientRect();
-        return people.filter((q) => q !== person && isThere(q)).map((q) => corner.set(q.at[0], eyeOf(q.at, q.seated), q.at[2])
+        return people.filter((q) => q !== person && isThere(q)).map((q) => corner.set(q.at[0], headOf(q), q.at[2])
             .project(viewing()).clone()).filter((p) => p.z <= 1 && Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1)
             .map((p) => ({x: rect.left - stage.left + (p.x + 1) / 2 * rect.width,
                 y: rect.top - stage.top + (1 - p.y) / 2 * rect.height}));
@@ -5419,7 +5438,7 @@ export const createCharacters = (THREE, env) => {
         person.beside = true;
         const looks = inReach(person, listener, person.patrol ? person.facing : person.yaw);
         if (person.avatar.lookAt) {
-            person.avatar.lookAt(looks ? [listener.at[0], eyeOf(listener.at, listener.seated), listener.at[2]] : null);
+            person.avatar.lookAt(looks ? [listener.at[0], headOf(listener), listener.at[2]] : null);
         }
         const back = ((person.yaw - person.facing) % 360 + 540) % 360 - 180;
         if (!person.seated && !person.patrol && Math.abs(back) > 0.01) {
@@ -5450,6 +5469,27 @@ export const createCharacters = (THREE, env) => {
     const attends = (person, listener) => (sharedFacing() ? !!whereIs(faces.get(person.data.id) || '')
         : !!listener || hears(person, listener));
 
+    /**
+     * A figure's model stands in its group now, or, when it could not be loaded, an ordinary avatar does.
+     *
+     * @param {Object} person The character.
+     * @param {boolean} came Whether it is the figure.
+     */
+    const figureCame = (person, came) => {
+        if (!came) {
+            person.figure = null;
+            pose(person);
+        }
+        if (person.fade) {
+            // It comes in, or goes, with the rest.
+            person.fade.join();
+        }
+        if (person.ready) {
+            person.ready.dispose();
+            person.ready = prepareFade(person.avatar.group, env.compile);
+        }
+    };
+
     return {
         /**
          * Take this room's characters (none in a photo room).
@@ -5476,7 +5516,10 @@ export const createCharacters = (THREE, env) => {
             const held = new Set();
             people = list.map((data, index) => {
                 let place = placeOf(data, doc.environment);
-                if (place.seated && (held.has(place.seat) || (env.seatHeld && env.seatHeld(place.seat)))) {
+                const figure = figureOf(data.look, doc.environment);
+                if (place.seated && ((figure && !figure.seat) || held.has(place.seat)
+                        || (env.seatHeld && env.seatHeld(place.seat)))) {
+                    // (Or it is a figure that cannot sit.)
                     place = besideSeat(place);
                 } else if (place.seated) {
                     held.add(place.seat);
@@ -5484,8 +5527,8 @@ export const createCharacters = (THREE, env) => {
                 const round = place.seated ? null : roundOf(data.routine);
                 return {data: data, name: String(data.name || ''), at: place.position, yaw: place.yaw, facing: place.yaw,
                     seated: place.seated, floor: place.floor, seat: place.seated ? place.seat : null, avatar: null, near: 0,
-                    key: 'np' + index, post: {at: place.position.slice(), yaw: place.yaw}, unseen: false, mover: null,
-                    turn: index % SIGHT.every,
+                    key: 'np' + index, figure: figure, post: {at: place.position.slice(), yaw: place.yaw}, unseen: false,
+                    mover: null, turn: index % SIGHT.every,
                     // (here: the point they stand at, -1 for none; doing: what they do there; passes: until when they give way
                     // to nobody; tries, wait: passTalk(); faces: the way they came to that point; stayed: follow(); owed: s not
                     // walked yet; real, shown: showCalm().)
@@ -5507,11 +5550,16 @@ export const createCharacters = (THREE, env) => {
                 }
                 people.forEach((person) => {
                     const look = person.data.look || {};
-                    person.avatar = model.createAvatar(THREE, look.avatar || null,
-                        {name: person.name, seed: person.data.id, mode: 'npc'});
-                    if (look.costume && person.avatar.setLook) {
-                        person.avatar.setLook({costume: look.costume});
-                    }
+                    const ordinary = () => {
+                        const avatar = model.createAvatar(THREE, look.avatar || null,
+                            {name: person.name, seed: person.data.id, mode: 'npc'});
+                        if (look.costume && avatar.setLook) {
+                            avatar.setLook({costume: look.costume});
+                        }
+                        return avatar;
+                    };
+                    person.avatar = person.figure ? createFigure(THREE, person.figure, {model: model, name: person.name,
+                        seed: person.data.id, ordinary: ordinary, onReady: (came) => figureCame(person, came)}) : ordinary();
                     if (person.avatar.setGround) {
                         // The floor under it: a seated character's feet are on the floor, not on the seat.
                         person.avatar.setGround(floorOf(person));
@@ -5590,7 +5638,7 @@ export const createCharacters = (THREE, env) => {
                     person.raybody.matrixAutoUpdate = false;
                     person.raybody.matrixWorldAutoUpdate = false;
                 }
-                const top = eyeOf(person.at, person.seated) + 0.2;
+                const top = crownOf(person);
                 const floor = floorOf(person);
                 person.raybody.position.set(person.at[0], (floor + top) / 2, person.at[2]);
                 person.raybody.scale.set(1, Math.max(0.1, top - floor), 1);
@@ -5633,11 +5681,11 @@ export const createCharacters = (THREE, env) => {
             if (!open || (!isThere(open.person) && !open.tour)) {
                 return null;
             }
-            const {at, seated} = open.person;
+            const at = open.person.at;
             const root = ring.mesh.parent;
             root.updateWorldMatrix(true, false);
             return {bubble: bubble, unasked: !!open.unasked, hint: hint,
-                head: root.localToWorld(new THREE.Vector3(at[0], eyeOf(at, seated), at[2])).toArray()};
+                head: root.localToWorld(new THREE.Vector3(at[0], headOf(open.person), at[2])).toArray()};
         },
 
         /** @returns {boolean} Whether a talk is open, asked for or not. */
@@ -5660,7 +5708,7 @@ export const createCharacters = (THREE, env) => {
             let best = Infinity;
             const point = new THREE.Vector3();
             people.filter((p) => p.avatar && !p.hidden).forEach((p) => {
-                const top = eyeOf(p.at, p.seated) + 0.2;
+                const top = crownOf(p);
                 for (let y = floorOf(p) + 0.2; y <= top + 1e-6; y += 0.2) {
                     point.set(p.at[0], y, p.at[2]);
                     const along = point.clone().sub(ray.origin).dot(ray.direction);
@@ -6396,7 +6444,7 @@ export const createCharacters = (THREE, env) => {
                 return null;
             }
             const p = open.person;
-            const y = eyeOf(p.at, p.seated);
+            const y = headOf(p);
             const rect = env.canvas.getBoundingClientRect();
             const head = {left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity};
             [-0.15, 0.15].forEach((dx) => [-0.15, 0.15].forEach((dy) => [-0.15, 0.15].forEach((dz) => {
