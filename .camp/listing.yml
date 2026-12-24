@@ -31,25 +31,23 @@ labels:
   #   requires-core-patch (needs modifications to Moodle core to work)
   - fully-free
 screenshots:
-  - path: .camp/screenshots/01-museum-walk.jpg
-    caption: 'A gallery walk in the Museum entrance hall room (Joshua Johanson, CC BY 3.0) from the separate plugin Bundled rooms.'
-  - path: .camp/screenshots/02-space-station.jpg
-    caption: 'Living in orbit: a space station to walk through. Room from the separate plugin Bundled rooms.'
-  - path: .camp/screenshots/03-station.jpg
-    caption: 'An open station: title and text in a panel. Room from the separate plugin Bundled rooms.'
-  - path: .camp/screenshots/04-question.jpg
-    caption: 'A question-bank question at a station, graded on the server. Room from the separate plugin Bundled rooms.'
+  - path: .camp/screenshots/01-guided-tour.jpg
+    caption: 'A guided tour: the guide takes the visitor from picture to picture and asks what they can see.'
+  - path: .camp/screenshots/02-number-machine.jpg
+    caption: 'One of the six number machines: two parts of a pizza added up, worked by mouse, finger or keyboard.'
+  - path: .camp/screenshots/03-people-at-work.jpg
+    caption: 'People have something to do: in the café bar, the barista wipes the counter on their round.'
+  - path: .camp/screenshots/04-paint.jpg
+    caption: 'Paint on the walls: in the room editor a teacher adds words and marks with a spray can, chalk, brush or marker.'
   - path: .camp/screenshots/05-room-editor.jpg
-    caption: 'The room editor: rooms, zones and stations on the left, the 3D room with move handles on the right.'
-  - path: .camp/screenshots/06-live-room.jpg
-    caption: 'A live room: two students meet as avatars in the café. Avatar designed with the separate plugin VR avatar.'
-  - path: .camp/screenshots/07-photo-room-editor.jpg
-    caption: 'A 360° photo room in the editor, with information points placed on the photo (photo: Poly Haven, CC0).'
-  - path: .camp/screenshots/08-photo-room.jpg
-    caption: 'A student in the 360° photo room opens an information point (photo: Poly Haven, CC0).'
-  - path: .camp/screenshots/09-list-view.jpg
-    caption: 'The list view: the same stations and questions as an ordinary page, for keyboards and screen readers.'
-  - path: .camp/screenshots/10-phone.jpg
-    caption: 'On a phone in fullscreen: touch stick and station panel. Room from the separate plugin Bundled rooms.'
+    caption: 'The room editor: the 3D room with its surroundings, its pictures, and the people with what they say and do.'
+  - path: .camp/screenshots/06-talk.jpg
+    caption: 'Talking to the cook in the home kitchen: a line, and the replies to choose from.'
+  - path: .camp/screenshots/07-live-room.jpg
+    caption: 'A live room: a teacher and a student meet in the café bar. Avatar designed with the separate plugin VR avatar.'
+  - path: .camp/screenshots/08-phone.jpg
+    caption: 'On a phone in fullscreen: the guide''s words, the touch stick to walk, and the stops of the tour.'
+  - path: .camp/screenshots/09-report.jpg
+    caption: 'The teacher''s report on one attempt: score and grade, each task''s points, and the recorded actions.'
 links:
   issues: https://github.com/adamjenkins/moodle-mod_vrroom/issues

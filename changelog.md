@@ -67,6 +67,9 @@ its own copy of a library room). The other templates and simulations are unchang
   lists and objects; an exhibit whose .glb has a wrong chunk layout; an exhibit package the disk has no room to unpack.
 - The notice before joining a live room says what is not recorded (voice, picture, movements) and what the attempt keeps (the
   live room and when, the actions for tasks, the last place); the privacy metadata names the live room too.
+- Listing pictures (`.camp/screenshots/`): nine new ones, all of rooms that come with the plugin.
+- `CHANGES.md` holds the newest version only; `.github/workflows/moodle-release.yml` publishes a tagged version on the
+  Moodle Marketplace.
 
 ### Security
 
