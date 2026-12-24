@@ -125,6 +125,7 @@ test('it is there at once with its name, stands with its feet on the floor when 
     const label = figure.group.getObjectByName('label');
     assert.ok(label, 'the name is there before the model');
     near(label.position.y, 3 + 0.9 + 0.2);
+    assert.equal(label.material.depthWrite, false, 'no empty rectangle round the name in glass behind it');
     assert.equal(root(figure), undefined);
     assert.equal(await figure.ready, true);
     assert.deepEqual(root(figure).position.toArray().map((v) => Math.round(v * 1e6) / 1e6), [2, 3, 1]);

@@ -187,7 +187,7 @@ const createTag = (THREE, model) => {
     canvas.height = TAG.units[1] * TAG.sharp;
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
-    const material = new THREE.SpriteMaterial({map: texture, transparent: true});
+    const material = new THREE.SpriteMaterial({map: texture, transparent: true, depthWrite: false});
     const sprite = new THREE.Sprite(material);
     sprite.name = 'label';
     sprite.raycast = () => undefined;
