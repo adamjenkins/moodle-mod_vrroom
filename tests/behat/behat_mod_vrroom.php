@@ -149,6 +149,48 @@ class behat_mod_vrroom extends behat_base {
         \mod_vrroom\local\editor\editor_manager::save($cm, $context, $vrroom, json_encode($document));
     }
 
+    /**
+     * Give a VR room activity one room with a model that can go along a line, a door to a second room and somebody who can guide,
+     * and nothing else, saved through the room editor's own save as the admin, as a teacher's edit is.
+     *
+     * @Given /^the VR room "([^"]*)" has only the model "([^"]*)" called "([^"]*)", a door and a guide "([^"]*)"$/
+     * @param string $name activity name
+     * @param string $file the model's file, already in the activity (the step before)
+     * @param string $model what the model is called
+     * @param string $guide the guide's name
+     */
+    public function the_vrroom_has_a_model_a_door_and_a_guide(string $name, string $file, string $model, string $guide): void {
+        global $DB;
+        $this->the_vrroom_has_only_a_door($name, 'Garden', 'without');
+        $cm = $this->get_cm_by_activity_name('vrroom', $name);
+        $context = \context_module::instance($cm->id);
+        $vrroom = $DB->get_record('vrroom', ['id' => $cm->instance], '*', MUST_EXIST);
+        $stored = $DB->get_record('files', ['contextid' => $context->id, 'component' => 'mod_vrroom',
+            'filearea' => \mod_vrroom\local\editor\editor_manager::ASSET_AREA, 'filename' => $file], '*', MUST_EXIST);
+        $loaded = \mod_vrroom\local\editor\editor_manager::load($cm, $context, $vrroom);
+        $document = json_decode($loaded['documentjson'], true, 512, JSON_THROW_ON_ERROR);
+        $document['scenes'][0]['interactables'][] = ['id' => 'model1', 'kind' => 'model', 'name' => $model, 'position' => [3, 0, 0],
+            'file' => ['area' => 'assets', 'itemid' => (int)$stored->itemid, 'filepath' => '/', 'filename' => $file]];
+        $document['scenes'][0]['characters'] = [['id' => 'guide1', 'name' => $guide, 'guide' => true,
+            'place' => ['position' => [-2, 0, 0], 'yaw' => 0],
+            'dialogue' => ['start' => 'hello', 'lines' => ['hello' => ['text' => 'Hello.', 'replies' => [
+                ['text' => 'Hello.', 'end' => 'Met']]]]]]];
+        \mod_vrroom\local\editor\editor_manager::save($cm, $context, $vrroom, json_encode($document));
+    }
+
+    /**
+     * Pick a colour: the browser's own picker is not part of the page, so the field gets what the picker sends when it closes.
+     *
+     * @When /^I pick the colour "(#[0-9a-f]{6})" in the VR room editor field "([^"]*)"$/
+     * @param string $colour like #d8c27a
+     * @param string $label the field's label
+     */
+    public function i_pick_the_colour(string $colour, string $label): void {
+        $field = $this->find_field($label);
+        $this->execute_js_on_node($field, '{{ELEMENT}}.value = ' . json_encode($colour) . ';'
+            . "['input', 'change'].forEach((type) => {{ELEMENT}}.dispatchEvent(new Event(type, {bubbles: true})));");
+    }
+
     /** @var string CSS selector of a started room. */
     private const READY_SELECTOR = '[data-region="vrroom-root"][data-vrroom-ready]';
 

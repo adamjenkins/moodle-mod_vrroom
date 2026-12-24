@@ -48,7 +48,8 @@ const between = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
  * @param {number} [most] The fastest it may go (m/s): a headset's.
  * @returns {Object} {stops: [{metres, at, id, name, off, gate}] in order, legs(from, to) → seconds, place(from, to, seconds)
  *     → {at: [x, y, z], ahead: [x, y, z] (a unit vector along the way), done}, next(stop, way) → {to, way} or null, round,
- *     period(), when(seconds) → {stop} or {from, to, seconds}}
+ *     period(), nearest(point) → {metres, at, far (how far off the point is), ahead (as the points go)}, when(seconds) →
+ *     {stop} or {from, to, seconds}}
  */
 export const createCourse = (line, most = Infinity) => {
     const round = line.goes === 'round';
@@ -126,6 +127,32 @@ export const createCourse = (line, most = Infinity) => {
         return tables.get(key);
     };
 
+    // The place of the way nearest to a point: along the straight stretches first, then on the rounded way.
+    const nearest = (point) => {
+        let [best, metres] = [Infinity, 0];
+        points.slice(1).forEach((end, i) => {
+            const start = points[i];
+            const size = (marks[i + 1] - marks[i]) ** 2 || 1;
+            const t = Math.max(0, Math.min(1, [0, 1, 2].reduce((sum, axis) => sum
+                + (point[axis] - start[axis]) * (end[axis] - start[axis]), 0) / size));
+            const far = between(point, start.map((v, axis) => v + (end[axis] - v) * t));
+            if (far < best) {
+                [best, metres] = [far, marks[i] + (marks[i + 1] - marks[i]) * t];
+            }
+        });
+        if (best > 2 * ROUND) {
+            return {metres: metres, at: straight(metres), far: best, ahead: [0, 0, 1]};
+        }
+        for (let step = ROUND / 2; step > 0.005; step /= 2) {
+            metres = [metres - step, metres, metres + step].map(round ? wrap : (m) => Math.max(0, Math.min(length, m)))
+                .reduce((a, b) => (between(point, rounded(b)) < between(point, rounded(a)) ? b : a));
+        }
+        const [back, on] = [rounded(metres - 0.25), rounded(metres + 0.25)];
+        const size = between(back, on) || 1;
+        const at = rounded(metres);
+        return {metres: metres, at: at, far: between(point, at), ahead: on.map((v, axis) => (v - back[axis]) / size)};
+    };
+
     const legs = (from, to) => table(from, to).times[STEPS];
 
     const place = (from, to, seconds) => {
@@ -176,7 +203,7 @@ export const createCourse = (line, most = Infinity) => {
     const period = () => trip().reduce((sum, leg) => sum + REST + leg.seconds, 0);
 
     return {
-        stops, legs, place, next, round, period,
+        stops, legs, place, next, round, period, nearest,
         when(seconds) {
             const list = trip();
             const whole = period();

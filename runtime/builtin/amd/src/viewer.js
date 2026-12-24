@@ -103,7 +103,7 @@ import {createPointer} from 'vrroomruntime_builtin/pointer';
 import {createStations} from 'vrroomruntime_builtin/stations';
 import {layoutKey, spreadOffset} from 'vrroomruntime_builtin/spawn';
 import {createUnderfoot} from 'vrroomruntime_builtin/underfoot';
-import {region, plainText, announce, clearMessage, startScene, showStageNotice, closeStageNotice, zoneContains}
+import {region, plainText, announce, clearMessage, startScene, showStageNotice, closeStageNotice, zoneContains, isDecal}
     from 'vrroomruntime_builtin/util';
 import {showLoading, previewUrlOf} from 'vrroomruntime_builtin/loading';
 import {createSlowMeter} from 'vrroomruntime_builtin/live/driver';
@@ -973,6 +973,8 @@ const run = (p) => { // eslint-disable-line complexity
         seatOf: (number) => seats.seatOf(number),
         // The point shown with the pointer (P, the Point button), sent with the pose as pt.
         getPointing: () => (pointer ? pointer.point() : null),
+        // Somebody else on a ride: what they ride in goes with them (lineride.js, made further on).
+        beside: (id, head) => linerides.other(id, head),
         // The walk floor under a person (null: none there, or no walk mesh): avatars stand on it.
         floorAt: (x, z, nearY) => {
             const walk = currentWalk();
@@ -2069,11 +2071,19 @@ const run = (p) => { // eslint-disable-line complexity
             return obstaclecache.list;
         }
         const list = [];
-        const add = (object) => {
+        // In a room with a ride: the props and the rides, which one meets with the whole body, not with a line: nobody slips
+        // past a barrier into the water. Every other room, and its own furniture, stays as it was.
+        const wide = [];
+        const isRide = (item) => !!item && item.kind === 'model' && !!item.line;
+        const hasRide = Array.from(handle.items.values()).some((record) => isRide(record.item));
+        const add = (object, iswide = false) => {
             if (object) {
                 object.traverseVisible((node) => {
                     if (node.isMesh) {
                         list.push(node);
+                        if (iswide && hasRide && !isDecal(node)) {
+                            wide.push(node);
+                        }
                     }
                 });
             }
@@ -2086,16 +2096,20 @@ const run = (p) => { // eslint-disable-line complexity
         const moves = (thing) => !!(thing && thing.physics && thing.physics.body !== 'fixed');
         handle.props.forEach((record) => {
             if (!moves(record.prop)) {
-                add(record.mesh);
+                add(record.mesh, true);
             }
         });
         handle.items.forEach((record) => {
             if (record.kind === 'model' && !moves(record.item) && !(record.item.line && isUnderWay(record.item.id))) {
-                add(record.group);
+                add(record.group, isRide(record.item));
             }
         });
-        obstaclecache = {handle: handle, version: obstacleversion, list: list};
+        obstaclecache = {handle: handle, version: obstacleversion, list: list, wide: wide};
         return list;
+    };
+    const wideMeshes = () => {
+        obstacleMeshes();
+        return obstaclecache.wide;
     };
     // What nobody walks through: those, and the place each solid exhibit takes up.
     let walkcache = {from: null, list: []};
@@ -2628,6 +2642,7 @@ const run = (p) => { // eslint-disable-line complexity
     };
     const controls = attach(camera, canvas, {
         obstacles: walkMeshes,
+        wide: wideMeshes,
         // X, Backspace, P, V, the turn and hold keys carry things (carry.js); only on the canvas, never in a field.
         onKey: (e) => letGoHelp(e) || ride.key(e) || (e.code === 'KeyX' && !e.repeat && linerides.getOff()) || carry.key(e)
             || (!!pointer && pointer.key(e))

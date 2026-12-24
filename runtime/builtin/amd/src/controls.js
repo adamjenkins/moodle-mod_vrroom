@@ -211,6 +211,8 @@ const BUDGET = 500;
 
 /** @var {number[]} Heights of the obstacle rays above a walk-mesh floor: above one stair riser, and the chest. */
 const WALKHEIGHTS = [0.5, 1.1];
+/** @var {number} Half a walker's width (m) before what is met with the whole body (options.wide). */
+const SHOULDER = 0.2;
 /** @var {number} How far ahead (m) along a route the view looks while walking it. */
 const PATH_AHEAD = 1.2;
 
@@ -568,6 +570,8 @@ export const attach = (camera, canvas, options = {}) => {
     const seen = () => (obstacles() || []).filter((mesh) => !mesh.userData.vrroomStand);
     // And what stops the walker: whoever stands within that place already, where it has just appeared, always walks out.
     const around = () => (obstacles() || []).filter((mesh) => !mesh.userData.vrroomStand || !isOnStand(THREE, mesh, position));
+    // Those of them that a walker meets with the whole body, not with a line: what stands round a ride.
+    const wide = typeof options.wide === 'function' ? options.wide : () => [];
     const posts = typeof options.posts === 'function' ? options.posts : () => [];
     const ray = new THREE.Raycaster();
     const origin = new THREE.Vector3();
@@ -778,6 +782,24 @@ export const attach = (camera, canvas, options = {}) => {
     };
 
     /**
+     * The way a face that a ray met looks, along the floor and towards where the ray came from.
+     *
+     * @param {Object} hit three.js intersection.
+     * @param {number} dirx Direction x.
+     * @param {number} dirz Direction z.
+     * @returns {Object} A unit THREE.Vector3.
+     */
+    const facing = (hit, dirx, dirz) => {
+        const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+        normal.y = 0;
+        if (normal.lengthSq() < 1e-6) {
+            normal.set(-dirx, 0, -dirz);
+        }
+        normal.normalize();
+        return normal.x * dirx + normal.z * dirz > 0 ? normal.negate() : normal;
+    };
+
+    /**
      * The nearest obstacle within reach along a horizontal direction, at knee or chest height.
      *
      * Faces count from both sides, so single-sided walls stop the walker from either side.
@@ -815,16 +837,45 @@ export const attach = (camera, canvas, options = {}) => {
         if (!best) {
             return null;
         }
-        const normal = best.face.normal.clone().transformDirection(best.object.matrixWorld);
-        normal.y = 0;
-        if (normal.lengthSq() < 1e-6) {
-            normal.set(-dirx, 0, -dirz);
+        return {distance: best.distance, normal: facing(best, dirx, dirz)};
+    };
+
+    /**
+     * What a shoulder meets, SHOULDER to each side, of what is met with the whole body (options.wide). A shoulder that is
+     * in something already stops nobody from going along it or away from it: whoever stands in a narrow place walks out.
+     *
+     * @param {number} dirx Unit direction x.
+     * @param {number} dirz Unit direction z.
+     * @param {number} reach How far to look, in metres.
+     * @returns {Object|null} {distance, normal (horizontal unit THREE.Vector3 facing the walker)}
+     */
+    const nearestShoulder = (dirx, dirz, reach) => {
+        const meshes = movement === 'walk' ? wide() : [];
+        if (!meshes.length) {
+            return null;
         }
-        normal.normalize();
-        if (normal.x * dirx + normal.z * dirz > 0) {
-            normal.negate();
-        }
-        return {distance: best.distance, normal: normal};
+        const heights = walkmesh() ? WALKHEIGHTS : STEPHEIGHTS;
+        const base = walkmesh() ? position.y : 0;
+        const look = (x, y, z, wayx, wayz, far) => {
+            ray.set(origin.set(x, y, z), direction.set(wayx, 0, wayz));
+            ray.far = far;
+            const hit = ray.intersectObjects(meshes, false)[0];
+            return hit && hit.face ? hit : null;
+        };
+        const meets = (side, height) => {
+            const [sidex, sidez] = [-dirz * side, dirx * side];
+            const touching = look(position.x, base + height, position.z, sidex, sidez, SHOULDER);
+            if (touching) {
+                const normal = facing(touching, sidex, sidez);
+                // The walker's middle is in it (its far side is met from within), or the way does not lead further in.
+                return facesAlong(touching, sidex, sidez) || normal.x * dirx + normal.z * dirz > -1e-3 ? null
+                    : {distance: 0, normal: normal};
+            }
+            const hit = look(position.x + sidex * SHOULDER, base + height, position.z + sidez * SHOULDER, dirx, dirz, reach);
+            return hit ? {distance: hit.distance, normal: facing(hit, dirx, dirz)} : null;
+        };
+        return withDoubleSided(meshes, () => [-1, 1].flatMap((side) => heights.map((height) => meets(side, height)))
+            .reduce((best, met) => (met && (!best || met.distance < best.distance) ? met : best), null));
     };
 
     /**
@@ -862,7 +913,7 @@ export const attach = (camera, canvas, options = {}) => {
 
     /**
      * The nearest obstacle within reach along a horizontal direction: a wall or piece of furniture
-     * (at knee or chest height) or a post.
+     * (at knee or chest height), what a shoulder meets, or a post.
      *
      * @param {number} dirx Unit direction x.
      * @param {number} dirz Unit direction z.
@@ -870,12 +921,8 @@ export const attach = (camera, canvas, options = {}) => {
      * @returns {Object|null} {distance, normal (horizontal unit THREE.Vector3 facing the walker)}
      */
     const nearestObstacle = (dirx, dirz, reach) => {
-        const wall = nearestWall(dirx, dirz, reach);
-        const post = nearestPost(dirx, dirz, reach);
-        if (!post || (wall && wall.distance <= post.distance)) {
-            return wall;
-        }
-        return post;
+        return [nearestShoulder(dirx, dirz, reach), nearestPost(dirx, dirz, reach)].reduce((best, met) =>
+            (met && (!best || met.distance < best.distance) ? met : best), nearestWall(dirx, dirz, reach));
     };
 
     /**

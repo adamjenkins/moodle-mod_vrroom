@@ -68,10 +68,31 @@ export const ringPosition = (peerid, radius = RING_RADIUS) => {
 };
 
 /**
- * A received pose moved onto the ring: the head goes to the peer's ring position (its height and
- * its rotation, so where the person looks, are kept), and the hands move with it.
+ * A received pose somewhere else: the head and the hands go together, everything else is kept.
  *
  * Pose parts are [x, y, z, qx, qy, qz, qw] arrays (h head, l and r hands, null when absent).
+ *
+ * @param {Object} pose {h, l, r, ...} as the interpolator gives it.
+ * @param {number} dx So far in x (m).
+ * @param {number} dz So far in z (m).
+ * @returns {Object} a new pose with the same other fields
+ */
+export const movedPose = (pose, dx, dz) => {
+    const move = (part) => {
+        if (!Array.isArray(part) || part.length < 3) {
+            return part;
+        }
+        const moved = part.slice();
+        moved[0] = (Number(part[0]) || 0) + dx;
+        moved[2] = (Number(part[2]) || 0) + dz;
+        return moved;
+    };
+    return Object.assign({}, pose, {h: move(pose.h), l: move(pose.l), r: move(pose.r)});
+};
+
+/**
+ * A received pose moved onto the ring: the head goes to the peer's ring position (its height and
+ * its rotation, so where the person looks, are kept), and the hands move with it.
  *
  * @param {Object} pose {h, l, r, ...} as the interpolator gives it.
  * @param {string} peerid Peer id.
@@ -83,16 +104,5 @@ export const ringPose = (pose, peerid, radius = RING_RADIUS) => {
         return pose;
     }
     const [x, z] = ringPosition(peerid, radius);
-    const dx = x - (Number(pose.h[0]) || 0);
-    const dz = z - (Number(pose.h[2]) || 0);
-    const move = (part) => {
-        if (!Array.isArray(part) || part.length < 3) {
-            return part;
-        }
-        const moved = part.slice();
-        moved[0] = (Number(part[0]) || 0) + dx;
-        moved[2] = (Number(part[2]) || 0) + dz;
-        return moved;
-    };
-    return Object.assign({}, pose, {h: move(pose.h), l: move(pose.l), r: move(pose.r)});
+    return movedPose(pose, x - (Number(pose.h[0]) || 0), z - (Number(pose.h[2]) || 0));
 };

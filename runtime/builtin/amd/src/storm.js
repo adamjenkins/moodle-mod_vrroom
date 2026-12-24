@@ -26,12 +26,12 @@
 import {decodeAudio} from 'vrroomruntime_builtin/environment';
 
 /** @var {number} Seconds from one flash's turn to the next, and how much later than its turn one may come. */
-const EVERY = 9;
-const LATER = 4;
+const EVERY = 10;
+const LATER = 3;
 
-/** @var {number} Seconds a flash takes to come up, and to fade to about a third. */
-const RISE = 0.2;
-const FADE = 0.4;
+/** @var {number} Seconds a flash takes to swell, and to fade to about a third: slow, so that nothing flickers. */
+const RISE = 0.8;
+const FADE = 0.9;
 
 /** @var {number} How far off it is (m): within the least a camera sees, behind what stands in the room. */
 const FAR = 140;
@@ -68,10 +68,11 @@ export const flashOf = (n) => {
 export const lightAt = (seconds) => {
     const n = Math.max(0, Math.floor(seconds / EVERY));
     const since = seconds - flashOf(n).at;
-    if (since < 0 || since > RISE + FADE * 6) {
+    if (since < 0 || since > RISE + FADE * 4.6) {
         return {n: n, light: 0};
     }
-    return {n: n, light: since < RISE ? since / RISE : Math.exp((RISE - since) / FADE)};
+    const up = since / RISE;
+    return {n: n, light: up < 1 ? up * up * (3 - 2 * up) : Math.exp((RISE - since) / FADE)};
 };
 
 /**

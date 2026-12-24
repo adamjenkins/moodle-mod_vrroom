@@ -381,7 +381,7 @@ every key in use. The main ones:
 | `view`, `sky`, `lights`, `lightmap`, `env` | How the room is lit and what is outside it |
 | `ambient` | A sound heard all round the room, over and over: `{src, gain, credit}`. `src` is an `.mp3` or `.ogg` file beside `room.glb` (`.mp3` plays everywhere), `gain` how loud it is (0 to 1; 0.35 if left out), `credit` who made it and under what terms, which is needed and shown with the room's credits. It starts at the visitor's first click or key, goes quiet with the room's sound button, and drops while somebody speaks. Over 5 MB the checker warns |
 | `thunder` | The thunder of a room's `storm` (below), once after each flash: `{src, gain, credit}`, as `ambient`. Use a recording of far thunder; without one the lightning is silent |
-| `weathers` | What the room looks like in a weather the activity or a rule turns it to: `[{name, sky, light, fog, tint, dim, particles}]`. `name` is `rain`, `snow`, `autumn`, `winter`, `spring`, `summer`, `storm`, `mist`, `sand` or `ash`; `sky` and `light` are colours, `fog` is `{color, near, far}`, `tint` is `{material: colour}` or `{material: {color, mix}}`, `dim` is how much of the light is left (0.3 to 1). `particles` is where it falls or blows: `{area: {center, size}, follow, keepout}`, in metres; with `follow` the area goes with the visitor, and `keepout` is up to 8 dry boxes `{min, max}`. A `storm` has soft lightning far off, one flash every 5 to 13 seconds. For somebody who asks for less movement nothing falls or flashes; the light, the sky and the fog stay |
+| `weathers` | What the room looks like in a weather the activity or a rule turns it to: `[{name, sky, light, fog, tint, dim, particles}]`. `name` is `rain`, `snow`, `autumn`, `winter`, `spring`, `summer`, `storm`, `mist`, `sand` or `ash`; `sky` and `light` are colours, `fog` is `{color, near, far}`, `tint` is `{material: colour}` or `{material: {color, mix}}`, `dim` is how much of the light is left (0.3 to 1). `particles` is where it falls or blows: `{area: {center, size}, follow, keepout}`, in metres; with `follow` the area goes with the visitor, and `keepout` is up to 8 dry boxes `{min, max}`. A `storm` has soft lightning far off, a slow swell of light every 7 to 13 seconds. For somebody who asks for less movement nothing falls or flashes; the light, the sky and the fog stay |
 
 - **Texts:** the names of places, levels and seat labels are text keys, in your language file like any other.
 - **Size and counts:** no limit on the size of `room.glb`, `walk.glb`, `floor.glb` or an environment picture, nor on
@@ -624,6 +624,13 @@ one visitor from stop to stop; one gets on and off at the stops only. In the roo
 
 The edge of the view is dark while one is carried. Whoever has asked their device for less movement goes from stop to stop in a
 short fade, and may choose "Ride along" before it sets off.
+
+In a live room everybody rides for themselves: the boat stands at the pier for whoever is there, while somebody else is out in
+theirs. The others see them in a boat all the same. Two who ride at the same place are seen beside each other. One that goes by
+a timetable is one and the same for everybody.
+
+In a room with a ride a visitor is 0.4 m wide before its props and its rides, so nobody slips past the end of a barrier: leave
+less than 0.4 m between a barrier and the wall, and more than 0.5 m where people are to get through.
 
 Tasks and rules name a stop as `<thing>-at-<stop>` (arrived there, riding) and `<thing>-left-<stop>` (set off from there,
 riding): an `interact` task with the target `boat-at-island` is "Take the boat to the island". A thing with a `line` has no

@@ -41,8 +41,8 @@ export const KINDS = {
     // What a wind carries (wind: m/s to the east and south): a storm's slanting rain, slow banks of mist, sand and ash.
     storm: {count: 1800, speed: 10, drift: 0.05, size: 0.4, color: '#a4adba', opacity: 0.5, wind: [3, 1]},
     mist: {count: 70, speed: 0.02, drift: 0.8, size: 5, color: '#dfe5e8', opacity: 0.09, wind: [0.25, 0.1]},
-    sand: {count: 1100, speed: 0.15, drift: 0.3, size: 0.05, color: '#d8b878', opacity: 0.6, wind: [5, 1.5]},
-    ash: {count: 500, speed: 0.3, drift: 0.8, size: 0.07, color: '#6f6a66', opacity: 0.9, wind: [0.3, 0]},
+    sand: {count: 3000, speed: 0.15, drift: 0.3, size: 0.06, color: '#d8b878', opacity: 0.8, wind: [5, 1.5]},
+    ash: {count: 1200, speed: 0.3, drift: 0.8, size: 0.09, color: '#6f6a66', opacity: 0.9, wind: [0.3, 0]},
 };
 
 /** @var {string[]} The kinds that fall as streaks (two vertices each). */
@@ -150,6 +150,10 @@ void main() {
     gl_Position = projectionMatrix * mv;
     vfar = -mv.z;
     gl_PointSize = min(size * 300.0 / max(0.5, vfar), 400.0);
+    #ifdef GRAINS
+    // One right before the eyes is a grain still, not a ball.
+    gl_PointSize = min(gl_PointSize, 6.0);
+    #endif
 }`;
 
 const FRAGMENT = `
@@ -176,6 +180,9 @@ void main() {
     vec3 shade = mix(color, vec3(0.55, 0.32, 0.08), vseed);
 #endif
     gl_FragColor = vec4(shade, opacity);
+#elif defined(GRAINS)
+    // From dark to light: some of them show before any sky.
+    gl_FragColor = vec4(color * mix(0.45, 1.3, vseed), opacity);
 #else
     gl_FragColor = vec4(color, opacity);
 #endif
@@ -216,6 +223,9 @@ export const createWeather = (THREE, options) => {
         if (weather.name === 'spring') {
             defines.PETALS = '';
         }
+    }
+    if (weather.name === 'sand' || weather.name === 'ash') {
+        defines.GRAINS = '';
     }
     if (weather.name === 'mist') {
         defines.SOFT = '';

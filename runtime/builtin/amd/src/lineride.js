@@ -29,6 +29,7 @@
  */
 
 import {createCourse, REST} from 'vrroomruntime_builtin/linecourse';
+import {createLineCopies} from 'vrroomruntime_builtin/linecopies';
 import {eventId} from 'vrroomruntime_builtin/exhibit';
 
 /**
@@ -39,7 +40,7 @@ import {eventId} from 'vrroomruntime_builtin/exhibit';
 export const LINE = Object.freeze({reach: 3, call: 4, worn: 2, turn: 0.8, settle: 900});
 
 /** The rider's eyes over the thing's place (m), where it does not say. */
-const SEAT = [0, 1.2, 0];
+export const SEAT = [0, 1.2, 0];
 
 /** Height of the eyes over the feet (m), as controls.js takes it back off. */
 const EYE = 1.6;
@@ -71,7 +72,8 @@ export const stopEvent = (itemid, what, stop) => eventId(itemid, what, stop);
  *     somebody who asks for less movement rides all the same, null for everybody else), ask() → Promise of that choice, in a
  *     headset, null when unanswered}
  * @returns {Object} {load(), leave(), update(), click(id), enter(), getOff(), choose(along), send(id, stop), gates() → the ids
- *     of the gates that are open, moves(id), riding() → {id} or null, stands(), dispose()}
+ *     of the gates that are open, moves(id), other(id, head) (somebody else of a live room), riding() → {id} or null,
+ *     stands(), dispose()}
  */
 export const createLineRides = (THREE, env) => {
     let lines = [];
@@ -82,6 +84,9 @@ export const createLineRides = (THREE, env) => {
     let along = false;
     const isCalm = () => env.reduced() && !along;
     const up = new THREE.Vector3(0, 1, 0);
+    // What others of a live room ride in, shown under them.
+    const copies = createLineCopies(THREE, {objectOf: env.objectOf, now: env.now, seatOf: (line) => line.item.line.seat || SEAT,
+        turn: LINE.turn});
 
     const lineOf = (id) => lines.find((line) => line.item.id === id) || null;
     const isAlways = (line) => line.item.line.starts === 'always';
@@ -409,6 +414,7 @@ export const createLineRides = (THREE, env) => {
             env.controls.unmount(null);
         }
         lines = [];
+        copies.clear();
         tell();
     };
 
@@ -418,6 +424,7 @@ export const createLineRides = (THREE, env) => {
             if (rider) {
                 setDown();
             }
+            copies.clear();
             lines = env.items().filter((item) => item && item.kind === 'model' && item.line && Array.isArray(item.line.points)
                 && item.line.points.length > 1).map((item) => {
                 const most = env.isWorn() || item.line.starts === 'always' ? LINE.worn : Infinity;
@@ -442,7 +449,23 @@ export const createLineRides = (THREE, env) => {
         update() {
             if (lines.length) {
                 advance();
+                copies.update();
             }
+        },
+
+        /**
+         * Somebody else of a live room, each frame they are drawn: one who rides has what they ride in under them, since here
+         * the thing itself may stand at a stop (everybody rides for themselves). One in the same place as the visitor's own, or
+         * as another's, is shown beside it.
+         *
+         * @param {string} id Who.
+         * @param {number[]} head Where their head is.
+         * @returns {number[]|null} [dx, 0, dz]: so far from there they are shown.
+         */
+        other(id, head) {
+            const shared = lines.filter((line) => !isAlways(line) && !isGone(line));
+            return shared.length ? copies.see(id, head, shared.map((line) => ({line: line, stands: !isAway(line),
+                ridden: !!rider && rider.line === line}))) : null;
         },
 
         /**

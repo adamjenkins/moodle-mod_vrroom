@@ -373,3 +373,101 @@ test('it turns to its way and keeps its own turn; a lift keeps its facing', () =
     near(front(lift).toArray(), [0, 0, 1]);
     assert.ok(lift.boat.position.y > 0);
 });
+
+/**
+ * A room with a boat, and somebody else of a live room, whose head is told each frame as live/avatars-lazy.js does.
+ *
+ * @param {Object} line What is different about its line.
+ * @returns {Object} The room, with other(id, head) and frames(ms, heads).
+ */
+const shared = (line = {}) => {
+    const r = room(line);
+    r.root = new THREE.Group();
+    r.boat.userData.record = {round: r.boat.userData};
+    r.boat.userData.record.self = r.boat.userData.record;
+    r.root.add(r.boat);
+    r.copies = () => r.root.children.filter((o) => o !== r.boat);
+    // heads: () => {id: [x, y, z] of a head}, asked each frame.
+    r.frames = (ms, heads) => {
+        const end = r.time + ms;
+        while (r.time < end) {
+            r.frame(33);
+            r.shift = Object.fromEntries(Object.entries(heads()).map(([id, head]) => [id, r.rides.other(id, head)]));
+        }
+    };
+    return r;
+};
+// Where a rider's head is, so long after their own boat set off from the pier.
+const headAt = (seconds) => {
+    const {at} = createCourse(BOAT).place(0, 1, Math.max(0, seconds));
+    return [at[0], at[1] + 1.2, at[2]];
+};
+
+test('a boat goes along under somebody else who rides, while the own one stays at the pier', () => {
+    const r = shared();
+    const start = r.time;
+    const ana = () => ({ana: headAt((r.time - start) / 1000 - 1)});
+    r.frames(900, ana);
+    assert.equal(r.copies().length, 0, 'they sit in the one that is there');
+    r.frames(6000, ana);
+    assert.equal(r.copies().length, 1);
+    const head = headAt((r.time - start) / 1000 - 1);
+    near(r.copies()[0].position.toArray(), [head[0], head[1] - 1.2, head[2]], 0.05);
+    assert.ok(r.copies()[0].position.z < -4);
+    near(r.boat.position.toArray(), [0, 0, 0]);
+    // Nobody clicks it, and nothing of the room hangs on it.
+    const ray = new THREE.Raycaster(new THREE.Vector3(head[0], 5, head[2]), new THREE.Vector3(0, -1, 0));
+    assert.equal(ray.intersectObject(r.copies()[0], true).length, 0);
+});
+
+test('the boat fades with whoever gets off, and is gone at once with a lost connection', () => {
+    const r = shared();
+    const start = r.time;
+    const ana = () => ({ana: headAt((r.time - start) / 1000 - 1)});
+    r.frames(6000, ana);
+    const shared1 = r.boat.material;
+    r.frames(700, () => ({ana: [2, 1.6, -20]}));
+    assert.equal(r.copies().length, 1, 'still fading');
+    assert.ok(r.copies()[0].material.opacity < 1);
+    assert.equal(shared1.opacity, 1, 'the own one does not fade');
+    r.frames(1000, () => ({ana: [2, 1.6, -20]}));
+    assert.equal(r.copies().length, 0);
+    const again = r.time;
+    r.frames(6000, () => ({ana: headAt((r.time - again) / 1000 - 1)}));
+    assert.equal(r.copies().length, 1);
+    r.frames(66, () => ({}));
+    assert.equal(r.copies().length, 0);
+});
+
+test('nobody who walks or stands there gets a boat', () => {
+    const r = shared();
+    r.frames(3000, () => ({ben: [0, 1.6, -10]}));
+    assert.equal(r.copies().length, 0, 'standing on the line');
+    const start = r.time;
+    r.frames(4000, () => ({ben: [-3 + 1.4 * (r.time - start) / 1000, 1.2, -10]}));
+    assert.equal(r.copies().length, 0, 'a small person crossing it');
+});
+
+test('two in the same boat: the other sits in one beside it', () => {
+    const r = shared();
+    assert.equal(r.rides.click('boat'), true);
+    const start = r.time;
+    r.frames(4000, () => ({ana: headAt((r.time - start) / 1000 - 0.9)}));
+    assert.equal(r.copies().length, 1);
+    const [copy] = r.copies();
+    const by = Math.hypot(copy.position.x - r.boat.position.x, copy.position.z - r.boat.position.z);
+    assert.ok(by > 1, `${by} m from the own one`);
+    near([r.shift.ana[0], r.shift.ana[2]], [copy.position.x - r.boat.position.x, copy.position.z - r.boat.position.z], 0.1);
+});
+
+test('one by a timetable is the same for all: no other is made, and a room left has none', () => {
+    const r = shared({starts: 'always'});
+    r.frames(12000, () => ({ana: [r.boat.position.x, 1.2, r.boat.position.z]}));
+    assert.equal(r.copies().length, 0);
+    const s = shared();
+    const start = s.time;
+    s.frames(6000, () => ({ana: headAt((s.time - start) / 1000 - 1)}));
+    assert.equal(s.copies().length, 1);
+    s.rides.leave();
+    assert.equal(s.copies().length, 0);
+});

@@ -53,7 +53,7 @@ import {createPoseSource} from 'vrroomruntime_builtin/live/posesource';
 import {HELD, holdPoints, heldItems, gripInRoom, createAvatar, parseAppearance, parseAssets, cleanPictureUrl, hasLiveVideo,
     FADE_MS, COLOURS, colourHex, hueOf, STANDING_HEAD_HEIGHT, dressedAppearance} from 'vrroomruntime_builtin/live/avatarmodel-lazy';
 import {createSpawnFlash, prefersReducedMotion, timeline as flashTimeline} from 'vrroomruntime_builtin/live/spawnflash';
-import {ringPose} from 'vrroomruntime_builtin/live/ring';
+import {ringPose, movedPose} from 'vrroomruntime_builtin/live/ring';
 import {MOVES} from 'vrroomruntime_builtin/live/avatarmotion-lazy';
 import {createPointerMark, createNameTag, rayStart, TAG} from 'vrroomruntime_builtin/live/pointmarks';
 
@@ -297,7 +297,8 @@ export const pointChanged = (a, b) => {
  * getGrip(handedness) → Object3D|null, getHand(index) → Object3D|null, overlay (HTMLElement) or
  * getOverlay() → HTMLElement|null for the self view (optional), isPanorama() → bool (the current
  * room is a 360° photo: the others stand on a ring around its centre; optional), getPointing() → [x, y, z]|null (the
- * point the visitor shows with the pointer, sent with the pose as pt; optional).
+ * point the visitor shows with the pointer, sent with the pose as pt; optional), beside(peerid, [x, y, z] of the head) →
+ * [dx, 0, dz]|null (how far from there they are shown; optional).
  *
  * Hands ("hands1"): the own gestures g go with the pose in an immersive mode (the live controller
  * leaves them out where the transport lacks the feature); the others' hands take the shape of their
@@ -1314,7 +1315,10 @@ export const createAvatarLayer = (THREE, options) => {
                 const drawn = isDrawn(entry, now);
                 const sampled = drawn ? entry.interpolator.sample(now) : null;
                 // In a photo room the received position is replaced by the peer's place on the ring.
-                const pose = sampled && ringed() ? ringPose(sampled, peerid) : sampled;
+                let pose = sampled && ringed() ? ringPose(sampled, peerid) : sampled;
+                // Beside where they are, for two in the same ride (options.beside).
+                const by = pose && !ringed() && options.beside ? options.beside(peerid, pose.h.slice(0, 3).map(Number)) : null;
+                pose = by ? movedPose(pose, by[0], by[2]) : pose;
                 entry.avatar.object.visible = !!pose;
                 if (!pose) {
                     dropMarks(entry);

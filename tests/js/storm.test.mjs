@@ -28,18 +28,18 @@ const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
 const {createStorm, flashOf, lightAt} = await import('../../runtime/builtin/amd/src/storm.js');
 const {KINDS, createWeather} = await import('../../runtime/builtin/amd/src/weather.js');
 
-test('flashes are seconds apart, come up and fade softly, and are dark in between', () => {
+test('lightning is a slow swell, one in about ten seconds, and dark in between', () => {
     for (let n = 0; n < 200; n++) {
         const gap = flashOf(n + 1).at - flashOf(n).at;
-        assert.ok(gap >= 5 && gap <= 13, `${gap} s`);
+        assert.ok(gap >= 7 && gap <= 13, `${gap} s`);
         assert.ok(flashOf(n).thunder - flashOf(n).at >= 1.5 && flashOf(n).thunder < flashOf(n + 1).at);
     }
     let before = 0;
     let ups = 0;
-    for (let t = 0; t < 90; t += 1 / 60) {
+    for (let t = 0; t < 100; t += 1 / 60) {
         const {light} = lightAt(t);
         assert.ok(light >= 0 && light <= 1);
-        assert.ok(Math.abs(light - before) < 0.1, `no jump at ${t}`);
+        assert.ok(Math.abs(light - before) < 0.035, `no flicker at ${t}: ${light - before} in a frame`);
         ups += light > 0.5 && before <= 0.5 ? 1 : 0;
         before = light;
     }
@@ -54,16 +54,16 @@ test('it stands far off round the visitor, thunders once a flash, and with less 
         claps++;
     }});
     const first = flashOf(0);
-    storm.update(first.at + 0.2, {x: 50, z: -20});
+    storm.update(first.at + 0.8, {x: 50, z: -20});
     assert.equal(storm.object.visible, true);
     assert.ok(Math.abs(Math.hypot(storm.object.position.x - 50, storm.object.position.z + 20) - 140) < 1e-6);
-    for (let t = first.at + 0.2; t < flashOf(1).at; t += 0.1) {
+    for (let t = first.at + 0.8; t < flashOf(1).at; t += 0.1) {
         storm.update(t, null);
     }
     assert.equal(claps, 1);
     assert.equal(storm.object.visible, false);
     reduced = true;
-    storm.update(flashOf(1).at + 0.2, null);
+    storm.update(flashOf(1).at + 0.8, null);
     assert.equal(storm.object.visible, false);
     storm.update(flashOf(1).thunder + 0.1, null);
     assert.equal(claps, 1);
@@ -82,5 +82,10 @@ test('a storm falls in streaks that lean with the wind; mist, sand and ash go wi
     for (const name of ['storm', 'mist', 'sand', 'ash']) {
         assert.deepEqual(fall(name).material.uniforms.wind.value.toArray(), KINDS[name].wind);
     }
+    // Light grains and dark ones: some of them show before any sky.
+    for (const name of ['sand', 'ash']) {
+        assert.ok('GRAINS' in fall(name).material.defines, name);
+    }
+    assert.ok(!('GRAINS' in fall('snow').material.defines));
     assert.ok('SOFT' in fall('mist').material.defines && fall('mist').isPoints);
 });
