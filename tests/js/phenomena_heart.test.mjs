@@ -21,6 +21,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {ECG, TRAVEL, blood, measure, moments, pressures, run, state, volumes} from '../../sim/phenomena/amd/src/heart/model.js';
@@ -505,7 +506,7 @@ test('between the corners, too, the drawn ventricles hold what the readouts say'
     .forEach((ms) => ['lv', 'rv'].forEach((id) => near(space(id, ms), volumes(ms)[id], volumes(ms)[id] * 0.07 + 2, `${id} at ${ms}`))));
 
 /** Thickness of a wall half-way down, on rays from the middle of its space: the middle one of those that hit it. */
-const thick = (id, ms, wanted) => {
+const across = (id, ms, wanted, share = 0.5) => {
     show(ms);
     const {THREE} = one;
     const wall = mesh('wall');
@@ -516,7 +517,7 @@ const thick = (id, ms, wanted) => {
     const all = Array.from({length: cavity.geometry.attributes.position.count}, (_, i) => cavity.getVertexPosition(i, p)
         .applyMatrix4(cavity.matrixWorld).toArray());
     const deep = all.map((q) => dot(q, axis));
-    const level = (Math.min(...deep) + Math.max(...deep)) / 2;
+    const level = Math.min(...deep) * (1 - share) + Math.max(...deep) * share;
     const from = mean(all.filter((q, i) => Math.abs(deep[i] - level) < 0.05));
     const one1 = unit(cross(axis, [0, 1, 0]));
     const two = cross(axis, one1);
@@ -535,9 +536,38 @@ const thick = (id, ms, wanted) => {
     }
     wall.material.side = THREE.FrontSide;
     assert.ok(found.length > 4);
-    return found.sort((a, b) => a - b)[Math.floor(found.length / 2)];
+    return found;
 };
+const median = (list) => list.slice().sort((a, b) => a - b)[Math.floor(list.length / 2)];
+const thick = (id, ms, wanted) => median(across(id, ms, wanted));
+/** The right wall at five levels between apex and base, all rays together: at one level alone a few rays decide. */
+const LEVELS = [0.3, 0.4, 0.5, 0.6, 0.7];
+const rightWall = (ms) => LEVELS.map((share) => across('rv', ms, (d) => dot(d, toRight) > 0.2, share));
 const toRight = unit(minus(PLACES.rings.tricuspid.rest[0], PLACES.rings.mitral.rest[0]));
+
+test('the right wall is 3 mm filled and 5.1 mm emptied (M23, each within its spread), and thickens at every level', () => {
+    const [filled, emptied] = [rightWall(0), rightWall(330)];
+    near(median(filled.flat()), 3, 0.9, 'filled');
+    near(median(emptied.flat()), 5.1, 1, 'emptied');
+    LEVELS.forEach((share, i) => assert.ok(median(emptied[i]) > median(filled[i]) * 1.15,
+        `at ${share}: ${median(filled[i]).toFixed(1)} to ${median(emptied[i]).toFixed(1)} mm`));
+});
+
+test('the rings of the right side shrink, and no more than measured: the pulmonary one to 0.77 of its area (M64), the tricuspid one by 35 % (M51)', () => {
+    const area = (id, ms) => {
+        const {points: p, m} = ring(id, ms);
+        return size(p.map((q, i) => cross(minus(q, m), minus(p[(i + 1) % p.length], m))).reduce((a, b) => plus(a, b))) / 2;
+    };
+    [['pulmonary', 0.77], ['tricuspid', 0.65]].forEach(([id, least]) => {
+        const share = area(id, 330) / area(id, 0);
+        assert.ok(share >= least && share < 0.97, `${id} ${share}`);
+    });
+});
+
+test('the file stays below 3 MB', () => {
+    const bytes = readFileSync(new URL('../../sim/phenomena/models/heart.glb', import.meta.url)).length;
+    assert.ok(bytes < 2.96e6, `${bytes} bytes`);
+});
 
 check('C22', 'the left wall is about three times as thick as the right one', () => {
     const ratio = thick('lv', 0, (d) => dot(d, toRight) < 0) / thick('rv', 0, (d) => dot(d, toRight) > 0.2);
@@ -568,26 +598,240 @@ check('K11', 'the drawn heart turns: apex +10, base -3 to -4 degrees, seen from 
     near(turned(PLACES.levels.base, from, to), -3.5, 2, 'base');
 });
 
+// The triangles of some parts, and whether a line from a point meets one of them.
+const triangles = (names) => names.map((name) => {
+    const [at, {index}] = [points(name), mesh(name).geometry];
+    return Array.from({length: index.count / 3}, (_, i) => [0, 1, 2].map((k) => at[index.getX(3 * i + k)]));
+}).flat();
+const meets = (from, way, [a, b, c], reach = 25) => {
+    const [u, v] = [minus(b, a), minus(c, a)];
+    const h = cross(way, v);
+    const det = dot(u, h);
+    if (Math.abs(det) < 1e-9) {
+        return false;
+    }
+    const s = minus(from, a);
+    const x = dot(s, h) / det;
+    const q = cross(s, u);
+    const y = dot(way, q) / det;
+    const far = dot(v, q) / det;
+    return x >= 0 && y >= 0 && x + y <= 1 && far > 0 && far < reach;
+};
+
+/** How far a point is from a triangle. */
+const apart = (p, [a, b, c]) => {
+    const n = cross(minus(b, a), minus(c, a));
+    const above = dot(minus(p, a), n) / size(n);
+    const foot = plus(p, unit(n), -above);
+    const sides = [[a, b], [b, c], [c, a]];
+    if (sides.every(([d, e]) => dot(cross(minus(e, d), minus(foot, d)), n) >= 0)) {
+        return Math.abs(above);
+    }
+    return Math.min(...sides.map(([d, e]) => {
+        const [way, to] = [minus(e, d), minus(p, d)];
+        return size(minus(to, way.map((x) => x * Math.max(0, Math.min(1, dot(to, way) / dot(way, way))))));
+    }));
+};
+
+/** Tells of a point whether it is inside a closed body. */
+const within = (body) => {
+    const way = unit([0.31, 0.87, 0.38]);
+    const e = unit(cross(way, [1, 0, 0]));
+    const f = cross(way, e);
+    // The body's triangles, sorted into columns along one direction.
+    const columns = new Map();
+    const side = 3;
+    body.forEach((t) => {
+        const [x, y] = [e, f].map((axis) => t.map((p) => Math.floor(dot(p, axis) / side)));
+        for (let i = Math.min(...x); i <= Math.max(...x); i++) {
+            for (let j = Math.min(...y); j <= Math.max(...y); j++) {
+                const key = `${i},${j}`;
+                columns.set(key, [...(columns.get(key) || []), t]);
+            }
+        }
+    });
+    return (p) => {
+        const column = columns.get([e, f].map((axis) => Math.floor(dot(p, axis) / side)).join()) || [];
+        return column.filter((t) => meets(p, way, t, Infinity)).length % 2 === 1;
+    };
+};
+
+/** How deep each of the points inside a closed body lies in it, in mm. */
+const depths = (body, list) => list.filter(within(body)).map((p) => Math.min(...body.map((t) => apart(p, t))));
+
+test('no leaflet of the two inlet valves dips into the wall, at any moment', () => {
+    for (let ms = 0; ms < BEAT; ms += 15) {
+        show(ms);
+        const wall = triangles(['wall']);
+        ['mitral', 'tricuspid'].forEach((id) => allLeaves(ms)[id].leaves.forEach((leaf) => {
+            const deep = depths(wall, leaf.points.flat());
+            assert.ok(Math.max(0, ...deep) < 0.3,
+                `${id} ${leaf.id} at ${ms} ms: ${deep.length} points, up to ${Math.max(0, ...deep).toFixed(1)} mm deep`);
+        }));
+    }
+});
+
+/** The points of a mesh that belong to its faces. */
+const used = (name) => {
+    const all = points(name);
+    return [...new Set(mesh(name).geometry.index.array)].map((i) => all[i]);
+};
+
+test('both coronary arteries begin at the aorta, each at its own cusp, and the left one goes round the mitral ring too', () => [0, 330, 700].forEach((ms) => {
+    show(ms);
+    const art = used('art');
+    const r = ring('aortic', ms);
+    const middle = mean(r.points);
+    const aorta = triangles(['ao']).filter((t) => size(minus(t[0], middle)) < 40);
+    const starts = art.filter((p) => size(minus(p, middle)) < 30 && aorta.some((t) => apart(p, t) < 1));
+    ['left', 'right'].forEach((cusp) => {
+        const way = r.cusps[cusp] * Math.PI / 180;
+        const side = plus(r.e0.map((x) => x * Math.cos(way)), r.e1, Math.sin(way));
+        const mine = starts.filter((p) => {
+            const out = minus(p, middle);
+            return dot(unit(plus(out, r.n, -dot(out, r.n))), side) > 0.6;
+        });
+        assert.ok(mine.length, `no artery begins at the ${cusp} cusp at ${ms} ms`);
+    });
+    // The circumflex artery: beside the outer, left third of the mitral ring.
+    const mitral = ring('mitral', ms);
+    const outer = mitral.points.filter((p) => dot(minus(p, mitral.m), mitral.e0) < 0.5 * size(minus(p, mitral.m)) && p[0] > mitral.m[0]);
+    assert.ok(outer.length > 4);
+    const beside = outer.filter((p) => art.some((q) => size(minus(p, q)) < 16));
+    assert.ok(beside.length > outer.length * 0.6, `an artery beside ${beside.length} of ${outer.length} points of the ring at ${ms} ms`);
+}));
+
+test('the great cardiac vein lies beside the front artery between the ventricles, and goes on round the left side', () => {
+    show(700);
+    const [art, vein] = [used('art'), used('vein')];
+    // The front of the heart, level by level.
+    [20, 10, 0, -10, -20].forEach((y) => {
+        const near2 = vein.filter((p) => Math.abs(p[1] - y) < 5 && p[2] > 10 && art.some((q) => size(minus(p, q)) < 6));
+        assert.ok(near2.length, `no vein beside an artery on the front, ${y} mm up`);
+    });
+});
+
+// Every named vessel with its course before the atria contract, and what it hangs on: written with heart.glb by the same script.
+const VESSELS = JSON.parse(readFileSync(new URL('../fixtures/heart-vessels.json', import.meta.url), 'utf8'));
+
+/** For each triangle of a mesh the loose piece it belongs to; points at the same place count as one. */
+const loosePieces = (list) => {
+    const parent = new Map();
+    const top = (k) => {
+        while (parent.get(k) !== k) {
+            k = parent.get(k);
+        }
+        return k;
+    };
+    const keys = list.map((t) => t.map((p) => p.map((x) => x.toFixed(2)).join()));
+    keys.flat().forEach((k) => parent.set(k, k));
+    keys.forEach(([a, b, c]) => {
+        parent.set(top(b), top(a));
+        parent.set(top(c), top(a));
+    });
+    return keys.map(([a]) => top(a));
+};
+
+test('every named vessel is there from its origin to its end, in one piece with what it hangs on', () => {
+    show(700);
+    const missing = [];
+    ['art', 'vein'].forEach((tree) => {
+        const faces = triangles([tree]);
+        const piece = loosePieces(faces);
+        const found = new Map();
+        VESSELS.filter((v) => v.tree === tree).forEach((v) => {
+            // The first points of a root lie inside the aorta or the atrium, and are not drawn. The file's coarser mesh
+            // takes up to 3.5 mm from a thin end, nothing in between.
+            const pieces = v.line.map((p, i) => {
+                const best = faces.reduce((b, t, k) => {
+                    if (size(minus(t[0], p)) > 16) {
+                        return b;
+                    }
+                    const d = apart(p, t);
+                    return d < b.d ? {d, k} : b;
+                }, {d: Infinity, k: -1});
+                return best.d < v.r[i] + (i === v.line.length - 1 ? 3.5 : 2.3) ? piece[best.k] : null;
+            }).slice(v.on ? 0 : 3);
+            const gone = pieces.filter((x) => x === null).length;
+            if (gone || new Set(pieces).size !== 1) {
+                missing.push(`${v.name}: ${gone} of ${pieces.length} places without it, ${new Set(pieces).size} pieces`);
+            }
+            found.set(v.name, pieces[pieces.length - 1]);
+            if (v.on && found.get(v.on) !== pieces[0]) {
+                missing.push(`${v.name} is loose from ${v.on}`);
+            }
+        });
+        assert.equal(new Set(piece).size, tree === 'art' ? 2 : 1, `loose pieces of ${tree}`);
+    });
+    assert.deepEqual(missing, []);
+    assert.ok(VESSELS.length > 80);
+});
+
+test('the circumflex artery\'s branches come from the circumflex artery, the diagonal ones from the front artery', () => {
+    const root = (v) => (v.on ? root(VESSELS.find((x) => x.name === v.on)) : v.name);
+    const from = (word) => [...new Set(VESSELS.filter((v) => v.tree === 'art' && v.on && v.name.includes(word)).map(root))];
+    assert.deepEqual(from('Circumflex'), ['circumflex']);
+    assert.deepEqual(from('Diagonal'), ['anterior interventricular']);
+    assert.deepEqual(from('right coronary'), ['right']);
+});
+
+test('the vessels lie on the ventricles: they pass under the left auricle, not over its root', () => {
+    show(700);
+    const wall = triangles(['wall']);
+    // Beside the outlets the arteries leave the aorta, and the coronary sinus ends in the right atrium: not counted.
+    const starts = VESSELS.filter((v) => !v.on && !v.name.includes('great') && !v.name.includes('circumflex')
+        && !v.name.includes('anterior')).map((v) => v.line[0]);
+    ['art', 'vein'].forEach((name) => {
+        const off = used(name).filter((p) => starts.every((q) => size(minus(p, q)) > 18)).map((p) => {
+            const close = wall.filter((t) => size(minus(t[0], p)) < 20);
+            return close.length ? Math.min(...close.map((t) => apart(p, t))) : 20;
+        });
+        assert.ok(Math.max(...off) < 7, `${name}: up to ${Math.max(...off).toFixed(1)} mm from the ventricles`);
+    });
+});
+
+test('no artery or vein of the heart sinks out of sight into the muscle: some of its surface lies outside all along', () => {
+    show(700);
+    const hidden = within(triangles(['wall']));
+    const buried = [];
+    ['art', 'vein'].forEach((tree) => {
+        const faces = triangles([tree]);
+        // On long faces more than the corners: each side's middle and the face's own.
+        const skin = faces.flatMap(([a, b, c]) => [a, b, c, mean([a, b]), mean([b, c]), mean([c, a]), mean([a, b, c])]);
+        const seen = skin.filter((p) => !hidden(p));
+        VESSELS.filter((v) => v.tree === tree).forEach((v) => {
+            // Both ends are left out: a beginning lies in what it comes from, a thin end is shortened by the file's coarser mesh.
+            const gone = v.line.filter((p, i) => i > 1 && i < v.line.length - 2
+                && !seen.some((q) => size(minus(p, q)) < v.r[i] + 1.2)).length;
+            if (gone) {
+                buried.push(`${v.name}: ${gone} of ${v.line.length} places`);
+            }
+        });
+    });
+    assert.deepEqual(buried, []);
+});
+
+test('the left atrium\'s measured space holds the auricle too (M29)', () => {
+    show(700);
+    // The auricle's tip: the foremost place of the left atrium's wall.
+    const tip = used('la').reduce((best, p) => (p[2] > best[2] ? p : best));
+    const m = one.scene.model.getObjectByName('spacela');
+    space('la', 700);
+    const p = new one.THREE.Vector3();
+    m.updateMatrixWorld(true);
+    const all = Array.from({length: m.geometry.attributes.position.count}, (_, i) => {
+        m.getVertexPosition(i, p).applyMatrix4(m.matrixWorld);
+        return [p.x, p.y - PLACES.low, p.z].map((x, k) => x * MM + PLACES.middle[k]);
+    });
+    const {index} = m.geometry;
+    const gap = Math.min(...Array.from({length: index.count / 3}, (_, i) =>
+        apart(tip, [0, 1, 2].map((k) => all[index.getX(3 * i + k)]))));
+    assert.ok(gap < 8, `the space ends ${gap.toFixed(1)} mm before the auricle's tip`);
+});
+
 test('no holes in the walls of the two great arteries: from their middle there is tissue in every direction', () => {
     show(700);
-    const tissue = ['ao', 'pt', 'fib', 'wall', 'la', 'ra', 'sept'].map((name) => {
-        const [at, {index}] = [points(name), mesh(name).geometry];
-        return Array.from({length: index.count / 3}, (_, i) => [0, 1, 2].map((k) => at[index.getX(3 * i + k)]));
-    }).flat();
-    const meets = (from, way, [a, b, c]) => {
-        const [u, v] = [minus(b, a), minus(c, a)];
-        const h = cross(way, v);
-        const det = dot(u, h);
-        if (Math.abs(det) < 1e-9) {
-            return false;
-        }
-        const s = minus(from, a);
-        const x = dot(s, h) / det;
-        const q = cross(s, u);
-        const y = dot(way, q) / det;
-        const far = dot(v, q) / det;
-        return x >= 0 && y >= 0 && x + y <= 1 && far > 0 && far < 25;
-    };
+    const tissue = triangles(['ao', 'pt', 'fib', 'wall', 'la', 'ra', 'sept']);
     ['pulmonary', 'aortic'].forEach((id) => {
         const {points: rim, n: axis} = ring(id, 700);
         const middle = mean(rim);
@@ -602,6 +846,36 @@ test('no holes in the walls of the two great arteries: from their middle there i
             }
         });
     });
+});
+
+test('the left ventricle is closed by its own muscle and fibrous tissue all round the mitral ring, not by the atrium\'s wall', () => {
+    show(700);
+    const tissue = triangles(['ao', 'fib', 'wall', 'sept', 'pap']);
+    const {points: rim, n} = ring('mitral', 700);
+    const middle = mean(rim);
+    const aortic = ring('aortic', 700);
+    const valve = mean(aortic.points);
+    const wide = Math.min(...aortic.points.map((p) => size(minus(p, valve))));
+    // A line may leave through the aortic valve.
+    const leaves = (from, way) => {
+        const far = dot(minus(valve, from), aortic.n) / dot(way, aortic.n);
+        return far > 0 && size(minus(plus(from, way, far), valve)) < wide;
+    };
+    const into = dot(minus(mean(points('pap')), middle), n) > 0 ? 1 : -1;
+    const open = [];
+    rim.forEach((p, i) => {
+        const [next, out] = [rim[(i + 1) % rim.length], minus(p, middle)];
+        const side = unit(plus(out, n, -dot(out, n)));
+        [0, 0.5].forEach((part) => [2, 2.5, 3, 3.5, 4, 4.5, 5].forEach((far) => {
+            // From inside the ventricle, under the ring's opening, past the outside of the ring.
+            const from = plus(plus(middle, minus(p, middle), 0.6), n, 9 * into);
+            const way = unit(minus(plus(plus(p, minus(next, p), part), side, far), from));
+            if (!leaves(from, way) && !tissue.some((t) => meets(from, way, t))) {
+                open.push(`${i + part}: ${far} mm`);
+            }
+        }));
+    });
+    assert.equal(open.length, 0, open.join(', '));
 });
 
 test('the front of the mitral ring is joined to the aortic ring by fibrous tissue (F34)', () => {
@@ -636,7 +910,7 @@ check('C25', 'three arteries leave the arch: brachiocephalic, left common caroti
     // The arch's branches where a level plane cuts all three whole, below their slanting ends.
     const all = points('ao');
     const tall = all.map((p) => dot(p, PLACES.up));
-    const high = Math.max(...tall) - 7;
+    const high = Math.max(...tall) - 10;
     const {index} = mesh('ao').geometry;
     // Each closed line the plane cuts out of the tubes: its points hang together by the triangles they share.
     const home = new Map();

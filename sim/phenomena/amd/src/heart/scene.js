@@ -139,7 +139,7 @@ export const ringAt = (id, w) => {
  */
 export const leaflets = (s, w) => Object.fromEntries(Object.entries(Object.assign({}, INFLOW, OUTFLOW)).map(([id, spec]) => {
     const ring = ringAt(id, w);
-    const leaves = (id in INFLOW ? inflow : outflow)(spec, ring);
+    const leaves = id in INFLOW ? inflow(spec, ring, w[2]) : outflow(spec, ring);
     return [id, {ring, leaves: leaves.map((leaf) => ({id: leaf.id, thick: leaf.thick, points: sheet(leaf, s.valve[id])}))}];
 }));
 

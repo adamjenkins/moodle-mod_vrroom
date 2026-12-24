@@ -45,7 +45,7 @@ const ROWS = 9;
  * The two valves between atrium and ventricle. Angles go round the ring from the side of the aortic valve (ring.e0) towards
  * ring.e1. `line`: where neighbouring leaflets meet, [how far along ring.e0, along ring.e1] in shares of the ring's radius there.
  * tent: how deep below the ring they meet; meet: over what height; lean: how far an open leaflet leans inwards (degrees at its
- * hinge, at its edge).
+ * hinge, at its edge); close: by how much more while the ventricle is still emptied and its thick wall stands close by.
  */
 export const INFLOW = {
     mitral: {
@@ -57,7 +57,7 @@ export const INFLOW = {
         line: {a: {at: -58, share: 0.8}, b: {at: 58, share: 0.8}, middle: {at: 180, share: 0.44}},
     },
     tricuspid: {
-        thick: 0.9, tent: 5, meet: [2.4, 1], lean: [38, 19],
+        thick: 0.9, tent: 5, meet: [2.4, 1], lean: [38, 19], close: 15,
         sharp: true,
         leaves: [
             {id: 'anterior', from: 15, to: 163, strips: 26, path: ['as', 'middle', 'ap']},
@@ -139,9 +139,10 @@ const leaflet = (id, strips, thick) => ({id, thick, strips: strips.map(({hinge, 
  *
  * @param {Object} spec One of INFLOW.
  * @param {Object} ring
+ * @param {number} emptied 1 while the ventricle is emptied, 0 when it has filled.
  * @returns {Object[]}
  */
-export const inflow = (spec, ring) => {
+export const inflow = (spec, ring, emptied = 0) => {
     const flat = (p) => add(p, ring.n, -dot(sub(p, ring.m), ring.n));
     const at = {};
     Object.entries(spec.line).forEach(([id, {at: angle, share}]) => {
@@ -169,7 +170,8 @@ export const inflow = (spec, ring) => {
             const inward = unit(sub(flat(line), flat(hinge)));
             const shut = bend(hinge, add(mix(hinge, touch, 0.55), ring.n, 0.6), touch, 12).concat([add(touch, ring.n, meet)]);
             const open = Array.from({length: ROWS}, (x, k) => {
-                const lean = (spec.lean[0] + (spec.lean[1] - spec.lean[0]) * Math.min(1, k / (ROWS - 1) * 1.4)) * RAD;
+                const lean = (spec.lean[0] + (spec.lean[1] - spec.lean[0]) * Math.min(1, k / (ROWS - 1) * 1.4)
+                    + (spec.close || 0) * emptied) * RAD;
                 return add([ring.n[0] * Math.cos(lean), ring.n[1] * Math.cos(lean), ring.n[2] * Math.cos(lean)], inward,
                     Math.sin(lean));
             });
