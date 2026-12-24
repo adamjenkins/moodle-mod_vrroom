@@ -246,7 +246,9 @@ export const uprightRange = (tri, cx, cz) => {
  *
  * Options: obstacles() → THREE.Mesh[] (as controls.js), posts() → [{x, z, r, y0, y1}], walkmesh() → the walk
  * API or null, bounds() → {min, max} or null, step (highest step between neighbouring nodes, m), clear (the
- * walker's radius, m; default CLEAR: a person; a cat's is 0.15).
+ * walker's radius, m; default CLEAR: a person; a cat's is 0.15), high (how high the walker is, m: whatever is above BAND_LOW
+ * and below that blocks it, a level beam too; default: what the rays meet), edges (true: floor is needed as far as clear to
+ * each side as well: somebody broad does not cross a narrow bridge).
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} options Options.
@@ -262,8 +264,10 @@ export const createNav = (THREE, options) => {
     // The heights the walker's own rays look at (controls.js), and how far the room's walk mesh is already cut
     // back from its own geometry ('walkclear': then only what is nearer than CLEAR less that blocks a node).
     // By default the heights of controls.js: knee 0.5 and chest 1.1 on a walk mesh, 0.4 and 1.1 on a flat floor.
-    const rays = typeof options.rays === 'function' ? options.rays
+    const high = Number(options.high) > 0 ? Number(options.high) : 0;
+    const meets = typeof options.rays === 'function' ? options.rays
         : () => (walkmesh() ? DEFAULT_RAYS.walk : DEFAULT_RAYS.flat);
+    const rays = high ? () => null : meets;
     const walkclear = typeof options.walkclear === 'function' ? options.walkclear : () => 0;
     // Without isRoom every obstacle counts as the room's own (a caller that adds props tells them apart).
     const isRoom = typeof options.isRoom === 'function' ? options.isRoom : () => true;
@@ -432,13 +436,13 @@ export const createNav = (THREE, options) => {
         const blocked = new Uint8Array(nodes);
         const near = new Uint8Array(nodes);
         const lowest = floormin + Math.min(BAND_LOW, ...(k.rays || [BAND_LOW])) - RAY_SLACK;
-        const highest = floormax + Math.max(BAND_HIGH, ...(k.rays || [BAND_HIGH])) + RAY_SLACK;
+        const highest = floormax + Math.max(high || BAND_HIGH, ...(k.rays || [BAND_HIGH])) + RAY_SLACK;
         const tri = new Float64Array(9);
         // Whether an obstacle from lo to hi (absolute heights) is in the way of a node at floor y: across one of the
         // walker's rays when they are known (what the walker itself meets), else across the band.
         const inWay = k.rays
             ? (lo, hi, y) => k.rays.some((h) => hi >= y + h - RAY_SLACK && lo <= y + h + RAY_SLACK)
-            : (lo, hi, y) => hi >= y + BAND_LOW && lo <= y + BAND_HIGH;
+            : (lo, hi, y) => hi >= y + BAND_LOW && lo <= y + (high || BAND_HIGH);
         // The clearance kept from the triangle being blocked: less for the room's own geometry when its walk mesh
         // is cut back already.
         let clear = radius;
@@ -587,6 +591,36 @@ export const createNav = (THREE, options) => {
                 }
             }
         });
+        if (options.edges && k.wm) {
+            const by = Math.max(1, Math.round(radius / cell));
+            const hasFloor = (ix, iz, y) => {
+                if (ix < 0 || iz < 0 || ix >= nx || iz >= nz) {
+                    return false;
+                }
+                const column = iz * nx + ix;
+                for (let n = start[column]; n < start[column + 1]; n++) {
+                    if (Math.abs(nodey[n] - y) <= step) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            for (let n = 0; n < nodes; n++) {
+                const ix = nodecolumn[n] % nx;
+                const iz = (nodecolumn[n] - ix) / nx;
+                if (!blocked[n] && !(hasFloor(ix + by, iz, nodey[n]) && hasFloor(ix - by, iz, nodey[n])
+                        && hasFloor(ix, iz + by, nodey[n]) && hasFloor(ix, iz - by, nodey[n]))) {
+                    blocked[n] = 1;
+                }
+                if (n % 2048 === 2047 && now() - clock > SLICE) {
+                    await pause();
+                    clock = now();
+                    if (token.cancelled) {
+                        return null;
+                    }
+                }
+            }
+        }
         return {
             key: k, minx: minx, minz: minz, cell: cell, nx: nx, nz: nz, start: start, nodey: nodey,
             nodecolumn: nodecolumn, blocked: blocked, near: near, nodes: nodes, postnodes: postnodes,

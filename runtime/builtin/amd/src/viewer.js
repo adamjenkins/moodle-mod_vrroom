@@ -3554,6 +3554,7 @@ const run = (p) => { // eslint-disable-line complexity
         askLead: (id, place) => worldsync.askLead(id, place),
         ruleHolds: (id) => houserules.inForce(id),
         canStand: (point, body) => controls.canStand(point, body),
+        gridFor: (body) => controls.gridFor(body),
         // Who walks with the visitor (companion.js): all rooms, and whether one goes on foot now.
         rooms: () => session.scenes || [],
         onFoot: () => !carriedAlong() && (controls.getMovement() === 'walk' || !!xrmode),

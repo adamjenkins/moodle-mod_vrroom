@@ -28,8 +28,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 
-const module = await import('../../runtime/builtin/amd/src/companion.js');
-const {WITH, HOME, STEPS, isWith, isHere, guestsOf, besideVisitor, createCompanion, stepsOf} = module;
+const {WITH, HOME, STEPS, isWith, isHere, guestsOf, besideVisitor, createCompanion} =
+    await import('../../runtime/builtin/amd/src/companion.js');
 
 const flat = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
 const FIGURES = [{name: 'brae', eye: 2.5, height: 2.7, url: '/brae.glb'}];
@@ -95,7 +95,7 @@ const walk = (more = {}) => {
         },
         stand: (dt, point) => {
             log.looks = point;
-        }, spend: more.spend});
+        }});
     const run = (seconds, vx = 0, vz = 0, each = () => undefined) => {
         const dt = more.frame || 0.033;
         for (let t = 0; t < seconds; t += dt) {
@@ -178,84 +178,6 @@ test('a visitor who walks has them in the picture all the while, on a slow compu
             });
             assert.ok(most < 52 && least > 28, `${least} to ${most} degrees aside, ${size.tall} m tall at ${speed} m/s, ${frame} s a frame`);
         }));
-});
-
-/** Posts beside a road along -z, as lamps stand, and somebody wide and tall: a straight way that touches one is none. */
-const LAMPS = [[3.2, -3], [-3.2, -3], [3.4, -9], [-3.4, -9], [3.2, -15], [-3.2, -15]];
-const between = (half) => {
-    const stands = (at) => LAMPS.every(([x, z]) => Math.hypot(at[0] - x, at[2] - z) > half + 0.15);
-    return {half: half, tall: 4, fits: stands, sees: () => true, way: (from, to) => (stepsOf(from, [to]).every(stands) ? [to]
-        : module.wideWay ? module.wideWay(from, to, stands) : null)};
-};
-
-test('bug: a tall one between lamps walks on beside the visitor, round the lamps, and does not fall behind', () => {
-    [1.4, 2.5].forEach((speed) => {
-        const w = walk(between(0.8));
-        w.run(1);
-        let steps = 0;
-        let seen = 0;
-        let back = 0;
-        let before = w.who.at[2];
-        w.run(20 / speed, 0, -speed, () => {
-            steps++;
-            seen += Number(aside(w.visitor, w.who.at) < 60);
-            back = Math.max(back, w.who.at[2] - before);
-            before = Math.min(before, w.who.at[2]);
-        });
-        assert.ok(seen / steps > 0.75, `in the picture ${Math.round(seen / steps * 100)}% of the way at ${speed} m/s`);
-        assert.ok(back < 1, `they go ${back} m back`);
-        assert.equal(w.log.puts, 1, 'on foot all the way');
-    });
-});
-
-test('looking for the way takes a small part of each frame: it goes on in the next one, and they stay in the picture', () => {
-    const {half, tall, fits: stands} = between(0.8);
-    const known = new Map();
-    let left = 0;
-    let most = 0;
-    let looked = 0;
-    // As characters.js does: a place costs time, and what is known costs none.
-    const asks = (at) => {
-        const key = at.map((v) => Math.round(v * 20)).join();
-        if (!known.has(key)) {
-            if (left <= 0) {
-                throw module.LATER;
-            }
-            left--;
-            looked++;
-            known.set(key, stands(at));
-        }
-        return known.get(key);
-    };
-    const w = walk({half: half, tall: tall, fits: asks, sees: () => true, spend: (dt) => {
-        left = dt === null ? 1000 : 4;
-    }, way: (from, to) => (stepsOf(from, [to]).every(asks) ? [to] : module.wideWay(from, to, asks))});
-    w.run(1);
-    let steps = 0;
-    let seen = 0;
-    w.run(14, 0, -1.4, () => {
-        most = Math.max(most, looked);
-        looked = 0;
-        steps++;
-        seen += Number(aside(w.visitor, w.who.at) < 60);
-    });
-    assert.ok(most <= 4, `${most} places looked at in one frame`);
-    assert.ok(seen / steps > 0.75, `in the picture ${Math.round(seen / steps * 100)}% of the way`);
-    assert.equal(w.log.puts, 1);
-});
-
-test('a way for somebody wide goes round what a slim one passes, and is none where there is no room', () => {
-    const {fits} = between(0.8);
-    const way = module.wideWay([3.2, 0, 0], [3.2, 0, -6], fits);
-    assert.ok(way && stepsOf([3.2, 0, 0], way).every((at) => fits(at)), JSON.stringify(way));
-    assert.deepEqual(way[way.length - 1], [3.2, 0, -6]);
-    assert.ok(way.length < 5, 'not from cell to cell');
-    let asked = 0;
-    assert.equal(module.wideWay([0, 0, 0], [0, 0, -6], (at) => {
-        asked++;
-        return at[2] > -2 || at[2] < -4;
-    }), null);
-    assert.ok(asked < 700, `${asked} places looked at`);
 });
 
 test('they keep to their side: with a wall ahead there they fall back on it, and do not cross before the visitor', () => {

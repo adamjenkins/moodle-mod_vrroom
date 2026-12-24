@@ -93,7 +93,7 @@ import {entryOf, needsTarget} from 'vrroomruntime_builtin/actions';
 import {createTour, readingTime} from 'vrroomruntime_builtin/tour';
 import {createAside} from 'vrroomruntime_builtin/aside';
 import {createSpeaking} from 'vrroomruntime_builtin/speaking';
-import {HOME, WITH, createCompanion, guestsOf, isHere, isWith, stepsOf, wideWay, LATER} from 'vrroomruntime_builtin/companion';
+import {HOME, WITH, createCompanion, guestsOf, isHere, isWith, stepsOf} from 'vrroomruntime_builtin/companion';
 import {createFigure, figureOf} from 'vrroomruntime_builtin/figure';
 import {middleOf} from 'vrroomruntime_builtin/exhibitsheet';
 import {fadePerson, prepareFade} from 'vrroomruntime_builtin/personfade';
@@ -115,10 +115,6 @@ const ITEM_CARD_TIME = 4000;
 const REFRESH = 250;
 /** @var {number} How near (m) a visitor must be for Enter to talk. */
 const TALK = 2.2;
-/** @var {number} How long (ms) it is remembered where somebody wide fits. */
-const KNOWN_FOR = 20000;
-/** @var {number} The part of a frame's time that looking for a companion's way may take. */
-const LOOK_SHARE = 0.2;
 /** @var {number} So much further off (m) one can talk to somebody who walks with the visitor. */
 const AT_SIDE = 4;
 /** @var {number} How far off and down (m) one waits who walks with the visitor and has no place at their side yet. */
@@ -5025,32 +5021,18 @@ export const createCharacters = (THREE, env) => {
             return !env.findPath || (!!way && Array.isArray(way.points)
                 && lengthOf(way.points) <= 1.3 * Math.hypot(point[0] - from[0], point[2] - from[2]) + 0.3);
         };
-        // Whether somebody wide fits is dear to find out in a large room: what is known is kept a while, a frame has its time.
-        const known = new Map();
-        let knownsince = 0;
-        let until = Infinity;
-        const stands = (point) => {
+        // Somebody wide has a grid of the room of their own (controls.js gridFor()); until it is made one asks place by place.
+        const gridOf = () => {
             const bulk = bulkOf(person);
-            if (typeof env.canStand !== 'function' || !bulk) {
-                return typeof env.canStand !== 'function' || !!env.canStand(point);
-            }
-            const key = point.map((v) => Math.round(v * 20)).join();
-            if (!known.has(key)) {
-                if (performance.now() >= until) {
-                    throw LATER;
-                }
-                known.set(key, !!env.canStand(point, bulk));
-            }
-            return known.get(key);
+            const grid = bulk && typeof env.gridFor === 'function' ? env.gridFor(bulk) : null;
+            return grid && grid.isReady() ? grid : null;
         };
-        const spend = (dt) => {
-            const now = performance.now();
-            // Things are moved about: not for ever.
-            if (now - knownsince > KNOWN_FOR) {
-                known.clear();
-                knownsince = now;
+        const stands = (point) => {
+            const grid = gridOf();
+            if (grid) {
+                return grid.freeAt(point);
             }
-            until = dt === null ? Infinity : now + Math.max(1, dt * 1000 * LOOK_SHARE);
+            return typeof env.canStand !== 'function' || !!env.canStand(point, bulkOf(person) || undefined);
         };
         const settle = () => {
             if (person.avatar.setGround) {
@@ -5063,22 +5045,19 @@ export const createCharacters = (THREE, env) => {
                 viewing().getWorldDirection(looks);
                 return {at: feet(), yaw: Math.atan2(-looks.x, -looks.z), onfoot: typeof env.onFoot !== 'function' || env.onFoot()};
             },
-            spend: spend,
             fits: (point) => stands(point) && !crosses([point, point], closedZones('')) && isBeside(feet(), point)
                 && !people.some((q) => q !== person && isThere(q) && Math.abs(q.at[1] - point[1]) < 1.5
                     && Math.hypot(q.at[0] - point[0], q.at[2] - point[2]) < 2 * BODY),
             way: (from, to) => {
-                const found = typeof env.findPath === 'function' ? env.findPath(from, to) : {points: [from, to]};
+                const grid = gridOf();
+                const pathed = grid || (typeof env.findPath === 'function' ? env : null);
+                const found = pathed ? pathed.findPath(from, to) : {points: [from, to]};
                 const points = found && Array.isArray(found.points) ? found.points.slice(1) : [];
                 if (!points.length || !openWay(person, points, '')) {
                     return null;
                 }
                 // Wide or tall: only where they fit all the way.
-                if (!bulkOf(person) || stepsOf(from, points).every(stands)) {
-                    return points;
-                }
-                const wide = wideWay(from, to, stands, (x, z, y) => (typeof env.floorAt === 'function' ? env.floorAt(x, z, y) : y));
-                return wide && openWay(person, wide, '') ? wide : null;
+                return grid || !bulkOf(person) || stepsOf(from, points).every(stands) ? points : null;
             },
             seen: (point) => (typeof env.sees === 'function' ? env.sees(point) : true),
             calm: isCalm,

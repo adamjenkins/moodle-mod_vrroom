@@ -668,6 +668,26 @@ export const attach = (camera, canvas, options = {}) => {
         walkclear: () => (typeof options.walkclear === 'function' ? Number(options.walkclear()) || 0 : 0),
         isRoom: (mesh) => (typeof options.isRoom === 'function' ? !!options.isRoom(mesh) : false),
     });
+    // The same for somebody wider or taller than a visitor, a grid for each size: "half|height" → nav. The people in the way are
+    // the asker's to know.
+    const widenavs = new Map();
+    const wideNav = ({half, height}) => {
+        const key = half.toFixed(1) + '|' + height.toFixed(1);
+        if (!widenavs.has(key)) {
+            widenavs.set(key, createNav(THREE, {
+                obstacles: obstacles,
+                walkmesh: walkmesh,
+                bounds: () => bounds,
+                step: WALK_STEP,
+                clear: Math.max(STANDCLEARANCE, half),
+                high: Math.max(HEADROOM, height),
+                edges: true,
+                walkclear: () => (typeof options.walkclear === 'function' ? Number(options.walkclear()) || 0 : 0),
+                isRoom: (mesh) => (typeof options.isRoom === 'function' ? !!options.isRoom(mesh) : false),
+            }));
+        }
+        return widenavs.get(key);
+    };
 
     camera.rotation.order = 'YXZ';
 
@@ -3825,6 +3845,15 @@ export const attach = (camera, canvas, options = {}) => {
         },
 
         /**
+         * Where somebody wider or taller than a visitor can stand and walk: a grid of its own, made in idle time the first time
+         * it is asked for, so that a place costs a look into a table.
+         *
+         * @param {Object} body {half, height} (m)
+         * @returns {Object} {isReady(), freeAt([x, y, z]), findPath(from, to) → {points} or null}
+         */
+        gridFor: (body) => wideNav(body),
+
+        /**
          * Whether a person fits at a floor position: inside the bounds, and not in or right against
          * a wall, a piece of furniture or a model (a saved position is checked with this).
          *
@@ -4798,6 +4827,7 @@ export const attach = (camera, canvas, options = {}) => {
         /** Remove every listener. */
         detach() {
             nav.dispose();
+            widenavs.forEach((one) => one.dispose());
             listeners.forEach((remove) => remove());
             listeners.length = 0;
             motion.listening = false;
