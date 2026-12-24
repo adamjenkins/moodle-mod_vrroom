@@ -198,7 +198,7 @@ export const createPersonLive = (controller) => {
          * @param {Object} state Their state.
          */
         onState(peerid, state) {
-            const change = people.onState(peerid, state);
+            const change = people.onState(peerid, state, Date.now());
             ['followed', 'unfollowed', 'stop'].filter((what) => change[what])
                 .forEach((what) => emit('personfollow', {what: what, from: peerid}));
             applyVoice();

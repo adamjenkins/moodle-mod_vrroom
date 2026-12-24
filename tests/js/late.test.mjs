@@ -252,3 +252,17 @@ test('the line that comes after somebody\'s last one is known until it is said',
     session.late.arrived();
     assert.deepEqual([session.late.nextLine(), done.at(-1)], [null, 'say Next.']);
 });
+
+test('sent to a room that is not there: what waits goes on waiting', async() => {
+    // The way out of a room (viewer.js goTo()) asks whether the next one is there before it does what waits.
+    const {readFileSync} = await import('node:fs');
+    const viewer = readFileSync(new URL('../../runtime/builtin/amd/src/viewer.js', import.meta.url), 'utf8');
+    const goto = viewer.slice(viewer.indexOf('const goTo = ('));
+    assert.ok(goto.indexOf('const doc = ') < goto.indexOf('session.late.'), 'goTo() looks the room up first');
+    const {session, ring: touch} = made([{do: 'show', target: 'rule', delay: 3}], {hidden: ['rule']});
+    touch();
+    assert.equal(session.late.leave(false), false);
+    assert.deepEqual([...session.getState().hidden], ['rule'], 'not done yet');
+    assert.equal(session.late.leave(true), false, 'a room that is there: done now, and nothing led elsewhere');
+    assert.deepEqual([...session.getState().hidden], []);
+});

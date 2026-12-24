@@ -332,3 +332,40 @@ test('the menu\'s items: a label per action, toggles marked pressed, unknown act
         {action: 'endtalk', label: 'personendtalk:Sam', pressed: true},
     ]);
 });
+
+test('invitations: one notice, a repeat only after 10 s, and it can be accepted all the same', () => {
+    const p = people('me');
+    const invite = (from, at) => p.acceptTalk(from, {t: 'o', do: 'invite', to: 'me', n: at}, at);
+    const said = [];
+    for (let i = 0; i < 20; i++) {
+        said.push(invite('s1', 1000 + i * 50));
+    }
+    assert.equal(said.filter((what) => what === 'invited').length, 1, 'twenty in a second: one notice');
+    assert.equal(invite('s2', 1500), 'invited', 'somebody else is another notice');
+    assert.equal(invite('s1', 10999), null);
+    assert.equal(invite('s1', 11000), 'invited', '10 s after the last one shown');
+    assert.equal(invite('s1', 12000), null);
+    assert.equal(p.answer('s1', true, 12500), true, 'an invitation without a new notice is still open');
+    assert.equal(p.ownTalk(), 's1');
+});
+
+test('"is following you": once a minute for each person, never from one muted or blocked; who follows stays true', () => {
+    const p = people('me');
+    const follow = (from, on, at) => p.onState(from, Object.assign({t: 's', sc: 'r'}, on ? {fl: 'me'} : {}), at).followed;
+    let told = 0;
+    for (let i = 0; i < 20; i++) {
+        told += follow('s1', true, 1000 + i * 50) ? 1 : 0;
+        assert.deepEqual(p.getFollowers(), ['s1']);
+        follow('s1', false, 1025 + i * 50);
+        assert.deepEqual(p.getFollowers(), []);
+    }
+    assert.equal(told, 1, 'twenty times on and off in a second: one notice');
+    assert.equal(follow('s2', true, 1500), true, 'somebody else is another notice');
+    assert.equal(follow('s1', true, 60999), false);
+    follow('s1', false, 61000);
+    assert.equal(follow('s1', true, 61001), true, 'a minute after the last one shown');
+    assert.equal(follow('b1', true, 61002), false, 'blocked in Moodle');
+    p.setMuted('t2', true);
+    assert.equal(follow('t2', true, 61003), false, 'muted by me');
+    assert.deepEqual(p.getFollowers().sort(), ['b1', 's1', 's2', 't2']);
+});

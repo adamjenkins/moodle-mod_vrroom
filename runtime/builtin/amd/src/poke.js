@@ -133,7 +133,8 @@ const wire = (v, most) => v.slice(0, 3).map((x) => Math.max(-most, Math.min(most
  * The pokes of a room.
  *
  * @param {Object} env {THREE, camera, stage (the element the bubble goes in), canvas, live (the live controller, or
- *     null), allowed (the room lets avatars be poked), reduced() (reduced motion asked for), avatars() (the
+ *     null), allowed (the room lets avatars be poked), hidden(peerid) (I muted them: their
+ *     pokes are not shown to me), reduced() (reduced motion asked for), avatars() (the
  *     live/avatars-lazy layer, or null), character(id) → its avatar (or null), now() (ms), random() (0..1)}
  * @returns {Object} {click(ndc), pokeCharacter(id, avatar, point, direction), update(), state(), dispose()}
  */
@@ -244,7 +245,8 @@ export const createPoke = (env) => {
     };
 
     const unsubscribe = live && live.on ? [
-        live.on('peerstate', ({peerid, state}) => fromPeer(peerid, state ? state.pk || null : null)),
+        live.on('peerstate', ({peerid, state}) => (env.hidden && env.hidden(peerid) ? undefined
+            : fromPeer(peerid, state ? state.pk || null : null))),
         live.on('peerleft', ({peerid}) => played.delete(peerid)),
     ] : [];
 
