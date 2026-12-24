@@ -5293,6 +5293,14 @@ const run = (p) => { // eslint-disable-line complexity
         },
         isShared: () => worldsync.isShared(),
         share: (key, value) => worldsync.share(key, value),
+        compile: (group) => {
+            try {
+                look3d.asDrawn(() => renderer.compile(group, camera, scene3), isPanorama());
+            } catch (e) {
+                // Then they are built as they are drawn.
+                Log.debug(e);
+            }
+        },
     });
     strikeroom.enter(current.handle, current.doc);
     // Sizes and lights set before this view (a rule at the start) hold from the start.
@@ -6031,6 +6039,8 @@ const run = (p) => { // eslint-disable-line complexity
         headAt: (peerid) => (personview ? personview.testHeadAt(peerid) : null),
         // A touch on an item as a click on it does (a group talk orb: its prompt).
         touchItem: (id) => activate(findItem(id)),
+        strikes: () => strikeroom.state(),
+        strike: (id) => strikeroom.run({do: 'strike', target: id}),
         creatures: () => creatures.list(),
         creatureGo: (name, where) => creatures.goTo(name, where),
         creaturePath: (from, to) => creatures.path(from, to),

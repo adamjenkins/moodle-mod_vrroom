@@ -184,6 +184,7 @@ export const createStrikeRoom = (THREE, env) => {
                 objectOf: (place) => (place.thing ? handle.objectOf(place.thing) : (model && nodeOf(model, place.node))) || null,
                 thunder: env.thunder((doc.environment || {}).thunder || null),
                 hasStruck: hasStruck,
+                compile: env.compile,
                 record: (event) => {
                     const wanted = stays.has(event) || waitsForStrike(env.graph, event);
                     if (wanted && (!hasStruck(event) || again(event))) {
@@ -210,6 +211,8 @@ export const createStrikeRoom = (THREE, env) => {
         },
         /** A rule's effect, strike or draw. */
         run: run,
+        /** strikes.js state(), for tests. */
+        state: () => (strikes ? strikes.state() : []),
         /**
          * The strikes just told, as values of the room's shared state (its driver sends them).
          *
