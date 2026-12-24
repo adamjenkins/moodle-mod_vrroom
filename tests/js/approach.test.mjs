@@ -182,10 +182,9 @@ test('a marker so high that no floor is near where its own was thought to be kee
     assert.equal(walkUp([4, 0, 3], 0, {walk: floorsOf([[-9, 9, -9, 9, 0]]), view: view}).opened, 1);
 });
 
-test('bug: with no way up to a marker\'s storey one is taken there, not walked to the place under it', () => {
+test('a click on a marker of a storey with no way to it does not take anybody there', () => {
+    // An escape room's upper floor, seen from below: its stairs are not there yet.
     const walk = floorsOf([[-9, 9, -9, 9, 0], [-9, 9, -9, 9, 3.6]]);
     const view = {look: [0, 5, 0], floor: 3.7, ground: [0, 3.7, 0], front: null, strict: false};
-    assert.equal(walkUp([4, 0, 3], 0, {walk: walk, view: view}).opened, 1, 'from below');
-    const below = {look: [0, 1.4, 0], floor: 0.1, ground: [0, 0.1, 0], front: null, strict: false};
-    assert.equal(walkUp([4, 3.6, 3], 0, {walk: walk, view: below}).opened, 1, 'from above');
+    assert.equal(walkUp([4, 0, 3], 0, {walk: walk, view: view}).opened, 0);
 });

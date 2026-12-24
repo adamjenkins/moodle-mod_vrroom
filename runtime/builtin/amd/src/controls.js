@@ -2782,9 +2782,9 @@ export const attach = (camera, canvas, options = {}) => {
 
     /**
      * Whether the walker can walk straight to a floor point along the walk mesh: no step on the way
-     * higher than WALK_STEP and no gap, up and down stairs and ramps included, and it ends on the point's
-     * own storey, not under or over it. Walls and furniture are left to the walk itself, which stops at
-     * them as on the flat floor.
+     * higher than WALK_STEP and no gap, up and down stairs and ramps included. Walls and furniture are
+     * left to the walk itself, which stops at them as on the flat floor. It may end under or over the
+     * point, where that is on another storey: a jump there could lead past a closed door.
      *
      * @param {Object} wm Walk API.
      * @param {Object} goal THREE.Vector3 on the walk mesh.
@@ -2794,8 +2794,11 @@ export const attach = (camera, canvas, options = {}) => {
         const dx = goal.x - position.x;
         const dz = goal.z - position.z;
         const distance = Math.hypot(dx, dz);
+        if (distance < 1e-3) {
+            return true;
+        }
         let y = position.y;
-        const steps = distance < 1e-3 ? 0 : Math.ceil(distance / PATHSTEP);
+        const steps = Math.ceil(distance / PATHSTEP);
         for (let i = 1; i <= steps; i++) {
             const f = i / steps;
             y = wm.heightAt(position.x + dx * f, position.z + dz * f, y, WALK_STEP);
@@ -2803,7 +2806,7 @@ export const attach = (camera, canvas, options = {}) => {
                 return false;
             }
         }
-        return Math.abs(y - goal.y) < SAMELEVEL;
+        return true;
     };
 
     /**
