@@ -24,6 +24,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {built, check, phenomenon} from './support/phenomenon.mjs';
+import {bind} from '../../sim/phenomena/amd/src/sim.js';
 import * as model from '../../sim/phenomena/amd/src/subduction/model.js';
 
 /** Near enough: what the sheet says, and its tolerance. */
@@ -377,3 +378,25 @@ test('a title goes before it gets untrue', () => [2, 8, 10].forEach((speed) => {
     const at = model.moments(quake);
     assert.ok(stage(at.wave, quake) === 'wave' && stage(at.arrives - 0.03, quake) === 'wave' && stage(0.9999, quake) === 'after');
 }));
+
+check('C23', 'the title of a moment goes when the reading says something else', async() => {
+    const {data} = await phenomenon('subduction');
+    const module = bind('subduction');
+    const before = globalThis.window;
+    globalThis.window = {require: (files, done) => done(model)};
+    await module.reader().ready;
+    globalThis.window = before;
+    const start = Object.fromEntries(model.PARAMS.map((p) => [p.id, p.start]));
+    const tries = [start, ...model.PARAMS.flatMap((p) => [p.min, p.max].map((x) => Object.assign({}, start, {[p.id]: x})))];
+    const stage = (turn, v) => model.measure(model.state(turn, v), v).stage;
+    tries.forEach((v) => {
+        const moments = model.moments(v);
+        const values = model.PARAMS.map((p) => v[p.id]);
+        for (let i = 0; i < 720; i++) {
+            const id = module.now([i / 720], values, {stages: data.stages || []});
+            if (id) {
+                assert.equal(stage(i / 720, v), stage(moments[id] + 1e-7, v), `${id} at ${i / 720} of ${JSON.stringify(v)}`);
+            }
+        }
+    });
+});

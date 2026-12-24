@@ -342,6 +342,17 @@ export const moments = (v) => {
     return Object.fromEntries(steps.map(([id, at], i) => [id, at + (id === 'flows' ? 0.5 : 0.7) * (next(i) - at)]));
 };
 
+/**
+ * How long a moment's title is true: until the next step begins.
+ *
+ * @param {Object} v
+ * @returns {Object} {moment: turns}
+ */
+export const lasts = (v) => {
+    const begins = [...Object.values(stepsOf(v)), 1];
+    return Object.fromEntries(Object.entries(moments(v)).map(([id, at]) => [id, begins.find((next) => next > at) - at - 0.0001]));
+};
+
 export const state = (turn, v) => {
     const share = turn % 1;
     const steps = stepsOf(v);
