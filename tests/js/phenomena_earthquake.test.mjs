@@ -1,0 +1,111 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+/**
+ * Earthquake waves through the Earth: the checks of the fact sheet 31.
+ *
+ * Run from the repository root: node --import ./tests/js/support/amd-names.mjs --test tests/js/phenomena_earthquake.test.mjs
+ *
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import assert from 'node:assert/strict';
+import {check} from './support/phenomenon.mjs';
+import * as model from '../../sim/phenomena/amd/src/earthquake/model.js';
+
+/** Near enough: what the sheet says, and its tolerance. */
+const near = (is, wanted, by, what = '') => assert.ok(Math.abs(is - wanted) <= by, `${what} ${is}, not ${wanted} +- ${by}`);
+const start = Object.fromEntries(model.PARAMS.map((p) => [p.id, p.start]));
+const having = (values) => Object.assign({}, start, values);
+
+check('C1', 'P comes before S wherever both come', () => {
+    for (let d = 1; d <= 180; d++) {
+        const [p, s] = [model.arrival('p', d), model.arrival('s', d)];
+        assert.ok(!p || !s || p.time < s.time, `at ${d} degrees`);
+    }
+});
+
+check('C2', 'P at 30, 60 and 90 degrees', () => {
+    [[30, 6.2], [60, 10.1], [90, 13.0]].forEach(([d, t]) => near(model.arrival('p', d).time, t, 0.1, `P at ${d}`));
+});
+
+check('C3', 'S at 30, 60 and 90 degrees', () => {
+    [[30, 11.2], [60, 18.4], [90, 23.9]].forEach(([d, t]) => near(model.arrival('s', d).time, t, 0.1, `S at ${d}`));
+});
+
+check('C4', 'S minus P at 60 degrees', () => {
+    near(model.arrival('s', 60).time - model.arrival('p', 60).time, 8.2, 0.1);
+});
+
+check('C5', 'P through the centre', () => near(model.arrival('p', 180).time, 20.2, 0.1));
+
+check('C6', 'no S in the outer core', () => {
+    for (let depth = 2892; depth < 5149; depth += 50) {
+        assert.equal(model.speed('s', depth), 0);
+    }
+    for (let p = 1; p < 1990; p += 7) {
+        const ray = model.trace('s', p);
+        assert.ok(!ray || ray.points.every((q) => q.r >= 3480 - 1e-6), `S with p ${p}`);
+    }
+    // What is drawn, too.
+    model.fan().s.forEach((ray) => assert.ok(ray.points.every((q) => q.r >= 3480 - 1e-6)));
+});
+
+check('C7', 'the last direct S', () => near(model.edges().s, 103, 0.5));
+
+check('C8', 'the last direct P', () => near(model.edges().p, 97.8, 0.5));
+
+check('C9', 'the first P through the outer core', () => near(model.edges().outer, 144.7, 0.7));
+
+check('C10', 'r sin(i) / v is the same all along a ray', () => {
+    for (const ray of [...model.fan().p, ...model.fan().s]) {
+        for (let i = 1; i < ray.points.length; i++) {
+            const [a, b] = [ray.points[i - 1], ray.points[i]];
+            const turn = (b.angle - a.angle) * Math.PI / 180;
+            const r = (a.r + b.r) / 2;
+            // Near the lowest point, and in the innermost shell, a piece is too curved to read an angle from.
+            if (Math.min(a.r, b.r) < 100 || Math.abs(a.r - b.r) < 5 || turn > 0.03) {
+                continue;
+            }
+            const x = [a, b].map((q, k) => [q.r * Math.sin(k * turn), q.r * Math.cos(k * turn)]);
+            const long = Math.hypot(x[1][0] - x[0][0], x[1][1] - x[0][1]);
+            // The angle to the vertical in the middle of the piece, by the area the piece and the centre span.
+            const sine = a.r * b.r * Math.sin(turn) / long / r;
+            const v = (long / (b.t - a.t)) / 60;
+            assert.ok(Math.abs(r * sine / v / ray.p - 1) < 0.001, `${ray.wave} ${ray.p}: ${r * sine / v} at ${r}`);
+        }
+    }
+});
+
+check('C11', 'P bends towards the vertical at the edge of the core', () => {
+    near(model.bent(30), 17.1, 0.1);
+    assert.ok(model.bent(30) < 30);
+});
+
+check('C12', 'the cores beside the Earth', () => {
+    near(model.CORE / model.EARTH, 0.546, 0.0005);
+    near(model.INNER / model.EARTH, 0.192, 0.0005);
+});
+
+check('C13', 'the shadows as they are named', () => {
+    assert.deepEqual(model.SHADOWS, {p: [104, 140], s: [104, 180]});
+    // In the P shadow the model has no direct one; in the S shadow none at all.
+    assert.equal(model.record(110).way, 'none');
+    assert.equal(model.record(100).way, 'creeping');
+    assert.equal(model.record(120).way, 'inner');
+    for (let d = 105; d <= 180; d += 5) {
+        assert.equal(model.record(d).s, null);
+    }
+});
