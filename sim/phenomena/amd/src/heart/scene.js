@@ -154,7 +154,8 @@ export const strings = (valves, w) => Object.entries(CHORDS).flatMap(([valve, li
     ([muscle, head, leaf, across, down, r]) => {
         const tips = placed(PLACES.tips[muscle], w);
         const {points} = valves[valve].leaves.find((l) => l.id === leaf);
-        return chordEnds(points, across, down).map((to) => ({valve, muscle, leaf, r, from: tips[Math.min(head, tips.length - 1)], to}));
+        const from = tips[Math.min(head, tips.length - 1)];
+        return chordEnds(points, across, down).map((to) => ({valve, muscle, leaf, r, from, to}));
     }));
 
 /** How long each chord is: the middle of the ways it has to span while its valve is shut, and never stretched by over 4.5 %. */

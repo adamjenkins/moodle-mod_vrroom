@@ -489,6 +489,13 @@ const space = (id, ms) => {
 /** What is drawn against the sheet, at some times: [ms, ml]. */
 const holds = (id, list, by) => list.forEach(([ms, ml]) => near(space(id, ms), ml, ml * by, `${id} at ${ms}`));
 
+check('K1', 'both ventricles give 94 ml a beat, as numbers and, within 3 ml, as drawn; the two differ by 1 ml at most', () => {
+    const given = (of) => ['lv', 'rv'].map((id) => of(id, 0) - of(id, 330));
+    const [numbers, drawn] = [given((id, ms) => volumes(ms)[id]), given(space)];
+    numbers.forEach((ml) => near(ml, 94, 0.5, 'the numbers'));
+    drawn.forEach((ml) => near(ml, 94, 3, 'the drawing'));
+    [numbers, drawn].forEach(([left, right]) => near(left, right, 1, 'left against right'));
+});
 check('K2', 'the drawn left ventricle holds 145, 51 and 126 ml', () => holds('lv', [[0, 145], [330, 51], [700, 126]], 0.05));
 check('K3', 'the drawn right ventricle holds 169, 75 and 149 ml', () => holds('rv', [[0, 169], [330, 75], [700, 149]], 0.05));
 check('K4', 'the drawn left atrium holds 31, 77 and 50 ml', () => holds('la', [[0, 31], [425, 77], [700, 50]], 0.1));
@@ -561,12 +568,75 @@ check('K11', 'the drawn heart turns: apex +10, base -3 to -4 degrees, seen from 
     near(turned(PLACES.levels.base, from, to), -3.5, 2, 'base');
 });
 
+test('no holes in the walls of the two great arteries: from their middle there is tissue in every direction', () => {
+    show(700);
+    const tissue = ['ao', 'pt', 'fib', 'wall', 'la', 'ra', 'sept'].map((name) => {
+        const [at, {index}] = [points(name), mesh(name).geometry];
+        return Array.from({length: index.count / 3}, (_, i) => [0, 1, 2].map((k) => at[index.getX(3 * i + k)]));
+    }).flat();
+    const meets = (from, way, [a, b, c]) => {
+        const [u, v] = [minus(b, a), minus(c, a)];
+        const h = cross(way, v);
+        const det = dot(u, h);
+        if (Math.abs(det) < 1e-9) {
+            return false;
+        }
+        const s = minus(from, a);
+        const x = dot(s, h) / det;
+        const q = cross(s, u);
+        const y = dot(way, q) / det;
+        const far = dot(v, q) / det;
+        return x >= 0 && y >= 0 && x + y <= 1 && far > 0 && far < 25;
+    };
+    ['pulmonary', 'aortic'].forEach((id) => {
+        const {points: rim, n: axis} = ring(id, 700);
+        const middle = mean(rim);
+        const e = unit(minus(rim[0], middle));
+        const f = cross(axis, e);
+        [6, 8, 10, 12, 14].forEach((up) => {
+            const from = plus(middle, axis, up);
+            const close = tissue.filter((t) => size(minus(t[0], from)) < 32);
+            for (let a = 0; a < 360; a += 6) {
+                const way = plus(e.map((x) => x * Math.cos(a * Math.PI / 180)), f, Math.sin(a * Math.PI / 180));
+                assert.ok(close.some((t) => meets(from, way, t)), `${id}: a hole ${up} mm above the ring at ${a} degrees`);
+            }
+        });
+    });
+});
+
+test('the front of the mitral ring is joined to the aortic ring by fibrous tissue (F34)', () => {
+    show(700);
+    const all = points('fib');
+    const [mitral, aortic] = [ring('mitral', 700).points, ring('aortic', 700).points];
+    const nearest = (p, list) => list.reduce((best, q) => (size(minus(p, q)) < size(minus(p, best)) ? q : best));
+    const front = mitral.map((p) => [p, nearest(p, aortic)]).sort((a, b) => size(minus(...a)) - size(minus(...b))).slice(0, 5);
+    // Which piece of the tissue each point belongs to.
+    const {index} = mesh('fib').geometry;
+    const home = all.map((x, i) => i);
+    const root = (i) => {
+        while (home[i] !== i) {
+            home[i] = home[home[i]];
+            i = home[i];
+        }
+        return i;
+    };
+    for (let i = 0; i < index.count; i += 3) {
+        [1, 2].forEach((k) => (home[root(index.getX(i))] = root(index.getX(i + k))));
+    }
+    const piece = (p) => root(all.indexOf(nearest(p, all)));
+    front.forEach(([p, q]) => {
+        const ways = [0, 0.3, 0.5, 0.7, 1].map((k) => plus(p, minus(q, p), k));
+        assert.equal(new Set(ways.map(piece)).size, 1, 'the tissue between the rings is in pieces');
+        ways.forEach((x) => assert.ok(size(minus(x, nearest(x, all))) < 4));
+    });
+});
+
 check('C25', 'three arteries leave the arch: brachiocephalic, left common carotid, left subclavian, from right to left', () => {
     show(700);
-    // The arch's branches where a level plane cuts them, high up.
+    // The arch's branches where a level plane cuts all three whole, below their slanting ends.
     const all = points('ao');
     const tall = all.map((p) => dot(p, PLACES.up));
-    const high = Math.max(...tall) - 3;
+    const high = Math.max(...tall) - 7;
     const {index} = mesh('ao').geometry;
     // Each closed line the plane cuts out of the tubes: its points hang together by the triangles they share.
     const home = new Map();
