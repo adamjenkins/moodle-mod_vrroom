@@ -1,0 +1,209 @@
+{
+  "size": [
+    2.4,
+    1.95,
+    1.6
+  ],
+  "params": [
+    {
+      "id": "size",
+      "min": 0,
+      "max": 1,
+      "step": 1,
+      "default": 0,
+      "unit": "",
+      "names": 2
+    },
+    {
+      "id": "grams",
+      "min": 10,
+      "max": 120,
+      "step": 10,
+      "default": 80,
+      "unit": "g"
+    },
+    {
+      "id": "warmth",
+      "min": 0,
+      "max": 100,
+      "step": 5,
+      "default": 25,
+      "unit": "°C"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "stage",
+      "unit": "",
+      "names": 3
+    },
+    {
+      "id": "pace",
+      "unit": "",
+      "names": 2
+    },
+    {
+      "id": "sodiumin",
+      "unit": "",
+      "group": "crystal"
+    },
+    {
+      "id": "chloridein",
+      "unit": "",
+      "group": "crystal"
+    },
+    {
+      "id": "sodiumout",
+      "unit": "",
+      "group": "water"
+    },
+    {
+      "id": "chlorideout",
+      "unit": "",
+      "group": "water"
+    },
+    {
+      "id": "sodiumwaters",
+      "unit": "",
+      "group": "sodium"
+    },
+    {
+      "id": "sodiumfar",
+      "unit": "pm",
+      "group": "sodium",
+      "optional": true
+    },
+    {
+      "id": "chloridewaters",
+      "unit": "",
+      "group": "chloride"
+    },
+    {
+      "id": "chloridefar",
+      "unit": "pm",
+      "group": "chloride",
+      "optional": true
+    },
+    {
+      "id": "chlorideoxygen",
+      "unit": "pm",
+      "group": "chloride",
+      "optional": true
+    },
+    {
+      "id": "most",
+      "unit": "g",
+      "group": "glass"
+    },
+    {
+      "id": "dissolved",
+      "unit": "g",
+      "group": "glass"
+    },
+    {
+      "id": "solid",
+      "unit": "g",
+      "group": "glass"
+    },
+    {
+      "id": "full",
+      "unit": "",
+      "names": 2,
+      "group": "glass"
+    }
+  ],
+  "moments": [
+    "crystal",
+    "first",
+    "half",
+    "few",
+    "spread",
+    "sodium",
+    "chloride",
+    "glass"
+  ],
+  "stages": [
+    "crystal",
+    "first",
+    "half",
+    "few",
+    "spread",
+    "sodium",
+    "chloride",
+    "glass"
+  ],
+  "layers": [
+    {
+      "id": "ions"
+    },
+    {
+      "id": "near"
+    },
+    {
+      "id": "far"
+    },
+    {
+      "id": "close"
+    },
+    {
+      "id": "frame"
+    },
+    {
+      "id": "glass"
+    }
+  ],
+  "parts": [
+    {
+      "id": "sodium",
+      "layer": "ions"
+    },
+    {
+      "id": "chloride",
+      "layer": "ions"
+    },
+    {
+      "id": "near",
+      "layer": "near"
+    },
+    {
+      "id": "far",
+      "layer": "far",
+      "minor": true
+    },
+    {
+      "id": "sodiumclose",
+      "layer": "close"
+    },
+    {
+      "id": "chlorideclose",
+      "layer": "close"
+    },
+    {
+      "id": "place",
+      "layer": "frame"
+    },
+    {
+      "id": "piece",
+      "layer": "frame",
+      "minor": true
+    },
+    {
+      "id": "glass",
+      "layer": "glass"
+    },
+    {
+      "id": "solid",
+      "layer": "glass"
+    },
+    {
+      "id": "curve",
+      "layer": "glass"
+    }
+  ],
+  "words": [
+    "warmth",
+    "salt",
+    "solid",
+    "all"
+  ]
+}

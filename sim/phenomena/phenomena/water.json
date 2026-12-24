@@ -1,0 +1,139 @@
+{
+  "size": [
+    2.05,
+    2.1,
+    1.6
+  ],
+  "params": [
+    {
+      "id": "stay",
+      "min": 0,
+      "max": 5,
+      "step": 1,
+      "default": 0,
+      "unit": "",
+      "names": 6
+    }
+  ],
+  "outputs": [
+    {
+      "id": "state",
+      "unit": "",
+      "names": 5
+    },
+    {
+      "id": "warmth",
+      "unit": "°C"
+    },
+    {
+      "id": "heater",
+      "unit": "",
+      "names": 2
+    },
+    {
+      "id": "heat",
+      "unit": "J/g"
+    },
+    {
+      "id": "room",
+      "unit": "×",
+      "optional": true
+    },
+    {
+      "id": "cube",
+      "unit": "m",
+      "optional": true
+    },
+    {
+      "id": "pace",
+      "unit": "",
+      "names": 2
+    }
+  ],
+  "moments": [
+    "ice",
+    "meltstart",
+    "half",
+    "water",
+    "boilstart",
+    "boil",
+    "steam"
+  ],
+  "stages": [
+    "ice",
+    "half",
+    "water",
+    "boil",
+    "steam"
+  ],
+  "layers": [
+    {
+      "id": "molecules"
+    },
+    {
+      "id": "bonds"
+    },
+    {
+      "id": "crystal"
+    },
+    {
+      "id": "marked"
+    },
+    {
+      "id": "frame"
+    },
+    {
+      "id": "curve"
+    }
+  ],
+  "parts": [
+    {
+      "id": "ice",
+      "layer": "molecules"
+    },
+    {
+      "id": "water",
+      "layer": "molecules"
+    },
+    {
+      "id": "steam",
+      "layer": "molecules"
+    },
+    {
+      "id": "bonds",
+      "layer": "bonds"
+    },
+    {
+      "id": "ring",
+      "layer": "crystal"
+    },
+    {
+      "id": "four",
+      "layer": "crystal"
+    },
+    {
+      "id": "marked",
+      "layer": "marked"
+    },
+    {
+      "id": "outline",
+      "layer": "frame"
+    },
+    {
+      "id": "view",
+      "layer": "frame",
+      "minor": true
+    },
+    {
+      "id": "curve",
+      "layer": "curve",
+      "minor": true
+    }
+  ],
+  "words": [
+    "heat",
+    "warmth",
+    "melting",
+    "boiling"
+  ]
+}
