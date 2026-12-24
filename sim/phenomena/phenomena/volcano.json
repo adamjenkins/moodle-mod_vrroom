@@ -1,12 +1,21 @@
 {
   "size": [
     1.9,
-    2.25,
-    0.8
+    2.3,
+    1.2
   ],
   "params": [
     {
       "id": "story",
+      "min": 0,
+      "max": 1,
+      "step": 1,
+      "default": 0,
+      "unit": "",
+      "names": 2
+    },
+    {
+      "id": "view",
       "min": 0,
       "max": 1,
       "step": 1,
@@ -21,6 +30,15 @@
       "step": 0.5,
       "default": 5,
       "unit": "%"
+    },
+    {
+      "id": "escape",
+      "min": 0,
+      "max": 2,
+      "step": 1,
+      "default": 0,
+      "unit": "",
+      "names": 3
     },
     {
       "id": "thick",
@@ -53,16 +71,22 @@
     {
       "id": "stage",
       "unit": "",
-      "names": 12
+      "names": 15
     },
     {
       "id": "outcome",
       "unit": "",
-      "names": 3
+      "names": 5
     },
     {
       "id": "column",
       "unit": "km",
+      "optional": true
+    },
+    {
+      "id": "height80",
+      "unit": "",
+      "names": 4,
       "optional": true
     }
   ],
@@ -72,10 +96,12 @@
     "bulge",
     "slides",
     "blast",
+    "cloud",
     "foam",
     "column",
     "umbrella",
     "flows",
+    "again",
     "lahar",
     "dome",
     "lava"
@@ -95,6 +121,10 @@
     },
     {
       "id": "ground"
+    },
+    {
+      "id": "front",
+      "default": false
     }
   ],
   "parts": [
@@ -155,8 +185,16 @@
       "layer": "mountain"
     },
     {
+      "id": "crypto",
+      "layer": "inside"
+    },
+    {
       "id": "slide",
       "layer": "ground"
+    },
+    {
+      "id": "outline",
+      "layer": "mountain"
     },
     {
       "id": "blast",
@@ -177,6 +215,19 @@
     {
       "id": "north",
       "layer": "mountain"
+    },
+    {
+      "id": "front",
+      "layer": "front"
     }
+  ],
+  "words": [
+    "down",
+    "up",
+    "up24",
+    "up15",
+    "up19",
+    "flow",
+    "far"
   ]
 }

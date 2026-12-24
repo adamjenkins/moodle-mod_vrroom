@@ -36,7 +36,8 @@ export const createStrips = (THREE) => {
          * @param {Object} material
          * @param {number[]} facing Its normal, the same all over.
          * @param {number} [run] It is broken after each so many pairs.
-         * @returns {Object} THREE.Mesh with pair(i, a, b) (two points, m), tint(i, colour) and upTo(share) (how far it is drawn)
+         * @returns {Object} THREE.Mesh with pair(i, a, b) (two points, m), tint(i, colour), facing(i, normal)
+         *     and upTo(share) (how far it is drawn)
          */
         strip(count, material, facing, run = count) {
             const geometry = new THREE.BufferGeometry();
@@ -58,6 +59,11 @@ export const createStrips = (THREE) => {
             made.tint = (i, colour) => {
                 [0, 1].forEach((k) => geometry.attributes.color.setXYZ(i * 2 + k, colour.r, colour.g, colour.b));
                 geometry.attributes.color.needsUpdate = true;
+            };
+            // Another normal for one pair, where a band goes round a corner.
+            made.facing = (i, normal) => {
+                [0, 1].forEach((k) => geometry.attributes.normal.setXYZ(i * 2 + k, ...normal));
+                geometry.attributes.normal.needsUpdate = true;
             };
             made.upTo = (share) => {
                 // (The resting copy goes by the index alone, not by the draw range.)
