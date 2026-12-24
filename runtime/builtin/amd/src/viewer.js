@@ -72,6 +72,7 @@ import {createPoke} from 'vrroomruntime_builtin/poke';
 import {createScreens} from 'vrroomruntime_builtin/screens';
 import {createTextScreens, screenMaterial, screensOf} from 'vrroomruntime_builtin/textscreens';
 import {createFadeVeil} from 'vrroomruntime_builtin/fadeveil';
+import {createComfortRim} from 'vrroomruntime_builtin/comfortrim';
 import {createExhibits, insideSceneId, insideEventId} from 'vrroomruntime_builtin/exhibit';
 import {createInside} from 'vrroomruntime_builtin/exhibitinside';
 import {middleOf} from 'vrroomruntime_builtin/exhibitsheet';
@@ -2158,6 +2159,9 @@ const run = (p) => { // eslint-disable-line complexity
     // A short fade to black and back around a jump. The veil hangs just in front of the camera the room is drawn from
     // (fadeveil.js: a cut scene's too).
     const veil = createFadeVeil(THREE, camera);
+    // Dark at the edge of the view while a ride carries the visitor in a headset (on a screen the page draws it).
+    const rim = createComfortRim(THREE, camera);
+    let incarriage = false;
     let fade = null;
     /**
      * Fade out, run move, fade in.
@@ -4458,7 +4462,10 @@ const run = (p) => { // eslint-disable-line complexity
             return true;
         },
         changed: () => showHidden(),
-        carried: (on) => stage.classList.toggle('vrroom-carried', on),
+        carried: (on) => {
+            incarriage = on;
+            stage.classList.toggle('vrroom-carried', on);
+        },
         bar: (on) => ridebar.classList.toggle('d-none', !on),
     });
     openGates = () => linerides.gates();
@@ -5786,6 +5793,7 @@ const run = (p) => { // eslint-disable-line complexity
             }
         }
         updateFade(dt);
+        rim.update(dt, incarriage && !!xrmode && !reducedMotion());
         director.update(dt);
         notes.update();
         look3d.update(dt);
