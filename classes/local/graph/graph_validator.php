@@ -888,6 +888,9 @@ final class graph_validator {
             if (array_key_exists('scope', $meter) && !in_array($meter['scope'], self::METER_SCOPES, true)) {
                 $errors[] = get_string('graphcheck_unknown', 'mod_vrroom', "{$where}.scope");
             }
+            if (array_key_exists('common', $meter) && !in_array($meter['common'], common_meters::KINDS, true)) {
+                $errors[] = get_string('graphcheck_unknown', 'mod_vrroom', "{$where}.common");
+            }
             $list = $meter['thresholds'] ?? [];
             if (!self::is_list($list) || count($list) > self::MAX_THRESHOLDS) {
                 $errors[] = get_string(

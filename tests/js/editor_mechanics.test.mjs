@@ -98,6 +98,12 @@ test('a meter\'s fields keep it valid: start and thresholds stay within its rang
     assert.equal(meter.min, 0);
     setMeterField(meter, 'decay', '-3');
     assert.equal(meter.decay, 0);
+    setMeterField(meter, 'common', 'sum');
+    assert.equal(meter.common, 'sum');
+    setMeterField(meter, 'common', 'whatever');
+    assert.equal(meter.common, 'sum');
+    setMeterField(meter, 'common', 'apart');
+    assert.equal('common' in meter, false);
     setMeterField(meter, 'shown', 'sparkles');
     assert.equal(meter.shown, undefined);
     assert.deepEqual(validate({schema: 'vrroom-graph/1', meters: [meter], objectives: [], rules: []}), []);

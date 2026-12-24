@@ -23,7 +23,8 @@
             "at": 200,
             "direction": "sideways"
           }
-        ]
+        ],
+        "common": "both"
       },
       {
         "id": "fire",
@@ -85,6 +86,7 @@
     "meters[0].start must be from min to max",
     "meters[0].decay must be a number >= 0",
     "meters[0].shown is unknown",
+    "meters[0].common is unknown",
     "duplicate threshold id \"out\" in meters[0]",
     "meters[0].thresholds[1].at must be from min to max",
     "meters[0].thresholds[1].direction must be up or down",

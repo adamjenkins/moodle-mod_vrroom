@@ -118,6 +118,8 @@ const ITEM_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
 const isItemId = (id) => typeof id === 'string' && ITEM_PATTERN.test(id);
 const METER_SHOWN = ['none', 'bar', 'number'];
 const METER_SCOPES = ['personal', 'room', 'shared'];
+// Of all the worlds of an activity (common_meters.php): the same meter, or one for what they give together.
+const METER_COMMON = ['same', 'sum'];
 /** Whose a collect or meter_reached task is in a live room (graph_validator OBJECTIVE_SCOPES). */
 const OBJECTIVE_SCOPES = ['personal', 'room'];
 /** Who earns a room task (graph_validator OBJECTIVE_CREDITS). */
@@ -2922,7 +2924,7 @@ const validateDecay = (meter, where, errors) => {
 };
 
 /**
- * Validate one meter's fields after its id: name, range, start, decay, shown, scope, thresholds.
+ * Validate one meter's fields after its id: name, range, start, decay, shown, scope, common, thresholds.
  *
  * @param {Object} meter the meter
  * @param {string} where its path
@@ -2950,6 +2952,9 @@ const validateMeter = (meter, where, errors) => {
     }
     if (has(meter, 'scope') && !METER_SCOPES.includes(meter.scope)) {
         errors.push({key: 'graphcheck_unknown', a: `${where}.scope`});
+    }
+    if (has(meter, 'common') && !METER_COMMON.includes(meter.common)) {
+        errors.push({key: 'graphcheck_unknown', a: `${where}.common`});
     }
     return validateThresholds(orDefault(meter.thresholds, []), where, range, min, max, errors);
 };

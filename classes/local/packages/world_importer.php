@@ -17,6 +17,7 @@
 namespace mod_vrroom\local\packages;
 
 use mod_vrroom\local\editor\editor_manager;
+use mod_vrroom\local\graph\common_meters;
 use mod_vrroom\local\graph\graph_validator;
 use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\live_settings;
@@ -135,6 +136,9 @@ final class world_importer {
 
     /** @var array The world's meter ids and what each is now: [old => new]. */
     private array $meterids = [];
+
+    /** @var array[] The activity's meters that the world fills too, as they become: [id => meter]. */
+    private array $joined = [];
 
     /** @var string[] The hint ids of the activity's graph (add mode). */
     private array $existinghints = [];
@@ -1094,7 +1098,8 @@ final class world_importer {
 
     /**
      * The new ids of the world's objectives, rules and meters: each kept, or renamed when the activity's graph has it
-     * already (add mode). Worked out before the rooms, whose conditions name the objectives.
+     * already (add mode); a meter both have in common keeps its id (common_meters). Worked out before the rooms, whose
+     * conditions name the objectives.
      *
      * @param array|null $world The world's graph (checked), or null when it has none.
      * @param array $graph The activity's graph (in add mode; empty in replace mode).
@@ -1118,9 +1123,21 @@ final class world_importer {
             }
         }
         $maps = ['objective' => [], 'rule' => [], 'meter' => []];
+        $meters = array_column(is_array($graph['meters'] ?? null) ? $graph['meters'] : [], null, 'id');
+        $rules = is_array($world['rules'] ?? null) ? $world['rules'] : [];
         foreach (['objectives' => 'objective', 'rules' => 'rule', 'meters' => 'meter'] as $list => $kind) {
             foreach (is_array($world[$list] ?? null) ? $world[$list] : [] as $entry) {
                 $old = (string)$entry['id'];
+                if ($kind === 'meter' && isset($meters[$old]) && common_meters::meant($meters[$old], $entry)) {
+                    // One meter for both, when they fit together; else the world's stands beside the activity's.
+                    $one = common_meters::join($meters[$old], $entry, $rules);
+                    if ($one !== null) {
+                        $this->joined[$old] = $one;
+                        $maps[$kind][$old] = $old;
+                        continue;
+                    }
+                    $this->advise('graph.json', '', get_string('worldmeterapart', 'mod_vrroom', (string)($entry['name'] ?? $old)));
+                }
                 // An all-digit id is refused by graph_validator; free_id() keeps letters, so a renamed one stays valid.
                 $new = self::free_id($old, $used[$kind]);
                 $used[$kind][$new] = true;
@@ -1226,9 +1243,12 @@ final class world_importer {
             is_array($graph['hidden'] ?? null) ? $graph['hidden'] : [],
             $world['hidden']
         )));
+        // A meter the two have in common is the activity's, as graph_ids() made it.
+        $mine = is_array($graph['meters'] ?? null) ? $graph['meters'] : [];
+        $theirs = is_array($world['meters'] ?? null) ? $world['meters'] : [];
         $meters = array_merge(
-            is_array($graph['meters'] ?? null) ? $graph['meters'] : [],
-            is_array($world['meters'] ?? null) ? $world['meters'] : []
+            array_map(fn($meter) => $this->joined[$meter['id'] ?? ''] ?? $meter, $mine),
+            array_values(array_filter($theirs, fn($meter) => !isset($this->joined[$meter['id'] ?? ''])))
         );
         if ($meters || array_key_exists('meters', $graph)) {
             $merged['meters'] = $meters;

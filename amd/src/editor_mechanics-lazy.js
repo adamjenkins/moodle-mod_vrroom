@@ -339,11 +339,28 @@ const setScope = (meter, value) => {
     }
 };
 
+/** @var {string[]} What a meter is when another world is added, in menu order: apart (nothing stored), or one with theirs. */
+const COMMON = ['apart', 'same', 'sum'];
+
+/**
+ * Whether a meter is one with the worlds' that are added (common_meters.php). Apart is the default: nothing stored.
+ *
+ * @param {Object} meter (changed in place)
+ * @param {string} value apart, same or sum
+ */
+const setCommon = (meter, value) => {
+    if (value === 'apart') {
+        delete meter.common;
+    } else if (COMMON.includes(value)) {
+        meter.common = value;
+    }
+};
+
 /**
  * Change one field of a meter, keeping it valid: min below max, start and thresholds within them.
  *
  * @param {Object} meter (changed in place)
- * @param {string} field name, start, decay, shown, scope, low, min or max
+ * @param {string} field name, start, decay, shown, scope, common, low, min or max
  * @param {string} value the form value
  */
 export const setMeterField = (meter, field, value) => {
@@ -360,6 +377,9 @@ export const setMeterField = (meter, field, value) => {
             break;
         case 'scope':
             setScope(meter, value);
+            break;
+        case 'common':
+            setCommon(meter, value);
             break;
         case 'start':
             meter.start = bounded(value, meter.start, min, max);
@@ -606,6 +626,7 @@ export const init = (container, model, hooks = {}) => {
         'mechanicsguarded_help', 'mechanicsbarrier', 'mechanicsbarrier_help', 'mechanicsadded', 'mechanicskeepname',
         'mechanicsnone', 'mechanicsthresholds', 'mechanicsscope', 'mechanicsscope_personal', 'mechanicsscope_room',
         'mechanicsscope_help', 'mechanicscollectroom', 'mechanicspeople', 'mechanicspeople_personal', 'mechanicsgroup',
+        'mechanicscommon', 'mechanicscommon_apart', 'mechanicscommon_same', 'mechanicscommon_sum', 'mechanicscommon_help',
         'storytaskheavy', 'storytasktogether',
         'editorchange_add',
         'editorchange_edit', 'editorchange_delete', 'mechanicsroles', 'mechanicsroles_help', 'mechanicsnoroles',
@@ -740,6 +761,9 @@ export const init = (container, model, hooks = {}) => {
         const scopefield = scopeField(scope);
         scopefield.control.addEventListener('change', change('scope'));
         body.append(scopefield.wrap);
+        const common = select(COMMON.map((s) => ({value: s, label: str[`mechanicscommon_${s}`]})), meter.common || 'apart');
+        common.addEventListener('change', change('common'));
+        body.append(helped(str.mechanicscommon, common, str.mechanicscommon_help, 'col-12'));
         const need = peopleNeeded(graph, meter, scenes());
         if (need && need.people !== null && need.people > 1) {
             let text = fillAll(str.mechanicspeople, {add: oneDecimal(need.perSecond), lose: oneDecimal(need.decay),

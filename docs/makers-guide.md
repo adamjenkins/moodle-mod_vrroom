@@ -585,7 +585,10 @@ activity's world, much as a Moodle course backup holds a course:
   room to a start point in another, with a label). Each link becomes a door (a portal) in the room it leaves.
 - `rooms/<id>/`: each room's surroundings, laid out exactly as a room package (section 7).
 - `scenes/<id>.json`: what stands in each room: stations, objects, physical things, plates and doors, people.
-- `graph.json`: the activity's tasks and rules.
+- `graph.json`: the activity's tasks and rules. An activity shows at most 8 meters. A meter with `"common": "same"` or
+  `"common": "sum"` is one with the meter of the same id of an activity the world is added to, when that says the same:
+  `same` for a level with one range (both need the same `min` and `max`), `sum` for points that add up (the highest
+  values are added; no thresholds, and no rule that sets it). Without `common` each world has its own meter.
 - `files/` and `exhibits/`: the models, pictures, sounds, 360° photos and exhibits the rooms use.
 
 **A ride along a line** (a boat, a cart, a whale, a lift) is a thing of the scene: `"kind": "model"` with a `line`. It carries

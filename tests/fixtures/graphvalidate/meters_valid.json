@@ -28,7 +28,8 @@
             "at": 0,
             "direction": "down"
           }
-        ]
+        ],
+        "common": "same"
       }
     ],
     "objectives": [

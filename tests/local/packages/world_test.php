@@ -950,6 +950,94 @@ final class world_test extends \advanced_testcase {
     }
 
     /**
+     * A world's graph with one meter and a rule that fills it.
+     *
+     * @param array $meter What the meter says beside its id and name.
+     * @param array $action What the rule does with it, beside naming it.
+     * @return callable For world().
+     */
+    private static function with_meter(array $meter, array $action = ['do' => 'meter_add', 'amount' => 5]): callable {
+        return function (array $graph) use ($meter, $action): array {
+            $graph['meters'] = [$meter + ['id' => 'xp', 'name' => 'XP', 'start' => 0]];
+            $graph['rules'] = [['id' => 'earns', 'on' => ['on' => 'start'], 'actions' => [$action + ['meter' => 'xp']]]];
+            return $graph;
+        };
+    }
+
+    /**
+     * Two worlds in one activity: the meters it has then, what fills them, and what the second import says.
+     *
+     * @param callable $first
+     * @param callable $second
+     * @return array [meters, the meter each rule fills, messages]
+     */
+    private function meters_of_two(callable $first, callable $second): array {
+        [$vrroom, $context] = $this->activity();
+        $result = world_importer::import($this->world(null, null, $first), $vrroom, $context, 2, true);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+        $result = world_importer::import($this->world(null, null, $second), $vrroom, $context, 2, false);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+        $graph = instance_manager::get_graph((int)$vrroom->id);
+        return [$graph['meters'], array_map(fn($rule) => $rule['actions'][0]['meter'], $graph['rules']),
+            implode(' ', array_column($result['warnings'], 'message'))];
+    }
+
+    /**
+     * A meter two worlds have in common is one meter, filled by both; without a word about it each has its own.
+     */
+    public function test_added_world_fills_a_common_meter(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $sum = fn(int $max): callable => self::with_meter(['max' => $max, 'common' => 'sum']);
+        [$meters, $filled] = $this->meters_of_two($sum(350), $sum(130));
+        $this->assertCount(1, $meters);
+        $this->assertEquals(480, $meters[0]['max']);
+        $this->assertSame(['xp', 'xp'], $filled);
+        // A level: the thresholds of both.
+        $level = fn(array ...$at): callable => self::with_meter(['common' => 'same', 'thresholds' => $at]);
+        $low = ['id' => 'low', 'at' => 20, 'direction' => 'down'];
+        $high = ['id' => 'high', 'at' => 80, 'direction' => 'up'];
+        [$meters, $filled] = $this->meters_of_two($level($low), $level($low, $high));
+        $this->assertCount(1, $meters);
+        $this->assertSame(['low', 'high'], array_column($meters[0]['thresholds'], 'id'));
+        $this->assertSame(['xp', 'xp'], $filled);
+        // As today when one of them says nothing, and nothing is reported.
+        [$meters, $filled, $said] = $this->meters_of_two(self::with_meter(['max' => 350]), $sum(130));
+        $this->assertSame(['xp', 'xp-2'], array_column($meters, 'id'));
+        $this->assertSame(['xp', 'xp-2'], $filled);
+        $this->assertStringNotContainsString('XP', $said);
+    }
+
+    /**
+     * Meters meant to be one that do not fit together stay two, and the import says so.
+     */
+    public function test_common_meters_that_do_not_fit(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $low = fn(int $at): array => [['id' => 'low', 'at' => $at, 'direction' => 'down']];
+        $pairs = [
+            'range' => [['common' => 'same'], ['common' => 'same', 'max' => 50]],
+            'kind' => [['common' => 'same'], ['common' => 'sum']],
+            'whose' => [['common' => 'sum'], ['common' => 'sum', 'scope' => 'room']],
+            'threshold' => [['common' => 'same', 'thresholds' => $low(20)], ['common' => 'same', 'thresholds' => $low(30)]],
+            'waited for' => [['common' => 'sum'], ['common' => 'sum', 'thresholds' => $low(20)]],
+        ];
+        $told = [];
+        foreach ($pairs as $name => [$first, $second]) {
+            $told[$name] = $this->meters_of_two(self::with_meter($first), self::with_meter($second));
+        }
+        $told['set'] = $this->meters_of_two(
+            self::with_meter(['common' => 'sum']),
+            self::with_meter(['common' => 'sum'], ['do' => 'meter_set', 'value' => 0])
+        );
+        foreach ($told as $name => [$meters, $filled, $said]) {
+            $this->assertSame(['xp', 'xp-2'], array_column($meters, 'id'), $name);
+            $this->assertSame(['xp', 'xp-2'], $filled, $name);
+            $this->assertStringContainsString('"XP"', $said, $name);
+        }
+    }
+
+    /**
      * A scene document or a graph that is not valid refuses the world, named by its file.
      */
     public function test_invalid_scene_or_graph_refused(): void {
