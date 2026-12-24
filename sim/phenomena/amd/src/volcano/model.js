@@ -60,9 +60,6 @@ export const FLOWS = {lava: [1, 5], own: {speed: [80, 130], heat: [200, 700]}, h
  */
 export const HELENS = {before: 9677, after: 8363, towards: 'north', cloud: 24, again: 19, rock: 1.94e7};
 
-/** @var {number} How high the summit stood above sea level (km). */
-const SEA = HELENS.before * 0.3048 / 1000;
-
 /** @var {number} How high the low fountains are drawn (km): a choice, no number was found. */
 const FOUNTAIN = 2;
 
@@ -108,6 +105,9 @@ export const SLIDE = through([[1.4, 0], [3, 0.1], [4.8, 0], [5.9, -0.9], [6, -2.
  * @var {Object}
  */
 export const SCAR = {east: 0.95, south: -0.95, north: 1.95, floor: 1.45};
+
+/** @var {number} How high the new vent of 1980 stands above sea level (km): on the crater's floor. */
+const VENT80 = HELENS.before * 0.3048 / 1000 - (CONE.height - SCAR.floor);
 
 /** @var {Object} The bulge of 1980: how far north of the summit, how wide (km). */
 export const BULGE = {north: 1.2, wide: 0.5};
@@ -302,14 +302,15 @@ const STEPS = {
     dome: {stored: 0, bubbles: 0.15, dome: 0.4},
 };
 
-/** @var {number} When the earthquake of 1980 comes, when the first mudflows do, and when the ash stops (own, 1980). */
+/** @var {number} 1980: when the earthquake, the first mudflows and the largest one come; when the ash stops (own, 1980). */
 const QUAKE = 0.23;
 const MUD = 0.36;
+const DRAINS = 0.62;
 const ENDS = {own: 0.72, helens: 0.78};
 
 /** @var {number[][]} 1980: how high the column stands (km above the vent), and how far its cloud has spread, by the share. */
-const HIGHS = [[0.34, 0], [0.385, HELENS.cloud - SEA], [0.42, HELENS.cloud - SEA], [0.445, column(HELENS.rock)],
-    [0.56, column(HELENS.rock)], [0.585, FOUNTAIN], [0.7, FOUNTAIN], [0.735, HELENS.again - SEA], [1, HELENS.again - SEA]];
+const HIGHS = [[0.34, 0], [0.385, HELENS.cloud - VENT80], [0.42, HELENS.cloud - VENT80], [0.445, column(HELENS.rock)],
+    [0.56, column(HELENS.rock)], [0.585, FOUNTAIN], [0.7, FOUNTAIN], [0.735, HELENS.again - VENT80], [1, HELENS.again - VENT80]];
 const SPREADS = [[0.35, 0], [0.41, 1], [0.56, 1], [0.585, 0], [0.715, 0], [0.75, 1], [1, 1]];
 
 const between = (table, share) => {
@@ -355,18 +356,22 @@ export const state = (turn, v) => {
     const erupting = bursts && share >= begins && ends > 0;
     const full = helens ? between(HIGHS, share) : column(Math.pow(10, v.power));
     const heat = helens ? FLOWS.helens : FLOWS.own;
-    const slid = grown('slides', 0.04);
+    const slid = grown('slides', 0.025);
     const mud = (long, from) => Math.min(1, Math.max(0, (share - from) / long));
-    // 1980: the magma stands in the cone before it reaches the vent.
-    const inside = helens ? (CRYPTO.up - 0.2 + STORE.top) / (CONE.height + STORE.top) : 0.8;
+    const vent = ground(0, 0, {bulge: 0, slid: slid});
+    // 1980: the magma stands in the cone, under the floor of the crater that will come, before it reaches the vent.
+    const inside = helens ? (SCAR.floor - 0.05 + STORE.top) / (CONE.height + STORE.top) : 0.8;
+    const risen = Math.max(inside * grown('bubbles', 0.1), ...['foam', 'blast', 'dome', 'lava'].map((id) => grown(id, 0.03)));
     return {
         share: share, kind: kind, helens: helens, view: v.view, levels: levels(v, bursts ? full : 0),
-        breaks: erupting ? breaking(v) : null, vent: ground(0, 0, {bulge: 0, slid: slid}),
+        breaks: erupting ? breaking(v) : null, vent: vent,
         step: Object.keys(steps).filter((id) => steps[id] <= share).pop(),
         // It may go either way: the gas it keeps is near the middle.
         either: !helens && kept(v) > SCORES[0] && kept(v) < SCORES[2],
         // How far the magma has risen in its conduit (0: in the store, 1: at the vent), and whether what is there has set.
-        risen: Math.max(inside * grown('bubbles', 0.1), ...['foam', 'blast', 'dome', 'lava'].map((id) => grown(id, 0.03))),
+        risen: risen,
+        // How high it stands (km above the foot of the cone).
+        magma: Math.min(vent, risen === 1 ? vent : (CONE.height + STORE.top) * risen - STORE.top),
         set: bursts && share >= stops && !('dome' in steps && share >= steps.dome),
         bubbles: grown('bubbles', 0.1), erupting: erupting,
         // The gas gets out on the way: always in quiet magma, and in the dome that comes after an explosive eruption.
@@ -382,13 +387,14 @@ export const state = (turn, v) => {
         umbrella: helens ? between(SPREADS, share) : grown('umbrella', 0.12),
         // Which way the wind blows, and how strong (0 to 2). In 1980 it was that day's.
         wind: helens ? 2 : Number(bursts) * v.wind, drift: helens ? ASH80 : {north: 0, east: 1},
-        ash: (helens ? between(SPREADS, share) : grown('umbrella', 0.12)) * ends,
+        // From the flows of 1980 clouds of ash rose, and it fell from them too.
+        ash: (helens ? Math.max(between(SPREADS, share), Number(share >= steps.flows)) : grown('umbrella', 0.12)) * ends,
         // Flows of ash and rock, up to 8 km out; mud; lava; the dome.
         flow: 8 * grown('flows', 0.08),
         flowing: 'flows' in steps && share >= steps.flows && share < (helens ? steps.again : ENDS.own),
         flowspeed: heat.speed, heat: heat.heat,
         lahar: grown('lahar', 0.12),
-        lahars: helens ? VALLEYS.map(({id, largest}) => ({id: id, grown: largest ? mud(0.07, steps.lahar) : mud(0.16, MUD)})) : [],
+        lahars: helens ? VALLEYS.map(({id, largest}) => ({id: id, grown: largest ? mud(0.2, DRAINS) : mud(0.16, MUD)})) : [],
         lava: grown('lava', 0.5), lavaspeed: FLOWS.lava, dome: grown('dome', helens ? 0.12 : 0.5),
     };
 };
@@ -397,14 +403,24 @@ export const state = (turn, v) => {
 export const STAGES = ['stored', 'bubbles', 'bulge', 'slides', 'blast', 'foam', 'column', 'umbrella', 'flows', 'lahar', 'dome',
     'lava', 'cloud', 'again'];
 
-/** @var {Object} 1980: which height the readout gives with which step. */
+/** @var {Object} 1980: which height the readout gives with which step (4: no cloud), and which time. */
 const PHASES = {cloud: 0, column: 1, umbrella: 1, flows: 2, again: 3};
+const TIMES = {slides: 1, blast: 2, cloud: 3, column: 4, umbrella: 4, flows: 5, again: 6, lahar: 7, dome: 8};
+
+/**
+ * The readouts that count: each story has its own.
+ *
+ * @param {Object} v
+ * @returns {string[]} Their ids
+ */
+export const shows = (v) => (v.story === 1 ? ['stage', 'time', 'height80']
+    : ['stage', 'outcome', ...(outcome(v) === 'explosive' ? ['column'] : [])]);
 
 export const measure = (s) => ({
     stage: s.helens && s.step === 'dome' ? STAGES.length : STAGES.indexOf(s.step),
     // Near the middle both can happen, and it says which happens here.
-    outcome: s.helens && s.step === 'dome' ? OUTCOMES.indexOf('dome') : s.either ? 3 + Number(s.kind !== 'explosive')
-        : OUTCOMES.indexOf(s.kind),
+    outcome: s.helens && s.step === 'dome' ? OUTCOMES.indexOf('dome') : OUTCOMES.indexOf(s.kind) + (s.either ? 3 : 0),
     column: s.helens ? null : s.column || null,
-    height80: s.helens && s.erupting && s.step in PHASES ? PHASES[s.step] : null,
+    time: s.helens ? TIMES[s.step] || 0 : null,
+    height80: s.helens ? (s.erupting && PHASES[s.step]) || (s.erupting && s.step === 'cloud' ? 0 : 4) : null,
 });

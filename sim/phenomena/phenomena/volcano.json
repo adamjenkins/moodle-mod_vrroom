@@ -74,9 +74,15 @@
       "names": 15
     },
     {
+      "id": "time",
+      "unit": "",
+      "names": 9,
+      "optional": true
+    },
+    {
       "id": "outcome",
       "unit": "",
-      "names": 5
+      "names": 6
     },
     {
       "id": "column",
@@ -86,7 +92,7 @@
     {
       "id": "height80",
       "unit": "",
-      "names": 4,
+      "names": 5,
       "optional": true
     }
   ],
@@ -224,10 +230,13 @@
   "words": [
     "down",
     "up",
+    "cloud",
     "up24",
-    "up15",
+    "up17",
     "up19",
     "flow",
-    "far"
+    "far",
+    "more",
+    "east"
   ]
 }

@@ -24,7 +24,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {CONE, STORE, WIDER, BREAKS, BULGE, CRYPTO, DOMES, SCAR, SLIDE, VALLEYS, bubbles, conduit, ground}
+import {CONE, STORE, WIDER, BREAKS, BULGE, CRYPTO, DOMES, SCAR, SLIDE, VALLEYS, bubbles, conduit, firstBubbles, ground}
     from 'vrroomsim_phenomena/volcano/model';
 import {chance, createStrips} from 'vrroomsim_phenomena/strip';
 
@@ -230,6 +230,11 @@ export const create = (THREE, {parent, kit, words = {}}) => {
                     [0, 0, chance(i, 3) * 3]);
             }), paint(COLOURS.crystal))));
         }
+        // With very much gas there are bubbles in the store already.
+        const early = plain(swarm(40, new THREE.IcosahedronGeometry(1, 1), paint(COLOURS.bubble, {rough: 0.3})));
+        if (down > STORE.bottom) {
+            g.store.add(early);
+        }
 
         // The conduit, from the store (or the frame's end) to the vent, wider than it is; what is in it by its colours.
         const slices = 90;
@@ -274,12 +279,15 @@ export const create = (THREE, {parent, kit, words = {}}) => {
         // What lies on the ground, by the share (0 to 1) of its way: a sheet with a rough surface and edges that go into the
         // ground. Beyond the block there is none.
         const slideway = from80(SLIDE);
-        const slidehalf = (t) => 0.75 + 0.55 * t;
+        const slidehalf = (t) => 0.6 + 0.85 * t;
+        // It piled up below: thicker at its lower end.
+        const slidethick = (t) => 0.07 + 0.2 * t;
         const middles = Array.from({length: 50}, (_, i) => [i / 49, ...slideway(i / 49)]);
         // How high the rubble of the slide lies at a place (km): later flows run over it.
         const heap = (x, z) => Math.max(0, ...middles.map(([t, a, b]) =>
-            0.17 * Math.min(1, 3.4 * (1 - Math.hypot(x - a, z - b) / slidehalf(t)))));
-        const sheet = (material, way, half, thick, {rows = 60, cols = 9, uneven = 0.12} = {}) => {
+            1.35 * slidethick(t) * Math.min(1, 3.4 * (1 - Math.hypot(x - a, z - b) / slidehalf(t)))));
+        const sheet = (material, way, half, thick,
+            {rows = 60, cols = 9, uneven = 0.12, rough = 0.8, over = 0, torn = false, round = false} = {}) => {
             const geometry = new THREE.BufferGeometry();
             geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(rows * cols * 3), 3));
             geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(rows * cols * 3).map((_, n) =>
@@ -299,7 +307,8 @@ export const create = (THREE, {parent, kit, words = {}}) => {
                     const [x, z] = way(t);
                     const [[x0, z0], [x2, z2]] = [way(t - 0.02), way(t + 0.02)];
                     const long = Math.hypot(x2 - x0, z2 - z0) || 1;
-                    last = inside(x, z) ? i : last;
+                    // The first row beyond the edge is drawn at the edge.
+                    last = inside(x, z) || (i > 0 && last === i - 1 && inside(...way((i - 1) / (rows - 1)))) ? i : last;
                     for (let k = 0; k < cols; k++) {
                         if (last !== i) {
                             const n = last * cols + k;
@@ -307,11 +316,14 @@ export const create = (THREE, {parent, kit, words = {}}) => {
                             continue;
                         }
                         const across = k / (cols - 1) * 2 - 1;
-                        const edge = 1 + uneven * (Math.sin(t * 31 + (across > 0 ? 2 : 0)) + chance(i, across > 0 ? 21 : 22) - 0.5);
+                        const edge = 1 + uneven * (Math.sin(t * 31 + (across > 0 ? 2 : 0))
+                            + (chance(i, across > 0 ? 21 : 22) - 0.5) * rough);
                         const far = half(t) * across * edge;
                         const a = clamp(x + (z2 - z0) / long * far, -wide, wide);
                         const b = clamp(z - (x2 - x0) / long * far, -deep, front);
-                        const body = Math.min(1, 3 * (1 - Math.abs(across))) * thick * (0.6 + 0.8 * chance(i * cols + k, 3));
+                        const thin = (round ? 1 - across * across : Math.min(1, 3 * (1 - Math.abs(across))))
+                            * (torn && t < 0.13 * chance(k, 31) ? 0 : 1);
+                        const body = thin * (thick(t) * (1 - rough / 2 + rough * chance(i * cols + k, 3)) + over);
                         const under = s.slid && made !== debris ? heap(a, b) : 0;
                         position.setXYZ(i * cols + k, ...at(a, land(a, b, s) + under + (body || -0.03), b));
                     }
@@ -325,22 +337,36 @@ export const create = (THREE, {parent, kit, words = {}}) => {
             return made;
         };
         const lanes = LANES.map((angles, k) => angles.map((angle) =>
-            sheet(paint(COLOURS.deposit, flat), straight(angle, 1.3, 8, k === 1), (t) => 0.26 + t * 0.4, 0.06)));
-        const puffs = cloud(380);
-        g.flow.add(...lanes.flat(), puffs);
+            sheet(paint(COLOURS.deposit, flat), straight(angle, 1.3, 8, k === 1), (t) => 0.26 + t * 0.4, () => 0.06)));
+        const puffs = cloud(330);
+        const veil = plain(swarm(110, new THREE.IcosahedronGeometry(1, 1), paint(0xffffff, {rough: 1, clear: 0.28})));
+        g.flow.add(...lanes.flat(), puffs, veil);
         const wet = paint(COLOURS.lahar, {both: true, vertex: true, rough: 0.25});
-        const muds = [sheet(wet, valley, (t) => 0.13 + t * 0.08, 0.08, {cols: 7}),
-            ...VALLEYS.map((one) => sheet(wet, from80(one.way), (t) => (one.largest ? 0.2 : 0.1) + t * 0.08, 0.08, {cols: 7}))];
-        const boulders = plain(swarm(60, new THREE.BoxGeometry(1, 0.8, 1.2), paint(COLOURS.boulder, {rough: 0.6})));
+        // Smooth ribbons that begin narrow, wind as a valley does and widen downhill.
+        const smooth = {rows: 110, cols: 9, uneven: 0.05, rough: 0.12, round: true};
+        const winds = (way, far, bends) => (t) => {
+            const [[x0, z0], [x, z], [x2, z2]] = [way(t - 0.02), way(t), way(t + 0.02)];
+            const long = Math.hypot(x2 - x0, z2 - z0) || 1;
+            const off = far * Math.sin(t * bends) * (0.7 + 0.3 * Math.sin(t * bends * 0.37 + 1));
+            return [x + (z2 - z0) / long * off, z - (x2 - x0) / long * off];
+        };
+        const narrow = (t) => Math.min(1, 0.12 + t * 5);
+        const channels = [winds(valley, 0.1, 24), ...VALLEYS.map((one) =>
+            winds(from80(one.way), one.largest ? 0.2 : 0.11, one.largest ? 26 : 19))];
+        const muds = [sheet(wet, channels[0], (t) => (0.12 + t * 0.2) * narrow(t), () => 0.06, Object.assign({over: 0.08}, smooth)),
+            ...VALLEYS.map((one, i) => sheet(wet, channels[i + 1],
+                (t) => (one.largest ? 0.12 + 0.3 * t : 0.08 + 0.2 * t) * narrow(t), () => 0.05,
+                Object.assign({over: one.largest ? 0.1 : 0}, smooth)))];
+        const boulders = plain(swarm(45, new THREE.BoxGeometry(1, 0.8, 1.2), paint(COLOURS.boulder, {rough: 0.6})));
         g.lahar.add(...muds, boulders);
-        const crust = sheet(paint(COLOURS.lava, flat), bend, () => 0.24, 0.08);
-        const heart = sheet(paint(COLOURS.glow, bright), bend, (t) => 0.06 + 0.03 * Math.sin(t * 48), 0.13, {cols: 5});
+        const crust = sheet(paint(COLOURS.lava, flat), bend, () => 0.24, () => 0.08);
+        const heart = sheet(paint(COLOURS.glow, bright), bend, (t) => 0.06 + 0.03 * Math.sin(t * 48), () => 0.13, {cols: 5});
         const tip = plain(mesh(shape.ball(0.24 * m, null, 14), paint(COLOURS.magma, {light: true})));
         tip.scale.y = 0.5;
         g.lava.add(crust, heart, tip);
         // The slide of 1980: one mass of rubble.
-        const debris = sheet(paint(COLOURS.slide, {vertex: true, both: true, rough: 1}), slideway, slidehalf, 0.13,
-            {rows: 64, cols: 17, uneven: 0.07});
+        const debris = sheet(paint(COLOURS.slide, {vertex: true, both: true, rough: 1}), slideway, slidehalf, slidethick,
+            {rows: 64, cols: 17, uneven: 0.16, torn: true});
         g.slide.add(debris);
 
         // The clouds.
@@ -359,11 +385,10 @@ export const create = (THREE, {parent, kit, words = {}}) => {
         const behind = (material, foot = Math.PI) =>
             plain(mesh(new THREE.SphereGeometry(1, 28, 14, Math.PI, Math.PI, 0, foot), material));
         const hidden = new THREE.Group();
-        const cap = plain(mesh(new THREE.CircleGeometry(1, 32), paint(COLOURS.magma, {light: true})));
-        cap.position.z = 0.004;
-        hidden.add(behind(paint(COLOURS.store, {rough: 0.6, both: true})), cap);
+        const cap = strip(33, paint(COLOURS.magma, bright), [0, 0, 1]);
+        hidden.add(behind(paint(COLOURS.store, {rough: 0.6, both: true})));
         const neck = strip(2, paint(COLOURS.magma, bright), [0, 0, 1]);
-        g.crypto.add(hidden, neck);
+        g.crypto.add(hidden, cap, neck);
 
         // What the mountain was before it slid, as a thin line, and the rim of the crater all round.
         const LINE = 90;
@@ -380,14 +405,20 @@ export const create = (THREE, {parent, kit, words = {}}) => {
         const domefront = plain(mesh(new THREE.SphereGeometry(1, 28, 12, 0, Math.PI, 0, Math.PI / 2), stone));
         g.front.add(domefront);
 
-        const compass = plain(arrow(paint(COLOURS.north, {light: true}), 0.006));
-        g.north.add(compass);
+        const [compass, east] = [0, 1].map(() => plain(arrow(paint(COLOURS.north, {light: true}), 0.006)));
+        const eastword = words.east ? kit.plate(words.east) : null;
+        g.north.add(compass, east);
+        if (eastword) {
+            eastword.userData.plain = true;
+            g.north.add(eastword);
+        }
 
         // Signs where something goes on beyond the frame: an arrow and how far it goes.
         const signs = {};
         const sign = (id, on, text, from, to, side = 1) => {
             if (!signs[id]) {
                 signs[id] = {arrow: plain(arrow(paint(COLOURS.ring, {light: true}), 0.007)), plates: {}};
+                signs[id].arrow.name = `sign-${id}`;
                 g[id].add(signs[id].arrow);
             }
             const one = signs[id];
@@ -509,7 +540,7 @@ export const create = (THREE, {parent, kit, words = {}}) => {
 
         // What is in the conduit at a height (km below the vent) and how it looks.
         const filling = (under, y, s, v) => {
-            if (y > mix(-STORE.top, s.vent, s.risen) + 1e-6 || (s.set && under < 1.2)) {
+            if (y > s.magma + 1e-6 || (s.set && under < 1.2)) {
                 return blend(COLOURS.plug, COLOURS.plug, 0);
             }
             return s.breaks !== null && under < s.breaks ? blend(COLOURS.broken, COLOURS.puff[0], 0.3)
@@ -540,7 +571,12 @@ export const create = (THREE, {parent, kit, words = {}}) => {
                 looks.pair(k * 2, start, [start[0], start[1] + 0.003, start[2]]);
                 looks.pair(k * 2 + 1, end, [end[0], end[1] + 0.003, end[2]]);
             });
-            const top = mix(-STORE.top, s.vent, s.risen);
+            for (let i = 0; i < early.instanceMatrix.count; i++) {
+                const y = -mix(STORE.top + 0.1, STORE.bottom - 0.5, chance(i, 1));
+                early.put(i, ...at((chance(i, 2) - 0.5) * STORE.neck * 1.5, y, 0.09),
+                    down > STORE.bottom && y > s.vent - firstBubbles(v.gas) && !s.helens ? 0.0022 : 0);
+            }
+            const top = s.magma;
             const rise = s.share * 60;
             // Solid or in pieces near the vent: no crystals or bubbles are drawn there.
             const melt = (under) => s.vent - under <= top && !(breaks !== null && under < breaks) && !(s.set && under < 1.2);
@@ -628,17 +664,26 @@ export const create = (THREE, {parent, kit, words = {}}) => {
                 const far = Math.sqrt(chance(i, 1)) * reach * 0.95;
                 const a = chance(i, 2) * 2 * Math.PI;
                 const [dx, dz] = drift(s, blown(i));
-                const [x, z] = [dx + Math.cos(a) * far, dz + Math.sin(a) * far * 0.8];
                 const fallen = (chance(i, 3) + s.share * 5) % 1;
+                let [x, z] = [dx + Math.cos(a) * far, dz + Math.sin(a) * far * 0.8];
+                let from = s.vent + full * 0.66;
+                if (s.helens && s.flowing) {
+                    // Out of the clouds over the flows, and off with the wind.
+                    const [ox, oz] = drift(s, 0.4 + 2.4 * fallen);
+                    x = -1 - 6.5 * chance(i, 1) + ox;
+                    z = (chance(i, 2) - 0.5) * 1.5 + oz;
+                    from = 2.6;
+                }
                 // Only over the block: beside it there is no ground it could fall on.
                 const over = inside(x, z) && kept(x, z, s.helens);
-                const place = at(x, mix(s.vent + full * 0.66, over ? land(x, z, s) : 0, fallen), z);
+                const place = at(x, mix(from, over ? land(x, z, s) : 0, fallen), z);
                 specks.put(i, ...place, over && seen(place) ? 1 : 0);
             }
             g.ash.visible = s.ash > 0;
-            const text = s.helens ? {cloud: 'up24', again: 'up19'}[s.step] || 'up15' : 'up';
+            const text = s.helens ? {cloud: 'up24', again: 'up19'}[s.step] || 'up17' : s.step === 'umbrella' ? 'cloud' : 'up';
             const more = high > 0 && FOOT + (s.vent + high) * m > V.roof;
-            sign('column', more, says(text, Math.round(high)), [0.06, V.roof - 0.02, 0.1], [0.06, V.roof + 0.09, 0.1]);
+            sign('column', more, says(text, Math.round(text === 'cloud' ? high * 0.7 : high)),
+                [0.06, V.roof - 0.02, 0.1], [0.06, V.roof + 0.09, 0.1]);
         };
 
         const slopes = (s) => {
@@ -647,25 +692,32 @@ export const create = (THREE, {parent, kit, words = {}}) => {
                 bed.visible = s.flow > 0 && Boolean(k) === helens;
                 bed.upTo((s.flow - 1.3) / 6.7);
             }));
+            const spread = helens ? 18 : 8;
             for (let i = 0; i < puffs.instanceMatrix.count; i++) {
-                const angle = LANES[Number(helens)][i % 3] + (chance(i, 1) - 0.5) * 9;
-                const d = 0.2 + ((chance(i, 2) + s.share * 14) % 1) * (Math.max(0.2, s.flow) - 0.2);
-                let [x, z] = straight(angle, 0, 8, helens)(d / 8);
-                const foot = inside(x, z) ? land(x, z, s) : 0;
-                // Out of the column, down on to the slope, and along the ground.
-                let y = d < 1.4 ? mix(foot, s.vent + (helens ? 0.9 : 1.6), Math.pow(1 - d / 1.4, 0.7)) : foot;
-                const flat2 = i % 5 < 3;
-                let size = (0.13 + 0.03 * d) * (flat2 ? 1 : 1.25);
-                y += flat2 ? 0.05 : 0.12 + chance(i, 3) * 0.1 * d;
-                // In 1980 clouds of ash rose from the flows, and the wind took them.
-                if (helens && i % 5 > 2 && d > 1.4) {
-                    const up = 0.15 + 1.3 * Math.pow(chance(i, 4), 1.8);
-                    const [dx, dz] = drift(s, up * 0.35);
-                    [x, y, z] = [x + dx, y + up, z + dz];
-                    size *= 0.75 + up * 0.25;
-                }
-                puffs.put(i, ...at(x, y, z), s.flowing && inside(x, z) ? size * m : 0, COLOURS.flow[flat2 ? 0 : 1]);
+                const angle = LANES[Number(helens)][i % 3] + (chance(i, 1) - 0.5) * spread;
+                const reached = Math.min(s.flow, helens ? wide + 0.4 : wide * 1.2);
+                const d = 0.2 + ((chance(i, 2) + s.share * 14) % 1) * (Math.max(0.2, reached) - 0.2);
+                const [x, z] = straight(angle, 0, 8, helens)(d / 8);
+                const foot = inside(x, z) ? land(x, z, s) + (helens ? heap(x, z) : 0) : 0;
+                // Out of the column, down on to the slope, and along the ground: a low carpet that rolls.
+                const falls = d < 1.4 ? Math.pow(1 - d / 1.4, 0.7) : 0;
+                const size = (0.17 + 0.035 * d) * (0.75 + 0.5 * chance(i, 3)) * (s.flowing && inside(x, z) ? m : 0);
+                puffs.put(i, 0, 0, 0, 0, i % 3 ? COLOURS.flow[0] : 0x82786e);
+                matrix.makeScale(size, size * (falls ? 0.8 : 0.55), size)
+                    .setPosition(...at(x, mix(foot + 0.05, s.vent + (helens ? 0.25 : 1.6), falls), z));
+                puffs.setMatrixAt(i, matrix);
             }
+            // Over it a thin cloud of ash, which the wind takes.
+            for (let i = 0; i < veil.instanceMatrix.count; i++) {
+                const d = 1 + ((chance(i, 1) + s.share * 14) % 1) * Math.max(0, Math.min(s.flow, wide + 0.4) - 1);
+                const [x0, z0] = straight(LANES[Number(helens)][i % 3] + (chance(i, 2) - 0.5) * spread, 0, 8, helens)(d / 8);
+                const up = (helens ? 1.5 : 0.35) * chance(i, 3);
+                const [dx, dz] = drift(s, up * 0.8);
+                const [x, z] = [x0 + dx, z0 + dz];
+                veil.put(i, ...at(x, (inside(x0, z0) ? land(x0, z0, s) : 0) + 0.2 + up, z),
+                    s.flowing && inside(x, z) ? (0.22 + 0.25 * chance(i, 4) + up * 0.1) * m : 0, 0xb5aa9d);
+            }
+            veil.visible = s.flowing;
             puffs.visible = s.flowing;
             sign('flow', s.flowing && wide < 8, says('flow', 8), at(helens ? -wide : wide, 0.9, helens ? front : 0.3),
                 at((helens ? -1 : 1) * (wide + 0.45), 0.9, helens ? front : 0.3));
@@ -681,12 +733,22 @@ export const create = (THREE, {parent, kit, words = {}}) => {
             sign('blast', g.blast.visible, says('far', 28), at(-wide, 0.6, front), at(-wide - 0.1 / m, 0.6, front));
             debris.upTo(s.slid);
             g.slide.visible = s.slid > 0;
-            sign('slide', s.slid === 1 && s.step === 'slides', says('far', 23), at(-wide, 0.9, 1), at(-wide - 0.1 / m, 0.9, 1));
+            sign('slide', s.slid > 0.5 && s.step === 'slides', says('far', 23), at(-wide, 0.9, 1), at(-wide - 0.1 / m, 0.9, 1));
             g.outline.visible = s.slid > 0;
             g.bulge.visible = s.bulge > 0 && s.slid === 0;
             g.crypto.visible = s.crypto > 0;
             hidden.position.set(...at(-CRYPTO.north, CRYPTO.up, 0));
-            hidden.scale.setScalar(Math.max(1e-3, Math.cbrt(s.crypto)) * CRYPTO.radius * m);
+            const ball = Math.max(1e-3, Math.cbrt(s.crypto)) * CRYPTO.radius;
+            hidden.scale.setScalar(ball * m);
+            hidden.visible = s.slid === 0;
+            // The slide took a part of it along: what is left ends at the new ground, broken open.
+            for (let i = 0; i < 33; i++) {
+                const x = Math.cos(i / 32 * Math.PI) * ball;
+                const high = Math.sqrt(Math.max(0, ball * ball - x * x));
+                const surface = s.slid ? land(x - CRYPTO.north, 0, s) + 0.03 : 100;
+                cap.pair(i, at(x - CRYPTO.north, CRYPTO.up - high, 0.004 / m),
+                    at(x - CRYPTO.north, Math.max(CRYPTO.up - high, Math.min(CRYPTO.up + high, surface)), 0.004 / m));
+            }
             const end = CRYPTO.north * (s.slid ? 1 : Math.min(1, s.crypto * 3));
             [[0, 1.12], [end, mix(1.12, CRYPTO.up, end / CRYPTO.north)]].forEach(([north, y], i) =>
                 neck.pair(i, at(-north, y - 0.07, 0.003 / m), at(-north, y + 0.07, 0.003 / m)));
@@ -697,16 +759,15 @@ export const create = (THREE, {parent, kit, words = {}}) => {
                 mud.upTo(grown[k]);
             });
             g.lahar.visible = grown.some((x) => x > 0);
-            const ways = [valley, ...VALLEYS.map((one) => from80(one.way))];
             for (let i = 0; i < boulders.instanceMatrix.count; i++) {
                 const k = helens ? 1 + i % VALLEYS.length : 0;
-                const [x, z0] = ways[k]((chance(i, 1) + s.share * 6) % 1 * grown[k]);
-                const z = z0 + (chance(i, 2) - 0.5) * 0.18;
-                boulders.put(i, ...at(x, land(x, z, s) + (helens ? heap(x, z) : 0) + 0.09, z),
-                    grown[k] && inside(x, z) ? (0.04 + 0.05 * chance(i, 3)) * m : 0);
+                const [x, z0] = channels[k]((chance(i, 1) + s.share * 6) % 1 * grown[k]);
+                const z = z0 + (chance(i, 2) - 0.5) * 0.14;
+                boulders.put(i, ...at(x, land(x, z, s) + (helens ? heap(x, z) : 0) + (helens ? 0.17 : 0.08), z),
+                    grown[k] && inside(x, z) ? (0.02 + 0.035 * chance(i, 3)) * m : 0);
             }
             const [ox] = from80(VALLEYS[0].way)(1);
-            sign('lahar', helens && s.step === 'lahar', says('far', 80), at(Math.max(-wide, ox), 0.6, front),
+            sign('lahar', helens && s.step === 'lahar', says('more', 80), at(Math.max(-wide, ox), 0.6, front),
                 at(Math.max(-wide, ox), 0.6, front + 0.1 / m));
             g.lava.visible = s.lava > 0;
             crust.upTo(s.lava);
@@ -727,9 +788,18 @@ export const create = (THREE, {parent, kit, words = {}}) => {
             const [nx, nz] = [side * wide * 0.92, front * 0.92];
             const ny = FOOT + (land(nx, nz, s) + 0.12) * m + 0.012;
             if (helens) {
-                compass.set([nx * m + 0.17, ny, nz * m], [nx * m, ny, nz * m]);
+                // On the floor in front of the block, where nothing stands in the way of them.
+                compass.set([0.06, 0.03, 0.58], [-0.14, 0.03, 0.58]);
+                east.set([0.06, 0.03, 0.58], [0.06, 0.03, 0.4]);
+                if (eastword) {
+                    eastword.position.set(0.16, 0.06, 0.42);
+                }
             } else {
                 compass.set([nx * m, ny, nz * m], [nx * m, ny, nz * m - 0.15]);
+            }
+            east.visible = helens;
+            if (eastword) {
+                eastword.visible = helens;
             }
         };
 
@@ -763,7 +833,8 @@ export const create = (THREE, {parent, kit, words = {}}) => {
                 dome: by(at(0, s.vent + 0.15, 0.03 / m), 0.27, 0.2, 0.06),
                 lava: by(slope(...bend(0.45)), 0.14, 0.26),
                 north: {to: [compass.position.x, compass.position.y, compass.position.z],
-                    at: [compass.position.x + 0.02, compass.position.y - 0.09, compass.position.z + 0.06]},
+                    at: [compass.position.x + (helens ? -0.12 : 0.02), compass.position.y + (helens ? 0.06 : -0.09),
+                        compass.position.z + (helens ? 0.02 : 0.06)]},
             };
         };
 
@@ -781,6 +852,10 @@ export const create = (THREE, {parent, kit, words = {}}) => {
                 return names(s);
             },
             dispose() {
+                if (eastword) {
+                    eastword.material.map.dispose();
+                    eastword.material.dispose();
+                }
                 Object.values(signs).forEach((one) => Object.values(one.plates).forEach((made) => {
                     made.material.map.dispose();
                     made.material.dispose();

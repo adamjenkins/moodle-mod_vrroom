@@ -21,8 +21,9 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import test from 'node:test';
 import assert from 'node:assert/strict';
-import {check} from './support/phenomenon.mjs';
+import {built, check} from './support/phenomenon.mjs';
 import * as model from '../../sim/phenomena/amd/src/tides/model.js';
 
 /** Near enough: what the sheet says, and its tolerance. */
@@ -63,7 +64,7 @@ check('C4', 'spring beside neap', () => {
 check('C5', 'the Moon near and far', () => near(model.moonPull(363300) / model.moonPull(405500), 1.39, 0.01));
 
 check('C6', 'from high water to high water with the Moon alone', () => {
-    const list = highs((h) => model.state(h / model.MONTH, MOONONLY).now, 60);
+    const list = highs((h) => model.state(h / model.CYCLE, MOONONLY).now, 60);
     list.slice(1).forEach((h, i) => near(h - list[i], 12 + 25 / 60, 1 / 60 + 1e-6));
     assert.ok(list.length >= 4);
 });
@@ -125,4 +126,79 @@ check('C15', 'the two oceans are never mixed', () => {
     assert.ok(two.scene === 'real' && two.land === true && two.global === false);
     assert.equal(two.range, undefined);
     assert.equal(one.curve, undefined);
+});
+
+test('the sideways pull of the picture is that of the sheet, and the slope of the water', () => {
+    const list = model.bodies(0, MOONONLY);
+    for (let angle = 0; angle < 360; angle += 15) {
+        const {side} = model.water(model.towards(angle, 0), list);
+        near(Math.hypot(...side), Math.abs(model.sideways(angle)), 1e-12, `at ${angle}`);
+        near(side[1], 0, 1e-15, 'none to the north');
+    }
+});
+
+/** All settings of the ideal ocean, in a few steps. */
+const all = [0, 1, 2].flatMap((pull) => [363300, 384400, 405500].flatMap((away) => [-20, -10, 0, 15, 20].flatMap((tilt) =>
+    [0, 30].map((north) => having({pull, away, tilt, north})))));
+
+test('at each named moment the water at the place is as high or low as it says, with all settings', () => {
+    all.forEach((v) => {
+        const at = model.moments(v);
+        const level = (turn) => model.state(turn, v).now;
+        const step = 0.3 / model.CYCLE;
+        [['low', -1], ['far', 1], ['near', 1]].forEach(([id, way]) => [-1, 1].forEach((side) =>
+            assert.ok(way * (level(at[id]) - level(at[id] + side * step)) > 0, `${id} ${JSON.stringify(v)}`)));
+        assert.ok(at.low < at.far && at.far < at.near);
+        assert.equal('first' in at, v.pull === 2, 'spring and neap need both');
+    });
+});
+
+test('spring tides are larger than neap tides, with all settings', () => all.filter((v) => v.pull === 2).forEach((v) => {
+    const of = (id) => model.state(model.moments(v)[id], v).range;
+    assert.ok(Math.min(of('newmoon'), of('full')) > Math.max(of('first'), of('last')), JSON.stringify(v));
+}));
+
+test('two unequal high waters: the Moon off the equator, and the place too', () => {
+    const highest = (v) => ['far', 'near'].map((id) => model.state(model.moments(v)[id], v).now);
+    const unequal = (v) => Math.abs(highest(v)[0] - highest(v)[1]);
+    near(unequal(having({pull: 0, tilt: 20})), 0, 1e-4);
+    near(unequal(having({pull: 0, north: 30})), 0, 1e-4);
+    assert.ok(unequal(having({pull: 0, tilt: 20, north: 30})) > 0.1);
+});
+
+test('nothing jumps when a cycle begins anew', () => {
+    const [last, first] = [1 - 1e-9, 0].map((turn) => model.state(turn, start));
+    near(Math.abs((last.place - first.place + 540) % 360 - 180), 0, 0.01);
+    near(Math.abs((last.phase - first.phase + 540) % 360 - 180), 0, 1);
+});
+
+test('each setting that is offered changes something, and each readout that is shown has a number', () => {
+    [...all, ...[0, 1].flatMap((half) => [0, 1].map((span) => having({ocean: 1, half, span, port: 2})))].forEach((v) => {
+        const seen = (values) => JSON.stringify([0.013, 0.031].map((turn) => model.state(turn, values)));
+        model.offers(v).forEach((id) => {
+            const {min, max} = model.PARAMS.find((p) => p.id === id);
+            assert.notEqual(seen(v), seen(Object.assign({}, v, {[id]: v[id] === max ? min : max})), `${id} ${JSON.stringify(v)}`);
+        });
+        const out = model.measure(model.state(0.2, v));
+        Object.entries(out).forEach(([id, value]) => assert.equal(value !== null, model.shows(v).includes(id), id));
+    });
+});
+
+test('the picture: high water of the basin is where the readout says, and the globe has no land', async() => {
+    const one = await built('tides');
+    one.at(0.1, {});
+    assert.equal(one.scene.nodes.land.visible, false);
+    for (const half of [0, 1]) {
+        for (let turn = 0; turn < 0.01; turn += 0.0007) {
+            one.at(turn, {ocean: 1, half});
+            assert.equal(one.scene.nodes.ocean.visible, false);
+            const water = one.scene.nodes.basin.children[0];
+            const s = model.state(turn, having({ocean: 1, half}));
+            const a = s.turned * Math.PI / 180;
+            const at = (angle) => new one.THREE.Vector3(Math.cos(angle) * 0.5, 0, -Math.sin(angle) * 0.5)
+                .applyMatrix4(water.matrixWorld).y;
+            assert.ok(at(a) > at(a + 0.2) && at(a) > at(a - 0.2), `half ${half}, ${s.turned} degrees`);
+        }
+    }
+    one.scene.dispose();
 });

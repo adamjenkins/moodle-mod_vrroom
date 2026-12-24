@@ -15,14 +15,16 @@
 /**
  * A subduction zone: the numbers (dev-docs phenomena/facts/29-subduction.md).
  *
- * The cut face: x is km to the right of the trench, z km down from the trench's floor. The ocean plate comes from the left. A cycle
- * follows one parcel of the sinking plate from the trench to the bottom of the block. On its way it stops once, while one
- * earthquake cycle is shown: that takes centuries, the sinking takes millions of years.
+ * The cut face: x is km to the right of the trench, z km down from the trench's floor. The ocean plate comes from the left. There
+ * are two stories, each with its own clock: one parcel of the sinking plate on its way from the trench to the bottom of the block
+ * (millions of years), and one great earthquake (a hundred years while the plates are locked, then minutes).
  *
  * @module     vrroomsim_phenomena/subduction/model
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+
+import {chance} from 'vrroomsim_phenomena/strip';
 
 const RAD = Math.PI / 180;
 
@@ -44,23 +46,57 @@ export const VOLCANO = 182;
 export const CONTACT = 60;
 export const DEEPEST = 700;
 
-/** @var {number} Where the melting is shown (depth, km). */
-export const MELTING = [60, 110];
+/** @var {number[]} How deep the plate is where the water leaves it that feeds the melt (km). */
+export const WATER = [80, 120];
 
-/** @var {number} The share of the cycle in which the parcel waits and an earthquake cycle is shown. */
-const WAIT = [0.08, 0.32];
+/** @var {number[][]} The middle of the sheet of melt, [x, z] (km): along with the plate, then up to the foot of the crust. */
+const SHEET = [[240, 125], [185, 60], [VOLCANO, 34]];
 
-/** @var {number} In that share: when the contact slips, and how long the plates were locked before (years, an example). */
-const SLIP = 0.75;
+/** @var {number} How far from the middle of the sheet drops are shown (km). */
+const HALF = 6.5;
+
+/** @var {number} The sea above the trench's floor, and where the coast is (km). Design choices. */
+export const SEA = 9;
+export const COAST = 145;
+
+/** @var {number} How far the ground is shown to move at the edge (km): 3 m, a thousand times too far; at the coast a third. */
+export const HEAVE = 3;
+
+/** @var {number} How long the plates were locked (years, an example), how long the slip takes, how long it is shown (minutes). */
 const LOCKED = 100;
+const RUPTURE = 2.5;
+const AFTER = 30;
 
-/** @var {number} The path at which the parcel waits (km from the trench): on the locked contact. */
-const HALT = 80;
+/** @var {number} Seconds of each story: the long way at 8 cm a year; the locked years, and from the slip on. */
+const SECONDS = 50;
+const YEARS = 20;
+const MINUTES = 15;
 
-/** @var {number} Seconds one cycle takes at 8 cm a year. */
-const SECONDS = 60;
+/** @var {number} The share of its story in which the plates are locked; the share of the long one in which the parcel sinks. */
+const SLIP = YEARS / (YEARS + MINUTES);
+const SINKS = 0.96;
 
-export const PARAMS = [{id: 'speed', min: 2, max: 10, step: 1, start: 8}];
+export const PARAMS = [
+    {id: 'story', min: 0, max: 1, step: 1, start: 0},
+    {id: 'view', min: 0, max: 1, step: 1, start: 0},
+    {id: 'speed', min: 2, max: 10, step: 1, start: 8},
+];
+
+/**
+ * Which of them count: the near view shows the trench and the coast, where nothing of the long story happens.
+ *
+ * @param {Object} v
+ * @returns {string[]}
+ */
+export const offers = (v) => (v.story ? ['story', 'view', 'speed'] : ['story', 'speed']);
+
+/**
+ * Which readouts count: each story has its own clock.
+ *
+ * @param {Object} v
+ * @returns {string[]}
+ */
+export const shows = (v) => (v.story ? ['stage', 'locked', 'saved', 'minutes'] : ['stage', 'depth', 'dip', 'age']);
 
 /** @var {number} Where the bend ends (x), and how long it is (km). */
 const BENT = BEND * (Math.sin(LAST * RAD) - Math.sin(FIRST * RAD));
@@ -147,20 +183,98 @@ export const toVolcano = (speed) => pathTo(slabTop(VOLCANO)) * 1e5 / speed;
 export const melts = (pressure, wet = false) => -5.104 * pressure * pressure + 132.899 * pressure + 1120.661 - (wet ? 400 : 0);
 
 /**
- * Where drops of melt are shown: in the wedge, above the slab, under the other plate's crust.
+ * Where drops of melt are shown: in a sheet that slants along with the plate, well off it, up to the foot of the crust.
  *
  * @returns {Object[]} {x, z}
  */
 export const drops = () => {
-    const list = [];
-    for (let i = 0; i < 60; i++) {
+    const parts = SHEET.slice(1).map((b, i) => ({from: SHEET[i], to: b, far: Math.hypot(b[0] - SHEET[i][0], b[1] - SHEET[i][1])}));
+    const all = parts.reduce((sum, p) => sum + p.far, 0);
+    return Array.from({length: 84}, (_, i) => {
         // Scattered, and the same each time.
-        const [one, two] = [i * 0.7548776662 % 1, i * 0.5698402910 % 1];
-        const x = 168 + one * 24;
-        const low = Math.min(MELTING[1], slabTop(x) - 8);
-        list.push({x: x, z: MELTING[0] + (low - MELTING[0]) * two});
+        const [one, two] = [(i + chance(i, 1)) / 84, chance(i, 2)];
+        const first = one * all < parts[0].far;
+        const {from, to, far} = parts[Number(!first)];
+        const t = (one * all - (first ? 0 : parts[0].far)) / far;
+        const beside = (two * 2 - 1) * HALF * (first ? 1 : 1 - 0.4 * t);
+        return {
+            x: from[0] + (to[0] - from[0]) * t + beside * (from[1] - to[1]) / far,
+            z: from[1] + (to[1] - from[1]) * t + beside * (to[0] - from[0]) / far,
+        };
+    });
+};
+
+/**
+ * How deep the ground of the other plate lies, at rest.
+ *
+ * @param {number} x km from the trench
+ * @returns {number} km below the trench's floor (above it: less than 0)
+ */
+export const ground = (x) => (x < COAST ? -SEA * Math.pow(Math.max(0, x) / COAST, 0.75)
+    : -SEA - 0.9 * Math.min(1, (x - COAST) / 40));
+
+const hump = (x, middle, wide) => Math.exp(-Math.pow((x - middle) / wide, 2));
+
+/**
+ * How far the ground is up (km, as it is drawn).
+ *
+ * @param {number} x km from the trench
+ * @param {Object} s {strain (0: at rest, 1: a hundred years locked)}
+ * @returns {number}
+ */
+export const lift = (x, s) => HEAVE * s.strain * (hump(x, 150, 22) / 3 - hump(x, 42, 28) * Math.min(1, Math.max(0, x) / 12));
+
+/** @var {Object[]|null} How long a wave takes from the trench (minutes, less than 0 to the left): {x, t}. */
+let times = null;
+
+/**
+ * The way of a wave over the sea.
+ *
+ * @returns {Object[]}
+ */
+const table = () => {
+    if (!times) {
+        const minutes = (x) => 1000 / Math.sqrt(9.81 * 1000 * Math.max(0.05, SEA + Math.min(ground(x), slabTop(x)))) / 60;
+        times = [{x: 0, t: 0}];
+        for (let x = 0; x > -700; x--) {
+            times.unshift({x: x - 1, t: times[0].t - minutes(x - 0.5)});
+        }
+        for (let x = 0; x < COAST; x++) {
+            times.push({x: x + 1, t: times[times.length - 1].t + minutes(x + 0.5)});
+        }
     }
-    return list;
+    return times;
+};
+
+const between = (list, from, to, value) => {
+    const i = list.findIndex((q) => q[from] >= value);
+    if (i <= 0) {
+        return list[i ? list.length - 1 : 0][to];
+    }
+    const [a, b] = [list[i - 1], list[i]];
+    return a[to] + (b[to] - a[to]) * (value - a[from]) / (b[from] - a[from]);
+};
+
+/**
+ * How high the sea is over its level (km, as it is drawn: a thousand times too high). It starts as the floor's own movement and
+ * splits in two halves; each goes as fast as the water is deep.
+ *
+ * @param {number} x km from the trench
+ * @param {number} minutes since the slip began
+ * @returns {number}
+ */
+export const wave = (x, minutes) => {
+    const way = table();
+    const [first, last] = [way[0], way[way.length - 1]];
+    if (minutes <= 0 || x > COAST) {
+        return 0;
+    }
+    const here = between(way, 'x', 't', x);
+    const up = Math.min(1, minutes / RUPTURE);
+    return [-1, 1].reduce((sum, to) => {
+        const t = here + to * Math.max(0, minutes - RUPTURE / 2);
+        return t < first.t || t > last.t ? sum : sum - lift(between(way, 't', 'x', t), {strain: 1}) * up / 2;
+    }, 0);
 };
 
 /**
@@ -178,102 +292,104 @@ export const quakes = () => {
         const at = inSlab(pathTo(72 + (BOTTOM - 90) * i / 29), 5 + i * 11 % 30);
         list.push({x: at.x, z: at.z, where: 'slab'});
     }
+    // Where the plate bends down, near the trench.
+    [[-34, 14], [-14, 32], [2, 10], [14, 24]].forEach(([path, under]) => {
+        const at = inSlab(path, under);
+        list.push({x: at.x, z: at.z, where: 'slab'});
+    });
     for (let i = 0; i < 6; i++) {
         list.push({x: 150 + i * 14, z: 5 + i * 5 % 14, where: 'crust'});
     }
     return list;
 };
 
-/**
- * Where in the cycle the parcel is at a place of its path.
- *
- * @param {number} path km
- * @returns {number} 0 to 1
- */
-const shareAt = (path) => (path <= HALT ? path / HALT * WAIT[0] : WAIT[1] + (path - HALT) / (WAY - HALT) * (0.96 - WAIT[1]));
+/** @var {number} Seconds after rock began to melt: magma is in the crust, volcanoes erupt; after how many again, for how many. */
+const INCRUST = 3;
+const ERUPTS = 8;
+const AGAIN = 5;
+const BURST = 2.4;
+
+/** @var {number} How deep the parcel is when rock above begins to melt, and at the earthquake inside the plate (km). */
+const MELTS = 100;
+const INSIDE = [220, 238];
+
+/** @var {number} How much too early something counts as come: the room rounds a moment to a millionth of the turn. */
+const NEAR = 1e-5;
 
 /**
- * Where the parcel is.
+ * How long the long story takes. The plate's speed sets it, so that its clock runs alike at every speed.
  *
- * @param {number} share of the cycle
- * @returns {number} km
+ * @param {Object} v
+ * @returns {number} seconds
  */
-const pathAt = (share) => {
-    if (share <= WAIT[0]) {
-        return share / WAIT[0] * HALT;
-    }
-    return share <= WAIT[1] ? HALT : Math.min(WAY, HALT + (share - WAIT[1]) / (0.96 - WAIT[1]) * (WAY - HALT));
-};
+const lasts = (v) => (v.story ? YEARS + MINUTES : SECONDS * 8 / v.speed);
 
-/** @var {Object} The stages, by how deep the parcel is (km): water leaves it step by step, not at one depth. */
-const WATER = 65;
-const WEDGE = 90;
-const INCRUST = 130;
-const ERUPTS = 165;
-const DEEPQUAKE = 220;
+const shareAt = (path) => path / WAY * SINKS;
 
-export const rate = (v) => v.speed / 8 / SECONDS;
+export const rate = (v) => 1 / lasts(v);
 
 // Each when it is well under way: then there is something to see.
-export const moments = () => ({
-    trench: 0,
-    locked: WAIT[0] + (WAIT[1] - WAIT[0]) * SLIP * 0.85,
-    slips: WAIT[0] + (WAIT[1] - WAIT[0]) * (SLIP + 0.03),
-    water: shareAt(pathTo(85)),
-    melting: shareAt(pathTo(112)),
-    crust: shareAt(pathTo(155)),
-    erupts: shareAt(pathTo(190)),
-    deepquake: shareAt(pathTo(DEEPQUAKE + 5)),
-});
+export const moments = (v) => {
+    if (v.story) {
+        const after = (minutes) => SLIP + (1 - SLIP) * minutes / AFTER;
+        return {locked: SLIP * 0.9, slips: after(1.6), wave: after(8), after: after(27)};
+    }
+    const melting = (seconds) => shareAt(pathTo(MELTS)) + seconds / lasts(v);
+    return {
+        trench: 0,
+        water: shareAt(pathTo(96)),
+        melting: melting(INCRUST - 0.4),
+        crust: melting(ERUPTS - 1),
+        erupts: melting(ERUPTS + 1.4),
+        inside: shareAt(pathTo((INSIDE[0] + INSIDE[1]) / 2)),
+    };
+};
 
 export const state = (turn, v) => {
     const share = turn % 1;
-    const path = pathAt(share);
+    const quake = v.story === 1;
+    const path = quake ? 0 : Math.min(WAY, share / SINKS * WAY);
     const parcel = inSlab(path);
-    const waits = share > WAIT[0] && share < WAIT[1];
-    const shown = waits ? (share - WAIT[0]) / (WAIT[1] - WAIT[0]) : 0;
-    const locked = waits && shown < SLIP;
-    const slipped = waits && !locked;
-    const strain = locked ? shown / SLIP : 0;
-    const since = slipped ? (shown - SLIP) / (1 - SLIP) : 0;
-    // How much of the push the slip has still to give back; while the plates are locked the edge is dragged down.
-    const left = slipped ? 1 - since : 0;
-    const grown = (from, to) => Math.min(1, Math.max(0, (parcel.z - from) / (to - from)));
+    const minutes = quake && share >= SLIP - NEAR ? Math.max(0, share - SLIP) / (1 - SLIP) * AFTER : null;
+    const years = quake ? Math.min(1, share / SLIP) * LOCKED : null;
+    const slipped = minutes === null ? 0 : Math.min(1, minutes / RUPTURE);
+    // Seconds since rock began to melt. In the story of the earthquake water and melt are there all the time.
+    const since = quake ? ERUPTS - 0.5 : (share - shareAt(pathTo(MELTS))) * lasts(v);
+    const grown = (x, from, to) => Math.min(1, Math.max(0, (x - from) / (to - from)));
     return {
-        share: share, path: path, parcel: parcel, years: path * 1e5 / v.speed,
-        // The earthquake cycle: how much slip is saved up (m); what the edge of the upper plate and the coast do (-1 to 1).
-        cycle: waits, locked: locked, saved: strain * v.speed / 100 * LOCKED, quake: since,
-        edge: left - strain,
-        coast: strain - left,
+        share: share, quake: quake, view: quake ? v.view : 0, path: path, parcel: parcel, years: path * 1e5 / v.speed,
+        // The earthquake: how many years the plates were locked; how much slip is saved up (m);
+        // minutes since it began; what the ground has of its strain.
+        locked: years, saved: quake ? years * v.speed / 100 * (1 - slipped) : null, minutes: minutes,
+        strain: quake ? years / LOCKED * (1 - slipped) : 0, slipping: minutes !== null && minutes < RUPTURE,
         // What the water sets going, 0 to 1 each.
-        water: grown(WATER, 110), melt: grown(WEDGE, 115), risen: grown(105, INCRUST), stored: grown(INCRUST, ERUPTS),
-        erupting: parcel.z >= ERUPTS && parcel.z < DEEPQUAKE, deepquake: parcel.z >= DEEPQUAKE && parcel.z < DEEPQUAKE + 15,
+        water: quake ? 1 : grown(parcel.z, ...WATER), melt: grown(since, 0, INCRUST - 0.6),
+        risen: grown(since, INCRUST - 1.5, INCRUST + 1),
+        stored: grown(since, INCRUST, ERUPTS - 1), seconds: share * lasts(v),
+        since: since, erupting: !quake && since >= ERUPTS - NEAR * lasts(v) && (since - ERUPTS) % AGAIN < BURST,
+        inside: !quake && parcel.z >= INSIDE[0] && parcel.z < INSIDE[1],
         mantle: 'solid',
     };
 };
 
 /** @var {string[]} What happens now, by its number. */
-export const STAGES = ['sinks', 'locked', 'slips', 'water', 'melting', 'crust', 'erupts', 'deep'];
+export const STAGES = ['trench', 'water', 'melting', 'crust', 'erupts', 'inside', 'locked', 'slips', 'wave'];
 
 const stageOf = (s) => {
-    if (s.cycle) {
-        return s.locked ? 1 : 2;
+    if (s.quake) {
+        return s.minutes === null ? 6 : 7 + Number(!s.slipping);
     }
-    if (s.deepquake) {
-        return 7;
+    if (s.inside) {
+        return 5;
     }
-    if (s.erupting) {
-        return 6;
+    if (s.since >= 0) {
+        return 2 + Number(s.since >= INCRUST) + Number(s.since >= ERUPTS - NEAR);
     }
-    if (s.risen >= 1) {
-        return s.stored < 1 ? 5 : 0;
-    }
-    if (s.melt > 0) {
-        return 4;
-    }
-    return s.water > 0 ? 3 : 0;
+    return Number(s.water > 0);
 };
 
 export const measure = (s) => ({
-    stage: stageOf(s), depth: s.parcel.z, dip: s.parcel.dip, age: s.years / 1e6, saved: s.cycle ? s.saved : null,
+    stage: stageOf(s),
+    depth: s.quake ? null : s.parcel.z, dip: s.quake ? null : s.parcel.dip, age: s.quake ? null : s.years / 1e6,
+    locked: s.locked, saved: s.saved, minutes: s.minutes,
 });

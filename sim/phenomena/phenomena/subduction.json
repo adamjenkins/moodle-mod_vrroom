@@ -1,10 +1,28 @@
 {
   "size": [
     2.2,
-    1.5,
+    1.6,
     0.7
   ],
   "params": [
+    {
+      "id": "story",
+      "min": 0,
+      "max": 1,
+      "step": 1,
+      "default": 0,
+      "unit": "",
+      "names": 2
+    },
+    {
+      "id": "view",
+      "min": 0,
+      "max": 1,
+      "step": 1,
+      "default": 0,
+      "unit": "",
+      "names": 2
+    },
     {
       "id": "speed",
       "min": 2,
@@ -18,35 +36,50 @@
     {
       "id": "stage",
       "unit": "",
-      "names": 8
+      "names": 9
     },
     {
       "id": "depth",
-      "unit": "km"
+      "unit": "km",
+      "optional": true
     },
     {
       "id": "dip",
-      "unit": "°"
+      "unit": "°",
+      "optional": true
     },
     {
       "id": "age",
-      "unit": ""
+      "unit": "",
+      "optional": true
+    },
+    {
+      "id": "locked",
+      "unit": "",
+      "optional": true
     },
     {
       "id": "saved",
       "unit": "m",
       "optional": true
+    },
+    {
+      "id": "minutes",
+      "unit": "",
+      "optional": true
     }
   ],
   "moments": [
     "trench",
-    "locked",
-    "slips",
     "water",
     "melting",
     "crust",
     "erupts",
-    "deepquake"
+    "inside",
+    "locked",
+    "slips",
+    "wave",
+    "after"
   ],
   "layers": [
     {
@@ -122,6 +155,17 @@
     {
       "id": "motion",
       "layer": "plates"
+    },
+    {
+      "id": "push",
+      "layer": "plates"
+    },
+    {
+      "id": "before",
+      "layer": "surface"
     }
+  ],
+  "words": [
+    "heave"
   ]
 }

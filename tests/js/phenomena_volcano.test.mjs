@@ -208,7 +208,7 @@ check('C18', 'the same gas can explode or not: it depends on whether it gets out
             says.add(model.measure(model.state(0, v), v).outcome);
         }));
     }
-    assert.deepEqual([...says].sort(), [0, 1, 2, 3, 4]);
+    assert.deepEqual([...says].sort(), [0, 1, 2, 3, 4, 5]);
 });
 
 check('C19', '1980: how high the cloud is said to be', () => {
@@ -318,6 +318,61 @@ test('the picture is true to scale at both sizes; 1980 goes north, to the left, 
     const roof = places(nodes.umbrella, 0.05);
     near((mean(roof, 'y') - s.vent) / s.column, 0.7, 0.05, 'the level of the cloud');
     assert.ok(mean(roof, 'z') < -1 && mean(roof, 'x') < 0, 'east to east-north-east');
+    one.scene.dispose();
+});
+
+check('C21', 'the magma in the conduit does not sink while the side slides', () => {
+    const at = model.moments(HELENS);
+    let before = -100;
+    for (let turn = at.bulge; turn < at.blast; turn += 0.001) {
+        const {magma, vent} = model.state(turn, HELENS);
+        assert.ok(magma >= before - 1e-9 && magma <= vent, `${magma} km at ${turn}`);
+        before = magma;
+    }
+});
+
+check('C19', 'heights of 1980 from sea level, drawn from the new vent', () => {
+    const at = model.moments(HELENS);
+    // The new vent: as much lower than the old summit as the crater's floor is, above sea level.
+    const vent = 9677 * 0.3048 / 1000 - (2.5 - model.state(at.dome, HELENS).vent);
+    near(vent, 1.9, 0.05);
+    near(model.state(0.4, HELENS).column + vent, 24, 0.01);
+    near(model.state(0.76, HELENS).column + vent, 19, 0.01);
+    near(model.state(at.umbrella, HELENS).column + vent, 17.2, 0.1);
+});
+
+check('C9', 'the largest mudflow begins some hours after the slide, while the flows still run', () => {
+    const turns = Array.from({length: 1000}, (_, i) => i / 1000);
+    const largest = model.VALLEYS.find((one) => one.largest).id;
+    const begins = turns.find((turn) => model.state(turn, HELENS).lahars.find((one) => one.id === largest).grown > 0);
+    const s = model.state(begins, HELENS);
+    assert.ok(s.flowing, `begins in ${s.step}`);
+    assert.ok(model.state(model.moments(HELENS).lahar, HELENS).lahars.every((one) => one.grown === 1));
+});
+
+check('C22', 'each story has its own readouts', () => {
+    assert.deepEqual(model.shows(HELENS), ['stage', 'time', 'height80']);
+    assert.deepEqual(model.shows(start), ['stage', 'outcome', 'column']);
+    assert.deepEqual(model.shows(RUNNY), ['stage', 'outcome']);
+    for (let turn = 0; turn < 1; turn += 0.01) {
+        const out = model.measure(model.state(turn, HELENS), HELENS);
+        assert.ok(model.shows(HELENS).every((id) => Number.isInteger(out[id])), `at ${turn}`);
+    }
+});
+
+test('C23: each sign at the edge of the block is seen at some time', async() => {
+    const one = await built('volcano');
+    const seen = new Set();
+    const all = new Set();
+    for (const v of [{}, {view: 1}, {story: 1}, {story: 1, view: 1}]) {
+        for (let turn = 0; turn < 1; turn += 0.01) {
+            one.at(turn, v);
+            one.parent.traverse((o) => o.name.startsWith('sign-') && all.add(o.name));
+            one.parent.traverseVisible((o) => o.name.startsWith('sign-') && seen.add(o.name));
+        }
+    }
+    assert.deepEqual([...seen].sort(), ['sign-blast', 'sign-column', 'sign-conduit', 'sign-flow', 'sign-lahar', 'sign-slide']);
+    assert.deepEqual([...all].sort(), [...seen].sort());
     one.scene.dispose();
 });
 

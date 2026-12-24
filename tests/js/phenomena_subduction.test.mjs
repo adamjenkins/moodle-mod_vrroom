@@ -83,15 +83,14 @@ check('C8', 'what comes after what', () => {
     const seen = [];
     for (let turn = 0; turn < 1; turn += 0.002) {
         const s = model.state(turn, start);
-        [['trench', s.path >= 0], ['water', s.water > 0], ['melting', s.melt > 0], ['crust', s.risen >= 1], ['erupts', s.erupting]]
-            .forEach(([id, is]) => is && !seen.includes(id) && seen.push(id));
+        [['trench', s.path >= 0], ['water', s.water > 0], ['melting', s.melt > 0], ['crust', s.risen >= 1], ['erupts', s.erupting],
+            ['inside', s.inside]].forEach(([id, is]) => is && !seen.includes(id) && seen.push(id));
     }
-    assert.deepEqual(seen, ['trench', 'water', 'melting', 'crust', 'erupts']);
-    const at = model.moments(start);
-    seen.reduce((before, id) => {
-        assert.ok(at[id] > before, id);
-        return at[id];
-    }, -1);
+    assert.deepEqual(seen, ['trench', 'water', 'melting', 'crust', 'erupts', 'inside']);
+    for (let speed = 2; speed <= 10; speed++) {
+        const at = model.moments(having({speed}));
+        assert.deepEqual(Object.keys(at).sort((a, b) => at[a] - at[b]), seen);
+    }
 });
 
 check('C9', 'no earthquake too deep, or deep outside the slab', () => {
@@ -118,56 +117,147 @@ check('C10', 'earthquakes between the plates', () => {
     });
 });
 
+/** The story of the earthquake, and the turn in it at so many minutes after the slip began. */
+const QUAKE = having({story: 1});
+const turns = Array.from({length: 1000}, (_, i) => i / 1000);
+
 check('C11', 'the mantle is solid; the melt is drops in the rock over the slab', () => {
-    for (let turn = 0; turn < 1; turn += 0.01) {
-        assert.equal(model.state(turn, start).mantle, 'solid');
-    }
-    model.drops().forEach((d) => {
-        assert.ok(d.z < model.slabTop(d.x) && d.z > model.CRUST, `at ${d.x}, ${d.z}`);
-        assert.ok(d.z >= 60 && d.z <= 110);
+    turns.forEach((turn) => assert.equal(model.state(turn, start).mantle, 'solid'));
+});
+
+check('C12', 'two stories, each with its clock', () => {
+    turns.forEach((turn) => {
+        const [long, quake] = [start, QUAKE].map((v) => model.measure(model.state(turn, v), v));
+        assert.ok([long.locked, long.saved, long.minutes, quake.depth, quake.dip, quake.age].every((x) => x === null));
+        assert.ok([long.depth, long.dip, long.age, quake.saved].every(Number.isFinite));
+        // The years come to a hundred, and only then do the minutes run.
+        assert.equal(quake.minutes !== null, quake.stage > 6);
+        assert.ok(quake.minutes === null ? quake.locked <= 100 : quake.locked === 100);
+        assert.ok(long.stage < 6 && quake.stage >= 6);
     });
+    assert.deepEqual(model.shows(start), ['stage', 'depth', 'dip', 'age']);
+    assert.deepEqual(model.shows(QUAKE), ['stage', 'locked', 'saved', 'minutes']);
+    const s = model.measure(model.state(model.moments(QUAKE).locked, QUAKE), QUAKE);
+    near(s.saved, s.locked * 0.08, 1e-9, 'saved up');
+});
+
+/** How far a point is from the plate's surface, square to it (km). */
+const off = (q) => Math.min(...Array.from({length: 1800}, (_, i) => {
+    const top = model.inSlab(i / 4);
+    return Math.hypot(top.x - q.x, top.z - q.z);
+}));
+
+check('C13', 'the melt is a slanting sheet well off the plate, and water feeds it from 80 to 120 km', () => {
+    const list = model.drops();
+    list.forEach((d) => assert.ok(d.z < model.slabTop(d.x) && d.z > model.CRUST && off(d) >= 20,
+        `${d.x}, ${d.z}: ${off(d)} km off`));
+    const mean = (all, id) => all.reduce((sum, q) => sum + q[id], 0) / all.length;
+    const [shallow, deep] = [list.filter((d) => d.z < 75), list.filter((d) => d.z > 100)];
+    assert.ok(shallow.length > 5 && deep.length > 5 && mean(deep, 'x') > mean(shallow, 'x') + 30);
+    assert.ok(Math.min(...list.map((d) => d.z)) < 38, 'to the foot of the crust');
+    assert.deepEqual(model.WATER, [80, 120]);
+});
+
+check('C14', 'volcanoes erupt now and again, whatever the speed', () => {
+    const after = Array.from({length: 9}, (_, i) => having({speed: 2 + i})).map((v) => {
+        const all = Array.from({length: 8000}, (_, i) => model.state(i / 8000, v));
+        const on = all.map((s) => s.erupting);
+        assert.ok(on.filter((x, i) => x && !on[i - 1]).length >= 2, 'more than once');
+        return (all.find((s) => s.erupting).years - all.find((s) => s.melt > 0).years) / 1e6;
+    });
+    after.forEach((time) => near(time, after[0], 0.01));
+});
+
+check('C15', 'the ground stays changed after the slip', () => {
+    const at = model.moments(QUAKE);
+    const lift = (turn, x) => model.lift(x, model.state(turn, QUAKE));
+    assert.ok(lift(at.locked, 42) < 0 && lift(at.locked, 150) > 0);
+    near(-lift(at.locked, 150) / lift(at.locked, 42), 1 / 3, 0.02);
+    [at.wave, at.after, 0.9999].forEach((turn) => {
+        assert.ok(lift(turn, 42) - lift(at.locked, 42) > 0.8 * model.HEAVE);
+        assert.ok(lift(turn, 150) - lift(at.locked, 150) < -0.8 * model.HEAVE / 3);
+        near(lift(turn, 42), lift(at.after, 42), 1e-9);
+    });
+    // The next hundred years begin where this one ended.
+    near(lift(0, 42), lift(0.99999, 42), 1e-3);
+});
+
+check('C16', 'the tsunami: down first at the near coast, faster seawards', () => {
+    const coast = Array.from({length: 300}, (_, i) => model.wave(model.COAST - 6, i / 10));
+    const [low, high] = [coast.findIndex((h) => h < -0.05), coast.findIndex((h) => h > 0.05)];
+    assert.ok(low >= 0 && high > low, `down at ${low / 10}, up at ${high / 10} minutes`);
+    // Where the top of each half is after 6 and after 9 minutes.
+    const top = (from, to, minutes) => Array.from({length: 2000}, (_, i) => from + (to - from) * i / 1999)
+        .reduce((best, x) => (model.wave(x, minutes) > model.wave(best, minutes) ? x : best));
+    const sea = top(-500, 20, 6) - top(-500, 20, 9);
+    const land = top(60, model.COAST, 9) - top(60, model.COAST, 6);
+    assert.ok(sea > land && land > 0, `${sea} and ${land} km in three minutes`);
+    near(sea * 1000 / 180, Math.sqrt(9.81 * 4440), 25, 'metres a second over the flat sea floor');
+});
+
+check('C17', 'the pace is even, and is what the text says', () => {
+    const YEAR = 3.156e7;
+    [2, 5, 8, 10].forEach((speed) => {
+        const v = having({speed});
+        const pace = (a, b) => (model.state(b, v).years - model.state(a, v).years) * YEAR / ((b - a) / model.rate(v));
+        [[0, 0.1], [0.3, 0.4], [0.8, 0.9]].forEach(([a, b]) => near(pace(a, b) / 1e12, 4, 0.3, `at ${speed} cm a year`));
+        const w = having({speed, story: 1});
+        const [a, b] = [0.1, 0.2].map((turn) => model.measure(model.state(turn, w), w).locked);
+        near((b - a) * YEAR / (0.1 / model.rate(w)) / 1e6, 158, 5);
+        const [c, d] = [0.8, 0.9].map((turn) => model.measure(model.state(turn, w), w).minutes);
+        near((d - c) * 60 / (0.1 / model.rate(w)), 120, 1);
+    });
+});
+
+check('C18', 'earthquakes in the bend near the trench', () => {
+    const list = model.quakes().filter((q) => q.where === 'slab' && q.x < 30);
+    assert.ok(list.length >= 3);
+    list.forEach((q) => assert.ok(q.z <= 50 && q.z > model.slabTop(q.x)));
 });
 
 test('the picture: one scale both ways, the slab where the numbers put it, water and melt over it', async() => {
     const one = await built('subduction');
-    const {nodes} = one.at(model.moments(start).erupts, {});
-    const box = (o) => new one.THREE.Box3().setFromObject(o);
-    const mantle = box(nodes.mantle);
-    const km = (mantle.max.x - mantle.min.x) / 540;
-    const [left, level] = [mantle.min.x + 140 * km, mantle.min.y + 300 * km];
-    // The contact, as drawn: 60 km down at 134 km from the trench.
-    const contact = box(nodes.contact);
-    near((contact.max.x - left) / km, 134, 1.5, 'the end of the contact');
-    near((level - contact.min.y) / km, 60, 1.5, 'how deep it is');
-    const line = nodes.contact.children[0].geometry.attributes.position;
-    for (let i = 0; i < line.count; i += 2) {
-        const [x, z] = [(line.getX(i) + line.getX(i + 1)) / 2, level - (line.getY(i) + line.getY(i + 1)) / 2];
-        near(z / km, model.slabTop(Math.max(0, (x - left) / km)), 0.6, `the contact at ${(x - left) / km} km`);
-    }
-    // The bodies in the rock.
+    const {nodes} = one.scene;
+    const box = (o) => {
+        const all = new one.THREE.Box3();
+        o.traverseVisible((q) => q.isMesh && !q.isInstancedMesh && all.expandByObject(q, true));
+        return all;
+    };
     const matrix = new one.THREE.Matrix4();
+    [[0.0031, -140, 400, 300], [0.0085, -45, 162, 72]].forEach(([km, first, last, foot], view) => {
+        const quake = {story: 1, view};
+        const at = model.moments(having(quake));
+        one.at(at.locked, quake);
+        const mantle = ['mantle', 'oceanplate', 'overplate'].reduce((all, id) => all.union(box(nodes[id])), new one.THREE.Box3());
+        near((mantle.max.x - mantle.min.x) / km, last - first, 1, 'how wide');
+        const [left, level] = [mantle.min.x - first * km, mantle.min.y + foot * km];
+        const contact = box(nodes.contact);
+        near((contact.max.x - left) / km, 134, 1.5, 'the end of the contact');
+        near((level - contact.min.y) / km, 60, 1.5, 'how deep it is');
+        // The ground: up at the edge and down at the coast in the slip, and so it stays.
+        const height = (turn, x) => {
+            one.at(turn, quake);
+            const top = nodes.overplate.children[view].children[2].geometry.attributes.position;
+            return top.getY(Array.from({length: top.count / 2}, (_, i) => i * 2).reduce((best, i) =>
+                (Math.abs(top.getX(i) - left - x * km) < Math.abs(top.getX(best) - left - x * km) ? i : best))) / km;
+        };
+        near(height(at.after, 42) - height(at.locked, 42), 3, 0.5, 'the edge');
+        near(height(at.after, 150) - height(at.locked, 150), -1, 0.2, 'the coast');
+    });
+    const at = model.moments(start);
+    const km = 0.0031;
+    one.at(at.erupts, {});
     const places = (made) => Array.from({length: made.count}, (_, i) => {
         made.getMatrixAt(i, matrix);
         const e = matrix.elements;
-        return {size: Math.hypot(e[0], e[1]), x: (e[12] - left) / km, z: (level - e[13]) / km};
+        return {size: Math.hypot(e[0], e[1]), x: e[12] / km + 130, z: (1.12 - e[13]) / km};
     }).filter((q) => q.size > 0);
-    [nodes.water, nodes.melt].forEach((node) => {
-        const list = places(node.children[0]);
-        assert.ok(list.length > 20);
-        list.forEach((q) => assert.ok(q.z < model.slabTop(q.x) && q.z > 30, `${q.x}, ${q.z}: over the slab, under the crust`));
-    });
-    near(places(nodes.magma.children[0]).reduce((sum, q, _, all) => sum + q.x / all.length, 0), model.VOLCANO, 4, 'the magma');
-    // Dragged down while it is locked; in the earthquake the edge springs up and the coast drops.
-    const height = (turn, x) => {
-        one.at(turn, {});
-        const top = nodes.overplate.children[2].geometry.attributes.position;
-        const near2 = Array.from({length: top.count / 2}, (_, i) => i * 2)
-            .reduce((best, i) => (Math.abs(top.getX(i) - left - x * km) < Math.abs(top.getX(best) - left - x * km) ? i : best));
-        return top.getY(near2);
-    };
-    const at = model.moments(start);
-    assert.ok(height(at.locked, 32) < height(0, 32) && height(at.slips, 32) > height(0, 32));
-    assert.ok(height(at.locked, 120) > height(0, 120) && height(at.slips, 120) < height(0, 120));
+    const water = places(nodes.water.children[0].children[0]);
+    assert.ok(water.length > 20);
+    water.forEach((q) => assert.ok(q.z < model.slabTop(q.x) + 0.5 && q.z > 60, `water at ${q.x}, ${q.z}`));
+    const melt = places(nodes.melt.children[0].children[0]);
+    assert.ok(melt.length > 40);
+    melt.forEach((q) => assert.ok(off(q) >= 19.9, `melt ${off(q)} km off the plate`));
     one.scene.dispose();
 });
 
@@ -179,7 +269,7 @@ test('a moment is the same after the room has rounded it (exhibit.js SIM_ROUND: 
     };
     const all = model.PARAMS.flatMap((p) => Array.from({length: Math.round((p.max - p.min) / p.step) + 1}, (_, n) =>
         Object.assign({}, start, {[p.id]: p.min + n * p.step})));
-    for (const v of all) {
+    for (const v of [...all, ...all.map((v) => Object.assign({}, v, {story: 1}))]) {
         for (const [id, at] of Object.entries(model.moments(v))) {
             const now = said(v, at);
             for (const near of [-2e-6, -1e-6, 0, 1e-6, 2e-6].map((d) => Math.round((at + d) * 1e6) / 1e6).filter((x) => x >= 0)) {
