@@ -283,7 +283,7 @@ Safari; the exhibits are plain test models.
 - **The room's ambient sound ducks** to half while someone you can hear is speaking, so voices come through over
   rain or a busy café; it comes back gently after. Voices you muted, or that a group or one-to-one talk keeps from
   you, don't duck it.
-- Person menu (owner, 2026-12-05): `runtime/builtin/amd/src/live/people.js` (the state: `createPeople()`,
+- Person menu (2026-12-05): `runtime/builtin/amd/src/live/people.js` (the state: `createPeople()`,
   `actionsFor()`, `mutedMarkFor()`, `acceptMessage()` (burst 3, then 1/s), `acceptModerate()` (only from a roster
   `moderate`, never against another moderator except mute/unmute with `teachermute`; a moderator's self-unmute),
   one-to-one talks (`invite()`, `answer()`, `acceptTalk()`, `INVITE_MS` 60 s), group talks (`setGroup()`,
@@ -306,7 +306,7 @@ Safari; the exhibits are plain test models.
   `messageurl` (`room_manager::messaging()`) (vrroomruntime_builtin 2026120500). Tests: `live_people.test.mjs` (the
   4-way hearing matrix as one test), `follow.test.mjs`, `live_codec.test.mjs`, `reports_test.php`,
   `room_manager_test.php` (remove, messaging, user_of_peer), privacy `test_reports`.
-- Poking (VR avatar, owner 2026-12-05): `runtime/builtin/amd/src/poke.js` (`createPoke()`, `isRepeat()`,
+- Poking (VR avatar, 2026-12-05): `runtime/builtin/amd/src/poke.js` (`createPoke()`, `isRepeat()`,
   `pokeCounter()`, `shouldPlayPoke()`), created by the viewer only when `config.allowpoke` is on. A click on a seated
   peer (`avatars-lazy` `pokeTarget(ray)`: a mesh hit, or within `POKE_REACH` 0.22 m of the head-to-seat line) pokes it;
   on a scripted character the first click talks and a repeat within `REPEAT_MS` 1000 ms while its bubble is open pokes
@@ -315,10 +315,10 @@ Safari; the exhibits are plain test models.
   `pokeFrame()` capped with tanh). Sent as the own state's `pk` (`{p, at, d, s, n, b}`, the target's own frame) at most
   every 250 ms and played once by each peer; the fifth poke within 3 s shows `.vrroom-poke-bubble` with one of
   `poke_1`..`poke_10`, never the same twice running. Tests: `tests/js/poke.test.mjs`.
-- The cape (VR avatar, owner 2026-12-05): `avatarmodel` `CAPE`, `setFlyMode(mode)` ('fly', 'noclip' or ''), a verlet
+- The cape (VR avatar, 2026-12-05): `avatarmodel` `CAPE`, `setFlyMode(mode)` ('fly', 'noclip' or ''), a verlet
   cloth of 10 × 9 cells hung from a collar and two clasps, with drag, gravity and a speed-scaled flutter, kept outside
   the trunk and arms; selfview passes `controls.getMovement()`, peers' `fm`. Tests: `tests/js/flycape.test.mjs`.
-- Marks over a person's head (VR avatar, for VRRoom's people features, owner 2026-12-05): `avatarmodel`
+- Marks over a person's head (VR avatar, for VRRoom's people features, 2026-12-05): `avatarmodel`
   `setMutedMark(null | 'mine' | 'everyone')` (a crossed-out speaker on a grey or dark red disc), `setTalkMark(on)` (two
   speech bubbles: a one-to-one talk) and `setGroupMark('#rrggbb' | null)` (a ring in the group's colour), `MARKS`,
   `markColour()`. Sprites side by side as the viewer sees them, just above the name tag, growing with the distance
@@ -328,7 +328,7 @@ Safari; the exhibits are plain test models.
   `setGroupMark(peerid, colour)` are kept for an avatar built later; selfview polls `env.mutedMark()`,
   `env.talkMark()`, `env.groupMark()`. `peerAt(ray)`: the person a ray hits, standing or seated (`pokeTarget()` is
   seated only). Tests: `tests/js/marks.test.mjs`.
-- The ghost (VR avatar, owner 2026-12-05): in 'noclip' each mesh gets a see-through copy of its material at
+- The ghost (VR avatar, 2026-12-05): in 'noclip' each mesh gets a see-through copy of its material at
   `ghostopacity` (`GHOST`, `ghostOpacity()`: the site's percentage, clamped 30-90) after a depth-only pass (none for
   parts already see-through), restored on landing and on dispose; peers' and the own avatar take `ghostopacity` from
   the config.
@@ -442,7 +442,7 @@ Safari; the exhibits are plain test models.
   (`editor_manager::check_rooms()`); a library exhibit a world names is copied in as the editor does.
 
 ### Changed
-- Moving split (owner, 2026-12-05): columns `allowrun`, `allownoclip`, `allowpoke` (version 2026120501; the upgrade sets
+- Moving split (2026-12-05): columns `allowrun`, `allownoclip`, `allowpoke` (version 2026120501; the upgrade sets
   `allownoclip = allowfly`, the others 1; backup and restore carry them, `movement::clean_restored()` fills them for older
   backups). Settings Running, Flying (walls stop the flier) and Flying through walls (off by default with an exit or a
   time limit, `movement::graph_reasons()`); walking is always allowed. `movement::allowed()` (replaces `most()`) lists
@@ -454,19 +454,19 @@ Safari; the exhibits are plain test models.
   `setPoke()`; `encode()` drops pk, then the last exhibit record, before a whole oversize state. Tests:
   `movement_test` (`allowed`, `clean_restored`), `upgrade_test`, `template_choice_test::test_new_form_moving_defaults`,
   `instance_manager_test`, `backup_restore_test`, `pace.test.mjs`, `live_codec.test.mjs`.
-- Site setting `mod_vrroom/ghostopacity` (30-90 %, default 50; owner, 2026-12-05): how solid an avatar flying through walls
+- Site setting `mod_vrroom/ghostopacity` (30-90 %, default 50; 2026-12-05): how solid an avatar flying through walls
   looks; launch config `ghostopacity`, passed to the avatar layer (VR avatar's ghost).
 - Room editor layout (G3, 1db99cb): `editor_app` `fitToolbar()` keeps the toolbar on one row, putting the photo-only
   editor's extra Add buttons in its More menu (`vrroom-editor-compact`) when the buttons would wrap (measured, not a
   breakpoint); `editor_view` `setPhotoMode()` sets `vrroom-editor-photoroom` on the editor root, and in a photo room the
   inspector is a full-width panel under the photo with its fields in a grid (`styles.css`). Screenshots before and after
-  at 1440 and 390 px in dev-docs `editor-layout-2026-12-05/`.
+  at 1440 and 390 px were compared.
 - The room editor's `info.requirements` kind `reachable` (`reachableOf()`): the rooms reachable by portals from the first
   room, "N of M reachable from the start", met when all are; the event item carries `total`. Node test
   `editor_reachable.test.mjs`.
 - Moodle 5.3 only: `requires` 2026100500 (the v5.3.0 tag), `supported` [503, 503] for mod_vrroom and every bundled
   sub-plugin; README.
-- Limits (owner's rule: keep a range only where the code breaks, with the reason at its declaration; the rest are
+- Limits (a range is kept only where the code breaks, with the reason at its declaration; the rest are
   warnings). `package_reader`: size above 0 and at most 20 m (a cut plane reaches 2 x size; the live state carries its
   offset to 40 m), warned under 0.02; `time.loop` above 0 and at most 3600 s (codec phase), warned under 0.1;
   `time.speeds` each above 0 and at most 16 (codec rate), warned above 8 of them; `cut.planes` any number, warned above
@@ -711,14 +711,14 @@ Version 2026112905 (2026112903 and 2026112904 were release candidates on the tes
 - Characters on a seat (ca346aa, `characters.js` `eyeOf`, `placeOf().floor`): the eyes SEATED_EYE (0.8 m) above the
   seat, as a seated visitor's (`seats.js`), not 1.25 m; the feet on the seat's floor (its approach's height); the click
   zone, the walker's post and the bubble follow. Node `characterseat.test.mjs`.
-- One person a seat (7baa9a2, owner 2026-11-29): `seats.js` `takenSeats`/`occupantOf`: a seat a character sits on is
+- One person a seat (7baa9a2, 2026-11-29): `seats.js` `takenSeats`/`occupantOf`: a seat a character sits on is
   taken as a peer's is (click, select, walk-to arrival, `sitOn`), refused with the character's name (`seattakenby`);
   `characters.js`: a second character meant for a taken seat, or one whose seat a visitor holds at load, stands beside
   it (`besideSeat`); `seats()`; standing up, arriving and the opening view keep clear of characters; the editor notes a
   person on a seat another takes (`editorcharacterseattaken`). Node `seatoccupancy.test.mjs`.
 - See yourself (0d6b12a, `selfview.js`, `seats.js` `seatOf().floor`): the own seated avatar is given the floor under the
   seat (its approach's height) in `setGround()` and `sit()`, not null; the avatar kept a ground estimate from an
-  earlier, higher seat and planted the feet above the hips (owner, 2026-11-29). Node `selfviewseat.test.mjs`. With VR
+  earlier, higher seat and planted the feet above the hips (2026-11-29). Node `selfviewseat.test.mjs`. With VR
   Avatar's guard (eeb8804): `sit()` resets the ground estimate, the seated floor is never above the seat, and a seated
   foot is never above its knee or hip.
 - Two-place seats (e246022, `seats.js` `placeOn`): the places sharing a seat's node (home kitchen window seat, café and
@@ -733,7 +733,8 @@ Version 2026112905 (2026112903 and 2026112904 were release candidates on the tes
 - The screen face (VR Avatar, 5fcfa71, `avatarmodel`, `avatarface`, `avatarhair`): an appearance without a face key is
   `drawn`; `plate` is a rounded screen of lit coloured glass (the accent when green, teal, cyan, blue, indigo or purple,
   else teal) in a grey frame in front of the face, with no nose or facial hair on it; the plain look's visor band is
-  pale glass. The first screen face read as blackface (owner, 2026-11-29).
+  pale glass. It replaces the first screen face, whose look could
+  offend.
 
 - Rooms (`environments/builtin`, VR EnvRooms, d166afa): post office, café bar and two-storey gallery on walk floors
   without the cut-back's notches; gated on 97cef71's walker (routes post office 0/262, café bar 0/290, gallery 0/244;
@@ -905,7 +906,7 @@ Version 2026112905 (2026112903 and 2026112904 were release candidates on the tes
 
 ### Fixed
 
-- Cats running into each other (owner's report 2026-11-29): `creaturechase.passStep()` replaces the wait-for-the-one-
+- Cats running into each other (2026-11-29): `creaturechase.passStep()` replaces the wait-for-the-one-
   ahead rule (both waited, then walked through each other): single file behind one going the same way, a step to the
   own right (then left) for one met head-on or standing in the way, and where there is no room (`nav.freeAt()`) the
   one that gives way (`givesWay()`: calm to fleeing, then the higher index) backs off while the other follows; no step
@@ -947,7 +948,7 @@ Version 2026112905 (2026112903 and 2026112904 were release candidates on the tes
 
 ### Removed
 
-- `ambient.mp3` and the manifest key `ambient` from all eleven built-in rooms (owner, 2026-11-27).
+- `ambient.mp3` and the manifest key `ambient` from all eleven built-in rooms (2026-11-27).
 
 ## [0.2.0] - 2026-11-27
 

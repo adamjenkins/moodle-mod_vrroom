@@ -48,8 +48,8 @@ and rules can do more; walls can be painted. The upgrade changes the database an
 - **Unused files** of an activity are deleted by a daily task once nothing has used them for 30 days, no longer by a save.
 - **Timers and meters.** The editor refuses a meter that loses more than 1000 a second, and a timer that starts again more
   than once a second. An activity you restore or copy keeps the ones it has.
-- **Restoring an activity** leaves out a room or exhibit package only when its description is too large to be read here, its
-  3D model file is damaged, or the disk has no room to unpack it. The restore log then names the package.
+- **Restoring an activity** now also leaves out a room or exhibit package when its description is too large to be read here,
+  its 3D model file is damaged, or the disk has no room to unpack it. The restore log then names the package.
 - **Live rooms say what is kept.** The notice before joining now names it: which live room a student was in and when, what
   they did for the tasks and the place where they left off. Voice, pictures and movements are not recorded.
 
