@@ -425,7 +425,8 @@ The model:
 - If it has them, these are used too: the animations `talk`, `hello` (a greeting, also for waving) and `sit`; the bones `jaw`
   (opens while it speaks, by turning about x), `eyel` and `eyer` (blink, by getting flatter in y).
 - The glTF scene's `extras` may say more: `{"vrroom": {"pace": 0.9, "jaw": 0.4, "seat": 0.45, "follow": [["tail1", "tail2"]]}}`.
-  `pace` is how fast `walk` goes in metres a second, `jaw` how far the jaw opens in radians, `seat` how high the seat is in the
+  `pace` is how fast `walk` goes in metres a second; a person of that look goes a round at it (0.3 to 1.6),
+  `jaw` how far the jaw opens in radians, `seat` how high the seat is in the
   animation `sit`, and `follow` lists chains of bones that swing a little late, such as a tail or ears.
 
 VR room turns the head to whoever it talks to, blinks, moves the jaw with the voice and walks it along its round. Where a

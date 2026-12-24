@@ -151,6 +151,16 @@ const SEAT_HEIGHT = 0.45;
 export const BODY = 0.3;
 /** @var {number} Walking pace (m/s) of a patrolling character. */
 export const WALK = 1.1;
+/** @var {number[]} The slowest and fastest (m/s) a figure goes its round at its own pace. */
+const OWN_PACE = [0.3, 1.6];
+
+/**
+ * How fast somebody goes a round: a figure at the pace its own steps are made for, everybody else at WALK.
+ *
+ * @param {Object} person {avatar (figure.js: its pace)}
+ * @returns {number} m/s
+ */
+const paceOf = ({avatar}) => (avatar && avatar.pace > 0 ? Math.min(OWN_PACE[1], Math.max(OWN_PACE[0], avatar.pace)) : WALK);
 /** @var {number} How near (m) a person ahead must be for a patrolling character to wait. */
 const YIELD = 0.8;
 /** @var {number} Seconds a patrolling character waits for a person in its way before stepping aside. */
@@ -1712,7 +1722,7 @@ export const createCharacters = (THREE, env) => {
             const walks = !q.scripted && (way ? !!way.walks : !!q.patrol && q.patrol.state === STATES.walking);
             const yaw = q.facing * Math.PI / 180;
             q.mover = {person: q, order: way ? -1 : i, x: q.at[0], y: q.at[1], z: q.at[2],
-                vx: walks ? Math.sin(yaw) * WALK : 0, vz: walks ? Math.cos(yaw) * WALK : 0};
+                vx: walks ? Math.sin(yaw) * paceOf(q) : 0, vz: walks ? Math.cos(yaw) * paceOf(q) : 0};
             // Somebody who sits is no farther in the way than their chair, which the paths go round.
             if (!q.seated && inWay(q)) {
                 movers.push(q.mover);
@@ -1801,7 +1811,7 @@ export const createCharacters = (THREE, env) => {
             return '';
         }
         const way = yaw * Math.PI / 180;
-        Object.assign(person.mover, {vx: Math.sin(way) * WALK, vz: Math.cos(way) * WALK});
+        Object.assign(person.mover, {vx: Math.sin(way) * paceOf(person), vz: Math.cos(way) * paceOf(person)});
         if (givesWay(person.mover, movers)) {
             return 'person';
         }
@@ -1876,7 +1886,7 @@ export const createCharacters = (THREE, env) => {
             t.passes = nowms + PATIENCE * 1000;
         }
         t.blocked = 0;
-        const moved = walkAlong(t.path, person.at, WALK * dt);
+        const moved = walkAlong(t.path, person.at, paceOf(person) * dt);
         person.at = moved.at;
         if (moved.heading !== null) {
             person.facing = moved.heading * 180 / Math.PI;

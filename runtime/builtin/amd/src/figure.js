@@ -360,6 +360,7 @@ const createBody = (THREE, gltf, def, seed) => {
     return {
         root: root,
         seat: Number(about.seat) || 0,
+        pace: Number(about.pace) || 0,
         has: (name) => actions.has(name),
         length: (name) => (actions.has(name) ? actions.get(name).getClip().duration : 0),
         play(name, speed, isStill) {
@@ -586,6 +587,10 @@ export const createFigure = (THREE, def, options) => {
     const avatar = {
         group: group,
         eyes: def.eye,
+        /** How fast its "walk" goes (m/s); 0 before its model has come, or when that does not say. */
+        get pace() {
+            return body ? body.pace : 0;
+        },
         dispose() {
             if (gone) {
                 return;

@@ -365,6 +365,45 @@ test('a room\'s person: a figure posed at its own height, beside a seat it canno
     assert.equal(made.length, 2);
 });
 
+test('a figure walks its round at its own pace, bounded, and an avatar as before; its steps go with the way it makes', async() => {
+    THREE.GLTFLoader.prototype.loadAsync = loader.loadAsync;
+    const paced = {'/slow.glb': 0.42, '/stiller.glb': 0.05, '/fast.glb': 3};
+    const walked = async(url) => {
+        let actors = null;
+        const lent = {loadAsync: async(from) => {
+            const gltf = await loader.loadAsync(from);
+            gltf.scene.userData.vrroom.pace = paced[from];
+            return gltf;
+        }};
+        THREE.GLTFLoader.prototype.loadAsync = lent.loadAsync;
+        const characters = createCharacters(THREE, {camera: new THREE.PerspectiveCamera(), canvas: element(), stage: element(),
+            position: () => [20, 0, 20], announce: noop, record: noop, isXr: () => false, onPosts: noop, findPath: () => null,
+            drives: () => true, people: () => [], publish: (list) => {
+                actors = list;
+            }, loadModel: () => Promise.resolve({...lib, createAvatar: plain})});
+        characters.setRoom(new THREE.Group(), {id: 'r', characters: [{id: 'fox', name: 'Fox', look: url ? {figure: 'barker'} : {},
+            place: {position: [0, 0, 0]}, routine: {kind: 'patrol', points: [[0, 0, 0], [40, 0, 0]], pause: 1}}],
+        environment: {figures: [{...BARKER, url: url}]}});
+        for (let i = 0; i < 8; i++) {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+        let now = 0;
+        const go = (seconds) => {
+            for (let i = 0; i < seconds * 10; i++) {
+                characters.update(0.1, now += 100);
+            }
+            return actors[0][1];
+        };
+        const from = go(4);
+        return (go(5) - from) / 5;
+    };
+    near(await walked('/slow.glb'), 0.42, 0.02);
+    near(await walked('/stiller.glb'), 0.3, 0.02);
+    near(await walked('/fast.glb'), 1.6, 0.05);
+    near(await walked(''), 1.1, 0.05);
+    THREE.GLTFLoader.prototype.loadAsync = loader.loadAsync;
+});
+
 test('a line in a cut scene stands over the head of the one who says it, however small or tall they are', async() => {
     const topOf = async(def, id) => {
         const made = [];
