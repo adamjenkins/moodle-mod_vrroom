@@ -1,0 +1,23 @@
+{
+  "size": [2, 1.4, 0.9],
+  "params": [
+    {"id": "length", "min": 2.54, "max": 3.2, "step": 0.01, "default": 3.2, "unit": "µm"},
+    {"id": "calcium", "min": 0, "max": 1, "step": 1, "default": 1, "unit": "", "names": 2},
+    {"id": "atp", "min": 0, "max": 1, "step": 1, "default": 1, "unit": "", "names": 2}
+  ],
+  "outputs": [
+    {"id": "sarcomere", "unit": "µm"},
+    {"id": "aband", "unit": "µm"},
+    {"id": "iband", "unit": "µm"},
+    {"id": "hzone", "unit": "µm"},
+    {"id": "overlap", "unit": "µm"},
+    {"id": "withheads", "unit": "µm"},
+    {"id": "calcium", "unit": "", "names": 2},
+    {"id": "atp", "unit": "", "names": 2},
+    {"id": "head", "unit": "", "names": 6},
+    {"id": "attached", "unit": "%"}
+  ],
+  "moments": ["rest", "calcium", "attach", "stroke", "release", "recocked", "long", "best", "closed", "rigor", "relaxed"],
+  "layers": [],
+  "parts": []
+}

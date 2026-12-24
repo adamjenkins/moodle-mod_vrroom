@@ -1,0 +1,20 @@
+{
+  "size": [1.4, 1.8, 0.8],
+  "params": [
+    {"id": "adh", "min": 0, "max": 1, "step": 0.25, "default": 1, "unit": ""}
+  ],
+  "outputs": [
+    {"id": "part", "unit": "", "names": 7},
+    {"id": "osmolarity", "unit": "mOsm"},
+    {"id": "around", "unit": "mOsm"},
+    {"id": "water", "unit": "", "names": 2},
+    {"id": "salt", "unit": "", "names": 2},
+    {"id": "left", "unit": "%"},
+    {"id": "urine", "unit": "mOsm"},
+    {"id": "volume", "unit": "L"},
+    {"id": "blood", "unit": "", "names": 7}
+  ],
+  "moments": ["filtration", "pct", "down", "hairpin", "up", "macula", "connecting", "duct", "urine", "vasa"],
+  "layers": [],
+  "parts": []
+}
