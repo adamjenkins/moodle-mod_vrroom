@@ -295,8 +295,8 @@ Safari; the exhibits are plain test models.
   every preference `vrroom_user_preferences()` declares and the glb file type; other plugins' rows stay);
   `tests/js/xrinput_cast.test.mjs` (each frame the controller rays test the pick targets and not the room model, which
   select tests once; the fix was 82db494).
-- Fob watch (owner, 2026-12-04: "If the avatar is wearing the coat tails costume, swap out the mobile phone for a
-  pocket watch"): with the `tailcoat` outfit (avatarmodel `WATCH_OUTFIT`) the `phone` fidget, in the same slot from the
+- Fob watch (2026-12-04: no mobile phone with clothes of a time without one): with the `tailcoat` outfit (avatarmodel
+  `WATCH_OUTFIT`) the `phone` fidget, in the same slot from the
   same seed, runs avatarmotion `watchCheck()` (`fidgetFrame()` body `prop: 'watch'`, frame `watch`): the right hand to
   the waistcoat pocket at the waist, the watch up in the palm at chest height (`WATCH_VIEW`, higher than the phone), the
   head bowed, one tilt and no scrolling, back in the pocket by 4.1 s of the 6.4. The watch (`makeWatch()`: a brass case,
@@ -514,8 +514,8 @@ Safari; the exhibits are plain test models.
     Macarena now takes the wrist round in front of the face to the far hip (and over the shoulder to the nape),
     through a new optional via point per beat in `beatHands()`. The letters' M and C elbows point out, not up.
     The Charleston's swung arms keep the hanging arm's elbow side.
-- Distant scenery (owner, 2026-12-05: the sky "at the back of the room ... just plain flat color", and "the city on the
-  far side of the canyon disappears. And, if you turn at the right angle, you can see it"): the camera's far plane was
+- Distant scenery (2026-12-05: the sky behind the room was one flat colour, and far things came and went as one turned):
+  the camera's far plane was
   fixed at 300 m (viewer) and 500 m (room editor), so whatever lay farther was cut away, leaving the scene's sky colour:
   the far side of the SIST courtyard's 250 m sky dome showed as a flat pale dome or polygon, and the Cliffside Meeting
   Room's city across the chasm (up to about 980 m from the balcony) vanished except at the edge of the view, where its
@@ -559,8 +559,8 @@ Safari; the exhibits are plain test models.
 Version 2026120200 (the bundled `vrroomruntime_builtin` 0.2.5 too; the other sub-plugins are unchanged).
 
 ### Removed
-- Avatar tattoos, completely (owner, 2026-12-02, after consulting on cultural grounds: "let's lose the tattoos from VR
-  avatar completely"): the `avatartattoo` module of the built-in viewer is gone, with both its sets (the general
+- Avatar tattoos, completely (2026-12-02, on cultural grounds): the `avatartattoo` module of the built-in viewer is
+  gone, with both its sets (the general
   designs and the traditional cultural ones). The appearance keys `tattoo1` to `tattoo4` (with their `at`, `size` and
   `ink`) are no longer allowed, so `cleanAppearance()` drops them like any unknown key: a saved look, or one sent by an
   older client in a live room, that names them is drawn without them, with no error.
@@ -573,16 +573,15 @@ Version 2026120200 (the bundled `vrroomruntime_builtin` 0.2.5 too; the other sub
   valley with tents, a campfire, a kitchen shelter, a ranger's hut, a first-aid gazebo and a jetty, a footbridge and a
   ford across the river, and a track up the hill to a lookout; 13 stations and four role-play pairs (camp briefing,
   ranger, first aid, cooking). Its name, floors and role cards are in `lang/en/vrroom.php`.
-- A package (`.vrpack`) carries whatever licence its maker chooses (owner, 2026-12-02: "It's going to be all rights
-  reserved"; "This is a serious mistake"; "It's my own personal preference to respect the freedoms of people who are
-  running the software"; "even if the user just says, I don't feel like setting a license right now, that's
-  allowed"). `package_reader::LICENCES` (`CC0-1.0`, `CC-BY-4.0`, `CC-BY-SA-4.0`, the only licences accepted since the
+- A package (`.vrpack`) carries whatever licence its maker chooses (2026-12-02: all rights reserved, a free licence or
+  none stated; the choice is the maker's). `package_reader::LICENCES` (`CC0-1.0`, `CC-BY-4.0`, `CC-BY-SA-4.0`, the only
+  licences accepted since the
   package format was added) is gone: package.json's `licence` is optional (missing, null or '' means none stated) or
   any plain text of up to 100 characters (`environment_registry::valid_package_licence()`), kept and shown as
   written, never mapped to another licence (the reader used to default the room's licence to `CC-BY-4.0`). `LICENSE`
   is required only when a licence is stated. No feature depends on the licence.
-- Package licences are Moodle licences (owner, 2026-12-02: "Moodle itself has built-in licensing managers ... That's
-  what we should be using for it"). New `local\packages\licences` over core's `license_manager`: the upload forms
+- Package licences are Moodle licences (2026-12-02: Moodle has licences of its own, and a plugin uses them). New
+  `local\packages\licences` over core's `license_manager`: the upload forms
   (`form\package_upload`, the room editor's; `form\library_upload`; `package_form::add_field()`, the templates'
   settings) offer "As the package states" and the site's active licences; `package_store::upload()` takes the choice
   and keeps the site licence it resolves to (an active choice; else the core licence the statement names,
@@ -601,9 +600,8 @@ Version 2026120200 (the bundled `vrroomruntime_builtin` 0.2.5 too; the other sub
   package's licence (`package_store::licence_label()`).
 
 ### Removed
-- Every limit on what a maker puts in a package that was not about safety or reading the files (owner, 2026-12-02:
-  "if I want to build a 300 megabyte file, why the hell would you stop me ... Triangle limit, same deal ... Who asked
-  you to butt in like this? Stop it. Stop it all"):
+- Every limit on what a maker puts in a package that was not about safety or reading the files (2026-12-02: how large a
+  room is, is the maker's choice):
   - Sizes: `package_limits::HARD` and `get()` are gone, with the setting `mod_vrroom/packagemaxsize` (and its lang
     strings): no limit on the `.vrpack`, the unpacked total, the number of files or any one file, and
     `environment_registry::MAX_MODEL_BYTES`, `MAX_WALK_BYTES` and `MAX_EXTRA_BYTES` are gone. The upload forms pass
@@ -643,7 +641,7 @@ Version 2026120200 (the bundled `vrroomruntime_builtin` 0.2.5 too; the other sub
 
 ## [0.2.4] - 2026-12-01
 
-Version 2026120100. The code of 0.2.3, marked beta (owner, 2026-12-01: "for all 6, let's switch them to beta").
+Version 2026120100. The code of 0.2.3, marked beta (2026-12-01, with the five other plugins of the suite).
 
 ### Changed
 - Maturity BETA (was ALPHA) in `version.php` and in the bundled sub-plugins' `version.php`, each at version 2026120100:

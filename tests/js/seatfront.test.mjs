@@ -14,10 +14,9 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * Sitting down from the front of a chair (owner, 2026-12-15: "When a person is sitting on a chair, they should sit down
- * from the front of the chair, not from the back." ... "if there's something blocking the front of the chair, then they
- * can come in from the side" ... "this is visible in the click in the room, because you can see the traced out line of
- * the path"). In the SIST courtyard 36 of 48 seats declare their standing point 0.63 m behind the seat; a click walked
+ * Sitting down from the front of a chair (2026-12-15: from the front, and from the side when something blocks the
+ * front; in the click walk the dotted line of the path shows it). In the SIST courtyard 36 of 48 seats declare their
+ * standing point 0.63 m behind the seat; a click walked
  * there (the dotted line round the back) and rode into the seat over the backrest. Every way into a seat (the walk's
  * goal, the ride from near by, a flier's ride) and out of it ends in front of the seat or beside it, never behind, and
  * no straight stretch of it passes through the chair or its table.

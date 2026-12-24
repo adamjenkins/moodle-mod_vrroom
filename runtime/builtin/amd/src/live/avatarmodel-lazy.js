@@ -183,14 +183,14 @@ export const SKIN_TONES = Object.freeze({
 });
 
 /**
- * A skin of the person's own colour, "#rrggbb" in lower case (local_vravatar's "Custom colour"; the owner, 2026-12-22:
- * "if I want to have purple skin, I should be able to have purple skin").
+ * A skin of the person's own colour, "#rrggbb" in lower case (local_vravatar's "Custom colour"; 2026-12-22: any colour,
+ * purple too).
  */
 export const CUSTOM_SKIN = /^#[0-9a-f]{6}$/;
 
 /**
- * The colours of an appearance that may be any colour ("#rrggbb", as a custom skin; the owner, 2026-12-22, on the hair:
- * "should be able to have any color. Why would we limit it?"). The metal of the jewellery is not one: it is a finish.
+ * The colours of an appearance that may be any colour ("#rrggbb", as a custom skin; 2026-12-22: nothing speaks for a
+ * limit). The metal of the jewellery is not one: it is a finish.
  */
 export const COLOUR_KEYS = Object.freeze(['skin', 'color', 'accent', 'haircolor', 'beardcolor', 'browcolor', 'eyecolor', 'lips',
     'handcolor', 'eyewearcolor', 'fabric']);
@@ -652,9 +652,9 @@ export const flightLean = (vx, vz, yaw) => {
 export const TRAVEL = Object.freeze({from: 2, full: 3, most: 70 * Math.PI / 180, back: 110 * Math.PI / 180, ease: 0.2});
 
 /**
- * Facing the way walked in the follow view (owner, 2026-12-15: "In follow views, when walking, the avatar needs to walk
- * in the direction that he's walking. ... And only when it stops does it turn to face the direction that the camera is
- * pointed in."; setFaceTravel()): at any speed over start (m/s) the body turns to the way of travel, strafing, on a
+ * Facing the way walked in the follow view (2026-12-15: the body walks the way it goes, and turns to where the camera
+ * points only once it stands; setFaceTravel()): at any speed over start (m/s) the body turns to the way of travel,
+ * strafing, on a
  * diagonal or backwards (it turns round and walks towards the camera), at most rate (radians/s: 90° in about 0.2 s)
  * easing in over ease (s); under stop it is standing, and after settle (s: a quick stop and start does not wobble) it
  * turns back to the look the same way. The head leads towards the look by at most lead (radians); the speed is the
@@ -1117,8 +1117,8 @@ export const torsoFront = (appearance) => {
 export const parseAppearance = (text) => (typeof text === 'string' ? cleanAppearance(text) : null);
 
 /**
- * A person's appearance in the costume of the room role they hold (owner, 2026-12-22: "if your role is to be the
- * security guard, then suddenly you're wearing the security guard's outfit"): their own design with its outfit
+ * A person's appearance in the costume of the room role they hold (2026-12-22: whoever takes the role of the security
+ * guard wears the guard's clothes): their own design with its outfit
  * replaced, so the face, hair, skin, body and the rest stay theirs; a hat the costume brings (COSTUME_HATS) only when
  * nothing is on their head. A person with no design of their own wears it on the default design (today's look has no
  * clothes to change). No costume (an empty or bad id): their own appearance, unchanged. Their saved design is never
@@ -1996,8 +1996,8 @@ const roundRect = (ctx, x, y, w, h, r) => {
 };
 
 /**
- * The marks over a person's head, just above the name tag (VRRoom's people features, owner 2026-12-05: "obvious that
- * that person is muted"): muted (a crossed-out speaker; on a grey disc when I muted them, which only I see, on a dark
+ * The marks over a person's head, just above the name tag (VRRoom's people features, 2026-12-05: one sees at once who
+ * is muted): muted (a crossed-out speaker; on a grey disc when I muted them, which only I see, on a dark
  * red one when a teacher muted them for everyone; a microphone its owner switched off has none, the name tag's dot
  * shows that), in a one-to-one talk (two speech bubbles on a blue disc) and in a group talk (a ring in the group's
  * colour). Each is size m across, side by side gap m apart, lift m over the tag; further than near m away they grow
@@ -2651,8 +2651,8 @@ const makeWatch = (THREE, geometries, materials) => {
 };
 
 /**
- * The cape of the fly modes (owner, 2026-12-05: "When an avatar goes into fly mode, regardless of costume, I'd like
- * them to get a cape. Just a superhero's cape ... it can be red"), m and s: a cloth of cols × rows cells whose top edge
+ * The cape of the fly modes (2026-12-05: whoever flies wears a red cape, with any costume), m and s: a cloth of cols ×
+ * rows cells whose top edge
  * wraps from the front of one shoulder, over its top (rise above the shoulder, over beyond its tip), round the back of
  * the neck to the front of the other (wrap radians each way from the back), standing up behind the neck as a collar
  * (collar m at the back), fastened at the front with two gold clasps; it
@@ -2664,7 +2664,7 @@ const makeWatch = (THREE, geometries, materials) => {
  * but never folds through itself). It stays outside the body and the arms (clear behind the back, arms
  * beyond the shoulders) and never comes in front of them; and wherever the arms go it is pushed out of their way
  * (limbs: each arm's upper and fore radii, m, times the body's limbThickness(), and clear more for a sleeve and the
- * cloth, from a share of the upper arm down: owner, 2026-12-15, "the cape should be pushed out of the way"). Made in code:
+ * cloth, from a share of the upper arm down: 2026-12-15: an arm pushes the cape out of the way). Made in code:
  * no model, no texture.
  */
 export const CAPE = Object.freeze({cols: 10, rows: 9, wrap: 1.85, over: 0.04, rise: 0.04, collar: 0.07, flare: 0.8,
@@ -2673,7 +2673,7 @@ export const CAPE = Object.freeze({cols: 10, rows: 9, wrap: 1.85, over: 0.04, ri
     clasp: {radius: 0.026, colour: 0xd4af37}, modes: ['fly', 'noclip']});
 
 /**
- * Layered surfaces drawn in front of what they lie on (owner, 2026-12-15: "you need to fix the flicker issues"): with
+ * Layered surfaces drawn in front of what they lie on (2026-12-15: they flickered): with
  * the viewer's near plane at 0.05 m a 24-bit depth buffer tells depths apart to about 0.03 mm at 5 m and 0.48 mm at
  * 20 m, and a hair cap lies 0.03 mm off the skull, a beard on the face, a coat on the torso (tests/js/
  * avatarzfight.test.mjs). Each layer is drawn with a polygon offset of its level (factor and units times it) towards
@@ -2689,8 +2689,8 @@ const DEPTH_LAYERS = Object.freeze({levels: {torsohips: 0.5, facescreen: 1, stra
     part: 0.2, factor: 0, units: -2, near: 6, far: 10});
 
 /**
- * The ghost of flying through walls (owner, 2026-12-05: "a little bit see-through, so a little ghosty ... still be
- * fairly visible"): how opaque the avatar is in the 'noclip' fly mode (half: the owner chose 50 % from a sheet of 50 to
+ * The ghost of flying through walls (2026-12-05: a little see-through, and still well visible): how opaque the avatar
+ * is in the 'noclip' fly mode (half: the owner chose 50 % from a sheet of 50 to
  * 80 %; a site may set its own, least to most: ghostOpacity()), the render order of its depth pass and of its colour
  * (after the room's other see-through things), and the parts never made ghostly (the name tag, the ring, the shadow,
  * the hand rays: they keep their own look).
@@ -5714,7 +5714,7 @@ export const createAvatar = (THREE, appearance, options) => {
 
     /**
      * How much the avatar looks at its viewer now: while it waves (a move or a gesture, a person's or a character's), easing
-     * in and out with the wave (the owner, 2026-12-22: "Just look at the camera and wave"). Not at someone behind it, and
+     * in and out with the wave (2026-12-22: whoever waves looks at the one who sees it). Not at someone behind it, and
      * not in a headset, where the head is the person's own.
      *
      * @param {number[]} h Head pose.
@@ -6337,7 +6337,7 @@ export const createAvatar = (THREE, appearance, options) => {
      * up (holding), then turned over about the fingers by target.palm (radians: the palm up to the face, a phone in it),
      * the way a forearm turns a palm up (supination: the thumb rises and goes outwards). It turned the other way until
      * 2026-12-15, through the thumb pointing down, so a watch on its way out of the pocket was held in a palm-down fist
-     * facing away (owner: "the hand is twisting in the wrong direction").
+     * facing away (the hand was turned the wrong way).
      *
      * @param {Object} hand Hand entry.
      * @param {Object} target {facing, palm}
@@ -7764,8 +7764,7 @@ export const createAvatar = (THREE, appearance, options) => {
      * neck leans from it by more than IDLE_LEAN_GIVE more than without the fidget. The head is where the visitor's head
      * is (a desktop camera stays put), so a fidget that sat the trunk up out of a reclined seat (the watch and phone
      * checks lean 0.7 of the seat's lean back) left the head 13 cm behind the trunk's axis, the neck a long diagonal out
-     * through the back of the collar (owner, 2026-12-15: the tailcoat seated, "the neck fading in and out of the
-     * collar").
+     * through the back of the collar (2026-12-15: seen with the tailcoat, seated).
      *
      * @param {Object} spec The body shape (BODIES).
      * @param {number[]} h The head pose.

@@ -18,7 +18,7 @@
  * live/avatarmotion gestureFrame): a line whose point names a door, a thing or a place of the room is pointed at, the
  * body turned to it, wherever the visitor stands. Market Street's hotel doorman, asked for the Corner Café, pointed
  * the wrong way: his line had a point and nothing to point at, so the arm went forward and a little right of the
- * visitor he faced (the owner, 2026-12-22: "if it's going to point, it needs to point in the right direction").
+ * visitor he faced (2026-12-22: whoever points, points the right way).
  *
  * The characters passed the avatar no target before (characters.js show(): gesture(name, {})), which is what this
  * test takes when the module has no pointOptions.

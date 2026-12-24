@@ -14,8 +14,8 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * No flicker between layered surfaces (owner, 2026-12-15: "you need to look for flicker issues, and you need to fix the
- * flicker issues"). The viewer's camera has its near plane at 0.05 m (viewer.js); a 24-bit depth buffer then tells depths
+ * No flicker between layered surfaces (2026-12-15). The viewer's camera has its near plane at 0.05 m (viewer.js); a
+ * 24-bit depth buffer then tells depths
  * apart only to about z² / (near × 2^24): 0.03 mm at 5 m, 0.48 mm at 20 m. Two nearly parallel surfaces of the avatar
  * closer than twice that (a hair cap on the skull, a beard on the face, a coat on the torso) fight for the same pixels
  * and flicker as the avatar moves, unless one of them is drawn with a more negative polygon offset than the other.

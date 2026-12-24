@@ -18,8 +18,8 @@
  * DESIGN-directions-2026-12-22): its doors, named by the room they lead to, its named zones, people and things, each with
  * words for where it is from the visitor; and the "Where is...?" choice of a scripted conversation. Pure functions.
  *
- * The owner, 2026-12-22: "Providing directions is one thing that the NPCs can do ... he says, okay, where is the such and
- * such? Then they can point to it. And so this should perhaps be built into the rooms themselves as a default function".
+ * People of a room give directions: asked where something is, they point to it. It is built into the rooms, for every
+ * one of them (2026-12-22).
  *
  * @module     vrroomruntime_builtin/places
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>

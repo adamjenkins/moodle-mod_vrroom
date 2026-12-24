@@ -171,8 +171,8 @@ final class package_test extends \advanced_testcase {
     }
 
     /**
-     * A package's licence is a Moodle licence (owner, 2026-12-02: "Moodle itself has built-in licensing managers ...
-     * That's what we should be using for it"), chosen at upload "as the package states" by default: All-rights-reserved
+     * A package's licence is a Moodle licence (2026-12-02: Moodle has licences of its own, and a plugin uses them),
+     * chosen at upload "as the package states" by default: All-rights-reserved
      * is held as core's allrightsreserved, CC0-1.0 as public, CC-BY-NC-4.0 as cc-nc-4.0; it is kept on the package's
      * files and its manifest, carried by a library copy and by a duplicate (backup and restore), and shown by Moodle's
      * name in the viewer's credits, the room editor, the room picker and the room library (linked to its page).
@@ -264,9 +264,8 @@ final class package_test extends \advanced_testcase {
     }
 
     /**
-     * Nothing is refused over a licence and the maker's statement is never changed (owner, 2026-12-02: "respect the
-     * freedoms of people who are running the software"; "even if the user just says, I don't feel like setting a
-     * license right now, that's allowed"): a statement the site has no licence for is held under the site default and
+     * Nothing is refused over a licence and the maker's statement is never changed (2026-12-02: the maker chooses the
+     * licence, and may state none): a statement the site has no licence for is held under the site default and
      * shown beside it, as written; none (no key, null, '', with or without LICENSE) is the site default, "Licence not
      * specified". Only a value that is not plain text (control characters, markup, too long, not a string) is refused.
      */
@@ -366,8 +365,8 @@ final class package_test extends \advanced_testcase {
     }
 
     /**
-     * No limit on what a maker puts in a package (owner, 2026-12-02: "if I want to build a 300 megabyte file, why the
-     * hell would you stop me ... Stop it all"): no size, no credits, source, subjects, ages, preview or English
+     * No limit on what a maker puts in a package (2026-12-02: how large a room is, is the maker's choice): no size, no
+     * credits, source, subjects, ages, preview or English
      * required, and any subjects and ages; only plain text is still asked for.
      */
     public function test_no_content_limits(): void {

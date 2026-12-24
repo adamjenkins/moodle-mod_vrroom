@@ -303,8 +303,8 @@ final class story_library_test extends \advanced_testcase {
     }
 
     /**
-     * The airport story's roles (owner, 2026-12-22: "if your role is to be the security guard, then suddenly you're
-     * wearing the security guard's outfit"): the staff roles wear what the story's people in those jobs wear, the
+     * The airport story's roles (2026-12-22: whoever takes the role of the security guard wears the guard's clothes):
+     * the staff roles wear what the story's people in those jobs wear, the
      * passenger their own clothes, and each staff role is taken on the staff side of its role-play place.
      */
     public function test_the_airport_story_dresses_its_staff_roles_as_its_people(): void {

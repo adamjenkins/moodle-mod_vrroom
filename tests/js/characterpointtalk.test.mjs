@@ -16,8 +16,8 @@
 /**
  * Tests of a character pointing something out to the visitor it talks to (vrroomruntime_builtin/characters): the body
  * stays turned while the arm is out, the look follows the visitor, and the point ends early when another line
- * starts, the bubble closes or the visitor goes round behind (the owner, 2026-12-22: "turn his face back towards the
- * user while he's still pointing").
+ * starts, the bubble closes or the visitor goes round behind (2026-12-22: the face turns back to the visitor while the
+ * arm still points).
  *
  * Run from the repository root: node --import ./tests/js/support/amd-names.mjs --test tests/js/characterpointtalk.test.mjs
  *

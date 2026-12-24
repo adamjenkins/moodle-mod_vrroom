@@ -28,8 +28,8 @@ use mod_vrroom\local\scene\room_items;
  * Where a student is in the story of an attempt, for a character that talks with them: what is done, what they carry, whom
  * they have talked to, and for a guide (a character with `guide`) what comes next. All from the server's own record.
  *
- * The owner, 2026-12-23: "The characters in the story need to guide the user through. So the user doesn't have to do a massive
- * amount of detective work". With the drawing in his bag he had told a character "I have it", and it knew of nothing.
+ * The people of a story guide the visitor through it, so that nobody has to work out like a detective what to do
+ * (2026-12-23). Before, a visitor with the drawing in the bag told a person so, and that person knew of nothing.
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>

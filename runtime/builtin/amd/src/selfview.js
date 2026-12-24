@@ -17,8 +17,8 @@
  * The view from outside one's own body ("See yourself"): seated, of one's own avatar sitting there; standing, the follow
  * view below.
  *
- * Seated, it is the follow view's (T or its button in the HUD; owner, 2026-12-15 ~16:45 JST: "With the follow view now
- * built, there seems no further need for the see yourself button while seated", so the seated bar has no button of its
+ * Seated, it is the follow view's (T or its button in the HUD; 2026-12-15: with the follow view there is no need for
+ * another button, so the seated bar has no button of its
  * own): sitting down with the follow view on, or turning it on while seated, starts it; turning the follow view off,
  * Escape or standing up ends it. The room is then drawn from a second camera (camera()) about DISTANCE metres from the seated head,
  * looking at it; dragging, swiping or the turn keys swing it round (they turn the visitor's own look, and the
@@ -29,14 +29,14 @@
  * it, so others see them looking where they look (the camera they see from outside is never sent). The own
  * avatar is VR Avatar's model (live/avatarmodel-lazy, loaded only when the view is first used) in the visitor's own
  * look (the launch config's selflook), seated in the chair, in the costume of the room role they hold if it has one
- * (setCostume(); owner, 2026-12-22: "when you take on a role ... maybe your clothes change"). Not offered in a headset.
+ * (setCostume(); 2026-12-22: taking a role can change one's clothes). Not offered in a headset.
  *
  * Dancing (dance.js) uses it too: standing, a dance turns it on for the move's length, the own avatar standing where
  * the visitor stands and dancing, the camera in front of it (turning the look swings it round); seated, the move plays
  * on the avatar in the chair while the view is on. The view started by a dance ends with it.
  *
- * The follow view (owner, 2026-12-15: "see your avatar in front of you, so that you're sort of just one step behind
- * where your avatar is ... not just when seated, but actually when walking around and running around and flying"):
+ * The follow view (2026-12-15: one sees the own avatar from a step behind, not only seated but walking, running and
+ * flying):
  * turned on and off with T or its button, kept as the user's preference (mod_vrroom_followview), off by default and
  * never in a headset. Standing, walking, running or flying, the room is drawn from a step behind and a little above the
  * own avatar, over its right shoulder (Shift+T: the left; FOLLOW), looking where the visitor looks; its name plate is
@@ -45,8 +45,8 @@
  * towards the head when a wall or furniture is in the way; flying through walls, the walls in the way fade instead.
  * With reduced motion it follows at once, with no easing. Seated with it on, See yourself turns on by itself.
  *
- * Three levels (owner, 2026-12-15: "I would like another level where you're another 3 or 4 meters behind as well ... so
- * you can see the entire avatar from head to toe"): T turns the follow view on and off, coming back to the level last
+ * Three levels (2026-12-15: one level stands some metres further back, to see the avatar from head to toe): T turns the
+ * follow view on and off, coming back to the level last
  * used; Shift+T goes on to the next: over the right shoulder, over the left, the whole avatar (FULL: further back and a
  * little above, the avatar in the middle of the view from head to toe, standing, walking or flying; seated, See yourself
  * from further back), and round again. The button goes through the same: off, right, left, whole, off. The level is
@@ -430,7 +430,7 @@ export const createSelfView = (THREE, env) => {
         const head = [seat.position[0], seat.position[1] + SEATED_EYE, seat.position[2]];
         const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0, 'YXZ'));
         // The floor under the seat, given: left to the avatar's own estimate, a floor kept from an earlier, higher place
-        // (a seat or a dance upstairs) planted the feet above the hips (owner, 2026-11-29: "my feet end up in my face").
+        // (a seat or a dance upstairs) planted the feet above the hips (2026-11-29: the feet were in the face).
         const floor = Number.isFinite(Number(seat.floor)) ? Number(seat.floor) : null;
         if (avatar.setGround) {
             avatar.setGround(floor);
@@ -1186,8 +1186,8 @@ export const createSelfView = (THREE, env) => {
      * last frame to where it should be now), not a step towards where it is now: walking at a steady pace the camera
      * then trails the head by the pace times FOLLOW.ease whatever the frame rate. A step at each frame trailed by less
      * after a long frame than after a short one, so at an uneven frame rate (a busy laptop, 20 to 30 frames a second
-     * with stalls) the own avatar shook on the screen (owner, 2026-12-15: "he sort of seems to shake a bit, vibrate a
-     * bit, flicker a bit"; 21 mm from frame to frame at a walk, tests/js/selfviewfollow.test.mjs).
+     * with stalls) the own avatar shook on the screen (2026-12-15; 21 mm from frame to frame at a walk,
+     * tests/js/selfviewfollow.test.mjs).
      *
      * @param {Object} head THREE.Vector3
      * @param {Object} target THREE.Vector3 where it should be.

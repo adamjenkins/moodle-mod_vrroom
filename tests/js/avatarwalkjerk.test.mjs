@@ -14,8 +14,8 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * A walk without jolts (owner, 2026-12-15: "as he's walking along, he sort of seems to shake a bit, vibrate a bit,
- * flicker a bit"): measured frame to frame at 60 fps, a smoothly moving head, no part of the body jumps off its path.
+ * A walk without jolts (2026-12-15: the body seemed to shake and flicker while walking): measured frame to frame at 60
+ * fps, a smoothly moving head, no part of the body jumps off its path.
  *
  * Each sample is compared with the line through the frames either side of it, over half the product of the two gaps:
  * an acceleration (m/s², rad/s² for a foot's pitch). A smooth walk stays well under the limits; a corner in a curve

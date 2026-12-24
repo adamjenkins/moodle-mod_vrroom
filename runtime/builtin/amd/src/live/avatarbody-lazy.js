@@ -198,7 +198,7 @@ const KNEE_UP = 2.5;
  * - stem: how far it first goes straight up along the body's axis from its foot (m: its overlap in the body and 2.5 cm
  *   above the body's top, the height of a collar), at most stemshare of the way up to its top: it bent from its foot,
  *   so a seated trunk's lean put the neck 2 cm behind the body's axis at a collar's top edge and through the back of
- *   the collar (owner, 2026-12-15: the tailcoat on a bench, "the neck fading in and out of the collar");
+ *   the collar (2026-12-15: seen with the tailcoat on a bench);
  * - fold: how much of the most a ring may turn from the one before without folding behind it (the sine of the turn at most
  *   fold times the gap between them over the radius): square to a bend tighter than the neck's radius, the inside of
  *   the bend folded back (dev-docs OPEN-BUG-neck-back-jump-2026-12-15);
@@ -575,8 +575,8 @@ const smoothstep = (a, b, x) => {
 
 /**
  * |x| with its corner at 0 rounded off (as |x| from ±1 to past the round, 0 at 0, 1 at ±1): a walk's bob and a foot's
- * lift went as |cos|, whose corner at every passing step was a jolt in a single frame (owner, 2026-12-15: "as he's
- * walking along, he sort of seems to shake a bit"; tests/js/avatarwalkjerk.test.mjs).
+ * lift went as |cos|, whose corner at every passing step was a jolt in a single frame (2026-12-15: the body seemed to
+ * shake while walking; tests/js/avatarwalkjerk.test.mjs).
  *
  * @param {number} x Between -1 and 1.
  * @returns {number} Between 0 and 1.

@@ -14,8 +14,7 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * Somebody who waves looks at whoever sees it (the owner, 2026-12-22: "when somebody waves in the room, should they look at
- * the person they're waving to? ... Just look at the camera and wave"): the head and the eyes turn to the camera the
+ * Somebody who waves looks at whoever sees it (2026-12-22): the head and the eyes turn to the camera the
  * avatar is drawn for, within the neck's limits, for as long as the wave lasts, and back. Nothing is sent for it: on
  * each viewer's page it is that viewer's own camera.
  *

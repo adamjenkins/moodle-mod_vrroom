@@ -14,8 +14,8 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * A skin of the person's own colour (local_vravatar's "Custom colour", the owner 2026-12-22: "if I want to have purple
- * skin, I should be able to have purple skin"): the appearance keeps "#rrggbb", and the skin is drawn in it.
+ * A skin of the person's own colour (local_vravatar's "Custom colour", 2026-12-22: any colour, purple too): the
+ * appearance keeps "#rrggbb", and the skin is drawn in it.
  *
  * Run from the repository root:
  * node --import ./tests/js/support/amd-names.mjs --test --test-timeout=60000 tests/js/avatarcustomskin.test.mjs

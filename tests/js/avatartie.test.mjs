@@ -14,9 +14,9 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * A bow tie, necktie or bolo chosen with a costume that has a tie of its own takes that tie's place (the owner,
- * 2026-12-22: "I just don't see anything when it comes to bow tie or necktie even, actually. They just look
- * identical"): it is drawn, in front of the shirt, the collar and the lapels, and the costume's own tie is gone. With no
+ * A bow tie, necktie or bolo chosen with a costume that has a tie of its own takes that tie's place (2026-12-22:
+ * before, a chosen one could not be seen and all looked the same): it is drawn, in front of the shirt, the collar and
+ * the lapels, and the costume's own tie is gone. With no
  * neckwear chosen the costume keeps its own.
  *
  * Run from the repository root: node --import ./tests/js/support/amd-names.mjs --test tests/js/avatartie.test.mjs

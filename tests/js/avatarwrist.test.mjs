@@ -14,12 +14,12 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * Wrists that bend as wrists do (owner, 2026-12-15: "when the avatar is pulling out a watch ... its wrist, basically. The
- * wrist is bending in the wrong direction"; his screenshot: a seated tailcoat avatar holding the fob watch in a palm-down
+ * Wrists that bend as wrists do (2026-12-15: the wrist bent the wrong way when the watch came out; seen: a seated
+ * tailcoat avatar holding the fob watch in a palm-down
  * fist, knuckles up, the watch on the outside facing away). A person reading a pocket watch holds it in the palm turned
  * up to the face. So: the watch read seated in a tailcoat is in an upturned palm with its dial to the eyes; the phone
  * the same; every move and fidget keeps each wrist within the human range (towards the palm up to 80°, towards the back
- * up to 65°, 30° to the side); and in the wave (owner: "the thumb was on the correct side") the right palm faces out
+ * up to 65°, 30° to the side); and in the wave (whose thumb was on the right side before too) the right palm faces out
  * with its thumb towards the body's middle (a regression check).
  *
  * Run from the repository root:

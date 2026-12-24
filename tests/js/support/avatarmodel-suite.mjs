@@ -3183,7 +3183,7 @@ nextPart();
 /**
  * Whether a seated person sits in their own way all through a stretch of the page clock (ms): the one kept without idle
  * life, not changing (MOTION.seatPostureAt() on their idle clock). With idle life on, the way changes now and then on
- * purpose (owner, 2026-12-03: seated avatars "more relaxed ... more organic"); a comparison with idle life off holds only
+ * purpose (2026-12-03: seated avatars look relaxed, not stiff); a comparison with idle life off holds only
  * then.
  *
  * @param {string} seedtext
@@ -3866,8 +3866,8 @@ test('pointing at something, the head goes to it with the arm and back to the vi
 });
 
 test('pointing something out to a listener: a look at it, the head back on them while the arm stays out, then the arm down', () => {
-    // The owner, 2026-12-22: "turn his face back towards the user while he's still pointing at the post office", "slowly
-    // bring his head back to the user, and then a few seconds after that, maybe lower his arm".
+    // 2026-12-22: the face turns back to the visitor slowly while the arm still points, and the arm goes down some
+    // seconds later.
     const real = globalThis.performance.now;
     let at = 1000;
     globalThis.performance.now = () => at;
@@ -4139,9 +4139,10 @@ test('frame to frame, every gesture and the smooth moves: no flicker, no snap (t
     assert.equal(wrong.length, 0, wrong.length + ' wrong: ' + wrong.slice(0, 20).join(', '));
 });
 
-test('the floor never folds the legs: sit high, stand, sit low (the owner\'s kitchen), absurd floors and heads', () => {
-    // The owner saw his feet in his face at the kitchen table, "sometimes": See yourself passed no floor, the kept own
-    // avatar's floor estimate was still up on the landing where he had sat before, and it is never lowered while seated.
+test('the floor never folds the legs: sit high, stand, sit low (the kitchen), absurd floors and heads', () => {
+    // At a kitchen table the feet were in the face now and then: See yourself passed no floor, the kept own
+    // avatar's floor estimate was still up on the landing where it had sat before, and it is never lowered while
+    // seated.
     // Here every order of a high and a low seat and a standing dance upstairs, with the floor passed and without, as See
     // yourself places (posed once, updated) and as a peer (posed every frame); then absurd floors and heads. Seated:
     // each knee at most 10 cm above its hip (a low seat's knees-up; the folded legs had them 36 cm up and the feet 72
@@ -5053,8 +5054,8 @@ test('holding in See yourself: posed once and only updated, the hands reach for 
 });
 
 test('smoother limbs: one swept mesh per arm and leg, the joints rounded, the wrist bending into the hand', () => {
-    // The owner (2026-12-03): "make them a bit smoother, especially at joints ... the wrist joint in particular is
-    // particularly bad". The arms and legs were tubes and balls; each is now one mesh swept along the bones.
+    // 2026-12-03: the limbs were to be smoother, above all at the joints, the wrist most of all. The arms and legs were
+    // tubes and balls; each is now one mesh swept along the bones.
     const real = globalThis.performance.now;
     let at = 1000;
     globalThis.performance.now = () => at;
@@ -5361,7 +5362,7 @@ test('holding: the thing lies in the closed fingers, not at the fingertips', () 
 });
 
 test('seated at ease: people sit in different ways, keep one a while and ease into the next; a table adds its own', () => {
-    // Owner (2026-12-03): "It should look a little bit more relaxed ... more organic, not just rigid".
+    // 2026-12-03: people sit relaxed, not stiff.
     const names = ['ana', 'ben', 'chie', 'dev', 'emi', 'farid', 'gus', 'hana'];
     const ways = new Set(names.map((n) => MOTION.seatPostureAt(MOTION.seedOf(n), 5000, false, false).to.name));
     assert.ok(ways.size >= 3, 'eight people on a bench sit in at least three ways: ' + [...ways].join(', '));
@@ -5582,7 +5583,7 @@ test('seated at ease, round 2: watching themselves, a person changes how they si
 nextPart();
 
 test('the neck always shows, closed inside the head, bending with it, on every body, head turn and way of sitting', () => {
-    // MAVR Moodle (2026-12-04), the owner: "the rendering of necks is weird AF. It even disappeaars sometimes."
+    // 2026-12-04: the neck looked wrong and vanished at times.
     // avatarbody neckBender(): the foot is NECK.overlap (3 cm) inside the top of the body, the top 0.55 head radii down
     // (and 0.06 back) inside the head, closed. The open tube of before showed its rim, and through it the room, when
     // the trunk leaned. What shows: avatarmodel NECK (5.8 cm, under the head as drawn: DESIGNED_HEAD), less NECK_GIVE
@@ -5743,8 +5744,7 @@ test('faces round 2: a full beard grows higher up the cheek than a boxed one, an
 });
 
 test('the phone fidget: seated only, never in audience seating, with a phone in the hand only while it is out', () => {
-    // Owner (2026-12-04): "Add to the fidgeting of sitting characters the avatar checking their phone. The checking their
-    // phone behaviour should not happen when the avatar is seated in a lecture hall/theatre etc."
+    // 2026-12-04: a seated person checks their phone now and then, but not in a lecture hall or a theatre.
     const names = (ctx) => {
         const seen = new Set();
         for (let k = 0; k < 60; k++) {
@@ -5843,8 +5843,7 @@ const fobShown = (outfit, audience) => {
 
 test('the fob watch: in a tailcoat the phone fidget takes out a pocket watch, never the phone; in audience seating neither',
     () => {
-    // Owner (2026-12-04): "If the avatar is wearing the coat tails costume, swap out the mobile phone for a pocket watch
-    // (fob wwatch)."
+    // 2026-12-04: with the tailcoat a pocket watch takes the phone's place.
     // The motion alone: the same slot, the watch at chest height in front, the head bowed, and a shorter look.
     const body = {head: [0, 0.52, 0], radius: 0.16, hipx: 0.085};
     let phoneout = 0;

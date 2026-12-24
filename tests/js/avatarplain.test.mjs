@@ -50,7 +50,7 @@ const LOOKS = {
     child: {body: 'child', outfit: 'hoodie', hair: 'shaggy', skin: 'tan'},
 };
 
-/** @var {number} The most triangles of somebody far away (the owner's words: a few thousand). */
+/** @var {number} The most triangles of somebody far away. */
 const MOST = 4500;
 
 /**

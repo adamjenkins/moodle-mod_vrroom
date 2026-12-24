@@ -233,7 +233,7 @@ export const talkFrame = (now, seed = 0) => {
  * Looking round while idle (idleHead()): the time cut into slots of 6 to 10 s (by the person), each holding at most one
  * look: how long turning there, staying and coming back take (ms, the stay from the shortest to the longest), and the
  * kinds of look with their share of the slots, turn (radians: yaw least and most, to either side; pitch).
- * Owner, 2026-12-03: "it should, you know, look around a little bit"; the earlier 20° glance to one side, always the
+ * They look round a little (2026-12-03): the earlier 20° glance to one side, always the
  * same, did not show at room distance.
  */
 const LOOK_ROUND = Object.freeze({
@@ -2195,7 +2195,7 @@ export const idleClock = (seed) => {
 };
 
 /**
- * How a person sits at ease (owner, 2026-12-03: "not just rigid, sitting, facing forwards"; MAVR Moodle's round 2: the
+ * How a person sits at ease (2026-12-03: not stiff and facing forwards; the
  * trunk, the legs and the hands differ visibly at 4 m). Each is one way of sitting:
  * - lean (radians, the trunk round the hips: + forwards, a slump or the forearms on the thighs; - back against a
  *   backrest), tilt (radians, sideways: + the weight on the left hip, the left shoulder lower); with no headset the

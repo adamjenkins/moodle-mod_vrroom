@@ -27,7 +27,7 @@ namespace mod_vrroom\local\scene;
  *   multiplies a material's colour; glow [{node, color, intensity}] lights a node in that mood (black in the others);
  *   partlights says whether a part's light is a real light in that mood.
  * - parts: [{name, nodes, glow?, light?: {position, color, distance}, full?}]: room nodes a scene's scale and light
- *   actions may drive by the part's name (the fire). full is the size at a meter's top (the owner's "bigger").
+ *   actions may drive by the part's name (the fire). full is the size at a meter's top.
  * - props: [{name, file, size}]: a .glb in the room's folder that a scene's grabbable may be ("prop": "log"); size is
  *   its box in metres for carrying.
  *

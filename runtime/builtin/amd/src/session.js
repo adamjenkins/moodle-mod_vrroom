@@ -237,8 +237,8 @@ export const rolesOf = (graph) => (graph && Array.isArray(graph.roles) ? graph.r
         costume: typeof r.costume === 'string' && COSTUME_ID.test(r.costume) ? r.costume : ''}));
 
 /**
- * The costumes of the roles that have one (owner, 2026-12-22: "when you take on a role ... maybe your clothes
- * change"): role id → costume id, from the roles as getRoles() or rolesOf() give them.
+ * The costumes of the roles that have one (2026-12-22: taking a role can change one's clothes): role id → costume id,
+ * from the roles as getRoles() or rolesOf() give them.
  *
  * @param {Object[]} roles
  * @returns {Object}

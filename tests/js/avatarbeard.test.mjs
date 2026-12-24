@@ -14,8 +14,8 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * No bald patch under the mouth (the owner, 2026-12-22: "When you have a full beard or a goatee or something like that,
- * there's a patch just underneath the mouth that remains bald. And it sort of looks like there's a gap in the beard").
+ * No bald patch under the mouth (2026-12-22: a full beard or a goatee left the skin just below the mouth bare, like a
+ * gap in the beard).
  * The beard was built there, but inside the head: it was pressed back behind the first version's flat face screen, which
  * lies up to 6 mm under the chin of a drawn face. Every beard that covers the chin has its hair outside the skin from
  * just under the lower lip down, and none of it over the lips.

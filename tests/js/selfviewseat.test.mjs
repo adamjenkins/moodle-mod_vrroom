@@ -16,8 +16,8 @@
 /**
  * Tests of the floor See yourself gives the own seated avatar (selfview.js placeAvatar, seats.js seatOf): the floor
  * under the seat (its approach's height), to setGround() and sit(), never null. Left to the avatar's own estimate, a
- * floor kept from an earlier, higher place (a seat or a dance upstairs) planted the feet above the hips (owner,
- * 2026-11-29: "My feet end up in my face").
+ * floor kept from an earlier, higher place (a seat or a dance upstairs) planted the feet above the hips (2026-11-29:
+ * the feet were in the face).
  *
  * Run from the repository root: node --import ./tests/js/support/amd-names.mjs --test tests/js/selfviewseat.test.mjs
  *

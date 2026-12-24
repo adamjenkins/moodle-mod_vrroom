@@ -163,9 +163,9 @@ export const seatShape = (seat, ray) => {
 };
 
 /**
- * Where one stands to sit on a seat, and to get up (owner, 2026-12-15: "they should sit down from the front of the
- * chair, not from the back ... if there's something blocking the front of the chair, then they can come in from the
- * side"): in front of the seat, along its facing, or as near the front as is clear, round to the side (never behind).
+ * Where one stands to sit on a seat, and to get up (2026-12-15: one sits down from the front of a chair, not from the
+ * back, and from the side when the front is blocked): in front of the seat, along its facing, or as near the front as
+ * is clear, round to the side (never behind).
  * The room's own standing point is kept when it is in front (least m ahead of the seat's point: a gap under a table the
  * room chose); one behind is not (36 of the SIST courtyard's 48 seats had theirs 0.63 m behind: the walk went round the
  * back and the ride in went over the backrest). Tried in turn: each turn from the facing (degrees, either side) at each

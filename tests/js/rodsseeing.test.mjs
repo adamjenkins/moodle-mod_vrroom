@@ -240,8 +240,8 @@ test('a teacher previewing, flying across the room, takes the kaiako seat (sits 
         {name: 'kaiako_1', position: [0, 0.47, -0.95], yaw: 0, pitch: -25, approach: [0.168, 0, -1.578]}]});
     seats.sitOn(1);
     assert.equal(sits.length, 1, 'the seat takes a flier there');
-    // By the spot in front of the seat (its declared standing point is behind it: seats.js frontSpot(), owner 2026-12-15
-    // "they should sit down from the front of the chair, not from the back"); the flier comes from in front, so no detour.
+    // By the spot in front of the seat (its declared standing point is behind it: seats.js frontSpot(), 2026-12-15: one
+    // sits down from the front of a chair); the flier comes from in front, so no detour.
     assert.equal(sits[0].via.length, 1, 'one point on the way');
     assert.ok(sits[0].via[0][2] > -0.95 + 0.2, `by the spot in front of the seat, not behind it: ${sits[0].via[0]}`);
     assert.equal(sits[0].pitch, -25);

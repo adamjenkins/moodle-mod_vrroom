@@ -14,8 +14,8 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * A room role's costume (owner, 2026-12-22: "if your role is to be the security guard, then suddenly you're wearing
- * the security guard's outfit ... when you take on a role ... maybe your clothes change"): graph.roles[i].costume, a
+ * A room role's costume (2026-12-22: whoever takes the role of the security guard wears the guard's clothes):
+ * graph.roles[i].costume, a
  * costume id of the avatar wardrobe.
  * - the appearance worn: one's own design with the outfit replaced (avatarmodel-lazy dressedAppearance());
  * - the roles as the page holds them carry it (session rolesOf(), roleCostumes()); graph.js checks it as the PHP does;

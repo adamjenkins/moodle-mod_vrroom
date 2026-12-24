@@ -14,9 +14,8 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * In the follow view the body faces the way it walks (owner, 2026-12-15: "In follow views, when walking, the avatar needs
- * to walk in the direction that he's walking. ... And only when it stops does it turn to face the direction that the
- * camera is pointed in."): at any walking speed, strafing, on a diagonal or backwards; a smooth turn; on a stop, after
+ * In the follow view the body faces the way it walks (2026-12-15: it turns to where the camera points only once it
+ * stands): at any walking speed, strafing, on a diagonal or backwards; a smooth turn; on a stop, after
  * a short settle, back to the look. Off (first person), a walk keeps the look.
  *
  * Run from the repository root:

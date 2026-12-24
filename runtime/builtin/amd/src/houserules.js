@@ -451,8 +451,7 @@ export const createHouseRules = (env) => {
                 // The room put them here, in the zone: no strike, no warning, no step back (still not a visit of the
                 // zone). A place outside it excuses nothing: walking in from there is their own walk. A step back is a
                 // teleport and marks where the room put them (viewer.js), so before, walking straight in again from
-                // it was let through (the owner, cm 1320, 2026-12-15: "I was stopped. And then I tried to go through a
-                // second time, and it let me straight through").
+                // it was let through (2026-12-15: stopped the first time, let through the second).
                 return true;
             }
             const now = env.now();

@@ -14,7 +14,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Stuck at the security lane (the owner, 2026-12-14: "I can't go in and I can't leave to check in"). Not checked in, the
+ * Stuck at the security lane (2026-12-14: no way in, and no way back to check in). Not checked in, the
  * student walks from the check-in hall into the lane: the officer's warning must step them back to where they stood
  * (houserules.js), and the warning must leave the keyboard with the room (characters.js), so they can walk away.
  *

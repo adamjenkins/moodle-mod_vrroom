@@ -16,8 +16,8 @@
 /**
  * The colours of everything that belongs to a talk with a person in the room (speech bubble and its point, caption, poke
  * bubble, item card, notices, role card) and of the panels one reads: Moodle's design tokens, or those of the accessibility plugin's colour scheme, never
- * colours of their own, so that they follow dark mode and a scheme (the owner, 2026-12-22: "the speech bubbles don't seem to
- * use the MDS ... They're not actually going into dark mode").
+ * colours of their own, so that they follow dark mode and a scheme (2026-12-22: the speech bubbles did not go into dark
+ * mode).
  *
  * Run from the repository root: node --test tests/js/talkcolours_css.test.mjs
  *
@@ -73,8 +73,8 @@ test('the scheme chosen in the accessibility plugin comes before Moodle\'s token
 // What may keep a colour of its own: what is drawn on the picture itself, and marks that carry their letters with them.
 const OWN = /^(:root|from|to|\d+%)$|vrroom-(stage$|viewport:|canvas|crosshair|stick|dialogshade|inside-vignette|lecternzoom|inventory-count|inventory-toggle|preview-)/;
 
-test('bug: the panels one reads, and the list view\'s meters, have no colour of their own either (the owner, 2026-12-22: '
-    + '"if there are colors that are specified in the accessibility plugin, they are properly ... respected")', () => {
+test('bug: the panels one reads, and the list view\'s meters, have no colour of their own either '
+    + '(2026-12-22: they are the accessibility plugin\'s, where it gives any)', () => {
     const fixed = rules.filter((rule) => !OWN.test(rule.selector)).flatMap((rule) => rule.body.split(';')
         .filter((line) => FIXED.test(bare(line)) && !/^\s*(-webkit-)?(box-shadow|text-shadow|filter|mask)/.test(line))
         .map((line) => rule.selector + ' { ' + line.trim() + ' }'));

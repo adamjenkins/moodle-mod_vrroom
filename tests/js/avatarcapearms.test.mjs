@@ -14,8 +14,8 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * The cape and the arms (owner, 2026-12-15: "it interpenetrates with the arms ... when they collide, the cape should be
- * pushed out of the way"): no point of the cape inside an arm, flying, through a hand-to-the-head fidget.
+ * The cape and the arms (2026-12-15: where they meet, the arm pushes the cape out of the way): no point of the cape
+ * inside an arm, flying, through a hand-to-the-head fidget.
  *
  * Run from the repository root:
  * node --import ./tests/js/support/amd-names.mjs --test tests/js/avatarcapearms.test.mjs

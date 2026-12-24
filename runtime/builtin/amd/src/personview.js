@@ -580,7 +580,7 @@ export const createPersonView = (THREE, options) => {
     };
     options.canvas.addEventListener('contextmenu', onContextMenu);
 
-    // Hovering (owner: "mousing over that user creates a couple of buttons on the top"): HOVER_MS over a person shows
+    // Hovering (the pointer over a person brings a few buttons above them): HOVER_MS over a person shows
     // the bar; it stays while the pointer is on them or the bar and goes HOVER_LEAVE_MS after leaving both. A left click
     // on the avatar still pokes (poke.js); a click on the bar is on the bar, never on the canvas.
     // While a character's speech bubble or a poke bubble is open, hovering opens no menu, and one shown gives way: the

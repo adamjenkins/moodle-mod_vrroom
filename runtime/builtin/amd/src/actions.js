@@ -16,8 +16,8 @@
 /**
  * The library of actions: everything a character or a visitor's avatar can be asked to do by name, in one place. A
  * conversation line, a remark, a character brain, a house rule, a cut scene, the room editor and the Dance menu all read
- * their lists, timings and needs here (the owner, 2026-12-22: "building this in as, an action, sort of like the dance,
- * sort of like the pointing"). How each one moves is in live/avatarmotion-lazy. How to add one: dev-docs
+ * their lists, timings and needs here (2026-12-22: an action is built in as the dances and pointing are). How each one
+ * moves is in live/avatarmotion-lazy. How to add one: dev-docs
  * mavr/moodle-mod_vrroom/HOWTO-add-an-action.md.
  *
  * Four kinds: a gesture (what someone does while speaking), a move (a dance or flourish of the whole body), an act (what
@@ -33,8 +33,8 @@
  * Pointing something out to a listener (a point with options.listener), step by step (ms): the arm goes out and the head
  * and eyes go to the target with it (out), a look at the target (look), the head and eyes come slowly back to the
  * listener, the eyes a little ahead (back, lead), the character looks at them, still pointing (hold), and the arm comes
- * down (down; also how long a point takes to end early). The owner, 2026-12-22: "I'd like him to slowly bring his head
- * back to the user, and then a few seconds after that, maybe lower his arm." To make a step longer, change it here.
+ * down (down; also how long a point takes to end early). So the head comes back to the visitor slowly, and the arm goes
+ * down some seconds later (2026-12-22). To make a step longer, change it here.
  */
 export const POINT_OUT = Object.freeze({out: 280, look: 1000, back: 1200, hold: 2500, down: 700, lead: 150});
 

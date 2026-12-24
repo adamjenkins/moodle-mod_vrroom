@@ -14,9 +14,9 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Tests of the follow view (selfview.js; owner, 2026-12-15: "see your avatar in front of you, so that you're sort of just
- * one step behind where your avatar is ... not just when seated, but actually when walking around and running around and
- * flying"): off by default, T or its button turns it on and keeps the choice, never in a headset; standing, the room is
+ * Tests of the follow view (selfview.js; 2026-12-15: the own avatar seen from a step behind, not only seated but
+ * walking, running and flying): off by default, T or its button turns it on and keeps the choice, never in a headset;
+ * standing, the room is
  * drawn from a step behind and above the own avatar, which stands where the visitor stands and looks where they look; a
  * wall in the way brings the camera in, flying through walls fades it instead; reduced motion follows at once; picks aim
  * from the camera the room is drawn from; seated with it on, See yourself turns on.
@@ -506,7 +506,7 @@ const walkUneven = (f, speed, seconds) => {
 
 test('walking on at an uneven frame rate, the follow camera keeps one distance behind the own avatar (no shake)',
     async() => {
-    // Owner, 2026-12-15: "as he's walking along, he sort of seems to shake a bit, vibrate a bit, flicker a bit".
+    // 2026-12-15: the avatar seemed to shake and flicker while walking.
     const f = make({follow: 1});
     f.view.update(1000);
     await wait();
@@ -533,8 +533,7 @@ const headToToe = (camera, feet) => ({head: new THREE.Vector3(feet[0], feet[1] +
 
 test('Shift+T goes round three levels: over the right shoulder, the left, the whole avatar from further back, the right '
     + 'again; each kept with the preference and said', async() => {
-    // Owner, 2026-12-15: "one more though is where you Shift T again, and you go even another couple of meters back so
-    // you can see the entire avatar from head to toe".
+    // 2026-12-15: Shift+T once more goes some metres further back, to see the whole avatar from head to toe.
     const f = make({follow: 1, strings: {followright: 'right', followleft: 'left', followfull: 'whole', followon: 'on',
         followoff: 'off'}});
     f.state.reduced = true;
@@ -673,8 +672,8 @@ test('the follow view tells the own avatar and the live layer to face the way it
 
 test('bug: seated, the follow view\'s shoulder levels frame the seated avatar over that shoulder, not both from straight '
     + 'behind', async() => {
-    // Owner, 2026-12-15 ~16:45 JST: "With the follow view now built, there seems no further need for the see yourself
-    // button while seated." Seated, the follow view's right and left levels both put the camera straight behind the
+    // 2026-12-15: with the follow view there is no need for another button while seated. Seated, the follow view's
+    // right and left levels both put the camera straight behind the
     // head, the same picture, so Shift+T seemed to do nothing in a chair.
     const seatedAt = async(level) => {
         const f = make({follow: level});

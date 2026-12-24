@@ -14,8 +14,8 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * Tests of who holds a seat, and which place of a two-place seat a click takes (owner, 2026-11-29: "Avatars shouldn't
- * be able to sit on other avatars"): a seat a live peer or one of the room's characters sits on is taken (seats.js
+ * Tests of who holds a seat, and which place of a two-place seat a click takes (2026-11-29: nobody sits on somebody
+ * else): a seat a live peer or one of the room's characters sits on is taken (seats.js
  * takenSeats, occupantOf); one person a seat among the characters, and a character meant for a seat a visitor holds when
  * the room loads stands beside it (characters.js setRoom, seats(), besideSeat); a click on a seat of two places takes
  * the place nearest it (placeOn).

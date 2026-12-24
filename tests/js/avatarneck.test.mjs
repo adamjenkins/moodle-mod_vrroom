@@ -14,8 +14,7 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * The neck stays inside the collar, 3 mm off it (owner, 2026-12-15: the tailcoat seated on a bench, "the neck fading in and out of
- * the collar").
+ * The neck stays inside the collar, 3 mm off it (2026-12-15: seen through it with the tailcoat, seated on a bench).
  *
  * Run from the repository root:
  * node --import ./tests/js/support/amd-names.mjs --test --test-timeout=600000 tests/js/avatarneck.test.mjs

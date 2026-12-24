@@ -1155,8 +1155,8 @@ test('a reset whose landing was dropped (the last strike came by a headset jump,
 });
 
 /**
- * The owner's sequence (cm 1320, 2026-12-15: "I just tried to go through. I was stopped. And then I tried to go through
- * a second time, and it let me straight through"): walk in, be stepped back (the fade completes), walk straight in
+ * Stopped the first time, let through the second (2026-12-15): walk in, be stepped back (the fade completes), walk
+ * straight in
  * again at a walking pace. The viewer's step back is a teleport, and every teleport marks where the room put the
  * visitor (viewer.js controls.teleport → markPlaced; the headset's moveHeadTo marks it too).
  *

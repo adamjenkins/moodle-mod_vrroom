@@ -135,7 +135,7 @@ const TIES = Object.freeze(['bowtie', 'necktie', 'bolo']);
 
 /**
  * The costumes with a tie of their own (live/avatarwardrobe-lazy). A bow tie, necktie or bolo chosen takes its place
- * (the owner, 2026-12-22: "I just don't see anything when it comes to bow tie or necktie"); without one the costume
+ * (2026-12-22: before, a chosen one could not be seen); without one the costume
  * keeps its own. How the chosen one is worn: lift, how much further out than on a bare top it lies (m: over the shirt's
  * collar, the lapels or a waistcoat), low, how far down a necktie reaches (half body heights: to where the jacket or the
  * waistcoat closes), and collar, that it is worn with a shirt's collar.
