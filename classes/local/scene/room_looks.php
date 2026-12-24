@@ -30,10 +30,10 @@ namespace mod_vrroom\local\scene;
  *   actions may drive by the part's name (the fire). full is the size at a meter's top.
  * - props: [{name, file, size}]: a .glb in the room's folder that a scene's grabbable may be ("prop": "log"); size is
  *   its box in metres for carrying.
- * - figures: [{name, file, eye, height, seat?}]: a .glb in the room's folder that a person of a scene may look like
+ * - figures: [{name, file, eye, height, seat?, rests?}]: a .glb in the room's folder that a person of a scene may look like
  *   ("look": {"figure": "barker"}): one skinned model with a head bone and the movements rest and walk (docs/makers-guide.md
  *   section 7). eye and height are its eyes and its top above its feet in metres; seat, its eyes above a seat, is given by
- *   one that has the movement sit.
+ *   one that has the movement sit. rests names further movements one of them may stand in ("look": {..., "rest": "hold"}).
  *
  * A room without these keys is drawn exactly as before.
  *
@@ -484,6 +484,17 @@ final class room_looks {
             if (array_key_exists('seat', $figure)) {
                 $ranges['seat'] = self::FIGURE_SEAT;
             }
+            $rests = $figure['rests'] ?? [];
+            if (
+                !is_array($rests) || !array_is_list($rests) || count($rests) > self::MAX_ITEMS
+                    || array_filter($rests, fn($rest) => !is_string($rest) || preg_match(self::WORD_PATTERN, $rest) !== 1)
+            ) {
+                $errors[] = get_string(
+                    'looks_rests',
+                    'mod_vrroom',
+                    (object)['where' => "{$where}.rests", 'max' => self::MAX_ITEMS]
+                );
+            }
             foreach ($ranges as $key => [$min, $max]) {
                 $value = $figure[$key] ?? null;
                 if (!self::is_number($value) || $value < $min || $value > $max) {
@@ -503,12 +514,13 @@ final class room_looks {
      * @param string[] $nodes the names of the model's nodes
      * @param string[] $clips the names of its movements
      * @param bool $sits whether the manifest says that it can sit
+     * @param string[] $rests the further movements to stand in that the manifest names
      * @return string[] the names of what is missing
      */
-    public static function figure_lacks(array $nodes, array $clips, bool $sits): array {
+    public static function figure_lacks(array $nodes, array $clips, bool $sits, array $rests = []): array {
         return array_merge(
             array_values(array_diff([self::FIGURE_HEAD], $nodes)),
-            array_values(array_diff(array_merge(self::FIGURE_CLIPS, $sits ? ['sit'] : []), $clips))
+            array_values(array_diff(array_merge(self::FIGURE_CLIPS, $sits ? ['sit'] : [], $rests), $clips))
         );
     }
 
@@ -627,6 +639,7 @@ final class room_looks {
     public static function def_figures(array $raw, callable $url): array {
         return array_map(fn($figure) => ['name' => (string)$figure['name'], 'eye' => (float)$figure['eye'],
             'height' => (float)$figure['height'], 'seat' => isset($figure['seat']) ? (float)$figure['seat'] : null,
+            'rests' => array_values($figure['rests'] ?? []),
             'url' => $url((string)$figure['file'])], $raw['figures'] ?? []);
     }
 

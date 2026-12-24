@@ -1615,6 +1615,11 @@ final class scene_validator {
             if (!is_string($figure) || preg_match(room_looks::WORD_PATTERN, $figure) !== 1) {
                 $errors[] = get_string('scenecheck_look_figure', 'mod_vrroom', $where);
             }
+            // The movement a figure stands in; one its model does not have is no error either: it stands as usual.
+            $rest = is_array($look) && array_key_exists('rest', $look) ? $look['rest'] : 'rest';
+            if (!is_string($rest) || preg_match(room_looks::WORD_PATTERN, $rest) !== 1) {
+                $errors[] = get_string('scenecheck_look_rest', 'mod_vrroom', $where);
+            }
             $place = $c['place'] ?? null;
             if (!is_array($place)) {
                 $errors[] = get_string('scenecheck_place_position', 'mod_vrroom', $where);

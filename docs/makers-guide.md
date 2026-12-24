@@ -417,6 +417,7 @@ A teacher then chooses the figure in the room editor, under Characters. In a sce
 | `eye` | How high its eyes are above its feet, in metres (0.2 to 4.5): visitors and other characters look there |
 | `height` | How high its top is, ears and hat included (at most 5): the name and the speech bubble go above it |
 | `seat` | Only if it can sit: how high its eyes are above a seat. A figure without it stands beside the seat |
+| `rests` | Further animations somebody can stand in, such as `["hold"]` for both arms up at a beam. In the room editor: "Stands". In a scene file: `"look": {"figure": "barker", "rest": "hold"}`. They stay in it while they talk and greet; they still walk with `walk` |
 
 The model:
 

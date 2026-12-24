@@ -21,6 +21,8 @@ Version 2026122500, with a database change: `vrroom_packages` gains `missing`.
 - Rule actions **Call a lightning strike** and **Let a place draw lightning** (the next strike can go there); tasks and rules can
   wait for a strike on a place. Everybody in a live room sees the same strikes, and the list view says those of the story.
 - The story check warns of a place that names a part of the room's model that is not there or is more than one thing.
+- **A figure can stand in a movement of its own**, such as both arms up at a beam: a package names them (`rests`), and the room
+  editor offers them for each person under "Stands". They stay in it while they talk and greet.
 - **Ring in the middle** is a choice among the view options in the room's toolbar, off to begin with and remembered for each
   person. The ring in the middle of the picture used to be there always.
 - A backup made with "Include files" off says in its log which VR rooms leave their files behind.

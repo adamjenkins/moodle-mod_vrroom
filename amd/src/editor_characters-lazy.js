@@ -79,7 +79,8 @@ const STRINGS = ['editorcharacterai', 'editorcharacterai_help', 'editorcharacter
     'editorcharacterlook', 'editorcharacterlookdefault', 'editorcharactercrowded', 'editorpositionx',
     'editorpositiony', 'editorpositionz', 'editoryaw',
     'editorcharacters', 'editorcharacters_help', 'editorcharacteradd', 'editorcharactername',
-    'editorcharactercostume', 'editorcharacterfigure', 'editorcharacterfigurenone',
+    'editorcharactercostume', 'editorcharacterfigure', 'editorcharacterfigurenone', 'editorcharacterrest',
+    'editorcharacterrestusual',
     'editorcharacterplace', 'editorcharacterhere', 'editorcharacterline', 'editorcharacterremove',
     'editorcharacterdefaultline', 'editorcharacterstaff', 'editorcats', 'editorcats_help', 'editoranimaladd', 'editoranimalgone',
     'editoranimalhere', 'editoranimaln', 'editoranimalperch', 'editoranimalperches', 'editoranimalperchremove',
@@ -160,15 +161,17 @@ export const COSTUMES = ['groundstaff', 'security', 'cabincrew', 'pilot', 'polic
     'showaschool', 'longcoat', 'borrowedcoat'];
 
 /**
- * Keep the figure of a look that is replaced.
+ * Keep the figure of a look that is replaced, and how it rests.
  *
  * @param {Object} c The person (changed).
  * @param {Object} look Their look before.
  */
 const keepFigure = (c, look) => {
-    if (typeof look.figure === 'string') {
-        c.look.figure = look.figure;
-    }
+    ['figure', 'rest'].forEach((key) => {
+        if (typeof look[key] === 'string') {
+            c.look[key] = look[key];
+        }
+    });
 };
 
 /**
@@ -198,7 +201,36 @@ export const setClothes = (c, costume) => {
 export const setFigure = (c, name) => {
     const look = Object.assign({}, c.look && typeof c.look === 'object' ? c.look : {});
     delete look.figure;
+    delete look.rest;
     c.look = name ? Object.assign(look, {figure: name}) : look;
+};
+
+/**
+ * Give somebody who is a figure a resting movement of their own.
+ *
+ * @param {Object} c The person (changed).
+ * @param {string} name The movement's name, '' for the usual one.
+ */
+export const setRest = (c, name) => {
+    c.look = Object.assign({}, c.look);
+    delete c.look.rest;
+    if (name) {
+        c.look.rest = name;
+    }
+};
+
+/**
+ * The resting movements somebody can be given: those their figure names, and the one they have.
+ *
+ * @param {Object} c The person.
+ * @param {Object|null} def The room's definition (figures: [{name, rests}]).
+ * @returns {string[]}
+ */
+export const restsFor = (c, def) => {
+    const look = (c && c.look) || {};
+    const figure = (def && Array.isArray(def.figures) ? def.figures : []).find((f) => look.figure && f.name === look.figure);
+    const names = figure && Array.isArray(figure.rests) ? figure.rests.map(String) : [];
+    return look.figure && typeof look.rest === 'string' && !names.includes(look.rest) ? names.concat(look.rest) : names;
 };
 
 /**
@@ -865,6 +897,8 @@ export const init = (region, model, context, deps) => {
                 setClothes(c, value);
             } else if (field === 'figure') {
                 setFigure(c, value);
+            } else if (field === 'rest') {
+                setRest(c, value);
             } else if (field.startsWith('look:')) {
                 const avatar = context.info && context.info.avatar;
                 if (!avatar) {
@@ -2390,6 +2424,17 @@ export const init = (region, model, context, deps) => {
             figure.dataset.key = `${c.id}|figure`;
             figure.addEventListener('change', () => edit(c.id, 'figure', figure.value));
             li.append(field(str.editorcharacterfigure, figure));
+            const rests = restsFor(c, def);
+            if (rests.length) {
+                const chosen = c.look.rest || '';
+                const rest = document.createElement('select');
+                rest.className = 'form-select form-select-sm';
+                rest.add(new Option(str.editorcharacterrestusual, '', false, chosen === ''));
+                rests.forEach((n) => rest.add(new Option(propLabel(n), n, false, chosen === n)));
+                rest.dataset.key = `${c.id}|rest`;
+                rest.addEventListener('change', () => edit(c.id, 'rest', rest.value));
+                li.append(field(str.editorcharacterrest, rest));
+            }
             if (gone) {
                 const warning = document.createElement('p');
                 warning.className = 'small text-danger w-100 mb-1';

@@ -49,7 +49,7 @@ const {createFigure, figureOf, clearFigures} = await import('../../runtime/built
 const {createCharacters, crownOf, headOf} = await import('../../runtime/builtin/amd/src/characters.js');
 const {fadePerson} = await import('../../runtime/builtin/amd/src/personfade.js');
 const {createPeopleLayer, peopleOf} = await import('mod_vrroom/editor_people-lazy');
-const {figuresFor, setClothes, setFigure, setLookPart} = await import('mod_vrroom/editor_characters-lazy');
+const {figuresFor, restsFor, setClothes, setFigure, setLookPart, setRest} = await import('mod_vrroom/editor_characters-lazy');
 
 const BARKER = {name: 'barker', eye: 0.8, height: 0.9, seat: null, url: '/barker.glb'};
 const WADER = {name: 'wader', eye: 1.9, height: 2.2, seat: 0.7, url: '/wader.glb'};
@@ -306,6 +306,70 @@ test('one that can sit sits with the seat of its movement on the seat; one that 
     const barker = make(BARKER);
     barker.sit({position: [0, 0.5, 0], yaw: 0});
     assert.equal(barker.isSeated(), false);
+});
+
+test('one with a resting movement of its own keeps it while it stands, talks and greets, and walks as ever', async() => {
+    const giver = {loadAsync: async() => {
+        const made = model();
+        // Both arms up: here the hips turned right round, so that it can be told from the others.
+        const held = [new THREE.QuaternionKeyframeTrack('hips.quaternion', [0, 1], [0, 1, 0, 0, 0, 1, 0, 0])];
+        const free = [new THREE.QuaternionKeyframeTrack('hips.quaternion', [0, 1], [0, 0, 0, 1, 0, 0, 0, 1])];
+        made.animations = ['rest', 'walk', 'talk', 'hello', 'hold']
+            .map((name) => new THREE.AnimationClip(name, 1, name === 'hold' ? held : free));
+        return made;
+    }};
+    const holds = (figure) => Math.abs(bone(figure, 'hips').quaternion.y) > 0.99;
+    const at = async(look) => {
+        clearFigures();
+        const figure = make(figureOf(look, {figures: [BARKER]}), {loader: giver});
+        figure.setPose(poseAt(0, 0.8, 0));
+        await figure.ready;
+        let now = 0;
+        const run = (ms) => {
+            for (let i = 0; i < ms / 50; i++) {
+                figure.update(now += 50);
+            }
+        };
+        run(500);
+        return {figure: figure, run: run, move: (metres) => {
+            for (let i = 1; i <= 20; i++) {
+                figure.setPose(poseAt(metres * i / 20, 0.8, 0));
+                figure.update(now += 50);
+            }
+        }};
+    };
+    const {figure, run, move} = await at({figure: 'barker', rest: 'hold'});
+    assert.ok(holds(figure), 'standing');
+    figure.setTalking(true);
+    run(500);
+    assert.ok(holds(figure), 'talking');
+    figure.setTalking(false);
+    figure.gesture('wave');
+    run(400);
+    assert.ok(holds(figure), 'greeting');
+    move(1);
+    assert.equal(holds(figure), false, 'walking');
+    run(1000);
+    assert.ok(holds(figure), 'back at its place');
+    assert.equal(holds((await at({figure: 'barker'})).figure), false, 'without one: as before');
+    assert.equal(holds((await at({figure: 'barker', rest: 'kneel'})).figure), false, 'one the model has not: rest');
+});
+
+test('the editor offers the resting movements the figure names, and one that is chosen though it names it no more', () => {
+    const def = {figures: [{...BARKER, rests: ['hold', 'lean']}, WADER]};
+    assert.deepEqual(restsFor({look: {figure: 'barker'}}, def), ['hold', 'lean']);
+    assert.deepEqual(restsFor({look: {figure: 'barker', rest: 'kneel'}}, def), ['hold', 'lean', 'kneel']);
+    assert.deepEqual(restsFor({look: {figure: 'wader'}}, def), []);
+    assert.deepEqual(restsFor({look: {rest: 'hold'}}, def), [], 'only a figure has one');
+    const c = {look: {costume: 'suit', figure: 'barker'}};
+    setRest(c, 'hold');
+    setClothes(c, 'pilot');
+    assert.deepEqual(c.look, {costume: 'pilot', figure: 'barker', rest: 'hold'});
+    setFigure(c, 'wader');
+    assert.equal('rest' in c.look, false, 'another figure, other movements');
+    setRest(c, 'hold');
+    setRest(c, '');
+    assert.deepEqual(c.look, {costume: 'pilot', figure: 'wader'});
 });
 
 test('what a figure cannot do does nothing; a wave is its greeting and a nod its head', async() => {
