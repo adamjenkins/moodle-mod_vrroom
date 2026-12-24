@@ -154,9 +154,11 @@ export const melts = (pressure, wet = false) => -5.104 * pressure * pressure + 1
 export const drops = () => {
     const list = [];
     for (let i = 0; i < 60; i++) {
-        const x = 168 + (i * 7 % 60) / 60 * 24;
+        // Scattered, and the same each time.
+        const [one, two] = [i * 0.7548776662 % 1, i * 0.5698402910 % 1];
+        const x = 168 + one * 24;
         const low = Math.min(MELTING[1], slabTop(x) - 8);
-        list.push({x: x, z: MELTING[0] + (low - MELTING[0]) * (i * 23 % 60) / 60});
+        list.push({x: x, z: MELTING[0] + (low - MELTING[0]) * two});
     }
     return list;
 };
@@ -212,15 +214,16 @@ const DEEPQUAKE = 220;
 
 export const rate = (v) => v.speed / 8 / SECONDS;
 
+// Each when it is well under way: then there is something to see.
 export const moments = () => ({
     trench: 0,
-    locked: WAIT[0] + 0.01,
-    slips: WAIT[0] + (WAIT[1] - WAIT[0]) * SLIP,
-    water: shareAt(pathTo(WATER)),
-    melting: shareAt(pathTo(WEDGE)),
-    crust: shareAt(pathTo(INCRUST)),
-    erupts: shareAt(pathTo(ERUPTS)),
-    deepquake: shareAt(pathTo(DEEPQUAKE)),
+    locked: WAIT[0] + (WAIT[1] - WAIT[0]) * SLIP * 0.85,
+    slips: WAIT[0] + (WAIT[1] - WAIT[0]) * (SLIP + 0.03),
+    water: shareAt(pathTo(85)),
+    melting: shareAt(pathTo(112)),
+    crust: shareAt(pathTo(155)),
+    erupts: shareAt(pathTo(190)),
+    deepquake: shareAt(pathTo(DEEPQUAKE + 5)),
 });
 
 export const state = (turn, v) => {
@@ -272,5 +275,5 @@ const stageOf = (s) => {
 };
 
 export const measure = (s) => ({
-    stage: stageOf(s), depth: s.parcel.z, dip: s.parcel.dip, age: s.years / 1e6, saved: s.saved,
+    stage: stageOf(s), depth: s.parcel.z, dip: s.parcel.dip, age: s.years / 1e6, saved: s.cycle ? s.saved : null,
 });

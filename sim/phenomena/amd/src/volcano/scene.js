@@ -23,6 +23,7 @@
  */
 
 import {CONE, STORE, WIDER, BREAKS, BULGE, bubbles, conduit, ground} from 'vrroomsim_phenomena/volcano/model';
+import {chance, createStrips} from 'vrroomsim_phenomena/strip';
 
 /** @var {number} Metres of the exhibit for a km, and how high the foot of the cone is (m). */
 const M = 0.05;
@@ -43,17 +44,6 @@ const COLOURS = {foot: 0x7c8466, slope: 0x8d8378, top: 0x9c958d, rock: 0x6b625b,
     blast: 0x7d7772, slide: 0x57483b, lahar: 0x5a4331, boulder: 0x2f2925, dome: 0x5b5350, frame: 0x3b4148, ring: 0xffd54a,
     north: 0xf4f1e8, speck: 0x6a6663};
 
-/**
- * A number from 0 to 1 that is always the same for the same i and k.
- *
- * @param {number} i
- * @param {number} k
- * @returns {number}
- */
-const chance = (i, k) => {
-    const x = Math.sin(i * 127.1 + k * 311.7) * 43758.5453;
-    return x - Math.floor(x);
-};
 const mix = (a, b, t) => a + (b - a) * t;
 
 /** @var {Object[]} The layers in the cut: at what share of the cone's height, on which side, from, to, how thick (km), what. */
@@ -79,34 +69,8 @@ export const create = (THREE, {parent, kit}) => {
         return made;
     };
     const at = (x, y, z) => [x * M, FOOT + y * M, z * M];
-    const own = [];
 
-    // A strip of quads that can change: pairs of points (metres), always facing one way; broken after every run of pairs.
-    const strip = (count, material, facing, run = count) => {
-        const geometry = new THREE.BufferGeometry();
-        geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 6), 3));
-        geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(count * 6).map((_, i) => facing[i % 3]), 3));
-        geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(count * 6).fill(1), 3));
-        geometry.setIndex(Array.from({length: count - 1}, (_, i) => i).filter((i) => (i + 1) % run)
-            .flatMap((i) => [0, 2, 1, 1, 2, 3].map((k) => i * 2 + k)));
-        own.push(geometry);
-        const made = plain(new THREE.Mesh(geometry, material));
-        made.frustumCulled = false;
-        made.pair = (i, a, b) => {
-            geometry.attributes.position.setXYZ(i * 2, ...a);
-            geometry.attributes.position.setXYZ(i * 2 + 1, ...b);
-            geometry.attributes.position.needsUpdate = true;
-        };
-        made.tint = (i, colour) => {
-            [0, 1].forEach((k) => geometry.attributes.color.setXYZ(i * 2 + k, colour.r, colour.g, colour.b));
-            geometry.attributes.color.needsUpdate = true;
-        };
-        // How far it is drawn (the resting copy goes by the index alone).
-        made.upTo = (share) => {
-            geometry.index.count = Math.round(Math.min(1, Math.max(0, share)) * (count - 1)) * 6;
-        };
-        return made;
-    };
+    const {strip, dispose} = createStrips(THREE);
     const flat = {vertex: true, both: true, rough: 0.9};
 
     // The ground: a grid that is finer near the vent, without the quarter that is cut away.
@@ -125,7 +89,6 @@ export const create = (THREE, {parent, kit}) => {
     }));
     land.setAttribute('color', new THREE.BufferAttribute(tints, 3));
     land.setIndex(corners);
-    own.push(land);
     nodes.cone.add(plain(new THREE.Mesh(land, paint(0xffffff, {vertex: true, rough: 0.95, both: true}))));
 
     // The two cut faces of the cone, and the layers in them: along x at z = 0, along z where the front is cut.
@@ -505,7 +468,8 @@ export const create = (THREE, {parent, kit}) => {
             tags.umbrella.to[1] = FOOT + (state.vent + full * 0.96) * M;
         },
         dispose() {
-            own.forEach((geometry) => geometry.dispose());
+            land.dispose();
+            dispose();
         },
     };
 };

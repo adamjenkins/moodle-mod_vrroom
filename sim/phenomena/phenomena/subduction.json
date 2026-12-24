@@ -1,0 +1,127 @@
+{
+  "size": [
+    2.2,
+    1.5,
+    0.7
+  ],
+  "params": [
+    {
+      "id": "speed",
+      "min": 2,
+      "max": 10,
+      "step": 1,
+      "default": 8,
+      "unit": "cm/year"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "stage",
+      "unit": "",
+      "names": 8
+    },
+    {
+      "id": "depth",
+      "unit": "km"
+    },
+    {
+      "id": "dip",
+      "unit": "°"
+    },
+    {
+      "id": "age",
+      "unit": ""
+    },
+    {
+      "id": "saved",
+      "unit": "m",
+      "optional": true
+    }
+  ],
+  "moments": [
+    "trench",
+    "locked",
+    "slips",
+    "water",
+    "melting",
+    "crust",
+    "erupts",
+    "deepquake"
+  ],
+  "layers": [
+    {
+      "id": "plates"
+    },
+    {
+      "id": "surface"
+    },
+    {
+      "id": "quakes"
+    },
+    {
+      "id": "melting"
+    }
+  ],
+  "parts": [
+    {
+      "id": "oceanplate",
+      "layer": "plates"
+    },
+    {
+      "id": "oceancrust",
+      "layer": "plates"
+    },
+    {
+      "id": "overplate",
+      "layer": "plates"
+    },
+    {
+      "id": "mantle",
+      "layer": "plates"
+    },
+    {
+      "id": "trench",
+      "layer": "surface"
+    },
+    {
+      "id": "sediment",
+      "layer": "surface"
+    },
+    {
+      "id": "sea",
+      "layer": "surface"
+    },
+    {
+      "id": "contact",
+      "layer": "quakes"
+    },
+    {
+      "id": "parcel",
+      "layer": "plates"
+    },
+    {
+      "id": "water",
+      "layer": "melting"
+    },
+    {
+      "id": "melt",
+      "layer": "melting"
+    },
+    {
+      "id": "magma",
+      "layer": "melting"
+    },
+    {
+      "id": "volcanoes",
+      "layer": "surface"
+    },
+    {
+      "id": "quakes",
+      "layer": "quakes"
+    },
+    {
+      "id": "motion",
+      "layer": "plates"
+    }
+  ]
+}

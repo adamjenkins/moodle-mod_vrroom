@@ -21,8 +21,9 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {check} from './support/phenomenon.mjs';
+import {built, check} from './support/phenomenon.mjs';
 import * as model from '../../sim/phenomena/amd/src/subduction/model.js';
 
 /** Near enough: what the sheet says, and its tolerance. */
@@ -125,4 +126,47 @@ check('C11', 'the mantle is solid; the melt is drops in the rock over the slab',
         assert.ok(d.z < model.slabTop(d.x) && d.z > model.CRUST, `at ${d.x}, ${d.z}`);
         assert.ok(d.z >= 60 && d.z <= 110);
     });
+});
+
+test('the picture: one scale both ways, the slab where the numbers put it, water and melt over it', async() => {
+    const one = await built('subduction');
+    const {nodes} = one.at(model.moments(start).erupts, {});
+    const box = (o) => new one.THREE.Box3().setFromObject(o);
+    const mantle = box(nodes.mantle);
+    const km = (mantle.max.x - mantle.min.x) / 540;
+    const [left, level] = [mantle.min.x + 140 * km, mantle.min.y + 300 * km];
+    // The contact, as drawn: 60 km down at 134 km from the trench.
+    const contact = box(nodes.contact);
+    near((contact.max.x - left) / km, 134, 1.5, 'the end of the contact');
+    near((level - contact.min.y) / km, 60, 1.5, 'how deep it is');
+    const line = nodes.contact.children[0].geometry.attributes.position;
+    for (let i = 0; i < line.count; i += 2) {
+        const [x, z] = [(line.getX(i) + line.getX(i + 1)) / 2, level - (line.getY(i) + line.getY(i + 1)) / 2];
+        near(z / km, model.slabTop(Math.max(0, (x - left) / km)), 0.6, `the contact at ${(x - left) / km} km`);
+    }
+    // The bodies in the rock.
+    const matrix = new one.THREE.Matrix4();
+    const places = (made) => Array.from({length: made.count}, (_, i) => {
+        made.getMatrixAt(i, matrix);
+        const e = matrix.elements;
+        return {size: Math.hypot(e[0], e[1]), x: (e[12] - left) / km, z: (level - e[13]) / km};
+    }).filter((q) => q.size > 0);
+    [nodes.water, nodes.melt].forEach((node) => {
+        const list = places(node.children[0]);
+        assert.ok(list.length > 20);
+        list.forEach((q) => assert.ok(q.z < model.slabTop(q.x) && q.z > 30, `${q.x}, ${q.z}: over the slab, under the crust`));
+    });
+    near(places(nodes.magma.children[0]).reduce((sum, q, _, all) => sum + q.x / all.length, 0), model.VOLCANO, 4, 'the magma');
+    // Dragged down while it is locked; in the earthquake the edge springs up and the coast drops.
+    const height = (turn, x) => {
+        one.at(turn, {});
+        const top = nodes.overplate.children[2].geometry.attributes.position;
+        const near2 = Array.from({length: top.count / 2}, (_, i) => i * 2)
+            .reduce((best, i) => (Math.abs(top.getX(i) - left - x * km) < Math.abs(top.getX(best) - left - x * km) ? i : best));
+        return top.getY(near2);
+    };
+    const at = model.moments(start);
+    assert.ok(height(at.locked, 32) < height(0, 32) && height(at.slips, 32) > height(0, 32));
+    assert.ok(height(at.locked, 120) > height(0, 120) && height(at.slips, 120) < height(0, 120));
+    one.scene.dispose();
 });
