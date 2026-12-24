@@ -96,7 +96,7 @@
         <p class="visually-hidden" id="vrroom-controlshelp-{{cmid}}" data-region="vrroom-controlshelp">{{#str}}controlshelp, vrroomruntime_builtin{{/str}}</p>
         <p class="visually-hidden" id="vrroom-controlshelp-panorama-{{cmid}}" data-region="vrroom-controlshelp-panorama">{{#str}}controlshelppanorama, vrroomruntime_builtin{{/str}}</p>
         <div class="vrroom-hud" data-region="vrroom-hud">
-            <span class="vrroom-crosshair" aria-hidden="true"></span>
+            <span class="vrroom-crosshair d-none" aria-hidden="true"></span>
             <span class="vrroom-stairhint vrroom-glass d-none" data-region="vrroom-stairhint" aria-hidden="true"></span>
             <button type="button" class="vrroom-nextarrow vrroom-glass d-none" data-action="vrroom-turn-next" data-region="vrroom-nextarrow"><span class="vrroom-nextarrow-chevron" data-region="vrroom-nextarrow-chevron" aria-hidden="true"><svg class="vrroom-icon" aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span><span class="vrroom-nextarrow-name" data-region="vrroom-nextarrow-name" aria-hidden="true"></span></button>
             <div class="vrroom-stick" data-region="vrroom-stick" aria-hidden="true"><span class="vrroom-stick-knob" data-region="vrroom-stick-knob"></span></div>
@@ -261,6 +261,10 @@
                 <div class="form-check mb-1">
                     <input class="form-check-input" type="checkbox" id="vrroom-locky-{{cmid}}" data-action="vrroom-locky">
                     <label class="form-check-label" for="vrroom-locky-{{cmid}}">{{#str}}locklooky, vrroomruntime_builtin{{/str}}</label>
+                </div>
+                <div class="form-check mb-1">
+                    <input class="form-check-input" type="checkbox" id="vrroom-middlering-{{cmid}}" data-action="vrroom-middlering">
+                    <label class="form-check-label" for="vrroom-middlering-{{cmid}}">{{#str}}middlering, vrroomruntime_builtin{{/str}}</label>
                 </div>
                 <div class="form-check mb-1 d-none" data-region="vrroom-motionlook">
                     <input class="form-check-input" type="checkbox" id="vrroom-motionlook-{{cmid}}" data-action="vrroom-motionlook">

@@ -381,5 +381,15 @@ function xmldb_vrroom_upgrade(int $oldversion): bool {
         upgrade_mod_savepoint(true, 2026122401, 'vrroom');
     }
 
+    if ($oldversion < 2026122500) {
+        // A package restored from a backup without its files is kept, and marked.
+        $table = new xmldb_table('vrroom_packages');
+        $field = new xmldb_field('missing', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0', 'sha256');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_mod_savepoint(true, 2026122500, 'vrroom');
+    }
+
     return true;
 }

@@ -186,6 +186,7 @@ final class package_store {
         ?\context $context = null,
         string $licence = licences::FROM_PACKAGE
     ): array {
+        global $DB;
         $work = make_request_directory();
         if ($vrroomid === 0 && world_reader::is_world($zip)) {
             // A story (a whole activity as a world package) for the site library's story library.
@@ -199,7 +200,23 @@ final class package_store {
         if (!$read['ok']) {
             return ['ok' => false, 'errors' => $read['errors'], 'id' => 0];
         }
+        $lost = $vrroomid > 0 ? $DB->get_fieldset('vrroom_packages', 'id', ['vrroomid' => $vrroomid, 'missing' => 1]) : [];
         $id = self::keep($read, $zip, $vrroomid, $userid, $context, $licence);
+        if ($vrroomid > 0) {
+            // The activity had this package and lost its files (a backup without them): its rooms name the row it had.
+            $own = $DB->get_records_select_menu(
+                'vrroom_packages',
+                'vrroomid = :vrroomid AND sha256 = :sha256 AND id < :id AND missing = 0',
+                ['vrroomid' => $vrroomid, 'sha256' => hash_file('sha256', $zip), 'id' => $id],
+                'id ASC',
+                'id, vrroomid'
+            );
+            $back = array_values(array_intersect(array_keys($own), $lost));
+            if ($back) {
+                self::delete($id);
+                $id = (int)$back[0];
+            }
+        }
         return ['ok' => true, 'errors' => [], 'id' => $id];
     }
 
@@ -316,6 +333,7 @@ final class package_store {
             'itemid' => $row->id, 'filepath' => '/_package/', 'filename' => "{$package['id']}-{$package['version']}.vrpack",
             'userid' => $userid, 'license' => $held], $zip);
         environment_registry::reset_caches();
+        lost_files::found((int)$row->id);
         return (int)$row->id;
     }
 
@@ -332,7 +350,7 @@ final class package_store {
         $source = $DB->get_record('vrroom_packages', ['id' => $libraryid, 'vrroomid' => 0], '*', MUST_EXIST);
         $existing = $DB->get_record(
             'vrroom_packages',
-            ['vrroomid' => $vrroomid, 'sha256' => $source->sha256],
+            ['vrroomid' => $vrroomid, 'sha256' => $source->sha256, 'missing' => 0],
             'id',
             IGNORE_MULTIPLE
         );
@@ -377,7 +395,13 @@ final class package_store {
         if ($licence !== null && !array_key_exists($licence, licences::choices())) {
             throw new \invalid_parameter_exception('not a licence of this site: ' . $licence);
         }
-        $source = $DB->get_record_select('vrroom_packages', 'id = :id AND vrroomid > 0', ['id' => $id], '*', MUST_EXIST);
+        $source = $DB->get_record_select(
+            'vrroom_packages',
+            'id = :id AND vrroomid > 0 AND missing = 0',
+            ['id' => $id],
+            '*',
+            MUST_EXIST
+        );
         $existing = $DB->get_record(
             'vrroom_packages',
             ['vrroomid' => 0, 'sha256' => $source->sha256, 'kind' => $source->kind],
@@ -431,13 +455,24 @@ final class package_store {
     }
 
     /**
-     * A package's row with its manifest decoded.
+     * A package's row with its manifest decoded; one that has lost its files is not there (get_lost()).
      *
      * @param int $id The row's id.
      * @return \stdClass|null With data (the decoded manifest, [] when it cannot be read) and readable.
      */
     public static function get(int $id): ?\stdClass {
-        return self::read_rows('id = :id', ['id' => $id])[$id] ?? null;
+        return self::read_rows('id = :id AND missing = 0', ['id' => $id])[$id] ?? null;
+    }
+
+    /**
+     * The row of a package that came to this site without its files (lost_files), with its manifest decoded: what the rooms
+     * that name it may still say of it. Nothing of it can be shown.
+     *
+     * @param int $id The row's id.
+     * @return \stdClass|null As get() has it.
+     */
+    public static function get_lost(int $id): ?\stdClass {
+        return self::read_rows('id = :id AND missing = 1', ['id' => $id])[$id] ?? null;
     }
 
     /**
@@ -451,7 +486,7 @@ final class package_store {
         global $DB;
         return array_values($DB->get_records(
             'vrroom_packages',
-            ['vrroomid' => $vrroomid],
+            ['vrroomid' => $vrroomid, 'missing' => 0],
             'timecreated DESC, id DESC',
             self::COLUMNS . ', CASE WHEN ' . self::fits_sql() . ' THEN 1 ELSE 0 END AS readable'
         ));
@@ -553,7 +588,7 @@ final class package_store {
         global $DB;
         [$in, $params] = $DB->get_in_or_equal([$vrroomid, 0], SQL_PARAMS_NAMED);
         $rows = self::read_rows(
-            "kind = :kind AND vrroomid {$in}",
+            "kind = :kind AND missing = 0 AND vrroomid {$in}",
             ['kind' => 'exhibit'] + $params,
             'vrroomid DESC, title ASC, id DESC'
         );
@@ -569,7 +604,7 @@ final class package_store {
     public static function rooms(int $vrroomid): array {
         global $DB;
         [$in, $params] = $DB->get_in_or_equal(array_unique([$vrroomid, 0]), SQL_PARAMS_NAMED);
-        return array_values(self::read_rows("kind = :kind AND vrroomid {$in}", ['kind' => 'room'] + $params));
+        return array_values(self::read_rows("kind = :kind AND missing = 0 AND vrroomid {$in}", ['kind' => 'room'] + $params));
     }
 
     /**
@@ -579,7 +614,7 @@ final class package_store {
      * @return \stdClass[] rows with data (the decoded manifest) and readable
      */
     public static function own(int $vrroomid): array {
-        return array_values(self::read_rows('vrroomid = :vrroomid', ['vrroomid' => $vrroomid]));
+        return array_values(self::read_rows('vrroomid = :vrroomid AND missing = 0', ['vrroomid' => $vrroomid]));
     }
 
     /**
@@ -639,6 +674,7 @@ final class package_store {
             'sha256' => hash_file('sha256', $zip),
             'manifest' => json_encode($manifest, self::JSON_FLAGS),
             'userid' => $userid,
+            'missing' => 0,
         ]);
         $fs = get_file_storage();
         $fs->delete_area_files($place->id, 'mod_vrroom', $area, $id);

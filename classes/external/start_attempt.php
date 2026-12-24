@@ -21,6 +21,7 @@ use core_external\external_function_parameters;
 use core_external\external_single_structure;
 use core_external\external_value;
 use mod_vrroom\local\attempt\attempt_manager;
+use mod_vrroom\local\packages\lost_files;
 use mod_vrroom\local\runtime\registry;
 use mod_vrroom\local\token;
 
@@ -59,6 +60,11 @@ class start_attempt extends external_api {
         require_capability('mod/vrroom:attempt', $context);
 
         $vrroom = $DB->get_record('vrroom', ['id' => $cm->instance], '*', MUST_EXIST);
+        // A room whose files did not come with the backup is not ready for anybody but those who may edit it.
+        $notready = has_capability('mod/vrroom:manage', $context) ? '' : lost_files::notice((int)$vrroom->id, false);
+        if ($notready !== '') {
+            throw new \moodle_exception('roomnotready', 'mod_vrroom');
+        }
         $runtime = registry::get((string)$vrroom->runtime);
         $readiness = $runtime->readiness();
         if (!$readiness->ready) {

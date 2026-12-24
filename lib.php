@@ -59,6 +59,7 @@ function vrroom_user_preferences(): array {
         'mod_vrroom_invertx' => $definition,
         'mod_vrroom_inverty' => $definition,
         'mod_vrroom_locky' => $definition,
+        'mod_vrroom_middlering' => $definition,
         'mod_vrroom_followview' => [
             'type' => PARAM_INT,
             'null' => NULL_NOT_ALLOWED,

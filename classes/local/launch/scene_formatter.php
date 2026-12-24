@@ -469,6 +469,7 @@ final class scene_formatter {
             'invertx' => (bool)get_user_preferences('mod_vrroom_invertx', 0, $user),
             'inverty' => (bool)get_user_preferences('mod_vrroom_inverty', 0, $user),
             'locky' => (bool)get_user_preferences('mod_vrroom_locky', 0, $user),
+            'middlering' => (bool)get_user_preferences('mod_vrroom_middlering', 0, $user),
             'followview' => self::follow(get_user_preferences('mod_vrroom_followview', 0, $user)),
             'movement' => self::pace((string)get_user_preferences('mod_vrroom_movement', 'walk', $user)),
         ];

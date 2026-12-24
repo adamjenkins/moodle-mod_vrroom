@@ -241,7 +241,7 @@ final class unused_files {
      * @param string $text A stored document.
      * @return int[] Row ids.
      */
-    private static function packages_in(string $text): array {
+    public static function packages_in(string $text): array {
         preg_match_all(self::PACKAGE, $text, $found);
         return array_values(array_unique(array_map('intval', $found[1])));
     }

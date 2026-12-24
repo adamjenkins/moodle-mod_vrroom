@@ -1742,7 +1742,7 @@ final class editor_manager {
                     // A room's own exhibit (builtin) has no package to copy.
                     continue;
                 }
-                $row = \mod_vrroom\local\packages\exhibit_view::package_of($item['package'] ?? null, $vrroomid);
+                $row = \mod_vrroom\local\packages\exhibit_view::package_of($item['package'] ?? null, $vrroomid, true);
                 if (!$row) {
                     // Another activity's package, or one deleted since: never stored.
                     throw new \moodle_exception(

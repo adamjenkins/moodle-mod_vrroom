@@ -3,6 +3,25 @@
 All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+Version 2026122500, with a database change: `vrroom_packages` gains `missing`.
+
+### Added
+
+- **Ring in the middle** is a choice among the view options in the room's toolbar, off to begin with and remembered for each
+  person. The ring in the middle of the picture used to be there always.
+- A backup made with "Include files" off says in its log which VR rooms leave their files behind.
+
+### Fixed
+
+- **A backup without files no longer empties the rooms without a word.** Restored on another site, an activity keeps the names
+  of the room packages, pictures, models, sounds and slide decks whose files did not come. Whoever may edit it reads on the
+  activity's page what is missing and what helps; students read that the room is not ready. When the same package comes to the
+  site (uploaded to the activity, to another one or to the library), the rooms are whole again.
+- A room that used an uploaded picture, model or sound was built again from its template when that file was not in the backup, and
+  the work done in the room editor was gone. The room now stays as it was made.
+
 ## [0.2.9] - 2026-12-24
 
 Version 2026122402, with database changes: `vrroom` gains `characterai` and `characterhint`; `vrroom_attempts` gains `brains`; a

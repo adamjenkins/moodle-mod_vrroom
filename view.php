@@ -28,6 +28,8 @@ require_once($CFG->dirroot . '/mod/vrroom/lib.php');
 use mod_vrroom\local\character\host;
 use mod_vrroom\local\grading\grader;
 use mod_vrroom\local\live_settings;
+use mod_vrroom\local\packages\lost_files;
+use mod_vrroom\local\packages\package_store;
 use mod_vrroom\local\runtime\preflight;
 use mod_vrroom\local\runtime\registry as runtime_registry;
 use mod_vrroom\local\scene\environment_registry;
@@ -89,6 +91,14 @@ if ($canattempt) {
     }
 } else if (!$canpreview) {
     $message = get_string('cannotattempt', 'vrroom');
+}
+
+// A room whose files did not come with the backup: nobody but those who may edit it enters it.
+$lostnotice = lost_files::notice((int)$vrroom->id, $canpreview);
+if ($lostnotice !== '' && !$canpreview) {
+    $message = $lostnotice;
+    $canstart = false;
+    $runtime = null;
 }
 
 // What to expect: what the room asks for and what entering it starts, before anything starts. The
@@ -284,6 +294,15 @@ if ($runtime !== null && $canpreview && (int)($vrroom->livemode ?? live_settings
 if ($canpreview && !is_https()) {
     echo $OUTPUT->notification(get_string('xrneedshttps', 'vrroom'), \core\output\notification::NOTIFY_INFO);
 }
+if ($lostnotice !== '' && $canpreview) {
+    echo $OUTPUT->notification(s($lostnotice), \core\output\notification::NOTIFY_ERROR, false);
+}
+// Rooms the notice above does not name already.
+$environments['missing'] = array_diff($environments['missing'], array_filter(
+    $environments['missing'],
+    fn($key) => preg_match('/^' . environment_registry::PACKAGE_PREFIX . '(\d+)\//', $key, $m)
+        && package_store::get_lost((int)$m[1]) !== null
+));
 if ($environments['missing'] && $canpreview) {
     echo $OUTPUT->notification(
         get_string('envmissing', 'vrroom', s(implode(', ', $environments['missing']))),
