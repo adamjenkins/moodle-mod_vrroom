@@ -206,6 +206,56 @@ test('the cut face follows a shape that moves between key shapes, and stands whe
     assert.ok(many.children[0].isInstancedMesh && many.children[0].instanceMatrix === many.instanceMatrix);
 });
 
+test('a part\'s name goes where its place goes, and only while there is something of the part', () => {
+    const page = globalThis.document.createElement;
+    const pen = new Proxy({}, {get: (t, key) => (key === 'measureText' ? () => ({width: 100}) : () => undefined), set: () => true});
+    globalThis.document.createElement = (tag) => (tag === 'canvas' ? {getContext: () => pen} : page(tag));
+    const parent = new THREE.Group();
+    const core = new THREE.Group();
+    const iron = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+    core.add(iron);
+    parent.add(core);
+    const places = {core: {at: [1, 0, 0]}};
+    const tags = createKit(THREE).tags(parent, {core}, places, {core: 'Core'});
+    globalThis.document.createElement = page;
+    const sprite = parent.children[1].children.find((o) => o.isSprite);
+    tags.show(true);
+    assert.deepEqual([sprite.visible, sprite.position.x], [true, 1]);
+    places.core.at[0] = 2;
+    iron.visible = false;
+    tags.show(true);
+    assert.deepEqual([sprite.visible, sprite.position.x], [false, 2]);
+    tags.dispose();
+});
+
+test('one points at what one sees: not at what is cut away, hidden or see-through', async() => {
+    const r = await room();
+    const {shell} = scene.last;
+    const on = () => {
+        r.exhibits.update();
+        r.recorded.length = 0;
+        r.exhibits.click({x: 0, y: 0});
+        return r.recorded.filter((id) => id.includes('-part-'))[0];
+    };
+    assert.equal(on(), 'w-part-shell');
+    shell.visible = false;
+    assert.equal(on(), 'w-part-disc', 'nobody sees the shell');
+    shell.visible = true;
+    r.exhibits.dispose();
+    const cut = await room();
+    cut.press('cut');
+    cut.recorded.length = 0;
+    cut.exhibits.click({x: 0, y: 0});
+    assert.ok(cut.recorded.includes('w-part-disc'), `cut open: ${cut.recorded}`);
+    cut.exhibits.dispose();
+    const clear = await room();
+    clear.press('xray');
+    clear.recorded.length = 0;
+    clear.exhibits.click({x: 0, y: 0});
+    assert.ok(clear.recorded.includes('w-part-disc'), `see-through: ${clear.recorded}`);
+    clear.exhibits.dispose();
+});
+
 test('only the moments there are with its settings are offered', async() => {
     const r = await room();
     r.exhibits.clickItem('w');
