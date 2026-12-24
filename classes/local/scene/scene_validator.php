@@ -79,7 +79,7 @@ final class scene_validator {
     /** @var int Most letters of a parrot's word. */
     public const MAX_CREATURE_WORD = 40;
     /** @var string[] Routines of a character. */
-    public const ROUTINES = ['stand', 'sit', 'patrol'];
+    public const ROUTINES = ['stand', 'sit', 'patrol', 'companion'];
     /** @var int Most points a patrolling character walks between. */
     public const MAX_PATROL_POINTS = 6;
     /** @var int Most patrolling characters in a room: they and the creatures (MAX_CREATURES) share the live room's 12 actors

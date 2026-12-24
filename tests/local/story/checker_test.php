@@ -395,6 +395,35 @@ final class checker_test extends \basic_testcase {
     }
 
     /**
+     * Somebody who walks with the visitor can be talked to wherever they came from; one left in another room stands there.
+     */
+    public function test_people_who_walk_along(): void {
+        $kai = ['id' => 'kai', 'name' => 'Kai', 'place' => ['position' => [20, 0, 1]],
+            'dialogue' => ['start' => 'a', 'lines' => ['a' => ['text' => 'Hi', 'replies' => [['text' => 'Bye', 'end' => 'Bye']]]]]];
+        $spawn = fn(string $id, float $x) => ['id' => $id, 'position' => [$x, 0, 0], 'yaw' => 0];
+        $box = fn(string $id, float $x) => ['id' => $id, 'name' => $id, 'center' => [$x, 1, 0], 'size' => [6, 3, 6]];
+        $closed = fn(string $id, string $zone) => ['id' => $id, 'name' => $id, 'zone' => $zone, 'strikes' => 3];
+        $road = ['id' => 'road', 'schema' => 'vrroom-scene/1', 'spawn' => [$spawn('s', 0)], 'zones' => [$box('fenced', 20)],
+            'characters' => [$kai], 'houserules' => [$closed('h', 'fenced')]];
+        $inn = ['id' => 'inn', 'schema' => 'vrroom-scene/1', 'spawn' => [$spawn('door', 0)],
+            'zones' => [$box('hearth', 0), $box('cellar', 20)], 'houserules' => [$closed('g', 'cellar')]];
+        $found = function (array $actions, array $routine = ['kind' => 'stand']) use ($road, $inn): bool {
+            $road['characters'][0]['routine'] = $routine;
+            $lines = self::found(['scenes' => [$road, $inn], 'graph' => ['schema' => 'vrroom-graph/1', 'hidden' => [],
+                'objectives' => [['id' => 'o', 'type' => 'interact', 'title' => 'Bye', 'target' => 'kai-Bye', 'required' => true]],
+                'rules' => $actions ? [['id' => 'r', 'on' => ['on' => 'start'], 'actions' => $actions]] : []]], true);
+            return (bool)preg_grep('/task_unreachable/', $lines);
+        };
+        $sent = fn(string $to) => [['do' => 'teleport', 'character' => 'kai', 'target' => $to]];
+        $this->assertTrue($found([]), 'behind the fence');
+        $this->assertFalse($found($sent('@visitor')));
+        $this->assertFalse($found([], ['kind' => 'companion']));
+        $this->assertTrue($found($sent('@home'), ['kind' => 'companion']));
+        $this->assertFalse($found($sent('hearth')), 'in the other room');
+        $this->assertTrue($found($sent('cellar')));
+    }
+
+    /**
      * What a reply counts as is a step of the story like an ending: a required task on it can be done, and one that nothing
      * uses is told of.
      */

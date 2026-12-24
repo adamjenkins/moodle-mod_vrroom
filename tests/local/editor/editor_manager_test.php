@@ -430,6 +430,30 @@ final class editor_manager_test extends \advanced_testcase {
     }
 
     /**
+     * Anybody may join the visitor and go home again; who walks with the visitor may be left in any room, others may not.
+     */
+    public function test_people_who_walk_along(): void {
+        $person = fn(string $id, string $kind) => ['id' => $id, 'name' => $id, 'place' => ['position' => [0, 0, 0]],
+            'routine' => ['kind' => $kind]];
+        $scenes = [
+            ['id' => 'r', 'characters' => [$person('kai', 'companion'), $person('mika', 'stand'), $person('ada', 'stand')],
+                'spawn' => [['id' => 's-1']], 'zones' => []],
+            ['id' => 'q', 'spawn' => [['id' => 's-2']], 'zones' => [['id' => 'z-2']]],
+        ];
+        $move = fn(string $who, string $target) => ['do' => 'teleport', 'character' => $who, 'target' => $target];
+        $graph = ['hidden' => [], 'objectives' => [], 'rules' => [['id' => 'x', 'on' => ['on' => 'start'], 'actions' => [
+            $move('kai', '@home'), $move('kai', 's-2'), $move('mika', '@visitor'), $move('mika', 'z-2'), $move('ada', '@home'),
+            $move('ada', 's-2'), $move('nobody', '@visitor'), $move('kai', 's-3'),
+        ]]]];
+        $where = 'which is not a start point or zone of a room with that person';
+        $this->assertSame([
+            "rules[0].actions[5] moves \"ada\" to \"s-2\", {$where}",
+            "rules[0].actions[6] moves \"nobody\" to \"@visitor\", {$where}",
+            "rules[0].actions[7] moves \"kai\" to \"s-3\", {$where}",
+        ], editor_manager::cross_check($scenes, $graph, []));
+    }
+
+    /**
      * Somebody comes and goes on foot by a start point or a zone of their own room, or goes on as another person of it; an
      * action waits for the walk of a person of some room.
      */

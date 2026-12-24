@@ -1,0 +1,134 @@
+{
+    "name": "people_accompany",
+    "intent": "A person joins the visitor (@visitor), waits at a place and goes back to where they belong (@home), as where a rule sent them last.",
+    "graph": {
+        "schema": "vrroom-graph/1",
+        "hidden": [],
+        "objectives": [],
+        "rules": [
+            {
+                "id": "join",
+                "on": {
+                    "on": "event",
+                    "verb": "interacted",
+                    "type": "object",
+                    "id": "harrand-Come"
+                },
+                "actions": [
+                    {
+                        "do": "teleport",
+                        "character": "harrand",
+                        "target": "@visitor"
+                    },
+                    {
+                        "do": "teleport",
+                        "character": "ada",
+                        "target": "@visitor"
+                    }
+                ]
+            },
+            {
+                "id": "wait",
+                "on": {
+                    "on": "event",
+                    "verb": "interacted",
+                    "type": "object",
+                    "id": "bell"
+                },
+                "actions": [
+                    {
+                        "do": "teleport",
+                        "character": "harrand",
+                        "target": "hearth",
+                        "walk": true
+                    }
+                ]
+            },
+            {
+                "id": "home",
+                "on": {
+                    "on": "event",
+                    "verb": "interacted",
+                    "type": "object",
+                    "id": "door"
+                },
+                "actions": [
+                    {
+                        "do": "teleport",
+                        "character": "ada",
+                        "target": "@home",
+                        "walk": true,
+                        "slow": true
+                    }
+                ]
+            }
+        ]
+    },
+    "events": [
+        {
+            "verb": "interacted",
+            "type": "object",
+            "id": "harrand-Come",
+            "scene": null,
+            "fraction": null
+        },
+        {
+            "verb": "interacted",
+            "type": "object",
+            "id": "bell",
+            "scene": null,
+            "fraction": null
+        },
+        {
+            "verb": "interacted",
+            "type": "object",
+            "id": "door",
+            "scene": null,
+            "fraction": null
+        }
+    ],
+    "expect": {
+        "eventstatus": [
+            "ignored",
+            "ignored",
+            "ignored"
+        ],
+        "people": {
+            "harrand": "hearth",
+            "ada": "@home"
+        },
+        "effects": [
+            {
+                "event": 0,
+                "rule": "join",
+                "do": "teleport",
+                "target": "@visitor",
+                "character": "harrand"
+            },
+            {
+                "event": 0,
+                "rule": "join",
+                "do": "teleport",
+                "target": "@visitor",
+                "character": "ada"
+            },
+            {
+                "event": 1,
+                "rule": "wait",
+                "do": "teleport",
+                "target": "hearth",
+                "character": "harrand",
+                "walk": true
+            },
+            {
+                "event": 2,
+                "rule": "home",
+                "do": "teleport",
+                "target": "@home",
+                "character": "ada",
+                "walk": true,
+                "slow": true
+            }
+        ]
+    }
+}

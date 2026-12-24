@@ -17,6 +17,7 @@
 namespace mod_vrroom\local\story;
 
 use mod_vrroom\local\graph\evaluator;
+use mod_vrroom\local\graph\graph_validator;
 use mod_vrroom\local\scene\conditions;
 use mod_vrroom\local\scene\counted;
 use mod_vrroom\local\scene\environment_registry;
@@ -79,6 +80,8 @@ final class checker {
     private array $spawns = [];
     /** @var array[] Characters by id: [scene, position, name, start, lines]. */
     private array $characters = [];
+    /** @var string[] Characters who walk with the visitor at some time: they can wait in any room. */
+    private array $companions = [];
     /** @var array[] Things (interactables) by id: [scene, position, name, kind, target]. */
     private array $things = [];
     /** @var array[] Rides along a line by id: [scene, line, name, bounds (where one can walk, or null)]. */
@@ -229,6 +232,7 @@ final class checker {
             }
         }
         $this->rules = array_values(array_filter(self::listof($graph['rules'] ?? []), 'is_array'));
+        $this->companions = room_characters::companions($scenes, $this->rules);
         $this->hidden = array_values(array_filter(self::listof($graph['hidden'] ?? []), 'is_string'));
         $clock = null;
         foreach ($scenes as $index => $scene) {
@@ -275,6 +279,7 @@ final class checker {
                     // A seat is the place's spot; the routine of a seated person may say stand (characters.js placeOf()).
                     'stands' => ($character['routine']['kind'] ?? 'stand') === 'stand'
                         && !str_starts_with((string)($character['place']['spot'] ?? ''), 'seat:'),
+                    'companion' => ($character['routine']['kind'] ?? '') === 'companion',
                     // Has a round, leads the way or gives a tour: in a live room one browser walks them for all.
                     'walks' => ($character['routine']['kind'] ?? 'stand') === 'patrol' || !empty($character['leads'])
                         || is_array($character['tour'] ?? null),
@@ -1159,7 +1164,7 @@ final class checker {
                 !empty($state['hidden'][$id])
                     || !array_filter(
                         $this->may_stand_at($id, $state),
-                        fn($place) => $this->reachable($character['scene'], $place, $closed)
+                        fn($place) => $this->reachable($place[0], $place[1], $closed)
                     )
             ) {
                 continue;
@@ -1203,14 +1208,18 @@ final class checker {
      *
      * @param string $id
      * @param array $state
-     * @return array|null [x, y, z]
+     * @return array [room, [x, y, z] (or null: no place, or at the visitor's side)]
      */
-    private function stands_at(string $id, array $state): ?array {
+    private function stands_at(string $id, array $state): array {
         $character = $this->characters[$id];
-        $to = $state['people'][$id] ?? null;
+        $to = $state['people'][$id] ?? ($character['companion'] ? graph_validator::WITH : null);
+        if ($to === graph_validator::WITH) {
+            // At the visitor's side: wherever that is.
+            return [$character['scene'], null];
+        }
         $place = $to === null ? null : ($this->spawns[$to] ?? $this->zones[$to] ?? null);
-        return $place !== null && $place['scene'] === $character['scene'] ? ($place['position'] ?? $place['center'])
-            : $character['position'];
+        return $place !== null && ($place['scene'] === $character['scene'] || in_array($id, $this->companions, true))
+            ? [$place['scene'], $place['position'] ?? $place['center']] : [$character['scene'], $character['position']];
     }
 
     /**
@@ -1218,7 +1227,7 @@ final class checker {
      *
      * @param string $id
      * @param array $state
-     * @return array[] places [x, y, z] (or null, for one without a place)
+     * @return array[] places [room, [x, y, z] (or null, for one without a place)]
      */
     private function may_stand_at(string $id, array $state): array {
         $places = [$this->stands_at($id, $state)];

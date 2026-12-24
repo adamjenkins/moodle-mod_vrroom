@@ -95,6 +95,11 @@ final class weather_rules_test extends \advanced_testcase {
         $state = attempt_manager::build_state(7, 'inprogress', 1, (new evaluator($graph))->evaluate([]), 0);
         $state = external_api::clean_returnvalue(helper::attempt_state_structure(), $state);
         $this->assertSame([['id' => 'kai', 'place' => 's-2']], $state['people']);
+        // At the visitor's side is a place too.
+        $graph['rules'][0]['actions'][0]['target'] = '@visitor';
+        $state = attempt_manager::build_state(7, 'inprogress', 1, (new evaluator($graph))->evaluate([]), 0);
+        $state = external_api::clean_returnvalue(helper::attempt_state_structure(), $state);
+        $this->assertSame([['id' => 'kai', 'place' => '@visitor']], $state['people']);
         $still = attempt_manager::build_state(7, 'inprogress', 1, (new evaluator(['rules' => []] + $graph))->evaluate([]), 0);
         $this->assertArrayNotHasKey('people', $still);
     }

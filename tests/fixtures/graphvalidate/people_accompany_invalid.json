@@ -1,0 +1,47 @@
+{
+    "name": "people_accompany_invalid",
+    "intent": "Only a person can be sent to the visitor's side or home; no other word begins with @.",
+    "graph": {
+        "schema": "vrroom-graph/1",
+        "hidden": [],
+        "objectives": [],
+        "rules": [
+            {
+                "id": "r",
+                "on": {
+                    "on": "start"
+                },
+                "actions": [
+                    {
+                        "do": "teleport",
+                        "character": "kai",
+                        "target": "@visitor"
+                    },
+                    {
+                        "do": "teleport",
+                        "character": "kai",
+                        "target": "@home"
+                    },
+                    {
+                        "do": "teleport",
+                        "target": "@visitor"
+                    },
+                    {
+                        "do": "teleport",
+                        "character": "kai",
+                        "target": "@anywhere"
+                    },
+                    {
+                        "do": "show",
+                        "target": "@home"
+                    }
+                ]
+            }
+        ]
+    },
+    "errors": [
+        "rules[0].actions[2].target is not a valid id",
+        "rules[0].actions[3].target is not a valid id",
+        "rules[0].actions[4].target is not a valid id"
+    ]
+}

@@ -1,0 +1,230 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+/**
+ * Somebody who walks with the visitor (a person's routine "companion", or a rule that sends them to WITH): which people a room
+ * has now, and how a companion walks. No drawing here: characters.js moves the body.
+ *
+ * They come a little behind and to one side, stand when the visitor stands, walk faster when they fall behind, step out of the
+ * visitor's way, and are at their side again out of sight when there is no way for them or it has become too long.
+ *
+ * @module     vrroomruntime_builtin/companion
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+/** Where a rule sends a person who joins the visitor, and one who goes back to their own place (teleport with a character). */
+export const WITH = '@visitor';
+export const HOME = '@home';
+
+/**
+ * How a companion walks: stands beside or behind so far off (m, and half their width more), sets off when the visitor is further
+ * off than that by off (m), and is there within near (m); as fast as the visitor and faster by catches for each metre behind,
+ * slow to fast (m/s); looks for the way again after again (s); steps aside for a visitor nearer than room (m); is lost further
+ * off than lost (m) or after stuck (s) without a way, and then stands at the visitor's side again, out of sight or at the latest
+ * after late (s). With less movement they come once the visitor has stood for calm (s).
+ */
+export const STEPS = Object.freeze({apart: 1.5, off: 1.3, near: 0.25, catches: 0.9, slow: 0.7, fast: 3.4, again: 0.4,
+    room: 0.55, lost: 16, stuck: 2, late: 8, calm: 0.7, still: 0.25});
+
+/** Where they stand, in degrees from the visitor's way, the best first: never before them, in the middle of the picture. */
+const SIDES = Object.freeze([125, 105, 150, 90, 172]);
+
+const flat = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
+const listOf = (value) => (Array.isArray(value) ? value.filter((one) => one && typeof one === 'object') : []);
+
+/**
+ * Whether somebody walks with the visitor now.
+ *
+ * @param {Object} data The person, as the scene has them.
+ * @param {Object} places Person id → where a rule sent them last (session.getState().people).
+ * @returns {boolean}
+ */
+export const isWith = (data, places) => {
+    const sent = (places || {})[data.id];
+    const routine = data.routine || {};
+    return sent ? sent === WITH : routine.kind === 'companion' && routine.from !== 'rule';
+};
+
+/**
+ * The people of a room as it is entered: its own, without those who are with the visitor somewhere else or wait in another
+ * room, and those of other rooms who are with the visitor or were left here. One from another room brings their figure.
+ *
+ * @param {Object} scene The room.
+ * @param {Object[]} scenes All rooms of the activity.
+ * @param {Object} places Person id → where a rule sent them last.
+ * @returns {Object} {characters, figures}
+ */
+export const peopleOf = (scene, scenes, places) => {
+    const has = (room, place) => listOf(room.spawn).concat(listOf(room.zones)).some((one) => String(one.id) === place);
+    const own = listOf(scene.characters);
+    const figures = listOf((scene.environment || {}).figures).slice();
+    const others = listOf(scenes).filter((room) => room.id !== scene.id).flatMap((room) => listOf(room.characters)
+        .filter((data) => {
+            const sent = (places || {})[data.id];
+            return !own.some((one) => String(one.id) === String(data.id))
+                && (isWith(data, places) || (!!sent && sent !== HOME && !has(room, sent) && has(scene, sent)));
+        }).map((data) => {
+            const figure = listOf((room.environment || {}).figures).find((one) => data.look && one.name === data.look.figure);
+            // Another figure of the same name may be here: theirs has a name of its own.
+            const name = figure ? `${room.id}/${figure.name}` : '';
+            if (figure && !figures.some((one) => one.name === name)) {
+                figures.push({...figure, name: name});
+            }
+            return {...data, look: figure ? {...data.look, figure: name} : data.look, from: String(room.id)};
+        }));
+    const stays = own.filter((data) => {
+        const sent = (places || {})[data.id];
+        return !sent || sent === WITH || sent === HOME || has(scene, sent)
+            || !listOf(scenes).some((room) => room.id !== scene.id && has(room, sent));
+    });
+    return {characters: stays.concat(others), figures: figures};
+};
+
+/**
+ * A place at the visitor's side.
+ *
+ * @param {Object} visitor {at: [x, y, z], way (radians: where they go or, before they have gone anywhere, look; 0 is along -z)}
+ * @param {Object} who {at, half (half their width, m)}
+ * @param {Function} fits (point, half) → whether somebody so wide can stand there
+ * @returns {number[]|null}
+ */
+export const besideVisitor = (visitor, who, fits) => {
+    const ahead = [-Math.sin(visitor.way), -Math.cos(visitor.way)];
+    const right = [-ahead[1], ahead[0]];
+    const across = (who.at[0] - visitor.at[0]) * right[0] + (who.at[2] - visitor.at[2]) * right[1];
+    // The side they are on already: they do not cross behind the visitor for nothing.
+    const sides = across < 0 ? [-1, 1] : [1, -1];
+    const far = STEPS.apart + who.half;
+    const places = SIDES.flatMap((degrees) => sides.map((side) => {
+        const a = degrees * Math.PI / 180;
+        return [0, 2].map((axis, i) => visitor.at[axis] + (ahead[i] * Math.cos(a) + right[i] * Math.sin(a) * side) * far);
+    }));
+    const found = places.find(([x, z]) => fits([x, visitor.at[1], z], who.half));
+    return found ? [found[0], visitor.at[1], found[1]] : null;
+};
+
+/**
+ * The walk of one companion.
+ *
+ * @param {Object} env {visitor() → {at, yaw (radians), onfoot (false: rides, flies or sits)}, fits(point, half), way(from, to, who)
+ *     → [[x, y, z]] without the first or null: no way that is wide and high enough, seen(point) → whether the visitor sees it,
+ *     walk(path, dt, pace) → {path, there}: walks on along it, put(point, yaw): stands there at once, stand(dt, point): stands and
+ *     looks at a point, calm() → whether less movement is asked for}
+ * @returns {Object} {start(), step(who {at, half}, dt) → 'walk', 'stand' or 'lost'}
+ */
+export const createCompanion = (env) => {
+    let path = null;
+    let looked = 0;
+    let lost = 0;
+    let last = null;
+    let speed = 0;
+    let way = null;
+    let stood = 0;
+    let fresh = true;
+
+    const watch = (visitor, dt) => {
+        const by = last ? flat(visitor.at, last) : 0;
+        const now = dt > 0 && by < 3 ? by / dt : 0;
+        speed += (Math.min(STEPS.fast, now) - speed) * Math.min(1, dt * 4);
+        if (last && by > 0.003 && by < 3) {
+            way = Math.atan2(-(visitor.at[0] - last[0]), -(visitor.at[2] - last[2]));
+        } else if (way === null || by >= 3) {
+            way = visitor.yaw;
+        }
+        stood = now > STEPS.still ? 0 : stood + dt;
+        last = visitor.at.slice();
+    };
+
+    // At their side at once: with the visitor's own arrival, or while nobody sees it.
+    const appear = (visitor, who) => {
+        const place = besideVisitor({at: visitor.at, way: way}, who, env.fits);
+        if (place) {
+            env.put(place, visitor.yaw);
+            path = null;
+            lost = 0;
+        }
+        return !!place;
+    };
+
+    return {
+        /** They are to be at the visitor's side at once: a room is entered. */
+        start() {
+            path = null;
+            last = null;
+            way = null;
+            fresh = true;
+        },
+
+        /**
+         * One frame.
+         *
+         * @param {Object} who {at, half}
+         * @param {number} dt Seconds.
+         * @returns {string} 'walk', 'stand' or 'lost' (they wait where they are)
+         */
+        step(who, dt) {
+            const visitor = env.visitor();
+            if (!visitor.onfoot) {
+                // They wait where one got on, and come after it.
+                path = null;
+                last = null;
+                env.stand(dt, visitor.at);
+                return 'stand';
+            }
+            watch(visitor, dt);
+            if (fresh) {
+                fresh = !appear(visitor, who);
+                return fresh ? 'lost' : 'stand';
+            }
+            const far = STEPS.apart + who.half;
+            const gap = Math.hypot(flat(visitor.at, who.at), (visitor.at[1] - who.at[1]) * 2);
+            const crowds = gap < STEPS.room + who.half && speed > STEPS.still;
+            if (!path && !lost && !crowds && gap <= far + STEPS.off) {
+                // Looking where the visitor looks.
+                env.stand(dt, [visitor.at[0] - Math.sin(visitor.yaw) * 8, visitor.at[1] + 1.4,
+                    visitor.at[2] - Math.cos(visitor.yaw) * 8]);
+                return 'stand';
+            }
+            if (env.calm()) {
+                if (stood >= STEPS.calm) {
+                    appear(visitor, who);
+                }
+                env.stand(dt, visitor.at);
+                return 'stand';
+            }
+            looked -= dt;
+            if (looked <= 0 || !path) {
+                looked = STEPS.again;
+                const goal = besideVisitor({at: visitor.at, way: way}, who, env.fits);
+                path = goal && gap <= STEPS.lost ? env.way(who.at, goal, who) : null;
+            }
+            if (!path) {
+                lost += dt;
+                const place = besideVisitor({at: visitor.at, way: way}, who, env.fits);
+                const unseen = !env.seen(who.at) && !!place && !env.seen(place);
+                if ((lost >= STEPS.stuck || gap > STEPS.lost) && (unseen || lost >= STEPS.late) && appear(visitor, who)) {
+                    return 'stand';
+                }
+                env.stand(dt, visitor.at);
+                return 'lost';
+            }
+            lost = 0;
+            const pace = Math.max(STEPS.slow, Math.min(STEPS.fast, speed + Math.max(0, gap - far) * STEPS.catches));
+            const moved = env.walk(path, dt, pace);
+            path = moved.there ? null : moved.path;
+            return 'walk';
+        },
+    };
+};

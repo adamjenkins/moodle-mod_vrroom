@@ -16,6 +16,8 @@
 
 namespace mod_vrroom\local\scene;
 
+use mod_vrroom\local\graph\graph_validator;
+
 /**
  * A room's characters, and its example people (DESIGN-npcs-creatures §10: the airport's check-in agent and security
  * officer).
@@ -131,6 +133,32 @@ final class room_characters {
         }
         unset($person);
         return $people;
+    }
+
+    /**
+     * Who walks with the visitor at some time, from the start (routine companion) or once a rule sends them there.
+     *
+     * @param array $scenes The scene documents.
+     * @param array $rules The graph's rules.
+     * @return string[] Character ids.
+     */
+    public static function companions(array $scenes, array $rules): array {
+        $ids = [];
+        foreach ($scenes as $scene) {
+            foreach (is_array($scene) ? self::of($scene) : [] as $character) {
+                if (is_array($character) && ($character['routine']['kind'] ?? '') === 'companion') {
+                    $ids[] = (string)($character['id'] ?? '');
+                }
+            }
+        }
+        foreach ($rules as $rule) {
+            foreach (is_array($rule['actions'] ?? null) ? $rule['actions'] : [] as $action) {
+                if (is_array($action) && ($action['target'] ?? null) === graph_validator::WITH) {
+                    $ids[] = (string)($action['character'] ?? '');
+                }
+            }
+        }
+        return array_values(array_unique($ids));
     }
 
     /**

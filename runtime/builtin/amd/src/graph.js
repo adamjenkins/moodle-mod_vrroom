@@ -99,6 +99,9 @@ export const MIN_REPEAT = 1;
 
 const SCHEMA = 'vrroom-graph/1';
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+// Where a teleport may send a person besides a place: to the visitor's side, and home (companion.js).
+const isAlong = (value) => value === '@visitor' || value === '@home';
 const OBJECTIVE_TYPES = ['visit_zone', 'interact', 'answer_question', 'collect', 'sequence', 'meter_reached', 'together'];
 const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked', 'all_required_completed', 'meter', 'carried_into',
     'laid_wrong', 'time_reached', 'together'];
@@ -3061,7 +3064,7 @@ const validateAction = (action, where, types, slots, meters, errors) => {
         case 'hide':
         case 'teleport':
         case 'play_media':
-            if (!isId(action.target)) {
+            if (!isId(action.target) && !(what === 'teleport' && Object.hasOwn(action, 'character') && isAlong(action.target))) {
                 errors.push({key: 'graphcheck_notid', a: `${where}.target`});
             }
             validateMoveOrFade(action, where, errors);

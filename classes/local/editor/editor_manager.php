@@ -758,6 +758,7 @@ final class editor_manager {
         $carryables = [];
         $spawns = [];
         $standsof = [];
+        $allzones = [];
         foreach ($scenes as $scene) {
             $sceneid = (string)($scene['id'] ?? '');
             $sceneids[$sceneid] = true;
@@ -818,6 +819,7 @@ final class editor_manager {
             foreach ($scene['spawn'] ?? [] as $spawn) {
                 $spawns[(string)$spawn['id']] = true;
             }
+            $allzones = array_merge($allzones, array_column($scene['zones'] ?? [], 'id'));
             // Where a rule may move each person of the room: its start points and its zones.
             $stands = array_column(array_merge($scene['spawn'] ?? [], $scene['zones'] ?? []), 'id');
             foreach (\mod_vrroom\local\scene\room_characters::of($scene) as $character) {
@@ -828,6 +830,13 @@ final class editor_manager {
         }
         $objectives = is_array($graph['objectives'] ?? null) ? $graph['objectives'] : [];
         $rules = is_array($graph['rules'] ?? null) ? $graph['rules'] : [];
+        // Who walks with the visitor can be left in any room.
+        $anywhere = array_fill_keys(array_map('strval', array_merge(array_keys($spawns), $allzones)), true);
+        foreach (\mod_vrroom\local\scene\room_characters::companions($scenes, $rules) as $who) {
+            if (isset($standsof[$who])) {
+                $standsof[$who] = $anywhere;
+            }
+        }
         $problems = [];
         $add = function (string $debug, string $key, $a = null, ?string $missing = null) use (&$problems): void {
             $problems[] = ['debug' => $debug, 'message' => get_string($key, 'mod_vrroom', $a), 'missing' => $missing];
@@ -1044,7 +1053,8 @@ final class editor_manager {
                 $target = (string)($action['target'] ?? '');
                 if (array_key_exists('character', $action)) {
                     $who = (string)$action['character'];
-                    if (!isset($standsof[$who][$target])) {
+                    $along = in_array($target, [graph_validator::WITH, graph_validator::HOME], true) && isset($standsof[$who]);
+                    if (!$along && !isset($standsof[$who][$target])) {
                         $add(
                             "rules[{$k}].actions[{$a}] moves \"{$who}\" to \"{$target}\", which is not a start point or zone of"
                                 . " a room with that person",

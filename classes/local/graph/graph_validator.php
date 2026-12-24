@@ -61,6 +61,12 @@ final class graph_validator {
     public const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked', 'all_required_completed',
         'meter', 'carried_into', 'laid_wrong', 'time_reached', 'together'];
 
+    /** @var string Where a teleport sends a person who walks with the visitor from then on, from room to room. */
+    public const WITH = '@visitor';
+
+    /** @var string Where a teleport sends a person who goes back to their own place. */
+    public const HOME = '@home';
+
     /** @var string[] Rule action kinds. */
     public const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add',
         'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give',
@@ -1125,7 +1131,9 @@ final class graph_validator {
             case 'hide':
             case 'teleport':
             case 'play_media':
-                if (!self::is_id($action['target'] ?? null)) {
+                $along = $do === 'teleport' && array_key_exists('character', $action)
+                    && in_array($action['target'] ?? null, [self::WITH, self::HOME], true);
+                if (!$along && !self::is_id($action['target'] ?? null)) {
                     $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.target");
                 }
                 if ($do === 'teleport' && array_key_exists('character', $action) && !self::is_id($action['character'])) {

@@ -106,7 +106,10 @@ final class helper {
             'people' => new external_multiple_structure(
                 new external_single_structure([
                     'id' => new external_value(PARAM_ALPHANUMEXT, 'Character id'),
-                    'place' => new external_value(PARAM_ALPHANUMEXT, 'The start point or zone they stand at'),
+                    'place' => new external_value(
+                        PARAM_NOTAGS,
+                        'The start point or zone they stand at, @visitor (they walk with the visitor) or @home (their own place)'
+                    ),
                 ]),
                 'The people the room rules moved; absent while nobody was',
                 VALUE_OPTIONAL
