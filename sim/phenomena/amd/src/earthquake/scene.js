@@ -73,8 +73,11 @@ export const create = (THREE, {parent, kit}) => {
 
     // The back half of the globe, its rim and marks every 30 degrees.
     nodes.crust.add(mesh(new THREE.SphereGeometry(R, 48, 32, Math.PI, Math.PI), paint(COLOURS.ground, {rough: 0.8})),
-        piece([...ring(EARTH * 0.992, EARTH * 1.002), ...Array.from({length: 12}, (_, i) =>
-            band(EARTH * 1.002, EARTH * 1.03, i * 30 - 0.4, i * 30 + 0.4, 0.01, -0.01))], paint(COLOURS.crust)));
+        piece(ring(EARTH * 0.992, EARTH * 1.002), paint(COLOURS.crust)));
+    // Counted from the earthquake: they turn with it.
+    const marks = piece(Array.from({length: 12}, (_, i) =>
+        band(EARTH * 1.002, EARTH * 1.03, i * 30 - 0.4, i * 30 + 0.4, 0.01, -0.01)), paint(COLOURS.crust));
+    nodes.crust.add(marks);
     nodes.mantle.add(piece(ring(CORE, EARTH * 0.992), paint(COLOURS.mantle, {rough: 0.9})));
     nodes.outercore.add(piece(ring(INNER, CORE), paint(COLOURS.outer, {rough: 0.5})));
     nodes.innercore.add(mesh(shape.rod(INNER / EARTH * R, 0.01, [0, 0, -0.005], [Math.PI / 2, 0, 0], {sides: 48}),
@@ -222,7 +225,7 @@ export const create = (THREE, {parent, kit}) => {
         writer.position.set(across(state.minutes, state.run), pen(state.minutes, state.writes) * PAPER.high * 0.4, 0.008);
     };
 
-    const turned = [nodes.pwaves, nodes.swaves, nodes.quake, nodes.pshadow, nodes.sshadow];
+    const turned = [marks, nodes.pwaves, nodes.swaves, nodes.quake, nodes.pshadow, nodes.sshadow];
     // Names of what goes round with the earthquake's place and the station: outside the rim, on the side that is freer.
     const tags = {
         mantle: {at: [-1.04, 1.36, 0.2], to: [-0.4, 0.2, 0.01]},

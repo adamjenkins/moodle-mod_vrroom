@@ -49,7 +49,7 @@ const SECONDS = 60;
 export const SHADOWS = {p: [104, 140], s: [104, 180]};
 
 /** @var {string[]} How P comes to a station. */
-export const WAYS = ['direct', 'creeping', 'none', 'outer', 'inner'];
+export const WAYS = ['direct', 'creeping', 'outer', 'inner'];
 
 export const PARAMS = [
     {id: 'waves', min: 0, max: 2, step: 1, start: 2},
@@ -163,10 +163,12 @@ const folded = (angle) => 180 - Math.abs(180 - angle % 360);
  */
 const curveOf = (wave) => {
     const most = EARTH / speed(wave, 0);
-    // Close to the edge of the core on both sides, where the rays end.
-    const edges = wave === 'p' ? [CORE / speed('p', 2891), INNER / speed('p', 5149.5), INNER / speed('p', 5149.5, true)]
-        : [CORE / speed('s', 2891)];
-    const list = [1e-6, ...edges.flatMap((e) => [e - 1e-6, e + 1e-6])];
+    // Wherever the speed jumps or begins to change otherwise, rays that turn just above and just below it come up far apart:
+    // there they are taken closer and closer together. Evenly spread ones step over whole bundles (the first waves at 10 degrees).
+    const k = wave === 'p' ? 1 : 2;
+    const edges = TABLE.filter((row) => row[k] > 0 && row[0] < EARTH).map((row) => (EARTH - row[0]) / row[k]);
+    const list = [1e-6, ...edges.flatMap((e) => Array.from({length: 25}, (_, i) => Math.pow(10, -6 + i / 4))
+        .flatMap((off) => [e - off, e + off]))].filter((p) => p > 0 && p < most);
     for (let i = 1; i < 1600; i++) {
         list.push(most * i / 1600);
     }
@@ -281,8 +283,8 @@ const stations = new Map();
 export const record = (distance) => {
     if (!stations.has(distance)) {
         const [p, s] = [arrival('p', distance), arrival('s', distance)];
-        const without = distance <= SHADOWS.p[0] ? 'creeping' : 'none';
-        const way = p ? {mantle: 'direct', outer: 'outer', inner: 'inner'}[p.through] : without;
+        // Past the last direct P it creeps round the core's edge, until the first through the inner core comes.
+        const way = p ? {mantle: 'direct', outer: 'outer', inner: 'inner'}[p.through] : 'creeping';
         const late = way === 'creeping' ? creeping(distance - edges().p).time : null;
         stations.set(distance, {p: p ? p.time : late, s: s ? s.time : null, way: way, deepest: p ? p.deepest : 0});
     }
@@ -340,7 +342,10 @@ export const fan = () => {
         const of = (wave, count) => Array.from({length: count}, (_, i) =>
             trace(wave, EARTH / speed(wave, 24.4, true) * Math.sin(Math.PI / 2 * (i + 0.02) / count))).filter(Boolean);
         const inner = [118, 122, 126, 130, 134, 138, 142].map((angle) => trace('p', arrival('p', angle).p));
-        fans = {p: of('p', 32), s: of('s', 32), faint: [...[2, 4, 6].map(creeping), ...inner]};
+        // The last ones that come up directly, so that one sees where the shadows begin.
+        const last = (wave, angles) => angles.map((angle) => trace(wave, arrival(wave, angle).p));
+        fans = {p: [...of('p', 32), ...last('p', [94, 98])], s: [...of('s', 32), ...last('s', [93, 98, 103])],
+            faint: [...[2, 5, 8, 11, 14, 17].map(creeping), ...inner]};
     }
     return fans;
 };
@@ -416,7 +421,7 @@ export const state = (turn, v) => {
         writes: {p: shows.p ? at.p : null, s: shows.s ? at.s : null},
         // How the ground shakes: P along the way the wave goes, S across it.
         shake: Math.sin(minutes * 9), run: RUN, shadows: minutes >= 26,
-        came: {p: at.p !== null && minutes >= at.p - 1e-9, s: at.s !== null && minutes >= at.s - 1e-9}};
+        came: {p: shows.p && at.p !== null && minutes >= at.p - 1e-9, s: shows.s && at.s !== null && minutes >= at.s - 1e-9}};
 };
 
 export const measure = (s) => ({

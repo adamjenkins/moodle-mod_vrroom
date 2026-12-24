@@ -103,8 +103,9 @@ check('C12', 'the cores beside the Earth', () => {
 
 check('C13', 'the shadows as they are named', () => {
     assert.deepEqual(model.SHADOWS, {p: [104, 140], s: [104, 180]});
-    // In the P shadow the model has no direct one; in the S shadow none at all.
-    assert.equal(model.record(110).way, 'none');
+    // In the P shadow the model has no direct one, only what creeps round the core; in the S shadow none at all.
+    assert.equal(model.record(110).way, 'creeping');
+    near(model.record(105).p - model.record(100).p, 5 * 4.45 / 60, 0.01, 'five degrees of creeping');
     assert.equal(model.record(100).way, 'creeping');
     assert.equal(model.record(120).way, 'inner');
     for (let d = 105; d <= 180; d += 5) {
@@ -114,6 +115,33 @@ check('C13', 'the shadows as they are named', () => {
     const words = readFileSync(new URL('../../sim/phenomena/lang/en/vrroomsim_phenomena.php', import.meta.url), 'utf8');
     assert.match(words, /parttext_earthquake_pshadow'\] = 'From about 104 to 140 degrees /);
     assert.match(words, /parttext_earthquake_sshadow'\] = 'Beyond about 104 degrees /);
+});
+
+test('P and S come to every near station, later the further it is', () => {
+    let last = {p: 0, s: 0};
+    for (let d = 1; d <= 103; d++) {
+        const at = model.record(d);
+        ['p', 's'].forEach((wave) => {
+            assert.ok(at[wave] !== null, `no ${wave} at ${d}`);
+            assert.ok(at[wave] > last[wave], `${wave} at ${d} after ${at[wave]}, at ${d - 1} after ${last[wave]}`);
+        });
+        last = at;
+    }
+    // Minutes and seconds from the reading of 24 December 2026 (its own ray program, for an earthquake at the surface).
+    [[5, 'p', 1, 13.4], [5, 's', 2, 12.3], [10, 's', 4, 15.6]].forEach(([d, wave, min, sec]) =>
+        near(model.record(d)[wave], min + sec / 60, 1.5 / 60, `${wave} at ${d}`));
+});
+
+test('the paths that are drawn reach to where the shadows begin', () => {
+    const last = (wave) => Math.max(...model.fan()[wave].filter((r) => r.ends === 'surface' && r.through === 'mantle')
+        .map((r) => r.distance));
+    near(last('s'), 103, 0.6);
+    near(last('p'), 98, 0.6);
+});
+
+test('only what is shown counts as come', () => {
+    [[0, {p: true, s: false}], [1, {p: false, s: true}], [2, {p: true, s: true}]].forEach(([waves, came]) =>
+        assert.deepEqual(model.state(0.9, having({waves})).came, came));
 });
 
 test('what the station writes comes on a path that is drawn', () => {
