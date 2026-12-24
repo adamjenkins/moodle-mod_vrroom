@@ -37,7 +37,7 @@ const LOWEST = 5.5;
 const FULLEST = 3600;
 
 /** The close-up: its middle, its radius, how far its alveoli are apart, how deep they are, how thick the wall is (m). */
-const CLOSE = [0.37, 1.13, 0.06];
+const CLOSE = [0.45, 1.27, 0.06];
 const RIM = 0.27;
 const APART = 0.185;
 const DEEP = 0.085;
@@ -67,8 +67,13 @@ const BESIDE = [0.165, 0.238];
 const AWAY = 0.05;
 const MOLECULE = 0.86;
 
-/** The graphs: axes (m), where they are, points of a curve, and the air at the bottom and at the top (L). */
-const GRAPH = {wide: 0.4, tall: 0.15, x: 0.37, volume: 0.64, pressure: 0.35, z: 0.06};
+/**
+ * The graphs: axes (m), how much larger than usual they are written, how high a word in them is (m), where the upper one is and how
+ * far down the other, how far both lean back to be read from above (radians); points of a curve, and the air at the bottom and at
+ * the top (L).
+ */
+const GRAPH = {wide: 0.58, tall: 0.2, large: 1.7, word: 0.036, x: 0.5, y: 0.75, z: 0.08,
+    down: {volume: 0, pressure: 0.405}, lean: 0.3};
 const POINTS = 241;
 const LITRES = [0, 6.2];
 
@@ -353,12 +358,14 @@ export const create = async(THREE, {parent, kit, words = {}}) => {
     const {wide, tall} = GRAPH;
     const level = (x, [low, high]) => (x - low) / (high - low);
     const boards = {
-        volume: createDiagram(THREE, kit, {wide, tall, across: {word: words.breath, marks: []},
+        volume: createDiagram(THREE, kit, {wide, tall, large: GRAPH.large, across: {word: words.breath, marks: []},
             up: {word: words.volume, marks: [0, 1.2, 2.4, 6].map((x) => [level(x, LITRES), String(x)])}}),
     };
-    const pressures = PRESSURES.map((range, deep) => createDiagram(THREE, kit, {wide, tall, across: {word: words.breath, marks: []},
-        up: {word: words.pressure, marks: [0, -4].map((x) => [level(x, range), String(x).replace('-', '\u2212')])},
-        notes: [[deep ? 0.72 : 0.26, 0.96, words.alveoli, 0.5], [0.72, 0.09, words.around, 0.5]]}));
+    const pressures = PRESSURES.map((range, deep) => createDiagram(THREE, kit, {wide, tall, large: GRAPH.large,
+        across: {word: words.breath, marks: []}, up: {word: words.pressure,
+            marks: [0, -4].map((x) => [level(x, range), String(x).replace('-', '\u2212')])},
+        notes: [[deep ? 0.72 : 0.26, 0.96, words.alveoli, 0.52, GRAPH.word],
+            [0.7, 0.09, words.around, 0.6, GRAPH.word]]}));
     const ribbon = (board, colour) => {
         const geometry = loft(THREE, [0, 1].map(() => new Array(POINTS).fill([0, 0, 0.003])), false);
         const mesh = kit.mesh(geometry, kit.paint(COLOURS[colour], {light: true, both: true}));
@@ -391,13 +398,17 @@ export const create = async(THREE, {parent, kit, words = {}}) => {
         return square;
     });
     [...Object.entries(boards), ...pressures.map((board) => ['pressure', board])].forEach(([id, {group}]) => {
-        group.position.set(GRAPH.x, GRAPH[id], GRAPH.z);
+        // Both in one leaning plane, so that the upper one never stands before the other.
+        group.position.set(GRAPH.x, GRAPH.y - GRAPH.down[id] * Math.cos(GRAPH.lean),
+            GRAPH.z + GRAPH.down[id] * Math.sin(GRAPH.lean));
+        group.rotation.x = -GRAPH.lean;
     });
     node('volumegraph', boards.volume.group);
     node('pressuregraph', ...pressures.map(({group}) => group));
 
     const stand = kit.piece([shape.rod(0.2, 0.02, [CHEST[0], 0.01, -0.1]), shape.rod(0.016, 0.62, [CHEST[0], 0.32, -0.19]),
-        shape.rod(0.15, 0.02, [GRAPH.x, 0.01, 0]), shape.rod(0.013, 0.86, [GRAPH.x, 0.44, 0.02])], plain('stand'));
+        shape.rod(0.15, 0.02, [CLOSE[0], 0.01, 0]),
+        shape.rod(0.013, CLOSE[1] - RIM, [CLOSE[0], (CLOSE[1] - RIM) / 2, 0])], plain('stand'));
     parent.add(stand);
 
     const muscles = [plain('relaxed'), plain('contracted')];
@@ -421,13 +432,13 @@ export const create = async(THREE, {parent, kit, words = {}}) => {
             loberu: {at: [-0.86, 1.32, 0.1], to: [-0.07, 1.29, 0.092]},
             loberm: {at: [-0.88, 1.06, 0.1], to: [-0.09, 1.235, 0.092]},
             loberl: {at: [-0.88, 0.92, 0.1], to: [-0.09, 1.19, 0.092]},
-            lobelu: {at: [-0.03, 1.47, 0.1], to: [0.07, 1.29, 0.092]},
-            lobell: {at: [-0.08, 0.74, 0.1], to: [0.09, 1.19, 0.092]},
+            lobelu: {at: [-0.02, 1.62, 0.1], to: [0.07, 1.29, 0.092]},
+            lobell: {at: [-0.36, 0.44, 0.1], to: [0.09, 1.19, 0.092]},
             pleura: {at: [-0.86, 0.78, 0.1], to: [-0.116, 1.17, 0.0915]},
-            diaphragm: {at: [-0.36, 0.62, 0.14], to: [-0.05, 1.165, 0.092]},
-            alveoli: {at: [0.62, 1.44, 0.1], to: [0.2, 0.09, -0.03]},
-            capillary: {at: [0.08, 0.93, 0.12], to: [-0.145, -0.006, 0.01]},
-            cells: {at: [0.37, 0.84, 0.12], to: [0, -0.1, 0.01]},
+            diaphragm: {at: [-0.36, 0.55, 0.14], to: [-0.05, 1.165, 0.092]},
+            alveoli: {at: [0.88, 1.53, 0.1], to: [0.2, 0.09, -0.03]},
+            capillary: {at: [0.95, 1.12, 0.12], to: [0.145, -0.006, 0.01]},
+            cells: {at: [1, 1.38, 0.12], to: [0.09, 0.05, 0.01]},
         },
         draw(s, v) {
             const gone = {down: s.lower / LOWEST, ribs: (s.volume - 2400) / FULLEST};
