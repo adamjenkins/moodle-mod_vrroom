@@ -36,7 +36,7 @@ export const SAFE = 5;
 export const timeOf = {stroke: 0.45, bright: 0.6, dark: 2.8};
 
 /** @var {number} How long after its time a strike that comes by itself may still come (s): the page may have slept. */
-const LATE = 1.5;
+const LATE = 4;
 
 /** @var {number} How long the first strike waits for a model that is still loading (s). */
 const PATIENT = 20;

@@ -4340,14 +4340,14 @@ export const attach = (camera, canvas, options = {}) => {
         },
 
         /**
-         * Look up to a face above the picture, no further than it needs: in a view nobody has tilted, and not for somebody who
-         * asks for less movement.
+         * Look up to a face above the picture, no further than it needs, in a view nobody has tilted. For somebody who asks for
+         * less movement the view is there at once, without a turn.
          *
          * @param {number[]} face [x, y, z]
          * @returns {boolean} Whether the view turns (isTurning()).
          */
         lookUp(face) {
-            if (locky || motion.on || reducedMotion() || Math.abs(pitch) > UPWARD.level) {
+            if (locky || motion.on || Math.abs(pitch) > UPWARD.level) {
                 return false;
             }
             const high = Math.atan2(face[1] - (position.y + eye), Math.hypot(face[0] - position.x, face[2] - position.z));
@@ -4357,6 +4357,11 @@ export const attach = (camera, canvas, options = {}) => {
             }
             const to = Math.min(pitchlimit, high - Math.atan(half * UPWARD.to));
             upward = {from: pitch, to: to};
+            if (reducedMotion()) {
+                pitch = to;
+                apply();
+                return false;
+            }
             turning = {from: yaw, to: yaw, time: 0, pfrom: pitch, pto: to};
             return true;
         },
@@ -4364,6 +4369,12 @@ export const attach = (camera, canvas, options = {}) => {
         /** After lookUp(): level again, unless the visitor has looked elsewhere or walks. */
         lookBack() {
             if (upward && !turning && !route && Math.abs(pitch - upward.to) < 0.001 && !motion.on) {
+                if (reducedMotion()) {
+                    pitch = upward.from;
+                    apply();
+                    upward = null;
+                    return;
+                }
                 turning = {from: yaw, to: yaw, time: 0, pfrom: pitch, pto: upward.from};
             }
             upward = null;

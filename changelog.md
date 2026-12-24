@@ -27,6 +27,9 @@ Version 2026122500, with a database change: `vrroom_packages` gains `missing`.
 
 ### Fixed
 
+- Pages in one live room agree better on the time: a slow answer of the server no longer puts a page's clock back by seconds.
+- The face of somebody very tall is in the picture as a talk with them opens, also for somebody whose device asks for less movement
+  (the view is there at once), and a visitor who walks up to them stops further off.
 - A room's looping movements (clips named `loop:...`) stand still for somebody whose device asks for less movement. A gate or door
   of the story still opens to its end.
 - **A backup without files no longer empties the rooms without a word.** Restored on another site, an activity keeps the names

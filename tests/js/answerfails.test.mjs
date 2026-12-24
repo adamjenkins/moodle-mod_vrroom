@@ -75,3 +75,29 @@ test('a hint whose cost fails the attempt closes the room', async() => {
     assert.equal(session.closed, true);
     assert.equal(closed.length, 1);
 });
+
+test('the server\'s clock is no earlier than any answer said: a slow answer does not put it back', () => {
+    const {session} = sessionWith({});
+    const real = Date.now;
+    let now = 1800000100000;
+    Date.now = () => now;
+    // An answer says whole seconds, and comes after a while: at `after` ms the server's clock was `true` s.
+    const answer = (after, at) => {
+        now = 1800000100000 + after;
+        session.setServerState({...STATE, servertime: at}, true);
+    };
+    try {
+        session.clockknown = false;
+        answer(0, 1800000090);
+        assert.equal(session.clockoffset, -10000);
+        answer(5000, 1800000097);
+        assert.equal(session.clockoffset, -8000, 'nearer the truth');
+        answer(9000, 1800000098);
+        assert.equal(session.clockoffset, -8000, 'one that took three seconds longer');
+        // The device's own clock was set back an hour's worth: begun anew.
+        answer(9000 + 3600000, 1800000102);
+        assert.equal(session.clockoffset, 1800000102000 - now);
+    } finally {
+        Date.now = real;
+    }
+});

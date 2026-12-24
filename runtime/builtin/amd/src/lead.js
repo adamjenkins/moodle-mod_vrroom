@@ -104,13 +104,13 @@ const servesFrom = (y, place) => (place.size ? Math.abs(y - place.floor) < 1.5 :
  * The way to a place, up to where its guide stops: in front of it, and to one side when there is room, never in a doorway.
  *
  * @param {number[]} from The character's feet.
- * @param {Object} place {target, size}
+ * @param {Object} place {target, size, stop (how far off it ends, m; if left out as for any place or thing)}
  * @param {Function} findPath (from, to) → {points} or null (controls.findPathBetween())
  * @param {Function} canStand (point) → boolean
  * @returns {number[][]|null} The points to walk ([] when it is there already), or null: no way on foot.
  */
 export const wayTo = (from, place, findPath, canStand) => {
-    const stop = place.size ? STOP.zone : STOP.thing;
+    const stop = place.stop || (place.size ? STOP.zone : STOP.thing);
     if (gapTo(from, place) <= stop && servesFrom(from[1], place)) {
         return [];
     }

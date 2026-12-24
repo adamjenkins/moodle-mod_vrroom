@@ -434,7 +434,8 @@ The model:
 
 A click anywhere on it is one on that person, however wide it is: VR room measures the model in `rest` (and in `sit`), in slices
 0.2 m high. When a visitor talks to somebody whose face is above the picture, the view looks up to it and comes back after
-the talk, unless they have tilted the view themselves or ask for less movement.
+the talk, unless they have tilted the view themselves; with less movement it is there at once, without a turn. Who walks up to
+somebody tall to talk stops further off.
 
 VR room turns the head to whoever it talks to, blinks, moves the jaw with the voice and walks it along its round. Where a
 visitor asks for less movement, it only turns its head, opens its mouth while it speaks, and takes its steps when it walks. It can't point with an arm,

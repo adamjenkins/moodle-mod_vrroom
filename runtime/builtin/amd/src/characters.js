@@ -4651,6 +4651,11 @@ export const createCharacters = (THREE, env) => {
      */
     const walkUpTo = (person) => {
         const place = {target: person.at, floor: floorOf(person), size: null};
+        // Further off from somebody much taller, or their face is above the picture (in a headset: overhead).
+        const over = headOf(person) - floorOf(person) - 1.9;
+        if (over > 0) {
+            place.stop = Math.min(3.2, 1.3 + 0.9 * over);
+        }
         const way = typeof env.walkTo === 'function' && typeof env.findPath === 'function'
             ? wayTo(feet(), place, env.findPath, env.canStand || (() => true)) : null;
         if (way && way.length && env.walkTo(way[way.length - 1], [person.at[0], headOf(person), person.at[2]])) {

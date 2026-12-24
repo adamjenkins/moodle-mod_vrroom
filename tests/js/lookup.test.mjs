@@ -16,7 +16,7 @@
 /**
  * Looking up to somebody much taller as a talk with them opens (runtime/builtin controls.js lookUp(), lookBack()): only when
  * their face is above the picture and the view is level, no further than it needs, back again after the talk unless the
- * visitor has looked elsewhere, and never for somebody who asks for less movement.
+ * visitor has looked elsewhere; for somebody who asks for less movement at once, without a turn.
  *
  * Run from the repository root:
  * node --import ./tests/js/support/amd-names.mjs --test tests/js/lookup.test.mjs
@@ -97,14 +97,22 @@ test('a visitor who looked elsewhere during the talk keeps that view after it', 
     assert.ok(Math.abs(controls.getPitch() - 5) < 0.01);
 });
 
-test('no view moves by itself with less movement, nor where dragging does not tilt', () => {
+test('with less movement the view is there at once, without a turn, and back at once after the talk', () => {
     calm = true;
-    const still = visitor();
-    assert.equal(still.controls.lookUp(FACE), false);
-    calm = false;
+    const {controls, camera, run} = visitor();
+    assert.equal(controls.lookUp(FACE), false, 'nothing to wait for');
+    assert.equal(controls.isTurning(), false);
+    run(0.05);
+    camera.updateMatrixWorld(true);
+    const seen = new THREE.Vector3(...FACE).project(camera);
+    assert.ok(seen.y > 0.2 && seen.y < 0.6, `the face is at ${seen.y} of the upper half`);
+    controls.lookBack();
+    assert.equal(controls.isTurning(), false);
+    assert.ok(Math.abs(controls.getPitch()) < 0.01);
+});
+
+test('no view moves by itself where dragging does not tilt', () => {
     const level = visitor({lockY: true});
     assert.equal(level.controls.lookUp(FACE), false);
-    for (const {controls} of [still, level]) {
-        assert.ok(Math.abs(controls.getPitch()) < 0.01);
-    }
+    assert.ok(Math.abs(level.controls.getPitch()) < 0.01);
 });

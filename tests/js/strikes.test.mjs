@@ -139,7 +139,8 @@ test('what was due while the page slept is not made up for, but what a rule call
     const sky = stormOf();
     sky.run(7);
     sky.d.draw('old-one', true, true);
-    sky.t += 494;
+    // (None is due just then.)
+    sky.t += 486;
     sky.d.update();
     sky.run(2);
     assert.deepEqual(sky.struck.map(([id]) => id), ['first-light', 'old-one']);
@@ -361,4 +362,21 @@ test('the first one is not lost to a room that is still loading', () => {
     there = true;
     other.run(0.5);
     assert.deepEqual(other.struck.map(([id]) => id), ['first-light']);
+});
+
+test('in a live room somebody whose page stood still for three seconds sees the strike all the same', () => {
+    const [ana, ben] = [stormOf({shared: () => true}), stormOf({shared: () => true})];
+    [ana, ben].forEach((sky) => {
+        sky.t = 1766600000;
+        sky.run(1);
+    });
+    const at = (() => {
+        ana.run(40);
+        return ana.struck.find(([, when]) => when > 1766600008);
+    })();
+    ben.run(at[1] - 0.5 - ben.t);
+    const before = ben.struck.length;
+    ben.t += 3;
+    ben.run(0.2);
+    assert.deepEqual(ben.struck.slice(before).map(([id]) => id), [at[0]]);
 });

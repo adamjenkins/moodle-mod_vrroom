@@ -563,3 +563,16 @@ test('a talk with somebody much taller waits for the view to have looked up to t
     room.characters.close();
     assert.equal(asked.at(-1), 'back');
 });
+
+test('a visitor who walks up to somebody much taller stops further off, so that their face is in the picture', async() => {
+    const stops = [];
+    let feet = [0, 0, 12];
+    const room = await giantRoom(0, {position: () => feet, findPath: (from, to) => ({points: [from, to]}), canStand: () => true,
+        walkTo: (to) => stops.push(to), walking: () => true, turning: () => false});
+    room.characters.click(room.to(0, 1.2));
+    assert.equal(stops.length, 1);
+    const off = Math.hypot(stops[0][0], stops[0][2]);
+    // The eyes are 3.4 m up, the visitor's 1.6: 30 degrees or so, not 47 as from 1.7 m.
+    assert.ok(off > 2.7 && off < 3.6, `${off} m`);
+    feet = [0, 0, 3];
+});

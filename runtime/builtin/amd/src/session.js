@@ -100,6 +100,9 @@ const METER_INTERVAL = 500;
  */
 export const ROOM_RECHECK = 5;
 
+/** @var {number} An answer that puts the server's clock back by more than this means this device's own was set (ms). */
+const CLOCK_SET = 60000;
+
 /** @var {number} After another person's role changes, how long (ms) before this page asks the server again. */
 export const ROLE_ASK_MS = 1500;
 
@@ -334,6 +337,7 @@ class Session {
         this.serverstate = null;
         this.serverfresh = false;
         this.clockoffset = 0;
+        this.clockknown = false;
         // When this page started the session (the time of a preview, which has no attempt start).
         this.createdat = Date.now();
         // Teacher preview controls (previewstate.js): the room clock as the teacher moved or held it; null until the
@@ -493,7 +497,12 @@ class Session {
             this.claimpending = false;
         }
         if (state && Number(state.servertime) > 0) {
-            this.clockoffset = Number(state.servertime) * 1000 - Date.now();
+            // It says whole seconds and came a while ago, so the server's clock is this far at least: the furthest of all
+            // answers is the nearest, unless this device's own clock was set meanwhile.
+            const offset = Number(state.servertime) * 1000 - Date.now();
+            const known = this.clockknown && offset > this.clockoffset - CLOCK_SET;
+            this.clockoffset = known ? Math.max(this.clockoffset, offset) : offset;
+            this.clockknown = true;
         }
     }
 
