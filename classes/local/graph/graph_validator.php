@@ -186,10 +186,20 @@ final class graph_validator {
      * @param array $graph decoded vrroom-graph/1 document (assoc arrays)
      * @param array|null $scenes the activity's scene documents, when known: a time_reached trigger must then name a time
      *     of one of their room clocks (DESIGN-airport-round §3); null: only the shape of the name is checked
+     * @param bool $edited true for tasks a teacher saves in the editor: they are also checked for timers that are too fast
+     *     (MAX_DECAY, MIN_REPEAT). Tasks that come from elsewhere (a restored or copied course, an imported world, a
+     *     template) may be older than that check and come in as they are: the evaluator bounds what they cost.
      * @return string[] errors (graphcheck_* lang strings); [] = valid.
      */
-    public static function validate(array $graph, ?array $scenes = null): array {
+    public static function validate(array $graph, ?array $scenes = null, bool $edited = false): array {
         $errors = [];
+        if (!$edited) {
+            array_walk_recursive($graph, function (&$value, $key): void {
+                if (($key === 'decay' || $key === 'rate') && self::is_number($value)) {
+                    $value = min($value, self::MAX_DECAY);
+                }
+            });
+        }
         $times = null;
         if ($scenes !== null) {
             $times = [];
@@ -500,7 +510,7 @@ final class graph_validator {
                 }
             }
         }
-        foreach (self::fast_repeats($graph['meters'] ?? null, $rules) as $k) {
+        foreach ($edited ? self::fast_repeats($graph['meters'] ?? null, $rules) : [] as $k) {
             $errors[] = get_string(
                 'graphcheck_repeat',
                 'mod_vrroom',

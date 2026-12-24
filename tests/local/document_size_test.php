@@ -126,7 +126,7 @@ final class document_size_test extends \advanced_testcase {
     /**
      * A restored room over the limit is left out; the activity is there, with a room.
      */
-    public function test_restore_leaves_out_too_large_a_room(): void {
+    public function test_restore_keeps_a_room_from_before_the_limit(): void {
         global $DB;
         $fx = $this->activity();
         $scene = json_decode($DB->get_field('vrroom_scenes', 'scenejson', ['vrroomid' => $fx->vrroom->id]), true);
@@ -135,7 +135,7 @@ final class document_size_test extends \advanced_testcase {
         $newcm = \core_courseformat\formatactions::cm($fx->course->id)->duplicate((int)$fx->cm->id);
         $stored = $DB->get_fieldset_select('vrroom_scenes', 'scenejson', 'vrroomid = ?', [$newcm->instance]);
         $this->assertNotEmpty($stored);
-        $this->assertLessThan(editor_manager::MAX_DOCUMENT_BYTES, max(array_map('strlen', $stored)));
+        $this->assertGreaterThan(editor_manager::MAX_DOCUMENT_BYTES, max(array_map('strlen', $stored)));
     }
 
     /**

@@ -78,10 +78,12 @@ final class glb_inspector {
      * Inspect a GLB file.
      *
      * @param string $path The file.
+     * @param bool $stored True for a model a site took in before (a restored course): it is not refused for a fault that
+     *     only later versions look for, its nodes not a tree or an accessor's data not all there.
      * @return array {errors: string[], nodes: string[] (names), clips: string[] (names), stats: {triangles,
      *     drawcalls, nodes, clips, keyframes, images: [{width, height, mime}], texturebytes, bytes}}
      */
-    public static function inspect(string $path): array {
+    public static function inspect(string $path, bool $stored = false): array {
         $result = ['errors' => [], 'nodes' => [], 'clips' => [], 'stats' => ['triangles' => 0, 'drawcalls' => 0,
             'nodes' => 0, 'clips' => 0, 'keyframes' => 0, 'images' => [], 'texturebytes' => 0, 'bytes' => 0]];
         $size = is_file($path) ? (int)filesize($path) : 0;
@@ -126,8 +128,10 @@ final class glb_inspector {
             [$binat, $binlength] = $chunks['bin'] ?? [null, 0];
             self::check_uris($gltf, $result['errors']);
             self::check_extensions($gltf, $result['errors']);
-            self::check_tree($gltf, $result['errors']);
-            self::check_accessors($gltf, $binlength, $result['errors']);
+            if (!$stored) {
+                self::check_tree($gltf, $result['errors']);
+                self::check_accessors($gltf, $binlength, $result['errors']);
+            }
             self::count($gltf, $result);
             self::images($gltf, $handle, $binat, $binlength, $result);
         } finally {

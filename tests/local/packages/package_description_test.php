@@ -234,6 +234,25 @@ final class package_description_test extends \advanced_testcase {
     }
 
     /**
+     * A model with a fault only this version looks for is refused in an upload, not in a course that is restored.
+     */
+    public function test_restored_package_keeps_a_model_with_an_old_fault(): void {
+        $this->resetAfterTest();
+        $zip = $this->cafe('room.glb', function (string $glb): string {
+            $length = unpack('V', $glb, 12)[1];
+            $json = json_decode(substr($glb, 20, $length), true);
+            $json['accessors'][] = ['bufferView' => 0, 'componentType' => 5126, 'type' => 'VEC3', 'count' => 1000000000];
+            $text = json_encode($json);
+            $text .= str_repeat(' ', (4 - strlen($text) % 4) % 4);
+            $rest = substr($glb, 20 + $length);
+            return 'glTF' . pack('VV', 2, 20 + strlen($text) + strlen($rest)) . pack('V', strlen($text)) . 'JSON' . $text . $rest;
+        });
+        $this->assertFalse(package_reader::read($zip, make_request_directory())['ok']);
+        $read = package_reader::read($zip, make_request_directory(), true);
+        $this->assertTrue($read['ok'], json_encode($read['errors']));
+    }
+
+    /**
      * A package is unpacked on a site whose temporary directory is small, when it fits.
      */
     public function test_small_temporary_directory_is_enough(): void {
@@ -281,8 +300,8 @@ final class package_description_test extends \advanced_testcase {
     }
 
     /**
-     * A backup that carries a description over the limit: the package is left out, with a line in the log; the activity is
-     * restored.
+     * A backup that carries a description over what can be read at all: the package is left out, with a line in the log; the
+     * activity is restored. One that is only over the limit of an upload comes in.
      */
     public function test_too_large_is_left_out_at_restore(): void {
         global $DB;
@@ -292,7 +311,11 @@ final class package_description_test extends \advanced_testcase {
         $vrroom = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
         $id = package_store::upload($this->cafe(), (int)$vrroom->id, 2)['id'];
         $manifest = json_decode($DB->get_field('vrroom_packages', 'manifest', ['id' => $id]), true);
-        $manifest['package']['review'] = ['note' => str_repeat('a word ', 200000)];
+        $manifest['package']['review'] = ['note' => str_repeat('a word ', 150000)];
+        $DB->set_field('vrroom_packages', 'manifest', json_encode($manifest), ['id' => $id]);
+        $newcm = \core_courseformat\formatactions::cm($course->id)->duplicate((int)$vrroom->cmid);
+        $this->assertSame(1, $DB->count_records('vrroom_packages', ['vrroomid' => $newcm->instance]), '1 MB');
+        $manifest['package']['review'] = ['note' => str_repeat('a word ', 450000)];
         $DB->set_field('vrroom_packages', 'manifest', json_encode($manifest), ['id' => $id]);
         $newcm = \core_courseformat\formatactions::cm($course->id)->duplicate((int)$vrroom->cmid);
         $this->assertTrue($DB->record_exists('vrroom', ['id' => $newcm->instance]));

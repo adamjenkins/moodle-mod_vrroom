@@ -555,7 +555,7 @@ final class editor_manager {
                 }
             }
         }
-        $errors = graph_validator::validate($graph, $scenes);
+        $errors = graph_validator::validate($graph, $scenes, true);
         if ($errors) {
             $teacher = self::item_problem($scenes, $graph, $errors, $context);
             if ($teacher === null) {

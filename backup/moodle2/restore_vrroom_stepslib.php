@@ -188,7 +188,7 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
         $data->vrroomid = $this->get_new_parentid('vrroom');
 
         // The whole set of rooms is validated in after_execute(); here only what the row needs.
-        $scene = self::small_enough($data->scenejson ?? '') ? json_decode((string)($data->scenejson ?? ''), true) : null;
+        $scene = json_decode((string)($data->scenejson ?? ''), true);
         $sceneid = is_array($scene) ? ($scene['id'] ?? null) : null;
         if (
             !is_string($sceneid) || preg_match(\mod_vrroom\local\scene\scene_validator::ID_PATTERN, $sceneid) !== 1
@@ -229,16 +229,6 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
     }
 
     /**
-     * Whether a room's document or a task graph of the backup is within the limit of its size.
-     *
-     * @param mixed $json The stored text.
-     * @return bool
-     */
-    private static function small_enough($json): bool {
-        return strlen((string)$json) <= \mod_vrroom\local\editor\editor_manager::MAX_DOCUMENT_BYTES;
-    }
-
-    /**
      * Restore a graph version.
      *
      * @param array|stdClass $data element data
@@ -252,7 +242,7 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
         $data->vrroomid = $this->get_new_parentid('vrroom');
         $data->version = (int)($data->version ?? 0);
 
-        $graph = self::small_enough($data->graphjson ?? '') ? json_decode((string)($data->graphjson ?? ''), true) : null;
+        $graph = json_decode((string)($data->graphjson ?? ''), true);
         $errors = is_array($graph) ? \mod_vrroom\local\graph\graph_validator::validate($graph) : ['not a JSON object'];
         if ($data->version < 1 || $errors) {
             $this->log('VR room task graph version ' . $data->version . ' is not valid (' .
@@ -281,12 +271,9 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
         $oldid = $data->id;
         unset($data->id);
         $data->vrroomid = $this->get_new_parentid('vrroom');
-        // The names of a model's parts, which version 0.2.8 stored too, are left out; the rest is within the limit.
+        // As large as one that can still be read here, without the names of a model's parts that version 0.2.8 kept.
         $manifest = \mod_vrroom\local\packages\package_store::decode((string)($data->manifest ?? ''));
         $data->manifest = json_encode($manifest, \mod_vrroom\local\packages\package_store::JSON_FLAGS);
-        if (strlen($data->manifest) > \mod_vrroom\local\packages\package_limits::DESCRIPTION) {
-            $manifest = null;
-        }
         if (
             !is_string($data->packageid ?? null)
                 || preg_match(\mod_vrroom\local\scene\environment_registry::ROOM_PATTERN, $data->packageid) !== 1
@@ -737,7 +724,7 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
         if ($zip === null || hash_file('sha256', $zip) !== $row->sha256) {
             return ['its original file is missing or not the package recorded'];
         }
-        $read = \mod_vrroom\local\packages\package_reader::read($zip, make_request_directory());
+        $read = \mod_vrroom\local\packages\package_reader::read($zip, make_request_directory(), true);
         if (!$read['ok'] || empty($read['exhibit'])) {
             return array_map(fn($e) => $e['file'] . ': ' . $e['message'], $read['errors']) ?: ['not an exhibit'];
         }

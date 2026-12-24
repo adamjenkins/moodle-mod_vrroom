@@ -77,6 +77,9 @@ final class package_reader {
     public const TYPES = ['glb' => 'glb', 'jpg' => 'image', 'jpeg' => 'image', 'png' => 'image', 'webp' => 'image',
         'json' => 'json', 'md' => 'text'];
 
+    /** @var bool Whether the package was taken in before (read()). */
+    private bool $stored = false;
+
     /** @var array Errors so far: [{file, key, message}]. */
     private array $errors = [];
 
@@ -91,12 +94,15 @@ final class package_reader {
      *
      * @param string $zip The uploaded file.
      * @param string $workdir An empty directory to extract into (make_request_directory()).
+     * @param bool $stored True for a package a site took in before (a restored course): it is held to what can be read
+     *     (package_limits::STORED), not to what an upload may have.
      * @return array {ok: bool, errors: [{file, key, message}], package: array (package.json, checked),
      *     room: array (the room as a room pack's manifest room), texts: [lang => [key => text]],
      *     files: [path in the package => extracted file], stats: [path => glb_inspector stats]}
      */
-    public static function read(string $zip, string $workdir): array {
+    public static function read(string $zip, string $workdir, bool $stored = false): array {
         $reader = new self();
+        $reader->stored = $stored;
         return $reader->run($zip, $workdir);
     }
 
@@ -133,12 +139,21 @@ final class package_reader {
         $exhibit = ($package['kind'] ?? null) === 'exhibit';
         // What is stored of it, with room for the keys the store adds (package_store::manifest()).
         $description = json_encode([$package, $content, $texts, package_store::stored_stats($stats)], package_store::JSON_FLAGS);
-        if (!$this->errors && strlen((string)$description) > package_limits::DESCRIPTION - 1024) {
-            $this->fail('', '', get_string('pkgread_descriptionlarge', 'mod_vrroom', display_size(package_limits::DESCRIPTION)));
+        if (!$this->errors && strlen((string)$description) > $this->most() - 1024) {
+            $this->fail('', '', get_string('pkgread_descriptionlarge', 'mod_vrroom', display_size($this->most())));
         }
         return ['ok' => !$this->errors, 'errors' => $this->errors, 'warnings' => $this->warnings, 'package' => $package,
             'room' => $exhibit ? [] : $content, 'exhibit' => $exhibit ? $content : null,
             'texts' => $texts, 'files' => $files, 'stats' => $stats];
+    }
+
+    /**
+     * The most this package's description may hold, in bytes.
+     *
+     * @return int
+     */
+    private function most(): int {
+        return $this->stored ? package_limits::STORED : package_limits::DESCRIPTION;
     }
 
     /**
@@ -220,8 +235,8 @@ final class package_reader {
                 $this->fail($name, '', get_string('pkgread_ratio', 'mod_vrroom', package_limits::RATIO));
                 continue;
             }
-            if (self::type_of($name) === 'json' && $declared > package_limits::DESCRIPTION) {
-                $this->fail($name, '', get_string('pkgread_jsonlarge', 'mod_vrroom', display_size(package_limits::DESCRIPTION)));
+            if (self::type_of($name) === 'json' && $declared > $this->most()) {
+                $this->fail($name, '', get_string('pkgread_jsonlarge', 'mod_vrroom', display_size($this->most())));
                 continue;
             }
             $entries[$name] = $declared;
@@ -358,7 +373,7 @@ final class package_reader {
         foreach ($files as $name => $file) {
             switch (self::type_of($name)) {
                 case 'glb':
-                    $inspected = glb_inspector::inspect($file);
+                    $inspected = glb_inspector::inspect($file, $this->stored);
                     foreach ($inspected['errors'] as $error) {
                         $this->fail($name, '', $error);
                     }

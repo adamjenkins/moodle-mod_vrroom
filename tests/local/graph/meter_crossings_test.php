@@ -236,16 +236,16 @@ final class meter_crossings_test extends \advanced_testcase {
         // The meter runs down in a tenth of a second, then in exactly one.
         $this->assertSame(
             ['rules[0] comes round too fast: the meter it sets back up must take at least 1 second to run down again'],
-            graph_validator::validate(self::room(1000))
+            graph_validator::validate(self::room(1000), null, true)
         );
-        $this->assertSame([], graph_validator::validate(self::room(100)));
+        $this->assertSame([], graph_validator::validate(self::room(100), null, true));
         // The fastest rate a rule gives the meter counts.
         $faster = self::room(5, [], [], [['do' => 'meter_decay', 'meter' => 'timer', 'rate' => 200]]);
-        $this->assertCount(1, graph_validator::validate($faster));
+        $this->assertCount(1, graph_validator::validate($faster, null, true));
         // A rule that runs once does not come round.
         $once = self::room(1000);
         $once['rules'][0]['once'] = true;
-        $this->assertSame([], graph_validator::validate($once));
+        $this->assertSame([], graph_validator::validate($once, null, true));
     }
 
     public function test_the_check_has_a_fastest_rate(): void {
@@ -253,7 +253,29 @@ final class meter_crossings_test extends \advanced_testcase {
             ['do' => 'meter_decay', 'meter' => 'air', 'rate' => 1000.5]])]);
         $this->assertSame(
             ['meters[1].decay must be a number from 0 to 1000', 'rules[1].actions[0].rate must be a number from 0 to 1000'],
-            graph_validator::validate($graph)
+            graph_validator::validate($graph, null, true)
         );
+    }
+
+    public function test_only_the_editor_refuses_a_timer_for_its_speed(): void {
+        $graph = self::room(5000, [], [], [['do' => 'meter_decay', 'meter' => 'timer', 'rate' => 2000]]);
+        $this->assertNotSame([], graph_validator::validate($graph, null, true));
+        $this->assertSame([], graph_validator::validate($graph));
+    }
+
+    public function test_a_copied_activity_keeps_a_fast_timer(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $vrroom = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
+        $graph = json_decode($DB->get_field('vrroom', 'graphjson', ['id' => $vrroom->id]), true);
+        $graph = ['meters' => [self::meter('timer', 100, 5000)], 'rules' => self::room()['rules']] + $graph;
+        $json = json_encode($graph);
+        $DB->set_field('vrroom', 'graphjson', $json, ['id' => $vrroom->id]);
+        $DB->set_field('vrroom_graphs', 'graphjson', $json, ['vrroomid' => $vrroom->id]);
+        $newcm = \core_courseformat\formatactions::cm($course->id)->duplicate((int)$vrroom->cmid);
+        $copy = json_decode($DB->get_field('vrroom', 'graphjson', ['id' => $newcm->instance]), true);
+        $this->assertSame(5000, $copy['meters'][0]['decay'] ?? null);
     }
 }
