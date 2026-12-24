@@ -622,6 +622,13 @@ final class checker_test extends \basic_testcase {
                 'actions' => [['do' => 'finish']]],
         ]];
         $this->assertSame([], self::found(['scenes' => [$scene], 'graph' => $graph]));
+        // A rule that waits for two tasks starts when both are done, not with the first: what it shows comes too late here.
+        $late = $graph;
+        $late['rules'][0]['on']['and'] = ['thank'];
+        $this->assertNotSame([], self::found(['scenes' => [$scene], 'graph' => $late]));
+        $both = $graph;
+        $both['rules'][2]['on'] = ['on' => 'objective_completed', 'objective' => 'meet', 'and' => ['thank']];
+        $this->assertSame([], self::found(['scenes' => [$scene], 'graph' => $both]));
         // An item taken back before it is asked about: that opening really never applies.
         $graph['rules'][1]['actions'][] = ['do' => 'take', 'item' => 'note'];
         $this->assertContains(

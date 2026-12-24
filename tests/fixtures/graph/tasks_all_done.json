@@ -1,0 +1,174 @@
+{
+  "name": "tasks_all_done",
+  "intent": "A rule can wait for several tasks: it starts when the last of them is done, whichever that is, and only once when one event does two of them.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [
+      {
+        "id": "rope",
+        "type": "interact",
+        "title": "rope",
+        "target": "rope",
+        "points": 1
+      },
+      {
+        "id": "sail",
+        "type": "interact",
+        "title": "sail",
+        "target": "sail",
+        "points": 1
+      },
+      {
+        "id": "lamp",
+        "type": "interact",
+        "title": "lamp",
+        "target": "chest",
+        "points": 1
+      },
+      {
+        "id": "map",
+        "type": "interact",
+        "title": "map",
+        "target": "chest",
+        "points": 1
+      }
+    ],
+    "rules": [
+      {
+        "id": "ready",
+        "on": {
+          "on": "objective_completed",
+          "objective": "rope",
+          "and": [
+            "sail"
+          ]
+        },
+        "once": false,
+        "actions": [
+          {
+            "do": "say",
+            "text": "Cast off!"
+          }
+        ]
+      },
+      {
+        "id": "packed",
+        "on": {
+          "on": "objective_completed",
+          "objective": "map",
+          "and": [
+            "lamp"
+          ]
+        },
+        "once": false,
+        "actions": [
+          {
+            "do": "say",
+            "text": "Packed."
+          }
+        ]
+      },
+      {
+        "id": "all",
+        "on": {
+          "on": "objective_completed",
+          "objective": "sail",
+          "and": [
+            "rope",
+            "lamp",
+            "map"
+          ]
+        },
+        "once": false,
+        "actions": [
+          {
+            "do": "say",
+            "text": "All is done."
+          }
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "sail",
+      "scene": null,
+      "fraction": null,
+      "t": 1
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "rope",
+      "scene": null,
+      "fraction": null,
+      "t": 2
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "chest",
+      "scene": null,
+      "fraction": null,
+      "t": 3
+    }
+  ],
+  "options": {
+    "now": 3
+  },
+  "expect": {
+    "eventstatus": [
+      "applied",
+      "applied",
+      "applied"
+    ],
+    "objectives": {
+      "rope": {
+        "status": "completed",
+        "earned": 1
+      },
+      "sail": {
+        "status": "completed",
+        "earned": 1
+      },
+      "lamp": {
+        "status": "completed",
+        "earned": 1
+      },
+      "map": {
+        "status": "completed",
+        "earned": 1
+      }
+    },
+    "score": 1,
+    "failed": null,
+    "effects": [
+      {
+        "event": 1,
+        "rule": "ready",
+        "do": "say",
+        "target": "",
+        "text": "Cast off!",
+        "from": ""
+      },
+      {
+        "event": 2,
+        "rule": "packed",
+        "do": "say",
+        "target": "",
+        "text": "Packed.",
+        "from": ""
+      },
+      {
+        "event": 2,
+        "rule": "all",
+        "do": "say",
+        "target": "",
+        "text": "All is done.",
+        "from": ""
+      }
+    ]
+  }
+}

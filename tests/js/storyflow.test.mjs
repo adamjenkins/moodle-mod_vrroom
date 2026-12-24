@@ -109,6 +109,18 @@ test('the boxes say what a teacher needs: readable rules, an optional tag, the b
     assert.ok(wrapLabel('Ask the security officer what is allowed through and why', 24)[1].endsWith('…'));
 });
 
+test('a rule that waits for several tasks has an arrow from each and names them all', () => {
+    const doc = airport();
+    const rule = doc.graph.rules.find((r) => r.id === 'boarded');
+    rule.on.and = ['ready'];
+    const flow = storyFlow(doc);
+    assert.ok(has(flow, ['objective', 'board'], ['rule', 'boarded'], 'when'));
+    assert.ok(has(flow, ['objective', 'ready'], ['rule', 'boarded'], 'when'));
+    const names = namesOf(doc, flow.scene);
+    const {label} = nodeWords(flow.nodes.find((n) => n.kind === 'rule' && n.id === 'boarded'), names, t);
+    assert.ok(label.includes(names.objective.get('board')) && label.includes(names.objective.get('ready')), label);
+});
+
 test('conditions in words, from the story\'s own names', () => {
     const doc = airport();
     const scene = doc.scenes[0];

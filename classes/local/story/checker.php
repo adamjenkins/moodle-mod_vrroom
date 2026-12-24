@@ -411,6 +411,10 @@ final class checker {
             $fact = $this->trigger_fact($rule['on'] ?? null);
             if ($fact !== null && $closing) {
                 $this->risky[$fact] = true;
+                // Any of the tasks a rule waits for may be the last.
+                foreach (str_starts_with($fact, 'o:') ? self::listof($rule['on']['and'] ?? []) : [] as $task) {
+                    $this->risky['o:' . $task] = true;
+                }
             }
         }
         $this->find_losable();
@@ -1170,8 +1174,15 @@ final class checker {
             if ($trigger['on'] === 'time_reached' && (($on['time'] ?? null) !== $trigger['time'] || $this->nodeadline)) {
                 continue;
             }
-            if ($trigger['on'] === 'objective_completed' && ($on['objective'] ?? null) !== $trigger['objective']) {
-                continue;
+            if ($trigger['on'] === 'objective_completed') {
+                // One that waits for several tasks starts with the last of them.
+                $tasks = array_merge([$on['objective'] ?? null], array_values(self::listof($on['and'] ?? [])));
+                if (!in_array($trigger['objective'], $tasks, true) || array_diff(array_slice($tasks, 1), $this->done($state))) {
+                    continue;
+                }
+                if (count($tasks) > 1 && !in_array($tasks[0], $this->done($state), true)) {
+                    continue;
+                }
             }
             if (
                 $trigger['on'] === 'event' && (($on['verb'] ?? 'interacted') !== 'interacted'

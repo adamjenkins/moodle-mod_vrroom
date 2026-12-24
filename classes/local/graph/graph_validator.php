@@ -113,6 +113,9 @@ final class graph_validator {
     /** @var int Longest a turning thing takes to reach its speed, in seconds. */
     public const MAX_TURN_TIME = 10;
 
+    /** @var int Most other tasks a rule waits for besides its own (and, on objective_completed). */
+    public const MAX_AND = 7;
+
     /** @var int Latest moment of an animation at which it stands for whoever wants less movement (still), in seconds. */
     public const MAX_STILL = 600;
 
@@ -705,6 +708,9 @@ final class graph_validator {
                         (object)['where' => "{$where}.objective", 'ref' => $ref]
                     );
                 }
+                if ($kind === 'objective_completed' && array_key_exists('and', $on)) {
+                    self::validate_and($on, "{$where}.and", $types, $errors);
+                }
                 break;
             case 'meter':
                 self::validate_meter_ref($on, $where, $meters, true, $errors);
@@ -756,6 +762,37 @@ final class graph_validator {
                     );
                 }
                 break;
+        }
+    }
+
+    /**
+     * Validate the other tasks a rule waits for: it starts when all are done.
+     *
+     * @param array $on trigger definition
+     * @param string $where path of the list, for messages
+     * @param array $types objective id => type
+     * @param string[] $errors errors, appended to
+     */
+    private static function validate_and(array $on, string $where, array $types, array &$errors): void {
+        $others = $on['and'];
+        if (
+            !is_array($others) || !array_is_list($others) || !$others || count($others) > self::MAX_AND
+                || in_array($on['objective'] ?? null, $others, true)
+                || count(array_unique($others, SORT_REGULAR)) !== count($others)
+        ) {
+            $errors[] = get_string('graphcheck_andtasks', 'mod_vrroom', (object)['where' => $where, 'max' => self::MAX_AND]);
+            return;
+        }
+        foreach ($others as $i => $ref) {
+            if (!self::is_id($ref)) {
+                $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}[{$i}]");
+            } else if (!array_key_exists($ref, $types)) {
+                $errors[] = get_string(
+                    'graphcheck_unknownobjective',
+                    'mod_vrroom',
+                    (object)['where' => "{$where}[{$i}]", 'ref' => $ref]
+                );
+            }
         }
     }
 

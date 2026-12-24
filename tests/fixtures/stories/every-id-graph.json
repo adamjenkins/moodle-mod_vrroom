@@ -69,7 +69,7 @@
       "id": "r-objective",
       "on": {
         "on": "objective_completed",
-        "objective": "reach"
+        "objective": "reach", "and": ["o-and"]
       },
       "actions": [
         {

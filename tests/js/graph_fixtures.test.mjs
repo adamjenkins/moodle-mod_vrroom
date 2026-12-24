@@ -100,7 +100,8 @@ test('the fixture set is complete', () => {
         'pass_fraction_retry', 'people_accompany', 'people_by_rule', 'people_come_and_go', 'people_reset', 'people_walk',
         'question_once_mode',
         'question_retry_mode', 'ride_sent', 'roles_weather', 'rules_show_hide', 'said_to', 'score_at_least',
-        'sequence_strict', 'single_visit', 'turn_things', 'unlock_action_cascade', 'visit_then_question', 'weather_reset_clears',
+        'sequence_strict', 'single_visit', 'tasks_all_done', 'turn_things', 'unlock_action_cascade',
+        'visit_then_question', 'weather_reset_clears',
         'weather_rules',
         'zero_points_required_ratio',
     ]);
@@ -111,7 +112,7 @@ test('the validator fixture set is complete', () => {
         'carry_invalid', 'carry_valid', 'digit_objective_id', 'duplicate_hint_id', 'effects_invalid', 'effects_valid',
         'hide_locked_invalid', 'hints_invalid', 'hints_on_sequence', 'items_invalid', 'laid_wrong', 'lightning_invalid',
         'meters_invalid', 'meters_valid', 'pass_fraction_invalid', 'people_accompany_invalid', 'people_invalid',
-        'people_walk_invalid', 'said_to_invalid', 'timelimit_invalid', 'turn_invalid',
+        'people_walk_invalid', 'said_to_invalid', 'tasks_all_done_invalid', 'timelimit_invalid', 'turn_invalid',
         'valid_extensions',
         'weather_invalid',
     ]);

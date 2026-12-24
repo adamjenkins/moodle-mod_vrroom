@@ -146,7 +146,8 @@ const roomsOfRule = (scenes, graph, rule) => {
         return scenes;
     }
     if (on.objective !== undefined) {
-        return roomsOfTask(scenes, graph, on.objective);
+        // Of several tasks any may be the last.
+        return [on.objective].concat(listOf(on.and)).flatMap((id) => roomsOfTask(scenes, graph, id));
     }
     const ids = idsIn(on, new Set());
     return on.on === 'start' ? [] : scenes.filter((scene) => holdsAny(scene, ids));

@@ -175,6 +175,8 @@ final class id_paths_test extends \basic_testcase {
         $this->assertSame(['box#2', 'gate', 'box', 'gate'], $found['piece']);
         $this->assertSame(['hall-scene', 'hall-scene'], $found['scene']);
         $this->assertSame(['r-zone'], $found['rule']);
+        // The other tasks a rule waits for.
+        $this->assertContains('o-and', $found['objective']);
         // Whom a line is said to is a person; a weather's "to" is no id.
         $this->assertContains('guard-2', $found['character']);
         $weather = ['rules' => [['id' => 'r', 'actions' => [['do' => 'weather', 'to' => 'guard-2']]]]];

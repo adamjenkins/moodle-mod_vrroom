@@ -235,7 +235,7 @@ final class graph_validator_test extends \advanced_testcase {
             'effects_valid', 'hide_locked_invalid', 'hints_invalid',
             'hints_on_sequence', 'items_invalid', 'laid_wrong', 'lightning_invalid',
             'meters_invalid', 'meters_valid', 'pass_fraction_invalid', 'people_accompany_invalid', 'people_invalid',
-            'people_walk_invalid', 'said_to_invalid', 'timelimit_invalid', 'turn_invalid',
+            'people_walk_invalid', 'said_to_invalid', 'tasks_all_done_invalid', 'timelimit_invalid', 'turn_invalid',
             'valid_extensions',
             'weather_invalid'];
         $this->assertSame($expected, array_keys(self::validate_fixture_provider()));

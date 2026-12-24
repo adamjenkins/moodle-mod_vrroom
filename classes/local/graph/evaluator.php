@@ -2050,6 +2050,8 @@ final class evaluator {
                 }
                 return true;
             case 'objective_completed':
+                return is_array($on['and'] ?? null) ? $this->all_done($trigger['objective'], $on)
+                    : self::str($on['objective'] ?? '') === $trigger['objective'];
             case 'objective_unlocked':
                 return self::str($on['objective'] ?? '') === $trigger['objective'];
             case 'meter':
@@ -2075,6 +2077,31 @@ final class evaluator {
                 return true;
         }
         return false;
+    }
+
+    /**
+     * Whether a task just done is the last of those a rule waits for. Of several done by one event it is the last in turn.
+     *
+     * @param string $id the task just done
+     * @param array $on the rule's trigger: objective, and
+     * @return bool
+     */
+    private function all_done(string $id, array $on): bool {
+        $tasks = array_map(fn($task): string => self::str($task), array_merge([$on['objective'] ?? ''], array_values($on['and'])));
+        if (!in_array($id, $tasks, true)) {
+            return false;
+        }
+        foreach ($tasks as $task) {
+            if (($this->status[$this->index[$task] ?? -1] ?? null) !== self::OBJECTIVE_COMPLETED) {
+                return false;
+            }
+        }
+        foreach ($this->queue as $next) {
+            if ($next['on'] === 'objective_completed' && in_array($next['objective'], $tasks, true)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

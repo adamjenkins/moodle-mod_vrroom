@@ -175,6 +175,9 @@ export const MAX_CLIP_SPEED = 10;
 /** @var {number} Longest a turning thing takes to reach its speed, in seconds (graph_validator::MAX_TURN_TIME). */
 export const MAX_TURN_TIME = 10;
 
+/** @var {number} Most other tasks a rule waits for besides its own (graph_validator::MAX_AND). */
+export const MAX_AND = 7;
+
 /** @var {number} Latest moment an animation stands at for whoever wants less movement, in seconds (graph_validator::MAX_STILL). */
 export const MAX_STILL = 600;
 
@@ -211,7 +214,7 @@ export const MAX_HINT_TEXT = 1000;
  * sorted. The editor prefetches them, so a problem is never shown as its id while strings load.
  */
 export const PROBLEM_KEYS = Object.freeze([
-    'graphcheck_alldigits', 'graphcheck_axis', 'graphcheck_carriedtrigger', 'graphcheck_colour',
+    'graphcheck_alldigits', 'graphcheck_andtasks', 'graphcheck_axis', 'graphcheck_carriedtrigger', 'graphcheck_colour',
     'graphcheck_counttargets', 'graphcheck_cycle', 'graphcheck_distinctids', 'graphcheck_duphint',
     'graphcheck_dupmeter', 'graphcheck_dupobjective', 'graphcheck_duprule', 'graphcheck_dupslot',
     'graphcheck_dupthreshold', 'graphcheck_frommintomax', 'graphcheck_hidden', 'graphcheck_hints',
@@ -1292,6 +1295,23 @@ class Run {
     }
 
     /**
+     * Whether a trigger is the last of several tasks a rule waits for (and). Of several done by one event it is the last in turn.
+     *
+     * @param {Object} trigger queued trigger
+     * @param {Object} on rule trigger definition
+     * @returns {boolean}
+     */
+    lastDone(trigger, on) {
+        if (trigger.on !== 'objective_completed' || on.on !== trigger.on || !Array.isArray(on.and)) {
+            return false;
+        }
+        const tasks = [on.objective].concat(on.and).map(str);
+        return tasks.includes(trigger.objective)
+            && tasks.every((id) => this.index.has(id) && this.status[this.index.get(id)] === OBJECTIVE.COMPLETED)
+            && !this.queue.some((next) => next.on === 'objective_completed' && tasks.includes(next.objective));
+    }
+
+    /**
      * Process the trigger queue FIFO, at most TRIGGER_CAP triggers; the rest are dropped.
      *
      * @param {number} i index of the event being processed (-1 during initialisation)
@@ -1304,7 +1324,7 @@ class Run {
             const trigger = this.queue.shift();
             processed++;
             this.rules.forEach((rule, rpos) => {
-                if (!triggerMatches(trigger, rule.on)) {
+                if (!triggerMatches(trigger, rule.on) && !this.lastDone(trigger, rule.on)) {
                     return;
                 }
                 if (rule.once && this.fired[rpos]) {
@@ -2443,7 +2463,8 @@ const triggerMatches = (trigger, on) => {
             return true;
         case 'objective_completed':
         case 'objective_unlocked':
-            return str(on.objective) === trigger.objective;
+            // One that waits for several tasks: Run.lastDone().
+            return str(on.objective) === trigger.objective && !(kind === 'objective_completed' && Array.isArray(on.and));
         case 'meter':
             return str(on.meter) === trigger.meter && str(on.threshold) === trigger.threshold;
         case 'carried_into': {
@@ -2599,6 +2620,30 @@ const validateHints = (hints, type, where, hintIds, errors) => {
 };
 
 /**
+ * Validate the other tasks a rule waits for: it starts when all are done.
+ *
+ * @param {Object} on trigger definition
+ * @param {string} where path of the list, for messages
+ * @param {Map} types objective id => type
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
+ */
+const validateAnd = (on, where, types, errors) => {
+    const others = on.and;
+    if (!Array.isArray(others) || !others.length || others.length > MAX_AND || others.includes(on.objective)
+        || new Set(others).size !== others.length) {
+        errors.push({key: 'graphcheck_andtasks', a: {where: where, max: MAX_AND}});
+        return;
+    }
+    others.forEach((ref, i) => {
+        if (!isId(ref)) {
+            errors.push({key: 'graphcheck_notid', a: `${where}[${i}]`});
+        } else if (!types.has(ref)) {
+            errors.push({key: 'graphcheck_unknownobjective', a: {where: `${where}[${i}]`, ref}});
+        }
+    });
+};
+
+/**
  * Validate a rule trigger.
  *
  * @param {*} on trigger definition
@@ -2624,6 +2669,9 @@ const validateTrigger = (on, where, types, meters, errors) => {
         case 'objective_completed':
         case 'objective_unlocked': {
             validateObjectiveRef(on.objective, where, types, errors);
+            if (kind === 'objective_completed' && Object.hasOwn(on, 'and')) {
+                validateAnd(on, `${where}.and`, types, errors);
+            }
             break;
         }
         case 'meter':

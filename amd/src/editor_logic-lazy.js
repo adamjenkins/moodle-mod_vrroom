@@ -98,7 +98,7 @@ export const weathersOf = (doc, presets) => {
 };
 
 const FIELD_STRINGS = ['logicweather', 'logicfade', ...WEATHERS.map((w) => `weather_${w}`),
-    'logicmeter', 'logicthreshold', 'logicthing', 'logicinto', 'logicmininterval', 'logicbuttonlabel',
+    'logicandtasks', 'logicmeter', 'logicthreshold', 'logicthing', 'logicinto', 'logicmininterval', 'logicbuttonlabel',
     'logicobjects', 'logiczones', 'logicdelay', 'logicobjectives', 'logicover', 'logicwithin', 'logicpeople', 'logicpeopledefault',
     'logicamount', 'logicvalue', 'logicrate', 'logicreason', 'logiccarried', 'logicobject', 'logicfixedsize', 'logicsize',
     'logiccolor', 'logicperson', 'logicstudent', 'logicwho', 'logicnotice', 'logictext', 'logicmedia', 'logicloop', 'logicanywhere',
@@ -345,7 +345,15 @@ export const removeObjectiveRefs = (graph, id, things = new Set()) => {
             return true;
         }
         const on = isObject(rule.on) ? rule.on : {};
-        if ((on.on === 'objective_completed' || on.on === 'objective_unlocked') && on.objective === id) {
+        if (on.on === 'objective_completed' && list(on.and).length) {
+            // One that waits for several tasks waits for the others.
+            const left = [on.objective].concat(on.and).filter((ref) => ref !== id);
+            on.objective = left[0];
+            on.and = left.slice(1);
+            if (!on.and.length) {
+                delete on.and;
+            }
+        } else if ((on.on === 'objective_completed' || on.on === 'objective_unlocked') && on.objective === id) {
             return false;
         }
         const actions = list(rule.actions);
@@ -601,6 +609,13 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                     f('min_interval', str.logicmininterval, {number: num('min_interval'), min: 0, max: MAX_MIN_INTERVAL,
                         placeholder: 5,
                         col: 'col-6 col-md-4'})];
+            case 'objective_completed': {
+                // The other tasks that must be done too, in any order; nothing to choose while there is only one task.
+                const others = objectivesOf(doc).map((o, i) => ({value: String(o.id), label: objectiveLabel(o, i),
+                    selected: list(node.and).includes(o.id)})).filter((o) => o.value !== v('objective'));
+                return others.length ? [f('and', str.logicandtasks, {select: [{label: '', options: others}], multiple: true,
+                    col: 'col-12 col-md-6'})] : [];
+            }
             case 'together': {
                 // Several people at once (DESIGN-shared-state stage 4): using these things or carrying them into these
                 // zones, within so many seconds of each other.
@@ -1010,7 +1025,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             triggeroptions: TRIGGERS.map((t) => ({value: t, label: str[`logictrigger_${t}`], selected: t === kind})),
             isevent: kind === 'event',
             isobjectivetrigger: kind === 'objective_completed' || kind === 'objective_unlocked',
-            triggerfields: ['meter', 'carried_into', 'laid_wrong', 'showed_item', 'time_reached', 'together'].includes(kind)
+            triggerfields: ['objective_completed', 'meter', 'carried_into', 'laid_wrong', 'showed_item', 'time_reached',
+                'together'].includes(kind)
                 ? mechanicsFields(doc, 'trigger', `vrroom-logic-${uid}-r${index}`, kind, on) : [],
             actions: list(rule.actions).map((a, i, all) => actionContext(doc, all, i, index)),
         };
@@ -1490,6 +1506,12 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                     break;
                 case 'triggerobjective':
                     on.objective = value;
+                    if (Array.isArray(on.and)) {
+                        on.and = on.and.filter((id) => id !== value);
+                        if (!on.and.length) {
+                            delete on.and;
+                        }
+                    }
                     break;
                 case 'verb':
                     if (value === '') {
