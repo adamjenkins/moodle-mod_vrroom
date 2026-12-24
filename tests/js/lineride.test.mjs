@@ -38,7 +38,7 @@ const BOAT = {points: [[0, 0, 0], [0, 0, -20], [10, 0, -40]], speed: 2, goes: 'b
  * A room with a boat, and a visitor beside it.
  *
  * @param {Object} line What is different about its line.
- * @param {Object} more {reduced, worn}
+ * @param {Object} more {reduced, worn, answer (a headset's: whether to ride along)}
  * @returns {Object}
  */
 const room = (line = {}, more = {}) => {
@@ -64,9 +64,12 @@ const room = (line = {}, more = {}) => {
         reduced: () => r.reduced, isWorn: () => r.worn, fade: (move) => {
             r.fades.push(move);
             return true;
-        }, changed: () => undefined, carried: () => undefined, bar: (on) => {
+        }, changed: () => undefined, carried: (on) => {
+            r.carried = on;
+        }, bar: (on, choice) => {
             r.bar = on;
-        }});
+            r.choice = choice;
+        }, ask: () => r.answer});
     // One frame, as controls.js and viewer.js make it.
     r.frame = (ms = 16) => {
         r.time += ms;
@@ -159,6 +162,72 @@ test('with reduced motion nothing between two stops is ever seen', () => {
     assert.equal(r.rides.riding(), null);
     assert.deepEqual([...places], ['0 0 0', '0 0 -20', '10 0 -40']);
     near(r.feet, [13, 0, -40]);
+});
+
+/**
+ * Get on, and what is seen on the way to the last stop.
+ *
+ * @param {Object} r room().
+ * @returns {Object} {places: Set of where the boat was, dark: whether the edge of the view was dark while it moved}
+ */
+const ridden = (r) => {
+    const [places, dark] = [new Set(), new Set()];
+    for (let i = 0; i < 6000 && r.rides.riding(); i++) {
+        r.frame(20);
+        if (r.fades.length) {
+            r.fades.pop()();
+        }
+        places.add(r.boat.position.toArray().join(' '));
+        dark.add(r.carried === true);
+    }
+    assert.equal(r.rides.riding(), null);
+    near(r.feet, [13, 0, -40]);
+    return {places, dark: dark.has(true)};
+};
+
+test('whoever asks for less movement may choose to ride all the same, with the edge of the view dark', () => {
+    const r = room({}, {reduced: true});
+    r.rides.click('boat');
+    assert.equal(r.choice, false, 'offered, and not chosen yet');
+    r.frame(2000);
+    near(r.boat.position.toArray(), [0, 0, 0]);
+    r.rides.choose?.(true);
+    const seen = ridden(r);
+    assert.ok(seen.places.size > 100, `it was seen in ${seen.places.size} places`);
+    assert.ok(seen.dark);
+    const most = room();
+    most.rides.click('boat');
+    assert.equal(most.choice, null, 'nobody else is asked');
+});
+
+test('in a headset whoever asks for less movement is asked as they get on, and it waits for the answer', async() => {
+    for (const [answer, many] of [[true, true], [false, false], [null, false]]) {
+        let give = null;
+        const r = room({}, {reduced: true, worn: true, answer: new Promise((resolve) => {
+            give = resolve;
+        })});
+        r.rides.click('boat');
+        r.frame(60000);
+        near(r.boat.position.toArray(), [0, 0, 0]);
+        assert.ok(!r.fades.length, 'it waits');
+        give(answer);
+        await new Promise((resolve) => setImmediate(resolve));
+        const seen = ridden(r);
+        assert.equal(seen.places.size > 100, many);
+        assert.equal(seen.dark, many);
+    }
+});
+
+test('the edge of the view is not dark while a timetable ride fades from stop to stop', () => {
+    const r = room({starts: 'always'}, {reduced: true});
+    r.rides.click('boat');
+    for (let i = 0; i < 1000; i++) {
+        r.frame(20);
+        if (r.fades.length) {
+            r.fades.pop()();
+        }
+        assert.ok(!r.carried);
+    }
 });
 
 test('if it cannot go on, the rider stands at the last stop: the thing gone, hidden by a rule, or the room changed', () => {

@@ -22,6 +22,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 
 globalThis.window = globalThis.window || globalThis;
 const THREE = await import('../../runtime/builtin/amd/src/three.js');
@@ -55,4 +56,11 @@ test('the rim comes and goes softly, and is not drawn when it is away', () => {
     assert.ok(rim.mesh.visible && rim.mesh.material.opacity < 1);
     rim.update(1, false);
     assert.equal(rim.mesh.visible, false);
+});
+
+test('it is a comfort, so it is there for whoever asks for less movement too', () => {
+    const viewer = readFileSync(new URL('../../runtime/builtin/amd/src/viewer.js', import.meta.url), 'utf8');
+    const [call] = viewer.match(/rim\.update\(.*\);/);
+    assert.ok(call.includes('xrmode'));
+    assert.ok(!/reduced/i.test(call), call);
 });

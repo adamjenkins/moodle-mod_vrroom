@@ -616,6 +616,9 @@ one visitor from stop to stop; one gets on and off at the stops only. In the roo
 | `seat` | The rider's eyes, from the thing's place |
 | `faces` | `false`: it keeps its own facing, as a lift does |
 
+The edge of the view is dark while one is carried. Whoever has asked their device for less movement goes from stop to stop in a
+short fade, and may choose "Ride along" before it sets off.
+
 Tasks and rules name a stop as `<thing>-at-<stop>` (arrived there, riding) and `<thing>-left-<stop>` (set off from there,
 riding): an `interact` task with the target `boat-at-island` is "Take the boat to the island". A thing with a `line` has no
 `physics`.

@@ -4437,10 +4437,14 @@ const run = (p) => { // eslint-disable-line complexity
     ride.bindBar(region(root, 'vrroom-ridebar'));
     // Rides along a line (an item's line; lineride.js): a boat, a whale, a lift.
     const ridebar = region(root, 'vrroom-ridebar');
+    const ridealong = ridebar.querySelector('[data-ride="along"]');
     ridebar.addEventListener('click', (e) => {
         if (e.target && typeof e.target.closest === 'function' && e.target.closest('[data-ride="off"]')) {
             linerides.getOff();
             canvas.focus({preventScroll: true});
+        }
+        if (e.target && typeof e.target.closest === 'function' && e.target.closest('[data-ride="along"]')) {
+            linerides.choose(ridealong.getAttribute('aria-pressed') !== 'true');
         }
     }, {signal: pagelisteners.signal});
     const linerides = createLineRides(THREE, {
@@ -4466,7 +4470,14 @@ const run = (p) => { // eslint-disable-line complexity
             incarriage = on;
             stage.classList.toggle('vrroom-carried', on);
         },
-        bar: (on) => ridebar.classList.toggle('d-none', !on),
+        bar: (on, choice) => {
+            ridebar.classList.toggle('d-none', !on);
+            ridealong.classList.toggle('d-none', choice === null);
+            ridealong.setAttribute('aria-pressed', String(choice === true));
+            ridealong.classList.toggle('active', choice === true);
+        },
+        ask: () => getStrings(['ridealong', 'rideatonce'].map((key) => ({key: key, component: 'vrroomruntime_builtin'})))
+            .then(([ride, once]) => askInHeadset({title: ride, lines: [], yes: ride, no: once})),
     });
     openGates = () => linerides.gates();
     isUnderWay = (id) => linerides.moves(id);
@@ -5793,7 +5804,7 @@ const run = (p) => { // eslint-disable-line complexity
             }
         }
         updateFade(dt);
-        rim.update(dt, incarriage && !!xrmode && !reducedMotion());
+        rim.update(dt, incarriage && !!xrmode);
         director.update(dt);
         notes.update();
         look3d.update(dt);

@@ -16,8 +16,9 @@
 /**
  * Rides along a line: a boat, a whale, a cart, a basket or a lift of the room that goes from stop to stop along a line of points
  * (an item's line; linecourse.js reckons its way) and carries one visitor. It goes when somebody gets on, when a rule sends it, or
- * by its timetable. One gets on and off at its stops only, and the view stays the visitor's: only the place moves. With reduced
- * motion nothing glides: a fade from stop to stop. A thing that stands at a stop as its gate is there while the ride is away.
+ * by its timetable. One gets on and off at its stops only, and the view stays the visitor's: only the place moves. For
+ * whoever asks for less movement nothing glides, a fade goes from stop to stop, unless they choose to ride all the same. A thing
+ * that stands at a stop as its gate is there while the ride is away.
  *
  * The visitor is a passenger of the controls (controls.js mount()). Where a ride is follows from the time alone, so that a slow
  * computer arrives when a fast one does.
@@ -66,15 +67,20 @@ export const stopEvent = (itemid, what, stop) => eventId(itemid, what, stop);
  * @param {Object} env {controls, items() → the room's items, objectOf(id) → its three.js object or null, isThere(id) → whether no
  *     rule hides it, record(id) (it was used, or an event of it) → the status, locked(id) (say so), now() (ms), clock() (s, the
  *     same for everybody), reduced(), isWorn() (a headset), fade(move) → whether it began, changed() (what stands in the way is
- *     another now), carried(on) (the picture moves with somebody in it), bar(on) (the button that gets off)}
- * @returns {Object} {load(), leave(), update(), click(id), enter(), getOff(), send(id, stop), gates() → the ids of the gates that
- *     are open, moves(id), riding() → {id} or null, stands(), dispose()}
+ *     another now), carried(on) (the picture moves with somebody in it), bar(on, choice) (the button that gets off; choice: whether
+ *     somebody who asks for less movement rides all the same, null for everybody else), ask() → Promise of that choice, in a
+ *     headset, null when unanswered}
+ * @returns {Object} {load(), leave(), update(), click(id), enter(), getOff(), choose(along), send(id, stop), gates() → the ids
+ *     of the gates that are open, moves(id), riding() → {id} or null, stands(), dispose()}
  */
 export const createLineRides = (THREE, env) => {
     let lines = [];
     // Who rides: {line, from (the stop they got on at), since, eye (where their eyes were)}.
     let rider = null;
-    let told = {bar: false, carried: false};
+    let told = {bar: false, carried: false, choice: null};
+    // Whether somebody who asks for less movement has chosen to ride all the same.
+    let along = false;
+    const isCalm = () => env.reduced() && !along;
     const up = new THREE.Vector3(0, 1, 0);
 
     const lineOf = (id) => lines.find((line) => line.item.id === id) || null;
@@ -105,9 +111,10 @@ export const createLineRides = (THREE, env) => {
     };
 
     const tell = () => {
-        const now = {bar: !!rider && !isAway(rider.line), carried: !!rider && !!rider.line.leg};
-        if (now.bar !== told.bar) {
-            env.bar(now.bar);
+        const now = {bar: !!rider && !isAway(rider.line), carried: !!rider && !!rider.line.leg && !isCalm()};
+        now.choice = now.bar && env.reduced() ? along : null;
+        if (now.bar !== told.bar || now.choice !== told.choice) {
+            env.bar(now.bar, now.choice);
         }
         if (now.carried !== told.carried) {
             env.carried(now.carried);
@@ -166,7 +173,7 @@ export const createLineRides = (THREE, env) => {
             line.isWorn = env.isWorn();
             line.course = createCourse(line.item.line, line.isWorn ? LINE.worn : Infinity);
         }
-        if (env.reduced()) {
+        if (isCalm()) {
             line.fading = {to: to, began: false};
         } else {
             line.leg = {from: line.stop, to: to, since: env.now()};
@@ -174,7 +181,7 @@ export const createLineRides = (THREE, env) => {
         env.changed();
     }
 
-    // With reduced motion: there at once, seen by whoever rides in a fade.
+    // With less movement: there at once, seen by whoever rides in a fade.
     const fadeOver = (line) => {
         const {fading} = line;
         const move = () => {
@@ -194,7 +201,7 @@ export const createLineRides = (THREE, env) => {
         const now = line.course.when(env.clock());
         if (now.stop !== undefined) {
             if (line.stop !== now.stop || line.leg) {
-                if (env.reduced() && line.stop !== now.stop) {
+                if (isCalm() && line.stop !== now.stop) {
                     line.fading = line.fading || {to: now.stop, began: false};
                 } else {
                     arrive(line, now.stop);
@@ -247,13 +254,13 @@ export const createLineRides = (THREE, env) => {
      */
     function draw(line, seconds) {
         const {course, leg, item} = line;
-        const now = leg && !env.reduced() ? course.place(leg.from, leg.to, leg.seconds || 0) : null;
+        const now = leg && !isCalm() ? course.place(leg.from, leg.to, leg.seconds || 0) : null;
         line.at = now ? now.at : course.stops[line.stop].at;
         if (item.line.faces !== false) {
             if (now && Math.hypot(now.ahead[0], now.ahead[2]) > 0.1) {
                 line.want = Math.atan2(now.ahead[0], now.ahead[2]);
             }
-            const most = env.reduced() ? Math.PI : LINE.turn * seconds;
+            const most = isCalm() ? Math.PI : LINE.turn * seconds;
             line.yaw = wrapped(line.yaw + Math.max(-most, Math.min(most, wrapped(line.want - line.yaw))));
         }
         const object = env.objectOf(item.id);
@@ -305,6 +312,25 @@ export const createLineRides = (THREE, env) => {
         onFloor: () => false,
     };
 
+    /**
+     * In a headset there is no bar to choose in: asked, and the ride waits for the answer.
+     *
+     * @param {Object} who The rider.
+     */
+    const askHow = (who) => {
+        const {goes} = who.line;
+        if (goes) {
+            goes.when = Infinity;
+        }
+        Promise.resolve(env.ask()).catch(() => null).then((yes) => {
+            along = yes === true;
+            if (goes && who === rider) {
+                goes.when = env.now();
+            }
+            return tell();
+        }).catch(() => null);
+    };
+
     const board = (line) => {
         const {starts} = line.item.line;
         const next = starts === 'rule' || isAlways(line) ? null : line.course.next(line.stop, line.way);
@@ -327,7 +353,11 @@ export const createLineRides = (THREE, env) => {
             return true;
         }
         if (next) {
-            line.goes = {to: next.to, way: next.way, when: env.now() + LINE.settle};
+            // Whoever may choose how to go has the time for it.
+            line.goes = {to: next.to, way: next.way, when: env.now() + (isCalm() ? REST * 1000 : LINE.settle)};
+        }
+        if (env.reduced() && env.isWorn()) {
+            askHow(rider);
         }
         tell();
         return true;
@@ -457,6 +487,16 @@ export const createLineRides = (THREE, env) => {
             }
             setDown();
             return true;
+        },
+
+        /**
+         * Somebody who asks for less movement chooses: ride along, or a fade from stop to stop.
+         *
+         * @param {boolean} on Whether to ride along.
+         */
+        choose(on) {
+            along = on;
+            tell();
         },
 
         /**
