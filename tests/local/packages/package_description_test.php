@@ -38,7 +38,7 @@ final class package_description_test extends \advanced_testcase {
      * The café as a package, with one entry replaced or added.
      *
      * @param string $entry The entry's name.
-     * @param callable $change Gets the entry's text ('' when there is none), gives the new one.
+     * @param callable|null $change Gets the entry's text ('' when there is none), gives the new one.
      * @return string The .vrpack file.
      */
     private function cafe(string $entry = '', ?callable $change = null): string {
