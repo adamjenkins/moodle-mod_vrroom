@@ -71,7 +71,7 @@ final class phenomenon implements builtin_exhibit, module {
     /**
      * A string of this phenomenon.
      *
-     * @param string $what param, output, moment, part, parttext, layer or word.
+     * @param string $what param, output, group, moment, part, parttext, layer or word.
      * @param string $id Which one.
      * @return string
      */
@@ -110,8 +110,11 @@ final class phenomenon implements builtin_exhibit, module {
             $this->data['params'] ?? []
         );
         if (!empty($this->data['parts'])) {
-            $params[] = ['id' => 'labels', 'unit' => '', 'min' => 0, 'max' => 1, 'default' => 1, 'step' => 1,
-                'choices' => [1, 0], 'icons' => [1 => 'eye', 0 => 'eyeoff'], 'local' => true, 'section' => 'show'];
+            // With many parts, those that matter most at first.
+            $some = (bool)array_filter($this->data['parts'], fn($p) => !empty($p['minor']));
+            $params[] = ['id' => $some ? 'names' : 'labels', 'unit' => '', 'min' => 0, 'max' => $some ? 2 : 1, 'default' => 1,
+                'step' => 1, 'choices' => $some ? [1, 2, 0] : [1, 0], 'local' => true, 'section' => 'show',
+                'icons' => [1 => $some ? 'pin' : 'eye', 2 => 'eye', 0 => 'eyeoff']];
         }
         return $params;
     }
@@ -123,7 +126,7 @@ final class phenomenon implements builtin_exhibit, module {
      */
     public function outputs(): array {
         return array_map(
-            fn($o) => $this->names($o) + $o
+            fn($o) => (empty($o['group']) ? [] : ['group' => $this->text('group', $o['group'])]) + $this->names($o) + $o
                 + ['unit' => '', 'string' => in_array($o['id'], self::SHARED, true) ? $o['id'] : "{$this->name}_{$o['id']}"],
             $this->data['outputs'] ?? []
         );
@@ -179,13 +182,18 @@ final class phenomenon implements builtin_exhibit, module {
             'layers' => array_map(fn($l) => ['id' => $l['id'], 'title' => $this->text('layer', $l['id']),
                 'xray' => !empty($l['xray']), 'default' => $l['default'] ?? true], $this->data['layers'] ?? []),
             'parts' => array_map(fn($p) => ['node' => $p['id'], 'title' => $this->text('part', $p['id']),
-                'text' => $this->text('parttext', $p['id']), 'layer' => $p['layer'] ?? null], $this->data['parts'] ?? []),
+                'text' => $this->text('parttext', $p['id']), 'layer' => $p['layer'] ?? null]
+                + (empty($p['minor']) ? [] : ['minor' => true]), $this->data['parts'] ?? []),
             // What the picture itself has written on it (a diagram's axes).
             'words' => array_combine($words, array_map(fn($id) => $this->text('word', $id), $words)),
             'cut' => $cut ? ['planes' => [['axis' => $cut['axis'], 'min' => (float)$cut['min'], 'max' => (float)$cut['max']]],
-                'keep' => $cut['keep'] ?? [], 'cap' => $cut['cap'] ?? '#c0392b'] : null,
+                'keep' => $cut['keep'] ?? [], 'cap' => $cut['cap'] ?? '#c0392b',
+                // Whether its moments are seen inside only: it is opened for them.
+                'moments' => !empty($cut['moments'])] : null,
             'moments' => array_map(
-                fn($id) => ['id' => $id, 'title' => $this->text('moment', $id)],
+                // One that begins a stage keeps its title until the next; any other is a point in time.
+                fn($id) => ['id' => $id, 'title' => $this->text('moment', $id)]
+                    + (in_array($id, $this->data['stages'] ?? [], true) ? ['stage' => true] : []),
                 $this->data['moments'] ?? []
             ),
         ];

@@ -1,0 +1,45 @@
+{
+  "size": [1.4, 1.5, 0.9],
+  "params": [
+    {"id": "coils", "min": 0, "max": 3, "step": 1, "default": 0, "unit": "", "names": 4},
+    {"id": "voltage", "min": 12, "max": 48, "step": 1, "default": 48, "unit": "V"},
+    {"id": "load", "min": 0, "max": 31, "step": 0.1, "default": 5.1, "unit": "N m"},
+    {"id": "supply", "min": 0, "max": 1, "step": 1, "default": 0, "unit": "", "names": 2},
+    {"id": "field", "min": 0, "max": 1, "step": 1, "default": 0, "unit": "", "names": 2}
+  ],
+  "outputs": [
+    {"id": "speed", "unit": "rev/min", "group": "example"},
+    {"id": "current", "unit": "A", "group": "example"},
+    {"id": "emf", "unit": "V", "group": "example"},
+    {"id": "torque", "unit": "N m", "group": "example"},
+    {"id": "supplied", "unit": "W", "group": "example"},
+    {"id": "heat", "unit": "W", "group": "example"},
+    {"id": "power", "unit": "W", "group": "example"},
+    {"id": "turning", "unit": "", "names": 3},
+    {"id": "share", "unit": "%"},
+    {"id": "side", "unit": "", "names": 3},
+    {"id": "coils", "unit": ""},
+    {"id": "segments", "unit": ""},
+    {"id": "slower", "unit": "×"}
+  ],
+  "moments": ["switchon", "loaded", "flat", "falling", "upright", "reversed", "switched", "steady", "stall"],
+  "layers": [
+    {"id": "magnets", "xray": true},
+    {"id": "turning"},
+    {"id": "fixed"},
+    {"id": "curves"}
+  ],
+  "parts": [
+    {"id": "north", "layer": "magnets"},
+    {"id": "south", "layer": "magnets"},
+    {"id": "coil", "layer": "turning"},
+    {"id": "core", "layer": "turning"},
+    {"id": "commutator", "layer": "turning"},
+    {"id": "shaft", "layer": "turning"},
+    {"id": "brushes", "layer": "fixed"},
+    {"id": "supply", "layer": "fixed"},
+    {"id": "anglecurve", "layer": "curves"},
+    {"id": "speedcurve", "layer": "curves"}
+  ],
+  "words": ["angle", "effect", "speed", "torque", "toward", "away"]
+}

@@ -37,6 +37,9 @@ const XRAY_OPACITY = 0.22;
 /** @var {number[]} The glow of a highlighted part (rgb). */
 const GLOW = [0.45, 0.36, 0.1];
 
+/** @var {number[]} The light that passes over a part of a phenomenon when it is chosen or pointed at: how bright, how long (ms). */
+const PULSE = [0.35, 500];
+
 /**
  * Eased amount: slow at both ends.
  *
@@ -208,6 +211,27 @@ export const createTools = (THREE, renderer) => {
         },
 
         /**
+         * Light passes over the part of a phenomenon that was chosen or pointed at last; after half a second it is as it was.
+         *
+         * @param {Object} x The exhibit ({pulse: {part, at}}).
+         */
+        shine(x) {
+            if (!x.pulse || !(x.pulse.part >= 0)) {
+                return;
+            }
+            const share = (performance.now() - x.pulse.at) / PULSE[1];
+            const light = share < 1 ? PULSE[0] * Math.sin(Math.PI * share) : 0;
+            x.meshes.filter((m) => m.part === x.pulse.part).forEach((m) => [].concat(m.mesh.material).forEach((material) => {
+                if (material.emissive) {
+                    material.emissive.setScalar(light);
+                }
+            }));
+            if (share >= 1) {
+                x.pulse.part = -1;
+            }
+        },
+
+        /**
          * Give every mesh the materials its state needs: see-through, cut (with its cap), lit when highlighted.
          *
          * @param {Object} x The exhibit.
@@ -215,6 +239,14 @@ export const createTools = (THREE, renderer) => {
          * @param {number} hovered The part under the pointer, or -1.
          */
         apply(x, r, hovered) {
+            // Colours tell the parts of a phenomenon apart (a pole, hot and cold): light passes over a part, no more.
+            const passing = !!x.sim && !!x.ex.time && !!x.ex.time.bysim;
+            if (passing) {
+                const last = x.pulse || {highlight: -1, hovered: -1, part: -1, at: 0};
+                const next = [[r.highlight, last.highlight], [hovered, last.hovered]].filter(([is, was]) => is >= 0 && is !== was);
+                x.pulse = {highlight: r.highlight, hovered: hovered, part: next.length ? next[0][0] : last.part,
+                    at: next.length ? performance.now() : last.at};
+            }
             const layers = x.ex.layers || [];
             const cutting = r.plane !== null && r.plane !== undefined && !!x.ex.cut;
             if (cutting && renderer && !renderer.localClippingEnabled) {
@@ -256,11 +288,14 @@ export const createTools = (THREE, renderer) => {
                 }
                 const glow = m.part >= 0 && (m.part === r.highlight || m.part === hovered);
                 (Array.isArray(m.mesh.material) ? m.mesh.material : [m.mesh.material]).forEach((material) => {
-                    if (material.emissive) {
+                    if (material.emissive && passing) {
+                        material.emissive.setScalar(0);
+                    } else if (material.emissive) {
                         material.emissive.setRGB(glow ? GLOW[0] : 0, glow ? GLOW[1] : 0, glow ? GLOW[2] : 0);
                     }
                 });
             });
+            this.shine(x);
         },
 
         /**

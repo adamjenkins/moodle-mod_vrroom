@@ -112,6 +112,22 @@
     "dome",
     "lava"
   ],
+  "stages": [
+    "stored",
+    "bubbles",
+    "bulge",
+    "slides",
+    "blast",
+    "cloud",
+    "foam",
+    "column",
+    "umbrella",
+    "flows",
+    "again",
+    "lahar",
+    "dome",
+    "lava"
+  ],
   "layers": [
     {
       "id": "mountain"

@@ -23,6 +23,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {isMet} from 'vrroomruntime_builtin/exhibittools';
+
 /** @var {string} Where the models are (sim/phenomena/models). */
 const MODELS = '/mod/vrroom/sim/phenomena/models/';
 
@@ -31,6 +33,18 @@ const FILE = /^[a-z][a-z0-9_-]*\.glb$/;
 
 /** @var {number} How high a part's name is written (m). */
 const TAG = 0.05;
+
+/** @var {number} The colour of the name of the part one has chosen: the part itself keeps its own. */
+const CHOSEN = 0xffc107;
+
+/** @var {number} From farther than so (m) names grow, to be read from 3 m as well, up to so many times. */
+const LEGIBLE = {from: 1.8, most: 2};
+
+/** @var {number} How deep in something else the end of a name's line may lie, and it still counts as seen (m). */
+const DEPTH = 0.03;
+
+/** @var {number} So often one of the names is looked at, whether its part is seen from here (ms). */
+const LOOK_EVERY = 60;
 
 /**
  * Several shapes as one drawn piece.
@@ -233,6 +247,31 @@ export const createKit = (THREE) => {
     };
 
     /**
+     * Write a plate so large that it can be read from where one is.
+     *
+     * @param {Object} sprite What plate() made.
+     * @param {Object} [eye] Where one looks from, in the room.
+     * @param {number} [most] How many times larger at most: what there is room for.
+     */
+    const legible = (sprite, eye, most = LEGIBLE.most) => {
+        const far = eye ? sprite.getWorldPosition(new THREE.Vector3()).distanceTo(eye) : 0;
+        const high = TAG * Math.min(LEGIBLE.most, most, Math.max(1, far / LEGIBLE.from));
+        sprite.scale.set(sprite.userData.long * high, high, 1);
+    };
+
+    /**
+     * How many times larger a name may be written before it covers the next one that is shown.
+     *
+     * @param {Object} tag One of tags()' list.
+     * @param {Object[]} list
+     * @returns {number} At least 1.
+     */
+    const roomFor = (tag, list) => list.filter((t) => t !== tag && t.sprite.visible).reduce((most, t) => {
+        const [x, y, z] = t.place.at.map((v, i) => Math.abs(v - tag.place.at[i]) / TAG / 1.05);
+        return Math.min(most, Math.max(1, y, Math.hypot(x, z) * 2 / (tag.sprite.userData.long + t.sprite.userData.long)));
+    }, LEGIBLE.most);
+
+    /**
      * A name on a small plate that faces whoever looks.
      *
      * @param {string} text
@@ -261,7 +300,8 @@ export const createKit = (THREE) => {
         const map = new THREE.CanvasTexture(canvas);
         map.colorSpace = THREE.SRGBColorSpace;
         const made = new THREE.Sprite(new THREE.SpriteMaterial({map: map, transparent: true, depthWrite: false}));
-        made.scale.set(TAG * canvas.width / canvas.height, TAG, 1);
+        made.userData.long = canvas.width / canvas.height;
+        legible(made);
         // Drawn where it is, but as near as that; so a wall or somebody in front of the exhibit still hides it.
         made.material.onBeforeCompile = (shader) => {
             shader.vertexShader = shader.vertexShader.replace('gl_Position = projectionMatrix * mvPosition;',
@@ -277,7 +317,7 @@ export const createKit = (THREE) => {
     };
 
     return {
-        paint, mesh, shape, piece, swarm, arrow, plate,
+        paint, mesh, shape, piece, swarm, arrow, plate, legible,
 
         /**
          * The parts' names beside them, each with a line to its part. A part's name shows while something of the part does; a
@@ -288,12 +328,16 @@ export const createKit = (THREE) => {
          * @param {Object} places {part: {at: [x, y, z] (the name's place in the frame), to: [x, y, z] (where the line ends in the
          *     part's own frame; default its origin)}}
          * @param {Object} titles {part: its name}
-         * @param {number} [before] As plate()'s.
-         * @returns {Object} {show(on), dispose()}
+         * @param {Object} [how]
+         * @param {number} [how.before] As plate()'s.
+         * @param {string[]} [how.minor] The parts that are named only when all are.
+         * @returns {Object} {show(on, {all, eye, chosen}), dispose()}: eye is where one looks from (in the room), chosen the
+         *     part whose name stands out
          */
-        tags(parent, nodes, places, titles, before) {
+        tags(parent, nodes, places, titles, {before = 0, minor = []} = {}) {
             const list = Object.keys(places).filter((id) => nodes[id] && titles[id])
-                .map((id) => ({node: nodes[id], place: places[id], sprite: plate(titles[id], before)})).filter((t) => t.sprite);
+                .map((id) => ({id: id, node: nodes[id], place: places[id], minor: minor.includes(id), hidden: false,
+                    sprite: plate(titles[id], before)})).filter((t) => t.sprite);
             const group = new THREE.Group();
             group.name = 'vrroomsim-phenomena-tags';
             const points = new Float32Array(list.length * 6);
@@ -309,15 +353,38 @@ export const createKit = (THREE) => {
             });
             parent.add(group);
             const end = new THREE.Vector3();
+            const ray = new THREE.Raycaster();
+            let turn = 0;
+            let looked = -Infinity;
+            // Whether something else of the exhibit, that one doesn't see through, is before the place a name's line goes to.
+            const isBehind = (t, eye) => {
+                end.set(...(t.place.to || [0, 0, 0]));
+                t.node.localToWorld(end);
+                const far = end.distanceTo(eye);
+                ray.set(eye, end.sub(eye).normalize());
+                ray.far = Math.max(0, far - DEPTH);
+                const others = Object.values(nodes).filter((node) => node !== t.node);
+                return ray.intersectObjects(others, true).some((hit) => isMet(hit) && !hit.object.userData.vrroomXray
+                    && ![].concat(hit.object.material).some((m) => m.transparent && m.opacity < 0.95));
+            };
             return {
-                show(on) {
+                show(on, {all = false, eye = null, chosen = ''} = {}) {
                     group.visible = on && list.length > 0;
                     if (!group.visible) {
                         return;
                     }
                     parent.updateWorldMatrix(true, true);
+                    const now = performance.now();
+                    if (eye && now - looked > LOOK_EVERY) {
+                        // One after the other: a ray through all the parts costs too much to send for each name in each frame.
+                        looked = now;
+                        turn = (turn + 1) % list.length;
+                        list[turn].hidden = isBehind(list[turn], eye);
+                    }
                     list.forEach((t, i) => {
-                        let seen = isDrawn(t.node);
+                        let seen = isDrawn(t.node) && (all || !t.minor || t.id === chosen) && !t.hidden;
+                        t.sprite.material.color.setHex(t.id === chosen ? CHOSEN : 0xffffff);
+                        legible(t.sprite, eye, roomFor(t, list));
                         t.sprite.position.set(...t.place.at);
                         for (let o = t.node; o && o !== parent; o = o.parent) {
                             seen = seen && o.visible;

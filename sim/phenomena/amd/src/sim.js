@@ -57,6 +57,15 @@ export const behind = (turn, stood, rate) => {
     return lag > 0.5 && 1 / rate > LONG ? lag - 1 : lag;
 };
 
+/** @var {number} How far a turn rounded for sending can lie from its moment (turns). */
+const ROUNDED = 1e-6;
+
+/** @var {Object} How long after a moment its title is still true: so many seconds on the screen, at most such a share. */
+const TITLED = {seconds: 1, share: 0.02};
+
+/** @var {number} So much after a moment (turns) it is shown: what begins there has begun. */
+const HAIR = 1e-9;
+
 /**
  * A seed from an id: a phenomenon needs none.
  *
@@ -83,6 +92,21 @@ export const named = (model, values) => Object.fromEntries(
     model.PARAMS.map((p, i) => [p.id, Number.isFinite(values[i]) ? values[i] : p.start]));
 
 /**
+ * A turn as the model gets it. What stands at a named moment has had its turn rounded on the way (exhibit.js: six decimals), so it
+ * may lie just before what happens there: it is set to the moment, and a hair after.
+ *
+ * @param {Object} model The phenomenon's model.
+ * @param {number} turn
+ * @param {Object} v The values by name.
+ * @returns {number}
+ */
+export const settle = (model, turn, v) => {
+    const all = typeof model.moments === 'function' ? Object.values(model.moments(v)) : [];
+    const at = all.map((share) => Math.round(turn - share) + share).find((there) => Math.abs(there - turn) <= ROUNDED);
+    return at === undefined ? turn : at + HAIR;
+};
+
+/**
  * What the readouts show at a turn: the model's own, and how much slower or faster than in truth it is shown.
  *
  * @param {Object} model The phenomenon's model.
@@ -92,7 +116,7 @@ export const named = (model, values) => Object.fromEntries(
  * @returns {Object}
  */
 export const read = (model, turn, v, speed = 1) => {
-    const out = Object.assign({}, model.measure(model.state(turn, v), v));
+    const out = Object.assign({}, model.measure(model.state(settle(model, turn, v), v), v));
     if (typeof model.real === 'function') {
         // How many seconds of the truth pass in one second here; to two figures.
         const pace = model.real(v) * model.rate(v) * Math.abs(speed || 1);
@@ -195,6 +219,24 @@ export const bind = (variant) => {
         moments: moments,
 
         /**
+         * The settings that count as it is set now (the model's offers()): the others are not offered.
+         *
+         * @param {number[]} values
+         * @returns {string[]|null} Their ids; null for all
+         */
+        offers: (values) => (model && typeof model.offers === 'function' ? model.offers(named(model, values)) : null),
+
+        /**
+         * The readouts that count as it is set now, and at this moment (the model's shows()).
+         *
+         * @param {number[]} values
+         * @param {number[]} [acc]
+         * @returns {string[]|null} The outputs' ids; null for all
+         */
+        shows: (values, acc) => (model && typeof model.shows === 'function'
+            ? model.shows(named(model, values), settle(model, turnOf(acc), named(model, values))) : null),
+
+        /**
          * The accumulators at a named moment, in the cycle that runs now.
          *
          * @param {string} id
@@ -208,17 +250,29 @@ export const bind = (variant) => {
         },
 
         /**
-         * The last moment there was at these accumulators.
+         * The moment it is at these accumulators: one that is a point in time only at it and just after; one that begins a stage
+         * until the next one of either kind.
          *
          * @param {number[]} acc
          * @param {number[]} values
-         * @returns {string} '' without any
+         * @param {Object} [how]
+         * @param {number} [how.speed] The exhibit's.
+         * @param {string[]} [how.stages] The moments that begin a stage.
+         * @returns {string} '' for none
          */
-        now: (acc, values) => {
+        now: (acc, values, {speed = 1, stages = []} = {}) => {
             const share = (turnOf(acc) + AT) % 1;
             const all = Object.entries(moments(values)).sort((a, b) => a[1] - b[1]);
             const before = all.filter(([, at]) => at <= share).pop() || all[all.length - 1];
-            return before ? before[0] : '';
+            if (!before || stages.includes(before[0])) {
+                return before ? before[0] : '';
+            }
+            const v = named(model, values);
+            const since = (share - before[1] + 1) % 1;
+            // (A model may know that what a title says is over sooner.)
+            const lasts = typeof model.lasts === 'function' ? model.lasts(v)[before[0]] : undefined;
+            const most = Math.min(TITLED.share, TITLED.seconds * Math.abs(speed) * model.rate(v), lasts ?? 1);
+            return since <= AT + most ? before[0] : '';
         },
 
         /**
@@ -247,7 +301,7 @@ export const bind = (variant) => {
          * Draw it in an exhibit, once its files have come.
          *
          * @param {Object} THREE three.js namespace.
-         * @param {Object} options {parent (the exhibit's frame), titles ({part: its name}),
+         * @param {Object} options {parent (the exhibit's frame), titles ({part: its name}), minor (parts named only among all),
          *     words ({id: text}), title, box, ready(nodes) (it stands:
          *     its parts' objects by their ids)}
          * @returns {Object} {handles, draw(acc, values, how), outputs(acc, values, speed), limit(values, before, how), dispose()}
@@ -293,7 +347,7 @@ export const bind = (variant) => {
                     }
                     scene = made;
                     tags = kit.tags(stage, made.nodes || {}, made.tags || {}, options.titles || {},
-                        reachOf(options.box));
+                        {before: reachOf(options.box), minor: options.minor || []});
                     sign = options.title ? kit.plate(options.title, reachOf(options.box)) : null;
                     if (sign) {
                         sign.position.set(0, signAt(options.box, made.tags || {}), 0);
@@ -313,9 +367,12 @@ export const bind = (variant) => {
                         return;
                     }
                     const v = named(model, values);
-                    const names = values[model.PARAMS.length] !== 0;
+                    // The viewer's own setting follows the model's: no names, the main ones, or (2) all.
+                    const wanted = values[model.PARAMS.length];
+                    const names = wanted !== 0;
                     if (sign) {
                         sign.visible = names;
+                        kit.legible(sign, how.eye);
                     }
                     if (how.far && shown !== null && mark === how.mark) {
                         // Nobody is near, and nothing was changed: it stands as it is, and soon costs little.
@@ -334,9 +391,9 @@ export const bind = (variant) => {
                     lag = share < 1 && mark === how.mark ? lag : 0;
                     shown = Math.max(0, turnOf(acc) - lag * (1 - share) * (1 - share));
                     mark = how.mark;
-                    scene.draw(model.state(shown, v), v, {still: !!how.still, hand: how.hand || {held: null, over: null, drag: 0}});
-                    // The viewer's own setting follows the model's: whether the parts' names show.
-                    tags.show(names && !how.far);
+                    scene.draw(model.state(settle(model, shown, v), v), v,
+                        {still: !!how.still, hand: how.hand || {held: null, over: null, drag: 0}});
+                    tags.show(names && !how.far, {all: wanted === 2, eye: how.eye, chosen: how.chosen});
                 },
                 outputs: (acc, values, speed) => (model ? read(model, turnOf(acc), named(model, values), speed) : {}),
                 limit: (values, before, how) => (model ? limited(model, values, before, how) : values),

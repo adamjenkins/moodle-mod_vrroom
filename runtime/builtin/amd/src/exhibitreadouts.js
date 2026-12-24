@@ -115,6 +115,14 @@ export const readoutText = (readout, value) => {
 };
 
 /**
+ * The headings over readouts that belong together: each stands once, before the first of those in a row that have it.
+ *
+ * @param {Object[]} readouts [{group (optional: the heading)}]
+ * @returns {string[]} The heading before each, '' for none.
+ */
+export const headings = (readouts) => readouts.map((r, i) => (r.group && (!i || readouts[i - 1].group !== r.group) ? r.group : ''));
+
+/**
  * A parameter's number as shown: with its unit; hundredths kept as whole numbers in units (its scale and decimals); by its name,
  * where its steps have names.
  *
@@ -406,7 +414,7 @@ export const createGauges = (THREE, x, record, room = null) => {
         values(t) {
             return readouts.map((r) => {
                 const value = valueOf(r, t);
-                return {id: r.id, title: r.title, unit: r.unit, value: value, text: readoutText(r, value),
+                return {id: r.id, title: r.title, unit: r.unit, value: value, text: readoutText(r, value), group: r.group || '',
                     card: (r.show || []).includes('card')};
             });
         },

@@ -143,6 +143,20 @@ test('bug: the mark for "more above" may stand first in the body: the controls a
     assert.ok(body.firstElementChild === mark);
 });
 
+test('The moments of a phenomenon, many and with long names, scroll with the rest, first of all; another exhibit has them by play', () => {
+    const {q} = panelFromTemplate();
+    const [body, markers, time] = [q('body'), q('markers'), q('time')];
+    for (let i = 0; i < 2; i++) {
+        arrangePanel(q, true);
+        assert.equal(body.firstElementChild, markers);
+        assert.equal(markers.nextElementSibling, q('sim'));
+        assert.equal(q('sim').nextElementSibling, q('readouts'));
+    }
+    arrangePanel(q);
+    assert.ok(time.contains(markers));
+    assert.equal(body.firstElementChild, q('sim'));
+});
+
 // The panel's look for every simulation (exhibitpanel.js): sections, icons, the speed slider.
 const {ICONS, SECTIONS, keyboardScroll, panelSections, speedChange, speedLabel, speedMarks, speedStep, speedSteps,
     tipPlace} =

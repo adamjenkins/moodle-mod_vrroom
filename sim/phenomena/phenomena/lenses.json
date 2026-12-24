@@ -1,0 +1,38 @@
+{
+  "size": [2.3, 1.75, 0.6],
+  "params": [
+    {"id": "lens", "min": 0, "max": 1, "step": 1, "default": 0, "unit": "", "names": 2},
+    {"id": "focal", "min": 8, "max": 15, "step": 1, "default": 10, "unit": "cm"},
+    {"id": "walk", "min": 0, "max": 1, "step": 1, "default": 1, "unit": "", "names": 2},
+    {"id": "distance", "min": 4, "max": 75, "step": 0.5, "default": 30, "unit": "cm"},
+    {"id": "screen", "min": 5, "max": 60, "step": 0.5, "default": 20, "unit": "cm"},
+    {"id": "cover", "min": 0, "max": 1, "step": 1, "default": 0, "unit": "", "names": 2},
+    {"id": "follow", "min": 0, "max": 1, "step": 1, "default": 1, "unit": "", "names": 2}
+  ],
+  "outputs": [
+    {"id": "kind", "unit": "", "names": 6},
+    {"id": "object", "unit": "cm"},
+    {"id": "image", "unit": "cm", "optional": true},
+    {"id": "times", "unit": "×", "optional": true},
+    {"id": "height", "unit": "cm", "optional": true},
+    {"id": "screen", "unit": "cm"},
+    {"id": "spot", "unit": "mm"},
+    {"id": "light", "optional": true, "unit": "%"},
+    {"id": "power", "unit": "dpt"}
+  ],
+  "moments": ["far", "same", "nearer", "focus", "inside", "diverging", "placed"],
+  "layers": [{"id": "bench"}, {"id": "light"}, {"id": "traced"}, {"id": "image"}, {"id": "screen"}, {"id": "focus"}],
+  "parts": [
+    {"id": "arrow", "layer": "bench"},
+    {"id": "lens", "layer": "bench"},
+    {"id": "rail", "layer": "bench"},
+    {"id": "ray1", "layer": "light"},
+    {"id": "ray2", "layer": "light"},
+    {"id": "ray3", "layer": "light"},
+    {"id": "ray4", "layer": "light"},
+    {"id": "traced", "layer": "traced"},
+    {"id": "image", "layer": "image"},
+    {"id": "screen", "layer": "screen"},
+    {"id": "focus", "layer": "focus"}
+  ]
+}
