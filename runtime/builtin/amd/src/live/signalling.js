@@ -37,8 +37,11 @@ const REQUEST_TIMEOUT = 10000;
 const MIN_INTERVAL = 1000;
 const MAX_INTERVAL = 10000;
 
-/** Retry delays after consecutive network errors, in ms (the last one repeats). */
-const BACKOFF = Object.freeze([2000, 4000, 8000, 15000]);
+/**
+ * Retry delays after consecutive network errors, in ms (the last one repeats). With REQUEST_TIMEOUT, four questions without an
+ * answer stay under the server's room_manager::KEPT_FOR: a busy server loses nobody.
+ */
+const BACKOFF = Object.freeze([1000, 2000, 4000]);
 
 /** Delay before queued signals are sent, in ms. */
 const FLUSH_DELAY = 50;
@@ -216,8 +219,8 @@ class Signalling {
      * Start the poll loop. The first poll runs after the join interval.
      *
      * @param {Function} onPoll Called with every poll result ({status, interval, peers, signals,
-     *     iceservers, iceexpires}); signal payloads are already parsed. A 'gone' or 'closed' status
-     *     stops the loop before onPoll is called.
+     *     iceservers, iceexpires, asked: when the question was sent, ms}); signal payloads are already parsed. A 'gone' or
+     *     'closed' status stops the loop before onPoll is called.
      * @param {Function} [onError] Called with (consecutive failures, Error) after a failed poll.
      */
     start(onPoll, onError) {
@@ -259,6 +262,7 @@ class Signalling {
         }
         const refreshice = this.refreshice;
         this.refreshice = false;
+        const asked = Date.now();
         call('vrroomruntime_builtin_live_poll', {peerid: this.peerid, refreshice: refreshice}, true).then((result) => {
             if (!this.running || token !== this.token) {
                 return;
@@ -267,6 +271,7 @@ class Signalling {
             const status = result && typeof result.status === 'string' ? result.status : 'gone';
             const response = {
                 status: status,
+                asked: asked,
                 interval: clampInterval(result ? result.interval : MAX_INTERVAL),
                 peers: result && Array.isArray(result.peers) ? result.peers : [],
                 signals: parseSignals(result ? result.signals : []),
@@ -447,7 +452,7 @@ class Signalling {
 
     /**
      * Best-effort leave while the page unloads (pagehide); synchronous, no answer awaited. When it
-     * does not arrive, the server drops the presence after 20 seconds.
+     * does not arrive, the server drops the presence after room_manager::KEPT_FOR seconds.
      */
     leaveOnUnload() {
         const peerid = this.peerid;
