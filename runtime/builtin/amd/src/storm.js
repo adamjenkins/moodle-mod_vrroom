@@ -114,7 +114,8 @@ export const createThunder = (thunder, sound) => {
  * The lightning of a storm.
  *
  * @param {Object} THREE three.js.
- * @param {Object} options {parent (the room's group), reduced() (reduced motion), thunder() (plays it)}
+ * @param {Object} options {parent (the room's group), reduced() (reduced motion), thunder() (plays it),
+ *     compile(object) (makes ready what it is drawn with)}
  * @returns {Object} {object, update(seconds, walker), dispose()}
  */
 export const createStorm = (THREE, options) => {
@@ -131,6 +132,9 @@ export const createStorm = (THREE, options) => {
     object.name = 'vrroom-lightning';
     object.visible = false;
     options.parent.add(object);
+    if (options.compile) {
+        options.compile(object);
+    }
     let heard = -1;
     return {
         object: object,

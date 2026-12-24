@@ -89,3 +89,10 @@ test('a storm falls in streaks that lean with the wind; mist, sand and ash go wi
     assert.ok(!('GRAINS' in fall('snow').material.defines));
     assert.ok('SOFT' in fall('mist').material.defines && fall('mist').isPoints);
 });
+
+test('what the far glow is drawn with is made ready as the storm begins, not as it first lights up', () => {
+    const ready = [];
+    const storm = createStorm(THREE, {parent: new THREE.Group(), reduced: () => false, thunder: () => null,
+        compile: (object) => ready.push(object)});
+    assert.deepEqual(ready.map((object) => object.uuid), [storm.object.uuid]);
+});

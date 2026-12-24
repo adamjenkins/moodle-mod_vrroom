@@ -257,6 +257,16 @@ test('no airway leaves its lung, except at the root', () => {
     }));
 });
 
+test('no airway ends in a fissure of the right lung', () => {
+    [0, 1].forEach((depth) => [0, 0.2, 0.4].forEach((at) => {
+        picture.at(when(at, {depth}), {depth});
+        const within = LOBES.filter((id) => id[4] === 'r').flatMap(both).map((lobe) => ahead(lobe, 0));
+        // This far from the root no branch crosses from one lobe to another.
+        const out = body('treer').points.filter((p) => p[0] < -0.06 && !within.some((count) => count(p) % 2 === 1));
+        assert.equal(out.length, 0, `${out.length} points, the first at ${out[0]}, at ${at}, depth ${depth}`);
+    }));
+});
+
 test('the picture: right and left, three lobes and two, the heart to the left in the left lung’s notch', () => {
     picture.at(0);
     const middle = (id) => both(id).flatMap((half) => half.points).reduce((sum, p, _, all) => sum + p[0] / all.length, 0);
@@ -383,6 +393,39 @@ test('the picture: oxygen goes from the air into the capillary, carbon dioxide o
     });
 });
 
+test('the picture: the arrow of the air stays just above the windpipe, wherever that slides', () => {
+    const arrow = picture.scene.nodes.air.children[0];
+    const lowest = () => {
+        let low = Infinity;
+        picture.parent.updateMatrixWorld(true);
+        arrow.traverse((part) => {
+            const points = part.geometry?.attributes.position;
+            const spot = part.position.clone();
+            for (let i = 0; points && i < points.count; i++) {
+                low = Math.min(low, part.localToWorld(spot.fromBufferAttribute(points, i)).y);
+            }
+        });
+        return low;
+    };
+    // At the pipe's scale in the scene; in mm of the body.
+    const gap = (at, v) => {
+        picture.at(when(at, v), v);
+        const pipe = picture.parent.getObjectByName('trachea');
+        const top = pipe.position.clone();
+        const spot = top.clone();
+        top.y = -Infinity;
+        for (let i = 0; i < pipe.geometry.attributes.position.count; i++) {
+            pipe.getVertexPosition(i, spot);
+            pipe.localToWorld(spot);
+            top.y = Math.max(top.y, spot.y);
+        }
+        return lowest() - top.y;
+    };
+    const gaps = [0, 1].flatMap((depth) => [0.05, 0.1, 0.2, 0.3, 0.35].map((at) => gap(at, {depth}) * 1000));
+    assert.ok(Math.min(...gaps) > 0 && Math.max(...gaps) - Math.min(...gaps) < 2,
+        `mm above the windpipe: ${gaps.map((x) => x.toFixed(1)).join(', ')}`);
+});
+
 test('the readouts at the moments hold with every setting, also rounded', () => {
     for (let breaths = 12; breaths <= 18; breaths++) {
         [0, 1].forEach((depth) => {
@@ -501,7 +544,7 @@ test('the texts: what they say about numbers is what is drawn and reckoned', () 
     assert.match(say('parttext_breathing_cells'), /[Hh]aemoglobin/);
     assert.match(say('parttext_breathing_ribs'), /muscles between them/);
     assert.match(say('parttext_breathing_trachea'), /150 mL/);
-    assert.match(say('parttext_breathing_trachea'), /slides down a little, with the larynx/);
+    assert.match(say('parttext_breathing_trachea'), /When one breathes in, it slides down a little\./);
     assert.match(say('parttext_breathing_bronchusl'), /coloured piece ends shortly before/);
     assert.match(say('parttext_breathing_front'), /ribs 8, 9 and 10/);
     assert.match(say('parttext_breathing_air'), /16 to 17% oxygen/);

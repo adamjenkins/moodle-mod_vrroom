@@ -573,10 +573,13 @@ export const createStrikes = (THREE, strikes, env) => {
     };
     if (env.compile) {
         const group = new THREE.Group();
-        const flat = new THREE.PlaneGeometry();
-        group.add(...Object.values(spare).map(([material]) => new THREE.Mesh(flat, material)));
+        // With normals or without, as what each is drawn on has them: a shader for the one is not that for the other.
+        const [flat, bare] = [new THREE.PlaneGeometry(), new THREE.PlaneGeometry()];
+        bare.deleteAttribute('normal');
+        group.add(new THREE.Mesh(bare, spare.bolt[0]), new THREE.Mesh(flat, spare.glow[0]), new THREE.Mesh(flat, spare.ground[0]));
         env.compile(group);
         flat.dispose();
+        bare.dispose();
     }
 
     // Where a place is: a thing or node from its highest point to its foot, as it stands now; the spot of a point is its foot.
