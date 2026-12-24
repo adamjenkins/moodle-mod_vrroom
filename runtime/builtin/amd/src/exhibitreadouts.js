@@ -102,11 +102,14 @@ export const withUnit = (v, unit) => {
 /**
  * A readout's value as shown: by its name where its values have names, from 0 on (0 and 1 as no and yes), else with its unit.
  *
- * @param {Object} readout {unit, names (optional)}
+ * @param {Object} readout {unit, names (optional), none (optional: the word for no value, where there may be none)}
  * @param {number|string|null} value
  * @returns {string}
  */
 export const readoutText = (readout, value) => {
+    if (value === null && readout.none) {
+        return readout.none;
+    }
     const name = Array.isArray(readout.names) && typeof value === 'number' ? readout.names[value] : undefined;
     return name === undefined ? withUnit(value, readout.unit) : name;
 };

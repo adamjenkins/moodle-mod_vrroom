@@ -70,8 +70,9 @@ for (const name of NAMES) {
             Object.values(moments).forEach((at) => assert.ok(at >= 0 && at < 1, `a moment at ${at}`));
             for (let turn = 0; turn < 2; turn += 0.0625) {
                 const out = read(model, turn, v);
-                outputs.forEach((id) => assert.ok(Number.isFinite(out[id]), `${id} is ${out[id]} at ${turn} ${JSON.stringify(v)}`));
-                data.outputs.filter((o) => o.names).forEach((o) => assert.ok(Number.isInteger(out[o.id]) && out[o.id] >= 0
+                data.outputs.forEach(({id, optional}) => assert.ok(Number.isFinite(out[id]) || (optional && out[id] === null),
+                    `${id} is ${out[id]} at ${turn} ${JSON.stringify(v)}`));
+                data.outputs.filter((o) => o.names && out[o.id] !== null).forEach((o) => assert.ok(Number.isInteger(out[o.id]) && out[o.id] >= 0
                     && out[o.id] < o.names, `${o.id} is ${out[o.id]}`));
             }
         });

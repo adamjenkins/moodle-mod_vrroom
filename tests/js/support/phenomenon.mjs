@@ -30,12 +30,12 @@ export const NAMES = readdirSync(new URL('phenomena/', HOME)).filter((f) => f.en
 /**
  * One line of a fact sheet's "Checks", by its number there.
  *
- * @param {string} id C1, C2, ...
+ * @param {string} id C1, C2, ... (K1, ... in the second sheet of the heart)
  * @param {string} title What is so.
  * @param {Function} run
  */
 export const check = (id, title, run) => {
-    if (!/^C\d+[a-z]?$/.test(id)) {
+    if (!/^[CK]\d+[a-z]?$/.test(id)) {
         throw new Error(`"${id}" is no check's number`);
     }
     test(`${id}: ${title}`, run);

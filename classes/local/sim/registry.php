@@ -262,6 +262,10 @@ final class registry {
             if (!empty($o['names'])) {
                 $output['names'] = array_values(array_map('strval', $o['names']));
             }
+            if (!empty($o['optional'])) {
+                // It has no value at times (a lens without an image): what is said then.
+                $output['none'] = get_string('none');
+            }
             $view['outputs'][] = $output;
         }
         // Buttons a module may offer under its controls (the orrery's "Next lunar eclipse"): its actions(), each titled
