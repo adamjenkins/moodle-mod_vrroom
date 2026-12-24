@@ -83,7 +83,7 @@ export const createGroupPanel = (stage, options) => {
         panel.appendChild(head);
         panel.appendChild(make('ul', 'vrroom-group-panel-list list-unstyled mb-1'));
         panel.appendChild(make('div', 'vrroom-group-panel-note small'));
-        const leave = make('button', 'btn btn-outline-light btn-sm', str('orbleave'));
+        const leave = make('button', 'btn btn-light btn-sm', str('orbleave'));
         leave.type = 'button';
         leave.addEventListener('click', () => options.onLeave());
         panel.appendChild(leave);

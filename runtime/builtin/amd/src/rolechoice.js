@@ -109,7 +109,7 @@ export const createRoleChoice = (container, take, labels) => {
                 if (row.claimed || row.held) {
                     // The role taken, or every role while working alone (labels.alone).
                     const yours = document.createElement('span');
-                    yours.className = row.claimed ? 'badge bg-success' : 'badge bg-secondary';
+                    yours.className = row.claimed ? 'badge bg-success' : 'badge bg-secondary text-dark';
                     yours.textContent = row.claimed ? labels.yours : labels.alone;
                     item.append(' ', yours);
                 }

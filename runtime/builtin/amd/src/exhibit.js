@@ -1669,7 +1669,7 @@ export const createExhibits = (THREE, env) => {
         here.forEach((a) => {
             const button = document.createElement('button');
             button.type = 'button';
-            button.className = 'btn btn-sm btn-outline-light';
+            button.className = 'btn btn-sm btn-light';
             button.dataset.action = 'vrroom-exhibit-simaction';
             button.dataset.id = String(a.id);
             row.append(button);
@@ -1750,7 +1750,7 @@ export const createExhibits = (THREE, env) => {
                 p.choices.filter((c) => row.values.includes(c.value)).forEach((c) => {
                     const button = document.createElement('button');
                     button.type = 'button';
-                    button.className = 'btn btn-outline-light';
+                    button.className = 'btn btn-light';
                     button.dataset.region = 'vrroom-exhibit-simchoice';
                     button.dataset.action = 'vrroom-exhibit-simchoice';
                     button.dataset.index = String(i);

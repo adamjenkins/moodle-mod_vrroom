@@ -84,6 +84,8 @@ Update soon if teachers on your site use files made by others, or if you use liv
   camera stands further back and higher, so your own figure no longer hides the way.
 - **Avatars.** Legs no longer come through skirts and robes, and collars and shoulder pieces lie on the body.
 - **Machines and other exhibits with sliders** can be worked by keyboard alone.
+- **Buttons in a machine's panel** and in the group's panel, and grey badges, can be read in light mode as in dark; the choice
+  that is chosen has a ring.
 - **A person's mouth** stops when their line is over, not when the bubble closes.
 - **The story checker** raises fewer false alarms.
 - **Another grading method, or another worth of a failed attempt,** reaches the gradebook when you save the settings; this
