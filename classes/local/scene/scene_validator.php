@@ -734,6 +734,8 @@ final class scene_validator {
             self::validate_physics($physics, $where, $openable, $errors, $position);
         }
 
+        room_strikes::validate($scene, $panorama, $checkid, $errors);
+
         return $errors;
     }
 

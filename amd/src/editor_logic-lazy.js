@@ -32,6 +32,7 @@ import {forgetQuestion, targets as dialogueTargets} from 'mod_vrroom/editor_dial
 import Pending from 'core/pending';
 import {exhibitTargets, rideTargets} from 'mod_vrroom/editor_model-lazy';
 import {hasLine} from 'mod_vrroom/editor_lines-lazy';
+import {strikeOptions, strikeTargets} from 'mod_vrroom/editor_strikes-lazy';
 import Templates from 'core/templates';
 import {getStrings} from 'core/str';
 import {carryablesOf, lookablesOf, rolesOf, setTaskRoles} from 'mod_vrroom/editor_mechanics-lazy';
@@ -53,18 +54,18 @@ const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked',
 /** Rule actions, in menu order. */
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
     'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give', 'take', 'show_item',
-    'weather', 'turn', 'ride'];
+    'weather', 'turn', 'ride', 'strike', 'draw'];
 
 /** The actions of a room's mechanics, edited with fields (mechanicsFields()) rather than one target. */
 const FIELD_ACTIONS = ['meter_add', 'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say',
-    'sound', 'give', 'take', 'show_item', 'weather', 'turn', 'ride'];
+    'sound', 'give', 'take', 'show_item', 'weather', 'turn', 'ride', 'strike', 'draw'];
 
 /** The actions with one target and a field besides: how long somebody or something takes to come or go; who is moved. */
 const TARGET_FIELDS = ['show', 'hide', 'teleport'];
 
 // What a rule can do some seconds later (graph_validator::DELAYED): what a student sees, hears or is told.
 export const DELAYED = ['show', 'hide', 'give', 'take', 'teleport', 'play_media', 'open_question', 'say', 'sound', 'light',
-    'scale', 'turn', 'ride', 'show_item'];
+    'scale', 'turn', 'ride', 'show_item', 'strike', 'draw'];
 
 /** @var {string[]} The task types and rule triggers the editor offers, for the tests. */
 export const TASK_TYPES = TYPES;
@@ -102,6 +103,7 @@ const FIELD_STRINGS = ['logicweather', 'logicfade', ...WEATHERS.map((w) => `weat
     'logiccolor', 'logicperson', 'logicstudent', 'logicwho', 'logicnotice', 'logictext', 'logicmedia', 'logicloop', 'logicanywhere',
     'logicanygoal',
     'mechanicscollectroom', 'logicitem', 'logictime', 'logicfrom', 'logicfromnone', 'logicfrompa', 'logicfor',
+    'logicstrikeplace', 'logicstruck', 'logicdrawon', 'logicdrawnext',
     'logicrideat', 'logicrideleft', 'logicridestop', 'logicridestopn',
     'logicturnpart', 'logicturnclip', 'logicturnaxis', 'logicturnspeed', 'logicclipspeed',
     'logicfor_everyone', 'logicfor_roles', 'logicforrole', ...WALK_STRINGS];
@@ -472,7 +474,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
     const talkablesOf = (scene) => interactablesOf(scene).concat(platesOf(scene), dialogueTargets(peopleOf(scene))
         .map((t) => ({value: t.value, label: t.label})), exhibitTargetsOf(scene), rideTargets(scene, {
         at: str.logicrideat.replace('{$a->thing}', '{thing}').replace('{$a->stop}', '{stop}'),
-        left: str.logicrideleft.replace('{$a->thing}', '{thing}').replace('{$a->stop}', '{stop}'), stop: str.logicridestopn}));
+        left: str.logicrideleft.replace('{$a->thing}', '{thing}').replace('{$a->stop}', '{stop}'), stop: str.logicridestopn}),
+        strikeTargets(scene, str.logicstruck));
     // The things that go along a line, and the stops of one.
     const ridesOf = (scene) => interactablesOf({interactables: list(scene.interactables).filter(hasLine)});
     const rideStops = (doc, id) => {
@@ -658,6 +661,11 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             }
             case 'turn':
                 return turnFields(f, v, num, doc);
+            case 'strike':
+            case 'draw':
+                return [f('target', str.logicstrikeplace, {select: groups(doc, strikeOptions, v('target') || null, false)})]
+                    .concat(kind === 'draw' ? [f('on', str.logicdrawon, {checkbox: node.on !== false}),
+                        f('next', str.logicdrawnext, {checkbox: node.next === true})] : []);
             case 'ride': {
                 const stops = rideStops(doc, v('object'));
                 const lost = !v('stop') || stops.some((stop) => stop.value === v('stop')) ? []
@@ -1564,6 +1572,10 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 return {object: firstOf(doc, lookablesOf), meter: meterid, color: '#ffa040'};
             case 'turn':
                 return {object: firstOf(doc, lookablesOf), speed: 30};
+            case 'strike':
+                return {target: firstOf(doc, strikeOptions)};
+            case 'draw':
+                return {target: firstOf(doc, strikeOptions), on: true, next: true};
             case 'ride': {
                 const object = firstOf(doc, ridesOf);
                 return {object: object, stop: (rideStops(doc, object)[0] || {value: ''}).value};

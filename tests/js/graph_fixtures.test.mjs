@@ -93,8 +93,9 @@ test('the fixture set is complete', () => {
         'counted_replies', 'empty_graph', 'escape_chain',
         'finish_on_all_required', 'gallery_ordered', 'hide_keeps_done', 'hide_keeps_done_late', 'hint_locked_completed',
         'hint_penalty', 'house_rule_cleared', 'house_rule_reset',
-        'interacted_zone_counts', 'items_after_end', 'items_give_take', 'items_reset_clears', 'items_show_note', 'items_showed', 'laid_wrong',
-        'locked_until_after', 'meter_effects', 'meter_kept_going', 'meter_max_rate', 'meter_runs_out',
+        'interacted_zone_counts', 'items_after_end', 'items_give_take', 'items_reset_clears', 'items_show_note', 'items_showed',
+        'laid_wrong', 'lightning_called', 'locked_until_after', 'meter_effects', 'meter_kept_going',
+        'meter_max_rate', 'meter_runs_out',
         'meter_time_pressure', 'move_and_size_times',
         'pass_fraction_retry', 'people_by_rule', 'people_come_and_go', 'people_reset', 'people_walk',
         'question_once_mode',
@@ -108,7 +109,7 @@ test('the fixture set is complete', () => {
 test('the validator fixture set is complete', () => {
     assert.deepEqual(validatefiles.map((f) => f.replace(/\.json$/, '')), [
         'carry_invalid', 'carry_valid', 'digit_objective_id', 'duplicate_hint_id', 'effects_invalid', 'effects_valid',
-        'hide_locked_invalid', 'hints_invalid', 'hints_on_sequence', 'items_invalid', 'laid_wrong',
+        'hide_locked_invalid', 'hints_invalid', 'hints_on_sequence', 'items_invalid', 'laid_wrong', 'lightning_invalid',
         'meters_invalid', 'meters_valid', 'pass_fraction_invalid', 'people_invalid',
         'people_walk_invalid', 'said_to_invalid', 'timelimit_invalid', 'turn_invalid',
         'valid_extensions',

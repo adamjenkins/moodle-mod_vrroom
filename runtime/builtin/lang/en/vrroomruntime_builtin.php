@@ -850,6 +850,7 @@ $string['statementsfailed'] = 'Some of your progress could not be saved yet. It 
 $string['stationdone'] = 'Done: {$a}';
 $string['stationlocked'] = 'This isn\'t open yet.';
 $string['stationnext'] = 'Next: {$a}';
+$string['strikes'] = 'Lightning strikes: {$a}.';
 $string['submitanswer'] = 'Submit answer';
 $string['switchto3d'] = 'Switch to the 3D room';
 $string['switchtolist'] = 'Switch to the list view';

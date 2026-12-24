@@ -317,6 +317,14 @@
       }
     }
   ],
+  "strikes": {
+    "places": [
+      {
+        "id": "struck-gate",
+        "thing": "gate"
+      }
+    ]
+  },
   "places": [
     {
       "id": "gate",

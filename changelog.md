@@ -3,6 +3,19 @@
 All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- **Lightning that strikes.** Places of a room can draw it: a thing or a station (in the room editor: "Draws lightning"), a part
+  of the room's model or a point (in a package, scene key `strikes`). In a storm a branched bolt, another one each time, comes
+  down on one of them now and then; what is struck glows from its tip to its foot and fades, with light on the ground round it
+  and the room's thunder after it, later and lower from afar. Nobody is struck, no two strikes come within a second, and
+  somebody who asks for less movement sees the glow alone, rising slowly.
+- Rule actions **Call a lightning strike** and **Let a place draw lightning** (the next strike can go there); tasks and rules can
+  wait for a strike on a place. Everybody in a live room sees the same strikes, and the list view says those of the story.
+- The story check warns of a place that names a part of the room's model that is not there or is more than one thing.
+
 ## [0.2.9] - 2026-12-24
 
 Version 2026122402, with database changes: `vrroom` gains `characterai` and `characterhint`; `vrroom_attempts` gains `brains`; a

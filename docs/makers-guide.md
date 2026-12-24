@@ -640,6 +640,36 @@ Tasks and rules name a stop as `<thing>-at-<stop>` (arrived there, riding) and `
 riding): an `interact` task with the target `boat-at-island` is "Take the boat to the island". A thing with a `line` has no
 `physics`.
 
+**Lightning that strikes.** The scene key `strikes` names the places of a room that draw lightning. In a `storm` a bolt comes
+down on one of them now and then; the far lightning behind the clouds stays as it is. In the room editor a thing or a station
+has "Draws lightning".
+
+```json
+"strikes": {"every": [7, 13], "first": 6, "places": [
+  {"id": "old-one", "name": "The Old One", "node": "tree-old-one", "glow": "#eafcff", "draws": false, "stays": true},
+  {"id": "mast", "name": "The mast", "thing": "m-3"},
+  {"id": "far-1", "at": [-70, 2, -95], "often": 3}]}
+```
+
+| Key | What it is |
+|---|---|
+| `every`, `first` | Seconds between two strikes, least and most (4 to 120; `[7, 13]` if left out), and until the first one (2 to 60; 6), which goes to the first place |
+| `places` | 1 to 24, each with an `id` (at most 57 characters) and one of `thing` (a thing or station of the room by its id), `node` (a part of the room's model by its name) or `at` (`[x, y, z]`, the foot of the strike) |
+| `name` | What the list view and the room editor call it. A place of the story needs one |
+| `glow` | The colour of the glow. A `thing` or `node` glows from its highest point down to its foot, whatever its material; a point lights the ground alone |
+| `often` | How often compared to the others, 1 to 10 |
+| `draws` | `false`: none come down there until a rule says so |
+| `stays` | `true`: after the first strike the glow stays, weaker, also after a reload |
+
+A `node` has to be one thing by itself: when it holds the whole forest, the whole forest glows. The room editor's story check
+warns of that, and of a name the model does not have. No place may be nearer than 5 m to a start point, and one that somebody
+stands near is passed over. Without `thunder` (section 7) a strike is silent.
+
+Rules: `{"do": "strike", "target": "old-one"}` calls one now, in any weather; `{"do": "draw", "target": "old-one", "next": true}`
+lets the place draw from now on (`"on": false`: no longer), and with `next` the next strike goes there within 3 to 6 seconds. A
+task or rule waits for a strike by the id `<place>-Struck`. A strike the story waits for still comes when the visitor leaves the
+page before it and returns.
+
 **What a door looks like.** A door (`"kind": "portal"`) is a frame with a blue light in it, `width` by `height` metres. For a
 look of the land's own: `"frame": false` leaves the frame out, so that an arch or two trees of the room's model can stand
 there; `"colour": "#d8c27a"` is the light's colour; `"file"` is a picture of the place beyond, which fills the opening (what is

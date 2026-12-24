@@ -25,6 +25,7 @@ use mod_vrroom\local\panorama;
 use mod_vrroom\local\questions\slots;
 use mod_vrroom\local\scene\environment_registry;
 use mod_vrroom\local\scene\id_paths;
+use mod_vrroom\local\scene\room_strikes;
 use mod_vrroom\local\scene\scene_validator;
 use mod_vrroom\local\template\compiled_activity;
 
@@ -446,6 +447,30 @@ final class world_importer {
                 }
             }
         }
+        foreach (array_keys(room_strikes::places($scene)) as $id) {
+            $this->usedids[$id] = true;
+        }
+    }
+
+    /**
+     * Note the id something of a room of the world has here.
+     *
+     * @param string $roomid The room.
+     * @param string $old Its id in the world.
+     * @param string $new Its id here.
+     */
+    private function note_id(string $roomid, string $old, string $new): void {
+        if ($new !== $old) {
+            $this->renamed[$roomid][$old] = $new;
+            // The graph names the first room's: kept as it was, or its first renaming.
+            if (!isset($this->keptworld[$old])) {
+                $this->global[$old] = $this->global[$old] ?? $new;
+            }
+        } else {
+            $this->keptworld[$old] = true;
+        }
+        $this->roomids[$roomid][$old] = $new;
+        $this->usedids[$new] = true;
     }
 
     /**
@@ -528,21 +553,19 @@ final class world_importer {
                     }
                     $old = $object['id'];
                     $new = self::free_id($old, $this->usedids);
-                    if ($new !== $old) {
-                        $scene[$list][$k]['id'] = $new;
-                        $this->renamed[$roomid][$old] = $new;
-                        // The graph names the first room's: kept as it was, or its first renaming.
-                        if (!isset($this->keptworld[$old])) {
-                            $this->global[$old] = $this->global[$old] ?? $new;
-                        }
-                    } else {
-                        $this->keptworld[$old] = true;
-                    }
-                    $this->roomids[$roomid][$old] = $new;
+                    $scene[$list][$k]['id'] = $new;
+                    $this->note_id($roomid, $old, $new);
                     if ($list === 'characters') {
                         $this->characterids[$roomid][$old] = $new;
                     }
-                    $this->usedids[$new] = true;
+                }
+            }
+            // The places that draw lightning (room_strikes): a list one level down, its ids shorter.
+            foreach (is_array($scene['strikes']['places'] ?? null) ? $scene['strikes']['places'] : [] as $k => $place) {
+                if (is_array($place) && is_string($place['id'] ?? null)) {
+                    $new = self::free_id($place['id'], $this->usedids, room_strikes::MAX_ID);
+                    $scene['strikes']['places'][$k]['id'] = $new;
+                    $this->note_id($roomid, $place['id'], $new);
                 }
             }
             $scenes[$roomid] = $scene;

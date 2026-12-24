@@ -1,0 +1,132 @@
+{
+  "name": "lightning_called",
+  "intent": "Lightning called on a place, and a place that draws the next strike: done at once for the grader and passed on to the page. A strike on a place is an event of its own.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [
+      {
+        "id": "o1",
+        "type": "interact",
+        "title": "Close the switch",
+        "target": "switch",
+        "points": 1
+      },
+      {
+        "id": "o2",
+        "type": "interact",
+        "title": "Go through the gate",
+        "target": "gate",
+        "points": 1
+      }
+    ],
+    "rules": [
+      {
+        "id": "run",
+        "on": {
+          "on": "objective_completed",
+          "objective": "o1"
+        },
+        "actions": [
+          {
+            "do": "draw",
+            "target": "old-one",
+            "next": true
+          },
+          {
+            "do": "draw",
+            "target": "mast",
+            "on": false
+          },
+          {
+            "do": "strike",
+            "target": "mast"
+          }
+        ]
+      },
+      {
+        "id": "struck",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "old-one-Struck"
+        },
+        "actions": [
+          {
+            "do": "strike",
+            "target": "far"
+          }
+        ]
+      }
+    ],
+    "hidden": []
+  },
+  "events": [
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "switch",
+      "scene": null,
+      "fraction": null,
+      "t": 3
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "old-one-Struck",
+      "scene": null,
+      "fraction": null,
+      "t": 9
+    }
+  ],
+  "options": {
+    "now": 9
+  },
+  "expect": {
+    "eventstatus": [
+      "applied",
+      "ignored"
+    ],
+    "objectives": {
+      "o1": {
+        "status": "completed",
+        "earned": 1
+      },
+      "o2": {
+        "status": "available"
+      }
+    },
+    "score": 0.5,
+    "failed": null,
+    "effects": [
+      {
+        "event": 0,
+        "rule": "run",
+        "do": "draw",
+        "target": "old-one",
+        "on": true,
+        "next": true
+      },
+      {
+        "event": 0,
+        "rule": "run",
+        "do": "draw",
+        "target": "mast",
+        "on": false,
+        "next": false
+      },
+      {
+        "event": 0,
+        "rule": "run",
+        "do": "strike",
+        "target": "mast"
+      },
+      {
+        "event": 1,
+        "rule": "struck",
+        "do": "strike",
+        "target": "far"
+      }
+    ]
+  }
+}
