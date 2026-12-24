@@ -29,6 +29,30 @@ export const PLINTH_EDGE = 0.12;
 /** @var {number} At least so high (m): a walker feels at the knee and the chest. */
 const LEAST = 1.4;
 
+/** @var {number} So near each other (m) are the walls within the box: no walker, and no path, finds room between them. */
+const CLOSE = 0.2;
+
+/**
+ * A box on the floor, full of smaller ones: whoever looks for a free place (nav.js) sees sides only, and must find none within.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {number} wide
+ * @param {number} high
+ * @param {number} deep
+ * @returns {Object} THREE.BufferGeometry
+ */
+const fullBox = (THREE, wide, high, deep) => {
+    const places = [];
+    for (let less = 0; less < Math.min(wide, deep); less += CLOSE) {
+        const box = new THREE.BoxGeometry(wide - less, high, deep - less).translate(0, high / 2, 0).toNonIndexed();
+        places.push(...box.attributes.position.array);
+        box.dispose();
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(places, 3));
+    return geometry;
+};
+
 /**
  * The boxes of a room's solid exhibits that are shown now.
  *
@@ -42,8 +66,7 @@ export const standsOf = (THREE, records) => Array.from(records).filter((record) 
     const more = plinth > 0 ? PLINTH_EDGE : 0;
     const [wide, high, deep] = record.exhibit.size.map(Number);
     const all = Math.max(LEAST, plinth + high);
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(wide + more, all, deep + more).translate(0, all / 2, 0),
-        new THREE.MeshBasicMaterial());
+    const mesh = new THREE.Mesh(fullBox(THREE, wide + more, all, deep + more), new THREE.MeshBasicMaterial());
     record.group.updateWorldMatrix(true, false);
     mesh.matrixAutoUpdate = false;
     mesh.matrix.copy(record.group.matrixWorld);

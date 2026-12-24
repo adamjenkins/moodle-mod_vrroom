@@ -164,3 +164,13 @@ test('nobody is set down in it', () => {
     const {position, free} = one.walker.findStart([0, 0, 0], 0, {});
     assert.ok(free && !isIn(position), `beside it: ${position}`);
 });
+
+test('no path, and no search for a free place, finds one within a big one', async() => {
+    const big = Object.assign(thing({solid: true, size: [2.4, 1, 2.4]}), {item: {id: 'e'}});
+    const one = visitor(-3, 0, -90, [big]);
+    await ready(one);
+    [[0, 0], [0.4, 0.3], [-0.7, 0.6], [0.9, -0.9]].forEach(([x, z]) => {
+        assert.equal(one.walker.freeAt([x, 0, z]), false, `${x} ${z}`);
+    });
+    assert.equal(one.walker.freeAt([-2, 0, 0]), true);
+});
