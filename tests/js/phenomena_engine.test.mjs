@@ -100,11 +100,11 @@ test('the strokes of all four cylinders, as in the sheet\'s table', () => {
         [intake, compression, exhaust, power], [compression, power, intake, exhaust]]);
 });
 
-test('the moments are those of the cylinder one follows, and the highest pressure is named only at the best timing', () => {
+test('the moments are those of the cylinder one follows, and the highest pressure is named only in the example', () => {
     const deg = (v) => Object.fromEntries(Object.entries(model.moments(Object.assign({}, start, v)))
         .map(([id, share]) => [id, Math.round(share * 720)]));
-    assert.deepEqual(deg({}), {burn: 0, pressure: 15, blowdown: 125, bottom: 180, overlap: 360, closed: 580, spark: 690});
-    assert.deepEqual(deg({cylinder: 2, advance: 10}), {burn: 540, blowdown: 665, bottom: 0, overlap: 180, closed: 400, spark: 530});
+    assert.deepEqual(deg({}), {burn: 0, pressure: 10, blowdown: 125, bottom: 180, opens: 355, closed: 580, spark: 690});
+    assert.deepEqual(deg({cylinder: 2, advance: 10}), {burn: 540, blowdown: 665, bottom: 0, opens: 175, closed: 400, spark: 530});
     assert.deepEqual(deg({cylinder: 3}).blowdown, 305);
     assert.deepEqual(deg({cylinder: 4}).closed, 220);
 });
@@ -113,7 +113,8 @@ test('at each moment the readouts say what its name says', () => {
     // (Rounded as the room does it.)
     const said = (id) => read(model, Math.round(model.moments(start)[id] * 1e6) / 1e6, start);
     assert.deepEqual([said('blowdown').exhaust, said('blowdown').intake], [1, 0]);
-    assert.deepEqual([said('overlap').exhaust, said('overlap').intake], [1, 1]);
+    assert.deepEqual([said('opens').exhaust, said('opens').intake], [1, 1]);
+    assert.equal(said('pressure').pressure, 21.1);
     assert.deepEqual([said('closed').exhaust, said('closed').intake], [0, 0]);
     assert.deepEqual([said('burn').stroke1, said('burn').piston], [0, 0]);
     assert.equal(said('bottom').piston, 83.6);
@@ -134,7 +135,7 @@ test('the picture: the pins, rods, pistons, cams and valves meet, and turn clock
             const small = place(moving.rods[i], [0, model.SIZE.rod, 0]);
             assert.ok(small.distanceTo(place(nodes[`piston${i + 1}`])) < 1e-6, 'the rod holds the piston');
             near(small.z, 0, 1e-6);
-            near(small.x, ACROSS[i] * SCALE, 1e-6);
+            near(small.x - place(nodes.crankshaft).x, ACROSS[i] * SCALE, 1e-6);
         });
     });
     // The front, with cylinder 1, is to the left. Seen from there the top goes to the right: towards the visitor.
@@ -161,5 +162,62 @@ test('the picture: a cam is as far out over its valve as the valve is open, and 
             });
         });
     });
+    one.scene.dispose();
+});
+
+test('gas is on fire only while the flame crosses, and has cooled when the exhaust valves open', async() => {
+    const one = await built('engine');
+    const hue = (angle, v = {}) => {
+        const {nodes} = one.at(angle / 720, v);
+        const [gas, flame] = nodes.gas.children;
+        return {colour: gas.material.color.getHex(), flame: flame.visible, fire: flame.material.color.getHex()};
+    };
+    [10, 30, 50].forEach((advance) => {
+        const crossed = model.FLAME - advance;
+        [0.5, 10, 30, 60, 100].map((more) => crossed + more).filter((angle) => angle >= 0 && angle < 180).forEach((angle) => {
+            const {colour, flame, fire} = hue(angle, {advance});
+            assert.equal(flame, false, `a flame at ${angle}`);
+            assert.notEqual(colour, fire, `the colour of fire at ${angle}, spark ${advance} before the top`);
+        });
+        assert.equal(hue(crossed - 1, {advance}).flame, true);
+    });
+    const [fresh, late] = [hue(600).colour, hue(130).colour];
+    assert.notEqual(hue(40).colour, late, 'hot is not cooler');
+    assert.equal(hue(300).colour, late);
+    assert.notEqual(fresh, late);
+    one.scene.dispose();
+});
+
+test('the crank angle is counted from the power stroke of the cylinder one follows', () => {
+    [1, 2, 3, 4].forEach((cylinder) => {
+        const v = Object.assign({}, start, {cylinder});
+        const said = Object.fromEntries(Object.entries(model.moments(v)).map(([id, turn]) => [id, read(model, turn, v).angle]));
+        assert.deepEqual(said, {burn: 0, pressure: 10, blowdown: 125, bottom: 180, opens: 355, closed: 580, spark: 690});
+    });
+});
+
+test('a pressure is said for the example only, and is highest where the moment says', () => {
+    assert.ok(model.shows(start).includes('pressure'));
+    [{speed: 1600}, {advance: 25}].forEach((v) => {
+        const set = Object.assign({}, start, v);
+        assert.equal(read(model, 0.01, set).pressure, null);
+        assert.ok(!model.shows(set).includes('pressure') && !('pressure' in model.moments(set)));
+    });
+    const top = degrees.reduce((best, a) => (model.pressure(a) > model.pressure(best) ? a : best), 0);
+    assert.equal(top, 10);
+    // Before and after the join of two cycles it is the same.
+    near(model.pressure(719.99), model.pressure(0), 0.05);
+});
+
+test('a spring reaches from the head to its valve\'s top, and is shorter while the valve is open', async() => {
+    const one = await built('engine');
+    const long = (angle) => {
+        const spring = one.at(angle / 720).nodes.intakevalves.children[1];
+        const m = new one.THREE.Matrix4();
+        spring.getMatrixAt(0, m);
+        return m.elements[5];
+    };
+    near(long(100) - long(467.5), 8, 0.01);
+    assert.ok(long(467.5) > 10);
     one.scene.dispose();
 });

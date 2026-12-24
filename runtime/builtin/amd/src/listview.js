@@ -291,7 +291,7 @@ export const listSim = (item) => {
             .map(({p, index}) => Object.assign({index: index, id: p.id,
                 title: plainText(p.unit ? `${p.title || p.id} (${p.unit})` : p.title || p.id)}, fieldOf(p, values[index]))),
         readouts: readouts.map((r, i) => ({id: r.id, title: plainText(r.title || r.id), unit: r.unit || '', output: r.output,
-            names: r.names, none: r.none, head: plainText(headings(readouts)[i])})),
+            names: r.names, none: r.none, group: r.group || '', head: plainText(headings(readouts)[i])})),
         events: readouts.map((r) => eventId(item.id, 'readout', r.id)),
         moments: ex.time && ex.time.bysim && (!item.tools || item.tools.time !== false)
             ? ex.time.markers.map((m) => ({id: m.id, title: plainText(m.title || m.id)})) : [],
@@ -367,6 +367,8 @@ export const wireSim = (list, how) => {
                 values = done.values;
             }
         }
+        // What counts with the settings and at the moment there is now, for a module that says so (null: all).
+        const counting = (what) => (typeof module[what] === 'function' ? module[what](values, acc) : null);
         const fill = () => {
             if (!live()) {
                 return;
@@ -381,6 +383,31 @@ export const wireSim = (list, how) => {
                     dd.textContent = says ? readoutText(r, v) : '';
                 }
             });
+            const shows = counting('shows');
+            if (shows) {
+                // A row away goes with its name; a heading, when nothing is under it.
+                let head = null;
+                let under = 0;
+                const away = (element, on) => element && element.classList.toggle('d-none', on);
+                sim.readouts.forEach((r, i) => {
+                    const dd = list.querySelector(`dd[data-output="${CSS.escape(String(r.output))}"]`);
+                    const dt = dd ? dd.previousElementSibling : null;
+                    if (!i || r.head || !r.group) {
+                        head = r.head && dt ? dt.previousElementSibling : null;
+                        under = 0;
+                    }
+                    under += shows.includes(r.output) ? 1 : 0;
+                    [dd, dt].forEach((element) => away(element, !shows.includes(r.output)));
+                    away(head, !under);
+                });
+            }
+            const offers = counting('offers');
+            if (offers) {
+                block.querySelectorAll('[data-region="vrroom-list-simparam"]').forEach((input) => {
+                    const p = item.exhibit.sim.params[Number(input.dataset.index)];
+                    input.closest('label').classList.toggle('d-none', !!p && !offers.includes(p.id));
+                });
+            }
         };
         const params = item.exhibit.sim.params;
         const inputs = Array.from(block.querySelectorAll('[data-region="vrroom-list-simparam"]'));

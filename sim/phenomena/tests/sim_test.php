@@ -68,6 +68,22 @@ final class sim_test extends \advanced_testcase {
     }
 
     /**
+     * What a file says of its moments and of its less important parts reaches the viewer.
+     */
+    public function test_moments_and_parts_reach_the_viewer(): void {
+        $eye = exhibit_view::describe_builtin('phenomena', 'eye');
+        $this->assertSame([true], array_values(array_unique(array_column($eye['time']['markers'], 'stage'))));
+        $engine = exhibit_view::describe_builtin('phenomena', 'engine');
+        $this->assertSame([], array_column($engine['time']['markers'], 'stage'));
+        $this->assertTrue($engine['cut']['moments']);
+        $minor = array_column(array_filter($engine['parts'], fn($p) => !empty($p['minor'])), 'node');
+        sort($minor);
+        $this->assertSame(['block', 'exhaustcam', 'head', 'intakecam', 'rods'], $minor);
+        $names = array_column($engine['sim']['params'], null, 'id')['names'];
+        $this->assertSame([1.0, 2.0, 0.0], array_column($names['choices'], 'value'));
+    }
+
+    /**
      * A name that is no phenomenon, and the module without one, bring no exhibit.
      */
     public function test_no_such_phenomenon(): void {

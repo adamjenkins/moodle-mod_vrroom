@@ -22,7 +22,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-const COLOURS = {board: 0x1d232a, axis: 0xb9c0c7, line: 0xf4f6f8, dot: 0xffd23f};
+const COLOURS = {back: 0x8a939b, board: 0x1d232a, axis: 0xb9c0c7, line: 0xf4f6f8, dot: 0xffd23f};
 
 /** The room round the axes for what is written there: left, right, below, above (m). */
 const EDGE = {left: 0.09, right: 0.03, below: 0.075, above: 0.04};
@@ -36,7 +36,7 @@ const FINE = 1600;
  * @param {Object} THREE three.js namespace.
  * @param {number} wide (m)
  * @param {number} high (m)
- * @param {Object[]} words [{text, at: [x, y] (m, from the middle), size (m), up (written upward)}]
+ * @param {Object[]} words [{text, at: [x, y] (m, from the middle), size (m), up (written upward), colour ('#rrggbb')}]
  * @returns {Object|null} THREE.Mesh, its dispose() on userData; null where nothing can be written (a test)
  */
 export const sheet = (THREE, wide, high, words) => {
@@ -50,8 +50,9 @@ export const sheet = (THREE, wide, high, words) => {
     g.fillStyle = '#f4f6f8';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    words.forEach(({text, at, size, up}) => {
+    words.forEach(({text, at, size, up, colour}) => {
         g.save();
+        g.fillStyle = colour || '#f4f6f8';
         g.font = `600 ${Math.round(size * FINE)}px system-ui, sans-serif`;
         g.translate((at[0] + wide / 2) * FINE, (high / 2 - at[1]) * FINE);
         g.rotate(up ? -Math.PI / 2 : 0);
@@ -78,12 +79,13 @@ export const sheet = (THREE, wide, high, words) => {
  * @param {Object} THREE three.js namespace.
  * @param {string[]} texts
  * @param {number} size The side of each one's square (m).
+ * @param {number[]} [colours] Each one's colour.
  * @returns {Object} {mesh (null where nothing can be written), put(i, [x, y, z], aside: it faces +x, not +z), dispose()}
  */
-export const labels = (THREE, texts, size) => {
+export const labels = (THREE, texts, size, colours = []) => {
     const count = texts.length;
     const mesh = sheet(THREE, size * count, size, texts.map((text, i) => ({text, at: [(i + 0.5 - count / 2) * size, 0],
-        size: size * 0.75})));
+        size: size * 0.75, colour: Number.isFinite(colours[i]) ? `#${colours[i].toString(16).padStart(6, '0')}` : null})));
     if (!mesh) {
         return {mesh, put: () => undefined, dispose: () => undefined};
     }
@@ -121,27 +123,33 @@ export const labels = (THREE, texts, size) => {
  * @param {number} how.tall The axis upward (m).
  * @param {Object} how.across {word (what the axis shows), marks: [[share of the axis, text], ...]}
  * @param {Object} how.up The same for the axis upward.
+ * @param {number} [how.large] How much larger than usual it is written.
+ * @param {boolean} [how.axes] false: only the board, for a plan.
  * @param {Array} [how.notes] [[across, up, text], ...] written at places of the diagram, in shares of the axes.
  * @returns {Object} {group, spot(across, up), curve(points, thick), live(count, colour, thick), only(key, points), dot(across,
  * up), dispose()}
  */
-export const createDiagram = (THREE, kit, {wide, tall, across, up, notes = []}) => {
+export const createDiagram = (THREE, kit, {wide, tall, across, up, notes = [], large = 1, axes = true}) => {
     const {shape} = kit;
     const group = new THREE.Group();
-    const [w, h] = [wide + EDGE.left + EDGE.right, tall + EDGE.below + EDGE.above];
+    const [w, h] = [wide + (EDGE.left + EDGE.right) * large, tall + (EDGE.below + EDGE.above) * large];
     // The axes' corner, from the middle of the board.
-    const [left, bottom] = [EDGE.left - w / 2, EDGE.below - h / 2];
+    const [left, bottom] = [EDGE.left * large - w / 2, EDGE.below * large - h / 2];
     const spot = (a, b) => [left + a * wide, bottom + b * tall, 0.002];
     const marks = [...(across.marks || []).map(([a]) => shape.box(0.002, 0.012, 0.003, [left + a * wide, bottom - 0.005, 0])),
         ...(up.marks || []).map(([b]) => shape.box(0.012, 0.002, 0.003, [left - 0.005, bottom + b * tall, 0]))];
     group.add(kit.mesh(shape.box(w, h, 0.012, [0, 0, -0.012]), kit.paint(COLOURS.board, {rough: 0.9})),
-        kit.piece([shape.box(wide, 0.003, 0.003, [left + wide / 2, bottom, 0]), shape.box(0.003, tall, 0.003,
+        // From behind it is a plain grey board.
+        kit.mesh(shape.box(w, h, 0.004, [0, 0, -0.02]), kit.paint(COLOURS.back, {rough: 0.9})));
+    if (axes) {
+        group.add(kit.piece([shape.box(wide, 0.003, 0.003, [left + wide / 2, bottom, 0]), shape.box(0.003, tall, 0.003,
             [left, bottom + tall / 2, 0]), ...marks], kit.paint(COLOURS.axis, {light: true})));
+    }
     const written = sheet(THREE, w, h, [
-        ...(across.word ? [{text: across.word, at: [left + wide / 2, bottom - 0.053], size: 0.026}] : []),
-        ...(up.word ? [{text: up.word, at: [left - 0.068, bottom + tall / 2], size: 0.026, up: true}] : []),
-        ...(across.marks || []).map(([a, text]) => ({text, at: [left + a * wide, bottom - 0.023], size: 0.021})),
-        ...(up.marks || []).map(([b, text]) => ({text, at: [left - 0.026, bottom + b * tall], size: 0.021})),
+        ...(across.word ? [{text: across.word, at: [left + wide / 2, bottom - 0.053 * large], size: 0.026 * large}] : []),
+        ...(up.word ? [{text: up.word, at: [left - 0.068 * large, bottom + tall / 2], size: 0.026 * large, up: true}] : []),
+        ...(across.marks || []).map(([a, text]) => ({text, at: [left + a * wide, bottom - 0.023 * large], size: 0.021 * large})),
+        ...(up.marks || []).map(([b, text]) => ({text, at: [left - 0.026 * large, bottom + b * tall], size: 0.021 * large})),
         ...notes.map(([a, b, text]) => ({text, at: [left + a * wide, bottom + b * tall], size: 0.024})),
     ]);
     if (written) {

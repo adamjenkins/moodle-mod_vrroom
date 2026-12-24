@@ -1,0 +1,41 @@
+{
+  "size": [1.9, 1.6, 0.8],
+  "params": [
+    {"id": "speed", "min": 3, "max": 30, "step": 1, "default": 8, "unit": "rev/min"},
+    {"id": "pressure", "min": 600, "max": 720, "step": 1, "default": 687, "unit": "kPa"},
+    {"id": "lap", "min": 0.2, "max": 0.75, "step": 0.05, "default": 0.55, "unit": ""},
+    {"id": "direction", "min": 0, "max": 1, "step": 1, "default": 0, "unit": "", "names": 2}
+  ],
+  "outputs": [
+    {"id": "angle", "unit": "°"},
+    {"id": "piston", "unit": "%"},
+    {"id": "headstage", "unit": "", "names": 4},
+    {"id": "headpressure", "unit": "kPa"},
+    {"id": "crankstage", "unit": "", "names": 4},
+    {"id": "crankpressure", "unit": "kPa"},
+    {"id": "ahead", "unit": "°"},
+    {"id": "headcutoff", "unit": "%"},
+    {"id": "crankcutoff", "unit": "%"}
+  ],
+  "moments": ["headdead", "greatest", "cutoff", "cushion", "release", "admission", "crankdead", "backcutoff"],
+  "layers": [
+    {"id": "casing", "xray": true},
+    {"id": "works"},
+    {"id": "diagrams"}
+  ],
+  "parts": [
+    {"id": "cylinder", "layer": "casing"},
+    {"id": "chest", "layer": "casing"},
+    {"id": "ports", "layer": "casing"},
+    {"id": "valve", "layer": "works"},
+    {"id": "valverod", "layer": "works"},
+    {"id": "piston", "layer": "works"},
+    {"id": "crosshead", "layer": "works"},
+    {"id": "rod", "layer": "works"},
+    {"id": "crank", "layer": "works"},
+    {"id": "eccentric", "layer": "works"},
+    {"id": "flywheel", "layer": "works"},
+    {"id": "chart", "layer": "diagrams"}
+  ],
+  "words": ["stroke", "pressure", "fresh", "used", "head", "crankend", "inlet", "outlet"]
+}

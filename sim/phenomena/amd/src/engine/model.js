@@ -51,11 +51,21 @@ const LIFT = 8;
 /** @var {number} So many times slower than in reality it is shown. */
 const SLOWER = 100;
 
-/** @var {number} The advance at which the highest pressure comes 15° after the top (F13, F14: the best timing, in the example). */
-const BEST = 30;
+/**
+ * The pressure in a cylinder (bar) by its own angle, read off a curve for one engine at part load (F21): there is none for other
+ * settings than these.
+ */
+export const EXAMPLE = {
+    speed: 1500, advance: 30, highest: 10,
+    curve: [[0, 17.9], [5, 20.4], [10, 21.1], [15, 20], [20, 17.6], [25, 15], [30, 12.8], [35, 10.8], [40, 9], [45, 7.7], [50, 6.6],
+        [55, 5.5], [60, 4.7], [65, 4.2], [70, 3.8], [75, 3.4], [80, 3], [90, 2.5], [100, 2.15], [110, 1.9], [120, 1.7], [130, 1.5],
+        [140, 1.4], [150, 1.3], [160, 1.15], [170, 1.1], [320, 1.1], [330, 1.12], [340, 1.2], [350, 1.2], [360, 0.75], [368, 0.38],
+        [580, 0.38], [600, 0.42], [620, 0.56], [640, 0.8], [660, 1.3], [670, 1.7], [680, 2.3], [690, 3.3], [695, 4], [700, 5.1],
+        [705, 7.5], [710, 10.6], [715, 14.2], [720, 17.9]],
+};
 
-/** @var {number} How many degrees the flame takes to cross the chamber. Typically 30 to 90 (F15). */
-const FLAME = 50;
+/** @var {number} How many degrees the flame takes to cross the chamber: 55 in the example (F22), typically 30 to 90 (F15). */
+export const FLAME = 55;
 
 /** @var {number} How many degrees the spark is shown for. */
 const SPARK = 8;
@@ -119,6 +129,35 @@ export const camOutline = (which, base, steps = 72) => {
 };
 
 /**
+ * Whether the settings are those the pressure is known for.
+ *
+ * @param {Object} v The settings.
+ * @returns {boolean}
+ */
+const isExample = (v) => v.speed === EXAMPLE.speed && v.advance === EXAMPLE.advance;
+
+/**
+ * The pressure in the example.
+ *
+ * @param {number} a The cylinder's own angle.
+ * @returns {number} (bar)
+ */
+export const pressure = (a) => {
+    const i = Math.max(1, EXAMPLE.curve.findIndex(([angle]) => angle >= a));
+    const [[from, low], [to, high]] = [EXAMPLE.curve[i - 1], EXAMPLE.curve[i]];
+    return low + (high - low) * (a - from) / (to - from);
+};
+
+/**
+ * The readouts that count: a pressure only where it is known.
+ *
+ * @param {Object} v The settings.
+ * @returns {string[]}
+ */
+export const shows = (v) => ['stroke1', 'stroke2', 'stroke3', 'stroke4', 'angle', 'piston', 'intake', 'exhaust',
+    ...(isExample(v) ? ['pressure'] : []), 'slower'];
+
+/**
  * Cycles a second here: the engine's own (two turns each), slowed down.
  *
  * @param {Object} v The settings.
@@ -142,8 +181,8 @@ export const real = (v) => 120 / v.speed;
  */
 export const moments = (v) => {
     const at = (a) => within(a + BEHIND[v.cylinder - 1]) / CYCLE;
-    return Object.assign({burn: at(0)}, v.advance === BEST ? {pressure: at(15)} : {}, {
-        blowdown: at(VALVES.exhaust.opens), bottom: at(180), overlap: at((VALVES.intake.opens + VALVES.exhaust.closes) / 2),
+    return Object.assign({burn: at(0)}, isExample(v) ? {pressure: at(EXAMPLE.highest)} : {}, {
+        blowdown: at(VALVES.exhaust.opens), bottom: at(180), opens: at(VALVES.intake.opens),
         closed: at(VALVES.intake.closes), spark: at(CYCLE - v.advance),
     });
 };
@@ -155,7 +194,7 @@ export const moments = (v) => {
  * @param {Object} v The settings.
  * @returns {Object} {angle, cam (degrees), cylinders: [{angle (its own), stroke (0 power, 1 exhaust, 2 intake, 3 compression),
  *     down (mm below the top), intake, exhaust (mm open), spark, flame (0 to 1 while it crosses the chamber, else 0),
- *     burnt (whether the gas is burnt)}]}
+ *     burnt (whether the gas is), cooled (0 to 1: how far the burnt gas has expanded on its way to the opening valve)}]}
  */
 export const state = (turn, v) => {
     // (A moment that is no round share of a turn must not fall just before its angle.)
@@ -170,6 +209,7 @@ export const state = (turn, v) => {
                 angle: a, stroke: Math.floor(a / 180), down: depth(a), intake: lift('intake', a), exhaust: lift('exhaust', a),
                 spark: since < SPARK, flame: since < FLAME ? since / FLAME : 0,
                 burnt: since >= FLAME && a < VALVES.exhaust.closes,
+                cooled: a < VALVES.exhaust.opens ? depth(a) / depth(VALVES.exhaust.opens) : 1,
             };
         }),
     };
@@ -184,7 +224,8 @@ export const state = (turn, v) => {
  */
 export const measure = (s, v) => {
     const one = s.cylinders[v.cylinder - 1];
-    return Object.assign({angle: Math.round(s.angle) % CYCLE, piston: round(one.down, 10),
+    return Object.assign({angle: Math.round(one.angle) % CYCLE, pressure: isExample(v) ? round(pressure(one.angle), 10) : null,
+        piston: round(one.down, 10),
         intake: isOpen('intake', one.angle) ? 1 : 0, exhaust: isOpen('exhaust', one.angle) ? 1 : 0},
     Object.fromEntries(s.cylinders.map((c, i) => [`stroke${i + 1}`, c.stroke])));
 };

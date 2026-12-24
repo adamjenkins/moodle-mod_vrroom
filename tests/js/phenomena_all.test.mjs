@@ -25,12 +25,16 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {NAMES, built, cost, phenomenon, solid} from './support/phenomenon.mjs';
-import {named, read} from '../../sim/phenomena/amd/src/sim.js';
+import {bind, named, read} from '../../sim/phenomena/amd/src/sim.js';
 import {createRest} from '../../sim/phenomena/amd/src/rest.js';
 
 /** The most one may draw and hold (dev-docs phenomena/DESIGN.md section 6); the heart comes from a scan. */
 const DRAWS = 60;
 const TRIANGLES = {heart: 200000};
+
+/** Readouts no moment's title speaks of: they may change while it stands there. */
+const UNSAID = {engine: ['stroke1', 'stroke2', 'stroke3', 'stroke4', 'exhaust'], dcmotor: ['side'], refrigerator: ['sides'],
+    steam: ['headstage', 'crankstage'], ear: ['oval', 'round', 'channels']};
 
 /** Settings to try: all at first, each at its ends, all at their least and most. */
 const tries = (model) => {
@@ -89,6 +93,30 @@ for (const name of NAMES) {
             assert.deepEqual(kinds(read(model, rounded, v)), kinds(model.measure(model.state(n + at + 1e-7, v), v)),
                 `${id} in round ${n} with ${JSON.stringify(v)}`);
         })));
+    });
+
+    test(`${name}: what the panel says the moment is, is so`, async() => {
+        const {data, model} = await phenomenon(name);
+        const stages = data.stages || [];
+        assert.deepEqual(stages.filter((id) => !data.moments.includes(id)), []);
+        const named = data.outputs.filter((o) => o.names && !(UNSAID[name] || []).includes(o.id));
+        const kinds = (out) => named.map((o) => out[o.id]);
+        const module = bind(name);
+        const before = globalThis.window;
+        globalThis.window = {require: (files, done) => done(model)};
+        await module.reader().ready;
+        globalThis.window = before;
+        tries(model).forEach((v) => {
+            const moments = model.moments(v);
+            const values = model.PARAMS.map((p) => v[p.id]);
+            for (let i = 0; i < 360; i++) {
+                const id = module.now([i / 360], values, {stages});
+                if (id && !stages.includes(id)) {
+                    assert.ok((i / 360 - moments[id] + 1) % 1 < 0.0201, `${id} is long over at ${i / 360}`);
+                    assert.deepEqual(kinds(read(model, i / 360, v)), kinds(read(model, moments[id], v)), `${id} at ${i / 360}`);
+                }
+            }
+        });
     });
 
     test(`${name}: every name it needs is written`, async() => {

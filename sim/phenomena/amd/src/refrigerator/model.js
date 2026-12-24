@@ -427,6 +427,14 @@ export const moments = (v) => {
     };
 };
 
+/**
+ * How long (in turns) what a moment's title says stays true, where that is short: in the capillary tube some of the liquid boils.
+ *
+ * @param {Object} v The settings.
+ * @returns {Object} {id: turns}
+ */
+export const lasts = (v) => ({liquid: (STARTS[3] - STARTS[2] - 2 * INSIDE) * round(v).on});
+
 export const state = (turn, v) => {
     const share = turn - Math.floor(turn);
     const r = round(v);

@@ -115,7 +115,8 @@ const isShown = (object) => {
  * viewOf(record) → {look: [x, y, z]} (guide3d stationView: the content's middle) or null, rangeDwell() →
  * whether dwells count by range from the content (screen and VR), openZones() → ids of the station zones
  * whose visit is still open, inHand(item) → whether the item shows by itself where to take hold of it (a machine
- * whose grips are within reach of a mouse or finger): it has no outline then.
+ * whose grips are within reach of a mouse or finger): it has no outline then; opened(item) → whether one works it already, and
+ * sees the part one points at by itself: none either, by keyboard too.
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} env Env.
@@ -288,6 +289,18 @@ export const createStations = (THREE, env) => {
         });
     };
 
+    /**
+     * Whether an item has no outline while one points at it: one works it already (opened()), or stands at its grips.
+     *
+     * @param {Object|null} item
+     * @param {boolean} bykey Whether it is pointed at by keyboard.
+     * @returns {boolean}
+     */
+    const isBare = (item, bykey) => {
+        const says = (what) => typeof env[what] === 'function' && !!env[what](item);
+        return !!item && (says('opened') || (!bykey && says('inHand')));
+    };
+
     // Point at an item (or nothing): outline it, or grow its marker, and show the pointer cursor.
     const setHover = (handle, item, mouse) => {
         const id = item ? item.id : null;
@@ -297,7 +310,7 @@ export const createStations = (THREE, env) => {
         }
         // Whoever steps up to a machine, or back from it, points at the same item still. By keyboard nothing else shows which
         // one Enter opens, so there it always has its outline.
-        const bare = !!item && !bykey && typeof env.inHand === 'function' && !!env.inHand(item);
+        const bare = isBare(item, bykey);
         if (hovered.handle === handle && hovered.id === id && hovered.bare === bare) {
             return;
         }
