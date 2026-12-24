@@ -34,11 +34,18 @@ const PAPER = {wide: 1.16, high: 0.2, at: [0, 0.27, 0.36], lean: -0.7};
 const SHAKE = 0.012;
 
 /** @var {number} How close together the points of a drawn ray are (minutes). */
-const PIECE = 0.25;
+const PIECE = 0.15;
+
+/** @var {number} How long a dash of an S path is, and the gap after it (minutes). */
+const DASH = 0.3;
+
+/** @var {number} How wide paths are drawn, and the one that comes to the station (m). */
+const WIDE = 0.0042;
+const CHOSEN = 0.01;
 
 const COLOURS = {ground: 0x55707a, mantle: 0x6d5a52, outer: 0xb8692a, inner: 0x787c88,
-    crust: 0x2f3a40, p: 0xc9f2ff, s: 0xff6fae, pdim: 0x7d959c, sdim: 0xa07586,
-    creeping: 0x7fa9b8, quake: 0xff3b30, station: 0xf2c230, stand: 0x3b4148, paper: 0xf4f1e8, ink: 0x20262c};
+    crust: 0x2f3a40, p: 0xc9f2ff, s: 0xff6fae, shade: 0x8b948d, shadow: 0x14181c,
+    faint: 0x7fa9b8, quake: 0xff3b30, station: 0xf2c230, stand: 0x3b4148, paper: 0xf4f1e8, ink: 0x20262c};
 
 export const create = (THREE, {parent, kit}) => {
     const {paint, mesh, shape, piece, swarm} = kit;
@@ -84,14 +91,18 @@ export const create = (THREE, {parent, kit}) => {
      * @param {number} wide m
      * @param {Object} material
      * @param {number} z
+     * @param {number[]} [sides] 1: right, -1: left
      * @returns {Object} A mesh with upTo(minutes)
      */
-    const ribbons = (rays, wide, material, z) => {
+    const ribbons = (rays, wide, material, z, sides = [1, -1]) => {
         const pieces = rays.flatMap((ray) => {
+            // S is dashed: one needn't tell the waves by their colours.
+            const seen = (q) => ray.wave === 'p' || Math.floor(q.t / DASH) % 2 === 0;
             const last = ray.points[ray.points.length - 1];
             const points = ray.points.filter((q, i) => i === 0 || q === last
                 || Math.floor(q.t / PIECE) > Math.floor(ray.points[i - 1].t / PIECE));
-            return points.slice(1).flatMap((b, i) => [1, -1].map((side) => [side, points[i], b]));
+            return points.slice(1).map((b, i) => [points[i], b]).filter(([from]) => seen(from))
+                .flatMap(([from, to]) => sides.map((side) => [side, from, to]));
         }).sort((one, two) => one[1].t - two[1].t);
         const position = new Float32Array(pieces.length * 12);
         const normal = new Float32Array(pieces.length * 12);
@@ -120,17 +131,42 @@ export const create = (THREE, {parent, kit}) => {
         return made;
     };
     const flat = (colour) => paint(colour, {light: true, both: true});
-    const drawn = {p: ribbons(fan().p, 0.0022, flat(COLOURS.p), 0.004), s: ribbons(fan().s, 0.0022, flat(COLOURS.s), 0.003),
-        creeping: ribbons(fan().creeping, 0.0022, flat(COLOURS.creeping), 0.005)};
-    const beads = (count, colour) => {
-        const made = swarm(count * 2, new THREE.IcosahedronGeometry(0.0075, 1), paint(colour, {light: true}));
+    const drawn = {p: ribbons(fan().p, WIDE, flat(COLOURS.p), 0.004), s: ribbons(fan().s, WIDE, flat(COLOURS.s), 0.005),
+        faint: ribbons(fan().faint, WIDE * 0.7, flat(COLOURS.faint), 0.003)};
+    const beads = (count, colour, body = new THREE.IcosahedronGeometry(0.0085, 1)) => {
+        const made = swarm(count * 2, body, paint(colour, {light: true}));
         made.userData.plain = true;
         return made;
     };
-    const fronts = {p: beads(fan().p.length, COLOURS.p), s: beads(fan().s.length, COLOURS.s),
-        creeping: beads(fan().creeping.length, COLOURS.creeping)};
-    nodes.pwaves.add(drawn.p, drawn.creeping, fronts.p, fronts.creeping);
+    const fronts = {p: beads(fan().p.length, COLOURS.p),
+        s: beads(fan().s.length, COLOURS.s, new THREE.BoxGeometry(0.014, 0.014, 0.014)),
+        faint: beads(fan().faint.length, COLOURS.faint)};
+    nodes.pwaves.add(drawn.p, drawn.faint, fronts.p, fronts.faint);
     nodes.swaves.add(drawn.s, fronts.s);
+
+    // The paths that come to the station, drawn stronger; made anew when it moves.
+    const chosen = {p: null, s: null};
+    let led = null;
+    const lead = (state) => {
+        if (led !== state.station) {
+            led = state.station;
+            Object.entries({p: nodes.pwaves, s: nodes.swaves}).forEach(([wave, group]) => {
+                if (chosen[wave]) {
+                    group.remove(chosen[wave]);
+                    chosen[wave].geometry.dispose();
+                }
+                const ray = state.path[wave];
+                chosen[wave] = ray ? ribbons([ray], CHOSEN, flat(COLOURS[wave]), 0.007, [ray.side || 1]) : null;
+                if (ray) {
+                    group.add(chosen[wave]);
+                }
+            });
+        }
+        Object.entries(chosen).filter(([, made]) => made).forEach(([wave, made]) => {
+            made.visible = state.shows[wave];
+            made.upTo(state.minutes);
+        });
+    };
 
     // The earthquake at the top; the station on its post.
     nodes.quake.add(mesh(new THREE.IcosahedronGeometry(0.02, 1), paint(COLOURS.quake, {light: true}), [0, R, 0.004]));
@@ -139,11 +175,14 @@ export const create = (THREE, {parent, kit}) => {
     nodes.station.add(post);
 
     // Where no direct wave comes: a band outside the rim, on both sides alike.
-    const shade = (from, to, inner, colour) => piece([[from, Math.min(to, 180)], [360 - Math.min(to, 180), 360 - from]]
-        .map(([a, b]) => band(EARTH * inner, EARTH * (inner + 0.045), a, b, 0.012, -0.012)), paint(colour, {light: true}));
-    const shades = {p: shade(...SHADOWS.p, 1.045, COLOURS.p), s: shade(...SHADOWS.s, 1.1, COLOURS.s)};
-    nodes.pshadow.add(shades.p);
-    nodes.sshadow.add(shades.s);
+    // Dark, as a shadow is, with an edge in the colour of the wave that is missing (dashed for S).
+    const sector = (from, to, inner, outer, z, material) => piece([[from, to], [360 - to, 360 - from]]
+        .map(([a, b]) => band(EARTH * inner, EARTH * outer, a, b, 0.012, z)), material);
+    const shades = {p: sector(...SHADOWS.p, 1.045, 1.1, -0.012, paint(COLOURS.shade, {light: true})),
+        s: sector(...SHADOWS.s, 1.125, 1.18, -0.012, paint(COLOURS.shade, {light: true}))};
+    nodes.pshadow.add(shades.p, sector(...SHADOWS.p, 1.1, 1.112, -0.011, flat(COLOURS.p)));
+    nodes.sshadow.add(shades.s, piece(Array.from({length: 38}, (_, i) => SHADOWS.s[0] + i * 4).filter((a) => a + 2 <= 256)
+        .map((a) => band(EARTH * 1.18, EARTH * 1.192, a, a + 2, 0.012, -0.011)), flat(COLOURS.s)));
 
     // The paper, a mark every five minutes, and the pen's line.
     const across = (minutes, run) => (minutes / run - 0.5) * PAPER.wide;
@@ -166,23 +205,51 @@ export const create = (THREE, {parent, kit}) => {
     });
     let written = null;
     const write = (state) => {
-        if (written !== state.station) {
-            written = state.station;
+        const now = `${state.writes.p} ${state.writes.s}`;
+        if (written !== now) {
+            written = now;
             for (let i = 0; i < points; i++) {
                 const t = i / (points - 1) * state.run;
-                const y = pen(t, state.record) * PAPER.high * 0.4;
+                const y = pen(t, state.writes) * PAPER.high * 0.4;
                 // Equally thick where it is steep.
-                const next = pen((i + 1) / (points - 1) * state.run, state.record) * PAPER.high * 0.4;
+                const next = pen((i + 1) / (points - 1) * state.run, state.writes) * PAPER.high * 0.4;
                 const thick = 0.0012 * Math.hypot(1, (next - y) / (PAPER.wide / (points - 1)));
                 [thick, -thick].forEach((up, k) => line.attributes.position.setXYZ(i * 2 + k, across(t, state.run), y + up, 0.005));
             }
             line.attributes.position.needsUpdate = true;
         }
         line.index.count = Math.max(0, Math.floor(state.minutes / state.run * (points - 1))) * 6;
-        writer.position.set(across(state.minutes, state.run), pen(state.minutes, state.record) * PAPER.high * 0.4, 0.008);
+        writer.position.set(across(state.minutes, state.run), pen(state.minutes, state.writes) * PAPER.high * 0.4, 0.008);
     };
 
     const turned = [nodes.pwaves, nodes.swaves, nodes.quake, nodes.pshadow, nodes.sshadow];
+    // Names of what goes round with the earthquake's place and the station: outside the rim, on the side that is freer.
+    const tags = {
+        mantle: {at: [-1.04, 1.36, 0.2], to: [-0.4, 0.2, 0.01]},
+        outercore: {at: [-1.04, 1.13, 0.2], to: [-0.22, 0, 0.01]},
+        innercore: {at: [-1.04, 0.9, 0.2], to: [-0.06, -0.03, 0.01]},
+        crust: {at: [-0.78, 1.62, 0.2], to: [-0.38, 0.49, 0.01]},
+        quake: {at: [0, 0, 0.2], to: [0, R, 0.01]},
+        station: {at: [0, 0, 0.2], to: [0, 0.07, 0]},
+        record: {at: [0.86, 0.3, 0.42], to: [0.56, 0.06, 0.01]},
+        pshadow: {at: [0, 0, 0.2], to: [0, 0, 0]},
+        sshadow: {at: [0, 0, 0.2], to: [0, 0, 0]},
+    };
+    const name = (tag, angles, far, turn, on = null) => {
+        const free = (angle) => {
+            const [x, y] = place(1, angle + turn);
+            return 2 * Math.min(y, 0) * EARTH + x * EARTH;
+        };
+        const angle = angles.reduce((best, a) => (free(a) > free(best) + 1e-9 ? a : best));
+        const [x, y] = place(EARTH, angle + turn);
+        tag.at[0] = MIDDLE[0] + x * far + Math.sign(x) * 0.08;
+        tag.at[1] = Math.max(0.5, MIDDLE[1] + y * far);
+        if (on) {
+            const [toX, toY] = place(EARTH * on, angle);
+            tag.to[0] = toX;
+            tag.to[1] = toY;
+        }
+    };
     const front = (made, list, shake, across90) => {
         list.forEach((q, i) => [1, -1].forEach((side, k) => {
             if (!q) {
@@ -198,40 +265,41 @@ export const create = (THREE, {parent, kit}) => {
 
     return {
         nodes: nodes,
-        tags: {
-            mantle: {at: [-0.86, 1.36, 0.2], to: [-0.4, 0.2, 0.01]},
-            outercore: {at: [-0.86, 1.13, 0.2], to: [-0.22, 0, 0.01]},
-            innercore: {at: [-0.86, 0.9, 0.2], to: [-0.06, -0.03, 0.01]},
-            crust: {at: [-0.72, 1.62, 0.2], to: [-0.38, 0.49, 0.01]},
-            quake: {at: [0.3, 1.86, 0.2], to: [0, R, 0.01]},
-            station: {at: [0.9, 1.6, 0.2], to: [0, 0.07, 0]},
-            record: {at: [0.86, 0.36, 0.42], to: [0.56, 0.06, 0.01]},
-            pshadow: {at: [0.92, 0.72, 0.2], to: place(EARTH * 1.07, 122).concat(0)},
-            sshadow: {at: [0.86, 0.52, 0.2], to: place(EARTH * 1.12, 146).concat(0)},
-        },
+        tags: tags,
         handles: [],
         draw(state) {
             turned.forEach((group) => {
                 group.rotation.z = -state.place * Math.PI / 180;
             });
-            ['p', 's', 'creeping'].forEach((wave) => {
+            ['p', 's', 'faint'].forEach((wave) => {
                 drawn[wave].visible = state.shows[wave] && state.rays;
                 drawn[wave].upTo(state.minutes);
                 fronts[wave].visible = state.shows[wave] && state.fronts;
                 // P shakes the ground along its way, S across it.
                 front(fronts[wave], state[wave], state.shake * SHAKE, wave === 's' ? 90 : 0);
             });
-            // They are marked all the time, and light up once all waves are through.
+            // They are marked all the time, and get dark once all waves are through.
             Object.entries(shades).forEach(([wave, band]) => {
-                band.material = paint(state.shadows && state.shows[wave] ? COLOURS[wave] : COLOURS[`${wave}dim`], {light: true});
+                band.material = paint(state.shadows && state.shows[wave] ? COLOURS.shadow : COLOURS.shade, {light: true});
             });
             const [x, y] = place(EARTH, state.station + state.place);
             nodes.station.position.set(MIDDLE[0] + x, MIDDLE[1] + y, MIDDLE[2]);
             nodes.station.rotation.z = -(state.station + state.place) * Math.PI / 180;
+            lead(state);
+            // The crust's name on the side that is further from the earthquake's.
+            const apart = (angle) => Math.abs((angle - state.place + 540) % 360 - 180);
+            const rim = apart(-50) >= 50 ? -50 : 50;
+            tags.crust.at[0] = Math.sign(rim) * 0.78;
+            tags.crust.to[0] = Math.sign(rim) * 0.38;
+            name(tags.quake, [0], 1.16, state.place);
+            name(tags.station, [state.station], 1.3, state.place);
+            name(tags.pshadow, [112, -112], 1.36, state.place, 1.07);
+            name(tags.sshadow, [144, -144], 1.4, state.place, 1.15);
             write(state);
         },
         dispose() {
             line.dispose();
+            Object.values(chosen).filter(Boolean).forEach((made) => made.geometry.dispose());
         },
     };
 };

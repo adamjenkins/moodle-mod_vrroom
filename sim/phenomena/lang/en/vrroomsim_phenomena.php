@@ -24,7 +24,7 @@
 
 defined('MOODLE_INTERNAL') || die();
 
-$string['about_earthquake'] = 'The waves are sped up: in real life P needs about 20 minutes to cross the Earth. Only the main waves are drawn. Real records show many more, from waves that bounce and change their type, and waves that run along the surface are left out. The Earth is drawn as perfect shells; real rock varies from place to place. The edges of the shadows are about right, and other waves do reach the P shadow. The shaking is drawn far larger than in reality. The record shows when a wave comes, not how strong it is.';
+$string['about_earthquake'] = 'The waves are sped up: in real life P needs about 20 minutes to cross the Earth. Only the main waves are drawn. Real records show many more, from waves that bounce and change their type, and waves that run along the surface are left out. The Earth is drawn as perfect shells; real rock varies from place to place. The edges of the shadows are about right, and other waves do reach the P shadow. The shaking is drawn far larger than in reality. The times are calculated from a model of the Earth, those of the P waves that creep round the core too. The record shows when a wave comes, not how strong it is: all are drawn alike.';
 $string['choice_labels_0'] = 'Hidden';
 $string['choice_labels_1'] = 'Shown';
 $string['layer_earthquake_earth'] = 'Earth';
@@ -43,8 +43,8 @@ $string['moment_earthquake_score'] = 'S stops at the core';
 $string['moment_earthquake_shadows'] = 'The shadows';
 $string['output_earthquake_came'] = 'Come so far';
 $string['output_earthquake_minutes'] = 'Time since the earthquake';
-$string['output_earthquake_ptime'] = 'P comes after (0: none)';
-$string['output_earthquake_stime'] = 'S comes after (0: none)';
+$string['output_earthquake_ptime'] = 'P comes after';
+$string['output_earthquake_stime'] = 'S comes after';
 $string['output_earthquake_sway'] = 'S at the station';
 $string['output_earthquake_way'] = 'P at the station';
 $string['output_faster'] = 'Faster than in reality';
@@ -69,13 +69,13 @@ $string['parttext_earthquake_crust'] = 'The thin outer layer. At this size it is
 $string['parttext_earthquake_innercore'] = 'Solid. It begins at a depth of about 5150 km. In 1936 Inge Lehmann showed with earthquake waves that it is there.';
 $string['parttext_earthquake_mantle'] = 'Solid rock, down to 2891 km. Waves get faster with depth here, so their paths curve back up.';
 $string['parttext_earthquake_outercore'] = 'Liquid. S waves cannot pass through a liquid, so they stop at its edge. P waves slow down here and bend.';
-$string['parttext_earthquake_pshadow'] = 'From about 104 to 140 degrees no direct P wave comes. The core has bent the waves away. Some others still arrive here.';
-$string['parttext_earthquake_pwaves'] = 'They push and pull the ground along the way they travel. They are the fastest and come first. They pass through solids and liquids.';
+$string['parttext_earthquake_pshadow'] = 'From about 104 to 140 degrees no direct P wave comes. The core has bent the waves away. Other waves still arrive here: some creep round the edge of the core, some come through the inner core.';
+$string['parttext_earthquake_pwaves'] = 'They push and pull the ground along the way they travel. They are the fastest and come first. They pass through solids and liquids. The faint paths creep round the edge of the core, or come up in the P shadow through the inner core.';
 $string['parttext_earthquake_quake'] = 'From here waves go out in all directions.';
 $string['parttext_earthquake_record'] = 'What the station writes in 30 minutes, with a mark every five minutes. The first shaking is P, the second is S.';
 $string['parttext_earthquake_sshadow'] = 'Beyond about 104 degrees no direct S wave comes, right to the far side. The liquid outer core has stopped them.';
 $string['parttext_earthquake_station'] = 'It writes down how the ground shakes. Its distance is the angle between it and the earthquake, seen from the middle of the Earth.';
-$string['parttext_earthquake_swaves'] = 'They shake the ground across the way they travel. They are slower than P waves and pass through solids only.';
+$string['parttext_earthquake_swaves'] = 'They shake the ground across the way they travel. They are slower than P waves and pass through solids only. Their paths are dashed.';
 $string['phenomenon_earthquake'] = 'Earthquake waves through the Earth';
 $string['pluginname'] = 'Phenomena';
 $string['privacy:metadata'] = 'The Phenomena simulation module does not store any personal data.';

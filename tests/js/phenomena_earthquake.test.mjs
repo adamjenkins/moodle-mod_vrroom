@@ -23,6 +23,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {built, check} from './support/phenomenon.mjs';
 import * as model from '../../sim/phenomena/amd/src/earthquake/model.js';
 
@@ -109,6 +110,30 @@ check('C13', 'the shadows as they are named', () => {
     for (let d = 105; d <= 180; d += 5) {
         assert.equal(model.record(d).s, null);
     }
+    // What the cards say.
+    const words = readFileSync(new URL('../../sim/phenomena/lang/en/vrroomsim_phenomena.php', import.meta.url), 'utf8');
+    assert.match(words, /parttext_earthquake_pshadow'\] = 'From about 104 to 140 degrees /);
+    assert.match(words, /parttext_earthquake_sshadow'\] = 'Beyond about 104 degrees /);
+});
+
+test('what the station writes comes on a path that is drawn', () => {
+    for (let d = 5; d <= 180; d += 5) {
+        const [at, path] = [model.record(d), model.path(d)];
+        ['p', 's'].forEach((wave) => {
+            assert.equal(at[wave] === null, path[wave] === null, `${wave} at ${d}`);
+            if (path[wave]) {
+                const end = path[wave].distance;
+                near(end > 180 ? 360 - end : end, d, 0.05, `${wave} comes up`);
+                near(path[wave].time, at[wave], 0.01, `${wave} at ${d} after`);
+            }
+        });
+    }
+    // With one wave shown the pen writes that one.
+    const only = model.state(0.9, having({waves: 0}));
+    assert.ok(only.writes.p > 0 && only.writes.s === null);
+    // In the P shadow, where the inner core sends some, paths are drawn all the way.
+    const up = model.fan().faint.filter((ray) => ray.through === 'inner').map((ray) => ray.distance);
+    assert.ok(Math.min(...up) < 120 && Math.max(...up) > 140);
 });
 
 test('the picture: the earthquake on top, the station at its distance, S outside the core, both sides alike', async() => {

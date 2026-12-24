@@ -203,6 +203,35 @@ export const edges = () => {
 };
 
 /**
+ * The ray between two others that comes up at a distance.
+ *
+ * @param {string} wave
+ * @param {Object} a One ray of curve().
+ * @param {Object} b The next one.
+ * @param {number} wanted degrees
+ * @returns {Object|null} null when there is none: a jump lies between the two, and throws back what comes between them
+ */
+const between = (wave, a, b, wanted) => {
+    const end = [a, b].find((ray) => Math.abs(ray.distance - wanted) < 0.001);
+    if (end) {
+        return trace(wave, end.p);
+    }
+    let [from, to] = [a, b];
+    for (let i = 0; i < 30; i++) {
+        const middle = trace(wave, (from.p + to.p) / 2);
+        if (!middle) {
+            return null;
+        }
+        if ((middle.distance > wanted) === (from.distance > wanted)) {
+            from = middle;
+        } else {
+            to = middle;
+        }
+    }
+    return Math.abs(from.distance - wanted) < 0.01 ? from : null;
+};
+
+/**
  * The first direct or refracted wave of a kind at a distance.
  *
  * @param {string} wave
@@ -223,11 +252,9 @@ export const arrival = (wave, distance) => {
             if (wanted < low - 1e-3 || wanted > high + 1e-3) {
                 continue;
             }
-            const share = high === low ? 0 : Math.min(1, Math.max(0, (wanted - a.distance) / (b.distance - a.distance)));
-            const time = a.time + (b.time - a.time) * share;
-            if (!first || time < first.time) {
-                first = {time: time, deepest: a.deepest + (b.deepest - a.deepest) * share, through: a.through,
-                    p: a.p + (b.p - a.p) * share};
+            const ray = between(wave, a, b, wanted);
+            if (ray && (!first || ray.time < first.time)) {
+                first = {time: ray.time, deepest: ray.deepest, through: ray.through, p: ray.p};
             }
         }
     }
@@ -305,15 +332,40 @@ let fans = null;
 /**
  * The rays that are drawn: evenly spread by the angle they leave the earthquake with, those a jump throws back left out.
  *
- * @returns {Object} {p: rays, s: rays, creeping: P that creeps round the core's edge}
+ * @returns {Object} {p: rays, s: rays, faint: P that creeps round the core's edge, and P through the inner core that comes up in
+ *     the P shadow}
  */
 export const fan = () => {
     if (!fans) {
         const of = (wave, count) => Array.from({length: count}, (_, i) =>
             trace(wave, EARTH / speed(wave, 24.4, true) * Math.sin(Math.PI / 2 * (i + 0.02) / count))).filter(Boolean);
-        fans = {p: of('p', 44), s: of('s', 44), creeping: [2, 4, 6].map(creeping)};
+        const inner = [118, 122, 126, 130, 134, 138, 142].map((angle) => trace('p', arrival('p', angle).p));
+        fans = {p: of('p', 32), s: of('s', 32), faint: [...[2, 4, 6].map(creeping), ...inner]};
     }
     return fans;
+};
+
+const paths = new Map();
+
+/**
+ * The paths on which the first P and the first S come to a station.
+ *
+ * @param {number} distance degrees
+ * @returns {Object} {p, s: a ray, as from trace(), or null; its side is -1 when it comes the long way round}
+ */
+export const path = (distance) => {
+    if (!paths.has(distance)) {
+        const of = (wave) => {
+            const first = arrival(wave, distance);
+            if (!first && wave === 'p' && record(distance).way === 'creeping') {
+                return creeping(distance - edges().p);
+            }
+            const ray = first ? trace(wave, first.p) : null;
+            return ray && Object.assign(ray, {side: ray.distance > 180 ? -1 : 1});
+        };
+        paths.set(distance, {p: of('p'), s: of('s')});
+    }
+    return paths.get(distance);
 };
 
 /**
@@ -355,11 +407,13 @@ function toCore(wave) {
 export const state = (turn, v) => {
     const minutes = turn % 1 * RUN;
     const at = record(v.station);
-    const shows = {p: v.waves !== 1, s: v.waves !== 0, creeping: v.waves !== 1};
+    const shows = {p: v.waves !== 1, s: v.waves !== 0, faint: v.waves !== 1};
     const fronts = (wave) => (shows[wave] ? fan()[wave].map((ray) => along(ray, minutes)) : []);
     return {minutes: minutes, place: v.place, station: v.station, record: at, shows: shows,
         rays: v.view !== 1, fronts: v.view !== 0,
-        p: fronts('p'), s: fronts('s'), creeping: fronts('creeping'),
+        p: fronts('p'), s: fronts('s'), faint: fronts('faint'), path: path(v.station),
+        // What the pen writes: of the waves that are shown.
+        writes: {p: shows.p ? at.p : null, s: shows.s ? at.s : null},
         // How the ground shakes: P along the way the wave goes, S across it.
         shake: Math.sin(minutes * 9), run: RUN, shadows: minutes >= 26,
         came: {p: at.p !== null && minutes >= at.p - 1e-9, s: at.s !== null && minutes >= at.s - 1e-9}};
