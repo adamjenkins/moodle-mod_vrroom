@@ -6024,6 +6024,8 @@ const run = (p) => { // eslint-disable-line complexity
         headAt: (peerid) => (personview ? personview.testHeadAt(peerid) : null),
         // A touch on an item as a click on it does (a group talk orb: its prompt).
         touchItem: (id) => activate(findItem(id)),
+        strikes: () => strikeroom.state(),
+        strike: (id) => strikeroom.run({do: 'strike', target: id}),
         creatures: () => creatures.list(),
         creatureGo: (name, where) => creatures.goTo(name, where),
         creaturePath: (from, to) => creatures.path(from, to),

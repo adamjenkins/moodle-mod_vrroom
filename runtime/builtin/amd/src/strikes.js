@@ -507,7 +507,7 @@ const groundLight = (THREE, foot, colour, floorAt) => {
  * @param {Object} strikes The scene's strikes.
  * @param {Object} env As createDirector's, without spotOf and show, and {parent (the room's group), objectOf(place) (the thing or
  *     node it is, or null), reduced() (less movement), floorAt(x, z, y), thunder(metres) (plays it), hasStruck(event id)}
- * @returns {Object} {update(), strike(id), draw(id, on, next), seen(id), spotOf(id), dispose()}
+ * @returns {Object} {update(), strike(id), draw(id, on, next), seen(id), state(), dispose()}
  */
 export const createStrikes = (THREE, strikes, env) => {
     const {parent} = env;
@@ -669,6 +669,11 @@ export const createStrikes = (THREE, strikes, env) => {
         strike: director.strike,
         draw: director.draw,
         seen: director.seen,
+        /** What there is of it now, for tests: of each place struck its bolts and its glow (how far down, how bright). */
+        state: () => Array.from(states.values()).filter((state) => state.since !== null || state.bolts.length).map((state) => ({
+            id: state.place.id, tip: state.spot.tip, base: state.spot.base,
+            bolts: state.bolts.map((bolt) => [bolt.mesh.material.uniforms.reach.value, bolt.mesh.material.uniforms.light.value]),
+            glow: state.glow ? [state.glow.uniforms.front.value, state.glow.uniforms.light.value] : null})),
         /** Everything of it goes. */
         dispose: () => {
             states.forEach((state) => {
