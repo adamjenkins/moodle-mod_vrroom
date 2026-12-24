@@ -1,0 +1,128 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+/**
+ * A subduction zone: the checks of the fact sheet 29.
+ *
+ * Run from the repository root: node --import ./tests/js/support/amd-names.mjs --test tests/js/phenomena_subduction.test.mjs
+ *
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import assert from 'node:assert/strict';
+import {check} from './support/phenomenon.mjs';
+import * as model from '../../sim/phenomena/amd/src/subduction/model.js';
+
+/** Near enough: what the sheet says, and its tolerance. */
+const near = (is, wanted, by, what = '') => assert.ok(Math.abs(is - wanted) <= by, `${what} ${is}, not ${wanted} +- ${by}`);
+const start = Object.fromEntries(model.PARAMS.map((p) => [p.id, p.start]));
+const having = (values) => Object.assign({}, start, values);
+
+check('C1', 'how deep the top of the slab is', () => {
+    [[0, 0], [100, 36.9], [160, 83.3], [182, 105]].forEach(([x, z]) => near(model.slabTop(x), z, 1, `at ${x} km`));
+    // The same line, followed along the plate.
+    [20, 60, 105, 250].forEach((z) => {
+        const at = model.inSlab(model.pathTo(z));
+        near(at.z, z, 0.01);
+        near(model.slabTop(at.x), z, 0.01);
+    });
+});
+
+check('C2', 'the slab only gets steeper', () => {
+    near(model.dip(0), 10, 0.01);
+    near(model.dip(400), 45, 0.01);
+    for (let x = 1; x < 400; x++) {
+        assert.ok(model.dip(x) >= model.dip(x - 1));
+        // What the line does, not only what is said of it.
+        near(Math.atan(model.slabTop(x) - model.slabTop(x - 1)) * 180 / Math.PI, model.dip(x - 0.5), 0.2);
+    }
+});
+
+check('C3', 'the slab under the volcanoes', () => {
+    const deep = model.slabTop(model.VOLCANO);
+    near(deep, 105, 1);
+    assert.ok(deep >= 72 && deep <= 173);
+});
+
+check('C4', 'a million years at 8 cm a year', () => near(model.moved(8, 1e6), 80, 1e-9));
+
+check('C5', 'from the trench to under the volcanoes', () => {
+    near(model.toVolcano(8) / 1e6, 2.7, 0.1);
+    // The parcel that is shown needs as long.
+    let turn = 0;
+    while (model.state(turn, having({speed: 8})).parcel.x < model.VOLCANO) {
+        turn += 0.0005;
+    }
+    near(model.state(turn, having({speed: 8})).years / 1e6, 2.7, 0.1);
+});
+
+check('C6', 'dry mantle rock begins to melt', () => {
+    [[1, 1248], [2, 1366], [3, 1473]].forEach(([p, t]) => near(model.melts(p), t, 1, `at ${p} GPa`));
+});
+
+check('C7', 'with water it melts at less', () => {
+    for (let p = 0; p <= 10; p += 0.5) {
+        assert.ok(model.melts(p, true) < model.melts(p));
+    }
+});
+
+check('C8', 'what comes after what', () => {
+    const seen = [];
+    for (let turn = 0; turn < 1; turn += 0.002) {
+        const s = model.state(turn, start);
+        [['trench', s.path >= 0], ['water', s.water > 0], ['melting', s.melt > 0], ['crust', s.risen >= 1], ['erupts', s.erupting]]
+            .forEach(([id, is]) => is && !seen.includes(id) && seen.push(id));
+    }
+    assert.deepEqual(seen, ['trench', 'water', 'melting', 'crust', 'erupts']);
+    const at = model.moments(start);
+    seen.reduce((before, id) => {
+        assert.ok(at[id] > before, id);
+        return at[id];
+    }, -1);
+});
+
+check('C9', 'no earthquake too deep, or deep outside the slab', () => {
+    model.quakes().forEach((q) => {
+        assert.ok(q.z <= 700);
+        if (q.z > 70) {
+            // Under the slab's top there, and not further from it than the slab is thick.
+            assert.ok(q.z >= model.slabTop(q.x), `at ${q.x}, ${q.z}`);
+            const under = Math.min(...Array.from({length: 900}, (_, i) => {
+                const top = model.inSlab(i / 2);
+                return Math.hypot(top.x - q.x, top.z - q.z);
+            }));
+            assert.ok(under <= model.SLAB);
+        }
+    });
+});
+
+check('C10', 'earthquakes between the plates', () => {
+    const between = model.quakes().filter((q) => q.where === 'contact');
+    assert.ok(between.length > 0);
+    between.forEach((q) => {
+        assert.ok(q.z >= 0 && q.z <= 60);
+        near(q.z, model.slabTop(q.x), 0.1);
+    });
+});
+
+check('C11', 'the mantle is solid; the melt is drops in the rock over the slab', () => {
+    for (let turn = 0; turn < 1; turn += 0.01) {
+        assert.equal(model.state(turn, start).mantle, 'solid');
+    }
+    model.drops().forEach((d) => {
+        assert.ok(d.z < model.slabTop(d.x) && d.z > model.CRUST, `at ${d.x}, ${d.z}`);
+        assert.ok(d.z >= 60 && d.z <= 110);
+    });
+});
