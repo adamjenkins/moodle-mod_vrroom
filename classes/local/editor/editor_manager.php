@@ -1859,6 +1859,8 @@ final class editor_manager {
                 fn($prop) => ['name' => (string)$prop['name']],
                 array_filter($def['props'] ?? [], 'is_array')
             )),
+            // The figures its people may look like (room_looks): shown in the 3D view and offered with a person's clothes.
+            'figures' => $def['figures'] ?? [],
             // The room's live text screens (room_screens): their names and what each says when no scene changes it,
             // for the story editor's screens (DESIGN-story-editor.md stage 4).
             'screens' => array_map(

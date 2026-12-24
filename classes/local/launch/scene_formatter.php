@@ -44,7 +44,7 @@ final class scene_formatter {
     /** @var string[] What only the server adds to a scene's surroundings for the viewer (prepare_pack_environment()). */
     public const ENVIRONMENT_KEYS = ['url', 'roomname', 'credit', 'missing', 'walk', 'levels', 'links', 'previewurl', 'view',
         'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats', 'lecterns', 'walkclear', 'stages', 'creatures', 'floor', 'stairs',
-        'movement', 'keepout', 'places', 'moods', 'parts', 'props', 'screens', 'weathers'];
+        'movement', 'keepout', 'places', 'moods', 'parts', 'props', 'figures', 'screens', 'weathers'];
 
     /** @var string[] What the viewer reads of a character (scene_validator::validate_characters()). */
     public const CHARACTER_KEYS = ['id', 'name', 'look', 'place', 'routine', 'dialogue', 'passing', 'directions', 'guide', 'leads',
@@ -632,10 +632,10 @@ final class scene_formatter {
         // Optional keys: opening view, room sound, environment map (URL or colours), role-play spots, slides,
         // picture slots, seats, lecterns, the walk mesh's cut-back; a fly-only room, its keep-out spheres and the named
         // places of house rules and cut scenes (cameras, doors, spots); its times of day, the parts a meter drives and
-        // its props (room_looks); its live text screens (room_screens).
+        // its props and figures (room_looks); its live text screens (room_screens).
         foreach (
             ['view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats', 'lecterns', 'walkclear', 'stages',
-                'stairs', 'movement', 'keepout', 'places', 'moods', 'parts', 'props', 'screens', 'weathers'] as $key
+                'stairs', 'movement', 'keepout', 'places', 'moods', 'parts', 'props', 'figures', 'screens', 'weathers'] as $key
         ) {
             if (!empty($def[$key])) {
                 $environment[$key] = $def[$key];

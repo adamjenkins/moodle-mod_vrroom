@@ -1,0 +1,364 @@
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+
+/**
+ * Tests of people who look like one of the room's own figures (vrroomruntime_builtin/figure, and characters, personfade and the
+ * room editor with them): there at once and filled when the model has come, an ordinary avatar when it does not come, eyes and
+ * top where the room says, the head on whoever it looks at, the jaw with the words, walking when it moves, still for somebody
+ * who asks for less movement; and the editor keeps a figure through every change of clothes.
+ *
+ * Run from the repository root: node --import ./tests/js/support/amd-names.mjs --test tests/js/figure.test.mjs
+ *
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {test, beforeEach} from 'node:test';
+import assert from 'node:assert/strict';
+
+const noop = () => undefined;
+globalThis.window = globalThis;
+window.addEventListener = window.addEventListener || noop;
+window.removeEventListener = window.removeEventListener || noop;
+let calm = false;
+window.matchMedia = () => ({matches: calm, addEventListener: noop});
+const pen = new Proxy({}, {get: (o, key) => (key === 'measureText' ? (text) => ({width: text.length * 8}) : noop), set: () => true});
+const element = () => ({className: '', style: {}, dataset: {}, classList: {add: noop, remove: noop, contains: () => true,
+    toggle: noop}, setAttribute: noop, append: noop, appendChild: noop, prepend: noop, addEventListener: noop,
+    removeEventListener: noop, remove: noop, querySelector: () => null, querySelectorAll: () => [], replaceChildren: noop,
+    contains: () => false, focus: noop, getContext: () => pen,
+    getBoundingClientRect: () => ({left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600})});
+globalThis.document = globalThis.document || {addEventListener: noop, removeEventListener: noop, hidden: false};
+document.createElement = element;
+
+const THREE = await import('../../runtime/builtin/amd/src/three.js');
+const {createFigure, figureOf, clearFigures} = await import('../../runtime/builtin/amd/src/figure.js');
+const {createCharacters, crownOf, headOf} = await import('../../runtime/builtin/amd/src/characters.js');
+const {fadePerson} = await import('../../runtime/builtin/amd/src/personfade.js');
+const {createPeopleLayer, peopleOf} = await import('mod_vrroom/editor_people-lazy');
+const {figuresFor, setClothes, setFigure, setLookPart} = await import('mod_vrroom/editor_characters-lazy');
+
+const BARKER = {name: 'barker', eye: 0.8, height: 0.9, seat: null, url: '/barker.glb'};
+const WADER = {name: 'wader', eye: 1.9, height: 2.2, seat: 0.7, url: '/wader.glb'};
+
+/** A figure's model: one skin on a few bones, "rest" that never moves the head, "walk" and "sit". */
+const model = () => {
+    const bones = Object.fromEntries(['hips', 'head', 'jaw', 'eyel', 'tail1'].map((name) => {
+        const bone = new THREE.Bone();
+        bone.name = name;
+        return [name, bone];
+    }));
+    bones.hips.add(bones.head, bones.tail1);
+    bones.head.position.y = 0.8;
+    bones.head.add(bones.jaw, bones.eyel);
+    const geometry = new THREE.BoxGeometry(0.3, 0.9, 0.3);
+    const corners = geometry.attributes.position.count;
+    geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Array(corners * 4).fill(0), 4));
+    geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Array(corners).fill([1, 0, 0, 0]).flat(), 4));
+    const skin = new THREE.SkinnedMesh(geometry, new THREE.MeshBasicMaterial());
+    const scene = new THREE.Group();
+    scene.add(bones.hips, skin);
+    skin.bind(new THREE.Skeleton(Object.values(bones)));
+    scene.userData.vrroom = {pace: 1, jaw: 0.5, seat: 0.4, follow: [['tail1']]};
+    const still = (name) => new THREE.AnimationClip(name, 1,
+        [new THREE.QuaternionKeyframeTrack('head.quaternion', [0, 1], [0, 0, 0, 1, 0, 0, 0, 1])]);
+    return {scene: scene, animations: [still('rest'), still('walk'), still('sit'), still('hello')]};
+};
+const reads = [];
+const loader = {loadAsync: (url) => {
+    reads.push(url);
+    return url.includes('gone') ? Promise.reject(new Error('404')) : Promise.resolve(url.includes('chair')
+        ? {scene: new THREE.Group(), animations: []} : model());
+}};
+const lib = {nameLines: (name) => ({lines: [name], size: 30}), labelOpacity: () => 1};
+/** An ordinary avatar that notes what it is told. */
+const plain = () => {
+    const told = [];
+    const avatar = {group: new THREE.Group(), told: told};
+    ['setPose', 'setGround', 'setTalking', 'lookAt', 'sit', 'update', 'dispose', 'setLook', 'gesture'].forEach((name) => {
+        avatar[name] = (...args) => told.push([name, ...args]);
+    });
+    return avatar;
+};
+const make = (def, more = {}) => createFigure(THREE, def, {model: lib, name: 'Fox', seed: 'fox', ordinary: plain, loader: loader,
+    ...more});
+/** A pose as characters.js gives it: the head at eye height, facing a yaw (degrees; 0 looks along +z). */
+const poseAt = (x, eye, z, yaw = 0) => {
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw * Math.PI / 180 + Math.PI, 0, 'YXZ'));
+    return {h: [x, eye, z, q.x, q.y, q.z, q.w], l: null, r: null};
+};
+const root = (figure) => figure.group.children.find((o) => o.name !== 'label');
+const bone = (figure, name) => root(figure).getObjectByName(name);
+const near = (a, b, by = 1e-6) => assert.ok(Math.abs(a - b) <= by, `${a} is not ${b}`);
+
+beforeEach(() => {
+    calm = false;
+    clearFigures();
+    reads.length = 0;
+});
+
+test('a figure is found by the name the room gives it, never by an address', () => {
+    const room = {figures: [BARKER]};
+    assert.equal(figureOf({figure: 'barker'}, room), BARKER);
+    assert.equal(figureOf({figure: '/barker.glb'}, room), null);
+    assert.equal(figureOf({figure: 'fox'}, room), null);
+    assert.equal(figureOf({costume: 'suit'}, room), null);
+    assert.equal(figureOf({figure: 'barker'}, {}), null);
+});
+
+test('it is there at once with its name, stands with its feet on the floor when its model comes, and faces its yaw', async() => {
+    const figure = make(BARKER);
+    figure.setPose(poseAt(2, 0.8 + 3, 1, 90), '3d');
+    const label = figure.group.getObjectByName('label');
+    assert.ok(label, 'the name is there before the model');
+    near(label.position.y, 3 + 0.9 + 0.2);
+    assert.equal(label.material.depthWrite, false, 'no empty rectangle round the name in glass behind it');
+    assert.equal(root(figure), undefined);
+    assert.equal(await figure.ready, true);
+    assert.deepEqual(root(figure).position.toArray().map((v) => Math.round(v * 1e6) / 1e6), [2, 3, 1]);
+    const ahead = new THREE.Vector3(0, 0, 1).applyQuaternion(root(figure).quaternion);
+    near(ahead.x, 1);
+});
+
+test('two people of one figure read its model once and have bones of their own', async() => {
+    const [one, two] = [make(BARKER), make(BARKER)];
+    await Promise.all([one.ready, two.ready]);
+    assert.deepEqual(reads, ['/barker.glb']);
+    assert.notEqual(bone(one, 'head'), bone(two, 'head'));
+    const skins = [one, two].map((f) => {
+        let skin = null;
+        f.group.traverse((o) => {
+            skin = o.isSkinnedMesh ? o : skin;
+        });
+        return skin;
+    });
+    assert.equal(skins[0].geometry, skins[1].geometry);
+    assert.equal(skins[0].skeleton.bones[1], bone(one, 'head'));
+});
+
+test('a model that does not come, or is no figure, leaves an ordinary avatar, told what the figure was told', async() => {
+    for (const url of ['/gone.glb', '/chair.glb']) {
+        let avatar = null;
+        const came = [];
+        const figure = make({...BARKER, url: url}, {ordinary: () => (avatar = plain()), onReady: (is) => came.push(is)});
+        const pose = poseAt(0, 0.8, 0);
+        figure.setGround(0);
+        figure.setTalking(true);
+        figure.setPose(pose, '3d');
+        assert.equal(await figure.ready, false);
+        assert.deepEqual(came, [false]);
+        assert.equal(avatar.group.parent, figure.group);
+        assert.deepEqual(avatar.told.filter(([name]) => name !== 'update'), [['setGround', 0], ['setTalking', true],
+            ['setPose', pose, '3d']]);
+        figure.gesture('wave');
+        assert.equal(avatar.told.at(-1)[0], 'gesture');
+        assert.equal(figure.eyes, null, 'a cut scene stands it at an avatar\'s height');
+        figure.dispose();
+        assert.equal(avatar.told.at(-1)[0], 'dispose');
+    }
+});
+
+test('one taken away before its model comes stays away', async() => {
+    const figure = make({...BARKER, url: '/gone.glb'}, {ordinary: () => assert.fail('no avatar for nobody')});
+    figure.dispose();
+    await figure.ready;
+});
+
+test('the head looks at somebody, to a neck\'s limit, and does not turn further frame after frame in a still movement', async() => {
+    const figure = make(BARKER);
+    figure.setPose(poseAt(0, 0.8, 0), '3d');
+    await figure.ready;
+    const aside = () => new THREE.Euler().setFromQuaternion(bone(figure, 'head').quaternion, 'YXZ');
+    figure.lookAt([1, 0.8, 2]);
+    for (let t = 0; t < 4000; t += 50) {
+        figure.update(t);
+    }
+    near(aside().y, Math.atan2(1, 2), 0.01);
+    figure.lookAt([2, 3, 0.1]);
+    for (let t = 4000; t < 9000; t += 50) {
+        figure.update(t);
+    }
+    near(aside().y, 0.96, 0.01);
+    assert.ok(aside().x < -0.4, 'up at somebody taller');
+});
+
+test('the jaw opens with the words and shuts after them', async() => {
+    const figure = make(BARKER);
+    figure.setPose(poseAt(0, 0.8, 0), '3d');
+    await figure.ready;
+    const widest = (from) => {
+        let most = 0;
+        for (let t = from; t < from + 2000; t += 40) {
+            figure.update(t);
+            most = Math.max(most, 2 * Math.asin(bone(figure, 'jaw').quaternion.x));
+        }
+        return most;
+    };
+    near(widest(0), 0);
+    figure.setTalking(true);
+    assert.ok(widest(2000) > 0.2);
+    figure.setTalking(false);
+    near(widest(4000), 0);
+    figure.setSpeaking(1);
+    near(widest(6000), 0.5, 0.01);
+});
+
+test('for somebody who asks for less movement it neither blinks, swings, nods nor greets, and its mouth is open while it speaks', async() => {
+    calm = true;
+    const figure = make(BARKER);
+    await figure.ready;
+    figure.setTalking(true);
+    figure.gesture('nod');
+    for (let t = 0; t < 9000; t += 40) {
+        figure.setPose(poseAt(0, 0.8, 0, t / 10), '3d');
+        figure.update(t);
+        assert.equal(bone(figure, 'eyel').scale.y, 1);
+        near(bone(figure, 'tail1').quaternion.w, 1);
+        near(2 * Math.asin(bone(figure, 'jaw').quaternion.x), 0.6 * 0.5);
+        near(bone(figure, 'head').quaternion.w, 1);
+    }
+    figure.setTalking(false);
+    figure.update(9000);
+    near(bone(figure, 'jaw').quaternion.x, 0);
+});
+
+test('one that can sit sits with the seat of its movement on the seat; one that cannot stays standing', async() => {
+    const wader = make(WADER);
+    wader.sit({position: [0, 0.5, 0], yaw: 0});
+    wader.setPose(poseAt(0, 0.5 + WADER.seat, 0), '3d');
+    await wader.ready;
+    near(root(wader).position.y, 0.5 - 0.4);
+    const barker = make(BARKER);
+    barker.sit({position: [0, 0.5, 0], yaw: 0});
+    assert.equal(barker.isSeated(), false);
+});
+
+test('what a figure cannot do does nothing; a wave is its greeting and a nod its head', async() => {
+    const figure = make(BARKER);
+    figure.setPose(poseAt(0, 0.8, 0), '3d');
+    await figure.ready;
+    assert.equal(figure.act('armhold', {}), 0);
+    assert.equal(figure.actTravel(), 0);
+    assert.equal(figure.gesture('shrug'), 0);
+    assert.equal(figure.gesture('wave'), 1000);
+    assert.equal(figure.gesture('nod'), 1100);
+    assert.equal(figure.isPointing(), false);
+    assert.ok(figure.gesture('point', {target: [1, 1, 1]}) > 0);
+    assert.equal(figure.isPointing(), true);
+    figure.stopPointing();
+    assert.equal(figure.isPointing(), false);
+    ['stopAct', 'stopMove', 'setMood', 'setFull', 'setAttention', 'setLook'].forEach((name) => figure[name](null));
+});
+
+test('a model that comes while its person fades in fades along, and is itself again at the end', async() => {
+    const figure = make(BARKER);
+    figure.setPose(poseAt(0, 0.8, 0), '3d');
+    const fade = fadePerson(figure.group, true, 1);
+    fade.step(0.5);
+    await figure.ready;
+    let skin = null;
+    figure.group.traverse((o) => {
+        skin = o.isSkinnedMesh ? o : skin;
+    });
+    const own = skin.material;
+    fade.join();
+    near(skin.material.opacity, 0.5);
+    assert.equal(fade.step(0.6), true);
+    assert.equal(skin.material, own);
+});
+
+test('eyes and top are the figure\'s, 0.9 m or 2.2 m, standing and seated; everybody else\'s as before', () => {
+    near(headOf({at: [0, 1, 0], seated: false, figure: BARKER}), 1.8);
+    near(crownOf({at: [0, 1, 0], seated: false, figure: BARKER}), 1.9);
+    near(crownOf({at: [0, 0, 0], seated: false, figure: WADER}), 2.2);
+    near(headOf({at: [0, 0.5, 0], seated: true, figure: WADER}), 1.2);
+    near(headOf({at: [0, 0, 0], seated: false, figure: null}), 1.6);
+    near(crownOf({at: [0, 0, 0], seated: false}), 1.8);
+});
+
+test('a room\'s person: a figure posed at its own height, beside a seat it cannot sit on; an avatar\'s height when it fails', async() => {
+    const made = [];
+    const setRoom = async(person, figures) => {
+        const characters = createCharacters(THREE, {camera: new THREE.PerspectiveCamera(), canvas: element(), stage: element(),
+            position: () => [9, 0, 9], announce: noop, record: noop, isXr: () => false, onPosts: noop,
+            loadModel: () => Promise.resolve({...lib, createAvatar: () => {
+                made.push(plain());
+                return made.at(-1);
+            }})});
+        THREE.GLTFLoader.prototype.loadAsync = loader.loadAsync;
+        const group = new THREE.Group();
+        characters.setRoom(group, {id: 'r', characters: [person], environment: {figures: figures,
+            seats: [{name: 's1', position: [0, 0.5, 0], yaw: 0, approach: [0, 0, 1]}]}});
+        for (let i = 0; i < 8; i++) {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+        return {avatar: characters.avatarOf('fox'), group: group};
+    };
+    const fox = {id: 'fox', name: 'Fox', look: {costume: 'suit', figure: 'barker'}, place: {spot: 'seat:s1'}};
+    const {avatar} = await setRoom(fox, [BARKER]);
+    assert.equal(made.length, 0);
+    assert.deepEqual(root(avatar).position.toArray().map((v) => Math.round(v * 1e6) / 1e6), [0, 0, 1]);
+    // Its file is gone: an ordinary avatar in the person's clothes, its eyes at an avatar's height.
+    await setRoom(fox, [{...BARKER, url: '/gone.glb'}]);
+    assert.equal(made.length, 1);
+    assert.deepEqual(made[0].told.find(([name]) => name === 'setLook'), ['setLook', {costume: 'suit'}]);
+    near(made[0].told.filter(([name]) => name === 'setPose').at(-1)[1].h[1], 1.6);
+    // The room does not have it: the same, at once.
+    await setRoom(fox, []);
+    assert.equal(made.length, 2);
+});
+
+test('the editor draws a figure, says when its model does not come, and leaves the others alone', async() => {
+    THREE.GLTFLoader.prototype.loadAsync = loader.loadAsync;
+    const broken = [];
+    const layer = createPeopleLayer(THREE, {loadModel: () => Promise.resolve({...lib, createAvatar: plain}),
+        onBroken: (name, figure) => broken.push([name, figure])});
+    const scene = {characters: [{id: 'a', name: 'Fox', look: {figure: 'barker'}, place: {position: [0, 0, 0]}},
+        {id: 'b', name: 'Stone', look: {figure: 'lost'}, place: {position: [1, 0, 0]}},
+        {id: 'c', name: 'Ann', look: {}, place: {position: [2, 0, 0]}}]};
+    const figures = [BARKER, {...BARKER, name: 'lost', url: '/gone.glb'}];
+    assert.deepEqual(peopleOf(scene, [], figures).map((p) => p.figure && p.figure.name), ['barker', 'lost', null]);
+    await layer.sync(scene, [], figures);
+    for (let i = 0; i < 8; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    assert.deepEqual(broken, [['Stone', 'lost']]);
+    layer.dispose();
+});
+
+test('the editor keeps a figure through clothes and avatar parts, and takes it away only when asked', () => {
+    const c = {look: {costume: 'suit', figure: 'barker'}};
+    setClothes(c, 'pilot');
+    assert.deepEqual(c.look, {costume: 'pilot', figure: 'barker'});
+    setLookPart(c, 'hair', 'bun', {hair: 'none'});
+    assert.equal(c.look.figure, 'barker');
+    assert.equal(c.look.avatar.hair, 'bun');
+    setClothes(c, 'suit');
+    assert.equal(c.look.figure, 'barker');
+    setFigure(c, 'wader');
+    assert.equal(c.look.figure, 'wader');
+    setFigure(c, '');
+    assert.equal('figure' in c.look, false);
+    assert.equal(c.look.avatar.outfit, 'suit', 'the clothes stay');
+});
+
+test('a person\'s figures to choose from: the room\'s, and their own when the room has it no more', () => {
+    const def = {figures: [BARKER, WADER]};
+    assert.deepEqual(figuresFor({look: {}}, def), {names: ['barker', 'wader'], gone: false});
+    assert.deepEqual(figuresFor({look: {figure: 'fox'}}, def), {names: ['barker', 'wader', 'fox'], gone: true});
+    assert.deepEqual(figuresFor({look: {figure: 'fox'}}, null), {names: ['fox'], gone: true});
+    assert.deepEqual(figuresFor({}, null), {names: [], gone: false});
+});

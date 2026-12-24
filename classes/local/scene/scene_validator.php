@@ -1541,7 +1541,7 @@ final class scene_validator {
     }
 
     /**
-     * Check a scene's characters (scripted people): id, name, look (a costume id or an avatar design), place (a
+     * Check a scene's characters (scripted people): id, name, look (a costume id, an avatar design, a figure's name), place (a
      * position and yaw, or a spot of the room by name), routine (with what they do at each point), a dialogue (lines by
      * id: text, optional gesture, up to MAX_REPLIES replies each leading to another line or an ending), persona and goal
      * (for a character brain's conversation; stored, unused by the scripted dialogue), each installed brain's own key
@@ -1575,6 +1575,12 @@ final class scene_validator {
             $badcostume = isset($look['costume']) && !preg_match(self::COSTUME_PATTERN, (string)$look['costume']);
             if (!is_array($look) || $badcostume || (isset($look['avatar']) && !is_array($look['avatar']))) {
                 $errors[] = get_string('scenecheck_look_costume_avatar', 'mod_vrroom', $where);
+            }
+            // A figure of the room's pack, by the name the pack gives it, never a file or an address. One the room does not
+            // have (any more) is no error: an ordinary avatar stands there, and the editor says so.
+            $figure = is_array($look) && array_key_exists('figure', $look) ? $look['figure'] : 'none';
+            if (!is_string($figure) || preg_match(room_looks::WORD_PATTERN, $figure) !== 1) {
+                $errors[] = get_string('scenecheck_look_figure', 'mod_vrroom', $where);
             }
             $place = $c['place'] ?? null;
             if (!is_array($place)) {

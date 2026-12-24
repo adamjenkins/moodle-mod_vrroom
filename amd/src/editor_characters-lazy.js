@@ -60,6 +60,7 @@ import {placeOf} from 'vrroomruntime_builtin/characters';
 import {ROUND_ACTS} from 'vrroomruntime_builtin/roundmoves';
 import {nameablePlaces} from 'vrroomruntime_builtin/places';
 import {helpFor, withHelp} from 'mod_vrroom/editor_help';
+import {propLabel} from 'mod_vrroom/editor_inspector-lazy';
 import {placesOf} from 'mod_vrroom/editor_people-lazy';
 import {registerAtoms as registerItemAtoms, replyControls} from 'mod_vrroom/editor_items-lazy';
 
@@ -78,7 +79,8 @@ const STRINGS = ['editorcharacterai', 'editorcharacterai_help', 'editorcharacter
     'editorcharacterlook', 'editorcharacterlookdefault', 'editorcharactercrowded', 'editorpositionx',
     'editorpositiony', 'editorpositionz', 'editoryaw',
     'editorcharacters', 'editorcharacters_help', 'editorcharacteradd', 'editorcharactername',
-    'editorcharactercostume', 'editorcharacterplace', 'editorcharacterhere', 'editorcharacterline', 'editorcharacterremove',
+    'editorcharactercostume', 'editorcharacterfigure', 'editorcharacterfigurenone',
+    'editorcharacterplace', 'editorcharacterhere', 'editorcharacterline', 'editorcharacterremove',
     'editorcharacterdefaultline', 'editorcharacterstaff', 'editorcats', 'editorcats_help', 'editoranimaladd', 'editoranimalgone',
     'editoranimalhere', 'editoranimaln', 'editoranimalperch', 'editoranimalperches', 'editoranimalperchremove',
     'editoranimalremove', 'editoranimalroom', 'editoranimalwords', 'editorcatcoat', 'editorcatsurprise',
@@ -157,6 +159,18 @@ export const COSTUMES = ['groundstaff', 'security', 'cabincrew', 'pilot', 'polic
     'showaschool', 'longcoat', 'borrowedcoat'];
 
 /**
+ * Keep the figure of a look that is replaced.
+ *
+ * @param {Object} c The person (changed).
+ * @param {Object} look Their look before.
+ */
+const keepFigure = (c, look) => {
+    if (typeof look.figure === 'string') {
+        c.look.figure = look.figure;
+    }
+};
+
+/**
  * Change a person's clothes, keeping their avatar: a person with an avatar design wears the costume as its outfit; a
  * person without one is a costume only (their face and hair follow from it, as before).
  *
@@ -170,6 +184,35 @@ export const setClothes = (c, costume) => {
     } else {
         c.look = {costume: costume};
     }
+    keepFigure(c, look);
+};
+
+/**
+ * Make somebody one of the room's figures, or a person again. Their clothes and avatar stay: an ordinary avatar wears them where
+ * the figure cannot be shown.
+ *
+ * @param {Object} c The person (changed).
+ * @param {string} name The figure's name, '' for none.
+ */
+export const setFigure = (c, name) => {
+    const look = Object.assign({}, c.look && typeof c.look === 'object' ? c.look : {});
+    delete look.figure;
+    c.look = name ? Object.assign(look, {figure: name}) : look;
+};
+
+/**
+ * What somebody can look like in this room: a person, or one of its figures. A figure the room does not have (any more) stays
+ * in the list while somebody has it.
+ *
+ * @param {Object} c The person.
+ * @param {Object|null} def The room's definition (figures: [{name}]).
+ * @returns {Object} {names: string[], gone: whether theirs is not in this room}
+ */
+export const figuresFor = (c, def) => {
+    const names = (def && Array.isArray(def.figures) ? def.figures : []).map((f) => String(f.name));
+    const own = c && c.look && typeof c.look.figure === 'string' ? c.look.figure : '';
+    const gone = own !== '' && !names.includes(own);
+    return {names: gone ? names.concat(own) : names, gone: gone};
 };
 
 /**
@@ -209,6 +252,7 @@ export const setLookPart = (c, key, value, defaults) => {
         : Object.assign({}, defaults || {}, look.costume ? {outfit: look.costume} : {});
     avatar[key] = value;
     c.look = {avatar: avatar};
+    keepFigure(c, look);
 };
 
 /**
@@ -481,9 +525,12 @@ export const init = (region, model, context, deps) => {
     const sceneNow = () => model.getActiveScene();
     // The room's example people (room_characters): an offer, "Add this room's example people", which copies those not
     // yet in the room into it in the teacher's language. Only the people the room holds are ever shown to students.
-    const examplesOf = (scene) => {
+    const defOf = (scene) => {
         const env = scene && scene.environment;
-        const def = env && env.type === 'pack' ? (context.presets || {})[`${env.pack}/${env.room}`] : null;
+        return (env && env.type === 'pack' ? (context.presets || {})[`${env.pack}/${env.room}`] : null) || null;
+    };
+    const examplesOf = (scene) => {
+        const def = defOf(scene);
         return def && Array.isArray(def.characters) ? def.characters : [];
     };
     const peopleOf = (scene) => (Array.isArray(scene.characters) ? scene.characters : []);
@@ -815,6 +862,8 @@ export const init = (region, model, context, deps) => {
                 return setPlaceNumber(c, field, value);
             } else if (field === 'costume') {
                 setClothes(c, value);
+            } else if (field === 'figure') {
+                setFigure(c, value);
             } else if (field.startsWith('look:')) {
                 const avatar = context.info && context.info.avatar;
                 if (!avatar) {
@@ -2323,6 +2372,33 @@ export const init = (region, model, context, deps) => {
                 li.append(field(label, n));
             });
         };
+        const def = defOf(scene);
+        // Which of the room's figures they are; not asked where the room has none.
+        const addFigure = (li, c) => {
+            const {names, gone} = figuresFor(c, def);
+            if (!names.length) {
+                return;
+            }
+            const now = (c.look && c.look.figure) || '';
+            const figure = document.createElement('select');
+            figure.className = 'form-select form-select-sm';
+            figure.add(new Option(str.editorcharacterfigurenone, '', false, now === ''));
+            names.forEach((n) => figure.add(new Option(propLabel(n), n, false, now === n)));
+            figure.dataset.key = `${c.id}|figure`;
+            figure.addEventListener('change', () => edit(c.id, 'figure', figure.value));
+            li.append(field(str.editorcharacterfigure, figure));
+            if (gone) {
+                const warning = document.createElement('p');
+                warning.className = 'small text-danger w-100 mb-1';
+                warning.dataset.region = 'figure-gone';
+                getString('editorcharacterfiguregone', 'mod_vrroom', {name: c.name || '', figure: propLabel(now)})
+                    .then((text) => {
+                        warning.textContent = text;
+                        return null;
+                    }).catch(Notification.exception);
+                li.append(warning);
+            }
+        };
         peopleOf(scene).forEach((c) => { // eslint-disable-line complexity
             const li = document.createElement('li');
             li.className = 'd-flex flex-wrap align-items-end py-1 border-bottom';
@@ -2358,8 +2434,9 @@ export const init = (region, model, context, deps) => {
             costume.dataset.key = `${c.id}|costume`;
             place.dataset.key = `${c.id}|place`;
             line.dataset.key = `${c.id}|line`;
-            li.append(field(str.editorcharactername, name), field(str.editorcharactercostume, costume),
-                field(str.editorcharacterplace, place));
+            li.append(field(str.editorcharactername, name));
+            addFigure(li, c);
+            li.append(field(str.editorcharactercostume, costume), field(str.editorcharacterplace, place));
             // Off a spot: where they stand and face, typed (the 3D view's "Here" fills them in too).
             if (!(c.place && c.place.spot)) {
                 addPosition(li, c);

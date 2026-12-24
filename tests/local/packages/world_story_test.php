@@ -488,4 +488,20 @@ final class world_story_test extends \advanced_testcase {
         $this->assertTrue($read['ok'], json_encode($read['errors']));
         $this->assertSame((int)FORMAT_HTML, $read['settings']['introformat'] ?? null);
     }
+
+    /**
+     * A person whose figure the world's room does not have is warned of, not refused.
+     */
+    public function test_unknown_figure_is_warned_of(): void {
+        $this->resetAfterTest();
+        $n = 0;
+        $read = world_reader::read($this->world(function (array $scene) use (&$n): array {
+            $n = count($scene['characters'] ?? []);
+            $scene['characters'][] = ['id' => 'c-fox', 'name' => 'Fox', 'look' => ['figure' => 'fox'],
+                'place' => ['position' => [0, 0, 0]]];
+            return $scene;
+        }), make_request_directory());
+        $this->assertTrue($read['ok'], json_encode($read['errors']));
+        $this->assertContains("characters[{$n}].look.figure", array_column($read['warnings'], 'key'));
+    }
 }

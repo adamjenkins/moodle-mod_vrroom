@@ -682,4 +682,54 @@ final class package_test extends \advanced_testcase {
         $this->assertFalse($result['ok']);
         $this->assertSame(0, $DB->count_records('vrroom_packages'));
     }
+
+    /**
+     * A copy of the café package with a figure.
+     *
+     * @param array $figure What the figure has besides its name and file.
+     * @param string[] $clips Its model's movements.
+     * @param array $more More of its model's JSON.
+     * @return string The .vrpack file.
+     */
+    private function with_figure(array $figure = [], array $clips = ['rest', 'walk'], array $more = []): string {
+        return $this->broken(function (\ZipArchive $zip) use ($figure, $clips, $more): void {
+            $package = json_decode($zip->getFromName('package.json'), true);
+            $package['room']['figures'] = [$figure + ['name' => 'barker', 'file' => 'models/barker.glb', 'eye' => 1.1,
+                'height' => 1.34]];
+            $zip->addFromString('package.json', json_encode($package));
+            $zip->addFromString('models/barker.glb', self::glb($more + ['asset' => ['version' => '2.0'],
+                'scenes' => [['nodes' => [0]]], 'scene' => 0, 'nodes' => [['name' => 'head']],
+                'animations' => array_map(fn($name) => ['name' => $name, 'channels' => [], 'samplers' => []], $clips)]));
+        });
+    }
+
+    /**
+     * A figure in a package is checked as every model is, has what every figure needs, and is served from its package.
+     */
+    public function test_figure_in_a_package(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $zip = $this->with_figure();
+        $read = package_reader::read($zip, make_request_directory());
+        $this->assertTrue($read['ok'], json_encode($read['errors']));
+        $this->assertSame('barker', $read['room']['figures'][0]['name']);
+        $row = package_store::get(package_store::upload($zip, 0, 2)['id']);
+        $figure = environment_registry::get(environment_registry::PACKAGE_PREFIX . $row->id . '/cafe-bar')['figures'][0];
+        $this->assertStringEndsWith('/models/barker.glb', $figure['url']);
+
+        $this->assertStringContainsString(
+            'room.figures[0]]: is a figure without what every figure needs: walk',
+            $this->refusal($this->with_figure([], ['rest']))
+        );
+        $this->assertStringContainsString('needs: sit', $this->refusal($this->with_figure(['seat' => 0.5])));
+        $this->assertStringContainsString(
+            'figures[0].file must be models/',
+            $this->refusal($this->with_figure(['file' => 'https://example.org/fox.glb']))
+        );
+        // A picture fetched from elsewhere.
+        $this->assertStringContainsString(
+            'models/barker.glb',
+            $this->refusal($this->with_figure([], ['rest', 'walk'], ['images' => [['uri' => 'https://example.org/a.png']]]))
+        );
+    }
 }
