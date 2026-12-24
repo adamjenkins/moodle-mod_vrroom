@@ -138,6 +138,8 @@ export const createLens = (camera) => {
             const distance = Math.hypot(e[12] - state.focus[0], e[13] - state.focus[1], e[14] - state.focus[2]);
             const ortho = orthoMatrix(orthoHalfHeight(distance, camera.fov, camera.zoom), camera.aspect, camera.near,
                 camera.far);
+            // (Moved up by as much as the perspective is, over a phone's sheet: exhibitsheet.js.)
+            ortho[13] += camera.view && camera.view.enabled ? 2 * camera.view.offsetY / camera.view.fullHeight : 0;
             camera.projectionMatrix.fromArray(lensMatrix(camera.projectionMatrix.elements, ortho, state.k));
             camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
             // Picking (three.js Raycaster.setFromCamera()) casts parallel rays once it is mostly orthographic.

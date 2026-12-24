@@ -1,0 +1,130 @@
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * Tests of an exhibit's panel as a sheet at the foot of an upright phone (vrroomruntime_builtin/exhibitsheet).
+ *
+ * Run from the repository root: node --import ./tests/js/support/amd-names.mjs --test tests/js/exhibitsheet.test.mjs
+ *
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+
+globalThis.window = globalThis;
+let upright = true;
+window.matchMedia = () => ({matches: upright});
+
+const THREE = await import('../../runtime/builtin/amd/src/three.js');
+const {createSheet, sharesHeight} = await import('../../runtime/builtin/amd/src/exhibitsheet.js');
+
+const rect = (top, height) => ({top, height, bottom: top + height});
+
+/**
+ * A phone of 400 x 800 with the panel over its lower 40 %.
+ *
+ * @param {boolean} [still] Reduced motion.
+ * @returns {Object} {camera, sheet, folds, folded, at(point) → where one sees it, from -1 to 1}
+ */
+const phone = (still = true) => {
+    const camera = new THREE.PerspectiveCamera(70, 0.5, 0.1, 50);
+    camera.position.set(0, 1.6, 3);
+    camera.lookAt(0, 1, 0);
+    camera.updateMatrixWorld(true);
+    const classes = new Set();
+    const folds = [];
+    const panel = {classList: {contains: (name) => classes.has(name)}, getBoundingClientRect: () => rect(480, 320)};
+    const canvas = {clientWidth: 400, clientHeight: 800, getBoundingClientRect: () => rect(0, 800)};
+    const sheet = createSheet({camera, canvas, panel, isStill: () => still, fold: (on) => {
+        folds.push(on);
+        classes.add('vrroom-exhibit-collapsed');
+    }});
+    return {camera, sheet, folds, classes, at: (...point) => new THREE.Vector3(...point).project(camera)};
+};
+
+test('what one looks at stands in the middle of the part the sheet leaves free, and the view stays as it was chosen', () => {
+    upright = true;
+    const {camera, sheet, at} = phone();
+    const [place, way] = [camera.position.clone(), camera.quaternion.clone()];
+    assert.ok(Math.abs(at(0, 1, 0).y) < 1e-6);
+    sheet.update({open: {}, isAt: true, isWorn: false}, 1000);
+    // 40 % of the height is covered: the middle of the rest is 0.4 above the middle, of 1.
+    assert.ok(Math.abs(at(0, 1, 0).y - 0.4) < 1e-6, String(at(0, 1, 0).y));
+    assert.ok(Math.abs(at(0, 1, 0).x) < 1e-6);
+    assert.deepEqual([camera.position.equals(place), camera.quaternion.equals(way)], [true, true]);
+    // And one points at what one sees there.
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(0, 0.4), camera);
+    assert.ok(ray.ray.distanceToPoint(new THREE.Vector3(0, 1, 0)) < 1e-6);
+});
+
+test('closed, folded, worn, or not on an upright phone, the picture is where it always was', () => {
+    [['closed', {open: null}], ['worn', {isWorn: true}], ['folded', {}], ['wide', {}]].forEach(([how, more]) => {
+        upright = true;
+        const {sheet, at, classes} = phone();
+        const open = {};
+        sheet.update({open, isAt: true, isWorn: false}, 1000);
+        assert.ok(at(0, 1, 0).y > 0.3);
+        if (how === 'folded') {
+            classes.add('vrroom-exhibit-collapsed');
+        }
+        upright = how !== 'wide';
+        sheet.update({open, isAt: true, isWorn: false, ...more}, 2000);
+        assert.ok(Math.abs(at(0, 1, 0).y) < 1e-6, how);
+    });
+});
+
+test('the picture glides there, or is there at once with reduced motion', () => {
+    upright = true;
+    const {sheet, at} = phone(false);
+    const state = {open: {}, isAt: true, isWorn: false};
+    const seen = [1000, 1060, 1130, 1400].map((now) => {
+        sheet.update(state, now);
+        return at(0, 1, 0).y;
+    });
+    assert.ok(seen[0] < 0.01 && seen[1] > 0.05 && seen[2] > seen[1] && seen[2] < 0.399, String(seen));
+    assert.ok(Math.abs(seen[3] - 0.4) < 1e-6, String(seen));
+});
+
+test('whoever walks away has it folded, once; whoever opens it from afar has it open', () => {
+    upright = true;
+    const {sheet, folds, classes} = phone();
+    const open = {};
+    const go = (isAt) => sheet.update({open, isAt, isWorn: false}, 1000);
+    go(false);
+    go(false);
+    assert.deepEqual(folds, [], 'on the way there');
+    go(true);
+    go(false);
+    go(false);
+    assert.deepEqual(folds, [true]);
+    // Opened out again from there, it stays.
+    classes.clear();
+    go(false);
+    assert.deepEqual(folds, [true]);
+    upright = false;
+    const wide = phone();
+    wide.sheet.update({open, isAt: true, isWorn: false}, 1);
+    wide.sheet.update({open, isAt: false, isWorn: false}, 2);
+    assert.deepEqual(wide.folds, [], 'only on a phone');
+});
+
+test('it gives way to no more than half the view', () => {
+    assert.equal(sharesHeight(rect(0, 800), rect(100, 700)), 0.5);
+    assert.equal(sharesHeight(rect(0, 800), rect(600, 200)), 0.25);
+    assert.equal(sharesHeight(rect(0, 800), rect(0, 0)), 0);
+});

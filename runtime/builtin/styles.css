@@ -2963,6 +2963,14 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
     }
 }
 
+/* Walked away from (exhibitsheet.js): its title only. */
+.vrroom-exhibit.vrroom-exhibit-left .vrroom-exhibit-body,
+.vrroom-exhibit.vrroom-exhibit-left .vrroom-exhibit-body:has(> .vrroom-exhibit-markers),
+.vrroom-exhibit.vrroom-exhibit-left .vrroom-exhibit-time,
+.vrroom-exhibit.vrroom-exhibit-left .vrroom-exhibit-card {
+    display: none;
+}
+
 .vrroom-exhibit.vrroom-exhibit-collapsed .vrroom-exhibit-head {
     margin-bottom: 0;
 }
@@ -3747,4 +3755,29 @@ html[data-a11y-colour] .vrroom-keycapture.vrroom-keycapture-faded {
 .vrroom-npc-free .vrroom-npc-saybox {
     flex: 1 1 100%;
     resize: vertical;
+}
+
+/* On an upright phone an exhibit's panel is a sheet at the foot of the view, and scrolls inside; the picture moves up into the
+   part it leaves free (exhibitsheet.js), the joystick and the fly buttons stand above it. */
+@media (max-width: 575.98px) and (orientation: portrait) {
+    .vrroom-stage:not(.vrroom-working) .vrroom-exhibit {
+        left: 0;
+        right: 0;
+        bottom: 0;
+        width: auto;
+        max-width: none;
+        max-height: 45%;
+        border-end-start-radius: 0;
+        border-end-end-radius: 0;
+    }
+
+    .vrroom-stage:not(.vrroom-working):has(.vrroom-exhibit:not(.d-none, .vrroom-exhibit-collapsed)) .vrroom-stick,
+    .vrroom-stage:not(.vrroom-working):has(.vrroom-exhibit:not(.d-none, .vrroom-exhibit-collapsed)) .vrroom-fly-pad {
+        bottom: calc(45% + 0.5rem);
+    }
+
+    .vrroom-stage:not(.vrroom-working):has(.vrroom-exhibit.vrroom-exhibit-collapsed:not(.d-none, .vrroom-exhibit-left)) .vrroom-stick,
+    .vrroom-stage:not(.vrroom-working):has(.vrroom-exhibit.vrroom-exhibit-collapsed:not(.d-none, .vrroom-exhibit-left)) .vrroom-fly-pad {
+        bottom: max(15rem, 25%);
+    }
 }

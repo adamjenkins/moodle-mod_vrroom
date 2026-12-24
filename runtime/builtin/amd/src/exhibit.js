@@ -41,6 +41,7 @@ import {getString, getStrings} from 'core/str';
 import {createTools, meant} from 'vrroomruntime_builtin/exhibittools';
 import {copyMaterial} from 'vrroomruntime_builtin/util';
 import {PHONE} from 'vrroomruntime_builtin/hudlayout';
+import {createSheet, isSheet} from 'vrroomruntime_builtin/exhibitsheet';
 import {createStrip} from 'vrroomruntime_builtin/exhibitxr';
 import {createGauges, headings, saidValue, shownValue} from 'vrroomruntime_builtin/exhibitreadouts';
 import {createDrives} from 'vrroomruntime_builtin/drives';
@@ -1224,8 +1225,10 @@ export const createExhibits = (THREE, env) => {
             panel.classList.remove('d-none');
         }
         if (fresh && bySim(x) && typeof window.matchMedia === 'function' && window.matchMedia(PHONE).matches) {
-            // On a phone the panel would hide the exhibit one has just touched: its title, play and moments only.
-            foldPanel(true);
+            // On a phone held sideways the panel would hide the exhibit one has just touched: its title, play and moments only.
+            foldPanel(!isSheet());
+        } else if (fresh && isSheet()) {
+            foldPanel(false);
         }
         showReopen();
     };
@@ -1241,12 +1244,14 @@ export const createExhibits = (THREE, env) => {
      * Fold the panel away to its title, or open it out again.
      *
      * @param {boolean} fold Whether to fold it.
+     * @param {boolean} [left] Whether because one walked away: then its title is all that stays.
      */
-    const foldPanel = (fold) => {
+    const foldPanel = (fold, left = false) => {
         if (!panel) {
             return;
         }
         panel.classList.toggle('vrroom-exhibit-collapsed', fold);
+        panel.classList.toggle('vrroom-exhibit-left', fold && left);
         const button = panel.querySelector('[data-action="vrroom-exhibit-collapse"]');
         if (button) {
             button.setAttribute('aria-expanded', fold ? 'false' : 'true');
@@ -1254,6 +1259,9 @@ export const createExhibits = (THREE, env) => {
         hideTip();
         showReopen();
     };
+    const sheet = createSheet({camera, canvas, panel, fold: (on) => foldPanel(on, on),
+        isStill: () => typeof env.reducedMotion === 'function' && env.reducedMotion()});
+
     /**
      * The toolbar's button for the exhibit's controls: there while the room has an exhibit, pressed while they are open
      * and not folded away.
@@ -3146,6 +3154,8 @@ export const createExhibits = (THREE, env) => {
             if (want) {
                 want.group.getWorldPosition(focusAt);
             }
+            sheet.update({open: open, isAt: !!open && atExhibit(open, typeof env.position === 'function' ? env.position() : null),
+                isWorn: xr}, now);
             lens.update(!!want && !xr, want ? focusAt.toArray() : null, now,
                 xr || (typeof env.reducedMotion === 'function' && env.reducedMotion()));
             if (open) {
@@ -3411,6 +3421,7 @@ export const createExhibits = (THREE, env) => {
 
         /** Release everything. */
         dispose() {
+            sheet.dispose();
             canvas.removeEventListener('pointermove', hover);
             holds.dropAll();
             handlers.forEach(([type, handler]) => round.removeEventListener(type, handler, true));
