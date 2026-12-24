@@ -104,9 +104,9 @@ final class room_strikes_test extends \advanced_testcase {
         $scene = self::scene();
         $scene['strikes']['places'][0]['at'] = $scene['spawn'][0]['position'];
         $errors = scene_validator::validate($scene);
-        $this->assertCount(count(array_filter($scene['spawn'], fn($spawn) =>
-            hypot($spawn['position'][0] - $scene['spawn'][0]['position'][0],
-                $spawn['position'][2] - $scene['spawn'][0]['position'][2]) < 5)), $errors);
+        [$x, , $z] = $scene['spawn'][0]['position'];
+        $near = array_filter($scene['spawn'], fn($spawn) => hypot($spawn['position'][0] - $x, $spawn['position'][2] - $z) < 5);
+        $this->assertCount(count($near), $errors);
         $this->assertStringContainsString('is less than 5 m from the start point', $errors[0]);
     }
 

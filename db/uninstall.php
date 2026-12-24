@@ -53,8 +53,8 @@ function xmldb_vrroom_uninstall(): bool {
 
     // The plugin's user preferences (core's uninstall leaves them); the names privacy declares.
     [$insql, $params] = $DB->get_in_or_equal(
-        ['mod_vrroom_controlsseen', 'mod_vrroom_invertx', 'mod_vrroom_inverty', 'mod_vrroom_locky', 'mod_vrroom_movement',
-            'mod_vrroom_followview']
+        ['mod_vrroom_controlsseen', 'mod_vrroom_invertx', 'mod_vrroom_inverty', 'mod_vrroom_locky', 'mod_vrroom_middlering',
+            'mod_vrroom_movement', 'mod_vrroom_followview']
     );
     $DB->delete_records_select('user_preferences', "name $insql", $params);
     // And the story problems teachers dismissed, one preference per activity (mod_vrroom_storydismissed_<cmid>).

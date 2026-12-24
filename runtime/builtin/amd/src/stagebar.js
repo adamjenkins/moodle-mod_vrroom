@@ -27,7 +27,8 @@
  * controls" (among the room's buttons, so it stays in reach) hides the bar and that panel until
  * "Show controls" or the end of fullscreen. The drag
  * settings are the user preferences mod_vrroom_invertx,
- * mod_vrroom_inverty and mod_vrroom_locky, so they apply in every VR room activity.
+ * mod_vrroom_inverty and mod_vrroom_locky, so they apply in every VR room activity. So is the ring in the middle of
+ * the picture, off until somebody turns it on (mod_vrroom_middlering).
  *
  * In a 360° photo room on a device with orientation events the bar also offers "Look around by
  * moving your phone" (controls.setMotionLook); it is not remembered, as iOS asks again each time.
@@ -80,6 +81,8 @@ const PREFX = 'mod_vrroom_invertx';
 const PREFY = 'mod_vrroom_inverty';
 /** @var {string} Preference that stops up/down dragging. */
 const PREFLOCK = 'mod_vrroom_locky';
+/** @var {string} Preference that shows the ring in the middle of the picture. */
+const PREFRING = 'mod_vrroom_middlering';
 /** @var {string} Preference set once the user has closed the guide to the controls with "Got it". */
 const PREFGUIDE = 'mod_vrroom_controlsseen';
 /** @var {boolean} The guide was closed with "Got it" in this page (the launch config is not reloaded). */
@@ -849,6 +852,39 @@ const pinScroll = (viewport, stage) => {
 };
 
 /**
+ * The ring in the middle of the picture and its switch in the view settings: off until the visitor turns it on.
+ *
+ * @param {HTMLElement} root The viewer root.
+ * @param {HTMLElement} bar The popover (or an older shell's bar) holding the checkbox.
+ * @param {Object} look {middlering} from the launch config.
+ * @param {Function} save save(name, on) stores a preference.
+ * @returns {Object} {dispose()}
+ */
+export const createMiddleRing = (root, bar, look, save) => {
+    const ring = root.querySelector('.vrroom-crosshair');
+    const box = bar.querySelector('[data-action="vrroom-middlering"]');
+    const show = (on) => ring && ring.classList.toggle('d-none', !on);
+    const on = !!(look && look.middlering);
+    show(on);
+    if (box) {
+        box.checked = on;
+    }
+    const onChange = (e) => {
+        if (box && e.target === box) {
+            show(box.checked);
+            save(PREFRING, box.checked);
+        }
+    };
+    bar.addEventListener('change', onChange);
+    return {
+        /** Stop listening. */
+        dispose() {
+            bar.removeEventListener('change', onChange);
+        },
+    };
+};
+
+/**
  * Wire the dragging settings in the view settings popover: reversed left/right and up/down
  * dragging, the vertical lock (user preferences) and "look around by moving your phone".
  *
@@ -946,7 +982,7 @@ const createLookSettings = (root, bar, controls, look, save) => {
  *
  * @param {HTMLElement} root The viewer root.
  * @param {Object} controls The controls from vrroomruntime_builtin/controls (setInvert()).
- * @param {Object} look {invertx, inverty, locky} from the launch config (the user's preferences).
+ * @param {Object} look {invertx, inverty, locky, middlering} from the launch config (the user's preferences).
  * @returns {Object} {setPanorama(on), dispose()}
  */
 export const createStagebar = (root, controls, look) => {
@@ -1018,6 +1054,7 @@ export const createStagebar = (root, controls, look) => {
         Promise.resolve(setUserPreference(name, on ? 1 : 0)).catch((error) => Log.debug(error));
     };
     const lookcontrols = createLookSettings(root, bar, controls, look, save);
+    const middlering = createMiddleRing(root, bar, look, save);
     const guide = createGuide(root, save, !!(look && look.controlsseen));
     const more = createMoreMenu(root);
     const scrollhint = createScrollHint(root, viewport);
@@ -1161,6 +1198,7 @@ export const createStagebar = (root, controls, look) => {
             scrollhint.dispose();
             unwatchdialogs();
             lookcontrols.dispose();
+            middlering.dispose();
             unpin();
             if (button) {
                 button.removeEventListener('click', onClick);

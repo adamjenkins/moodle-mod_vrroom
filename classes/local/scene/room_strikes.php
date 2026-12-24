@@ -75,7 +75,11 @@ final class room_strikes {
             $errors[] = get_string('scenecheck_strikes_every', 'mod_vrroom', self::range(self::EVERY));
         }
         if (array_key_exists('first', $strikes) && !self::within($strikes['first'], self::FIRST)) {
-            $errors[] = get_string('scenecheck_strikes_number', 'mod_vrroom', ['where' => 'strikes.first'] + self::range(self::FIRST));
+            $errors[] = get_string(
+                'scenecheck_strikes_number',
+                'mod_vrroom',
+                ['where' => 'strikes.first'] + self::range(self::FIRST)
+            );
         }
         $things = [];
         foreach (is_array($scene['interactables'] ?? null) ? $scene['interactables'] : [] as $item) {
@@ -141,11 +145,12 @@ final class room_strikes {
         } else if (self::is_place($spot)) {
             foreach (is_array($spawns) ? $spawns : [] as $spawn) {
                 $start = is_array($spawn) ? ($spawn['position'] ?? null) : null;
+                $name = is_array($spawn) && is_string($spawn['id'] ?? null) ? $spawn['id'] : '';
                 if (self::is_place($start) && hypot($start[0] - $spot[0], $start[2] - $spot[2]) < self::SAFE) {
                     $errors[] = get_string(
                         'scenecheck_strikes_near',
                         'mod_vrroom',
-                        (object)['where' => $where, 'spawn' => is_string($spawn['id'] ?? null) ? $spawn['id'] : '', 'm' => self::SAFE]
+                        (object)['where' => $where, 'spawn' => $name, 'm' => self::SAFE]
                     );
                 }
             }

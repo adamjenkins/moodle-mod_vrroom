@@ -155,6 +155,31 @@ class backup_vrroom_activity_structure_step extends backup_questions_activity_st
         $deck->annotate_files('mod_vrroom', 'deckpages', 'id');
         $package->annotate_files('mod_vrroom', 'packages', 'id');
 
+        // Without "Include files" the rooms' own files stay behind: say so in the backup's log.
+        $this->warn_without_files();
+
         return $this->prepare_activity_structure($vrroom);
+    }
+
+    /**
+     * Log a warning when "Include files" is off and the activity has files its rooms need.
+     *
+     * @return void
+     */
+    protected function warn_without_files(): void {
+        global $DB;
+        if ($this->get_setting_value('files')) {
+            return;
+        }
+        [$in, $params] = $DB->get_in_or_equal(
+            ['packages', 'deckpages', 'models', 'media', 'environment', 'assets'],
+            SQL_PARAMS_NAMED
+        );
+        $params += ['contextid' => $this->task->get_contextid(), 'folder' => '.'];
+        $select = "contextid = :contextid AND component = 'mod_vrroom' AND filearea {$in} AND filename <> :folder";
+        if ($DB->record_exists_select('files', $select, $params)) {
+            $name = $DB->get_field('vrroom', 'name', ['id' => $this->task->get_activityid()]);
+            $this->log(get_string('backupwithoutfiles', 'mod_vrroom', $name), backup::LOG_WARNING);
+        }
     }
 }
