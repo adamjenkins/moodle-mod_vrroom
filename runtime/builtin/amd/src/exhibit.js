@@ -755,7 +755,8 @@ export const createExhibits = (THREE, env) => {
         const still = reduced();
         // (A phenomenon with moments goes when it is asked to, tick().)
         if (!still || bySim(x) || x.simdrawn !== key) {
-            x.sim.run.draw(acc, x.record.sim.values, {still: still, hand: hand, far: bySim(x) && isFar(x), mark: x.changes || 0});
+            const far = bySim(x) && isFar(x);
+            x.sim.run.draw(acc, x.record.sim.values, {still: still, hand: hand, far: far, mark: x.changes || 0});
             x.simdrawn = key;
         }
         x.simout = x.sim.run.outputs(acc, x.record.sim.values, x.record.rate || x.record.speed);
@@ -1668,7 +1669,7 @@ export const createExhibits = (THREE, env) => {
         here.forEach((a) => {
             const button = document.createElement('button');
             button.type = 'button';
-            button.className = 'btn btn-sm btn-outline-light';
+            button.className = 'btn btn-sm btn-light';
             button.dataset.action = 'vrroom-exhibit-simaction';
             button.dataset.id = String(a.id);
             row.append(button);
@@ -1749,7 +1750,7 @@ export const createExhibits = (THREE, env) => {
                 p.choices.filter((c) => row.values.includes(c.value)).forEach((c) => {
                     const button = document.createElement('button');
                     button.type = 'button';
-                    button.className = 'btn btn-outline-light';
+                    button.className = 'btn btn-light';
                     button.dataset.region = 'vrroom-exhibit-simchoice';
                     button.dataset.action = 'vrroom-exhibit-simchoice';
                     button.dataset.index = String(i);

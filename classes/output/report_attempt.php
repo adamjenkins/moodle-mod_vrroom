@@ -154,7 +154,7 @@ class report_attempt implements renderable, templatable {
                 'badgeclass' => match ($status) {
                     evaluator::OBJECTIVE_COMPLETED => 'bg-success',
                     evaluator::OBJECTIVE_AVAILABLE => 'text-bg-info',
-                    default => 'bg-secondary',
+                    default => 'bg-secondary text-dark',
                 },
                 'required' => !empty($objective['required']),
                 'earned' => format_float((float)$objective['earned'], 2),
