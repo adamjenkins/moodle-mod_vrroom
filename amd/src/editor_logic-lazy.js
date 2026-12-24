@@ -30,7 +30,8 @@
 import Notification from 'core/notification';
 import {forgetQuestion, targets as dialogueTargets} from 'mod_vrroom/editor_dialogue-lazy';
 import Pending from 'core/pending';
-import {exhibitTargets} from 'mod_vrroom/editor_model-lazy';
+import {exhibitTargets, rideTargets} from 'mod_vrroom/editor_model-lazy';
+import {hasLine} from 'mod_vrroom/editor_lines-lazy';
 import Templates from 'core/templates';
 import {getStrings} from 'core/str';
 import {carryablesOf, lookablesOf, rolesOf, setTaskRoles} from 'mod_vrroom/editor_mechanics-lazy';
@@ -52,18 +53,18 @@ const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked',
 /** Rule actions, in menu order. */
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
     'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give', 'take', 'show_item',
-    'weather', 'turn'];
+    'weather', 'turn', 'ride'];
 
 /** The actions of a room's mechanics, edited with fields (mechanicsFields()) rather than one target. */
 const FIELD_ACTIONS = ['meter_add', 'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say',
-    'sound', 'give', 'take', 'show_item', 'weather', 'turn'];
+    'sound', 'give', 'take', 'show_item', 'weather', 'turn', 'ride'];
 
 /** The actions with one target and a field besides: how long somebody or something takes to come or go; who is moved. */
 const TARGET_FIELDS = ['show', 'hide', 'teleport'];
 
 // What a rule can do some seconds later (graph_validator::DELAYED): what a student sees, hears or is told.
 export const DELAYED = ['show', 'hide', 'give', 'take', 'teleport', 'play_media', 'open_question', 'say', 'sound', 'light',
-    'scale', 'turn', 'show_item'];
+    'scale', 'turn', 'ride', 'show_item'];
 
 /** @var {string[]} The task types and rule triggers the editor offers, for the tests. */
 export const TASK_TYPES = TYPES;
@@ -100,6 +101,7 @@ const FIELD_STRINGS = ['logicweather', 'logicfade', ...WEATHERS.map((w) => `weat
     'logiccolor', 'logicperson', 'logicstudent', 'logicwho', 'logicnotice', 'logictext', 'logicmedia', 'logicloop', 'logicanywhere',
     'logicanygoal',
     'mechanicscollectroom', 'logicitem', 'logictime', 'logicfrom', 'logicfromnone', 'logicfrompa', 'logicfor',
+    'logicrideat', 'logicrideleft', 'logicridestop', 'logicridestopn',
     'logicturnpart', 'logicturnclip', 'logicturnaxis', 'logicturnspeed', 'logicclipspeed',
     'logicfor_everyone', 'logicfor_roles', 'logicforrole', ...WALK_STRINGS];
 
@@ -467,7 +469,16 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
     const platesOf = (scene) => list(scene.props).filter((p) => isObject(p) && isObject(p.physics) && isObject(p.physics.plate))
         .map((p) => ({value: String(p.id), label: String(p.name || p.id)}));
     const talkablesOf = (scene) => interactablesOf(scene).concat(platesOf(scene), dialogueTargets(peopleOf(scene))
-        .map((t) => ({value: t.value, label: t.label})), exhibitTargetsOf(scene));
+        .map((t) => ({value: t.value, label: t.label})), exhibitTargetsOf(scene), rideTargets(scene, {
+        at: str.logicrideat.replace('{$a->thing}', '{thing}').replace('{$a->stop}', '{stop}'),
+        left: str.logicrideleft.replace('{$a->thing}', '{thing}').replace('{$a->stop}', '{stop}'), stop: str.logicridestopn}));
+    // The things that go along a line, and the stops of one.
+    const ridesOf = (scene) => interactablesOf({interactables: list(scene.interactables).filter(hasLine)});
+    const rideStops = (doc, id) => {
+        const ride = list(doc.scenes).flatMap((scene) => list(scene.interactables)).find((o) => hasLine(o) && String(o.id) === id);
+        return list(ride && ride.line.stops).map((stop, i) => ({value: String(stop.id),
+            label: stop.name || str.logicridestopn.replace('{$a}', String(i + 1))}));
+    };
     const hideablesOf = (scene) => interactablesOf(scene).concat(list(scene.props).filter(isObject)
         .map((p) => ({value: String(p.id), label: String(p.name || p.id)}))).concat(peopleOptionsOf(scene));
     // Where a move may lead: the student to any room's start point, a person to one of their own room, or to a zone there.
@@ -646,6 +657,14 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             }
             case 'turn':
                 return turnFields(f, v, num, doc);
+            case 'ride': {
+                const stops = rideStops(doc, v('object'));
+                const lost = !v('stop') || stops.some((stop) => stop.value === v('stop')) ? []
+                    : [{value: v('stop'), label: v('stop')}];
+                return [f('object', str.logicobject, {select: groups(doc, ridesOf, v('object') || null, false)}),
+                    f('stop', str.logicridestop, {select: [{label: '', options: lost.concat(stops)
+                        .map((stop) => ({...stop, selected: stop.value === v('stop')}))}], col: 'col-6 col-md-3'})];
+            }
             case 'show':
             case 'hide':
                 // Things come and go at once; people on foot, or over some seconds where they stand.
@@ -1377,6 +1396,10 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             // Somebody else is moved: to the first place that is one for them.
             node.target = firstOf(draft, (scene) => standsOf(scene, node.character));
         }
+        if (node.do === 'ride' && key === 'object') {
+            // Another ride has stops of its own.
+            node.stop = (rideStops(draft, raw)[0] || {value: ''}).value;
+        }
         if (node.do === 'turn' && key === 'clip') {
             // An animation instead of a part, or a part again: each has a speed of its own kind.
             if (node.clip) {
@@ -1540,6 +1563,10 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 return {object: firstOf(doc, lookablesOf), meter: meterid, color: '#ffa040'};
             case 'turn':
                 return {object: firstOf(doc, lookablesOf), speed: 30};
+            case 'ride': {
+                const object = firstOf(doc, ridesOf);
+                return {object: object, stop: (rideStops(doc, object)[0] || {value: ''}).value};
+            }
             case 'say':
                 return {text: ''};
             case 'weather':

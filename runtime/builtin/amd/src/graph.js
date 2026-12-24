@@ -106,7 +106,7 @@ const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked',
 const TIME_NAME_PATTERN = /^[a-z][a-z0-9_]{0,23}$/;
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
     'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give', 'take',
-    'weather', 'turn', 'show_item'];
+    'weather', 'turn', 'ride', 'show_item'];
 /** @var {RegExp} An item's id (conditions.php ITEM_PATTERN): a scene's items, give, take and the has condition. */
 const ITEM_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
 /**
@@ -158,7 +158,7 @@ export const MAX_FADE = 10;
 
 /** @var {string[]} The actions the page can keep back for some seconds (graph_validator::DELAYED). */
 export const DELAYED = ['show', 'hide', 'give', 'take', 'teleport', 'play_media', 'open_question', 'say', 'sound', 'light',
-    'scale', 'turn', 'show_item'];
+    'scale', 'turn', 'ride', 'show_item'];
 
 /** @var {number} Fastest a turn action turns a thing, in turns a minute: one bright mark never flickers. */
 export const MAX_TURN_SPEED = 120;
@@ -1496,6 +1496,8 @@ class Run {
         } else if (what === 'turn') {
             Object.assign(effect, {target: str(action.object), part: str(action.part), clip: str(action.clip),
                 axis: str(action.axis ?? 'z'), speed: num(action.speed, 0), ...secondsOf(action, 'over')});
+        } else if (what === 'ride') {
+            Object.assign(effect, {target: str(action.object), stop: str(action.stop)});
         } else if (what === 'say') {
             // Whom it is said to (to): another person of the room.
             Object.assign(effect, {target: str(action.character), text: str(action.text), from: str(action.from)},
@@ -3202,6 +3204,10 @@ const validatePresentationAction = (action, what, where, meters, errors) => {
         validateLook(action, what, where, meters, errors);
     } else if (what === 'turn') {
         validateTurn(action, where, errors);
+    } else if (what === 'ride') {
+        // A ride along a line sent to one of its stops (lineride.js).
+        ['object', 'stop'].filter((key) => !isId(action[key])).forEach((key) =>
+            errors.push({key: 'graphcheck_notid', a: `${where}.${key}`}));
     } else if (what === 'say') {
         validateSay(action, where, errors);
     } else if (what === 'weather') {

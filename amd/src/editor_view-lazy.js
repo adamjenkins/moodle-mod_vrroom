@@ -51,6 +51,7 @@ import {findAsset} from 'mod_vrroom/editor_assets-lazy';
 import {displayName, propLabel} from 'mod_vrroom/editor_inspector-lazy';
 import {boundsOf, keepInside, moveStation} from 'mod_vrroom/editor_layout-lazy';
 import {EYE, directionToAngles, isPhotoScene, placementOf, setPlacement} from 'mod_vrroom/editor_photo-lazy';
+import {createLinesLayer} from 'mod_vrroom/editor_lines-lazy';
 import {createPeopleLayer, personOfHit} from 'mod_vrroom/editor_people-lazy';
 import {createNavigator} from 'mod_vrroom/editor_navigate-lazy';
 import {canPaintAt, init as initPaint, layOn, rotationOn} from 'mod_vrroom/editor_paint-lazy';
@@ -298,7 +299,11 @@ export const init = (stage, model, context) => {
         }).catch((e) => Log.debug(e));
     }});
     scene3.add(people.group);
+    // The ways of its rides along a line.
+    const ways = createLinesLayer(THREE);
+    scene3.add(ways.group);
     const syncPeople = (scene) => {
+        ways.sync(scene && !isPhotoScene(scene) ? scene : null);
         const env = scene && scene.environment;
         const def = env && env.type === 'pack' ? (context.presets || {})[`${env.pack}/${env.room}`] : null;
         const spots = (def && Array.isArray(def.spots) ? def.spots : []).concat((scene && Array.isArray(scene.roleplaces)
@@ -2170,6 +2175,7 @@ export const init = (stage, model, context) => {
             endPick(undefined);
             painter.destroy();
             people.dispose();
+            ways.dispose();
             unsubscribers.forEach((u) => u());
             renderer.setAnimationLoop(null);
             timer.dispose();

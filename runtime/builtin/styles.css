@@ -3073,6 +3073,7 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
     transition: opacity 0.4s;
 }
 
+.vrroom-carried .vrroom-inside-vignette,
 .vrroom-inside-vignette.vrroom-inside-moving {
     opacity: 0.6;
 }

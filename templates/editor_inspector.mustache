@@ -62,6 +62,14 @@
     {{#fields}}
     {{#isheading}}
     <h4 class="h6 mt-3 mb-2 border-top pt-2">{{label}}</h4>
+    {{#buttons.0}}
+    <div class="d-flex flex-wrap gap-1 mb-2">
+        {{#buttons}}
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-action="vrroom-insp-line" data-name="{{name}}"{{#pick}} data-pick="1"{{/pick}}
+                aria-label="{{title}}">{{label}}</button>
+        {{/buttons}}
+    </div>
+    {{/buttons.0}}
     {{/isheading}}
     {{^isheading}}
     <div class="mb-2">

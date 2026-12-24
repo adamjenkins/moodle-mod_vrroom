@@ -23,6 +23,8 @@ use mod_vrroom\local\scene\environment_registry;
 use mod_vrroom\local\scene\room_characters;
 use mod_vrroom\local\scene\room_houserules;
 use mod_vrroom\local\scene\room_labels;
+use mod_vrroom\local\scene\room_lines;
+use mod_vrroom\local\scene\scene_validator;
 
 /**
  * The story checker: finds the dead ends of an activity's story before a student does (dev-docs mavr
@@ -50,7 +52,7 @@ final class checker {
     private const AI_EFFORT = 'effort';
 
     /** @var string The checker's version: a change of what it reports changes this (cached results are keyed by it). */
-    const VERSION = '2026122403';
+    const VERSION = '2026122404';
 
     /** @var int Most story states walked before the checker stops and says so. */
     const MAX_STATES = 20000;
@@ -79,6 +81,10 @@ final class checker {
     private array $characters = [];
     /** @var array[] Things (interactables) by id: [scene, position, name, kind, target]. */
     private array $things = [];
+    /** @var array[] Rides along a line by id: [scene, line, name, bounds (where one can walk, or null)]. */
+    private array $rides = [];
+    /** @var array[] What is wrong with the things one steers oneself: [id, name, keys]. */
+    private array $steered = [];
     /** @var array[] Endings by id ('<charid>-<End>'): [character, end]. */
     private array $endings = [];
     /** @var array[] What replies count as, by id ('<charid>-<name>'): [character, counts]. */
@@ -149,6 +155,7 @@ final class checker {
         $checker->check_labels();
         $checker->check_endings();
         $checker->check_weathers($scenes);
+        $checker->check_rides();
         $checker->check_groups();
         $checker->check_tours();
         $checker->check_hidden_tasks();
@@ -298,6 +305,14 @@ final class checker {
                         // A set of carried things counts each piece; a thing too heavy for one takes needs people.
                         'pieces' => max(1, (int)($thing['physics']['set']['count'] ?? 1)),
                         'needs' => is_int($thing['physics']['needs'] ?? null) ? $thing['physics']['needs'] : 1];
+                    $this->read_ride($index, $thing, $scene['environment'] ?? null);
+                }
+            }
+            foreach (array_merge(self::listof($scene['interactables'] ?? []), self::listof($scene['props'] ?? [])) as $thing) {
+                $physics = is_array($thing) && is_array($thing['physics'] ?? null) ? $thing['physics'] : [];
+                if ($wrong = room_lines::steered_faults($physics)) {
+                    $id = self::text($thing['id'] ?? '');
+                    $this->steered[] = ['id' => $id, 'name' => self::text($thing['name'] ?? $id), 'keys' => $wrong];
                 }
             }
             foreach (room_houserules::of($scene) as $rule) {
@@ -549,7 +564,91 @@ final class checker {
         }
     }
 
+    /**
+     * Read a ride along a line. Arriving at a stop, and setting off from it, are steps of their own where a task or rule waits
+     * for them (else they would only add orders to walk), unless nothing ever sends the ride.
+     *
+     * @param int $index The room's index.
+     * @param array $thing The thing.
+     * @param mixed $environment The room's surroundings.
+     */
+    private function read_ride(int $index, array $thing, $environment): void {
+        $ids = room_lines::event_ids($thing);
+        if (!$ids) {
+            return;
+        }
+        $id = $thing['id'];
+        $this->rides[$id] = ['scene' => $index, 'line' => $thing['line'], 'name' => $this->things[$id]['name'],
+            'bounds' => scene_validator::walkable_bounds($environment)];
+        $sent = $this->sent_to($id);
+        $asked = json_encode([$this->objectives, $this->rules]);
+        foreach ($thing['line']['stops'] as $i => $stop) {
+            foreach (['at', 'left'] as $j => $what) {
+                $event = $ids[2 * $i + $j] ?? '';
+                $goes = ($thing['line']['starts'] ?? 'on') !== 'rule'
+                    || ($what === 'at' ? in_array($stop['id'], $sent, true) : $sent);
+                if ($goes && str_contains($asked, json_encode($event))) {
+                    $name = get_string('logicride' . $what, 'mod_vrroom', ['thing' => $this->rides[$id]['name'],
+                        'stop' => self::text(($stop['name'] ?? '') ?: $stop['id'])]);
+                    $this->things[$event] = ['ride' => $id, 'name' => $name, 'kind' => 'linestop'] + $this->things[$id];
+                }
+            }
+        }
+    }
+
+    /**
+     * The stops the rules send a ride to.
+     *
+     * @param string $id The thing's id.
+     * @return string[] stop ids
+     */
+    private function sent_to(string $id): array {
+        $stops = [];
+        foreach ($this->rules as $rule) {
+            foreach (self::listof($rule['actions'] ?? []) as $action) {
+                if (is_array($action) && ($action['do'] ?? '') === 'ride' && ($action['object'] ?? '') === $id) {
+                    $stops[] = (string)($action['stop'] ?? '');
+                }
+            }
+        }
+        return $stops;
+    }
+
     // The checks that need no walk.
+
+    /**
+     * Rides along a line: a stop where one would get off outside the room, one with no barrier while the ride is away, and a ride
+     * that waits for a rule no rule sends. And what is wrong with the things one steers oneself.
+     */
+    private function check_rides(): void {
+        foreach ($this->steered as $thing) {
+            $this->problem(
+                'ride_limits',
+                'warning',
+                ['ride' => $thing['name'], 'keys' => implode(', ', $thing['keys'])],
+                [['thing', $thing['id']]]
+            );
+        }
+        foreach ($this->rides as $id => $ride) {
+            foreach ($ride['line']['stops'] as $stop) {
+                $a = ['ride' => $ride['name'], 'stop' => self::text(($stop['name'] ?? '') ?: $stop['id'])];
+                $off = self::vector($stop['off'] ?? null) ? $stop['off'] : ($ride['line']['points'][$stop['at'] ?? 0] ?? null);
+                $bounds = $ride['bounds'];
+                if (
+                    $bounds !== null && $off !== null
+                        && array_filter([0, 2], fn($i) => $off[$i] < $bounds['min'][$i] || $off[$i] > $bounds['max'][$i])
+                ) {
+                    $this->problem('ride_outside', 'warning', $a, [['thing', $id]]);
+                }
+                if (empty($stop['gate'])) {
+                    $this->problem('ride_open', 'notice', $a, [['thing', $id]]);
+                }
+            }
+            if (($ride['line']['starts'] ?? 'on') === 'rule' && !$this->sent_to((string)$id)) {
+                $this->problem('ride_unsent', 'warning', ['ride' => $ride['name']], [['thing', $id]]);
+            }
+        }
+    }
 
     /**
      * Places: a zone lying wholly inside another house rule's zone (its way back out is that zone), and a start
@@ -1087,7 +1186,7 @@ final class checker {
             }
         }
         foreach ($this->things as $id => $thing) {
-            if (empty($state['hidden'][$id]) && $this->reachable($thing['scene'], $thing['position'], $closed)) {
+            if (empty($state['hidden'][$thing['ride'] ?? $id]) && $this->reachable($thing['scene'], $thing['position'], $closed)) {
                 $made[] = 'u:' . $id;
             }
         }

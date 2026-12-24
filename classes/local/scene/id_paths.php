@@ -131,6 +131,8 @@ final class id_paths {
             // An exhibit's goals: what must have happened first (the ending of a person's talk), and who says the hint.
             ['interactables[].goals[].asked', 'object'],
             ['interactables[].goals[].hint.by', 'character'],
+            // What stands at a stop of a ride along a line while the ride is away.
+            ['interactables[].line.stops[].gate', 'object'],
             // What an exhibit sets going.
             ['interactables[].drives[].object', 'object'],
             ['interactables[].physics.plate.opens[]', 'object'],

@@ -90,6 +90,7 @@ import {createCreatures} from 'vrroomruntime_builtin/creatures';
 import {createPhysics} from 'vrroomruntime_builtin/physics';
 import {createCarry} from 'vrroomruntime_builtin/carry';
 import {createRide} from 'vrroomruntime_builtin/ride';
+import {createLineRides} from 'vrroomruntime_builtin/lineride';
 import {createDeliveries} from 'vrroomruntime_builtin/deliveries';
 import {keepClear} from 'vrroomruntime_builtin/hudlayout';
 import {createWorkview} from 'vrroomruntime_builtin/workview';
@@ -1223,6 +1224,11 @@ const run = (p) => { // eslint-disable-line complexity
         const local = current.handle.root.worldToLocal(hit.point.clone());
         return [local.x, local.y, local.z];
     };
+    // A click on a ride along a line, or on its gate (lineride.js, which has its own reach).
+    const lineAt = (ndc) => {
+        const found = !isPanorama() && meets(ndc, Infinity);
+        return !!found && !!found.item && linerides.click(found.item.id);
+    };
     // What a click meets that does something, {item, object (its group), distance (m)}, or null.
     const meets = (ndc, far) => {
         camera.updateMatrixWorld(true);
@@ -1591,6 +1597,17 @@ const run = (p) => { // eslint-disable-line complexity
 
     // The carried pieces used up now (deliveries.js, made with the physics further on).
     let usedUpPieces = () => [];
+    // The gates open now (lineride.js, made further on).
+    let openGates = () => [];
+    // Whether a thing is under way along its line: nobody's wall then.
+    let isUnderWay = () => false;
+    // What is not there now: what the rules hide, with the pieces they used up (a set's first piece is the scene's own prop, which
+    // this would show), and the gate of a stop whose ride is there.
+    const showHidden = () => {
+        current.handle.setHidden(new Set([...session.getState().hidden, ...usedUpPieces(), ...openGates()]));
+        // Ways looked for meanwhile still had what has just gone (a door that opens).
+        obstacleversion++;
+    };
     // Hidden objects and locked hotspots follow the state.
     const applyState = (effects = []) => {
         obstacleversion++;
@@ -1599,10 +1616,7 @@ const run = (p) => { // eslint-disable-line complexity
             && (effect.do === 'show' || effect.do === 'hide')).map((effect) => [effect.target, effect.over])),
             new Set(effects.filter((effect) => effect.do === 'teleport' && effect.character).map((effect) => effect.character)),
             waysOf(effects));
-        // With the pieces the room's rules used up: a set's first piece is the scene's own prop, which this would show.
-        current.handle.setHidden(new Set([...session.getState().hidden, ...usedUpPieces()]));
-        // Ways looked for meanwhile still had what has just gone (a door that opens).
-        obstacleversion++;
+        showHidden();
         current.handle.setLocked((item) => item.kind === 'hotspot' && !!item.zone && session.isZoneLocked(item.zone));
         if (typeof current.handle.setStates === 'function') {
             // Stations that have just turned done get their done moment (the card; sparks in scenebuilder).
@@ -2069,7 +2083,7 @@ const run = (p) => { // eslint-disable-line complexity
             }
         });
         handle.items.forEach((record) => {
-            if (record.kind === 'model' && !moves(record.item)) {
+            if (record.kind === 'model' && !moves(record.item) && !(record.item.line && isUnderWay(record.item.id))) {
                 add(record.group);
             }
         });
@@ -2392,7 +2406,7 @@ const run = (p) => { // eslint-disable-line complexity
     const approach = (item) => {
         const station = stationOfItem(item);
         const record = station ? current.handle.items.get(station.id) : null;
-        if (!station || !record || !record.sphere || isPanorama() || xrmode || tourride.riding()
+        if (!station || !record || !record.sphere || isPanorama() || xrmode || carriedAlong()
                 || controls.getMovement() !== 'walk') {
             activate(item);
             return;
@@ -2556,7 +2570,7 @@ const run = (p) => { // eslint-disable-line complexity
         want: () => controls.takeWanted(),
         open: isOpenBetween,
         blocked: () => {
-            return !!switching || !!asking || !!fade || !!followed || ledwalk || tourride.riding() || seats.current() > 0
+            return !!switching || !!asking || !!fade || !!followed || ledwalk || carriedAlong() || seats.current() > 0
                 || cutscene.playing() || panels.isOpen() || !!(xrmode && xrpanels && xrpanels.isOpen() && !xrpanels.isMessage())
                 || !!document.querySelector('.modal.show');
         },
@@ -2605,7 +2619,8 @@ const run = (p) => { // eslint-disable-line complexity
     const controls = attach(camera, canvas, {
         obstacles: walkMeshes,
         // X, Backspace, P, V, the turn and hold keys carry things (carry.js); only on the canvas, never in a field.
-        onKey: (e) => letGoHelp(e) || ride.key(e) || carry.key(e) || (!!pointer && pointer.key(e))
+        onKey: (e) => letGoHelp(e) || ride.key(e) || (e.code === 'KeyX' && !e.repeat && linerides.getOff()) || carry.key(e)
+            || (!!pointer && pointer.key(e))
             || (!!inventory && inventory.key(e)),
         // While a thing is held: a right-button or Shift drag turns it, the wheel holds it nearer or further.
         holding: () => carry.holdingInView(),
@@ -2648,15 +2663,15 @@ const run = (p) => { // eslint-disable-line complexity
             characters.stay();
             // Getting on or off a thing ridden (ride.js), then picking up, putting down (physics): before the room's
             // things, so a carried thing goes where clicked.
-            if ((!tourride.riding() && ride.click(ndc)) || carry.click(ndc)) {
+            if ((!carriedAlong() && ride.click(ndc)) || carry.click(ndc)) {
                 return true;
             }
             // A poke on another person's seated avatar comes before the characters (who talk first: characters.js).
             if ((hands && hands.click(ndc)) || slides.click(ndc) || screens.click(ndc) || exhibits.click(ndc)
-                    || (poke && poke.click(ndc)) || characters.click(ndc)) {
+                    || (poke && poke.click(ndc)) || characters.click(ndc) || lineAt(ndc)) {
                 return true;
             }
-            const pad = tourride.riding() ? null : pickPad(ndc);
+            const pad = carriedAlong() ? null : pickPad(ndc);
             if (pad) {
                 usePad(pad);
                 return true;
@@ -2667,7 +2682,7 @@ const run = (p) => { // eslint-disable-line complexity
                 return true;
             }
             // A seat (after the room's things, so a station next to a chair stays the station).
-            if (!tourride.riding() && seats.click(ndc)) {
+            if (!carriedAlong() && seats.click(ndc)) {
                 return true;
             }
             // Nothing there: a small thing a finger has just missed.
@@ -2689,10 +2704,12 @@ const run = (p) => { // eslint-disable-line complexity
                 return;
             }
             if (item) {
-                activate(item);
+                if (!linerides.click(item.id)) {
+                    activate(item);
+                }
                 return;
             }
-            if (characters.activate() || seats.click(middle)) {
+            if (characters.activate() || (!carriedAlong() && seats.click(middle)) || linerides.enter()) {
                 return;
             }
             // Enter inside a station's zone counts as its visit.
@@ -2717,7 +2734,7 @@ const run = (p) => { // eslint-disable-line complexity
     ['walkToGoal', 'walkToView'].forEach((name) => {
         const walkBy = controls[name];
         controls[name] = (...how) => {
-            if (tourride.riding()) {
+            if (carriedAlong()) {
                 // Carried by a guide: what is clicked opens where one is.
                 return false;
             }
@@ -3364,6 +3381,8 @@ const run = (p) => { // eslint-disable-line complexity
                 showLocked();
             }
         }});
+    // Carried by a guide or by a ride along a line: no walking, no seats, no pads meanwhile.
+    const carriedAlong = () => tourride.riding() || !!linerides.riding();
     const tourwords = {bar: '', stop: '', pause: '', goon: '', follow: '', leave: '', next: '', end: '', answers: '', owes: '',
         answer: '', close: ''};
     getStrings([['tourbar'], ['tourstop', {n: '{n}', of: '{of}'}], ['tourpause'], ['tourgoon'], ['personfollow', '{name}'],
@@ -3488,7 +3507,7 @@ const run = (p) => { // eslint-disable-line complexity
         floorAt: (x, z, y) => controls.floorAt(x, z, y),
         live: () => !!p.live && p.live.isJoined(),
         // A click on someone far off walks up to them first.
-        walkTo: (goal, face) => !xrmode && !isPanorama() && !tourride.riding() && !cutscene.playing()
+        walkTo: (goal, face) => !xrmode && !isPanorama() && !carriedAlong() && !cutscene.playing()
             && controls.getMovement() === 'walk' && controls.walkToGoal(goal, {face: face, nojump: true}),
         walking: () => controls.isWalking(),
         turning: () => controls.isTurning(),
@@ -3500,8 +3519,8 @@ const run = (p) => { // eslint-disable-line complexity
             const thing = meets(ndc, Infinity);
             return goesBefore(THREE, camera.getWorldPosition(new THREE.Vector3()), {along: along, at: at}, {
                 thing: thing && thing.item ? thing : null,
-                pad: tourride.riding() ? null : meetsPad(ndc),
-                seat: tourride.riding() ? null : seats.meets(ndc),
+                pad: carriedAlong() ? null : meetsPad(ndc),
+                seat: carriedAlong() ? null : seats.meets(ndc),
             });
         },
         // Whether their last line is still to be read in a notice, or their voice still to be heard.
@@ -4412,6 +4431,38 @@ const run = (p) => { // eslint-disable-line complexity
     carry.bindBar(region(root, 'vrroom-carrybar'));
     // The Get off button while riding: on a screen the thing ridden is under the view, beyond a click.
     ride.bindBar(region(root, 'vrroom-ridebar'));
+    // Rides along a line (an item's line; lineride.js): a boat, a whale, a lift.
+    const ridebar = region(root, 'vrroom-ridebar');
+    ridebar.addEventListener('click', (e) => {
+        if (e.target && typeof e.target.closest === 'function' && e.target.closest('[data-ride="off"]')) {
+            linerides.getOff();
+            canvas.focus({preventScroll: true});
+        }
+    }, {signal: pagelisteners.signal});
+    const linerides = createLineRides(THREE, {
+        controls: controls,
+        items: () => (isPanorama() || !Array.isArray(current.doc.interactables) ? [] : current.doc.interactables),
+        objectOf: (id) => current.handle.objectOf(id),
+        isThere: (id) => !session.getState().hidden.has(id),
+        record: (id) => session.record('interacted', 'object', id, sceneid()),
+        locked: (id) => showLocked(id),
+        now: () => performance.now(),
+        clock: () => Date.now() / 1000,
+        reduced: () => reducedMotion(),
+        isWorn: () => !!xrmode,
+        fade: (move) => {
+            if (fade) {
+                return false;
+            }
+            fadeAround(move);
+            return true;
+        },
+        changed: () => showHidden(),
+        carried: (on) => stage.classList.toggle('vrroom-carried', on),
+        bar: (on) => ridebar.classList.toggle('d-none', !on),
+    });
+    openGates = () => linerides.gates();
+    isUnderWay = (id) => linerides.moves(id);
     // Frames this slow in a row make a driving browser give up driving (its things would crawl for everyone).
     // Whether this browser's frames are too slow to drive a shared room well (live/driver, with hysteresis).
     const slowmeter = createSlowMeter();
@@ -4423,6 +4474,7 @@ const run = (p) => { // eslint-disable-line complexity
      */
     const leaveWorld = () => {
         worldsync.leaveRoom();
+        linerides.leave();
         ride.reset();
         carry.reset();
         if (myhelp) {
@@ -4440,6 +4492,7 @@ const run = (p) => { // eslint-disable-line complexity
         ride.reset();
         carry.reset();
         worldsync.enterRoom();
+        linerides.load();
         physics.load(handle, current.doc).then((on) => {
             if (stopped || handle !== current.handle) {
                 return false;
@@ -4745,6 +4798,9 @@ const run = (p) => { // eslint-disable-line complexity
             return false;
         }
         if (found.kind === 'interactable') {
+            if (xrmode === 'vr' && linerides.click(found.id)) {
+                return true;
+            }
             activate(findItem(found.id));
         } else if (found.kind === 'zone' && xrmode === 'ar') {
             tapZone(found.id);
@@ -5348,6 +5404,8 @@ const run = (p) => { // eslint-disable-line complexity
             looks.apply(effect, true);
         } else if (effect.do === 'turn') {
             turning.apply(effect, true);
+        } else if (effect.do === 'ride') {
+            linerides.send(effect.target, effect.stop);
         } else if (effect.do === 'show_item' && inventory) {
             notes.show(effect.target);
         }
@@ -5773,6 +5831,7 @@ const run = (p) => { // eslint-disable-line complexity
         slides.update(dt);
         exhibits.update();
         followStep();
+        linerides.update();
         seats.update(dt);
         if (work) {
             work.update(performance.now());
@@ -5854,7 +5913,8 @@ const run = (p) => { // eslint-disable-line complexity
         const goal = due ? scenes.find((s) => spawnsOf(s).some((sp) => sp.id === due)) : null;
         const spot = goal ? spawnsOf(goal).find((sp) => sp.id === due) : null;
         return goal ? {scene: goal.id, position: spot.position.map(Number), yaw: Number(spot.yaw) || 0, key: layoutKey(goal)}
-            : {scene: sceneid(), position: controls.getPosition(), yaw: controls.getYaw(), key: layoutKey(current.doc)};
+            : {scene: sceneid(), position: linerides.stands() || controls.getPosition(),
+                yaw: controls.getYaw(), key: layoutKey(current.doc)};
     };
     // A place an exhibit's follow view carried the visitor to is not a place to come back to.
     // This view stops: where the visitor stands is remembered for the next one (not a place in a headset's own room).
@@ -6300,6 +6360,7 @@ const run = (p) => { // eslint-disable-line complexity
             // The carry bar's listener (the bar outlives this run), and the physics for good (a load still waiting for
             // the engine builds nothing).
             ride.dispose();
+            linerides.dispose();
             carry.dispose();
             physics.close();
             timer.dispose();

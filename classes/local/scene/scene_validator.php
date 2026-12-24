@@ -445,6 +445,13 @@ final class scene_validator {
                 $itemids[$item['id']] = true;
             }
         }
+        // What can stand at a stop of a ride: a thing or a prop of the room.
+        $gates = $itemids;
+        foreach (is_array($props) ? $props : [] as $prop) {
+            if (is_array($prop) && self::is_id($prop['id'] ?? null)) {
+                $gates[$prop['id']] = true;
+            }
+        }
         foreach ($items as $i => $item) {
             $where = "interactables[{$i}]";
             if (!is_array($item)) {
@@ -505,6 +512,13 @@ final class scene_validator {
                     );
                 } else {
                     $physical[] = [$item['physics'], "{$where}.physics", $item['position'] ?? null];
+                }
+            }
+            if (array_key_exists('line', $item)) {
+                if ($kind !== 'model' || $panorama || isset($item['physics'])) {
+                    $errors[] = get_string('scenecheck_line_only', 'mod_vrroom', $where);
+                } else {
+                    room_lines::validate($item['line'], "{$where}.line", (string)($item['id'] ?? ''), $gates, $errors);
                 }
             }
             switch ($kind) {

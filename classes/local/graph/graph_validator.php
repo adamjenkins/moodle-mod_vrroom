@@ -64,7 +64,7 @@ final class graph_validator {
     /** @var string[] Rule action kinds. */
     public const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add',
         'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give',
-        'take', 'weather', 'turn', 'show_item'];
+        'take', 'weather', 'turn', 'ride', 'show_item'];
 
     /** @var string[] What a weather action may turn the room's weather to: clear, or a weather of contract C5. */
     public const WEATHER_TO = ['clear', 'rain', 'snow', 'autumn', 'winter', 'spring', 'summer'];
@@ -95,7 +95,7 @@ final class graph_validator {
 
     /** @var string[] The actions the page can keep back for some seconds: what a student sees, hears or is told. */
     public const DELAYED = ['show', 'hide', 'give', 'take', 'teleport', 'play_media', 'open_question', 'say', 'sound', 'light',
-        'scale', 'turn', 'show_item'];
+        'scale', 'turn', 'ride', 'show_item'];
 
     /** @var int Fastest a turn action turns a thing, in turns a minute: one bright mark never flickers. */
     public const MAX_TURN_SPEED = 120;
@@ -1321,6 +1321,14 @@ final class graph_validator {
                 break;
             case 'turn':
                 self::validate_turn($action, $where, $errors);
+                break;
+            case 'ride':
+                // A ride along a line sent to one of its stops (room_lines); which it has is checked with its scenes.
+                foreach (['object', 'stop'] as $key) {
+                    if (!self::is_id($action[$key] ?? null)) {
+                        $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.{$key}");
+                    }
+                }
                 break;
             case 'say':
                 if (array_key_exists('character', $action) && !self::is_id($action['character'])) {

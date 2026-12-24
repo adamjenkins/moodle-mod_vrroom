@@ -156,6 +156,37 @@
           "speed": 4
         }
       ]
+    },
+    {
+      "id": "boat",
+      "kind": "model",
+      "file": "assets:7",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "line": {
+        "points": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            5,
+            0,
+            0
+          ]
+        ],
+        "stops": [
+          {
+            "id": "pier",
+            "at": 0,
+            "gate": "gate"
+          }
+        ]
+      }
     }
   ],
   "characters": [

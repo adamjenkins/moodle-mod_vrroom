@@ -2267,6 +2267,10 @@ final class evaluator {
                     'target' => self::str($action['object'] ?? ''), 'meter' => self::str($action['meter'] ?? ''),
                     'color' => strtolower(self::str($action['color'] ?? graph_validator::DEFAULT_LIGHT_COLOR))];
                 break;
+            case 'ride':
+                $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do,
+                    'target' => self::str($action['object'] ?? ''), 'stop' => self::str($action['stop'] ?? '')];
+                break;
             case 'turn':
                 $effect = ['event' => $i, 'rule' => $ruleid, 'do' => $do,
                     'target' => self::str($action['object'] ?? ''), 'part' => self::str($action['part'] ?? ''),

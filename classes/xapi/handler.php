@@ -458,6 +458,10 @@ class handler extends \core_xapi\handler {
                         if (isset($item['id'])) {
                             $entry['objects'][(string)$item['id']] = true;
                         }
+                        // A ride along a line: <id>-at-<stop> and <id>-left-<stop>, with this student on it.
+                        foreach (is_array($item) ? \mod_vrroom\local\scene\room_lines::event_ids($item) : [] as $eventid) {
+                            $entry['objects'][$eventid] = true;
+                        }
                         // An exhibit: <id>-part-<node> for a part looked at, <id>-marker-<id> for a moment reached,
                         // <id>-goal-<id> for a goal set for it in this room.
                         if (($item['kind'] ?? '') === 'exhibit' && isset($item['id'])) {

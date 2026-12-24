@@ -43,12 +43,12 @@ const between = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 /**
  * The course of a line.
  *
- * @param {Object} line {points: [[x, y, z], ...], stops: [{at: which point, name, off}], speed, speeds: [m/s or null for
+ * @param {Object} line {points: [[x, y, z], ...], stops: [{id, at: which point, name, off, gate}], speed, speeds: [m/s or null for
  *     each point], goes: 'back' | 'round' | 'once'}
  * @param {number} [most] The fastest it may go (m/s): a headset's.
- * @returns {Object} {stops: [{metres, at, name, off}] in order, legs(from, to) → seconds, place(from, to, seconds)
- *     → {at: [x, y, z], ahead: [x, y, z] (a unit vector along the way), done}, next(stop, way) → {to, way} or null, round, period(), when(seconds) →
- *     {stop} or {from, to, seconds}}
+ * @returns {Object} {stops: [{metres, at, id, name, off, gate}] in order, legs(from, to) → seconds, place(from, to, seconds)
+ *     → {at: [x, y, z], ahead: [x, y, z] (a unit vector along the way), done}, next(stop, way) → {to, way} or null, round,
+ *     period(), when(seconds) → {stop} or {from, to, seconds}}
  */
 export const createCourse = (line, most = Infinity) => {
     const round = line.goes === 'round';
@@ -61,7 +61,8 @@ export const createCourse = (line, most = Infinity) => {
     // The ends of a line are stops, and a loop's first point is.
     const all = (round ? [0] : [0, last]).filter((at) => !named.some((stop) => stop.at === at)).map((at) => ({at: at}))
         .concat(named).sort((a, b) => a.at - b.at);
-    const stops = all.map((stop) => ({metres: marks[stop.at], at: points[stop.at], name: stop.name || '', off: stop.off || null}));
+    const stops = all.map((stop) => ({metres: marks[stop.at], at: points[stop.at], id: stop.id || '',
+        name: stop.name || '', off: stop.off || null, gate: stop.gate || ''}));
     const wrap = (m) => (round ? ((m % length) + length) % length : Math.max(0, Math.min(length, m)));
 
     const straight = (metres) => {

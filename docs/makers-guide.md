@@ -588,6 +588,32 @@ activity's world, much as a Moodle course backup holds a course:
 - `graph.json`: the activity's tasks and rules.
 - `files/` and `exhibits/`: the models, pictures, sounds, 360° photos and exhibits the rooms use.
 
+**A ride along a line** (a boat, a cart, a whale, a lift) is a thing of the scene: `"kind": "model"` with a `line`. It carries
+one visitor from stop to stop; one gets on and off at the stops only. In the room editor it is "Carries visitors along a line".
+
+```json
+{"id": "boat", "kind": "model", "file": "assets:7", "position": [0, 0, 0],
+ "line": {"points": [[0, 0, 0], [4, 0.4, -10], [6, 0.2, -30]],
+          "stops": [{"id": "pier", "at": 0, "name": "Pier", "off": [0, 0, 2], "gate": "pier-bar"},
+                    {"id": "island", "at": 2, "name": "Island", "off": [8, 0.2, -31], "gate": "island-bar"}],
+          "speed": 2, "goes": "back", "starts": "on", "seat": [0, 1.2, 0], "faces": true}}
+```
+
+| Key | What it is |
+|---|---|
+| `points` | 2 to 64 places in the room, in metres. The thing starts at the first one, whatever its `position` says |
+| `stops` | At most 12: `id` (at most 20 letters a-z, digits and dashes), `at` (which point, from 0), `name`, `off` (where one stands after getting off), `gate`. The ends of a line, and the start of a loop, are stops even when none is written there, but then no task can name them |
+| `gate` | A thing or prop of the room that is there while the ride is away and gone while it stands at the stop: a barrier, so that nobody walks into the water. The room editor makes one with each stop |
+| `speed`, `speeds` | 0.1 to 5 metres a second; `speeds` has one for each point (`null`: as `speed`). In a headset, and by a timetable, never more than 2 |
+| `goes` | `back` (there and back), `round` (a loop) or `once` |
+| `starts` | `on` (when somebody gets on), `rule` (the action `ride` with `object` and `stop`) or `always` (by a timetable, 5 seconds at each stop; not with `once`) |
+| `seat` | The rider's eyes, from the thing's place |
+| `faces` | `false`: it keeps its own facing, as a lift does |
+
+Tasks and rules name a stop as `<thing>-at-<stop>` (arrived there, riding) and `<thing>-left-<stop>` (set off from there,
+riding): an `interact` task with the target `boat-at-island` is "Take the boat to the island". A thing with a `line` has no
+`physics`.
+
 **Make one** from an activity built in the room editor, on the command line of the Moodle server:
 `php mod/vrroom/cli/export_room_package.php --world --cmid=<the activity's course module id>`.
 

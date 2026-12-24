@@ -30,7 +30,7 @@
  */
 
 import {forgetPlaces, targets} from 'mod_vrroom/editor_dialogue-lazy';
-import {isExhibitUntouched, isPlaceUntouched} from 'mod_vrroom/editor_model-lazy';
+import {isExhibitUntouched, isPlaceUntouched, rideTargets} from 'mod_vrroom/editor_model-lazy';
 
 /**
  * How far (metres) start points and zone centres stay inside the bounds: the 3D room's own
@@ -976,7 +976,11 @@ export const fitToEnvironment = (scene, oldbounds, start, options = {}) => {
  */
 export const graphReferences = (doc, ids, sceneids = new Set()) => {
     const graph = doc && doc.graph && typeof doc.graph === 'object' ? doc.graph : {};
-    const has = (value) => value !== null && value !== undefined && ids.has(String(value));
+    // A ride along a line goes with its stops, which tasks and rules name by ids of their own.
+    const stops = list(doc && doc.scenes).filter(Boolean).flatMap((scene) => rideTargets({interactables: list(scene.interactables)
+        .filter((item) => item && ids.has(String(item.id)))}, {at: '', left: '', stop: ''}));
+    const all = new Set([...ids, ...stops.map((stop) => stop.value)]);
+    const has = (value) => value !== null && value !== undefined && all.has(String(value));
     const found = [];
     list(graph.objectives).forEach((o, index) => {
         if (!o || typeof o !== 'object') {
@@ -997,7 +1001,7 @@ export const graphReferences = (doc, ids, sceneids = new Set()) => {
         const trigger = on.on === 'event' && on.id !== null && on.id !== undefined
             && (on.type === 'scene' ? sceneids.has(String(on.id)) : has(on.id));
         const acts = list(rule.actions).some((a) => a && ((TARGETACTIONS.includes(a.do) && has(a.target))
-            || (a.do === 'teleport' && has(a.character))));
+            || (a.do === 'teleport' && has(a.character)) || (a.do === 'ride' && has(a.object))));
         if (trigger || acts) {
             found.push({type: 'rule', index: index, title: ''});
         }

@@ -1727,6 +1727,8 @@ const start = (root, api, response, strings) => {
                 return index < 0 ? name : spawnLabel({name: '', number: index + 1});
             })).then((labels) => noteString('editorkeptinside', nameList(labels))).catch(Notification.exception);
         },
+        // Where the teacher clicks in the room next: [x, y, z]; null: nowhere, undefined: another pick took over.
+        pickPoint: () => (view ? view.pickPoint() : Promise.resolve(null)),
         loadWalk: (url) => (view ? view.loadWalk(url) : Promise.resolve(null)),
         photoBlocked: (names) => noteString('editorphotoexhibits', nameList(names)),
         environmentFitted: ({start, moved, restored = []}) => {

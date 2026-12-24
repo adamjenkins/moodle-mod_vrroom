@@ -28,6 +28,7 @@
 
 import Log from 'core/log';
 import {eventId} from 'vrroomruntime_builtin/exhibit';
+import {hasLine, settleLines} from 'mod_vrroom/editor_lines-lazy';
 
 /** Most undo steps kept. */
 export const MAXHISTORY = 100;
@@ -278,6 +279,19 @@ export const exhibitTargets = (scene, exhibits, goalname) => {
 };
 
 /**
+ * What a room's rides along a line offer as targets: arriving at each of their stops, and setting off from it.
+ *
+ * @param {Object} scene The room.
+ * @param {Object} words {at, left, stop}: the words, with {thing} and {stop}, and a stop without a name with {$a}
+ * @returns {Object[]} [{value, label}]
+ */
+export const rideTargets = (scene, words) => (Array.isArray(scene.interactables) ? scene.interactables : []).filter(hasLine)
+    .flatMap((item) => (Array.isArray(item.line.stops) ? item.line.stops : []).flatMap((stop, i) => ['at', 'left']
+        .map((what) => ({value: eventId(String(item.id), what, String(stop.id)), label: words[what]
+            .replace('{thing}', () => String(item.name || item.id))
+            .replace('{stop}', () => stop.name || words.stop.replace('{$a}', String(i + 1)))}))));
+
+/**
  * The object a selection reference points at.
  *
  * @param {Object} doc Document.
@@ -392,6 +406,7 @@ export const createModel = (initial) => {
             if (result === false || JSON.stringify(draft) === JSON.stringify(current)) {
                 return false;
             }
+            settleLines(current, draft, model.newId);
             past.push({label: label, doc: current});
             if (past.length > MAXHISTORY) {
                 past = past.slice(past.length - MAXHISTORY);

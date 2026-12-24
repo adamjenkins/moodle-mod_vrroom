@@ -42,6 +42,7 @@ import {boundsOf, envKey, fitToEnvironment, floorOf, keepInside, moveStation} fr
 import {LIMITS, dropPlacements, isPhotoScene, makePhotoScene, placementOf, setPlacement} from 'mod_vrroom/editor_photo-lazy';
 import {KIND as ROOMLABEL, MAX_COORD, MAX_SIZE, MAX_TEXT, MIN_SIZE, clampSize, setLabelField}
     from 'mod_vrroom/editor_roomlabels-lazy';
+import {LINE_STRINGS, applyLine, hasLine, lineFields} from 'mod_vrroom/editor_lines-lazy';
 import {drawHelp} from 'mod_vrroom/editor_help';
 
 /** Lang strings the inspector uses, by key (component mod_vrroom unless given). */
@@ -80,7 +81,7 @@ const STRINGKEYS = [
     'editorphysicscount', 'editorphysicsgap', 'editorphysicscontainer', 'editorphysicscapacity', 'editorphysicsfillmass',
     'editorphysicssource', 'editorphysicssource_none', 'editorphysicssource_water', 'editorphysicsplate',
     'editorphysicsplateweight', 'editorphysicsplateopens', 'editorphysicsscenecalm', 'editorphysicscountlarge',
-    'editorphysicsgapzero',
+    'editorphysicsgapzero', ...LINE_STRINGS,
 ];
 
 /** @var {number} Most people a thing too heavy for one may need (scene_validator::MAX_NEEDS). */
@@ -533,6 +534,8 @@ const start = (container, model, context, str) => {
     const placememory = new Map();
     // Id of the field to focus once the next drawing is done (focusField()).
     let pendingfocus = null;
+    // The button to focus then (a selector; lineButton()).
+    let pendingbutton = '';
 
     /**
      * The room composer's page for this activity (the editor root's data-cmid), or '' outside VR room's own editor.
@@ -1152,7 +1155,11 @@ const start = (container, model, context, str) => {
         } else if (kind === 'exhibit') {
             fields.push(...exhibitFields(object, scene));
         }
-        if ((kind === 'grabbable' || kind === 'model') && !photo) {
+        if (kind === 'model' && !photo) {
+            // A model goes along a line, or the physics has it: never both.
+            fields.push(...lineFields(scene, object, str, {field: field, option: option}));
+        }
+        if ((kind === 'grabbable' || kind === 'model') && !photo && !hasLine(object)) {
             fields.push(...physicsFields(scene, object));
         }
         return {heading: kindlabels[kind] || '', fields: fields, candelete: true, canduplicate: true};
@@ -1290,6 +1297,9 @@ const start = (container, model, context, str) => {
                 return true;
             case 'drive':
                 return applyDrive(target, path, raw);
+            case 'line':
+                return applyLine(scene, target, path.slice('line.'.length), raw,
+                    {newId: model.newId, barrier: str.editorridebarrier});
             case 'physics':
                 return applyPhysics(scene, target, path === 'physics' ? '' : path.slice('physics.'.length), raw);
             case 'scenecalm':
@@ -1675,6 +1685,15 @@ const start = (container, model, context, str) => {
                     return null;
                 }
             }
+            if (pendingbutton) {
+                const button = container.querySelector(pendingbutton)
+                    || container.querySelector('[data-action="vrroom-insp-line"]');
+                pendingbutton = '';
+                if (button) {
+                    button.focus({preventScroll: true});
+                    return null;
+                }
+            }
             if (active) {
                 const again = document.getElementById(active);
                 if (again && container.contains(again)) {
@@ -1699,6 +1718,32 @@ const start = (container, model, context, str) => {
             commit(input);
         }
     };
+    /**
+     * A button of a ride's way: add or take out a point, or put one (or where one gets off) where the teacher clicks in the room.
+     *
+     * @param {HTMLElement} button
+     */
+    const lineButton = (button) => {
+        const ref = model.getSelection();
+        const {name, pick} = button.dataset;
+        if (pick) {
+            context.actions.showMessage({key: 'editorpatrolpickhint', component: 'mod_vrroom'});
+        }
+        Promise.all([pick ? context.actions.pickPoint() : '', editLabel(displayName(findRef(model.getDocument(), ref)), ref.scene,
+            null)]).then(([at, label]) => {
+            if (at !== null && at !== undefined && !destroyed) {
+                transactAndReport(label, (draft) => apply(draft, ref, `line.${name}`, 'line', at), '');
+            }
+            if (at !== undefined) {
+                // Back to the same button, drawn anew.
+                pendingbutton = `[data-action="vrroom-insp-line"][data-name="${name}"]`
+                    + (pick ? '[data-pick]' : ':not([data-pick])');
+                refresh();
+            }
+            return null;
+        }).catch(Notification.exception);
+    };
+
     const onClick = (e) => {
         const button = e.target.closest('[data-action]');
         if (!button || !container.contains(button)) {
@@ -1708,6 +1753,8 @@ const start = (container, model, context, str) => {
             context.actions.deleteSelection();
         } else if (button.dataset.action === 'vrroom-insp-duplicate') {
             context.actions.duplicateSelection();
+        } else if (button.dataset.action === 'vrroom-insp-line') {
+            lineButton(button);
         } else if (button.dataset.action === 'vrroom-insp-upload') {
             uploadFor(button);
         } else if (button.dataset.action === 'vrroom-insp-action' && button.dataset.name === 'composer' && composerUrl()) {

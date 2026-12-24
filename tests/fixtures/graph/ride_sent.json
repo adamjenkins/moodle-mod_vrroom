@@ -1,0 +1,67 @@
+{
+  "name": "ride_sent",
+  "intent": "A ride action is done at once for the grader and passed on to the page: the thing that goes along a line, and the stop it is sent to.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [
+      {
+        "id": "o1",
+        "type": "interact",
+        "title": "Close the switch",
+        "target": "switch",
+        "points": 1
+      }
+    ],
+    "rules": [
+      {
+        "id": "run",
+        "on": {
+          "on": "objective_completed",
+          "objective": "o1"
+        },
+        "actions": [
+          {
+            "do": "ride",
+            "object": "boat",
+            "stop": "isle"
+          }
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "switch",
+      "scene": null,
+      "fraction": null,
+      "t": 3
+    }
+  ],
+  "options": {
+    "now": 3
+  },
+  "expect": {
+    "eventstatus": [
+      "applied"
+    ],
+    "objectives": {
+      "o1": {
+        "status": "completed",
+        "earned": 1
+      }
+    },
+    "score": 1,
+    "failed": null,
+    "effects": [
+      {
+        "event": 0,
+        "rule": "run",
+        "do": "ride",
+        "target": "boat",
+        "stop": "isle"
+      }
+    ]
+  }
+}

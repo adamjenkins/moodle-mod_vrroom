@@ -768,6 +768,10 @@ final class editor_manager {
             }
             foreach ($scene['interactables'] ?? [] as $item) {
                 $interactables[(string)$item['id']] = (string)($item['kind'] ?? '');
+                // The stops of a ride along a line, arrived at and left.
+                foreach (\mod_vrroom\local\scene\room_lines::event_ids($item) as $eventid) {
+                    $interactables[$eventid] ??= 'linestop';
+                }
                 // An exhibit's parts, marked moments and goals are things a task can name ("look at the outlet valve").
                 // Only a package this activity may use (its own, or the site library's): never another's by its id.
                 if (($item['kind'] ?? '') === 'exhibit') {
@@ -961,6 +965,23 @@ final class editor_manager {
                         'erroreditorruleitem',
                         $k + 1,
                         $item
+                    );
+                }
+            }
+        }
+
+        // A ride along a line sent to a stop: one of its own.
+        foreach ($rules as $k => $rule) {
+            foreach ($rule['actions'] ?? [] as $a => $action) {
+                $ride = (string)($action['object'] ?? '');
+                $stop = (string)($action['stop'] ?? '');
+                $event = \mod_vrroom\local\packages\exhibit_view::event_id($ride, 'at', $stop);
+                if (($action['do'] ?? null) === 'ride' && ($interactables[$event] ?? null) !== 'linestop') {
+                    $add(
+                        "rules[{$k}].actions[{$a}]: \"{$ride}\" has no stop \"{$stop}\"",
+                        'erroreditorruleride',
+                        $k + 1,
+                        isset($interactables[$ride]) ? $stop : $ride
                     );
                 }
             }

@@ -98,7 +98,7 @@ test('the fixture set is complete', () => {
         'meter_time_pressure', 'move_and_size_times',
         'pass_fraction_retry', 'people_by_rule', 'people_come_and_go', 'people_reset', 'people_walk',
         'question_once_mode',
-        'question_retry_mode', 'roles_weather', 'rules_show_hide', 'said_to', 'score_at_least',
+        'question_retry_mode', 'ride_sent', 'roles_weather', 'rules_show_hide', 'said_to', 'score_at_least',
         'sequence_strict', 'single_visit', 'turn_things', 'unlock_action_cascade', 'visit_then_question', 'weather_reset_clears',
         'weather_rules',
         'zero_points_required_ratio',

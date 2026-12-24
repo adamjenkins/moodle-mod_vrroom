@@ -57,6 +57,12 @@
             "do": "light",
             "object": "lamp",
             "meter": "fire"
+          },
+          {
+            "do": "ride",
+            "object": "boat",
+            "stop": "pier",
+            "delay": 2
           }
         ]
       },
