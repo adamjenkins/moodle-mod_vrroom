@@ -361,7 +361,8 @@ export const wireSim = (list, how) => {
                 const v = out[r.output];
                 if (dd) {
                     // Only a value: the module's other outputs (its tips, an object) are not readouts.
-                    dd.textContent = typeof v === 'number' || typeof v === 'string' || (v === null && r.none) ? readoutText(r, v) : '';
+                    const says = typeof v === 'number' || typeof v === 'string' || (v === null && r.none);
+                    dd.textContent = says ? readoutText(r, v) : '';
                 }
             });
         };

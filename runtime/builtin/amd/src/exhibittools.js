@@ -49,6 +49,34 @@ export const ease = (t) => {
 };
 
 /**
+ * Whether one sees what a ray has met: it and all it hangs on are shown, and it is not cut away there.
+ *
+ * @param {Object} hit A raycaster's hit.
+ * @returns {boolean}
+ */
+export const isMet = (hit) => {
+    for (let o = hit.object; o; o = o.parent) {
+        if (!o.visible) {
+            return false;
+        }
+    }
+    return ![].concat(hit.object.material || []).some((m) => (m.clippingPlanes || [])
+        .some((plane) => plane.distanceToPoint(hit.point) < -1e-4));
+};
+
+/**
+ * What a ray means, of what it has met in one exhibit: the first thing one sees that has not been made see-through; if there is
+ * nothing else, that.
+ *
+ * @param {Object[]} hits A raycaster's hits, the nearest first.
+ * @returns {Object|undefined}
+ */
+export const meant = (hits) => {
+    const seen = hits.filter(isMet);
+    return seen.find((hit) => !hit.object.userData.vrroomXray) || seen[0];
+};
+
+/**
  * How far one part of n has moved apart at amount a: together, all at once; staged, each in its own share of a.
  *
  * @param {number} a The shared amount 0..1.
@@ -184,6 +212,7 @@ export const createTools = (THREE, renderer) => {
                 const cut = cutting && m.cuttable;
                 m.mesh.material = materialOf(m, x, see, cut);
                 m.mesh.renderOrder = see ? 1 : 0;
+                m.mesh.userData.vrroomXray = see;
                 if (cut && !m.cap) {
                     const flat = new THREE.MeshBasicMaterial({color: new THREE.Color(x.ex.cut.cap || '#c0392b'),
                         side: THREE.BackSide, clippingPlanes: [m.plane]});
@@ -203,7 +232,10 @@ export const createTools = (THREE, renderer) => {
                         }
                     }
                     m.cap.name = 'vrroom-exhibit-cap';
-                    m.cap.raycast = () => null;
+                    // One points at a cut face as at its part.
+                    const {cap} = m;
+                    const cast = cap.raycast;
+                    cap.raycast = (...ray) => (cap.visible ? cast.apply(cap, ray) : undefined);
                     m.mesh.add(m.cap);
                 }
                 if (m.cap) {
