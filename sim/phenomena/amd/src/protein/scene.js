@@ -249,7 +249,7 @@ export const create = (THREE, {parent, kit, words}) => {
         introns: {at: [-0.4, 1.2, 0.08], to: [0, 0, 0]},
         spliceosome: {at: [-0.7, 1.22, 0.08], to: [0, 0, 0]},
         nucleus: {at: [-1.2, 0.35, 0], to: [-1.05, 0.33, -WALL.deep]},
-        envelope: {at: [-0.16, 0.24, 0.17], to: [WALL.x, 0.36, WALL.deep]},
+        envelope: {at: [-0.16, 0.24, 0.17], to: [WALL.x, 0.36, 0]},
         pore: {at: [-0.02, 1.48, 0.1], to: [WALL.x + 0.03, GENE.rna + 0.06, 0.02]},
         cytoplasm: {at: [1.14, 1.47, 0], to: [1.0, 1.42, -WALL.deep]},
         mrna: {at: [0.6, 1.475, 0.05], to: [0, 0, 0]},

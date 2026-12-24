@@ -396,7 +396,7 @@ check('C13', 'the beaker holds all of the solution', async() => {
         made.getMatrixAt(i, matrix);
         return Math.abs(matrix.determinant()) * Math.PI / 0.03 ** 3;
     }).reduce((sum, x) => sum + x, 0);
-    const beaker = one.scene.nodes.beaker.children.find((o) => o.isInstancedMesh);
+    const beaker = one.scene.nodes.solution.children.filter((o) => o.isInstancedMesh)[1];
     ALL.filter((v) => v.current).forEach((v) => {
         one.at(model.moments(v).rest, v);
         const first = all(one.scene.nodes.solution.children[0]);
