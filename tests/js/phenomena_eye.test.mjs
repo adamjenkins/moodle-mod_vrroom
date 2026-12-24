@@ -61,7 +61,7 @@ check('C4', 'a resting eye has the image of a thing at 25 cm 1.54 mm behind the 
 
 check('C5', 'focusing nearer: the ring and the lens narrower, the fibres slacker, the lens thicker and rounder on both faces', () => {
     const v = Object.assign({}, start, {near: 15});
-    const states = Array.from({length: 30}, (_, i) => model.state(0.285 + i * 0.0038, v));
+    const states = Array.from({length: 30}, (_, i) => model.state(0.255 + i * 0.0034, v));
     [(s) => s.lens.ring, (s) => s.lens.width, (s) => s.tension, (s) => -s.lens.thick, (s) => s.lens.front.radius,
         (s) => s.lens.back.radius].forEach((of) => assert.ok(falling(states.map(of))));
 });
@@ -147,6 +147,20 @@ test('each named moment shows what its name says', () => {
     assert.equal(at('blindspot').spot, 2);
 });
 
+test('every moment visibly changes what its title names, however near the object is', () => {
+    [15, 25, 100].forEach((distance) => {
+        const of = (id) => at(id, {near: distance});
+        assert.ok(of('unfocused').object > of('far').object && of('unfocused').image > of('far').image);
+        assert.ok(of('contracts').muscle > of('unfocused').muscle);
+        assert.ok(of('sharp').lenspower > of('unfocused').lenspower + 1 && of('sharp').image < of('unfocused').image);
+        near(of('far').pupil, 2.95, 0.01);
+        near(of('bright').pupil, 2.15, 0.01);
+        near(of('dim').pupil, 5.4, 0.01);
+        assert.deepEqual([of('bright').object, of('dim').object], [0, 0], 'light and dark while looking far');
+        assert.deepEqual([of('dim').spot, of('blindspot').spot], [0, 2]);
+    });
+});
+
 test('an eye that cannot focus keeps the near thing blurred', () => {
     assert.deepEqual([at('sharp', {focus: 0}).muscle, at('sharp', {focus: 0}).image], [0, 1]);
 });
@@ -185,10 +199,11 @@ test('the edge of the lens is full and round: about 1.7 mm thick half a millimet
     });
 });
 
-test('focusing near narrows the pupil by 0.45 mm for each dioptre, never below 2 mm', () => {
-    near(pupil(1, 0) - pupil(1, 4), 1.8, 1e-9);
-    assert.equal(pupil(10000, 6), 2);
-    assert.ok(at('sharp').pupil < at('unfocused').pupil);
+test('focusing near narrows a wide pupil by 0.45 mm for each dioptre, but none below the 4 mm it was measured at', () => {
+    near(pupil(1, 0) - pupil(1, 2), 0.9, 1e-9);
+    near(pupil(1, 6), 4, 1e-9);
+    [100, 10000].forEach((light) => assert.equal(pupil(light, 6), pupil(light, 0)));
+    assert.ok(at('sharp', {light: 0}).pupil < at('unfocused', {light: 0}).pupil - 1);
 });
 
 test('before the cornea light comes 4.6 to 5.3 degrees steep from a thing at 25 cm, and bends more there than in the lens', () => {
@@ -243,7 +258,7 @@ test('the ciliary body: the ring is its innermost edge, it is thickest there and
         const [under, over] = muscle.map((of) => of(0));
         const wide = under.map((p, i) => Math.hypot(p[0] - over[i][0], p[1] - over[i][1]));
         assert.ok(wide.slice(4).every((x, i, all) => !i || x < all[i - 1]), 'the muscle thins backward');
-        const [front, back] = iris.map((of) => of());
+        const [front, back] = iris.map((of) => of(0));
         const thick = front.map(([, z], i) => back[i][1] - z);
         near(Math.max(...thick), 0.72, 0.005);
         near(thick[8], 0.42, 0.005);
@@ -269,7 +284,7 @@ test('the picture: a right eye looking right, the disc and the nerve on the side
     assert.ok(of('nerve').middle.z < -4 * mm && of('nerve').min.x < of('sclera').min.x);
     near(floor(0), 24, 0.01, 'from the front of the cornea to the bottom of the pit');
     assert.ok(of('iris').middle.x > of('lens').middle.x && of('iris').max.x < of('cornea').max.x);
-    assert.ok(of('sclera').max.z < 1e-6 && of('nearhalf').min.z > -1e-6, 'the two halves');
+    assert.ok(of('sclera').max.z < 1e-6 && taken(one.THREE, nodes.nearhalf.children[0]).min.z > -1e-6, 'the two halves');
     one.scene.dispose();
 });
 
@@ -293,6 +308,65 @@ test('the picture moves as the numbers say, and is upside down on the retina', a
     const foot = new one.THREE.Vector3(0, -1, 0).applyMatrix4(matrix);
     assert.ok(flame.y < foot.y, 'upside down');
     one.scene.dispose();
+});
+
+test('the larger image: upside down, three times the image in the eye, and as much blurred', async() => {
+    const one = await built('eye');
+    const m = model.moments(start);
+    const copies = (swarm) => Array.from({length: swarm.count}, (_, i) => {
+        const matrix = new one.THREE.Matrix4();
+        swarm.getMatrixAt(i, matrix);
+        return [1, -1].map((y) => new one.THREE.Vector3(0, y, 0).applyMatrix4(matrix));
+    });
+    one.at(m.sharp);
+    const [, , sharp, blurred] = one.scene.nodes.closeup.children;
+    assert.deepEqual([sharp.visible, blurred.visible], [true, false]);
+    const {top, foot} = model.state(m.sharp, start).picture;
+    const [[flame, base]] = copies(sharp);
+    near(flame.y - base.y, (top - foot) * 0.036 * 3, 1e-6);
+    one.at(m.unfocused);
+    assert.deepEqual([sharp.visible, blurred.visible], [false, true]);
+    const wide = copies(blurred).map(([p]) => p);
+    const middle = wide.reduce((sum, p) => sum.add(p), new one.THREE.Vector3()).divideScalar(wide.length);
+    const far = Math.max(...wide.map((p) => p.distanceTo(middle)));
+    const blur = model.state(m.unfocused, start).picture.blur;
+    assert.ok(blur > 0.2 && Math.abs(far / (blur / 2 * 0.036 * 3) - 1) < 0.1, `${far}`);
+    one.scene.dispose();
+});
+
+test('the pupil is a hole: what is dark in it belongs to the near half; lines of light end on the break', async() => {
+    const one = await built('eye');
+    const {nodes} = one.at(0.05);
+    const s = model.state(0.05, start);
+    const box = taken(one.THREE, nodes.pupil);
+    // Only a line round it: nothing of it near the axis.
+    nodes.pupil.traverse((o) => {
+        const p = o.isMesh && o.geometry.attributes.position;
+        for (let i = 0; p && i < p.count; i++) {
+            assert.ok(Math.hypot(p.getY(i) - 0.72, p.getZ(i)) > (s.pupil / 2 - 0.1) * 0.036);
+        }
+    });
+    near((box.max.y - box.min.y) / 0.036, s.pupil, 0.02);
+    const matrix = new one.THREE.Matrix4();
+    const rays = nodes.rays.children[0];
+    [0.36, 0.41].forEach((at, n) => [0, 1, 2].forEach((k) => {
+        rays.getMatrixAt(k * 9 + (n ? 5 : 0), matrix);
+        const tips = [-0.5, 0.5].map((y) => new one.THREE.Vector3(0, y, 0).applyMatrix4(matrix));
+        assert.ok(tips.some((p) => Math.abs(p.x - at - 0.036 / 0.156 * (p.y - 0.72)) < 1e-6), `line ${k} at ${at}`);
+    }));
+    one.scene.dispose();
+});
+
+test('the line of the name "Ciliary body and muscle" ends in the red muscle, relaxed and contracted', () => {
+    [0, 4, 6.67].forEach((a) => {
+        const [under, over] = moving({lens: lens(a), pupil: 3}, 1).muscle.map((of) => of(Math.PI));
+        const outline = [...under, ...over.reverse()];
+        const inside = outline.reduce((odd, [r, z], i) => {
+            const [q, w] = outline[(i + 1) % outline.length];
+            return (z > 4.16) !== (w > 4.16) && 6.9 < r + (4.16 - z) / (w - z) * (q - r) ? !odd : odd;
+        }, false);
+        assert.ok(inside, `${a} D`);
+    });
 });
 
 test('every half of the eye is closed, at rest and focused near, with its outside out', async() => {

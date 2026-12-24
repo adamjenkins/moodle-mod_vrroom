@@ -31,8 +31,8 @@ export const PARAMS = [
     {id: 'focus', min: 0, max: 1, step: 1, start: 1},
 ];
 
-/** Seconds of one round: far, near, light and dark, a spot across the blind spot. */
-const ROUND = 24;
+/** Seconds of one round: far, near, far again, light and dark, a spot across the blind spot. */
+const ROUND = 28;
 
 /** The three brightnesses, in cd/m2, as their power of ten. */
 const LIGHTS = [0, 2, 4];
@@ -40,9 +40,13 @@ const LIGHTS = [0, 2, 4];
 /** What the pupil looks at: a field 60 degrees across, in square degrees. */
 const FIELD = 2827;
 
-/** The person's age, and mm the pupil narrows for each dioptre of focusing (it varies widely). */
+/**
+ * The person's age, and mm the pupil narrows for each dioptre of focusing (it varies widely). That was measured on pupils 4 to 7 mm
+ * wide: narrower ones are left as they are.
+ */
 const AGE = 20;
 const NARROWS = 0.45;
+const MEASURED = 4;
 
 /** The narrowest pupil, in mm. */
 const LEAST = 2;
@@ -277,14 +281,15 @@ export const beam = (a, thing, end, pass) => {
  * How wide the pupil is.
  *
  * @param {number} light In cd/m2.
- * @param {number} a Accommodation, in dioptres: looking near narrows it too.
+ * @param {number} a Accommodation, in dioptres: looking near narrows a wide pupil too.
  * @param {number} age
  * @returns {number} mm
  */
 export const pupil = (light, a = 0, age = AGE) => {
     const f = Math.pow(light * FIELD / 846, 0.41);
     const wide = 7.75 - 5.75 * f / (f + 2);
-    return Math.min(8, Math.max(LEAST, wide + (age - 28.58) * (0.021323 - 0.0095623 * wide) - NARROWS * a));
+    const looking = Math.min(8, Math.max(LEAST, wide + (age - 28.58) * (0.021323 - 0.0095623 * wide)));
+    return looking - Math.max(0, Math.min(NARROWS * a, looking - MEASURED));
 };
 
 /**
@@ -344,18 +349,18 @@ const toDisc = () => {
 
 export const rate = () => 1 / ROUND;
 
-export const moments = () => ({far: 0.05, unfocused: 0.24, contracts: 0.34, sharp: 0.46, bright: 0.56, dim: 0.66,
+export const moments = () => ({far: 0.05, unfocused: 0.21, contracts: 0.305, sharp: 0.41, bright: 0.61, dim: 0.72,
     blindspot: 0.94});
 
 export const state = (turn, v) => {
     const at = turn - Math.floor(turn);
     const thing = 100 / v.near;
-    const comes = track(at, [[0.1, 0], [0.2, 1], [0.76, 1], [0.86, 0]]);
-    const focused = v.focus ? track(at, [[0.28, 0], [0.4, 1], [0.76, 1], [0.86, 0]]) : 0;
+    const comes = track(at, [[0.09, 0], [0.18, 1], [0.45, 1], [0.53, 0]]);
+    const focused = v.focus ? track(at, [[0.25, 0], [0.36, 1], [0.45, 1], [0.53, 0]]) : 0;
     const own = LIGHTS[v.light];
-    const light = Math.pow(10, track(at, [[0.5, own], [0.54, LIGHTS[2]], [0.59, LIGHTS[2]], [0.64, LIGHTS[0]], [0.69,
-        LIGHTS[0]],
-        [0.74, own]]));
+    // Light and dark come while the eye looks far, so that nothing else changes the pupil.
+    const light = Math.pow(10, track(at, [[0.55, own], [0.58, LIGHTS[2]], [0.64, LIGHTS[2]], [0.68, LIGHTS[0]],
+        [0.77, LIGHTS[0]], [0.81, own]]));
     const a = focused * thing;
     const see = optics(a, comes * thing);
     const wide = pupil(light, a);

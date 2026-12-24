@@ -51,7 +51,7 @@ const EDGE = 36;
 const IRIS = [[0, 0.5], [0.07, 0.72], [0.5, 0.52], [0.93, 0.42], [1, 0.28]];
 const ROOT = {r: 6.1, z: 3.62};
 
-/** Between the iris and the lens, between a clear filling and its wall, and how thick the dark in the pupil is drawn. */
+/** Between iris and lens, between a clear filling and its wall, how thick the dark in the pupil and its outline are drawn. */
 const GAP = 0.1;
 const FREE = 0.03;
 const DARK = 0.02;
@@ -155,6 +155,14 @@ const inside = {
     retina: (at, from, lift = 0) => wall(at, deep.sclera(at, from) + deep.choroid(at) + deep.retina(at) + lift, from),
 };
 
+/** The front of the vitreous: hollow this far out, from there on without a fold to where the retina ends. */
+const HOLLOW = {r: 4.8, z: 7.4, bent: 0.045};
+const outward = (x, r, z) => {
+    const [wide, from] = [r - HOLLOW.r, HOLLOW.z - HOLLOW.bent * HOLLOW.r ** 2];
+    const [k, steep] = [(x - HOLLOW.r) / wide, -2 * HOLLOW.bent * HOLLOW.r * wide];
+    return from + (z - from) * smooth(k) + steep * k * (1 - k) ** 2;
+};
+
 /** From the back pole forward: close together in the pit of the fovea. */
 const STEPS = [180, 179.6, 179.2, 178.7, 178.1, 177.5, 176.9, 176.4, 175.2, 173, 170, 166, 162, 158, 153.5, 149,
     144.5, 140, 135.5, 131, 126.5, 122, 117.5, 113, 108.5, 104, 99.5, 95, 90, 87.5, 85, 82.5, 80, 77.5, 75,
@@ -173,7 +181,7 @@ const coat = (end, of) => [...STEPS.map((at) => (at > 90 ? at : end + (at - 60) 
 export const COAT = STEPS.length + 2;
 
 /** Points along the cornea, the iris, the ciliary body and the muscle. */
-export const COUNT = {cornea: 16, iris: 10, body: 13, muscle: 10, dark: 5, aqueous: 15, fovea: 9};
+export const COUNT = {cornea: 16, iris: 10, body: 13, muscle: 10, dark: 5, edge: 2, aqueous: 18, fovea: 9};
 
 const line = (count, of) => Array.from({length: count}, (_, i) => of(i / (count - 1)));
 
@@ -211,7 +219,7 @@ export const still = (side) => ({
         return line(COAT, (k) => {
             // Hollow where the lens lies in it.
             const x = r * k;
-            return [x, x < 4.8 ? 7.4 - 0.045 * x * x : 6.36 + (z - 6.36) * smooth((x - 4.8) / (r - 4.8))];
+            return [x, x < HOLLOW.r ? HOLLOW.z - HOLLOW.bent * x * x : outward(x, r, z)];
         });
     }, (from) => coat(ora(from, side), (at) => inside.retina(at, from, FREE))],
 });
@@ -240,6 +248,22 @@ export const valley = (at) => between(VALLEYS, at);
 export const ALONG = [33, 33.6, 34.3, 35, 36, 37.5, 39.5, 41.5, 44, 49.5, 52, 55, 60];
 
 /**
+ * The front of the aqueous humour: along the back of the cornea, then along the sclera into the corner at the root of the iris.
+ *
+ * @param {number} from
+ * @returns {Array} [[r, z], ...]
+ */
+const chamber = (from) => [...line(COUNT.aqueous - 3, (k) => behind(k * 0.985, from)).map(([r, z]) => [r, z + FREE]),
+    ...[0.4, 0.7, 1].map((k) => wall(limbus(from) + (32.6 - limbus(from)) * k,
+        deep.sclera(limbus(from) + (32.6 - limbus(from)) * k, from) + FREE, from))];
+
+/** The clear front of the eye where it is cut: an outline [[z, y], ...] that all of the cornea and the aqueous humour lie in. */
+export const opening = () => {
+    const up = line(24, (k) => [face(CORNEA.high * k, CORNEA.front) - 0.05, CORNEA.high * k]);
+    return [...up.slice(1).reverse().map(([z, y]) => [z, -y]), ...up, [ROOT.z, ROOT.r], [ROOT.z, -ROOT.r]];
+};
+
+/**
  * What moves.
  *
  * @param {Object} s The model's state.
@@ -266,19 +290,22 @@ export const moving = (s, side) => {
     const fibres = [33, 34, 35, 36, 38, 40.5, 44, 48, 52, 55];
     const pupil = (lift) => () => line(COUNT.dark, (k) => [(hole + 0.05) * k, face(Math.min(3, (hole + 0.05) * k), lens) - lift]);
     return {
-        iris: [() => irisat.map(front), () => irisat.map(back)],
+        // At its root the front reaches to where muscle and sclera meet.
+        iris: [(from) => [...irisat.slice(0, -1).map(front), under(33, from)], () => irisat.map(back)],
         body: [(from) => places(ora(from, side)).map((at) => (at > 55 ? under(at, from) : muscle(at, from))),
             (from) => places(ora(from, side)).map((at) => inner(at, from))],
         muscle: [(from) => fibres.map((at) => under(at, from)), (from) => fibres.map((at) => muscle(at, from))],
         dark: [pupil(0.03 + DARK), pupil(0.03)],
-        aqueous: [(from) => line(COUNT.aqueous, (k) => behind(k * 0.985, from)).map(([r, z]) => [r, z + FREE]),
-            (from) => {
-                const last = behind(0.985, from)[0];
-                return line(COUNT.aqueous, (k) => {
-                    const r = last * k;
-                    return r < hole ? [r, face(r, lens) - 0.08] : [r, front((r - hole) / (ROOT.r - hole))[1] - FREE];
-                });
-            }],
+        // A dark line round the opening, just inside the iris.
+        edge: [0, 0.12].map((on) => () => [[hole - DARK * 2, front(0)[1] + on], [hole - DARK / 4, front(0)[1] + on]]),
+        aqueous: [(from) => chamber(from), (from) => chamber(from).map(([r, z], i, all) => {
+            if (r < hole) {
+                return [r, face(r, lens) - 0.08];
+            }
+            const k = Math.min(1, (r - hole) / (ROOT.r - 0.02 - hole));
+            // Its last point is in the corner where iris, muscle and sclera meet.
+            return i === all.length - 1 ? [r - DARK, z + DARK] : [Math.min(r, ROOT.r - 0.02), front(k)[1] - FREE];
+        })],
     };
 };
 

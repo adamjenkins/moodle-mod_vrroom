@@ -28,7 +28,7 @@
 
 import {half} from 'vrroomsim_phenomena/eye/half';
 import {disc, outline} from 'vrroomsim_phenomena/eye/model';
-import {ALONG as PLACES, ciliary, COAT, COUNT, floor, GLOBE, moving, still, valley} from 'vrroomsim_phenomena/eye/shape';
+import {ALONG as PLACES, ciliary, COAT, COUNT, floor, GLOBE, moving, opening, still, valley} from 'vrroomsim_phenomena/eye/shape';
 
 /** Metres for a mm, where the front of the cornea is, and how high the axis runs. */
 const SCALE = 0.036;
@@ -45,8 +45,11 @@ const LENS = (outline(0).length - 1) / 2;
 const CANDLE = {near: 0.55, far: 0.9, high: 0.1};
 
 /** The lines of light: from the cornea to the break, from there to the candle (x in m), and the light at the side (mm). */
-const BREAK = {eye: 0.36, candle: 0.41, lean: 0.03, high: 0.13};
+const BREAK = {eye: 0.36, candle: 0.41, lean: 0.036, high: 0.156};
 const ASIDE = 15;
+
+/** The image once more beside the eye: where its middle is, half its width (m), how much larger, and how many copies blur it. */
+const LARGE = {at: [0.66, 0.26, 0.1], wide: 0.2, times: 3, copies: 19};
 
 /** Threads that hold the lens, in each half, two in each valley; points along one (on the ciliary body first) and round it. */
 const THREADS = 2 * RIDGES;
@@ -57,7 +60,8 @@ const ROUND = 3;
 const COLOURS = {sclera: 0xefe9dc, cornea: 0x4f93b3, choroid: 0x7a3b2c, retina: 0xe39a73, fovea: 0xa85a2a, disc: 0xf6dc9c,
     nerve: 0xe9c868, aqueous: 0x5fa9c9, dark: 0x050505, muscle: 0xb4433c,
     vitreous: 0xcfe6ee, iris: 0x4d7ea8, lens: 0xf1ead2, zonules: 0xfdfdf6, body: 0x96705c, top: 0xe0701a,
-    foot: 0x1f74c4, spot: 0xffffff, stand: 0x59626b};
+    foot: 0x1f74c4, spot: 0xffffff, stand: 0x59626b,
+    frame: 0x1f9e8f, ground: 0x4a2a22};
 
 /**
  * Where a place in the eye is in the exhibit.
@@ -198,6 +202,43 @@ const sticks = (THREE, kit, count, thick) => {
 };
 
 /**
+ * A shape all in one colour, to be joined with others of other colours.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} geometry
+ * @param {number} colour
+ * @returns {Object} The same geometry
+ */
+const ink = (THREE, geometry, colour) => {
+    const c = new THREE.Color(colour);
+    const count = geometry.attributes.position.count;
+    const all = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+        c.toArray(all, i * 3);
+    }
+    geometry.setAttribute('color', new THREE.BufferAttribute(all, 3));
+    return geometry;
+};
+
+/**
+ * The same candle flat, as its image is, facing z.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} kit
+ * @returns {Object} BufferGeometry with colours
+ */
+const flatCandle = (THREE, kit) => {
+    const flame = [[0, 0.45], [0.09, 0.52], [0.12, 0.62], [0.105, 0.71], [0.07, 0.8], [0.03, 0.91], [0, 1]];
+    return kit.piece([
+        [[[-0.42, -1], [0.42, -1], [0.42, -0.9], [0.2, -0.8], [-0.2, -0.8], [-0.42, -0.9]], 0x2f7d6d, 0],
+        [[[-0.17, -0.8], [0.17, -0.8], [0.17, 0.4], [-0.17, 0.4]], 0xf3efe2, 0],
+        [[[-0.02, 0.4], [0.02, 0.4], [0.02, 0.51], [-0.02, 0.51]], 0x333333, 0.02],
+        [[...flame, ...flame.slice(1, -1).reverse().map(([x, y]) => [-x, y])], 0xf6a81c, 0],
+    ].map(([outline, colour, z]) => ink(THREE, kit.shape.plate(outline, 0.01, {at: [0, 0, z]}), colour)),
+    kit.paint(0xffffff, {vertex: true})).geometry;
+};
+
+/**
  * A candle, its middle at the origin, from -1 to 1 along y.
  *
  * @param {Object} THREE three.js namespace.
@@ -205,16 +246,7 @@ const sticks = (THREE, kit, count, thick) => {
  * @returns {Object} BufferGeometry with colours
  */
 const candle = (THREE, kit) => {
-    const inked = (geometry, colour) => {
-        const c = new THREE.Color(colour);
-        const count = geometry.attributes.position.count;
-        const all = new Float32Array(count * 3);
-        for (let i = 0; i < count; i++) {
-            c.toArray(all, i * 3);
-        }
-        geometry.setAttribute('color', new THREE.BufferAttribute(all, 3));
-        return geometry;
-    };
+    const inked = (geometry, colour) => ink(THREE, geometry, colour);
     return kit.piece([
         inked(kit.shape.lathe([[0, -1], [0.42, -1], [0.42, -0.9], [0.2, -0.8], [0, -0.8]], null, null, {sides: 24,
             sharp: true}), 0x2f7d6d),
@@ -243,25 +275,27 @@ export const create = (THREE, {parent, kit}) => {
     };
     const looks = {
         sclera: kit.paint(COLOURS.sclera, {rough: 0.5}), choroid: kit.paint(COLOURS.choroid), retina: kit.paint(COLOURS.retina),
-        cornea: kit.paint(COLOURS.cornea, {clear: 0.25, rough: 0.1}),
-        aqueous: kit.paint(COLOURS.aqueous, {clear: 0.08, rough: 0.2}),
+        cornea: kit.paint(COLOURS.cornea, {clear: 0.17, rough: 0.1}),
+        aqueous: kit.paint(COLOURS.aqueous, {clear: 0.07, rough: 0.2}),
         vitreous: kit.paint(COLOURS.vitreous, {clear: 0.14, rough: 0.2}), iris: kit.paint(COLOURS.iris),
-        dark: kit.paint(COLOURS.dark, {light: true}), lens: kit.paint(COLOURS.lens, {clear: 0.75, rough: 0.2}),
+        dark: kit.paint(COLOURS.dark, {light: true}), lens: kit.paint(COLOURS.lens, {clear: 0.9, rough: 0.2}),
         body: kit.paint(COLOURS.body), muscle: kit.paint(COLOURS.muscle), fovea: kit.paint(COLOURS.fovea),
+        edge: kit.paint(COLOURS.dark),
         zonules: kit.paint(COLOURS.zonules, {clear: 0.99}),
     };
     // The lens is drawn before its threads and hides those behind it.
     looks.lens.depthWrite = true;
     // The ridges of the ciliary body reach in to the ring, the valleys stand back from it.
     const ripple = (i, angle) => valley(PLACES[i]) * (1 - Math.cos(angle * RIDGES * 2)) / 2;
-    const ways = {body: {sides: 3 * RIDGES, ripple}, iris: {sides: 30}, muscle: {sides: 30}, dark: {sides: 20},
+    const ways = {body: {sides: 3 * RIDGES, ripple}, iris: {sides: 30}, muscle: {sides: 30}, dark: {sides: 20}, edge: {sides: 30},
         aqueous: {sides: 30}};
     const temple = node('nearhalf');
     const forms = [];
     const both = (id, count, into = id) => [far, near].map((place, side) => {
         const geometry = half(THREE, count, place, ways[id]);
         const mesh = kit.mesh(geometry, looks[id]);
-        if (side) {
+        // The pupil is a hole: only the closed eye is dark in there.
+        if (side || id === 'dark') {
             temple.add(mesh);
         } else if (nodes[into]) {
             nodes[into].add(mesh);
@@ -274,7 +308,7 @@ export const create = (THREE, {parent, kit}) => {
     Object.entries({sclera: COAT, choroid: COAT, retina: COAT, vitreous: COAT, fovea: COUNT.fovea, cornea: COUNT.cornea})
         .forEach(([id, count]) => both(id, count).forEach((g, i) => g.form(...sides[i][id])));
     [['iris', COUNT.iris], ['lens', LENS + 1], ['body', COUNT.body, 'ciliary'], ['muscle', COUNT.muscle, 'ciliary'],
-        ['dark', COUNT.dark, 'pupil'], ['aqueous', COUNT.aqueous]].forEach(([id, count, into]) => {
+        ['edge', COUNT.edge, 'pupil'], ['dark', COUNT.dark], ['aqueous', COUNT.aqueous]].forEach(([id, count, into]) => {
         const pair = both(id, count, into);
         forms.push((all) => pair.forEach((g, i) => g.form(...all[i][id])));
     });
@@ -285,6 +319,14 @@ export const create = (THREE, {parent, kit}) => {
     });
     node('zonules', held[0]);
     temple.add(held[1]);
+
+    // Closed, the eye shows no cut through what is clear: this hides it, and is itself not to be seen.
+    const veil = new THREE.MeshBasicMaterial({colorWrite: false, transparent: true, opacity: 0, depthWrite: true});
+    const shut = kit.mesh(kit.shape.plate(opening().map(([z, y]) => world(0, y, z).slice(0, 2)), 0.0003,
+        {at: [0, 0, 0.0001]}), veil);
+    shut.renderOrder = -1;
+    shut.userData.plain = true;
+    temple.add(shut);
 
     // On the retina: a flat round place whose face looks to the middle of the globe.
     const middle = new THREE.Vector3(...world(0, 0, GLOBE.middle));
@@ -316,7 +358,12 @@ export const create = (THREE, {parent, kit}) => {
     const rays = sticks(THREE, kit, 62, 0.0035);
     const glow = kit.mesh(kit.shape.ball(0.018), kit.paint(COLOURS.spot, {light: true}));
     glow.userData.plain = true;
-    node('rays', rays, glow);
+    // The colours of the lines, once more where they begin.
+    const ends = [COLOURS.top, COLOURS.foot].map((colour) => kit.mesh(kit.shape.ball(0.012), kit.paint(colour, {light: true})));
+    ends.forEach((mesh) => {
+        mesh.userData.plain = true;
+    });
+    node('rays', rays, glow, ...ends);
     const small = candle(THREE, kit).geometry;
     const [sharp, blurred] = [[1, {vertex: true, light: true}], [7, {vertex: true, light: true, clear: 0.28}]]
         .map(([count, how]) => kit.swarm(count, small, kit.paint(0xffffff, how)));
@@ -326,6 +373,23 @@ export const create = (THREE, {parent, kit}) => {
     });
     node('image', sharp, blurred, lit);
 
+    // The same image larger, for who stands further off: the ring on the retina and the frame have one colour.
+    const [cx, cy, cz] = LARGE.at;
+    const ground = kit.mesh(kit.shape.rod(LARGE.wide, 0.016, LARGE.at, [Math.PI / 2, 0, 0], {sides: 48}),
+        kit.paint(COLOURS.ground, {rough: 0.9}));
+    const reach = LARGE.wide / LARGE.times / SCALE;
+    const ring = Array.from({length: 24}, (_, i) => onRetina(reach * Math.cos(Math.PI * i / 12), reach * Math.sin(Math.PI * i / 12),
+        0.1));
+    const frame = kit.piece([kit.shape.pipe(LARGE.wide, LARGE.wide + 0.012, 0.03, LARGE.at, [Math.PI / 2, 0, 0]),
+        kit.shape.tube(ring, 0.0035, {sides: 6, steps: 48, closed: true})], kit.paint(COLOURS.frame, {rough: 0.6}));
+    const flatly = flatCandle(THREE, kit);
+    const large = [[1, {vertex: true, light: true}], [LARGE.copies, {vertex: true, light: true, clear: 0.13}]]
+        .map(([count, how]) => kit.swarm(count, flatly, kit.paint(0xffffff, how)));
+    node('closeup', ground, frame, ...large);
+    [ground, frame, ...large].forEach((mesh) => {
+        mesh.userData.plain = true;
+    });
+
     const stand = kit.piece([kit.shape.rod(0.2, 0.03, [-0.27, 0.015, 0]), kit.shape.rod(0.022, 0.26, [-0.27, 0.16, 0])],
         kit.paint(COLOURS.stand, {metal: 0.4, rough: 0.5}));
     parent.add(stand);
@@ -333,6 +397,33 @@ export const create = (THREE, {parent, kit}) => {
     const [dim, bright] = [new THREE.Color(0x3a3220), new THREE.Color(0xfff6c8)];
     const [place, turned, size] = [new THREE.Matrix4(), new THREE.Quaternion(), new THREE.Vector3()];
     let formed = '';
+
+    /**
+     * The larger image: blurred, every point of it is spread evenly over a round patch, in true proportion.
+     *
+     * @param {Object} s The state.
+     * @param {boolean} isSharp
+     */
+    const drawLarge = (s, isSharp) => {
+        const {top, foot, blur} = s.picture;
+        const more = SCALE * LARGE.times;
+        const high = Math.abs(top - foot) / 2 * more;
+        turned.setFromAxisAngle(new THREE.Vector3(0, 0, 1), top < foot ? Math.PI : 0);
+        large.forEach((swarm, n) => {
+            swarm.visible = isSharp === !n && !s.spot.shown;
+            for (let i = 0; i < swarm.count; i++) {
+                // Spread over the patch like the seeds of a sunflower, in an order that favours no side.
+                const seed = i * 7 % swarm.count;
+                const [r, angle] = [n ? blur / 2 * more * Math.sqrt((seed + 0.5) / swarm.count) : 0, seed * 2.39996];
+                swarm.setMatrixAt(i, place.compose(new THREE.Vector3(cx + r * Math.cos(angle),
+                    cy + (top + foot) / 2 * more + r * Math.sin(angle), cz + 0.01), turned, size.set(high, high, high)));
+            }
+            swarm.instanceMatrix.needsUpdate = true;
+        });
+        [ground, frame].forEach((mesh) => {
+            mesh.visible = !s.spot.shown;
+        });
+    };
 
     const drawImage = (s) => {
         const {top, foot, blur} = s.picture;
@@ -350,6 +441,7 @@ export const create = (THREE, {parent, kit}) => {
             swarm.setMatrixAt(i, place.compose(new THREE.Vector3(...at), turned, size));
         }
         swarm.instanceMatrix.needsUpdate = true;
+        drawLarge(s, isSharp);
     };
 
     const drawRays = (s, x) => {
@@ -359,7 +451,12 @@ export const create = (THREE, {parent, kit}) => {
             beam.forEach(({points, focus, steep}, k) => {
                 const list = points.map(([z, y]) => world(0, y, z));
                 // Before the eye as steep as they really come. The way to the thing is far too long to draw: it is left out.
-                const before = (from, x) => [x, from[1] - steep * (x - from[0]), 0];
+                // Each ends on the slanted line that marks the break.
+                const lean = BREAK.lean / BREAK.high;
+                const before = (from, at) => {
+                    const x = (at + lean * (from[1] + steep * from[0] - HIGH)) / (1 + lean * steep);
+                    return [x, from[1] - steep * (x - from[0]), 0];
+                };
                 const show = (from) => (s.spot.shown ? null : from);
                 rays.link(n++, show(before(list[0], BREAK.eye)), list[0], colour);
                 list.slice(0, 4).forEach((from, i) => rays.link(n++, show(from), list[i + 1], colour));
@@ -375,6 +472,10 @@ export const create = (THREE, {parent, kit}) => {
         [BREAK.eye, BREAK.candle].forEach((at) => rays.link(n++, s.spot.shown ? null : [at - BREAK.lean, HIGH - BREAK.high, 0],
             [at + BREAK.lean, HIGH + BREAK.high, 0], 0xb9c0c6, 0.0025));
         const seen = s.spot.shown;
+        ends.forEach((mesh, e) => {
+            mesh.visible = !seen;
+            mesh.position.set(x, HIGH + (e ? -1 : 1) * CANDLE.high, 0);
+        });
         [glow, lit].forEach((mesh) => {
             mesh.visible = seen;
             mesh.position.set(0, HIGH, 0);
@@ -406,9 +507,10 @@ export const create = (THREE, {parent, kit}) => {
             pupil: {at: [0.28, 0.44, 0.1], to: world(0, -0.8, 3.5)}, aqueous: {at: [0.32, 0.54, 0.1], to: world(-0.05, -2.4, 2)},
             lens: {at: [-0.02, 1.22, 0.15], to: world(0, 3.2, 5)}, zonules: {at: [0.16, 0.3, 0.12], to: world(-0.3, -5.2,
                 5.15)},
-            ciliary: {at: [-0.02, 0.22, 0.12], to: world(0, -7, 5.9)}, object: {at: [0.72, 0.56, 0.08], to: [0, -0.8, 0]},
+            ciliary: {at: [-0.02, 0.22, 0.12], to: world(0, -6.9, 4.16)}, object: {at: [0.72, 0.56, 0.08], to: [0, -0.8, 0]},
             lamp: {at: [0.78, 1.2, 0], to: [CANDLE.far - 0.02, HIGH + 0.4, 0]},
             image: {at: [-0.4, 0.5, 0.16], to: onRetina(0, -1, 0.3)},
+            closeup: {at: [0.66, 0.02, 0.14], to: [cx, cy - LARGE.wide, cz]},
             rays: {at: [0.56, 0.98, 0.05], to: [0.45, HIGH + 0.095, 0]}, nearhalf: {at: [-0.3, 1.24, 0.44], to: world(8, 8, 13)},
         },
         draw(s) {
@@ -428,6 +530,7 @@ export const create = (THREE, {parent, kit}) => {
         },
         dispose() {
             lamp.material.dispose();
+            veil.dispose();
             Object.values(nodes).forEach((n) => parent.remove(n));
             parent.remove(stand);
         },

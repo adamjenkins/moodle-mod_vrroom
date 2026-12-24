@@ -43,6 +43,7 @@
     {"id": "lamp", "layer": "light"},
     {"id": "rays", "layer": "light"},
     {"id": "image", "layer": "light"},
+    {"id": "closeup", "layer": "light"},
     {"id": "nearhalf", "layer": "near"}
   ]
 }
