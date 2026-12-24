@@ -249,9 +249,9 @@ export const DAY_CLAIM_MARGIN = 2;
 /**
  * @var {RegExp} The keys of set intents that carry someone's part in the room's shared values (DESIGN-shared-state §3):
  * madd/mset/mdec a room meter, tadd a room task, tp the sender's time pressure, ev an event of theirs the room's rules
- * share.
+ * share, bolt lightning their story called (strikeroom.js).
  */
-export const SHARED_INTENT = /^(madd|mset|mdec|tadd|tp|ev):/;
+export const SHARED_INTENT = /^(madd|mset|mdec|tadd|tp|ev|bolt):/;
 
 /**
  * The shared state of a room as world message keys: plates down, fills, pieces the room's rules used up (used:, so

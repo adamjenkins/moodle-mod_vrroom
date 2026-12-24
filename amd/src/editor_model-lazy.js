@@ -29,6 +29,7 @@
 import Log from 'core/log';
 import {eventId} from 'vrroomruntime_builtin/exhibit';
 import {hasLine, settleLines} from 'mod_vrroom/editor_lines-lazy';
+import {settleStrikes} from 'mod_vrroom/editor_strikes-lazy';
 
 /** Most undo steps kept. */
 export const MAXHISTORY = 100;
@@ -407,6 +408,7 @@ export const createModel = (initial) => {
                 return false;
             }
             settleLines(current, draft, model.newId);
+            settleStrikes(current, draft);
             past.push({label: label, doc: current});
             if (past.length > MAXHISTORY) {
                 past = past.slice(past.length - MAXHISTORY);

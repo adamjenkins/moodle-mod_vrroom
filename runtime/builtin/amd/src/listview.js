@@ -29,6 +29,7 @@ import Log from 'core/log';
 import Notification from 'core/notification';
 import Pending from 'core/pending';
 import Templates from 'core/templates';
+import {createListStrikes} from 'vrroomruntime_builtin/strikeroom';
 import {scriptedSource, startLineOf} from 'vrroomruntime_builtin/characters';
 import {isSilent} from 'vrroomruntime_builtin/rounds';
 import {onFootWords, showAlong, showPeople, whereaboutsOf} from 'vrroomruntime_builtin/listpeople';
@@ -711,6 +712,39 @@ const buildWeather = (root, listview, scenes, own, session) => {
         shown = now;
         say('weatherstarts_' + (now || 'clear'), true);
     };
+};
+
+/**
+ * The lightning of the story in words: where it strikes, as a line at the top and said to screen readers.
+ *
+ * @param {HTMLElement} root The runtime root (its live region).
+ * @param {HTMLElement} listview The list view.
+ * @param {Object} config The launch config.
+ * @param {Object[]} scenes The activity's scenes.
+ * @param {Object} session The session.
+ * @returns {Object|null} createListStrikes()
+ */
+const buildStrikes = (root, listview, config, scenes, session) => {
+    const line = document.createElement('p');
+    line.className = 'vrroom-list-strike text-muted d-none';
+    const strikes = createListStrikes(scenes, {
+        graph: session.graph,
+        standing: () => session.standing(),
+        events: () => session.allEvents(),
+        record: (event, sceneid) => session.record('interacted', 'object', event, sceneid),
+        now: () => (Date.now() + (Number(session.clockoffset) || 0)) / 1000,
+        storm: () => listWeather(scenes, config.weather, (session.getState() || {}).weather) === 'storm',
+        say: (name) => getString('strikes', 'vrroomruntime_builtin', name).then((text) => {
+            line.textContent = text;
+            line.classList.remove('d-none');
+            announce(root, text);
+            return undefined;
+        }).catch((e) => Log.debug(e)),
+    });
+    if (strikes) {
+        listview.prepend(line);
+    }
+    return strikes;
 };
 
 /**
@@ -1912,6 +1946,7 @@ export const start = (root, session, config) => {
             const itemsview = buildItems(root, listview, session);
             const weatherchanged = buildWeather(root, listview, Array.isArray(config.scenes) ? config.scenes : [],
                 config.weather, session);
+            const strikes = buildStrikes(root, listview, config, scenes, session);
             stopclock = buildClock(root, listview, session, scenes);
             // In a live room: who holds which thing (the 3D room's name tags), in words.
             stopholds = buildHolds(root, listview, config.live || null, Array.isArray(config.scenes) ? config.scenes : []);
@@ -1926,6 +1961,9 @@ export const start = (root, session, config) => {
                     updateTalks();
                     showRoles();
                     weatherchanged();
+                    if (strikes) {
+                        message.effects.filter((effect) => ['strike', 'draw'].includes(effect.do)).forEach(strikes.run);
+                    }
                     if (itemsview) {
                         itemsview.change(message);
                         // After the list is drawn again: a rule may show what it has just given.
@@ -1937,9 +1975,11 @@ export const start = (root, session, config) => {
 
             // A reply may wait for a time of the room's clock.
             const talktimer = window.setInterval(() => updateTalks(), 1000);
+            const striketimer = window.setInterval(() => strikes && strikes.update(), 500);
             const stopmessages = unsubscribe;
             unsubscribe = () => {
                 window.clearInterval(talktimer);
+                window.clearInterval(striketimer);
                 simtimers.forEach((timer) => window.clearInterval(timer));
                 stopmessages();
             };

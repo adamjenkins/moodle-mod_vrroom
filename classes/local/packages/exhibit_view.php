@@ -47,13 +47,15 @@ final class exhibit_view {
      *
      * @param mixed $package The item's package (pkg<id>).
      * @param int $vrroomid The activity.
+     * @param bool $lost Also one the activity has without its files (lost_files): for what its rooms may name, never to show.
      * @return \stdClass|null The row, with data (the decoded manifest).
      */
-    public static function package_of($package, int $vrroomid): ?\stdClass {
+    public static function package_of($package, int $vrroomid, bool $lost = false): ?\stdClass {
         if (!is_string($package) || preg_match(scene_validator::PACKAGE_PATTERN, $package) !== 1) {
             return null;
         }
-        $row = package_store::get((int)substr($package, strlen(environment_registry::PACKAGE_PREFIX)));
+        $id = (int)substr($package, strlen(environment_registry::PACKAGE_PREFIX));
+        $row = package_store::get($id) ?? ($lost ? package_store::get_lost($id) : null);
         if (!$row || !$row->readable || $row->kind !== 'exhibit' || !in_array((int)$row->vrroomid, [$vrroomid, 0], true)) {
             return null;
         }
@@ -246,7 +248,7 @@ final class exhibit_view {
             $described = self::describe_builtin($item['builtin'], $item['variant'] ?? null);
             $ids = $described ? self::event_ids($itemid, ['exhibit' => $described]) : [];
         } else {
-            $row = self::package_of($item['package'] ?? null, $vrroomid);
+            $row = self::package_of($item['package'] ?? null, $vrroomid, true);
             $ids = $row ? self::event_ids($itemid, $row->data) : [];
         }
         if (!$ids) {

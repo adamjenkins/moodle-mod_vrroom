@@ -126,6 +126,8 @@ final class id_paths {
             // What a walker looks at on the round.
             ['characters[].routine.stops[].look', 'place'],
             ['places[].id', 'place'],
+            // The thing or station that draws lightning.
+            ['strikes.places[].thing', 'place'],
             ['interactables[].zone', 'zone'],
             ['interactables[].opens', 'object'],
             // An exhibit's goals: what must have happened first (the ending of a person's talk), and who says the hint.

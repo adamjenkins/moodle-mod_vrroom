@@ -2271,6 +2271,13 @@ final class evaluator {
                 $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do,
                     'target' => self::str($action['object'] ?? ''), 'stop' => self::str($action['stop'] ?? '')];
                 break;
+            case 'strike':
+                $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do, 'target' => self::str($action['target'] ?? '')];
+                break;
+            case 'draw':
+                $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do, 'target' => self::str($action['target'] ?? ''),
+                    'on' => ($action['on'] ?? true) !== false, 'next' => ($action['next'] ?? false) === true];
+                break;
             case 'turn':
                 $effect = ['event' => $i, 'rule' => $ruleid, 'do' => $do,
                     'target' => self::str($action['object'] ?? ''), 'part' => self::str($action['part'] ?? ''),

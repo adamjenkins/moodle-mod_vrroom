@@ -781,6 +781,10 @@ final class editor_manager {
                     }
                 }
             }
+            // The places that draw lightning, struck.
+            foreach (\mod_vrroom\local\scene\room_strikes::event_ids($scene) as $eventid) {
+                $interactables[$eventid] ??= 'strike';
+            }
             // The room's own exhibits the scene has no saved copy of: the viewer adds them (scene_formatter), so their
             // readouts can be named too (contract C1).
             foreach (self::unsaved_room_exhibits($scene) as $item) {
@@ -991,6 +995,22 @@ final class editor_manager {
                         'erroreditorruleride',
                         $k + 1,
                         isset($interactables[$ride]) ? $stop : $ride
+                    );
+                }
+            }
+        }
+
+        // Lightning called, or drawn, by a place of the rooms.
+        foreach ($rules as $k => $rule) {
+            foreach ($rule['actions'] ?? [] as $a => $action) {
+                $target = (string)($action['target'] ?? '');
+                $event = \mod_vrroom\local\scene\room_strikes::event_id($target);
+                if (in_array($action['do'] ?? null, ['strike', 'draw'], true) && ($interactables[$event] ?? null) !== 'strike') {
+                    $add(
+                        "rules[{$k}].actions[{$a}].target \"{$target}\" is no place that draws lightning",
+                        'erroreditorrulestrike',
+                        $k + 1,
+                        $target
                     );
                 }
             }
@@ -1752,7 +1772,7 @@ final class editor_manager {
                     // A room's own exhibit (builtin) has no package to copy.
                     continue;
                 }
-                $row = \mod_vrroom\local\packages\exhibit_view::package_of($item['package'] ?? null, $vrroomid);
+                $row = \mod_vrroom\local\packages\exhibit_view::package_of($item['package'] ?? null, $vrroomid, true);
                 if (!$row) {
                     // Another activity's package, or one deleted since: never stored.
                     throw new \moodle_exception(

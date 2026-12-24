@@ -5,12 +5,34 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+Version 2026122500, with a database change: `vrroom_packages` gains `missing`.
+
 ### Added
 
 - **Somebody who walks with the visitor.** A person's routine "Walk with the visitor" in the room editor, or a rule that sends
   them there: they come along from room to room, a little behind and to one side, stand when the visitor stands and look where
   the visitor looks. A rule can leave them at a place of any room, let them join again, or send them home. In a live room everybody
   has their own. The list view says who joins and shows who walks along.
+- **Lightning that strikes.** Places of a room can draw it: a thing or a station (in the room editor: "Draws lightning"), a part
+  of the room's model or a point (in a package, scene key `strikes`). In a storm a branched bolt, another one each time, comes
+  down on one of them now and then; what is struck glows from its tip to its foot and fades, with light on the ground round it
+  and the room's thunder after it, later and lower from afar. Nobody is struck, no two strikes come within a second, and
+  somebody who asks for less movement sees the glow alone, rising slowly.
+- Rule actions **Call a lightning strike** and **Let a place draw lightning** (the next strike can go there); tasks and rules can
+  wait for a strike on a place. Everybody in a live room sees the same strikes, and the list view says those of the story.
+- The story check warns of a place that names a part of the room's model that is not there or is more than one thing.
+- **Ring in the middle** is a choice among the view options in the room's toolbar, off to begin with and remembered for each
+  person. The ring in the middle of the picture used to be there always.
+- A backup made with "Include files" off says in its log which VR rooms leave their files behind.
+
+### Fixed
+
+- **A backup without files no longer empties the rooms without a word.** Restored on another site, an activity keeps the names
+  of the room packages, pictures, models, sounds and slide decks whose files did not come. Whoever may edit it reads on the
+  activity's page what is missing and what helps; students read that the room is not ready. When the same package comes to the
+  site (uploaded to the activity, to another one or to the library), the rooms are whole again.
+- A room that used an uploaded picture, model or sound was built again from its template when that file was not in the backup, and
+  the work done in the room editor was gone. The room now stays as it was made.
 
 ## [0.2.9] - 2026-12-24
 

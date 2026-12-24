@@ -18,6 +18,7 @@ namespace mod_vrroom\local\story;
 
 use mod_vrroom\local\graph\evaluator;
 use mod_vrroom\local\graph\graph_validator;
+use mod_vrroom\local\packages\glb_inspector;
 use mod_vrroom\local\scene\conditions;
 use mod_vrroom\local\scene\counted;
 use mod_vrroom\local\scene\environment_registry;
@@ -25,6 +26,7 @@ use mod_vrroom\local\scene\room_characters;
 use mod_vrroom\local\scene\room_houserules;
 use mod_vrroom\local\scene\room_labels;
 use mod_vrroom\local\scene\room_lines;
+use mod_vrroom\local\scene\room_strikes;
 use mod_vrroom\local\scene\scene_validator;
 
 /**
@@ -127,6 +129,8 @@ final class checker {
 
     /** @var string[] The ids of the rooms' labels that have no text (DESIGN-room-labels). */
     private array $emptylabels = [];
+    /** @var string[] The places that draw lightning, are part of the story and have no name. */
+    private array $unnamedstrikes = [];
     /** @var array[] Where the room itself sets a student down (pads, poles, seats): kind, scene, name, position. */
     private array $arrivals = [];
 
@@ -159,6 +163,7 @@ final class checker {
         $checker->check_endings();
         $checker->check_weathers($scenes);
         $checker->check_rides();
+        $checker->check_strikes($scenes);
         $checker->check_groups();
         $checker->check_tours();
         $checker->check_hidden_tasks();
@@ -320,6 +325,7 @@ final class checker {
                     $this->steered[] = ['id' => $id, 'name' => self::text($thing['name'] ?? $id), 'keys' => $wrong];
                 }
             }
+            $this->read_strikes($index, $scene);
             foreach (room_houserules::of($scene) as $rule) {
                 if (is_string($rule['id'] ?? null)) {
                     $rule['scene'] = $index;
@@ -602,6 +608,38 @@ final class checker {
     }
 
     /**
+     * The places that draw lightning: a strike a task or rule waits for is something that happens, unless the place draws none
+     * and no rule calls one there.
+     *
+     * @param int $index The room's index.
+     * @param array $scene The room.
+     */
+    private function read_strikes(int $index, array $scene): void {
+        $called = [];
+        foreach ($this->rules as $rule) {
+            foreach (self::listof($rule['actions'] ?? []) as $action) {
+                $do = is_array($action) ? ($action['do'] ?? '') : '';
+                if ($do === 'strike' || ($do === 'draw' && ($action['on'] ?? true) !== false)) {
+                    $called[(string)($action['target'] ?? '')] = true;
+                }
+            }
+        }
+        $asked = json_encode([$this->objectives, $this->rules]);
+        foreach (room_strikes::places($scene) as $id => $place) {
+            $event = room_strikes::event_id((string)$id);
+            $story = isset($called[$id]) || str_contains($asked, json_encode($event));
+            $name = trim(self::text($place['name'] ?? ''));
+            if ($story && $name === '') {
+                $this->unnamedstrikes[] = (string)$id;
+            }
+            if ((($place['draws'] ?? true) !== false || isset($called[$id])) && str_contains($asked, json_encode($event))) {
+                $this->things[$event] = ['scene' => $index, 'position' => null, 'name' => $name !== '' ? $name : (string)$id,
+                    'kind' => 'strike', 'target' => null, 'pieces' => 1, 'needs' => 1];
+            }
+        }
+    }
+
+    /**
      * The stops the rules send a ride to.
      *
      * @param string $id The thing's id.
@@ -651,6 +689,34 @@ final class checker {
             }
             if (($ride['line']['starts'] ?? 'on') === 'rule' && !$this->sent_to((string)$id)) {
                 $this->problem('ride_unsent', 'warning', ['ride' => $ride['name']], [['thing', $id]]);
+            }
+        }
+    }
+
+    /**
+     * Lightning: a place of the story without a name (the list view says it by name), and one that names a part of the room's
+     * model that is not there, or that is more than one thing. Only rooms known on this site are read.
+     *
+     * @param array $scenes the activity's scene documents
+     */
+    private function check_strikes(array $scenes): void {
+        foreach ($this->unnamedstrikes as $id) {
+            $this->problem('strike_unnamed', 'notice', ['place' => $id], [['thing', $id]]);
+        }
+        foreach ($scenes as $scene) {
+            $env = is_array($scene['environment'] ?? null) ? $scene['environment'] : [];
+            $places = room_strikes::places($scene);
+            if (
+                !array_filter($places, fn($place) => isset($place['node'])) || ($env['type'] ?? '') !== 'pack'
+                    || !is_string($env['pack'] ?? null) || !is_string($env['room'] ?? null)
+            ) {
+                continue;
+            }
+            $file = environment_registry::get_file($env['pack'], $env['room'], environment_registry::MODEL_NAME);
+            $gltf = $file === null ? [] : glb_inspector::document($file['path']);
+            foreach ($gltf ? room_strikes::node_faults($scene, $gltf) : [] as $id => $fault) {
+                $name = self::text($places[$id]['name'] ?? '') ?: (string)$id;
+                $this->problem('strike_node' . $fault, 'warning', ['place' => $name], [['thing', (string)$id]]);
             }
         }
     }

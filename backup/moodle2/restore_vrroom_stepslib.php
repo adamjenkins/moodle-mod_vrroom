@@ -290,6 +290,7 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
         $data->version = \core_text::substr(clean_param((string)($data->version ?? ''), PARAM_NOTAGS), 0, 20);
         $data->title = \core_text::substr(clean_param((string)($data->title ?? ''), PARAM_TEXT), 0, 255);
         $data->userid = (int)$this->get_mappingid('user', (int)($data->userid ?? 0));
+        $data->missing = 0;
         $newid = $DB->insert_record('vrroom_packages', $data);
         $this->set_mapping('vrroom_package', $oldid, $newid, true);
         $this->packagemap[(int)$oldid] = (int)$newid;
@@ -668,7 +669,8 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
 
     /**
      * Check each restored room package's room again, against the files that came with it (a backup could carry a
-     * manifest no upload ever checked); a package that fails is removed, with a warning.
+     * manifest no upload ever checked); a package that fails is removed, with a warning. One whose files did not come at all
+     * (a backup without files) is taken from the same package on this site, or kept as lost (lost_files).
      *
      * @param int $vrroomid The restored activity.
      * @return void
@@ -692,6 +694,9 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
                     new \mod_vrroom\local\packages\package_file_source($row->packageid, $sizes)
                 ) : ['no room'];
             }
+            if ($errors && (!$sizes || empty($this->task->get_info()->include_files)) && $this->keep_lost($row, $context)) {
+                continue;
+            }
             if ($errors) {
                 $this->log('VR room package "' . s($row->packageid) . '" failed its checks: ' . s(implode('; ', $errors))
                     . '. Removing it', backup::LOG_WARNING);
@@ -701,6 +706,29 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
             }
         }
         \mod_vrroom\local\scene\environment_registry::reset_caches();
+    }
+
+    /**
+     * Keep a restored package whose files did not come: whole again when this site has the same package, else marked as lost.
+     *
+     * @param stdClass $row The restored package.
+     * @param \context_module $context The activity.
+     * @return bool False when its manifest is not one the rooms' names can be read from.
+     */
+    protected function keep_lost(stdClass $row, \context_module $context): bool {
+        try {
+            if ($row->kind === 'exhibit') {
+                $manifest = \mod_vrroom\local\packages\package_store::decode($row->manifest);
+                \mod_vrroom\local\packages\exhibit_view::event_ids('x', $manifest);
+            }
+        } catch (\Throwable $e) {
+            return false;
+        }
+        \mod_vrroom\local\packages\lost_files::mark((int)$row->id, $context);
+        if (!\mod_vrroom\local\packages\lost_files::find((int)$row->id, $context)) {
+            $this->log('VR room package "' . s($row->packageid) . '" came without its files', backup::LOG_WARNING);
+        }
+        return true;
     }
 
     /**
@@ -888,8 +916,9 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
             $scenes[] = json_decode($row->scenejson, true);
         }
         $errors = \mod_vrroom\local\scene\scene_validator::validate_set($scenes);
-        if (!$errors && $graphok) {
-            // Each part may be valid on its own and still not fit together: the editor's checks.
+        if (!$errors && $graphok && !\mod_vrroom\local\packages\lost_files::packages((int)$vrroom->id)) {
+            // Not while a package's files are missing: what its room or exhibit has cannot be known then, and the rooms are
+            // whole again when it comes. Each part may be valid on its own and still not fit together: the editor's checks.
             $errors = $this->cross_check($vrroom, $scenes);
         }
         if ($errors) {
@@ -922,8 +951,8 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
 
     /**
      * What the room editor checks before it saves, on the restored activity: the tasks name zones,
-     * objects and start points that exist, the question tasks have their slots, and every file the
-     * rooms use was restored.
+     * objects and start points that exist, and the question tasks have their slots. A file the rooms use that was
+     * not restored is only logged: the activity's page names it (lost_files), and the rooms stay as they were made.
      *
      * @param stdClass $vrroom The restored vrroom row.
      * @param array $scenes Its decoded rooms, valid as a set.
@@ -963,7 +992,7 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
                 (string)$ref['filename']
             );
             if (!$file || $file->is_directory()) {
-                $problems[] = 'the file "' . (string)$ref['filename'] . '" was not restored';
+                $this->log('VR room file "' . s((string)$ref['filename']) . '" was not restored', backup::LOG_WARNING);
             }
         }
         return $problems;

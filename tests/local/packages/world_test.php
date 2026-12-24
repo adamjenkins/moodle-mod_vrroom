@@ -1108,6 +1108,42 @@ final class world_test extends \advanced_testcase {
     }
 
     /**
+     * A place that draws lightning gets a new id when a world is added a second time; what it stands on, the rule that calls
+     * the strike and the rule that waits for it follow.
+     */
+    public function test_places_that_draw_lightning_follow_renamed_ids(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$vrroom, $context] = $this->activity();
+        $annex = function (array $scene): array {
+            $scene['zones'][0]['center'][2] += 6;
+            $scene['strikes'] = ['places' => [
+                ['id' => 'till', 'name' => 'The till', 'thing' => 'counter'],
+                ['id' => 'far', 'at' => [60, 0, 60]],
+            ]];
+            return $scene;
+        };
+        $tasks = function (array $graph): array {
+            $graph['rules'][] = ['id' => 'r-struck', 'on' => ['on' => 'event', 'verb' => 'interacted', 'type' => 'object',
+                'id' => 'till-Struck'], 'actions' => [['do' => 'strike', 'target' => 'far']]];
+            return $graph;
+        };
+        $first = world_importer::import($this->world(null, $annex, $tasks), $vrroom, $context, 2, true);
+        $this->assertTrue($first['ok'], json_encode($first['errors']));
+        $result = world_importer::import($this->world(null, $annex, $tasks), $vrroom, $context, 2, false);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+        $places = instance_manager::get_scenes((int)$vrroom->id)[3]['strikes']['places'];
+        $this->assertSame(['till-2', 'far-2'], array_column($places, 'id'));
+        $this->assertSame('counter-2', $places[0]['thing']);
+        $rules = array_values(array_filter(
+            instance_manager::get_graph((int)$vrroom->id)['rules'],
+            fn(array $rule): bool => str_starts_with($rule['id'], 'r-struck')
+        ));
+        $this->assertSame(['till-Struck', 'till-2-Struck'], array_map(fn(array $rule) => $rule['on']['id'], $rules));
+        $this->assertSame(['far', 'far-2'], array_map(fn(array $rule) => $rule['actions'][0]['target'], $rules));
+    }
+
+    /**
      * A world from a newer version comes in without the actions this one does not know, named in a warning: the line keeps
      * its words, the cut scene its other cues.
      */

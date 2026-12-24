@@ -1,0 +1,52 @@
+{
+    "name": "lightning_invalid",
+    "intent": "strike and draw name a place; on and next are true or false.",
+    "graph": {
+        "schema": "vrroom-graph/1",
+        "hidden": [],
+        "objectives": [],
+        "rules": [
+            {
+                "id": "r",
+                "on": {
+                    "on": "start"
+                },
+                "actions": [
+                    {
+                        "do": "strike",
+                        "target": "old-one"
+                    },
+                    {
+                        "do": "strike"
+                    },
+                    {
+                        "do": "draw",
+                        "target": "old-one",
+                        "on": false,
+                        "next": true
+                    },
+                    {
+                        "do": "draw",
+                        "target": 3
+                    },
+                    {
+                        "do": "draw",
+                        "target": "old-one",
+                        "next": "soon"
+                    },
+                    {
+                        "do": "draw",
+                        "target": "old-one",
+                        "on": 1
+                    }
+                ]
+            }
+        ]
+    },
+    "errors": [
+        "rules[0].actions[1].target is not a valid id",
+        "rules[0].actions[3].target is not a valid id",
+        "rules[0].actions[4].next must be true or false",
+        "rules[0].actions[5].on must be true or false"
+    ]
+}

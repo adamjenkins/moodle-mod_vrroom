@@ -141,6 +141,30 @@ final class glb_inspector {
     }
 
     /**
+     * The glTF document of a stored model.
+     *
+     * @param string $path The file. Only its JSON is read, not its shapes and pictures.
+     * @return array [] when it is no GLB as VR room reads it.
+     */
+    public static function document(string $path): array {
+        $handle = is_file($path) ? fopen($path, 'rb') : false;
+        if (!$handle) {
+            return [];
+        }
+        $read = function (int $at, int $length) use ($handle): string {
+            fseek($handle, $at);
+            return $length > 0 ? (string)fread($handle, $length) : '';
+        };
+        try {
+            $chunks = self::chunks((int)filesize($path), $read);
+            $gltf = $chunks && $chunks['json'][1] <= self::MAX_JSON ? json_decode($read(...$chunks['json']), true, 64) : null;
+        } finally {
+            fclose($handle);
+        }
+        return is_array($gltf) ? $gltf : [];
+    }
+
+    /**
      * Where a GLB's chunks are, or null when it is not laid out as VR room reads it: the 12-byte header of a glTF 2.0
      * file whose length is the file's, one JSON chunk first, at most one BIN chunk, and nothing after the last chunk. The
      * viewer keeps the last chunk of each kind, so with two of a kind what is checked here could differ from what is

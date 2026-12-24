@@ -42,6 +42,7 @@ import {boundsOf, envKey, fitToEnvironment, floorOf, keepInside, moveStation} fr
 import {LIMITS, dropPlacements, isPhotoScene, makePhotoScene, placementOf, setPlacement} from 'mod_vrroom/editor_photo-lazy';
 import {KIND as ROOMLABEL, MAX_COORD, MAX_SIZE, MAX_TEXT, MIN_SIZE, clampSize, setLabelField}
     from 'mod_vrroom/editor_roomlabels-lazy';
+import {STRIKE_STRINGS, applyStrike, strikeFields} from 'mod_vrroom/editor_strikes-lazy';
 import {LINE_STRINGS, applyLine, hasLine, lineFields} from 'mod_vrroom/editor_lines-lazy';
 import {drawHelp} from 'mod_vrroom/editor_help';
 
@@ -81,7 +82,7 @@ const STRINGKEYS = [
     'editorphysicscount', 'editorphysicsgap', 'editorphysicscontainer', 'editorphysicscapacity', 'editorphysicsfillmass',
     'editorphysicssource', 'editorphysicssource_none', 'editorphysicssource_water', 'editorphysicsplate',
     'editorphysicsplateweight', 'editorphysicsplateopens', 'editorphysicsscenecalm', 'editorphysicscountlarge',
-    'editorphysicsgapzero', 'editorguidesroom', 'editorportalbeyond', 'editorportalframe', ...LINE_STRINGS,
+    'editorphysicsgapzero', 'editorguidesroom', 'editorportalbeyond', 'editorportalframe', ...LINE_STRINGS, ...STRIKE_STRINGS,
 ];
 
 /** @var {number} Most people a thing too heavy for one may need (scene_validator::MAX_NEEDS). */
@@ -1008,6 +1009,9 @@ const start = (container, model, context, str) => {
             fields.push(textField(str.editorname, 'name', object.name));
             fields.push(...vectorFields(CENTRE, 'center', object.center, [0, 1.5, 0]));
             fields.push(...vectorFields(SIZE, 'size', object.size, [3, 3, 3]));
+            if (!photo) {
+                fields.push(...strikeFields(scene, object, str, field));
+            }
             return {heading: kindlabels.zone, fields: fields, candelete: true, canduplicate: true};
         }
 
@@ -1172,6 +1176,9 @@ const start = (container, model, context, str) => {
         if ((kind === 'grabbable' || kind === 'model') && !photo && !hasLine(object)) {
             fields.push(...physicsFields(scene, object));
         }
+        if (!photo) {
+            fields.push(...strikeFields(scene, object, str, field));
+        }
         return {heading: kindlabels[kind] || '', fields: fields, candelete: true, canduplicate: true};
     };
 
@@ -1310,6 +1317,8 @@ const start = (container, model, context, str) => {
             case 'line':
                 return applyLine(scene, target, path.slice('line.'.length), raw,
                     {newId: model.newId, barrier: str.editorridebarrier});
+            case 'strike':
+                return applyStrike(scene, target, path.slice('strike.'.length), raw);
             case 'physics':
                 return applyPhysics(scene, target, path === 'physics' ? '' : path.slice('physics.'.length), raw);
             case 'sceneguides':

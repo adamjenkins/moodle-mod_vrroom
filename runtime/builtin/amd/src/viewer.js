@@ -123,6 +123,7 @@ import {createMeterHud, createMeterLooks, meterBar, shownMeters} from 'vrroomrun
 import {createDaylight, weatherOf} from 'vrroomruntime_builtin/daylight';
 import {createWeather} from 'vrroomruntime_builtin/weather';
 import {createStorm, createThunder} from 'vrroomruntime_builtin/storm';
+import {createStrikeRoom} from 'vrroomruntime_builtin/strikeroom';
 import {createSharedRoom} from 'vrroomruntime_builtin/sharedroom';
 import {needsOf, pickUp, helpersNear, helpersOn, heavyHold, stillHelping, helpDistance, gripsOf, assignGrips, helperSpot,
     standableSpot, helperMove, afterLostTake, HOLD_HANDS, holdPose, handsAhead, FRONT_MOST}
@@ -1871,6 +1872,7 @@ const run = (p) => { // eslint-disable-line complexity
             applyState();
             // Its lamps are there from the first picture on: another number of lights means other shaders.
             looks.frame(session.getMeters(), objectOf);
+            strikeroom.enter(handle, doc);
             applyRoomKind();
             placeAtSpawn(spawnid);
             if (typeof after === 'function') {
@@ -4298,9 +4300,16 @@ const run = (p) => { // eslint-disable-line complexity
     session.setSharedRoom(sharedroom);
     const worldsync = createWorldSync({
         physics: physics,
-        sharedKeys: () => sharedroom.sharedKeys(),
-        onShared: (peerid, key, value) => sharedroom.onShared(peerid, key, value),
-        onSharedState: (state) => sharedroom.onSharedState(state),
+        sharedKeys: () => ({...sharedroom.sharedKeys(), ...strikeroom.sharedKeys()}),
+        onShared: (peerid, key, value) => {
+            if (!strikeroom.onShared(key, value)) {
+                sharedroom.onShared(peerid, key, value);
+            }
+        },
+        onSharedState: (state) => {
+            sharedroom.onSharedState(state);
+            strikeroom.onSharedState(state);
+        },
         characters: characters,
         live: () => (p.live && p.live.isJoined() ? p.live : null),
         sceneid: () => sceneid(),
@@ -5266,6 +5275,26 @@ const run = (p) => { // eslint-disable-line complexity
     const turning = createTurning(THREE, {reduced: () => reducedMotion()});
     const objectOf = (id) => (current.handle && typeof current.handle.objectOf === 'function' ? current.handle.objectOf(id)
         : null);
+    // Lightning on the places of the room that draw it.
+    const strikeroom = createStrikeRoom(THREE, {
+        graph: session.graph,
+        standing: () => session.standing(),
+        events: () => session.allEvents(),
+        record: (event) => session.record('interacted', 'object', event, sceneid()),
+        serverNow: () => (Date.now() + (Number(session.clockoffset) || 0)) / 1000,
+        storm: () => storm !== null,
+        feet: () => [zonePoint() || controls.getPosition()].concat(Array.from(peerfeet.values()).map((peer) => peer.feet)),
+        floorAt: (x, z, y) => controls.floorAt(x, z, y),
+        reduced: () => reducedMotion(),
+        // Far thunder is lower as well as later.
+        thunder: (sound) => {
+            const play = createThunder(sound, {audioOutput});
+            return (metres) => play(1 / (1 + metres / 80));
+        },
+        isShared: () => worldsync.isShared(),
+        share: (key, value) => worldsync.share(key, value),
+    });
+    strikeroom.enter(current.handle, current.doc);
     // Sizes and lights set before this view (a rule at the start) hold from the start.
     session.standing()
         .filter((effect) => ['scale', 'light', 'turn'].includes(effect.do))
@@ -5455,6 +5484,8 @@ const run = (p) => { // eslint-disable-line complexity
             turning.apply(effect, true);
         } else if (effect.do === 'ride') {
             linerides.send(effect.target, effect.stop);
+        } else if (effect.do === 'strike' || effect.do === 'draw') {
+            strikeroom.run(effect);
         } else if (effect.do === 'show_item' && inventory) {
             notes.show(effect.target);
         }
@@ -5497,6 +5528,7 @@ const run = (p) => { // eslint-disable-line complexity
         }
         if (message.type === 'restart') {
             turning.dispose();
+            strikeroom.enter(current.handle, current.doc);
             notes.forget();
             // The way back to the first room, if there is one, begins only now: what the start says waits for it.
             unseen.arrive();
@@ -5840,6 +5872,7 @@ const run = (p) => { // eslint-disable-line complexity
         notes.update();
         look3d.update(dt);
         updateDaylight();
+        strikeroom.update();
         duckAmbient();
         updateCelebration(dt);
         followHead();

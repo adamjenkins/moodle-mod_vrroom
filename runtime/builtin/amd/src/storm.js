@@ -89,7 +89,7 @@ export const createThunder = (thunder, sound) => {
     const data = window.fetch(thunder.url, {credentials: 'same-origin'})
         .then((response) => (response.ok ? response.arrayBuffer() : null)).catch(() => null);
     let decoded = null;
-    return () => {
+    return (share = 1) => {
         const out = sound.audioOutput();
         if (!out) {
             return;
@@ -100,7 +100,7 @@ export const createThunder = (thunder, sound) => {
                 const source = out.context.createBufferSource();
                 const level = out.context.createGain();
                 source.buffer = buffer;
-                level.gain.value = thunder.gain;
+                level.gain.value = thunder.gain * share;
                 source.connect(level);
                 level.connect(out.output);
                 source.start();
