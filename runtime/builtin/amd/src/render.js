@@ -40,6 +40,7 @@
 
 import Log from 'core/log';
 import {isPhone, createRoomLife, createAmbient, roomFileUrl} from 'vrroomruntime_builtin/environment';
+import {cullByFog} from 'vrroomruntime_builtin/fogcull';
 import {prime, isPrimed, audioOutput} from 'vrroomruntime_builtin/sound';
 
 /** Cookie holding the chosen quality. */
@@ -463,6 +464,7 @@ export const createRenderPipeline = (THREE, renderer, scene, options = {}) => {
     let ratio = null;
 
     scene.environmentIntensity = ENV_INTENSITY;
+    const uncull = cullByFog(THREE, scene);
 
     const phone = isPhone();
 
@@ -880,6 +882,7 @@ export const createRenderPipeline = (THREE, renderer, scene, options = {}) => {
         dispose() {
             disposed = true;
             unbindquality();
+            uncull();
             if (life) {
                 life.dispose();
                 life = null;
