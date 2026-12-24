@@ -389,6 +389,9 @@ every key in use. The main ones:
   stay, because the live connection between people's browsers carries them in a fixed range: at most 400 seats and 6
   creatures. A station's zone (`zonesize`) is 1.5 to 3 m, the range the templates lay stations out in. See section 9
   for what loads well on phones.
+- **Fog:** where a room's fog has the colour of its sky (one plain colour), a model that lies wholly behind the end of
+  the fog is not drawn. In a wide outdoor room, cut the ground and the trees into pieces of 20 to 30 m, so that whole
+  pieces can be left out: one piece that reaches across the room is drawn from everywhere.
 - **Check against a working room:** the checker runs the same checks as a site does on a built-in room, and names the
   key and the problem.
 
