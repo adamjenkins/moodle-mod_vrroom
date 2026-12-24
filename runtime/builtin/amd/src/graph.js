@@ -157,7 +157,7 @@ export const WEATHER_TO = ['clear', 'rain', 'snow', 'autumn', 'winter', 'spring'
 export const MAX_WEATHER_FADE = 120;
 
 /** @var {number} Longest the page keeps an action back, in seconds (graph_validator::MAX_DELAY). */
-export const MAX_DELAY = 10;
+export const MAX_DELAY = 30;
 
 /** @var {number} Longest a person takes to come or go (a thing does so at once), in seconds (graph_validator::MAX_FADE). */
 export const MAX_FADE = 10;

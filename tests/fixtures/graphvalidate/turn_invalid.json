@@ -66,7 +66,7 @@
             "do": "turn",
             "object": "m",
             "speed": 1,
-            "delay": 11
+            "delay": 31
           },
           {
             "do": "turn",
@@ -75,7 +75,7 @@
             "axis": "x",
             "speed": -120,
             "over": 10,
-            "delay": 10
+            "delay": 30
           },
           {
             "do": "turn",
@@ -102,6 +102,6 @@
     "rules[0].actions[6].speed must be a number from -120 to 120",
     "rules[0].actions[7].speed must be a number from -10 to 10",
     "rules[0].actions[8].over must be a number of seconds from 0 to 10",
-    "rules[0].actions[9].delay must be a number of seconds from 0 to 10"
+    "rules[0].actions[9].delay must be a number of seconds from 0 to 30"
   ]
 }

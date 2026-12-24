@@ -116,14 +116,23 @@ test('a notice names who speaks', () => {
     assert.equal(session.saidBy('gone', 'Look!'), 'Look!');
 });
 
-test('a delay and a size\'s time are 0 to 10 seconds', () => {
+test('a delay is 0 to 30 seconds, a size\'s time 0 to 10', () => {
     const errors = (action) => validate({schema: 'vrroom-graph/1', objectives: [],
         rules: [{id: 'r', on: {on: 'start'}, actions: [action]}]}).length;
-    [[0, 0], [2.5, 0], [10, 0], [-1, 1], [11, 1], ['3', 1], [null, 1]].forEach(([n, expected]) => {
+    [[0, 0], [2.5, 0], [30, 0], [-1, 1], [31, 1], ['3', 1], [null, 1]].forEach(([n, expected]) => {
         [{do: 'teleport', target: 's'}, {do: 'show', target: 's'}, {do: 'say', text: 'x'}, {do: 'give', item: 'key'}]
             .forEach((action) => assert.equal(errors({...action, delay: n}), expected, action.do));
-        assert.equal(errors({do: 'scale', object: 'o', value: 1, over: n}), expected);
+        assert.equal(errors({do: 'scale', object: 'o', value: 1, over: n}), n === 30 ? 1 : expected);
     });
+});
+
+test('the page waits as long as the rule says, up to half a minute', async() => {
+    const {createLate} = await import('vrroomruntime_builtin/late');
+    const waits = [];
+    const late = createLate(() => {}, {set: (fn, ms) => waits.push(ms), clear: () => {}});
+    late.keep([{do: 'say', text: 'He sleeps.', delay: 25}, {do: 'say', text: 'Still.', delay: 30}, {do: 'say', text: 'No.', delay: 99}],
+        {hidden: new Set(), items: [], people: {}});
+    assert.deepEqual(waits, [25000, 30000, 30000]);
 });
 
 test('bug: what a rule does at once is seen, though it undoes it some seconds later', () => {

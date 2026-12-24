@@ -80,7 +80,7 @@ final class graph_validator {
     public const MAX_WEATHER_FADE = 120;
 
     /** @var int Longest the page keeps an action back (its delay), in seconds. */
-    public const MAX_DELAY = 10;
+    public const MAX_DELAY = 30;
 
     /** @var bool A hide action knows keepdone: a task that is completed stays in the student's list. */
     public const KEEPS_DONE = true;
