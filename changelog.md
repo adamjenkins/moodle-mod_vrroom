@@ -23,6 +23,10 @@ Version 2026122500, with a database change: `vrroom_packages` gains `missing`.
 - The story check warns of a place that names a part of the room's model that is not there or is more than one thing.
 - **A figure can stand in a movement of its own**, such as both arms up at a beam: a package names them (`rests`), and the room
   editor offers them for each person under "Stands". They stay in it while they talk and greet.
+- **A rule can wait for several tasks**: it starts when the last of them is done, in whatever order.
+- **A model's animation can play once** and then stand still when a rule starts it, instead of going round and round; for one that
+  goes round, the maker can choose the moment at which it stands for people who want less movement.
+- **A rule can wait up to 30 seconds** before it does something (it was 10).
 - **Ring in the middle** is a choice among the view options in the room's toolbar, off to begin with and remembered for each
   person. The ring in the middle of the picture used to be there always.
 - A backup made with "Include files" off says in its log which VR rooms leave their files behind.

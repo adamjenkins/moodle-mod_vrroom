@@ -235,7 +235,7 @@ final class graph_validator_test extends \advanced_testcase {
             'effects_valid', 'hide_locked_invalid', 'hints_invalid',
             'hints_on_sequence', 'items_invalid', 'laid_wrong', 'lightning_invalid',
             'meters_invalid', 'meters_valid', 'pass_fraction_invalid', 'people_accompany_invalid', 'people_invalid',
-            'people_walk_invalid', 'said_to_invalid', 'timelimit_invalid', 'turn_invalid',
+            'people_walk_invalid', 'said_to_invalid', 'tasks_all_done_invalid', 'timelimit_invalid', 'turn_invalid',
             'valid_extensions',
             'weather_invalid'];
         $this->assertSame($expected, array_keys(self::validate_fixture_provider()));
@@ -523,17 +523,18 @@ final class graph_validator_test extends \advanced_testcase {
     }
 
     /**
-     * A move's delay and a size's time are 0 to 10 seconds.
+     * A delay is 0 to 30 seconds, a size's time 0 to 10.
      */
     public function test_move_delay_and_scale_time(): void {
         $errors = fn(array $action): int => count(graph_validator::validate(['schema' => 'vrroom-graph/1', 'objectives' => [],
             'rules' => [['id' => 'r', 'on' => ['on' => 'start'], 'actions' => [$action]]]]));
-        foreach ([[0, 0], [2.5, 0], [10, 0], [-1, 1], [11, 1], ['3', 1], [null, 1]] as [$seconds, $expected]) {
+        foreach ([[0, 0], [2.5, 0], [30, 0], [-1, 1], [31, 1], ['3', 1], [null, 1]] as [$seconds, $expected]) {
             $waits = [['do' => 'teleport', 'target' => 's'], ['do' => 'show', 'target' => 's'], ['do' => 'say', 'text' => 'x']];
             foreach ($waits as $action) {
                 $this->assertSame($expected, $errors($action + ['delay' => $seconds]), $action['do']);
             }
-            $this->assertSame($expected, $errors(['do' => 'scale', 'object' => 'o', 'value' => 1, 'over' => $seconds]));
+            $over = ['do' => 'scale', 'object' => 'o', 'value' => 1, 'over' => $seconds];
+            $this->assertSame($seconds === 30 ? 1 : $expected, $errors($over));
         }
     }
 

@@ -39,7 +39,7 @@ import {carryablesOf, lookablesOf, rolesOf, setTaskRoles} from 'mod_vrroom/edito
 import {itemOptions} from 'mod_vrroom/editor_items-lazy';
 import {WALK_STRINGS, afterField, isSpecialPlace, personPlaces, personSpecials, saidToField, settleWalk,
     walkFields} from 'mod_vrroom/editor_walks-lazy';
-import {validate, PROBLEM_KEYS, MAX_CLIP_SPEED, MAX_DELAY, MAX_MIN_INTERVAL, MAX_SCALE,
+import {validate, PROBLEM_KEYS, MAX_CLIP_SPEED, MAX_DELAY, MAX_MIN_INTERVAL, MAX_SCALE, MAX_STILL,
     MAX_TURN_SPEED} from 'vrroomruntime_builtin/graph';
 import {numberWithin, problemInWords, WORD_KEYS} from 'mod_vrroom/editor_words-lazy';
 import {forgetTask} from 'mod_vrroom/editor_tour-lazy';
@@ -98,7 +98,7 @@ export const weathersOf = (doc, presets) => {
 };
 
 const FIELD_STRINGS = ['logicweather', 'logicfade', ...WEATHERS.map((w) => `weather_${w}`),
-    'logicmeter', 'logicthreshold', 'logicthing', 'logicinto', 'logicmininterval', 'logicbuttonlabel',
+    'logicandtasks', 'logicmeter', 'logicthreshold', 'logicthing', 'logicinto', 'logicmininterval', 'logicbuttonlabel',
     'logicobjects', 'logiczones', 'logicdelay', 'logicobjectives', 'logicover', 'logicwithin', 'logicpeople', 'logicpeopledefault',
     'logicamount', 'logicvalue', 'logicrate', 'logicreason', 'logiccarried', 'logicobject', 'logicfixedsize', 'logicsize',
     'logiccolor', 'logicperson', 'logicstudent', 'logicwho', 'logicnotice', 'logictext', 'logicmedia', 'logicloop', 'logicanywhere',
@@ -106,7 +106,8 @@ const FIELD_STRINGS = ['logicweather', 'logicfade', ...WEATHERS.map((w) => `weat
     'mechanicscollectroom', 'logicitem', 'logictime', 'logicfrom', 'logicfromnone', 'logicfrompa', 'logicfor',
     'logicstrikeplace', 'logicstruck', 'logicdrawon', 'logicdrawnext',
     'logicrideat', 'logicrideleft', 'logicridestop', 'logicridestopn',
-    'logicturnpart', 'logicturnclip', 'logicturnaxis', 'logicturnspeed', 'logicclipspeed',
+    'logicturnpart', 'logicturnclip', 'logicturnaxis', 'logicturnspeed', 'logicclipspeed', 'logicturnonce',
+    'logicturnstill',
     'logicfor_everyone', 'logicfor_roles', 'logicforrole', ...WALK_STRINGS];
 
 // The story editor (DESIGN-story-editor.md stage 3) ---------------------------------------------------------------
@@ -344,7 +345,15 @@ export const removeObjectiveRefs = (graph, id, things = new Set()) => {
             return true;
         }
         const on = isObject(rule.on) ? rule.on : {};
-        if ((on.on === 'objective_completed' || on.on === 'objective_unlocked') && on.objective === id) {
+        if (on.on === 'objective_completed' && list(on.and).length) {
+            // One that waits for several tasks waits for the others.
+            const left = [on.objective].concat(on.and).filter((ref) => ref !== id);
+            on.objective = left[0];
+            on.and = left.slice(1);
+            if (!on.and.length) {
+                delete on.and;
+            }
+        } else if ((on.on === 'objective_completed' || on.on === 'objective_unlocked') && on.objective === id) {
             return false;
         }
         const actions = list(rule.actions);
@@ -559,7 +568,10 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                     min: clip ? -MAX_CLIP_SPEED : -MAX_TURN_SPEED,
                     max: clip ? MAX_CLIP_SPEED : MAX_TURN_SPEED, col: 'col-6 col-md-3'}),
                 f('over', str.logicover, {number: num('over'), min: 0, max: 10,
-                        placeholder: 0, col: 'col-6 col-md-3'})]);
+                        placeholder: 0, col: 'col-6 col-md-3'})])
+            .concat(clip ? [f('once', str.logicturnonce, {checkbox: v('once') === 'true'})] : [])
+            .concat(clip && v('once') !== 'true' ? [f('still', str.logicturnstill, {number: num('still'), min: 0, max: MAX_STILL,
+                col: 'col-6 col-md-3'})] : []);
     };
 
     /**
@@ -597,6 +609,13 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                     f('min_interval', str.logicmininterval, {number: num('min_interval'), min: 0, max: MAX_MIN_INTERVAL,
                         placeholder: 5,
                         col: 'col-6 col-md-4'})];
+            case 'objective_completed': {
+                // The other tasks that must be done too, in any order; nothing to choose while there is only one task.
+                const others = objectivesOf(doc).map((o, i) => ({value: String(o.id), label: objectiveLabel(o, i),
+                    selected: list(node.and).includes(o.id)})).filter((o) => o.value !== v('objective'));
+                return others.length ? [f('and', str.logicandtasks, {select: [{label: '', options: others}], multiple: true,
+                    col: 'col-12 col-md-6'})] : [];
+            }
             case 'together': {
                 // Several people at once (DESIGN-shared-state stage 4): using these things or carrying them into these
                 // zones, within so many seconds of each other.
@@ -1006,7 +1025,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             triggeroptions: TRIGGERS.map((t) => ({value: t, label: str[`logictrigger_${t}`], selected: t === kind})),
             isevent: kind === 'event',
             isobjectivetrigger: kind === 'objective_completed' || kind === 'objective_unlocked',
-            triggerfields: ['meter', 'carried_into', 'laid_wrong', 'showed_item', 'time_reached', 'together'].includes(kind)
+            triggerfields: ['objective_completed', 'meter', 'carried_into', 'laid_wrong', 'showed_item', 'time_reached',
+                'together'].includes(kind)
                 ? mechanicsFields(doc, 'trigger', `vrroom-logic-${uid}-r${index}`, kind, on) : [],
             actions: list(rule.actions).map((a, i, all) => actionContext(doc, all, i, index)),
         };
@@ -1409,11 +1429,21 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             // Another ride has stops of its own.
             node.stop = (rideStops(draft, raw)[0] || {value: ''}).value;
         }
+        if (node.do === 'turn' && key === 'once') {
+            // Played once it stands at its end, with less movement too.
+            delete node.still;
+            if (!node.once) {
+                delete node.once;
+            }
+        }
         if (node.do === 'turn' && key === 'clip') {
             // An animation instead of a part, or a part again: each has a speed of its own kind.
             if (node.clip) {
                 delete node.part;
                 delete node.axis;
+            } else {
+                delete node.once;
+                delete node.still;
             }
             node.speed = node.clip ? 1 : 30;
         }
@@ -1476,6 +1506,12 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                     break;
                 case 'triggerobjective':
                     on.objective = value;
+                    if (Array.isArray(on.and)) {
+                        on.and = on.and.filter((id) => id !== value);
+                        if (!on.and.length) {
+                            delete on.and;
+                        }
+                    }
                     break;
                 case 'verb':
                     if (value === '') {

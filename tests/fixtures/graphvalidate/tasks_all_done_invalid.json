@@ -1,0 +1,136 @@
+{
+  "name": "tasks_all_done_invalid",
+  "intent": "The other tasks a rule waits for, wrong in each way once; the last is right.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [
+      {
+        "id": "a",
+        "type": "interact",
+        "title": "a",
+        "target": "ta",
+        "points": 1
+      },
+      {
+        "id": "b",
+        "type": "interact",
+        "title": "b",
+        "target": "tb",
+        "points": 1
+      },
+      {
+        "id": "c",
+        "type": "interact",
+        "title": "c",
+        "target": "tc",
+        "points": 1
+      }
+    ],
+    "rules": [
+      {
+        "id": "r0",
+        "on": {
+          "on": "objective_completed",
+          "objective": "a",
+          "and": []
+        },
+        "actions": [
+          {
+            "do": "say",
+            "text": "x"
+          }
+        ]
+      },
+      {
+        "id": "r1",
+        "on": {
+          "on": "objective_completed",
+          "objective": "a",
+          "and": [
+            "b",
+            "b"
+          ]
+        },
+        "actions": [
+          {
+            "do": "say",
+            "text": "x"
+          }
+        ]
+      },
+      {
+        "id": "r2",
+        "on": {
+          "on": "objective_completed",
+          "objective": "a",
+          "and": [
+            "a"
+          ]
+        },
+        "actions": [
+          {
+            "do": "say",
+            "text": "x"
+          }
+        ]
+      },
+      {
+        "id": "r3",
+        "on": {
+          "on": "objective_completed",
+          "objective": "a",
+          "and": "b"
+        },
+        "actions": [
+          {
+            "do": "say",
+            "text": "x"
+          }
+        ]
+      },
+      {
+        "id": "r4",
+        "on": {
+          "on": "objective_completed",
+          "objective": "a",
+          "and": [
+            "b",
+            "gone",
+            "x y"
+          ]
+        },
+        "actions": [
+          {
+            "do": "say",
+            "text": "x"
+          }
+        ]
+      },
+      {
+        "id": "r5",
+        "on": {
+          "on": "objective_completed",
+          "objective": "a",
+          "and": [
+            "b",
+            "c"
+          ]
+        },
+        "actions": [
+          {
+            "do": "say",
+            "text": "x"
+          }
+        ]
+      }
+    ]
+  },
+  "errors": [
+    "rules[0].on.and must be a list of 1 to 7 other tasks, each once",
+    "rules[1].on.and must be a list of 1 to 7 other tasks, each once",
+    "rules[2].on.and must be a list of 1 to 7 other tasks, each once",
+    "rules[3].on.and must be a list of 1 to 7 other tasks, each once",
+    "rules[4].on.and[1] refers to unknown objective \"gone\"",
+    "rules[4].on.and[2] is not a valid id"
+  ]
+}

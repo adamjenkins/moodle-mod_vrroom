@@ -345,7 +345,8 @@ export const storyFlow = (doc, sceneid = null) => {
         const to = {kind: 'rule', id: r.id};
         const on = r.on || {};
         if (on.on === 'objective_completed' || on.on === 'objective_unlocked') {
-            link({kind: 'objective', id: on.objective}, to, 'when');
+            [on.objective].concat(on.on === 'objective_completed' && Array.isArray(on.and) ? on.and : [])
+                .forEach((id) => link({kind: 'objective', id: id}, to, 'when'));
         } else if (on.on === 'time_reached') {
             link({kind: 'time', id: on.time}, to, 'when');
         }
@@ -486,7 +487,8 @@ export const nodeWords = (node, names, t) => { // eslint-disable-line complexity
                 label = t('storyruleat', {time: on.time});
                 break;
             case 'objective_completed':
-                label = t('storyruledone', {task: taskname(on.objective)});
+                label = t('storyruledone', {task: [on.objective].concat(Array.isArray(on.and) ? on.and : []).map(taskname)
+                    .join(' + ')});
                 break;
             case 'objective_unlocked':
                 label = t('storyruleunlocked', {task: taskname(on.objective)});

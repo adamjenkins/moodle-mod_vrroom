@@ -170,6 +170,7 @@ final class id_paths {
             ['objectives[].unlock.after[]', 'objective'],
             ['objectives[].meter', 'meter'],
             ['rules[].on.objective', 'objective'],
+            ['rules[].on.and[]', 'objective'],
             ['rules[].on.id', 'scene', $eventof('scene')],
             ['rules[].on.id', 'objective', $eventof('objective')],
             ['rules[].on.id', 'rule', $eventof('rule')],

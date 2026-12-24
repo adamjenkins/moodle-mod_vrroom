@@ -1,6 +1,6 @@
 {
   "name": "turn_invalid",
-  "intent": "A turn action wrong in each way once, in the order the validator reports; the last three are right.",
+  "intent": "A turn action wrong in each way once, in the order the validator reports; the last five are right.",
   "graph": {
     "schema": "vrroom-graph/1",
     "objectives": [],
@@ -66,7 +66,34 @@
             "do": "turn",
             "object": "m",
             "speed": 1,
-            "delay": 11
+            "delay": 31
+          },
+          {
+            "do": "turn",
+            "object": "m",
+            "speed": 1,
+            "once": true
+          },
+          {
+            "do": "turn",
+            "object": "m",
+            "speed": 1,
+            "part": "pulley",
+            "still": 2
+          },
+          {
+            "do": "turn",
+            "object": "m",
+            "speed": 1,
+            "clip": "run",
+            "once": 1
+          },
+          {
+            "do": "turn",
+            "object": "m",
+            "speed": 1,
+            "clip": "run",
+            "still": 601
           },
           {
             "do": "turn",
@@ -75,7 +102,7 @@
             "axis": "x",
             "speed": -120,
             "over": 10,
-            "delay": 10
+            "delay": 30
           },
           {
             "do": "turn",
@@ -87,6 +114,20 @@
             "do": "turn",
             "object": "m",
             "speed": 0
+          },
+          {
+            "do": "turn",
+            "object": "m",
+            "speed": -1,
+            "clip": "run",
+            "once": true
+          },
+          {
+            "do": "turn",
+            "object": "m",
+            "speed": 1,
+            "clip": "run",
+            "still": 0
           }
         ]
       }
@@ -102,6 +143,10 @@
     "rules[0].actions[6].speed must be a number from -120 to 120",
     "rules[0].actions[7].speed must be a number from -10 to 10",
     "rules[0].actions[8].over must be a number of seconds from 0 to 10",
-    "rules[0].actions[9].delay must be a number of seconds from 0 to 10"
+    "rules[0].actions[9].delay must be a number of seconds from 0 to 30",
+    "rules[0].actions[10].once needs one of the model's animations",
+    "rules[0].actions[11].still needs one of the model's animations",
+    "rules[0].actions[12].once must be true or false",
+    "rules[0].actions[13].still must be a number of seconds from 0 to 600"
   ]
 }

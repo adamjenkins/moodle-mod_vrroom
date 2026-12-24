@@ -181,3 +181,113 @@ test('an object that comes later, is hidden, is built again or has no such part 
     pass(turning, of, 1);
     assert.equal(turned(m.pulley, now), 0);
 });
+
+test('an animation played once runs to its end and stands there, and plays again from its start when a rule says so again', () => {
+    const m = motor();
+    const turning = createTurning(THREE);
+    const of = () => m.group;
+    const once = {...RUN, part: '', clip: 'lift', speed: 1, once: true};
+    const height = () => Math.round(m.pulley.position.y * 100) / 100;
+    turning.apply(once, true);
+    pass(turning, of, 0.5);
+    assert.equal(height(), 0.5, 'at its own pace from the first moment');
+    pass(turning, of, 3);
+    assert.equal(height(), 1);
+    // Backwards: from where it stands to its start.
+    turning.apply({...once, speed: -2}, true);
+    pass(turning, of, 0.25);
+    assert.equal(height(), 0.5);
+    pass(turning, of, 2);
+    assert.equal(height(), 0);
+    turning.apply(once, true);
+    pass(turning, of, 2);
+    turning.apply(once, true);
+    pass(turning, of, 0.25);
+    assert.equal(height(), 0.25, 'once more, from the start');
+    // Going round, and then once: on from where it is to the end.
+    turning.apply({...once, once: false});
+    pass(turning, of, 0.5);
+    turning.apply(once, true);
+    pass(turning, of, 0.15);
+    assert.equal(height(), 0.9);
+    pass(turning, of, 1);
+    assert.equal(height(), 1);
+    // Stopped half way it comes to rest gently, and stays there.
+    turning.apply({...once, speed: -1}, true);
+    pass(turning, of, 0.5);
+    turning.apply({...once, speed: 0, once: false}, true);
+    pass(turning, of, 1);
+    const rest = height();
+    assert.ok(rest > 0.2 && rest < 0.5, String(rest));
+    pass(turning, of, 1);
+    assert.equal(height(), rest);
+});
+
+test('what has played once stands at its end for whoever comes later, comes back, or wants less movement', () => {
+    const once = {...RUN, part: '', clip: 'lift', speed: 1, once: true};
+    let m = motor();
+    const of = () => m.group;
+    const later = createTurning(THREE);
+    later.apply(once);
+    pass(later, of, 0.05);
+    assert.equal(m.pulley.position.y, 1, 'a room shown as it already stood');
+    m = motor();
+    pass(later, of, 0.05);
+    assert.equal(m.pulley.position.y, 1, 'the room is built again');
+    m = motor();
+    const calm = createTurning(THREE, {reduced: () => true});
+    calm.apply(once, true);
+    pass(calm, of, 0.05);
+    assert.equal(m.pulley.position.y, 1);
+    calm.apply({...once, speed: -1}, true);
+    pass(calm, of, 0.05);
+    assert.equal(m.pulley.position.y, 0);
+    calm.apply(once, true);
+    pass(calm, of, 0.05);
+    assert.equal(m.pulley.position.y, 1);
+});
+
+test('of two animations played once, the later one is how the thing stands when the room is built again', () => {
+    let m = null;
+    const build = () => {
+        m = motor();
+        const down = new THREE.VectorKeyframeTrack('pulley1.position', [0, 2], [2, 1, 0, 2, -3, 0]);
+        m.group.userData.vrroomModel.clips.push(new THREE.AnimationClip('drop', 2, [down]));
+    };
+    build();
+    const of = () => m.group;
+    const turning = createTurning(THREE);
+    const play = (clip) => {
+        turning.apply({...RUN, part: '', clip: clip, speed: 1, once: true}, true);
+        pass(turning, of, 3);
+    };
+    play('lift');
+    play('drop');
+    build();
+    pass(turning, of, 0.05);
+    assert.equal(m.pulley.position.y, -3);
+    play('lift');
+    build();
+    pass(turning, of, 0.05);
+    assert.equal(m.pulley.position.y, 1);
+});
+
+test('an animation can say where it stands for a visitor who wants less movement', () => {
+    const m = motor();
+    const of = () => m.group;
+    let reduced = true;
+    const turning = createTurning(THREE, {reduced: () => reduced});
+    turning.apply({...RUN, part: '', clip: 'lift', speed: 1, still: 0.75}, true);
+    pass(turning, of, 1);
+    assert.equal(m.pulley.position.y, 0.75);
+    // Stopped, it stands on the ground.
+    turning.apply({...RUN, part: '', clip: 'lift', speed: 0, still: 0}, true);
+    pass(turning, of, 1);
+    assert.equal(m.pulley.position.y, 0);
+    turning.apply({...RUN, part: '', clip: 'lift', speed: 1, still: 9});
+    pass(turning, of, 0.1);
+    assert.equal(m.pulley.position.y, 1, 'no further than its end');
+    reduced = false;
+    pass(turning, of, 0.25);
+    assert.ok(Math.abs(m.pulley.position.y - 0.25) < 0.06, String(m.pulley.position.y));
+});

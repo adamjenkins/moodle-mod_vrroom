@@ -67,6 +67,13 @@ test('A rule that moves the visitor is a way from the room it fires in', () => {
     assert.equal(isOneWay(scenes, {rules: [move({on: 'time_reached', at: 60}, 'a')]}, 'a', 'b'), false);
 });
 
+test('A rule that waits for several tasks is a way from the room of each: any of them may be the last', () => {
+    const scenes = [room('a', [door('b')]), room('b', [{id: 'bell'}]), room('c', [{id: 'lamp'}])];
+    const graph = {objectives: [{id: 'light', type: 'interact', target: 'lamp'}, {id: 'ring', type: 'interact', target: 'bell'}],
+        rules: [move({on: 'objective_completed', objective: 'light', and: ['ring']}, 'a')]};
+    assert.equal(isOneWay(scenes, graph, 'a', 'b'), false);
+});
+
 test('A rule that has moved the visitor once and does so no more is no way back', () => {
     const scenes = [room('a', [door('b')]), room('b', [], {zones: [{id: 'z-b'}]})];
     const on = {on: 'event', verb: 'entered', type: 'zone', id: 'z-b'};

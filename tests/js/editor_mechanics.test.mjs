@@ -220,3 +220,15 @@ test('a task taken out is forgotten where it was hidden, shown or hidden too; a 
     removeObjectiveRefs(thing, 'cup', new Set(['cup']));
     assert.deepEqual(thing, graph());
 });
+
+test('a task taken out is no longer waited for: the rule waits for the others, and goes with its last', async() => {
+    const {removeObjectiveRefs} = await import('mod_vrroom/editor_logic-lazy');
+    const graph = {objectives: [], rules: [
+        {id: 'r', on: {on: 'objective_completed', objective: 'a', and: ['b', 'c']}, actions: [{do: 'finish'}]}]};
+    removeObjectiveRefs(graph, 'b');
+    assert.deepEqual(graph.rules[0].on, {on: 'objective_completed', objective: 'a', and: ['c']});
+    removeObjectiveRefs(graph, 'a');
+    assert.deepEqual(graph.rules[0].on, {on: 'objective_completed', objective: 'c'});
+    removeObjectiveRefs(graph, 'c');
+    assert.deepEqual(graph.rules, []);
+});
