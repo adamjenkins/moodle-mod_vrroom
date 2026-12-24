@@ -1,0 +1,54 @@
+{
+  "size": [1.2, 1.9, 1.1],
+  "params": [],
+  "outputs": [
+    {"id": "phase", "unit": "", "names": 6},
+    {"id": "time", "unit": "ms"},
+    {"id": "inflow", "unit": "", "names": 2},
+    {"id": "outflow", "unit": "", "names": 2},
+    {"id": "lv", "unit": "ml"},
+    {"id": "rv", "unit": "ml"},
+    {"id": "la", "unit": "ml"},
+    {"id": "ra", "unit": "ml"},
+    {"id": "plv", "unit": "mmHg"},
+    {"id": "pao", "unit": "mmHg"},
+    {"id": "pla", "unit": "mmHg"},
+    {"id": "prv", "unit": "mmHg"},
+    {"id": "ppa", "unit": "mmHg"},
+    {"id": "pra", "unit": "mmHg"},
+    {"id": "signal", "unit": "", "names": 8},
+    {"id": "slower", "unit": "×"}
+  ],
+  "moments": ["tensing", "ejection", "relaxing", "filling", "pause", "atria"],
+  "layers": [
+    {"id": "walls", "xray": true},
+    {"id": "vessels"},
+    {"id": "coronary"},
+    {"id": "valves"},
+    {"id": "blood"},
+    {"id": "conduction", "default": false}
+  ],
+  "parts": [
+    {"id": "ventricles", "layer": "walls"},
+    {"id": "leftatrium", "layer": "walls"},
+    {"id": "rightatrium", "layer": "walls"},
+    {"id": "septum", "layer": "walls"},
+    {"id": "aorta", "layer": "vessels"},
+    {"id": "pulmonaryartery", "layer": "vessels"},
+    {"id": "coronaryarteries", "layer": "coronary"},
+    {"id": "cardiacveins", "layer": "coronary"},
+    {"id": "rings", "layer": "valves"},
+    {"id": "mitralvalve", "layer": "valves"},
+    {"id": "tricuspidvalve", "layer": "valves"},
+    {"id": "aorticvalve", "layer": "valves"},
+    {"id": "pulmonaryvalve", "layer": "valves"},
+    {"id": "chords", "layer": "valves"},
+    {"id": "muscles", "layer": "valves"},
+    {"id": "blood", "layer": "blood"},
+    {"id": "conduction", "layer": "conduction"}
+  ],
+  "cut": {
+    "axis": "z", "min": -0.5, "max": 0.5, "cap": "#8c2f28",
+    "keep": ["mitralvalve", "tricuspidvalve", "aorticvalve", "pulmonaryvalve", "chords", "blood", "conduction"]
+  }
+}
