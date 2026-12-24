@@ -26,6 +26,11 @@
       "unit": "°C"
     },
     {
+      "id": "heater",
+      "unit": "",
+      "names": 2
+    },
+    {
       "id": "heat",
       "unit": "J/g"
     },

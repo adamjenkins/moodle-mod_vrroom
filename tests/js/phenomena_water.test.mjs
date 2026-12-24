@@ -23,6 +23,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {built, check} from './support/phenomenon.mjs';
 import * as model from '../../sim/phenomena/amd/src/water/model.js';
 
@@ -298,4 +299,74 @@ test('another choice begins where one is', () => {
     near(model.state(model.rebase(turn, ALL, {stay: 3}), {stay: 3}).time, model.STOPS[2].at + 3, 1e-6);
     near(model.state(model.rebase(0.1, {stay: 3}, ALL), ALL).time, model.state(0.1, {stay: 3}).time, 1e-6);
     near(model.state(model.rebase(turn, ALL, {stay: 1}), {stay: 1}).time, 0, 1e-6);
+});
+
+check('C16', 'steam: while one looks closely no two molecules come through each other', () => {
+    model.TIMELINE.filter((piece) => !piece.fast).forEach((piece) => {
+        for (let k = 0; k <= 240; k++) {
+            const s = model.state((piece.at + piece.secs * k / 240 * 0.9999) / model.CYCLE, ALL);
+            const steam = Array.from({length: N}, (_, i) => i).filter((i) => s.kind[i] === 2);
+            steam.forEach((i) => {
+                for (let j = 0; j < N; j++) {
+                    if (j !== i && (s.kind[j] !== 2 || j > i)) {
+                        const far = apart(oxygen(s, i), oxygen(s, j));
+                        assert.ok(far >= 3, `${i} and ${j}: ${far} A at ${s.time} s`);
+                    }
+                }
+            });
+        }
+    });
+});
+
+test('the heater: said to be on just while heat is added', () => {
+    [0, 1, 2, 3, 4, 5].forEach((stay) => {
+        const v = {stay};
+        for (let k = 0; k < 400; k++) {
+            const [a, b] = [0, 1e-4].map((more) => model.measure(model.state((k + 0.37) / 400 + more, v)));
+            // (Not across the border of a stop.)
+            if (stay || Math.abs(model.TIMELINE.reduce((best, piece) => Math.min(best, Math.abs(piece.at - (k + 0.37) / 400 * model.CYCLE)), 9)) > 0.02) {
+                assert.equal(a.heater, b.heat > a.heat ? 0 : 1, `at ${(k + 0.37) / 400} with ${stay}`);
+            }
+        }
+    });
+});
+
+test('ice: the four neighbours can be seen through the marked molecule\'s ball, and water has its name when there is some', async() => {
+    const one = await built('water');
+    one.at(at.ice, ALL);
+    const [ball] = one.scene.nodes.marked.children;
+    assert.ok(ball.material.opacity <= 0.2, `${ball.material.opacity}`);
+    // Four links and the six edges between the neighbours.
+    assert.deepEqual(one.scene.nodes.four.children.filter((o) => o.visible).map((o) => o.count).sort(), [4, 6]);
+    one.at(at.steam, ALL);
+    assert.ok(ball.material.opacity > 0.3);
+    one.at(Math.round(at.meltstart * 1e6) / 1e6, ALL);
+    assert.ok(one.scene.tags.water.at[1] < 0, 'no water yet');
+    one.at(at.half, ALL);
+    assert.ok(one.scene.tags.water.at[1] > 0);
+    one.scene.dispose();
+});
+
+test('the texts agree with each other and with what is shown', () => {
+    const file = readFileSync(new URL('../../sim/phenomena/lang/en/vrroomsim_phenomena.php', import.meta.url), 'utf8');
+    const text = (key) => file.match(new RegExp(`\\['${key}'\\] = '(.*)';`))[1].replaceAll("\\'", "'");
+    const [about, summary, curve, steam, water, outline] = ['about_water', 'summary_water', 'parttext_water_curve',
+        'parttext_water_steam', 'parttext_water_water', 'parttext_water_outline'].map(text);
+    // Boiling: bubbles inside, and why there are none here.
+    [about, steam].forEach((one) => assert.ok(one.includes('in bubbles') && one.includes('leave only at the top')));
+    assert.ok(steam.includes('steam, not air') && steam.includes('evaporation'));
+    // Melting takes no more room, so its heat is not for pulling the molecules apart.
+    assert.ok(curve.includes('its fixed pattern breaks up') && !curve.includes('pulling the molecules away'));
+    // The heater rests.
+    [about, summary, curve].forEach((one) => assert.doesNotMatch(one, /all the time|heater goes on/));
+    [about, curve].forEach((one) => assert.ok(one.includes('heater rests at') && one.includes('1 atmosphere')));
+    assert.ok(about.includes('was chosen for this exhibit') && about.includes('pass through each other'));
+    assert.ok(water.includes('packed a little more tightly') && !water.includes('closer than in ice'));
+    // Half melted the piece's top is still about where the ice's was; when all has melted it is lower.
+    const top = (id) => {
+        const heights = resting(id, 20).mean.map((place) => place[1]).sort((a, b) => b - a).slice(0, 16);
+        return heights.reduce((a, b) => a + b) / 16;
+    };
+    assert.ok(Math.abs(top('half') - top('ice')) < 0.5 && top('water') < top('ice') - 1.2);
+    assert.ok(outline.startsWith('When all the ice has melted') && outline.includes("Half melted you can't see this yet"));
 });

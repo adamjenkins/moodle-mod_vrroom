@@ -37,6 +37,9 @@ const HYDROGEN = 0.42;
 /** @var {number} The room of the sample as ice: from half a layer below its lowest molecules on (A). */
 const BELOW = 1.3;
 
+/** @var {number} From so many molecules on the water has its name. */
+const SOME = 10;
+
 const AWAY = [0, -60, 0];
 const PARTS = ['ice', 'water', 'steam', 'bonds', 'ring', 'four', 'marked', 'outline', 'view', 'curve'];
 
@@ -100,8 +103,12 @@ export const create = (THREE, {parent, kit, words = {}}) => {
         paint(COLOURS.bond));
     const bonds = rods(COUNT * 2 + 60, dash.geometry, COLOURS.bond, 'bonds');
     const ring = rods(6, shape.rod(0.0075, 1, [0, 0.5, 0], null, {sides: 10}), COLOURS.ring, 'ring');
-    const four = rods(4, shape.rod(0.006, 1, [0, 0.5, 0], null, {sides: 10}), COLOURS.four, 'four');
-    const halo = mesh(shape.ball(1.75 * SCALE, null, 24), paint(COLOURS.marked, {clear: 0.38, light: true}));
+    const four = rods(4, shape.rod(0.0085, 1, [0, 0.5, 0], null, {sides: 10}), COLOURS.four, 'four');
+    // The six edges between the four: the tetrahedron itself.
+    const pyramid = rods(6, shape.rod(0.0035, 1, [0, 0.5, 0], null, {sides: 8}), COLOURS.four, 'four');
+    // The marked one's ball: nearly clear as long as its neighbours are shown, so that it doesn't hide them.
+    const [full, faint] = [0.38, 0.14].map((clear) => paint(COLOURS.marked, {clear, light: true}));
+    const halo = mesh(shape.ball(1.75 * SCALE, null, 24), full);
     halo.userData.plain = true;
     nodes.marked.add(halo);
 
@@ -139,7 +146,7 @@ export const create = (THREE, {parent, kit, words = {}}) => {
     nodes.curve.add(diagram.group);
 
     const tags = Object.fromEntries(PARTS.map((id) => [id, {at: [...AWAY]}]));
-    tags.curve = {at: [0.7, 0.34, 0.5], to: [0.43, 0.38, 0.49]};
+    tags.curve = {at: [0.79, 0.36, 0.5], to: [0.5, 0.36, 0.5]};
     const tag = (id, at, to) => {
         const on = !!at;
         tags[id].at.splice(0, 3, ...(on ? at : AWAY));
@@ -171,8 +178,9 @@ export const create = (THREE, {parent, kit, words = {}}) => {
             return best.p;
         };
         tag('ice', icy ? [right + 0.2, BASE + 0.12, 0.2] : null, icy && edge(0, BASE + 0.12));
-        tag('water', watery ? [right + 0.22, BASE + (s.boiled ? 0.2 : 0.42), 0.2] : null,
-            watery && edge(1, BASE + (s.boiled ? 0.15 : 0.4)));
+        // (Only when some have melted: a single one that comes loose still sits in the pattern.)
+        tag('water', watery >= SOME ? [right + 0.22, BASE + (s.boiled ? 0.2 : 0.42), 0.2] : null,
+            watery >= SOME && edge(1, BASE + (s.boiled ? 0.15 : 0.4)));
         // One in front, at the height of the eyes, clear of the other names (over the sample and at its left).
         const m = at(MARKED);
         const over = s.kind[MARKED] === 2 ? [m[0], m[1] + 0.14, m[2]] : [0.02, BASE + BOX[1] * SCALE + 0.12, 0.25];
@@ -217,11 +225,14 @@ export const create = (THREE, {parent, kit, words = {}}) => {
                 const [p, q] = [HYDROGEN * SCALE / long, 1 - OXYGEN * SCALE / long];
                 bonds.put(i, a.map((x, n) => x + (b[n] - x) * p), a.map((x, n) => x + (b[n] - x) * q));
             });
-            [ring, four].forEach((made) => {
+            [ring, four, pyramid].forEach((made) => {
                 made.visible = s.crystal;
             });
+            halo.material = s.crystal ? faint : full;
             RING.forEach((i, k) => ring.put(k, at(i), at(RING[(k + 1) % 6])));
             NEXT[MARKED].forEach((i, k) => four.put(k, at(MARKED), at(i)));
+            NEXT[MARKED].flatMap((i, k) => NEXT[MARKED].slice(k + 1).map((j) => [i, j]))
+                .forEach(([i, j], k) => pyramid.put(k, at(i), at(j)));
             halo.position.set(...at(MARKED));
             halo.visible = s.seen[MARKED];
             // Only steam goes on outside the frame.

@@ -22,7 +22,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-/** @var {number[]} The sample's width, height and depth (A): eight cells of the crystal by three by two. */
+/** @var {number[]} The sample's width, height and depth (A): four cells of the crystal by three by two. */
 export const BOX = [18.0904, 23.5001, 14.7340];
 
 /** @var {Object} Where places are counted from, and how far twelve bits reach (A). */

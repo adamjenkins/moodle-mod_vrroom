@@ -339,11 +339,18 @@ export const MARKED = late.map((is, i) => i).filter((i) => late[i] && NEXT[i].le
     && NEXT[i].every((j) => late[j]) && iceMean[i][2] > BOX[2] / 2)
     .reduce((best, i) => (film.until[i] > film.until[best] ? i : best));
 
+/**
+ * @var {number[]} Steam flies without collisions here. These would come through another one while one looks closely: they fly
+ * another way.
+ */
+const AGAIN = [35, 139, 150, 179, 180, 185];
+
 const flights = Array.from({length: COUNT}, (_, i) => {
+    const own = i + (AGAIN.includes(i) ? COUNT : 0);
     // (Which speed belongs to which: scattered over them, 5 and 192 have no common divisor.)
     const speed = SPEEDS[i === MARKED ? 30 : (i * 5 + 7) % COUNT];
-    return {way: direction(i, 1).map((x) => x * speed * 0.01), from: [3, 4, 5].map((k) => chance(i, k)), axis: direction(i, 6),
-        angle: chance(i, 8) * 2 * Math.PI};
+    return {way: direction(own, 1).map((x) => x * speed * 0.01), from: [3, 4, 5].map((k) => chance(own, k)),
+        axis: direction(own, 6), angle: chance(own, 8) * 2 * Math.PI};
 });
 // The marked one is taken along so that it is in sight when the heater rests at the steam.
 const steamStop = STOPS[4];
@@ -527,15 +534,15 @@ const heatOf = (time, piece) => piece.heat[0] + share((time - piece.at) / piece.
  */
 export const shows = (v, turn = 0) => {
     const time = timeOf(turn, v);
-    return ['state', 'warmth', 'heat', ...(room(heatOf(time, pieceAt(time))) === null ? [] : ['room', 'cube']), 'pace'];
+    return ['state', 'warmth', 'heater', 'heat', ...(room(heatOf(time, pieceAt(time))) === null ? [] : ['room', 'cube']), 'pace'];
 };
 
 export const state = (turn, v) => {
     const time = timeOf(turn, v);
     const piece = pieceAt(time);
     const heat = heatOf(time, piece);
-    const s = Object.assign({time, heat, fast: piece.fast, warmth: warmth(heat), melted: melted(heat), boiled: boiled(heat),
-        rests: piece.rests || null}, molecules(time, piece, heat));
+    const s = Object.assign({time, heat, fast: piece.fast, heating: piece.heating && !v.stay, rests: piece.rests || null,
+        warmth: warmth(heat), melted: melted(heat), boiled: boiled(heat)}, molecules(time, piece, heat));
     const inside = (i) => VIEW.low.every((low, axis) => s.place[i * 3 + axis] >= low && s.place[i * 3 + axis] <= VIEW.high[axis]);
     // The ring and the four neighbours are shown as long as they are ice.
     return Object.assign(s, {seen: Array.from(s.kind, (kind, i) => kind !== 2 || inside(i)), bonds: bondsOf(s),
@@ -547,7 +554,7 @@ export const measure = (s) => {
     return {
         // Ice, ice and water, water, water and steam, steam.
         state: [s.melted > 0, s.melted >= 1, s.boiled > 0, s.boiled >= 1].filter(Boolean).length,
-        warmth: s.warmth, heat: s.heat,
+        warmth: s.warmth, heater: s.heating ? 0 : 1, heat: s.heat,
         // Beside the ice; and the side of a cube of all of them, as large as they are drawn here (m).
         room: takes === null ? null : takes * DENSITY.ice,
         cube: takes === null ? null : Math.cbrt(takes * COUNT * MASS / AVOGADRO) * 1e8 * SCALE,
