@@ -1,5 +1,5 @@
 {
-  "size": [1.4, 1.6, 0.8],
+  "size": [1.5, 1.7, 0.8],
   "params": [
     {"id": "breaths", "min": 12, "max": 18, "step": 1, "default": 12, "unit": "/min"},
     {"id": "depth", "min": 0, "max": 1, "step": 1, "default": 0, "unit": "", "names": 2}
@@ -10,13 +10,48 @@
     {"id": "muscles", "unit": "", "names": 2},
     {"id": "alveolar", "unit": "", "names": 3},
     {"id": "diaphragm", "unit": "cm"},
-    {"id": "cell", "unit": "mmHg"},
-    {"id": "cellcarbon", "unit": "mmHg"},
+    {"id": "cell", "unit": "mmHg", "optional": true},
+    {"id": "cellcarbon", "unit": "mmHg", "optional": true},
     {"id": "minute", "unit": "L/min"},
     {"id": "reaching", "unit": "L/min"},
     {"id": "slower", "unit": "×"}
   ],
   "moments": ["rest", "contracts", "flowsin", "full", "flowsout", "cellarrives", "exchanged"],
-  "layers": [],
-  "parts": []
+  "words": ["breath", "volume", "pressure", "alveoli", "around"],
+  "layers": [
+    {"id": "chest", "xray": true},
+    {"id": "airways"},
+    {"id": "lungs", "xray": true},
+    {"id": "diaphragm"},
+    {"id": "lungfront", "default": false, "xray": true},
+    {"id": "front", "default": false, "xray": true},
+    {"id": "closeup"},
+    {"id": "graphs"}
+  ],
+  "parts": [
+    {"id": "ribs", "layer": "chest"},
+    {"id": "spine", "layer": "chest"},
+    {"id": "air", "layer": "airways"},
+    {"id": "trachea", "layer": "airways"},
+    {"id": "bronchusr", "layer": "airways"},
+    {"id": "bronchusl", "layer": "airways"},
+    {"id": "tree", "layer": "airways"},
+    {"id": "loberu", "layer": "lungs"},
+    {"id": "loberm", "layer": "lungs"},
+    {"id": "loberl", "layer": "lungs"},
+    {"id": "lobelu", "layer": "lungs"},
+    {"id": "lobell", "layer": "lungs"},
+    {"id": "pleura", "layer": "lungs"},
+    {"id": "diaphragm", "layer": "diaphragm"},
+    {"id": "heart", "layer": "lungfront"},
+    {"id": "lungfront", "layer": "lungfront"},
+    {"id": "front", "layer": "front"},
+    {"id": "alveoli", "layer": "closeup"},
+    {"id": "capillary", "layer": "closeup"},
+    {"id": "cells", "layer": "closeup"},
+    {"id": "oxygen", "layer": "closeup"},
+    {"id": "carbon", "layer": "closeup"},
+    {"id": "volumegraph", "layer": "graphs"},
+    {"id": "pressuregraph", "layer": "graphs"}
+  ]
 }

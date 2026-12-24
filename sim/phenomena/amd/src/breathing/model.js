@@ -161,18 +161,19 @@ export const state = (turn, v) => {
     });
 };
 
-/** Below this a pressure or a flow counts as none. */
-const NONE = 1e-6;
-const words = (x) => [1, 0, 2][Math.sign(Math.abs(x) < NONE ? 0 : x) + 1];
+/** Below this a flow (mL/s) counts as none, and the pressure that goes with it. */
+const NONE = 1;
+const words = (x, none) => [1, 0, 2][Math.sign(Math.abs(x) < none ? 0 : x) + 1];
 
 export const measure = (s, v) => ({
     volume: s.volume / 1000,
-    air: words(-s.flow),
+    air: words(-s.flow, NONE),
     muscles: s.contracted ? 1 : 0,
-    alveolar: words(s.alveolar),
+    alveolar: words(s.alveolar, NONE * RESISTANCE),
     diaphragm: s.lower,
-    cell: s.cell.oxygen,
-    cellcarbon: s.cell.carbon,
+    // Only while the cell that is followed is beside the air.
+    cell: s.cell.along < 1 ? s.cell.oxygen : null,
+    cellcarbon: s.cell.along < 1 ? s.cell.carbon : null,
     minute: minute(v).all / 1000,
     reaching: minute(v).alveoli / 1000,
 });
