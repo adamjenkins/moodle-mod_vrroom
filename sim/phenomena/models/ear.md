@@ -19,6 +19,11 @@ record (read on 24 December 2026). Paper: https://doi.org/10.1038/sdata.2018.297
 - Turned as a whole from the scan's directions to the body's; units are mm, the origin is the middle of the eardrum.
 - The surface of scala vestibuli, vestibule and semicircular canals was one piece; it is split into three.
 - Eardrum and round window have a key shape each for their movement.
-- The outer ear of the other person is moved to the outer end of the ear canal.
-- No point of any surface was smoothed, moved or left out otherwise. Bone, carotid artery, facial nerve and chorda tympani are not
-  included; the auditory tube is not in the source.
+- The eardrum's edge is ragged in the scan. Its outer quarter was drawn to a smooth line round it (moved by up to 0.7 mm); a ring is
+  drawn on that line. The point, the slope and the middle of the eardrum are as scanned.
+- Of the ear canal the scan has 11 mm along its middle. The outer 14 mm (`canalouter`) are drawn, after Gray's description, to 25 mm.
+- The outer ear of the other person is moved to the outer end of the ear canal. Its hole, a low slot, was widened to the canal's oval, the
+  hollow round it moved with it; its surface was divided more finely and the hard edge of its flat back, where it was cut from the head,
+  was rounded.
+- Nothing else was smoothed, moved or left out. Bone, carotid artery, facial nerve and chorda tympani are not included; the auditory
+  tube is not in the source.

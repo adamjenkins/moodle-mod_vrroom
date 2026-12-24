@@ -1,5 +1,5 @@
 {
-  "size": [1.9, 1.6, 1],
+  "size": [2.2, 1.6, 1],
   "params": [
     {"id": "tone", "min": 0, "max": 10, "step": 1, "default": 5, "unit": "", "names": 11},
     {"id": "second", "min": 0, "max": 11, "step": 1, "default": 0, "unit": "", "names": 12},
@@ -12,14 +12,15 @@
     {"id": "hertz2", "unit": "Hz", "optional": true},
     {"id": "mm2", "unit": "mm", "optional": true},
     {"id": "period", "unit": "ms"},
-    {"id": "ratio", "unit": "×"},
-    {"id": "ratiodrawn", "unit": "×"},
+    {"id": "slower", "unit": "×"},
+    {"id": "ratio", "unit": "×", "optional": true},
+    {"id": "ratiodrawn", "unit": "×", "optional": true},
     {"id": "oval", "unit": "", "names": 3},
     {"id": "round", "unit": "", "names": 3},
-    {"id": "channels", "unit": "", "names": 2},
+    {"id": "channels", "unit": "", "names": 3},
     {"id": "unrolled", "unit": "", "names": 2}
   ],
-  "moments": ["pressure", "windows", "start", "peak", "channels"],
+  "moments": ["pressure", "windows", "start", "peak", "peak2", "channels"],
   "layers": [
     {"id": "outer", "xray": true},
     {"id": "middle"},
@@ -30,6 +31,7 @@
   "parts": [
     {"id": "pinna", "layer": "outer"},
     {"id": "canal", "layer": "outer"},
+    {"id": "canalouter", "layer": "outer"},
     {"id": "eardrum", "layer": "middle"},
     {"id": "malleus", "layer": "middle"},
     {"id": "incus", "layer": "middle"},

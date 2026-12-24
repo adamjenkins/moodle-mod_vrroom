@@ -16,8 +16,8 @@
 /**
  * The picture of the ear: a right ear seen from the front, so its outside is on the visitor's left.
  *
- * Canal, eardrum, small bones, inner ear and nerve are one scanned ear, the outer ear is another's (models/ear.md). The basilar
- * membrane and the middle channel were not in the scan: they are drawn where the scanned channels meet.
+ * Canal, eardrum, small bones, inner ear and nerve are one scanned ear, the outer ear is another's (models/ear.md). The outer
+ * part of the canal, the basilar membrane and the middle channel were not in the scan: they are drawn.
  *
  * @module     vrroomsim_phenomena/ear/scene
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -25,7 +25,7 @@
  */
 
 import {TONES, place, width} from 'vrroomsim_phenomena/ear/model';
-import {CANAL, FOOTPLATE, HINGE, ROUND, UMBO, along} from 'vrroomsim_phenomena/ear/shape';
+import {CANAL, FOOTPLATE, HINGE, RING, SCANNED, UMBO, along} from 'vrroomsim_phenomena/ear/shape';
 
 /** Metres for a mm, and where the middle of the eardrum is. */
 const SCALE = 0.025;
@@ -34,6 +34,9 @@ const MIDDLE = [0.11, 0.7, 0];
 /** How much wider than it is the membrane is drawn in the coil and in the strip, and how far it swings there (mm, m). */
 const WIDER = {coil: 1.5, strip: 6};
 const SWING = {coil: 0.8, strip: 0.06};
+
+/** Points round the drawn part of the canal, in rows from the scan outward. */
+const AROUND = 28;
 
 /** Places along the membrane, and points across it on either side of its middle. */
 const PLACES = 141;
@@ -46,14 +49,19 @@ const STRIP = {base: 0.04, tip: 0.86, high: 0.27, front: 0.36, channel: 0.085, d
 const CELL = [0.72, 1.26, 0.02];
 const HAIRS = [0.055, 0.085, 0.12];
 
-/** Potassium ions drawn. */
-const IONS = 9;
+/** The place on the membrane, 0 at the tip and 1 at the base, that the hair cell is shown to stand at. */
+const CELLAT = 0.72;
 
-const COLOURS = {pinna: 0xd9a68c, canal: 0xf6dccc, eardrum: 0xf0cfc6, malleus: 0xe4b04a, incus: 0x8fbf62, stapes: 0xd8574a,
+/** Potassium ions drawn, and how many of them find an open channel at rest too. */
+const IONS = 8;
+const RESTING = 2;
+
+const COLOURS = {pinna: 0xd9a68c, canal: 0xf6dccc, canalouter: 0xb9c6d2, hoop: 0xdfe7ee, eardrum: 0xf0cfc6,
+    ring: 0xc98f7c, malleus: 0xd8893a, incus: 0x8fbf62, stapes: 0xd8574a,
     window: 0x8f2f2a, roundwindow: 0x33506e, tympani: 0x5c86dc, vestibuli: 0xa06ad0, media: 0xe88bb0, vestibule: 0x9a78c8,
-    canals: 0x9a78c8, nerve: 0xe6cc3e, lamina: 0x8d8674, still: 0x0f5c63, up: 0xffe14a, down: 0xff4fa0,
-    pressure: 0xff8a2a, stand: 0x59626b,
-    cell: 0xe8b48c, nucleus: 0x9a5a48, hair: 0xf3ead8, potassium: 0x7a3cff, tones: [0xff5a36, 0x35c2ff]};
+    canals: 0x9a78c8, nerve: 0xe6cc3e, lamina: 0x8d8674, still: 0x0b3f47, strong: 0x4dfff0,
+    pressure: 0xff8a2a, line: 0xf4f6f8, stand: 0x59626b,
+    cell: 0xe8b48c, nucleus: 0x9a5a48, hair: 0xf3ead8, potassium: 0x7a3cff, tones: [0xffffff, 0xff3fb4]};
 
 /** The tones written at the strip: the others would stand too close. */
 const WRITTEN = [20, 250, 1000, 4000, 20000];
@@ -214,9 +222,17 @@ export const create = async(THREE, {parent, kit}) => {
     };
     const glass = (id, clear) => kit.paint(COLOURS[id], {clear, rough: 0.35});
     const plain = (id) => kit.paint(COLOURS[id], {rough: 0.55});
-    scanned('pinna', plain('pinna'));
+    scanned('pinna', glass('pinna', 0.3));
     scanned('canal', glass('canal', 0.45));
+    // The drawn part of the canal has hoops, so that nobody takes it for scanned.
+    const outer = scanned('canalouter', glass('canalouter', 0.3)).geometry.attributes.position;
+    const spot = (i) => [outer.getX(i), outer.getY(i), outer.getZ(i)].map((x) => x * SCALE);
+    const hoops = [2, 6, 10, 14].map((row) => shape.tube(Array.from({length: AROUND}, (_, i) => spot(row * AROUND + i)), 0.0035,
+        {sides: 6, steps: 56, closed: true}));
+    nodes.canalouter.add(kit.piece(hoops, plain('hoop')));
     const drum = scanned('eardrum', plain('eardrum'));
+    const held = RING.map((p) => p.map((x) => x * SCALE));
+    nodes.eardrum.add(kit.mesh(shape.tube(held, 0.34 * SCALE, {sides: 10, steps: 96, closed: true}), plain('ring')));
     scanned('malleus', plain('malleus'), HINGE.at);
     scanned('incus', plain('incus'), HINGE.at);
     scanned('stapes', plain('stapes'));
@@ -246,10 +262,12 @@ export const create = async(THREE, {parent, kit}) => {
     const both = {both: true, rough: 0.5};
     const wavy = kit.paint(0xffffff, {both: true, vertex: true, light: true});
     const coil = band(THREE, PLACES, ACROSS);
-    const pins = [0, 1].map((i) => kit.mesh(shape.ball(0.011, null, 16), kit.paint(COLOURS.tones[i], {light: true})));
+    // The first tone's place has a ball, the second one's a cube.
+    const mark = (i, size, at) => (i ? shape.box(size * 1.7, size * 1.7, size * 1.7, at) : shape.ball(size, at, 16));
+    const pins = [0, 1].map((i) => kit.mesh(mark(i, 0.011, [0, 0, 0]), kit.paint(COLOURS.tones[i], {light: true})));
     node('membrane', kit.mesh(shelf, kit.paint(COLOURS.lamina, both)), kit.mesh(coil, wavy), ...pins);
 
-    // Unrolled: the vestibular channel above it, the tympanic one below, joined at the tip.
+    // Unrolled: the middle channel on it, the vestibular one above that, the tympanic one below; these two are joined at the tip.
     const where = (x) => STRIP.tip + (STRIP.base - STRIP.tip) * x;
     const flat = band(THREE, PLACES, ACROSS);
     const end = STRIP.tip + STRIP.open;
@@ -271,13 +289,19 @@ export const create = async(THREE, {parent, kit}) => {
     const marks = kit.piece(TONES.map((f) => shape.box(0.003, 0.012, 0.012, [where(place(f)), STRIP.high - STRIP.channel - 0.008,
         STRIP.front + STRIP.deep / 2])), kit.paint(0xf4f6f8));
     const needles = [0, 1].map((i) => kit.piece([shape.rod(0.0022, 0.13, [0, 0.065, 0], null, {sides: 8}),
-        shape.ball(0.012, [0, 0.135, 0], 16)], kit.paint(COLOURS.tones[i], {light: true})));
+        mark(i, 0.012, [0, 0.135, 0])], kit.paint(COLOURS.tones[i], {light: true})));
     const feet = kit.piece([STRIP.base + 0.08, STRIP.tip - 0.08].flatMap((x) => [shape.rod(0.008, STRIP.high - STRIP.channel - 0.01,
         [x, (STRIP.high - STRIP.channel) / 2, STRIP.front]), shape.rod(0.05, 0.012, [x, 0.006, STRIP.front])]), plain('stand'));
     const strip = new THREE.Group();
+    // Three-cornered as in the coil: its inner side toward the visitor, the outer wall behind.
+    const middle = band(THREE, 2, 4);
+    [STRIP.base, STRIP.tip].forEach((x, i) => [[0.003, 0.042], [0.003, -STRIP.deep / 2], [0.055, -STRIP.deep / 2], [0.003, 0.042]]
+        .forEach(([y, z], k) => middle.attributes.position.setXYZ(i * 4 + k, x, STRIP.high + y, STRIP.front + z)));
+    settle(middle);
+    const duct = kit.mesh(middle, kit.paint(COLOURS.media, {clear: 0.13, both: true}));
     const written = numbers(THREE, kit, (f) => where(place(f)));
     [kit.mesh(flat, wavy), kit.mesh(ledge, kit.paint(COLOURS.lamina, both)), room(1), room(-1), ...lids, marks, feet, ...needles,
-        written].filter(Boolean).forEach((mesh) => strip.add(mesh));
+        duct, written].filter(Boolean).forEach((mesh) => strip.add(mesh));
     node('strip', strip);
 
     // One hair cell, much larger than all the rest.
@@ -292,7 +316,12 @@ export const create = async(THREE, {parent, kit}) => {
         row.position.x = (r - 1) * 0.022;
         return row;
     });
-    node('haircell', body, core, ...rows).position.set(...CELL);
+    // A thin line to the place where such a cell stands.
+    const home = plus(world(places[Math.round(CELLAT * (PLACES - 1))].outer), CELL, -1);
+    const thread = kit.piece([shape.tube([home, plus(home, [0.02, 0.06, 0.02]), [0, -0.2, 0]], 0.0018, {sides: 6, steps: 24}),
+        shape.ball(0.007, home, 12)], kit.paint(COLOURS.line, {light: true}));
+    thread.userData.plain = true;
+    node('haircell', body, core, ...rows, thread).position.set(...CELL);
     const ions = kit.swarm(IONS, shape.ball(0.0075, null, 12), kit.paint(COLOURS.potassium));
     node('potassium', ions).position.set(...CELL);
 
@@ -306,10 +335,11 @@ export const create = async(THREE, {parent, kit}) => {
     parent.add(stand);
 
     const hinge = new THREE.Vector3(...HINGE.way);
-    const [still, high, low, tint] = [COLOURS.still, COLOURS.up, COLOURS.down, 0].map((c) => new THREE.Color(c));
+    const [still, strong, tint] = [COLOURS.still, COLOURS.strong, 0].map((c) => new THREE.Color(c));
     const swing = (geometry, membrane, at) => {
         for (let i = 0; i < PLACES; i++) {
-            tint.copy(still).lerp(membrane[i] > 0 ? high : low, Math.min(1, 1.3 * Math.pow(Math.abs(membrane[i]), 0.6)));
+            // One colour: the brighter, the farther from its middle.
+            tint.copy(still).lerp(strong, Math.min(1, 1.2 * Math.pow(Math.abs(membrane[i]), 0.5)));
             for (let k = 0; k < ACROSS; k++) {
                 // Held at both sides, it bulges in between.
                 const side = k / (ACROSS - 1);
@@ -320,14 +350,15 @@ export const create = async(THREE, {parent, kit}) => {
         settle(geometry);
     };
 
-    const drawIons = ({bend, open, gone}) => {
+    const drawIons = ({bend, channels, gone}) => {
         const top = HAIRS.map((high, r) => [(r - 1) * 0.022 + high * Math.sin(bend * 0.45), high * Math.cos(bend * 0.45)]);
         for (let i = 0; i < IONS; i++) {
-            const [x, y] = top[i % 3];
-            // While the channels are open they go in at the hairs' tips; else they stay outside.
-            const way = open ? Math.max(0, gone * 1.6 - (i / IONS) * 0.6) : 0;
+            // The channels are in the two shorter rows, at the tips. At rest some are open, none when the hairs are bent away.
+            const [x, y] = top[i % 2];
+            const goes = channels === 1 || (channels === 0 && i < RESTING);
+            const way = goes ? Math.max(0, gone * 1.6 - (i / IONS) * 0.6) : 0;
             const from = [x + 0.035 * Math.cos(i * 2.4), 0.17 + 0.02 * Math.sin(i * 1.7), 0.035 * Math.sin(i * 2.4)];
-            const z = (Math.floor(i / 3) - 1) * 0.03;
+            const z = [-2, -1, 1, 2][Math.floor(i / 2)] * 0.015;
             const k = Math.min(1, way);
             ions.put(i, from[0] + (x - from[0]) * k, from[1] + (y - from[1]) * k, from[2] + (z - from[2]) * k, way > 1 ? 0 : 1);
         }
@@ -336,22 +367,19 @@ export const create = async(THREE, {parent, kit}) => {
     return {
         nodes,
         tags: {
-            pinna: {at: [-0.72, 1.56, 0.1], to: [-0.72, 0.68, -0.1]},
-            canal: {at: [0.07, 0.55, 0.2], to: [-0.08, -0.07, 0.05]},
-            pressure: {at: [0.07, 0.48, 0.2], to: world([-3, 0, -0.6])}, eardrum: {at: [0.05, 1.02, 0.1], to: [0, 0.11, 0.02]},
-            malleus: {at: [0.05, 1.1, 0.08], to: plus([0, 6.6, 1.6], HINGE.at, -1).map((x) => x * SCALE)},
-            incus: {at: [0.05, 1.18, 0.02], to: plus([0, 7, -0.6], HINGE.at, -1).map((x) => x * SCALE)},
-            stapes: {at: [0.27, 0.55, 0.2], to: [3.4, 2.7, -1.4].map((x) => x * SCALE)},
-            ovalwindow: {at: [0.16, 1.26, 0]}, roundwindow: {at: [0.3, 0.415, 0.2], to: ROUND.map((x) => x * SCALE)},
-            vestibule: {at: [0.3, 1.34, 0], to: [6, 6, -2.4].map((x) => x * SCALE)},
-            canals: {at: [0.42, 1.14, -0.1], to: [6.4, 12.2, -5].map((x) => x * SCALE)},
-            vestibuli: {at: [0.62, 0.97, 0.1], to: [10.6, 3.6, 1.4].map((x) => x * SCALE)},
-            media: {at: [0.66, 0.56, 0.14], to: world(places[70].outer)},
-            tympani: {at: [0.66, 0.49, 0.14], to: [11.6, 1.4, 0.6].map((x) => x * SCALE)},
-            membrane: {at: [0.62, 0.42, 0.16], to: world(places[96].edge)},
-            nerve: {at: [0.74, 0.89, 0], to: [19, 2.5, 0].map((x) => x * SCALE)},
+            // Only the main ones; every other part says its name when it is pointed at.
+            pinna: {at: [-0.72, 1.56, 0.1], to: [-0.8, 0.55, -0.2]},
+            canal: {at: [-0.12, 0.5, 0.2], to: CANAL[2].map((x) => x * SCALE)},
+            canalouter: {at: [-0.5, 0.42, 0.2], to: CANAL[SCANNED + 2].map((x) => x * SCALE)},
+            eardrum: {at: [0.13, 0.4, 0.2], to: [0.02, -0.08, 0.05]},
+            malleus: {at: [0.04, 1.02, 0.1], to: plus([0, 6.6, 1.6], HINGE.at, -1).map((x) => x * SCALE)},
+            incus: {at: [0.1, 1.13, 0.05], to: plus([0.6, 7.2, -0.6], HINGE.at, -1).map((x) => x * SCALE)},
+            stapes: {at: [0.27, 0.51, 0.2], to: [3.4, 2.7, -1.4].map((x) => x * SCALE)},
+            canals: {at: [0.36, 1.12, 0], to: [6.4, 12.2, -5].map((x) => x * SCALE)},
+            membrane: {at: [0.53, 0.44, 0.2], to: world(places[112].edge)},
+            nerve: {at: [0.8, 0.6, 0.1], to: [17, 0.5, 1].map((x) => x * SCALE)},
             strip: {at: [0.45, 0.05, 0.47], to: [0.45, STRIP.high - 0.04, STRIP.front + 0.05]},
-            haircell: {at: [0.74, 1.04, 0.06], to: [0, -0.19, 0.02]}, potassium: {at: [0.74, 1.53, 0.04], to: [0, 0.18, 0]},
+            haircell: {at: [0.9, 1.04, 0.06], to: [0.03, -0.17, 0.02]},
         },
         draw(s) {
             drum.morphTargetInfluences[0] = s.eardrum;
@@ -361,7 +389,8 @@ export const create = async(THREE, {parent, kit}) => {
             nodes.stapes.position.set(...world(FOOTPLATE.way.map((x) => x * FOOTPLATE.goes * s.stapes)));
             nodes.ovalwindow.position.set(...world(plus(FOOTPLATE.at, FOOTPLATE.way, FOOTPLATE.goes * s.oval)));
             // Along the canal, its point where the eardrum is; longer the farther the eardrum is pushed or drawn.
-            const [out, drumside] = [world(CANAL), world(plus(UMBO, CANAL, 0.12))];
+            const far = CANAL[SCANNED];
+            const [out, drumside] = [world(far), world(plus(UMBO, plus(far, UMBO, -1), 0.13))];
             const size = Math.min(1, Math.abs(s.eardrum));
             const back = drumside.map((x, i) => x + (out[i] - x) * size * 0.85);
             const shown = size > 0.05;

@@ -24,18 +24,28 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {built, check, phenomenon} from './support/phenomenon.mjs';
-import {coil, fromBase, height, idealGain, lag, pace, place, tone, turns, wave, width} from '../../sim/phenomena/amd/src/ear/model.js';
-import {along} from '../../sim/phenomena/amd/src/ear/shape.js';
+import * as ear from '../../sim/phenomena/amd/src/ear/model.js';
+import * as shape from '../../sim/phenomena/amd/src/ear/shape.js';
 
+const {coil, fromBase, height, idealGain, lag, pace, place, tone, turns, wave, width} = ear;
+const {along} = shape;
 const {model, start} = await phenomenon('ear');
+
+/** As the room rounds a moment (exhibit.js, SIM_ROUND). */
+const rounded = (turn) => Math.round(turn * 1e6) / 1e6;
+
+/** Every choice of tones and loudness. */
+const EVERY = Array.from({length: 11 * 12 * 4}, (_, i) => ({tone: i % 11, second: Math.floor(i / 11) % 12,
+    loudness: 0.25 * (1 + Math.floor(i / 132)), unrolled: 0}));
 
 /** What the readouts say at a named moment. */
 const at = (id, values = {}) => {
     const v = Object.assign({}, start, values);
-    return model.measure(model.state(model.moments(v)[id], v), v);
+    return model.measure(model.state(rounded(model.moments(v)[id]), v), v);
 };
 
-const near = (value, wanted, off, what = '') => assert.ok(Math.abs(value - wanted) <= off, `${what} ${value}, not ${wanted}`);
+const near = (value, wanted, off, what = '') => assert.ok(Math.abs(value - wanted) <= off,
+    `${what} ${value}, not ${wanted}`);
 
 /** Tones over the whole range of hearing. */
 const ALL = Array.from({length: 61}, (_, i) => 20 * 1000 ** (i / 60));
@@ -103,7 +113,7 @@ check('C9', 'the wave runs from the base to the tip, for every tone', () => {
     });
     // One crest, followed in the drawn wave: later is nearer the tip.
     let crest = 0.95;
-    for (let swings = 2.35; swings < 3.5; swings += 0.05) {
+    for (let swings = 2.55; swings < 3.7; swings += 0.05) {
         const level = (x) => wave(x, 500, swings) / height(x, 500);
         const next = Array.from({length: 241}, (_, i) => Math.min(1, crest - 0.12 + i / 1000))
             .reduce((best, x) => (level(x) > level(best) ? x : best));
@@ -117,6 +127,28 @@ check('C10', 'the small bones and the eardrum would raise the pressure 26 to 27 
     assert.ok(idealGain() >= 26 && idealGain() <= 27);
 });
 
+/** When within one vibration the membrane at the base is farthest to the tympanic side; the stapes is farthest in at 0.25. */
+const lowest = (f) => Array.from({length: 1000}, (_, i) => i / 1000)
+    .reduce((best, t) => (wave(1, f, 3 + t) < wave(1, f, 3 + best) ? t : best));
+
+check('C11', 'the base goes to the tympanic side while the stapes moves in, at the lowest tones when it is farthest out', () => {
+    // Fastest inward is at 0 (or 1), farthest out at 0.75.
+    [1000, 5000].forEach((f) => near((lowest(f) + 0.5) % 1, 0.5, 0.002, `${f} Hz`));
+    [20, 100].forEach((f) => near(lowest(f), 0.75, 0.002, `${f} Hz`));
+    assert.ok(lowest(150) > 0.8 && lowest(150) < 0.95, `150 Hz: ${lowest(150)}`);
+    // No jump: over the passage the time goes on in small steps.
+    const list = Array.from({length: 121}, (_, i) => (lowest(80 * 4 ** (i / 120)) + 0.5) % 1);
+    list.slice(1).forEach((x, i) => assert.ok(x - list[i] > -0.0011 && x - list[i] < 0.01, `${list[i]} to ${x}`));
+});
+
+check('C12', 'the base moves visibly for every tone', () => {
+    model.TONES.forEach((f, tone) => {
+        const v = {tone, second: 0, loudness: 1, unrolled: 0};
+        const swing = Math.max(...Array.from({length: 100}, (_, i) => Math.abs(model.state(0.3 + i / 1000, v).membrane[140])));
+        assert.ok(swing > 0.12, `${f} Hz: ${swing}`);
+    });
+});
+
 test('the coil is as long as the membrane, equal steps on it are equal lengths, and it fits the size measured', () => {
     const list = Array.from({length: 2001}, (_, i) => coil(i / 2000));
     const step = list.slice(1).map((b, i) => Math.hypot(...b.map((x, k) => x - list[i][k])));
@@ -126,24 +158,69 @@ test('the coil is as long as the membrane, equal steps on it are equal lengths, 
     assert.ok(Math.max(...list.map((c) => c[2])) < 3.8);
 });
 
-test('each named moment shows what its name says', () => {
-    const s = (id, values = {}) => {
-        const v = Object.assign({}, start, values);
-        return model.state(model.moments(v)[id], v);
-    };
-    assert.ok(s('pressure').eardrum > 0);
-    assert.deepEqual([at('windows').oval, at('windows').round], [1, 2]);
-    model.TONES.forEach((f, tone) => {
-        // Only near the base at first; then highest at the tone's own place.
-        const [first, peak] = [s('start', {tone}).membrane, s('peak', {tone}).membrane];
-        const places = first.map((_, i) => i / (first.length - 1));
-        const middle = (list) => list.reduce((sum, x, i) => sum + Math.abs(x) * places[i], 0)
-            / list.reduce((sum, x) => sum + Math.abs(x), 0);
-        assert.ok(middle(first) > place(f), `${f} Hz starts at ${middle(first)}`);
-        const top = places.reduce((best, _, i) => (Math.abs(peak[i]) > Math.abs(peak[best]) ? i : best), 0);
-        near(places[top], place(f), 0.03, `${f} Hz`);
+test('with every choice of tones each moment that is offered is true, rounded as the room does and a little off', () => {
+    const places = Array.from({length: 141}, (_, i) => i / 140);
+    let both = 0;
+    EVERY.forEach((v) => {
+        const moments = model.moments(v);
+        const tones = model.sounding(v);
+        const two = tones.length > 1 && tones[0] !== tones[1];
+        assert.equal(['pressure', 'windows', 'start', 'channels'].every((id) => id in moments), true);
+        assert.ok(two || (moments.peak && !('peak2' in moments)));
+        both += two && moments.peak && moments.peak2 ? 1 : 0;
+        Object.entries(moments).forEach(([id, turn]) => [-1e-6, 0, 1e-6].forEach((off) => {
+            const s = model.state(rounded(turn) + off, v);
+            const m = model.measure(s, v);
+            const what = `${id} ${JSON.stringify(v)}`;
+            if (id === 'pressure') {
+                // It is in, and still goes in.
+                assert.ok(s.eardrum > 0.02 && model.state(turn + 0.0005, v).eardrum > s.eardrum, what);
+            } else if (id === 'windows') {
+                assert.deepEqual([m.oval, m.round], [1, 2], what);
+            } else if (id === 'channels') {
+                assert.equal(m.channels, 1, what);
+            } else if (id === 'start') {
+                // One sees it move there, and nothing far away is higher than the wave gets later.
+                const farther = s.membrane.filter((x, i) => places[i] < Math.min(...tones.map(place)) - 0.1);
+                assert.ok(Math.abs(s.membrane[140]) / v.loudness > 0.05 / tones.length, `${what}: ${s.membrane[140]}`);
+                assert.ok(farther.every((x) => Math.abs(x) < 0.01), what);
+            } else {
+                const x = place(tones[id === 'peak' ? 0 : 1]);
+                const y = (k) => Math.abs(s.membrane[Math.max(0, Math.min(140, Math.round(k * 140)))]);
+                assert.ok(y(x) * tones.length > 0.7 * v.loudness, `${what}: ${y(x)}`);
+                assert.ok((x > 0.96 || y(x + 0.035) < y(x)) && (x < 0.035 || y(x - 0.035) < y(x)), what);
+            }
+        }));
     });
-    assert.equal(at('channels').channels, 1);
+    // Only the lowest tones lie so close that two waves make one.
+    assert.ok(both / 4 >= 104, `${both / 4} of 110 pairs`);
+});
+
+test('no readout says what is not there: no higher tone without two different ones, and the slowing is the tone\'s own', () => {
+    EVERY.filter((v) => v.loudness === 1).forEach((v) => {
+        const tones = model.sounding(v);
+        const m = model.measure(model.state(0.3, v), v);
+        const two = tones.length > 1 && tones[0] !== tones[1];
+        assert.equal(m.ratio === null, !two);
+        assert.equal(m.ratiodrawn === null, !two);
+        assert.ok(!two || (m.ratio > 1 && m.ratiodrawn > 1 && m.ratiodrawn <= m.ratio));
+        // Two seconds for a vibration of the lowest tone: 40 times slower at 20 Hz, 40,000 times at 20,000 Hz.
+        near(1 / (model.real(v) * model.rate(v)), 2 * Math.min(...tones), 1e-6);
+    });
+});
+
+check('C13', 'some channels are open at rest, more when the hairs bend to the tallest, none only when they bend away', () => {
+    const v = Object.assign({}, start);
+    const seen = new Set();
+    for (let turn = 0; turn < 1; turn += 0.001) {
+        const s = model.state(turn, v);
+        const {channels} = model.measure(s, v);
+        seen.add(channels);
+        assert.ok(channels !== 2 || s.bundle.bend < 0);
+        assert.ok(channels !== 1 || s.bundle.bend > 0);
+    }
+    assert.equal(model.measure(model.state(0, v), v).channels, 0);
+    assert.deepEqual([...seen].sort(), [0, 1, 2]);
 });
 
 test('two tones make two peaks', () => {
@@ -159,7 +236,7 @@ test('of two tones the higher vibrates faster, as much as in reality while one c
     const often = (tone, second) => {
         const v = Object.assign({}, start, {tone, second: second + 1});
         const spot = Math.round(place(model.TONES[tone]) * 140);
-        const there = Array.from({length: 2000}, (_, i) => model.state(0.35 + i * 0.5 / 2000, v).membrane[spot]);
+        const there = Array.from({length: 2000}, (_, i) => model.state(0.3 + i * 0.4 / 2000, v).membrane[spot]);
         return there.filter((x, i) => i && x > 0 && there[i - 1] <= 0).length;
     };
     // 500 and 2,000 Hz: four to one, as it is. (Each is asked at its own place, the other sounding.)
@@ -170,14 +247,6 @@ test('of two tones the higher vibrates faster, as much as in reality while one c
     const paces = Array.from({length: 61}, (_, i) => pace(1000 ** (i / 60)));
     assert.ok(paces.every((x, i) => !i || x > paces[i - 1]));
     near(paces[60], 6, 1e-9);
-});
-
-test('with two tones too, the named moments show what their names say', () => {
-    for (let tone = 0; tone < 11; tone++) {
-        for (let second = 1; second < 12; second++) {
-            assert.deepEqual([at('windows', {tone, second}).oval, at('windows', {tone, second}).round], [1, 2], `${tone} ${second}`);
-        }
-    }
 });
 
 /** The picture, for what only it can get wrong. */
@@ -242,7 +311,7 @@ test('the round window lies below the oval one, the cochlea in front of the vest
     assert.ok(at('tympani').z > at('vestibule').z && at('vestibuli').z > at('vestibule').z);
     const top = (id) => Math.max(...points(id).map((p) => p.y));
     assert.ok(top('malleus') > top('eardrum') && top('incus') > top('eardrum'));
-    assert.ok(at('pinna').x < at('canal').x && at('canal').x < at('eardrum').x && at('eardrum').x < at('stapes').x
+    assert.ok(at('pinna').x < at('canalouter').x && at('canalouter').x < at('canal').x && at('canal').x < at('eardrum').x && at('eardrum').x < at('stapes').x
         && at('stapes').x < at('nerve').x);
 });
 
@@ -279,4 +348,86 @@ test('the drawn wave is highest where the model says', () => {
             && Math.abs(o.position.z - 0.31) < 1e-6);
         near(flat.getX(best * 5 + 2), needle.position.x, 0.02);
     });
+});
+
+check('C14', 'the ear canal is 25 mm long along its middle, and its drawn part goes on where the scan ends', () => {
+    const {CANAL, SCANNED} = shape;
+    const step = (list) => list.slice(1).reduce((sum, p, i) => sum + Math.hypot(...p.map((x, k) => x - list[i][k])), 0);
+    near(step(CANAL), 25, 0.4);
+    near(step(CANAL.slice(0, SCANNED + 1)), 11, 0.3);
+    assert.ok(gap('canal', 'canalouter') < 0.7);
+    // S-shaped: outward from the eardrum it goes back, forward, and back again.
+    const turns = CANAL.slice(1).map((p, i) => Math.sign(p[2] - CANAL[i][2])).filter((x, i, all) => x && x !== all[i - 1]);
+    assert.deepEqual(turns.slice(-3), [-1, 1, -1]);
+});
+
+test('one looks through the hole of the outer ear into the canal: the hole is as large as the canal and round its end', () => {
+    const [x, y, z] = shape.CANAL.at(-1).map((a, i) => [0.11, 0.7, 0][i] + a * 0.025);
+    const mesh = drawn.scene.nodes.pinna.children[0];
+    mesh.updateWorldMatrix(true, false);
+    mesh.material.side = THREE.DoubleSide;
+    const open = (up, on) => new THREE.Raycaster(new THREE.Vector3(x - 1, y + up * 0.025, z + on * 0.025), new THREE.Vector3(1, 0, 0))
+        .intersectObject(mesh).length === 0;
+    for (let turn = 0; turn < 6.28; turn += 0.2) {
+        assert.ok(open(3 * Math.cos(turn), 3 * Math.sin(turn)), `closed at ${turn}`);
+        assert.ok(!open(9 * Math.cos(turn), 9 * Math.sin(turn)), `open at ${turn}`);
+    }
+});
+
+test('the drawn membrane goes round as often as the scanned channels, to the tip', () => {
+    const path = Array.from({length: 401}, (_, i) => along(1 - i / 400));
+    const axis = path.map(({up}) => new THREE.Vector3(...up)).reduce((sum, a) => sum.add(a), new THREE.Vector3()).normalize();
+    let angle = 0;
+    const across = path.map(({inner, outer}) => new THREE.Vector3(...outer).sub(new THREE.Vector3(...inner)).projectOnPlane(axis));
+    across.slice(1).forEach((b, i) => {
+        angle += across[i].angleTo(b);
+    });
+    near(angle / 2 / Math.PI, 2.46, 0.1);
+});
+
+test('the eardrum is held by a smooth ring, and no point of it lies outside', () => {
+    drawn.at(0);
+    const ring = shape.RING.map((p) => new THREE.Vector3(...p));
+    const c = middle(ring);
+    // Smooth: the way turns by no more than a round one's does, twice over.
+    ring.forEach((p, i) => {
+        const [a, b] = [ring.at(i - 1), ring[(i + 1) % ring.length]];
+        assert.ok(p.clone().sub(a).angleTo(b.clone().sub(p)) < 2 * 2 * Math.PI / ring.length, `a corner at ${i}`);
+    });
+    const skin = drawn.scene.nodes.eardrum.children[0].geometry.attributes.position;
+    for (let i = 0; i < skin.count; i++) {
+        const p = new THREE.Vector3().fromBufferAttribute(skin, i);
+        const far = p.distanceTo(c);
+        const beside = ring.reduce((best, q) => (q.clone().sub(c).angleTo(p.clone().sub(c)) < best.clone().sub(c).angleTo(p.clone()
+            .sub(c)) ? q : best));
+        assert.ok(far < beside.distanceTo(c) + 0.45, `${far} mm from the middle, the ring ${beside.distanceTo(c)}`);
+    }
+});
+
+test('potassium goes in at the two shorter rows, never at the tallest', () => {
+    const ions = drawn.scene.nodes.potassium.children[0];
+    const [cell, spot, m] = [drawn.scene.nodes.haircell, new THREE.Vector3(), new THREE.Matrix4()];
+    const rows = cell.children.slice(2, 5);
+    let entered = 0;
+    for (let turn = 0.2; turn < 0.8; turn += 0.002) {
+        drawn.at(turn);
+        const tips = rows.map((row, r) => new THREE.Vector3(0, [0.055, 0.085, 0.12][r], 0).applyEuler(row.rotation).add(row.position));
+        for (let i = 0; i < ions.count; i++) {
+            ions.getMatrixAt(i, m);
+            spot.setFromMatrixPosition(m).setZ(0);
+            entered += Math.min(spot.distanceTo(tips[0]), spot.distanceTo(tips[1])) < 0.001 ? 1 : 0;
+            assert.ok(spot.distanceTo(tips[2]) > 0.004, `at the tallest row at ${turn}`);
+        }
+    }
+    assert.ok(entered > 0);
+});
+
+test('the wave has one colour that only gets stronger with the swing', () => {
+    const v = Object.assign({}, start, {tone: 5});
+    const moment = model.moments(v).peak;
+    drawn.at(moment, v);
+    const colour = drawn.scene.nodes.membrane.children[1].geometry.attributes.color;
+    const list = model.state(moment, v).membrane.map((x, i) => [Math.abs(x), colour.getX(i * 5) + colour.getY(i * 5) + colour.getZ(i * 5)])
+        .sort((a, b) => a[0] - b[0]);
+    list.slice(1).forEach(([, light], i) => assert.ok(light >= list[i][1] - 1e-6));
 });
