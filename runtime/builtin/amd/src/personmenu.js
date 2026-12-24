@@ -333,14 +333,18 @@ export const createPersonMenu = (stage, options) => {
     };
 
     /**
-     * Begin a notice's time, and tell it.
+     * Begin a notice's time, and tell it. One that is there already has its time anew only while nobody waits: somebody who
+     * writes without a pause would keep the place for good.
      *
      * @param {Object} one The notice.
      * @param {string} text What is new in it.
+     * @param {boolean} [again] Whether it was there already.
      */
-    const tell = (one, text) => {
-        window.clearTimeout(one.timer);
-        one.timer = window.setTimeout(() => finish(one), TOAST_MS);
+    const tell = (one, text, again = false) => {
+        if (!again || waiting.length === 0) {
+            window.clearTimeout(one.timer);
+            one.timer = window.setTimeout(() => finish(one), TOAST_MS);
+        }
         announce(text);
         if (options.onShown) {
             options.onShown(text, one.actions.map((action) => ({label: action.label, run: () => press(one, action)})));
@@ -399,7 +403,7 @@ export const createPersonMenu = (stage, options) => {
                     addLine(same, text);
                     Array.from(same.words.children).slice(0, -MAX_LINES).forEach((line) => line.remove());
                 }
-                tell(same, text);
+                tell(same, text, true);
             }
             return;
         }

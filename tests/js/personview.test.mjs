@@ -400,6 +400,21 @@ test('one person who writes line after line has one place, and every line is the
     assert.equal(words()[1], 'personmessagefrom'.repeat(5) + 'personreply');
 }));
 
+test('somebody who writes without a pause does not keep the others from being read', () => withClock((pass) => {
+    const {shown, words, say} = busyRoom();
+    ['a', 'b', 'c', 'd'].forEach(say);
+    say('e');
+    for (let i = 0; i < 11; i++) {
+        pass(1);
+        ['a', 'b', 'c', 'd'].forEach(say);
+    }
+    assert.equal(shown().length, 4, 'the fifth waits');
+    pass(1.5);
+    // Everybody's lines had their twelve seconds; the fifth has a place, whatever the four go on writing.
+    ['a', 'b', 'c', 'd'].forEach(say);
+    assert.ok(words().includes('personmessagefrompersonreply'), 'one line only: the fifth\'s');
+}));
+
 test('a second invitation from the same person is the same notice', () => {
     const {stage, emit} = room();
     emit('persontalk', {what: 'invited', from: 'p1'});
