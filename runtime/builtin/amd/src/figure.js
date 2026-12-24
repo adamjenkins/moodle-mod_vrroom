@@ -59,6 +59,9 @@ const BLINK = Object.freeze({every: 4.2, lasts: 0.16});
 /** How a tail or an ear comes late: springs back (1/s^2), calms down (1/s), the most it turns (radians), how much of a turn. */
 const LATE = Object.freeze({pull: 60, calm: 7, most: 0.49, gain: 21});
 
+/** How a voice's strength opens the jaw: as this power of it. */
+const SOFT = 0.6;
+
 /** How far the jaw opens (radians), when the model does not say. */
 const JAW = 0.42;
 
@@ -382,7 +385,8 @@ const createBody = (THREE, gltf, def, seed) => {
             look.y += (to[1] - look.y) * ease;
             add(bones.head, look.x + tilt[0], look.y + tilt[1]);
             if (bones.jaw) {
-                add(bones.jaw, voice * (Number(about.jaw) || JAW), 0);
+                // A soft voice opens it further than its share: a muzzle or a beak is seen to speak.
+                add(bones.jaw, voice ** SOFT * (Number(about.jaw) || JAW), 0);
             }
             const shut = isStill ? 1 : clock % BLINK.every / BLINK.lasts;
             const open = shut < 1 ? Math.max(0.08, Math.abs(shut * 2 - 1)) : 1;

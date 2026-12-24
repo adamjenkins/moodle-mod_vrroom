@@ -36,6 +36,7 @@
 
 import Log from 'core/log';
 import {getString} from 'core/str';
+import {middleOf} from 'vrroomruntime_builtin/exhibitsheet';
 import {plainText} from 'vrroomruntime_builtin/util';
 
 /** How long a look at a station from inside its zone takes to count (s). */
@@ -350,10 +351,10 @@ export const createStations = (THREE, env) => {
         let item = null;
         try {
             if (bykey && !gaze) {
-                const middle = env.pick({x: 0, y: 0}, env.reach());
+                const middle = env.pick(middleOf(camera), env.reach());
                 item = middle && middle.kind === 'exhibit' ? middle : null;
             } else if (gaze) {
-                item = env.pick({x: 0, y: 0}, env.reach());
+                item = env.pick(middleOf(camera), env.reach());
             } else if (ndc) {
                 item = env.pick(ndc, Infinity);
             }

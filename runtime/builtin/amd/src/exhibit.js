@@ -41,7 +41,7 @@ import {getString, getStrings} from 'core/str';
 import {createTools, meant} from 'vrroomruntime_builtin/exhibittools';
 import {copyMaterial} from 'vrroomruntime_builtin/util';
 import {PHONE} from 'vrroomruntime_builtin/hudlayout';
-import {createSheet, isSheet} from 'vrroomruntime_builtin/exhibitsheet';
+import {createSheet, isSheet, middleOf} from 'vrroomruntime_builtin/exhibitsheet';
 import {createStrip} from 'vrroomruntime_builtin/exhibitxr';
 import {createGauges, headings, saidValue, shownValue} from 'vrroomruntime_builtin/exhibitreadouts';
 import {createDrives} from 'vrroomruntime_builtin/drives';
@@ -1268,7 +1268,8 @@ export const createExhibits = (THREE, env) => {
         hideTip();
         showReopen();
     };
-    const sheet = createSheet({camera, canvas, panel, fold: (on) => foldPanel(on, on),
+    const sheet = createSheet({camera, canvas, panel, ring: canvas.parentElement && canvas.parentElement.querySelector
+        ? canvas.parentElement.querySelector('.vrroom-crosshair') : null, fold: (on) => foldPanel(on, on),
         isStill: () => typeof env.reducedMotion === 'function' && env.reducedMotion()});
 
     /**
@@ -1306,7 +1307,7 @@ export const createExhibits = (THREE, env) => {
             return;
         }
         // The one in the middle of the view, else the last one open, else the nearest.
-        const faced = pick({x: 0, y: 0});
+        const faced = pick(middleOf(camera));
         let x = faced && faced.distance <= FACED ? faced.x : null;
         x = x || (lastOpen && exhibits.get(lastOpen.id) === lastOpen ? lastOpen : null);
         const feet = typeof env.position === 'function' ? env.position() : null;

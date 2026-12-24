@@ -30,7 +30,7 @@ let upright = true;
 window.matchMedia = () => ({matches: upright});
 
 const THREE = await import('../../runtime/builtin/amd/src/three.js');
-const {createSheet, sharesHeight} = await import('../../runtime/builtin/amd/src/exhibitsheet.js');
+const {createSheet, middleOf, sharesHeight} = await import('../../runtime/builtin/amd/src/exhibitsheet.js');
 
 const rect = (top, height) => ({top, height, bottom: top + height});
 
@@ -49,11 +49,12 @@ const phone = (still = true) => {
     const folds = [];
     const panel = {classList: {contains: (name) => classes.has(name)}, getBoundingClientRect: () => rect(480, 320)};
     const canvas = {clientWidth: 400, clientHeight: 800, getBoundingClientRect: () => rect(0, 800)};
-    const sheet = createSheet({camera, canvas, panel, isStill: () => still, fold: (on) => {
+    const ring = {style: {transform: ''}};
+    const sheet = createSheet({camera, canvas, panel, ring, isStill: () => still, fold: (on) => {
         folds.push(on);
         classes.add('vrroom-exhibit-collapsed');
     }});
-    return {camera, sheet, folds, classes, at: (...point) => new THREE.Vector3(...point).project(camera)};
+    return {camera, sheet, ring, folds, classes, at: (...point) => new THREE.Vector3(...point).project(camera)};
 };
 
 test('what one looks at stands in the middle of the part the sheet leaves free, and the view stays as it was chosen', () => {
@@ -70,6 +71,27 @@ test('what one looks at stands in the middle of the part the sheet leaves free, 
     const ray = new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2(0, 0.4), camera);
     assert.ok(ray.ray.distanceToPoint(new THREE.Vector3(0, 1, 0)) < 1e-6);
+});
+
+test('the ring stands on what one looks at, above the sheet, and what it is on is what one takes', () => {
+    upright = true;
+    const {camera, sheet, ring, at} = phone();
+    assert.deepEqual(middleOf(camera), {x: 0, y: 0});
+    sheet.update({open: {}, far: 0.5, isWorn: false}, 1000);
+    assert.equal(ring.style.transform, 'translateY(-160px)');
+    const middle = middleOf(camera);
+    assert.ok(Math.abs(middle.y - at(0, 1, 0).y) < 1e-6 && middle.x === 0, String(middle.y));
+    sheet.update({open: null, far: 0.5, isWorn: false}, 2000);
+    assert.equal(ring.style.transform, '');
+    assert.deepEqual(middleOf(camera), {x: 0, y: 0});
+});
+
+test('Enter takes what the ring is on, everywhere', async() => {
+    const {readFileSync, readdirSync} = await import('node:fs');
+    const dir = new URL('../../runtime/builtin/amd/src/', import.meta.url);
+    const fixed = readdirSync(dir).filter((name) => name.endsWith('.js') && !name.startsWith('three')
+        && /[(]\{x: 0, y: 0\}|Vector2[(]0, 0[)]/.test(readFileSync(new URL(name, dir), 'utf8')));
+    assert.deepEqual(fixed, []);
 });
 
 test('closed, folded, worn, or not on an upright phone, the picture is where it always was', () => {

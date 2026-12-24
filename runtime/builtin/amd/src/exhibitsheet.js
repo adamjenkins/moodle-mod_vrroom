@@ -54,13 +54,24 @@ export const sharesHeight = (view, sheet) => (view.height > 0 && sheet.height > 
     ? Math.min(MOST, Math.max(0, (view.bottom - Math.max(view.top, sheet.top)) / view.height)) : 0);
 
 /**
+ * Where the point one looks at is in the picture: its middle, or above it while a sheet covers the foot.
+ *
+ * @param {Object} camera The view's camera.
+ * @returns {Object} {x, y}, from -1 to 1
+ */
+export const middleOf = (camera) => {
+    const view = camera && camera.view;
+    return {x: 0, y: view && view.enabled && view.fullHeight > 0 ? 2 * view.offsetY / view.fullHeight : 0};
+};
+
+/**
  * What moves the picture out of the sheet's way and folds the sheet.
  *
- * @param {Object} env {camera, canvas, panel, fold(on), isStill() (reduced motion)}
+ * @param {Object} env {camera, canvas, panel, ring (what shows where one looks, or null), fold(on), isStill() (reduced motion)}
  * @returns {Object} {update(state, now), dispose()}
  */
 export const createSheet = (env) => {
-    const {camera, canvas, panel, fold, isStill} = env;
+    const {camera, canvas, panel, ring, fold, isStill} = env;
     let [share, from, to, since] = [0, 0, 0, 0];
     let size = '';
     // The exhibit whose panel this is, and the nearest one has been to it since it was opened.
@@ -76,6 +87,9 @@ export const createSheet = (env) => {
             camera.setViewOffset(wide, high, 0, share * high / 2, wide, high);
         } else {
             camera.clearViewOffset();
+        }
+        if (ring) {
+            ring.style.transform = now ? `translateY(${-Math.round(share * high / 2)}px)` : '';
         }
     };
     return {

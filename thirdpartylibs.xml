@@ -71,25 +71,14 @@
   </library>
   <library>
     <location>sim/phenomena/models/ear.glb</location>
-    <name>OpenEar library, ear ALPHA</name>
-    <description>Surfaces of a scanned right ear (middle ear, inner ear, ear canal, nerve), turned and split; details in sim/phenomena/models/ear.md.</description>
+    <name>OpenEar library, ear ALPHA (2019), and BodyParts3D, external ear FJ2811 (4.0)</name>
+    <description>One model of two sources: the surfaces of a scanned right ear (middle ear, inner ear, ear canal, nerve; OpenEar), turned and split, and the outer ear joined to its canal (BodyParts3D, https://dbarchive.biosciencedbc.jp/en/bodyparts3d/). Both CC-BY 4.0; details in sim/phenomena/models/ear.md.</description>
     <version>2019</version>
     <license>CC-BY</license>
     <licenseversion>4.0</licenseversion>
     <repository>https://doi.org/10.5281/zenodo.1473724</repository>
     <copyrights>
       <copyright>2019 Daniel Sieber, Paul Erfurt, Samuel John, Gabriel Ribeiro Dos Santos, Daniel Schurzig, Mads Sølvsten Sørensen, Thomas Lenarz</copyright>
-    </copyrights>
-  </library>
-  <library>
-    <location>sim/phenomena/models/ear.glb</location>
-    <name>BodyParts3D, external ear (FJ2811)</name>
-    <description>Outer ear, joined to the scanned ear canal; details in sim/phenomena/models/ear.md.</description>
-    <version>4.0</version>
-    <license>CC-BY</license>
-    <licenseversion>4.0</licenseversion>
-    <repository>https://dbarchive.biosciencedbc.jp/en/bodyparts3d/</repository>
-    <copyrights>
       <copyright>The Database Center for Life Science</copyright>
     </copyrights>
   </library>

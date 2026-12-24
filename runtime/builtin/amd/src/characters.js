@@ -94,6 +94,7 @@ import {createTour, readingTime} from 'vrroomruntime_builtin/tour';
 import {createAside} from 'vrroomruntime_builtin/aside';
 import {createSpeaking} from 'vrroomruntime_builtin/speaking';
 import {createFigure, figureOf} from 'vrroomruntime_builtin/figure';
+import {middleOf} from 'vrroomruntime_builtin/exhibitsheet';
 import {fadePerson, prepareFade} from 'vrroomruntime_builtin/personfade';
 import {createOnFoot, placeCalled} from 'vrroomruntime_builtin/onfoot';
 import {ASK_AGAIN as ASKED_AGAIN, cleanGlitch, glitchWords, writeGlitch} from 'vrroomruntime_builtin/glitch';
@@ -5748,7 +5749,7 @@ export const createCharacters = (THREE, env) => {
          * @returns {boolean}
          */
         activate() {
-            const ahead = characterAt({x: 0, y: 0});
+            const ahead = characterAt(middleOf(env.camera));
             const unseen = (p) => (sideways(p) <= IN_VIEW ? 0 : 1);
             const near = ahead && distance(ahead.person) <= EARSHOT ? ahead.person : people
                 .filter((p) => p.avatar && !p.hidden && !isSilent(p.data) && distance(p) <= TALK)

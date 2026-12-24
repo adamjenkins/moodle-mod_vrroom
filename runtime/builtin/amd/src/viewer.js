@@ -74,6 +74,7 @@ import {createTextScreens, screenMaterial, screensOf} from 'vrroomruntime_builti
 import {createFadeVeil} from 'vrroomruntime_builtin/fadeveil';
 import {createExhibits, insideSceneId, insideEventId} from 'vrroomruntime_builtin/exhibit';
 import {createInside} from 'vrroomruntime_builtin/exhibitinside';
+import {middleOf} from 'vrroomruntime_builtin/exhibitsheet';
 import {isShown} from 'vrroomruntime_builtin/exhibittools';
 import {createLeadFollow} from 'vrroomruntime_builtin/lead';
 import {waysOf} from 'vrroomruntime_builtin/onfoot';
@@ -1212,7 +1213,7 @@ const run = (p) => { // eslint-disable-line complexity
             return null;
         }
         camera.updateMatrixWorld(true);
-        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+        raycaster.setFromCamera(new THREE.Vector2(0, middleOf(camera).y), camera);
         raycaster.far = POINT_REACH;
         const hit = raycaster.intersectObjects(current.handle.pickTargets(), true).find((h) => isShown(h.object)
             && !h.object.isLine && !h.object.isLineSegments && !h.object.isSprite);
@@ -2678,19 +2679,20 @@ const run = (p) => { // eslint-disable-line complexity
             return exhibits.clickOutline(ndc);
         },
         onActivate: () => {
-            if (slides.click({x: 0, y: 0}) || screens.click({x: 0, y: 0})) {
+            const middle = middleOf(camera);
+            if (slides.click(middle) || screens.click(middle)) {
                 return;
             }
             const reach = isPanorama() ? PANORAMA_REACH : REACH;
-            const item = pick({x: 0, y: 0}, reach);
-            if (exhibits.activate({x: 0, y: 0}, item, reach)) {
+            const item = pick(middle, reach);
+            if (exhibits.activate(middle, item, reach)) {
                 return;
             }
             if (item) {
                 activate(item);
                 return;
             }
-            if (characters.activate() || seats.click({x: 0, y: 0})) {
+            if (characters.activate() || seats.click(middle)) {
                 return;
             }
             // Enter inside a station's zone counts as its visit.
@@ -2699,7 +2701,7 @@ const run = (p) => { // eslint-disable-line complexity
                 return;
             }
             // Enter on a link pad, or looking at one, takes it.
-            const pad = padUnderfoot() || pickPad({x: 0, y: 0});
+            const pad = padUnderfoot() || pickPad(middle);
             if (pad) {
                 usePad(pad);
             }

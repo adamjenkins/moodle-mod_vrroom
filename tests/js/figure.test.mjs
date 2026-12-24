@@ -256,12 +256,27 @@ test('for somebody who asks for less movement it neither blinks, swings, nods no
         figure.update(t);
         assert.equal(bone(figure, 'eyel').scale.y, 1);
         near(bone(figure, 'tail1').quaternion.w, 1);
-        near(2 * Math.asin(bone(figure, 'jaw').quaternion.x), 0.6 * 0.5);
+        near(2 * Math.asin(bone(figure, 'jaw').quaternion.x), 0.6 ** 0.6 * 0.5);
         near(bone(figure, 'head').quaternion.w, 1);
     }
     figure.setTalking(false);
     figure.update(9000);
     near(bone(figure, 'jaw').quaternion.x, 0);
+});
+
+test('a soft voice opens the mouth wide enough to see, silence shuts it, a loud one opens it all the way', async() => {
+    const figure = make(BARKER);
+    figure.setPose(poseAt(0, 0.8, 0), '3d');
+    await figure.ready;
+    const open = (level) => {
+        figure.setSpeaking(level);
+        figure.update(open.now += 16);
+        return 2 * Math.asin(bone(figure, 'jaw').quaternion.x) / 0.5;
+    };
+    open.now = 0;
+    near(open(0.2), 0.2 ** 0.6);
+    near(open(1), 1);
+    near(open(0), 0);
 });
 
 test('one that can sit sits with the seat of its movement on the seat; one that cannot stays standing', async() => {
