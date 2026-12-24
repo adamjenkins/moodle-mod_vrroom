@@ -25,11 +25,11 @@
  * when the teacher allows it.
  *
  * Events (as 'interacted' with an object): the exhibit on first use, <id>-part-<node> for each part read about,
- * <id>-marker-<id> for each marked moment reached, <id>-readout-<id> for each readout read (its gauge clicked, or its
- * line in the panel; slice 4), <id>-goal-<id> for each goal set for it in the room and reached (exhibitgoals.js)
- * (exhibit_view::event_id() makes the same ids). Readouts (exhibitreadouts.js) are read off
- * the shared time, so every browser shows the same value; the panel lists each one's value, the gauges' words for every
- * reader.
+ * <id>-marker-<id> for each marked moment reached (of a simulation, which runs by itself: each one chosen),
+ * <id>-readout-<id> for each readout read (its gauge clicked, or its line in the panel; slice 4), <id>-goal-<id> for
+ * each goal set for it in the room and reached (exhibitgoals.js; exhibit_view::event_id() makes the same ids).
+ * Readouts (exhibitreadouts.js) are read off the shared time, so every browser shows the same value; the panel lists
+ * each one's value, the gauges' words for every reader.
  *
  * @module     vrroomruntime_builtin/exhibit
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -512,12 +512,24 @@ export const createExhibits = (THREE, env) => {
     };
 
     /**
-     * Whether an exhibit's simulation knows its own named moments (its module's moments(), at(), now() and passed()).
+     * Whether an exhibit's simulation knows its own named moments (its module's moments(), at() and now()).
      *
      * @param {Object} x The exhibit.
      * @returns {boolean}
      */
     const bySim = (x) => !!(x.ex.time && x.ex.time.bysim);
+
+    /**
+     * A speed no faster than the fastest the exhibit offers, whoever set it: faster, what turns in it could seem to turn back.
+     *
+     * @param {Object} x The exhibit.
+     * @param {number} speed
+     * @returns {number}
+     */
+    const capped = (x, speed) => {
+        const most = bySim(x) ? Math.max(...x.ex.time.speeds.map(Math.abs)) : Infinity;
+        return Math.min(most, Math.max(-most, speed));
+    };
 
     /**
      * The exhibit's starting record, from the teacher's choices (opens_with) and the package's layers.
@@ -533,7 +545,7 @@ export const createExhibits = (THREE, env) => {
         layers.forEach((l, i) => {
             mask = withBit(mask, i, shown.includes(l.id));
         });
-        const speed = Number(opens.speed) > 0 ? Number(opens.speed) : 1;
+        const speed = Number(opens.speed) > 0 ? capped(x, Number(opens.speed)) : 1;
         let see = 0;
         layers.forEach((l, i) => {
             see = withBit(see, i, l.xray && Array.isArray(opens.xray) && opens.xray.includes(l.id));
@@ -800,13 +812,6 @@ export const createExhibits = (THREE, env) => {
             x.simdrawn = key;
         }
         x.simout = x.sim.run.outputs(acc, x.record.sim.values, x.record.rate || x.record.speed);
-        if (bySim(x)) {
-            // The moments passed since the last frame count as reached, as a clip's do.
-            if (x.record.rate !== 0 && x.lastacc) {
-                x.sim.module.passed(x.lastacc, acc, x.record.sim.values).forEach((id) => once(eventId(x.id, 'marker', id)));
-            }
-            x.lastacc = acc;
-        }
         x.simshown = simShown(x.sim.module, acc, x.record.sim.values);
     };
 
@@ -1031,7 +1036,6 @@ export const createExhibits = (THREE, env) => {
     const stirred = (x, own, rate) => {
         x.moving = x.moving || !!(own && rate);
         x.last = undefined;
-        x.lastacc = null;
         x.changes = (x.changes || 0) + 1;
     };
 
@@ -2319,8 +2323,9 @@ export const createExhibits = (THREE, env) => {
      * @param {Object} rec {n, from, t: [phase, rate, t0 local], l, h, m}
      */
     const take = (x, rec) => {
-        x.record = {n: rec.n, from: rec.from, phase: rec.t[0], rate: rec.t[1], t0: rec.t[2],
-            speed: rec.t[1] !== 0 ? rec.t[1] : (x.record.speed || 1), layers: rec.l, highlight: rec.h,
+        const rate = capped(x, rec.t[1]);
+        x.record = {n: rec.n, from: rec.from, phase: rec.t[0], rate: rate, t0: rec.t[2],
+            speed: rate !== 0 ? rate : (x.record.speed || 1), layers: rec.l, highlight: rec.h,
             marker: rec.m, plane: rec.p === undefined ? null : rec.p, explode: rec.a || 0, xray: rec.x || 0,
             sim: simOf(x, rec.v) || x.record.sim};
         stirred(x, false, 0);

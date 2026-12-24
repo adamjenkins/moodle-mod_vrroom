@@ -163,7 +163,7 @@ final class phenomenon implements builtin_exhibit, module {
     /**
      * The phenomenon as an exhibit: all drawn by its own files, its foot's middle at the exhibit's place, its front to +z.
      *
-     * @return array {size, box, readouts, title, summary, about, layers, parts, words, cut, moments}
+     * @return array {size, box, readouts, title, summary, about, layers, parts, words, fastest, cut, moments}
      */
     public function exhibit(): array {
         [$w, $h, $d] = $this->data['size'];
@@ -186,6 +186,7 @@ final class phenomenon implements builtin_exhibit, module {
                 + (empty($p['minor']) ? [] : ['minor' => true]), $this->data['parts'] ?? []),
             // What the picture itself has written on it (a diagram's axes).
             'words' => array_combine($words, array_map(fn($id) => $this->text('word', $id), $words)),
+            'fastest' => $this->data['fastest'] ?? null,
             'cut' => $cut ? ['planes' => [['axis' => $cut['axis'], 'min' => (float)$cut['min'], 'max' => (float)$cut['max']]],
                 'keep' => $cut['keep'] ?? [], 'cap' => $cut['cap'] ?? '#c0392b',
                 // Whether its moments are seen inside only: it is opened for them.

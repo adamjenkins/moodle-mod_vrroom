@@ -208,6 +208,13 @@ export const moments = () => Object.fromEntries(Object.entries({
 }).map(([id, t]) => [id, t / ROUND]));
 
 /**
+ * How long what a moment's title says goes on: then the car stops, or the next thing begins.
+ *
+ * @returns {Object} In turns.
+ */
+export const lasts = () => ({straight: 0.044, steady: 0.088, ice: 0.07, lock: 0.079, onewheel: 0.07, held: 0.07});
+
+/**
  * The turnings as vectors.
  *
  * @param {Object} g What gears() gives.

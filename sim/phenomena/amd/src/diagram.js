@@ -36,7 +36,8 @@ const FINE = 1600;
  * @param {Object} THREE three.js namespace.
  * @param {number} wide (m)
  * @param {number} high (m)
- * @param {Object[]} words [{text, at: [x, y] (m, from the middle), size (m), up (written upward), colour ('#rrggbb')}]
+ * @param {Object[]} words [{text, at: [x, y] (m, from the middle), size (m), up (written upward), colour ('#rrggbb'),
+ *     most (m): how long it may be, else up to the sheet's edge}]
  * @returns {Object|null} THREE.Mesh, its dispose() on userData; null where nothing can be written (a test)
  */
 export const sheet = (THREE, wide, high, words) => {
@@ -50,14 +51,20 @@ export const sheet = (THREE, wide, high, words) => {
     g.fillStyle = '#f4f6f8';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    words.forEach(({text, at, size, up, colour}) => {
+    words.forEach(({text, at, size, up, colour, most}) => {
         g.save();
         g.fillStyle = colour || '#f4f6f8';
-        g.font = `600 ${Math.round(size * FINE)}px system-ui, sans-serif`;
+        const font = (high) => `600 ${Math.round(high * FINE)}px system-ui, sans-serif`;
+        g.font = font(size);
+        // A long word in some language is written smaller, so that it stays on the sheet and beside the next one.
+        const room = 0.96 * Math.min(most || Infinity, up ? high - 2 * Math.abs(at[1]) : wide - 2 * Math.abs(at[0])) * FINE;
+        const long = g.measureText(text).width;
+        if (long > room) {
+            g.font = font(size * room / long);
+        }
         g.translate((at[0] + wide / 2) * FINE, (high / 2 - at[1]) * FINE);
         g.rotate(up ? -Math.PI / 2 : 0);
-        // A long word in some language is made to fit.
-        g.fillText(text, 0, 0, (up ? high : wide) * FINE * 0.96);
+        g.fillText(text, 0, 0);
         g.restore();
     });
     const map = new THREE.CanvasTexture(canvas);
@@ -125,7 +132,8 @@ export const labels = (THREE, texts, size, colours = []) => {
  * @param {Object} how.up The same for the axis upward.
  * @param {number} [how.large] How much larger than usual it is written.
  * @param {boolean} [how.axes] false: only the board, for a plan.
- * @param {Array} [how.notes] [[across, up, text], ...] written at places of the diagram, in shares of the axes.
+ * @param {Array} [how.notes] [[across, up, text, most], ...] written at places of the diagram, in shares of the axes; most:
+ *     how long it may be.
  * @returns {Object} {group, spot(across, up), curve(points, thick), live(count, colour, thick), only(key, points), dot(across,
  * up), dispose()}
  */
@@ -150,7 +158,7 @@ export const createDiagram = (THREE, kit, {wide, tall, across, up, notes = [], l
         ...(up.word ? [{text: up.word, at: [left - 0.068 * large, bottom + tall / 2], size: 0.026 * large, up: true}] : []),
         ...(across.marks || []).map(([a, text]) => ({text, at: [left + a * wide, bottom - 0.023 * large], size: 0.021 * large})),
         ...(up.marks || []).map(([b, text]) => ({text, at: [left - 0.026 * large, bottom + b * tall], size: 0.021 * large})),
-        ...notes.map(([a, b, text]) => ({text, at: [left + a * wide, bottom + b * tall], size: 0.024})),
+        ...notes.map(([a, b, text, most]) => ({text, at: [left + a * wide, bottom + b * tall], size: 0.024, most: most * wide})),
     ]);
     if (written) {
         written.position.z = 0.004;

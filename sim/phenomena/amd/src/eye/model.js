@@ -353,6 +353,14 @@ export const rate = () => 1 / ROUND;
 export const moments = (v) => Object.assign({far: 0.05, unfocused: 0.21}, v.focus ? {contracts: 0.305, sharp: 0.41} : {},
     v.light < 2 ? {bright: 0.61} : {}, v.light > 0 ? {dim: 0.72} : {}, {blindspot: 0.94});
 
+/**
+ * How long what a moment's title says goes on: then the object, the light or the muscle changes.
+ *
+ * @returns {Object} In turns.
+ */
+export const lasts = () => ({far: 0.039, unfocused: 0.039, contracts: 0.035, sharp: 0.039,
+    bright: 0.03, dim: 0.05, blindspot: 0.018});
+
 export const state = (turn, v) => {
     const at = turn - Math.floor(turn);
     const thing = 100 / v.near;

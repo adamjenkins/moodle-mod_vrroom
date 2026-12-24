@@ -1,0 +1,40 @@
+{
+  "size": [1.7, 1.55, 0.8],
+  "params": [
+    {"id": "speed", "min": 600, "max": 3000, "step": 100, "default": 1800, "unit": "rev/min"}
+  ],
+  "outputs": [
+    {"id": "above", "unit": "", "names": 6},
+    {"id": "below", "unit": "", "names": 4},
+    {"id": "angle", "unit": "°"},
+    {"id": "piston", "unit": "mm"},
+    {"id": "exhaust", "unit": "", "names": 2},
+    {"id": "transfer", "unit": "", "names": 2},
+    {"id": "inlet", "unit": "", "names": 2},
+    {"id": "early", "unit": "°"},
+    {"id": "filling", "unit": "%", "optional": true},
+    {"id": "slower", "unit": "×"}
+  ],
+  "moments": ["top", "burnt", "inletshuts", "exhaust", "transfer", "bottom", "inletopens", "transfershuts", "compression", "spark"],
+  "layers": [
+    {"id": "casing", "xray": true},
+    {"id": "works"},
+    {"id": "gas"},
+    {"id": "diagram"}
+  ],
+  "parts": [
+    {"id": "cylinder", "layer": "casing"},
+    {"id": "head", "layer": "casing"},
+    {"id": "crankcase", "layer": "casing"},
+    {"id": "exhaustport", "layer": "casing"},
+    {"id": "transfer", "layer": "casing"},
+    {"id": "plug", "layer": "works"},
+    {"id": "piston", "layer": "works"},
+    {"id": "rod", "layer": "works"},
+    {"id": "crankshaft", "layer": "works"},
+    {"id": "valve", "layer": "works"},
+    {"id": "gas", "layer": "gas"},
+    {"id": "chart", "layer": "diagram"}
+  ],
+  "words": ["exhaust", "transfer", "inlet", "burning", "top", "bottom", "fresh", "burnt"]
+}
