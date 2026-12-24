@@ -15,7 +15,8 @@
 
 /**
  * A person of a room that looks like one of the room's own figures (room_looks figures: a fox, a walking stone) instead of an
- * avatar: {"look": {"figure": "barker"}}. createFigure() gives an object with an avatar's methods at once; its group is empty
+ * avatar: {"look": {"figure": "barker"}}; with "rest": "hold" beside it, the model's movement "hold" is what they do while they
+ * stand, talk and greet. createFigure() gives an object with an avatar's methods at once; its group is empty
  * until the model has come. What a figure cannot do (hold an arm, dance) does nothing. A model that does not come, or is no
  * figure, leaves an ordinary avatar in the same group.
  *
@@ -91,12 +92,13 @@ export const clearFigures = () => files.clear();
  *
  * @param {Object} look The person's look.
  * @param {Object} environment The room's surroundings (figures: [{name, eye, height, seat, url}]).
- * @returns {Object|null} The figure, or null: an avatar
+ * @returns {Object|null} The figure (rest: the resting movement of their own, if the look names one), or null: an avatar
  */
 export const figureOf = (look, environment) => {
     const name = look && typeof look.figure === 'string' ? look.figure : '';
     const list = environment && Array.isArray(environment.figures) ? environment.figures : [];
-    return (name && list.find((f) => f && f.name === name && typeof f.url === 'string' && Number(f.eye) > 0)) || null;
+    const figure = (name && list.find((f) => f && f.name === name && typeof f.url === 'string' && Number(f.eye) > 0)) || null;
+    return figure && typeof look.rest === 'string' && look.rest ? Object.assign({}, figure, {rest: look.rest}) : figure;
 };
 
 /**
@@ -328,7 +330,7 @@ const shapes = new WeakMap();
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} gltf The model as read.
- * @param {string} name "rest" or "sit".
+ * @param {string} name The movement: "rest", another one to rest in, or "sit".
  * @returns {Object} THREE.BufferGeometry, from the model's origin
  */
 const shapeOf = (THREE, gltf, name) => {
@@ -404,17 +406,18 @@ const shapeOf = (THREE, gltf, name) => {
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} gltf The model as read.
- * @param {Object} def {eye, height} The figure.
+ * @param {Object} def {eye, height, rest} The figure.
  * @param {number} seed 0 to 1: where in its movements it starts.
- * @returns {Object} {root, shape(sits) (a geometry), height of the seat in "sit" (seat), has(name), length(name) (s),
- *     play(name, pace), update(dt, how),
- *     dispose()}
+ * @returns {Object} {root, shape(sits) (a geometry), stands (its resting movement), seat (its height in "sit"),
+ *     has(name), length(name) (s), play(name, pace), update(dt, how), dispose()}
  */
 const createBody = (THREE, gltf, def, seed) => {
     const {root, bones, skeletons} = copyOf(THREE, gltf, def.height);
     const about = (gltf.scene.userData && gltf.scene.userData.vrroom) || {};
     const mixer = new THREE.AnimationMixer(root);
     const actions = new Map(gltf.animations.map((clip) => [clip.name, mixer.clipAction(clip)]));
+    // What it does while it stands: the movement its person was given, if the model has it.
+    const stands = def.rest && actions.has(def.rest) ? def.rest : 'rest';
     const chains = (Array.isArray(about.follow) ? about.follow : []).filter(Array.isArray)
         .map((names) => names.filter((name) => bones[name]).map((name) => ({bone: bones[name], x: 0, y: 0, vx: 0, vy: 0})));
     // The mixer sets a bone only when its movement changes it: what is added here is taken off again before the next frame.
@@ -446,13 +449,14 @@ const createBody = (THREE, gltf, def, seed) => {
         root: root,
         head: bones.head || null,
         // What a click meets of it, as it stands or as it sits.
-        shape: (sits) => shapeOf(THREE, gltf, sits && actions.has('sit') ? 'sit' : 'rest'),
+        shape: (sits) => shapeOf(THREE, gltf, sits && actions.has('sit') ? 'sit' : stands),
+        stands: stands,
         seat: Number(about.seat) || 0,
         pace: Number(about.pace) || 0,
         has: (name) => actions.has(name),
         length: (name) => (actions.has(name) ? actions.get(name).getClip().duration : 0),
         play(name, speed, isStill) {
-            const next = actions.get(name) || actions.get('rest');
+            const next = actions.get(name) || actions.get(stands);
             if (next !== playing) {
                 next.reset().play();
                 next.time = name === 'hello' ? 0 : seed * next.getClip().duration;
@@ -509,7 +513,7 @@ const isCalm = () => {
  * A person that looks like a figure.
  *
  * @param {Object} THREE three.js namespace.
- * @param {Object} def {name, eye, height, seat, url} The figure (figureOf()).
+ * @param {Object} def {name, eye, height, seat, url, rest} The figure (figureOf()).
  * @param {Object} options {model (live/avatarmodel-lazy), name, seed, ordinary() → an ordinary avatar, loader (a GLTFLoader, or
  *     null), onReady(isFigure): the model stands in the group now, or an ordinary avatar does}
  * @returns {Object} An avatar: {group, shape(), ready (a promise), eyes (what a pose's head is: m above the feet), and METHODS}
@@ -577,6 +581,10 @@ export const createFigure = (THREE, def, options) => {
         }
         if (speed > WALKS) {
             return 'walk';
+        }
+        if (body.stands !== 'rest') {
+            // Both arms at a beam: they stay there while it talks and greets.
+            return body.stands;
         }
         if (doing && body.has(doing.clip)) {
             return doing.clip;

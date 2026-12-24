@@ -183,6 +183,10 @@ final class room_looks_test extends \advanced_testcase {
                 'figures[0].file does not exist'],
             'figure twice' => ['figures', array_fill(0, 2, ['name' => 'fox', 'file' => 'log.glb', 'eye' => 1, 'height' => 1.2]),
                 'figures[1].name must be a unique name'],
+            'figure with a rest at an address' => ['figures', [['name' => 'fox', 'file' => 'log.glb', 'eye' => 1, 'height' => 1.2,
+                'rests' => ['../hold']]], 'figures[0].rests must be a list'],
+            'figure with rests that are no list' => ['figures', [['name' => 'fox', 'file' => 'log.glb', 'eye' => 1,
+                'height' => 1.2, 'rests' => 'hold']], 'figures[0].rests must be a list'],
             'figure without eyes' => ['figures', [['name' => 'fox', 'file' => 'log.glb', 'height' => 1.2]],
                 'figures[0].eye must be a number of metres'],
             'figure lower than its eyes' => ['figures', [['name' => 'fox', 'file' => 'log.glb', 'eye' => 1, 'height' => 0.8]],
@@ -209,7 +213,7 @@ final class room_looks_test extends \advanced_testcase {
      */
     public function test_figures(): void {
         $room = self::room();
-        $room['figures'] = [['name' => 'barker', 'file' => 'log.glb', 'eye' => 1.1, 'height' => 1.34],
+        $room['figures'] = [['name' => 'barker', 'file' => 'log.glb', 'eye' => 1.1, 'height' => 1.34, 'rests' => ['hold', 'lean']],
             ['name' => 'wader', 'file' => 'log.glb', 'eye' => 1.9, 'height' => 2.2, 'seat' => 0.8]];
         unset($room['props']);
         $dir = self::make_pack($room);
@@ -217,6 +221,7 @@ final class room_looks_test extends \advanced_testcase {
         $this->assertSame([], $parsed['errors']);
         environment_registry::phpunit_set_packs(['testpack' => $dir]);
         [$barker, $wader] = environment_registry::get('testpack/a')['figures'];
+        $this->assertSame([['hold', 'lean'], []], [$barker['rests'], $wader['rests']]);
         $this->assertSame(['barker', 1.1, 1.34, null], [$barker['name'], $barker['eye'], $barker['height'], $barker['seat']]);
         $this->assertSame(0.8, $wader['seat']);
         $this->assertMatchesRegularExpression('#/testpack/1-[0-9a-f]{10}/a/log\.glb$#', $barker['url']);
@@ -266,6 +271,7 @@ final class room_looks_test extends \advanced_testcase {
         $this->assertSame([], room_looks::figure_lacks(['hips', 'head'], ['walk', 'rest', 'talk'], false));
         $this->assertSame(['sit'], room_looks::figure_lacks(['head'], ['walk', 'rest'], true));
         $this->assertSame(['head', 'walk'], room_looks::figure_lacks(['Head'], ['rest'], false));
+        $this->assertSame(['lean'], room_looks::figure_lacks(['head'], ['walk', 'rest', 'hold'], false, ['hold', 'lean']));
     }
 
     /**

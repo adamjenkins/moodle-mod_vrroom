@@ -590,7 +590,12 @@ final class package_reader {
             if (!isset($stats[$file])) {
                 continue;
             }
-            $lacks = room_looks::figure_lacks($stats[$file]['nodenames'], $stats[$file]['clipnames'], isset($figure['seat']));
+            $lacks = room_looks::figure_lacks(
+                $stats[$file]['nodenames'],
+                $stats[$file]['clipnames'],
+                isset($figure['seat']),
+                is_array($figure['rests'] ?? null) ? array_filter($figure['rests'], 'is_string') : []
+            );
             if ($lacks) {
                 $this->fail($file, "room.figures[{$i}]", get_string('pkgread_figure', 'mod_vrroom', implode(', ', $lacks)));
             }
