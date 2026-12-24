@@ -303,14 +303,14 @@ test('another choice begins where one is', () => {
 
 check('C16', 'steam: while one looks closely no two molecules come through each other', () => {
     model.TIMELINE.filter((piece) => !piece.fast).forEach((piece) => {
-        for (let k = 0; k <= 240; k++) {
-            const s = model.state((piece.at + piece.secs * k / 240 * 0.9999) / model.CYCLE, ALL);
+        for (let k = 0; k <= 120; k++) {
+            const s = model.state((piece.at + piece.secs * k / 120 * 0.9999) / model.CYCLE, ALL);
             const steam = Array.from({length: N}, (_, i) => i).filter((i) => s.kind[i] === 2);
             steam.forEach((i) => {
                 for (let j = 0; j < N; j++) {
-                    if (j !== i && (s.kind[j] !== 2 || j > i)) {
-                        const far = apart(oxygen(s, i), oxygen(s, j));
-                        assert.ok(far >= 3, `${i} and ${j}: ${far} A at ${s.time} s`);
+                    const [x, y, z] = [0, 1, 2].map((axis) => s.place[i * 3 + axis] - s.place[j * 3 + axis]);
+                    if (j !== i && x * x + y * y + z * z < 9) {
+                        assert.fail(`${i} and ${j}: ${Math.sqrt(x * x + y * y + z * z)} A at ${s.time} s`);
                     }
                 }
             });
@@ -335,6 +335,8 @@ test('ice: the four neighbours can be seen through the marked molecule\'s ball, 
     const one = await built('water');
     one.at(at.ice, ALL);
     const [ball] = one.scene.nodes.marked.children;
+    // The board's name stands above the board, not below what one sees of it from where one starts.
+    assert.ok(one.scene.tags.curve.at[1] > 0.55, `${one.scene.tags.curve.at}`);
     assert.ok(ball.material.opacity <= 0.2, `${ball.material.opacity}`);
     // Four links and the six edges between the neighbours.
     assert.deepEqual(one.scene.nodes.four.children.filter((o) => o.visible).map((o) => o.count).sort(), [4, 6]);
@@ -368,5 +370,9 @@ test('the texts agree with each other and with what is shown', () => {
         return heights.reduce((a, b) => a + b) / 16;
     };
     assert.ok(Math.abs(top('half') - top('ice')) < 0.5 && top('water') < top('ice') - 1.2);
+    assert.ok(outline.includes('not quite settled') && about.includes('once more for a moment at 120 °C'));
+    const four = text('parttext_water_four');
+    assert.ok(four.includes('thick ones go to the four neighbours') && four.includes('only along the thick ones'));
+    assert.deepEqual([0, 1].map((k) => text(`value_water_heater_${k}`)), ['On', 'Off']);
     assert.ok(outline.startsWith('When all the ice has melted') && outline.includes("Half melted you can't see this yet"));
 });

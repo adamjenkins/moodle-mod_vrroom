@@ -146,7 +146,7 @@ export const create = (THREE, {parent, kit, words = {}}) => {
     nodes.curve.add(diagram.group);
 
     const tags = Object.fromEntries(PARTS.map((id) => [id, {at: [...AWAY]}]));
-    tags.curve = {at: [0.79, 0.36, 0.5], to: [0.5, 0.36, 0.5]};
+    tags.curve = {at: [0.68, 0.58, 0.4], to: [0.42, 0.53, 0.39]};
     const tag = (id, at, to) => {
         const on = !!at;
         tags[id].at.splice(0, 3, ...(on ? at : AWAY));
