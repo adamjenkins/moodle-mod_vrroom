@@ -17,6 +17,7 @@
     {"id": "spot", "unit": "", "names": 3}
   ],
   "moments": ["far", "unfocused", "contracts", "sharp", "bright", "dim", "blindspot"],
+  "stages": ["far", "unfocused", "contracts", "sharp", "bright", "dim", "blindspot"],
   "layers": [
     {"id": "outer", "xray": true},
     {"id": "inside"},

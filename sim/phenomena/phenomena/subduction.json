@@ -1,0 +1,187 @@
+{
+  "size": [
+    2.2,
+    1.6,
+    0.7
+  ],
+  "params": [
+    {
+      "id": "story",
+      "min": 0,
+      "max": 1,
+      "step": 1,
+      "default": 0,
+      "unit": "",
+      "names": 2
+    },
+    {
+      "id": "view",
+      "min": 0,
+      "max": 1,
+      "step": 1,
+      "default": 1,
+      "unit": "",
+      "names": 2
+    },
+    {
+      "id": "speed",
+      "min": 2,
+      "max": 10,
+      "step": 1,
+      "default": 8,
+      "unit": "cm/year"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "stage",
+      "unit": "",
+      "names": 11
+    },
+    {
+      "id": "depth",
+      "unit": "km",
+      "optional": true
+    },
+    {
+      "id": "dip",
+      "unit": "°",
+      "optional": true
+    },
+    {
+      "id": "age",
+      "unit": "",
+      "optional": true
+    },
+    {
+      "id": "locked",
+      "unit": "",
+      "optional": true
+    },
+    {
+      "id": "saved",
+      "unit": "m",
+      "optional": true
+    },
+    {
+      "id": "minutes",
+      "unit": "",
+      "optional": true
+    }
+  ],
+  "moments": [
+    "trench",
+    "water",
+    "melting",
+    "crust",
+    "erupts",
+    "inside",
+    "locked",
+    "slips",
+    "wave",
+    "arrives",
+    "after"
+  ],
+  "stages": [
+    "water",
+    "melting",
+    "crust",
+    "wave",
+    "after"
+  ],
+  "layers": [
+    {
+      "id": "plates"
+    },
+    {
+      "id": "surface"
+    },
+    {
+      "id": "quakes"
+    },
+    {
+      "id": "melting"
+    }
+  ],
+  "parts": [
+    {
+      "id": "oceanplate",
+      "layer": "plates"
+    },
+    {
+      "id": "oceancrust",
+      "layer": "plates"
+    },
+    {
+      "id": "overplate",
+      "layer": "plates"
+    },
+    {
+      "id": "mantle",
+      "layer": "plates"
+    },
+    {
+      "id": "trench",
+      "layer": "surface"
+    },
+    {
+      "id": "sediment",
+      "layer": "surface"
+    },
+    {
+      "id": "sea",
+      "layer": "surface"
+    },
+    {
+      "id": "contact",
+      "layer": "quakes"
+    },
+    {
+      "id": "parcel",
+      "layer": "plates"
+    },
+    {
+      "id": "water",
+      "layer": "melting"
+    },
+    {
+      "id": "melt",
+      "layer": "melting"
+    },
+    {
+      "id": "magma",
+      "layer": "melting"
+    },
+    {
+      "id": "volcanoes",
+      "layer": "surface"
+    },
+    {
+      "id": "quakes",
+      "layer": "quakes"
+    },
+    {
+      "id": "motion",
+      "layer": "plates"
+    },
+    {
+      "id": "push",
+      "layer": "plates"
+    },
+    {
+      "id": "heave",
+      "layer": "plates"
+    },
+    {
+      "id": "ago",
+      "layer": "surface"
+    },
+    {
+      "id": "before",
+      "layer": "surface"
+    }
+  ],
+  "words": [
+    "heave"
+  ]
+}

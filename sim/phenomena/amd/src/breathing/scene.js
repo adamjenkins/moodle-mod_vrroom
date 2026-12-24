@@ -62,7 +62,7 @@ const GRAPH = {wide: 0.4, tall: 0.15, x: 0.37, volume: 0.64, pressure: 0.35, z: 
 const POINTS = 81;
 const LITRES = [0, 6.2];
 
-/** The pressures of a quiet and of a deep breath, from the bottom to the top (mmHg); no pressure lies at the same height in both. */
+/** The pressures of a quiet and of a deep breath, bottom to top (mmHg); no pressure lies at the same height in both. */
 const PRESSURES = [[-8, 2], [-28.8, 7.2]];
 
 const COLOURS = {loberu: 0xe8a3a0, loberm: 0xf0c08f, loberl: 0xc97f86, lobelu: 0xe8a3a0, lobell: 0xc97f86, pleura: 0x9fc4d8,
@@ -142,7 +142,8 @@ const reach = (site, less) => {
  */
 const foam = (THREE, shape) => {
     const edges = SITES.map((_, i) => reach(i, WALL / 2));
-    const facing = (a, b) => turned(Math.round(Math.atan2(SITES[b][1] - SITES[a][1], SITES[b][0] - SITES[a][0]) / 2 / Math.PI * ROUND));
+    const facing = (a, b) => turned(Math.round(Math.atan2(SITES[b][1] - SITES[a][1], SITES[b][0] - SITES[a][0])
+        / 2 / Math.PI * ROUND));
     // How deep the edge lies: 0 at the cut, lower where the wall has a gap.
     const dips = SITES.map(() => new Array(ROUND).fill(0));
     OPEN.forEach(([a, b]) => [[a, b], [b, a]].forEach(([one, other]) => {
@@ -165,7 +166,8 @@ const foam = (THREE, shape) => {
         })), false));
     // The cut face: one outline for all spaces that are open to each other.
     const ring = (i, from, count) => Array.from({length: count}, (_, n) => point(i, turned(from + n), 1, 0).slice(0, 2));
-    const others = OPEN.map(([, b]) => [facing(1, b), ring(b, facing(b, 1) + GAP, ROUND - 2 * GAP + 1)]).sort((p, q) => p[0] - q[0]);
+    const others = OPEN.map(([, b]) => [facing(1, b), ring(b, facing(b, 1) + GAP, ROUND - 2 * GAP + 1)])
+        .sort((p, q) => p[0] - q[0]);
     const joined = others.flatMap(([at, points], n) => {
         const next = others[(n + 1) % others.length][0];
         return [...points, ...ring(1, at + GAP, turned(next - at) - 2 * GAP + 1)];
@@ -188,8 +190,8 @@ const vessel = () => {
         const r = middle[turned(k)];
         return [r * Math.cos(heading(k)), r * Math.sin(heading(k)), FRONT];
     });
-    return [[-RIM - 0.05, -0.012, FRONT], [-RIM + 0.03, -0.006, FRONT], [-0.15, -0.002, FRONT], ...round.filter((_, n) => n % 3 === 0),
-        [0.15, -0.002, FRONT], [RIM - 0.03, -0.006, FRONT], [RIM + 0.05, -0.012, FRONT]];
+    return [[-RIM - 0.05, -0.012, FRONT], [-RIM + 0.03, -0.006, FRONT], [-0.15, -0.002, FRONT],
+        ...round.filter((_, n) => n % 3 === 0), [0.15, -0.002, FRONT], [RIM - 0.03, -0.006, FRONT], [RIM + 0.05, -0.012, FRONT]];
 };
 
 /**
@@ -257,15 +259,16 @@ export const create = async(THREE, {parent, kit, words = {}}) => {
         node(id, ...meshes).position.set(...CLOSE);
     };
     // A small airway comes in from above, behind the rim.
-    const airway = shape.lathe([[0.03, 0], [0.034, 0], [0.034, 0.075], [0.03, 0.075], [0.03, 0]], [0, RIM - 0.02, -0.035], null, {sides: 32,
-        sharp: true});
-    const hoop = shape.tube(Array.from({length: 48}, (_, k) => [RIM * Math.cos(k / 24 * Math.PI), RIM * Math.sin(k / 24 * Math.PI), 0]),
-        0.006, {sides: 8, steps: 96, closed: true});
-    close('alveoli', kit.piece(wall, plain('wall')), kit.piece([...spaces, airway], kit.paint(COLOURS.alveolus, {both: true, rough: 0.7})),
+    const airway = shape.lathe([[0.03, 0], [0.034, 0], [0.034, 0.075], [0.03, 0.075], [0.03, 0]], [0, RIM - 0.02, -0.035], null,
+        {sides: 32, sharp: true});
+    const hoop = shape.tube(Array.from({length: 48}, (_, k) => [RIM * Math.cos(k / 24 * Math.PI),
+        RIM * Math.sin(k / 24 * Math.PI), 0]), 0.006, {sides: 8, steps: 96, closed: true});
+    close('alveoli', kit.piece(wall, plain('wall')),
+        kit.piece([...spaces, airway], kit.paint(COLOURS.alveolus, {both: true, rough: 0.7})),
         kit.piece([hoop], plain('stand')));
     // From a place in the lung to the close-up.
-    const thread = kit.piece([shape.tube([plus([-0.18, 0.93, 0.0], CLOSE, -1), [-0.4, -0.12, 0.05], [-RIM, 0.05, 0.004]], 0.0016,
-        {sides: 6, steps: 24})], kit.paint(COLOURS.line, {light: true}));
+    const thread = kit.piece([shape.tube([plus(plus(plus(CHEST, [0.105, 1.18, 0.093], SCALE), BODY, -SCALE), CLOSE, -1),
+        [-0.4, -0.12, 0.05], [-RIM, 0.05, 0.004]], 0.0016, {sides: 6, steps: 24})], kit.paint(COLOURS.line, {light: true}));
     thread.userData.plain = true;
     nodes.alveoli.add(thread);
 
@@ -294,7 +297,8 @@ export const create = async(THREE, {parent, kit, words = {}}) => {
         [0, 0.2]].map((p) => p.map((x) => x * CELL)), null, [Math.PI / 2, 0, 0], {sides: 20});
     const cells = kit.swarm(CELLS, disc, kit.paint(0xffffff, {rough: 0.45}));
     const followed = kit.mesh(shape.tube(Array.from({length: 24}, (_, k) => [0.0155 * Math.cos(k / 12 * Math.PI),
-        0.0155 * Math.sin(k / 12 * Math.PI), 0.012]), 0.0022, {sides: 8, steps: 48, closed: true}), kit.paint(COLOURS.followed, {light: true}));
+        0.0155 * Math.sin(k / 12 * Math.PI), 0.012]), 0.0022, {sides: 8, steps: 48, closed: true}),
+        kit.paint(COLOURS.followed, {light: true}));
     followed.userData.plain = true;
     close('cells', cells, followed);
 
@@ -303,7 +307,8 @@ export const create = async(THREE, {parent, kit, words = {}}) => {
     const join = (list) => kit.piece(list, plain('oxygen')).geometry;
     const gases = {
         oxygen: kit.swarm(12, join(balls([[-0.0035, 0.0045], [0.0035, 0.0045]])), kit.paint(COLOURS.oxygen, {rough: 0.35})),
-        carbon: kit.swarm(12, join(balls([[-0.006, 0.0038], [0, 0.0045], [0.006, 0.0038]])), kit.paint(COLOURS.carbon, {rough: 0.35})),
+        carbon: kit.swarm(12, join(balls([[-0.006, 0.0038], [0, 0.0045], [0.006, 0.0038]])),
+            kit.paint(COLOURS.carbon, {rough: 0.35})),
     };
     close('oxygen', gases.oxygen);
     close('carbon', gases.carbon);
@@ -347,7 +352,8 @@ export const create = async(THREE, {parent, kit, words = {}}) => {
     const curves = {volume: ribbon(boards.volume, 'line'), alveolar: ribbon(boards.pressure, 'alveolar'),
         pleural: ribbon(boards.pressure, 'pleural')};
     // The pressure outside, all along.
-    const outside = kit.mesh(shape.box(wide, 0.0015, 0.002, [boards.pressure.spot(0.5, 0.8)[0], boards.pressure.spot(0, 0.8)[1], 0]),
+    const outside = kit.mesh(shape.box(wide, 0.0015, 0.002,
+        [boards.pressure.spot(0.5, 0.8)[0], boards.pressure.spot(0, 0.8)[1], 0]),
         kit.paint(0x7a848e, {light: true}));
     outside.userData.plain = true;
     boards.pressure.group.add(outside);
@@ -380,14 +386,14 @@ export const create = async(THREE, {parent, kit, words = {}}) => {
     return {
         nodes,
         tags: {
-            ribs: {at: [-0.72, 1.2, 0.1], to: [-0.128, 1.219, 0.09]},
+            ribs: {at: [-0.86, 1.2, 0.1], to: [-0.128, 1.219, 0.09]},
             trachea: {at: [-0.5, 1.48, 0.1], to: [-0.012, 1.36, 0.095]},
-            loberu: {at: [-0.72, 1.32, 0.1], to: [-0.07, 1.29, 0.092]},
-            loberm: {at: [-0.74, 1.06, 0.1], to: [-0.09, 1.235, 0.092]},
-            loberl: {at: [-0.74, 0.92, 0.1], to: [-0.09, 1.19, 0.092]},
-            lobelu: {at: [-0.06, 1.33, 0.1], to: [0.07, 1.29, 0.092]},
-            lobell: {at: [-0.03, 0.82, 0.1], to: [0.09, 1.19, 0.092]},
-            pleura: {at: [-0.72, 0.78, 0.1], to: [-0.116, 1.17, 0.0915]},
+            loberu: {at: [-0.86, 1.32, 0.1], to: [-0.07, 1.29, 0.092]},
+            loberm: {at: [-0.88, 1.06, 0.1], to: [-0.09, 1.235, 0.092]},
+            loberl: {at: [-0.88, 0.92, 0.1], to: [-0.09, 1.19, 0.092]},
+            lobelu: {at: [-0.03, 1.47, 0.1], to: [0.07, 1.29, 0.092]},
+            lobell: {at: [-0.08, 0.74, 0.1], to: [0.09, 1.19, 0.092]},
+            pleura: {at: [-0.86, 0.78, 0.1], to: [-0.116, 1.17, 0.0915]},
             diaphragm: {at: [-0.36, 0.62, 0.14], to: [-0.05, 1.165, 0.092]},
             alveoli: {at: [0.62, 1.44, 0.1], to: [0.12, 0.2, 0]},
             capillary: {at: [0.08, 0.93, 0.12], to: [-0.23, -0.01, 0.01]},
@@ -406,18 +412,18 @@ export const create = async(THREE, {parent, kit, words = {}}) => {
                 mesh.material = muscles[s.contracted ? 1 : 0];
             });
             // As long as the air is fast: longest in the fastest breath there is.
-            const fast = Math.min(1, Math.sqrt(Math.abs(s.flow) / 4300)) * 0.17;
+            const fast = 0.03 + (s.still ? 0 : Math.min(1, Math.sqrt(Math.abs(s.flow) / 4300)) * 0.14);
             const [low, high] = [mouth, plus(mouth, [0, fast, 0])];
-            stream.set(...(s.flow > 0 ? [high, low] : [low, high]));
+            // (Where it isn't shown it stands as always, so that the same moment is the same picture.)
+            stream.set(...(s.flow > 0 || s.still ? [high, low] : [low, high]));
+            stream.visible = !s.still;
             cells.shown(s.cells.length);
             s.cells.forEach((cell, i) => {
                 const at = place(cell.along);
                 cells.put(i, at.x, at.y, at.z, 1, red(cell.oxygen).getHex());
             });
             followed.visible = s.cell.along < 1;
-            if (followed.visible) {
-                followed.position.copy(place(s.cell.along));
-            }
+            followed.position.copy(place(Math.min(1, s.cell.along)));
             drawGas('oxygen', s.oxygen);
             drawGas('carbon', s.carbon);
             drawCurves(v);

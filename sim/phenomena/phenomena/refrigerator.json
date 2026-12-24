@@ -1,0 +1,45 @@
+{
+  "size": [1.6, 1.85, 1.5],
+  "params": [
+    {"id": "room", "min": 20, "max": 40, "step": 1, "default": 30, "unit": "°C"},
+    {"id": "thermostat", "min": 2, "max": 6, "step": 1, "default": 3, "unit": "°C"},
+    {"id": "door", "min": 0, "max": 1, "step": 1, "default": 0, "unit": "", "names": 2},
+    {"id": "colour", "min": 0, "max": 1, "step": 1, "default": 0, "unit": "", "names": 2}
+  ],
+  "outputs": [
+    {"id": "compressor", "unit": "", "names": 2},
+    {"id": "sides", "unit": "", "names": 3},
+    {"id": "food", "unit": "°C"},
+    {"id": "advice", "unit": "", "names": 2},
+    {"id": "cooling", "unit": "W"},
+    {"id": "power", "unit": "W"},
+    {"id": "given", "unit": "W"},
+    {"id": "place", "unit": "", "names": 6, "group": "marked"},
+    {"id": "form", "unit": "", "names": 3, "group": "marked"},
+    {"id": "temperature", "unit": "°C", "group": "marked"},
+    {"id": "pressure", "unit": "bar", "group": "marked"},
+    {"id": "vapour", "unit": "%", "group": "marked"},
+    {"id": "condensing", "unit": "°C", "group": "running"},
+    {"id": "high", "unit": "bar", "group": "running"},
+    {"id": "low", "unit": "bar", "group": "running"},
+    {"id": "cop", "unit": "", "group": "running"}
+  ],
+  "moments": ["start", "hot", "drops", "liquid", "drop", "boils", "dry", "stop"],
+  "layers": [
+    {"id": "cabinet", "xray": true},
+    {"id": "loop"},
+    {"id": "chart"}
+  ],
+  "parts": [
+    {"id": "cabinet", "layer": "cabinet"},
+    {"id": "door", "layer": "cabinet"},
+    {"id": "compressor", "layer": "loop"},
+    {"id": "condenser", "layer": "loop"},
+    {"id": "drier", "layer": "loop"},
+    {"id": "capillary", "layer": "loop"},
+    {"id": "evaporator", "layer": "loop"},
+    {"id": "suction", "layer": "loop"},
+    {"id": "chart", "layer": "chart"}
+  ],
+  "words": ["enthalpy", "pressure", "temperature", "room", "air", "liquid", "vapour", "marked"]
+}

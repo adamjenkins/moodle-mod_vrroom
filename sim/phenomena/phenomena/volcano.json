@@ -1,0 +1,258 @@
+{
+  "size": [
+    1.9,
+    2.3,
+    1.2
+  ],
+  "params": [
+    {
+      "id": "story",
+      "min": 0,
+      "max": 1,
+      "step": 1,
+      "default": 0,
+      "unit": "",
+      "names": 2
+    },
+    {
+      "id": "view",
+      "min": 0,
+      "max": 1,
+      "step": 1,
+      "default": 0,
+      "unit": "",
+      "names": 2
+    },
+    {
+      "id": "gas",
+      "min": 1,
+      "max": 7,
+      "step": 0.5,
+      "default": 5,
+      "unit": "%"
+    },
+    {
+      "id": "escape",
+      "min": 0,
+      "max": 2,
+      "step": 1,
+      "default": 0,
+      "unit": "",
+      "names": 3
+    },
+    {
+      "id": "thick",
+      "min": 0,
+      "max": 2,
+      "step": 1,
+      "default": 2,
+      "unit": "",
+      "names": 3
+    },
+    {
+      "id": "power",
+      "min": 5,
+      "max": 8,
+      "step": 0.5,
+      "default": 7,
+      "unit": ""
+    },
+    {
+      "id": "wind",
+      "min": 0,
+      "max": 2,
+      "step": 1,
+      "default": 1,
+      "unit": "",
+      "names": 3
+    }
+  ],
+  "outputs": [
+    {
+      "id": "stage",
+      "unit": "",
+      "names": 15
+    },
+    {
+      "id": "time",
+      "unit": "",
+      "names": 9,
+      "optional": true
+    },
+    {
+      "id": "outcome",
+      "unit": "",
+      "names": 6
+    },
+    {
+      "id": "column",
+      "unit": "km",
+      "optional": true
+    },
+    {
+      "id": "height80",
+      "unit": "",
+      "names": 5,
+      "optional": true
+    }
+  ],
+  "moments": [
+    "stored",
+    "bubbles",
+    "bulge",
+    "slides",
+    "blast",
+    "cloud",
+    "foam",
+    "column",
+    "umbrella",
+    "flows",
+    "again",
+    "lahar",
+    "dome",
+    "lava"
+  ],
+  "stages": [
+    "stored",
+    "bubbles",
+    "bulge",
+    "slides",
+    "blast",
+    "cloud",
+    "foam",
+    "column",
+    "umbrella",
+    "flows",
+    "again",
+    "lahar",
+    "dome",
+    "lava"
+  ],
+  "layers": [
+    {
+      "id": "mountain"
+    },
+    {
+      "id": "inside"
+    },
+    {
+      "id": "close"
+    },
+    {
+      "id": "cloud"
+    },
+    {
+      "id": "ground"
+    },
+    {
+      "id": "front",
+      "default": false
+    }
+  ],
+  "parts": [
+    {
+      "id": "cone",
+      "layer": "mountain"
+    },
+    {
+      "id": "layers",
+      "layer": "mountain"
+    },
+    {
+      "id": "sidevent",
+      "layer": "mountain"
+    },
+    {
+      "id": "rock",
+      "layer": "inside"
+    },
+    {
+      "id": "store",
+      "layer": "inside"
+    },
+    {
+      "id": "conduit",
+      "layer": "inside"
+    },
+    {
+      "id": "closeup",
+      "layer": "close"
+    },
+    {
+      "id": "bubbles",
+      "layer": "close"
+    },
+    {
+      "id": "pieces",
+      "layer": "close"
+    },
+    {
+      "id": "column",
+      "layer": "cloud"
+    },
+    {
+      "id": "umbrella",
+      "layer": "cloud"
+    },
+    {
+      "id": "ash",
+      "layer": "cloud"
+    },
+    {
+      "id": "flow",
+      "layer": "ground"
+    },
+    {
+      "id": "bulge",
+      "layer": "mountain"
+    },
+    {
+      "id": "crypto",
+      "layer": "inside"
+    },
+    {
+      "id": "slide",
+      "layer": "ground"
+    },
+    {
+      "id": "outline",
+      "layer": "mountain"
+    },
+    {
+      "id": "blast",
+      "layer": "cloud"
+    },
+    {
+      "id": "lahar",
+      "layer": "ground"
+    },
+    {
+      "id": "dome",
+      "layer": "ground"
+    },
+    {
+      "id": "lava",
+      "layer": "ground"
+    },
+    {
+      "id": "north",
+      "layer": "mountain"
+    },
+    {
+      "id": "front",
+      "layer": "front"
+    }
+  ],
+  "words": [
+    "down",
+    "up",
+    "cloud",
+    "up24",
+    "up17",
+    "up19",
+    "flow",
+    "far",
+    "more",
+    "east"
+  ]
+}

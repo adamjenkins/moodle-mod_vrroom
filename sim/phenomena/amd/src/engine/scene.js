@@ -24,7 +24,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {SIZE, camOutline} from 'vrroomsim_phenomena/engine/model';
+import {createDiagram} from 'vrroomsim_phenomena/diagram';
+import {EXAMPLE, SIZE, camOutline, pressure} from 'vrroomsim_phenomena/engine/model';
 
 /** @var {number} Metres in the room for a millimetre of the engine: nearly three times its size. */
 export const SCALE = 0.0029;
@@ -34,6 +35,12 @@ export const ACROSS = [-135, -45, 45, 135];
 
 /** @var {Object} Heights in the room (m): the crankshaft's axis. */
 export const HIGH = {crank: 0.27};
+
+/** @var {number} How far to the left of the exhibit's middle the engine stands (m): the pressure's curve is beside it. */
+const ASIDE = 0.34;
+
+/** @var {number} The pressure at the upper end of the curve's axis (bar). */
+const MOST = 25;
 
 /** @var {number} From the piston's pin to its crown, and to the end of its skirt (mm). */
 const PISTON = {crown: 35, skirt: 25};
@@ -53,6 +60,9 @@ export const CAM = {base: 20, wide: 13, far: 105};
 /** @var {Object} The valves: how far they lean, how far from the cylinder's middle, their radii (mm). */
 const VALVE = {lean: 22 * Math.PI / 180, beside: 17, intake: 14.5, exhaust: 12.5};
 
+/** @var {number} How far above its seat a valve's spring stands on the head (mm). */
+const SPRING = 52;
+
 /** @var {number} Half the engine's length, without belt and flywheel (mm). */
 const HALF = 183;
 
@@ -60,8 +70,8 @@ const HALF = 183;
 const WHEEL = 25;
 
 const COLOURS = {block: 0x8d98a5, head: 0xa9b2bc, rod: 0xe0c27a, crank: 0x6f7a86, piston: 0xdfe3e6, intake: 0x3f8fd0,
-    exhaust: 0xa8704a, plug: 0xf1efe8, spark: 0xfff6c0, belt: 0x23272c, tooth: 0xffc94d, fresh: 0x3d9be0, fire: 0xff7a1a,
-    burnt: 0x77706a};
+    exhaust: 0xa8704a, plug: 0xf1efe8, spark: 0xfff6c0, belt: 0x23272c, mark: 0x8a9199, spring: 0xd5dadf,
+    fresh: 0x3d9be0, fire: 0xff7a1a, hot: 0x8a3f78, burnt: 0x77706a};
 
 /** @var {Object} Which side of the engine: towards the visitor or away. */
 const SIDE = {intake: 1, exhaust: -1};
@@ -115,6 +125,8 @@ const casing = (shape) => {
     const slab = (top, thick, holes) => shape.plate(outline, thick, {holes, at: [0, top, 0], turn: flat});
     const pan = [[-82, foot], [-82, -84], [82, -84], [82, foot], [72, foot], [72, -74], [-72, -74], [-72, foot]];
     const end = [[-82, foot], [-82, -84], [82, -84], [82, foot]];
+    // Walls between the cylinders carry the crankshaft's middle bearings (F23); a little inside the block's own faces.
+    const wall = [[-80, foot + 2], [-80, -82], [80, -82], [80, foot + 2]];
     const dome = Array.from({length: 13}, (_, i) => {
         const r = SIZE.bore / 2 * i / 12;
         return [r, DOME.high - DOME.round + Math.sqrt(DOME.round ** 2 - r * r)];
@@ -123,10 +135,12 @@ const casing = (shape) => {
     return {
         block: [slab(DECK, DECK - foot, bores),
             shape.plate(pan, 2 * HALF - 20, {at: [-HALF + 10, 0, 0], turn: ALONG}),
+            ...[-90, 0, 90].map((x) => shape.plate(wall, 14, {holes: [circle(26).reverse()], at: [x - 7, 0, 0], turn: ALONG})),
             ...[-HALF, HALF - 10].map((x) => shape.plate(end, 10, {holes: [circle(26).reverse()], at: [x, 0, 0], turn: ALONG}))],
         // (The pieces go into one another a little: two faces in the same place would flicker where the head is cut.)
         head: [slab(DECK + over, over, bores), slab(DECK + 62, 62 - over + 1.5),
-            ...ACROSS.map((x) => shape.lathe([...dome, [SIZE.bore / 2 + 1, 0], [SIZE.bore / 2 + 1, over - 0.5], [0, over - 0.5]], [x, DECK, 0], null, {sharp: true}))],
+            ...ACROSS.map((x) => shape.lathe([...dome, [SIZE.bore / 2 + 1, 0], [SIZE.bore / 2 + 1, over - 0.5], [0, over - 0.5]],
+                [x, DECK, 0], null, {sharp: true}))],
     };
 };
 
@@ -171,13 +185,14 @@ const nose = (which, behind, middle) => Math.PI + SIDE[which] * VALVE.lean - (be
  * @param {Object} options
  * @param {Object} options.parent The exhibit's frame.
  * @param {Object} options.kit The toolbox (kit.js).
+ * @param {Object} options.words What is written on the curve's axes.
  * @returns {Object} {nodes, tags, moving (what a test looks at), draw(state), dispose()}
  */
-export const create = (THREE, {parent, kit}) => {
+export const create = (THREE, {parent, kit, words}) => {
     const {shape, paint} = kit;
     const engine = new THREE.Group();
     engine.scale.setScalar(SCALE);
-    engine.position.y = HIGH.crank;
+    engine.position.set(-ASIDE, HIGH.crank, 0);
     parent.add(engine);
     const metal = (colour, rough = 0.4) => paint(colour, {metal: 0.5, rough});
     const {block, head} = casing(shape);
@@ -223,6 +238,8 @@ export const create = (THREE, {parent, kit}) => {
     const middle = DECK + DOME.high - DOME.round;
     const valves = {};
     const cams = {};
+    const springs = {};
+    const matrix = new THREE.Matrix4();
     const lobes = {};
     ['intake', 'exhaust'].forEach((which) => {
         const lean = VALVE.lean * SIDE[which];
@@ -234,8 +251,12 @@ export const create = (THREE, {parent, kit}) => {
         const one = shape.lathe([[0, -2], [r, -2], [r, 0], [4, 9], [3, 12], [3, top - 6], [11, top - 6], [11, top], [0, top]],
         null, null, {sharp: true, sides: 24});
         valves[which] = kit.swarm(8, one, metal(COLOURS[which]));
-        group.add(valves[which]);
-        const shaft = nodes[`${which}cam`] = new THREE.Group();
+        // A coil round each stem, from the head to the valve's top: it shuts the valve (F24).
+        const coil = shape.tube(Array.from({length: 61}, (_, i) => [7.5 * Math.cos(i / 6 * Math.PI), i / 60, 7.5 * Math.sin(i / 6
+            * Math.PI)]), 1.1, {sides: 5, steps: 72});
+        springs[which] = kit.swarm(8, coil, metal(COLOURS.spring));
+        group.add(valves[which], springs[which]);
+        const shaft = new THREE.Group();
         const from = [-HALF - 24, HALF];
         const [open, shut] = which === 'intake' ? [355, 580] : [125, 365];
         lobes[which] = [0, 540, 180, 360].map((behind) => nose(which, behind, (open + shut) / 2));
@@ -246,7 +267,14 @@ export const create = (THREE, {parent, kit}) => {
                 .translate(x + k * VALVE.beside - CAM.wide / 2, 0, 0))),
             shape.plate(circle(2 * WHEEL, 0, 0, 48), 16, {holes: circle(33, 0, 0, 5).map(([a, b]) => circle(8, a, b, 20).reverse()),
                 at: [-HALF - 22, 0, 0], turn: ALONG})], metal(COLOURS[which])));
-        shaft.position.set(0, middle + (seat + CAM.far) * Math.cos(lean), (seat + CAM.far) * Math.sin(lean));
+        // Its bearings, on the head's back half, so that they stand when the head is cut open.
+        const [axle, out] = [(seat + CAM.far) * Math.cos(lean), (seat + CAM.far) * Math.sin(lean)];
+        const foot = DECK + 60 - middle - axle;
+        const arm = round([...circle(17), [out, foot], [out + 14, foot]]);
+        const holder = nodes[`${which}cam`] = new THREE.Group();
+        holder.position.set(0, middle + axle, out);
+        holder.add(shaft, kit.piece([-176, -90, 0, 90, 172].map((x) => shape.plate(arm, 8,
+            {holes: [circle(11.3).reverse()], at: [x - 4, 0, 0], turn: ALONG})), metal(COLOURS.head, 0.6)));
         cams[which] = shaft;
     });
 
@@ -257,8 +285,9 @@ export const create = (THREE, {parent, kit}) => {
     const sparks = kit.swarm(4, shape.ball(5, null, 12), paint(COLOURS.spark, {light: true}));
     nodes.plugs.add(sparks);
 
-    // The belt round the three wheels, with marks that go along.
-    const wheels = [[0, 0, WHEEL], ...Object.values(cams).map((o) => [-o.position.z, o.position.y, 2 * WHEEL])];
+    // The belt round the three wheels, its teeth inside (F25), with marks outside that go along.
+    const wheels = [[0, 0, WHEEL], ...['intakecam', 'exhaustcam'].map((id) => nodes[id])
+        .map((o) => [-o.position.z, o.position.y, 2 * WHEEL])];
     const band = (more) => round(wheels.flatMap(([x, y, r]) => circle(r + more, x, y, 64)));
     nodes.belt = new THREE.Group();
     nodes.belt.add(kit.mesh(shape.plate(band(4), 14, {holes: [band(0.5).reverse()], at: [-HALF - 21, 0, 0], turn: ALONG}),
@@ -273,18 +302,34 @@ export const create = (THREE, {parent, kit}) => {
     const step = long / marks;
     // In one cycle the belt goes on by the crankshaft wheel's edge, twice round: made a whole number of marks.
     const steps = Math.round(4 * Math.PI * WHEEL / step);
-    const teeth = kit.swarm(marks, shape.box(15, 4, 4), paint(COLOURS.tooth, {rough: 0.6}));
-    nodes.belt.add(teeth);
-    const onBelt = (far) => {
+    const lines = kit.swarm(marks, shape.box(14.4, 1.6, 1.6), paint(COLOURS.mark, {rough: 0.8}));
+    const cogs = marks * 4;
+    const teeth = kit.swarm(cogs, shape.box(13, 3, 3), paint(COLOURS.belt, {rough: 0.9}));
+    nodes.belt.add(lines, teeth);
+    // A place on the belt, so far along it and so far in from its outside.
+    const onBelt = (far, deep) => {
         const s = (far % long + long) % long;
         const i = Math.max(1, ends.findIndex((end) => end >= s)) - 1;
         const [a, b] = [path[i], path[(i + 1) % path.length]];
-        const k = (s - ends[i]) / (ends[i + 1] - ends[i] || 1);
-        return [-HALF - 14, a[1] + (b[1] - a[1]) * k, -(a[0] + (b[0] - a[0]) * k)];
+        const side = ends[i + 1] - ends[i] || 1;
+        const k = (s - ends[i]) / side;
+        const [y, z] = [(b[1] - a[1]) / side, (b[0] - a[0]) / side];
+        return [-HALF - 14, a[1] + (b[1] - a[1]) * k + z * deep, -(a[0] + (b[0] - a[0]) * k - y * deep)];
     };
     engine.add(...Object.values(nodes));
 
-    const [fresh, fire, burnt] = [COLOURS.fresh, COLOURS.fire, COLOURS.burnt].map((c) => new THREE.Color(c));
+    // The pressure in the cylinder one follows, over its cycle with the top in the middle.
+    const cycle = (a) => (a + 360) % 720 / 720;
+    const board = createDiagram(THREE, kit, {wide: 0.46, tall: 0.3, across: {word: words.angle, marks: []},
+        up: {word: words.pressure, marks: [0, 10, 20].map((bar) => [bar / MOST, String(bar)])},
+        notes: ['intake', 'compression', 'power', 'exhaust'].map((id, i) => [(i + 0.5) / 4, -0.07, words[id]])});
+    board.curve(Array.from({length: 241}, (_, i) => [i / 240, pressure((i * 3 + 360) % 720) / MOST]));
+    nodes.pressurecurve = new THREE.Group();
+    nodes.pressurecurve.position.set(0.7, 1.12, 0);
+    nodes.pressurecurve.add(board.group);
+    parent.add(nodes.pressurecurve);
+
+    const [fresh, hot, burnt] = [COLOURS.fresh, COLOURS.hot, COLOURS.burnt].map((c) => new THREE.Color(c));
     const up = middle + seat * Math.cos(VALVE.lean);
     let shown = null;
     const high = (y) => HIGH.crank + y * SCALE;
@@ -292,14 +337,15 @@ export const create = (THREE, {parent, kit}) => {
         nodes,
 
         tags: {
-            block: {at: [0.66, high(-70), 0.1], to: [HALF, -70, -20]},
-            head: {at: [0.66, high(DECK + 40), 0.1], to: [HALF, DECK + 40, 0]},
-            crankshaft: {at: [-0.36, high(-60), 0.34], to: [-90, 0, 24]}, rods: {at: [0.66, high(70), 0.2], to: [135, 70, 10]},
-            piston1: {at: [-0.74, high(150), 0.2], to: [-39, 10, 0]}, belt: {at: [-0.74, high(70), 0], to: [-HALF - 14, 100, 50]},
-            intakecam: {at: [-0.3, high(388), 0.2], to: [-90, 11, 0]}, exhaustcam: {at: [0.25, high(388), -0.2], to: [90, 11, 0]},
-            intakevalves: {at: [0.66, high(DECK + 85), 0.24], to: [135 + VALVE.beside, seat + 60, 0]},
-            plugs: {at: [0, high(396), 0], to: [-45, DECK + 75, 0]},
-            exhaustvalves: {at: [-0.76, high(DECK + 60), -0.1], to: [-135 - VALVE.beside, seat + 60, 0]},
+            piston1: {at: [-1.08, high(150), 0.2], to: [-39, 10, 0]}, belt: {at: [-1.08, high(70), 0], to: [-HALF - 14, 100, 50]},
+            crankshaft: {at: [-1.08, high(0), 0.2], to: [-HALF - 24, 0, 8]},
+            exhaustvalves: {at: [-1.1, high(DECK + 60), -0.1], to: [-135 - VALVE.beside, seat + 60, 0]},
+            intakevalves: {at: [0.26, high(DECK + 26), 0.24], to: [135 + VALVE.beside, seat + 12, 14]},
+            plugs: {at: [-ASIDE, high(396), 0], to: [-45, DECK + 75, 0]},
+            intakecam: {at: [-ASIDE - 0.3, high(388), 0.2], to: [-90, 11, 0]},
+            exhaustcam: {at: [-ASIDE + 0.27, high(388), -0.2], to: [90, 11, 0]},
+            head: {at: [0.32, high(DECK - 6), 0.1], to: [HALF, DECK + 40, -20]},
+            rods: {at: [0.32, high(70), 0.2], to: [135, 70, 10]}, block: {at: [0.32, high(-40), 0.1], to: [HALF, -50, -50]},
         },
 
         moving: {
@@ -312,8 +358,12 @@ export const create = (THREE, {parent, kit}) => {
                 - VALVE[which] * Math.sin(VALVE.lean))) - (DECK - shown.cylinders[i].down),
         },
 
-        draw(s) {
+        draw(s, v) {
             shown = s;
+            const known = v.speed === EXAMPLE.speed && v.advance === EXAMPLE.advance;
+            const followed = s.cylinders[v.cylinder - 1].angle;
+            board.group.visible = known;
+            board.dot(cycle(followed), pressure(followed) / MOST);
             nodes.crankshaft.rotation.x = s.angle * RAD;
             cams.intake.rotation.x = cams.exhaust.rotation.x = s.cam * RAD;
             s.cylinders.forEach((c, i) => {
@@ -323,25 +373,34 @@ export const create = (THREE, {parent, kit}) => {
                 rod.position.set(x, SIZE.crank * Math.cos(c.angle * RAD), SIZE.crank * Math.sin(c.angle * RAD));
                 rod.rotation.x = -Math.asin(SIZE.crank / SIZE.rod * Math.sin(c.angle * RAD));
                 gas.morphTargetInfluences[0] = flame.morphTargetInfluences[0] = c.down / SIZE.stroke;
-                // Fresh, on fire, burnt: the colours only tell which.
-                gas.material.color.copy(c.burnt ? fire : fresh);
+                // Fresh; burnt and hot, then cooler as it expands: the colours only tell which.
+                gas.material.color.copy(c.burnt ? hot : fresh);
                 if (c.burnt) {
-                    gas.material.color.lerp(burnt, Math.min(1, Math.max(0, (c.angle - 60) / 100)));
+                    gas.material.color.lerp(burnt, c.cooled);
                 }
                 flame.visible = c.flame > 0;
                 flame.scale.set(Math.max(0.01, c.flame * 0.97), 1, Math.max(0.01, c.flame * 0.97));
-                ['intake', 'exhaust'].forEach((which) => [-1, 1].forEach((k, n) => valves[which].put(i * 2 + n,
-                    x + k * VALVE.beside, seat - c[which], 0)));
+                ['intake', 'exhaust'].forEach((which) => [-1, 1].forEach((k, n) => {
+                    valves[which].put(i * 2 + n, x + k * VALVE.beside, seat - c[which], 0);
+                    const under = seat + CAM.far - CAM.base - 7 - c[which];
+                    matrix.makeScale(1, under - (seat + SPRING), 1).setPosition(x + k * VALVE.beside, seat + SPRING, 0);
+                    springs[which].setMatrixAt(i * 2 + n, matrix);
+                    springs[which].instanceMatrix.needsUpdate = true;
+                }));
                 sparks.put(i, x, DECK + DOME.high - 7, 0, c.spark ? 1 : 0);
             });
             const on = s.angle / 720 * steps * step;
             for (let i = 0; i < marks; i++) {
-                teeth.put(i, ...onBelt(on + i * step));
+                lines.put(i, ...onBelt(on + i * step, 0.3));
+            }
+            for (let i = 0; i < cogs; i++) {
+                teeth.put(i, ...onBelt(on + i * step / 4, 5.5));
             }
         },
 
         dispose() {
             own.forEach((m) => m.dispose());
+            board.dispose();
         },
     };
 };

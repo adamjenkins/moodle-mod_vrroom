@@ -1295,6 +1295,7 @@ const run = (p) => { // eslint-disable-line complexity
         openZones: () => zonesOf(current.doc).map((z) => z.id).filter((id) => zoneOpen(id) && stations.isStationZone(id)),
         // A machine's grips light up themselves for a mouse or finger that can reach them (exhibit.js).
         inHand: (item) => !xrmode && exhibits.inHand(item.id),
+        opened: (item) => item.kind === 'exhibit' && exhibits.opened(item.id),
     });
     // A dwell finished outside the zone box: the visit counts as a click from outside the zone does.
     const dwellVisit = (zoneid) => {

@@ -57,9 +57,9 @@ export const LUNGS = {right: {lobes: 3, bronchus: 2.5}, left: {lobes: 2, bronchu
 /** The gases: in the alveoli, in the blood that arrives, and the time a red cell is beside the air. */
 export const GAS = {oxygen: {air: 104, arrives: 40}, carbon: {air: 40, arrives: 45}, stay: 0.75, settles: 0.0625};
 
-/** Red cells enter the capillary about so often (s); the one whose moments are named enters so long after the breath began. */
+/** Red cells enter the capillary about so often (s); the one whose moments are named enters at this share of the breath. */
 const EVERY = 0.15;
-const NAMED = 3;
+const NAMED = 0.5;
 
 /** Molecules of each gas on their way, and about how long each takes (s): a drawing choice. */
 const CROSSING = 1.5;
@@ -79,7 +79,7 @@ const breath = (v) => VOLUMES.tidal + (v.depth ? VOLUMES.inspiratory : 0);
  * @param {Object} v The settings.
  * @returns {number}
  */
-const lasts = (v) => 60 / v.breaths;
+const cycle = (v) => 60 / v.breaths;
 
 /**
  * The air at a moment of the breath.
@@ -89,7 +89,7 @@ const lasts = (v) => 60 / v.breaths;
  * @returns {Object} {volume, flow (above 0 inward), alveolar, pleural, recoil}
  */
 export const air = (t, v) => {
-    const [half, into, out] = [breath(v) / 2, IN * lasts(v), (1 - IN) * lasts(v)];
+    const [half, into, out] = [breath(v) / 2, IN * cycle(v), (1 - IN) * cycle(v)];
     const inward = t <= into;
     const angle = Math.PI * (inward ? t / into : (t - into) / out);
     const volume = REST + half * (inward ? 1 - Math.cos(angle) : 1 + Math.cos(angle));
@@ -128,26 +128,34 @@ const crosses = (phase) => 2 * phase - 1;
 
 export const rate = (v) => v.breaths / 60;
 
-export const real = lasts;
+export const real = cycle;
 
 export const moments = (v) => {
-    const cell = NAMED / lasts(v);
-    return {rest: 0, contracts: 0.04, flowsin: IN / 2, full: IN, flowsout: (1 + IN) / 2, cellarrives: cell,
-        exchanged: cell + GAS.stay / 3 / lasts(v)};
+    return {rest: 0, contracts: 0.04, flowsin: IN / 2, full: IN, flowsout: (1 + IN) / 2, cellarrives: NAMED,
+        exchanged: NAMED + GAS.stay / 3 / cycle(v)};
 };
+
+/** How long after a turn of the breath it still counts as the turn (turns). */
+const TURNS = 0.001;
+
+/** At a turn the title is true only for a moment: then the air flows again. */
+const stands = 0.0008;
+export const lasts = () => ({rest: stands, full: stands});
 
 export const state = (turn, v) => {
     const at = turn - Math.floor(turn);
-    const now = air(at * lasts(v), v);
+    const now = air(at * cycle(v), v);
     const lower = DOWN[v.depth] * (now.volume - REST) / breath(v);
     const part = (x) => x - Math.floor(x);
     // Whole numbers of cells and of crossings in a breath, so that each breath looks like the one before.
-    const [cells, crossings] = [Math.round(lasts(v) / EVERY), Math.round(lasts(v) / CROSSING)];
-    const since = (i) => part(at - NAMED / lasts(v) - i / cells + 1e-9) * lasts(v);
+    const [cells, crossings] = [Math.round(cycle(v) / EVERY), Math.round(cycle(v) / CROSSING)];
+    const since = (i) => part(at - NAMED - i / cells + 1e-9) * cycle(v);
     const cell = (u) => Object.assign({u, along: u / GAS.stay}, blood(u));
     return Object.assign(now, {
         at,
-        contracted: at > 1e-9 && at < IN + 1e-9,
+        // At the two turns of a breath: the least that still counts as flowing is a hundredth of the fastest.
+        still: Math.abs(now.flow) < 0.01 * breath(v) / 2 * Math.PI / (IN * cycle(v)),
+        contracted: at > TURNS && at < IN + TURNS,
         filled: (now.volume - REST) / VOLUMES.tidal,
         // From the left dome at rest.
         domes: {right: DOME - lower, left: -lower + 0},
@@ -161,15 +169,20 @@ export const state = (turn, v) => {
     });
 };
 
-/** Below this a flow (mL/s) counts as none, and the pressure that goes with it. */
-const NONE = 1;
-const words = (x, none) => [1, 0, 2][Math.sign(Math.abs(x) < none ? 0 : x) + 1];
+/**
+ * A sign as one of three words.
+ *
+ * @param {number} x
+ * @param {boolean} still
+ * @returns {number} 0: none, 1: below, 2: above
+ */
+const words = (x, still) => (still ? 0 : [1, 0, 2][Math.sign(x) + 1]);
 
 export const measure = (s, v) => ({
     volume: s.volume / 1000,
-    air: words(-s.flow, NONE),
+    air: words(-s.flow, s.still),
     muscles: s.contracted ? 1 : 0,
-    alveolar: words(s.alveolar, NONE * RESISTANCE),
+    alveolar: words(s.alveolar, s.still),
     diaphragm: s.lower,
     // Only while the cell that is followed is beside the air.
     cell: s.cell.along < 1 ? s.cell.oxygen : null,

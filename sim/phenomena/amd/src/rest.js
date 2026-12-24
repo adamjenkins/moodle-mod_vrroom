@@ -25,6 +25,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {copyMaterial} from 'vrroomruntime_builtin/util';
+
 /** @var {number} The most a frame gives to the copying (ms). */
 const MOST = 2;
 
@@ -180,7 +182,7 @@ const copying = function* (THREE, stage, group) {
             geometry.setAttribute(name, new THREE.BufferAttribute(list, 3)));
         geometry.setIndex(new THREE.BufferAttribute(into.corners, 1));
         geometry.computeBoundingSphere();
-        const material = one.material.clone();
+        const material = copyMaterial(one.material);
         // (A clone has its own copies of the planes; the cut goes on moving with the exhibit's.)
         material.clippingPlanes = one.material.clippingPlanes;
         material.vertexColors = true;

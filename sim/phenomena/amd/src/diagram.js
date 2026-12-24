@@ -22,10 +22,10 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-const COLOURS = {board: 0x1d232a, axis: 0xb9c0c7, line: 0xf4f6f8, dot: 0xffd23f};
+const COLOURS = {back: 0x8a939b, board: 0x1d232a, axis: 0xb9c0c7, line: 0xf4f6f8, dot: 0xffd23f};
 
 /** The room round the axes for what is written there: left, right, below, above (m). */
-const EDGE = {left: 0.075, right: 0.03, below: 0.075, above: 0.04};
+const EDGE = {left: 0.09, right: 0.03, below: 0.075, above: 0.04};
 
 /** Points of the picture for each metre. */
 const FINE = 1600;
@@ -36,7 +36,7 @@ const FINE = 1600;
  * @param {Object} THREE three.js namespace.
  * @param {number} wide (m)
  * @param {number} high (m)
- * @param {Object[]} words [{text, at: [x, y] (m, from the middle), size (m), up (written upward)}]
+ * @param {Object[]} words [{text, at: [x, y] (m, from the middle), size (m), up (written upward), colour ('#rrggbb')}]
  * @returns {Object|null} THREE.Mesh, its dispose() on userData; null where nothing can be written (a test)
  */
 export const sheet = (THREE, wide, high, words) => {
@@ -50,8 +50,9 @@ export const sheet = (THREE, wide, high, words) => {
     g.fillStyle = '#f4f6f8';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    words.forEach(({text, at, size, up}) => {
+    words.forEach(({text, at, size, up, colour}) => {
         g.save();
+        g.fillStyle = colour || '#f4f6f8';
         g.font = `600 ${Math.round(size * FINE)}px system-ui, sans-serif`;
         g.translate((at[0] + wide / 2) * FINE, (high / 2 - at[1]) * FINE);
         g.rotate(up ? -Math.PI / 2 : 0);
@@ -73,6 +74,46 @@ export const sheet = (THREE, wide, high, words) => {
 };
 
 /**
+ * Several short texts, each at its own place, as one drawn piece with one picture.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {string[]} texts
+ * @param {number} size The side of each one's square (m).
+ * @param {number[]} [colours] Each one's colour.
+ * @returns {Object} {mesh (null where nothing can be written), put(i, [x, y, z], aside: it faces +x, not +z), dispose()}
+ */
+export const labels = (THREE, texts, size, colours = []) => {
+    const count = texts.length;
+    const mesh = sheet(THREE, size * count, size, texts.map((text, i) => ({text, at: [(i + 0.5 - count / 2) * size, 0],
+        size: size * 0.75, colour: Number.isFinite(colours[i]) ? `#${colours[i].toString(16).padStart(6, '0')}` : null})));
+    if (!mesh) {
+        return {mesh, put: () => undefined, dispose: () => undefined};
+    }
+    const corners = [[0, 1], [1, 1], [0, 0], [1, 0]];
+    const geometry = new THREE.BufferGeometry();
+    const places = new THREE.BufferAttribute(new Float32Array(count * 12), 3);
+    geometry.setAttribute('position', places);
+    geometry.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(texts.flatMap((_, i) => corners
+        .flatMap(([a, b]) => [(i + a) / count, b]))), 2));
+    geometry.setIndex(texts.flatMap((_, i) => [0, 2, 1, 2, 3, 1].map((k) => 4 * i + k)));
+    mesh.geometry.dispose();
+    mesh.geometry = geometry;
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 3;
+    return {
+        mesh,
+        put(i, [x, y, z], aside = false) {
+            corners.forEach(([a, b], k) => {
+                const [right, up] = [(a - 0.5) * size, (b - 0.5) * size];
+                places.setXYZ(4 * i + k, aside ? x : x + right, y + up, aside ? z - right : z);
+            });
+            places.needsUpdate = true;
+        },
+        dispose: mesh.userData.release,
+    };
+};
+
+/**
  * Build a diagram.
  *
  * @param {Object} THREE three.js namespace.
@@ -82,26 +123,33 @@ export const sheet = (THREE, wide, high, words) => {
  * @param {number} how.tall The axis upward (m).
  * @param {Object} how.across {word (what the axis shows), marks: [[share of the axis, text], ...]}
  * @param {Object} how.up The same for the axis upward.
+ * @param {number} [how.large] How much larger than usual it is written.
+ * @param {boolean} [how.axes] false: only the board, for a plan.
  * @param {Array} [how.notes] [[across, up, text], ...] written at places of the diagram, in shares of the axes.
- * @returns {Object} {group, spot(across, up), curve(points, thick), dot(across, up), dispose()}
+ * @returns {Object} {group, spot(across, up), curve(points, thick), live(count, colour, thick), only(key, points), dot(across,
+ * up), dispose()}
  */
-export const createDiagram = (THREE, kit, {wide, tall, across, up, notes = []}) => {
+export const createDiagram = (THREE, kit, {wide, tall, across, up, notes = [], large = 1, axes = true}) => {
     const {shape} = kit;
     const group = new THREE.Group();
-    const [w, h] = [wide + EDGE.left + EDGE.right, tall + EDGE.below + EDGE.above];
+    const [w, h] = [wide + (EDGE.left + EDGE.right) * large, tall + (EDGE.below + EDGE.above) * large];
     // The axes' corner, from the middle of the board.
-    const [left, bottom] = [EDGE.left - w / 2, EDGE.below - h / 2];
+    const [left, bottom] = [EDGE.left * large - w / 2, EDGE.below * large - h / 2];
     const spot = (a, b) => [left + a * wide, bottom + b * tall, 0.002];
     const marks = [...(across.marks || []).map(([a]) => shape.box(0.002, 0.012, 0.003, [left + a * wide, bottom - 0.005, 0])),
         ...(up.marks || []).map(([b]) => shape.box(0.012, 0.002, 0.003, [left - 0.005, bottom + b * tall, 0]))];
     group.add(kit.mesh(shape.box(w, h, 0.012, [0, 0, -0.012]), kit.paint(COLOURS.board, {rough: 0.9})),
-        kit.piece([shape.box(wide, 0.003, 0.003, [left + wide / 2, bottom, 0]), shape.box(0.003, tall, 0.003,
+        // From behind it is a plain grey board.
+        kit.mesh(shape.box(w, h, 0.004, [0, 0, -0.02]), kit.paint(COLOURS.back, {rough: 0.9})));
+    if (axes) {
+        group.add(kit.piece([shape.box(wide, 0.003, 0.003, [left + wide / 2, bottom, 0]), shape.box(0.003, tall, 0.003,
             [left, bottom + tall / 2, 0]), ...marks], kit.paint(COLOURS.axis, {light: true})));
+    }
     const written = sheet(THREE, w, h, [
-        ...(across.word ? [{text: across.word, at: [left + wide / 2, bottom - 0.053], size: 0.026}] : []),
-        ...(up.word ? [{text: up.word, at: [left - 0.056, bottom + tall / 2], size: 0.026, up: true}] : []),
-        ...(across.marks || []).map(([a, text]) => ({text, at: [left + a * wide, bottom - 0.023], size: 0.021})),
-        ...(up.marks || []).map(([b, text]) => ({text, at: [left - 0.026, bottom + b * tall], size: 0.021})),
+        ...(across.word ? [{text: across.word, at: [left + wide / 2, bottom - 0.053 * large], size: 0.026 * large}] : []),
+        ...(up.word ? [{text: up.word, at: [left - 0.068 * large, bottom + tall / 2], size: 0.026 * large, up: true}] : []),
+        ...(across.marks || []).map(([a, text]) => ({text, at: [left + a * wide, bottom - 0.023 * large], size: 0.021 * large})),
+        ...(up.marks || []).map(([b, text]) => ({text, at: [left - 0.026 * large, bottom + b * tall], size: 0.021 * large})),
         ...notes.map(([a, b, text]) => ({text, at: [left + a * wide, bottom + b * tall], size: 0.024})),
     ]);
     if (written) {
@@ -109,6 +157,7 @@ export const createDiagram = (THREE, kit, {wide, tall, across, up, notes = []}) 
         written.renderOrder = 2;
         group.add(written);
     }
+    const kinds = new Map();
     const point = kit.mesh(shape.ball(0.0105, null, 16), kit.paint(COLOURS.dot, {light: true}));
     point.userData.plain = true;
     group.add(point);
@@ -132,6 +181,56 @@ export const createDiagram = (THREE, kit, {wide, tall, across, up, notes = []}) 
             made.userData.plain = true;
             group.add(made);
             return made;
+        },
+
+        /**
+         * A line that changes: as many points as said, set anew when it is needed.
+         *
+         * @param {number} count
+         * @param {number} colour
+         * @param {number} [thick] (m)
+         * @returns {Object} {mesh, set(points)}
+         */
+        live(count, colour, thick = 0.0055) {
+            const geometry = new THREE.BufferGeometry();
+            const places = new THREE.BufferAttribute(new Float32Array(count * 6), 3);
+            geometry.setAttribute('position', places);
+            geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(Array.from({length: count * 2},
+                () => [0, 0, 1]).flat()), 3));
+            geometry.setIndex(Array.from({length: count - 1}, (_, i) => [0, 2, 1, 1, 2, 3].map((k) => 2 * i + k)).flat());
+            const mesh = kit.mesh(geometry, kit.paint(colour, {light: true}));
+            mesh.frustumCulled = false;
+            mesh.userData.plain = true;
+            group.add(mesh);
+            return {
+                mesh,
+                set(points) {
+                    const list = points.map((p) => spot(...p));
+                    list.forEach(([x, y, z], i) => {
+                        const [a, b] = [list[Math.max(0, i - 1)], list[Math.min(count - 1, i + 1)]];
+                        const long = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+                        const [right, up] = [(b[1] - a[1]) / long * thick / 2, -(b[0] - a[0]) / long * thick / 2];
+                        places.setXYZ(2 * i, x + right, y + up, z + 0.001);
+                        places.setXYZ(2 * i + 1, x - right, y - up, z + 0.001);
+                    });
+                    places.needsUpdate = true;
+                },
+            };
+        },
+
+        /**
+         * Of several curves show one, drawn when it is first asked for.
+         *
+         * @param {number} key Which one.
+         * @param {Function} points () => [[across, up], ...]
+         */
+        only(key, points) {
+            if (!kinds.has(key)) {
+                kinds.set(key, this.curve(points()));
+            }
+            kinds.forEach((line, k) => {
+                line.visible = k === key;
+            });
         },
 
         /**

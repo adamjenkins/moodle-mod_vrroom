@@ -53,6 +53,10 @@ final class sim_test extends \advanced_testcase {
                 $this->assertNotSame('', $one['title']);
             }
             $this->assertStringNotContainsString('[[', json_encode($ex));
+            // A heading over several readouts is in words, and goes with each of them.
+            foreach ($ex['readouts'] as $i => $readout) {
+                $this->assertSame($ex['sim']['outputs'][$i]['group'] ?? null, $readout['group'] ?? null);
+            }
             foreach ($ex['sim']['params'] as $p) {
                 $this->assertGreaterThanOrEqual($p['min'], $p['default']);
                 $this->assertLessThanOrEqual($p['max'], $p['default']);
@@ -61,6 +65,22 @@ final class sim_test extends \advanced_testcase {
             $this->assertLessThanOrEqual(14, count($ex['sim']['params']));
         }
         $this->assertDebuggingNotCalled();
+    }
+
+    /**
+     * What a file says of its moments and of its less important parts reaches the viewer.
+     */
+    public function test_moments_and_parts_reach_the_viewer(): void {
+        $eye = exhibit_view::describe_builtin('phenomena', 'eye');
+        $this->assertSame([true], array_values(array_unique(array_column($eye['time']['markers'], 'stage'))));
+        $engine = exhibit_view::describe_builtin('phenomena', 'engine');
+        $this->assertSame([], array_column($engine['time']['markers'], 'stage'));
+        $this->assertTrue($engine['cut']['moments']);
+        $minor = array_column(array_filter($engine['parts'], fn($p) => !empty($p['minor'])), 'node');
+        sort($minor);
+        $this->assertSame(['block', 'exhaustcam', 'head', 'intakecam', 'rods'], $minor);
+        $names = array_column($engine['sim']['params'], null, 'id')['names'];
+        $this->assertSame([1.0, 2.0, 0.0], array_column($names['choices'], 'value'));
     }
 
     /**

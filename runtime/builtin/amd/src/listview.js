@@ -49,7 +49,7 @@ import {renderQuestion} from 'vrroomruntime_builtin/question';
 import {askInList} from 'vrroomruntime_builtin/listquestion';
 import {createTalkQuestions, saidOf} from 'vrroomruntime_builtin/talkquestion';
 import {mediaItems} from 'vrroomruntime_builtin/media';
-import {readoutText, valueAt, shown, shownValue} from 'vrroomruntime_builtin/exhibitreadouts';
+import {headings, readoutText, shown, shownValue, valueAt} from 'vrroomruntime_builtin/exhibitreadouts';
 import {goalsAt, heldBy} from 'vrroomruntime_builtin/exhibitgoals';
 import {simModule} from 'vrroomruntime_builtin/modulenames';
 import {settled, slid} from 'vrroomruntime_builtin/handles';
@@ -59,6 +59,9 @@ import {BADGES, region, plainText, announce, showMessage, clearMessage, startSce
 import {createMeterHud, shownMeters} from 'vrroomruntime_builtin/meterview';
 import {createRoleChoice} from 'vrroomruntime_builtin/rolechoice';
 import {carryActions, carryOnce} from 'vrroomruntime_builtin/listcarry';
+
+/** @var {number} Up to so many choices are named one by one, more as from the first to the last. */
+const NAMED_MOST = 6;
 
 /**
  * Let something go on by itself: nobody waits for it, and a failure is only logged.
@@ -244,6 +247,19 @@ const fieldOf = (p, value) => {
 };
 
 /**
+ * What a setting can be set to: a few choices by their words, else from the least to the most.
+ *
+ * @param {Object} p The parameter.
+ * @returns {string}
+ */
+const rangeText = (p) => {
+    if (!p.unit && Array.isArray(p.names) && p.names.length <= NAMED_MOST) {
+        return p.names.join(', ');
+    }
+    return p.names || p.scale ? `${shownValue(p, p.min)}–${shownValue(p, p.max)}` : `${p.min}–${p.max} ${p.unit || ''}`.trim();
+};
+
+/**
  * A simulation exhibit's part of the list view (the list is the accessible way through a room: every task in it must
  * be doable there, a simulation's readouts too): the settings the student can change in the list (a number each: a
  * parameter that is not a choice and not the student's own view), its readouts (source 'sim'), their event ids, and the
@@ -274,19 +290,19 @@ export const listSim = (item) => {
             .filter(({p}) => !(Array.isArray(p.choices) && p.choices.length) && !p.local)
             .map(({p, index}) => Object.assign({index: index, id: p.id,
                 title: plainText(p.unit ? `${p.title || p.id} (${p.unit})` : p.title || p.id)}, fieldOf(p, values[index]))),
-        readouts: readouts.map((r) => ({id: r.id, title: plainText(r.title || r.id), unit: r.unit || '', output: r.output,
-            names: r.names, none: r.none})),
+        readouts: readouts.map((r, i) => ({id: r.id, title: plainText(r.title || r.id), unit: r.unit || '', output: r.output,
+            names: r.names, none: r.none, group: r.group || '', head: plainText(headings(readouts)[i])})),
         events: readouts.map((r) => eventId(item.id, 'readout', r.id)),
         moments: ex.time && ex.time.bysim && (!item.tools || item.tools.time !== false)
             ? ex.time.markers.map((m) => ({id: m.id, title: plainText(m.title || m.id)})) : [],
     };
 };
 
-const simContext = (sim) => ({
+export const simContext = (sim) => ({
     hassim: !!sim,
-    simparams: sim ? sim.params.map((p) => ({title: plainText(p.title || p.id),
-        range: plainText(p.names || p.scale ? `${shownValue(p, p.min)}–${shownValue(p, p.max)}`
-            : `${p.min}–${p.max} ${p.unit || ''}`.trim()),
+    // (What each sees for themselves in the 3D room only, the names in the picture, is nothing to the list.)
+    simparams: sim ? sim.params.filter((p) => !p.local).map((p) => ({title: plainText(p.title || p.id),
+        range: plainText(rangeText(p)),
         start: plainText(p.names || p.scale ? shownValue(p, p.default) : `${p.default} ${p.unit || ''}`.trim())}))
         : [],
 });
@@ -351,6 +367,8 @@ export const wireSim = (list, how) => {
                 values = done.values;
             }
         }
+        // What counts with the settings and at the moment there is now, for a module that says so (null: all).
+        const counting = (what) => (typeof module[what] === 'function' ? module[what](values, acc) : null);
         const fill = () => {
             if (!live()) {
                 return;
@@ -365,6 +383,31 @@ export const wireSim = (list, how) => {
                     dd.textContent = says ? readoutText(r, v) : '';
                 }
             });
+            const shows = counting('shows');
+            if (shows) {
+                // A row away goes with its name; a heading, when nothing is under it.
+                let head = null;
+                let under = 0;
+                const away = (element, on) => element && element.classList.toggle('d-none', on);
+                sim.readouts.forEach((r, i) => {
+                    const dd = list.querySelector(`dd[data-output="${CSS.escape(String(r.output))}"]`);
+                    const dt = dd ? dd.previousElementSibling : null;
+                    if (!i || r.head || !r.group) {
+                        head = r.head && dt ? dt.previousElementSibling : null;
+                        under = 0;
+                    }
+                    under += shows.includes(r.output) ? 1 : 0;
+                    [dd, dt].forEach((element) => away(element, !shows.includes(r.output)));
+                    away(head, !under);
+                });
+            }
+            const offers = counting('offers');
+            if (offers) {
+                block.querySelectorAll('[data-region="vrroom-list-simparam"]').forEach((input) => {
+                    const p = item.exhibit.sim.params[Number(input.dataset.index)];
+                    input.closest('label').classList.toggle('d-none', !!p && !offers.includes(p.id));
+                });
+            }
         };
         const params = item.exhibit.sim.params;
         const inputs = Array.from(block.querySelectorAll('[data-region="vrroom-list-simparam"]'));

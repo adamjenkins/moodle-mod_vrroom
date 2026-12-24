@@ -1,0 +1,51 @@
+{
+  "size": [1.9, 1.7, 1.1],
+  "params": [
+    {"id": "speed", "min": 1, "max": 7, "step": 0.5, "default": 5, "unit": "m/s"},
+    {"id": "radius", "min": 5, "max": 25, "step": 1, "default": 10, "unit": "m"},
+    {"id": "side", "min": 0, "max": 1, "step": 1, "default": 0, "unit": "", "names": 2},
+    {"id": "ice", "min": 0, "max": 1, "step": 1, "default": 0, "unit": "", "names": 2}
+  ],
+  "outputs": [
+    {"id": "doing", "unit": "", "names": 7},
+    {"id": "car", "unit": "m/s", "optional": true},
+    {"id": "left", "unit": "rev/min"},
+    {"id": "right", "unit": "rev/min"},
+    {"id": "carrier", "unit": "rev/min"},
+    {"id": "pinion", "unit": "rev/min"},
+    {"id": "spider", "unit": "rev/min"},
+    {"id": "shaft", "unit": "N m"},
+    {"id": "lefttorque", "unit": "N m"},
+    {"id": "righttorque", "unit": "N m"},
+    {"id": "leftpower", "unit": "W"},
+    {"id": "rightpower", "unit": "W"},
+    {"id": "lock", "unit": "", "names": 2},
+    {"id": "slower", "unit": "×"}
+  ],
+  "moments": ["straight", "entering", "steady", "ice", "lock", "onewheel", "held"],
+  "stages": ["straight", "entering", "steady", "ice", "lock", "onewheel", "held"],
+  "layers": [
+    {"id": "case", "xray": true},
+    {"id": "drive"},
+    {"id": "inside"},
+    {"id": "axles"},
+    {"id": "diagrams"}
+  ],
+  "parts": [
+    {"id": "driveshaft", "layer": "drive"},
+    {"id": "ring", "layer": "drive"},
+    {"id": "case", "layer": "case"},
+    {"id": "pin", "layer": "inside"},
+    {"id": "spiders", "layer": "inside"},
+    {"id": "sideleft", "layer": "inside"},
+    {"id": "sideright", "layer": "inside"},
+    {"id": "lock", "layer": "inside"},
+    {"id": "axleleft", "layer": "axles"},
+    {"id": "axleright", "layer": "axles"},
+    {"id": "wheelleft", "layer": "axles"},
+    {"id": "wheelright", "layer": "axles"},
+    {"id": "speeds", "layer": "diagrams"},
+    {"id": "paths", "layer": "diagrams"}
+  ],
+  "words": ["speed", "left", "case", "right", "above", "ice", "hand", "held", "wheelheld"]
+}

@@ -22,6 +22,8 @@
  * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {copyMaterial} from 'vrroomruntime_builtin/util';
+
 /**
  * A copy of a material that can thin out.
  *
@@ -30,12 +32,9 @@
  * @returns {Object} THREE.Material
  */
 const thinning = (material, node) => {
-    const copy = material.clone();
+    const copy = copyMaterial(material);
     // What is see-through already (a shadow, a name) just pales.
     copy.alphaHash = !material.transparent && !node.isSprite;
-    // What clone() leaves out: what the room adds to its materials' shaders (the evening's light).
-    copy.onBeforeCompile = material.onBeforeCompile;
-    copy.customProgramCacheKey = material.customProgramCacheKey;
     return copy;
 };
 
