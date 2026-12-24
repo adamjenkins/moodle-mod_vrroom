@@ -315,6 +315,90 @@ const createTag = (THREE, model) => {
     };
 };
 
+/** The shape clicks and rays meet: slices so high (m), none narrower to a side than this (m, characters.js BODY). */
+const SLICE = 0.2;
+const NARROW = 0.3;
+
+/** @var {WeakMap} The shapes made: model → {movement: geometry}. */
+const shapes = new WeakMap();
+
+/**
+ * How wide and deep a figure is from its feet to its top, measured on its skin at the start of a movement: a box for each
+ * slice, for clicks and a headset's rays (never drawn). Made once for each model.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} gltf The model as read.
+ * @param {string} name "rest" or "sit".
+ * @returns {Object} THREE.BufferGeometry, from the model's origin
+ */
+const shapeOf = (THREE, gltf, name) => {
+    const made = shapes.get(gltf) || {};
+    shapes.set(gltf, made);
+    if (made[name]) {
+        return made[name];
+    }
+    const {root, skeletons} = copyOf(THREE, gltf, 1);
+    const clip = gltf.animations.find((one) => one.name === name);
+    const mixer = new THREE.AnimationMixer(root);
+    if (clip) {
+        mixer.clipAction(clip).play();
+        mixer.update(0);
+    }
+    root.updateMatrixWorld(true);
+    const slices = [];
+    const reach = (at, x, z) => {
+        const slice = slices[at] || (slices[at] = {left: -NARROW, right: NARROW, back: -NARROW, front: NARROW});
+        slice.left = Math.min(slice.left, x);
+        slice.right = Math.max(slice.right, x);
+        slice.back = Math.min(slice.back, z);
+        slice.front = Math.max(slice.front, z);
+    };
+    // An edge that goes through several slices is in each, from where it comes in to where it leaves.
+    const edge = (a, b) => {
+        const [low, high] = a.at <= b.at ? [a, b] : [b, a];
+        for (let at = low.at + 1; at <= high.at; at++) {
+            const f = Math.min(1, Math.max(0, (at * SLICE - low.y) / (high.y - low.y)));
+            const [x, z] = [low.x + (high.x - low.x) * f, low.z + (high.z - low.z) * f];
+            reach(at - 1, x, z);
+            reach(at, x, z);
+        }
+    };
+    root.traverse((o) => {
+        if (!o.isMesh) {
+            return;
+        }
+        const {index, attributes} = o.geometry;
+        const point = new THREE.Vector3();
+        const points = Array.from({length: attributes.position.count}, (_, i) => {
+            const {x, y, z} = o.getVertexPosition(i, point).applyMatrix4(o.matrixWorld);
+            const at = Math.max(0, Math.floor(y / SLICE));
+            reach(at, x, z);
+            return {x: x, y: y, z: z, at: at};
+        });
+        const corner = (i) => points[index ? index.getX(i) : i];
+        for (let i = 0; i + 2 < (index ? index.count : points.length); i += 3) {
+            const [a, b, c] = [corner(i), corner(i + 1), corner(i + 2)];
+            if (a.at !== b.at || b.at !== c.at) {
+                edge(a, b);
+                edge(b, c);
+                edge(c, a);
+            }
+        }
+    });
+    mixer.stopAllAction();
+    mixer.uncacheRoot(root);
+    skeletons.forEach((skeleton) => skeleton.dispose());
+    const corners = [];
+    for (let at = 0; at < slices.length; at++) {
+        const {left, right, back, front} = slices[at] || {left: -NARROW, right: NARROW, back: -NARROW, front: NARROW};
+        const box = new THREE.BoxGeometry(right - left, SLICE, front - back)
+            .translate((left + right) / 2, (at + 0.5) * SLICE, (back + front) / 2).toNonIndexed();
+        corners.push(...box.attributes.position.array);
+    }
+    made[name] = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(corners, 3));
+    return made[name];
+};
+
 /**
  * The model of a figure once it has come: its movements, and what the head, the jaw, the eyes and a tail do on top of them.
  *
@@ -322,7 +406,8 @@ const createTag = (THREE, model) => {
  * @param {Object} gltf The model as read.
  * @param {Object} def {eye, height} The figure.
  * @param {number} seed 0 to 1: where in its movements it starts.
- * @returns {Object} {root, height of the seat in "sit" (seat), has(name), length(name) (s), play(name, pace), update(dt, how),
+ * @returns {Object} {root, shape(sits) (a geometry), height of the seat in "sit" (seat), has(name), length(name) (s),
+ *     play(name, pace), update(dt, how),
  *     dispose()}
  */
 const createBody = (THREE, gltf, def, seed) => {
@@ -359,6 +444,8 @@ const createBody = (THREE, gltf, def, seed) => {
     };
     return {
         root: root,
+        // What a click meets of it, as it stands or as it sits.
+        shape: (sits) => shapeOf(THREE, gltf, sits && actions.has('sit') ? 'sit' : 'rest'),
         seat: Number(about.seat) || 0,
         pace: Number(about.pace) || 0,
         has: (name) => actions.has(name),
@@ -424,7 +511,7 @@ const isCalm = () => {
  * @param {Object} def {name, eye, height, seat, url} The figure (figureOf()).
  * @param {Object} options {model (live/avatarmodel-lazy), name, seed, ordinary() → an ordinary avatar, loader (a GLTFLoader, or
  *     null), onReady(isFigure): the model stands in the group now, or an ordinary avatar does}
- * @returns {Object} An avatar: {group, ready (a promise), eyes (what a pose's head is: m above the feet), and METHODS}
+ * @returns {Object} An avatar: {group, shape(), ready (a promise), eyes (what a pose's head is: m above the feet), and METHODS}
  */
 export const createFigure = (THREE, def, options) => {
     const group = new THREE.Group();
@@ -591,6 +678,15 @@ export const createFigure = (THREE, def, options) => {
         get pace() {
             return body ? body.pace : 0;
         },
+        /**
+         * What a click on it meets, however wide it is.
+         *
+         * @returns {Object|null} {geometry, at: [x, y, z], yaw} in the room; null before its model has come, or without it
+         */
+        shape() {
+            return body && pose
+                ? {geometry: body.shape(seated), at: body.root.position.toArray(), yaw: body.root.rotation.y} : null;
+        },
         dispose() {
             if (gone) {
                 return;
@@ -633,6 +729,8 @@ export const createFigure = (THREE, def, options) => {
     avatar.ready = read(THREE, def.url, options.loader || null).then((gltf) => {
         if (!gone) {
             body = createBody(THREE, gltf, def, seed);
+            // Now, not at the first click.
+            body.shape(false);
             if (pose) {
                 place();
             }

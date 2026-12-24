@@ -65,7 +65,7 @@ final class room_looks {
     /** @var int Largest figure file, in bytes. */
     public const MAX_FIGURE_BYTES = 600 * 1024;
     /** @var float[] The lowest and the highest eyes of a figure, in metres. */
-    public const FIGURE_EYES = [0.2, 3.5];
+    public const FIGURE_EYES = [0.2, 4.5];
     /** @var float[] The lowest and the highest eyes of a figure that sits, in metres above the seat. */
     public const FIGURE_SEAT = [0.1, 2.0];
     /** @var float Tallest figure, in metres. */

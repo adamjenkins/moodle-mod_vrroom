@@ -515,3 +515,48 @@ test('holding: which hand takes what, a wide thing in both, setHeld reaches the 
         layer.dispose();
     }
 });
+
+test('a rider sits on the seat that goes along with them, their wave goes on, and they stand up when they get off', () => {
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const live = fakeLive([{peerid: 'p1', name: 'Ana', appearance: '', picture: '', assets: ''}]);
+    const root = new THREE.Group();
+    let seat = null;
+    const asked = [];
+    const layer = createAvatarLayer(THREE, {live: live, camera: new THREE.PerspectiveCamera(), getRoomRoot: () => root,
+        getSceneId: () => 'room1', rideSeat: (id, head) => {
+            asked.push([id, head]);
+            return seat;
+        }});
+    let q = 0;
+    let z = 0;
+    const step = (ms, eyes, speed, rides) => {
+        for (let t = 0; t < ms; t += 33) {
+            at += 33;
+            z -= speed * 0.033;
+            seat = rides ? {position: [0, eyes - 0.8, z], yaw: 0, ground: 0} : null;
+            live.handlers.pose({peerid: 'p1', pose: {q: ++q, ts: at, h: [0, eyes, z, 0, 0, 0, 1], l: null, r: null,
+                sc: 'room1', m: '3d'}});
+            layer.update(0.033, at);
+        }
+        root.updateMatrixWorld(true);
+    };
+    const leg = () => new THREE.Box3().setFromObject(root.children.find((o) => o.visible).getObjectByName('leftleg'));
+    const forwards = () => leg().max.z - leg().min.z;
+    try {
+        step(1500, 1.2, 0, true);
+        assert.equal(asked.at(-1)[0], 'p1');
+        assert.ok(forwards() > 0.4, `the thighs lie forwards: ${forwards()}`);
+        assert.ok(layer.playMove('p1', 'wave', 0) > 0);
+        const started = leg().max.z;
+        step(700, 1.2, 2, true);
+        assert.ok(leg().max.z < started - 0.8, `the body goes along: ${started} to ${leg().max.z}`);
+        assert.equal(layer.playingMove('p1'), 'wave');
+        step(1500, 1.6, 0, false);
+        assert.ok(forwards() < 0.4, `they stand: ${forwards()}`);
+    } finally {
+        globalThis.performance.now = real;
+        layer.dispose();
+    }
+});

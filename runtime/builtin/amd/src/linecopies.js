@@ -225,6 +225,10 @@ export const createLineCopies = (THREE, env) => {
         }
     };
 
+    // Where they sit in it: beside the way as far as it is shown there.
+    const sitting = (who) => env.sits(who.on, [who.at[0] + Math.cos(who.yaw) * who.aside, who.at[1],
+        who.at[2] - Math.sin(who.yaw) * who.aside], who.yaw);
+
     // Off their seat: what they rode in stays where it is, and fades.
     const letGo = (who, seconds) => {
         if (env.now() - who.good < COPY.lost) {
@@ -258,6 +262,7 @@ export const createLineCopies = (THREE, env) => {
             const seconds = Math.min(0.25, Math.max(0, (now - who.seen) / 1000));
             Object.assign(who, {seen: now, frame: frame});
             const found = seatAt(head, lines, who);
+            who.seat = null;
             if (!found) {
                 if (who.on) {
                     letGo(who, seconds);
@@ -273,6 +278,7 @@ export const createLineCopies = (THREE, env) => {
             if (!row && on.stands && !on.ridden && own < COPY.same) {
                 // They sit in the one that stands here.
                 drop(who);
+                who.seat = isRiding(who, place) ? sitting(who) : null;
                 return null;
             }
             const aside = row * (wide + COPY.apart);
@@ -285,7 +291,19 @@ export const createLineCopies = (THREE, env) => {
             const most = COPY.aside * seconds;
             who.aside += Math.max(-most, Math.min(most, aside - who.aside));
             show(who, seconds);
+            who.seat = sitting(who);
             return who.aside ? [Math.cos(who.yaw) * who.aside, 0, -Math.sin(who.yaw) * who.aside] : null;
+        },
+
+        /**
+         * The seat somebody else is on, as see() found them last.
+         *
+         * @param {string} id Who.
+         * @returns {Object|null} As env.sits() gives it.
+         */
+        seatOf(id) {
+            const who = people.get(id);
+            return (who && who.seat) || null;
         },
 
         /** Each frame, before the others are seen: whoever was not seen in the last one is not there any more. */

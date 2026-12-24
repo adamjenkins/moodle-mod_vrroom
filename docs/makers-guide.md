@@ -414,7 +414,7 @@ A teacher then chooses the figure in the room editor, under Characters. In a sce
 |---|---|
 | `name` | Lower-case letters, digits, `-` and `_`; the editor shows `stone_folk` as "Stone folk" |
 | `file` | `models/<name>.glb`, at most 600 KB |
-| `eye` | How high its eyes are above its feet, in metres (0.2 to 3.5): visitors and other characters look there |
+| `eye` | How high its eyes are above its feet, in metres (0.2 to 4.5): visitors and other characters look there |
 | `height` | How high its top is, ears and hat included (at most 5): the name and the speech bubble go above it |
 | `seat` | Only if it can sit: how high its eyes are above a seat. A figure without it stands beside the seat |
 
@@ -431,6 +431,10 @@ The model:
   `pace` is how fast `walk` goes in metres a second; a person of that look goes a round at it (0.3 to 1.6),
   `jaw` how far the jaw opens in radians, `seat` how high the seat is in the
   animation `sit`, and `follow` lists chains of bones that swing a little late, such as a tail or ears.
+
+A click anywhere on it is one on that person, however wide it is: VR room measures the model in `rest` (and in `sit`), in slices
+0.2 m high. When a visitor talks to somebody whose face is above the picture, the view looks up to it and comes back after
+the talk, unless they have tilted the view themselves or ask for less movement.
 
 VR room turns the head to whoever it talks to, blinks, moves the jaw with the voice and walks it along its round. Where a
 visitor asks for less movement, it only turns its head, opens its mouth while it speaks, and takes its steps when it walks. It can't point with an arm,
@@ -619,7 +623,7 @@ one visitor from stop to stop; one gets on and off at the stops only. In the roo
 | `speed`, `speeds` | 0.1 to 5 metres a second; `speeds` has one for each point (`null`: as `speed`). In a headset, and by a timetable, never more than 2 |
 | `goes` | `back` (there and back), `round` (a loop) or `once` |
 | `starts` | `on` (when somebody gets on), `rule` (the action `ride` with `object` and `stop`) or `always` (by a timetable, 5 seconds at each stop; not with `once`) |
-| `seat` | The rider's eyes, from the thing's place |
+| `seat` | The rider's eyes, from the thing's place. Below 1.4 m the others of a live room see them sitting, 0.8 m under their eyes and with their feet no lower than the thing's place; from 1.4 m on standing, as in a lift |
 | `faces` | `false`: it keeps its own facing, as a lift does |
 
 The edge of the view is dark while one is carried. Whoever has asked their device for less movement goes from stop to stop in a

@@ -299,6 +299,12 @@ const ROUTE_WAIT = 0.6;
 const HOVER_EVERY = 120;
 /** @var {number} Seconds of the turn towards what the walker was taken to. */
 const FACE_TIME = 0.5;
+
+/**
+ * @var {Object} Looking up to somebody much taller (lookUp()): a view tilted by less than this counts as level (radians); a
+ * face is above the picture from this share of its upper half on, and then comes to this one, with room for their words.
+ */
+const UPWARD = Object.freeze({level: 0.05, out: 0.85, to: 0.4});
 /** @var {number} How far the view gives back on a bump (m). */
 const BUMP_DEPTH = 0.03;
 /** @var {number} Seconds of the bump. */
@@ -525,6 +531,8 @@ export const attach = (camera, canvas, options = {}) => {
     let turning = null;
     // A point to look at (up or down too: tilt) once a jump lands, else null (a jump's landing levels the view).
     let landface = null;
+    // The tilt the view was given to see a tall face, and the one it had (lookUp()).
+    let upward = null;
     // The bump: {x, z, time} (unit direction the view gives back in), whether the walker is pushing
     // against something, and when the last bump was.
     let nudge = null;
@@ -4320,6 +4328,36 @@ export const attach = (camera, canvas, options = {}) => {
                 pitch = locky ? 0 : Math.max(-pitchlimit, Math.min(pitchlimit, Number(pitchdeg) * Math.PI / 180));
             }
             apply();
+        },
+
+        /**
+         * Look up to a face above the picture, no further than it needs: in a view nobody has tilted, and not for somebody who
+         * asks for less movement.
+         *
+         * @param {number[]} face [x, y, z]
+         * @returns {boolean} Whether the view turns (isTurning()).
+         */
+        lookUp(face) {
+            if (locky || motion.on || reducedMotion() || Math.abs(pitch) > UPWARD.level) {
+                return false;
+            }
+            const high = Math.atan2(face[1] - (position.y + eye), Math.hypot(face[0] - position.x, face[2] - position.z));
+            const half = Math.tan(camera.fov * Math.PI / 360);
+            if (high - pitch <= Math.atan(half * UPWARD.out)) {
+                return false;
+            }
+            const to = Math.min(pitchlimit, high - Math.atan(half * UPWARD.to));
+            upward = {from: pitch, to: to};
+            turning = {from: yaw, to: yaw, time: 0, pfrom: pitch, pto: to};
+            return true;
+        },
+
+        /** After lookUp(): level again, unless the visitor has looked elsewhere or walks. */
+        lookBack() {
+            if (upward && !turning && !route && Math.abs(pitch - upward.to) < 0.001 && !motion.on) {
+                turning = {from: yaw, to: yaw, time: 0, pfrom: pitch, pto: upward.from};
+            }
+            upward = null;
         },
 
         /**

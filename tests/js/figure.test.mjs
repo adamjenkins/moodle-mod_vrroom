@@ -77,11 +77,29 @@ const model = () => {
         [new THREE.QuaternionKeyframeTrack('head.quaternion', [0, 1], [0, 0, 0, 1, 0, 0, 0, 1])]);
     return {scene: scene, animations: [still('rest'), still('walk'), still('sit'), still('hello')]};
 };
+/** Somebody 3.6 m tall and 1.6 m wide to the hips, 0.6 m deep, a small head on top; the feet at 0. */
+const giant = () => {
+    const made = model();
+    const skin = made.scene.children.find((o) => o.isSkinnedMesh);
+    const corners = [];
+    [[1.6, 0, 2.4, 0.6], [0.5, 2.4, 3.6, 0.5]].forEach(([wide, low, high, deep]) => {
+        const box = new THREE.BoxGeometry(wide, high - low, deep).toNonIndexed().attributes.position;
+        for (let i = 0; i < box.count; i++) {
+            corners.push(box.getX(i), box.getY(i) + (low + high) / 2, box.getZ(i));
+        }
+    });
+    const n = corners.length / 3;
+    skin.geometry = new THREE.BufferGeometry();
+    skin.geometry.setAttribute('position', new THREE.Float32BufferAttribute(corners, 3));
+    skin.geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Array(n * 4).fill(0), 4));
+    skin.geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Array(n).fill([1, 0, 0, 0]).flat(), 4));
+    return made;
+};
 const reads = [];
 const loader = {loadAsync: (url) => {
     reads.push(url);
     return url.includes('gone') ? Promise.reject(new Error('404')) : Promise.resolve(url.includes('chair')
-        ? {scene: new THREE.Group(), animations: []} : model());
+        ? {scene: new THREE.Group(), animations: []} : url.includes('giant') ? giant() : model());
 }};
 const lib = {nameLines: (name) => ({lines: [name], size: 30}), labelOpacity: () => 1};
 /** An ordinary avatar that notes what it is told. */
@@ -474,4 +492,74 @@ test('a person\'s figures to choose from: the room\'s, and their own when the ro
     assert.deepEqual(figuresFor({look: {figure: 'fox'}}, def), {names: ['barker', 'wader', 'fox'], gone: true});
     assert.deepEqual(figuresFor({look: {figure: 'fox'}}, null), {names: ['fox'], gone: true});
     assert.deepEqual(figuresFor({}, null), {names: [], gone: false});
+});
+
+/**
+ * A room with one giant (yaw degrees) at the origin and a camera 3 m before it at 1.6 m.
+ *
+ * @param {number} yaw
+ * @param {Object} [env] More of what the characters are given.
+ * @returns {Promise<Object>} {characters, camera, talks (ids), to(x, y): the view's point where a point of the room is, group}
+ */
+const giantRoom = async(yaw, env = {}) => {
+    const talks = [];
+    const camera = new THREE.PerspectiveCamera(70, 4 / 3, 0.05, 100);
+    camera.position.set(0, 1.6, 3);
+    camera.updateMatrixWorld(true);
+    const characters = createCharacters(THREE, {camera: camera, canvas: element(), stage: element(), position: () => [0, 0, 3],
+        announce: noop, record: noop, isXr: () => false, onPosts: noop, onTalk: (id, on) => talks.push([id, on]),
+        loadModel: () => Promise.resolve({...lib, createAvatar: plain}), ...env});
+    THREE.GLTFLoader.prototype.loadAsync = loader.loadAsync;
+    const group = new THREE.Group();
+    characters.setRoom(group, {id: 'r', characters: [{id: 'bo', name: 'Bo', look: {figure: 'giant'},
+        place: {position: [0, 0, 0], yaw: yaw},
+        dialogue: {start: 'a', lines: {a: {text: 'Hm?', replies: [{text: 'Hello', end: 'Bye'}]}}}}],
+        environment: {figures: [{name: 'giant', eye: 3.4, height: 3.6, seat: null, url: '/giant.glb'}]}});
+    for (let i = 0; i < 8; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    characters.update(0.05, 50);
+    return {characters: characters, camera: camera, talks: talks, group: group,
+        to: (x, y, z = 0) => new THREE.Vector3(x, y, z).project(camera)};
+};
+
+test('a click anywhere on somebody 1.6 m wide is one on them, and one beside them is not', async() => {
+    for (const [yaw, x, y, meets] of [[0, 0.7, 1.2, true], [0, -0.7, 0.4, true], [0, 0, 3.3, true], [0, 0.95, 1.2, false],
+        [0, 0.7, 3, false], [90, 0.7, 1.2, false], [90, 0.25, 1.2, true]]) {
+        const room = await giantRoom(yaw);
+        assert.equal(!!room.characters.click(room.to(x, y)), meets, `turned ${yaw}, at ${x}, ${y}`);
+        assert.equal(room.talks.length > 0, meets);
+    }
+});
+
+test('a headset\'s ray meets all of somebody 1.6 m wide, and only them', async() => {
+    const {characters} = await giantRoom(0);
+    const targets = characters.rayTargets();
+    assert.equal(targets.length, 1);
+    const meets = (x, y) => new THREE.Raycaster(new THREE.Vector3(x, y, 3), new THREE.Vector3(0, 0, -1))
+        .intersectObjects(targets, false).length > 0;
+    assert.deepEqual([meets(0.75, 1), meets(-0.75, 2), meets(0, 3.4), meets(0.9, 1), meets(0.7, 3)],
+        [true, true, true, false, false]);
+    const ray = new THREE.Ray(new THREE.Vector3(0.7, 1, 3), new THREE.Vector3(0, 0, -1));
+    assert.ok(characters.distanceAlong(ray) < 3.1, 'whoever stands behind them is not picked there');
+});
+
+test('a talk with somebody much taller waits for the view to have looked up to them', async() => {
+    let turning = false;
+    const asked = [];
+    const room = await giantRoom(0, {lookUp: (at) => {
+        asked.push(at);
+        turning = true;
+        return true;
+    }, turning: () => turning, walking: () => false, lookBack: () => asked.push('back')});
+    room.characters.click(room.to(0, 1.2));
+    assert.deepEqual(asked, [[0, 3.4, 0]]);
+    assert.equal(room.characters.isAsking(), false, 'the words would slide under the mouse');
+    room.characters.update(0.05, 100);
+    assert.equal(room.characters.isAsking(), false);
+    turning = false;
+    room.characters.update(0.05, 150);
+    assert.equal(room.characters.isAsking(), true);
+    room.characters.close();
+    assert.equal(asked.at(-1), 'back');
 });
