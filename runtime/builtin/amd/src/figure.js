@@ -444,6 +444,7 @@ const createBody = (THREE, gltf, def, seed) => {
     };
     return {
         root: root,
+        head: bones.head || null,
         // What a click meets of it, as it stands or as it sits.
         shape: (sits) => shapeOf(THREE, gltf, sits && actions.has('sit') ? 'sit' : 'rest'),
         seat: Number(about.seat) || 0,
@@ -686,6 +687,18 @@ export const createFigure = (THREE, def, options) => {
         shape() {
             return body && pose
                 ? {geometry: body.shape(seated), at: body.root.position.toArray(), yaw: body.root.rotation.y} : null;
+        },
+        /**
+         * Where its head is: a heron's is well in front of its feet.
+         *
+         * @returns {number[]|null} [x, z] in the room; null before its model has come, or without it
+         */
+        headOver() {
+            if (!body || !body.head || !pose) {
+                return null;
+            }
+            const at = group.worldToLocal(body.head.getWorldPosition(new THREE.Vector3()));
+            return [at.x, at.z];
         },
         dispose() {
             if (gone) {

@@ -576,3 +576,29 @@ test('a visitor who walks up to somebody much taller stops further off, so that 
     assert.ok(off > 2.7 && off < 3.6, `${off} m`);
     feet = [0, 0, 3];
 });
+
+test('a bubble keeps off the head of somebody who carries it far in front of their feet', async() => {
+    // Turned to the right, the head 1.2 m before the feet; one who carries it above them for comparison.
+    const boxes = [];
+    for (const before of [0, -1.2]) {
+        const room = await giantRoom(90);
+        let head = null;
+        room.group.traverse((o) => {
+            head = o.name === 'head' ? o : head;
+        });
+        // The model faces -z.
+        head.position.z = before;
+        room.group.updateMatrixWorld(true);
+        const where = head.getWorldPosition(new THREE.Vector3());
+        room.characters.click(room.to(0, 1.2));
+        room.characters.update(0.001, 51);
+        const seen = where.clone().setY(3.4).project(room.camera);
+        const x = (seen.x + 1) / 2 * 800;
+        const {bubble, head: spoken} = room.characters.speaking();
+        const at = parseFloat(bubble.style.left);
+        assert.ok(Math.abs(at - x) < 80, `the head is seen at ${x}, the bubble stands over ${at}`);
+        assert.ok(Math.hypot(spoken[0] - where.x, spoken[2] - where.z) < 0.05, `in a headset too: ${spoken}`);
+        boxes.push(at);
+    }
+    assert.ok(Math.abs(boxes[0] - boxes[1]) > 50, `${boxes}`);
+});

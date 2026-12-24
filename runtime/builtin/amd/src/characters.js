@@ -727,6 +727,15 @@ export const headOf = (person) => (person.figure
     ? Number(person.at[1]) + (person.seated ? person.figure.seat : person.figure.eye) : eyeOf(person.at, person.seated));
 
 /**
+ * Over which point of the floor somebody's head is: a figure may carry it well in front of its feet.
+ *
+ * @param {Object} person {at, avatar}
+ * @returns {number[]} [x, z]
+ */
+export const headOver = (person) => (person.avatar && person.avatar.headOver && person.avatar.headOver())
+    || [person.at[0], person.at[2]];
+
+/**
  * How high somebody reaches: what a click meets, and what a bubble stands over.
  *
  * @param {Object} person {at, seated, figure}
@@ -5545,7 +5554,8 @@ export const createCharacters = (THREE, env) => {
      */
     const putBy = (element, person, clear = [], also = []) => { // eslint-disable-line complexity
         // Keep the bubble over the head.
-        const head = new THREE.Vector3(person.at[0], crownOf(person) + 0.25, person.at[2]);
+        const [headx, headz] = headOver(person);
+        const head = new THREE.Vector3(headx, crownOf(person) + 0.25, headz);
         head.project(viewing());
         const rect = env.canvas.getBoundingClientRect();
         // Measured against what the bubble is positioned in (the stage's positioned box, in fullscreen too).
@@ -5564,10 +5574,10 @@ export const createCharacters = (THREE, env) => {
         const over = roomAbove(stage, boxes('.vrroom-tourbar')[0]);
         const {room, most: hinted} = besideHint(over, element.offsetWidth,
             element === bubble && hint ? boxes('[data-notice="' + TALK_HINT + '"]')[0] : null);
-        const seen = (wide, low, high) => {
+        const seen = (wide, low, high, [midx, midz] = [person.at[0], person.at[2]]) => {
             const box = {left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity};
             [-wide, wide].forEach((dx) => [low, high].forEach((y3) => [-wide, wide].forEach((dz) => {
-                corner.set(person.at[0] + dx, y3, person.at[2] + dz).project(viewing());
+                corner.set(midx + dx, y3, midz + dz).project(viewing());
                 const cx = rect.left - stage.left + (corner.x + 1) / 2 * rect.width;
                 const cy = rect.top - stage.top + (1 - corner.y) / 2 * rect.height;
                 box.left = Math.min(box.left, cx);
@@ -5577,9 +5587,10 @@ export const createCharacters = (THREE, env) => {
             })));
             return box;
         };
-        // The speaker's head as seen (a box 0.3 m across round it): the bubble never covers it. And all of them.
+        // The speaker's head as seen (a box 0.3 m across round it, a giant's larger): the bubble never covers it. And all of them.
         const eye = headOf(person);
-        const face = head.z <= 1 ? seen(0.15, eye - 0.15, eye + 0.15) : null;
+        const skull = 0.15 * Math.max(1, person.figure ? person.figure.height / 1.9 : 1);
+        const face = head.z <= 1 ? seen(skull, eye - skull, eye + skull, [headx, headz]) : null;
         const body = head.z <= 1 ? seen(BODY, floorOf(person), eye + 0.15) : null;
         // "Join the live room" is pressed while somebody talks: on a low screen the bubble may cover the tasks, not this.
         const join = boxes(JOIN_LIVE)[0] || null;
@@ -5999,11 +6010,11 @@ export const createCharacters = (THREE, env) => {
             if (!open || (!isThere(open.person) && !open.tour)) {
                 return null;
             }
-            const at = open.person.at;
+            const [headx, headz] = headOver(open.person);
             const root = ring.mesh.parent;
             root.updateWorldMatrix(true, false);
             return {bubble: bubble, unasked: !!open.unasked, hint: hint,
-                head: root.localToWorld(new THREE.Vector3(at[0], headOf(open.person), at[2])).toArray()};
+                head: root.localToWorld(new THREE.Vector3(headx, headOf(open.person), headz)).toArray()};
         },
 
         /** @returns {boolean} Whether a talk is open, asked for or not. */
@@ -6788,10 +6799,11 @@ export const createCharacters = (THREE, env) => {
             }
             const p = open.person;
             const y = headOf(p);
+            const [headx, headz] = headOver(p);
             const rect = env.canvas.getBoundingClientRect();
             const head = {left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity};
             [-0.15, 0.15].forEach((dx) => [-0.15, 0.15].forEach((dy) => [-0.15, 0.15].forEach((dz) => {
-                const v = new THREE.Vector3(p.at[0] + dx, y + dy, p.at[2] + dz).project(viewing());
+                const v = new THREE.Vector3(headx + dx, y + dy, headz + dz).project(viewing());
                 const sx = rect.left + (v.x + 1) / 2 * rect.width;
                 const sy = rect.top + (1 - v.y) / 2 * rect.height;
                 head.left = Math.min(head.left, sx);
