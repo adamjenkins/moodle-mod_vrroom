@@ -187,6 +187,8 @@ final class phenomenon implements builtin_exhibit, module {
             // What the picture itself has written on it (a diagram's axes).
             'words' => array_combine($words, array_map(fn($id) => $this->text('word', $id), $words)),
             'fastest' => $this->data['fastest'] ?? null,
+            // Nobody walks through it.
+            'solid' => $this->data['solid'] ?? true,
             'cut' => $cut ? ['planes' => [['axis' => $cut['axis'], 'min' => (float)$cut['min'], 'max' => (float)$cut['max']]],
                 'keep' => $cut['keep'] ?? [], 'cap' => $cut['cap'] ?? '#c0392b',
                 // Whether its moments are seen inside only: it is opened for them.

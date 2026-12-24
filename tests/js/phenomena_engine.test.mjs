@@ -209,16 +209,37 @@ test('a pressure is said for the example only, and is highest where the moment s
     near(model.pressure(719.99), model.pressure(0), 0.05);
 });
 
-test('a spring reaches from the head to its valve\'s top, and is shorter while the valve is open', async() => {
+test('a spring is a coil of thin wire from the head to the plate at its valve\'s top, shorter while the valve is open', async() => {
     const one = await built('engine');
-    const long = (angle) => {
-        const spring = one.at(angle / 720).nodes.intakevalves.children[1];
-        const m = new one.THREE.Matrix4();
+    const seen = (angle) => {
+        const [stem, spring] = one.at(angle / 720).nodes.intakevalves.children;
+        const [m, v] = [new one.THREE.Matrix4(), new one.THREE.Matrix4()];
         spring.getMatrixAt(0, m);
-        return m.elements[5];
+        stem.getMatrixAt(0, v);
+        const points = spring.geometry.attributes.position;
+        const at = Array.from({length: points.count}, (_, i) => new one.THREE.Vector3().fromBufferAttribute(points, i).applyMatrix4(m));
+        const up = at.map((p) => p.y - (v.elements[13] + (angle === 467.5 ? 8 : 0)));
+        // The wire's own height, on the first ring of its tube.
+        const ring = up.slice(0, 7);
+        return {from: Math.min(...up), to: Math.max(...up), wire: Math.max(...ring) - Math.min(...ring)};
     };
-    near(long(100) - long(467.5), 8, 0.01);
-    assert.ok(long(467.5) > 10);
+    // Over the valve's seat (mm): the plate's lower side is at 79, and 8 lower when the valve is open widest.
+    const [shut, open] = [seen(100), seen(467.5)];
+    near(shut.from, 52, 2);
+    near(shut.to, 78, 2);
+    near(open.from, 52, 2);
+    near(open.to, 70, 2);
+    [shut, open].forEach(({wire}) => assert.ok(wire > 1 && wire < 3.5, `the wire is ${wire} mm thick`));
+    one.scene.dispose();
+});
+
+test('the flame comes as far as in the example whose pressure is shown', async() => {
+    const one = await built('engine');
+    [[710, 0.65], [0, 0.86], [10, 0.96]].forEach(([angle, far]) => {
+        const flame = one.at(angle / 720).nodes.gas.children[1];
+        near(flame.scale.x, far, 0.015);
+        assert.equal(flame.visible, true);
+    });
     one.scene.dispose();
 });
 

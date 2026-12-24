@@ -1,0 +1,48 @@
+{
+  "fastest": 2,
+  "size": [2.4, 1.75, 1.2],
+  "params": [
+    {"id": "path", "min": 0, "max": 1, "step": 1, "default": 0, "names": 2},
+    {"id": "ratio", "min": 1.1, "max": 9.1, "step": 1, "default": 5.1, "unit": ""}
+  ],
+  "outputs": [
+    {"id": "where", "unit": "", "names": 13},
+    {"id": "pressure", "unit": "", "names": 4, "optional": true},
+    {"id": "temperature", "unit": "", "names": 5, "optional": true},
+    {"id": "core", "unit": "%"},
+    {"id": "bypass", "unit": "%"},
+    {"id": "engine", "unit": "", "names": 2},
+    {"id": "fanspeed", "unit": "rev/min", "optional": true},
+    {"id": "corespeed", "unit": "rev/min", "optional": true},
+    {"id": "slower", "unit": "×"}
+  ],
+  "moments": ["inlet", "fan", "split", "booster", "compressed", "hottest", "highturbine", "lowturbine", "jet", "vanes", "ring"],
+  "layers": [
+    {"id": "housing", "xray": true},
+    {"id": "inner"},
+    {"id": "outer"},
+    {"id": "fixed"},
+    {"id": "chamber"},
+    {"id": "air"},
+    {"id": "diagram"}
+  ],
+  "parts": [
+    {"id": "fan", "layer": "inner"},
+    {"id": "booster", "layer": "inner"},
+    {"id": "lowturbine", "layer": "inner"},
+    {"id": "innershaft", "layer": "inner"},
+    {"id": "compressor", "layer": "outer"},
+    {"id": "highturbine", "layer": "outer"},
+    {"id": "outershaft", "layer": "outer"},
+    {"id": "fancase", "layer": "housing"},
+    {"id": "corecase", "layer": "housing"},
+    {"id": "corenozzle", "layer": "housing"},
+    {"id": "stators", "layer": "fixed"},
+    {"id": "vanes", "layer": "fixed"},
+    {"id": "struts", "layer": "fixed"},
+    {"id": "chamber", "layer": "chamber"},
+    {"id": "air", "layer": "air"},
+    {"id": "chart", "layer": "diagram"}
+  ],
+  "words": ["along", "pressure", "temperature", "bypass", "air", "burning", "gas", "marked"]
+}

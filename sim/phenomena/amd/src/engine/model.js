@@ -59,13 +59,20 @@ export const EXAMPLE = {
     speed: 1500, advance: 30, highest: 10,
     curve: [[0, 17.9], [5, 20.4], [10, 21.1], [15, 20], [20, 17.6], [25, 15], [30, 12.8], [35, 10.8], [40, 9], [45, 7.7], [50, 6.6],
         [55, 5.5], [60, 4.7], [65, 4.2], [70, 3.8], [75, 3.4], [80, 3], [90, 2.5], [100, 2.15], [110, 1.9], [120, 1.7], [130, 1.5],
-        [140, 1.4], [150, 1.3], [160, 1.15], [170, 1.1], [320, 1.1], [330, 1.12], [340, 1.2], [350, 1.2], [360, 0.75], [368, 0.38],
+        [140, 1.4], [150, 1.3], [160, 1.15], [170, 1.1], [320, 1.1], [330, 1.12], [340, 1.2], [350, 1.2], [355, 1.08],
+        [360, 0.75], [368, 0.38],
         [580, 0.38], [600, 0.42], [620, 0.56], [640, 0.8], [660, 1.3], [670, 1.7], [680, 2.3], [690, 3.3], [695, 4], [700, 5.1],
         [705, 7.5], [710, 10.6], [715, 14.2], [720, 17.9]],
 };
 
 /** @var {number} How many degrees the flame takes to cross the chamber: 55 in the example (F22), typically 30 to 90 (F15). */
 export const FLAME = 55;
+
+/**
+ * How far the flame has come from the plug to the wall after so many degrees, read off the same example (F22): it is nearly there
+ * long before all is burnt.
+ */
+export const FRONT = [[0, 0], [20, 0.65], [30, 0.86], [40, 0.96], [FLAME, 1]];
 
 /** @var {number} How many degrees the spark is shown for. */
 const SPARK = 8;
@@ -137,16 +144,25 @@ export const camOutline = (which, base, steps = 72) => {
 const isExample = (v) => v.speed === EXAMPLE.speed && v.advance === EXAMPLE.advance;
 
 /**
+ * A value read off a curve.
+ *
+ * @param {number[][]} curve [[angle, value], ...]
+ * @param {number} a The angle.
+ * @returns {number}
+ */
+const read = (curve, a) => {
+    const i = Math.max(1, curve.findIndex(([angle]) => angle >= a));
+    const [[from, low], [to, high]] = [curve[i - 1], curve[i]];
+    return low + (high - low) * (a - from) / (to - from);
+};
+
+/**
  * The pressure in the example.
  *
  * @param {number} a The cylinder's own angle.
  * @returns {number} (bar)
  */
-export const pressure = (a) => {
-    const i = Math.max(1, EXAMPLE.curve.findIndex(([angle]) => angle >= a));
-    const [[from, low], [to, high]] = [EXAMPLE.curve[i - 1], EXAMPLE.curve[i]];
-    return low + (high - low) * (a - from) / (to - from);
-};
+export const pressure = (a) => read(EXAMPLE.curve, a);
 
 /**
  * The readouts that count: a pressure only where it is known.
@@ -193,7 +209,8 @@ export const moments = (v) => {
  * @param {number} turn Cycles gone by.
  * @param {Object} v The settings.
  * @returns {Object} {angle, cam (degrees), cylinders: [{angle (its own), stroke (0 power, 1 exhaust, 2 intake, 3 compression),
- *     down (mm below the top), intake, exhaust (mm open), spark, flame (0 to 1 while it crosses the chamber, else 0),
+ *     down (mm below the top), intake, exhaust (mm open), spark, flame (0 to 1: how far it has come while it crosses the
+ *     chamber, else 0),
  *     burnt (whether the gas is), cooled (0 to 1: how far the burnt gas has expanded on its way to the opening valve)}]}
  */
 export const state = (turn, v) => {
@@ -207,7 +224,7 @@ export const state = (turn, v) => {
             const since = within(a - (CYCLE - v.advance));
             return {
                 angle: a, stroke: Math.floor(a / 180), down: depth(a), intake: lift('intake', a), exhaust: lift('exhaust', a),
-                spark: since < SPARK, flame: since < FLAME ? since / FLAME : 0,
+                spark: since < SPARK, flame: since < FLAME ? read(FRONT, since) : 0,
                 burnt: since >= FLAME && a < VALVES.exhaust.closes,
                 cooled: a < VALVES.exhaust.opens ? depth(a) / depth(VALVES.exhaust.opens) : 1,
             };

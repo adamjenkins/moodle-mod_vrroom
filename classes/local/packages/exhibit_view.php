@@ -162,6 +162,8 @@ final class exhibit_view {
             'title' => $title,
             'summary' => $summary,
             'size' => array_map('floatval', $exhibit['size']),
+            // Whether it stands in the way of whoever walks, as the room's things do (left out: one walks through it).
+            'solid' => !empty($exhibit['solid']),
             'url' => null,
             'builtin' => $name,
             'variant' => $variant,

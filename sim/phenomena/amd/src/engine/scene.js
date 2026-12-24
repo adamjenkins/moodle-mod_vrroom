@@ -60,8 +60,11 @@ export const CAM = {base: 20, wide: 13, far: 105};
 /** @var {Object} The valves: how far they lean, how far from the cylinder's middle, their radii (mm). */
 const VALVE = {lean: 22 * Math.PI / 180, beside: 17, intake: 14.5, exhaust: 12.5};
 
-/** @var {number} How far above its seat a valve's spring stands on the head (mm). */
-const SPRING = 52;
+/**
+ * A valve's spring (mm): how far above the seat it stands on the head, how long it is while the valve is shut (up to the plate
+ * at the valve's top), the coil's radius and the wire's.
+ */
+export const SPRING = {foot: 52, long: CAM.far - CAM.base - 7 - 52, wide: 8.5, wire: 1.3};
 
 /** @var {number} Half the engine's length, without belt and flywheel (mm). */
 const HALF = 183;
@@ -254,9 +257,9 @@ export const create = (THREE, {parent, kit, words}) => {
         const one = shape.lathe([[0, -2], [r, -2], [r, 0], [4, 9], [3, 12], [3, top - 6], [11, top - 6], [11, top], [0, top]],
         null, null, {sharp: true, sides: 24});
         valves[which] = kit.swarm(8, one, metal(COLOURS[which]));
-        // A coil round each stem, from the head to the valve's top: it shuts the valve (F24).
-        const coil = shape.tube(Array.from({length: 61}, (_, i) => [7.5 * Math.cos(i / 6 * Math.PI), i / 60, 7.5 * Math.sin(i / 6
-            * Math.PI)]), 1.1, {sides: 5, steps: 72});
+        // A coil round each stem, from the head to the valve's top: it shuts the valve (F24). As long as while the valve is shut.
+        const coil = shape.tube(Array.from({length: 61}, (_, i) => [SPRING.wide * Math.cos(i / 6 * Math.PI), i / 60 * SPRING.long,
+            SPRING.wide * Math.sin(i / 6 * Math.PI)]), SPRING.wire, {sides: 6, steps: 90});
         springs[which] = kit.swarm(8, coil, metal(COLOURS.spring));
         group.add(valves[which], springs[which]);
         const shaft = new THREE.Group();
@@ -323,12 +326,12 @@ export const create = (THREE, {parent, kit, words}) => {
 
     // The pressure in the cylinder one follows, over its cycle with the top in the middle.
     const cycle = (a) => (a + 360) % 720 / 720;
-    const board = createDiagram(THREE, kit, {wide: 0.54, tall: 0.3, across: {word: words.angle, marks: []},
+    const board = createDiagram(THREE, kit, {wide: 0.54, tall: 0.4, large: 1.2, across: {word: words.angle, marks: []},
         up: {word: words.pressure, marks: [0, 10, 20].map((bar) => [bar / MOST, String(bar)])},
         notes: ['intake', 'compression', 'power', 'exhaust'].map((id, i) => [(i + 0.5) / 4, -0.07, words[id], 0.23])});
     board.curve(Array.from({length: 241}, (_, i) => [i / 240, pressure((i * 3 + 360) % 720) / MOST]));
     nodes.pressurecurve = new THREE.Group();
-    nodes.pressurecurve.position.set(0.66, 1.12, 0);
+    nodes.pressurecurve.position.set(0.665, 1.25, 0.2);
     nodes.pressurecurve.add(board.group);
     parent.add(nodes.pressurecurve);
 
@@ -382,11 +385,10 @@ export const create = (THREE, {parent, kit, words}) => {
                     gas.material.color.lerp(burnt, c.cooled);
                 }
                 flame.visible = c.flame > 0;
-                flame.scale.set(Math.max(0.01, c.flame * 0.97), 1, Math.max(0.01, c.flame * 0.97));
+                flame.scale.set(Math.max(0.01, c.flame * 0.99), 1, Math.max(0.01, c.flame * 0.99));
                 ['intake', 'exhaust'].forEach((which) => [-1, 1].forEach((k, n) => {
                     valves[which].put(i * 2 + n, x + k * VALVE.beside, seat - c[which], 0);
-                    const under = seat + CAM.far - CAM.base - 7 - c[which];
-                    matrix.makeScale(1, under - (seat + SPRING), 1).setPosition(x + k * VALVE.beside, seat + SPRING, 0);
+                    matrix.makeScale(1, 1 - c[which] / SPRING.long, 1).setPosition(x + k * VALVE.beside, seat + SPRING.foot, 0);
                     springs[which].setMatrixAt(i * 2 + n, matrix);
                     springs[which].instanceMatrix.needsUpdate = true;
                 }));

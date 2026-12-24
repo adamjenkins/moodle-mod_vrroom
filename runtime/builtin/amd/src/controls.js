@@ -69,6 +69,7 @@
 import * as THREE from 'vrroomruntime_builtin/three-lazy';
 import {findSpot, insideBounds} from 'vrroomruntime_builtin/spawn';
 import {WALK_STEP} from 'vrroomruntime_builtin/environment';
+import {isOnStand} from 'vrroomruntime_builtin/exhibitstand';
 import {createNav} from 'vrroomruntime_builtin/nav';
 import {playThud} from 'vrroomruntime_builtin/sound';
 import {roomStairs, stairAt, stairTarget} from 'vrroomruntime_builtin/stairs';
@@ -563,6 +564,10 @@ export const attach = (camera, canvas, options = {}) => {
         }
         return solidcache.list;
     };
+    // Of those, what one sees: the place round an exhibit hides no floor behind it from a click.
+    const seen = () => (obstacles() || []).filter((mesh) => !mesh.userData.vrroomStand);
+    // And what stops the walker: whoever stands within that place already, where it has just appeared, always walks out.
+    const around = () => (obstacles() || []).filter((mesh) => !mesh.userData.vrroomStand || !isOnStand(THREE, mesh, position));
     const posts = typeof options.posts === 'function' ? options.posts : () => [];
     const ray = new THREE.Raycaster();
     const origin = new THREE.Vector3();
@@ -783,8 +788,8 @@ export const attach = (camera, canvas, options = {}) => {
      * @returns {Object|null} {distance, normal (horizontal unit THREE.Vector3 facing the walker)}
      */
     const nearestWall = (dirx, dirz, reach) => {
-        const meshes = obstacles();
-        if (!meshes || !meshes.length) {
+        const meshes = around();
+        if (!meshes.length) {
             return null;
         }
         direction.set(dirx, 0, dirz);
@@ -1483,7 +1488,7 @@ export const attach = (camera, canvas, options = {}) => {
      * @returns {number} The allowed move, same sign.
      */
     const verticalFree = (dy) => {
-        const meshes = obstacles() || [];
+        const meshes = around();
         if (!meshes.length || Math.abs(dy) < 1e-6) {
             return dy;
         }
@@ -2860,7 +2865,7 @@ export const attach = (camera, canvas, options = {}) => {
             return null;
         }
         // A wall or a piece of furniture in front of the floor point hides it: nothing to walk to.
-        const meshes = obstacles() || [];
+        const meshes = seen();
         if (meshes.length) {
             const blocker = withDoubleSided(meshes, () => {
                 probe.set(raycaster.ray.origin, raycaster.ray.direction);
@@ -2942,7 +2947,7 @@ export const attach = (camera, canvas, options = {}) => {
             return null;
         }
         let best = null;
-        const meshes = obstacles() || [];
+        const meshes = seen();
         if (meshes.length) {
             const hit = withDoubleSided(meshes, () => {
                 probe.set(raycaster.ray.origin, raycaster.ray.direction);

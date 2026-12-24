@@ -97,6 +97,15 @@ final class sim_test extends \advanced_testcase {
     }
 
     /**
+     * A phenomenon stands in the way of whoever walks; the orrery and the number machines don't.
+     */
+    public function test_solid(): void {
+        $this->assertTrue(exhibit_view::describe_builtin('phenomena', 'engine')['solid']);
+        $this->assertFalse(exhibit_view::describe_builtin('orrery')['solid']);
+        $this->assertFalse(exhibit_view::describe_builtin('numbers', 'crank')['solid']);
+    }
+
+    /**
      * A name that is no phenomenon, and the module without one, bring no exhibit.
      */
     public function test_no_such_phenomenon(): void {

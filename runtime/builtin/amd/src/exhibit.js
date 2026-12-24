@@ -1152,6 +1152,37 @@ export const createExhibits = (THREE, env) => {
     };
 
     /**
+     * The closed phenomenon whose outline (its box) is under a point of the view, with nothing of the room before it: many have
+     * thin parts only, and gaps between them.
+     *
+     * @param {Object} ndc {x, y}
+     * @returns {Object|null} The exhibit.
+     */
+    const outlined = (ndc) => {
+        raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), camera);
+        const {ray} = raycaster;
+        const point = new THREE.Vector3();
+        let best = null;
+        exhibits.forEach((x) => {
+            if (!bySim(x) || x === open || !x.group.visible || !x.model.parent) {
+                return;
+            }
+            const [wide, high, deep] = x.ex.size || [1, 1, 1];
+            const box = new THREE.Box3(new THREE.Vector3(-wide / 2, 0, -deep / 2), new THREE.Vector3(wide / 2, high, deep / 2));
+            const frame = x.model.parent;
+            frame.updateWorldMatrix(true, false);
+            const own = ray.clone().applyMatrix4(frame.matrixWorld.clone().invert());
+            if (box.containsPoint(own.origin) || !own.intersectBox(box, point)) {
+                return;
+            }
+            const distance = point.applyMatrix4(frame.matrixWorld).distanceTo(ray.origin);
+            best = best && best.distance <= distance ? best : {x, distance};
+        });
+        const walls = best && typeof env.obstacles === 'function' ? raycaster.intersectObjects(env.obstacles(), false) : [];
+        return best && !walls.some((hit) => hit.distance < best.distance) ? best.x : null;
+    };
+
+    /**
      * Show a part's card (and the exhibit's panel); count it as read about.
      *
      * @param {Object} x The exhibit.
@@ -3159,6 +3190,22 @@ export const createExhibits = (THREE, env) => {
                 // Once only, and with the panel there: whoever works at it already keeps the view they chose.
                 stepUp(hit.x);
             }
+            return true;
+        },
+
+        /**
+         * A click or tap that met nothing else: a closed phenomenon whose outline is there opens.
+         *
+         * @param {Object} ndc {x, y}
+         * @returns {boolean} Whether one took it.
+         */
+        clickOutline(ndc) {
+            const x = outlined(ndc);
+            if (!x) {
+                return false;
+            }
+            openPanel(x);
+            stepUp(x);
             return true;
         },
 

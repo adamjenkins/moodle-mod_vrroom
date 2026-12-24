@@ -51,17 +51,20 @@ export const sheet = (THREE, wide, high, words) => {
     g.fillStyle = '#f4f6f8';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    words.forEach(({text, at, size, up, colour, most}) => {
+    const font = (size) => `600 ${Math.round(size * FINE)}px system-ui, sans-serif`;
+    // A long word in some language is written smaller, so that it stays on the sheet and beside the next one.
+    const fits = words.map(({text, at, size, up, most}) => {
+        g.font = font(size);
+        const free = up ? high - 2 * Math.abs(at[1]) : wide - 2 * Math.abs(at[0]);
+        const room = 0.96 * Math.min(most || Infinity, free) * FINE;
+        return size * Math.min(1, room / (g.measureText(text).width || 1));
+    });
+    // Those that stand beside each other are all written as small as the longest needs.
+    const least = Math.min(...fits.filter((size, i) => words[i].most));
+    words.forEach(({text, at, up, colour, most}, i) => {
         g.save();
         g.fillStyle = colour || '#f4f6f8';
-        const font = (high) => `600 ${Math.round(high * FINE)}px system-ui, sans-serif`;
-        g.font = font(size);
-        // A long word in some language is written smaller, so that it stays on the sheet and beside the next one.
-        const room = 0.96 * Math.min(most || Infinity, up ? high - 2 * Math.abs(at[1]) : wide - 2 * Math.abs(at[0])) * FINE;
-        const long = g.measureText(text).width;
-        if (long > room) {
-            g.font = font(size * room / long);
-        }
+        g.font = font(most ? least : fits[i]);
         g.translate((at[0] + wide / 2) * FINE, (high / 2 - at[1]) * FINE);
         g.rotate(up ? -Math.PI / 2 : 0);
         g.fillText(text, 0, 0);

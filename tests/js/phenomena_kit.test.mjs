@@ -292,6 +292,31 @@ test('a part\'s name goes where its place goes, and only while there is somethin
     assert.equal(sim.signAt({size: [1, 1, 1]}, {a: {at: [0, 1.5, 0]}}), 1.7, 'over the names');
 });
 
+test('a click into the gaps of a closed exhibit opens it, unless something stands before it', async() => {
+    const walls = [];
+    const r = await room({obstacles: () => walls});
+    // Within its box, beside all its parts.
+    const gap = {x: 0, y: 0};
+    const {shell, disc, arrow} = scene.last;
+    [shell, disc, arrow].forEach((o) => {
+        o.raycast = () => null;
+    });
+    const isOpen = () => r.exhibits.opened('w');
+    assert.equal(r.exhibits.click(gap), false, 'no part is there');
+    const wall = new THREE.Mesh(new THREE.PlaneGeometry(4, 4));
+    wall.position.z = 2;
+    wall.updateMatrixWorld(true);
+    walls.push(wall);
+    assert.equal(r.exhibits.clickOutline(gap), false, 'behind a wall');
+    walls.pop();
+    assert.equal(r.exhibits.clickOutline({x: 0.95, y: 0.95}), false, 'beside it');
+    assert.equal(isOpen(), false);
+    assert.equal(r.exhibits.clickOutline(gap), true);
+    assert.equal(isOpen(), true);
+    assert.equal(r.exhibits.clickOutline(gap), false, 'once open, its parts take the clicks');
+    r.exhibits.dispose();
+});
+
 test('one points at what one sees: not at what is cut away, hidden or see-through', async() => {
     const r = await room();
     const {shell} = scene.last;
