@@ -176,7 +176,11 @@ final class exhibit_view {
             // A module that runs backwards offers the speeds each way; one whose clock's seconds mean nothing to a
             // learner (the orrery shows its date instead) hides them.
             'time' => ['clips' => [], 'loop' => self::SIM_LOOP, 'unit' => '',
-                'speeds' => !empty($exhibit['reverse']) ? self::SIM_SPEEDS_BOTH_WAYS : self::SIM_SPEEDS,
+                // One that would seem to run backwards when it is faster says how fast it may go.
+                'speeds' => array_values(array_filter(
+                    !empty($exhibit['reverse']) ? self::SIM_SPEEDS_BOTH_WAYS : self::SIM_SPEEDS,
+                    fn($s) => abs($s) <= ($exhibit['fastest'] ?? INF)
+                )),
                 // The module knows when its moments are (its sim.js moments()): bysim.
                 'markers' => array_map(fn($m) => $m + ['t' => 0.0], $exhibit['moments'] ?? []),
                 'bysim' => !empty($exhibit['moments']),

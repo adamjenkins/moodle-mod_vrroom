@@ -263,28 +263,21 @@ export const bind = (variant) => {
         now: (acc, values, {speed = 1, stages = []} = {}) => {
             const share = (turnOf(acc) + AT) % 1;
             const all = Object.entries(moments(values)).sort((a, b) => a[1] - b[1]);
-            const before = all.filter(([, at]) => at <= share).pop() || all[all.length - 1];
-            if (!before || stages.includes(before[0])) {
-                return before ? before[0] : '';
+            const own = all.filter(([, at]) => at <= share).pop();
+            // (Before the first one of a round, the last one may just have been; its stage ended with its round.)
+            const before = own || all[all.length - 1];
+            if (!before) {
+                return '';
             }
             const v = named(model, values);
             const since = (share - before[1] + 1) % 1;
             // (A model may know that what a title says is over sooner.)
             const lasts = typeof model.lasts === 'function' ? model.lasts(v)[before[0]] : undefined;
-            const most = Math.min(TITLED.share, TITLED.seconds * Math.abs(speed) * model.rate(v), lasts ?? 1);
+            const point = own && stages.includes(before[0]) ? 1
+                : Math.min(TITLED.share, TITLED.seconds * Math.abs(speed) * model.rate(v));
+            const most = Math.min(point, lasts ?? 1);
             return since <= AT + most ? before[0] : '';
         },
-
-        /**
-         * The moments passed between two turns.
-         *
-         * @param {number[]} from
-         * @param {number[]} to
-         * @param {number[]} values
-         * @returns {string[]}
-         */
-        passed: (from, to, values) => Object.entries(moments(values))
-            .filter(([, at]) => Math.floor(turnOf(to) - at) > Math.floor(turnOf(from) - at)).map(([id]) => id),
 
         /**
          * The phenomenon without the 3D room (the list view works it by its settings and its moments).

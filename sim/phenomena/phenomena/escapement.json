@@ -1,0 +1,32 @@
+{
+  "size": [1.7, 1.9, 0.5],
+  "params": [
+    {"id": "length", "min": 0.5, "max": 1.5, "step": 0.002, "default": 0.994, "unit": "m"},
+    {"id": "swing", "min": 1.5, "max": 3, "step": 0.25, "default": 2, "unit": "°"}
+  ],
+  "outputs": [
+    {"id": "doing", "unit": "", "names": 6},
+    {"id": "angle", "unit": "°"},
+    {"id": "side", "unit": "", "names": 3},
+    {"id": "wheel", "unit": "°"},
+    {"id": "beat", "unit": "s"},
+    {"id": "minute", "unit": ""},
+    {"id": "seconds", "unit": "", "names": 2},
+    {"id": "slower", "unit": "×"}
+  ],
+  "words": ["entry", "exit"],
+  "moments": ["right", "entryunlocks", "entrypush", "tick", "left", "exitunlocks", "exitpush", "tock"],
+  "layers": [{"id": "plate"}, {"id": "works"}, {"id": "hand"}, {"id": "pendulum"}, {"id": "near"}],
+  "parts": [
+    {"id": "plate", "layer": "plate"},
+    {"id": "wheel", "layer": "works"},
+    {"id": "pallets", "layer": "works"},
+    {"id": "dead", "layer": "works"},
+    {"id": "impulse", "layer": "works"},
+    {"id": "dial", "layer": "hand"},
+    {"id": "hand", "layer": "hand"},
+    {"id": "crutch", "layer": "pendulum"},
+    {"id": "pendulum", "layer": "pendulum"},
+    {"id": "near", "layer": "near"}
+  ]
+}

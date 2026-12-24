@@ -387,7 +387,11 @@ export const moments = (v) => {
  * @param {Object} v
  * @returns {Object} {moment: turns}
  */
-export const lasts = (v) => (v.story ? {slips: (1 - SLIP) * (RUPTURE - SHAKES) / AFTER * 0.95} : {erupts: 0.95 / takes(v)});
+export const lasts = (v) => (v.story ? {slips: (1 - SLIP) * (RUPTURE - SHAKES) / AFTER * 0.95} : {
+    water: shareAt(pathTo(MELTS)) - shareAt(pathTo(96)) - 0.0001,
+    melting: 0.35 / takes(v), crust: 0.95 / takes(v), erupts: 0.95 / takes(v),
+    inside: shareAt(pathTo(INSIDE[1])) - shareAt(pathTo((INSIDE[0] + INSIDE[1]) / 2)) - 0.0001,
+});
 
 export const state = (turn, v) => {
     const share = turn % 1;

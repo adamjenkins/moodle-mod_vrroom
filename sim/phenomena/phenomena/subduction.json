@@ -82,13 +82,6 @@
     "arrives",
     "after"
   ],
-  "stages": [
-    "water",
-    "melting",
-    "crust",
-    "wave",
-    "after"
-  ],
   "layers": [
     {
       "id": "plates"

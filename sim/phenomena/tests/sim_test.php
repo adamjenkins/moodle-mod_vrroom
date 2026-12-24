@@ -84,6 +84,19 @@ final class sim_test extends \advanced_testcase {
     }
 
     /**
+     * A phenomenon that says how fast it may go offers no speed beyond.
+     */
+    public function test_no_speed_beyond_the_fastest(): void {
+        global $CFG;
+        foreach (glob($CFG->dirroot . '/mod/vrroom/sim/phenomena/phenomena/*.json') as $file) {
+            $fastest = json_decode(file_get_contents($file), true)['fastest'] ?? 4;
+            $speeds = exhibit_view::describe_builtin('phenomena', basename($file, '.json'))['time']['speeds'];
+            $this->assertEquals($fastest, max($speeds), basename($file));
+            $this->assertContains(1, $speeds);
+        }
+    }
+
+    /**
      * A name that is no phenomenon, and the module without one, bring no exhibit.
      */
     public function test_no_such_phenomenon(): void {
