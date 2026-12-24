@@ -160,7 +160,8 @@ const OWN_PACE = [0.3, 1.6];
  * @param {Object} person {avatar (figure.js: its pace)}
  * @returns {number} m/s
  */
-const paceOf = ({avatar}) => (avatar && avatar.pace > 0 ? Math.min(OWN_PACE[1], Math.max(OWN_PACE[0], avatar.pace)) : WALK);
+const paceOf = (person) => (person.avatar && person.avatar.pace > 0
+    ? Math.min(OWN_PACE[1], Math.max(OWN_PACE[0], person.avatar.pace)) : WALK);
 /** @var {number} How near (m) a person ahead must be for a patrolling character to wait. */
 const YIELD = 0.8;
 /** @var {number} Seconds a patrolling character waits for a person in its way before stepping aside. */

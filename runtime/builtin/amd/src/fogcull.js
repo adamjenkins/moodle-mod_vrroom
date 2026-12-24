@@ -36,8 +36,9 @@ const SAME = 0.004;
  * @param {Object} scene THREE.Scene.
  * @returns {boolean}
  */
-const endsInBackground = ({fog, background}) => !!fog && fog.isFog === true && !!background && background.isColor === true
-    && ['r', 'g', 'b'].every((key) => Math.abs(fog.color[key] - background[key]) < SAME);
+const endsInBackground = (scene) => !!scene.fog && scene.fog.isFog === true && !!scene.background
+    && scene.background.isColor === true
+    && ['r', 'g', 'b'].every((key) => Math.abs(scene.fog.color[key] - scene.background[key]) < SAME);
 
 /**
  * Whether a mesh is only the fog's colour behind the fog's end.
