@@ -33,6 +33,9 @@ const AT_FIRST = {size: 0, grams: 80, warmth: 25};
 const [N, IONS] = [1000, 64];
 const at = model.moments(AT_FIRST);
 const state = (turn, v = AT_FIRST) => model.state(turn, v);
+const file = readFileSync(new URL('../../sim/phenomena/lang/en/vrroomsim_phenomena.php', import.meta.url), 'utf8');
+const text = (key) => file.match(new RegExp(`\\['${key}'\\] = '(.*)';`))[1].replaceAll("\\'", "'");
+const about = JSON.parse(readFileSync(new URL('../../sim/phenomena/phenomena/salt.json', import.meta.url), 'utf8'));
 const mean = (list) => list.reduce((a, b) => a + b, 0) / list.length;
 const minus = (a, b) => a.map((x, k) => x - b[k]);
 const angle = (a, b) => Math.acos(a.reduce((sum, x, k) => sum + x * b[k], 0) / Math.hypot(...a) / Math.hypot(...b)) * 180 / Math.PI;
@@ -42,7 +45,7 @@ const stop = (id) => model.STOPS.find((piece) => piece.stops === id);
 /** Looks spread over a stop. */
 const during = (id, steps = 8) => Array.from({length: steps}, (_, k) =>
     state((stop(id).at + (k + 0.5) / steps * stop(id).secs) / model.CYCLE));
-const dissolved = ['spread', 'sodium', 'chloride'].flatMap((id) => during(id, 6));
+const dissolved = ['spread', 'sodium', 'chloride', 'glass'].flatMap((id) => during(id, 5));
 const crystal = during('crystal', 16);
 /** An ion's charge from what it is: the crystal's pattern. */
 const kind = (charge) => model.CHARGES.map((q, n) => n).filter((n) => model.CHARGES[n] === charge);
@@ -195,11 +198,12 @@ check('C10', '80 g in 200 g of water', () => {
 });
 
 check('C11', 'the heat', () => {
-    near(model.HEAT.apart - model.HEAT.water, 4, 1e-9);
-    near(model.HEAT.together, model.HEAT.apart - model.HEAT.water, 0.5);
-    const words = readFileSync(new URL('../../sim/phenomena/lang/en/vrroomsim_phenomena.php', import.meta.url), 'utf8');
-    const card = words.match(/\['parttext_salt_glass'\] = '(.*)';/)[1];
-    Object.values(model.HEAT).forEach((x) => assert.ok(card.includes(String(x)), `${x}`));
+    const card = text('parttext_salt_glass');
+    assert.ok(card.includes(`${model.HEAT} kilojoules`), card);
+    // To part the ions: 773 to 787 kJ for a mole, as the sources have it. They disagree by more than what is left: no numbers.
+    assert.equal(model.HEAT, 3.9);
+    [773, 787].forEach((apart) => near(apart / model.HEAT, 200, 3));
+    assert.ok(card.includes('about 200 times as much') && !/7[678]\d/.test(card), card);
 });
 
 check('C12', 'one slowing at every stop, and it is the one that is said', () => {
@@ -277,7 +281,7 @@ test('what is said holds with every setting', () => {
 });
 
 test('what the titles say is so, from their beginning to their end', () => {
-    const left = {crystal: [64, 64], first: [63, 63], half: [32, 32], few: [8, 8], spread: [0, 0], sodium: [0, 0], chloride: [0, 0]};
+    const left = {crystal: [64, 64], first: [63, 63], half: [32, 32], few: [8, 8], spread: [0, 0], sodium: [0, 0], chloride: [0, 0], glass: [0, 0]};
     Object.entries(at).forEach(([id, turn]) => [0, 0.5, 1].forEach((part) => {
         // As the room rounds it.
         const s = state(Math.round((turn + part * model.lasts()[id]) * 1e6) / 1e6 + (part ? -2e-6 : 1e-9));
@@ -292,4 +296,68 @@ test('what the titles say is so, from their beginning to their end', () => {
             assert.ok(out.chloridewaters >= 5 && out.chloridewaters <= 8 && out.chloridefar < 260, `${out.chloridewaters}, ${out.chloridefar}`);
         }
     }));
+});
+
+check('C16', 'the heap in the glass: as much as stays solid, none when all is dissolved', async() => {
+    const one = await built('salt');
+    const heap = (v) => {
+        one.at(at.glass, v);
+        const box = new one.THREE.Box3();
+        one.scene.nodes.solid.children.filter((o) => o.visible).forEach((o) => box.expandByObject(o, true));
+        return box.isEmpty() ? null : box.getSize(new one.THREE.Vector3());
+    };
+    for (let grams = 10; grams <= 120; grams += 10) {
+        for (let warmth = 0; warmth <= 100; warmth += 25) {
+            const out = model.measure(state(at.glass, {size: 0, grams, warmth}));
+            const {wide, high, layer} = model.heap(out.solid);
+            near(Math.PI * wide * wide * (high / 3 + layer) * model.LOOSE, out.solid, 1e-6);
+            // It lies in the glass, below the water's top.
+            assert.ok(wide <= model.TUMBLER.wide && high + layer < model.GLASS / (Math.PI * model.TUMBLER.wide ** 2));
+            const drawn = heap({grams, warmth});
+            assert.equal(drawn !== null, out.solid > 0);
+            assert.equal(one.scene.tags.solid.at[1] > 0, out.solid > 0, 'its name');
+        }
+    }
+    // 8 g and 49 g: told apart at a glance.
+    const [little, much] = [heap({grams: 80, warmth: 25}), heap({grams: 120, warmth: 0})];
+    assert.ok(much.x > 1.4 * little.x && much.y > 1.7 * little.y, `${little.toArray()} and ${much.toArray()}`);
+    one.scene.dispose();
+});
+
+test('the readouts: those of an ion and of the glass only while one looks at it, and no two of one name', () => {
+    const groups = Object.fromEntries(about.outputs.map((o) => [o.id, o.group]));
+    const wanted = {sodium: ['sodium'], chloride: ['chloride'], glass: ['glass']};
+    for (let k = 0; k < 400; k++) {
+        const turn = (k + 0.5) / 400;
+        const [ids, stops] = [model.shows(AT_FIRST, turn), state(turn).stops];
+        const seen = about.outputs.filter((o) => ids.includes(o.id));
+        assert.equal(seen.length, ids.length);
+        assert.deepEqual([...new Set(seen.map((o) => groups[o.id]).filter(Boolean))], wanted[stops] || ['crystal', 'water'], `${stops}`);
+        const names = seen.map((o) => text(`output_salt_${o.id}`));
+        assert.equal(new Set(names).size, names.length, names.join());
+        // One without a heading stands before the first heading, not under it.
+        const first = seen.findIndex((o) => o.group);
+        assert.ok(seen.slice(first).every((o) => o.group));
+    }
+    // Also at each moment, as the room rounds it.
+    Object.entries(at).forEach(([id, turn]) => {
+        const seen = model.shows(AT_FIRST, Math.round(turn * 1e6) / 1e6 + 1e-9).map((one) => groups[one]).filter(Boolean);
+        assert.deepEqual([...new Set(seen)], wanted[id] || ['crystal', 'water'], id);
+    });
+});
+
+test('the texts say what is shown', () => {
+    // From the first ion on, when most are still in the crystal, the card is there.
+    const place = text('parttext_salt_place');
+    assert.ok(place.startsWith('Ions that leave') && place.includes('When all have left, it is the same 32') && place.includes('part again'));
+    assert.equal(text('part_salt_place'), "The crystal's place at the start");
+    assert.equal(text('word_salt_salt'), 'Salt (g for 100 g of water)');
+    const all = text('about_salt');
+    ['held firmly', 'and where it goes, was not', 'nor how fast the ions spread', 'pass through each other', 'begins again with the crystal',
+        '0.85 of its charge'].forEach((one) => assert.ok(all.includes(one), one));
+    assert.ok(!all.includes('lightly'));
+    ['sodium', 'chloride'].forEach((id) => assert.ok(text(`parttext_salt_${id}close`).includes('dashed lines show')));
+    assert.ok(text('parttext_salt_sodiumclose').includes('234 to 238') && /219 .*316/.test(text('parttext_salt_chlorideclose')));
+    assert.ok(text('value_salt_size_1').includes('water farther away stays thin'));
+    assert.ok(text('parttext_salt_chloride').includes('In computer models'));
 });

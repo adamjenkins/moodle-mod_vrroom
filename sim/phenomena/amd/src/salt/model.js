@@ -122,9 +122,9 @@ const film = (() => {
 export const SLOW = 0.5;
 const QUICK = 8;
 
-/** The three things to see when all has dissolved, one after the other: so many pictures each. */
+/** The four things to see when all has dissolved, one after the other: so many pictures each. */
 const LAST = film.begin.dissolved;
-const THIRD = (LAST[1] - LAST[0]) / 3;
+const PART = (LAST[1] - LAST[0]) / 4;
 
 /**
  * The round, piece by piece: at (s), secs, pictures from and to; stops: one looks at the molecules there.
@@ -146,8 +146,8 @@ export const TIMELINE = (() => {
         add(from, to, id);
     });
     add(before, LAST[0]);
-    ['spread', 'sodium', 'chloride'].forEach((id, k) =>
-        add(LAST[0] + Math.round(THIRD * k), LAST[0] + Math.round(THIRD * (k + 1)), id));
+    ['spread', 'sodium', 'chloride', 'glass'].forEach((id, k) =>
+        add(LAST[0] + Math.round(PART * k), LAST[0] + Math.round(PART * (k + 1)), id));
     return list;
 })();
 
@@ -315,13 +315,49 @@ export const soluble = (degrees) => {
     return low + (high - low) * (degrees - a) / (b - a);
 };
 
-/** @var {number} The crystal's density (g/cm3), and kJ for a mole: to part the ions, given back by the water, what is left. */
+/** @var {number} The crystal's density (g/cm3), and the heat that dissolving takes up (kJ for a mole). */
 export const DENSITY = 4 * 58.443 / (6.02214076e23 * CELL ** 3 * 1e-24);
-export const HEAT = {apart: 773, water: 769, together: 3.9};
+export const HEAT = 3.9;
+
+/** @var {Object} The glass inside (cm). */
+export const TUMBLER = {wide: 3.4, high: 8.5};
+
+/** @var {number} Loose salt, grains with gaps between them (g/cm3), and how steeply a heap of grains lies (degrees). */
+export const LOOSE = 1.2;
+export const SLOPE = 28;
+
+/**
+ * The heap of salt that stays solid: a cone, once it reaches the glass all round one on a layer.
+ *
+ * @param {number} grams
+ * @returns {Object} {wide: the cone's radius, high: its height, layer: how thick it lies below the cone} (cm)
+ */
+export const heap = (grams) => {
+    const steep = Math.tan(SLOPE * RAD);
+    const much = grams / LOOSE;
+    const wide = Math.min(TUMBLER.wide, Math.cbrt(3 * much / Math.PI / steep));
+    const high = wide * steep;
+    return {wide, high, layer: Math.max(0, much / (Math.PI * wide * wide || 1) - high / 3)};
+};
+
+const pieceAt = (time) => TIMELINE.reduce((found, one) => (time >= one.at - 2e-4 ? one : found), TIMELINE[0]);
+
+/**
+ * The readouts that count now: those of an ion looked at closely, and of the glass, only while one looks at it.
+ *
+ * @param {Object} v
+ * @param {number} [turn]
+ * @returns {string[]} Their ids
+ */
+export const shows = (v, turn = 0) => ({
+    sodium: ['stage', 'pace', 'sodiumwaters', 'sodiumfar'],
+    chloride: ['stage', 'pace', 'chloridewaters', 'chloridefar', 'chlorideoxygen'],
+    glass: ['most', 'dissolved', 'solid', 'full'],
+}[pieceAt(turn % 1 * CYCLE).stops] || ['stage', 'pace', 'sodiumin', 'chloridein', 'sodiumout', 'chlorideout']);
 
 export const state = (turn, v) => {
     const time = turn % 1 * CYCLE;
-    const piece = TIMELINE.reduce((found, one) => (time >= one.at - 2e-4 ? one : found), TIMELINE[0]);
+    const piece = pieceAt(time);
     const now = pictureAt(time, piece);
     // While it stops, pictures of the stop only: outside they follow at other intervals, and more happens from one to the next.
     const four = mixed(now, piece.pictures);

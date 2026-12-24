@@ -38,6 +38,11 @@
       "names": 3
     },
     {
+      "id": "pace",
+      "unit": "",
+      "names": 2
+    },
+    {
       "id": "sodiumin",
       "unit": "",
       "group": "crystal"
@@ -86,11 +91,6 @@
       "optional": true
     },
     {
-      "id": "pace",
-      "unit": "",
-      "names": 2
-    },
-    {
       "id": "most",
       "unit": "g",
       "group": "glass"
@@ -119,7 +119,8 @@
     "few",
     "spread",
     "sodium",
-    "chloride"
+    "chloride",
+    "glass"
   ],
   "stages": [
     "crystal",
@@ -128,7 +129,8 @@
     "few",
     "spread",
     "sodium",
-    "chloride"
+    "chloride",
+    "glass"
   ],
   "layers": [
     {
@@ -187,6 +189,10 @@
     },
     {
       "id": "glass",
+      "layer": "glass"
+    },
+    {
+      "id": "solid",
       "layer": "glass"
     },
     {

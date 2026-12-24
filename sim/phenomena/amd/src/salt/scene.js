@@ -25,8 +25,8 @@
  */
 
 import {createDiagram} from 'vrroomsim_phenomena/diagram';
-import {CHARGES, CHLORIDE, DENSITY, DRAWN, EDGE, GLASS, IONS, MOLECULE, RADIUS, SCALE, SODIUM, SOLUBLE, STEP, WATERS,
-    hydrogens, ionsAt} from 'vrroomsim_phenomena/salt/model';
+import {CHARGES, CHLORIDE, DRAWN, EDGE, GLASS, IONS, MOLECULE, RADIUS, SCALE, SLOPE, SODIUM, SOLUBLE, STEP, TUMBLER, WATERS,
+    heap, hydrogens, ionsAt} from 'vrroomsim_phenomena/salt/model';
 
 /** @var {number} How high the piece of water begins (m). */
 const BASE = 0.82;
@@ -42,15 +42,15 @@ const THIN = 0.075;
 const FULL = 520;
 const BESIDE = 24;
 
-/** @var {number} The glass: how many times larger than a real one, its inner radius and its height (cm). */
-const LARGER = 1.6;
-const [WIDE, HIGH] = [3.4, 8.5];
+/** @var {number} The glass: how many times larger than a real one, and inside (cm). */
+const LARGER = 2.2;
+const {wide: WIDE, high: HIGH} = TUMBLER;
 
 const COLOURS = {stand: 0x3b4148, oxygen: 0xd23b30, hydrogen: 0xf4f4f0, sodium: 0x8b5fd0, chloride: 0x3f9d4b, sign: 0xffffff,
-    link: 0xffc33d, outline: 0x2b4a68, glass: 0xd8e6ea, wet: 0x7fb6d6, salt: 0xffffff};
+    link: 0xffc33d, outline: 0x2b4a68, glass: 0xd8e6ea, wet: 0x4f9fd0, salt: 0xffffff};
 
 const AWAY = [0, -60, 0];
-const PARTS = ['sodium', 'chloride', 'near', 'far', 'sodiumclose', 'chlorideclose', 'place', 'piece', 'glass', 'curve'];
+const PARTS = ['sodium', 'chloride', 'near', 'far', 'sodiumclose', 'chlorideclose', 'place', 'piece', 'glass', 'solid', 'curve'];
 
 const spot = (a) => [(a[0] - EDGE / 2) * SCALE, BASE + a[1] * SCALE, (a[2] - EDGE / 2) * SCALE];
 
@@ -182,24 +182,37 @@ export const create = (THREE, {parent, kit, words = {}}) => {
     nodes.curve.add(diagram.group);
 
     const cm = 0.01 * LARGER;
-    const foot = [0.47, 0.34, 0.62];
+    const foot = [0.6, 0.7, 0.6];
     const wall = 0.12;
     const side = [[WIDE, wall], [WIDE, HIGH], [WIDE + wall, HIGH], [WIDE + wall, 0], [0, 0], [0, wall], [WIDE, wall]];
     const glass = mesh(shape.lathe(side.map(([r, y]) => [r * cm, y * cm]), foot, null, {sharp: true}),
-        paint(COLOURS.glass, {clear: 0.3, rough: 0.1}));
+        paint(COLOURS.glass, {clear: 0.18, rough: 0.1}));
     glass.renderOrder = 2;
     // 200 g of water are 200 cubic centimetres; how much the salt in it lifts it is not shown.
     const level = GLASS / (Math.PI * WIDE * WIDE);
     const wet = mesh(shape.rod(WIDE * cm * 0.995, level * cm, [foot[0], foot[1] + (wall + level / 2) * cm, foot[2]], null,
-        {sides: 40}), paint(COLOURS.wet, {clear: 0.4, rough: 0.2}));
+        {sides: 40}), paint(COLOURS.wet, {clear: 0.25, rough: 0.2}));
     wet.renderOrder = 1;
-    const heap = mesh(shape.rod(WIDE * cm * 0.985, 1, [0, 0.5, 0], null, {sides: 40}), paint(COLOURS.salt, {rough: 0.9}));
-    heap.position.set(foot[0], foot[1] + wall * cm, foot[2]);
-    [glass, wet, heap].forEach((made) => {
-        made.userData.plain = true;
-        nodes.glass.add(made);
+    // The salt that stays solid: a cone with grains on it, as large as it can be; and what lies below it when it is more.
+    const white = paint(COLOURS.salt, {rough: 0.9});
+    const steep = Math.tan(SLOPE * Math.PI / 180);
+    const inside = WIDE * cm * 0.985;
+    const grains = Array.from({length: 150}, (_, k) => {
+        const [off, around] = [0.97 * Math.sqrt((k + 0.5) / 150), k * 2.39996];
+        const edge = 0.2 * cm;
+        return new THREE.BoxGeometry(edge, edge, edge).rotateX(k * 1.7).rotateY(k * 2.9)
+            .translate(off * inside * Math.cos(around), (1 - off) * inside * steep, off * inside * Math.sin(around));
     });
-    parent.add(piece([shape.rod(0.09, 0.012, [foot[0], foot[1] - 0.007, foot[2]]), shape.rod(0.014, foot[1] - 0.012,
+    const cone = piece([new THREE.ConeGeometry(inside, inside * steep, 40).translate(0, inside * steep / 2, 0), ...grains], white);
+    const layer = mesh(shape.rod(inside, 1, [0, 0.5, 0], null, {sides: 40}), white);
+    const floor = foot[1] + wall * cm;
+    layer.position.set(foot[0], floor, foot[2]);
+    [glass, wet].forEach((made) => nodes.glass.add(made));
+    [cone, layer].forEach((made) => nodes.solid.add(made));
+    [glass, wet, cone, layer].forEach((made) => {
+        made.userData.plain = true;
+    });
+    parent.add(piece([shape.rod(0.115, 0.012, [foot[0], foot[1] - 0.007, foot[2]]), shape.rod(0.014, foot[1] - 0.012,
         [foot[0], (foot[1] - 0.012) / 2, foot[2]]), shape.rod(0.08, 0.02, [foot[0], 0.01, foot[2]])], paint(COLOURS.stand)));
 
     const right = long / 2;
@@ -209,7 +222,7 @@ export const create = (THREE, {parent, kit, words = {}}) => {
         sodiumclose: {at: [ASIDE.sodium[0], ASIDE.sodium[1] + 0.33, 0.1], to: ASIDE.sodium},
         chlorideclose: {at: [ASIDE.chloride[0], ASIDE.chloride[1] + 0.33, 0.1], to: ASIDE.chloride},
         piece: {at: [-0.2, top + 0.16, 0], to: [-0.2, top, right]},
-        glass: {at: [foot[0] + 0.22, foot[1] + 0.02, 0.68], to: [foot[0] + WIDE * cm, foot[1] + 0.06, foot[2]]},
+        glass: {at: [foot[0] + 0.27, foot[1] + 0.17, 0.64], to: [foot[0] + WIDE * cm, foot[1] + 0.1, foot[2]]},
         curve: {at: [-0.72, 0.17, 0.74], to: [-0.5, 0.32, 0.68]},
     });
     const tag = (id, at, to) => {
@@ -277,9 +290,14 @@ export const create = (THREE, {parent, kit, words = {}}) => {
                 rings[k].scale.setScalar(SCALE * (RADIUS[one.id] * much + 0.5));
             });
             diagram.dot(v.warmth / 100, v.grams / GLASS * 100 / MOST);
-            const thick = s.solid / DENSITY / (Math.PI * WIDE * WIDE) * cm;
-            heap.visible = thick > 0;
-            heap.scale.y = Math.max(1e-5, thick);
+            const lies = heap(s.solid);
+            cone.visible = s.solid > 0;
+            cone.scale.setScalar(Math.max(1e-5, lies.wide / WIDE));
+            cone.position.set(foot[0], floor + lies.layer * cm, foot[2]);
+            layer.visible = lies.layer > 1e-6;
+            layer.scale.y = Math.max(1e-5, lies.layer * cm);
+            tag('solid', s.solid > 0 ? [foot[0] + 0.31, foot[1] + 0.05, 0.66] : null,
+                [foot[0] + lies.wide * cm / 2, floor + (lies.layer + lies.high / 2) * cm, foot[2]]);
 
             const some = (charge) => ions.filter((_, n) => CHARGES[n] === charge);
             const water = Array.from(s.full, (full, i) => ({full, i}));
