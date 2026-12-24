@@ -51,8 +51,8 @@
     ]
   },
   "errors": [
-    "rules[0].actions[0].to must be one of clear, rain, snow, autumn, winter, spring, summer",
-    "rules[0].actions[1].to must be one of clear, rain, snow, autumn, winter, spring, summer",
+    "rules[0].actions[0].to must be one of clear, rain, snow, autumn, winter, spring, summer, storm, mist, sand, ash",
+    "rules[0].actions[1].to must be one of clear, rain, snow, autumn, winter, spring, summer, storm, mist, sand, ash",
     "rules[1].actions[0].fade must be a number of seconds from 0 to 120",
     "rules[1].actions[1].fade must be a number of seconds from 0 to 120",
     "rules[1].actions[2].fade must be a number of seconds from 0 to 120"
